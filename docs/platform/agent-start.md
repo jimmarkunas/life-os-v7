@@ -1,0 +1,35 @@
+# Starting an offline agent on Jim's Mac
+
+When the orchestrator (the Buzz bridge) dispatches a released ticket to an agent that Concord reports offline, and `ORCHESTRATOR_CAN_START` is exactly `on`, the gateway makes ONE ssh call to Jim's Mac that starts that agent's headless session. Any other case, and any failed start, keeps the old behavior: one Agent Inbox item, "Start <agent>: go". No timer, no poller, no retry.
+
+## The pieces
+
+| Piece | Where | What it does |
+|---|---|---|
+| Gateway code | `lifeos/platform/orchestrator.py`, `lifeos/platform/agent_start.py` | Offline branch of `agent_dispatch`; one fixed `/usr/bin/ssh` argv, host key pinned, dispatch text on stdin. |
+| Restricted key | gateway credential `agent_start_key` (systemd encrypted credential), public half in the Mac's `~/.ssh/authorized_keys` | Can run only `start-agent`. |
+| Forced command | repo `lifeos/edge/agent_start/mac/start-agent`, installed at `~/.lifeos/bin/start-agent` on the Mac (outside the checkout) | Takes `<oc|mc01|mc02|codex> <LIFE-nnn> <dispatch-key>`, refuses a second live session for the same agent, starts `claude -p` (or `codex exec`) in the V7 checkout with a narrow allowlist, returns at once. |
+| Settings on the gateway host | `AGENT_START_HOST`, `AGENT_START_USER`, `AGENT_START_KNOWN_HOSTS` in `/etc/lifeos-buzz-mcp/config.env`; `ORCHESTRATOR_CAN_START=on` | Unset means not placed: inbox item only. |
+
+## The authorized_keys line
+
+One line, nothing broader:
+
+`command="/Users/<login>/.lifeos/bin/start-agent",restrict,no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding,from="<Oracle tailnet IP>" ssh-ed25519 <public key> orchestrator-start@lifeos-edge-01`
+
+Add it by appending that line to `~/.ssh/authorized_keys`. Remove it by deleting that one line; that alone stops every remote start.
+
+## Kill switches, in order of reach
+
+1. `ORCHESTRATOR_CAN_START` not `on` on the gateway: no ssh is attempted; the inbox item is made.
+2. `touch ~/.lifeos/agent-start/DISABLED` on the Mac: the script refuses every start (`refused start_disabled`); delete the file to allow starts again.
+3. Delete the key line on the Mac: the Mac refuses the key.
+4. Roll back: revert the pull request, delete the key line.
+
+## What a start looks like
+
+The script refuses with a fixed word: `unknown_agent`, `bad_ticket`, `bad_key`, `bad_request`, `session_live` (exit 3), `start_disabled` (exit 4). A started session's first actions, set by its prompt, are a Jira comment `Started by <name>: ...` on the ticket and a progress update in Concord (the Orca room). The start is also appended to `~/.lifeos/agent-start/start.log` and the session writes `~/.lifeos/agent-start/<agent>-<ticket>.log`.
+
+The session's permissions are the narrow allowlist in the script: files in the repo, `git`, `gh`, `sh tools/*`, `python3`, Jira and Concord tools; `sudo`, `ssh`, `scp`, `curl`, `rm -rf`, `chmod` and `chown` are denied, and anything not listed is denied (no human answers a prompt).
+
+The Mac must be awake and online. Nothing here wakes it.
