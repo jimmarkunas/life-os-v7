@@ -5,7 +5,8 @@ answers `gateway_unavailable`. A normal dispatch needs the ticket Agent Go or In
 `needs-dry-run` label and a status other than Done or Cancelled, checked by an injectable read-only `ticket_state(key)`
 that fails closed `ticket_state_unavailable`. The text is untrusted data (refused when it holds a secret or asks for a
 credential, spend, deletion, scope change or permission) and the idempotency key makes a repeat safe. An offline agent
-gets ONE deduplicated Agent Inbox item; nothing here starts a session. Reasons are fixed words."""
+gets a session started on Jim's Mac through one restricted ssh key (lifeos/platform/agent_start.py) only when ORCHESTRATOR_CAN_START is on and
+the key is placed; any other case, and any failed start, gets ONE deduplicated Agent Inbox item. Reasons are fixed words."""
 
 import base64
 import json
@@ -18,7 +19,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
-from lifeos.platform import inbox_send
+from lifeos.platform import agent_start, inbox_send
 
 SOCKET = "/run/lifeos-concord-gateway/orchestrator.sock"
 AGENTS = ("oc", "mc01", "mc02", "codex")
@@ -169,6 +170,8 @@ def wire(environ, state):
     )
     if base.startswith("https://") and email and token and "\n" not in base + email + token:
         state["ticket_state"] = jira_status(base, email, token)
+    state["env"] = {"ORCHESTRATOR_CAN_START": environ.get("ORCHESTRATOR_CAN_START")}
+    state["starter"] = agent_start.make(environ)
 
 
 def _refuse_text(text):
@@ -239,6 +242,18 @@ def _fallback(agent, ticket, state):
     return "created" if out.get("created") else "updated" if out.get("updated") else "duplicate"
 
 
+def _begin(agent, ticket, text, key, state):
+    """-> the start answer from the placed starter, or None when none is placed or it fails (the inbox item then follows)."""
+    starter = state.get("starter")
+    if not callable(starter):
+        return None
+    try:
+        out = starter(agent, ticket, key, text)
+    except Exception:  # noqa: BLE001 - a failed start is only the fallback
+        return None
+    return out if isinstance(out, dict) and out.get("state") in ("started", "refused") else None
+
+
 def run(op, args, state):
     client = CLIENTS.get(str(args.get("_client") or ""))
     if client is None:
@@ -271,8 +286,14 @@ def run(op, args, state):
         out["delivered"] = False
         out["not_delivered"] = str(data.get("reason") or "delivery_unknown")[:40]
         if out["not_delivered"] == "agent_offline":
-            out["start_item"] = _fallback(agent, ticket, state)
-            out["can_start"] = can_start()
+            out["can_start"] = can_start(state.get("env"))
+            began = _begin(agent, ticket, text, key, state) if out["can_start"] else None
+            if began and began["state"] == "started":
+                out["started"] = True
+            elif began and began["state"] == "refused":
+                out["start_refused"] = began["reason"]
+            else:
+                out["start_item"] = _fallback(agent, ticket, state)
     if len(seen) >= SEEN_MAX:
         seen.pop(next(iter(seen)))
     seen[key] = out
