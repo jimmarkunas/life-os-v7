@@ -2,7 +2,7 @@
 and refuse everything else before the graph is read. Fabricated records and fake clients only."""
 
 import copy
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import subprocess
@@ -127,9 +127,9 @@ class Refusals(unittest.TestCase):
         self.refused("graph_blockers_of", {"ticket": "LIFE-9002", "workspace": "Bytalos"}, "invalid_argument")
         self.refused("graph_anything_else", {"ticket": "LIFE-9002"}, "unknown_operation")
 
-    def test_the_switch_ships_off_and_a_missing_or_broken_file_is_off(self):
-        self.assertEqual(json.loads((ROOT / "lifeos/platform/graph_switch.json").read_text()), {"enabled": False})
-        self.assertFalse(gt.enabled())
+    def test_the_switch_file_reads_on_and_a_missing_or_broken_file_is_off(self):
+        self.assertEqual(json.loads((ROOT / "lifeos/platform/graph_switch.json").read_text()), {"enabled": True})
+        self.assertTrue(gt.enabled())
         with tempfile.TemporaryDirectory() as folder:
             on, broken = Path(folder, "on.json"), Path(folder, "broken.json")
             on.write_text('{"enabled": true}')
@@ -140,74 +140,110 @@ class Refusals(unittest.TestCase):
             on.write_text('{"enabled": "yes"}')
             self.assertFalse(gt.enabled(on))
 
-    def test_no_client_holds_a_grant_and_the_gate_refuses_the_operations(self):
-        access = mcp_access.load()
-        self.assertFalse(any(op in access.purpose for op in OPS))
-        self.assertFalse(any(g.tool in OPS for g in access.grants))
-        self.assertFalse(any("graph" in g["tool"] for g in DOC["grants"]))
-        for op in OPS:
-            tenant, action, account, service = gt.route(op, {}, "personal")
-            with self.assertRaises(mcp_access.AccessError):
-                mcp_access.call(
-                    access,
-                    access.clients[0],
-                    tenant,
-                    op,
-                    action,
-                    account,
-                    service,
-                    lambda: self.fail("ran"),
-                    lambda r: None,
-                )
+    def test_the_wrong_workspace_routes_to_an_unknown_tenant(self):
         self.assertEqual(gt.route("graph_blockers_of", {"workspace": "Bytalos"}, "personal")[0], "unknown")
+        self.assertEqual(gt.route("graph_blockers_of", {}, "personal"), ("personal", "read", "buzz", "buzz"))
 
-    def test_a_revoked_grant_and_a_wrong_tenant_are_denied_by_the_gate_without_running(self):
+
+NINE = (
+    "claude-chat",
+    "chatgpt-chat",
+    "mac-claude-code",
+    "oracle-claude-code",
+    "openclaw",
+    "hermes-librarian",
+    "muse-chat",
+    "duet-chat",
+    "codex",
+)
+NOW = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
+
+
+def gate(access, client, tenant, op, action="read", now=NOW):
+    receipts = []
+    out = mcp_access.call(access, client, tenant, op, action, "buzz", "buzz", lambda: "ran", receipts.append, now)
+    return out, receipts
+
+
+class Activation(unittest.TestCase):
+    """The nine memory clients hold the five Personal read grants, each for at most 90 days; nobody else does."""
+
+    def setUp(self):
+        self.access = mcp_access.load()
+        self.clients = {c["id"]: c for c in self.access.clients}
+
+    def test_exactly_the_nine_clients_hold_the_five_personal_read_grants_for_at_most_ninety_days(self):
+        grants = [g for g in self.access.grants if g.tool in OPS]
+        self.assertEqual(sorted({g.principal for g in grants}), sorted(NINE))
+        self.assertEqual(len(grants), 45)
+        self.assertEqual(self.access.purpose["graph_blockers_of"], "graph-read")
+        limit = datetime(2027, 2, 26, 23, 59, 59, tzinfo=timezone.utc)
+        for g in grants:
+            self.assertEqual(
+                (g.tenant, g.actions, g.purpose, g.revoked), ("personal", ("read",), "graph-read", False), g.id
+            )
+            self.assertTrue(NOW < g.expires <= limit, g.id)
+        self.assertEqual(sorted(a for a in self.access.purpose if a in OPS), sorted(OPS))
+        for (
+            client
+        ) in NINE:  # each of the nine already holds Personal memory recall, and the graph adds nothing outside Personal
+            self.assertTrue(
+                any(
+                    g.principal == client and g.tool == "memory_recall" and g.tenant == "personal"
+                    for g in self.access.grants
+                ),
+                client,
+            )
+
+    def test_the_gate_allows_the_nine_in_personal_and_refuses_everyone_else_other_tenants_writes_and_expired_grants(
+        self,
+    ):
+        for name in NINE:
+            for op in OPS:
+                out, _ = gate(self.access, self.clients[name], "personal", op)
+                self.assertTrue(out.executed, (name, op))
+                for refused in (
+                    gate(self.access, self.clients[name], "bytalos", op),
+                    gate(self.access, self.clients[name], "personal", op, "write"),
+                ):
+                    self.assertFalse(refused[0].executed, (name, op))
+                    self.assertEqual(refused[1][-1]["outcome"], "deny")
+                late = gate(
+                    self.access,
+                    self.clients[name],
+                    "personal",
+                    op,
+                    now=datetime(2027, 2, 27, 1, 0, tzinfo=timezone.utc),
+                )
+                self.assertFalse(late[0].executed, (name, op, "expired"))
+        for name, client in self.clients.items():
+            if name in NINE:
+                continue
+            for op in OPS:
+                self.assertFalse(gate(self.access, client, "personal", op)[0].executed, (name, op))
+
+    def test_a_revoked_grant_is_denied_without_running(self):
         doc, catalog = copy.deepcopy(DOC), copy.deepcopy(CATALOG)
-        row = {
-            "principal": "claude-chat",
-            "tool": "graph_blockers_of",
-            "action": "read",
-            "provider": "buzz",
-            "account_alias": None,
-            "host": "oracle-edge",
-            "source": "lifeos/platform/graph_tools.py",
-            "as_of": "2026-11-22",
-            "max_age_days": 90,
-            "status": "synthetic",
-        }
-        catalog["capabilities"].append(row)
-        doc["tool_purpose"]["graph_blockers_of"] = "buzz-read"
-        doc["grants"].append(
-            {
-                "id": "t-graph",
-                "principal": "claude-chat",
-                "tenant": "personal",
-                "account": "graph",
-                "tool": "graph_blockers_of",
-                "purpose": "buzz-read",
-                "actions": ["read"],
-                "credential_ref": "buzz-scoped-member-key",
-                "expires": "2027-02-22",
-                "revoked": True,
-            }
-        )
+        for grant in doc["grants"]:
+            if grant["id"] == "g-claude-chat-personal-graph_blockers_of":
+                grant["revoked"] = True
         access = mcp_access.load(json.dumps(doc), json.dumps(catalog))
         client = next(c for c in access.clients if c["id"] == "claude-chat")
-        for tenant in ("personal", "bytalos"):
-            receipts = []
-            out = mcp_access.call(
-                access,
-                client,
-                tenant,
-                "graph_blockers_of",
-                "read",
-                "graph",
-                "graph",
-                lambda: self.fail("ran"),
-                receipts.append,
-            )
-            self.assertFalse(out.executed, tenant)
-            self.assertEqual(receipts[-1]["outcome"], "deny")
+        out, receipts = gate(access, client, "personal", "graph_blockers_of")
+        self.assertFalse(out.executed)
+        self.assertEqual(receipts[-1]["outcome"], "deny")
+        self.assertTrue(
+            gate(access, client, "personal", "graph_delivered_by")[0].executed
+        )  # only that grant was revoked
+
+    def test_each_client_row_resolves_from_its_own_trusted_fact(self):
+        for name in NINE:
+            row = self.clients[name]
+            self.assertEqual(mcp_access.identify(self.access, "http", row["facts"])["id"], name)
+        self.assertEqual(
+            sorted(c["id"] for c in self.access.clients if c["id"] not in NINE),
+            ["claude-code-mac", "honcho-alerts", "jira-capture"],
+        )
 
 
 class Unserved(unittest.TestCase):
