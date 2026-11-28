@@ -7,6 +7,7 @@ import urllib.error
 import urllib.parse
 
 from lifeos.platform import todoist_refresh as r
+from tests.kit.http import Response
 
 T0 = 1_800_000_000
 A = r.APPS
@@ -69,21 +70,7 @@ class Todoist:
     def reply(self, code, body):
         if code != 200:
             raise urllib.error.HTTPError("u", code, "x", {}, io.BytesIO(b"{}"))
-        return Body(body)
-
-
-class Body:
-    def __init__(self, body):
-        self.raw = json.dumps(body).encode()
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *a):
-        return False
-
-    def read(self):
-        return self.raw
+        return Response(body)
 
 
 class Rec:
