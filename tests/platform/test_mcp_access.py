@@ -345,6 +345,15 @@ TODOIST_CLIENTS = (  # eight named clients only (Codex added by Jim, Nov 28 2026
 )
 
 
+GRAPH_TOOLS = (
+    "graph_blockers_of",
+    "graph_delivered_by",
+    "graph_dependency_chain",
+    "graph_requirements_for_ticket",
+    "graph_tickets_for_requirement",
+)
+
+
 class SeededGrants(unittest.TestCase):
     def test_every_seed_is_complete_expiring_named_and_in_the_catalog(self):
         access = M.load()
@@ -378,6 +387,7 @@ class SeededGrants(unittest.TestCase):
                 "drive_search",
                 "gmail_read",
                 "gmail_search",
+                *GRAPH_TOOLS,
                 "memory_ask",
                 "memory_correct",
                 "memory_recall",
@@ -487,7 +497,8 @@ class SeededGrants(unittest.TestCase):
         self.assertEqual(
             {(g.principal, g.tenant, g.tool, g.actions) for g in mine},
             {("codex", "personal", "buzz_capabilities", ("read",)), ("codex", "personal", "memory_recall", ("read",))}
-            | {("codex", "personal", op, ("read",) if op in TODOIST_READS else ("write",)) for op in TODOIST_TOOLS},
+            | {("codex", "personal", op, ("read",) if op in TODOIST_READS else ("write",)) for op in TODOIST_TOOLS}
+            | {("codex", "personal", op, ("read",)) for op in GRAPH_TOOLS},
         )
         self.assertEqual({g.expires.date().isoformat() for g in mine}, {"2027-02-25"})
         row = [c for c in access.credentials if c["id"] == "codex"][0]
@@ -585,8 +596,8 @@ class SeededGrants(unittest.TestCase):
         mine = [g for g in access.grants if g.principal == "muse-chat"]
         self.assertEqual(
             sorted(g.tool for g in mine),
-            sorted(["buzz_capabilities", "buzz_publish", "buzz_read", "send_to_jim", *MEMORY_TOOLS]),
-        )  # added the five memory tools for every client
+            sorted(["buzz_capabilities", "buzz_publish", "buzz_read", "send_to_jim", *MEMORY_TOOLS, *GRAPH_TOOLS]),
+        )  # the five memory tools for every client, and the five graph questions
         self.assertEqual(
             {(g.tenant, g.expires.date().isoformat(), g.revoked) for g in mine if not g.tool.startswith("memory_")},
             {("personal", "2027-02-22", False)},
@@ -612,7 +623,7 @@ class SeededGrants(unittest.TestCase):
         self.assertEqual(shape("duet-chat"), shape("claude-chat"))  # the same rows, the same scope, no widening
         self.assertEqual(
             sorted({g.tool for g in access.grants if g.principal.startswith("duet-chat")}),
-            ["buzz_capabilities", "buzz_publish", "buzz_read", *MEMORY_TOOLS, "send_to_jim"],
+            sorted(["buzz_capabilities", "buzz_publish", "buzz_read", *MEMORY_TOOLS, *GRAPH_TOOLS, "send_to_jim"]),
         )
         self.assertEqual(
             [c["facts"] for c in json.loads(M.FILE.read_text())["clients"] if c["id"] == "duet-chat"],

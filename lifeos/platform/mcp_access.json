@@ -28,7 +28,12 @@
   "todoist_task_move": "todoist-write",
   "todoist_task_complete": "todoist-write",
   "todoist_task_reopen": "todoist-write",
-  "todoist_comment_add": "todoist-write"
+  "todoist_comment_add": "todoist-write",
+  "graph_dependency_chain": "graph-read",
+  "graph_blockers_of": "graph-read",
+  "graph_tickets_for_requirement": "graph-read",
+  "graph_requirements_for_ticket": "graph-read",
+  "graph_delivered_by": "graph-read"
  },
  "communities": {
   "life-os": "personal",
@@ -2690,6 +2695,636 @@
     "write"
    ],
    "credential_ref": "todoist-access-token",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-personal-graph_dependency_chain",
+   "principal": "claude-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_dependency_chain",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-26",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-personal-graph_blockers_of",
+   "principal": "claude-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_blockers_of",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-26",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-personal-graph_tickets_for_requirement",
+   "principal": "claude-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_tickets_for_requirement",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-26",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-personal-graph_requirements_for_ticket",
+   "principal": "claude-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_requirements_for_ticket",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-26",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-personal-graph_delivered_by",
+   "principal": "claude-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_delivered_by",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-26",
+   "revoked": false
+  },
+  {
+   "id": "g-chatgpt-chat-personal-graph_dependency_chain",
+   "principal": "chatgpt-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_dependency_chain",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-26",
+   "revoked": false
+  },
+  {
+   "id": "g-chatgpt-chat-personal-graph_blockers_of",
+   "principal": "chatgpt-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_blockers_of",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-26",
+   "revoked": false
+  },
+  {
+   "id": "g-chatgpt-chat-personal-graph_tickets_for_requirement",
+   "principal": "chatgpt-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_tickets_for_requirement",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-26",
+   "revoked": false
+  },
+  {
+   "id": "g-chatgpt-chat-personal-graph_requirements_for_ticket",
+   "principal": "chatgpt-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_requirements_for_ticket",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-26",
+   "revoked": false
+  },
+  {
+   "id": "g-chatgpt-chat-personal-graph_delivered_by",
+   "principal": "chatgpt-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_delivered_by",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-26",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-personal-graph_dependency_chain",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_dependency_chain",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-mac-claude-code",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-personal-graph_blockers_of",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_blockers_of",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-mac-claude-code",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-personal-graph_tickets_for_requirement",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_tickets_for_requirement",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-mac-claude-code",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-personal-graph_requirements_for_ticket",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_requirements_for_ticket",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-mac-claude-code",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-personal-graph_delivered_by",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_delivered_by",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-mac-claude-code",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-personal-graph_dependency_chain",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_dependency_chain",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-oracle-claude-code",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-personal-graph_blockers_of",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_blockers_of",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-oracle-claude-code",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-personal-graph_tickets_for_requirement",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_tickets_for_requirement",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-oracle-claude-code",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-personal-graph_requirements_for_ticket",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_requirements_for_ticket",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-oracle-claude-code",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-personal-graph_delivered_by",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_delivered_by",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-oracle-claude-code",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-personal-graph_dependency_chain",
+   "principal": "openclaw",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_dependency_chain",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-openclaw",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-personal-graph_blockers_of",
+   "principal": "openclaw",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_blockers_of",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-openclaw",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-personal-graph_tickets_for_requirement",
+   "principal": "openclaw",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_tickets_for_requirement",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-openclaw",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-personal-graph_requirements_for_ticket",
+   "principal": "openclaw",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_requirements_for_ticket",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-openclaw",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-personal-graph_delivered_by",
+   "principal": "openclaw",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_delivered_by",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-openclaw",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-librarian-personal-graph_dependency_chain",
+   "principal": "hermes-librarian",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_dependency_chain",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-librarian",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-librarian-personal-graph_blockers_of",
+   "principal": "hermes-librarian",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_blockers_of",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-librarian",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-librarian-personal-graph_tickets_for_requirement",
+   "principal": "hermes-librarian",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_tickets_for_requirement",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-librarian",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-librarian-personal-graph_requirements_for_ticket",
+   "principal": "hermes-librarian",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_requirements_for_ticket",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-librarian",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-librarian-personal-graph_delivered_by",
+   "principal": "hermes-librarian",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_delivered_by",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-librarian",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-muse-chat-personal-graph_dependency_chain",
+   "principal": "muse-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_dependency_chain",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-muse-chat-personal-graph_blockers_of",
+   "principal": "muse-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_blockers_of",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-muse-chat-personal-graph_tickets_for_requirement",
+   "principal": "muse-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_tickets_for_requirement",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-muse-chat-personal-graph_requirements_for_ticket",
+   "principal": "muse-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_requirements_for_ticket",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-muse-chat-personal-graph_delivered_by",
+   "principal": "muse-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_delivered_by",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-duet-chat-personal-graph_dependency_chain",
+   "principal": "duet-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_dependency_chain",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-26",
+   "revoked": false
+  },
+  {
+   "id": "g-duet-chat-personal-graph_blockers_of",
+   "principal": "duet-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_blockers_of",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-26",
+   "revoked": false
+  },
+  {
+   "id": "g-duet-chat-personal-graph_tickets_for_requirement",
+   "principal": "duet-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_tickets_for_requirement",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-26",
+   "revoked": false
+  },
+  {
+   "id": "g-duet-chat-personal-graph_requirements_for_ticket",
+   "principal": "duet-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_requirements_for_ticket",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-26",
+   "revoked": false
+  },
+  {
+   "id": "g-duet-chat-personal-graph_delivered_by",
+   "principal": "duet-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_delivered_by",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-26",
+   "revoked": false
+  },
+  {
+   "id": "g-codex-personal-graph_dependency_chain",
+   "principal": "codex",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_dependency_chain",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-codex",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-codex-personal-graph_blockers_of",
+   "principal": "codex",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_blockers_of",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-codex",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-codex-personal-graph_tickets_for_requirement",
+   "principal": "codex",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_tickets_for_requirement",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-codex",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-codex-personal-graph_requirements_for_ticket",
+   "principal": "codex",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_requirements_for_ticket",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-codex",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-codex-personal-graph_delivered_by",
+   "principal": "codex",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_delivered_by",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-codex",
    "expires": "2027-02-25",
    "revoked": false
   }
