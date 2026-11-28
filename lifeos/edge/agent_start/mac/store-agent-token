@@ -1,0 +1,20 @@
+#!/bin/sh
+# Jim runs this ONCE on the Mac (Terminal): `sh ~/.lifeos/bin/store-agent-token`. It runs `claude setup-token` (a browser sign-in; the token it prints is inference-only
+# and Jim can revoke it at any time in his Claude account settings), then asks for that token with the keyboard echo OFF and stores it where only this user can read it.
+# The token is never an argument, never in a log or shell history, never in the repository, and never sent to an agent or Jira.
+set -u -f
+umask 077
+STATE="$HOME/.lifeos/agent-start"
+mkdir -p "$STATE/secret" && chmod 700 "$STATE" "$STATE/secret" || exit 1
+CLAUDE="${LIFEOS_AGENT_START_CLAUDE:-$HOME/.local/bin/claude}"
+echo "Step 1: sign in in the browser window that opens. When it prints a token, copy it."
+"$CLAUDE" setup-token || { echo "setup-token failed; nothing stored."; exit 1; }
+printf 'Step 2: paste the token here (nothing will show as you paste), then press Return: '
+stty -echo 2>/dev/null; IFS= read -r token; stty echo 2>/dev/null; echo
+case "$token" in sk-ant-oat*) ;; *) echo "That does not look like a Claude token; nothing stored."; exit 1 ;; esac
+[ "${#token}" -ge 40 ] && [ "${#token}" -le 400 ] || { echo "Unexpected length; nothing stored."; exit 1; }
+chflags nouchg "$STATE/secret/oauth-token" 2>/dev/null
+printf '%s' "$token" > "$STATE/secret/oauth-token.new" && chmod 600 "$STATE/secret/oauth-token.new" && mv -f "$STATE/secret/oauth-token.new" "$STATE/secret/oauth-token" || { echo "Could not store it."; exit 1; }
+chflags uchg "$STATE/secret/oauth-token"
+token=""
+echo "Stored (owner-only, locked against edits). To revoke: delete $STATE/secret/oauth-token and revoke the token in your Claude account settings."
