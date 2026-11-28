@@ -161,7 +161,7 @@ connections to Honcho, the Neo4j graph in production, and any change to Buzz mes
 
 ## Graph retrieval (GI-2 shipped it OFF; GI-3 turned it on for nine clients)
 
-The gateway carries five read-only relationship questions over the derived graph index (`docs/platform/graph-index-ontology.md`): `graph_dependency_chain`, `graph_blockers_of`, `graph_tickets_for_requirement`, `graph_requirements_for_ticket` and `graph_delivered_by` (`lifeos/platform/graph_tools.py`), registered through the same operation loop as `source_read`. They are `buzz_read` operations, so `memory_tools.py` and the first-class memory tool list are unchanged.
+The gateway carries five read-only relationship questions over the derived graph index (`docs/platform/graph-index-ontology.md`): `graph_dependency_chain`, `graph_blockers_of`, `graph_tickets_for_requirement`, `graph_requirements_for_ticket` and `graph_delivered_by` (`lifeos/platform/graph_tools.py`), registered through the same operation loop as `source_read`. They are `buzz_read` operations, so `memory_tools.py` and the first-class memory tool list are unchanged. When the graph is unavailable or stale, `graph_blockers_of` and `graph_dependency_chain` fall back to the read-only `jira_ticket` operation (`lifeos/platform/jira_ticket.py`: key, status, link keys and parent key, never text, through the gateway's existing Jira login); the result is marked `fallback` with reason `graph_unavailable`. Each of the nine clients holds a read-only grant for it.
 
 | Control | Setting |
 | --- | --- |

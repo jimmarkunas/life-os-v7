@@ -126,6 +126,83 @@ class Sources(unittest.TestCase):
             self.assertNotIn(secret, text)
 
 
+def page(number, status="Approved", keys="", prefix="REQ", archived=False):
+    return {
+        "archived": archived,
+        "properties": {
+            "Name": {"title": [{"plain_text": "private requirement name"}]},
+            "Requirement ID": {"unique_id": {"prefix": prefix, "number": number}},
+            "Status": {"status": {"name": status}},
+            "LIFE keys": {"rich_text": [{"plain_text": keys}]},
+        },
+    }
+
+
+class Requirements(unittest.TestCase):
+    def test_the_database_gives_every_requirement_its_status_and_its_listed_tickets(self):
+        rows = [
+            page(7, "Approved", "LIFE-1, LIFE-2, LIFE-777"),
+            page(9, "Superseded"),
+            page(11, "Researching", "LIFE-2"),
+            page(12, "Draft", archived=True),
+            page(13, prefix="OTHER"),
+        ]
+        excluded = {}
+        nodes, edges = src.requirement_records(rows, {"LIFE-1", "LIFE-2"}, excluded)
+        self.assertEqual(
+            {(n["id"], n["status"]) for n in nodes}, {("REQ-7", "approved"), ("REQ-9", "retired"), ("REQ-11", "draft")}
+        )
+        self.assertEqual(
+            sorted((e["src"], e["dst"]) for e in edges),
+            [
+                ("Ticket:LIFE-1", "Requirement:REQ-7"),
+                ("Ticket:LIFE-2", "Requirement:REQ-11"),
+                ("Ticket:LIFE-2", "Requirement:REQ-7"),
+            ],
+        )
+        self.assertEqual(excluded, {"requirement_pages_skipped": 1, "requirement_keys_unknown": 1})
+        self.assertNotIn("private requirement name", json.dumps([nodes, edges]))
+        gi.validate_all(
+            nodes
+            + [
+                {"kind": "Ticket", "key": "LIFE-1", "status": "Done"},
+                {"kind": "Ticket", "key": "LIFE-2", "status": "Done"},
+            ],
+            edges,
+        )
+
+    def test_a_status_the_list_does_not_know_or_a_page_of_the_wrong_shape_stops_the_load(self):
+        for bad in ([page(7, "Whatever")], [{"properties": None}], ["x"]):
+            with self.assertRaisesRegex(src.SourceError, "SOURCE_SHAPE"):
+                src.requirement_records(bad, set())
+
+    def test_paging_follows_the_cursor_and_stops_at_the_bound(self):
+        calls = []
+
+        def query(source, body):
+            calls.append(body.get("start_cursor"))
+            return {"results": [page(len(calls))], "has_more": len(calls) < 3, "next_cursor": f"c{len(calls)}"}
+
+        self.assertEqual(len(src.requirement_rows(query, "s")), 3)
+        self.assertEqual(calls, [None, "c1", "c2"])
+        with self.assertRaisesRegex(src.SourceError, "SOURCE_INCOMPLETE"):
+            src.requirement_rows(lambda s, b: {"results": [], "has_more": True, "next_cursor": "x"}, "s")
+        with self.assertRaisesRegex(src.SourceError, "SOURCE_INCOMPLETE"):
+            src.requirement_rows(lambda s, b: {"nope": 1}, "s")
+
+    def test_a_requirement_only_a_ticket_mentions_keeps_unknown_and_a_listed_one_takes_the_databases_status(self):
+        rows = [page(7, "Approved", "LIFE-3")]
+        nodes, edges, excluded = src.real_records(FakeJira(ISSUES), paged([]), rows)
+        status = {n["id"]: n["status"] for n in nodes if n["kind"] == "Requirement"}
+        self.assertEqual(status, {"REQ-7": "approved", "REQ-9": "unknown"})
+        self.assertEqual(excluded["requirements_only_mentioned"], 1)
+        edge_set = {(e["type"], e["src"], e["dst"]) for e in edges}
+        self.assertIn(("IMPLEMENTS", "Ticket:LIFE-1", "Requirement:REQ-7"), edge_set)  # named in the ticket
+        self.assertIn(("IMPLEMENTS", "Ticket:LIFE-3", "Requirement:REQ-7"), edge_set)  # listed in the database
+        self.assertEqual(len([n for n in nodes if n.get("id") == "REQ-7"]), 1)
+        gi.validate_all(nodes, edges)
+
+
 class FakeReply:
     def __init__(self, body):
         self.body = json.dumps(body).encode()

@@ -92,6 +92,10 @@ Production job child pages are persistent canonical views plus one retired surfa
 - **No run stamp.** The `**LIFE OS run:** …` Daily Report stamp, the `DAILY REPORT RUN TIMESTAMP DEGRADED` check, and per-slot `scheduled`/`completed` identity are DISABLED — NOT DELIVERED. Nothing may write a stamp that implies a Daily Runs invocation.
 - The former `LIFE OS Daily Runs` procedure for this area is removed as authority; it survives only in git history (through v2.15.14) as provenance.
 
+### Graph index refresh (Oracle timer; Jim, November 28, 2026: "Approved, yes")
+
+One systemd timer on `lifeos-edge-01`, `lifeos-graph-refresh.timer`, runs every four hours at :42 Central (1, 5, 9 AM, 1, 5, 9 PM) and reloads the derived graph index (`docs/platform/graph-index-ontology.md`) from its sources: Jira ticket ids and links, the repository's pull requests, and the Product Requirements database (numbers and status words only). It is additive, never deletes (a record that leaves the source is suppressed), and publishes a new checkpoint row each run, so a reader's 24-hour freshness bound does not run out while at least one refresh in six succeeds. It runs on Oracle because the checkpoint database accepts only Oracle's address. The third failure in a row (12 hours) leaves one Agent Inbox row; the next success updates it. It writes no schedule of its own beyond this timer and changes no grant.
+
 ### Continuity v2 — DORMANT (NO PRODUCER)
 
 Canonical state remains `data/run-continuity-current.json` (schema version `2`), validated by `scripts/run_continuity_gate.py`, and the lane set and recovery classes are fixed by that validator's `LANE_SPECS`; they may not be reclassified ad hoc.
