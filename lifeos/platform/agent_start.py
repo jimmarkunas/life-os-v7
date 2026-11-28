@@ -14,7 +14,8 @@ HOST = re.compile(r"^[A-Za-z0-9.-]{1,80}$")
 USER = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 SSH = "/usr/bin/ssh"
 WAIT = 12
-REFUSED = {3: "session_live", 4: "start_disabled"}
+REFUSED = {3: "session_live"}
+FAILED = {4: "start_disabled", 5: "no_sign_in", 6: "session_exited"}  # not started: the inbox item follows
 
 
 def make(environ, run=subprocess.run):
@@ -61,6 +62,6 @@ def make(environ, run=subprocess.run):
             return {"state": "started"}
         if done.returncode in REFUSED:
             return {"state": "refused", "reason": REFUSED[done.returncode]}
-        return {"state": "failed", "reason": "ssh_failed"}
+        return {"state": "failed", "reason": FAILED.get(done.returncode, "ssh_failed")}
 
     return starter
