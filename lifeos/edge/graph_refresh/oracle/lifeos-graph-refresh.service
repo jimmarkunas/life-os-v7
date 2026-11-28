@@ -24,6 +24,6 @@ ProtectSystem=full
 ProtectKernelTunables=yes
 ProtectControlGroups=yes
 RestrictSUIDSGID=yes
-RuntimeMaxSec=900
+TimeoutStartSec=900
 MemoryMax=512M
 Nice=10

@@ -40,7 +40,7 @@ class Units(unittest.TestCase):
             "Environment=GI3_PROD_LOAD_APPROVED=1",
             "Type=oneshot",
             "NoNewPrivileges=yes",
-            "RuntimeMaxSec=900",
+            "TimeoutStartSec=900",
         ):
             self.assertIn(needed, body)
         self.assertNotIn("rebuild", " ".join(command))  # the twin is loaded once, never refreshed
