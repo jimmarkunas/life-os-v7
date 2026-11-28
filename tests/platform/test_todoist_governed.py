@@ -4,6 +4,7 @@ import unittest
 import urllib.error
 
 from lifeos.platform import todoist_governed as g
+from tests.kit.http import Response
 
 RW = "w" * 20
 RD = "r" * 20
@@ -25,7 +26,7 @@ class Fake:
         if path in self.fail:
             raise urllib.error.HTTPError(url, self.fail[path], "x", {}, None)
         out = self.route(method, path, body, url)
-        return Resp(out)
+        return Response(out)
 
     def route(self, method, path, body, url):
         if method == "GET" and path == "/tasks":
@@ -64,20 +65,6 @@ class Fake:
         elif parts[3] == "reopen":
             task["checked"] = False
         return {}
-
-
-class Resp:
-    def __init__(self, out):
-        self.raw = json.dumps(out).encode()
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *a):
-        return False
-
-    def read(self):
-        return self.raw
 
 
 def state(fake, enabled=True, **kw):

@@ -39,15 +39,15 @@ def _report(record):
     print(json.dumps(record, separators=(",", ":"), sort_keys=True), file=sys.stderr, flush=True)
 
 
-def _background(send, item, report):
+def _background(send, item, report, event="memory_alert"):
     def go():
         try:
             send(item)
-            report({"event": "memory_alert", "key": item["key"], "outcome": "sent"})
+            report({"event": event, "key": item["key"], "outcome": "sent"})
         except Exception as error:  # noqa: BLE001  an alert that cannot be delivered never breaks a request
             report(
                 {
-                    "event": "memory_alert",
+                    "event": event,
                     "key": item["key"],
                     "outcome": "send_failed",
                     "reason": getattr(error, "reason", type(error).__name__),
