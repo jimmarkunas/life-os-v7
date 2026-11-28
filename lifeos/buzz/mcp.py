@@ -78,7 +78,7 @@ TODOIST = {"read_token": None, "write_token": None, "writes_enabled": False, "al
 # shared memory on Honcho, one gate tool per operation; memory_not_configured until HONCHO_MEMORY_TOKEN is set
 MEMORY, MEMORY_OPS = {"client": None, "now": None}, ("memory_store", "memory_recall", "memory_correct", "memory_revoke", "memory_ask")
 # ORCH: gateway None = the fixed Concord socket; INBOX: the Agent Inbox write; ROUTES: operation -> route(op, args, tenant)
-INBOX, ROUTES = {"client": None, "now": None}, {}; ORCH = {"gateway": None, "ticket_state": None, "inbox": INBOX, "seen": {}}; GRAPH = {"client": None, "store": None, "now": None, "switch": None}  # the graph index reader: off (switch file) and ungranted
+INBOX, ROUTES = {"client": None, "now": None}, {}; ORCH = {"gateway": None, "ticket_state": None, "inbox": INBOX, "seen": {}}; GRAPH, JIRAT = {"client": None, "store": None, "now": None, "switch": None}, {"read": None, "now": None}  # the graph index reader: off (switch file) and ungranted
 
 
 def _lift(module, op, state):
@@ -91,12 +91,12 @@ def _lift(module, op, state):
 
 
 try:
-    from lifeos.platform import call_limit, google_read, graph_tools, inbox_send, mcp_access, orchestrator, pilot_community, source_lookup, todoist_governed, todoist_guard
-    for _module, _state in ((source_lookup, LOOKUP), (google_read, GOOGLE), (inbox_send, INBOX), (orchestrator, ORCH), (todoist_governed, TODOIST), (graph_tools, GRAPH)):
+    from lifeos.platform import call_limit, google_read, graph_tools, inbox_send, jira_ticket, mcp_access, orchestrator, pilot_community, source_lookup, todoist_governed, todoist_guard
+    for _module, _state in ((source_lookup, LOOKUP), (google_read, GOOGLE), (inbox_send, INBOX), (orchestrator, ORCH), (todoist_governed, TODOIST), (graph_tools, GRAPH), (jira_ticket, JIRAT)):
         READ.update({op: (text, params, _lift(_module, op, _state)) for op, (text, params) in _module.OPS.items()})
         ROUTES.update({op: _module.route for op in _module.OPS})
 except ImportError:
-    call_limit = google_read = graph_tools = inbox_send = mcp_access = orchestrator = pilot_community = source_lookup = todoist_governed = todoist_guard = None
+    call_limit = google_read = graph_tools = inbox_send = jira_ticket = mcp_access = orchestrator = pilot_community = source_lookup = todoist_governed = todoist_guard = None
 try:
     from lifeos.platform import memory_honcho, memory_monitor, memory_tools
     memory_honcho.register(READ, _lift, MEMORY)
@@ -151,7 +151,7 @@ def dispatch(relay, name, args, who):
         raise BuzzError("community_required")
     if comm is not None and comm not in who["communities"]:
         raise BuzzError("community_not_authorized")
-    a = {**a, "_client": (who.get("facts") or {}).get("credential") or who.get("client") or "unknown"} if op in (*MEMORY_OPS, "send_to_jim", "agent_status", "agent_dispatch", "agent_messages", *(todoist_governed.OPS if todoist_governed else ())) else a
+    a = {**a, "_client": (who.get("facts") or {}).get("credential") or who.get("client") or "unknown"} if op in (*MEMORY_OPS, "send_to_jim", "agent_status", "agent_dispatch", "agent_messages", *(todoist_governed.OPS if todoist_governed else ()), *(graph_tools.OPS if graph_tools else ())) else a
     data, nxt = ([c for c in who["communities"] if c in relay.keys], None) if op == "list_communities" else READ[op][2](relay, comm, a)
     return {"ok": True, "contract": CONTRACT, "operation": op, "data": data, "next_cursor": nxt}
 
@@ -434,7 +434,7 @@ def main():
         GOOGLE["creds"] = google_read.creds_from_env(credentials(os.environ))
         todoist_governed and todoist_governed.wire(credentials(os.environ), TODOIST)
         todoist_guard and todoist_guard.wire(credentials(os.environ), TODOIST, inbox_send, INBOX)  # off unless TODOIST_GUARD=on
-        source_lookup.wire(credentials(os.environ), LOOKUP); graph_tools and graph_tools.wire(credentials(os.environ), GRAPH)
+        source_lookup.wire(credentials(os.environ), LOOKUP); graph_tools and graph_tools.wire(credentials(os.environ), GRAPH); jira_ticket and jira_ticket.wire(credentials(os.environ), JIRAT)
     ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("buzz_mcp_port".upper(), "8787"))), handler(relays, auth, base, origins)).serve_forever()
 
 

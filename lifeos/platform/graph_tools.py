@@ -12,7 +12,7 @@ from pathlib import Path
 import re
 import sys
 
-from lifeos.platform import ct_stamp, graph_aura, graph_index, memory_router
+from lifeos.platform import ct_stamp, graph_aura, graph_index, jira_ticket, memory_router
 
 SWITCH = Path(__file__).with_name("graph_switch.json")
 NS = graph_index.NS_PROD  # the one served namespace; the rebuild twin is never served
@@ -155,19 +155,94 @@ def run(op, args, state):
             return None
 
     def authorize(store, phase):
-        """The gate already authorized the graph operation; a canonical fallback is allowed only when its own
-        authorization callback (wired by whoever supplies a canonical provider) says so, fresh each time."""
-        return store == memory_router.GRAPH or bool(
-            (state.get("canonical_authorized") or (lambda _phase: False))(phase)
-        )
+        """The gate already authorized the graph operation. The canonical fallback is allowed only while the same caller
+        also holds a live grant for the Jira lookup, checked again on every call."""
+        return store == memory_router.GRAPH or _canonical_allowed(args, state)
 
-    providers = {"graph": graph, "honcho": lambda _q: None, "canonical": state.get("canonical") or (lambda _q: None)}
+    providers = {"graph": graph, "honcho": lambda _q: None, "canonical": _canonical(op, start, state)}
     out = memory_router.answer("", providers, authorize, chosen=memory_router.GRAPH)
     if out["ok"]:
-        return out["result"] if "fallback" not in out else {**out["result"], "fallback": True, "reason": out["reason"]}
+        if "fallback" not in out:
+            return out["result"]
+        return {
+            **out["result"]["data"],
+            "provenance": out["result"]["provenance"],
+            "fallback": True,
+            "reason": out["reason"],
+        }
     if why.get("reason") in ("invalid_argument", "not_found"):
         raise GraphError(why["reason"])
     raise GraphError(why.get("reason", "source_unavailable"))
+
+
+CANONICAL_READS = 40  # a dependency chain longer than this is not rebuilt from Jira; the answer is then DEGRADED
+
+
+def _canonical(op, start, state):
+    """The Jira provider for the two dependency questions, or a provider that answers nothing."""
+    read = state.get("jira_read")
+    key = start.split(":", 1)[1]
+    if read is None or op not in ("graph_blockers_of", "graph_dependency_chain"):
+        return lambda _q: None
+
+    def provider(_question):
+        try:
+            seen, order, level, reads = {key}, [], [key], 0
+            depth = 0
+            while level and (op == "graph_dependency_chain" or depth < 1):
+                depth += 1
+                nxt = []
+                for here in level:
+                    reads += 1
+                    if reads > CANONICAL_READS:
+                        return None
+                    for blocker in read(here)["blocked_by"]:
+                        if blocker not in seen:
+                            seen.add(blocker)
+                            nxt.append(blocker)
+                            order.append((blocker, depth))
+                level = nxt
+        except jira_ticket.TicketError:
+            return None
+        now = datetime.now(timezone.utc)
+        data = (
+            {"blockers": [{"key": k} for k, _ in order]}
+            if op == "graph_blockers_of"
+            else {"chain": [{"key": k, "depth": d} for k, d in sorted(order, key=lambda x: (x[1], x[0]))]}
+        )
+        return {
+            "data": data,
+            "freshness": "fresh",
+            "provenance": {"source": "jira", "key": key, "fetched_at": ct_stamp.stamp(now)},
+        }
+
+    return provider
+
+
+def _canonical_allowed(args, state):
+    """True when the verified caller holds a live Personal read grant for `jira_ticket` right now."""
+    client_id = args.get("_client")
+    if not isinstance(client_id, str) or state.get("jira_read") is None:
+        return False
+    try:
+        from lifeos.platform import mcp_access
+
+        access = state.get("access") or mcp_access.load()
+        client = None
+        for facts in ({"credential": client_id}, {"oauth_client": client_id}):
+            try:
+                client = mcp_access.identify(access, "http", facts)
+                break
+            except Exception:  # noqa: BLE001
+                continue
+        if client is None:
+            return False
+        out = mcp_access.call(
+            access, client, "personal", "jira_ticket", "read", "buzz", "buzz", lambda: True, lambda _r: None
+        )
+        return bool(out.executed)
+    except Exception:  # noqa: BLE001  an unreadable grant file is a no
+        return False
 
 
 def _served(op, start, state):
@@ -214,6 +289,9 @@ def wire(environ, state):
         (environ.get("NEO4J_AURA_FREE_USERNAME") or "").strip(),
         (environ.get("NEO4J_AURA_FREE_PASSWORD") or "").strip(),
     ]
+    jira = {}
+    jira_ticket.wire(environ, jira)
+    state["jira_read"] = jira.get("read")
     if all(aura):
         try:
             state["client"] = graph_index.AuraClient(graph_aura.HttpDriver(*aura, read_only=True))

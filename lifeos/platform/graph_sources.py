@@ -15,7 +15,16 @@ FIELDS = "summary,status,issuelinks,parent,description"
 _KEY = re.compile(r"^LIFE-[0-9]{1,6}$")
 _REQ = re.compile(r"\bREQ-[0-9]{1,6}\b")
 _PR_TITLE = re.compile(r"^\[(LIFE-[0-9]{1,6})\]")
+_KEY_IN_TEXT = re.compile(r"\bLIFE-[0-9]{1,6}\b")
 GITHUB_PAGE, GITHUB_PAGES = 100, 40
+NOTION_PAGES = 40
+REQ_STATUS = {
+    "Draft": "draft",
+    "Researching": "draft",
+    "Proposed": "draft",
+    "Approved": "approved",
+    "Superseded": "retired",
+}
 JIRA_PAGE, JIRA_PAGES = 100, 30
 
 
@@ -126,13 +135,74 @@ def github_records(pages, ticket_keys, excluded=None):
     return list(nodes.values()), [edges[k] for k in sorted(edges)]
 
 
-def real_records(jira, pages):
-    """-> (nodes, edges, excluded counts) from Jira and GitHub together."""
+def requirement_rows(query, source_id):
+    """Every page of the requirements database (token paging, bounded). `query(source_id, body)` is the Notion client's
+    data-source query. A page of the wrong shape, or more pages than the bound, is SOURCE_INCOMPLETE."""
+    out, cursor = [], None
+    for _ in range(NOTION_PAGES):
+        reply = query(source_id, {"page_size": 100, **({"start_cursor": cursor} if cursor else {})})
+        results = reply.get("results") if isinstance(reply, dict) else None
+        if not isinstance(results, list):
+            raise SourceError("SOURCE_INCOMPLETE")
+        out.extend(results)
+        cursor = reply.get("next_cursor")
+        if not (reply.get("has_more") and cursor):
+            return out
+    raise SourceError("SOURCE_INCOMPLETE")
+
+
+def _plain(prop):
+    return "".join(
+        part.get("plain_text") or "" for part in (prop or {}).get("rich_text") or [] if isinstance(part, dict)
+    )
+
+
+def requirement_records(rows, ticket_keys, excluded=None):
+    """-> (nodes, edges) for the requirement pages: the number, the status word, and the tickets named in `LIFE keys`.
+    Names, bodies and every other property are never read into the result."""
+    excluded = {} if excluded is None else excluded
+    excluded.update(requirement_pages_skipped=0, requirement_keys_unknown=0)
+    nodes, edges = {}, {}
+    for page in rows:
+        props = page.get("properties") if isinstance(page, dict) else None
+        if not isinstance(props, dict):
+            raise SourceError("SOURCE_SHAPE")
+        if page.get("archived") or page.get("in_trash"):
+            continue
+        uid = (props.get("Requirement ID") or {}).get("unique_id") or {}
+        number, prefix = uid.get("number"), uid.get("prefix")
+        if not isinstance(number, int) or prefix != "REQ":
+            excluded["requirement_pages_skipped"] += 1
+            continue
+        status = ((props.get("Status") or {}).get("status") or {}).get("name")
+        if status not in REQ_STATUS:
+            raise SourceError("SOURCE_SHAPE")
+        number_id = f"REQ-{number}"
+        nodes[number_id] = {"kind": "Requirement", "id": number_id, "status": REQ_STATUS[status]}
+        for key in sorted(set(_KEY_IN_TEXT.findall(_plain(props.get("LIFE keys"))))):
+            if key in ticket_keys:
+                edges[("IMPLEMENTS", f"Ticket:{key}", f"Requirement:{number_id}")] = None
+            else:
+                excluded["requirement_keys_unknown"] += 1
+    return list(nodes.values()), [{"type": t, "src": s, "dst": d} for (t, s, d) in sorted(edges)]
+
+
+def real_records(jira, pages, requirement_pages=None):
+    """-> (nodes, edges, excluded counts) from Jira, GitHub and (when given) the requirements database together. A requirement
+    number that only a ticket mentions keeps status `unknown`; one the database lists takes the database's status."""
     excluded = {}
     jira_nodes, jira_edges = jira_records(jira, excluded)
     keys = {n["key"] for n in jira_nodes if n["kind"] == "Ticket"}
     pr_nodes, pr_edges = github_records(pages, keys, excluded)
-    return jira_nodes + pr_nodes, jira_edges + pr_edges, excluded
+    nodes, edges = jira_nodes + pr_nodes, {(e["type"], e["src"], e["dst"]): e for e in jira_edges + pr_edges}
+    if requirement_pages is not None:
+        req_nodes, req_edges = requirement_records(requirement_pages, keys, excluded)
+        known = {n["id"] for n in req_nodes}
+        mentioned = {n["id"] for n in nodes if n["kind"] == "Requirement"}
+        excluded["requirements_only_mentioned"] = len(mentioned - known)
+        nodes = [n for n in nodes if not (n["kind"] == "Requirement" and n["id"] in known)] + req_nodes
+        edges.update({(e["type"], e["src"], e["dst"]): e for e in req_edges})
+    return nodes, [edges[k] for k in sorted(edges)], excluded
 
 
 def preview(nodes, edges, excluded):
