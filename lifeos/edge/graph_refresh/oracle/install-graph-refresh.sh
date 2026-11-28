@@ -17,6 +17,7 @@ case "${1:-}" in
     [ ! -e "$OPT/releases/$name" ] || die "release $name already exists"
     install -d -m 755 "$OPT/releases/$name"
     tar -xzf "$tgz" -C "$OPT/releases/$name" --no-same-owner
+    chmod -R go+rX,go-w "$OPT/releases/$name"   # the tarball root was a private temp dir (0700); the service user must read the release
     for f in tools/graph_index_sync.py bin/graph-refresh-alert lifeos/platform/graph_index.py; do [ -f "$OPT/releases/$name/$f" ] || die "the release lacks $f"; done
     chmod 755 "$OPT/releases/$name/bin/graph-refresh-alert"
     for u in lifeos-graph-refresh.service lifeos-graph-refresh-failed.service lifeos-graph-refresh.timer; do
