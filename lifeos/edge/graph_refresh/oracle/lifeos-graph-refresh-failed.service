@@ -1,0 +1,10 @@
+# Runs only when a graph index refresh fails. It counts the failure; the third in a row asks the one alert command (the honcho-alerts client, send_to_jim) to leave one Agent Inbox
+# row; the same subject updates the same row, so a longer outage never adds another. The `-` means a failed alert never fails this unit. No secret and no personal data in it.
+[Unit]
+Description=LIFE OS graph index refresh failed (count, then one alert at the third)
+
+[Service]
+Type=oneshot
+User=root
+StateDirectory=lifeos-graph-refresh
+ExecStart=-/opt/lifeos-graph-refresh/current/bin/graph-refresh-alert fail

@@ -1,0 +1,27 @@
+#!/bin/sh
+# Counts consecutive graph index refresh failures and speaks only at the third (12 hours) and on recovery. One subject, so one Agent Inbox row is updated, never repeated.
+#   graph-refresh-alert fail   a refresh failed: add one; at three or more, send the alert
+#   graph-refresh-alert ok     a refresh succeeded: if an alert was out (three or more), send the recovery; reset the count
+# GRAPH_REFRESH_STATE and GRAPH_REFRESH_ALERT only exist so a test can point it at a temporary folder and a fake alert command.
+set -u
+STATE="${GRAPH_REFRESH_STATE:-/var/lib/lifeos-graph-refresh}"
+ALERT="${GRAPH_REFRESH_ALERT:-/opt/lifeos-buzz-mcp/current/bin/honcho-alert}"
+THRESHOLD=3
+SUBJECT="Graph index refresh"
+count=$(cat "$STATE/failures" 2>/dev/null || echo 0)
+case "$count" in ''|*[!0-9]*) count=0 ;; esac
+case "${1:-}" in
+  fail)
+    count=$((count + 1))
+    printf '%s\n' "$count" > "$STATE/failures"
+    if [ "$count" -ge "$THRESHOLD" ]; then
+      "$ALERT" send "$SUBJECT" "The graph index has not refreshed for $count tries in a row (every four hours). Graph answers fall back, then refuse once the checkpoint is 24 hours old. See the lifeos-graph-refresh journal on Oracle." --urgency Today || true
+    fi ;;
+  ok)
+    if [ "$count" -ge "$THRESHOLD" ]; then
+      "$ALERT" send "$SUBJECT" "The graph index refreshed again; it is fresh." --urgency FYI || true
+    fi
+    printf '0\n' > "$STATE/failures" ;;
+  *) echo "usage: graph-refresh-alert fail|ok" >&2; exit 64 ;;
+esac
+exit 0

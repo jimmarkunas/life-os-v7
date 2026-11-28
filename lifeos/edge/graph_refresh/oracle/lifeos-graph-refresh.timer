@@ -1,0 +1,12 @@
+# Every four hours at :42 Central (1, 5, 9 and 1 in the afternoon, 5 and 9 in the evening), clear of the hourly tick and its domain jobs, with up to 5 minutes of random
+# delay. Persistent: a slot the machine was down for runs when it comes back. Five refreshes in a row can fail before the 24-hour bound is passed.
+[Unit]
+Description=LIFE OS graph index refresh, every four hours
+
+[Timer]
+OnCalendar=*-*-* 01,05,09,13,17,21:42:00 America/Chicago
+RandomizedDelaySec=300
+Persistent=true
+
+[Install]
+WantedBy=timers.target

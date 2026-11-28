@@ -1,0 +1,41 @@
+#!/bin/bash
+# The graph index refresh on Oracle, run as root via `opc`. Own files only: /opt/lifeos-graph-refresh, /etc/lifeos-graph-refresh and its three units. It never touches the gateway,
+# its credentials or any other unit.
+#   install TGZ   unpack a release (lifeos, tools/graph_index_sync.py, vendor, bin) to releases/<name>, switch `current`, install the units; the timer is NOT enabled
+#   set-env       pipe `NAME=value` lines in (JIRA_BASE_URL and LIFEOS_NOTION_PRODUCT_REQUIREMENTS_SOURCE); stored 0640 root:ubuntu, never echoed
+#   run-now       one real refresh now, then its status
+#   enable | disable | verify | status
+set -euo pipefail
+OPT=/opt/lifeos-graph-refresh; ETC=/etc/lifeos-graph-refresh; UNITS=/etc/systemd/system
+say() { printf '%s\n' "$*"; }
+die() { say "STOP: $*"; exit 1; }
+[ "$(id -u)" = 0 ] || die "run as root via opc"
+case "${1:-}" in
+  install)
+    tgz="${2:?usage: install-graph-refresh.sh install TGZ NAME}"; name="${3:?usage: install-graph-refresh.sh install TGZ NAME}"
+    case "$name" in *[!A-Za-z0-9._-]*|'') die "bad release name" ;; esac
+    [ ! -e "$OPT/releases/$name" ] || die "release $name already exists"
+    install -d -m 755 "$OPT/releases/$name"
+    tar -xzf "$tgz" -C "$OPT/releases/$name" --no-same-owner
+    for f in tools/graph_index_sync.py bin/graph-refresh-alert lifeos/platform/graph_index.py; do [ -f "$OPT/releases/$name/$f" ] || die "the release lacks $f"; done
+    chmod 755 "$OPT/releases/$name/bin/graph-refresh-alert"
+    for u in lifeos-graph-refresh.service lifeos-graph-refresh-failed.service lifeos-graph-refresh.timer; do
+      install -m 644 "$OPT/releases/$name/deploy/$u" "$UNITS/$u"
+    done
+    ln -sfn "releases/$name" "$OPT/current"
+    systemctl daemon-reload
+    say "installed release $name; the timer is not enabled" ;;
+  set-env)
+    [ -t 0 ] && die "pipe NAME=value lines into this"
+    install -d -m 755 "$ETC"; tmp="$(mktemp)"; cat > "$tmp"
+    grep -Eq '^JIRA_BASE_URL=https://' "$tmp" || { rm -f "$tmp"; die "JIRA_BASE_URL is missing; nothing stored"; }
+    grep -Eq '^LIFEOS_NOTION_PRODUCT_REQUIREMENTS_SOURCE=[A-Za-z0-9-]+$' "$tmp" || { rm -f "$tmp"; die "the requirements source id is missing; nothing stored"; }
+    install -m 640 -o root -g ubuntu "$tmp" "$ETC/env"; rm -f "$tmp"; say "stored the two names (values not shown)" ;;
+  run-now)
+    systemctl start lifeos-graph-refresh.service || true
+    systemctl show lifeos-graph-refresh.service -p Result,ExecMainStatus --no-pager; journalctl -u lifeos-graph-refresh.service -n 4 --no-pager -o cat | cut -c1-300 ;;
+  enable) systemctl enable --now lifeos-graph-refresh.timer; systemctl list-timers lifeos-graph-refresh.timer --no-pager ;;
+  disable) systemctl disable --now lifeos-graph-refresh.timer ;;
+  status|verify) systemctl list-timers lifeos-graph-refresh.timer --no-pager; systemctl show lifeos-graph-refresh.service -p Result,ExecMainStatus,ActiveEnterTimestamp --no-pager; cat /var/lib/lifeos-graph-refresh/failures 2>/dev/null || true ;;
+  *) die "usage: install|set-env|run-now|enable|disable|status" ;;
+esac

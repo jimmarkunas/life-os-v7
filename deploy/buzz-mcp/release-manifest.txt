@@ -24,6 +24,7 @@ lifeos/platform/graph_switch.json
 lifeos/platform/graph_tools.py
 lifeos/platform/inbox_error.py
 lifeos/platform/inbox_send.py
+lifeos/platform/jira_ticket.py
 lifeos/platform/limits.py
 lifeos/platform/mcp_access.json
 lifeos/platform/mcp_access.py

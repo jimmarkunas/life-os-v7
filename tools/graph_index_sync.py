@@ -28,6 +28,8 @@ sys.path.insert(0, str(ROOT))
 
 from lifeos.platform import graph_aura, graph_index as gi, graph_sources  # noqa: E402
 from lifeos.platform.jira import Jira  # noqa: E402
+from lifeos.platform.notion_client import Client as Notion, NotionError  # noqa: E402
+from lifeos.platform.notion_ids import configured_id  # noqa: E402
 
 NAMES = {
     "uri": "lifeos/edge/NEO4J_AURA_FREE_URI",
@@ -39,6 +41,7 @@ NAMES = {
     "password": "lifeos/edge/CKPT_DB_PASSWORD",
 }
 JIRA_NAMES = {"jira_token": "LIFEOS-OpenClaw-Jira", "jira_email": "openclaw/jira/email"}
+SOURCE_NAMES = {**JIRA_NAMES, "notion_token": "lifeos/edge/NOTION_READONLY_TOKEN"}
 
 
 def load_secrets(names, env_file="~/.config/bws/openclaw.env"):
@@ -81,10 +84,18 @@ def live_parts():
 
 
 def real_records_live(environ):
-    """Read Jira and the repository's pull requests; ids only leave graph_sources."""
-    secrets = load_secrets(JIRA_NAMES)
+    """Read Jira, the repository's pull requests and the requirements database; ids and status words only leave graph_sources."""
+    secrets = load_secrets(SOURCE_NAMES)
     base = (environ.get("JIRA_BASE_URL") or "").strip()
     jira = Jira(base, secrets["jira_email"], secrets["jira_token"])
+    source = configured_id("PRODUCT_REQUIREMENTS_SOURCE", environ)
+    if not source:
+        raise graph_sources.SourceError("SOURCE_INCOMPLETE")  # a load without the requirements list would be partial
+    notion = Notion(
+        {"NOTION_READONLY_TOKEN": secrets["notion_token"], "REQUIREMENTS_SOURCE": source},
+        token_name="NOTION_READONLY_TOKEN",
+        source_name="REQUIREMENTS_SOURCE",
+    )
 
     def pages(n):
         url = f"https://api.github.com/repos/{graph_sources.REPO}/pulls?state=all&per_page={graph_sources.GITHUB_PAGE}&page={n}"
@@ -94,7 +105,11 @@ def real_records_live(environ):
         with urllib.request.urlopen(request, timeout=30) as reply:
             return json.loads(reply.read())
 
-    return graph_sources.real_records(jira, pages)
+    try:
+        rows = graph_sources.requirement_rows(notion.query_data_source, source)
+    except NotionError:
+        raise graph_sources.SourceError("SOURCE_INCOMPLETE") from None
+    return graph_sources.real_records(jira, pages, rows)
 
 
 def emit(**kv):
