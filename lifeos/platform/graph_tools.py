@@ -59,7 +59,7 @@ def enabled(path=SWITCH):
 
 def route(op, args, tenant):
     """-> (tenant, action, account, service) for the gate: Personal only, read only."""
-    return TENANT.get(args.get("workspace", "Personal"), "unknown"), "read", "graph", "graph"
+    return TENANT.get(args.get("workspace", "Personal"), "unknown"), "read", "buzz", "buzz"
 
 
 def _start(op, args):

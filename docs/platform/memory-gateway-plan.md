@@ -159,14 +159,14 @@ Not a new server, unit, URL, port, credential or store.
 Conversation learning (LIFE-1080 is DEFER until its prerequisites (a) to (f) are met), a second gateway, direct agent
 connections to Honcho, the Neo4j graph in production, and any change to Buzz messaging behavior.
 
-## Graph retrieval (GI-2): shipped OFF
+## Graph retrieval (GI-2 shipped it OFF; GI-3 turned it on for nine clients)
 
 The gateway carries five read-only relationship questions over the derived graph index (`docs/platform/graph-index-ontology.md`): `graph_dependency_chain`, `graph_blockers_of`, `graph_tickets_for_requirement`, `graph_requirements_for_ticket` and `graph_delivered_by` (`lifeos/platform/graph_tools.py`), registered through the same operation loop as `source_read`. They are `buzz_read` operations, so `memory_tools.py` and the first-class memory tool list are unchanged.
 
 | Control | Setting |
 | --- | --- |
-| Switch | `lifeos/platform/graph_switch.json` is `{"enabled": false}`; a missing or broken file is off. Flip it only by a released change |
-| Grants | none: `mcp_access.json` and the catalog are unchanged, the operations have no tool purpose, so the gate refuses every caller |
+| Switch | `lifeos/platform/graph_switch.json` is `{"enabled": true}` since GI-3; a missing or broken file is off. Turn it off, or back on, only by a released change |
+| Grants | the nine clients that hold Personal memory recall (claude-chat, chatgpt-chat, mac-claude-code, oracle-claude-code, openclaw, hermes-librarian, muse-chat, duet-chat, codex) each hold the five operations, Personal, read only, until 2027-02-26 (90 days from Nov 28 2026), revocable by setting `revoked`; nobody else, and no Bytalos grant. The tool purpose is `graph-read`; the catalog rows say `synthetic` until a live call is receipted |
 | Input | a plain `LIFE-n` or `REQ-n` key, Personal workspace only; anything else is `invalid_argument` before the graph is read |
 | Freshness | answers only from the newest published checkpoint at most 24 hours old and equal to what is stored; building, missing, stale, mismatched or unreadable gives `source_unavailable` or `stale_source` |
 | Aura | a read-only standard-library HTTPS client (`graph_aura.py`) built from the three placed `NEO4J_AURA_FREE_*` names; it can send only the fixed read statements. Without those names, or with the switch off, the graph answers `source_unavailable` or `operation_disabled` |
@@ -177,3 +177,5 @@ The gateway carries five read-only relationship questions over the derived graph
 Rollback: release the previous release id and restart; nothing else changed (no data, grant or switch).
 
 The graph operations call `memory_router.answer` with the store fixed to the graph: a graph that cannot be served falls back to a canonical provider only when one is wired and its own fresh authorization says yes. None is wired today (no Jira read operation exists), so an unserved graph is a fixed refusal.
+
+**GI-3 rollback:** release the previous OFF release and the grants and switch revert together (one commit); or, with no release, set `revoked` on the 45 grants. A purge of Aura data needs a separate exact approval.
