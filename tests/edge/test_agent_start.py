@@ -16,8 +16,14 @@ class Script(unittest.TestCase):
         self.home = pathlib.Path(self.tmp.name)
         (self.home / "repo").mkdir()
         fake = self.home / "claude"
-        fake.write_text('#!/bin/sh\necho "$@" > "$0.args"\nsleep 5\n')
+        fake.write_text('#!/bin/sh\necho "$@" > "$0.args"\necho "$CLAUDE_CODE_OAUTH_TOKEN" > "$0.env"\nsleep 8\n')
         fake.chmod(0o755)
+        secret = self.home / ".lifeos" / "agent-start" / "secret"
+        secret.mkdir(parents=True)
+        secret.chmod(0o700)
+        (secret / "oauth-token").write_text("sk-ant-oat-test-token-value")
+        (secret / "oauth-token").chmod(0o600)
+        self.secret = secret
         self.addCleanup(self.tmp.cleanup)
 
     def run_script(self, command, text="do it"):
@@ -81,9 +87,34 @@ class Script(unittest.TestCase):
         for refused in ("Bash(sudo:*)", "Bash(ssh:*)"):
             self.assertIn(refused, args)
 
+    def test_the_token_reaches_the_session_only_through_its_environment(self):
+        self.run_script("mc02 LIFE-1 key-1", "the task text")
+        env = self.home / "claude.env"
+        for _ in range(40):
+            if env.exists() and env.read_text().strip():
+                break
+            subprocess.run(["sleep", "0.1"], check=False)
+        self.assertEqual(env.read_text().strip(), "sk-ant-oat-test-token-value")
+        self.assertNotIn("sk-ant-oat", (self.home / "claude.args").read_text())
+        self.assertNotIn("sk-ant-oat", (self.home / ".lifeos" / "agent-start" / "start.log").read_text())
+
+    def test_a_missing_or_loosely_held_token_refuses_every_claude_start(self):
+        (self.secret / "oauth-token").chmod(0o644)
+        loose = self.run_script("oc LIFE-1 key-1")
+        self.assertEqual((loose.returncode, loose.stdout.strip()), (5, b"refused token_permissions"))
+        (self.secret / "oauth-token").unlink()
+        gone = self.run_script("oc LIFE-1 key-1")
+        self.assertEqual((gone.returncode, gone.stdout.strip()), (5, b"refused no_token"))
+
+    def test_a_session_that_ends_at_once_is_not_reported_as_started(self):
+        (self.home / "claude").write_text("#!/bin/sh\nexit 1\n")
+        done = self.run_script("oc LIFE-1 key-1")
+        self.assertEqual((done.returncode, done.stdout.strip()), (6, b"refused session_exited"))
+        self.assertFalse((self.home / ".lifeos" / "agent-start" / "oc.pid").exists())
+
     def test_the_kill_switch_stops_every_start(self):
         state = self.home / ".lifeos" / "agent-start"
-        state.mkdir(parents=True)
+        state.mkdir(parents=True, exist_ok=True)
         (state / "DISABLED").write_text("")
         done = self.run_script("oc LIFE-1 key-1")
         self.assertEqual((done.returncode, done.stdout.strip()), (4, b"refused start_disabled"))

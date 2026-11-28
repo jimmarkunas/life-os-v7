@@ -7,7 +7,7 @@ When the orchestrator (the Buzz bridge) dispatches a released ticket to an agent
 | Piece | Where | What it does |
 |---|---|---|
 | Gateway code | `lifeos/platform/orchestrator.py`, `lifeos/platform/agent_start.py` | Offline branch of `agent_dispatch`; one fixed `/usr/bin/ssh` argv, host key pinned, dispatch text on stdin. |
-| Restricted key | gateway credential `agent_start_key` (systemd encrypted credential), public half in the Mac's `~/.ssh/authorized_keys` | Can run only `start-agent`. |
+| Restricted key | gateway credentials `agent_start_key` (the private key) and `agent_start_hostkey` (the Mac's pinned host key), both systemd encrypted credentials; public half in the Mac's `~/.ssh/authorized_keys` | Can run only `start-agent`. |
 | Forced command | repo `lifeos/edge/agent_start/mac/start-agent`, installed at `~/.lifeos/bin/start-agent` on the Mac (outside the checkout) | Takes `<oc|mc01|mc02|codex> <LIFE-nnn> <dispatch-key>`, refuses a second live session for the same agent, starts `claude -p` (or `codex exec`) in the V7 checkout with a narrow allowlist, returns at once. |
 | Settings on the gateway host | `AGENT_START_HOST`, `AGENT_START_USER`, `AGENT_START_KNOWN_HOSTS` in `/etc/lifeos-buzz-mcp/config.env`; `ORCHESTRATOR_CAN_START=on` | Unset means not placed: inbox item only. |
 
@@ -19,6 +19,12 @@ One line, nothing broader:
 
 Add it by appending that line to `~/.ssh/authorized_keys`. Remove it by deleting that one line; that alone stops every remote start.
 
+## The sign-in token (Claude sessions)
+
+A session started over ssh cannot read the login keychain, so Claude sessions sign in with a long-lived, inference-only token made by `claude setup-token` (Jim, "999B, make it ridiculously secure"). Jim stores it once with `sh ~/.lifeos/bin/store-agent-token` (helper: `lifeos/edge/agent_start/mac/store-agent-token`): the browser sign-in runs, the token is typed in with echo off, and it is written to `~/.lifeos/agent-start/secret/oauth-token`.
+
+How it is held: folder mode 700 and file mode 600, both owned by Jim; the script refuses to start (`no_token`, `token_permissions`) if either is wrong or the file is a link; the file is locked against edits (`chflags uchg`); the token reaches the session only through its environment (never an argument, a log, the repository, Jira or an agent's chat), and only the forced-command key can trigger it. Revoke: delete the file and revoke the token in the Claude account settings. Codex uses its own sign-in.
+
 ## Kill switches, in order of reach
 
 1. `ORCHESTRATOR_CAN_START` not `on` on the gateway: no ssh is attempted; the inbox item is made.
@@ -28,7 +34,7 @@ Add it by appending that line to `~/.ssh/authorized_keys`. Remove it by deleting
 
 ## What a start looks like
 
-The script refuses with a fixed word: `unknown_agent`, `bad_ticket`, `bad_key`, `bad_request`, `session_live` (exit 3), `start_disabled` (exit 4). A started session's first actions, set by its prompt, are a Jira comment `Started by <name>: ...` on the ticket and a progress update in Concord (the Orca room). The start is also appended to `~/.lifeos/agent-start/start.log` and the session writes `~/.lifeos/agent-start/<agent>-<ticket>.log`.
+The script refuses with a fixed word: `unknown_agent`, `bad_ticket`, `bad_key`, `bad_request`, `session_live` (exit 3), `start_disabled` (exit 4), `no_token` or `token_permissions` (exit 5), `session_exited` (exit 6: the session ended within 3 seconds). Only `session_live` is a refusal the gateway reports as such; every other non-start gets the inbox item. A started session's first actions, set by its prompt, are a Jira comment `Started by <name>: ...` on the ticket and a progress update in Concord (the Orca room). The start is also appended to `~/.lifeos/agent-start/start.log` and the session writes `~/.lifeos/agent-start/<agent>-<ticket>.log`.
 
 The session's permissions are the narrow allowlist in the script: files in the repo, `git`, `gh`, `sh tools/*`, `python3`, Jira and Concord tools; `sudo`, `ssh`, `scp`, `curl`, `rm -rf`, `chmod` and `chown` are denied, and anything not listed is denied (no human answers a prompt).
 

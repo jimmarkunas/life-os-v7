@@ -64,6 +64,11 @@ class Starter(unittest.TestCase):
         self.assertNotIn("start_item", out)
         self.assertEqual(len(st["inbox"]["client"].rows), 0)
 
+    def test_no_sign_in_an_ended_session_or_the_mac_kill_switch_each_give_the_inbox_item(self):
+        for code in (4, 5, 6):
+            out = O.run("agent_dispatch", {**ARGS, "agent": "mc02"}, wired(Ssh(code=code)))
+            self.assertEqual((out.get("started"), out["start_item"]), (None, "created"), code)
+
     def test_the_switch_off_never_calls_ssh_and_gives_the_inbox_item(self):
         ssh = Ssh()
         st = wired(ssh, on=False)
