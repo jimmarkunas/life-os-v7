@@ -61,12 +61,12 @@ def _one(store, provider, question, authorize):
     return ("ok", result) if authorize(store, "after") else ("denied", None)
 
 
-def answer(question, providers, authorize):
+def answer(question, providers, authorize, chosen=None):
     """-> {"route", "store", "ok": True, "result", ["fallback": True, "reason"]} or {"ok": False, "status": "DEGRADED" | "denied"}.
 
     `providers` maps "graph", "honcho" and "canonical" to functions of the question; a graph provider that cannot be
-    served returns None. `authorize(store, phase)` is the gate (fresh each call)."""
-    chosen = route(question)
+    served returns None. `authorize(store, phase)` is the gate (fresh each call). `chosen` fixes the store when the caller already knows it."""
+    chosen = chosen or route(question)
     state, result = _one(chosen, providers[chosen], question, authorize)
     if state == "ok" and (chosen != CANONICAL or _complete(result)):
         return {"ok": True, "route": chosen, "store": chosen, "result": result}

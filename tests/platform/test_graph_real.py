@@ -1,0 +1,317 @@
+"""The real sources and the HTTPS Aura client, proven with fabricated Jira and GitHub replies and a fake Aura endpoint; and the
+loader's real-data mode (count-only preview, approval gate, twin namespace, read-back). No network, no real record."""
+
+from contextlib import redirect_stdout
+from datetime import datetime, timedelta
+import importlib.util
+import io
+import json
+from pathlib import Path
+import unittest
+import urllib.error
+
+from lifeos.platform import graph_aura as aura, graph_index as gi, graph_sources as src, graph_tools as gt
+
+ROOT = Path(__file__).resolve().parents[2]
+_spec = importlib.util.spec_from_file_location("graph_index_sync", ROOT / "tools" / "graph_index_sync.py")
+sync = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(sync)
+T0 = datetime(2026, 11, 28, 18, 0, 0)
+
+
+def issue(key, status="Done", links=(), parent=None, text=""):
+    return {
+        "key": key,
+        "fields": {
+            "summary": text,
+            "description": None,
+            "status": {"name": status},
+            "issuelinks": list(links),
+            **({"parent": {"key": parent}} if parent else {}),
+        },
+    }
+
+
+def blocks(outward=None, inward=None):
+    return {
+        "type": {"name": "Blocks"},
+        **({"outwardIssue": {"key": outward}} if outward else {"inwardIssue": {"key": inward}}),
+    }
+
+
+class FakeJira:
+    def __init__(self, issues):
+        self.issues = issues
+
+    def get(self, path, params):
+        assert path == "/rest/api/3/search/jql" and params["jql"].startswith("project = LIFE")
+        return {"issues": self.issues, "isLast": True}
+
+
+def pr(number, title, state="closed", merged=False):
+    return {"number": number, "title": title, "state": state, "merged_at": "2026-11-01T00:00:00Z" if merged else None}
+
+
+def paged(*pages):
+    return lambda n: pages[n - 1] if n <= len(pages) else []
+
+
+ISSUES = [
+    issue("LIFE-1", "Done", [blocks(outward="LIFE-2")], text="Spec REQ-7 and REQ-9"),
+    issue("LIFE-2", "Agent Go", [blocks(inward="LIFE-1")], parent="LIFE-1"),
+    issue("LIFE-3", "Scoping", [blocks(outward="MEJ-5")], parent="OTHER-1", text="private words here"),
+]
+
+
+class Sources(unittest.TestCase):
+    def test_tickets_links_and_requirement_numbers_become_ids_only(self):
+        excluded = {}
+        nodes, edges = src.jira_records(FakeJira(ISSUES), excluded)
+        by = {gi.node_id(n): n for n in nodes}
+        self.assertEqual(by["Ticket:LIFE-3"]["status"], "Other")  # a status outside the list is the word Other
+        self.assertEqual(by["Requirement:REQ-7"]["status"], "unknown")
+        self.assertEqual(
+            sorted((e["type"], e["src"], e["dst"]) for e in edges),
+            [
+                ("BLOCKS", "Ticket:LIFE-1", "Ticket:LIFE-2"),
+                ("CHILD_OF", "Ticket:LIFE-2", "Ticket:LIFE-1"),
+                ("IMPLEMENTS", "Ticket:LIFE-1", "Requirement:REQ-7"),
+                ("IMPLEMENTS", "Ticket:LIFE-1", "Requirement:REQ-9"),
+            ],
+        )
+        self.assertEqual(excluded, {"links_outside_project": 2, "status_other": 1})
+        gi.validate_all(nodes, edges)
+        self.assertNotIn("private words", json.dumps([nodes, edges]))
+
+    def test_a_record_outside_the_project_or_with_a_bad_shape_stops_everything(self):
+        for bad, code in (
+            ([issue("MEJ-1")], "SOURCE_WORKSPACE"),
+            ([{"key": "LIFE-1", "fields": {"status": {}}}], "SOURCE_SHAPE"),
+            ([{"fields": {}}], "SOURCE_SHAPE"),
+            ([], "SOURCE_INCOMPLETE"),
+        ):
+            with self.assertRaisesRegex(src.SourceError, code):
+                src.jira_records(FakeJira(bad))
+
+    def test_pull_requests_join_tickets_by_the_key_in_their_title(self):
+        excluded = {}
+        pages = paged(
+            [
+                pr(10, "[LIFE-1] first", "closed", True),
+                pr(11, "[LIFE-2] second", "open"),
+                pr(12, "no key"),
+                pr(13, "[LIFE-99] unknown ticket"),
+            ]
+        )
+        nodes, edges = src.github_records(pages, {"LIFE-1", "LIFE-2"}, excluded)
+        self.assertEqual([(n["number"], n["state"]) for n in nodes], [(10, "merged"), (11, "open")])
+        self.assertEqual(
+            [(e["src"], e["dst"]) for e in edges],
+            [
+                ("Ticket:LIFE-1", "PullRequest:jimmarkunas/life-os-v7#10"),
+                ("Ticket:LIFE-2", "PullRequest:jimmarkunas/life-os-v7#11"),
+            ],
+        )
+        self.assertEqual(excluded, {"pull_requests_without_ticket": 2})
+        with self.assertRaisesRegex(src.SourceError, "SOURCE_SHAPE"):
+            src.github_records(lambda n: [{"number": "x", "title": 3}], {"LIFE-1"})
+        with self.assertRaisesRegex(src.SourceError, "SOURCE_INCOMPLETE"):
+            src.github_records(lambda n: [pr(n, "no key")], {"LIFE-1"})  # never an empty page: past the bound
+
+    def test_the_preview_is_counts_only(self):
+        nodes, edges, excluded = src.real_records(FakeJira(ISSUES), paged([pr(10, "[LIFE-1] x", "closed", True)]))
+        text = json.dumps(src.preview(nodes, edges, excluded))
+        self.assertIn('"nodes": 6', text)
+        for secret in ("LIFE-1", "REQ-7", "life-os-v7"):
+            self.assertNotIn(secret, text)
+
+
+class FakeReply:
+    def __init__(self, body):
+        self.body = json.dumps(body).encode()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self, limit=None):
+        return self.body
+
+
+class HttpClient(unittest.TestCase):
+    URI = "neo4j+s://abcd1234.databases.neo4j.io"
+
+    def test_the_address_must_be_an_aura_instance_and_the_database_is_its_name(self):
+        self.assertEqual(aura.endpoint(self.URI), "https://abcd1234.databases.neo4j.io/db/abcd1234/query/v2")
+        for bad in (
+            "neo4j+s://evil.example.com",
+            "bolt://localhost",
+            "",
+            "neo4j+s://a.b.databases.neo4j.io",
+            "neo4j+s://.databases.neo4j.io",
+        ):
+            with self.assertRaisesRegex(aura.AuraHttpError, "AURA_REJECTED"):
+                aura.endpoint(bad)
+
+    def test_a_reader_cannot_send_a_write_or_anything_off_its_list_and_a_loader_can_send_writes(self):
+        sent = []
+
+        def opener(request, timeout=None):
+            sent.append(json.loads(request.data))
+            return FakeReply({"data": {"fields": ["c"], "values": [[7]]}})
+
+        reader = aura.HttpDriver(self.URI, "u", "p", read_only=True, opener=opener)
+        with reader.session() as s:
+            self.assertEqual(s.run(gi.READ_TOTAL_NODES).data(), [{"c": 7}])
+            for bad in (gi.NODE_WRITE["Ticket"], "MATCH (n) DETACH DELETE n", gi.READ_NODES + " "):
+                with self.assertRaisesRegex(aura.AuraHttpError, "AURA_STATEMENT_REFUSED"):
+                    s.run(bad, rows=[])
+        self.assertEqual(len(sent), 1)
+        loader = aura.HttpDriver(self.URI, "u", "p", read_only=False, opener=opener)
+        loader.session().run(gi.NODE_WRITE["Ticket"], ns="x", rows=[])
+        self.assertEqual(len(sent), 2)
+
+    def test_failures_are_fixed_codes_and_the_server_text_is_never_repeated(self):
+        def refused(request, timeout=None):
+            raise urllib.error.HTTPError("u", 401, "secret words", {}, None)
+
+        def down(request, timeout=None):
+            raise OSError("host secret")
+
+        def odd(request, timeout=None):
+            return FakeReply({"data": []})
+
+        for opener, code in ((refused, "AURA_REJECTED"), (down, "AURA_UNREACHABLE"), (odd, "AURA_BAD_REPLY")):
+            driver = aura.HttpDriver(self.URI, "u", "p", opener=opener)
+            with self.assertRaises(aura.AuraHttpError) as caught:
+                driver.session().run(gi.READ_NODES, ns="x")
+            self.assertEqual(str(caught.exception), code)
+
+    def test_the_gateway_wires_a_read_only_aura_client_from_the_three_names(self):
+        env = {"NEO4J_AURA_FREE_URI": self.URI, "NEO4J_AURA_FREE_USERNAME": "u", "NEO4J_AURA_FREE_PASSWORD": "p"}
+        state = {"client": None, "store": None}
+        gt.wire(env, state)
+        self.assertIsInstance(state["client"], gi.AuraClient)
+        with self.assertRaises(aura.AuraHttpError):
+            state["client"].write(
+                gi.NS_PROD, {}, {}
+            )  # no write path: the statement is not on the reader's list... or empty rows send nothing
+            state["client"].write(
+                gi.NS_PROD, {"a": {"kind": "Ticket", "key": "LIFE-1", "status": "Done", "suppressed": False}}, {}
+            )
+        for missing in env:
+            partial = {k: v for k, v in env.items() if k != missing}
+            state2 = {"client": None, "store": None}
+            gt.wire(partial, state2)
+            self.assertIsNone(state2["client"], missing)
+        state3 = {"client": None, "store": None}
+        gt.wire({**env, "NEO4J_AURA_FREE_URI": "neo4j+s://evil.example.com"}, state3)
+        self.assertIsNone(state3["client"])
+
+
+def run_cli(argv, **kw):
+    buffer = io.StringIO()
+    with redirect_stdout(buffer):
+        code = sync.main(argv, now=lambda: T0, **kw)
+    return code, [json.loads(line) for line in buffer.getvalue().splitlines() if line]
+
+
+def records():
+    return src.real_records(FakeJira(ISSUES), paged([pr(10, "[LIFE-1] x", "closed", True)]))
+
+
+class RealLoad(unittest.TestCase):
+    def test_a_preview_prints_counts_only_and_touches_no_store(self):
+        code, out = run_cli(["--source", "real", "--preview"], records=records)
+        self.assertEqual((code, out[0]["mode"], out[0]["nodes"], out[0]["under_caps"]), (0, "preview", 6, True))
+        self.assertNotIn("LIFE-", json.dumps(out))
+
+    def test_a_real_live_load_needs_the_flags_and_the_run_scoped_approval_and_the_flag_alone_is_nothing(self):
+        client, store = gi.MemoryClient(), gi.MemoryStore()
+        for argv, env in (
+            (["--source", "real", "--apply", "--live"], {}),
+            (["--source", "real", "--apply", "--live"], {"GI3_PROD_LOAD_APPROVED": "yes"}),
+        ):
+            code, out = run_cli(argv, client=client, store=store, records=records, environ=env)
+            self.assertEqual((code, out), (2, [{"refused": "REAL_LOAD_NOT_APPROVED"}]))
+        self.assertEqual((client.writes, store.rows), (0, {}))
+        code, out = run_cli(
+            ["--source", "real"], client=client, store=store, records=records
+        )  # in memory: no approval needed
+        self.assertEqual(code, 0)
+        for argv in (
+            ["--source", "real", "--ns", "fixture"],
+            ["--ns", "prod"],
+            ["--preview"],
+            ["--source", "real", "--preview", "--live"],
+        ):
+            self.assertEqual(run_cli(argv, client=client, store=store, records=records)[0], 2, argv)
+
+    def test_the_load_goes_to_prod_then_the_same_records_to_the_never_served_twin_and_a_second_load_changes_nothing(
+        self,
+    ):
+        client, store = gi.MemoryClient(), gi.MemoryStore()
+        env = {"GI3_PROD_LOAD_APPROVED": "1"}
+        code, out = run_cli(
+            ["--source", "real", "--apply", "--live", "--ns", "both"],
+            client=client,
+            store=store,
+            records=records,
+            environ=env,
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual([o.get("ns") for o in out[:2]], [gi.NS_PROD, gi.NS_REBUILD])
+        self.assertEqual(out[2], {"mode": "rebuild-proof", "rebuild_equals_prod": True})
+        again = run_cli(
+            ["--source", "real", "--apply", "--live", "--ns", "both"],
+            client=client,
+            store=store,
+            records=records,
+            environ=env,
+        )[1]
+        self.assertEqual([(o["written_nodes"], o["written_edges"]) for o in again[:2]], [(0, 0), (0, 0)])
+        nodes, edges = gi.serve(client, store, gi.NS_PROD, T0 + timedelta(hours=1))
+        self.assertTrue(nodes and edges)
+        with self.assertRaisesRegex(gi.Unserved, "NAMESPACE_NEVER_SERVED"):
+            gi.serve(client, store, gi.NS_REBUILD, T0 + timedelta(hours=1))
+
+    def test_a_record_that_leaves_the_source_is_suppressed_not_deleted_and_the_readback_matches_the_checkpoint(self):
+        client, store = gi.MemoryClient(), gi.MemoryStore()
+        env = {"GI3_PROD_LOAD_APPROVED": "1"}
+        run_cli(["--source", "real", "--apply", "--live"], client=client, store=store, records=records, environ=env)
+        before = len(client.nodes)
+
+        def fewer():
+            nodes, edges, excluded = records()
+            return (
+                [n for n in nodes if n.get("key") != "LIFE-2"],
+                [e for e in edges if "LIFE-2" not in e["src"] + e["dst"]],
+                excluded,
+            )
+
+        run_cli(["--source", "real", "--apply", "--live"], client=client, store=store, records=fewer, environ=env)
+        self.assertEqual(len(client.nodes), before)
+        self.assertTrue(client.nodes["Ticket:LIFE-2"]["suppressed"])
+        code, out = run_cli(["--source", "real", "--readback", "--live"], client=client, store=store, records=records)
+        self.assertEqual((code, out[0]["equals_source"], out[0]["served"], out[0]["foreign"]), (0, True, True, 0))
+
+    def test_incomplete_or_outside_input_publishes_nothing(self):
+        client, store = gi.MemoryClient(), gi.MemoryStore()
+
+        def broken():
+            return src.real_records(FakeJira([issue("MEJ-1")]), paged([]))
+
+        code, out = run_cli(
+            ["--source", "real", "--apply", "--live"],
+            client=client,
+            store=store,
+            records=broken,
+            environ={"GI3_PROD_LOAD_APPROVED": "1"},
+        )
+        self.assertEqual((code, out, client.writes, store.rows), (2, [{"refused": "SOURCE_WORKSPACE"}], 0, {}))
+
+
+if __name__ == "__main__":
+    unittest.main()
