@@ -12,7 +12,7 @@ REPO="${LIFEOS_AGENT_START_REPO:-$HOME_DIR/Developer/LIFEOS/life-os-v7}"
 CLAUDE="${LIFEOS_AGENT_START_CLAUDE:-$HOME_DIR/.local/bin/claude}"
 CODEX="${LIFEOS_AGENT_START_CODEX:-$HOME_DIR/.local/bin/codex}"
 PATH="$HOME_DIR/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"; export PATH
-perm() { stat -f '%Lp %u' "$1" 2>/dev/null || stat -c '%a %u' "$1"; }
+perm() { stat -c '%a %u' "$1" 2>/dev/null || stat -f '%Lp %u' "$1"; }
 say() { printf '%s\n' "$*"; }
 log() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S %Z')" "$*" >> "$STATE/start.log" 2>/dev/null; }
 mkdir -p "$STATE" || { say "refused no_state"; exit 2; }
