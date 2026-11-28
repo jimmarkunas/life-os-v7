@@ -366,7 +366,6 @@
   "tests.platform.test_switches": 0.01,
   "tests.platform.test_testgate": 0.01,
   "tests.platform.test_tinyfish": 0.01,
-  "tests.platform.test_todoist_consent_readonly": 0.01,
   "tests.platform.test_todoist_governed": 0.06,
   "tests.platform.test_todoist_guard": 0.08,
   "tests.platform.test_todoist_refresh": 0.01,

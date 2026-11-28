@@ -110,23 +110,15 @@ def _fresh_tokens(state):
     cache, now = state.setdefault("cache", {}), time.time()
     if cache.get("at", 0) + TOKEN_TTL_S > now:
         return cache["read"], cache["write"]
-    from lifeos.platform import alert_store, todoist_refresh  # noqa: PLC0415 - installed beside this module
+    from lifeos.platform import todoist_refresh  # noqa: PLC0415 - installed beside this module
 
-    got = {}
+    vault, got = todoist_refresh.BwsVault(bws["token"], bws["run"], bws["environ"]), {}
     for app in ("read", "write"):
         try:
-            doc = json.loads(
-                alert_store._bws(
-                    bws["token"],
-                    ["secret", "get", todoist_refresh.APPS[app]["access"], "-o", "json"],
-                    bws["run"],
-                    bws["environ"],
-                )
-            )
-            value = doc.get("value") if doc.get("id") == todoist_refresh.APPS[app]["access"] else None
-        except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
+            value = vault.get(todoist_refresh.APPS[app]["access"])
+        except todoist_refresh.RefreshError:
             value = None
-        got[app] = value if isinstance(value, str) and value and value != todoist_refresh.UNSET else None
+        got[app] = value if value and value != todoist_refresh.UNSET else None
     cache.update({"at": now, "read": got["read"], "write": got["write"]})
     return got["read"], got["write"]
 
@@ -205,10 +197,7 @@ def run(op, args, state):
         given.pop("source", None)
         return _run(op, given, state)
     guard.tick()
-    try:
-        clean, row = guard.before(client, op, given)
-    except _guard_refused() as error:
-        raise GovernedError(error.reason, **error.detail) from None
+    clean, row = guard.before(client, op, given)
     try:
         out = _run(op, clean, state)
     except GovernedError as error:
@@ -216,12 +205,6 @@ def run(op, args, state):
         raise
     guard.after(client, op, "ok", row)
     return out
-
-
-def _guard_refused():
-    from lifeos.platform import todoist_guard  # noqa: PLC0415 - installed beside this module
-
-    return todoist_guard.Refused
 
 
 def _run(op, args, state):

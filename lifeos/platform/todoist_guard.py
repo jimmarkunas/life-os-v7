@@ -8,6 +8,7 @@
 - Writes are recorded (time, client id, verb, outcome; never text) in the state directory; the first call after seven days
   sends one weekly receipt to the Agent Inbox (event-driven, no timer)."""
 
+import functools
 import hashlib
 import json
 import os
@@ -17,7 +18,8 @@ from collections import deque
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
-from lifeos.platform import ct_stamp
+from lifeos.platform import memory_monitor
+from lifeos.platform.todoist_governed import GovernedError
 
 ROUTINE = (
     "todoist_task_create",
@@ -44,45 +46,14 @@ SENDER, CT = "todoist-guard", ZoneInfo("America/Chicago")
 OUTSIDE = "outside"
 
 
-class Refused(ValueError):
-    """The message and `reason` are a fixed lower-case code; `detail` carries the approval id when one is needed."""
-
-    def __init__(self, reason, **detail):
-        super().__init__(reason)
-        self.reason, self.detail = reason, detail
-
-
 def request_id(client, op, args):
     body = {k: v for k, v in sorted(args.items()) if k != "source"}
     return hashlib.sha256(json.dumps([client, op, body], sort_keys=True).encode()).hexdigest()[:12]
 
 
-def _ct(epoch):
-    return ct_stamp.stamp(datetime.fromtimestamp(epoch, timezone.utc))
-
-
-def _report(record):
-    import sys
-
-    print(json.dumps(record, separators=(",", ":"), sort_keys=True), file=sys.stderr, flush=True)
-
-
-def _background(send, item, report):
-    def go():
-        try:
-            send(item)
-            report({"event": "todoist_alert", "key": item["key"], "outcome": "sent"})
-        except Exception as error:  # noqa: BLE001 - an alert that cannot be delivered never breaks a request
-            report(
-                {
-                    "event": "todoist_alert",
-                    "key": item["key"],
-                    "outcome": "send_failed",
-                    "reason": getattr(error, "reason", type(error).__name__),
-                }
-            )
-
-    threading.Thread(target=go, daemon=True).start()
+# the shared alert primitives of the memory monitor (one daemon-thread sender, one stderr line, one CT stamp)
+_ct, _report = memory_monitor._ct, memory_monitor._report
+_background = functools.partial(memory_monitor._background, event="todoist_alert")
 
 
 class InboxApprovals:
@@ -229,17 +200,17 @@ class Guard:
             )
 
     def before(self, client, op, args):
-        """-> (args without `source`, row to consume or None); raises Refused. Reads and unknown verbs are not guarded."""
+        """-> (args without `source`, row to consume or None); raises GovernedError. Reads and unknown verbs are not guarded."""
         if op not in WRITES:
             return args, None
         client = str(client or "unknown")
         rid = request_id(client, op, args)
         if client not in CLIENTS:
             self.denied(client, op, "verb_not_allowed")
-            raise Refused("verb_not_allowed")
+            raise GovernedError("verb_not_allowed")
         outside = args.get("source") == OUTSIDE
         if args.get("source") not in (None, OUTSIDE, "own"):
-            raise Refused("bad_source")
+            raise GovernedError("bad_source")
         clean = {k: v for k, v in args.items() if k != "source"}
         row = None
         if op in APPROVED_ONLY or outside:
@@ -253,10 +224,10 @@ class Guard:
                         self.approvals.ask(rid, client, op, _summary(op, clean, outside), now)
             except Exception as error:  # noqa: BLE001 - no approval path means no write
                 self.report({"event": "todoist_approval", "outcome": "unavailable", "reason": type(error).__name__})
-                raise Refused("approval_unavailable") from None
+                raise GovernedError("approval_unavailable") from None
             if state != "approved":
                 self.denied(client, op, "approval_required")
-                raise Refused("approval_required", approval_id=rid, state=state)
+                raise GovernedError("approval_required", approval_id=rid, state=state)
         return clean, row
 
     def after(self, client, op, outcome, row=None):
