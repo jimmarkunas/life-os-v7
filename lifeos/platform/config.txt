@@ -72,6 +72,9 @@ CKPT_DB_HOST secret:graph The graph checkpoint database host; read only by the O
 CKPT_DB_NAME secret:graph The graph checkpoint database name; same readers as the host
 CKPT_DB_USER secret:graph The graph checkpoint database login; same readers as the host
 CKPT_DB_PASSWORD secret:graph The graph checkpoint database password; placed encrypted with place-credentials, never in the repo
+NEO4J_AURA_FREE_URI secret:graph The Aura instance address of the graph index; read by the Oracle LIFE OS MCP (read-only client) and the graph loader; unset means the graph is not served
+NEO4J_AURA_FREE_USERNAME secret:graph The Aura login name; same readers as the address
+NEO4J_AURA_FREE_PASSWORD secret:graph The Aura password; placed encrypted with place-credentials, never in the repo
 HONCHO_URL input The Honcho API the memory operations call (default loopback 8000; LIFE-868)
 INBOX_VIEW_CONFIRM flag:workflow Confirmation word (QA) the manual Action Inbox view QA proof needs; without it the stage is a dry run that touches no network
 INBOX_VIEW_MODE workflow_only:workflow Which manual run the inbox-view stage does (proof or recount); set by diag.yml from its stage input

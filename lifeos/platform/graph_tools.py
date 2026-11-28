@@ -12,10 +12,10 @@ from pathlib import Path
 import re
 import sys
 
-from lifeos.platform import ct_stamp, graph_index
+from lifeos.platform import ct_stamp, graph_aura, graph_index, memory_router
 
 SWITCH = Path(__file__).with_name("graph_switch.json")
-NS = graph_index.NS_FIXTURE  # the only namespace there is until real sources are loaded
+NS = graph_index.NS_PROD  # the one served namespace; the rebuild twin is never served
 TENANT = {"Personal": "personal"}
 TICKET, REQUIREMENT = re.compile(r"^LIFE-[0-9]{1,6}$"), re.compile(r"^REQ-[0-9]{1,6}$")
 _WORKSPACE = {"workspace": ("str", False)}
@@ -145,6 +145,33 @@ def run(op, args, state):
     if args.get("workspace", "Personal") not in TENANT:
         raise GraphError("invalid_argument")
     start = _start(op, args)
+    why = {}
+
+    def graph(_question):
+        try:
+            return _served(op, start, state)
+        except GraphError as error:
+            why["reason"] = error.reason
+            return None
+
+    def authorize(store, phase):
+        """The gate already authorized the graph operation; a canonical fallback is allowed only when its own
+        authorization callback (wired by whoever supplies a canonical provider) says so, fresh each time."""
+        return store == memory_router.GRAPH or bool(
+            (state.get("canonical_authorized") or (lambda _phase: False))(phase)
+        )
+
+    providers = {"graph": graph, "honcho": lambda _q: None, "canonical": state.get("canonical") or (lambda _q: None)}
+    out = memory_router.answer("", providers, authorize, chosen=memory_router.GRAPH)
+    if out["ok"]:
+        return out["result"] if "fallback" not in out else {**out["result"], "fallback": True, "reason": out["reason"]}
+    if why.get("reason") in ("invalid_argument", "not_found"):
+        raise GraphError(why["reason"])
+    raise GraphError(why.get("reason", "source_unavailable"))
+
+
+def _served(op, start, state):
+    """The graph answer from the served records, or GraphError(reason)."""
     client, store = state.get("client"), state.get("store")
     if client is None or store is None:
         raise GraphError("source_unavailable")
@@ -171,9 +198,9 @@ def run(op, args, state):
 
 
 def wire(environ, state):
-    """Fill the state from the environment: the checkpoint store when all four CKPT_DB names are present. There is no
-    Aura client here (no credential for it is placed), so with the switch on the graph still answers `source_unavailable`
-    and callers fall back to the canonical source."""
+    """Fill the state from the environment: the checkpoint store when all four CKPT_DB names are present, and a read-only Aura
+    client (a standard-library HTTPS reader that can send only the fixed read statements) when the three Aura names are.
+    Either one missing leaves the graph unavailable."""
     config = {
         "host": (environ.get("CKPT_DB_HOST") or "").strip(),
         "name": (environ.get("CKPT_DB_NAME") or "").strip(),
@@ -182,6 +209,16 @@ def wire(environ, state):
     }
     if all(config.values()):
         state["store"] = graph_index.CheckpointStore(_connect(config))
+    aura = [
+        (environ.get("NEO4J_AURA_FREE_URI") or "").strip(),
+        (environ.get("NEO4J_AURA_FREE_USERNAME") or "").strip(),
+        (environ.get("NEO4J_AURA_FREE_PASSWORD") or "").strip(),
+    ]
+    if all(aura):
+        try:
+            state["client"] = graph_index.AuraClient(graph_aura.HttpDriver(*aura, read_only=True))
+        except graph_aura.AuraHttpError:
+            state["client"] = None
 
 
 def _connect(config):

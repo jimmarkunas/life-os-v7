@@ -1,14 +1,18 @@
-"""GI-1: fill the derived Aura relationship index from the synthetic fixture. Dry run by default.
+"""Fill the derived Aura relationship index. Dry run by default; the synthetic fixture unless `--source real` is given.
 
-  python tools/graph_index_sync.py                     plan only, against an empty in-memory graph (nothing is sent anywhere)
-  python tools/graph_index_sync.py --apply             apply to the in-memory graph and checkpoint (--times N repeats it)
-  python tools/graph_index_sync.py --apply --live      the ONE additive write to Aura namespace gi1-fixture-v1 and its checkpoint row
-  python tools/graph_index_sync.py --readback --live   read-only: the live namespace equals the fixture, and the pilot data is unchanged
-  python tools/graph_index_sync.py --rebuild           wipe and rebuild the in-memory graph only (refused with --live: no live delete)
+  python tools/graph_index_sync.py                       plan only, against an empty in-memory graph (nothing is sent anywhere)
+  python tools/graph_index_sync.py --apply               apply to the in-memory graph and checkpoint (--times N repeats it)
+  python tools/graph_index_sync.py --apply --live        the one additive write of the fixture to Aura namespace gi1-fixture-v1
+  python tools/graph_index_sync.py --readback --live     read-only: the live namespace equals its source or checkpoint, pilot data unchanged
+  python tools/graph_index_sync.py --rebuild             wipe and rebuild the in-memory graph only (refused with --live: no live delete)
+  python tools/graph_index_sync.py --source real --preview               read Jira and GitHub and print COUNTS only; no Aura, no checkpoint
+  python tools/graph_index_sync.py --source real --apply --live --ns both   the real additive load into gi3-prod-v1, then the same records
+                                                         into gi3-rebuild-v1 (never served); needs GI3_PROD_LOAD_APPROVED=1 in this run's environment
 
-A remote write needs both --apply and --live. Live runs happen on Oracle, as the host user that reads the Bitwarden project, from an
-environment that has `neo4j` and `pymysql`. Output is counts, booleans and 16-character checksums; never a credential, host or result row.
-Exit codes: 0 done, 2 refused before any write, 1 failed."""
+A remote write needs both --apply and --live, and a real load also needs that environment value (the value alone authorizes nothing: Jim's
+approval is on the ticket). Live runs happen on Oracle, as the host user that reads the Bitwarden project, with `pymysql` importable
+(the gateway release carries one under vendor/); Aura is reached over HTTPS with the standard library. Output is counts, booleans and
+16-character checksums; never a credential, host, id or text. Exit codes: 0 done, 2 refused before any write, 1 failed."""
 
 import argparse
 from datetime import datetime, timezone
@@ -17,11 +21,13 @@ import os
 import pathlib
 import subprocess
 import sys
+import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from lifeos.platform import graph_index as gi  # noqa: E402
+from lifeos.platform import graph_aura, graph_index as gi, graph_sources  # noqa: E402
+from lifeos.platform.jira import Jira  # noqa: E402
 
 NAMES = {
     "uri": "lifeos/edge/NEO4J_AURA_FREE_URI",
@@ -32,9 +38,10 @@ NAMES = {
     "user_db": "lifeos/edge/CKPT_DB_USER",
     "password": "lifeos/edge/CKPT_DB_PASSWORD",
 }
+JIRA_NAMES = {"jira_token": "LIFEOS-OpenClaw-Jira", "jira_email": "openclaw/jira/email"}
 
 
-def load_secrets(env_file="~/.config/bws/openclaw.env"):
+def load_secrets(names, env_file="~/.config/bws/openclaw.env"):
     """Oracle only: the machine-account token is read from its file into this process, `bws` lists the project, and only the named values are kept."""
     token = ""
     for line in open(os.path.expanduser(env_file)):
@@ -51,28 +58,43 @@ def load_secrets(env_file="~/.config/bws/openclaw.env"):
     if done.returncode:
         raise SystemExit("bws_list_failed")
     by = {r["key"]: r.get("value") for r in json.loads(done.stdout)}
-    if not all(by.get(n) for n in NAMES.values()):
+    if not all(by.get(n) for n in names.values()):
         raise SystemExit("secret_missing")
-    return {k: by[v] for k, v in NAMES.items()}
+    return {k: by[v] for k, v in names.items()}
 
 
 def live_parts():
-    import neo4j
-
-    secrets = load_secrets()
-    driver = neo4j.GraphDatabase.driver(
-        secrets["uri"], auth=(secrets["user"], secrets["pw"]), warn_notification_severity="OFF", connection_timeout=8
-    )
-    driver.verify_connectivity()
+    secrets = load_secrets(NAMES)
+    driver = graph_aura.HttpDriver(secrets["uri"], secrets["user"], secrets["pw"], read_only=False)
     config = {
         "host": secrets["host"],
         "name": secrets["name"],
         "user": secrets["user_db"],
         "password": secrets["password"],
     }
+    vendor = ROOT / "vendor"  # the gateway release carries the driver there; a repo checkout has it installed instead
+    if vendor.is_dir() and str(vendor) not in sys.path:
+        sys.path.append(str(vendor))
     store = gi.CheckpointStore(gi.connect_checkpoint(config))
     store.ensure_table()
     return gi.AuraClient(driver), store
+
+
+def real_records_live(environ):
+    """Read Jira and the repository's pull requests; ids only leave graph_sources."""
+    secrets = load_secrets(JIRA_NAMES)
+    base = (environ.get("JIRA_BASE_URL") or "").strip()
+    jira = Jira(base, secrets["jira_email"], secrets["jira_token"])
+
+    def pages(n):
+        url = f"https://api.github.com/repos/{graph_sources.REPO}/pulls?state=all&per_page={graph_sources.GITHUB_PAGE}&page={n}"
+        request = urllib.request.Request(
+            url, headers={"Accept": "application/vnd.github+json", "User-Agent": "life-os-graph-index"}
+        )
+        with urllib.request.urlopen(request, timeout=30) as reply:
+            return json.loads(reply.read())
+
+    return graph_sources.real_records(jira, pages)
 
 
 def emit(**kv):
@@ -83,76 +105,122 @@ def utc_now():
     return datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
 
 
-def main(argv=None, client=None, store=None, now=utc_now):
+NAMESPACES = {
+    "fixture": (gi.NS_FIXTURE,),
+    "prod": (gi.NS_PROD,),
+    "rebuild": (gi.NS_REBUILD,),
+    "both": (gi.NS_PROD, gi.NS_REBUILD),
+}
+
+
+def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=None):
+    environ = os.environ if environ is None else environ
     ap = argparse.ArgumentParser(prog="graph_index_sync")
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--live", action="store_true")
     ap.add_argument("--readback", action="store_true")
     ap.add_argument("--rebuild", action="store_true")
+    ap.add_argument("--preview", action="store_true")
+    ap.add_argument("--source", choices=("fixture", "real"), default="fixture")
+    ap.add_argument("--ns", choices=tuple(NAMESPACES), default=None)
     ap.add_argument("--times", type=int, default=1)
     args = ap.parse_args(argv)
+    real = args.source == "real"
+    args.ns = args.ns or ("prod" if real else "fixture")
     out = emit
+    refused = None
     if args.live and not (args.apply or args.readback):
-        out(refused="LIVE_NEEDS_APPLY_OR_READBACK")
+        refused = "LIVE_NEEDS_APPLY_OR_READBACK"
+    elif args.live and args.rebuild:
+        refused = "NO_LIVE_DELETE"
+    elif args.readback and not args.live:
+        refused = "READBACK_IS_LIVE"
+    elif args.preview and (not real or args.apply or args.readback or args.live):
+        refused = "PREVIEW_IS_REAL_AND_READ_ONLY"
+    elif (args.ns == "fixture") == real:
+        refused = "SOURCE_AND_NAMESPACE_DISAGREE"
+    elif real and args.apply and args.live and environ.get("GI3_PROD_LOAD_APPROVED") != "1":
+        refused = "REAL_LOAD_NOT_APPROVED"
+    if refused:
+        out(refused=refused)
         return 2
-    if args.live and args.rebuild:
-        out(refused="NO_LIVE_DELETE")
-        return 2
-    if args.readback and not args.live:
-        out(refused="READBACK_IS_LIVE")
-        return 2
-    nodes, edges = gi.fixture()
-    ns = gi.NS_FIXTURE
     try:
+        if real:
+            nodes, edges, excluded = records() if records else real_records_live(environ)
+        else:
+            (nodes, edges), excluded = gi.fixture(), {}
+        if args.preview:
+            gi.validate_all(nodes, edges)
+            out(mode="preview", **graph_sources.preview(nodes, edges, excluded))
+            return 0
         if args.live:
             client, store = (client, store) if client else live_parts()
         else:
             client, store = client or gi.MemoryClient(), store or gi.MemoryStore()
+        spaces = NAMESPACES[args.ns]
         if args.readback:
-            return readback(client, store, ns, nodes, edges, now(), out)
+            return readback(client, store, spaces[0], nodes, edges, now(), out, real)
         if args.rebuild:
-            client.wipe(ns)
+            for ns in spaces:
+                client.wipe(ns)
             args.apply = True
         if not args.apply:
             desired_nodes, desired_edges = gi.validate_all(nodes, edges)
-            existing_nodes, existing_edges, _ = client.read_namespace(ns)
-            node_rows, edge_rows = gi.plan(existing_nodes, existing_edges, desired_nodes, desired_edges)
-            out(mode="dry-run", ns=ns, would_write_nodes=len(node_rows), would_write_edges=len(edge_rows))
+            for ns in spaces:
+                existing_nodes, existing_edges, _ = client.read_namespace(ns)
+                node_rows, edge_rows = gi.plan(existing_nodes, existing_edges, desired_nodes, desired_edges)
+                out(mode="dry-run", ns=ns, would_write_nodes=len(node_rows), would_write_edges=len(edge_rows))
             return 0
+        done = []
         for _ in range(max(1, args.times)):
+            for ns in spaces:
+                result = gi.apply(client, store, ns, nodes, edges, now(), live=args.live)
+                done.append(result)
+                out(mode="live" if args.live else "memory", **result)
+        if len(spaces) == 2:
             out(
-                mode="live" if args.live else "memory",
-                **gi.apply(client, store, ns, nodes, edges, now(), live=args.live),
+                mode="rebuild-proof",
+                rebuild_equals_prod=done[0]["checksum16"] == done[1]["checksum16"]
+                and done[0]["nodes"] == done[1]["nodes"],
             )
         return 0
     except gi.Refused as error:
         out(refused=str(error))
         return 2
-    except gi.Failed as error:
+    except graph_sources.SourceError as error:
+        out(refused=str(error))
+        return 2
+    except (gi.Failed, graph_aura.AuraHttpError) as error:
         out(failed=str(error))
         return 1
 
 
-def readback(client, store, ns, nodes, edges, now, out):
-    """No write: the namespace equals the fixture, the checkpoint serves it, and the pilot data matches its baseline."""
-    desired_nodes, desired_edges = gi.validate_all(nodes, edges)
+def readback(client, store, ns, nodes, edges, now, out, real=False):
+    """No write: the namespace equals its source (the fixture) or its checkpoint (real data moves), the checkpoint serves it,
+    and the pilot data matches its baseline."""
     live_nodes, live_edges, foreign = client.read_namespace(ns)
-    equal = (live_nodes, live_edges) == (desired_nodes, desired_edges) and not foreign
+    row = store.latest(ns)
+    if real:
+        equal = bool(row) and not foreign and row["checksum"] == gi.checksum(live_nodes, live_edges)
+    else:
+        desired_nodes, desired_edges = gi.validate_all(nodes, edges)
+        equal = (live_nodes, live_edges) == (desired_nodes, desired_edges) and not foreign
     try:
         served_nodes, served_edges = gi.serve(client, store, ns, now)
-        served = len(served_nodes) == len(desired_nodes) and len(served_edges) == len(desired_edges)
+        served = len(served_nodes) == counts_of(live_nodes, live_edges)["active_nodes"] and len(served_edges) <= len(
+            live_edges
+        )
     except gi.Unserved as error:
         served = str(error)
     pilot = client.pilot_state() if hasattr(client, "pilot_state") else None
     pilot_unchanged = pilot == gi.PILOT_BASELINE if pilot is not None else None
-    row = store.latest(ns)
     out(
         mode="readback",
         ns=ns,
-        equals_fixture=equal,
+        equals_source=equal,
         foreign=foreign,
-        nodes=len(live_nodes),
-        edges=len(live_edges),
+        under_caps=len(live_nodes) < gi.NODE_CAP and len(live_edges) < gi.REL_CAP,
+        **counts_of(live_nodes, live_edges),
         checksum16=gi.checksum(live_nodes, live_edges)[:16],
         served=served,
         checkpoint_generation=row["generation"] if row else None,
@@ -161,6 +229,10 @@ def readback(client, store, ns, nodes, edges, now, out):
         pilot=pilot,
     )
     return 0 if equal and served is True and pilot_unchanged is not False else 1
+
+
+def counts_of(nodes, edges):
+    return gi.counts(nodes, edges)
 
 
 if __name__ == "__main__":

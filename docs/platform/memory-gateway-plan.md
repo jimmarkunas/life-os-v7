@@ -169,9 +169,11 @@ The gateway carries five read-only relationship questions over the derived graph
 | Grants | none: `mcp_access.json` and the catalog are unchanged, the operations have no tool purpose, so the gate refuses every caller |
 | Input | a plain `LIFE-n` or `REQ-n` key, Personal workspace only; anything else is `invalid_argument` before the graph is read |
 | Freshness | answers only from the newest published checkpoint at most 24 hours old and equal to what is stored; building, missing, stale, mismatched or unreadable gives `source_unavailable` or `stale_source` |
-| Aura | the service has no Aura credential and no Aura driver: until a later ticket wires one, a switched-on graph still answers `source_unavailable` and callers use the canonical source |
+| Aura | a read-only standard-library HTTPS client (`graph_aura.py`) built from the three placed `NEO4J_AURA_FREE_*` names; it can send only the fixed read statements. Without those names, or with the switch off, the graph answers `source_unavailable` or `operation_disabled` |
 | Checkpoint | read from the separate checkpoint database with the pinned PyMySQL, shipped in the release under `vendor/pymysql/` (`deploy/buzz-mcp/vendor/README.md`); credentials `ckpt_db_host`, `_name`, `_user`, `_password` placed with `bin/place-credentials` |
 
 `lifeos/platform/memory_router.py` chooses one store per question: dependency wording to the graph, "what do I usually do or decide" to Honcho, a plain fact or anything unclear to the canonical source. A graph answer that cannot be served falls back to the canonical source only after both the graph operation and the canonical source are authorized again, and says `fallback: true`; a canonical answer that is missing, incomplete or unauthorized is `DEGRADED` or a denial. The router is a library with injected providers; no gateway tool calls it yet.
 
 Rollback: release the previous release id and restart; nothing else changed (no data, grant or switch).
+
+The graph operations call `memory_router.answer` with the store fixed to the graph: a graph that cannot be served falls back to a canonical provider only when one is wired and its own fresh authorization says yes. None is wired today (no Jira read operation exists), so an unserved graph is a fixed refusal.

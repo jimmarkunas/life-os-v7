@@ -287,5 +287,13 @@
   "CHECKPOINT_MISSING": ["platform", "state", false, "A reader found no graph index checkpoint for the namespace, so the graph is not served.", "Fall back to the canonical source."],
   "CHECKPOINT_BUILDING": ["platform", "state", false, "The newest graph index checkpoint is still building, so the graph is not served.", "Fall back to the canonical source until it publishes."],
   "CHECKPOINT_STALE": ["platform", "state", false, "The newest published graph index checkpoint is older than 24 hours, so the graph is not served.", "Fall back to the canonical source; run the loader."],
-  "CHECKPOINT_MISMATCH": ["platform", "state", false, "The stored graph index differs from its published checkpoint, so the graph is not served.", "Fall back to the canonical source; run the loader."]
+  "CHECKPOINT_MISMATCH": ["platform", "state", false, "The stored graph index differs from its published checkpoint, so the graph is not served.", "Fall back to the canonical source; run the loader."],
+  "NAMESPACE_NEVER_SERVED": ["platform", "state", false, "A reader asked for the graph index namespace that is only built to prove a rebuild; it is never served.", "Ask for the served namespace."],
+  "SOURCE_WORKSPACE": ["platform", "blocked", false, "A record read for the graph index is outside the one allowed Jira project, so nothing was loaded.", "Fix the query or the project; no partial load."],
+  "SOURCE_SHAPE": ["platform", "blocked", false, "A record read for the graph index has an unusable shape, so nothing was loaded.", "Look at the source read; no partial load."],
+  "SOURCE_INCOMPLETE": ["platform", "blocked", false, "A source read for the graph index returned nothing or ran past its page bound, so nothing was loaded.", "Run again; raise the bound only by an owner decision."],
+  "AURA_STATEMENT_REFUSED": ["platform", "blocked", false, "The Aura client was asked to send a statement that is not on its list, so nothing was sent.", "Fix the caller; the list changes only by a reviewed change."],
+  "AURA_UNREACHABLE": ["platform", "retry", true, "The Aura instance did not answer.", "Run again; if the instance is paused, Jim resumes it in the console."],
+  "AURA_REJECTED": ["platform", "blocked", false, "Aura refused the request or the address is not an Aura instance.", "Check the credential names; ask Jim."],
+  "AURA_BAD_REPLY": ["platform", "retry", true, "Aura answered in a shape the client does not accept.", "Run again."]
 }

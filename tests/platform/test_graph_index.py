@@ -262,7 +262,7 @@ class Refusals(unittest.TestCase):
         self.assertEqual((code, again[0]["written_nodes"], again[0]["written_edges"]), (0, 0, 0))
         code, back = run_cli(["--readback", "--live"], client, store)
         self.assertEqual(code, 0)
-        self.assertTrue(back[0]["equals_fixture"])
+        self.assertTrue(back[0]["equals_source"])
         self.assertEqual(back[0]["served"], True)
         writes = client.writes
         run_cli(["--readback", "--live"], client, store)
