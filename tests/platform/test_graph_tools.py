@@ -32,7 +32,7 @@ def loaded(now=T0, client_class=Counting):
     client_class.reads = 0
     client, store = client_class(), gi.MemoryStore()
     nodes, edges = gi.fixture()
-    gi.apply(client, store, gi.NS_FIXTURE, nodes, edges, now)
+    gi.apply(client, store, gt.NS, nodes, edges, now)
     client_class.reads = 0
     return client, store
 
@@ -92,7 +92,7 @@ class Cases(unittest.TestCase):
         nodes, edges = gi.fixture()
         nodes = [n for n in nodes if n.get("key") != "LIFE-9004"]
         edges = [e for e in edges if "LIFE-9004" not in e["src"] + e["dst"]]
-        gi.apply(self.client, self.store, gi.NS_FIXTURE, nodes, edges, T0 + timedelta(minutes=30))
+        gi.apply(self.client, self.store, gt.NS, nodes, edges, T0 + timedelta(minutes=30))
         self.assertEqual(ask("graph_dependency_chain", {"ticket": "LIFE-9002"}, self.client, self.store)["chain"], [])
 
 
@@ -220,7 +220,7 @@ class Unserved(unittest.TestCase):
         client, store = loaded()
         self.refused(client, store, "stale_source", when=T0 + timedelta(hours=25))
         client, store = loaded()
-        store.begin(gi.NS_FIXTURE, T0 + timedelta(hours=2))  # a newer run is still building
+        store.begin(gt.NS, T0 + timedelta(hours=2))  # a newer run is still building
         self.refused(client, store, "source_unavailable", when=T0 + timedelta(hours=2, minutes=1))
         client, store = loaded()
         client.nodes["Ticket:LIFE-9004"] = {

@@ -10,7 +10,12 @@ import json
 import re
 
 NS_FIXTURE = "gi1-fixture-v1"
-ALLOWED_NS = (NS_FIXTURE,)
+NS_PROD, NS_REBUILD = (
+    "gi3-prod-v1",
+    "gi3-rebuild-v1",
+)  # the served real index, and its twin that is built to prove a rebuild and never served
+ALLOWED_NS = (NS_FIXTURE, NS_PROD, NS_REBUILD)
+NEVER_SERVED = (NS_REBUILD,)
 NODE_CAP, REL_CAP = 20000, 40000
 FRESH_HOURS = 24
 BUILDING_GRACE_MINUTES = 15
@@ -30,8 +35,8 @@ NODE_PROPS = {
 }
 REQUIRED = {"Requirement": ("id", "status"), "Ticket": ("key", "status"), "PullRequest": ("repo", "number", "state")}
 STATUS = {
-    "Requirement": ("draft", "approved", "delivered", "retired"),
-    "Ticket": ("To Do", "Agent Go", "In Progress", "Human UAT", "Blocked", "Done", "Cancelled"),
+    "Requirement": ("draft", "approved", "delivered", "retired", "unknown"),
+    "Ticket": ("To Do", "Agent Go", "In Progress", "Human UAT", "Blocked", "Done", "Cancelled", "Other"),
     "PullRequest": ("open", "merged", "closed"),
 }
 STATUS_KEY = {"Requirement": "status", "Ticket": "status", "PullRequest": "state"}
@@ -488,7 +493,7 @@ def preflight(client, ns, desired_nodes, desired_edges, live):
     nodes, edges, foreign = client.read_namespace(ns)
     if foreign:
         raise Refused("NAMESPACE_OCCUPIED")
-    if live and (nodes or edges) and (nodes != desired_nodes or edges != desired_edges):
+    if live and ns == NS_FIXTURE and (nodes or edges) and (nodes != desired_nodes or edges != desired_edges):
         raise Refused("NAMESPACE_OCCUPIED")
     if len(set(nodes) | set(desired_nodes)) > NODE_CAP or len(set(edges) | set(desired_edges)) > REL_CAP:
         raise Refused("CAP_EXCEEDED")
@@ -528,6 +533,8 @@ def apply(client, store, ns, nodes, edges, now, live=False):
 def serve(client, store, ns, now, fresh_hours=FRESH_HOURS):
     """What a reader may serve: the active records of `ns`, only while the newest checkpoint is published, fresh and equal to
     what is stored. Anything else raises Unserved with the reason (the graph is then not served)."""
+    if ns in NEVER_SERVED:
+        raise Unserved("NAMESPACE_NEVER_SERVED")
     row = store.latest(ns)
     if row is None:
         raise Unserved("CHECKPOINT_MISSING")
