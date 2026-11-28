@@ -41,3 +41,10 @@ Only the active records of the namespace, and only while the newest row is `publ
 ## Not here
 
 Real Jira, Notion or GitHub reads, remote deletion, client grants, schedules, and the gateway retrieval tools (GI-2, GI-3).
+
+## The real load (GI-3)
+
+* **Namespaces:** `gi3-prod-v1` is the one served index; `gi3-rebuild-v1` is loaded with the same records in the same run to prove a rebuild and is never served (a reader asking for it gets `NAMESPACE_NEVER_SERVED`). The synthetic `gi1-fixture-v1` stays for tests.
+* **Sources, ids only** (`lifeos/platform/graph_sources.py`): Jira tickets of the one project (key, status, `Blocks` links, parent) and the repository's pull requests (number, state, the ticket key in the title). A `REQ-n` number found in a ticket's summary or description makes a requirement node (status `unknown`, because the requirement pages are not read) and an `IMPLEMENTS` edge; the text itself is dropped. A status outside the list becomes `Other`. A link or parent outside the project is left out and only counted.
+* **Gates:** a record outside the project, with an unusable shape, or a read that returns nothing or runs past its page bound stops the whole load with `SOURCE_WORKSPACE`, `SOURCE_SHAPE` or `SOURCE_INCOMPLETE`; nothing is published. `--preview` prints counts only. A real write needs `--apply`, `--live` and, in that run's environment, `GI3_PROD_LOAD_APPROVED=1`; the value alone authorizes nothing, the approval is on the ticket.
+* **Transport:** Aura is reached over HTTPS with the standard library (`lifeos/platform/graph_aura.py`), which sends only statements on its list; the gateway's client is built read-only and cannot send a write.
