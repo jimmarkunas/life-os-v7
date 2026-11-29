@@ -2,7 +2,7 @@
 
     python tools/agent_trailer_check.py        reads the pull request event from GITHUB_EVENT_PATH; GITHUB_TOKEN is optional
 
-Every commit message and the pull request description must carry one line `Agent: MC01`, `Agent: OC`, `Agent: Codex` or
+Every commit message and the pull request description must carry one line `Agent: MC01`, `Agent: MC02`, `Agent: OC`, `Agent: Codex` or
 `Agent: Jim`. Only counts and short commit ids are printed. A pull request event is the only one checked; the merge queue
 and pushes to main pass. If GitHub's commit list cannot be read the check warns and passes, so an outage cannot hold up
 every merge."""
@@ -22,8 +22,8 @@ TIME = re.compile(
     r"^Time: total \d+(\.\d+)? min, local tests \d+(\.\d+)? min, CI waits \d+(\.\d+)? min, rework \d+(\.\d+)? min",
     re.MULTILINE,
 )
-TRAILER = re.compile(r"^Agent: (MC01|OC|Codex|Jim)[ \t]*$", re.MULTILINE)
-NAMES = "MC01, OC, Codex or Jim"
+TRAILER = re.compile(r"^Agent: (MC01|MC02|OC|Codex|Jim)[ \t]*$", re.MULTILINE)
+NAMES = "MC01, MC02, OC, Codex or Jim"
 
 
 def missing(body, commits):
