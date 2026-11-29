@@ -27,7 +27,9 @@ How it is held: folder mode 700 and file mode 600, both owned by Jim; the script
 
 ## Jira in a started session
 
-A session that signs in with the token has no account connectors, so it gets the Atlassian tools another way (Jim, "999 J1, OC use the one on Oracle"): `start-agent` passes `--mcp-config ~/.lifeos/agent-start/secret/atlassian-mcp.json`, which defines an `atlassian` MCP server (tools `mcp__atlassian__*`, the name AGENTS.md expects) with an API-token header. The token is the existing OpenClaw Jira credential, copied from Oracle straight into that file (mode 600, folder 700, owner Jim) without being shown anywhere. The script refuses (`no_jira`, exit 5) if the file is missing, a link, or its mode or owner is wrong. To rotate or revoke: replace or delete that file, and revoke the Atlassian token if needed.
+A session that signs in with the token has no account connectors, and Atlassian's own MCP server offers no Jira tools with an API token (checked Nov 29 2026: four graph tools only). So `start-agent` passes `--mcp-config ~/.lifeos/agent-start/secret/atlassian-mcp.json`, which runs a small local server (`lifeos/edge/agent_start/mac/atlassian_lite_mcp.py`, installed at `~/.lifeos/bin/atlassian_lite_mcp.py`) named `atlassian`, so its tools are `mcp__atlassian__*` as AGENTS.md expects (Jim, "999 J1, OC use the one on Oracle").
+
+It offers six operations only: read a ticket, search, list comments, add or edit a comment, list transitions, move a ticket. Every call is limited to project LIFE (a key must be LIFE-n; a search is wrapped in `project = LIFE AND (...)`); no create, no delete, no field edits, no other project, no other Jira API. The credential is the existing OpenClaw Jira credential, copied from Oracle straight into `~/.lifeos/agent-start/secret/jira.json` (mode 600, folder 700, owner Jim) without being shown anywhere; the server refuses to run if that file is not private. `start-agent` refuses (`no_jira`, exit 5) if the MCP config is missing or loose. To rotate or revoke: replace or delete `jira.json`, and revoke the Atlassian token if needed.
 
 ## Kill switches, in order of reach
 
