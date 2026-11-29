@@ -9,11 +9,11 @@ from lifeos.oraclecloud import system_table as st
 PAGE = "page"
 
 
-def seg(text, color=None, bold=False):
+def seg(text, color=None, bold=False, link=None):
     return {
         "type": "text",
         "plain_text": text,
-        "text": {"content": text, "link": None},
+        "text": {"content": text, "link": link},
         "annotations": {"bold": bold, "color": color or "default"},
     }
 
@@ -135,6 +135,7 @@ class SystemPage:
                         i["text"]["content"],
                         (i.get("annotations") or {}).get("color"),
                         bool((i.get("annotations") or {}).get("bold")),
+                        i["text"].get("link"),
                     )
                     for i in cell
                 ]

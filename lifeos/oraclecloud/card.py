@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from urllib.parse import quote
 
 from lifeos.oraclecloud import backup_watch, boot_backup_watch, worker_watch
+from lifeos.oraclecloud.linked import Linked
 from lifeos.platform import honcho_status, report_region, router
 from lifeos.platform.fixed_code import fixed
 from lifeos.platform.notion_client import Client, NotionError, rich_text
@@ -192,13 +193,18 @@ def validate(raw, now):
 
 
 def items_of(segments):
-    """Segments [(text, colour)] -> Notion rich text; `bold` marks the header, any other colour is an annotation."""
+    """Segments [(text, colour)] -> Notion rich text; `bold` marks the header, any other colour is an annotation. A
+    Linked text becomes a link."""
     out = []
     for text, color in segments:
         extra = (
             {"annotations": {"bold": True}} if color == "bold" else {"annotations": {"color": color}} if color else {}
         )
-        out += [{**i, **extra} for i in rich_text(text)]
+        url = getattr(text, "url", "")
+        for item in rich_text(str(text)):
+            if url:
+                item["text"]["link"] = {"url": url}
+            out.append({**item, **extra})
     return out
 
 
@@ -220,7 +226,11 @@ def _cell(rich):
         ann = item.get("annotations") or {}
         color = "bold" if ann.get("bold") else None if ann.get("color") in (None, "default") else ann["color"]
         piece = item.get("plain_text") or (item.get("text") or {}).get("content") or ""
-        out = out[:-1] + [(out[-1][0] + piece, color)] if out and out[-1][1] == color else out + [(piece, color)]
+        url = ((item.get("text") or {}).get("link") or {}).get("url") or item.get("href") or ""
+        if url:
+            piece = Linked(piece, url)
+        merge = out and out[-1][1] == color and not url and not getattr(out[-1][0], "url", "")
+        out = out[:-1] + [(out[-1][0] + piece, color)] if merge else out + [(piece, color)]
     return [p for p in out if p[0]]
 
 
