@@ -4,7 +4,7 @@
 The Buzz bridge sends ONE JSON line `{"op", "client", "args"}` over a Unix socket only that account can use; the gateway
 answers ONE line `{"ok": true, "data": ...}` or `{"ok": false, "reason": <fixed word>}`. Operations: agent_status,
 agent_dispatch (one prompt or child-task handoff to one named agent; state handoff_offered, message_only, queued_pull,
-not_delivered or unknown) and agent_messages (the orchestrator's own inbox, newest first, paged). `concord-mcp` runs per
+not_delivered or unknown), agent_messages (the orchestrator's own inbox, newest first, paged) and agent_release (free a cancelled agent's claim). `concord-mcp` runs per
 request over stdio JSON-RPC as agent orchestrator-<client>. The gateway never reads Jira, holds no credential and prints
 only the reply line. Agents are found by declared name (AGENT_IDS); the prompt always begins with the target name
 because two agents may share one Concord identity. Every parser fails closed to a fixed reason. Stdlib only.
@@ -19,7 +19,7 @@ import time
 CLI = "/home/concord/.npm-global/bin/concord-mcp"
 REPO = "/home/concord/life-os-v7"
 HOME = "/home/concord"
-OPS = ("agent_status", "agent_dispatch", "agent_messages")
+OPS = ("agent_status", "agent_dispatch", "agent_messages", "agent_release")
 CLIENTS = ("claude", "chatgpt")
 AGENT_IDS = {
     "oc": ("oc", "oc-oracle", "oracle-oc", "oracle-claude"),
@@ -77,6 +77,7 @@ def parse_request(raw):
         "agent_status": set(),
         "agent_dispatch": {"agent", "ticket", "text", "idempotency_key", "mode"},
         "agent_messages": {"limit", "cursor"},
+        "agent_release": {"ticket"},
     }[op]
     if set(args) - allowed:
         raise Refuse("bad_request")
@@ -87,6 +88,15 @@ def parse_request(raw):
             or len(args["idempotency_key"]) > KEY_MAX
             or len(args["text"]) > 4000
             or args.get("mode", "normal") not in ("normal", "dry_run")
+        ):
+            raise Refuse("bad_request")
+    if op == "agent_release":
+        ticket = args.get("ticket")
+        if (
+            not isinstance(ticket, str)
+            or not (5 <= len(ticket) <= 11)
+            or not ticket.startswith("LIFE-")
+            or not ticket[5:].isdigit()
         ):
             raise Refuse("bad_request")
     if op == "agent_messages":
@@ -428,6 +438,33 @@ def dispatch(mcp, client, args):
     return {"delivered": False, "reason": "delivery_unknown", "state": "unknown", "agent": name}
 
 
+def release(mcp, args):
+    """-> {"state": "released" | "no_claim" | "not_permitted", "ticket"}: free the claim a cancelled agent can no longer free itself. Concord decides who
+    may: only the owner, or an agent registered for the task's human owner; anything else is `not_permitted`, said plainly, never forced around."""
+    ticket = args["ticket"]
+    task = _inspect_task(mcp, ticket)
+    owner = _task_owner(task)
+    version = _version(task)
+    if not task or not owner or owner == mcp.agent_id or not version:
+        return {"state": "no_claim", "ticket": ticket}
+    try:
+        mcp.call(
+            "transfer_work",
+            {
+                "action": "release",
+                "task_id": ticket,
+                "expected_version": version,
+                "force": True,
+                "reason": "The agent's session was cancelled from the orchestrator; its claim is released.",
+            },
+        )
+    except Refuse as error:
+        if error.reason == "concord_refused":
+            return {"state": "not_permitted", "ticket": ticket}
+        raise
+    return {"state": "released", "ticket": ticket}
+
+
 def messages(mcp, args):
     """-> {"messages": [...], "next_cursor": str|None}: newest first, clipped, at most PAGE_MAX."""
     box = mcp.call("inspect_work", {"agent_id": mcp.agent_id})
@@ -460,6 +497,8 @@ def answer(raw, popen=subprocess.Popen, cli=CLI, repo=REPO):
             if op == "agent_status"
             else dispatch(mcp, client, args)
             if op == "agent_dispatch"
+            else release(mcp, args)
+            if op == "agent_release"
             else messages(mcp, args)
         )
         return {"ok": True, "data": data}

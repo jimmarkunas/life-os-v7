@@ -57,11 +57,21 @@ It offers six operations only: read a ticket, search, list comments, add or edit
 
 Codex signs in with its own file (`~/.codex/auth.json`). A started Codex session does not use Jim's own Codex configuration (which loads computer use, analytics and other tools); `start-agent` points it at `CODEX_HOME=~/.lifeos/agent-start/codex-home`, whose `config.toml` (template: `lifeos/edge/agent_start/mac/codex-home-config.toml`) holds only two servers, Concord and the narrow Jira server above, with their tools pre-approved because nobody can answer a prompt, and `auth.json` is a link to Jim's. The script refuses (`no_codex_home`, exit 5) if that folder is not set up. Real starts proved Nov 29 2026 for OC (LIFE-1122), MC01 (LIFE-1123), MC02 (LIFE-1120) and Codex (LIFE-1124). Codex's Jira and Concord lines go through its own tools, so its start comment and Orca update may be merged or worded differently from Claude's.
 
+## Claims after a cancel
+
+A cancelled session cannot free its own Concord claim, so `agent_cancel` asks the Concord gateway (`agent_release`, as the orchestrator) to release the claim on that session's ticket once the Mac has confirmed the agent is gone. The answer carries `claim`: `released`, `no_claim` (nothing held), `not_permitted` or `unavailable`. Concord decides who may release: only the owner, or an agent registered for the task's human owner. So the start prompt tells every started agent to claim with `owner: Jim`; a claim without a human owner (for example LIFE-1127's throwaway proof, claimed before this rule) stays `not_permitted` and needs its own session or a Concord admin. A refusal is reported, never forced, and never fails the cancel. The gateway operation lives in `lifeos/edge/concord/gateway.py` and takes effect only when that program is reinstalled on Oracle (`lifeos/edge/concord/oracle/install-gateway.sh install`); until then the answer is `claim: unavailable`.
+
 ## Kill switch and rollback
 
 1. `touch ~/.lifeos/agent-start/DISABLED` on the Mac is the ONE off-switch: the script refuses every start (`refused start_disabled`) and the gateway makes the inbox item; `list`, `status` and `cancel` keep working so a session can always be stopped. Delete the file to allow starts again. (The old gateway setting `ORCHESTRATOR_CAN_START` is gone.)
 2. Delete the key line on the Mac: the Mac refuses the key.
-3. Roll back: revert the pull request, restore the previous `start-agent` from `~/.lifeos/bin/start-agent.rollback`, `touch DISABLED`.
+3. Roll back the Mac scripts: restore `~/.lifeos/bin/start-agent.rollback` and `~/.lifeos/bin/agent_sessions.py.rollback` over `start-agent` and `agent_sessions.py` (each install keeps the previous copy), then `touch ~/.lifeos/agent-start/DISABLED`.
+4. Roll back the Buzz gateway: point `/opt/lifeos-buzz-mcp/current` at the previous release directory and restart `lifeos-buzz-mcp` (procedure in `docs/buzz-remote-mcp-deploy.md`); the previous start path is not restored, so also leave `DISABLED` in place. The old `ORCHESTRATOR_CAN_START` setting no longer exists.
+5. Roll back the repo: revert the pull requests (#1830, #1831, #1832, #1833 and the claim-release one).
+
+## Proofs on record (Nov 29 2026, LIFE-999)
+
+Real starts by `agent_dispatch` from the Claude chat on throwaway tickets, each listed, read and cancelled with a `gone` answer: the Orca proofs for mc01 and mc02 (LIFE-1127) and the attended VS Code and Claude app proofs (LIFE-999 comments 15005, 15012, 15016, 15020). Unsupported and refused with `surface_unsupported`: cloud (Claude and Codex, no cancel) and Codex outside Orca. Three bugs the live proofs found are fixed and tested: `launchctl asuser` is not usable from the forced ssh command (Orca and `open` are now reached directly), Claude overwrites the tab title that held the marker, and Orca 1.4.282 stopped reporting the pane title (liveness now comes from the process table).
 
 ## What a start looks like
 
