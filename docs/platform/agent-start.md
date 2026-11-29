@@ -1,15 +1,37 @@
-# Starting an offline agent on Jim's Mac
+# See, start and cancel coding agents on Jim's Mac
 
-When the orchestrator (the Buzz bridge) dispatches a released ticket to an agent that Concord reports offline, and `ORCHESTRATOR_CAN_START` is exactly `on`, the gateway makes ONE ssh call to Jim's Mac that starts that agent's headless session. Any other case, and any failed start, keeps the old behavior: one Agent Inbox item, "Start <agent>: go". No timer, no poller, no retry.
+Jim's rule (Nov 29 2026): no agent may run that he cannot see in a window and stop. A Claude chat or a ChatGPT chat can **see**, **start** and **cancel** the four agents (oc, mc01, mc02, codex) on Jim's Mac, and every started agent runs where Jim can see it: an Orca tab, a VS Code Claude tab or a Claude app session. Never headless, never a hidden window, never a Terminal window. If the agent is offline, a released-ticket dispatch makes ONE ssh call to the Mac; any refusal or failed start keeps the old behavior: one Agent Inbox item, "Start <agent>: go". No timer, no poller, no retry.
+
+## See, start, cancel (what Jim says in a chat)
+
+| Say | What happens |
+|---|---|
+| "Dispatch LIFE-nnn to mc02" (optionally "in Orca", "in VS Code", "in the Claude app") | `agent_dispatch` with the optional `surface` (`orca`, `vscode`, `claude-app`). Default surface: `vscode` for oc, `claude-app` for mc01 and mc02. |
+| "What agents are running?" | `agent_sessions`: one line per live session (agent, ticket, surface, dispatch key, id, started), asked of the Mac each time. |
+| "What is mc02 doing?" | `agent_session_status`: that session's line and its last 20 lines of output. |
+| "Stop mc02" | `agent_cancel`: stops it on its own surface, asks the Mac again, and says `cancelled <agent> <surface> <id> gone` only when it is truly gone; otherwise `cancel_failed` with what is still alive; `none_live` if nothing runs. |
+
+Both chat identities (Claude chat and ChatGPT chat) get all four operations; nobody else does. A start and a cancel also post one line on the ticket (a start line, `waiting_for_jim` for an attended start, or the cancel line with the id and "gone").
+
+## The surfaces
+
+| Surface | How it starts | Hands-free? | How it is found and cancelled |
+|---|---|---|---|
+| `orca` | `orca terminal create` run inside Jim's desktop session (`launchctl asuser`); the tab runs the agent CLI with the allowlist below | Yes | Orca's own tab list (tab title carries the marker `lifeos-agent=<agent>:<ticket>:<key>`); `orca terminal close --tab`, then a rescan |
+| `vscode` | `open "vscode://anthropic.claude-code/open?prompt=..."` opens a Claude Code tab with the task filled in | **Attended: Jim presses Enter once** | `claude agents --json` plus the marker in the session's own transcript; the process is stopped, then a rescan |
+| `claude-app` | `open "claude://code/new?prompt=...&folder=..."` | **Attended: Jim confirms the folder dialog once** | same as `vscode` |
+| `cloud` (Claude and Codex) | none | none | **UNSUPPORTED** (Nov 29 2026 dry run): the Claude CLI and `codex cloud` have no cancel for a cloud session; the start refuses `surface_unsupported` |
+
+Rules: an attended start stops at `waiting_for_jim <agent> <surface> <app>: <what to click>`; the orchestrator never clicks a confirmation or permission dialog for Jim. No desktop session, an app that is not running, or a surface that is unsupported means a refusal and the Agent Inbox item, never a hidden start; the script never launches an app. Codex starts only on `orca` (its VS Code link is unproven); any other surface for codex refuses `surface_unsupported`. At most one live session per agent, decided from the real system (Orca's tab list, Claude's session list); no file or database of ours records liveness. A session an attended start opened is seen only after Jim presses Enter, so two dispatches before that can open two tabs.
 
 ## The pieces
 
 | Piece | Where | What it does |
 |---|---|---|
-| Gateway code | `lifeos/platform/orchestrator.py`, `lifeos/platform/agent_start.py` | Offline branch of `agent_dispatch`; one fixed `/usr/bin/ssh` argv, host key pinned, dispatch text on stdin. |
+| Gateway code | `lifeos/platform/orchestrator.py`, `lifeos/platform/agent_start.py` | Offline branch of `agent_dispatch` plus `agent_sessions`, `agent_session_status`, `agent_cancel`; one fixed `/usr/bin/ssh` argv, host key pinned, dispatch text on stdin. |
 | Restricted key | gateway credentials `agent_start_key` (the private key) and `agent_start_hostkey` (the Mac's pinned host key), both systemd encrypted credentials; public half in the Mac's `~/.ssh/authorized_keys` | Can run only `start-agent`. |
-| Forced command | repo `lifeos/edge/agent_start/mac/start-agent`, installed at `~/.lifeos/bin/start-agent` on the Mac (outside the checkout) | Takes `<oc|mc01|mc02|codex> <LIFE-nnn> <dispatch-key>`, refuses a second live session for the same agent, starts `claude -p` (or `codex exec`) in the V7 checkout with a narrow allowlist, returns at once. |
-| Settings on the gateway host | `AGENT_START_HOST`, `AGENT_START_USER`, `AGENT_START_KNOWN_HOSTS` in `/etc/lifeos-buzz-mcp/config.env`; `ORCHESTRATOR_CAN_START=on` | Unset means not placed: inbox item only. |
+| Forced command | repo `lifeos/edge/agent_start/mac/start-agent` and its helper `agent_sessions.py`, installed in `~/.lifeos/bin/` on the Mac (outside the checkout) | Takes `start <agent> <LIFE-nnn> <dispatch-key> [surface]`, `list`, `status <agent>` or `cancel <agent>`; refuses a second live session for the same agent; opens the agent where Jim can see it with a narrow allowlist. |
+| Settings on the gateway host | `AGENT_START_HOST`, `AGENT_START_USER`, `AGENT_START_KNOWN_HOSTS` in `/etc/lifeos-buzz-mcp/config.env` | Unset means not placed: inbox item only. |
 
 ## The authorized_keys line
 
@@ -35,17 +57,16 @@ It offers six operations only: read a ticket, search, list comments, add or edit
 
 Codex signs in with its own file (`~/.codex/auth.json`). A started Codex session does not use Jim's own Codex configuration (which loads computer use, analytics and other tools); `start-agent` points it at `CODEX_HOME=~/.lifeos/agent-start/codex-home`, whose `config.toml` (template: `lifeos/edge/agent_start/mac/codex-home-config.toml`) holds only two servers, Concord and the narrow Jira server above, with their tools pre-approved because nobody can answer a prompt, and `auth.json` is a link to Jim's. The script refuses (`no_codex_home`, exit 5) if that folder is not set up. Real starts proved Nov 29 2026 for OC (LIFE-1122), MC01 (LIFE-1123), MC02 (LIFE-1120) and Codex (LIFE-1124). Codex's Jira and Concord lines go through its own tools, so its start comment and Orca update may be merged or worded differently from Claude's.
 
-## Kill switches, in order of reach
+## Kill switch and rollback
 
-1. `ORCHESTRATOR_CAN_START` not `on` on the gateway: no ssh is attempted; the inbox item is made.
-2. `touch ~/.lifeos/agent-start/DISABLED` on the Mac: the script refuses every start (`refused start_disabled`); delete the file to allow starts again.
-3. Delete the key line on the Mac: the Mac refuses the key.
-4. Roll back: revert the pull request, delete the key line.
+1. `touch ~/.lifeos/agent-start/DISABLED` on the Mac is the ONE off-switch: the script refuses every start (`refused start_disabled`) and the gateway makes the inbox item; `list`, `status` and `cancel` keep working so a session can always be stopped. Delete the file to allow starts again. (The old gateway setting `ORCHESTRATOR_CAN_START` is gone.)
+2. Delete the key line on the Mac: the Mac refuses the key.
+3. Roll back: revert the pull request, restore the previous `start-agent` from `~/.lifeos/bin/start-agent.rollback`, `touch DISABLED`.
 
 ## What a start looks like
 
-The script refuses with a fixed word: `unknown_agent`, `bad_ticket`, `bad_key`, `bad_request`, `session_live` (exit 3), `start_disabled` (exit 4), `no_token`, `token_permissions`, `no_jira` or `no_codex_home` (exit 5), `session_exited` (exit 6: the session ended within 3 seconds). Only `session_live` is a refusal the gateway reports as such; every other non-start gets the inbox item. A started session's first actions, set by its prompt, are a Jira comment `Started by <name>: ...` on the ticket and a progress update in Concord (the Orca room). The start is also appended to `~/.lifeos/agent-start/start.log` and the session writes `~/.lifeos/agent-start/<agent>-<ticket>.log`.
+The script refuses with a fixed word: `unknown_agent`, `bad_ticket`, `bad_key`, `bad_surface`, `bad_request`, `session_live` (exit 3), `start_disabled` (exit 4), `no_token`, `token_permissions`, `no_jira` or `no_codex_home` (exit 5), `session_exited` (exit 6: the tab's agent ended within 3 seconds), `orca_not_running`, `app_not_running`, `no_gui_session` or `surface_unsupported` (exit 7). `cancel_failed` is exit 9. Only `session_live` is a refusal the gateway reports as such; every other non-start gets the inbox item. A started session's first actions, set by its prompt, are a Jira comment `Started by <name>: ...` on the ticket and a progress update in Concord (the Orca room). The start is also appended to `~/.lifeos/agent-start/start.log` and the prompt it was given is kept in `~/.lifeos/agent-start/prompts/<agent>-<ticket>.txt`.
 
-The session's permissions are the narrow allowlist in the script: files in the repo, `git`, `gh`, `sh tools/*`, `python3`, Jira and Concord tools; `sudo`, `ssh`, `scp`, `curl`, `rm -rf`, `chmod` and `chown` are denied, and anything not listed is denied (no human answers a prompt).
+An Orca session's permissions are the narrow allowlist in the script (an attended VS Code or Claude app session uses that app's own permission prompts, which Jim answers): files in the repo, `git`, `gh`, `sh tools/*`, `python3`, Jira and Concord tools; `sudo`, `ssh`, `scp`, `curl`, `rm -rf`, `chmod` and `chown` are denied, and anything not listed is denied (no human answers a prompt).
 
-The Mac must be awake and online. Nothing here wakes it.
+The Mac must be awake with Jim logged in. Nothing here wakes it.

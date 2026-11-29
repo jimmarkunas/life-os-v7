@@ -1,0 +1,255 @@
+"""What is running, asked of the real system each time: Orca's tab list and Claude's own session list. Nothing here records liveness.
+
+Run by start-agent as `/usr/bin/python3 -I agent_sessions.py [--home H] [--orca P] [--claude P] [--projects D] <verb> ...` (the Mac's own Python 3.9,
+standard library only; the options only point at other places in tests):
+  live <agent>              the one live session line for that agent, or nothing
+  list                      one line per live session: agent ticket surface key id started
+  status <agent>            that session's line, then its last 20 lines of output
+  cancel <agent>            stop it on its own surface, rescan, say `cancelled ... gone` only when it is truly gone
+  link <vscode|claude-app> <prompt-file> <folder>   the deep link that opens the session with the prompt filled in
+A session is found by the marker `lifeos-agent=<agent>:<ticket>:<key>` (Orca: the tab title; Claude sessions: the first prompt in the session's own
+transcript, which also holds `lifeos-surface=<surface>`). Answers are fixed words; no session text is ever turned into a command."""
+
+import datetime
+import glob
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+import urllib.parse
+import zoneinfo
+
+AGENTS = ("oc", "mc01", "mc02", "codex")
+MARKER = re.compile(r"lifeos-agent=(oc|mc01|mc02|codex):(LIFE-[0-9]{1,6}):([A-Za-z0-9_.:@-]{1,128})")
+SURFACE = re.compile(r"lifeos-surface=(orca|vscode|claude-app)")
+HOME = os.path.expanduser("~")
+ORCA = "/usr/local/bin/orca"
+CLAUDE = os.path.join(HOME, ".local", "bin", "claude")
+PROJECTS = os.path.join(HOME, ".claude", "projects")
+TAIL = 20
+WAIT = 20
+
+
+def run(argv):
+    try:
+        done = subprocess.run(argv, capture_output=True, timeout=WAIT, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return done.stdout.decode("utf-8", "replace") if done.returncode == 0 else None
+
+
+def when(ms):
+    """Jim reads times in Central Time, 12-hour."""
+    try:
+        return datetime.datetime.fromtimestamp(int(ms) / 1000, zoneinfo.ZoneInfo("America/Chicago")).strftime(
+            "%b %d, %I:%M %p CT"
+        )
+    except (TypeError, ValueError, OverflowError, OSError, KeyError):
+        return "-"
+
+
+def orca_rows():
+    out = run([ORCA, "terminal", "list", "--json"])
+    try:
+        terminals = json.loads(out)["result"]["terminals"] if out else []
+    except (ValueError, KeyError, TypeError):
+        return None if out is None else []
+    rows = []
+    for t in terminals:
+        found = MARKER.search(str(t.get("title") or ""))
+        if found and t.get("connected") is not False and not t.get("orphaned"):
+            rows.append(
+                {
+                    "agent": found.group(1),
+                    "ticket": found.group(2),
+                    "key": found.group(3),
+                    "surface": "orca",
+                    "id": str(t.get("handle")),
+                    "started": when(t.get("lastOutputAt")),
+                }
+            )
+    return rows
+
+
+def transcript_head(session_id):
+    if not re.fullmatch(r"[0-9a-fA-F-]{8,64}", session_id or ""):
+        return "", None
+    for path in glob.glob(os.path.join(PROJECTS, "*", session_id + ".jsonl")):
+        try:
+            with open(path, "rb") as f:
+                return f.read(65536).decode("utf-8", "replace"), path
+        except OSError:
+            continue
+    return "", None
+
+
+def claude_rows():
+    out = run([CLAUDE, "agents", "--json"])
+    try:
+        sessions = json.loads(out) if out else []
+    except ValueError:
+        return None
+    rows = []
+    for s in sessions if isinstance(sessions, list) else []:
+        if s.get("kind") != "interactive":
+            continue
+        head, path = transcript_head(str(s.get("sessionId") or ""))
+        found, surface = MARKER.search(head), SURFACE.search(head)
+        if not found or not surface or surface.group(1) == "orca":  # an Orca session is listed from Orca's own tab
+            continue
+        rows.append(
+            {
+                "agent": found.group(1),
+                "ticket": found.group(2),
+                "key": found.group(3),
+                "surface": surface.group(1),
+                "id": str(s.get("pid")),
+                "started": when(s.get("startedAt")),
+                "path": path,
+            }
+        )
+    return rows
+
+
+def sessions():
+    """-> (rows, unreadable): every live session found, and whether a source could not be read."""
+    a, b = orca_rows(), claude_rows()
+    return (a or []) + (b or []), a is None or b is None
+
+
+def line(row):
+    return " ".join(row[k] for k in ("agent", "ticket", "surface", "key", "id", "started"))
+
+
+def live(agent):
+    rows, _ = sessions()
+    return [r for r in rows if r["agent"] == agent]
+
+
+def tail_of(row):
+    if row["surface"] == "orca":
+        out = run([ORCA, "terminal", "read", "--terminal", row["id"], "--json"])
+        try:
+            lines = json.loads(out)["result"]["terminal"]["tail"]
+        except (ValueError, KeyError, TypeError):
+            return []
+        return [str(x)[:300] for x in lines][-TAIL:]
+    try:
+        with open(row["path"], "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 65536))
+            raw = f.read().decode("utf-8", "replace").splitlines()
+    except (OSError, KeyError):
+        return []
+    text = []
+    for entry in raw:
+        try:
+            message = json.loads(entry).get("message") or {}
+        except ValueError:
+            continue
+        content = message.get("content")
+        parts = content if isinstance(content, list) else [{"type": "text", "text": content}]
+        for part in parts:
+            if isinstance(part, dict) and part.get("type") == "text" and part.get("text"):
+                text.extend(str(part["text"]).splitlines())
+            elif isinstance(part, dict) and part.get("type") == "tool_use":
+                text.append("tool: " + str(part.get("name"))[:80])
+    return [x[:300] for x in text if x.strip()][-TAIL:]
+
+
+def stop(row):
+    if row["surface"] == "orca":
+        return run([ORCA, "terminal", "close", "--terminal", row["id"], "--tab", "--json"]) is not None
+    try:
+        pid = int(row["id"])
+    except ValueError:
+        return False
+    for sig, wait in ((signal.SIGTERM, 6), (signal.SIGKILL, 3)):
+        try:
+            os.kill(pid, sig)
+        except ProcessLookupError:
+            return True
+        except OSError:
+            return False
+        for _ in range(wait * 5):
+            time.sleep(0.2)
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return True
+            except OSError:
+                break
+    return False
+
+
+def cancel(agent):
+    rows = live(agent)
+    if not rows:
+        return "none_live " + agent, 0
+    mine = rows[0]
+    stop(mine)
+    time.sleep(0.3)
+    after = [r for r in live(agent) if (r["surface"], r["id"]) == (mine["surface"], mine["id"])]
+    if after:
+        return f"cancel_failed {agent} {mine['surface']} {mine['id']} still_alive", 9
+    return f"cancelled {agent} {mine['surface']} {mine['id']} gone", 0
+
+
+def link(kind, prompt_file, folder):
+    with open(prompt_file, "rb") as f:
+        prompt = f.read().decode("utf-8", "replace")
+    q = urllib.parse.quote(prompt, safe="")
+    if kind == "vscode":
+        return "vscode://anthropic.claude-code/open?prompt=" + q
+    return "claude://code/new?prompt=" + q + "&folder=" + urllib.parse.quote(folder, safe="")
+
+
+def main(argv):
+    global ORCA, CLAUDE, PROJECTS
+    argv = list(argv)
+    while len(argv) > 2 and argv[1] in ("--home", "--orca", "--claude", "--projects"):
+        name, value = argv[1], argv[2]
+        del argv[1:3]
+        if name == "--home":
+            CLAUDE = os.path.join(value, ".local", "bin", "claude")
+            PROJECTS = os.path.join(value, ".claude", "projects")
+        elif name == "--orca":
+            ORCA = value
+        elif name == "--claude":
+            CLAUDE = value
+        else:
+            PROJECTS = value
+    verb = argv[1] if len(argv) > 1 else ""
+    arg = argv[2] if len(argv) > 2 else ""
+    if verb == "live" and arg in AGENTS:
+        rows = live(arg)
+        print(line(rows[0]) if rows else "")
+        return 0
+    if verb == "list":
+        rows, unreadable = sessions()
+        print("\n".join(line(r) for r in rows) if rows else "none_live")
+        return 0 if not unreadable else 10
+    if verb in ("status", "cancel") and arg in AGENTS:
+        if verb == "cancel":
+            answer, code = cancel(arg)
+            print(answer)
+            return code
+        rows = live(arg)
+        if not rows:
+            print("none_live " + arg)
+            return 0
+        print(line(rows[0]))
+        print("\n".join(tail_of(rows[0])))
+        return 0
+    if verb == "link" and arg in ("vscode", "claude-app") and len(argv) == 5:
+        print(link(arg, argv[3], argv[4]))
+        return 0
+    print("refused bad_request")
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

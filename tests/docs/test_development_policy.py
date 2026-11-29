@@ -36,7 +36,7 @@ class DryRunGate(unittest.TestCase):
         """the one exception to 'Jim starts every run', its kill switch, and the agent-layer rules agents follow."""
         for name in ("docs/life-os-development-policy.md", "CLAUDE.md", "AGENTS.md"):
             self.assertIn("LIFE-987", (ROOT / name).read_text(), name)
-        self.assertIn("`ORCHESTRATOR_CAN_START`", POLICY)
+        self.assertIn("`~/.lifeos/agent-start/DISABLED`", POLICY)
         self.assertIn("Jim starts every agent run", POLICY)
         agents = (ROOT / "AGENTS.md").read_text()
         for kept in (
