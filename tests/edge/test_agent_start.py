@@ -24,6 +24,8 @@ class Script(unittest.TestCase):
         (secret / "oauth-token").write_text("sk-ant-oat-test-token-value")
         (secret / "oauth-token").chmod(0o600)
         self.secret = secret
+        (secret / "atlassian-mcp.json").write_text("{}")
+        (secret / "atlassian-mcp.json").chmod(0o600)
         self.addCleanup(self.tmp.cleanup)
 
     def run_script(self, command, text="do it"):
@@ -105,6 +107,22 @@ class Script(unittest.TestCase):
         (self.secret / "oauth-token").unlink()
         gone = self.run_script("oc LIFE-1 key-1")
         self.assertEqual((gone.returncode, gone.stdout.strip()), (5, b"refused no_token"))
+
+    def test_the_session_gets_the_atlassian_tools_and_a_missing_or_loose_config_refuses(self):
+        self.run_script("mc02 LIFE-1 key-1")
+        for _ in range(40):
+            f = self.home / "claude.args"
+            if f.exists() and f.read_text().strip():
+                break
+            subprocess.run(["sleep", "0.1"], check=False)
+        args = (self.home / "claude.args").read_text()
+        self.assertIn("--mcp-config", args)
+        self.assertIn("atlassian-mcp.json", args)
+        self.assertIn("mcp__atlassian__*", args)
+        (self.secret / "atlassian-mcp.json").chmod(0o644)
+        self.assertEqual(self.run_script("oc LIFE-2 key-2").stdout.strip(), b"refused no_jira")
+        (self.secret / "atlassian-mcp.json").unlink()
+        self.assertEqual(self.run_script("oc LIFE-2 key-2").stdout.strip(), b"refused no_jira")
 
     def test_a_session_that_ends_at_once_is_not_reported_as_started(self):
         (self.home / "claude").write_text("#!/bin/sh\nexit 1\n")
