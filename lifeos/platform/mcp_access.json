@@ -91,7 +91,7 @@
     "todoist": "write"
    },
    "5a10b1e50b771566e61f818b437d3224927e5bf2798b4157cbbeba420309e1fa": {
-    "buzz": "read",
+    "buzz": "write",
     "honcho": "write",
     "notion": "write",
     "todoist": "write"
@@ -4911,6 +4911,230 @@
   {
    "id": "g-openclaw-bytalos-calendar_event_update",
    "principal": "openclaw-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "calendar_event_update",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-librarian-calendar_list",
+   "principal": "hermes-librarian",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_list",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-librarian-calendar_events",
+   "principal": "hermes-librarian",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_events",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-librarian-gmail_draft_create",
+   "principal": "hermes-librarian",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "gmail_draft_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-librarian-gmail_label_modify",
+   "principal": "hermes-librarian",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "gmail_label_modify",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-librarian-drive_file_create",
+   "principal": "hermes-librarian",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_file_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-librarian-drive_file_update",
+   "principal": "hermes-librarian",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_file_update",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-librarian-calendar_event_create",
+   "principal": "hermes-librarian",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_event_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-librarian-calendar_event_update",
+   "principal": "hermes-librarian",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_event_update",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-librarian-bytalos-calendar_list",
+   "principal": "hermes-librarian-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "calendar_list",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-librarian-bytalos-calendar_events",
+   "principal": "hermes-librarian-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "calendar_events",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-librarian-bytalos-gmail_draft_create",
+   "principal": "hermes-librarian-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "gmail_draft_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-librarian-bytalos-gmail_label_modify",
+   "principal": "hermes-librarian-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "gmail_label_modify",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-librarian-bytalos-drive_file_create",
+   "principal": "hermes-librarian-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "drive_file_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-librarian-bytalos-drive_file_update",
+   "principal": "hermes-librarian-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "drive_file_update",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-librarian-bytalos-calendar_event_create",
+   "principal": "hermes-librarian-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "calendar_event_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-librarian-bytalos-calendar_event_update",
+   "principal": "hermes-librarian-bytalos",
    "tenant": "bytalos",
    "account": "bytalos",
    "tool": "calendar_event_update",
