@@ -2281,3 +2281,33 @@ class FirstClassMemoryTools(Server):
         status, out = self.tool(self.tok("codex"), "memory_recall", workspace="Personal", query="p")
         self.assertEqual(status, 200)
         self.assertIn(out["ok"], (True, False))
+
+    def test_capabilities_and_tools_list_agree_and_no_memory_name_is_left_under_buzz_read(self):
+        self.start(access=self.access())
+        for cid in ("codex", "mac-claude-code", "hermes-librarian"):
+            tok = self.tok(cid)
+            listed = {t["name"] for t in self.rpc(tok, "tools/list")[1]["result"]["tools"]}
+            data = self.tool(tok, "buzz_capabilities")[1]["data"]
+            memory = {n for n in listed if n.startswith("memory_")}
+            self.assertEqual(set(data["tools"]), memory, cid)
+            self.assertTrue(memory, cid)
+            self.assertFalse({n for n in data["read"] if n.startswith("memory_")}, cid)
+            self.assertTrue(all(e["available"] for e in data["tools"].values()))
+        self.assertEqual(set(self.tool(self.tok("codex"), "buzz_capabilities")[1]["data"]["tools"]), {"memory_recall"})
+
+    def test_tools_list_is_audited_with_counts_only_and_first_class_calls_are_labelled(self):
+        self.start(access=self.access())
+        _, out = self.rpc(self.tok("codex"), "tools/list")
+        line = next(r for r in self.audit if r.get("tool") == "tools/list")
+        self.assertEqual((line["tools"], line["memory_tools"]), (len(out["result"]["tools"]), True))
+        self.assertEqual(set(line) - {"client", "sub"}, {"tool", "tools", "memory_tools", "outcome"})
+        self.tool(self.tok("codex"), "memory_recall", workspace="Personal", query="SECRET-QUERY")
+        self.assertEqual(self.audit[-1]["path"], "first_class")
+        self.tool(
+            self.tok("codex"),
+            "buzz_read",
+            operation="memory_recall",
+            arguments={"workspace": "Personal", "query": "SECRET-QUERY"},
+        )
+        self.assertEqual(self.audit[-1]["path"], "retired_alias")
+        self.assertNotIn("SECRET-QUERY", json.dumps(self.audit))
