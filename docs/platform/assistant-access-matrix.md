@@ -1,5 +1,7 @@
 # Assistant access matrix (LIFE-1135, W1-5)
 
+**Update, Nov 29 2026 (LIFE-1139, Jim in chat):** the Todoist rows for Muse and Duet and the governed Calendar create rows are DROPPED, because their native connectors already work. The real proposal is read-only Gmail, Drive and Calendar for `claude-chat`, `mac-claude-code`, `oracle-claude-code` and `openclaw`, each on both tenants (the owner-click table at the end). The code for Calendar read is in LIFE-1139; no grant row is applied.
+
 **Scope:** a document only. Nothing here is applied: no grant file, policy file, catalog row or code changed. Every widening is a PROPOSAL until Jim says yes to its own row in the owner-click table. Evidence date: Nov 29 2026, read from `origin/main`.
 
 Sources read: `lifeos/platform/mcp_access.json` (grants, `policy`, `clients`, `credentials`), `lifeos/platform/capability_catalog.json`, `lifeos/platform/access_policy.py`, `lifeos/platform/todoist_guard.py`, `deploy/buzz-mcp/release-manifest.txt`. Related, not duplicated: [capability-catalog.md](capability-catalog.md), [agent-inbox.md](agent-inbox.md), LIFE-1130 (Buzz identity per agent client), LIFE-1131, LIFE-1137, LIFE-1138.
@@ -15,15 +17,15 @@ Sources read: `lifeos/platform/mcp_access.json` (grants, `policy`, `clients`, `c
 
 ## Matrix, Personal tenant
 
-Columns: memory (five tools: store, recall, correct, revoke, ask), Todoist read (tasks, projects, comments), Todoist create (`todoist_task_create`; the same clients also hold update, move, complete, reopen and comment-add), Calendar create, Inbox `send_to_jim`, Google read (Gmail and Drive search and read). Expiry in parentheses.
+Columns: memory (five tools: store, recall, correct, revoke, ask), Todoist read (tasks, projects, comments), Todoist create (`todoist_task_create`; the same clients also hold update, move, complete, reopen and comment-add), Calendar (create is DROPPED; read-only `calendar_list` and `calendar_events` exist in code since LIFE-1139 and no principal holds them), Inbox `send_to_jim`, Google read (Gmail and Drive search and read). Expiry in parentheses.
 
-| Principal | Memory | Todoist read | Todoist create | Calendar create | Inbox send_to_jim | Google read |
+| Principal | Memory | Todoist read | Todoist create | Calendar (create dropped; read: none held) | Inbox send_to_jim | Google read |
 |---|---|---|---|---|---|---|
 | hermes-librarian | grant, all 5 (2099-12-31) VERIFIED | grant (2027-02-22) VERIFIED | grant, all 6 write verbs (2027-02-22) VERIFIED | none VERIFIED | grant (2027-02-22) VERIFIED | grant, Gmail and Drive, Personal and Bytalos rows (2027-02-22) VERIFIED |
 | hermes (bare) | none: catalog rows only, no client or grant row VERIFIED | none VERIFIED | none VERIFIED | none VERIFIED | none VERIFIED | none VERIFIED (catalog says `gmail` read, status synthetic) |
 | Hermes main, claude-hermes, writer | no named principal; which credential each profile uses is UNVERIFIED | none UNVERIFIED | none UNVERIFIED | none UNVERIFIED | none UNVERIFIED | none UNVERIFIED |
-| muse-chat | grant, all 5 (2099-12-31) VERIFIED | none VERIFIED | none VERIFIED | none; PROPOSAL create only, expiry 2027-11-28, credential route UNKNOWN (pending LIFE-1137) | grant (2027-02-22) VERIFIED | none VERIFIED |
-| duet-chat | grant, all 5 (2099-12-31) VERIFIED | none VERIFIED | none VERIFIED | none; PROPOSAL create only, expiry 2027-11-28, credential route UNKNOWN (pending LIFE-1137) | grant (2027-02-22) VERIFIED | none VERIFIED |
+| muse-chat | grant, all 5 (2099-12-31) VERIFIED | none VERIFIED | none VERIFIED | none; create DROPPED Nov 29 2026 | grant (2027-02-22) VERIFIED | none VERIFIED |
+| duet-chat | grant, all 5 (2099-12-31) VERIFIED | none VERIFIED | none VERIFIED | none; create DROPPED Nov 29 2026 | grant (2027-02-22) VERIFIED | none VERIFIED |
 | openclaw | grant, all 5 (2099-12-31) VERIFIED | grant (2027-02-22) VERIFIED | grant, all 6 (2027-02-22) VERIFIED | none VERIFIED | grant (2027-02-22) VERIFIED | none VERIFIED |
 | chatgpt-chat | grant, all 5 (2099-12-31) VERIFIED | grant (2027-02-22) VERIFIED | grant, all 6 (2027-02-22) VERIFIED | none VERIFIED | grant (2027-02-22) VERIFIED | none VERIFIED |
 | claude-chat | grant, all 5 (2099-12-31) VERIFIED | grant (2027-02-22) VERIFIED | grant, all 6 (2027-02-22) VERIFIED | none VERIFIED | grant (2027-02-22) VERIFIED | none VERIFIED |
@@ -34,7 +36,7 @@ Columns: memory (five tools: store, recall, correct, revoke, ask), Todoist read 
 | jira-capture | store, correct, revoke only (2027-02-22) VERIFIED | none VERIFIED | none VERIFIED | none VERIFIED | none VERIFIED | none VERIFIED |
 | honcho-alerts | none VERIFIED | none VERIFIED | none VERIFIED | none VERIFIED | grant (2027-02-22) VERIFIED | none VERIFIED |
 
-No principal has any Calendar grant or catalog row (VERIFIED). The Bytalos tenant rows (`*-bytalos` principals) carry Buzz and, for the Librarian, Gmail and Drive reads only; none holds memory, Todoist, Calendar or Inbox.
+No principal has any Calendar grant or catalog row (VERIFIED). Calendar read exists in `google_read.py` as `calendar_list` and `calendar_events` (LIFE-1139); until a grant row is applied every principal is refused `no_grant` before any Google call. The Bytalos tenant rows (`*-bytalos` principals) carry Buzz and, for the Librarian, Gmail and Drive reads only; none holds memory, Todoist, Calendar or Inbox.
 
 Not in the repo (UNVERIFIED): Muse, Duet and OpenClaw instruction text; the real Notion page permissions behind any Librarian write; whether policy or the gate decides Buzz writes for the two Claude Code clients.
 
@@ -48,7 +50,7 @@ Not in the repo (UNVERIFIED): Muse, Duet and OpenClaw instruction text; the real
 |---|---|---|
 | M1 | Muse and Duet hold memory grants while the LIFE-923 text excludes memory. The grants follow the later LIFE-949 decision, so the LIFE-923 wording is stale. The grant has no consent control; the filter and the Personal-only tenant are the governance. | VERIFIED |
 | M2 | Eight principals hold memory grants expiring 2099-12-31 (chatgpt-chat, claude-chat, muse-chat, duet-chat, hermes-librarian, mac-claude-code, oracle-claude-code, openclaw), against D5's 365 days. The Phase A comment said nine; the repo has eight, matching the LIFE-949 note. | VERIFIED |
-| M3 | No per-principal project scope for Todoist; reads accept any project. LIFE-1138's cross-project refusal needs new code. | VERIFIED |
+| M3 | No per-principal project scope for Todoist; reads accept any project. LIFE-1138's cross-project refusal needs new code. | VERIFIED; no longer needed for Muse and Duet (dropped Nov 29 2026) |
 | M4 | Per-event consent for a Muse or Duet create needs new code in the create path. | VERIFIED |
 | M5 | `access_policy.py` caps Calendar at read, so any Calendar create needs a cap change plus a grant plus a policy row. | VERIFIED |
 | M6 | Hermes roles share the one `lifeos-buzz` connector; D1's separate identities have no client or credential rows. | VERIFIED (credential per profile UNVERIFIED) |
@@ -65,30 +67,34 @@ The Phase A comment dated the proposed rows' expiry 2027-11-29; this document us
 
 1. **LIFE-1131** merges first (both later builds also touch `lifeos/buzz/mcp.py`).
 2. **LIFE-1138 Phase B** (Todoist per-principal project scope, cross-project refusal).
-3. **The Calendar build** (LIFE-1137 evidence, then its build; includes the Calendar cap change).
+3. **The read-only Calendar build** (LIFE-1139; the Calendar create build and its cap change are DROPPED). Its grant and catalog rows are a separate change after Jim's yes on the table below.
 4. **Any re-dating** of existing rows (memory 2099 rows, the 2027-02-22 Todoist rows) last, as its own change, so a re-date never races a widening.
 
 Each later change rebases on the one before it. Jim's yes on a row in the table below does not apply it; the writer for that step does, in this order.
 
 ## Owner-click table (nothing applied; a separate yes per row)
 
-Expiry for every row: 2027-11-28 (365 days, renewable, revocable). Todoist project(s): **to be named by Jim**. The Calendar identifier stays in the protected authority, never in this document.
+**Dropped Nov 29 2026 (Jim): former rows 1 to 10** (Todoist read and create for Muse and Duet; governed Calendar create for Muse and Duet). Their native connectors already work, so nothing is built and M3, M4, M5 and M8 no longer apply to them.
 
-| # | Principal | Resource | Operation | Tool | Expiry | Note |
-|---|---|---|---|---|---|---|
-| 1 | muse-chat | Todoist, project to be named by Jim | read | `todoist_tasks` | 2027-11-28 | needs new per-principal scope (M3) and a policy row (M8) |
-| 2 | muse-chat | Todoist, project to be named by Jim | read | `todoist_projects` | 2027-11-28 | same |
-| 3 | muse-chat | Todoist, project to be named by Jim | read | `todoist_comments` | 2027-11-28 | same |
-| 4 | muse-chat | Todoist, project to be named by Jim | create | `todoist_task_create` | 2027-11-28 | same; per-event consent code (M4) |
-| 5 | duet-chat | Todoist, project to be named by Jim | read | `todoist_tasks` | 2027-11-28 | needs new per-principal scope (M3) and a policy row (M8) |
-| 6 | duet-chat | Todoist, project to be named by Jim | read | `todoist_projects` | 2027-11-28 | same |
-| 7 | duet-chat | Todoist, project to be named by Jim | read | `todoist_comments` | 2027-11-28 | same |
-| 8 | duet-chat | Todoist, project to be named by Jim | create | `todoist_task_create` | 2027-11-28 | same; per-event consent code (M4) |
-| 9 | muse-chat | designated Personal calendar (kept in the protected authority) | create only | Calendar create tool (name set by the Calendar build) | 2027-11-28 | credential route pending LIFE-1137; needs the cap change (M5) |
-| 10 | duet-chat | designated Personal calendar (kept in the protected authority) | create only | Calendar create tool (name set by the Calendar build) | 2027-11-28 | credential route pending LIFE-1137; needs the cap change (M5) |
-| 11 | each of the eight 2099 memory holders (optional narrowing, one yes per principal) | Personal memory | existing 5 operations, shortened | the five `memory_*` tools | 2027-11-28 | optional; narrows the existing rows (M2); runs last in the merge order |
+**Proposed (LIFE-1139): read-only Gmail, Drive and Calendar on both tenants.** Expiry for every row: 2027-11-28 (365 days, renewable, revocable). Purpose `governed-google-read`; action `read`; six tools per row (`gmail_search`, `gmail_read`, `drive_search`, `drive_read`, `calendar_list`, `calendar_events`). Each row below is six grant rows plus six catalog rows. A tenant is a principal name, not a second client: the bytalos principal of a client is `<client>-bytalos`, selected by the `account` argument of the call, with the same credential and no second client (`principal_id` in `lifeos/platform/mcp_access.py`). No policy row is needed, because the gate checks the policy for the `buzz` service.
 
-No Hermes-role rows are proposed until D1 decides whether Hermes roles get separate credentials (M6).
+| # | Principal | Tenant and account | Tools | Credential ref | Expiry |
+|---|---|---|---|---|---|
+| 1 | claude-chat | personal | the six | `google-read-personal-gmail`, `-drive`, `-calendar` | 2027-11-28 |
+| 2 | claude-chat-bytalos | bytalos | the six | `google-read-bytalos-gmail`, `-drive`, `-calendar` | 2027-11-28 |
+| 3 | mac-claude-code | personal | the six | as row 1 | 2027-11-28 |
+| 4 | mac-claude-code-bytalos | bytalos | the six | as row 2 | 2027-11-28 |
+| 5 | oracle-claude-code | personal | the six | as row 1 | 2027-11-28 |
+| 6 | oracle-claude-code-bytalos | bytalos | the six | as row 2 | 2027-11-28 |
+| 7 | openclaw | personal | the six | as row 1 | 2027-11-28 |
+| 8 | openclaw-bytalos | bytalos | the six | as row 2 | 2027-11-28 |
+| 9 | each Hermes role | to be named by Jim | to be named | to be named | not proposed until Jim says which roles |
+
+ChatGPT, Muse and Duet keep their native connectors and get no row.
+
+**Optional (unchanged, one yes per principal):** narrowing the eight 2099 memory holders to 2027-11-28 (M2); runs last in the merge order.
+
+Two one-time Google consent clicks are also needed (Personal and Bytalos `calendar.readonly`); they are not grant rows.
 
 ## Librarian destinations (D3)
 
