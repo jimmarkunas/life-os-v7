@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>Buzz Buzz avatar</title>
+  <circle cx="256" cy="256" r="252" fill="#D4DB20"/>
+  <g transform="translate(91.6 133.2) scale(5.138)">
+ <path d="M18 9a8 8 0 0 1 8-8h12a8 8 0 0 1 8 8v3h4a12 12 0 1 1 0 24h-4v3a8 8 0 0 1-8 8H26a8 8 0 0 1-8-8v-3h-4a12 12 0 1 1 0-24h4V9Z" fill="white"/>
+ <g fill="#000000"><circle cx="25" cy="14" r="4"/><circle cx="39" cy="14" r="4"/><rect x="23" y="24" width="18" height="5"/><rect x="23" y="35" width="18" height="5"/></g>
+ </g>
+</svg>
