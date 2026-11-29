@@ -171,8 +171,18 @@ def run(
     return counts
 
 
+def _with_source_rows(notion, week, by_url, c):
+    """The week's rows plus, when none of them came from this message, the rows (any week) with its Source URL."""
+    url = c["source_url"]
+    if not url or store.by_source(week, c):
+        return week
+    if url not in by_url:
+        by_url[url] = store.source_rows(notion, url)
+    return week + [r for r in by_url[url] if r["page_id"] not in {w["page_id"] for w in week}]
+
+
 def _apply(candidates, notion, write, counts):
-    cache, newest = {}, {}
+    cache, by_url, newest = {}, {}, {}
     for c in candidates:
         k = (c["week_ending"],) + tuple(" ".join(str(c[f]).split()).casefold() for f in ("person", "company", "role"))
         if k not in newest or c["last_contact"] > newest[k]["last_contact"]:
@@ -180,13 +190,14 @@ def _apply(candidates, notion, write, counts):
     for c in newest.values():
         if c["week_ending"] not in cache:
             cache[c["week_ending"]] = store.week_rows(notion, c["week_ending"])
-        action, row, props = store.plan(cache[c["week_ending"]], c)
+        rows = _with_source_rows(notion, cache[c["week_ending"]], by_url, c)
+        action, row, props = store.plan(rows, c)
         if action == "create" or (action == "update" and not str(row["what"] or "").strip()):
             c["what"], c["what_fallback"] = store.what_or_fallback(c)
             if c["what_fallback"]:
                 c["needs_review"] = True
             if action == "update":
-                action, row, props = store.plan(cache[c["week_ending"]], c)
+                action, row, props = store.plan(rows, c)
         if action == "ambiguous":
             counts["ambiguous"] += 1
         elif action == "done":
@@ -202,6 +213,7 @@ def _apply(candidates, notion, write, counts):
                 except NotionError:
                     counts["failed"] += 1
                 cache.pop(c["week_ending"], None)
+                by_url.pop(c["source_url"], None)
         else:
             counts["would_create"] += 1
             if write:
@@ -211,6 +223,7 @@ def _apply(candidates, notion, write, counts):
                 except NotionError:
                     counts["failed"] += 1
                 cache.pop(c["week_ending"], None)
+                by_url.pop(c["source_url"], None)
 
 
 def _follow_ups(notion, write, counts, today):
