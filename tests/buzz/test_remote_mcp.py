@@ -1419,6 +1419,120 @@ class Credentials(Server):
                 self.assertEqual((out["error"], out["reason"]), ("access_denied", reason))
             self.assertEqual(len(fake.requests), reached)  # no refusal reached Google
 
+    def test_google_writes_follow_a_write_grant_per_account_and_never_reach_google_without_one(self):
+        """the six write operations use the same gate (service buzz, action write); the grants here are test rows, none ships"""
+        from unittest import mock
+        from lifeos.platform import google_read, google_write
+        from tests.platform.test_google_write import FakeGoogle, SYNTH, START, END
+
+        tools = ("gmail_draft_create", "drive_file_create", "calendar_event_create")
+
+        def grants(doc):
+            for who, tenant in (("claude-chat", "personal"), ("claude-chat-bytalos", "bytalos")):
+                for tool in tools:
+                    doc["grants"].append(
+                        {
+                            "id": f"t-{who}-{tool}",
+                            "principal": who,
+                            "tenant": tenant,
+                            "account": tenant,
+                            "tool": tool,
+                            "purpose": "governed-google-write",
+                            "actions": ["write"],
+                            "credential_ref": f"google-rw-{tenant}",
+                            "expires": "2027-11-28",
+                            "revoked": False,
+                        }
+                    )
+
+        def catalog(cat):
+            for who in ("claude-chat", "claude-chat-bytalos"):
+                for tool in tools:
+                    cat["capabilities"].append(
+                        {
+                            "principal": who,
+                            "tool": tool,
+                            "action": "write",
+                            "provider": "google",
+                            "account_alias": None,
+                            "host": "oracle-edge",
+                            "source": "lifeos/platform/google_write.py",
+                            "as_of": "2026-11-29",
+                            "max_age_days": 90,
+                            "status": "synthetic",
+                        }
+                    )
+
+        fake = FakeGoogle()
+        self.start(access=self.access(edit=grants, cat_edit=catalog, no_identity=True))
+        creds = lambda account, service: {"client_id": "c", "client_secret": "s" * 10, "refresh_token": account}
+        calls = {
+            "gmail_draft_create": {"to": "a@example.com", "subject": "s", "body": "b"},
+            "drive_file_create": {"name": "n.txt", "mime_type": "text/plain", "content": "x"},
+            "calendar_event_create": {"summary": "s", "start": START, "end": END, "timezone": "America/Chicago"},
+        }
+        with (
+            mock.patch.dict(google_read.OWNER_SHA256, SYNTH),
+            mock.patch.dict(buzz_mcp.GOOGLE, {"creds": creds, "opener": fake}),
+        ):
+            claude = token(sub="user-claude")
+            for account in ("personal", "bytalos"):
+                for op, args in calls.items():
+                    status, out = self.tool(claude, "buzz_read", operation=op, arguments={"account": account, **args})
+                    self.assertEqual(
+                        (status, out["ok"], out["data"]["account"], out["data"]["read_back"]),
+                        (200, True, account, "verified"),
+                        op,
+                    )
+                    allow = self.receipts[-2]
+                    self.assertEqual(
+                        (allow["tool"], allow["purpose"], allow["tenant"], allow["action"]),
+                        (op, "governed-google-write", account, "write"),
+                    )
+            reached = len(fake.requests)
+            for cid in ("hermes-librarian", "mac-claude-code", "openclaw"):  # no write grant
+                status, out = self.tool(
+                    self.tok(cid),
+                    "buzz_read",
+                    operation="drive_file_create",
+                    arguments={"account": "personal", **calls["drive_file_create"]},
+                )
+                self.assertEqual((out["error"], out["reason"]), ("access_denied", "no_grant"), cid)
+            for args, reason in (({}, "account_required"), ({"account": "work"}, "unknown_account")):
+                status, out = self.tool(
+                    claude, "buzz_read", operation="drive_file_create", arguments={**calls["drive_file_create"], **args}
+                )
+                self.assertEqual((out["error"], out["reason"]), ("access_denied", reason))
+            status, out = self.tool(
+                claude,
+                "buzz_read",
+                operation="calendar_event_update",
+                arguments={"account": "personal", "event_id": "event0001", "summary": "x"},
+            )
+            self.assertEqual((out["error"], out["reason"]), ("access_denied", "no_grant"))  # a tool with no grant row
+            status, out = self.tool(
+                claude,
+                "buzz_read",
+                operation="calendar_event_create",
+                arguments={"account": "personal", **calls["calendar_event_create"], "attendees": "a@example.com"},
+            )
+            self.assertNotEqual(out.get("ok"), True)  # attendees refused by the operation itself
+            self.assertEqual(len(fake.requests), reached)  # no refusal reached Google
+            self.assertEqual({m for m, u, h, d in fake.requests if u != google_read.TOKEN_URL} - {"GET"}, {"POST"})
+
+    def test_the_shipped_grants_give_no_client_a_google_write_tool_yet(self):
+        doc = json.loads((ROOT / "lifeos/platform/mcp_access.json").read_text())
+        for tool in (
+            "gmail_draft_create",
+            "gmail_label_modify",
+            "drive_file_create",
+            "drive_file_update",
+            "calendar_event_create",
+            "calendar_event_update",
+        ):
+            self.assertEqual(doc["tool_purpose"][tool], "governed-google-write")
+            self.assertFalse([g["id"] for g in doc["grants"] if g["tool"] == tool])
+
     def test_the_shipped_grants_give_no_client_a_calendar_tool_yet(self):
         doc = json.loads((ROOT / "lifeos/platform/mcp_access.json").read_text())
         self.assertFalse([g["id"] for g in doc["grants"] if g["tool"].startswith("calendar_")])
