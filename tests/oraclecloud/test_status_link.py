@@ -1,4 +1,4 @@
-"""LIFE-997: a sign-in row's Status cell links to its open renewal reminder; nothing else in the table changes."""
+"""A sign-in row's Status cell links to its open renewal reminder; nothing else in the table changes."""
 
 import unittest
 from datetime import datetime, timezone
