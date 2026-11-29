@@ -29,6 +29,7 @@ READ_SCOPES = {
         SCOPE["calendar"],
         "https://www.googleapis.com/auth/calendar",
         "https://www.googleapis.com/auth/calendar.events",
+        "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
     },
 }
 MAX_TEXT, MAX_HITS = 4000, 10
