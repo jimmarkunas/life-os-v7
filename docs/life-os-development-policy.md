@@ -98,7 +98,7 @@ The field list is [`docs/jira/issue-schema.v1.json`](jira/issue-schema.v1.json).
 
 Keep the description under 4,000 characters; one ticket is one PR. Reference secrets by identifier only. Link the Notion requirement instead of copying it. The description beats comments: a scope change is an edit to the description, never a comment alone.
 
-**Replacing cancelled work, and new or changed UI:** [`policy/writing-tickets.md`](policy/writing-tickets.md). **Scoping (Jim, Nov 29 2026):** list first, 7-ticket budget, edit never recreate, one review round: [`policy/scoping-discipline.md`](policy/scoping-discipline.md).
+**Replacing cancelled work, and new or changed UI:** [`policy/writing-tickets.md`](policy/writing-tickets.md). **Scoping (Jim, Nov 29 2026):** list first, concise actionable tickets, edit never recreate, one review round: [`policy/scoping-discipline.md`](policy/scoping-discipline.md).
 
 **Hierarchy:** LIFE Epic → Task → Sub-task.
 - Every ticket sits under an epic; Bugs go under LIFE-615.
