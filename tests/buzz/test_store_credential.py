@@ -52,7 +52,7 @@ class StoreCredential(unittest.TestCase):
         data.update(over)
         path.write_text(json.dumps(data))
 
-    def run_script(self, *args, env_file=True):
+    def run_script(self, *args, env_file=True, stdin_text=None):
         env = {
             **os.environ,
             "PATH": f"{self.tmp / 'bin'}:{os.environ['PATH']}",
@@ -62,7 +62,12 @@ class StoreCredential(unittest.TestCase):
             "STORE_CREDENTIALS_USER": "root-is-not-used-here",
         }
         return subprocess.run(
-            [sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=env, cwd=self.tmp
+            [sys.executable, str(SCRIPT), *args],
+            capture_output=True,
+            text=True,
+            env=env,
+            cwd=self.tmp,
+            input=stdin_text,
         )
 
     def created_values(self):
@@ -72,6 +77,39 @@ class StoreCredential(unittest.TestCase):
             else []
         )
         return {a[2]: a[3] for a in lines if a[:2] == ["secret", "create"]}
+
+    def test_an_imported_google_refresh_token_comes_from_stdin_is_stored_alone_once_and_never_printed(self):
+        """the consent tool's JSON goes in on stdin; only the refresh token is stored; a second import is `exists`."""
+        doc = json.dumps({"client_id": "cid-xxxx", "client_secret": "csecret-yyyy", "refresh_token": "rtoken-zzzz"})
+        done = self.run_script("import", "google_rw_personal_refresh", stdin_text=doc + "\n")
+        self.assertRegex(done.stdout.strip(), r"^google_rw_personal_refresh [0-9a-f-]{36} ok$")
+        self.assertEqual(self.created_values(), {"lifeos/edge/GOOGLE_RW_PERSONAL_REFRESH": "rtoken-zzzz"})
+        for secret in ("cid-xxxx", "csecret-yyyy", "rtoken-zzzz"):
+            self.assertNotIn(secret, done.stdout + done.stderr)
+        again = self.run_script("import", "google_rw_personal_refresh", stdin_text=doc)
+        self.assertEqual(again.stdout.strip(), "google_rw_personal_refresh exists")
+        self.assertEqual(len(self.created_values()), 1)  # never overwritten
+
+    def test_an_import_refuses_an_unlisted_name_and_a_wrong_shape_and_stores_nothing(self):
+        good = json.dumps({"client_id": "a", "client_secret": "b", "refresh_token": "c"})
+        for args, text in (
+            (("import", "google_read_client_id"), good),
+            (("import", "GOOGLE_RW_PERSONAL_REFRESH"), good),
+            (("import", "google_rw_bytalos_refresh"), "not json"),
+            (("import", "google_rw_bytalos_refresh"), json.dumps({"refresh_token": "c"})),
+            (
+                ("import", "google_rw_bytalos_refresh"),
+                json.dumps({"client_id": "a", "client_secret": "b", "refresh_token": ""}),
+            ),
+            (
+                ("import", "google_rw_bytalos_refresh"),
+                json.dumps({"client_id": "a", "client_secret": "b", "refresh_token": "c", "x": "y"}),
+            ),
+        ):
+            done = self.run_script(*args, stdin_text=text)
+            self.assertEqual(done.stdout.strip(), f"{args[1]} failed", (args, text))
+        self.assertEqual(self.created_values(), {})
+        self.assertEqual(self.run_script("import", stdin_text=good).returncode, 64)  # no name
 
     def test_check_proves_write_with_a_synthetic_probe_that_is_deleted_again(self):
         done = self.run_script("check")
