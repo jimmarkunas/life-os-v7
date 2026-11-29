@@ -25,6 +25,10 @@ A session started over ssh cannot read the login keychain, so Claude sessions si
 
 How it is held: folder mode 700 and file mode 600, both owned by Jim; the script refuses to start (`no_token`, `token_permissions`) if either is wrong or the file is a link; the file is locked against edits (`chflags uchg`); the token reaches the session only through its environment (never an argument, a log, the repository, Jira or an agent's chat), and only the forced-command key can trigger it. Revoke: delete the file and revoke the token in the Claude account settings. Codex uses its own sign-in.
 
+## Jira in a started session
+
+A session that signs in with the token has no account connectors, so it gets the Atlassian tools another way (Jim, "999 J1, OC use the one on Oracle"): `start-agent` passes `--mcp-config ~/.lifeos/agent-start/secret/atlassian-mcp.json`, which defines an `atlassian` MCP server (tools `mcp__atlassian__*`, the name AGENTS.md expects) with an API-token header. The token is the existing OpenClaw Jira credential, copied from Oracle straight into that file (mode 600, folder 700, owner Jim) without being shown anywhere. The script refuses (`no_jira`, exit 5) if the file is missing, a link, or its mode or owner is wrong. To rotate or revoke: replace or delete that file, and revoke the Atlassian token if needed.
+
 ## Kill switches, in order of reach
 
 1. `ORCHESTRATOR_CAN_START` not `on` on the gateway: no ssh is attempted; the inbox item is made.
