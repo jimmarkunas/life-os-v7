@@ -6,6 +6,10 @@ Jim, Nov 27 2026 (LIFE-1096). MC01, OC and Codex work in the same repository at 
 
 Every commit and every pull request description carries one line `Agent: MC01`, `Agent: OC` or `Agent: Codex` (a human-made pull request may use `Agent: Jim`). Put it last in the commit message, after any `Co-Authored-By` line. The pull request also carries the label `agent:mc01`, `agent:oc` or `agent:codex` (`gh pr create --label agent:mc01`). The check `tools/agent_trailer_check.py` runs in the required `unit-tests` job and fails a pull request that has a commit or a description without the trailer. It never reads or writes secrets and does not run on the merge queue. It applies to pull requests opened from Nov 27 2026, 6:00 PM CT; a pull request opened earlier is never checked, so work in flight is not held up.
 
+## Signature and identity (Jim, Nov 29 2026, LIFE-1130)
+
+Every Buzz post, Jira comment, claim comment, pull request description and any other message an agent writes for others ends with its full id: `— MC01`, `— MC02` or `— OC`, never a bare `— MC`. All Claude sessions share one Buzz key, so the signature is what tells them apart. `sh tools/agent_name.sh` prints OC or MC and cannot tell MC01 from MC02, so at the start of each new session on MC the agent asks Jim once which one it is, then uses that id in every signature and in the `Agent:` trailer.
+
 ## One Production Contract editor at a time
 
 Before editing `docs/life-os-production-contract.md`, the agent posts a claim on Buzz community `pilot` with its ticket key. The claim covers one pull request and ends when that pull request merges (or is closed). An unmerged claim older than 30 minutes may be taken over after one ping on Buzz to its holder. Only the contract file is covered, not the code around it. The version bump stays manual.

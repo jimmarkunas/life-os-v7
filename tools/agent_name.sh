@@ -1,7 +1,8 @@
 #!/bin/sh
 # Prints which LIFE OS agent this session is: OC (Claude Code inside VS Code)
 # or MC (Claude Code inside the Claude Mac app). The app decides the name,
-# never the machine. Prints UNKNOWN when no signal is present; then take the
+# never the machine. MC cannot tell MC01 from MC02: ask Jim once at session
+# start which one it is. Prints UNKNOWN when no signal is present; then take the
 # name from Jim's start prompt, or ask him once at session start.
 bundle="${__CFBundleIdentifier:-}"
 entry="${CLAUDE_CODE_ENTRYPOINT:-}"
