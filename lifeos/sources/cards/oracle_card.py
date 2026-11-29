@@ -112,7 +112,12 @@ def run(
         stats, now if stats else None, reading, read_at or (now if reading else None), summary, now
     )
     stamp = connections.last_ok_time(card.heading_text_of(heading), now)
-    table = system_table.finish(built, system_table.previous_of(card.table_of(rows)), stamp, now)
+    open_items = signin_reminder.open_links(client)
+    links = {
+        system_table.LABELS[14]: open_items.get("meter"),
+        system_table.LABELS[15]: open_items.get("fit"),
+    }
+    table = system_table.finish(built, system_table.previous_of(card.table_of(rows)), stamp, now, links)
     heading_text = f"{card.TITLE} ({ct_stamp.when(now)})"
     counts = {
         "rows": len(table) - 1,
