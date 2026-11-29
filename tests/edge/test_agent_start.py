@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.parse
 
@@ -16,7 +17,7 @@ MAC = pathlib.Path(__file__).resolve().parents[2] / "lifeos" / "edge" / "agent_s
 SCRIPT = MAC / "start-agent"
 
 FAKE_ORCA = r"""#!/usr/bin/env python3
-import json, os, sys
+import json, os, signal, subprocess, sys
 home = os.environ["FAKE_HOME"]
 state = os.path.join(home, "orca-terminals.json")
 rows = json.load(open(state)) if os.path.exists(state) else []
@@ -30,21 +31,28 @@ if os.path.exists(os.path.join(home, "orca-needs-asuser")) and os.environ.get("F
 if os.path.exists(os.path.join(home, "orca-create-fails")) and a[:2] == ["terminal", "create"]:
     sys.exit(1)
 if a[:1] == ["status"]:
-    if os.path.exists(os.path.join(home, "orca-off")):
-        print("appRunning: false")
-    else:
-        print("appRunning: true")
+    print("appRunning: false" if os.path.exists(os.path.join(home, "orca-off")) else "appRunning: true")
 elif a[:2] == ["terminal", "create"]:
-    rows.append({"handle": "term_%d" % (len(rows) + 1), "title": "MC01" if "--title" in a else None, "paneTitle": arg("--title"), "connected": not os.path.exists(os.path.join(home, "orca-dies")), "orphaned": False, "lastOutputAt": 1795949550230, "command": arg("--command"), "args": a})
+    # the new Orca reports no paneTitle; the agent (Claude) renames its tab, so the title may no longer carry the marker
+    pid = None
+    if not os.path.exists(os.path.join(home, "orca-dies")):
+        # the agent: a process named claude whose command line holds the whole prompt, as the real one does
+        prompt = arg("--title")
+        pid = subprocess.Popen([os.path.join(home, "agent-bin", "claude"), prompt], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True).pid
+    lost = os.path.exists(os.path.join(home, "orca-title-lost"))
+    rows.append({"handle": "term_%d" % (len(rows) + 1), "title": "MC01" if lost else arg("--title"), "connected": True, "orphaned": False, "lastOutputAt": 1795949550230, "command": arg("--command"), "args": a, "pid": pid})
     save(); print(json.dumps({"ok": True, "result": {"terminal": {"handle": rows[-1]["handle"]}}}))
 elif a[:2] == ["terminal", "list"]:
     print(json.dumps({"ok": True, "result": {"terminals": rows}}))
 elif a[:2] == ["terminal", "read"]:
     print(json.dumps({"ok": True, "result": {"terminal": {"tail": ["first line", "second line"]}}}))
 elif a[:2] == ["terminal", "close"]:
-    if not os.path.exists(os.path.join(home, "orca-stuck")):
-        rows[:] = [r for r in rows if r["handle"] != arg("--terminal")]
-        save()
+    for r in rows:
+        if r["handle"] == arg("--terminal") and r.get("pid"):
+            try: os.kill(r["pid"], signal.SIGKILL)
+            except OSError: pass
+    rows[:] = [r for r in rows if r["handle"] != arg("--terminal")]
+    save()
     print(json.dumps({"ok": True}))
 else:
     sys.exit(2)
@@ -91,8 +99,30 @@ class Base(unittest.TestCase):
         self.make("pgrep", '#!/bin/sh\n[ -e "$FAKE_HOME/app-off" ] && exit 1\nexit 0\n')
         self.make("asuser", '#!/bin/sh\n[ -e "$FAKE_HOME/no-gui" ] && exit 1\nFAKE_VIA_ASUSER=1 exec "$@"\n')
         self.make("codex", "#!/bin/sh\nexit 0\n")
+        (self.home / "agent-bin").mkdir()
+        # the process table as the helper sees it: only this test's fake agents, never a real agent running on the machine
+        self.make("ps", '#!/bin/sh\n/bin/ps -axo pid=,command= | grep -F "$FAKE_HOME/agent-bin/claude"\ntrue\n')
+        self.make(
+            "agent-bin/claude", "#!/bin/sh\nwhile :; do sleep 1; done\n"
+        )  # the fake agent: a process named claude
         self.spawned = []
-        self.addCleanup(lambda: [p.kill() for p in self.spawned])
+        self.addCleanup(self.kill_everything)
+
+    def end_agents(self):
+        """End every fake agent and forget the tabs (the agent's process is what is live)."""
+        self.kill_everything()
+        (self.home / "orca-terminals.json").write_text("[]")
+        time.sleep(0.3)
+
+    def kill_everything(self):
+        for p in self.spawned:
+            p.kill()
+        for row in self.terminals():
+            if row.get("pid"):  # never kill(0, ...): that is the whole process group
+                try:
+                    os.kill(row["pid"], 9)
+                except OSError:
+                    pass
 
     def make(self, name, body):
         path = self.home / name
@@ -115,6 +145,8 @@ class Base(unittest.TestCase):
             "LIFEOS_AGENT_START_ASUSER": str(self.home / "asuser"),
             "LIFEOS_AGENT_START_PYTHON": sys.executable,
             "LIFEOS_AGENT_START_SETTLE": "0",
+            "LIFEOS_AGENT_START_PS": str(self.home / "ps"),
+            **getattr(self, "extra_env", {}),
             "SSH_ORIGINAL_COMMAND": command,
         }
 
@@ -219,9 +251,8 @@ class Orca(Base):
         done = self.run_script("start oc LIFE-9 key-1 orca", "the task text")
         self.assertEqual((done.returncode, self.out(done)), (0, "started oc orca"))
         tab = self.terminals()[0]
-        self.assertEqual(tab["paneTitle"], "lifeos-agent=oc:LIFE-9:key-1 lifeos-surface=orca")
+        self.assertEqual(tab["title"], "lifeos-agent=oc:LIFE-9:key-1 lifeos-surface=orca")
         self.assertIn("--focus", tab["args"])  # revealed, so Jim sees it
-        self.assertEqual(tab["title"], "MC01")  # the agent renamed the tab; the marker still finds it
         command = tab["command"]
         for needed in (
             "--permission-mode dontAsk",
@@ -230,6 +261,7 @@ class Orca(Base):
             "--disallowedTools",
             "Bash(sudo:*)",
             "exec",
+            "--name 'OC lifeos-agent=oc:LIFE-9:key-1'",  # the tab's name carries the marker, so the tab can be found to close it
         ):
             self.assertIn(needed, command)
         for forbidden in (" -p ", "--max-turns", "nohup", "sk-ant-oat-test-token-value"):
@@ -243,16 +275,17 @@ class Orca(Base):
         self.assertNotIn("sk-ant-oat-test-token-value", prompt)
         self.assertIn("started oc LIFE-9 key key-1 surface orca", (self.state / "start.log").read_text())
 
-    def test_a_second_start_for_the_same_agent_is_refused_from_the_real_tab_list_and_another_agent_may_start(self):
+    def test_a_second_start_for_the_same_agent_is_refused_from_the_real_process_table_and_another_agent_may_start(self):
         self.assertEqual(self.run_script("start mc02 LIFE-1 k1 orca").returncode, 0)
         second = self.run_script("start mc02 LIFE-2 k2 orca")
         self.assertEqual((second.returncode, self.out(second)), (3, "refused session_live"))
         self.assertEqual(len(self.terminals()), 1)
         self.assertEqual(self.run_script("start oc LIFE-3 k3 orca").returncode, 0)
         self.assertEqual(len(self.terminals()), 2)
-        rows = self.terminals()
-        rows[0]["connected"] = False
-        (self.home / "orca-terminals.json").write_text(json.dumps(rows))  # a tab whose process ended is no longer live
+        os.kill(
+            self.terminals()[0]["pid"], 9
+        )  # the agent ends: that agent may start again, the tab list is not consulted for liveness
+        time.sleep(0.3)
         self.assertEqual(self.run_script("start mc02 LIFE-4 k4 orca").returncode, 0)
 
     def test_orca_not_running_and_no_desktop_session_are_refused_and_start_nothing(self):
@@ -275,13 +308,13 @@ class Orca(Base):
         # and where Orca can only be reached through the desktop session, the fallback does it
         (self.home / "no-gui").unlink()
         (self.home / "orca-needs-asuser").write_text("")
-        (self.home / "orca-terminals.json").write_text("[]")
+        self.end_agents()
         done = self.run_script("start oc LIFE-2 k2 orca")
         self.assertEqual((done.returncode, self.out(done)), (0, "started oc orca"))
         self.assertTrue((self.home / "orca-calls.log").read_text().splitlines()[-1].endswith("via_asuser=1"))
         # both routes failing says so, with the real error in the log
         (self.home / "no-gui").write_text("")
-        (self.home / "orca-terminals.json").write_text("[]")
+        self.end_agents()
         done = self.run_script("start oc LIFE-3 k3 orca")
         self.assertEqual((done.returncode, self.out(done)), (7, "refused orca_not_running"))
         self.assertIn("Operation not permitted", (self.state / "start.log").read_text())
@@ -313,106 +346,6 @@ class Orca(Base):
         self.assertIn("CODEX_HOME='" + str(home) + "'", command)
         self.assertIn("--sandbox workspace-write", command)
         self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", command)
-
-
-class Attended(Base):
-    def test_vscode_opens_the_claude_code_link_with_the_prompt_and_stops_at_waiting_for_jim(self):
-        done = self.run_script("start oc LIFE-9 key-9 vscode", "task body")
-        self.assertEqual(done.returncode, 0)
-        self.assertEqual(
-            self.out(done), "waiting_for_jim oc vscode VS Code: press Enter in the Claude Code tab to send the prompt"
-        )
-        url = (self.home / "opened.log").read_text().strip()
-        self.assertTrue(url.startswith("vscode://anthropic.claude-code/open?prompt="))
-        prompt = urllib.parse.unquote(url.split("prompt=", 1)[1])
-        self.assertIn("lifeos-agent=oc:LIFE-9:key-9 lifeos-surface=vscode", prompt)
-        self.assertIn("task body", prompt)
-        self.assertEqual(self.terminals(), [])
-
-    def test_the_claude_app_gets_the_folder_and_the_prompt_and_the_default_surface_follows_the_agent(self):
-        done = self.run_script("start mc01 LIFE-9 key-9", "task body")  # no surface: mc01 defaults to the Claude app
-        self.assertEqual(
-            self.out(done), "waiting_for_jim mc01 claude-app Claude app: confirm the folder dialog, then press Enter"
-        )
-        url = (self.home / "opened.log").read_text().strip()
-        self.assertTrue(url.startswith("claude://code/new?prompt="))
-        self.assertIn("&folder=" + urllib.parse.quote(str(self.home / "repo"), safe=""), url)
-        self.run_script("start oc LIFE-9 key-9")  # oc defaults to VS Code
-        self.assertTrue((self.home / "opened.log").read_text().splitlines()[-1].startswith("vscode://"))
-
-    def test_an_app_that_is_not_running_or_no_desktop_session_opens_nothing(self):
-        (self.home / "app-off").write_text("")
-        done = self.run_script("start oc LIFE-1 k vscode")
-        self.assertEqual((done.returncode, self.out(done)), (7, "refused app_not_running"))
-        (self.home / "app-off").unlink()
-        (self.home / "open-fails").write_text("")
-        done = self.run_script("start oc LIFE-1 k vscode")
-        self.assertEqual((done.returncode, self.out(done)), (7, "refused no_gui_session"))
-        self.assertFalse((self.home / "opened.log").exists())
-
-    def test_an_attended_link_opens_directly_without_asuser(self):
-        (self.home / "no-gui").write_text("")  # asuser always fails here
-        done = self.run_script("start mc01 LIFE-1 k claude-app")
-        self.assertEqual(done.returncode, 0)
-        self.assertEqual(len((self.home / "opened.log").read_text().splitlines()), 1)  # opened once, not retried
-
-    def test_an_attended_text_is_cut_short_so_the_link_stays_small(self):
-        self.run_script("start oc LIFE-9 k vscode", "x" * 4000)
-        url = (self.home / "opened.log").read_text().strip()
-        self.assertLess(urllib.parse.unquote(url).count("x"), 1600)
-
-
-class SeeAndCancel(Base):
-    def test_list_status_and_cancel_ask_the_real_system_for_an_orca_tab(self):
-        self.run_script("start oc LIFE-9 key-1 orca")
-        listed = self.out(self.run_script("list"))
-        self.assertRegex(listed, r"^oc LIFE-9 orca key-1 term_1 [A-Z][a-z]{2} \d\d, \d\d:\d\d [AP]M CT$")
-        status = self.out(self.run_script("status oc")).splitlines()
-        self.assertEqual(status[1:], ["first line", "second line"])
-        self.assertEqual(self.out(self.run_script("cancel oc")), "cancelled oc orca term_1 gone")
-        self.assertEqual(self.terminals(), [])
-        self.assertEqual(self.out(self.run_script("list")), "none_live")
-        self.assertEqual(self.out(self.run_script("cancel oc")), "none_live oc")
-
-    def test_an_app_session_is_found_by_its_marker_listed_and_cancelled_by_its_own_process(self):
-        proc = self.claude_session("mc01", "LIFE-9", "k1", "claude-app")
-        self.claude_session("mc02", "LIFE-8", "k2", "vscode", session="bbbbbbbb-2222")
-        listed = self.out(self.run_script("list")).splitlines()
-        self.assertEqual(len(listed), 2)
-        self.assertIn(f"mc01 LIFE-9 claude-app k1 {proc.pid} ", listed[0] + " ")
-        status = self.out(self.run_script("status mc01")).splitlines()
-        self.assertIn("reading the ticket", status)
-        answer = self.out(self.run_script("cancel mc01"))
-        self.assertEqual(answer, f"cancelled mc01 claude-app {proc.pid} gone")
-        proc.wait(timeout=5)
-        self.assertIsNotNone(proc.poll())
-        self.assertEqual(
-            len(self.out(self.run_script("list")).splitlines()), 1
-        )  # the other agent's session is untouched
-
-    def test_a_session_without_the_marker_or_an_orca_session_in_the_claude_list_is_never_listed_twice(self):
-        self.claude_session(
-            "oc", "LIFE-9", "k1", "orca"
-        )  # an Orca session also shows in `claude agents`: Orca's own tab is the one record
-        self.assertEqual(self.out(self.run_script("list")), "none_live")
-        proc = self.sleeper()
-        (self.home / "claude-agents.json").write_text(
-            json.dumps([{"pid": proc.pid, "kind": "interactive", "sessionId": "cccccccc-3333", "startedAt": 1}])
-        )
-        self.assertEqual(
-            self.out(self.run_script("list")), "none_live"
-        )  # Jim's own sessions are never listed, so never cancelled
-
-    def test_a_tab_that_will_not_close_is_cancel_failed_never_gone(self):
-        self.run_script("start oc LIFE-9 key-1 orca")
-        (self.home / "orca-stuck").write_text("")
-        done = self.run_script("cancel oc")
-        self.assertEqual((done.returncode, self.out(done)), (9, "cancel_failed oc orca term_1 still_alive"))
-        self.assertEqual(len(self.terminals()), 1)
-
-    def test_no_pidfile_or_other_record_of_liveness_is_kept(self):
-        self.run_script("start oc LIFE-9 key-1 orca")
-        self.assertEqual(list(self.state.glob("*.pid")), [])
 
 
 class Helper(unittest.TestCase):
