@@ -634,6 +634,7 @@ class Credentials(Server):
             row["sha256"] = hashlib.sha256(self.SECRETS[row["id"]].encode()).hexdigest()
             if no_identity and row["id"] == "oracle-claude-code":
                 row["buzz_identity"] = None
+                row.pop("write", None)
         if edit:
             edit(doc)
         return mcp_access.load(json.dumps(doc), json.dumps(CATALOG))
@@ -656,7 +657,7 @@ class Credentials(Server):
                     {"buzz_capabilities", "buzz_read"} <= names,
                     "buzz_publish" in names or "buzz_post_message" in names,
                 ),
-                (200, True, False),
+                (200, True, cid in ("mac-claude-code", "oracle-claude-code")),
                 cid,
             )
             status, caps = self.tool(self.tok(cid), "buzz_capabilities")
@@ -681,6 +682,7 @@ class Credentials(Server):
                 )
             )
         )
+        self.relays["claude-code"] = Relay(URLS, {"life-os": bytes([26]) * 32}, (), self.fake)
         status, out = self.tool(self.tok(), "buzz_read", operation="list_channels", community="life-os")
         self.assertEqual((status, out["error"], out["reason"]), (200, "access_denied", "no_grant"))
         self.assertEqual(self.receipts[-1]["outcome"], "deny")
@@ -689,7 +691,7 @@ class Credentials(Server):
     def test_a_credential_cannot_publish_or_leave_its_community(self):
         self.start(access=self.access())
         status, out = self.tool(
-            self.tok(),
+            self.tok("hermes-librarian"),
             "buzz_publish",
             operation="message",
             community="life-os",
@@ -909,11 +911,11 @@ class Credentials(Server):
         flags = lambda env: {i: r.may_address for i, r in buzz_mcp.from_env(env)[0].items()}
         self.assertEqual(
             flags({**base, "BUZZ_MENTION_SENDERS": "claude,chatgpt"}),
-            {"claude": True, "chatgpt": True, "duet": False, "openclaw": False},
+            {"claude": True, "chatgpt": True, "duet": False, "openclaw": False, "claude-code": False},
         )
         self.assertEqual(
             flags({**base, "BUZZ_MENTION_SENDERS": "claude,chatgpt,duet"}),
-            {"claude": True, "chatgpt": True, "duet": True, "openclaw": False},
+            {"claude": True, "chatgpt": True, "duet": True, "openclaw": False, "claude-code": False},
         )
 
     def test_the_extra_public_hosts_setting_is_origin_only_and_never_the_primary(self):
@@ -937,11 +939,12 @@ class Credentials(Server):
         return buzz_mcp.from_env(full)[1].extra_audiences
 
     def test_no_other_credential_can_hold_the_write_scope_and_the_file_refuses_to_load_if_one_tries(self):
+        """the muse, openclaw and Claude Code credential rows alone may hold the write scope"""
         from lifeos.platform import mcp_access
         from tests.platform.mcp_access_fixture import CATALOG, DOC
 
         self.start(access=self.access())
-        for cid in ("mac-claude-code", "oracle-claude-code", "hermes-librarian", "honcho-alerts"):
+        for cid in ("hermes-librarian", "honcho-alerts"):
             status, out = self.tool(
                 self.tok(cid),
                 "buzz_publish",
@@ -956,8 +959,10 @@ class Credentials(Server):
                 mcp_access.load(json.dumps(doc), json.dumps(CATALOG))
         self.assertEqual(
             sorted(r["id"] for r in DOC["credentials"] if r.get("write")),
-            ["muse", "openclaw"] if any(r["id"] == "muse" for r in DOC["credentials"]) else ["openclaw"],
-        )  # muse and openclaw only
+            ["mac-claude-code", "muse", "openclaw", "oracle-claude-code"]
+            if any(r["id"] == "muse" for r in DOC["credentials"])
+            else ["mac-claude-code", "openclaw", "oracle-claude-code"],
+        )  # muse, openclaw and the two Claude Code credentials only
 
     def test_bad_credentials_are_one_401_and_no_tool_runs(self):
         self.start(access=self.access(edit=lambda d: d["credentials"][1].update(revoked=True)))
@@ -2160,6 +2165,7 @@ class Config(unittest.TestCase):
                 {
                     **{i: {c: nip98.pubkey(KEYS[i, c]) for c in ("life-os", "bytalos")} for i in ("claude", "chatgpt")},
                     "openclaw": {},
+                    "claude-code": {},
                 },
                 {0},
             ),
@@ -2177,7 +2183,7 @@ class Config(unittest.TestCase):
         no_chatgpt = {k: v for k, v in self.ENV.items() if "CHATGPT_BYTALOS" not in k}
         self.assertEqual(
             {i: set(r.keys) for i, r in buzz_mcp.from_env(no_chatgpt)[0].items()},
-            {"claude": {"life-os", "bytalos"}, "chatgpt": {"life-os"}, "openclaw": set()},
+            {"claude": {"life-os", "bytalos"}, "chatgpt": {"life-os"}, "openclaw": set(), "claude-code": set()},
         )
         bad = [
             {**self.ENV, "BUZZ_MCP_PUBLIC_URL": "http://edge.example.test"},
