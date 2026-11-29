@@ -414,6 +414,8 @@ def run(op, args, state):
                 )
             elif began and began["state"] == "refused":
                 out["start_refused"] = began["reason"]
+                if began.get("where"):
+                    out["live_session"] = began["where"]
             else:
                 if began:
                     out["start_failed"] = began.get("reason", "unknown")

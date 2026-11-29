@@ -92,6 +92,23 @@ class Start(unittest.TestCase):
         self.assertNotIn("start_item", out)
         self.assertEqual(len(st["inbox"]["client"].rows), 0)
 
+    def test_a_live_session_refusal_says_where_the_live_one_is(self):
+        where = "mc01 - claude-app registered 4242 -"
+        st = wired(Ssh({"start": (3, f"refused session_live\nwhere: {where}")}))
+        out = dispatch(st)
+        self.assertEqual(out["start_refused"], "session_live")
+        self.assertEqual(
+            out["live_session"],
+            {
+                "agent": "mc01",
+                "ticket": "-",
+                "surface": "claude-app",
+                "key": "registered",
+                "id": "4242",
+                "started": "-",
+            },
+        )
+
     def test_every_other_refusal_gives_the_inbox_item_with_the_reason_and_starts_nothing(self):
         for code, word in (
             (4, "start_disabled"),
@@ -236,6 +253,16 @@ class SeeAndCancel(unittest.TestCase):
         ssh = Ssh({"list": (0, ROW), "cancel": (9, "cancel_failed mc02 orca term_abc still_alive")})
         out = self.run_op("agent_cancel", ssh, agent="mc02")
         self.assertEqual((out["state"], out["gone"]), ("cancel_failed", False))
+
+    def test_a_registered_window_is_listed_but_cancel_refuses_it_in_plain_words(self):
+        row = "mc01 - claude-app registered 4242 -"
+        ssh = Ssh({"list": (0, row), "cancel": (8, "refused registered_window mc01 claude-app 4242")})
+        listed = self.run_op("agent_sessions", ssh)
+        self.assertEqual(listed["sessions"][0]["key"], "registered")
+        out = self.run_op("agent_cancel", ssh, agent="mc01")
+        self.assertEqual((out["state"], out["reason"], out["id"]), ("not_cancellable", "registered_window", "4242"))
+        self.assertIn("close it in its app", out["note"])
+        self.assertNotIn("claim", out)
 
     def test_cancel_with_nothing_running_is_none_live(self):
         out = self.run_op(

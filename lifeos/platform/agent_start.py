@@ -20,13 +20,16 @@ SSH = "/usr/bin/ssh"
 WAIT = 25
 FIELDS = ("agent", "ticket", "surface", "key", "id", "started")
 LINE = re.compile(
-    r"^(oc|mc01|mc02|codex) (LIFE-[0-9]{1,6}) (orca|vscode|claude-app) ([A-Za-z0-9_.:@-]{1,128}) ([A-Za-z0-9_.-]{1,80}) (.{1,40})$"
+    r"^(oc|mc01|mc02|codex) (LIFE-[0-9]{1,6}|-) (orca|vscode|claude-app|other) ([A-Za-z0-9_.:@-]{1,128}) ([A-Za-z0-9_.-]{1,80}) (.{1,40})$"
 )
 CANCELLED = re.compile(r"^cancelled (oc|mc01|mc02|codex) (orca|vscode|claude-app) ([A-Za-z0-9_.-]{1,80}) gone$")
 FAILED_CANCEL = re.compile(
     r"^cancel_failed (oc|mc01|mc02|codex) (orca|vscode|claude-app) ([A-Za-z0-9_.-]{1,80}) still_alive$"
 )
 WAITING = re.compile(r"^waiting_for_jim (oc|mc01|mc02|codex) (vscode|claude-app) (VS Code|Claude app): (.{1,120})$")
+REGISTERED = re.compile(
+    r"^refused registered_window (oc|mc01|mc02|codex) (orca|vscode|claude-app|other) ([A-Za-z0-9_.-]{1,80})$"
+)
 STARTED = re.compile(r"^started (oc|mc01|mc02|codex) orca$")
 
 
@@ -95,7 +98,17 @@ def make(environ, run=subprocess.run):
                     "click": waiting.group(4),
                 }
             if code == 3:
-                return {"state": "refused", "reason": "session_live"}
+                where = (
+                    out.splitlines()[1][7:]
+                    if len(out.splitlines()) > 1 and out.splitlines()[1].startswith("where: ")
+                    else ""
+                )
+                found = LINE.match(where)
+                return {
+                    "state": "refused",
+                    "reason": "session_live",
+                    **({"where": dict(zip(FIELDS, found.groups()))} if found else {}),
+                }
             word = first.split(" ", 1)[1] if first.startswith("refused ") else ""
             return {"state": "failed", "reason": word if WORD.match(word) else (out if code is None else "ssh_failed")}
 
@@ -143,6 +156,16 @@ def make(environ, run=subprocess.run):
                     "surface": done.group(2),
                     "id": done.group(3),
                     "gone": True,
+                }
+            held = REGISTERED.match(first)
+            if held:
+                return {
+                    "state": "not_cancellable",
+                    "agent": held.group(1),
+                    "surface": held.group(2),
+                    "id": held.group(3),
+                    "reason": "registered_window",
+                    "note": "A window Jim started himself: close it in its app. Chat lists it but does not stop it.",
                 }
             failed = FAILED_CANCEL.match(first)
             if failed:
