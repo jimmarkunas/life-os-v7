@@ -14,24 +14,40 @@ cleanup() { rm -rfP "$work" 2>/dev/null || rm -rf "$work"; }
 trap cleanup EXIT INT TERM
 echo "Sign in in the browser window that opens. Do not copy anything; this script reads the token for you."
 script -q "$work/typescript" "$CLAUDE" setup-token || echo "(setup-token reported a problem; checking what it printed)"
-token=$(tr -d '\r' < "$work/typescript" 2>/dev/null | sed 's/\x1b\[[0-9;?]*[A-Za-z]//g' | grep -o 'sk-ant-oat[A-Za-z0-9_-]*' | head -n 1)
-if [ "${#token}" -lt 60 ]; then
-  token=""
-  echo "I could not read the token from the screen. Paste it now (nothing will show), then press Return; a token that wrapped over several lines is fine. Press Return on an empty line when done."
-  stty -echo 2>/dev/null
-  while IFS= read -r line; do [ -z "$line" ] && break; token="$token$line"; done
-  stty echo 2>/dev/null
-  token=$(printf '%s' "$token" | tr -d '\r\n \t' | grep -o 'sk-ant-oat[A-Za-z0-9_-]*' | head -n 1)
-fi
-if [ "${#token}" -lt 60 ] || [ "${#token}" -gt 400 ]; then
-  echo "No usable Claude token found (length ${#token}); nothing stored. Run this script again and tell OC what the screen said (never the token)."
-  exit 1
-fi
+# Candidates, tried in order until one passes the real check: (1) the first line plus any following lines made only of token characters, (2) all text with every
+# control sequence and space removed, cut where the next sentence starts, (3) a typed paste. The check, not a guess about the layout, decides.
+strip='s/\e\[[0-9;?<>=]*[ -\/]*[@-~]//g; s/\e\][^\a\e]*(\a|\e\\)//g; s/\e[()][A-Za-z0-9]//g; s/\r//g'
+c1=$(perl -ne "$strip; s/\\s+\$//; s/^\\s+//; if (!\$t) { if (/(sk-ant-oat[A-Za-z0-9_-]*)/) { \$t = \$1; } } elsif (/^[A-Za-z0-9_-]+\$/) { \$t .= \$_; } else { last } END { print \$t }" "$work/typescript" 2>/dev/null)
+c2=$(perl -0777 -ne "$strip; s/\\s+//g; if (/(sk-ant-oat[A-Za-z0-9_-]+?)(?=Store|Use|\$)/) { print \$1 }" "$work/typescript" 2>/dev/null)
+worked=""
+reply=""
+check() {
+  [ "${#1}" -ge 60 ] && [ "${#1}" -le 400 ] || return 1
+  reply=$(env -i HOME="$HOME" USER="${USER:-}" PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" CLAUDE_CODE_OAUTH_TOKEN="$1" "$CLAUDE" -p "Reply with exactly the word ok and use no tools." --max-turns 1 2>&1) || return 1
+  case "$reply" in *"401"*|*"Failed to authenticate"*) return 1 ;; esac
+  [ -n "$reply" ]
+}
 echo "Checking the token works (one tiny headless request)..."
-if ! reply=$(env -i HOME="$HOME" PATH="$HOME/.local/bin:/usr/bin:/bin" CLAUDE_CODE_OAUTH_TOKEN="$token" "$CLAUDE" -p "Reply with exactly the word ok and use no tools." --max-turns 1 2>&1) || [ -z "$reply" ]; then
-  echo "The token did not work for a headless session; nothing stored. Run this script again."
+for cand in "$c1" "$c2"; do
+  [ -n "$cand" ] || continue
+  if check "$cand"; then worked="$cand"; break; fi
+done
+if [ -z "$worked" ]; then
+  echo "I could not read a working token from the screen. Paste it now (nothing will show), then press Return; a token wrapped over several lines is fine. Press Return on an empty line when done."
+  pasted=""
+  stty -echo 2>/dev/null
+  while IFS= read -r line; do [ -z "$line" ] && break; pasted="$pasted$line"; done
+  stty echo 2>/dev/null
+  pasted=$(printf '%s' "$pasted" | tr -d '\r\n \t' | grep -o 'sk-ant-oat[A-Za-z0-9_-]*' | head -n 1)
+  if [ -n "$pasted" ] && check "$pasted"; then worked="$pasted"; fi
+fi
+if [ -z "$worked" ]; then
+  echo "No candidate worked; nothing stored. Lengths tried: ${#c1}, ${#c2}. Last answer from claude (token hidden): $(printf '%s' "${reply:-none}" | sed 's/sk-ant-oat[A-Za-z0-9_-]*/<token>/g' | head -n 2)"
+  echo "Layout of the lines holding the token, every letter and digit masked as x (safe to paste to OC):"
+  perl -ne "$strip; s/\\s+\$//; \$n++; if (/sk-ant-oat/) { \$on = 3 } if (\$on > 0 && length) { \$m = \$_; \$m =~ s/[A-Za-z0-9]/x/g; printf \"line %d length %d: %s\\n\", \$n, length, \$m; \$on-- }" "$work/typescript" 2>/dev/null | head -n 12
   exit 1
 fi
+token="$worked"
 chflags nouchg "$DEST" 2>/dev/null
 printf '%s' "$token" > "$DEST.new" && chmod 600 "$DEST.new" && mv -f "$DEST.new" "$DEST" || { echo "Could not store it."; exit 1; }
 chflags uchg "$DEST"
