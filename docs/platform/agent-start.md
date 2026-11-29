@@ -31,6 +31,10 @@ A session that signs in with the token has no account connectors, and Atlassian'
 
 It offers six operations only: read a ticket, search, list comments, add or edit a comment, list transitions, move a ticket. Every call is limited to project LIFE (a key must be LIFE-n; a search is wrapped in `project = LIFE AND (...)`); no create, no delete, no field edits, no other project, no other Jira API. The credential is the existing OpenClaw Jira credential, copied from Oracle straight into `~/.lifeos/agent-start/secret/jira.json` (mode 600, folder 700, owner Jim) without being shown anywhere; the server refuses to run if that file is not private. `start-agent` refuses (`no_jira`, exit 5) if the MCP config is missing or loose. To rotate or revoke: replace or delete `jira.json`, and revoke the Atlassian token if needed.
 
+## Codex sessions
+
+Codex signs in with its own file (`~/.codex/auth.json`). A started Codex session does not use Jim's own Codex configuration (which loads computer use, analytics and other tools); `start-agent` points it at `CODEX_HOME=~/.lifeos/agent-start/codex-home`, whose `config.toml` (template: `lifeos/edge/agent_start/mac/codex-home-config.toml`) holds only two servers, Concord and the narrow Jira server above, with their tools pre-approved because nobody can answer a prompt, and `auth.json` is a link to Jim's. The script refuses (`no_codex_home`, exit 5) if that folder is not set up. Real starts proved Nov 29 2026 for OC (LIFE-1122), MC01 (LIFE-1123), MC02 (LIFE-1120) and Codex (LIFE-1124). Codex's Jira and Concord lines go through its own tools, so its start comment and Orca update may be merged or worded differently from Claude's.
+
 ## Kill switches, in order of reach
 
 1. `ORCHESTRATOR_CAN_START` not `on` on the gateway: no ssh is attempted; the inbox item is made.
@@ -40,7 +44,7 @@ It offers six operations only: read a ticket, search, list comments, add or edit
 
 ## What a start looks like
 
-The script refuses with a fixed word: `unknown_agent`, `bad_ticket`, `bad_key`, `bad_request`, `session_live` (exit 3), `start_disabled` (exit 4), `no_token` or `token_permissions` (exit 5), `session_exited` (exit 6: the session ended within 3 seconds). Only `session_live` is a refusal the gateway reports as such; every other non-start gets the inbox item. A started session's first actions, set by its prompt, are a Jira comment `Started by <name>: ...` on the ticket and a progress update in Concord (the Orca room). The start is also appended to `~/.lifeos/agent-start/start.log` and the session writes `~/.lifeos/agent-start/<agent>-<ticket>.log`.
+The script refuses with a fixed word: `unknown_agent`, `bad_ticket`, `bad_key`, `bad_request`, `session_live` (exit 3), `start_disabled` (exit 4), `no_token`, `token_permissions`, `no_jira` or `no_codex_home` (exit 5), `session_exited` (exit 6: the session ended within 3 seconds). Only `session_live` is a refusal the gateway reports as such; every other non-start gets the inbox item. A started session's first actions, set by its prompt, are a Jira comment `Started by <name>: ...` on the ticket and a progress update in Concord (the Orca room). The start is also appended to `~/.lifeos/agent-start/start.log` and the session writes `~/.lifeos/agent-start/<agent>-<ticket>.log`.
 
 The session's permissions are the narrow allowlist in the script: files in the repo, `git`, `gh`, `sh tools/*`, `python3`, Jira and Concord tools; `sudo`, `ssh`, `scp`, `curl`, `rm -rf`, `chmod` and `chown` are denied, and anything not listed is denied (no human answers a prompt).
 
