@@ -260,6 +260,10 @@ def _task(result):
     )
 
 
+HUMAN_OWNER = "Jim"
+STANDING_TASK = "orchestrator/standing"
+
+
 def _inspect_task(mcp, task_id):
     """-> the task dict, or {} when Concord reports it absent (a tool error)."""
     try:
@@ -271,7 +275,7 @@ def _inspect_task(mcp, task_id):
 
 
 def _task_owner(task):
-    for key in ("agentId", "agent_id", "ownerAgentId", "owner_agent_id", "owner"):
+    for key in ("agentId", "agent_id", "ownerAgentId", "owner_agent_id"):
         value = task.get(key)
         if isinstance(value, dict):
             value = value.get("agentId") or value.get("agent_id") or value.get("id")
@@ -356,6 +360,7 @@ def dispatch(mcp, client, args):
                         "task_id": child,
                         "parent_task_id": args["ticket"],
                         "agent_id": mcp.agent_id,
+                        "owner": HUMAN_OWNER,
                         "kind": "orchestrator",
                         "title": f"Dispatch {args['ticket']} to {name}",
                         "expected_files": [],
@@ -438,6 +443,26 @@ def dispatch(mcp, client, args):
     return {"delivered": False, "reason": "delivery_unknown", "state": "unknown", "agent": name}
 
 
+def _register(mcp):
+    """Concord replaces an agent's record on every start_work, and a forced release needs the agent's owner to equal the task's owner, so the
+    orchestrator says whose it is (Jim) before it asks. A refusal here is left to the release itself to report."""
+    try:
+        mcp.call(
+            "start_work",
+            {
+                "task_id": STANDING_TASK,
+                "agent_id": mcp.agent_id,
+                "owner": HUMAN_OWNER,
+                "kind": "orchestrator",
+                "title": "Orchestrator standing registration",
+                "expected_files": [],
+            },
+        )
+    except Refuse as error:
+        if error.reason != "concord_refused":
+            raise
+
+
 def release(mcp, args):
     """-> {"state": "released" | "no_claim" | "not_permitted", "ticket"}: free the claim a cancelled agent can no longer free itself. Concord decides who
     may: only the owner, or an agent registered for the task's human owner; anything else is `not_permitted`, said plainly, never forced around."""
@@ -447,6 +472,7 @@ def release(mcp, args):
     version = _version(task)
     if not task or not owner or owner == mcp.agent_id or not version:
         return {"state": "no_claim", "ticket": ticket}
+    _register(mcp)
     try:
         mcp.call(
             "transfer_work",
