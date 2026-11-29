@@ -108,7 +108,7 @@ case "$surface" in
     else
       cmd="cd '$REPO' && CLAUDE_CODE_OAUTH_TOKEN=\"\$(cat '$TOKEN_FILE')\" exec '$CLAUDE' --name '$name' --mcp-config '$JIRA_CONFIG' --permission-mode dontAsk --allowedTools Read Edit Write Glob Grep 'Bash(git:*)' 'Bash(gh:*)' 'Bash(sh tools/*)' 'Bash(python3:*)' 'Bash(date:*)' 'Bash(ls:*)' 'Bash(cat:*)' 'mcp__concord-oracle__*' 'mcp__concord__*' 'mcp__atlassian__*' --disallowedTools 'Bash(sudo:*)' 'Bash(ssh:*)' 'Bash(scp:*)' 'Bash(rm -rf:*)' 'Bash(curl:*)' 'Bash(chmod:*)' 'Bash(chown:*)' -- \"\$(cat '$promptfile')\""
     fi
-    gui "$ORCA" terminal create --worktree "path:$REPO" --title "$marker lifeos-surface=orca" --command "$cmd" --json > "$STATE/orca-last.json" 2>&1 \
+    gui "$ORCA" terminal create --worktree "path:$REPO" --title "$marker lifeos-surface=orca" --command "$cmd" --focus --json > "$STATE/orca-last.json" 2>&1 \
       && grep -q '"ok": true' "$STATE/orca-last.json" || { log "refused no_gui_session $agent $ticket"; say "refused no_gui_session"; exit 7; }
     sleep "$SETTLE"
     [ -n "$(sessions live "$agent")" ] || { log "refused session_exited $agent $ticket key $key"; say "refused session_exited"; exit 6; }
