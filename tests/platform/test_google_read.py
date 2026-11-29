@@ -1,4 +1,4 @@
-"""(synthetic): read-only Gmail and Drive for two named accounts, with a fake Google."""
+"""(synthetic): read-only Gmail, Drive and Calendar for two named accounts, with a fake Google."""
 
 import base64
 import hashlib
@@ -28,13 +28,31 @@ def setUpModule():
     unittest.addModuleCleanup(patcher.stop)
 
 
+EVENTS = [
+    {
+        "id": "ev1",
+        "summary": "Standup",
+        "status": "confirmed",
+        "start": {"dateTime": "2026-12-01T09:00:00-06:00"},
+        "end": {"dateTime": "2026-12-01T09:30:00-06:00"},
+        "location": "Room 1",
+        "organizer": {"email": "Boss@Example.COM"},
+        "attendees": [{"email": "x@example.com"}, {"email": "y@example.com"}],
+        "description": "agenda api_key: 0123456789abcdef " + "d" * 5000,
+    },
+    {"id": "ev2", "summary": "Holiday", "start": {"date": "2026-12-25"}, "end": {"date": "2026-12-26"}},
+]
+T0, T1 = "2026-12-01T00:00:00Z", "2026-12-08T00:00:00-06:00"
+
+
 class FakeGoogle:
     """An opener that answers like Google for the four reads and records every request."""
 
     def __init__(
         self,
         revoked=False,
-        scope="https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/drive.readonly",
+        scope="https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/drive.readonly "
+        "https://www.googleapis.com/auth/calendar.readonly",
     ):
         self.requests, self.revoked, self.scope = [], revoked, scope
 
@@ -48,7 +66,25 @@ class FakeGoogle:
             return self._reply({"access_token": "at-" + refresh, "scope": self.scope})
         if url in G.WHO.values():
             email = OWNERS.get(request.get_header("Authorization", "").split(" ")[-1], "stranger@example.com")
+            if "calendar" in url:
+                return self._reply({"id": email})  # the primary calendar's id is the account's address
             return self._reply({"emailAddress": email} if "gmail" in url else {"user": {"emailAddress": email}})
+        if "/calendarList?" in url:
+            return self._reply(
+                {
+                    "items": [
+                        {
+                            "id": "alice@example.com",
+                            "summary": "Alice",
+                            "primary": True,
+                            "accessRole": "owner",
+                            "timeZone": "America/Chicago",
+                        }
+                    ]
+                }
+            )
+        if "/events?" in url:
+            return self._reply({"items": EVENTS, "nextPageToken": "more"})
         if "/messages?" in url:
             return self._reply({"messages": [{"id": "msg111111", "threadId": "thr222222"}]})
         if "/messages/" in url:
@@ -175,7 +211,11 @@ class Reads(unittest.TestCase):
         self.assertEqual(sorted(set(re.findall(r"method=\"([A-Z]+)\"", code))), ["GET", "POST"])
         self.assertEqual(
             set(G.SCOPE.values()),
-            {"https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/drive.readonly"},
+            {
+                "https://www.googleapis.com/auth/gmail.readonly",
+                "https://www.googleapis.com/auth/drive.readonly",
+                "https://www.googleapis.com/auth/calendar.readonly",
+            },
         )  # what is ASKED for is read-only
 
     def test_an_omitted_or_unknown_account_is_refused_before_google_is_called(self):
@@ -262,6 +302,148 @@ class Reads(unittest.TestCase):
             self.assertNotIn("rtoken", repr(error) + str(error))
         ok, _ = google()
         self.assertNotIn("at-personal", json.dumps(ok.gmail_search("personal", "q")))
+
+
+class Calendar(unittest.TestCase):
+    def test_calendar_list_and_events_return_only_the_named_account_and_reduced_fields(self):
+        client, fake = google()
+        listed = client.calendar_list("bytalos")
+        self.assertEqual((listed["account"], listed["service"]), ("bytalos", "calendar"))
+        self.assertEqual(listed["results"][0]["id"], "alice@example.com")
+        out = client.calendar_events("personal", T0, T1)
+        self.assertEqual((out["account"], out["calendar_id"], out["has_more"]), ("personal", "primary", True))
+        first, second = out["results"]
+        self.assertEqual(
+            (first["id"], first["summary"], first["start"], first["location"], first["status"]),
+            ("ev1", "Standup", "2026-12-01T09:00:00-06:00", "Room 1", "confirmed"),
+        )
+        self.assertEqual((first["organizer_domain"], first["attendee_count"]), ("example.com", 2))
+        self.assertNotIn("x@example.com", json.dumps(out))  # an attendee address never leaves
+        self.assertNotIn("boss@", json.dumps(out).lower())  # nor the organizer's local part
+        self.assertEqual(
+            (second["start"], second["organizer_domain"], second["attendee_count"]), ("2026-12-25", None, 0)
+        )
+        url = [u for m, u, h in fake.requests if "/events?" in u][0]
+        query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+        self.assertEqual(
+            (query["timeMin"], query["timeMax"], query["maxResults"]),
+            (["2026-12-01T00:00:00Z"], ["2026-12-08T06:00:00Z"], ["25"]),
+        )  # the offset time is normalised to UTC
+        self.assertIn("/calendars/primary/events?", url)
+
+    def test_the_description_is_trimmed_and_scrubbed(self):
+        client, _ = google()
+        first = client.calendar_events("personal", T0, T1)["results"][0]
+        self.assertEqual(first["description_truncated"], True)
+        self.assertLessEqual(len(first["description"]), G.MAX_TEXT)
+        out = client.calendar_events("personal", T0, T1)
+        self.assertIn("[redacted]", first["description"])
+        self.assertEqual(out["redacted"], 1)
+        self.assertFalse(G.SECRET.search(json.dumps(out)))
+
+    def test_a_calendar_id_is_validated_and_quoted_and_the_limit_is_capped(self):
+        client, fake = google()
+        client.calendar_events("personal", T0, T1, calendar_id="c_abc+def.x", limit=999)
+        url = [u for m, u, h in fake.requests if "/events?" in u][0]
+        self.assertIn("/calendars/c_abc%2Bdef.x/events?", url)
+        self.assertIn("maxResults=25", url)
+        for bad in ("a/b", "../x", "", "x" * 300, "a b", None, ["primary"]):
+            with self.assertRaises(G.GoogleError) as raised:
+                client.calendar_events("personal", T0, T1, calendar_id=bad)
+            self.assertEqual(raised.exception.reason, "bad_id", bad)
+
+    def test_the_window_is_required_ordered_zoned_and_at_most_62_days(self):
+        client, fake = google()
+        for low, high in (
+            (None, T1),
+            (T0, None),
+            ("2026-12-01", T1),  # no time
+            ("2026-12-01T00:00:00", T1),  # no offset
+            ("tomorrow", T1),
+            (T1, T0),  # reversed
+            (T0, T0),  # empty
+            (T0, "2027-03-01T00:00:00Z"),  # over 62 days
+            (T0, 5),
+        ):
+            with self.assertRaises(G.GoogleError) as raised:
+                client.calendar_events("personal", low, high)
+            self.assertEqual(raised.exception.reason, "bad_window", (low, high))
+        client.calendar_events("personal", T0, "2027-01-31T00:00:00Z")  # exactly 61 days: allowed
+        self.assertEqual(len([u for m, u, h in fake.requests if "/events?" in u]), 1)  # the bad ones sent nothing
+
+    def test_an_omitted_or_unknown_account_is_refused_before_any_http_for_calendar(self):
+        client, fake = google()
+        for account, reason in ((None, "account_required"), ("", "account_required"), ("work", "unknown_account")):
+            for call in (
+                lambda a=account: client.calendar_list(a),
+                lambda a=account: client.calendar_events(a, T0, T1),
+            ):
+                with self.assertRaises(G.GoogleError) as raised:
+                    call()
+                self.assertEqual(raised.exception.reason, reason)
+        self.assertEqual(fake.requests, [])
+        for args in ({}, {"account": "work"}):
+            with self.assertRaises(G.GoogleError):
+                G.route("calendar_list", args, "personal")
+
+    def test_only_get_is_sent_and_the_other_accounts_credential_is_never_used(self):
+        used = []
+
+        def creds(account, service):
+            used.append((account, service))
+            return {**CREDS, "refresh_token": account}
+
+        fake = FakeGoogle()
+        client = G.Google(creds, fake)
+        client.calendar_list("personal")
+        client.calendar_events("personal", T0, T1)
+        self.assertEqual(set(used), {("personal", "calendar")})
+        self.assertEqual({m for m, u, h in fake.requests if u != G.TOKEN_URL}, {"GET"})
+        self.assertEqual([m for m, u, h in fake.requests if u == G.TOKEN_URL], ["POST"])  # one exchange, cached
+        tokens = {h.get("Authorization") for m, u, h in fake.requests if m == "GET"}
+        self.assertEqual(tokens, {"Bearer at-personal"})
+        client.calendar_events("bytalos", T0, T1)
+        self.assertEqual(set(used), {("personal", "calendar"), ("bytalos", "calendar")})
+
+    def test_a_calendar_token_that_belongs_to_the_other_account_is_wrong_account_and_no_events_are_read(self):
+        fake = FakeGoogle()
+        swapped = G.Google(
+            lambda account, service: {**CREDS, "refresh_token": "personal" if account == "bytalos" else "bytalos"}, fake
+        )
+        for call in (lambda: swapped.calendar_list("personal"), lambda: swapped.calendar_events("bytalos", T0, T1)):
+            with self.assertRaises(G.GoogleError) as raised:
+                call()
+            self.assertEqual(raised.exception.reason, "wrong_account")
+        self.assertFalse([u for m, u, h in fake.requests if "/events" in u or "calendarList" in u])
+
+    def test_a_missing_credential_and_a_narrow_scope_have_fixed_reasons_and_the_env_names_are_the_calendar_ones(self):
+        with self.assertRaises(G.GoogleError) as raised:
+            G.Google(lambda a, s: None, FakeGoogle()).calendar_list("personal")
+        self.assertEqual(raised.exception.reason, "not_configured")
+        with self.assertRaises(G.GoogleError) as raised:
+            google(scope="https://www.googleapis.com/auth/calendar.events")[0].calendar_events("personal", T0, T1)
+        self.assertEqual(raised.exception.reason, "scope_missing")
+        creds = G.creds_from_env(
+            {
+                "GOOGLE_READ_CLIENT_ID": "c",
+                "GOOGLE_READ_CLIENT_SECRET": "s",
+                "GOOGLE_READ_PERSONAL_CALENDAR_REFRESH": "rp",
+                "GOOGLE_READ_BYTALOS_CALENDAR_REFRESH": "rb",
+            }
+        )
+        self.assertEqual(creds("personal", "calendar")["refresh_token"], "rp")
+        self.assertEqual(creds("bytalos", "calendar")["refresh_token"], "rb")
+        self.assertIsNone(creds("personal", "gmail"))
+
+    def test_the_operations_are_registered_read_only_and_routed_by_account(self):
+        self.assertEqual({"calendar_list", "calendar_events"} <= set(G.OPS), True)
+        self.assertEqual(set(G.OPS["calendar_events"][1]), {"account", "time_min", "time_max", "calendar_id", "limit"})
+        self.assertEqual(
+            G.route("calendar_events", {"account": "bytalos"}, "personal"), ("bytalos", "read", "bytalos", "buzz")
+        )
+        text = (ROOT / "lifeos/platform/google_read.py").read_text()
+        self.assertNotIn("/events/", text)  # no single-event, insert, update or delete route
+        self.assertNotIn("calendars.insert", text)
 
 
 if __name__ == "__main__":
