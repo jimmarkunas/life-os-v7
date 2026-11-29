@@ -101,7 +101,10 @@ class Base(unittest.TestCase):
         self.make("codex", "#!/bin/sh\nexit 0\n")
         (self.home / "agent-bin").mkdir()
         # the process table as the helper sees it: only this test's fake agents, never a real agent running on the machine
-        self.make("ps", '#!/bin/sh\n/bin/ps -axo pid=,command= | grep -F "$FAKE_HOME/agent-bin/claude"\ntrue\n')
+        self.make(
+            "ps",
+            '#!/bin/sh\n[ "$1" = "-o" ] && exec /bin/ps "$@"\n/bin/ps -axo pid=,command= | grep -F "$FAKE_HOME/agent-bin/claude"\ntrue\n',
+        )
         self.make(
             "agent-bin/claude", "#!/bin/sh\nwhile :; do sleep 1; done\n"
         )  # the fake agent: a process named claude
@@ -173,9 +176,11 @@ class Base(unittest.TestCase):
         threading.Thread(target=proc.wait, daemon=True).start()  # reaped when it ends, as the app does for its sessions
         return proc
 
-    def claude_session(self, agent="oc", ticket="LIFE-9", key="k1", surface="vscode", session="aaaaaaaa-1111"):
+    def claude_session(
+        self, agent="oc", ticket="LIFE-9", key="k1", surface="vscode", session="aaaaaaaa-1111", proc=None
+    ):
         """A live app session: a real process, listed by the fake `claude agents`, with its transcript holding the marker."""
-        proc = self.sleeper()
+        proc = proc or self.sleeper()
         listing = self.home / "claude-agents.json"
         rows = json.loads(listing.read_text()) if listing.exists() else []
         rows.append({"pid": proc.pid, "kind": "interactive", "sessionId": session, "startedAt": 1795949550230})
@@ -278,7 +283,7 @@ class Orca(Base):
     def test_a_second_start_for_the_same_agent_is_refused_from_the_real_process_table_and_another_agent_may_start(self):
         self.assertEqual(self.run_script("start mc02 LIFE-1 k1 orca").returncode, 0)
         second = self.run_script("start mc02 LIFE-2 k2 orca")
-        self.assertEqual((second.returncode, self.out(second)), (3, "refused session_live"))
+        self.assertEqual((second.returncode, self.out(second).splitlines()[0]), (3, "refused session_live"))
         self.assertEqual(len(self.terminals()), 1)
         self.assertEqual(self.run_script("start oc LIFE-3 k3 orca").returncode, 0)
         self.assertEqual(len(self.terminals()), 2)
