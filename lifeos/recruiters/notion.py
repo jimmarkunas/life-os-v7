@@ -1,7 +1,8 @@
 """The existing Recruiters data source, and nothing else: create after absence is proven, read every write back.
 
 Natural key: Week Ending + Recruiter + Company + Role (normalized); two matches are ambiguous and nothing changes.
-A Done row is never reopened and a non-blank What they want is never replaced. A row for the same person, week and
+A non-Job row (any week) with the candidate's non-empty Source URL is THE match, never a create; the key is the
+fallback. A Done row is never reopened and a non-blank What they want is never replaced. A row for the same person, week and
 non-empty Source URL that differs only in a blank Company or Role is enriched in place. First Contact is set once.
 A Waiting row gets a Follow-up Date two business days out and returns to Needs Action when due."""
 
@@ -118,6 +119,17 @@ def matches(rows, candidate):
     return [r for r in rows if not r["jobs"] and key(r["week_ending"], r["person"], r["company"], r["role"]) == wanted]
 
 
+def source_rows(notion, url):
+    """Every row (any week) holding exactly this Source URL."""
+    return rows_where(notion, {"property": "Source URL", "url": {"equals": url}})
+
+
+def by_source(rows, candidate):
+    """Non-Job rows made from THIS message (equal, non-empty Source URL), whatever their week, person, company or role."""
+    source = str(candidate.get("source_url") or "")
+    return [r for r in rows if source and not r["jobs"] and r["source_url"] == source]
+
+
 def _blank(value):
     return not str(value or "").strip()
 
@@ -156,7 +168,10 @@ def _newer(candidate, existing):
 
 def plan(rows, candidate):
     """-> (action, row, props); action is "create" | "update" | "existing" | "done" | "ambiguous"."""
-    found = matches(rows, candidate) or enrichable(rows, candidate)
+    found = by_source(rows, candidate)
+    if len(found) > 1:  # a row already under the corrected key wins over blank-field copies
+        found = [r for r in found if r in matches(rows, candidate)] or found
+    found = found or matches(rows, candidate) or enrichable(rows, candidate)
     if not found:
         return "create", None, None
     if len(found) > 1:
@@ -244,10 +259,7 @@ def update(notion, row, props, candidate):
     """One non-retried update, then prove: same page, Done / Active / Needs review untouched, written values present."""
     with fixed(NotionError, RecruitersError, "RECRUITERS_NOTION_WRITE_FAILED"):
         notion.update_page_properties(row["page_id"], props)
-    found = matches(week_rows(notion, candidate["week_ending"]), candidate)
-    if len(found) != 1 or found[0]["page_id"] != row["page_id"]:
-        raise RecruitersError("RECRUITERS_READBACK_MISMATCH")
-    after = found[0]
+    after = own_row(notion, row["page_id"])
     if (after["done"], after["active"], after["needs_review"], after["person"]) != (
         row["done"],
         row["active"],
