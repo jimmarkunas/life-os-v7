@@ -441,9 +441,9 @@ class SeededGrants(unittest.TestCase):
             {(g.principal, g.tool, g.purpose, g.credential_ref) for g in writes},
             {
                 (p, tool, "governed-google-write", google_credential(p, tool))
-                for p in GOOGLE_PRINCIPALS
+                for p in GOOGLE_PRINCIPALS + ("hermes-librarian", "hermes-librarian-bytalos")
                 for tool in GOOGLE_WRITES
-            }  # the four approved clients, each tenant, the six write tools, nobody else
+            }  # the four approved clients and the Hermes librarian (Jim, Nov 29 2026), each tenant, the six write tools, nobody else
             | {
                 (p, "buzz_publish", "buzz-publish", "buzz-scoped-member-key")
                 for p in (
@@ -500,8 +500,8 @@ class SeededGrants(unittest.TestCase):
         )
         self.assertEqual({g.tenant for g in writes if g.tool == "send_to_jim"}, {"personal"})
         self.assertEqual(
-            len(writes), 24 + 8 * 3 + 8 * 6 + 2 + 8 * 6
-        )  # three memory writes for each of eight clients; six Todoist writes for each of eight; two Claude Code publish grants; six Google writes for each of eight principals
+            len(writes), 24 + 8 * 3 + 8 * 6 + 2 + 10 * 6
+        )  # three memory writes for each of eight clients; six Todoist writes for each of eight; two Claude Code publish grants; six Google writes for each of ten principals (the four clients and the Hermes librarian, each tenant)
         google = [g for g in access.grants if g.tool in GOOGLE_TOOLS]
         self.assertEqual(
             {
@@ -514,8 +514,24 @@ class SeededGrants(unittest.TestCase):
                 for p in ("hermes-librarian", "hermes-librarian-bytalos")
                 for tool in GOOGLE_READS
                 if not tool.startswith("calendar_")
+            }
+            | {
+                (
+                    p,
+                    tool,
+                    "governed-google-read",
+                    ("read",),
+                    "google-rw-" + ("bytalos" if p.endswith("-bytalos") else "personal"),
+                )
+                for p in ("hermes-librarian", "hermes-librarian-bytalos")
+                for tool in ("calendar_list", "calendar_events")
+            }
+            | {
+                (p, tool, "governed-google-write", ("write",), google_credential(p, tool))
+                for p in ("hermes-librarian", "hermes-librarian-bytalos")
+                for tool in GOOGLE_WRITES
             },
-        )  # the Librarian keeps exactly its Gmail and Drive reads, no Calendar, no writes
+        )  # the Librarian: its Gmail and Drive reads, plus Calendar reads and the six writes (Jim, Nov 29 2026), nothing else
         self.assertEqual(
             sorted(
                 (
