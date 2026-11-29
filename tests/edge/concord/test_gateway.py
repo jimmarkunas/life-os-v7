@@ -117,6 +117,10 @@ class Frames(unittest.TestCase):
             request("agent_messages", limit=51),
             request("agent_dispatch", agent="oc", ticket="LIFE-1", text="x", idempotency_key="k", mode="unsafe"),
             request("agent_messages", cursor="-1"),
+            request("agent_release"),
+            request("agent_release", ticket="LIFE-"),
+            request("agent_release", ticket="LIFE-1; ls"),
+            request("agent_release", ticket="LIFE-1", agent="oc"),
             b"x" * 30000 + b"\n",
         ):
             reply = G.answer(raw, popen=FakeConcord)
@@ -379,6 +383,46 @@ class Main(unittest.TestCase):
         self.assertEqual(G.main(io.BytesIO(request("agent_status")), out, popen=FakeConcord), 0)
         lines = out.getvalue().split(b"\n")
         self.assertEqual((len(lines), json.loads(lines[0])["ok"], lines[1]), (2, True, b""))
+
+
+class Release(unittest.TestCase):
+    """Freeing a cancelled agent's claim: only what Concord allows, said plainly."""
+
+    def task(self, owner="claude-code:d4c2e03c", version=1):
+        return {"task": {"taskId": "LIFE-1127", "agentId": owner, "version": version}}
+
+    def test_a_stale_claim_is_released_with_the_task_version_and_a_reason(self):
+        calls = []
+        reply = go(
+            request("agent_release", ticket="LIFE-1127"),
+            transfer_work=lambda a: calls.append(a) or {"ok": True},
+            **{"inspect_work": lambda a: self.task() if a.get("task_id") else WORKSPACE},
+        )
+        self.assertEqual(reply, {"ok": True, "data": {"state": "released", "ticket": "LIFE-1127"}})
+        self.assertEqual(
+            (calls[0]["action"], calls[0]["task_id"], calls[0]["expected_version"], calls[0]["force"]),
+            ("release", "LIFE-1127", 1, True),
+        )
+        self.assertIn("cancelled", calls[0]["reason"])
+
+    def test_no_claim_the_orchestrators_own_claim_or_an_unknown_task_release_nothing(self):
+        for task in ({}, self.task(owner="orchestrator-claude"), self.task(owner="")):
+            calls = []
+            reply = go(
+                request("agent_release", ticket="LIFE-1127"),
+                transfer_work=lambda a, calls=calls: calls.append(a) or {},
+                **{"inspect_work": lambda a, t=task: t if a.get("task_id") else WORKSPACE},
+            )
+            self.assertEqual(reply["data"]["state"], "no_claim")
+            self.assertEqual(calls, [])
+
+    def test_concord_refusing_is_not_permitted_and_is_never_forced_around(self):
+        reply = go(
+            request("agent_release", ticket="LIFE-1127", client="chatgpt"),
+            transfer_work=lambda a: "ERROR",
+            **{"inspect_work": lambda a: self.task() if a.get("task_id") else WORKSPACE},
+        )
+        self.assertEqual(reply, {"ok": True, "data": {"state": "not_permitted", "ticket": "LIFE-1127"}})
 
 
 if __name__ == "__main__":

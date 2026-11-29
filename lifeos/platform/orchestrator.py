@@ -321,6 +321,19 @@ def _line(state, ticket, text):
         return "unavailable"
 
 
+def _release_claim(args, ticket, state):
+    """After a cancel that is confirmed gone: free the agent's Concord claim on that ticket -> "released" | "no_claim" | "not_permitted" | "unavailable".
+    Best effort; Concord decides who may release, and a refusal is reported, never forced."""
+    client = CLIENTS.get(str(args.get("_client") or "")) or {"claude-chat": "claude", "chatgpt-chat": "chatgpt"}.get(
+        str(args.get("_client") or "")
+    )
+    try:
+        data = _data((state.get("gateway") or gateway)("agent_release", client, {"ticket": ticket}))
+    except OrchestratorError:
+        return "unavailable"
+    return data.get("state") if data.get("state") in ("released", "no_claim", "not_permitted") else "unavailable"
+
+
 def _need_mac(state):
     mac = state.get("mac")
     if mac is None:
@@ -341,10 +354,13 @@ def _session_ops(op, args, state):
         else:
             before = next((r for r in (mac.sessions().get("sessions") or []) if r.get("agent") == agent), None)
             out = mac.cancel(agent)
+            if before and out.get("state") == "cancelled":
+                out["claim"] = _release_claim(args, before["ticket"], state)
             if before and out.get("state") in ("cancelled", "cancel_failed"):
                 word = "gone" if out["state"] == "cancelled" else "still alive: cancel_failed"
+                claim = f" Concord claim: {out['claim']}." if out.get("claim") else ""
                 out["ticket_line"] = _line(
-                    state, before["ticket"], f"Cancel {agent} on {out['surface']} (id {out['id']}): {word}."
+                    state, before["ticket"], f"Cancel {agent} on {out['surface']} (id {out['id']}): {word}.{claim}"
                 )
     if "error" in out:
         raise OrchestratorError(out["error"] if re.match(r"^[a-z_]{3,40}$", str(out["error"])) else "mac_failed")
