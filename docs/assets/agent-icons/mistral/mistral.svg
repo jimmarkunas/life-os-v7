@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>Buzz agent icon</title>
+  <circle cx="256" cy="256" r="252" fill="#BE7623"/>
+  <g fill="#FFFFFF" fill-rule="evenodd" transform="translate(101 101) scale(12.91666667)">
+  <path d="M3.428 3.4h3.429v3.428h3.429v3.429h-.002 3.431V6.828h3.427V3.4h3.43v13.714H24v3.429H13.714v-3.428h-3.428v-3.429h-3.43v3.428h3.43v3.429H0v-3.429h3.428V3.4zm10.286 13.715h3.428v-3.429h-3.427v3.429z" />
+  </g>
+</svg>
