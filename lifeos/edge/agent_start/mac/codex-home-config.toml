@@ -1,0 +1,24 @@
+# The ONLY Codex configuration a session started by the orchestrator gets (CODEX_HOME=~/.lifeos/agent-start/codex-home). Jim's own ~/.codex stays untouched, so a started
+# session never loads his other tools (computer use, analytics, notes, the account-wide Atlassian entry). Install: replace __HOME__ and __REPO__, save as
+# ~/.lifeos/agent-start/codex-home/config.toml (mode 600), and link ~/.lifeos/agent-start/codex-home/auth.json to ~/.codex/auth.json (same sign-in).
+model = "gpt-6-luna"
+model_reasoning_effort = "high"
+approval_policy = "never"
+
+[mcp_servers.concord-oracle]
+command = "ssh"
+args = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=2", "opc@lifeos-edge-01", "sudo", "-u", "concord", "env", "HOME=/home/concord", "CONCORD_REPO_ROOT=/home/concord/life-os-v7", "CONCORD_TELEMETRY_DISABLED=1", "DO_NOT_TRACK=1", "CONCORD_AGENT_ID=codex", "/home/concord/.npm-global/bin/concord-mcp"]
+# no human answers a prompt in a started session, so these two servers' tools are pre-approved; nothing else is loaded
+default_tools_approval_mode = "approve"
+enabled_tools = ["start_work", "update_work", "inspect_work", "finish_work", "transfer_work"]
+
+[mcp_servers.atlassian]
+command = "/usr/bin/python3"
+args = ["-I", "__HOME__/.lifeos/bin/atlassian_lite_mcp.py"]
+default_tools_approval_mode = "approve"
+
+[mcp_servers.atlassian.env]
+LIFEOS_JIRA_LITE_CRED = "__HOME__/.lifeos/agent-start/secret/jira.json"
+
+[projects."__REPO__"]
+trust_level = "trusted"
