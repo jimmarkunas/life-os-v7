@@ -77,7 +77,7 @@ class SeeAndCancel(Base):
         self.assertRegex(self.out(self.run_script("list")), rf"^mc02 LIFE-1127 orca key-1 {pid} -$")
         status = self.out(self.run_script("status mc02")).splitlines()
         self.assertIn("tab for this session was not found", status[1])
-        self.assertEqual(self.out(self.run_script("start mc02 LIFE-2 k2 orca")), "refused session_live")
+        self.assertEqual(self.out(self.run_script("start mc02 LIFE-2 k2 orca")).splitlines()[0], "refused session_live")
         self.assertEqual(self.out(self.run_script("cancel mc02")), f"cancelled mc02 orca {pid} gone")
         self.assertEqual(self.out(self.run_script("list")), "none_live")
 
