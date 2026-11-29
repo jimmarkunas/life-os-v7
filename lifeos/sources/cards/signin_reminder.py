@@ -8,7 +8,7 @@ same row. Counts and fixed words only; a failure never reaches the card.
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from lifeos.platform import ct_stamp
+from lifeos.platform import agent_inbox, ct_stamp
 
 CT = ZoneInfo("America/Chicago")
 LEAD = timedelta(days=3)
@@ -82,3 +82,36 @@ def send_all(items, environ, deliver=None):
         sent += int(bool(result.get("ok")))
         failed += int(not result.get("ok"))
     return {"sent": sent, "failed": failed}
+
+
+OPEN = ("New", "Snoozed")
+
+
+def open_links(client):
+    """-> {"meter"|"fit": URL of the newest still-open reminder item}, read through the card's own Notion client. A
+    profile with none open is absent; an unreadable inbox gives {} and the card stays as it was."""
+    try:
+        source = agent_inbox.locate(client)
+        out = {}
+        for key in PROFILES:
+            found = client.query_data_source(
+                source,
+                {
+                    "page_size": 10,
+                    "sorts": [{"timestamp": "created_time", "direction": "descending"}],
+                    "filter": {
+                        "and": [
+                            {"property": "Key", "rich_text": {"starts_with": f"signin-{key}-"}},
+                            {"property": "From", "rich_text": {"equals": "claude-code"}},
+                        ]
+                    },
+                },
+            ).get("results", [])
+            for page in found:
+                status = ((page.get("properties") or {}).get("Status") or {}).get("select") or {}
+                if status.get("name") in OPEN and page.get("url"):
+                    out[key] = page["url"]
+                    break
+        return out
+    except Exception:  # noqa: BLE001  never reaches the card
+        return {}
