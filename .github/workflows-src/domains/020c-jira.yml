@@ -67,6 +67,7 @@
           JIRA_EMAIL: ${{ steps.bws_jira.outputs.JIRA_EMAIL }}
           LIFEOS_MCP_JIRA_CAPTURE: ${{ steps.bws_jira.outputs.LIFEOS_MCP_JIRA_CAPTURE }}
           LIFEOS_MCP_URL: ""
+          MEMORY_OK_GATE: "on"
           LIFEOS_ACQ_DB_NAME: ${{ steps.bws_jira.outputs.LIFEOS_ACQ_DB_NAME }}
           LIFEOS_ACQ_DB_PASSWORD: ${{ steps.bws_jira.outputs.LIFEOS_ACQ_DB_PASSWORD }}
           LIFEOS_ACQ_DB_USER: ${{ steps.bws_jira.outputs.LIFEOS_ACQ_DB_USER }}
