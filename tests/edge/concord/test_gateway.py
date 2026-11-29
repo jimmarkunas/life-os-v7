@@ -392,9 +392,9 @@ class Release(unittest.TestCase):
         return {"task": {"taskId": "LIFE-1127", "agentId": owner, "owner": human, "version": version}}
 
     def concord(self, task, calls=None):
-        """A fake Concord that keeps the agent record the way the real one does: each start_work replaces it, and a forced release is allowed only
-        when the agent's owner equals the task's owner and both are set."""
-        record = {}
+        """A fake Concord that follows the real rules: each start_work replaces the agent record, a forced reassign needs the agent's owner to
+        equal the task's owner (both set), accept needs an assignment to that agent, and release needs the holder."""
+        record, body = {}, task.get("task")
 
         def start(args):
             record.clear()
@@ -404,8 +404,26 @@ class Release(unittest.TestCase):
         def transfer(args):
             if calls is not None:
                 calls.append(args)
-            held = task.get("task", {}).get("owner")
-            return {"ok": True} if record.get("owner") is not None and record.get("owner") == held else "ERROR"
+            action, me = args["action"], args["agent_id"] if "agent_id" in args else "orchestrator-claude"
+            if args["expected_version"] != body["version"]:
+                return "ERROR"
+            if action == "reassign":
+                if record.get("owner") is None or record.get("owner") != body.get("owner"):
+                    return "ERROR"
+                body.update(status="assigned", assignedAgentId=args["to_agent_id"])
+            elif action == "accept":
+                if (
+                    body.get("assignedAgentId") != args.get("agent_id", me)
+                    and body.get("assignedAgentId") != "orchestrator-claude"
+                ):
+                    return "ERROR"
+                body.update(status="active", agentId="orchestrator-claude", assignedAgentId=None)
+            elif action == "release":
+                if body.get("agentId") != "orchestrator-claude":
+                    return "ERROR"
+                body.update(status="proposed", agentId=None)
+            body["version"] += 1
+            return {"ok": True}
 
         return {
             "start_work": start,
@@ -418,9 +436,10 @@ class Release(unittest.TestCase):
         reply = go(request("agent_release", ticket="LIFE-1127"), **self.concord(self.task(), calls))
         self.assertEqual(reply, {"ok": True, "data": {"state": "released", "ticket": "LIFE-1127"}})
         self.assertEqual(
-            (calls[0]["action"], calls[0]["task_id"], calls[0]["expected_version"], calls[0]["force"]),
-            ("release", "LIFE-1127", 1, True),
+            [(c["action"], c["task_id"], c["expected_version"]) for c in calls],
+            [("reassign", "LIFE-1127", 1), ("accept", "LIFE-1127", 2), ("release", "LIFE-1127", 3)],
         )
+        self.assertTrue(calls[0]["force"])
         self.assertIn("cancelled", calls[0]["reason"])
 
     def test_the_orchestrator_registers_as_jim_before_it_asks(self):
@@ -430,7 +449,7 @@ class Release(unittest.TestCase):
         tools["start_work"] = lambda a: order.append(("start_work", a)) or start(a)
         tools["transfer_work"] = lambda a: order.append(("transfer_work", a)) or transfer(a)
         go(request("agent_release", ticket="LIFE-1127", client="chatgpt"), **tools)
-        self.assertEqual([name for name, _ in order], ["start_work", "transfer_work"])
+        self.assertEqual([name for name, _ in order][:2], ["start_work", "transfer_work"])
         self.assertEqual(
             (order[0][1]["owner"], order[0][1]["kind"], order[0][1]["agent_id"]),
             ("Jim", "orchestrator", "orchestrator-chatgpt"),

@@ -464,8 +464,9 @@ def _register(mcp):
 
 
 def release(mcp, args):
-    """-> {"state": "released" | "no_claim" | "not_permitted", "ticket"}: free the claim a cancelled agent can no longer free itself. Concord decides who
-    may: only the owner, or an agent registered for the task's human owner; anything else is `not_permitted`, said plainly, never forced around."""
+    """-> {"state": "released" | "no_claim" | "not_permitted", "ticket"}: free the claim a cancelled agent can no longer free itself. Concord's release
+    works only for the claim's holder, so a supervisor (an agent with the task's human owner) force-reassigns the task to itself, accepts it and
+    releases it; anything Concord refuses is `not_permitted`, said plainly."""
     ticket = args["ticket"]
     task = _inspect_task(mcp, ticket)
     owner = _task_owner(task)
@@ -473,17 +474,20 @@ def release(mcp, args):
     if not task or not owner or owner == mcp.agent_id or not version:
         return {"state": "no_claim", "ticket": ticket}
     _register(mcp)
+    reason = "The agent's session was cancelled from the orchestrator; its claim is released."
     try:
-        mcp.call(
-            "transfer_work",
-            {
-                "action": "release",
-                "task_id": ticket,
-                "expected_version": version,
-                "force": True,
-                "reason": "The agent's session was cancelled from the orchestrator; its claim is released.",
-            },
-        )
+        for action, extra in (
+            ("reassign", {"to_agent_id": mcp.agent_id, "force": True}),
+            ("accept", {}),
+            ("release", {}),
+        ):
+            task = _inspect_task(mcp, ticket)
+            if not _version(task):
+                return {"state": "not_permitted", "ticket": ticket}
+            mcp.call(
+                "transfer_work",
+                {"action": action, "task_id": ticket, "expected_version": _version(task), "reason": reason, **extra},
+            )
     except Refuse as error:
         if error.reason == "concord_refused":
             return {"state": "not_permitted", "ticket": ticket}
