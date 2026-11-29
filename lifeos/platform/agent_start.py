@@ -1,25 +1,37 @@
-"""Start an offline agent's session on Jim's Mac with ONE fixed ssh call (stdlib only).
+"""See, start and cancel coding agents on Jim's Mac with ONE fixed ssh call each (stdlib only).
 
-The gateway holds one restricted key; the Mac's `authorized_keys` line forces the command `start-agent`, so the key can run nothing else and
-the three words sent here (agent, ticket, dispatch key) are the whole request. The dispatch text travels on stdin as untrusted data. The host
-key is pinned in a known-hosts file, never learned. Nothing here retries, schedules or polls; every answer is a fixed word."""
+The gateway holds one restricted key; the Mac's `authorized_keys` line forces the command `start-agent`, so the key can run nothing else. The
+words sent here are the whole request (`start <agent> <ticket> <key> [surface]`, `list`, `status <agent>`, `cancel <agent>`); the dispatch text
+travels on stdin as untrusted data. The host key is pinned in a known-hosts file, never learned. Every agent runs in a window Jim can see (Orca,
+VS Code or the Claude app); what is running is asked of the Mac each time, and nothing here retries, schedules, polls or records liveness.
+Every answer is a fixed word."""
 
 import re
 import subprocess
 
 AGENTS = ("oc", "mc01", "mc02", "codex")
+SURFACES = ("orca", "vscode", "claude-app", "cloud")
 TICKET = re.compile(r"^LIFE-[0-9]{1,6}$")
 KEY = re.compile(r"^[A-Za-z0-9_.:@-]{1,128}$")
 HOST = re.compile(r"^[A-Za-z0-9.-]{1,80}$")
 USER = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
+WORD = re.compile(r"^[a-z_]{3,30}$")
 SSH = "/usr/bin/ssh"
-WAIT = 12
-REFUSED = {3: "session_live"}
-FAILED = {4: "start_disabled", 5: "no_sign_in", 6: "session_exited"}  # not started: the inbox item follows
+WAIT = 25
+FIELDS = ("agent", "ticket", "surface", "key", "id", "started")
+LINE = re.compile(
+    r"^(oc|mc01|mc02|codex) (LIFE-[0-9]{1,6}) (orca|vscode|claude-app) ([A-Za-z0-9_.:@-]{1,128}) ([A-Za-z0-9_.-]{1,80}) (.{1,40})$"
+)
+CANCELLED = re.compile(r"^cancelled (oc|mc01|mc02|codex) (orca|vscode|claude-app) ([A-Za-z0-9_.-]{1,80}) gone$")
+FAILED_CANCEL = re.compile(
+    r"^cancel_failed (oc|mc01|mc02|codex) (orca|vscode|claude-app) ([A-Za-z0-9_.-]{1,80}) still_alive$"
+)
+WAITING = re.compile(r"^waiting_for_jim (oc|mc01|mc02|codex) (vscode|claude-app) (VS Code|Claude app): (.{1,120})$")
+STARTED = re.compile(r"^started (oc|mc01|mc02|codex) orca$")
 
 
 def make(environ, run=subprocess.run):
-    """-> starter(agent, ticket, key, text) -> {"state": "started" | "refused" | "failed", "reason"?}, or None when the host, user, key or pinned host key is not placed."""
+    """-> an object with start, sessions, status and cancel, or None when the host, user, key or pinned host key is not placed."""
     host = str(environ.get("AGENT_START_HOST") or "").strip()
     user = str(environ.get("AGENT_START_USER") or "").strip()
     known = str(environ.get("AGENT_START_KNOWN_HOSTS") or "").strip()
@@ -28,9 +40,7 @@ def make(environ, run=subprocess.run):
         return None
     identity = directory.rstrip("/") + "/agent_start_key"
 
-    def starter(agent, ticket, key, text):
-        if agent not in AGENTS or not TICKET.match(ticket) or not KEY.match(key):
-            return {"state": "failed", "reason": "invalid_argument"}
+    def call(words, text=""):
         argv = [
             SSH,
             "-F",
@@ -50,18 +60,99 @@ def make(environ, run=subprocess.run):
             "-o",
             "LogLevel=ERROR",
             f"{user}@{host}",
-            f"{agent} {ticket} {key}",
+            " ".join(words),
         ]
         try:
             done = run(argv, input=str(text or "")[:4000].encode(), capture_output=True, timeout=WAIT, check=False)
         except subprocess.TimeoutExpired:
-            return {"state": "failed", "reason": "ssh_timeout"}
+            return None, "ssh_timeout"
         except OSError:
-            return {"state": "failed", "reason": "ssh_unavailable"}
-        if done.returncode == 0:
-            return {"state": "started"}
-        if done.returncode in REFUSED:
-            return {"state": "refused", "reason": REFUSED[done.returncode]}
-        return {"state": "failed", "reason": FAILED.get(done.returncode, "ssh_failed")}
+            return None, "ssh_unavailable"
+        return done.returncode, done.stdout.decode("utf-8", "replace").strip()
 
-    return starter
+    class Mac:
+        @staticmethod
+        def start(agent, ticket, key, text, surface=None):
+            """-> {"state": "started" | "waiting_for_jim" | "refused" | "failed", ...}; only session_live is a refusal, anything else
+            falls back to the inbox item."""
+            if (
+                agent not in AGENTS
+                or not TICKET.match(ticket)
+                or not KEY.match(key)
+                or surface not in (None, *SURFACES)
+            ):
+                return {"state": "failed", "reason": "invalid_argument"}
+            code, out = call(["start", agent, ticket, key] + ([surface] if surface else []), text)
+            first = out.splitlines()[0] if out else ""
+            if code == 0 and STARTED.match(first):
+                return {"state": "started", "surface": "orca"}
+            waiting = WAITING.match(first) if code == 0 else None
+            if waiting:
+                return {
+                    "state": "waiting_for_jim",
+                    "surface": waiting.group(2),
+                    "app": waiting.group(3),
+                    "click": waiting.group(4),
+                }
+            if code == 3:
+                return {"state": "refused", "reason": "session_live"}
+            word = first.split(" ", 1)[1] if first.startswith("refused ") else ""
+            return {"state": "failed", "reason": word if WORD.match(word) else (out if code is None else "ssh_failed")}
+
+        @staticmethod
+        def sessions():
+            """-> {"sessions": [{agent, ticket, surface, key, id, started}], "partial": bool} or {"error": word}."""
+            code, out = call(["list"])
+            if code not in (0, 10):
+                return {"error": "ssh_failed" if code is not None else out}
+            rows = []
+            for line in out.splitlines():
+                found = LINE.match(line)
+                if found:
+                    rows.append(dict(zip(FIELDS, found.groups())))
+            return {"sessions": rows, "partial": code == 10}
+
+        @staticmethod
+        def status(agent):
+            if agent not in AGENTS:
+                return {"error": "invalid_argument"}
+            code, out = call(["status", agent])
+            if code != 0:
+                return {"error": "ssh_failed" if code is not None else out}
+            lines = out.splitlines()
+            if not lines or lines[0].startswith("none_live"):
+                return {"state": "none_live", "agent": agent}
+            found = LINE.match(lines[0])
+            if not found:
+                return {"error": "bad_reply"}
+            return {"state": "live", **dict(zip(FIELDS, found.groups())), "recent": [x[:300] for x in lines[1:21]]}
+
+        @staticmethod
+        def cancel(agent):
+            if agent not in AGENTS:
+                return {"error": "invalid_argument"}
+            code, out = call(["cancel", agent])
+            first = out.splitlines()[0] if out else ""
+            if code == 0 and first.startswith("none_live"):
+                return {"state": "none_live", "agent": agent}
+            done = CANCELLED.match(first)
+            if code == 0 and done:
+                return {
+                    "state": "cancelled",
+                    "agent": done.group(1),
+                    "surface": done.group(2),
+                    "id": done.group(3),
+                    "gone": True,
+                }
+            failed = FAILED_CANCEL.match(first)
+            if failed:
+                return {
+                    "state": "cancel_failed",
+                    "agent": failed.group(1),
+                    "surface": failed.group(2),
+                    "id": failed.group(3),
+                    "gone": False,
+                }
+            return {"error": "ssh_failed" if code is not None else out}
+
+    return Mac()

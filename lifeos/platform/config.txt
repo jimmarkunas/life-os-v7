@@ -120,7 +120,6 @@ NOTION_READONLY_TOKEN secret The governed LIFE OS service's Notion integration (
 NOTION_WEEKLY_REVIEWS_DATA_SOURCE_ID input Notion data source id of the Weekly Reviews database (LIFE-945)
 NTFY_TOPIC secret Phone push topic name (the topic name is the secret)
 OPEN_JOBS_CONTACT secret:probe Contact line sent with open-jobs requests
-ORCHESTRATOR_CAN_START flag LIFE-987: on lets an orchestrator dispatch for a released ticket start that agent's session; off or anything else keeps the Start <agent>: go Agent Inbox item
 OUTLOOK_CLIENT_ID input Outlook setting (client id)
 OUTLOOK_REPLACE flag:run Outlook setting (replace)
 OUTLOOK_WRITE flag:run Outlook setting (write)

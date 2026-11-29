@@ -34,12 +34,14 @@ class Gate:
         return self.reply or {"ok": True, "data": self.data}
 
 
-def state(gate=None, ticket="Agent Go", inbox=True):
+def state(gate=None, ticket="Agent Go", inbox=True, mac=None, notes=None):
     return {
         "gateway": gate or Gate(),
         "ticket_state": (lambda key: ticket) if ticket != "none" else None,
         "inbox": {"client": FakeClient(), "now": lambda: NOW} if inbox else None,
         "seen": {},
+        "mac": mac,
+        "note": (lambda key, text: notes.append((key, text)) or True) if notes is not None else None,
     }
 
 
@@ -55,15 +57,9 @@ class Route(unittest.TestCase):
             self.assertIn(op, mcp.ROUTES)
             self.assertNotIn(op, str(mcp.FROZEN))
             self.assertNotIn(op, mcp.NEEDS_COMMUNITY)
-        self.assertEqual(sorted(O.OPS["agent_dispatch"][1]), ["agent", "idempotency_key", "mode", "text", "ticket"])
-
-
-class Switch(unittest.TestCase):
-    def test_only_the_exact_word_on_is_on(self):
-        self.assertTrue(O.can_start({"ORCHESTRATOR_CAN_START": " On "}))
-        for value in (None, "", "off", "yes", "1", "true", "onn"):
-            self.assertFalse(O.can_start({"ORCHESTRATOR_CAN_START": value}), value)
-        self.assertFalse(O.can_start(None))
+        self.assertEqual(
+            sorted(O.OPS["agent_dispatch"][1]), ["agent", "idempotency_key", "mode", "surface", "text", "ticket"]
+        )
 
 
 class Socket(unittest.TestCase):
@@ -272,8 +268,8 @@ class Dispatch(unittest.TestCase):
         client = st["inbox"]["client"]
         out = O.run("agent_dispatch", {**ARGS, "agent": "mc01"}, st)
         self.assertEqual(
-            (out["delivered"], out["not_delivered"], out["start_item"], out["can_start"]),
-            (False, "agent_offline", "created", False),
+            (out["delivered"], out["not_delivered"], out["start_item"]),
+            (False, "agent_offline", "created"),
         )
         self.assertEqual(len(client.rows), 1)
         again = O.run("agent_dispatch", {**ARGS, "agent": "mc01", "idempotency_key": "idem-2"}, st)
@@ -292,19 +288,6 @@ class Dispatch(unittest.TestCase):
         gate = Gate(data={"delivered": False, "reason": "agent_offline", "state": "not_delivered", "agent": "oc"})
         out = O.run("agent_dispatch", ARGS, state(gate, inbox=False))
         self.assertEqual((out["delivered"], out["start_item"]), (False, "unavailable"))
-
-    def test_the_switch_on_changes_nothing_because_no_start_mechanism_exists(self):
-        gate = Gate(data={"delivered": False, "reason": "agent_offline", "state": "not_delivered", "agent": "oc"})
-        import os
-
-        os.environ["ORCHESTRATOR_CAN_START"] = "on"
-        try:
-            out = O.run("agent_dispatch", ARGS, state(gate))
-        finally:
-            del os.environ["ORCHESTRATOR_CAN_START"]
-        self.assertEqual(
-            (out["can_start"], out["start_item"]), (True, "created")
-        )  # recorded, and the item is still the answer
 
     def test_status_and_messages_pass_through_with_the_verified_client_only(self):
         gate = Gate(data={"messages": [], "next_cursor": None})
@@ -332,13 +315,16 @@ class Grants(unittest.TestCase):
         access = M.load()
         rows = [g for g in access.grants if g.tool in O.OPS]
         self.assertEqual(sorted({g.principal for g in rows}), ["chatgpt-chat", "claude-chat"])
-        self.assertEqual(len(rows), 6)
+        self.assertEqual(len(rows), 12)
         self.assertEqual(
             {(g.tool, g.purpose, tuple(g.actions)) for g in rows},
             {
                 ("agent_status", "orchestrator-read", ("read",)),
                 ("agent_messages", "orchestrator-read", ("read",)),
+                ("agent_sessions", "orchestrator-read", ("read",)),
+                ("agent_session_status", "orchestrator-read", ("read",)),
                 ("agent_dispatch", "orchestrator-dispatch", ("write",)),
+                ("agent_cancel", "orchestrator-dispatch", ("write",)),
             },
         )
         self.assertEqual(
