@@ -3,7 +3,7 @@
 import unittest
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from lifeos.jira import capture as C
 
@@ -200,6 +200,111 @@ class CaptureTests(unittest.TestCase):
         C.run(5, False, environ={}, jira=jira, memory=FakeMemory(), connect=None)
         jql = jira.calls[0][1]["jql"]
         self.assertEqual(jql, "project = LIFE AND updated >= -2h ORDER BY updated DESC")
+
+
+def fresh(cid, *paragraphs, hours_ago=0.5):
+    made = (NOW - timedelta(hours=hours_ago)).astimezone(timezone(timedelta(hours=-6)))
+    return {**comment(cid, *paragraphs), "created": made.strftime("%Y-%m-%dT%H:%M:%S.000%z")}
+
+
+class MemoryOkGateTests(unittest.TestCase):
+    def go(self, comments, memory, state, gate=True):
+        total = {
+            k: 0
+            for k in (
+                "issues decisions stored corrected revoked unchanged filtered failed deferred would_write writes".split()
+            )
+        }
+        total["why"] = {}
+        C.capture_issue(FakeJira({"LIFE-1": comments}), "LIFE-1", memory, state, True, NOW, total, gate)
+        return total
+
+    def test_the_switch_reads_the_environment_and_is_off_by_default(self):
+        self.assertFalse(C.gate_on({}))
+        self.assertFalse(C.gate_on({"MEMORY_OK_GATE": "off"}))
+        self.assertTrue(C.gate_on({"MEMORY_OK_GATE": "on"}))
+        self.assertTrue(C.gate_on({"MEMORY_OK_GATE": "1"}))
+
+    def test_an_approvals_tag_or_a_status_note_without_the_marker_stores_nothing(self):
+        memory = FakeMemory()
+        out = self.go(
+            [fresh(11, "[approvals] Jim chat: x"), fresh(12, "Jim's decision, Nov 21: a status note.")],
+            memory,
+            FakeState(),
+        )
+        self.assertEqual((out["decisions"], out["stored"], memory.log), (0, 0, []))
+
+    def test_only_the_marked_line_is_stored_marker_stripped_once_with_provenance(self):
+        memory, state = FakeMemory(), FakeState()
+        comments = [fresh(11, "Status text", "[memory-ok] Jim said: keep Honcho. \"keep it\"", "more")]
+        out = self.go(comments, memory, state)
+        self.assertEqual(out["stored"], 1)
+        kind, text, source = memory.log[0]
+        self.assertTrue(text.startswith('Jim said: keep Honcho. "keep it" (Jira LIFE-1, comment 11'))
+        self.assertNotIn("memory-ok", text)
+        self.assertNotIn("Status", text)
+        self.assertEqual(source, "jira-decision:LIFE-1#11")
+        again = self.go(comments, memory, state)
+        self.assertEqual((again["stored"], again["unchanged"], len(memory.log)), (0, 1, 1))
+
+    def test_an_empty_marker_is_skipped(self):
+        self.assertEqual(C.decision_text(adf("[memory-ok]", "[MEMORY-OK]  "), True), "")
+
+    def test_removing_the_marker_or_deleting_the_comment_revokes(self):
+        memory, state = FakeMemory(), FakeState()
+        self.go([fresh(11, "[memory-ok] one"), fresh(12, "[memory-ok] two")], memory, state)
+        out = self.go([fresh(11, "one, marker removed")], memory, state)
+        self.assertEqual(out["revoked"], 2)
+        self.assertEqual([e for e in memory.log if e[0] == "revoke"], [("revoke", "m1"), ("revoke", "m2")])
+
+    def test_a_marked_sensitive_line_is_refused_and_counted(self):
+        memory = FakeMemory(refuse=("SECRETWORD",))
+        out = self.go([fresh(11, "[memory-ok] the card is SECRETWORD")], memory, FakeState())
+        self.assertEqual((out["filtered"], out["stored"]), (1, 0))
+
+    def test_an_older_comment_on_a_recently_updated_ticket_is_not_read_but_is_not_revoked(self):
+        memory, state = FakeMemory(), FakeState()
+        self.go([fresh(11, "[memory-ok] fresh")], memory, state)
+        old = fresh(10, "[memory-ok] stale", hours_ago=50)
+        out = self.go([old, fresh(11, "[memory-ok] fresh", hours_ago=3)], memory, state)
+        self.assertEqual((out["decisions"], out["stored"], out["revoked"]), (0, 0, 0))
+        self.assertEqual(len(memory.log), 1)
+        self.assertEqual(state.issue("LIFE-1"), [11])
+
+    def test_a_comment_with_no_created_time_is_not_read(self):
+        out = self.go([comment(11, "[memory-ok] x")], FakeMemory(), FakeState())
+        self.assertEqual(out["decisions"], 0)
+
+    def test_gate_off_behaves_as_before(self):
+        memory = FakeMemory()
+        old = comment(11, "[approvals] Jim chat: x")
+        old["created"] = "2026-01-01T00:00:00.000+0000"
+        out = self.go(
+            [old, comment(12, "[memory-ok] ignored by the old rule"), comment(13, "Jim's decision: y")],
+            memory,
+            FakeState(),
+            gate=False,
+        )
+        self.assertEqual((out["decisions"], out["stored"]), (2, 2))
+        self.assertEqual(C.decision_text(adf("[approvals] a", "[memory-ok] b")), "[approvals] a")
+
+    def test_run_passes_the_switch_from_the_environment(self):
+        from unittest.mock import patch
+
+        class Connection:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        for extra, stored in (({"MEMORY_OK_GATE": "on"}, 0), ({}, 1)):
+            memory = FakeMemory()
+            jira = FakeJira({"LIFE-1": [fresh(11, "[approvals] Jim chat: x")]})
+            env = {"LIFEOS_MCP_JIRA_CAPTURE": "configured", **extra}
+            with patch.object(C, "State", lambda connection: FakeState()):
+                out = C.run(5, True, environ=env, jira=jira, now=NOW, connect=Connection, memory=memory)
+            self.assertEqual(out["stored"], stored)
 
 
 class MemoryClient(unittest.TestCase):
