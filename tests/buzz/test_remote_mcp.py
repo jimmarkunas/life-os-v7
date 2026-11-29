@@ -1381,13 +1381,18 @@ class Credentials(Server):
                     ("calendar_events", "governed-google-read", account),
                 )
             self.assertEqual({m for m, u, h in fake.requests if u != google_read.TOKEN_URL}, {"GET"})
-            for cid in ("mac-claude-code", "oracle-claude-code", "openclaw"):  # the three local clients hold it too
+            for cid in (
+                "mac-claude-code",
+                "oracle-claude-code",
+                "openclaw",
+                "hermes-librarian",
+            ):  # the three local clients and the Hermes librarian hold it too
                 status, out = self.tool(
                     self.tok(cid), "buzz_read", operation="calendar_list", arguments={"account": "personal"}
                 )
                 self.assertEqual((status, out["ok"], out["data"]["account"]), (200, True, "personal"), cid)
             reached = len(fake.requests)
-            for cid in ("hermes-librarian", "codex", "honcho-alerts"):  # no calendar grant
+            for cid in ("codex", "honcho-alerts"):  # no calendar grant
                 status, out = self.tool(
                     self.tok(cid), "buzz_read", operation="calendar_list", arguments={"account": "personal"}
                 )
@@ -1438,7 +1443,12 @@ class Credentials(Server):
                         (allow["tool"], allow["purpose"], allow["tenant"], allow["action"]),
                         (op, "governed-google-write", account, "write"),
                     )
-            for cid in ("mac-claude-code", "oracle-claude-code", "openclaw"):  # the three local clients hold it too
+            for cid in (
+                "mac-claude-code",
+                "oracle-claude-code",
+                "openclaw",
+                "hermes-librarian",
+            ):  # the three local clients and the Hermes librarian hold it too
                 status, out = self.tool(
                     self.tok(cid),
                     "buzz_read",
@@ -1447,7 +1457,7 @@ class Credentials(Server):
                 )
                 self.assertEqual((status, out["ok"], out["data"]["account"]), (200, True, "personal"), cid)
             reached = len(fake.requests)
-            for cid in ("hermes-librarian", "codex", "honcho-alerts"):  # no write grant
+            for cid in ("codex", "honcho-alerts"):  # no write grant
                 status, out = self.tool(
                     self.tok(cid),
                     "buzz_read",
@@ -1496,7 +1506,7 @@ class Credentials(Server):
             "calendar_event_create",
             "calendar_event_update",
         )
-        clients = ("claude-chat", "mac-claude-code", "oracle-claude-code", "openclaw")
+        clients = ("claude-chat", "mac-claude-code", "oracle-claude-code", "openclaw", "hermes-librarian")
         principals = clients + tuple(c + "-bytalos" for c in clients)
         for tool in writes:
             self.assertEqual(doc["tool_purpose"][tool], "governed-google-write")
