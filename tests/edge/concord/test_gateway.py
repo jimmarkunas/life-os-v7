@@ -388,16 +388,34 @@ class Main(unittest.TestCase):
 class Release(unittest.TestCase):
     """Freeing a cancelled agent's claim: only what Concord allows, said plainly."""
 
-    def task(self, owner="claude-code:d4c2e03c", version=1):
-        return {"task": {"taskId": "LIFE-1127", "agentId": owner, "version": version}}
+    def task(self, owner="claude-code:d4c2e03c", version=1, human="Jim"):
+        return {"task": {"taskId": "LIFE-1127", "agentId": owner, "owner": human, "version": version}}
+
+    def concord(self, task, calls=None):
+        """A fake Concord that keeps the agent record the way the real one does: each start_work replaces it, and a forced release is allowed only
+        when the agent's owner equals the task's owner and both are set."""
+        record = {}
+
+        def start(args):
+            record.clear()
+            record["owner"] = args.get("owner")
+            return {"ok": True}
+
+        def transfer(args):
+            if calls is not None:
+                calls.append(args)
+            held = task.get("task", {}).get("owner")
+            return {"ok": True} if record.get("owner") is not None and record.get("owner") == held else "ERROR"
+
+        return {
+            "start_work": start,
+            "transfer_work": transfer,
+            "inspect_work": lambda a: task if a.get("task_id") else WORKSPACE,
+        }
 
     def test_a_stale_claim_is_released_with_the_task_version_and_a_reason(self):
         calls = []
-        reply = go(
-            request("agent_release", ticket="LIFE-1127"),
-            transfer_work=lambda a: calls.append(a) or {"ok": True},
-            **{"inspect_work": lambda a: self.task() if a.get("task_id") else WORKSPACE},
-        )
+        reply = go(request("agent_release", ticket="LIFE-1127"), **self.concord(self.task(), calls))
         self.assertEqual(reply, {"ok": True, "data": {"state": "released", "ticket": "LIFE-1127"}})
         self.assertEqual(
             (calls[0]["action"], calls[0]["task_id"], calls[0]["expected_version"], calls[0]["force"]),
@@ -405,24 +423,46 @@ class Release(unittest.TestCase):
         )
         self.assertIn("cancelled", calls[0]["reason"])
 
+    def test_the_orchestrator_registers_as_jim_before_it_asks(self):
+        order = []
+        tools = self.concord(self.task())
+        start, transfer = tools["start_work"], tools["transfer_work"]
+        tools["start_work"] = lambda a: order.append(("start_work", a)) or start(a)
+        tools["transfer_work"] = lambda a: order.append(("transfer_work", a)) or transfer(a)
+        go(request("agent_release", ticket="LIFE-1127", client="chatgpt"), **tools)
+        self.assertEqual([name for name, _ in order], ["start_work", "transfer_work"])
+        self.assertEqual(
+            (order[0][1]["owner"], order[0][1]["kind"], order[0][1]["agent_id"]),
+            ("Jim", "orchestrator", "orchestrator-chatgpt"),
+        )
+
+    def test_a_claim_with_another_or_no_owner_is_not_permitted_and_never_forced_around(self):
+        for human in ("Someone", None):
+            reply = go(request("agent_release", ticket="LIFE-1127"), **self.concord(self.task(human=human)))
+            self.assertEqual(reply, {"ok": True, "data": {"state": "not_permitted", "ticket": "LIFE-1127"}})
+
+    def test_the_owner_survives_a_dispatch_start_work_and_a_second_one(self):
+        owners = []
+        go(
+            request("agent_dispatch", agent="oc", ticket="LIFE-9", text="t", idempotency_key="k"),
+            inspect_work=lambda a: (
+                {"task": {"taskId": a["task_id"], "agentId": "someone"}} if a.get("task_id") == "LIFE-9" else WORKSPACE
+            ),
+            start_work=lambda a: owners.append(a.get("owner")) or {"ok": True},
+            transfer_work=lambda a: {"handoffId": "h1"},
+        )
+        go(
+            request("agent_release", ticket="LIFE-1127"),
+            **{**self.concord(self.task()), "start_work": lambda a: owners.append(a.get("owner")) or {}},
+        )
+        self.assertEqual(owners, ["Jim", "Jim"])
+
     def test_no_claim_the_orchestrators_own_claim_or_an_unknown_task_release_nothing(self):
         for task in ({}, self.task(owner="orchestrator-claude"), self.task(owner="")):
             calls = []
-            reply = go(
-                request("agent_release", ticket="LIFE-1127"),
-                transfer_work=lambda a, calls=calls: calls.append(a) or {},
-                **{"inspect_work": lambda a, t=task: t if a.get("task_id") else WORKSPACE},
-            )
+            reply = go(request("agent_release", ticket="LIFE-1127"), **self.concord(task, calls))
             self.assertEqual(reply["data"]["state"], "no_claim")
             self.assertEqual(calls, [])
-
-    def test_concord_refusing_is_not_permitted_and_is_never_forced_around(self):
-        reply = go(
-            request("agent_release", ticket="LIFE-1127", client="chatgpt"),
-            transfer_work=lambda a: "ERROR",
-            **{"inspect_work": lambda a: self.task() if a.get("task_id") else WORKSPACE},
-        )
-        self.assertEqual(reply, {"ok": True, "data": {"state": "not_permitted", "ticket": "LIFE-1127"}})
 
 
 if __name__ == "__main__":
