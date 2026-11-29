@@ -21,7 +21,12 @@ FILE = Path(__file__).with_name("mcp_access.json")
 CATALOG = Path(__file__).with_name("capability_catalog.json")
 
 
-WRITERS = {"muse": (True, False), "openclaw": (True, False)}
+WRITERS = {
+    "muse": (True, False),
+    "openclaw": (True, False),
+    "mac-claude-code": (True, False),
+    "oracle-claude-code": (True, False),
+}
 CRED_ID = re.compile(r"^[a-z][a-z0-9-]{2,31}$")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 CRED_SECRET = re.compile(r"^[A-Za-z0-9_-]{43,86}$")
@@ -70,7 +75,7 @@ def load(text=None, catalog_text=None):
             or c.get("revoked") not in (True, False)
             or datetime.fromisoformat(c["expires"]) is None
             or not isinstance(c["communities"], list)
-            or c["buzz_identity"] not in (None, "claude", "chatgpt", "muse", "openclaw")
+            or c["buzz_identity"] not in (None, "claude", "chatgpt", "muse", "openclaw", "claude-code")
             or c.get("write", False) not in WRITERS.get(c["id"], (False,))
             for c in creds
         ) or len({c["id"] for c in creds}) != len(creds):

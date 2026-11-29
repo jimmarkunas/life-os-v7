@@ -160,6 +160,7 @@ class StoreCredential(unittest.TestCase):
                 "BUZZ_KEY_DUET_BYTALOS",
                 "BUZZ_SELFHOST_AGENT_DUET",
                 "BUZZ_SELFHOST_AGENT_OPENCLAW",
+                "BUZZ_SELFHOST_AGENT_CLAUDE_CODE",
             ],
         )
         self.assertEqual(stat.S_IMODE(SCRIPT.stat().st_mode) & 0o111, 0o111)

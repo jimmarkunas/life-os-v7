@@ -25,6 +25,7 @@ def wire(env, relays, decode):
             "chatgpt": env.get("BUZZ_KEY_CHATGPT_PILOT"),
             "duet": env.get("BUZZ_KEY_DUET_PILOT"),
             "openclaw": env.get("BUZZ_KEY_OPENCLAW_PILOT"),
+            "claude-code": env.get("BUZZ_KEY_CLAUDE_CODE_PILOT"),
         },
         [],
     )
