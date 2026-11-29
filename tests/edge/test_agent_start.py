@@ -24,7 +24,11 @@ a = sys.argv[1:]
 def save(): json.dump(rows, open(state, "w"))
 def arg(name):
     return a[a.index(name) + 1] if name in a else None
-open(os.path.join(home, "orca-calls.log"), "a").write(json.dumps(a) + "\n")
+open(os.path.join(home, "orca-calls.log"), "a").write(json.dumps(a) + " via_asuser=" + os.environ.get("FAKE_VIA_ASUSER", "0") + "\n")
+if os.path.exists(os.path.join(home, "orca-needs-asuser")) and os.environ.get("FAKE_VIA_ASUSER") != "1":
+    sys.stderr.write("Could not switch to audit session: Operation not permitted\n"); sys.exit(1)
+if os.path.exists(os.path.join(home, "orca-create-fails")) and a[:2] == ["terminal", "create"]:
+    sys.exit(1)
 if a[:1] == ["status"]:
     if os.path.exists(os.path.join(home, "orca-off")):
         print("appRunning: false")
@@ -80,9 +84,12 @@ class Base(unittest.TestCase):
         self.secret = secret
         self.make("orca", FAKE_ORCA)
         self.make("claude", FAKE_CLAUDE)
-        self.make("open", '#!/bin/sh\nprintf "%s\\n" "$1" >> "$FAKE_HOME/opened.log"\n')
+        self.make(
+            "open",
+            '#!/bin/sh\n[ -e "$FAKE_HOME/open-fails" ] && exit 1\nprintf "%s\\n" "$1" >> "$FAKE_HOME/opened.log"\n',
+        )
         self.make("pgrep", '#!/bin/sh\n[ -e "$FAKE_HOME/app-off" ] && exit 1\nexit 0\n')
-        self.make("asuser", '#!/bin/sh\n[ -e "$FAKE_HOME/no-gui" ] && exit 1\nexec "$@"\n')
+        self.make("asuser", '#!/bin/sh\n[ -e "$FAKE_HOME/no-gui" ] && exit 1\nFAKE_VIA_ASUSER=1 exec "$@"\n')
         self.make("codex", "#!/bin/sh\nexit 0\n")
         self.spawned = []
         self.addCleanup(lambda: [p.kill() for p in self.spawned])
@@ -251,10 +258,31 @@ class Orca(Base):
         done = self.run_script("start oc LIFE-1 k orca")
         self.assertEqual((done.returncode, self.out(done)), (7, "refused orca_not_running"))
         (self.home / "orca-off").unlink()
-        (self.home / "no-gui").write_text("")
+        (self.home / "orca-create-fails").write_text("")
         done = self.run_script("start oc LIFE-1 k orca")
         self.assertEqual((done.returncode, self.out(done)), (7, "refused no_gui_session"))
         self.assertEqual(self.terminals(), [])
+
+    def test_the_forced_ssh_session_reaches_orca_directly_and_asuser_is_only_the_fallback(self):
+        # from the forced ssh command `launchctl asuser` is not permitted (two no_gui_session refusals with Jim logged in): it must not be needed
+        (self.home / "no-gui").write_text("")  # asuser always fails here
+        done = self.run_script("start oc LIFE-1 k orca")
+        self.assertEqual((done.returncode, self.out(done)), (0, "started oc orca"))
+        calls = (self.home / "orca-calls.log").read_text().splitlines()
+        self.assertTrue(all(line.endswith("via_asuser=0") for line in calls), calls)
+        # and where Orca can only be reached through the desktop session, the fallback does it
+        (self.home / "no-gui").unlink()
+        (self.home / "orca-needs-asuser").write_text("")
+        (self.home / "orca-terminals.json").write_text("[]")
+        done = self.run_script("start oc LIFE-2 k2 orca")
+        self.assertEqual((done.returncode, self.out(done)), (0, "started oc orca"))
+        self.assertTrue((self.home / "orca-calls.log").read_text().splitlines()[-1].endswith("via_asuser=1"))
+        # both routes failing says so, with the real error in the log
+        (self.home / "no-gui").write_text("")
+        (self.home / "orca-terminals.json").write_text("[]")
+        done = self.run_script("start oc LIFE-3 k3 orca")
+        self.assertEqual((done.returncode, self.out(done)), (7, "refused orca_not_running"))
+        self.assertIn("Operation not permitted", (self.state / "start.log").read_text())
 
     def test_a_tab_whose_agent_dies_at_once_is_session_exited_not_started(self):
         (self.home / "orca-dies").write_text("")
@@ -315,10 +343,16 @@ class Attended(Base):
         done = self.run_script("start oc LIFE-1 k vscode")
         self.assertEqual((done.returncode, self.out(done)), (7, "refused app_not_running"))
         (self.home / "app-off").unlink()
-        (self.home / "no-gui").write_text("")
+        (self.home / "open-fails").write_text("")
         done = self.run_script("start oc LIFE-1 k vscode")
         self.assertEqual((done.returncode, self.out(done)), (7, "refused no_gui_session"))
         self.assertFalse((self.home / "opened.log").exists())
+
+    def test_an_attended_link_opens_directly_without_asuser(self):
+        (self.home / "no-gui").write_text("")  # asuser always fails here
+        done = self.run_script("start mc01 LIFE-1 k claude-app")
+        self.assertEqual(done.returncode, 0)
+        self.assertEqual(len((self.home / "opened.log").read_text().splitlines()), 1)  # opened once, not retried
 
     def test_an_attended_text_is_cut_short_so_the_link_stays_small(self):
         self.run_script("start oc LIFE-9 k vscode", "x" * 4000)
