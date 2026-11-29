@@ -2,7 +2,7 @@
 # The ONE command the orchestrator's restricted ssh key may run on Jim's Mac (forced command in authorized_keys). It is the whole interface:
 #   start-agent                    reads SSH_ORIGINAL_COMMAND: "<oc|mc01|mc02|codex> <LIFE-nnn> <dispatch-key>"; the dispatch text arrives on stdin (untrusted data)
 # It starts ONE headless session in the V7 checkout and returns at once. Exit 0 started, 2 bad request, 3 a session for that agent is already live,
-# 4 the kill switch is on, 5 no usable sign-in token, 6 the session ended within 3 seconds. It prints one fixed line. Kill switch: `touch ~/.lifeos/agent-start/DISABLED` (or delete the key line in ~/.ssh/authorized_keys).
+# 4 the kill switch is on, 5 no usable sign-in token or Atlassian config, 6 the session ended within 3 seconds. It prints one fixed line. Kill switch: `touch ~/.lifeos/agent-start/DISABLED` (or delete the key line in ~/.ssh/authorized_keys).
 # Installed OUTSIDE the checkout (~/.lifeos/bin/start-agent) so changing a branch can never change what the key runs.
 set -u -f
 umask 077
@@ -37,6 +37,9 @@ if [ "$agent" != codex ]; then
   # the sign-in token: a file only this user can read, in a folder only this user can enter, never in the repo, a log or an argument list
   [ -f "$TOKEN_FILE" ] && [ ! -L "$TOKEN_FILE" ] && [ -r "$TOKEN_FILE" ] || { log "refused no_token $agent $ticket"; say "refused no_token"; exit 5; }
   [ "$(perm "$TOKEN_FILE")" = "600 $(id -u)" ] && [ "$(perm "$STATE/secret")" = "700 $(id -u)" ] || { log "refused token_permissions $agent"; say "refused token_permissions"; exit 5; }
+  # the Atlassian tools for the session: an MCP config with an API-token header, held exactly like the sign-in token
+  JIRA_CONFIG="$STATE/secret/atlassian-mcp.json"
+  [ -f "$JIRA_CONFIG" ] && [ ! -L "$JIRA_CONFIG" ] && [ "$(perm "$JIRA_CONFIG")" = "600 $(id -u)" ] || { log "refused no_jira $agent $ticket"; say "refused no_jira"; exit 5; }
 fi
 text=$(head -c 4000 | tr -d '\000')
 case "$agent" in mc01|mc02) name=$(printf '%s' "$agent" | tr '[:lower:]' '[:upper:]') ;; oc) name=OC ;; codex) name=Codex ;; esac
@@ -51,8 +54,8 @@ if [ "$agent" = codex ]; then
   nohup "$CODEX" exec --sandbox workspace-write "$prompt" > "$out" 2>&1 < /dev/null &
 else
   CLAUDE_CODE_OAUTH_TOKEN=$(cat "$TOKEN_FILE") && export CLAUDE_CODE_OAUTH_TOKEN && unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN
-  nohup "$CLAUDE" -p "$prompt" --name "$name" --permission-mode dontAsk --max-turns 200 \
-    --allowedTools "Read" "Edit" "Write" "Glob" "Grep" "Bash(git:*)" "Bash(gh:*)" "Bash(sh tools/*)" "Bash(python3:*)" "Bash(date:*)" "Bash(ls:*)" "Bash(cat:*)" "mcp__concord-oracle__*" "mcp__concord__*" "mcp__claude_ai_Atlassian_MCP__*" \
+  nohup "$CLAUDE" -p "$prompt" --name "$name" --mcp-config "$JIRA_CONFIG" --permission-mode dontAsk --max-turns 200 \
+    --allowedTools "Read" "Edit" "Write" "Glob" "Grep" "Bash(git:*)" "Bash(gh:*)" "Bash(sh tools/*)" "Bash(python3:*)" "Bash(date:*)" "Bash(ls:*)" "Bash(cat:*)" "mcp__concord-oracle__*" "mcp__concord__*" "mcp__atlassian__*" \
     --disallowedTools "Bash(sudo:*)" "Bash(ssh:*)" "Bash(scp:*)" "Bash(rm -rf:*)" "Bash(curl:*)" "Bash(chmod:*)" "Bash(chown:*)" \
     > "$out" 2>&1 < /dev/null &
 fi
