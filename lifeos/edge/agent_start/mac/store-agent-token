@@ -14,7 +14,7 @@ cleanup() { rm -rfP "$work" 2>/dev/null || rm -rf "$work"; }
 trap cleanup EXIT INT TERM
 echo "Sign in in the browser window that opens. Do not copy anything; this script reads the token for you."
 script -q "$work/typescript" "$CLAUDE" setup-token || echo "(setup-token reported a problem; checking what it printed)"
-token=$(tr -d '\r' < "$work/typescript" 2>/dev/null | sed 's/\x1b\[[0-9;?]*[A-Za-z]//g' | grep -o 'sk-ant-oat[A-Za-z0-9_-]*' | head -n 1)
+token=$(perl -ne 's/\e\[[0-9;?]*[A-Za-z]//g; s/\r//g; s/\s+$//; s/^\s+//; if (!$t) { if (/(sk-ant-oat[A-Za-z0-9_-]*)/) { $t = $1; } } elsif (/^[A-Za-z0-9_-]+$/) { $t .= $_; } else { last } END { print $t }' "$work/typescript" 2>/dev/null)
 if [ "${#token}" -lt 60 ]; then
   token=""
   echo "I could not read the token from the screen. Paste it now (nothing will show), then press Return; a token that wrapped over several lines is fine. Press Return on an empty line when done."
@@ -29,7 +29,8 @@ if [ "${#token}" -lt 60 ] || [ "${#token}" -gt 400 ]; then
 fi
 echo "Checking the token works (one tiny headless request)..."
 if ! reply=$(env -i HOME="$HOME" PATH="$HOME/.local/bin:/usr/bin:/bin" CLAUDE_CODE_OAUTH_TOKEN="$token" "$CLAUDE" -p "Reply with exactly the word ok and use no tools." --max-turns 1 2>&1) || [ -z "$reply" ]; then
-  echo "The token did not work for a headless session; nothing stored. Run this script again."
+  echo "The token did not work for a headless session; nothing stored (token length ${#token}). What claude said, with the token hidden:"
+  printf '%s\n' "$reply" | sed "s/sk-ant-oat[A-Za-z0-9_-]*/<token>/g" | head -n 6
   exit 1
 fi
 chflags nouchg "$DEST" 2>/dev/null
