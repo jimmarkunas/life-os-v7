@@ -89,6 +89,8 @@ class FakeRecruiters:
             return ((props.get(name) or {}).get("select") or {}).get("name") == flt["select"]["equals"]
         if "checkbox" in flt:
             return bool((props.get(name) or {}).get("checkbox")) == flt["checkbox"]["equals"]
+        if "url" in flt:
+            return (props.get(name) or {}).get("url") == flt["url"]["equals"]
         if "date" in flt:
             start = ((props.get(name) or {}).get("date") or {}).get("start")
             return not start if flt["date"].get("is_empty") else start == flt["date"]["equals"]

@@ -662,6 +662,52 @@ class EnrichmentTests(unittest.TestCase):
             (1, 0, 2, ""),
         )
 
+    def test_a_stored_role_and_a_blank_candidate_role_from_the_same_message_never_create(self):
+        candidate = {
+            "week_ending": "2026-10-11",
+            "person": "Riley Sample",
+            "company": "NW",
+            "role": "",
+            "client": "",
+            "medium": "Email",
+            "what": "",
+            "last_contact": "2026-10-07T15:00:00+00:00",
+            "source_url": self.SRC,
+            "needs_review": False,
+        }
+        stored = page("Riley Sample", company="NW", role="Senior Product Manager", what="Reply", url=self.SRC, pid="p")
+        self.assertEqual(store.plan([store.read(stored)], candidate)[0], "existing")
+        no_link = {**candidate, "source_url": ""}  # no Source URL: the key stays the fallback, as before
+        self.assertEqual(store.plan([store.read(stored)], no_link)[0], "create")
+        other_link = {**candidate, "source_url": self.OTHER, "role": "Senior Product Manager"}
+        self.assertEqual(store.plan([store.read(stored)], other_link)[0], "existing")  # same key, other link
+        notion = FakeRecruiters([stored])
+        for day in range(3):  # three daily scans of the same email
+            counts = run([opportunity(received="2026-10-07T15:00:00+00:00")], notion, live=True)
+            self.assertEqual((counts["created"], counts["failed"], len(notion.pages)), (0, 0, 1), day)
+
+    def test_the_source_url_match_finds_the_row_in_any_week_and_never_reopens_done(self):
+        week_earlier = page(
+            "Riley Sample", role="Senior Product Manager", week="2026-10-04", what="Reply", url=self.SRC
+        )
+        notion = FakeRecruiters([week_earlier])
+        counts = run([opportunity(received="2026-10-07T15:00:00+00:00")], notion, live=True)
+        self.assertEqual((counts["created"], counts["failed"], len(notion.pages)), (0, 0, 1))
+        done = FakeRecruiters(
+            [
+                page(
+                    "Riley Sample",
+                    role="Senior Product Manager",
+                    week="2026-10-04",
+                    done=True,
+                    active=False,
+                    url=self.SRC,
+                )
+            ]
+        )
+        counts = run([opportunity(received="2026-10-07T15:00:00+00:00")], done, live=True)
+        self.assertEqual((counts["done_kept"], counts["created"], done.writes), (1, 0, []))
+
     def test_a_nonblank_what_they_want_company_or_role_is_never_replaced(self):
         notion = FakeRecruiters(
             [page("Riley Sample", company="NW", role="", what="Jim: call back Friday", pid="p", url=self.SRC)]
@@ -675,8 +721,8 @@ class EnrichmentTests(unittest.TestCase):
         different = FakeRecruiters([page("Riley Sample", company="Other Corp", role="", pid="q", url=self.SRC)])
         counts = run([opportunity()], different, live=True)
         self.assertEqual(
-            (counts["created"], counts["updated"], len(different.pages)), (1, 0, 2)
-        )  # another company is another key, not an enrichment
+            (counts["created"], counts["updated"], len(different.pages)), (0, 1, 1)
+        )  # the same message is the same row: a stored company is never replaced, and nothing is created
         self.assertEqual(store.read(different.pages[0])["company"], "Other Corp")
 
     def test_an_existing_row_under_the_corrected_key_wins_over_a_blank_row(self):
