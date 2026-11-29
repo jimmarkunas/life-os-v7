@@ -4,6 +4,7 @@ AGENT_START_HOST input LIFE-999: the Mac's tailnet address the orchestrator gate
 AGENT_START_KNOWN_HOSTS input LIFE-999: absolute path of the pinned known-hosts file for that Mac (the host key is never learned)
 AGENT_START_USER input LIFE-999: the Mac login the restricted start key connects as
 BASE_SHA workflow_only:workflow The merge queue group's base commit, set by pr-tests.yml from the merge_group event so the test selector diffs the whole group
+LIFEOS_JIRA_LITE_CRED input LIFE-999: path of the owner-only Jira credential file the narrow LIFE-only Jira tool server reads on Jim's Mac (set in that server's MCP config, never in the repo)
 T0_PICK workflow_only:workflow Start time (epoch seconds) of the pick job, for the whole-run 60 s time gate of pr-tests.yml (LIFE-1100)
 T0_LINT workflow_only:workflow Start time (epoch seconds) of the lint job, for the whole-run 60 s time gate of pr-tests.yml (LIFE-1100)
 TESTS workflow_only:workflow Result of the parallel test jobs, read by the verdict job of pr-tests.yml (LIFE-1100)
