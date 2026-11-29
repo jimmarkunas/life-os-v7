@@ -136,6 +136,17 @@ class PlaceCredentials(unittest.TestCase):
             ],
         )  # the hourly write token is still not on the list
 
+    def test_the_two_calendar_refresh_tokens_place_under_their_own_credential_names(self):
+        names = ("PERSONAL", "BYTALOS")
+        secrets = [{"key": f"lifeos/edge/GOOGLE_READ_{n}_CALENDAR_REFRESH", "value": SENTINEL} for n in names]
+        done, tmp, creds = self.run_script(secrets, *[s["key"] for s in secrets])
+        self.assertEqual(done.stdout.splitlines(), [s["key"] + " ok" for s in secrets])
+        self.assertEqual(
+            sorted(p.name for p in creds.iterdir()),
+            ["google_read_bytalos_calendar_refresh.cred", "google_read_personal_calendar_refresh.cred"],
+        )
+        self.assertNotIn(SENTINEL, done.stdout + done.stderr)
+
     def test_every_identity_the_pilot_wires_has_its_key_in_the_service_credential_list(self):
         """a place-credentials run rewrites the drop-in from its own list, so a pilot key missing from that list is
         silently dropped from the service.

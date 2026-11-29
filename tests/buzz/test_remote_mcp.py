@@ -612,12 +612,13 @@ class Credentials(Server):
         "codex": "I" * 43,
     }
 
-    def access(self, edit=None, no_identity=False):
+    def access(self, edit=None, no_identity=False, cat_edit=None):
         import copy
         from lifeos.platform import mcp_access
         from tests.platform.mcp_access_fixture import CATALOG, DOC
 
-        doc = copy.deepcopy(DOC)
+        doc, cat = copy.deepcopy(DOC), copy.deepcopy(CATALOG)
+        cat_edit and cat_edit(cat)
         if not any(r["id"] == "muse" for r in doc["credentials"]):  # the shipped muse row carries a real hash
             doc["credentials"].append(
                 {
@@ -637,7 +638,7 @@ class Credentials(Server):
                 row.pop("write", None)
         if edit:
             edit(doc)
-        return mcp_access.load(json.dumps(doc), json.dumps(CATALOG))
+        return mcp_access.load(json.dumps(doc), json.dumps(cat))
 
     def tok(self, cid="mac-claude-code", secret=None):
         return f"lm1.{cid}." + (secret or self.SECRETS[cid])
@@ -1340,6 +1341,88 @@ class Credentials(Server):
             self.assertFalse(
                 {n for n in names if "send" in n or "delete" in n or "modify" in n}
             )  # no write tool exists
+
+    def test_calendar_reads_follow_the_grant_per_account_and_a_tenant_without_a_grant_never_reaches_google(self):
+        """calendar_list and calendar_events use the same gate; the grants here are test rows, none ships"""
+        from unittest import mock
+        from lifeos.platform import google_read
+        from tests.platform.test_google_read import FakeGoogle, SYNTHETIC_OWNER_SHA256, T0, T1
+
+        def grants(doc):
+            for who, tenant in (("claude-chat", "personal"), ("claude-chat-bytalos", "bytalos")):
+                for tool in ("calendar_list", "calendar_events"):
+                    doc["grants"].append(
+                        {
+                            "id": f"t-{who}-{tool}",
+                            "principal": who,
+                            "tenant": tenant,
+                            "account": tenant,
+                            "tool": tool,
+                            "purpose": "governed-google-read",
+                            "actions": ["read"],
+                            "credential_ref": f"google-read-{tenant}-calendar",
+                            "expires": "2027-11-28",
+                            "revoked": False,
+                        }
+                    )
+
+        def catalog(cat):
+            for who in ("claude-chat", "claude-chat-bytalos"):
+                for tool in ("calendar_list", "calendar_events"):
+                    cat["capabilities"].append(
+                        {
+                            "principal": who,
+                            "tool": tool,
+                            "action": "read",
+                            "provider": "google",
+                            "account_alias": None,
+                            "host": "oracle-edge",
+                            "source": "lifeos/platform/google_read.py",
+                            "as_of": "2026-11-29",
+                            "max_age_days": 90,
+                            "status": "synthetic",
+                        }
+                    )
+
+        fake = FakeGoogle()
+        self.start(access=self.access(edit=grants, cat_edit=catalog, no_identity=True))
+        creds = lambda account, service: {"client_id": "c", "client_secret": "s" * 10, "refresh_token": account}
+        with (
+            mock.patch.dict(google_read.OWNER_SHA256, SYNTHETIC_OWNER_SHA256),
+            mock.patch.dict(buzz_mcp.GOOGLE, {"creds": creds, "opener": fake}),
+        ):
+            claude = token(sub="user-claude")
+            for account in ("personal", "bytalos"):
+                status, out = self.tool(claude, "buzz_read", operation="calendar_list", arguments={"account": account})
+                self.assertEqual((status, out["ok"], out["data"]["account"]), (200, True, account))
+                status, out = self.tool(
+                    claude,
+                    "buzz_read",
+                    operation="calendar_events",
+                    arguments={"account": account, "time_min": T0, "time_max": T1},
+                )
+                self.assertEqual((out["data"]["account"], len(out["data"]["results"])), (account, 2), account)
+                allow = self.receipts[-2]
+                self.assertEqual(
+                    (allow["tool"], allow["purpose"], allow["tenant"]),
+                    ("calendar_events", "governed-google-read", account),
+                )
+            self.assertEqual({m for m, u, h in fake.requests if u != google_read.TOKEN_URL}, {"GET"})
+            reached = len(fake.requests)
+            for cid in ("hermes-librarian", "mac-claude-code", "openclaw"):  # no calendar grant
+                status, out = self.tool(
+                    self.tok(cid), "buzz_read", operation="calendar_list", arguments={"account": "personal"}
+                )
+                self.assertEqual((out["error"], out["reason"]), ("access_denied", "no_grant"), cid)
+            for args, reason in (({}, "account_required"), ({"account": "work"}, "unknown_account")):
+                status, out = self.tool(claude, "buzz_read", operation="calendar_list", arguments=args)
+                self.assertEqual((out["error"], out["reason"]), ("access_denied", reason))
+            self.assertEqual(len(fake.requests), reached)  # no refusal reached Google
+
+    def test_the_shipped_grants_give_no_client_a_calendar_tool_yet(self):
+        doc = json.loads((ROOT / "lifeos/platform/mcp_access.json").read_text())
+        self.assertFalse([g["id"] for g in doc["grants"] if g["tool"].startswith("calendar_")])
+        self.assertEqual(doc["tool_purpose"]["calendar_events"], "governed-google-read")
 
     def test_a_revoked_google_consent_and_an_unwired_service_have_fixed_reasons(self):
         from unittest import mock
