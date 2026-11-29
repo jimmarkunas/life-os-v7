@@ -25,6 +25,8 @@ __all__ = [
     "gmail",
     "google_consent",
     "google_consent_readonly",
+    "google_consent_rw",
+    "google_write",
     "hidden",
     "http",
     "impersonate",

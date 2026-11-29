@@ -63,14 +63,14 @@ GH_TOKEN workflow_only:workflow The job's own token, for the one call that start
 GMAIL_OAUTH_CLIENT_ID input Google sign-in value for Gmail reads (client id)
 GMAIL_OAUTH_CLIENT_SECRET secret Google sign-in value for Gmail reads (client secret)
 GMAIL_OAUTH_REFRESH_TOKEN secret Google sign-in value for Gmail reads (refresh token)
-GOOGLE_READ_BYTALOS_CALENDAR_REFRESH secret Read-only Google credential for the governed MCP (LIFE-1139, Calendar); a name only, never a value
 GOOGLE_READ_BYTALOS_DRIVE_REFRESH secret Read-only Google credential for the governed MCP (LIFE-875); a name only, never a value
 GOOGLE_READ_BYTALOS_GMAIL_REFRESH secret Read-only Google credential for the governed MCP (LIFE-875); a name only, never a value
 GOOGLE_READ_CLIENT_ID secret Read-only Google credential for the governed MCP (LIFE-875); a name only, never a value
 GOOGLE_READ_CLIENT_SECRET secret Read-only Google credential for the governed MCP (LIFE-875); a name only, never a value
-GOOGLE_READ_PERSONAL_CALENDAR_REFRESH secret Read-only Google credential for the governed MCP (LIFE-1139, Calendar); a name only, never a value
 GOOGLE_READ_PERSONAL_DRIVE_REFRESH secret Read-only Google credential for the governed MCP (LIFE-875); a name only, never a value
 GOOGLE_READ_PERSONAL_GMAIL_REFRESH secret Read-only Google credential for the governed MCP (LIFE-875); a name only, never a value
+GOOGLE_RW_BYTALOS_REFRESH secret Combined Google credential for the governed MCP (LIFE-1139: Gmail drafts, Drive, Calendar); a name only, never a value
+GOOGLE_RW_PERSONAL_REFRESH secret Combined Google credential for the governed MCP (LIFE-1139: Gmail drafts, Drive, Calendar); a name only, never a value
 GRANOLA_AUTO workflow_only:workflow Switch for the automatic Granola bridge in the domains tick; the V7 settings page can set it, GitHub's value is the fallback
 GRANOLA_LIVE flag:workflow Lets the Granola run write instead of only counting
 HIRING_AUTO_CLOSE flag:workflow Lets the hiring stage close finished opportunities by itself

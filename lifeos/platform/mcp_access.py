@@ -182,7 +182,20 @@ def principal_id(client, tenant):
     return client["id"] if tenant == "personal" else f'{client["id"]}-{tenant}'
 
 
-PREGRANT = ("gmail_search", "gmail_read", "drive_search", "drive_read", "calendar_list", "calendar_events")
+PREGRANT = (
+    "gmail_search",
+    "gmail_read",
+    "drive_search",
+    "drive_read",
+    "calendar_list",
+    "calendar_events",
+    "gmail_draft_create",
+    "gmail_label_modify",
+    "drive_file_create",
+    "drive_file_update",
+    "calendar_event_create",
+    "calendar_event_update",
+)
 
 
 def call(access, client, tenant, tool, action, account, service, effect, audit, now=None):
