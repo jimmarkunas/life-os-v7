@@ -62,8 +62,10 @@ def notify(event, recipient, sender, switch=SWITCH, popen=None):
     mcp = None
     try:
         mcp = gateway.Mcp("reply-notify", popen=popen or _ssh_popen(sender))
-        rows = [r for r in gateway._people(mcp.call("inspect_work", {})) if gateway._name_of(r) == recipient]
-        live = [r for r in rows if gateway._ident(r) and gateway._online(r)]
+        workspace = mcp.call("inspect_work", {})
+        rows = [r for r in gateway._people(workspace) if gateway._name_of(r) == recipient]
+        promptable = {r.get("agentId") for r in workspace.get("communications") or [] if r.get("promptable") is True}
+        live = [r for r in rows if gateway._ident(r) in promptable and gateway._online(r)]
         if not live:
             return "not_reachable"
         if len({gateway._ident(r) for r in live}) > 1:
