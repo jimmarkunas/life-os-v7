@@ -113,6 +113,67 @@ def add_tools(reply, msg, who, access):
     return {**reply, "result": {**reply["result"], "tools": [*reply["result"].get("tools", []), *extra]}}
 
 
+def _granted(who, access):
+    """-> the tool names this caller holds a live grant for; none when its grants cannot be read."""
+    try:
+        a = access or mcp_access.load()
+        return mcp_access.granted_tools(
+            a, mcp_access.identify(a, "http", who.get("facts") or {"oauth_client": who.get("client")})
+        )
+    except Exception:  # noqa: BLE001
+        return set()
+
+
+def capabilities(reply, msg, who, access, memory_ops):
+    """`buzz_capabilities` -> the memory operations leave the `buzz_read` list (that path is retired) and appear once,
+    under `tools`, by their exact first-class names, only for a caller granted them: the same set `tools/list` offers."""
+    params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+    if (
+        msg.get("method") != "tools/call"
+        or params.get("name") != "buzz_capabilities"
+        or not isinstance(reply.get("result"), dict)
+    ):
+        return reply
+    try:
+        payload = json.loads(reply["result"]["content"][0]["text"])
+        data = payload["data"]
+        read = {k: v for k, v in data["read"].items() if k not in memory_ops}
+    except (IndexError, KeyError, TypeError, ValueError):
+        return reply
+    granted = _granted(who, access)
+    tools = {
+        name: {
+            "summary": e["description"],
+            "parameters": e["inputSchema"]["properties"],
+            "required": e["inputSchema"]["required"],
+            "available": True,
+            "reason": None,
+        }
+        for name, e in tool_entries().items()
+        if name in granted
+    }
+    text = json.dumps({**payload, "data": {**data, "read": read, "tools": tools}})
+    return {**reply, "result": {**reply["result"], "content": [{"type": "text", "text": text}]}}
+
+
+def audit_record(msg, reply, who):
+    """The counts-only audit line for `tools/list` (how many tools, whether memory tools are among them) and for a
+    memory operation sent through the retired alias; None for anything else. Never any text from the request."""
+    base = {"client": who.get("client"), "sub": who.get("sub")}
+    if msg.get("method") == "tools/list" and isinstance((reply or {}).get("result"), dict):
+        names = {t.get("name") for t in reply["result"].get("tools", [])}
+        return {
+            **base,
+            "tool": "tools/list",
+            "tools": len(names),
+            "memory_tools": bool(names & set(tool_entries())),
+            "outcome": "ok",
+        }
+    if reply and "use_memory_tool" in json.dumps(reply.get("result") or {}):
+        return {**base, "tool": "memory_retired_alias", "path": "retired_alias", "outcome": "use_memory_tool"}
+    return None
+
+
 def unwrap(reply, msg):
     """A first-class memory call's reply -> {"ok": true, ...its data}, or {"ok": false, "error", "reason"} for a refusal;
     other replies unchanged. `ok` is always present so no client has to infer success from a missing field."""
