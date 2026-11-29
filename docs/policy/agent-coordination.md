@@ -12,7 +12,7 @@ Every Buzz post, Jira comment, claim comment, pull request description and any o
 
 ## Buzz connector for Claude Code (Jim, Nov 29 2026, LIFE-1130)
 
-Claude Code agents post to Buzz only through the user-level MCP server `lifeos-buzz` (`python3 ~/.lifeos/bin/lifeos_mcp_stdio.py --credential mac-claude-code`), which reads its secret from the Mac Keychain and posts as the Claude Code identity (name Claude Code, the Claude Code icon). The claude.ai connectors `LIFE OS Buzz` (Claude Chat's key) and `LIFE OS (Duet)` (Duet's key) stay off in Claude Code sessions: a post through either shows under the wrong name and icon.
+Claude Code agents post to Buzz through the user-level MCP server `lifeos-buzz` (`python3 ~/.lifeos/bin/lifeos_mcp_stdio.py --credential mac-claude-code`) whenever their session lists it. It reads its secret from the Mac Keychain and posts as the Claude Code identity (name Claude Code, the Claude Code icon). A session started before the server existed keeps using the claude.ai connector `LIFE OS Buzz` (Claude Chat's key, shown as Claude) until it restarts. `LIFE OS (Duet)` is Duet's key and is never used by a Claude Code agent. No agent switches a connector or any other app setting on or off for all sessions without Jim's say-so (Nov 29 2026: doing so cut off a running agent's Buzz posting).
 
 ## One Production Contract editor at a time
 
