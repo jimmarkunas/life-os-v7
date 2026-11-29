@@ -17,7 +17,7 @@ Both chat identities (Claude chat and ChatGPT chat) get all four operations; nob
 
 | Surface | How it starts | Hands-free? | How it is found and cancelled |
 |---|---|---|---|
-| `orca` | `orca terminal create` run inside Jim's desktop session (`launchctl asuser`); the tab runs the agent CLI with the allowlist below | Yes | Orca's own tab list (tab title carries the marker `lifeos-agent=<agent>:<ticket>:<key>`); `orca terminal close --tab`, then a rescan |
+| `orca` | `orca terminal create`, run directly from the ssh session (Orca's CLI reaches the running app over its own socket; `launchctl asuser` needs root to enter another session, so it is only the fallback, and the first error is logged in `start.log`); the tab runs the agent CLI with the allowlist below | Yes | Orca's own tab list (tab title carries the marker `lifeos-agent=<agent>:<ticket>:<key>`); `orca terminal close --tab`, then a rescan |
 | `vscode` | `open "vscode://anthropic.claude-code/open?prompt=..."` opens a Claude Code tab with the task filled in | **Attended: Jim presses Enter once** | `claude agents --json` plus the marker in the session's own transcript; the process is stopped, then a rescan |
 | `claude-app` | `open "claude://code/new?prompt=...&folder=..."` | **Attended: Jim confirms the folder dialog once** | same as `vscode` |
 | `cloud` (Claude and Codex) | none | none | **UNSUPPORTED** (Nov 29 2026 dry run): the Claude CLI and `codex cloud` have no cancel for a cloud session; the start refuses `surface_unsupported` |

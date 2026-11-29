@@ -21,7 +21,9 @@ CLAUDE="${LIFEOS_AGENT_START_CLAUDE:-$HOME_DIR/.local/bin/claude}"
 CODEX="${LIFEOS_AGENT_START_CODEX:-$HOME_DIR/.local/bin/codex}"
 ORCA="${LIFEOS_AGENT_START_ORCA:-/usr/local/bin/orca}"
 PYTHON="${LIFEOS_AGENT_START_PYTHON:-/usr/bin/python3}"
-# commands that run inside Jim's logged-in desktop session; replaceable only through these two variables (tests)
+# Orca and `open` are reached from an ssh session directly (Orca's CLI talks to the running app over its own socket, `open` goes through
+# LaunchServices). `launchctl asuser` is only the fallback: it needs root to enter another session, so on its own it fails from the forced ssh
+# command (LIFE-999, Nov 29 2026: two no_gui_session refusals with Jim logged in, awake and Orca open). Both are replaceable only through these variables (tests).
 ASUSER="${LIFEOS_AGENT_START_ASUSER:-/bin/launchctl asuser $(id -u)}"
 OPEN="${LIFEOS_AGENT_START_OPEN:-/usr/bin/open}"
 PGREP="${LIFEOS_AGENT_START_PGREP:-/usr/bin/pgrep}"
@@ -30,8 +32,16 @@ PATH="$HOME_DIR/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"; expo
 perm() { stat -c '%a %u' "$1" 2>/dev/null || stat -f '%Lp %u' "$1"; }
 say() { printf '%s\n' "$*"; }
 log() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S %Z')" "$*" >> "$STATE/start.log" 2>/dev/null; }
-sessions() { "$PYTHON" -I "$BIN/agent_sessions.py" --home "$HOME_DIR" --orca "$ORCA" --claude "$CLAUDE" "$@"; }
+sessions() { "$PYTHON" -I "$BIN/agent_sessions.py" --home "$HOME_DIR" --orca "$ORCA" --claude "$CLAUDE" --via "$ASUSER" "$@"; }
 mkdir -p "$STATE" || { say "refused no_state"; exit 2; }
+# gui <command...>: run it directly, and only if that fails (no usable output) through the user's desktop session; the first error line goes to the log
+gui() {
+  out=$("$@" 2>&1) && { printf '%s\n' "$out"; return 0; }
+  first=$(printf '%s' "$out" | head -n 1 | tr -cd '[:print:]' | cut -c1-160)
+  alt=$($ASUSER "$@" 2>&1) && { printf '%s\n' "$alt"; return 0; }
+  log "gui command failed: direct: ${first:-none}; asuser: $(printf '%s' "$alt" | head -n 1 | tr -cd '[:print:]' | cut -c1-160)"
+  return 1
+}
 
 set -- ${SSH_ORIGINAL_COMMAND:-}
 verb="${1:-}"
@@ -90,16 +100,15 @@ $text"
 [ -d "$REPO" ] || { say "refused no_repo"; exit 2; }
 mkdir -p "$STATE/prompts" && promptfile="$STATE/prompts/$agent-$ticket.txt" && printf '%s\n' "$prompt" > "$promptfile" || { say "refused no_state"; exit 2; }
 
-$ASUSER /usr/bin/true > /dev/null 2>&1 || { log "refused no_gui_session $agent $ticket"; say "refused no_gui_session"; exit 7; }
 case "$surface" in
   orca)
-    $ASUSER "$ORCA" status 2>/dev/null | grep -q '^appRunning: true' || { log "refused orca_not_running $agent $ticket"; say "refused orca_not_running"; exit 7; }
+    gui "$ORCA" status 2>/dev/null | grep -q '^appRunning: true' || { log "refused orca_not_running $agent $ticket"; say "refused orca_not_running"; exit 7; }
     if [ "$agent" = codex ]; then
       cmd="cd '$REPO' && CODEX_HOME='$STATE/codex-home' exec '$CODEX' --sandbox workspace-write \"\$(cat '$promptfile')\""
     else
       cmd="cd '$REPO' && CLAUDE_CODE_OAUTH_TOKEN=\"\$(cat '$TOKEN_FILE')\" exec '$CLAUDE' --name '$name' --mcp-config '$JIRA_CONFIG' --permission-mode dontAsk --allowedTools Read Edit Write Glob Grep 'Bash(git:*)' 'Bash(gh:*)' 'Bash(sh tools/*)' 'Bash(python3:*)' 'Bash(date:*)' 'Bash(ls:*)' 'Bash(cat:*)' 'mcp__concord-oracle__*' 'mcp__concord__*' 'mcp__atlassian__*' --disallowedTools 'Bash(sudo:*)' 'Bash(ssh:*)' 'Bash(scp:*)' 'Bash(rm -rf:*)' 'Bash(curl:*)' 'Bash(chmod:*)' 'Bash(chown:*)' -- \"\$(cat '$promptfile')\""
     fi
-    $ASUSER "$ORCA" terminal create --worktree "path:$REPO" --title "$marker lifeos-surface=orca" --command "$cmd" --json > "$STATE/orca-last.json" 2>&1 \
+    gui "$ORCA" terminal create --worktree "path:$REPO" --title "$marker lifeos-surface=orca" --command "$cmd" --json > "$STATE/orca-last.json" 2>&1 \
       && grep -q '"ok": true' "$STATE/orca-last.json" || { log "refused no_gui_session $agent $ticket"; say "refused no_gui_session"; exit 7; }
     sleep "$SETTLE"
     [ -n "$(sessions live "$agent")" ] || { log "refused session_exited $agent $ticket key $key"; say "refused session_exited"; exit 6; }
@@ -111,7 +120,7 @@ case "$surface" in
     else app="Claude app"; running='Claude.app/Contents/MacOS'; click="confirm the folder dialog, then press Enter"; fi
     "$PGREP" -f "$running" > /dev/null 2>&1 || { log "refused app_not_running $agent $ticket $surface"; say "refused app_not_running"; exit 7; }
     url=$(sessions link "$surface" "$promptfile" "$REPO") || { say "refused bad_request"; exit 2; }
-    $ASUSER "$OPEN" "$url" > /dev/null 2>&1 || { log "refused no_gui_session $agent $ticket"; say "refused no_gui_session"; exit 7; }
+    gui "$OPEN" "$url" > /dev/null 2>&1 || { log "refused no_gui_session $agent $ticket"; say "refused no_gui_session"; exit 7; }
     log "waiting_for_jim $agent $ticket key $key surface $surface"
     say "waiting_for_jim $agent $surface $app: $click"
     exit 0 ;;

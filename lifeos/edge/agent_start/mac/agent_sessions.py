@@ -1,6 +1,6 @@
 """What is running, asked of the real system each time: Orca's tab list and Claude's own session list. Nothing here records liveness.
 
-Run by start-agent as `/usr/bin/python3 -I agent_sessions.py [--home H] [--orca P] [--claude P] [--projects D] <verb> ...` (the Mac's own Python 3.9,
+Run by start-agent as `/usr/bin/python3 -I agent_sessions.py [--home H] [--orca P] [--claude P] [--projects D] [--via PREFIX] <verb> ...` (the Mac's own Python 3.9,
 standard library only; the options only point at other places in tests):
   live <agent>              the one live session line for that agent, or nothing
   list                      one line per live session: agent ticket surface key id started
@@ -33,12 +33,20 @@ TAIL = 20
 WAIT = 20
 
 
+VIA = []  # the desktop-session prefix (launchctl asuser <uid>): only a fallback, it needs root to enter another session
+
+
 def run(argv):
-    try:
-        done = subprocess.run(argv, capture_output=True, timeout=WAIT, check=False)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return done.stdout.decode("utf-8", "replace") if done.returncode == 0 else None
+    for command in (argv, VIA + argv if VIA else None):
+        if command is None:
+            break
+        try:
+            done = subprocess.run(command, capture_output=True, timeout=WAIT, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if done.returncode == 0:
+            return done.stdout.decode("utf-8", "replace")
+    return None
 
 
 def when(ms):
@@ -208,9 +216,9 @@ def link(kind, prompt_file, folder):
 
 
 def main(argv):
-    global ORCA, CLAUDE, PROJECTS
+    global ORCA, CLAUDE, PROJECTS, VIA
     argv = list(argv)
-    while len(argv) > 2 and argv[1] in ("--home", "--orca", "--claude", "--projects"):
+    while len(argv) > 2 and argv[1] in ("--home", "--orca", "--claude", "--projects", "--via"):
         name, value = argv[1], argv[2]
         del argv[1:3]
         if name == "--home":
@@ -218,6 +226,8 @@ def main(argv):
             PROJECTS = os.path.join(value, ".claude", "projects")
         elif name == "--orca":
             ORCA = value
+        elif name == "--via":
+            VIA = value.split()
         elif name == "--claude":
             CLAUDE = value
         else:
