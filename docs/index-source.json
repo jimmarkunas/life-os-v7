@@ -36,7 +36,7 @@
     "- [policy/proof-and-tests.md](policy/proof-and-tests.md): task-specific proof rules from policy section 9, moved unchanged. Current.",
     "- [policy/writing-tickets.md](policy/writing-tickets.md): two ticket-writing paragraphs from policy section 7, moved unchanged. Current.",
     "- [policy/agent-coordination.md](policy/agent-coordination.md): agent trailers, one Production Contract editor, the paths line. Current.",
-   "- [policy/scoping-discipline.md](policy/scoping-discipline.md): scoping rules from Jim, Nov 29 2026: list first, a 7-ticket budget per Epic, edit never recreate, one review round, short tickets. Current.",
+   "- [policy/scoping-discipline.md](policy/scoping-discipline.md): scoping rules from Jim, Nov 29 2026: list first, one author, edit never recreate, one review round, concise actionable tickets. Current.",
     "- [policy/local-tests.md](policy/local-tests.md): local tests only via scripts/test-local, the Local tests and Time receipt lines. Current.",
     "- [policy/integrated-delivery.md](policy/integrated-delivery.md): experiments as one package (POCs, integrated proof, conditional promotion); GO, RETRY, NO-GO and BLOCKED. Current.",
     "- [notion-query-conservation-policy.md](notion-query-conservation-policy.md): how agents and runs read Notion cheaply; metered queries need Jim's yes per query. Current.",
