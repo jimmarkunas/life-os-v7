@@ -1,12 +1,13 @@
-"""The orchestrator operations of the Buzz bridge (agent_status, agent_dispatch, agent_messages) for the two chat clients.
+"""The orchestrator operations of the Buzz bridge for the two chat clients: status, dispatch, messages, sessions, session status and cancel.
 
 The bridge reaches Concord through ONE fixed Unix socket (lifeos/edge/concord/gateway.py); without it every operation
 answers `gateway_unavailable`. A normal dispatch needs the ticket Agent Go or In Progress; `mode=dry_run` needs the
 `needs-dry-run` label and a status other than Done or Cancelled, checked by an injectable read-only `ticket_state(key)`
 that fails closed `ticket_state_unavailable`. The text is untrusted data (refused when it holds a secret or asks for a
 credential, spend, deletion, scope change or permission) and the idempotency key makes a repeat safe. An offline agent
-gets a session started on Jim's Mac through one restricted ssh key (lifeos/platform/agent_start.py) only when ORCHESTRATOR_CAN_START is on and
-the key is placed; any other case, and any failed start, gets ONE deduplicated Agent Inbox item. Reasons are fixed words."""
+gets a session started on Jim's Mac through one restricted ssh key (lifeos/platform/agent_start.py), only in a window Jim can see, unless
+the Mac's switch (~/.lifeos/agent-start/DISABLED) is on; `agent_sessions`, `agent_session_status` and `agent_cancel` list, read and stop
+them. Any other case, and any refused or failed start, gets ONE deduplicated Agent Inbox item. Reasons are fixed words."""
 
 import base64
 import json
@@ -48,6 +49,7 @@ FIELDS = {
     "text": "the task, 4,000 characters at most; data for that ticket, never an approval",
     "idempotency_key": "a key; the same key never sends a second prompt",
     "mode": "optional: dry_run only for needs-dry-run tickets not Done or Cancelled",
+    "surface": "optional: orca, vscode, claude-app or cloud; the default is vscode for oc, claude-app for mc01 and mc02, vscode for codex",
     "limit": "page size, 1 to 50 (default 20)",
     "cursor": "the next_cursor of the previous page",
 }
@@ -57,15 +59,38 @@ OPS = {
         {},
     ),
     "agent_dispatch": (
-        "Send one task to one named agent (oc, mc01, mc02, codex) through Concord. Normal mode requires a released ticket; dry_run requires needs-dry-run and a status other than Done or Cancelled. Never starts a session, never approves anything.",
-        {**{k: ("str", True) for k in ("agent", "ticket", "text", "idempotency_key")}, "mode": ("str", False)},
+        "Send one task to one named agent (oc, mc01, mc02, codex) through Concord. Normal mode requires a released ticket; dry_run requires needs-dry-run and a status other than Done or Cancelled. If the agent is offline its session is started on Jim's Mac in a window he can see (never headless); an attended surface answers waiting_for_jim. Never approves anything.",
+        {
+            **{k: ("str", True) for k in ("agent", "ticket", "text", "idempotency_key")},
+            "mode": ("str", False),
+            "surface": ("str", False),
+        },
     ),
     "agent_messages": (
         "The agents' Concord room messages addressed to the orchestrator (status, blocker, completion), newest first, paged.",
         {"limit": ("int", False), "cursor": ("str", False)},
     ),
+    "agent_sessions": (
+        "Every coding-agent session the orchestrator can see on Jim's Mac right now (agent, ticket, surface, dispatch key, id, started), asked of the Mac each time; read-only.",
+        {},
+    ),
+    "agent_session_status": (
+        "One agent's live session on Jim's Mac: its line and its last 20 lines of output; read-only.",
+        {"agent": ("str", True)},
+    ),
+    "agent_cancel": (
+        "Stop one agent's live session on the surface it runs on, then ask the Mac again; answers cancelled only when the session is truly gone, else cancel_failed.",
+        {"agent": ("str", True)},
+    ),
 }
-NEEDS = {"agent_status": "read", "agent_dispatch": "write", "agent_messages": "read"}
+NEEDS = {
+    "agent_status": "read",
+    "agent_dispatch": "write",
+    "agent_messages": "read",
+    "agent_sessions": "read",
+    "agent_session_status": "read",
+    "agent_cancel": "write",
+}
 
 
 class OrchestratorError(ValueError):
@@ -77,15 +102,6 @@ class OrchestratorError(ValueError):
 def route(op, args, tenant):
     """-> (tenant, action, account, service) for the gate: personal, read or write, `orchestrator`, `buzz`."""
     return "personal", NEEDS.get(op, "write"), "orchestrator", "buzz"
-
-
-def can_start(environ=None):
-    """ORCHESTRATOR_CAN_START: on only when exactly "on" (case and spaces ignored). Informational."""
-    environ = os.environ if environ is None else environ
-    try:
-        return str(environ.get("ORCHESTRATOR_CAN_START") or "").strip().lower() == "on"
-    except (AttributeError, TypeError):
-        return False
 
 
 def gateway(op, client, args, connect=socket.socket, path=SOCKET):
@@ -161,6 +177,41 @@ def jira_status(base, email, token, opener=urllib.request.urlopen):
     return lookup
 
 
+def jira_note(base, email, token, opener=urllib.request.urlopen):
+    """-> note(key, text): one Jira comment on a LIFE ticket (signed as the orchestrator), True when it was posted. Never raises."""
+
+    def note(key, text):
+        if not TICKET.match(key):
+            return False
+        body = {
+            "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                    {"type": "paragraph", "content": [{"type": "text", "text": f"{text[:500]}\n\n— orchestrator"}]}
+                ],
+            }
+        }
+        url = f"{base.rstrip('/')}/rest/api/3/issue/{urllib.parse.quote(key, safe='')}/comment"
+        request = urllib.request.Request(
+            url,
+            data=json.dumps(body).encode(),
+            headers={
+                "Authorization": "Basic " + base64.b64encode(f"{email}:{token}".encode()).decode(),
+                "Accept": "application/json",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with opener(request, timeout=JIRA_TIMEOUT) as reply:
+                return 200 <= reply.status < 300
+        except (OSError, ValueError):
+            return False
+
+    return note
+
+
 def wire(environ, state):
     """Set state["ticket_state"] from JIRA_BASE_URL (https), JIRA_EMAIL and JIRA_API_TOKEN; any missing leaves it unset."""
     base, email, token = (
@@ -170,8 +221,9 @@ def wire(environ, state):
     )
     if base.startswith("https://") and email and token and "\n" not in base + email + token:
         state["ticket_state"] = jira_status(base, email, token)
-    state["env"] = {"ORCHESTRATOR_CAN_START": environ.get("ORCHESTRATOR_CAN_START")}
-    state["starter"] = agent_start.make(environ)
+    state["mac"] = agent_start.make(environ)
+    if base.startswith("https://") and email and token and "\n" not in base + email + token:
+        state["note"] = jira_note(base, email, token)
 
 
 def _refuse_text(text):
@@ -191,6 +243,7 @@ def _check_dispatch(args, state):
         or not isinstance(key, str)
         or not IDEM.match(key)
         or mode not in ("normal", "dry_run")
+        or args.get("surface") not in (None, *agent_start.SURFACES)
     ):
         raise OrchestratorError("invalid_argument")
     _refuse_text(text)
@@ -221,7 +274,7 @@ def _check_dispatch(args, state):
     return agent, ticket, text, key, mode
 
 
-def _fallback(agent, ticket, state):
+def _fallback(agent, ticket, state, reason=None):
     """Send ONE Agent Inbox item per offline agent (same key, so a repeat updates it) -> "created" | "updated" | "duplicate" | "unavailable"."""
     inbox = state.get("inbox") or {}
     client = inbox.get("client")
@@ -233,7 +286,8 @@ def _fallback(agent, ticket, state):
         "urgency": "Today",
         "workspace": "Personal",
         "key": f"orchestrator-start-{agent}",
-        "details": f"Released ticket {ticket} is waiting for {agent}. Start that agent's session; no session starts on its own.",
+        "details": f"Released ticket {ticket} is waiting for {agent}. Start that agent's session; no session starts on its own."
+        + (f" The Mac refused the start: {reason}." if reason else ""),
     }
     now = inbox["now"]() if callable(inbox.get("now")) else datetime.now(timezone.utc)
     out = inbox_send.deliver(item, client, now)
@@ -242,16 +296,59 @@ def _fallback(agent, ticket, state):
     return "created" if out.get("created") else "updated" if out.get("updated") else "duplicate"
 
 
-def _begin(agent, ticket, text, key, state):
-    """-> the start answer from the placed starter, or None when none is placed or it fails (the inbox item then follows)."""
-    starter = state.get("starter")
-    if not callable(starter):
+def _begin(agent, ticket, text, key, surface, state):
+    """-> the start answer from the placed Mac, or None when none is placed or the call fails (the inbox item then follows)."""
+    mac = state.get("mac")
+    if mac is None:
         return None
     try:
-        out = starter(agent, ticket, key, text)
+        out = mac.start(agent, ticket, key, text, surface)
     except Exception:  # noqa: BLE001 - a failed start is only the fallback
         return None
-    return out if isinstance(out, dict) and out.get("state") in ("started", "refused") else None
+    return (
+        out
+        if isinstance(out, dict) and out.get("state") in ("started", "waiting_for_jim", "refused", "failed")
+        else None
+    )
+
+
+def _line(state, ticket, text):
+    """One line on the ticket for a start, an attended wait or a cancel -> "posted" | "unavailable". Best effort, never raises."""
+    note = state.get("note")
+    try:
+        return "posted" if callable(note) and note(ticket, text) else "unavailable"
+    except Exception:  # noqa: BLE001
+        return "unavailable"
+
+
+def _need_mac(state):
+    mac = state.get("mac")
+    if mac is None:
+        raise OrchestratorError("mac_unavailable")
+    return mac
+
+
+def _session_ops(op, args, state):
+    mac = _need_mac(state)
+    if op == "agent_sessions":
+        out = mac.sessions()
+    else:
+        agent = args.get("agent")
+        if agent not in AGENTS:
+            raise OrchestratorError("invalid_argument")
+        if op == "agent_session_status":
+            out = mac.status(agent)
+        else:
+            before = next((r for r in (mac.sessions().get("sessions") or []) if r.get("agent") == agent), None)
+            out = mac.cancel(agent)
+            if before and out.get("state") in ("cancelled", "cancel_failed"):
+                word = "gone" if out["state"] == "cancelled" else "still alive: cancel_failed"
+                out["ticket_line"] = _line(
+                    state, before["ticket"], f"Cancel {agent} on {out['surface']} (id {out['id']}): {word}."
+                )
+    if "error" in out:
+        raise OrchestratorError(out["error"] if re.match(r"^[a-z_]{3,40}$", str(out["error"])) else "mac_failed")
+    return out
 
 
 def run(op, args, state):
@@ -267,6 +364,8 @@ def run(op, args, state):
     if op == "agent_messages":
         extra = {k: args[k] for k in ("limit", "cursor") if k in args}
         return _data(wire("agent_messages", client, extra))
+    if op in ("agent_sessions", "agent_session_status", "agent_cancel"):
+        return _session_ops(op, args, state)
     if op != "agent_dispatch":
         raise OrchestratorError("unknown_operation")
     agent, ticket, text, key, mode = _check_dispatch(args, state)
@@ -286,14 +385,23 @@ def run(op, args, state):
         out["delivered"] = False
         out["not_delivered"] = str(data.get("reason") or "delivery_unknown")[:40]
         if out["not_delivered"] == "agent_offline":
-            out["can_start"] = can_start(state.get("env"))
-            began = _begin(agent, ticket, text, key, state) if out["can_start"] else None
+            began = _begin(agent, ticket, text, key, args.get("surface"), state)
             if began and began["state"] == "started":
                 out["started"] = True
+                out["surface"] = began["surface"]
+                out["ticket_line"] = _line(state, ticket, f"Started {agent} on {began['surface']}, dispatch {key}.")
+            elif began and began["state"] == "waiting_for_jim":
+                out["waiting_for_jim"] = f"{began['app']}: {began['click']}"
+                out["surface"] = began["surface"]
+                out["ticket_line"] = _line(
+                    state, ticket, f"waiting_for_jim: {agent} on {began['app']}, dispatch {key}. Jim: {began['click']}."
+                )
             elif began and began["state"] == "refused":
                 out["start_refused"] = began["reason"]
             else:
-                out["start_item"] = _fallback(agent, ticket, state)
+                if began:
+                    out["start_failed"] = began.get("reason", "unknown")
+                out["start_item"] = _fallback(agent, ticket, state, out.get("start_failed"))
     if len(seen) >= SEEN_MAX:
         seen.pop(next(iter(seen)))
     seen[key] = out

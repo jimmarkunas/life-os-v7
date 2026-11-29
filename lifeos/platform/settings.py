@@ -98,8 +98,6 @@ MOVABLE = frozenset(
         "JIRA_WRITERS_VERIFIED",
         "MEJ_AUTOMATION_SINCE",
         "JIRA_FUTURE_SPRINTS",
-        # on: an orchestrator dispatch starts the released ticket's agent session
-        "ORCHESTRATOR_CAN_START",
     }
 )
 # Never from Notion: the production write switch, the alarm, the SSH route, model spend, credentials.
