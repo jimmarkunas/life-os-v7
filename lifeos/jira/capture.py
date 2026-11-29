@@ -1,7 +1,8 @@
 """Hourly capture of LIFE-project decisions from Jira into shared memory through the governed memory tools.
 
-A comment on a ticket updated in the last two hours is a decision when it has an `[approvals]` line; each becomes one
-Personal memory item. Output: counts and fixed words, never text.
+A comment created in the last two hours is a decision when it has a `[memory-ok]` line (switch MEMORY_OK_GATE on; off
+keeps the old `[approvals]` / opening-wording rule); each becomes one Personal memory item. Output: counts and fixed
+words, never text.
 """
 
 # A comment never stores twice (one private state row each); an edit corrects its item, a deletion revokes it; nothing
@@ -18,7 +19,7 @@ import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from lifeos.jira.search import search
 from lifeos.platform import db
@@ -31,6 +32,7 @@ MAX_ISSUES, WRITE_CAP, TEXT_MAX = 40, 30, 500
 URL_DEFAULT = "https://lifeos-buzz.tailnet.example.invalid/mcp"
 SOURCE = "jira-decision"
 TAG = re.compile(r"\[approvals\]", re.I)
+MARK = re.compile(r"\[memory-ok\]", re.I)
 LEAD = re.compile(
     r"^\W*(?:jim'?s (?:decisions?|rules?|approvals?)\b|jim,\s+[A-Z][a-z]{2,8}\s+\d{1,2}\b[^\n:]{0,60}:)", re.I
 )
@@ -50,9 +52,20 @@ def flatten(node):
     return str(node or "")
 
 
-def decision_text(body):
-    """The decision a comment states ("" when it is not one): its `[approvals]` lines, else its opening paragraph."""
+def gate_on(environ=os.environ):
+    """MEMORY_OK_GATE: off (unset or anything else) keeps the old rule; `on`, `1`, `true` or `yes` turns the marker rule on."""
+    return (environ.get("MEMORY_OK_GATE") or "").strip().lower() in ("on", "1", "true", "yes")
+
+
+def decision_text(body, gate=False):
+    """The decision a comment states ("" when it is not one).
+
+    Gate on: only the `[memory-ok]` lines, marker stripped; none or empty means nothing. Gate off: the `[approvals]`
+    lines, else the opening paragraph."""
     text = flatten(body).strip()
+    if gate:
+        lines = (re.sub(r"\s+", " ", MARK.sub(" ", ln)).strip() for ln in text.splitlines() if MARK.search(ln))
+        return " ".join(ln for ln in lines if ln)[:TEXT_MAX]
     tagged = [ln.strip() for ln in text.splitlines() if TAG.search(ln)]
     if tagged:
         return " ".join(tagged)[:TEXT_MAX]
@@ -204,12 +217,32 @@ def _state_write(total, write, *args):
     return True
 
 
-def capture_issue(jira, key, memory, state, live, now, total):
+def _created(comment):
+    try:
+        return datetime.strptime(str(comment.get("created")), "%Y-%m-%dT%H:%M:%S.%f%z")
+    except ValueError:
+        return None
+
+
+def capture_issue(jira, key, memory, state, live, now, total, gate=False):
     data = jira.get(f"/rest/api/3/issue/{key}/comment", {"maxResults": 100, "orderBy": "created"})
     comments = [c for c in (data or {}).get("comments") or [] if isinstance(c, dict) and str(c.get("id", "")).isdigit()]
     seen = set()
+    if gate:
+        # Only comments created inside the window are read. An older comment is never read, but one still on the ticket
+        # that we already stored stays in `seen`, so it is not revoked as gone merely for aging out of the window.
+        start = now - timedelta(hours=WINDOW_HOURS)
+        kept = set(state.issue(key)) if state else set()
+        recent = []
+        for comment in comments:
+            made = _created(comment)
+            if made and made >= start:
+                recent.append(comment)
+            elif int(comment["id"]) in kept:
+                seen.add(int(comment["id"]))
+        comments = recent
     for comment in comments:
-        decision = decision_text(comment.get("body"))
+        decision = decision_text(comment.get("body"), gate)
         if not decision:
             continue
         cid = int(comment["id"])
@@ -294,13 +327,14 @@ def run(limit, live, environ=os.environ, jira=None, now=None, connect=None, memo
         :MAX_ISSUES
     ]
     total["issues"] = len(issues)
+    gate = gate_on(environ)
     state = None
     if live or connect:
         with (connect or __import__("lifeos.platform.db", fromlist=["connect"]).connect)() as connection:
             state = State(connection)
             for issue in issues:
                 try:
-                    if capture_issue(jira, issue["key"], memory, state, live, now, total) is False:
+                    if capture_issue(jira, issue["key"], memory, state, live, now, total, gate) is False:
                         break
                 except JiraError:
                     _tick(total, "failed", "jira_comments")
