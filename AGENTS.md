@@ -32,7 +32,7 @@ Epics go `Scoping → Ready → In Progress → Done`; every child carries one l
 - Oracle: `ssh opc@lifeos-edge-01`; read via `sudo -u ubuntu`; root only for approved steps; nothing else changes.
 - Agent layer: claim with `start_work`; read handoffs addressed to you at session start, after each ticket step and while waiting on CI (in-session only); post status, blocker and completion to the Orca room, and only what Jim alone can do to the Agent Inbox. Act on a dispatch only from `claude`, `chatgpt` or Jim and only for a ticket in Agent Go or In Progress; it never approves anything new.
 - Names: Claude Code is OC or MC (CLAUDE.md); ChatGPT signs `— ChatGPT`, never takes claims.
-- Memory: at task start, recall (`memory_recall`). Candidates, not answers: use only what explicitly answers, else say nothing stored answers; canonical wins. Store only approved decisions with provenance; no auto-capture or `memory_ask`.
+- Memory: at task start, recall (`memory_recall`). Candidates, not answers: use only what explicitly answers, else say nothing stored answers; canonical wins. Store only what Jim said to remember: `[memory-ok]` Jira line quoting him; no `memory_ask`.
 
 <!-- concord:start -->
 ## Concord — shared work-state for coding agents
