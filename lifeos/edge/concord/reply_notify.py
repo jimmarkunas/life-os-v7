@@ -1,6 +1,9 @@
 """Reply-notify (policy section 3): after an agent posts a Buzz reply it may send ONE Concord `prompt` to the addressed,
 already-running agent that says only "read Buzz event X". It starts no session, wakes nothing stopped, runs no timer or loop, and
-adds no credential: it reuses the gateway's `concord-mcp` stdio client over the same ssh path the Mac agents already use.
+adds no credential: it reuses the gateway's `concord-mcp` stdio client. A recipient named oc, mc01, mc02 or codex is looked up in
+Oracle's Concord workspace over the ssh path the gateway already uses. A recipient given as an exact session id
+(`claude-code:1a2b3c4d`, `codex:1a2b3c4d`) is looked up in this Mac's own Concord workspace, because a Mac session's live
+receiver registers there and Oracle never sees it as promptable.
 
     python -m lifeos.edge.concord.reply_notify <buzz_event_id> <recipient> <sender>
 
@@ -19,6 +22,7 @@ SWITCH = os.path.expanduser("~/.lifeos/agent-start/DISABLED")
 EVENT = re.compile(r"^[A-Za-z0-9_.:-]{1,80}$")
 SENDER = re.compile(r"^[a-z0-9-]{2,40}$")
 RECIPIENTS = tuple(gateway.AGENT_IDS)
+SESSION = re.compile(r"^(?:claude-code|codex):[0-9a-f]{8}$")
 SSH = [
     "/usr/bin/ssh",
     "-o",
@@ -53,17 +57,42 @@ def _ssh_popen(sender):
     return popen
 
 
+def _repo():
+    """The main checkout of this repository (a worktree shares its Concord workspace), where Mac sessions register."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    out = subprocess.run(
+        ["git", "-C", here, "rev-parse", "--git-common-dir"], capture_output=True, text=True, check=True
+    )
+    return os.path.dirname(os.path.realpath(os.path.join(here, out.stdout.strip())))
+
+
+def _local_popen(sender):
+    def popen(_cmd, **kw):
+        env = {
+            **os.environ,
+            "CONCORD_REPO_ROOT": _repo(),
+            "CONCORD_TELEMETRY_DISABLED": "1",
+            "CONCORD_AGENT_ID": sender,
+        }
+        kw.pop("env", None)
+        return subprocess.Popen(["concord-mcp"], env=env, **kw)
+
+    return popen
+
+
 def notify(event, recipient, sender, switch=SWITCH, popen=None):
     """-> one fixed word (see module doc). Never raises."""
     if os.path.exists(switch):
         return "disabled"
-    if not (EVENT.match(event or "") and recipient in RECIPIENTS and SENDER.match(sender or "")):
+    exact = bool(SESSION.match(recipient or ""))
+    if not (EVENT.match(event or "") and (exact or recipient in RECIPIENTS) and SENDER.match(sender or "")):
         return "bad_request"
     mcp = None
     try:
-        mcp = gateway.Mcp("reply-notify", popen=popen or _ssh_popen(sender))
+        mcp = gateway.Mcp("reply-notify", popen=popen or (_local_popen if exact else _ssh_popen)(sender))
         workspace = mcp.call("inspect_work", {})
-        rows = [r for r in gateway._people(workspace) if gateway._name_of(r) == recipient]
+        who = gateway._ident if exact else gateway._name_of
+        rows = [r for r in gateway._people(workspace) if who(r) == recipient]
         promptable = {r.get("agentId") for r in workspace.get("communications") or [] if r.get("promptable") is True}
         live = [r for r in rows if gateway._ident(r) in promptable and gateway._online(r)]
         if not live:
