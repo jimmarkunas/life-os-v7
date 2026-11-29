@@ -65,13 +65,13 @@
     "todoist": "write"
    },
    "2c8c6ccd88c3c2845a6d68fce3cfaa408e5aaebf35327550fc9d040177a53772": {
-    "buzz": "read",
+    "buzz": "write",
     "honcho": "write",
     "notion": "write",
     "todoist": "write"
    },
    "5dbd6b29730a3a8a2ee16220a6565743559805e532145389d436b5d4bce512e5": {
-    "buzz": "read",
+    "buzz": "write",
     "honcho": "write",
     "notion": "write",
     "todoist": "write"
