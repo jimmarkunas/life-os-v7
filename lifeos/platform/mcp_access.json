@@ -3577,6 +3577,1350 @@
    "credential_ref": "concord-gateway-socket",
    "expires": "2027-02-22",
    "revoked": false
+  },
+  {
+   "id": "g-claude-chat-gmail_search",
+   "principal": "claude-chat",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "gmail_search",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-personal-gmail",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-gmail_read",
+   "principal": "claude-chat",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "gmail_read",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-personal-gmail",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-drive_search",
+   "principal": "claude-chat",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_search",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-personal-drive",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-drive_read",
+   "principal": "claude-chat",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_read",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-personal-drive",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-calendar_list",
+   "principal": "claude-chat",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_list",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-calendar_events",
+   "principal": "claude-chat",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_events",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-gmail_draft_create",
+   "principal": "claude-chat",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "gmail_draft_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-gmail_label_modify",
+   "principal": "claude-chat",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "gmail_label_modify",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-drive_file_create",
+   "principal": "claude-chat",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_file_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-drive_file_update",
+   "principal": "claude-chat",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_file_update",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-calendar_event_create",
+   "principal": "claude-chat",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_event_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-calendar_event_update",
+   "principal": "claude-chat",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_event_update",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-bytalos-gmail_search",
+   "principal": "claude-chat-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "gmail_search",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-bytalos-gmail",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-bytalos-gmail_read",
+   "principal": "claude-chat-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "gmail_read",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-bytalos-gmail",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-bytalos-drive_search",
+   "principal": "claude-chat-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "drive_search",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-bytalos-drive",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-bytalos-drive_read",
+   "principal": "claude-chat-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "drive_read",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-bytalos-drive",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-bytalos-calendar_list",
+   "principal": "claude-chat-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "calendar_list",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-bytalos-calendar_events",
+   "principal": "claude-chat-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "calendar_events",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-bytalos-gmail_draft_create",
+   "principal": "claude-chat-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "gmail_draft_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-bytalos-gmail_label_modify",
+   "principal": "claude-chat-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "gmail_label_modify",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-bytalos-drive_file_create",
+   "principal": "claude-chat-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "drive_file_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-bytalos-drive_file_update",
+   "principal": "claude-chat-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "drive_file_update",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-bytalos-calendar_event_create",
+   "principal": "claude-chat-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "calendar_event_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-bytalos-calendar_event_update",
+   "principal": "claude-chat-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "calendar_event_update",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-gmail_search",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "gmail_search",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-personal-gmail",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-gmail_read",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "gmail_read",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-personal-gmail",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-drive_search",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_search",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-personal-drive",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-drive_read",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_read",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-personal-drive",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-calendar_list",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_list",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-calendar_events",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_events",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-gmail_draft_create",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "gmail_draft_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-gmail_label_modify",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "gmail_label_modify",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-drive_file_create",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_file_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-drive_file_update",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_file_update",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-calendar_event_create",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_event_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-calendar_event_update",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_event_update",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-bytalos-gmail_search",
+   "principal": "mac-claude-code-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "gmail_search",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-bytalos-gmail",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-bytalos-gmail_read",
+   "principal": "mac-claude-code-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "gmail_read",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-bytalos-gmail",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-bytalos-drive_search",
+   "principal": "mac-claude-code-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "drive_search",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-bytalos-drive",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-bytalos-drive_read",
+   "principal": "mac-claude-code-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "drive_read",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-bytalos-drive",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-bytalos-calendar_list",
+   "principal": "mac-claude-code-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "calendar_list",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-bytalos-calendar_events",
+   "principal": "mac-claude-code-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "calendar_events",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-bytalos-gmail_draft_create",
+   "principal": "mac-claude-code-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "gmail_draft_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-bytalos-gmail_label_modify",
+   "principal": "mac-claude-code-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "gmail_label_modify",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-bytalos-drive_file_create",
+   "principal": "mac-claude-code-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "drive_file_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-bytalos-drive_file_update",
+   "principal": "mac-claude-code-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "drive_file_update",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-bytalos-calendar_event_create",
+   "principal": "mac-claude-code-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "calendar_event_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-bytalos-calendar_event_update",
+   "principal": "mac-claude-code-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "calendar_event_update",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-gmail_search",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "gmail_search",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-personal-gmail",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-gmail_read",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "gmail_read",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-personal-gmail",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-drive_search",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_search",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-personal-drive",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-drive_read",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_read",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-personal-drive",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-calendar_list",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_list",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-calendar_events",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_events",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-gmail_draft_create",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "gmail_draft_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-gmail_label_modify",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "gmail_label_modify",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-drive_file_create",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_file_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-drive_file_update",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_file_update",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-calendar_event_create",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_event_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-calendar_event_update",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_event_update",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-bytalos-gmail_search",
+   "principal": "oracle-claude-code-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "gmail_search",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-bytalos-gmail",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-bytalos-gmail_read",
+   "principal": "oracle-claude-code-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "gmail_read",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-bytalos-gmail",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-bytalos-drive_search",
+   "principal": "oracle-claude-code-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "drive_search",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-bytalos-drive",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-bytalos-drive_read",
+   "principal": "oracle-claude-code-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "drive_read",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-bytalos-drive",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-bytalos-calendar_list",
+   "principal": "oracle-claude-code-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "calendar_list",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-bytalos-calendar_events",
+   "principal": "oracle-claude-code-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "calendar_events",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-bytalos-gmail_draft_create",
+   "principal": "oracle-claude-code-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "gmail_draft_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-bytalos-gmail_label_modify",
+   "principal": "oracle-claude-code-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "gmail_label_modify",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-bytalos-drive_file_create",
+   "principal": "oracle-claude-code-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "drive_file_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-bytalos-drive_file_update",
+   "principal": "oracle-claude-code-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "drive_file_update",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-bytalos-calendar_event_create",
+   "principal": "oracle-claude-code-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "calendar_event_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-bytalos-calendar_event_update",
+   "principal": "oracle-claude-code-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "calendar_event_update",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-gmail_search",
+   "principal": "openclaw",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "gmail_search",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-personal-gmail",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-gmail_read",
+   "principal": "openclaw",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "gmail_read",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-personal-gmail",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-drive_search",
+   "principal": "openclaw",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_search",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-personal-drive",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-drive_read",
+   "principal": "openclaw",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_read",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-personal-drive",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-calendar_list",
+   "principal": "openclaw",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_list",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-calendar_events",
+   "principal": "openclaw",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_events",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-gmail_draft_create",
+   "principal": "openclaw",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "gmail_draft_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-gmail_label_modify",
+   "principal": "openclaw",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "gmail_label_modify",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-drive_file_create",
+   "principal": "openclaw",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_file_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-drive_file_update",
+   "principal": "openclaw",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_file_update",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-calendar_event_create",
+   "principal": "openclaw",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_event_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-calendar_event_update",
+   "principal": "openclaw",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_event_update",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-bytalos-gmail_search",
+   "principal": "openclaw-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "gmail_search",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-bytalos-gmail",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-bytalos-gmail_read",
+   "principal": "openclaw-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "gmail_read",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-bytalos-gmail",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-bytalos-drive_search",
+   "principal": "openclaw-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "drive_search",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-bytalos-drive",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-bytalos-drive_read",
+   "principal": "openclaw-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "drive_read",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-bytalos-drive",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-bytalos-calendar_list",
+   "principal": "openclaw-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "calendar_list",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-bytalos-calendar_events",
+   "principal": "openclaw-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "calendar_events",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-bytalos-gmail_draft_create",
+   "principal": "openclaw-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "gmail_draft_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-bytalos-gmail_label_modify",
+   "principal": "openclaw-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "gmail_label_modify",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-bytalos-drive_file_create",
+   "principal": "openclaw-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "drive_file_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-bytalos-drive_file_update",
+   "principal": "openclaw-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "drive_file_update",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-bytalos-calendar_event_create",
+   "principal": "openclaw-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "calendar_event_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-bytalos-calendar_event_update",
+   "principal": "openclaw-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "calendar_event_update",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
   }
  ],
  "credentials": [

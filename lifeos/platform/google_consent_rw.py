@@ -1,4 +1,4 @@
-"""One Google sign-in per account for the governed MCP: one refresh token with exactly gmail.modify, drive and calendar.events.
+"""One Google sign-in per account for the governed MCP: one refresh token with exactly gmail.modify, drive, calendar.events and calendar.calendarlist.readonly.
 
 Reuses the read-only tool's PKCE link and exact-scope exchange; the account must be on the allowlist (tools/google_rw_allowlist.json). The credential JSON goes only to a stdout pipe (a terminal is refused):
   python3 -m lifeos.platform.google_consent_rw --account personal --allowlist tools/google_rw_allowlist.json | ssh opc@lifeos-edge-01 "sudo /opt/lifeos-buzz-mcp/current/bin/store-credential import google_rw_personal_refresh"
@@ -19,6 +19,7 @@ RW_SCOPES = (
     "https://www.googleapis.com/auth/gmail.modify",
     "https://www.googleapis.com/auth/drive",
     "https://www.googleapis.com/auth/calendar.events",
+    "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
 )
 ENTRY_FIELDS = ("account", "tenant", "label")
 

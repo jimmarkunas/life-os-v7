@@ -440,9 +440,10 @@ class DualClient(Server):
 class GrantLimitedCapabilities(Server):
     """Refusal-only tests: no Gmail or Drive adapter is invoked."""
 
-    def test_claude_sees_google_unavailable_and_gets_no_grant_without_a_read(self):
+    def test_chatgpt_sees_google_unavailable_and_gets_no_grant_without_a_read(self):
+        """ChatGPT holds no Google grant (Jim approved Claude chat and three local clients, Nov 29 2026)"""
         self.start(access=False)
-        tok = token(sub="user-claude")
+        tok = token(sub="user-chatgpt")
         status, caps = self.tool(tok, "buzz_capabilities")
         self.assertEqual(status, 200)
         for op in ("gmail_search", "gmail_read", "drive_search", "drive_read"):
@@ -1314,8 +1315,16 @@ class Credentials(Server):
                             fp("hermes-librarian" if account == "personal" else "hermes-librarian-bytalos"),
                         ),
                     )
+            for cid in ("mac-claude-code", "oracle-claude-code", "openclaw"):  # granted by Jim, Nov 29 2026
+                status, out = self.tool(
+                    self.tok(cid),
+                    "buzz_read",
+                    operation="gmail_search",
+                    arguments={"account": "personal", "query": "q"},
+                )
+                self.assertEqual((status, out["ok"], out["data"]["account"]), (200, True, "personal"), cid)
             reached = len(fake.requests)
-            for cid in ("mac-claude-code", "oracle-claude-code", "openclaw"):  # granted to no other client
+            for cid in ("codex", "honcho-alerts"):  # granted to no other local client
                 status, out = self.tool(
                     self.tok(cid),
                     "buzz_read",
@@ -1324,12 +1333,12 @@ class Credentials(Server):
                 )
                 self.assertEqual((out["error"], out["reason"]), ("access_denied", "no_grant"), cid)
             status, out = self.tool(
-                token(sub="user-claude"),
+                token(sub="user-chatgpt"),
                 "buzz_read",
                 operation="drive_read",
                 arguments={"account": "personal", "file_id": "file111111"},
             )
-            self.assertEqual(out["error"], "access_denied")  # nor to the chat clients
+            self.assertEqual(out["error"], "access_denied")  # nor to the ChatGPT chat client
             for args, reason in (
                 ({"query": "q"}, "account_required"),
                 ({"account": "work", "query": "q"}, "unknown_account"),
@@ -1343,49 +1352,13 @@ class Credentials(Server):
             )  # no write tool exists
 
     def test_calendar_reads_follow_the_grant_per_account_and_a_tenant_without_a_grant_never_reaches_google(self):
-        """calendar_list and calendar_events use the same gate; the grants here are test rows, none ships"""
+        """calendar_list and calendar_events use the same gate; the shipped grants (Jim, Nov 29 2026) are the ones exercised"""
         from unittest import mock
         from lifeos.platform import google_read
         from tests.platform.test_google_read import FakeGoogle, SYNTHETIC_OWNER_SHA256, T0, T1
 
-        def grants(doc):
-            for who, tenant in (("claude-chat", "personal"), ("claude-chat-bytalos", "bytalos")):
-                for tool in ("calendar_list", "calendar_events"):
-                    doc["grants"].append(
-                        {
-                            "id": f"t-{who}-{tool}",
-                            "principal": who,
-                            "tenant": tenant,
-                            "account": tenant,
-                            "tool": tool,
-                            "purpose": "governed-google-read",
-                            "actions": ["read"],
-                            "credential_ref": f"google-read-{tenant}-calendar",
-                            "expires": "2027-11-28",
-                            "revoked": False,
-                        }
-                    )
-
-        def catalog(cat):
-            for who in ("claude-chat", "claude-chat-bytalos"):
-                for tool in ("calendar_list", "calendar_events"):
-                    cat["capabilities"].append(
-                        {
-                            "principal": who,
-                            "tool": tool,
-                            "action": "read",
-                            "provider": "google",
-                            "account_alias": None,
-                            "host": "oracle-edge",
-                            "source": "lifeos/platform/google_read.py",
-                            "as_of": "2026-11-29",
-                            "max_age_days": 90,
-                            "status": "synthetic",
-                        }
-                    )
-
         fake = FakeGoogle()
-        self.start(access=self.access(edit=grants, cat_edit=catalog, no_identity=True))
+        self.start(access=self.access(no_identity=True))
         creds = lambda account, service: {"client_id": "c", "client_secret": "s" * 10, "refresh_token": account}
         with (
             mock.patch.dict(google_read.OWNER_SHA256, SYNTHETIC_OWNER_SHA256),
@@ -1408,63 +1381,39 @@ class Credentials(Server):
                     ("calendar_events", "governed-google-read", account),
                 )
             self.assertEqual({m for m, u, h in fake.requests if u != google_read.TOKEN_URL}, {"GET"})
+            for cid in ("mac-claude-code", "oracle-claude-code", "openclaw"):  # the three local clients hold it too
+                status, out = self.tool(
+                    self.tok(cid), "buzz_read", operation="calendar_list", arguments={"account": "personal"}
+                )
+                self.assertEqual((status, out["ok"], out["data"]["account"]), (200, True, "personal"), cid)
             reached = len(fake.requests)
-            for cid in ("hermes-librarian", "mac-claude-code", "openclaw"):  # no calendar grant
+            for cid in ("hermes-librarian", "codex", "honcho-alerts"):  # no calendar grant
                 status, out = self.tool(
                     self.tok(cid), "buzz_read", operation="calendar_list", arguments={"account": "personal"}
                 )
                 self.assertEqual((out["error"], out["reason"]), ("access_denied", "no_grant"), cid)
+            status, out = self.tool(
+                token(sub="user-chatgpt"),
+                "buzz_read",
+                operation="calendar_events",
+                arguments={"account": "personal", "time_min": T0, "time_max": T1},
+            )
+            self.assertEqual((out["error"], out["reason"]), ("access_denied", "no_grant"))  # nor ChatGPT
             for args, reason in (({}, "account_required"), ({"account": "work"}, "unknown_account")):
                 status, out = self.tool(claude, "buzz_read", operation="calendar_list", arguments=args)
                 self.assertEqual((out["error"], out["reason"]), ("access_denied", reason))
             self.assertEqual(len(fake.requests), reached)  # no refusal reached Google
 
     def test_google_writes_follow_a_write_grant_per_account_and_never_reach_google_without_one(self):
-        """the six write operations use the same gate (service buzz, action write); the grants here are test rows, none ships"""
+        """the six write operations use the same gate (service buzz, action write); the shipped grants (Jim, Nov 29 2026) are the ones exercised"""
         from unittest import mock
         from lifeos.platform import google_read, google_write
         from tests.platform.test_google_write import FakeGoogle, SYNTH, START, END
 
         tools = ("gmail_draft_create", "drive_file_create", "calendar_event_create")
 
-        def grants(doc):
-            for who, tenant in (("claude-chat", "personal"), ("claude-chat-bytalos", "bytalos")):
-                for tool in tools:
-                    doc["grants"].append(
-                        {
-                            "id": f"t-{who}-{tool}",
-                            "principal": who,
-                            "tenant": tenant,
-                            "account": tenant,
-                            "tool": tool,
-                            "purpose": "governed-google-write",
-                            "actions": ["write"],
-                            "credential_ref": f"google-rw-{tenant}",
-                            "expires": "2027-11-28",
-                            "revoked": False,
-                        }
-                    )
-
-        def catalog(cat):
-            for who in ("claude-chat", "claude-chat-bytalos"):
-                for tool in tools:
-                    cat["capabilities"].append(
-                        {
-                            "principal": who,
-                            "tool": tool,
-                            "action": "write",
-                            "provider": "google",
-                            "account_alias": None,
-                            "host": "oracle-edge",
-                            "source": "lifeos/platform/google_write.py",
-                            "as_of": "2026-11-29",
-                            "max_age_days": 90,
-                            "status": "synthetic",
-                        }
-                    )
-
         fake = FakeGoogle()
-        self.start(access=self.access(edit=grants, cat_edit=catalog, no_identity=True))
+        self.start(access=self.access(no_identity=True))
         creds = lambda account, service: {"client_id": "c", "client_secret": "s" * 10, "refresh_token": account}
         calls = {
             "gmail_draft_create": {"to": "a@example.com", "subject": "s", "body": "b"},
@@ -1489,8 +1438,16 @@ class Credentials(Server):
                         (allow["tool"], allow["purpose"], allow["tenant"], allow["action"]),
                         (op, "governed-google-write", account, "write"),
                     )
+            for cid in ("mac-claude-code", "oracle-claude-code", "openclaw"):  # the three local clients hold it too
+                status, out = self.tool(
+                    self.tok(cid),
+                    "buzz_read",
+                    operation="drive_file_create",
+                    arguments={"account": "personal", **calls["drive_file_create"]},
+                )
+                self.assertEqual((status, out["ok"], out["data"]["account"]), (200, True, "personal"), cid)
             reached = len(fake.requests)
-            for cid in ("hermes-librarian", "mac-claude-code", "openclaw"):  # no write grant
+            for cid in ("hermes-librarian", "codex", "honcho-alerts"):  # no write grant
                 status, out = self.tool(
                     self.tok(cid),
                     "buzz_read",
@@ -1498,18 +1455,25 @@ class Credentials(Server):
                     arguments={"account": "personal", **calls["drive_file_create"]},
                 )
                 self.assertEqual((out["error"], out["reason"]), ("access_denied", "no_grant"), cid)
+            for op in calls:  # nor ChatGPT, for any of the three
+                status, out = self.tool(
+                    token(sub="user-chatgpt"), "buzz_read", operation=op, arguments={"account": "personal", **calls[op]}
+                )
+                self.assertEqual((out["error"], out["reason"]), ("access_denied", "no_grant"), op)
             for args, reason in (({}, "account_required"), ({"account": "work"}, "unknown_account")):
                 status, out = self.tool(
                     claude, "buzz_read", operation="drive_file_create", arguments={**calls["drive_file_create"], **args}
                 )
                 self.assertEqual((out["error"], out["reason"]), ("access_denied", reason))
             status, out = self.tool(
-                claude,
+                self.tok("codex"),
                 "buzz_read",
                 operation="calendar_event_update",
                 arguments={"account": "personal", "event_id": "event0001", "summary": "x"},
             )
-            self.assertEqual((out["error"], out["reason"]), ("access_denied", "no_grant"))  # a tool with no grant row
+            self.assertEqual(
+                (out["error"], out["reason"]), ("access_denied", "no_grant")
+            )  # an ungranted client, an update
             status, out = self.tool(
                 claude,
                 "buzz_read",
@@ -1520,23 +1484,63 @@ class Credentials(Server):
             self.assertEqual(len(fake.requests), reached)  # no refusal reached Google
             self.assertEqual({m for m, u, h, d in fake.requests if u != google_read.TOKEN_URL} - {"GET"}, {"POST"})
 
-    def test_the_shipped_grants_give_no_client_a_google_write_tool_yet(self):
+    def test_the_shipped_grants_give_exactly_four_clients_per_tenant_the_google_write_and_calendar_tools(self):
+        """Jim approved (chat, Nov 29 2026): claude-chat, mac-claude-code, oracle-claude-code and openclaw, each on
+        personal and as <client>-bytalos on bytalos; nobody else holds a write or calendar tool"""
         doc = json.loads((ROOT / "lifeos/platform/mcp_access.json").read_text())
-        for tool in (
+        writes = (
             "gmail_draft_create",
             "gmail_label_modify",
             "drive_file_create",
             "drive_file_update",
             "calendar_event_create",
             "calendar_event_update",
-        ):
+        )
+        clients = ("claude-chat", "mac-claude-code", "oracle-claude-code", "openclaw")
+        principals = clients + tuple(c + "-bytalos" for c in clients)
+        for tool in writes:
             self.assertEqual(doc["tool_purpose"][tool], "governed-google-write")
-            self.assertFalse([g["id"] for g in doc["grants"] if g["tool"] == tool])
-
-    def test_the_shipped_grants_give_no_client_a_calendar_tool_yet(self):
-        doc = json.loads((ROOT / "lifeos/platform/mcp_access.json").read_text())
-        self.assertFalse([g["id"] for g in doc["grants"] if g["tool"].startswith("calendar_")])
+            rows = [g for g in doc["grants"] if g["tool"] == tool]
+            self.assertEqual(sorted(g["principal"] for g in rows), sorted(principals), tool)
+            for g in rows:
+                tenant = "bytalos" if g["principal"].endswith("-bytalos") else "personal"
+                self.assertEqual(
+                    (
+                        g["tenant"],
+                        g["account"],
+                        g["purpose"],
+                        g["actions"],
+                        g["credential_ref"],
+                        g["expires"],
+                        g["revoked"],
+                    ),
+                    (tenant, tenant, "governed-google-write", ["write"], "google-rw-" + tenant, "2027-11-28", False),
+                    g["id"],
+                )
         self.assertEqual(doc["tool_purpose"]["calendar_events"], "governed-google-read")
+        self.assertEqual(doc["tool_purpose"]["calendar_list"], "governed-google-read")
+        for tool in ("calendar_list", "calendar_events"):
+            rows = [g for g in doc["grants"] if g["tool"] == tool]
+            self.assertEqual(sorted(g["principal"] for g in rows), sorted(principals), tool)  # not the Librarian
+            for g in rows:
+                tenant = "bytalos" if g["principal"].endswith("-bytalos") else "personal"
+                self.assertEqual(
+                    (
+                        g["tenant"],
+                        g["account"],
+                        g["purpose"],
+                        g["actions"],
+                        g["credential_ref"],
+                        g["expires"],
+                        g["revoked"],
+                    ),
+                    (tenant, tenant, "governed-google-read", ["read"], "google-rw-" + tenant, "2027-11-28", False),
+                    g["id"],
+                )
+        self.assertEqual(  # no write-capable grant to anyone else, whatever the tool
+            {g["principal"] for g in doc["grants"] if g["tool"] in writes or g["tool"].startswith("calendar_")},
+            set(principals),
+        )
 
     def test_a_revoked_google_consent_and_an_unwired_service_have_fixed_reasons(self):
         from unittest import mock
@@ -1633,15 +1637,26 @@ class Credentials(Server):
                 self.tok("openclaw"), "buzz_read", operation="send_to_jim", arguments={"subject": "y", "key": "k-own"}
             )
             self.assertEqual(taken["error"], "key_other_sender")  # nobody takes another client's row
-            for args, error, reason in (
-                ({"subject": "x", "from": "claude-chat"}, "invalid_argument", None),
-                ({"subject": "x", "workspace": "Bytalos"}, "access_denied", "catalog_unknown_principal"),
-                ({"subject": "x", "workspace": "TGP"}, "access_denied", "unknown_tenant"),
+            for cid, args, error, reason in (
+                ("mac-claude-code", {"subject": "x", "from": "claude-chat"}, "invalid_argument", None),
+                # mac-claude-code-bytalos is a catalog principal since the Google grants but holds no send_to_jim row
+                (
+                    "mac-claude-code",
+                    {"subject": "x", "workspace": "Bytalos"},
+                    "access_denied",
+                    "catalog_unknown_capability",
+                ),
+                # honcho-alerts has no Bytalos principal in the catalog at all
+                (
+                    "honcho-alerts",
+                    {"subject": "x", "workspace": "Bytalos"},
+                    "access_denied",
+                    "catalog_unknown_principal",
+                ),
+                ("mac-claude-code", {"subject": "x", "workspace": "TGP"}, "access_denied", "unknown_tenant"),
             ):
-                status, out = self.tool(
-                    self.tok("mac-claude-code"), "buzz_read", operation="send_to_jim", arguments=args
-                )
-                self.assertEqual((out["error"], out.get("reason")), (error, reason), args)
+                status, out = self.tool(self.tok(cid), "buzz_read", operation="send_to_jim", arguments=args)
+                self.assertEqual((out["error"], out.get("reason")), (error, reason), (cid, args))
             rows = len(inbox.rows)
             for cid in ("mac-claude-code",):
                 self.assertEqual(
