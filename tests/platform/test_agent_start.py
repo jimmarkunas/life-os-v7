@@ -194,6 +194,44 @@ class SeeAndCancel(unittest.TestCase):
             self.assertIn("term_abc", st["notes_posted"][0][1])
             self.assertEqual(ssh.calls[-1][0][-1], "cancel mc02")
 
+    def test_a_confirmed_cancel_frees_the_agents_concord_claim_for_both_clients_and_says_what_happened(self):
+        for client in CLIENTS:
+            for released, want in (
+                ("released", "released"),
+                ("not_permitted", "not_permitted"),
+                ("???", "unavailable"),
+            ):
+                calls = []
+                ssh = Ssh({"list": (0, ROW), "cancel": (0, "cancelled mc02 orca term_abc gone")})
+                st = wired(ssh)
+                st["gateway"] = lambda op, c, args, r=released, calls=calls: (
+                    calls.append((op, c, args)) or {"ok": True, "data": {"state": r}}
+                )
+                out = O.run("agent_cancel", {"_client": client, "agent": "mc02"}, st)
+                self.assertEqual((out["state"], out["claim"]), ("cancelled", want), (client, released))
+                self.assertEqual(calls, [("agent_release", client, {"ticket": "LIFE-1126"})])
+                self.assertIn(f"Concord claim: {want}", st["notes_posted"][0][1])
+
+    def test_a_failing_release_never_fails_the_cancel(self):
+        ssh = Ssh({"list": (0, ROW), "cancel": (0, "cancelled mc02 orca term_abc gone")})
+        st = wired(ssh)
+        st["gateway"] = Gate(reply={"ok": False, "reason": "concord_timeout"})
+        out = O.run("agent_cancel", {"_client": "claude", "agent": "mc02"}, st)
+        self.assertEqual((out["state"], out["gone"], out["claim"]), ("cancelled", True, "unavailable"))
+
+    def test_no_release_is_asked_when_the_session_will_not_stop_or_nothing_runs(self):
+        for answers in (
+            {"list": (0, ROW), "cancel": (9, "cancel_failed mc02 orca term_abc still_alive")},
+            {"list": (0, "none_live"), "cancel": (0, "none_live mc02")},
+        ):
+            calls = []
+            st = wired(Ssh(answers))
+            st["gateway"] = lambda op, c, args, calls=calls: (
+                calls.append(op) or {"ok": True, "data": {"state": "released"}}
+            )
+            O.run("agent_cancel", {"_client": "claude", "agent": "mc02"}, st)
+            self.assertEqual(calls, [])
+
     def test_a_session_that_will_not_stop_is_cancel_failed_never_gone(self):
         ssh = Ssh({"list": (0, ROW), "cancel": (9, "cancel_failed mc02 orca term_abc still_alive")})
         out = self.run_op("agent_cancel", ssh, agent="mc02")
