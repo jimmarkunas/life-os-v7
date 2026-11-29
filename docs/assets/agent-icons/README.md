@@ -10,12 +10,13 @@ Each folder holds `<slug>-128.png`, `<slug>-256.png`, `<slug>-512.png` and `<slu
 | Claude Code (all sessions) | claude-code | brand |
 | ChatGPT and OpenAI | openai | brand |
 | Codex | codex | brand |
+| Duet (Claude assistant app) | duet | brand, gold |
 | Muse | muse-ai | reference |
 | Hermes | hermes-agent | reference |
 | OpenClaw | openclaw | brand |
 | Buzz | buzz | reference |
 | Cohere, DeepSeek, Gemini, Grok, Kimi, Mistral, OpenRouter, Perplexity, Qwen, xAI | cohere, deepseek, gemini, grok, kimi, mistral, openrouter, perplexity, qwen, xai | brand |
 
-Duet has no folder: no Duet design was in the approved set, so ask Jim before giving it one.
+Duet was not in the original set. Its icon is the Claude mark in the gold variant of the same badge style (the image Duet already shows in Buzz), so it is told apart from Claude's coral; added Nov 29 2026 on Jim's request.
 
 Only the default colour of each design is kept here (about 1 MB). The original zip also has seven alternate colours per design, alternates and duplicates (about 49 MB); Jim holds it, and any alternate can be added here by request. Which identity uses which icon is decided in LIFE-1130.
