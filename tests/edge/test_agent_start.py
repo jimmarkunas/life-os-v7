@@ -35,7 +35,7 @@ if a[:1] == ["status"]:
     else:
         print("appRunning: true")
 elif a[:2] == ["terminal", "create"]:
-    rows.append({"handle": "term_%d" % (len(rows) + 1), "title": arg("--title"), "connected": not os.path.exists(os.path.join(home, "orca-dies")), "orphaned": False, "lastOutputAt": 1795949550230, "command": arg("--command")})
+    rows.append({"handle": "term_%d" % (len(rows) + 1), "title": "MC01" if "--title" in a else None, "paneTitle": arg("--title"), "connected": not os.path.exists(os.path.join(home, "orca-dies")), "orphaned": False, "lastOutputAt": 1795949550230, "command": arg("--command"), "args": a})
     save(); print(json.dumps({"ok": True, "result": {"terminal": {"handle": rows[-1]["handle"]}}}))
 elif a[:2] == ["terminal", "list"]:
     print(json.dumps({"ok": True, "result": {"terminals": rows}}))
@@ -219,7 +219,9 @@ class Orca(Base):
         done = self.run_script("start oc LIFE-9 key-1 orca", "the task text")
         self.assertEqual((done.returncode, self.out(done)), (0, "started oc orca"))
         tab = self.terminals()[0]
-        self.assertEqual(tab["title"], "lifeos-agent=oc:LIFE-9:key-1 lifeos-surface=orca")
+        self.assertEqual(tab["paneTitle"], "lifeos-agent=oc:LIFE-9:key-1 lifeos-surface=orca")
+        self.assertIn("--focus", tab["args"])  # revealed, so Jim sees it
+        self.assertEqual(tab["title"], "MC01")  # the agent renamed the tab; the marker still finds it
         command = tab["command"]
         for needed in (
             "--permission-mode dontAsk",
