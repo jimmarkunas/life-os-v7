@@ -1,6 +1,6 @@
 """What is running, asked of the real system each time: Orca's tab list and Claude's own session list. Nothing here records liveness.
 
-Run by start-agent as `/usr/bin/python3 -I agent_sessions.py [--home H] [--orca P] [--claude P] [--projects D] [--via PREFIX] <verb> ...` (the Mac's own Python 3.9,
+Run by start-agent as `/usr/bin/python3 -I agent_sessions.py [--home H] [--orca P] [--claude P] [--projects D] [--ps P] [--via PREFIX] <verb> ...` (the Mac's own Python 3.9,
 standard library only; the options only point at other places in tests):
   live <agent>              the one live session line for that agent, or nothing
   list                      one line per live session: agent ticket surface key id started
@@ -59,27 +59,66 @@ def when(ms):
         return "-"
 
 
-def orca_rows():
+PS = "/bin/ps"
+AGENT_PROGRAMS = ("claude", "codex")
+
+
+def process_rows():
+    """The agents running in Orca tabs, from the process table: their command line carries the whole prompt, so the marker is in it. This is the
+    truth about liveness (Orca renames tabs and may stop reporting a title), the tab list only tells which tab to close."""
+    out = run([PS, "-axo", "pid=,command="])
+    if out is None:
+        return None
+    rows, seen = [], set()
+    for text in out.splitlines():
+        found = MARKER.search(text)
+        surface = SURFACE.search(text)
+        words = text.split()
+        if not found or not surface or surface.group(1) != "orca" or len(words) < 2:
+            continue
+        if not any(
+            os.path.basename(w) in AGENT_PROGRAMS for w in words[1:3]
+        ):  # the agent itself, not a shell or a search that mentions it
+            continue
+        key = found.groups()
+        if key in seen:
+            continue
+        seen.add(key)
+        rows.append(
+            {
+                "agent": key[0],
+                "ticket": key[1],
+                "key": key[2],
+                "surface": "orca",
+                "id": words[0],
+                "started": "-",
+            }
+        )
+    return rows
+
+
+def tab_of(row):
+    """The Orca tab that holds this agent, found by the marker in its title (Claude is started with a name that carries it); None if not found."""
     out = run([ORCA, "terminal", "list", "--json"])
     try:
         terminals = json.loads(out)["result"]["terminals"] if out else []
     except (ValueError, KeyError, TypeError):
-        return None if out is None else []
-    rows = []
+        return None
+    mark = "lifeos-agent=%s:%s:%s" % (row["agent"], row["ticket"], row["key"])
     for t in terminals:
-        # the agent overwrites the tab's own title (Claude sets it from --name); the pane title we gave at creation keeps the marker
-        found = MARKER.search(str(t.get("paneTitle") or "")) or MARKER.search(str(t.get("title") or ""))
-        if found and t.get("connected") is not False and not t.get("orphaned"):
-            rows.append(
-                {
-                    "agent": found.group(1),
-                    "ticket": found.group(2),
-                    "key": found.group(3),
-                    "surface": "orca",
-                    "id": str(t.get("handle")),
-                    "started": when(t.get("lastOutputAt")),
-                }
-            )
+        if mark in str(t.get("title") or "") or mark in str(t.get("paneTitle") or ""):
+            return t
+    return None
+
+
+def orca_rows():
+    rows = process_rows()
+    if rows is None:
+        return None
+    for r in rows:
+        tab = tab_of(r)
+        r["handle"] = str(tab.get("handle")) if tab else None
+        r["started"] = when(tab.get("lastOutputAt")) if tab else "-"
     return rows
 
 
@@ -140,7 +179,9 @@ def live(agent):
 
 def tail_of(row):
     if row["surface"] == "orca":
-        out = run([ORCA, "terminal", "read", "--terminal", row["id"], "--json"])
+        if not row.get("handle"):
+            return ["(the tab for this session was not found, so there is no output to read)"]
+        out = run([ORCA, "terminal", "read", "--terminal", row["handle"], "--json"])
         try:
             lines = json.loads(out)["result"]["terminal"]["tail"]
         except (ValueError, KeyError, TypeError):
@@ -169,12 +210,12 @@ def tail_of(row):
     return [x[:300] for x in text if x.strip()][-TAIL:]
 
 
-def stop(row):
-    if row["surface"] == "orca":
-        return run([ORCA, "terminal", "close", "--terminal", row["id"], "--tab", "--json"]) is not None
+def kill(pid):
     try:
-        pid = int(row["id"])
+        pid = int(pid)
     except ValueError:
+        return False
+    if pid <= 0:  # never a process group
         return False
     for sig, wait in ((signal.SIGTERM, 6), (signal.SIGKILL, 3)):
         try:
@@ -192,6 +233,15 @@ def stop(row):
             except OSError:
                 break
     return False
+
+
+def stop(row):
+    if row["surface"] == "orca" and row.get("handle"):
+        run([ORCA, "terminal", "close", "--terminal", row["handle"], "--tab", "--json"])
+        time.sleep(0.5)
+    return kill(
+        row["id"]
+    )  # the agent itself is ended whichever way its tab went (ProcessLookupError means it is already gone)
 
 
 def cancel(agent):
@@ -217,9 +267,9 @@ def link(kind, prompt_file, folder):
 
 
 def main(argv):
-    global ORCA, CLAUDE, PROJECTS, VIA
+    global ORCA, CLAUDE, PROJECTS, VIA, PS
     argv = list(argv)
-    while len(argv) > 2 and argv[1] in ("--home", "--orca", "--claude", "--projects", "--via"):
+    while len(argv) > 2 and argv[1] in ("--home", "--orca", "--claude", "--projects", "--via", "--ps"):
         name, value = argv[1], argv[2]
         del argv[1:3]
         if name == "--home":
@@ -229,6 +279,8 @@ def main(argv):
             ORCA = value
         elif name == "--via":
             VIA = value.split()
+        elif name == "--ps":
+            PS = value
         elif name == "--claude":
             CLAUDE = value
         else:
