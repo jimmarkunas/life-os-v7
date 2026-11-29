@@ -20,6 +20,10 @@ ChatGPT reviews every child of an Epic against this list, then records one comme
 - Something Jim must do hidden in Steps.
 - A second authority beside an existing one.
 
+## One round
+
+Review each child once and list blocking defects only (a failed item above or a gate check). `UNVERIFIED` is not a defect when the ticket has a pre-made default or a dry-run line. A second round covers only the listed defects; a contested one goes to Jim as one question. Detail: `docs/policy/scoping-discipline.md`.
+
 ## The record
 
 One Epic comment. The first line is `ChatGPT review: pass` or `ChatGPT review: changes`, then one result line per child key (`LIFE-nnn: pass` or the change needed). Use the connected Atlassian app. If it cannot write, Claude Code records the review verbatim and says who wrote it.

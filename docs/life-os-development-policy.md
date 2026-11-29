@@ -1,6 +1,6 @@
 # LIFE OS Development Policy
 
-**Owner:** Jim. This file is the policy; the three files in `docs/policy/` hold task-specific detail it points to. Change it by PR with Jim's yes. Edit a rule in place: replace it, never append a dated amendment. Old text goes to [docs/archive/](archive/development-policy-2026-11-20.md), which has no authority and is not read by default. The file stays under 15 KB so an agent reads it once.
+**Owner:** Jim. This file is the policy; `docs/policy/` holds the task detail it points to. Change it by PR with Jim's yes. Edit a rule in place: replace it, never append a dated amendment. It stays under 15 KB so an agent reads it once.
 
 ## 1. Authority
 
@@ -37,7 +37,7 @@ Link to the owner; never copy a fact into a second place.
 - **Build:** one branch `life/LIFE-nnn/<slug>`, one PR titled `[LIFE-nnn] <outcome>`. Tickets touching the same files may share one PR. Smallest change that delivers the outcome; remove the path it replaces.
 - **Test:** `sh tools/preflight.sh` before every push. CI is the full gate: fix once if red.
 - **Land:** auto-merge on same-head green CI. No reviewer is required unless branch protection or the ticket says so; never invent an approval.
-- **Agents share the repo:** every commit and PR carries an `Agent: MC01`, `Agent: OC` or `Agent: Codex` trailer, tickets list their paths, one Production Contract editor at a time ([detail](policy/agent-coordination.md)); local tests only via `scripts/test-local` ([detail](policy/local-tests.md)).
+- **Agents share the repo:** every commit and PR carries an `Agent:` trailer and is signed with the full agent id, tickets list their paths, one Production Contract editor at a time ([detail](policy/agent-coordination.md)); local tests only via `scripts/test-local` ([detail](policy/local-tests.md)).
 - **Close when shipped:** a build ticket is Done once it is merged on same-head green CI, live, and first-proved. A merged PR on green is not Done by itself. A check that only waits (natural runs, a soak, a scheduled time, Jim's UAT) becomes its own Task under LIFE-615: `UAT for LIFE-nnn: <check> (not before <time> CT)`, label `uat` plus `ready` or `needs-jim`, Agent Go, with the build ticket, verifier, Not before (CT), steps, Done when and "If it fails: file a Bug under LIFE-615". The build ticket names it; a successor starts once its predecessor is Done.
 - **Close:** `python -m lifeos.jira.closeout KEY... --pr N --sha S --run R --proof KEY=text --live` posts the one record (PR, SHA, CI run, outcome proof per Done when line) and moves the ticket to Done.
 - **Close a `research` ticket:** no PR, so no closeout script. Post one findings comment that answers every Done when line (UNCLEAR or UNVERIFIED with the reason counts), then move it to Done with transition 15. A `verdict` ticket closes the same way after its authorized writes are read back.
@@ -98,7 +98,7 @@ The field list is [`docs/jira/issue-schema.v1.json`](jira/issue-schema.v1.json).
 
 Keep the description under 4,000 characters; one ticket is one PR. Reference secrets by identifier only. Link the Notion requirement instead of copying it. The description beats comments: a scope change is an edit to the description, never a comment alone.
 
-**Replacing cancelled work, and new or changed UI:** [`policy/writing-tickets.md`](policy/writing-tickets.md).
+**Replacing cancelled work, and new or changed UI:** [`policy/writing-tickets.md`](policy/writing-tickets.md). **Scoping (Jim, Nov 29 2026):** list first, 7-ticket budget, edit never recreate, one review round: [`policy/scoping-discipline.md`](policy/scoping-discipline.md).
 
 **Hierarchy:** LIFE Epic → Task → Sub-task.
 - Every ticket sits under an epic; Bugs go under LIFE-615.
