@@ -353,6 +353,44 @@ elif a[:2] == ["users", "get"]:
         bad, _ = self.run_probe(FakeRelay(), secrets=secrets, mode=("duet-profile", "life-os", str(notpng)))
         self.assertEqual((bad.stdout.splitlines()[-1].split(" (")[0], bad.returncode), ("duet_life-os fail", 1))
 
+    def test_an_agent_profile_names_the_agent_from_the_table_and_signs_with_its_own_pilot_key(self):
+        """`profile claude-code pilot <png>` sets the name Claude Code with that agent's key, and an unknown agent is not a profile command"""
+        KEY_HEX = "44" * 32
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
+        image = tmp / "claude-code.png"
+        image.write_bytes(b"\x89PNG\r\n\x1a\n" + b"x" * 64)
+        fake = tmp / "buzz"
+        fake.write_text("""#!/usr/bin/env python3
+import json, os, sys
+a = sys.argv[1:]
+url = os.environ["BUZZ_RELAY_URL"]
+assert len(os.environ["BUZZ_PRIVATE_KEY"]) == 64
+if a[:2] == ["upload", "file"]:
+    print(json.dumps({"url": url + "/media/" + "cd" * 32 + ".png"}))
+elif a[:2] == ["users", "set-profile"]:
+    open(os.environ["FAKE_PROFILE"], "w").write(json.dumps({"name": a[3], "avatar": a[5]}))
+    print(json.dumps({"accepted": True}))
+elif a[:2] == ["users", "get"]:
+    print(json.dumps({"users": [json.loads(open(os.environ["FAKE_PROFILE"]).read())]}))
+""")
+        fake.chmod(0o755)
+        secrets = [{"key": "lifeos/edge/BUZZ_SELFHOST_AGENT_CLAUDE_CODE", "value": KEY_HEX}]
+        extra = {"SELFHOST_PROBE_BUZZ": str(fake), "FAKE_PROFILE": str(tmp / "profile.json")}
+        os.environ.update(extra)
+        self.addCleanup(lambda: [os.environ.pop(k, None) for k in extra])
+        done, _ = self.run_probe(FakeRelay(), secrets=secrets, mode=("profile", "claude-code", "pilot", str(image)))
+        self.assertEqual(
+            done.stdout.splitlines()[-1],
+            "claude_code_pilot ok (name Claude Code, picture ..." + ("cd" * 32 + ".png")[-12:] + ")",
+            done.stdout + done.stderr,
+        )
+        self.assertNotIn(KEY_HEX, done.stdout + done.stderr)
+        missing, _ = self.run_probe(FakeRelay(), secrets=[], mode=("profile", "claude-code", "pilot", str(image)))
+        self.assertEqual(
+            (missing.stdout.splitlines()[-1].split(" (")[0], missing.returncode), ("claude_code_pilot fail", 1)
+        )
+
     def test_a_relay_that_does_not_add_the_member_fails_the_steps_after_it_and_exits_nonzero(self):
         done, _ = self.run_probe(FakeRelay(break_membership=True))
         self.assertIn("member_add fail", done.stdout)
@@ -375,6 +413,7 @@ elif a[:2] == ["users", "get"]:
                 "BUZZ_KEY_DUET_LIFE_OS",
                 "BUZZ_OLD_OWNER_NSEC_TEMP",
                 "BUZZ_SELFHOST_AGENT_CLAUDE",
+                "BUZZ_SELFHOST_AGENT_CLAUDE_CODE",
                 "BUZZ_SELFHOST_AGENT_DUET",
                 "BUZZ_SELFHOST_OWNER_KEY",
             ],
