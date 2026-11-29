@@ -53,18 +53,24 @@ def vault_keys():
 
 DUET = {"life-os": ("lifeos/edge/BUZZ_KEY_DUET_LIFE_OS", "https://life-os-dev.communities.buzz.xyz"), "bytalos": ("lifeos/edge/BUZZ_KEY_DUET_BYTALOS", "https://bytalos.communities.buzz.xyz"),
         "pilot": ("lifeos/edge/BUZZ_SELFHOST_AGENT_DUET", "https://lifeos-edge-01.tail96b07f.ts.net:3100")}      # LIFE-922: Duet's own member key and relay per community (public relay addresses, no secret)
+PILOT_URL = "https://lifeos-edge-01.tail96b07f.ts.net:3100"
+PROFILES = {"duet": ("Duet", DUET),
+            "claude-code": ("Claude Code", {"pilot": ("lifeos/edge/BUZZ_SELFHOST_AGENT_CLAUDE_CODE", PILOT_URL)}),
+            "claude": ("Claude", {"pilot": ("lifeos/edge/BUZZ_SELFHOST_AGENT_CLAUDE", PILOT_URL)})}      # LIFE-1130: each agent signs its own profile (name and picture), pilot relay for the Claude identities
 BUZZ_CLI = os.environ.get("SELFHOST_PROBE_BUZZ", "/var/lib/hermeseval/bin/buzz")
 
 
-def duet_profile(community, image, say):
-    """Duet signs its own profile (name "Duet" and a picture) in one community: its key is read from the vault in memory and handed only to the Buzz CLI subprocess (never printed). The image is a stripped PNG under 2 MB uploaded
+def agent_profile(who, community, image, say):
+    """An agent signs its own profile (its name from PROFILES and a picture) in one community: its key is read from the vault in memory and handed only to the Buzz CLI subprocess (never printed). The image is a stripped PNG under 2 MB uploaded
     to that relay first. Reads the profile back and prints only the name and the picture's last 12 characters."""
     from lifeos.buzz import nip98
-    name_key, url = DUET[community]
+    label, communities = PROFILES[who]
+    name_key, url = communities[community]
+    tag = who.replace("-", "_") + "_" + community
     secret = vault_named((name_key,)).get(name_key)
     data = open(image, "rb").read() if os.path.isfile(image) else b""
     if secret is None or not data.startswith(b"\x89PNG") or len(data) > 2_000_000:
-        say("duet_" + community, False, "key or image missing, or the image is not a small PNG")
+        say(tag, False, "key or image missing, or the image is not a small PNG")
         return
     env = {**os.environ, "BUZZ_PRIVATE_KEY": secret.hex(), "BUZZ_RELAY_URL": url}
 
@@ -77,13 +83,17 @@ def duet_profile(community, image, say):
     up = cli("upload", "file", "--file", image)
     picture = up.get("url") if isinstance(up, dict) else None
     if not isinstance(picture, str) or not picture.startswith(url + "/media/"):
-        say("duet_" + community, False, "upload refused")
+        say(tag, False, "upload refused")
         return
-    set_ = cli("users", "set-profile", "--name", "Duet", "--avatar", picture)
+    set_ = cli("users", "set-profile", "--name", label, "--avatar", picture)
     back = cli("users", "get", "--pubkey", nip98.pubkey(secret))
     blob = json.dumps(back)
-    ok = isinstance(set_, dict) and set_.get("accepted") is True and '"Duet"' in blob and picture in blob
-    say("duet_" + community, ok, f"name Duet, picture ...{picture[-12:]}" if ok else "profile did not read back")
+    ok = isinstance(set_, dict) and set_.get("accepted") is True and json.dumps(label) in blob and picture in blob
+    say(tag, ok, f"name {label}, picture ...{picture[-12:]}" if ok else "profile did not read back")
+
+
+def duet_profile(community, image, say):
+    agent_profile("duet", community, image, say)
 
 
 def http(method, url, headers=None, body=None):
@@ -268,6 +278,8 @@ def create_channels(base, owner, source, chan_names, say):
 def main(argv):
     duet = argv[:3] if argv[:1] == ["duet-profile"] and argv[1:2] and argv[1] in ("life-os", "bytalos", "pilot") and argv[2:3] else None      # `selfhost-probe duet-profile <community> <png path>` (LIFE-922)
     argv = argv[3:] if duet else argv
+    profile = argv[1:4] if argv[:1] == ["profile"] and argv[1:2] and argv[1] in PROFILES and argv[2:3] and argv[2] in PROFILES[argv[1]][1] and argv[3:4] else None      # `selfhost-probe profile <agent> <community> <png path>` (LIFE-1130)
+    argv = argv[4:] if profile else argv
     set_names = argv[:1] == ["names"]                                                  # `selfhost-probe names`: the owner and connector keys name themselves (LIFE-927)
     argv = argv[1:] if set_names else argv
     test_readd = argv[:1] == ["synthetic-readd"]
@@ -305,6 +317,9 @@ def main(argv):
             failed.append(step)
     if duet:
         duet_profile(duet[1], duet[2], say)
+        return 1 if failed else 0
+    if profile:
+        agent_profile(profile[0], profile[1], profile[2], say)
         return 1 if failed else 0
     if hosted_what:
         pubs = [x for x in (sys.stdin.read().split() if not sys.stdin.isatty() else []) if len(x) == 64 and all(c in "0123456789abcdef" for c in x)]
