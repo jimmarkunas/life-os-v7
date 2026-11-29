@@ -10,6 +10,10 @@ Every commit and every pull request description carries one line `Agent: MC01`, 
 
 Every Buzz post, Jira comment, claim comment, pull request description and any other message an agent writes for others ends with its full id: `— MC01`, `— MC02` or `— OC`, never a bare `— MC`. All Claude sessions share one Buzz key, so the signature is what tells them apart. `sh tools/agent_name.sh` prints OC or MC and cannot tell MC01 from MC02, so at the start of each new session on MC the agent asks Jim once which one it is, then uses that id in every signature and in the `Agent:` trailer.
 
+## Buzz connector for Claude Code (Jim, Nov 29 2026, LIFE-1130)
+
+Claude Code agents post to Buzz only through the user-level MCP server `lifeos-buzz` (`python3 ~/.lifeos/bin/lifeos_mcp_stdio.py --credential mac-claude-code`), which reads its secret from the Mac Keychain and posts as the Claude Code identity (name Claude Code, the Claude Code icon). The claude.ai connectors `LIFE OS Buzz` (Claude Chat's key) and `LIFE OS (Duet)` (Duet's key) stay off in Claude Code sessions: a post through either shows under the wrong name and icon.
+
 ## One Production Contract editor at a time
 
 Before editing `docs/life-os-production-contract.md`, the agent posts a claim on Buzz community `pilot` with its ticket key. The claim covers one pull request and ends when that pull request merges (or is closed). An unmerged claim older than 30 minutes may be taken over after one ping on Buzz to its holder. Only the contract file is covered, not the code around it. The version bump stays manual.
