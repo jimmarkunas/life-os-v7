@@ -1,5 +1,7 @@
 # Governed Calendar create: feasibility and exact design (LIFE-1137)
 
+> **Superseded (Jim, Nov 29 2026).** The governed Calendar create path is DROPPED: Muse, Duet, Claude and ChatGPT already have working native calendar connectors, so nothing here is built. The gap that remains is reading both Google accounts from one place; that is LIFE-1139 (read-only Calendar added to `lifeos/platform/google_read.py`, with Gmail and Drive for the Personal and Bytalos accounts). See [assistant-access-matrix.md](assistant-access-matrix.md). This file stays as the record of the design and its evidence.
+
 Status: design only, Nov 29 2026. No credential, grant, Google call or event was created. Owner decisions in force: O10 A, D4 B (direct Calendar API, GitHub is not the executor), D5 C (365-day grants), REQ-83 P4. This file names the designated Personal calendar and the calendar service account **by label only**; their identifiers live in the protected authority (Bitwarden project LIFE OS EDGE/OPENCLAW, and the grant file by identifier) and never in this repo, Jira or any log.
 
 Evidence tags: **VERIFIED** (read in the repo on Nov 29 2026, file and line given), **PROPOSAL** (this design), **UNVERIFIED** (not provable without Jim, a credential, or a live write).
