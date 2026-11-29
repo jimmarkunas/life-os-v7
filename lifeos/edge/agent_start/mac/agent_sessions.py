@@ -7,6 +7,8 @@ standard library only; the options only point at other places in tests):
   status <agent>            that session's line, then its last 20 lines of output
   cancel <agent>            stop it on its own surface, rescan, say `cancelled ... gone` only when it is truly gone
   link <vscode|claude-app> <prompt-file> <folder>   the deep link that opens the session with the prompt filled in
+  whoami <pid,pid,...>      the agent name of the session that owns the closest of these process ids (a session asks with its own ancestors), or nothing
+  register <name> <surface> <pid,pid,...>   a session Jim started himself says who it is; it is then listed (key `registered`) but never cancelled from here
 A session is found by the marker `lifeos-agent=<agent>:<ticket>:<key>` (Orca: the tab title; Claude sessions: the first prompt in the session's own
 transcript, which also holds `lifeos-surface=<surface>`). Answers are fixed words; no session text is ever turned into a command."""
 
@@ -32,6 +34,11 @@ PROJECTS = os.path.join(HOME, ".claude", "projects")
 TAIL = 20
 WAIT = 20
 
+
+REGISTRY = os.path.join(
+    HOME, ".lifeos", "agent-start", "registered"
+)  # one small file per window Jim started himself: name, process start time, surface
+SURFACES = ("orca", "vscode", "claude-app", "other")
 
 VIA = []  # the desktop-session prefix (launchctl asuser <uid>): only a fallback, it needs root to enter another session
 
@@ -162,14 +169,87 @@ def claude_rows():
     return rows
 
 
+def started_of(pid):
+    out = run([PS, "-o", "lstart=", "-p", str(pid)])
+    return " ".join(out.split()) if out else None
+
+
+def registered():
+    """-> {pid: (agent, surface)} for the windows that said who they are and are still the same process (its start time still matches)."""
+    found = {}
+    try:
+        names = os.listdir(REGISTRY)
+    except OSError:
+        return found
+    for name in names:
+        path = os.path.join(REGISTRY, name)
+        try:
+            agent, began, surface = open(path).read().split("\n")[:3]
+        except (OSError, ValueError):
+            continue
+        if name.isdigit() and agent in AGENTS and surface in SURFACES and started_of(name) == began:
+            found[name] = (agent, surface)
+        elif name.isdigit() and started_of(name) != began:  # that process is gone: forget it
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+    return found
+
+
 def sessions():
-    """-> (rows, unreadable): every live session found, and whether a source could not be read."""
+    """-> (rows, unreadable): every live session found, and whether a source could not be read. A window that registered under another name than the
+    marker it was started with, or that was never started from here, is listed as `registered`: seen, never stopped from here."""
     a, b = orca_rows(), claude_rows()
-    return (a or []) + (b or []), a is None or b is None
+    rows = (a or []) + (b or [])
+    for pid, (agent, surface) in registered().items():
+        row = next((r for r in rows if r["id"] == pid), None)
+        if row is None:
+            rows.append(
+                {
+                    "agent": agent,
+                    "ticket": "-",
+                    "surface": surface,
+                    "key": "registered",
+                    "id": pid,
+                    "started": "-",
+                    "registered": True,
+                }
+            )
+        elif row["agent"] != agent:
+            row.update(agent=agent, key="registered", registered=True)
+    return rows, a is None or b is None
 
 
 def line(row):
     return " ".join(row[k] for k in ("agent", "ticket", "surface", "key", "id", "started"))
+
+
+def program_is_claude(pid):
+    out = run([PS, "-o", "command=", "-p", str(pid)])
+    return bool(out) and any(os.path.basename(w) == "claude" for w in out.split()[:3])
+
+
+def whoami(pids):
+    """The agent name of the session that owns the closest of these process ids."""
+    rows, _ = sessions()
+    for pid in pids:
+        row = next((r for r in rows if r["id"] == pid), None)
+        if row:
+            return row["agent"]
+    return ""
+
+
+def register(agent, pids, surface):
+    """-> (answer, code): remember that the closest claude process among these ids is `agent`, so Chat lists it by its real name."""
+    pid = next((p for p in pids if program_is_claude(p)), None)
+    began = started_of(pid) if pid else None
+    if not began:
+        return "refused no_claude_process", 2
+    os.makedirs(REGISTRY, mode=0o700, exist_ok=True)
+    with open(os.path.join(REGISTRY, pid), "w") as f:
+        f.write(f"{agent}\n{began}\n{surface}\n")
+    return f"registered {agent} {pid}", 0
 
 
 def live(agent):
@@ -178,6 +258,8 @@ def live(agent):
 
 
 def tail_of(row):
+    if row.get("registered"):
+        return ["(a window Jim started himself: Chat lists it but does not read or stop it)"]
     if row["surface"] == "orca":
         if not row.get("handle"):
             return ["(the tab for this session was not found, so there is no output to read)"]
@@ -248,10 +330,13 @@ def cancel(agent):
     rows = live(agent)
     if not rows:
         return "none_live " + agent, 0
-    mine = rows[0]
+    started_here = [r for r in rows if not r.get("registered")]
+    if not started_here:  # a window Jim started himself is closed by Jim in its app, never from here
+        return f"refused registered_window {agent} {rows[0]['surface']} {rows[0]['id']}", 8
+    mine = started_here[0]
     stop(mine)
     time.sleep(0.3)
-    after = [r for r in live(agent) if (r["surface"], r["id"]) == (mine["surface"], mine["id"])]
+    after = [r for r in live(agent) if r["id"] == mine["id"]]
     if after:
         return f"cancel_failed {agent} {mine['surface']} {mine['id']} still_alive", 9
     return f"cancelled {agent} {mine['surface']} {mine['id']} gone", 0
@@ -267,7 +352,7 @@ def link(kind, prompt_file, folder):
 
 
 def main(argv):
-    global ORCA, CLAUDE, PROJECTS, VIA, PS
+    global ORCA, CLAUDE, PROJECTS, VIA, PS, REGISTRY
     argv = list(argv)
     while len(argv) > 2 and argv[1] in ("--home", "--orca", "--claude", "--projects", "--via", "--ps"):
         name, value = argv[1], argv[2]
@@ -275,6 +360,7 @@ def main(argv):
         if name == "--home":
             CLAUDE = os.path.join(value, ".local", "bin", "claude")
             PROJECTS = os.path.join(value, ".claude", "projects")
+            REGISTRY = os.path.join(value, ".lifeos", "agent-start", "registered")
         elif name == "--orca":
             ORCA = value
         elif name == "--via":
@@ -307,6 +393,20 @@ def main(argv):
         print(line(rows[0]))
         print("\n".join(tail_of(rows[0])))
         return 0
+    pids = [p for p in arg.split(",") if p.isdigit()]
+    if verb == "whoami" and pids:
+        print(whoami(pids))
+        return 0
+    if (
+        verb == "register"
+        and arg in AGENTS
+        and len(argv) == 5
+        and argv[3] in SURFACES
+        and all(p.isdigit() for p in argv[4].split(","))
+    ):
+        answer, code = register(arg, argv[4].split(","), argv[3])
+        print(answer)
+        return code
     if verb == "link" and arg in ("vscode", "claude-app") and len(argv) == 5:
         print(link(arg, argv[3], argv[4]))
         return 0
