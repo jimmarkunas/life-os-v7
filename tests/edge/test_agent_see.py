@@ -20,6 +20,7 @@ class Attended(Base):
         prompt = urllib.parse.unquote(url.split("prompt=", 1)[1])
         self.assertIn("lifeos-agent=oc:LIFE-9:key-9 lifeos-surface=vscode", prompt)
         self.assertIn("task body", prompt)
+        self.assertIn("(running sh tools/agent_name.sh prints it too)", prompt)  # no command substitution ate the text
         self.assertEqual(self.terminals(), [])
 
     def test_the_claude_app_gets_the_folder_and_the_prompt_and_the_default_surface_follows_the_agent(self):
