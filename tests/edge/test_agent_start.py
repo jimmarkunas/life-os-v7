@@ -124,6 +124,24 @@ class Script(unittest.TestCase):
         (self.secret / "atlassian-mcp.json").unlink()
         self.assertEqual(self.run_script("oc LIFE-2 key-2").stdout.strip(), b"refused no_jira")
 
+    def test_codex_needs_its_own_minimal_home_and_gets_it_through_codex_home(self):
+        refused = self.run_script("codex LIFE-3 key-3")
+        self.assertEqual((refused.returncode, refused.stdout.strip()), (5, b"refused no_codex_home"))
+        home = self.home / ".lifeos" / "agent-start" / "codex-home"
+        home.mkdir()
+        (home / "config.toml").write_text("")
+        (home / "auth.json").write_text("{}")
+        (self.home / "claude").write_text('#!/bin/sh\necho "$CODEX_HOME" > "$0.home"\necho "$@" > "$0.args"\nsleep 8\n')
+        started = self.run_script("codex LIFE-3 key-3")
+        self.assertEqual(started.returncode, 0)
+        for _ in range(40):
+            f = self.home / "claude.home"
+            if f.exists() and f.read_text().strip():
+                break
+            subprocess.run(["sleep", "0.1"], check=False)
+        self.assertEqual((self.home / "claude.home").read_text().strip(), str(home))
+        self.assertIn("exec --sandbox workspace-write", (self.home / "claude.args").read_text())
+
     def test_a_session_that_ends_at_once_is_not_reported_as_started(self):
         (self.home / "claude").write_text("#!/bin/sh\nexit 1\n")
         done = self.run_script("oc LIFE-1 key-1")
