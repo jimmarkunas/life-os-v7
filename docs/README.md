@@ -51,6 +51,7 @@ Every markdown file under `docs/`, grouped by area, with what it is for and whet
 - [platform/agent-start.md](platform/agent-start.md): how the orchestrator starts an offline agent on Jim's Mac through one restricted ssh key, and the kill switches. Current.
 - [platform/graph-index-ontology.md](platform/graph-index-ontology.md): what the derived Aura graph may hold, and the checkpoint a reader must check. Current.
 - [platform/capability-catalog.md](platform/capability-catalog.md): capability catalog and agent identity contract. Current.
+- [platform/calendar-governed-design.md](platform/calendar-governed-design.md): feasibility and exact design for create-only governed Calendar booking (LIFE-1137), design only. Current.
 - [platform/ci-cost.md](platform/ci-cost.md): PR CI cost and escapes measured Nov 16 2026. Historical measurement.
 - [platform/codebase-value-audit.md](platform/codebase-value-audit.md): read-only codebase value audit. Historical.
 - [platform/config-registry.md](platform/config-registry.md): checked list of every environment-variable name. Current.
