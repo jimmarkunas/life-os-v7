@@ -15,6 +15,8 @@ lifeos/platform/gdrive.py
 lifeos/platform/gmail.py
 lifeos/platform/google_consent.py
 lifeos/platform/google_consent_readonly.py
+lifeos/platform/google_consent_rw.py
+lifeos/platform/google_write.py
 lifeos/platform/hidden.py
 lifeos/platform/http.py
 lifeos/platform/impersonate.py

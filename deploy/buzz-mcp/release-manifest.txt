@@ -19,6 +19,7 @@ lifeos/platform/capability_catalog.json
 lifeos/platform/capability_catalog.py
 lifeos/platform/ct_stamp.py
 lifeos/platform/google_read.py
+lifeos/platform/google_write.py
 lifeos/platform/graph_aura.py
 lifeos/platform/graph_index.py
 lifeos/platform/graph_switch.json

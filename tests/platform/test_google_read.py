@@ -421,19 +421,23 @@ class Calendar(unittest.TestCase):
             G.Google(lambda a, s: None, FakeGoogle()).calendar_list("personal")
         self.assertEqual(raised.exception.reason, "not_configured")
         with self.assertRaises(G.GoogleError) as raised:
-            google(scope="https://www.googleapis.com/auth/calendar.events")[0].calendar_events("personal", T0, T1)
+            google(scope="https://www.googleapis.com/auth/gmail.compose")[0].calendar_events("personal", T0, T1)
         self.assertEqual(raised.exception.reason, "scope_missing")
         creds = G.creds_from_env(
             {
                 "GOOGLE_READ_CLIENT_ID": "c",
                 "GOOGLE_READ_CLIENT_SECRET": "s",
-                "GOOGLE_READ_PERSONAL_CALENDAR_REFRESH": "rp",
-                "GOOGLE_READ_BYTALOS_CALENDAR_REFRESH": "rb",
+                "GOOGLE_RW_PERSONAL_REFRESH": "rp",
+                "GOOGLE_RW_BYTALOS_REFRESH": "rb",
             }
         )
         self.assertEqual(creds("personal", "calendar")["refresh_token"], "rp")
         self.assertEqual(creds("bytalos", "calendar")["refresh_token"], "rb")
+        self.assertEqual(creds("personal", "write")["refresh_token"], "rp")  # the one combined token serves writes too
         self.assertIsNone(creds("personal", "gmail"))
+        with self.assertRaises(G.GoogleError):  # the combined token's scope list is read by the Calendar reads
+            google(scope="https://www.googleapis.com/auth/drive")[0].calendar_events("personal", T0, T1)
+        google(scope="https://www.googleapis.com/auth/calendar.events")[0].calendar_events("personal", T0, T1)
 
     def test_the_operations_are_registered_read_only_and_routed_by_account(self):
         self.assertEqual({"calendar_list", "calendar_events"} <= set(G.OPS), True)
