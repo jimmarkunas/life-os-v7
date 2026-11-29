@@ -326,6 +326,7 @@ def handler(relays, auth, base, origins=(), audit=_audit, access=None, receipts=
             if not isinstance(msg, dict):
                 return self._send(400, {"error": "bad request"})
             if memory_tools and (moved := memory_tools.retired(msg, MEMORY_OPS)):  # the memory alias is retired
+                audit(memory_tools.audit_record(msg, moved, who))
                 return self._send(200, moved)
             msg = memory_tools.as_buzz_read(msg, MEMORY_OPS) if memory_tools else msg
             params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
@@ -345,12 +346,15 @@ def handler(relays, auth, base, origins=(), audit=_audit, access=None, receipts=
             else:
                 reply = (governed(who, params["name"], args, msg, lambda: rpc(relay, msg, who), receipts, access) if spec else rpc(relay, msg, who)) if "method" in msg else None
             reply = memory_tools.listed(reply, msg, who, access, GATE_TOOL, MEMORY_OPS) if memory_tools and reply else reply
+            reply = memory_tools.capabilities(reply, msg, who, access, MEMORY_OPS) if memory_tools and reply else reply
+            if memory_tools and reply and msg.get("method") == "tools/list":
+                audit(memory_tools.audit_record(msg, reply, who))
             if spec and reply:
                 inner = json.loads(reply["result"]["content"][0]["text"])
                 comm = args.get("community") if isinstance(args.get("community"), str) else None
                 audit({"client": who["client"], "identity": ids.get((who["client"], comm)), "sub": who["sub"], "iat": who["iat"], "exp": who["exp"], "tid": who["tid"], "tool": params["name"] + (":" + args["operation"] if not legacy and args.get("operation") in (*READ, *PUBLISH) else ""), "community": comm,
                        "to": next((r for r in (args.get("recipient"), (args.get("arguments") or {}).get("recipient") if isinstance(args.get("arguments"), dict) else None) if isinstance(r, str) and ALIAS.match(r)), None),
-                       "outcome": inner.get("error", "ok") if isinstance(inner, dict) else "ok"})
+                       "outcome": inner.get("error", "ok") if isinstance(inner, dict) else "ok", **({"path": "first_class"} if msg.get("_memory_tool") else {})})
             reply = memory_tools.unwrap(reply, msg) if memory_tools and reply else reply
             self._send(202) if reply is None else self._send(200, reply)
 
