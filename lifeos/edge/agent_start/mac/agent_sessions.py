@@ -67,7 +67,8 @@ def orca_rows():
         return None if out is None else []
     rows = []
     for t in terminals:
-        found = MARKER.search(str(t.get("title") or ""))
+        # the agent overwrites the tab's own title (Claude sets it from --name); the pane title we gave at creation keeps the marker
+        found = MARKER.search(str(t.get("paneTitle") or "")) or MARKER.search(str(t.get("title") or ""))
         if found and t.get("connected") is not False and not t.get("orphaned"):
             rows.append(
                 {
