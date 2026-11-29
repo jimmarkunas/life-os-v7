@@ -361,6 +361,34 @@ GRAPH_TOOLS = (
 )
 
 
+GOOGLE_READS = ("calendar_events", "calendar_list", "drive_read", "drive_search", "gmail_read", "gmail_search")
+GOOGLE_WRITES = (
+    "calendar_event_create",
+    "calendar_event_update",
+    "drive_file_create",
+    "drive_file_update",
+    "gmail_draft_create",
+    "gmail_label_modify",
+)
+GOOGLE_TOOLS = GOOGLE_READS + GOOGLE_WRITES
+GOOGLE_CLIENTS = (
+    "claude-chat",
+    "mac-claude-code",
+    "oracle-claude-code",
+    "openclaw",
+)  # Jim approved, Nov 29 2026
+GOOGLE_PRINCIPALS = GOOGLE_CLIENTS + tuple(c + "-bytalos" for c in GOOGLE_CLIENTS)
+
+
+def google_credential(principal, tool):
+    """the credential a grant row names: the combined read-write token for Calendar and every write; the read-only
+    per-service token for Gmail and Drive reads"""
+    account = "bytalos" if principal.endswith("-bytalos") else "personal"
+    if tool in GOOGLE_WRITES or tool.startswith("calendar_"):
+        return "google-rw-" + account
+    return "google-read-%s-%s" % (account, tool.split("_")[0])
+
+
 class SeededGrants(unittest.TestCase):
     def test_every_seed_is_complete_expiring_named_and_in_the_catalog(self):
         access = M.load()
@@ -382,37 +410,41 @@ class SeededGrants(unittest.TestCase):
             self.assertTrue(all((g.principal, g.tool, a) in rows for a in g.actions), g.id)
         self.assertEqual(
             sorted({g.tool for g in access.grants}),
-            [
-                "agent_cancel",
-                "agent_dispatch",
-                "agent_lookup",
-                "agent_messages",
-                "agent_session_status",
-                "agent_sessions",
-                "agent_status",
-                "buzz_capabilities",
-                "buzz_publish",
-                "buzz_read",
-                "drive_read",
-                "drive_search",
-                "gmail_read",
-                "gmail_search",
-                *GRAPH_TOOLS,
-                "jira_ticket",
-                "memory_ask",
-                "memory_correct",
-                "memory_recall",
-                "memory_revoke",
-                "memory_store",
-                "send_to_jim",
-                "source_read",
-                *TODOIST_TOOLS,
-            ],
+            sorted(
+                [
+                    "agent_cancel",
+                    "agent_dispatch",
+                    "agent_lookup",
+                    "agent_messages",
+                    "agent_session_status",
+                    "agent_sessions",
+                    "agent_status",
+                    "buzz_capabilities",
+                    "buzz_publish",
+                    "buzz_read",
+                    *GOOGLE_TOOLS,
+                    *GRAPH_TOOLS,
+                    "jira_ticket",
+                    "memory_ask",
+                    "memory_correct",
+                    "memory_recall",
+                    "memory_revoke",
+                    "memory_store",
+                    "send_to_jim",
+                    "source_read",
+                    *TODOIST_TOOLS,
+                ]
+            ),
         )
         writes = [g for g in access.grants if "write" in g.actions]
         self.assertEqual(
             {(g.principal, g.tool, g.purpose, g.credential_ref) for g in writes},
             {
+                (p, tool, "governed-google-write", google_credential(p, tool))
+                for p in GOOGLE_PRINCIPALS
+                for tool in GOOGLE_WRITES
+            }  # the four approved clients, each tenant, the six write tools, nobody else
+            | {
                 (p, "buzz_publish", "buzz-publish", "buzz-scoped-member-key")
                 for p in (
                     "claude-chat",
@@ -468,8 +500,63 @@ class SeededGrants(unittest.TestCase):
         )
         self.assertEqual({g.tenant for g in writes if g.tool == "send_to_jim"}, {"personal"})
         self.assertEqual(
-            len(writes), 24 + 8 * 3 + 8 * 6 + 2
-        )  # three memory writes for each of eight clients; six Todoist writes for each of eight; two Claude Code publish grants
+            len(writes), 24 + 8 * 3 + 8 * 6 + 2 + 8 * 6
+        )  # three memory writes for each of eight clients; six Todoist writes for each of eight; two Claude Code publish grants; six Google writes for each of eight principals
+        google = [g for g in access.grants if g.tool in GOOGLE_TOOLS]
+        self.assertEqual(
+            {
+                (g.principal, g.tool, g.purpose, tuple(g.actions), g.credential_ref)
+                for g in google
+                if g.principal.startswith("hermes-")
+            },
+            {
+                (p, tool, "governed-google-read", ("read",), google_credential(p, tool))
+                for p in ("hermes-librarian", "hermes-librarian-bytalos")
+                for tool in GOOGLE_READS
+                if not tool.startswith("calendar_")
+            },
+        )  # the Librarian keeps exactly its Gmail and Drive reads, no Calendar, no writes
+        self.assertEqual(
+            sorted(
+                (
+                    g.principal,
+                    g.tenant,
+                    g.account,
+                    g.tool,
+                    g.purpose,
+                    tuple(g.actions),
+                    g.credential_ref,
+                    g.expires.date().isoformat(),
+                    g.revoked,
+                )
+                for g in google
+                if not g.principal.startswith("hermes-")
+            ),
+            sorted(
+                (
+                    p,
+                    "bytalos" if p.endswith("-bytalos") else "personal",
+                    "bytalos" if p.endswith("-bytalos") else "personal",
+                    tool,
+                    "governed-google-read" if tool in GOOGLE_READS else "governed-google-write",
+                    ("read",) if tool in GOOGLE_READS else ("write",),
+                    google_credential(p, tool),
+                    "2027-11-28",
+                    False,
+                )
+                for p in GOOGLE_PRINCIPALS
+                for tool in GOOGLE_TOOLS
+            ),
+        )  # exactly these eight principals hold exactly these twelve tools, one tenant each, and nobody else holds any
+        catalog = {
+            (c["principal"], c["tool"], c["action"])
+            for c in CATALOG["capabilities"]
+            if c["tool"] in GOOGLE_TOOLS and not c["principal"].startswith("hermes-")
+        }
+        self.assertEqual(
+            catalog,
+            {(p, t, "read" if t in GOOGLE_READS else "write") for p in GOOGLE_PRINCIPALS for t in GOOGLE_TOOLS},
+        )
         self.assertEqual(
             sorted(c["principal"] for c in CATALOG["capabilities"] if c["tool"] == "send_to_jim"),
             sorted(
@@ -644,9 +731,16 @@ class SeededGrants(unittest.TestCase):
         shape = lambda principal: sorted(
             (g.tenant, g.tool, g.purpose, tuple(g.actions), g.credential_ref, g.expires.date().isoformat(), g.revoked)
             for g in access.grants
-            if g.principal.startswith(principal) and g.tool not in ORCHESTRATOR_TOOLS + TODOIST_TOOLS
+            if g.principal.startswith(principal) and g.tool not in ORCHESTRATOR_TOOLS + TODOIST_TOOLS + GOOGLE_TOOLS
         )
         self.assertEqual(shape("duet-chat"), shape("claude-chat"))  # the same rows, the same scope, no widening
+        self.assertEqual(
+            [g.id for g in access.grants if g.principal.startswith("duet-chat") and g.tool in GOOGLE_TOOLS], []
+        )
+        self.assertEqual(
+            {g.principal for g in access.grants if g.tool in GOOGLE_TOOLS},
+            {*GOOGLE_PRINCIPALS, "hermes-librarian", "hermes-librarian-bytalos"},
+        )  # Google belongs to claude-chat (not Duet) and the three local clients only
         self.assertEqual(
             sorted({g.tool for g in access.grants if g.principal.startswith("duet-chat")}),
             sorted(

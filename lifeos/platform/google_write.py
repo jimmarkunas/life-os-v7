@@ -2,7 +2,7 @@
 
 What may be written: Gmail DRAFTS (create, and add or remove user labels), Drive files (create, edit name or text) and Calendar
 events on the primary calendar (create, update; never attendees). One combined consent per account yields one refresh token
-(gmail.modify, drive, calendar.events). There is NO route for send, delete, trash, share, permission change or attendee
+(gmail.modify, drive, calendar.events, calendar.calendarlist.readonly). There is NO route for send, delete, trash, share, permission change or attendee
 invite: every request goes through `_allowed`, an explicit method-and-path allowlist, and anything else raises
 `route_refused` before a request is built. A POST is sent once; an ambiguous failure is read back by a stable id first (the
 Calendar event id, the Drive appProperties marker) and a Gmail draft is never retried. Every write is read back and returns
@@ -40,6 +40,7 @@ WRITE_SCOPES = {
     "https://www.googleapis.com/auth/gmail.modify",
     "https://www.googleapis.com/auth/drive",
     "https://www.googleapis.com/auth/calendar.events",
+    "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
 }
 MIME_ALLOWED = ("text/plain", "text/markdown", "text/csv", "application/json")
 FOLDER = "application/vnd.google-apps.folder"

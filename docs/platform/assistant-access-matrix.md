@@ -1,6 +1,6 @@
 # Assistant access matrix (LIFE-1135, W1-5)
 
-**Update, Nov 29 2026 (LIFE-1139, Jim in chat):** the Todoist rows for Muse and Duet and the governed Calendar create rows are DROPPED, because their native connectors already work. The real proposal is read-only Gmail, Drive and Calendar for `claude-chat`, `mac-claude-code`, `oracle-claude-code` and `openclaw`, each on both tenants (the owner-click table at the end). The code for Calendar read is in LIFE-1139; no grant row is applied.
+**Update, Nov 29 2026 (LIFE-1139, Jim in chat):** the Todoist rows for Muse and Duet and the governed Calendar create rows are DROPPED, because their native connectors already work. The grants now applied by the LIFE-1139 grant PR are Gmail, Drive and Calendar, read and write (Gmail drafts only, Drive create and edit, Calendar create and update), for `claude-chat`, `mac-claude-code`, `oracle-claude-code` and `openclaw`, each on both tenants (the owner-click table at the end). Expiry 2027-11-28.
 
 **Scope:** a document only. Nothing here is applied: no grant file, policy file, catalog row or code changed. Every widening is a PROPOSAL until Jim says yes to its own row in the owner-click table. Evidence date: Nov 29 2026, read from `origin/main`.
 
@@ -17,26 +17,26 @@ Sources read: `lifeos/platform/mcp_access.json` (grants, `policy`, `clients`, `c
 
 ## Matrix, Personal tenant
 
-Columns: memory (five tools: store, recall, correct, revoke, ask), Todoist read (tasks, projects, comments), Todoist create (`todoist_task_create`; the same clients also hold update, move, complete, reopen and comment-add), Calendar (create is DROPPED; read-only `calendar_list` and `calendar_events` exist in code since LIFE-1139 and no principal holds them), Inbox `send_to_jim`, Google read (Gmail and Drive search and read). Expiry in parentheses.
+Columns: memory (five tools: store, recall, correct, revoke, ask), Todoist read (tasks, projects, comments), Todoist create (`todoist_task_create`; the same clients also hold update, move, complete, reopen and comment-add), Calendar (the former governed create is DROPPED; `calendar_list` and `calendar_events` reads and the `calendar_event_create` and `calendar_event_update` writes are held by the four principals named below since the LIFE-1139 grant PR), Inbox `send_to_jim`, Google (Gmail and Drive search and read; since the LIFE-1139 grant PR also the six writes for four principals). Expiry in parentheses.
 
-| Principal | Memory | Todoist read | Todoist create | Calendar (create dropped; read: none held) | Inbox send_to_jim | Google read |
+| Principal | Memory | Todoist read | Todoist create | Calendar (read and event create/update) | Inbox send_to_jim | Google |
 |---|---|---|---|---|---|---|
 | hermes-librarian | grant, all 5 (2099-12-31) VERIFIED | grant (2027-02-22) VERIFIED | grant, all 6 write verbs (2027-02-22) VERIFIED | none VERIFIED | grant (2027-02-22) VERIFIED | grant, Gmail and Drive, Personal and Bytalos rows (2027-02-22) VERIFIED |
 | hermes (bare) | none: catalog rows only, no client or grant row VERIFIED | none VERIFIED | none VERIFIED | none VERIFIED | none VERIFIED | none VERIFIED (catalog says `gmail` read, status synthetic) |
 | Hermes main, claude-hermes, writer | no named principal; which credential each profile uses is UNVERIFIED | none UNVERIFIED | none UNVERIFIED | none UNVERIFIED | none UNVERIFIED | none UNVERIFIED |
 | muse-chat | grant, all 5 (2099-12-31) VERIFIED | none VERIFIED | none VERIFIED | none; create DROPPED Nov 29 2026 | grant (2027-02-22) VERIFIED | none VERIFIED |
 | duet-chat | grant, all 5 (2099-12-31) VERIFIED | none VERIFIED | none VERIFIED | none; create DROPPED Nov 29 2026 | grant (2027-02-22) VERIFIED | none VERIFIED |
-| openclaw | grant, all 5 (2099-12-31) VERIFIED | grant (2027-02-22) VERIFIED | grant, all 6 (2027-02-22) VERIFIED | none VERIFIED | grant (2027-02-22) VERIFIED | none VERIFIED |
+| openclaw | grant, all 5 (2099-12-31) VERIFIED | grant (2027-02-22) VERIFIED | grant, all 6 (2027-02-22) VERIFIED | read and create/update events (2027-11-28) VERIFIED, applied by the LIFE-1139 grant PR | grant (2027-02-22) VERIFIED | grant, Gmail, Drive, Calendar read and the six writes, Personal and Bytalos rows (2027-11-28) VERIFIED (applied by the LIFE-1139 grant PR) |
 | chatgpt-chat | grant, all 5 (2099-12-31) VERIFIED | grant (2027-02-22) VERIFIED | grant, all 6 (2027-02-22) VERIFIED | none VERIFIED | grant (2027-02-22) VERIFIED | none VERIFIED |
-| claude-chat | grant, all 5 (2099-12-31) VERIFIED | grant (2027-02-22) VERIFIED | grant, all 6 (2027-02-22) VERIFIED | none VERIFIED | grant (2027-02-22) VERIFIED | none VERIFIED |
-| mac-claude-code | grant, all 5 (2099-12-31) VERIFIED | grant (2027-02-22) VERIFIED | grant, all 6 (2027-02-22) VERIFIED | none VERIFIED | grant (2027-02-22) VERIFIED | none VERIFIED |
-| oracle-claude-code | grant, all 5 (2099-12-31) VERIFIED | grant (2027-02-22) VERIFIED | grant, all 6 (2027-02-22) VERIFIED | none VERIFIED | grant (2027-02-22) VERIFIED | none VERIFIED |
+| claude-chat | grant, all 5 (2099-12-31) VERIFIED | grant (2027-02-22) VERIFIED | grant, all 6 (2027-02-22) VERIFIED | read and create/update events (2027-11-28) VERIFIED, applied by the LIFE-1139 grant PR | grant (2027-02-22) VERIFIED | grant, Gmail, Drive, Calendar read and the six writes, Personal and Bytalos rows (2027-11-28) VERIFIED (applied by the LIFE-1139 grant PR) |
+| mac-claude-code | grant, all 5 (2099-12-31) VERIFIED | grant (2027-02-22) VERIFIED | grant, all 6 (2027-02-22) VERIFIED | read and create/update events (2027-11-28) VERIFIED, applied by the LIFE-1139 grant PR | grant (2027-02-22) VERIFIED | grant, Gmail, Drive, Calendar read and the six writes, Personal and Bytalos rows (2027-11-28) VERIFIED (applied by the LIFE-1139 grant PR) |
+| oracle-claude-code | grant, all 5 (2099-12-31) VERIFIED | grant (2027-02-22) VERIFIED | grant, all 6 (2027-02-22) VERIFIED | read and create/update events (2027-11-28) VERIFIED, applied by the LIFE-1139 grant PR | grant (2027-02-22) VERIFIED | grant, Gmail, Drive, Calendar read and the six writes, Personal and Bytalos rows (2027-11-28) VERIFIED (applied by the LIFE-1139 grant PR) |
 | claude-code-mac (stdio) | none VERIFIED | grant (2027-02-22) VERIFIED | grant, all 6 (2027-02-22) VERIFIED | none VERIFIED | none VERIFIED | none VERIFIED |
 | codex | recall only (2027-02-25) VERIFIED | grant (2027-02-25) VERIFIED | grant, all 6 (2027-02-25) VERIFIED | none VERIFIED | none VERIFIED | none VERIFIED |
 | jira-capture | store, correct, revoke only (2027-02-22) VERIFIED | none VERIFIED | none VERIFIED | none VERIFIED | none VERIFIED | none VERIFIED |
 | honcho-alerts | none VERIFIED | none VERIFIED | none VERIFIED | none VERIFIED | grant (2027-02-22) VERIFIED | none VERIFIED |
 
-No principal has any Calendar grant or catalog row (VERIFIED). Calendar read exists in `google_read.py` as `calendar_list` and `calendar_events` (LIFE-1139); until a grant row is applied every principal is refused `no_grant` before any Google call. The Bytalos tenant rows (`*-bytalos` principals) carry Buzz and, for the Librarian, Gmail and Drive reads only; none holds memory, Todoist, Calendar or Inbox.
+Calendar and Google writes (LIFE-1139, applied by the grant PR; Jim approved in chat, Nov 29 2026): exactly `claude-chat`, `mac-claude-code`, `oracle-claude-code` and `openclaw` hold the six reads (`gmail_search`, `gmail_read`, `drive_search`, `drive_read`, `calendar_list`, `calendar_events`) and the six writes (`gmail_draft_create`, `gmail_label_modify`, `drive_file_create`, `drive_file_update`, `calendar_event_create`, `calendar_event_update`), each on personal and as `<client>-bytalos` on bytalos, expiring 2027-11-28. No other principal holds any Calendar or Google write grant (VERIFIED by tests; the Librarian keeps its Gmail and Drive reads only), so every other client is refused `no_grant` before any Google call. The Bytalos tenant rows (`*-bytalos` principals) carry Buzz, the Librarian's Gmail and Drive reads, and the Google rows of those four clients; none holds memory, Todoist or Inbox.
 
 Not in the repo (UNVERIFIED): Muse, Duet and OpenClaw instruction text; the real Notion page permissions behind any Librarian write; whether policy or the gate decides Buzz writes for the two Claude Code clients.
 
@@ -67,28 +67,28 @@ The Phase A comment dated the proposed rows' expiry 2027-11-29; this document us
 
 1. **LIFE-1131** merges first (both later builds also touch `lifeos/buzz/mcp.py`).
 2. **LIFE-1138 Phase B** (Todoist per-principal project scope, cross-project refusal).
-3. **The read-only Calendar build** (LIFE-1139; the Calendar create build and its cap change are DROPPED). Its grant and catalog rows are a separate change after Jim's yes on the table below.
+3. **The read-only Calendar build** (LIFE-1139; the Calendar create build and its cap change are DROPPED). Its grant and catalog rows are applied by the LIFE-1139 grant PR, per the table below.
 4. **Any re-dating** of existing rows (memory 2099 rows, the 2027-02-22 Todoist rows) last, as its own change, so a re-date never races a widening.
 
-Each later change rebases on the one before it. Jim's yes on a row in the table below does not apply it; the writer for that step does, in this order.
+Each later change rebases on the one before it. Jim's yes on a row in the table below does not apply it; the writer for that step does, in this order. The Google rows in that table are applied.
 
 ## Owner-click table (nothing applied; a separate yes per row)
 
 **Dropped Nov 29 2026 (Jim): former rows 1 to 10** (Todoist read and create for Muse and Duet; governed Calendar create for Muse and Duet). Their native connectors already work, so nothing is built and M3, M4, M5 and M8 no longer apply to them.
 
-**Proposed (LIFE-1139): read-only Gmail, Drive and Calendar on both tenants.** Expiry for every row: 2027-11-28 (365 days, renewable, revocable). Purpose `governed-google-read`; action `read`; six tools per row (`gmail_search`, `gmail_read`, `drive_search`, `drive_read`, `calendar_list`, `calendar_events`). Each row below is six grant rows plus six catalog rows. A tenant is a principal name, not a second client: the bytalos principal of a client is `<client>-bytalos`, selected by the `account` argument of the call, with the same credential and no second client (`principal_id` in `lifeos/platform/mcp_access.py`). No policy row is needed, because the gate checks the policy for the `buzz` service.
+**Applied by the LIFE-1139 grant PR (Jim approved in chat, Nov 29 2026): Gmail, Drive and Calendar, read and write, on both tenants.** Expiry for every row: 2027-11-28 (365 days, renewable, revocable). Reads: purpose `governed-google-read`, action `read`, six tools per row (`gmail_search`, `gmail_read`, `drive_search`, `drive_read`, `calendar_list`, `calendar_events`). Writes: purpose `governed-google-write`, action `write`, six tools per row (listed under Google writes below), credential `google-rw-<account>`. Each row below is twelve grant rows plus twelve catalog rows (status `synthetic` until the first live proof); the three new catalog principals `mac-claude-code-bytalos`, `oracle-claude-code-bytalos` and `openclaw-bytalos` are added with them. A tenant is a principal name, not a second client: the bytalos principal of a client is `<client>-bytalos`, selected by the `account` argument of the call, with the same credential and no second client (`principal_id` in `lifeos/platform/mcp_access.py`). No policy row is needed, because the gate checks the policy for the `buzz` service.
 
 | # | Principal | Tenant and account | Tools | Credential ref | Expiry |
 |---|---|---|---|---|---|
-| 1 | claude-chat | personal | the six | `google-read-personal-gmail`, `-drive`; Calendar reads use `google-rw-personal` | 2027-11-28 |
-| 2 | claude-chat-bytalos | bytalos | the six | `google-read-bytalos-gmail`, `-drive`; Calendar reads use `google-rw-bytalos` | 2027-11-28 |
-| 3 | mac-claude-code | personal | the six | as row 1 | 2027-11-28 |
-| 4 | mac-claude-code-bytalos | bytalos | the six | as row 2 | 2027-11-28 |
-| 5 | oracle-claude-code | personal | the six | as row 1 | 2027-11-28 |
-| 6 | oracle-claude-code-bytalos | bytalos | the six | as row 2 | 2027-11-28 |
-| 7 | openclaw | personal | the six | as row 1 | 2027-11-28 |
-| 8 | openclaw-bytalos | bytalos | the six | as row 2 | 2027-11-28 |
-| 9 | each Hermes role | to be named by Jim | to be named | to be named | not proposed until Jim says which roles |
+| 1 | claude-chat | personal | the six reads and the six writes | `google-read-personal-gmail`, `-drive`; Calendar reads use `google-rw-personal` | 2027-11-28 |
+| 2 | claude-chat-bytalos | bytalos | the six reads and the six writes | `google-read-bytalos-gmail`, `-drive`; Calendar reads use `google-rw-bytalos` | 2027-11-28 |
+| 3 | mac-claude-code | personal | the six reads and the six writes | as row 1 | 2027-11-28 |
+| 4 | mac-claude-code-bytalos | bytalos | the six reads and the six writes | as row 2 | 2027-11-28 |
+| 5 | oracle-claude-code | personal | the six reads and the six writes | as row 1 | 2027-11-28 |
+| 6 | oracle-claude-code-bytalos | bytalos | the six reads and the six writes | as row 2 | 2027-11-28 |
+| 7 | openclaw | personal | the six reads and the six writes | as row 1 | 2027-11-28 |
+| 8 | openclaw-bytalos | bytalos | the six reads and the six writes | as row 2 | 2027-11-28 |
+| 9 | each Hermes role | not applied: Jim has not named which roles | none | none | none |
 
 ChatGPT, Muse and Duet keep their native connectors and get no row.
 
@@ -96,13 +96,13 @@ ChatGPT, Muse and Duet keep their native connectors and get no row.
 
 Two one-time Google consent clicks are also needed (Personal and Bytalos, the combined `google_rw` consent below, which also serves the Calendar reads); they are not grant rows.
 
-## Google writes (LIFE-1139, code only; Jim's decision Nov 29 2026)
+## Google writes (LIFE-1139; Jim's decision Nov 29 2026; grants applied)
 
-Claude, OpenClaw and the Hermes librarian get read and write on Gmail, Drive and Calendar for both accounts. Write means: Gmail create and label DRAFTS only (never send); Drive create and edit files (no delete, no sharing or permission change); Calendar create and update events (no delete, no attendees, no email). Six operations in `lifeos/platform/google_write.py`: `gmail_draft_create`, `gmail_label_modify`, `drive_file_create`, `drive_file_update`, `calendar_event_create`, `calendar_event_update`. Each is its own gate tool, purpose `governed-google-write`, action `write`, read back, small receipt. No send, delete, trash, share, permission or invite route exists in the code (`ROUTES` allowlist; tests assert each refuses before a request). One combined consent per account gives one refresh token with exactly `gmail.modify`, `drive` and `calendar.events`; credentials `google_rw_personal_refresh` and `google_rw_bytalos_refresh`.
+Claude chat, the two Claude Code clients and OpenClaw get read and write on Gmail, Drive and Calendar for both accounts; the Hermes librarian was named in the decision but is not granted writes (Jim has not named its roles). Write means: Gmail create and label DRAFTS only (never send); Drive create and edit files (no delete, no sharing or permission change); Calendar create and update events (no delete, no attendees, no email). Six operations in `lifeos/platform/google_write.py`: `gmail_draft_create`, `gmail_label_modify`, `drive_file_create`, `drive_file_update`, `calendar_event_create`, `calendar_event_update`. Each is its own gate tool, purpose `governed-google-write`, action `write`, read back, small receipt. No send, delete, trash, share, permission or invite route exists in the code (`ROUTES` allowlist; tests assert each refuses before a request). One combined consent per account gives one refresh token with exactly `gmail.modify`, `drive` and `calendar.events`; credentials `google_rw_personal_refresh` and `google_rw_bytalos_refresh`.
 
 **Policy: no change.** The write operations route to the gate as service `buzz`, action `write`, exactly as the reads route as service `buzz`, action `read` (`route` in `google_read.py` and `google_write.py`). `access_policy.CAP["buzz"]` is `write`, so no cap change is needed. `claude-chat`, `mac-claude-code`, `oracle-claude-code` and `openclaw` already hold `buzz: write` in the `policy` block (VERIFIED), so no policy row is added; the grant is the only control. `hermes-librarian` holds `buzz: read`, so a Librarian write needs the policy row `5a10b1e5...9fc031 buzz: write` in addition to its grants.
 
-**Rows MC01 adds after merge (grant PR, protected-file label quoting Jim).** Every grant row: tenant = account, purpose `governed-google-write`, actions `["write"]`, `credential_ref` `google-rw-personal` (tenant personal) or `google-rw-bytalos` (tenant bytalos), expires `2027-11-28`, revoked false, one row per tool: `gmail_draft_create`, `gmail_label_modify`, `drive_file_create`, `drive_file_update`, `calendar_event_create`, `calendar_event_update`. Principals: `claude-chat` and `claude-chat-bytalos`, `mac-claude-code` and `mac-claude-code-bytalos`, `oracle-claude-code` and `oracle-claude-code-bytalos`, `openclaw` and `openclaw-bytalos` (and the Librarian pair if Jim names it). Each needs one catalog row per tool (provider `google`, action `write`, source `lifeos/platform/google_write.py`, status `working` after proof), and the `-bytalos` principals of `mac-claude-code`, `oracle-claude-code` and `openclaw` do not exist in `capability_catalog.json` yet (only `claude-chat-bytalos` and the Librarian pair do), so MC01 adds those three principals (workspace `bytalos`) too. Calendar reads use the same `google-rw-*` credential.
+**Rows applied by the grant PR (protected-file label quoting Jim).** Every grant row: tenant = account, purpose `governed-google-write`, actions `["write"]`, `credential_ref` `google-rw-personal` (tenant personal) or `google-rw-bytalos` (tenant bytalos), expires `2027-11-28`, revoked false, one row per tool: `gmail_draft_create`, `gmail_label_modify`, `drive_file_create`, `drive_file_update`, `calendar_event_create`, `calendar_event_update`. Principals: `claude-chat` and `claude-chat-bytalos`, `mac-claude-code` and `mac-claude-code-bytalos`, `oracle-claude-code` and `oracle-claude-code-bytalos`, `openclaw` and `openclaw-bytalos` (the Librarian pair is not granted writes). Each has one catalog row per tool (provider `google`, action `write`, source `lifeos/platform/google_write.py`, status `synthetic`; it moves to `working` after the first live proof), and the PR adds the three `-bytalos` catalog principals (workspace `bytalos`) that did not exist. Calendar reads use the same `google-rw-*` credential.
 
 **Known limit (UNVERIFIED, needs the first live call).** `calendar_list` calls `calendarList.list`, which Google documents as needing a calendar-list scope that `calendar.events` does not include, so `calendar_list` may be refused by Google with only the three scopes; `calendar_events` and every write use `calendar.events` and are expected to work.
 

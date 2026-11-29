@@ -1,4 +1,4 @@
-"""the combined read-and-write Google sign-in helper (one consent, three scopes), with fakes."""
+"""the combined read-and-write Google sign-in helper (one consent, four scopes), with fakes."""
 
 import io
 import json
@@ -20,6 +20,7 @@ THREE = (
     "https://www.googleapis.com/auth/gmail.modify",
     "https://www.googleapis.com/auth/drive",
     "https://www.googleapis.com/auth/calendar.events",
+    "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
 )
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
