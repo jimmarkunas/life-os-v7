@@ -68,6 +68,24 @@ class ReplyNotify(unittest.TestCase):
         self.assertEqual(a[0]["idempotency_key"], b[0]["idempotency_key"])
         self.assertEqual(len(seen), 1)
 
+    def test_exact_session_id_is_looked_up_and_prompted(self):
+        ws = {
+            "presence": [{"agentId": "claude-code:1a2b3c4d", "status": "active", "liveness": "live"}],
+            "communications": [{"agentId": "claude-code:1a2b3c4d", "promptable": True}],
+        }
+        word, sent = run(recipient="claude-code:1a2b3c4d", workspace=ws)
+        self.assertEqual((word, len(sent)), ("delivered", 1))
+        self.assertEqual(sent[0]["to_agent_id"], "claude-code:1a2b3c4d")
+        self.assertEqual(sent[0]["idempotency_key"], "buzz-notify:evt-1:claude-code:1a2b3c4d")
+
+    def test_exact_session_id_not_promptable_sends_nothing(self):
+        ws = {
+            "presence": [{"agentId": "claude-code:1a2b3c4d", "status": "active", "liveness": "live"}],
+            "communications": [{"agentId": "claude-code:1a2b3c4d", "promptable": False}],
+        }
+        self.assertEqual(run(recipient="claude-code:1a2b3c4d", workspace=ws), ("not_reachable", []))
+        self.assertEqual(run(recipient="claude-code:zzzz")[0], "bad_request")
+
     def test_bad_input_and_failure(self):
         self.assertEqual(run(event="bad event!")[0], "bad_request")
         self.assertEqual(run(recipient="nobody")[0], "bad_request")
