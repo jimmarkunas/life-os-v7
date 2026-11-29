@@ -1,5 +1,4 @@
-"""Cell text that carries a link: a str that also knows its URL, so a (text, colour) segment keeps its two parts and
-a link still counts as a difference when a cell is compared with what Notion holds."""
+"""Cell text that carries its link, so a link counts as a difference when cells are compared."""
 
 
 class Linked(str):
