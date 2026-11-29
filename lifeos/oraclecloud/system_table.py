@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from lifeos.oraclecloud import backup_watch
+from lifeos.oraclecloud.linked import Linked
 from lifeos.platform import credit_window, honcho_status
 
 TZ = ZoneInfo("America/Chicago")
@@ -36,7 +37,7 @@ LABELS = (
     "Sign-in · Cloud Fit",
 )
 SERVICES = (("gateway", "Gateway"), ("telegram", "Telegram"), ("whatsapp", "WhatsApp"), ("alerts", "Alerts"))
-STALE_WORDS = re.compile(r"STALE since (.+?)(?: ·|$)")
+STALE_WORDS = re.compile(r"STALE since (.+?)(?: ·| →|$)")
 
 
 def when(moment, now):
@@ -353,9 +354,10 @@ def previous_of(table):
     return out
 
 
-def finish(rows, previous, previous_stamp, now):
+def finish(rows, previous, previous_stamp, now, links=None):
     """Rows -> the 17 table rows (header first), applying the stale rule. `previous_stamp`: when the page last said
-    it was written, or None."""
+    it was written, or None. `links`: {row label: URL}; that row's Status text gains " → renew" and becomes the
+    link, and no other cell changes."""
     out = [[[(h, "bold")] for h in HEADER]]
     for row in rows:
         old = previous.get(row.label)
@@ -370,6 +372,9 @@ def finish(rows, previous, previous_stamp, now):
             if row.as_of is not None and now - row.as_of > STALE_AFTER:
                 reasons.append(f"STALE since {when(row.as_of, now)}")
             status = [(" · ".join(reasons), "red")] if reasons else [("OK", "green")]
+        url = (links or {}).get(row.label)
+        if url:
+            status = [(Linked("".join(t for t, _ in status) + " → renew", url), status[0][1])]
         out.append([[(row.label, None)], usage, [(reading, None)], [(resets, None)], status])
     return out
 
