@@ -80,8 +80,8 @@ Each later change rebases on the one before it. Jim's yes on a row in the table 
 
 | # | Principal | Tenant and account | Tools | Credential ref | Expiry |
 |---|---|---|---|---|---|
-| 1 | claude-chat | personal | the six | `google-read-personal-gmail`, `-drive`, `-calendar` | 2027-11-28 |
-| 2 | claude-chat-bytalos | bytalos | the six | `google-read-bytalos-gmail`, `-drive`, `-calendar` | 2027-11-28 |
+| 1 | claude-chat | personal | the six | `google-read-personal-gmail`, `-drive`; Calendar reads use `google-rw-personal` | 2027-11-28 |
+| 2 | claude-chat-bytalos | bytalos | the six | `google-read-bytalos-gmail`, `-drive`; Calendar reads use `google-rw-bytalos` | 2027-11-28 |
 | 3 | mac-claude-code | personal | the six | as row 1 | 2027-11-28 |
 | 4 | mac-claude-code-bytalos | bytalos | the six | as row 2 | 2027-11-28 |
 | 5 | oracle-claude-code | personal | the six | as row 1 | 2027-11-28 |
@@ -94,7 +94,17 @@ ChatGPT, Muse and Duet keep their native connectors and get no row.
 
 **Optional (unchanged, one yes per principal):** narrowing the eight 2099 memory holders to 2027-11-28 (M2); runs last in the merge order.
 
-Two one-time Google consent clicks are also needed (Personal and Bytalos `calendar.readonly`); they are not grant rows.
+Two one-time Google consent clicks are also needed (Personal and Bytalos, the combined `google_rw` consent below, which also serves the Calendar reads); they are not grant rows.
+
+## Google writes (LIFE-1139, code only; Jim's decision Nov 29 2026)
+
+Claude, OpenClaw and the Hermes librarian get read and write on Gmail, Drive and Calendar for both accounts. Write means: Gmail create and label DRAFTS only (never send); Drive create and edit files (no delete, no sharing or permission change); Calendar create and update events (no delete, no attendees, no email). Six operations in `lifeos/platform/google_write.py`: `gmail_draft_create`, `gmail_label_modify`, `drive_file_create`, `drive_file_update`, `calendar_event_create`, `calendar_event_update`. Each is its own gate tool, purpose `governed-google-write`, action `write`, read back, small receipt. No send, delete, trash, share, permission or invite route exists in the code (`ROUTES` allowlist; tests assert each refuses before a request). One combined consent per account gives one refresh token with exactly `gmail.modify`, `drive` and `calendar.events`; credentials `google_rw_personal_refresh` and `google_rw_bytalos_refresh`.
+
+**Policy: no change.** The write operations route to the gate as service `buzz`, action `write`, exactly as the reads route as service `buzz`, action `read` (`route` in `google_read.py` and `google_write.py`). `access_policy.CAP["buzz"]` is `write`, so no cap change is needed. `claude-chat`, `mac-claude-code`, `oracle-claude-code` and `openclaw` already hold `buzz: write` in the `policy` block (VERIFIED), so no policy row is added; the grant is the only control. `hermes-librarian` holds `buzz: read`, so a Librarian write needs the policy row `5a10b1e5...9fc031 buzz: write` in addition to its grants.
+
+**Rows MC01 adds after merge (grant PR, protected-file label quoting Jim).** Every grant row: tenant = account, purpose `governed-google-write`, actions `["write"]`, `credential_ref` `google-rw-personal` (tenant personal) or `google-rw-bytalos` (tenant bytalos), expires `2027-11-28`, revoked false, one row per tool: `gmail_draft_create`, `gmail_label_modify`, `drive_file_create`, `drive_file_update`, `calendar_event_create`, `calendar_event_update`. Principals: `claude-chat` and `claude-chat-bytalos`, `mac-claude-code` and `mac-claude-code-bytalos`, `oracle-claude-code` and `oracle-claude-code-bytalos`, `openclaw` and `openclaw-bytalos` (and the Librarian pair if Jim names it). Each needs one catalog row per tool (provider `google`, action `write`, source `lifeos/platform/google_write.py`, status `working` after proof), and the `-bytalos` principals of `mac-claude-code`, `oracle-claude-code` and `openclaw` do not exist in `capability_catalog.json` yet (only `claude-chat-bytalos` and the Librarian pair do), so MC01 adds those three principals (workspace `bytalos`) too. Calendar reads use the same `google-rw-*` credential.
+
+**Known limit (UNVERIFIED, needs the first live call).** `calendar_list` calls `calendarList.list`, which Google documents as needing a calendar-list scope that `calendar.events` does not include, so `calendar_list` may be refused by Google with only the three scopes; `calendar_events` and every write use `calendar.events` and are expected to work.
 
 ## Librarian destinations (D3)
 
