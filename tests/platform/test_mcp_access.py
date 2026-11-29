@@ -320,7 +320,14 @@ MEMORY_CLIENTS = (
 MEMORY_CREDENTIALS = ("openclaw", "hermes-librarian", "mac-claude-code", "oracle-claude-code")
 
 
-ORCHESTRATOR_TOOLS = ("agent_status", "agent_dispatch", "agent_messages")
+ORCHESTRATOR_TOOLS = (
+    "agent_status",
+    "agent_dispatch",
+    "agent_messages",
+    "agent_sessions",
+    "agent_session_status",
+    "agent_cancel",
+)
 TODOIST_TOOLS = (
     "todoist_comment_add",
     "todoist_comments",
@@ -376,9 +383,12 @@ class SeededGrants(unittest.TestCase):
         self.assertEqual(
             sorted({g.tool for g in access.grants}),
             [
+                "agent_cancel",
                 "agent_dispatch",
                 "agent_lookup",
                 "agent_messages",
+                "agent_session_status",
+                "agent_sessions",
                 "agent_status",
                 "buzz_capabilities",
                 "buzz_publish",
@@ -441,8 +451,9 @@ class SeededGrants(unittest.TestCase):
                 )
             }  # the Agent Inbox, Personal only
             | {
-                (p, "agent_dispatch", "orchestrator-dispatch", "concord-gateway-socket")
+                (p, tool, "orchestrator-dispatch", "concord-gateway-socket")
                 for p in ("claude-chat", "chatgpt-chat")
+                for tool in ("agent_dispatch", "agent_cancel")
             }
             | {
                 (p, op, "todoist-write", "todoist-access-token")
@@ -453,7 +464,7 @@ class SeededGrants(unittest.TestCase):
         )
         self.assertEqual({g.tenant for g in writes if g.tool == "send_to_jim"}, {"personal"})
         self.assertEqual(
-            len(writes), 22 + 8 * 3 + 8 * 6
+            len(writes), 24 + 8 * 3 + 8 * 6
         )  # three memory writes for each of eight clients; six Todoist writes for each of eight
         self.assertEqual(
             sorted(c["principal"] for c in CATALOG["capabilities"] if c["tool"] == "send_to_jim"),

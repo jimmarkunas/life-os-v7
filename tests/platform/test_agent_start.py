@@ -1,4 +1,5 @@
-"""(synthetic): the orchestrator starts an offline agent through one restricted ssh call (fake transport), and every refusal or failure keeps the inbox fallback."""
+"""(synthetic): the orchestrator sees, starts and cancels agents on the Mac through one restricted ssh call each (fake transport); every refusal or
+failure keeps the inbox fallback, and nothing is ever started where Jim cannot see it."""
 
 import subprocess
 import unittest
@@ -14,37 +15,45 @@ ENV = {
     "AGENT_START_KNOWN_HOSTS": "/etc/example/known_hosts",
     "CREDENTIALS_DIRECTORY": "/run/credentials/x",
 }
+ROW = "mc02 LIFE-1126 orca idem-1 term_abc 2026-11-29 05:00:00"
+CLIENTS = ("claude", "chatgpt")
 
 
 class Ssh:
-    def __init__(self, code=0, error=None):
-        self.calls, self.code, self.error = [], code, error
+    """A fake transport: answers by the first word of the forced command (start, list, status, cancel)."""
+
+    def __init__(self, answers=None, error=None):
+        self.calls, self.answers, self.error = [], answers or {}, error
 
     def __call__(self, argv, **kwargs):
         self.calls.append((argv, kwargs))
         if self.error:
             raise self.error
-        return subprocess.CompletedProcess(argv, self.code, b"", b"")
+        code, out = self.answers.get(argv[-1].split()[0], (0, "started mc02 orca"))
+        return subprocess.CompletedProcess(argv, code, out.encode(), b"")
 
 
-def wired(ssh, on=True, **extra):
-    st = state(Gate(data=OFFLINE), **extra)
-    st["env"] = {"ORCHESTRATOR_CAN_START": "on" if on else "off"}
-    st["starter"] = A.make(ENV, run=ssh)
+def wired(ssh, **extra):
+    notes = []
+    st = state(Gate(data=OFFLINE), notes=notes, **extra)
+    st["mac"] = A.make(ENV, run=ssh)
+    st["notes_posted"] = notes
     return st
 
 
-class Starter(unittest.TestCase):
+def dispatch(st, **over):
+    return O.run("agent_dispatch", {**ARGS, "agent": "mc02", **over}, st)
+
+
+class Start(unittest.TestCase):
     def test_the_call_is_one_fixed_ssh_with_a_pinned_host_key_and_the_text_on_stdin(self):
         ssh = Ssh()
-        out = O.run("agent_dispatch", {**ARGS, "agent": "mc02", "text": "Please do the test."}, wired(ssh))
-        self.assertEqual((out["started"], out["can_start"]), (True, True))
+        out = dispatch(wired(ssh), text="Please do the test.", surface="orca")
+        self.assertEqual((out["started"], out["surface"]), (True, "orca"))
         self.assertNotIn("start_item", out)
         argv, kwargs = ssh.calls[0]
         self.assertEqual(argv[0], "/usr/bin/ssh")
-        self.assertEqual(
-            argv[-2:], ["@".join((ENV["AGENT_START_USER"], ENV["AGENT_START_HOST"])), "mc02 LIFE-987 idem-1"]
-        )
+        self.assertEqual(argv[-2:], ["@".join(("someone", "100.64.0.9")), "start mc02 LIFE-987 idem-1 orca"])
         for needed in (
             "BatchMode=yes",
             "StrictHostKeyChecking=yes",
@@ -56,44 +65,77 @@ class Starter(unittest.TestCase):
         self.assertEqual(kwargs["input"], b"Please do the test.")
         self.assertNotIn("shell", kwargs)
 
+    def test_no_surface_named_sends_none_so_the_mac_applies_the_default(self):
+        ssh = Ssh()
+        dispatch(wired(ssh))
+        self.assertEqual(ssh.calls[0][0][-1], "start mc02 LIFE-987 idem-1")
+
+    def test_an_attended_start_says_waiting_for_jim_with_the_app_and_posts_one_ticket_line(self):
+        ssh = Ssh(
+            {"start": (0, "waiting_for_jim mc02 claude-app Claude app: confirm the folder dialog, then press Enter")}
+        )
+        st = wired(ssh)
+        out = dispatch(st)
+        self.assertEqual(out["waiting_for_jim"], "Claude app: confirm the folder dialog, then press Enter")
+        self.assertEqual((out["surface"], out["ticket_line"]), ("claude-app", "posted"))
+        self.assertNotIn("started", out)
+        self.assertEqual(len(st["inbox"]["client"].rows), 0)
+        self.assertEqual(len(st["notes_posted"]), 1)
+        self.assertEqual(st["notes_posted"][0][0], "LIFE-987")
+        self.assertIn("waiting_for_jim", st["notes_posted"][0][1])
+
     def test_a_live_session_is_refused_and_no_inbox_item_is_made(self):
-        st = wired(Ssh(code=3))
-        out = O.run("agent_dispatch", {**ARGS, "agent": "mc02"}, st)
+        st = wired(Ssh({"start": (3, "refused session_live")}))
+        out = dispatch(st)
         self.assertEqual(out["start_refused"], "session_live")
         self.assertNotIn("started", out)
         self.assertNotIn("start_item", out)
         self.assertEqual(len(st["inbox"]["client"].rows), 0)
 
-    def test_no_sign_in_an_ended_session_or_the_mac_kill_switch_each_give_the_inbox_item(self):
-        for code in (4, 5, 6):
-            out = O.run("agent_dispatch", {**ARGS, "agent": "mc02"}, wired(Ssh(code=code)))
-            self.assertEqual((out.get("started"), out["start_item"]), (None, "created"), code)
-
-    def test_the_switch_off_never_calls_ssh_and_gives_the_inbox_item(self):
-        ssh = Ssh()
-        st = wired(ssh, on=False)
-        out = O.run("agent_dispatch", {**ARGS, "agent": "mc02"}, st)
-        self.assertEqual((out["can_start"], out["start_item"], ssh.calls), (False, "created", []))
+    def test_every_other_refusal_gives_the_inbox_item_with_the_reason_and_starts_nothing(self):
+        for code, word in (
+            (4, "start_disabled"),
+            (5, "no_token"),
+            (6, "session_exited"),
+            (7, "surface_unsupported"),
+            (7, "orca_not_running"),
+            (7, "app_not_running"),
+            (7, "no_gui_session"),
+        ):
+            st = wired(Ssh({"start": (code, f"refused {word}")}))
+            out = dispatch(st)
+            self.assertEqual(
+                (out.get("started"), out["start_failed"], out["start_item"]), (None, word, "created"), word
+            )
+            self.assertEqual(st["notes_posted"], [])
 
     def test_a_failed_ssh_falls_back_to_the_inbox_item(self):
-        for ssh in (Ssh(code=255), Ssh(error=subprocess.TimeoutExpired("ssh", 12)), Ssh(error=OSError())):
-            out = O.run("agent_dispatch", {**ARGS, "agent": "mc02"}, wired(ssh))
+        for ssh in (
+            Ssh({"start": (255, "")}),
+            Ssh(error=subprocess.TimeoutExpired("ssh", 12)),
+            Ssh(error=OSError()),
+        ):
+            out = dispatch(wired(ssh))
             self.assertEqual(out["start_item"], "created")
             self.assertNotIn("started", out)
 
-    def test_an_unreleased_ticket_never_reaches_ssh(self):
+    def test_without_a_placed_mac_it_is_the_inbox_item_only(self):
+        st = wired(Ssh())
+        st["mac"] = None
+        self.assertEqual(dispatch(st)["start_item"], "created")
+
+    def test_an_unreleased_ticket_an_unknown_agent_or_surface_never_reaches_ssh(self):
         ssh = Ssh()
         with self.assertRaises(O.OrchestratorError) as raised:
-            O.run("agent_dispatch", {**ARGS, "agent": "mc02"}, wired(ssh, ticket="To Do"))
+            dispatch(wired(ssh, ticket="To Do"))
         self.assertEqual(raised.exception.reason, "ticket_not_released")
+        for over in ({"agent": "root"}, {"surface": "terminal"}, {"surface": "Orca; ls"}):
+            with self.assertRaises(O.OrchestratorError):
+                dispatch(wired(ssh), **over)
         self.assertEqual(ssh.calls, [])
-
-    def test_an_unknown_agent_never_reaches_ssh(self):
-        ssh = Ssh()
-        with self.assertRaises(O.OrchestratorError):
-            O.run("agent_dispatch", {**ARGS, "agent": "root"}, wired(ssh))
-        self.assertEqual(ssh.calls, [])
-        self.assertEqual(A.make(ENV, run=ssh)("root", "LIFE-1", "k", "t")["reason"], "invalid_argument")
+        mac = A.make(ENV, run=ssh)
+        self.assertEqual(mac.start("root", "LIFE-1", "k", "t")["reason"], "invalid_argument")
+        self.assertEqual(mac.start("oc", "LIFE-1", "k", "t", "terminal")["reason"], "invalid_argument")
 
     def test_it_is_not_placed_unless_every_name_is_set(self):
         for name in ENV:
@@ -106,6 +148,81 @@ class Starter(unittest.TestCase):
         st["gateway"] = Gate()
         out = O.run("agent_dispatch", ARGS, st)
         self.assertEqual((out["delivered"], ssh.calls), (True, []))
+
+
+class SeeAndCancel(unittest.TestCase):
+    def run_op(self, op, ssh, client="claude", **args):
+        return O.run(op, {"_client": client, **args}, wired(ssh))
+
+    def test_sessions_lists_what_the_mac_reports_for_both_chat_clients(self):
+        ssh = Ssh({"list": (0, ROW + "\nmc01 LIFE-1127 vscode k2 4242 2026-11-29 05:01:00")})
+        for client in CLIENTS:
+            out = self.run_op("agent_sessions", ssh, client)
+            self.assertEqual([r["agent"] for r in out["sessions"]], ["mc02", "mc01"], client)
+            self.assertEqual(out["sessions"][0]["surface"], "orca")
+            self.assertFalse(out["partial"])
+        self.assertEqual(ssh.calls[0][0][-1], "list")
+
+    def test_nothing_running_and_a_partly_unreadable_list_are_said_plainly(self):
+        self.assertEqual(self.run_op("agent_sessions", Ssh({"list": (0, "none_live")}))["sessions"], [])
+        out = self.run_op("agent_sessions", Ssh({"list": (10, ROW)}))
+        self.assertTrue(out["partial"])
+        with self.assertRaises(O.OrchestratorError) as raised:
+            self.run_op("agent_sessions", Ssh({"list": (255, "")}))
+        self.assertEqual(raised.exception.reason, "ssh_failed")
+
+    def test_status_gives_the_line_and_the_last_lines_or_none_live(self):
+        ssh = Ssh({"status": (0, ROW + "\nline one\nline two")})
+        for client in CLIENTS:
+            out = self.run_op("agent_session_status", ssh, client, agent="mc02")
+            self.assertEqual(
+                (out["state"], out["ticket"], out["recent"]), ("live", "LIFE-1126", ["line one", "line two"])
+            )
+        none = self.run_op("agent_session_status", Ssh({"status": (0, "none_live mc02")}), agent="mc02")
+        self.assertEqual(none["state"], "none_live")
+
+    def test_cancel_answers_gone_only_when_the_mac_says_so_and_posts_one_line_on_the_sessions_ticket(self):
+        for client in CLIENTS:
+            ssh = Ssh({"list": (0, ROW), "cancel": (0, "cancelled mc02 orca term_abc gone")})
+            st = wired(ssh)
+            out = O.run("agent_cancel", {"_client": client, "agent": "mc02"}, st)
+            self.assertEqual(
+                (out["state"], out["gone"], out["surface"], out["id"]), ("cancelled", True, "orca", "term_abc")
+            )
+            self.assertEqual(out["ticket_line"], "posted")
+            self.assertEqual(st["notes_posted"][0][0], "LIFE-1126")
+            self.assertIn("term_abc", st["notes_posted"][0][1])
+            self.assertEqual(ssh.calls[-1][0][-1], "cancel mc02")
+
+    def test_a_session_that_will_not_stop_is_cancel_failed_never_gone(self):
+        ssh = Ssh({"list": (0, ROW), "cancel": (9, "cancel_failed mc02 orca term_abc still_alive")})
+        out = self.run_op("agent_cancel", ssh, agent="mc02")
+        self.assertEqual((out["state"], out["gone"]), ("cancel_failed", False))
+
+    def test_cancel_with_nothing_running_is_none_live(self):
+        out = self.run_op(
+            "agent_cancel", Ssh({"list": (0, "none_live"), "cancel": (0, "none_live mc02")}), agent="mc02"
+        )
+        self.assertEqual(out["state"], "none_live")
+
+    def test_an_unknown_agent_never_reaches_ssh_and_an_unplaced_mac_is_a_fixed_word(self):
+        ssh = Ssh()
+        for op in ("agent_session_status", "agent_cancel"):
+            with self.assertRaises(O.OrchestratorError) as raised:
+                self.run_op(op, ssh, agent="root")
+            self.assertEqual(raised.exception.reason, "invalid_argument")
+        self.assertEqual(ssh.calls, [])
+        st = wired(ssh)
+        st["mac"] = None
+        with self.assertRaises(O.OrchestratorError) as raised:
+            O.run("agent_sessions", {"_client": "claude"}, st)
+        self.assertEqual(raised.exception.reason, "mac_unavailable")
+
+    def test_only_the_two_chat_clients_may_call_the_new_operations(self):
+        for op in ("agent_sessions", "agent_session_status", "agent_cancel"):
+            with self.assertRaises(O.OrchestratorError) as raised:
+                O.run(op, {"_client": "someone-else", "agent": "oc"}, wired(Ssh()))
+            self.assertEqual(raised.exception.reason, "client_not_allowed")
 
 
 if __name__ == "__main__":
