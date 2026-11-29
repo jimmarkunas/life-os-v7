@@ -491,6 +491,20 @@
    "revoked": false
   },
   {
+   "id": "g-mac-claude-code-personal-buzz_publish",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "buzz_publish",
+   "purpose": "buzz-publish",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "mcp-credential-mac-claude-code",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
    "id": "g-oracle-claude-code-personal-buzz_capabilities",
    "principal": "oracle-claude-code",
    "tenant": "personal",
@@ -513,6 +527,20 @@
    "purpose": "buzz-read",
    "actions": [
     "read"
+   ],
+   "credential_ref": "mcp-credential-oracle-claude-code",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-personal-buzz_publish",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "buzz_publish",
+   "purpose": "buzz-publish",
+   "actions": [
+    "write"
    ],
    "credential_ref": "mcp-credential-oracle-claude-code",
    "expires": "2027-02-22",
@@ -3549,20 +3577,24 @@
    "sha256": "cc56b2beb0e0129858c47d8be9af3d7be7c18a1eab8333cd1b1d4ca34b1da740",
    "expires": "2027-02-22",
    "revoked": false,
-   "buzz_identity": "claude",
+   "buzz_identity": "claude-code",
    "communities": [
-    "life-os"
-   ]
+    "life-os",
+    "pilot"
+   ],
+   "write": true
   },
   {
    "id": "oracle-claude-code",
    "sha256": "49a2c6b5f6568d98555bbaa567794f1c263fb4728926126f3f7b6dd754219c37",
    "expires": "2027-02-22",
    "revoked": false,
-   "buzz_identity": "claude",
+   "buzz_identity": "claude-code",
    "communities": [
-    "life-os"
-   ]
+    "life-os",
+    "pilot"
+   ],
+   "write": true
   },
   {
    "id": "openclaw",

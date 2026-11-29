@@ -12,8 +12,8 @@ from lifeos.buzz import nip98
 from lifeos.buzz.auth import SCOPES, AuthError, Verifier
 from lifeos.buzz.relay import ALIAS, COMMUNITIES, COUNCIL_TYPES, CURSOR_TTL, ETYPES, HEX, MAX_TEXT, RELAY_MAX, URL, BuzzError, Relay
 
-# openclaw: private pilot only; muse: Meta-hosted, own key and grants; duet: the Claude Duet app
-PILOT_ONLY = ("openclaw",); IDENTITIES = ("claude", "chatgpt", "muse", "duet") + PILOT_ONLY
+# openclaw and claude-code: private pilot only; muse: Meta-hosted, own key and grants; duet: the Claude Duet app
+PILOT_ONLY = ("openclaw", "claude-code"); IDENTITIES = ("claude", "chatgpt", "muse", "duet") + PILOT_ONLY
 ALIASES = ("ChatGPT-Chat", "Claude-Chat", "Claude-Code", "Codex")
 PROTOCOL, VERSIONS, MAX_BODY, MAX_RESPONSE = "2025-06-18", ("2025-06-18", "2025-03-26", "2024-11-05"), 65536, 262144
 CONTRACT, VERSION = "1.0", "0.3.0"
@@ -380,8 +380,8 @@ def from_env(env):
         if env.get("BUZZ_URL_" + suffix):
             urls[c] = https(env, "BUZZ_URL_" + suffix, True)
             for i in IDENTITIES:
-                if env.get(f"BUZZ_KEY_{i.upper()}_{suffix}"):
-                    keys[i][c] = nip98.secret_from(env[f"BUZZ_KEY_{i.upper()}_{suffix}"])
+                if env.get(f"BUZZ_KEY_{i.upper().replace(chr(45), chr(95))}_{suffix}"):
+                    keys[i][c] = nip98.secret_from(env[f"BUZZ_KEY_{i.upper().replace(chr(45), chr(95))}_{suffix}"])
     recipients = {}
     for x in (y.strip() for y in env.get("BUZZ_RECIPIENTS", "").split(",") if y.strip()):
         alias, comm, pk = (x.split(":") + ["", "", ""])[:3] if x.count(":") == 2 else ("", "", "")

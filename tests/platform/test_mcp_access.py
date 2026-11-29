@@ -437,6 +437,10 @@ class SeededGrants(unittest.TestCase):
                 ("openclaw", "buzz_publish", "buzz-publish", "mcp-credential-openclaw")
             }  # OpenClaw's own pilot-only relay identity
             | {
+                (p, "buzz_publish", "buzz-publish", "mcp-credential-" + p)
+                for p in ("mac-claude-code", "oracle-claude-code")
+            }  # the Claude Code credentials' own pilot relay identity
+            | {
                 (p, "send_to_jim", "agent-inbox", "notion-readonly-token")
                 for p in (
                     "mac-claude-code",
@@ -464,8 +468,8 @@ class SeededGrants(unittest.TestCase):
         )
         self.assertEqual({g.tenant for g in writes if g.tool == "send_to_jim"}, {"personal"})
         self.assertEqual(
-            len(writes), 24 + 8 * 3 + 8 * 6
-        )  # three memory writes for each of eight clients; six Todoist writes for each of eight
+            len(writes), 24 + 8 * 3 + 8 * 6 + 2
+        )  # three memory writes for each of eight clients; six Todoist writes for each of eight; two Claude Code publish grants
         self.assertEqual(
             sorted(c["principal"] for c in CATALOG["capabilities"] if c["tool"] == "send_to_jim"),
             sorted(
@@ -746,7 +750,15 @@ class ProposedPublishGrants(unittest.TestCase):
                 c
                 for c in CATALOG["capabilities"]
                 if c["tool"] == "buzz_publish"
-                and c["principal"] not in ("muse-chat", "duet-chat", "duet-chat-bytalos", "openclaw")
+                and c["principal"]
+                not in (
+                    "muse-chat",
+                    "duet-chat",
+                    "duet-chat-bytalos",
+                    "openclaw",
+                    "mac-claude-code",
+                    "oracle-claude-code",
+                )
             ],
             rows,
         )  # Muse's own publish grant is pinned by its own test
@@ -755,7 +767,15 @@ class ProposedPublishGrants(unittest.TestCase):
                 g
                 for g in DOC["grants"]
                 if g["tool"] == "buzz_publish"
-                and g["principal"] not in ("muse-chat", "duet-chat", "duet-chat-bytalos", "openclaw")
+                and g["principal"]
+                not in (
+                    "muse-chat",
+                    "duet-chat",
+                    "duet-chat-bytalos",
+                    "openclaw",
+                    "mac-claude-code",
+                    "oracle-claude-code",
+                )
             ],
             grants,
         )  # exactly these, no other publish grant
