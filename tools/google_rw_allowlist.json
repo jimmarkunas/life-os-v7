@@ -1,0 +1,4 @@
+[
+  {"account": "personal", "tenant": "personal", "label": "Personal"},
+  {"account": "bytalos", "tenant": "bytalos", "label": "Bytalos"}
+]

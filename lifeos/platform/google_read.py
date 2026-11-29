@@ -25,7 +25,11 @@ SCOPE = {
 READ_SCOPES = {
     "gmail": {SCOPE["gmail"], "https://www.googleapis.com/auth/gmail.modify", "https://mail.google.com/"},
     "drive": {SCOPE["drive"], "https://www.googleapis.com/auth/drive"},
-    "calendar": {SCOPE["calendar"], "https://www.googleapis.com/auth/calendar"},
+    "calendar": {
+        SCOPE["calendar"],
+        "https://www.googleapis.com/auth/calendar",
+        "https://www.googleapis.com/auth/calendar.events",
+    },
 }
 MAX_TEXT, MAX_HITS = 4000, 10
 MAX_EVENTS, MAX_CALENDARS, MAX_WINDOW_DAYS = 25, 50, 62
@@ -44,7 +48,7 @@ OWNER_SHA256 = {
 WHO = {
     "gmail": f"{GMAIL}/profile",
     "drive": "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)",
-    "calendar": f"{CALENDAR}/calendars/primary?fields=id",  # the primary calendar's id is the account's address
+    "calendar": f"{GMAIL}/profile",  # Calendar reads use the combined google_rw token: same Google account, so the Gmail profile names its owner
 }
 
 
@@ -95,7 +99,7 @@ class Google:
                 self.opener,
             )
             who = who or {}
-            email = (who.get("user") or who).get("emailAddress") or (who.get("id") if service == "calendar" else None)
+            email = (who.get("user") or who).get("emailAddress")
             if (
                 not isinstance(email, str)
                 or hashlib.sha256(email.strip().lower().encode()).hexdigest() != OWNER_SHA256[account]
@@ -366,16 +370,21 @@ def _text(part):
 
 
 def creds_from_env(environ):
-    """-> `creds(account, service)` reading the eight credential names from `environ`, or None when none is set."""
+    """-> `creds(account, service)` reading the credential names from `environ`, or None when none is set. The combined
+    google_rw refresh token (gmail.modify, drive, calendar.events, one per account) serves the service
+    "write" and the Calendar reads."""
     client = (environ.get("GOOGLE_READ_CLIENT_ID") or "", environ.get("GOOGLE_READ_CLIENT_SECRET") or "")
     refresh = {
         ("personal", "gmail"): environ.get("GOOGLE_READ_PERSONAL_GMAIL_REFRESH"),
         ("bytalos", "gmail"): environ.get("GOOGLE_READ_BYTALOS_GMAIL_REFRESH"),
         ("personal", "drive"): environ.get("GOOGLE_READ_PERSONAL_DRIVE_REFRESH"),
         ("bytalos", "drive"): environ.get("GOOGLE_READ_BYTALOS_DRIVE_REFRESH"),
-        ("personal", "calendar"): environ.get("GOOGLE_READ_PERSONAL_CALENDAR_REFRESH"),
-        ("bytalos", "calendar"): environ.get("GOOGLE_READ_BYTALOS_CALENDAR_REFRESH"),
     }
+    for account, token in (
+        ("personal", environ.get("GOOGLE_RW_PERSONAL_REFRESH")),
+        ("bytalos", environ.get("GOOGLE_RW_BYTALOS_REFRESH")),
+    ):
+        refresh[(account, "write")] = refresh[(account, "calendar")] = token
     if not all(client) or not any(refresh.values()):
         return None
     return lambda account, service: (
