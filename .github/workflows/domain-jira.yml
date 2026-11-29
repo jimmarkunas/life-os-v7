@@ -219,6 +219,7 @@ jobs:
           JIRA_EMAIL: *a8
           LIFEOS_MCP_JIRA_CAPTURE: ${{ steps.bws_jira.outputs.LIFEOS_MCP_JIRA_CAPTURE }}
           LIFEOS_MCP_URL: ""
+          MEMORY_OK_GATE: "on"
           LIFEOS_ACQ_DB_NAME: *a10
           LIFEOS_ACQ_DB_PASSWORD: *a11
           LIFEOS_ACQ_DB_USER: *a12
