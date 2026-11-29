@@ -27,12 +27,13 @@ PYTHON="${LIFEOS_AGENT_START_PYTHON:-/usr/bin/python3}"
 ASUSER="${LIFEOS_AGENT_START_ASUSER:-/bin/launchctl asuser $(id -u)}"
 OPEN="${LIFEOS_AGENT_START_OPEN:-/usr/bin/open}"
 PGREP="${LIFEOS_AGENT_START_PGREP:-/usr/bin/pgrep}"
+PS="${LIFEOS_AGENT_START_PS:-/bin/ps}"
 SETTLE="${LIFEOS_AGENT_START_SETTLE:-3}"
 PATH="$HOME_DIR/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"; export PATH
 perm() { stat -c '%a %u' "$1" 2>/dev/null || stat -f '%Lp %u' "$1"; }
 say() { printf '%s\n' "$*"; }
 log() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S %Z')" "$*" >> "$STATE/start.log" 2>/dev/null; }
-sessions() { "$PYTHON" -I "$BIN/agent_sessions.py" --home "$HOME_DIR" --orca "$ORCA" --claude "$CLAUDE" --via "$ASUSER" "$@"; }
+sessions() { "$PYTHON" -I "$BIN/agent_sessions.py" --home "$HOME_DIR" --orca "$ORCA" --claude "$CLAUDE" --via "$ASUSER" --ps "$PS" "$@"; }
 mkdir -p "$STATE" || { say "refused no_state"; exit 2; }
 # gui <command...>: run it directly, and only if that fails (no usable output) through the user's desktop session; the first error line goes to the log
 gui() {
@@ -106,7 +107,7 @@ case "$surface" in
     if [ "$agent" = codex ]; then
       cmd="cd '$REPO' && CODEX_HOME='$STATE/codex-home' exec '$CODEX' --sandbox workspace-write \"\$(cat '$promptfile')\""
     else
-      cmd="cd '$REPO' && CLAUDE_CODE_OAUTH_TOKEN=\"\$(cat '$TOKEN_FILE')\" exec '$CLAUDE' --name '$name' --mcp-config '$JIRA_CONFIG' --permission-mode dontAsk --allowedTools Read Edit Write Glob Grep 'Bash(git:*)' 'Bash(gh:*)' 'Bash(sh tools/*)' 'Bash(python3:*)' 'Bash(date:*)' 'Bash(ls:*)' 'Bash(cat:*)' 'mcp__concord-oracle__*' 'mcp__concord__*' 'mcp__atlassian__*' --disallowedTools 'Bash(sudo:*)' 'Bash(ssh:*)' 'Bash(scp:*)' 'Bash(rm -rf:*)' 'Bash(curl:*)' 'Bash(chmod:*)' 'Bash(chown:*)' -- \"\$(cat '$promptfile')\""
+      cmd="cd '$REPO' && CLAUDE_CODE_OAUTH_TOKEN=\"\$(cat '$TOKEN_FILE')\" exec '$CLAUDE' --name '$name $marker' --mcp-config '$JIRA_CONFIG' --permission-mode dontAsk --allowedTools Read Edit Write Glob Grep 'Bash(git:*)' 'Bash(gh:*)' 'Bash(sh tools/*)' 'Bash(python3:*)' 'Bash(date:*)' 'Bash(ls:*)' 'Bash(cat:*)' 'mcp__concord-oracle__*' 'mcp__concord__*' 'mcp__atlassian__*' --disallowedTools 'Bash(sudo:*)' 'Bash(ssh:*)' 'Bash(scp:*)' 'Bash(rm -rf:*)' 'Bash(curl:*)' 'Bash(chmod:*)' 'Bash(chown:*)' -- \"\$(cat '$promptfile')\""
     fi
     gui "$ORCA" terminal create --worktree "path:$REPO" --title "$marker lifeos-surface=orca" --command "$cmd" --focus --json > "$STATE/orca-last.json" 2>&1 \
       && grep -q '"ok": true' "$STATE/orca-last.json" || { log "refused no_gui_session $agent $ticket"; say "refused no_gui_session"; exit 7; }
