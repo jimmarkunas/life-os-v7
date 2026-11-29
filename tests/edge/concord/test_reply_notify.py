@@ -8,6 +8,10 @@ from lifeos.edge.concord import reply_notify as R
 from tests.edge.concord.test_gateway import WORKSPACE, FakeConcord
 
 
+COMMS = {"communications": [{"agentId": "mac-mc02", "promptable": True}, {"agentId": "oc-oracle", "promptable": False}]}
+WORKSPACE = {**WORKSPACE, **COMMS}
+
+
 def run(event="evt-1", recipient="mc02", switch="/nonexistent/DISABLED", workspace=WORKSPACE, update=None):
     sent = []
 
@@ -28,6 +32,10 @@ class ReplyNotify(unittest.TestCase):
         self.assertEqual(sent[0]["to_agent_id"], "mac-mc02")
         self.assertEqual(sent[0]["idempotency_key"], "buzz-notify:evt-1:mc02")
         self.assertIn("Read Buzz event evt-1", sent[0]["content"])
+
+    def test_online_but_not_promptable_is_not_reachable(self):
+        word, sent = run(recipient="oc")
+        self.assertEqual((word, sent), ("not_reachable", []))
 
     def test_read_receipt(self):
         word, _ = run(update=lambda a: {"messageId": "m1", "status": "read"})
