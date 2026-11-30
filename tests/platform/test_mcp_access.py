@@ -751,8 +751,9 @@ class SeededGrants(unittest.TestCase):
         shape = lambda principal: sorted(
             (g.tenant, g.tool, g.purpose, tuple(g.actions), g.credential_ref, g.expires.date().isoformat(), g.revoked)
             for g in access.grants
-            if g.principal.startswith(principal) and g.tool not in ORCHESTRATOR_TOOLS + TODOIST_TOOLS + GOOGLE_TOOLS
-        )
+            if g.principal.startswith(principal)
+            and g.tool not in ORCHESTRATOR_TOOLS + TODOIST_TOOLS + GOOGLE_TOOLS + ("source_read",)
+        )  # source_read: Jim granted it to claude-chat and chatgpt-chat only (Nov 30 2026), not Duet
         self.assertEqual(shape("duet-chat"), shape("claude-chat"))  # the same rows, the same scope, no widening
         self.assertEqual(
             [g.id for g in access.grants if g.principal.startswith("duet-chat") and g.tool in GOOGLE_TOOLS], []
@@ -823,6 +824,8 @@ class SeededGrants(unittest.TestCase):
     LIVE_877["oracle-claude-code"] |= {"agent_lookup"}
     LIVE_877["claude-chat"] |= {"buzz_publish"}
     LIVE_877["chatgpt-chat"] |= {"buzz_publish"}
+    LIVE_877["claude-chat"].discard("source_read")  # granted Nov 30 2026, synthetic until a live call proves it
+    LIVE_877["chatgpt-chat"].discard("source_read")
 
     def test_only_the_catalog_rows_a_live_call_exercised_are_working_and_every_other_seeded_row_stays_synthetic(self):
         """every other governed row stays synthetic."""
