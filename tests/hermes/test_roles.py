@@ -151,7 +151,10 @@ class Deploy(unittest.TestCase):
                 open(os.path.join(self.home, rel)) as got,
                 open(os.path.join(HERMES, "roles", name, "SOUL.md")) as want,
             ):
-                self.assertEqual(got.read(), want.read(), name)
+                with open(
+                    os.path.join(HERMES, "roles", "STYLE.md")
+                ) as style:  # the one shared chat style, added to every role
+                    self.assertEqual(got.read(), want.read() + "\n\n" + style.read(), name)
             self.assertEqual(os.stat(os.path.join(self.home, rel)).st_mode & 0o777, 0o600, name)
             with open(os.path.join(self.backup, name + ".SOUL.md")) as old:
                 self.assertEqual(old.read(), self.old, name)
@@ -207,3 +210,18 @@ class Canon(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SharedStyle(unittest.TestCase):
+    """Jim, Nov 30 2026: one chat style for every Hermes role, kept in one file, never copied into a role."""
+
+    def test_the_style_lives_once_and_every_role_fits_the_limit_with_it(self):
+        with open(os.path.join(HERMES, "roles", "STYLE.md")) as f:
+            style = f.read()
+        for name in ("main", "claude-hermes", "librarian", "writer"):
+            with open(os.path.join(HERMES, "roles", name, "SOUL.md")) as f:
+                soul = f.read()
+            self.assertNotIn("Chat style (LIFE-1144", soul, name)
+            self.assertLessEqual(len((soul + "\n\n" + style).encode()), 8192, name)
+        for element in ("[!NOTE]", "<details>", "mermaid", "12-hour Central", "[!IMPORTANT]"):
+            self.assertIn(element, style)
