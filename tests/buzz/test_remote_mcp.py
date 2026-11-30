@@ -1187,6 +1187,8 @@ class Credentials(Server):
             "modified": now - timedelta(days=1),
             "text": "policy text",
         }
+        USERS["user-duet"] = ("duet", ("life-os", "bytalos"))
+        self.addCleanup(USERS.pop, "user-duet", None)
         self.start(access=self.access(no_identity=True))
         with mock.patch.dict(
             buzz_mcp.LOOKUP, {"fetchers": {"github": github}, "rows": lambda: F.rows(), "now": lambda: now}
@@ -1238,8 +1240,11 @@ class Credentials(Server):
             )
             self.assertEqual(out["error"], "unknown_source")
             before = len(self.receipts)
+            self.relays["duet"] = Relay(
+                URLS, {"life-os": bytes([26]) * 32, "bytalos": bytes([27]) * 32}, (("life-os", CHAN),), self.fake
+            )
             status, out = self.tool(
-                token(sub="user-claude"),
+                token(sub="user-duet"),
                 "buzz_read",
                 operation="source_read",
                 community="life-os",
@@ -1248,7 +1253,7 @@ class Credentials(Server):
             self.assertEqual(
                 (out["error"], out["reason"], self.receipts[-1]["outcome"]),
                 ("access_denied", "catalog_unknown_capability", "deny"),
-            )  # chat clients hold no lookup grant
+            )  # Duet and Muse still hold no lookup grant (claude-chat and chatgpt-chat got source_read from Jim, Nov 30 2026)
             self.assertEqual(len(self.receipts), before + 1)
 
     def test_an_unwired_lookup_says_so_with_a_fixed_reason(self):
