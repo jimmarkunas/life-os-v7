@@ -232,7 +232,6 @@ class Settings(unittest.TestCase):
         "git branch --delete:*",
         "git branch * -D*",
         "git branch * --delete*",
-        "gh pr create:*",
         "gh pr update-branch:*",
     ]
 
