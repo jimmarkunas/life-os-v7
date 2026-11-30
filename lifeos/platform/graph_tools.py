@@ -18,6 +18,8 @@ SWITCH = Path(__file__).with_name("graph_switch.json")
 NS = graph_index.NS_PROD  # the one served namespace; the rebuild twin is never served
 TENANT = {"Personal": "personal"}
 TICKET, REQUIREMENT = re.compile(r"^LIFE-[0-9]{1,6}$"), re.compile(r"^REQ-[0-9]{1,6}$")
+ENTITY = re.compile(r"^(Agent|Tool|Host|Decision|Project|Repository|Workspace):[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+RELATED_MAX = 200
 _WORKSPACE = {"workspace": ("str", False)}
 OPS = {
     "graph_dependency_chain": (
@@ -35,6 +37,10 @@ OPS = {
     "graph_requirements_for_ticket": (
         "The requirements one ticket implements, and the requirements put at risk if it slips (those implemented by tickets it blocks); read only, with provenance.",
         {"ticket": ("str", True), **_WORKSPACE},
+    ),
+    "graph_related": (
+        "Everything the derived graph index relates to one agent, tool, host, decision, project, repository, ticket or requirement (who uses, owns, depends on, affects or documents it), each link with its evidence day, confirmed or inferred, and source reference; read only, with provenance.",
+        {"entity": ("str", True), **_WORKSPACE},
     ),
     "graph_delivered_by": (
         "The pull requests that deliver one ticket, with their state, from the derived graph index; read only, with provenance.",
@@ -63,6 +69,17 @@ def route(op, args, tenant):
 
 
 def _start(op, args):
+    if op == "graph_related":
+        entity = args.get("entity")
+        if not isinstance(entity, str):
+            raise GraphError("invalid_argument")
+        if TICKET.match(entity):
+            return "Ticket:" + entity
+        if REQUIREMENT.match(entity):
+            return "Requirement:" + entity
+        if not ENTITY.match(entity):
+            raise GraphError("invalid_argument")
+        return entity
     key = args.get("requirement" if op == "graph_tickets_for_requirement" else "ticket")
     pattern = REQUIREMENT if op == "graph_tickets_for_requirement" else TICKET
     if not isinstance(key, str) or not pattern.match(key):
@@ -101,6 +118,19 @@ def answer(op, start, nodes, edges):
     """The data of one question over the served (active) records."""
     if start not in nodes:
         raise GraphError("not_found")
+    if op == "graph_related":
+        links = []
+        for (kind, src, dst), edge in sorted(edges.items()):
+            if start in (src, dst) and kind in graph_index.PROVENANCE_TYPES:
+                links.append(
+                    {
+                        "type": kind,
+                        "direction": "out" if src == start else "in",
+                        "node": dst if src == start else src,
+                        **{name: edge.get(name) for name in ("basis", "evidence_at", "ref")},
+                    }
+                )
+        return {"related": links[:RELATED_MAX], "truncated": len(links) > RELATED_MAX}
     if op == "graph_blockers_of":
         return {"blockers": [{"key": _key(n)} for n, depth in _walk(edges, start, False) if depth == 1]}
     if op == "graph_dependency_chain":
