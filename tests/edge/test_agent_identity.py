@@ -27,7 +27,9 @@ class Identity(Base):
         done = self.helper("register", "app", "cc", "claude-app", f"1,{proc.pid}")
         self.assertEqual((done.returncode, done.stdout.decode().strip()), (0, f"registered app-cc1 {proc.pid}"))
         self.assertEqual(self.helper("whoami", str(proc.pid)).stdout.decode().strip(), "app-cc1")
-        self.assertEqual(self.out(self.run_script("list")), f"app-cc1 - claude-app registered {proc.pid} -")
+        self.assertEqual(
+            self.out(self.run_script("list")), f"app-cc1 - claude-app registered {proc.pid} - state=unreadable"
+        )
         self.assertIn("started himself", self.out(self.run_script("status app-cc1")))
         done = self.run_script("cancel app-cc1")
         self.assertEqual(

@@ -289,10 +289,11 @@ class SeeAndCancel(unittest.TestCase):
         for client in CLIENTS:
             out = self.run_op("agent_session_status", ssh, client, agent="app-cc2")
             self.assertEqual(
-                (out["state"], out["ticket"], out["recent"]), ("live", "LIFE-1126", ["line one", "line two"])
+                (out["state"], out["live"], out["ticket"], out["recent"]),
+                ("unknown", True, "LIFE-1126", ["line one", "line two"]),
             )
         none = self.run_op("agent_session_status", Ssh({"status": (0, "none_live app-cc2")}), agent="app-cc2")
-        self.assertEqual(none["state"], "none_live")
+        self.assertEqual(none["state"], "gone")
 
     def test_cancel_answers_gone_only_when_the_mac_says_so_and_posts_one_line_on_the_sessions_ticket(self):
         for client in CLIENTS:

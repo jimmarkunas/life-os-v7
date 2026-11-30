@@ -19,9 +19,10 @@ USER = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 WORD = re.compile(r"^[a-z_]{3,30}$")
 SSH = "/usr/bin/ssh"
 WAIT = 25
-FIELDS = ("agent", "ticket", "surface", "key", "id", "started")
+FIELDS = ("agent", "ticket", "surface", "key", "id", "started", "screen")
+SCREEN = ("working", "idle", "finished", "unknown", "unreadable")
 LINE = re.compile(
-    r"^((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (LIFE-[0-9]{1,6}|-) (orca|vscode|claude-app|other) ([A-Za-z0-9_.:@-]{1,128}) ([A-Za-z0-9_.-]{1,80}) (.{1,40})$"
+    r"^((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (LIFE-[0-9]{1,6}|-) (orca|vscode|claude-app|other) ([A-Za-z0-9_.:@-]{1,128}) ([A-Za-z0-9_.-]{1,80}) (.{1,40}?)(?: state=(working|idle|finished|unknown|unreadable))?$"
 )
 CANCELLED = re.compile(
     r"^cancelled ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (orca|vscode|claude-app) ([A-Za-z0-9_.-]{1,80}) gone$"
@@ -39,6 +40,11 @@ DELIVERED = re.compile(
     r"^delivered ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (orca|vscode|claude-app|other) ([A-Za-z0-9_.-]{1,80}) (orca|socket) (confirmed|unconfirmed)$"
 )
 STARTED = re.compile(r"^started ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) orca$")
+
+
+def _row(found):
+    """-> the session fields of a matched line; `screen` is left out when the Mac did not say (an older script)."""
+    return {k: v for k, v in zip(FIELDS, found.groups()) if v is not None}
 
 
 def make(environ, run=subprocess.run):
@@ -132,7 +138,7 @@ def make(environ, run=subprocess.run):
                 return {
                     "state": "refused",
                     "reason": "session_live",
-                    **({"where": dict(zip(FIELDS, found.groups()))} if found else {}),
+                    **({"where": _row(found)} if found else {}),
                 }
             word = first.split(" ", 1)[1] if first.startswith("refused ") else ""
             return {"state": "failed", "reason": word if WORD.match(word) else (out if code is None else "ssh_failed")}
@@ -147,7 +153,7 @@ def make(environ, run=subprocess.run):
             for line in out.splitlines():
                 found = LINE.match(line)
                 if found:
-                    rows.append(dict(zip(FIELDS, found.groups())))
+                    rows.append(_row(found))
             return {"sessions": rows, "partial": code == 10}
 
         @staticmethod
@@ -165,7 +171,7 @@ def make(environ, run=subprocess.run):
             found = LINE.match(lines[0])
             if not found:
                 return {"error": "bad_reply"}
-            return {"state": "live", **dict(zip(FIELDS, found.groups())), "recent": [x[:300] for x in lines[1:21]]}
+            return {"state": "live", **_row(found), "recent": [x[:300] for x in lines[1:21]]}
 
         @staticmethod
         def cancel(agent, window=None):
