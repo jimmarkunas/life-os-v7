@@ -50,7 +50,7 @@ class DryRunGate(unittest.TestCase):
         )
 
     def test_agents_md_requires_the_label_at_claim_time_and_the_template_has_every_section(self):
-        self.assertIn("only with label `dry-run-green` (policy §12", (ROOT / "AGENTS.md").read_text())
+        self.assertIn("in Agent Go: release is the approval (policy §12", (ROOT / "AGENTS.md").read_text())
         template = (ROOT / "docs" / "templates" / "ticket.md").read_text()
         for heading in (
             "Why",
