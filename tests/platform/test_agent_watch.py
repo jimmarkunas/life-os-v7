@@ -34,7 +34,7 @@ class States(unittest.TestCase):
         done = watched("idle", FINISH)
         self.assertEqual(
             (done["state"], done["last_event"]["kind"], done["last_event"]["at"]),
-            ("finished", "finish", "Nov 30, 05:12 PM CT"),
+            ("finished", "finish", "Nov 30 2026, 5:12 PM CT"),
         )
         self.assertEqual(watched("idle", BLOCKER)["state"], "stopped")
 
