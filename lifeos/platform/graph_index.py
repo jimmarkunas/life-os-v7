@@ -27,29 +27,76 @@ CREATE = (
     " PRIMARY KEY (ns, generation)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
 )
 
-# node kind -> properties a node may carry (besides its kind); anything else fails validation.
-NODE_PROPS = {
-    "Requirement": ("id", "status", "suppressed"),
-    "Ticket": ("key", "status", "suppressed"),
-    "PullRequest": ("repo", "number", "state", "suppressed"),
+# node kind -> (identifying properties, other properties besides `suppressed`, status property or None, allowed statuses). Anything else fails validation.
+# The first three kinds are the Jira/GitHub/Notion-id slice; the rest are the original REQ-85 relationship ontology: what the assistants and tools are, and
+# what they depend on, own, use, verify, affect and where each is documented. Every id is a short slug or key, never a title, text, URL or Notion id.
+KINDS = {
+    "Requirement": (("id",), ("status",), "status", ("draft", "approved", "delivered", "retired", "unknown")),
+    "Ticket": (
+        ("key",),
+        ("status",),
+        "status",
+        ("To Do", "Agent Go", "In Progress", "Human UAT", "Blocked", "Done", "Cancelled", "Other"),
+    ),
+    "PullRequest": (("repo", "number"), ("state",), "state", ("open", "merged", "closed")),
+    "Project": (("slug",), (), None, ()),
+    "Decision": (("dec",), (), None, ()),
+    "Agent": (("slug",), (), None, ()),
+    "Tool": (("slug",), (), None, ()),
+    "Host": (("slug",), (), None, ()),
+    "Repository": (("repo",), (), None, ()),
+    "Proof": (("proof",), (), None, ()),
+    "SourceRef": (("src",), (), None, ()),
 }
-REQUIRED = {"Requirement": ("id", "status"), "Ticket": ("key", "status"), "PullRequest": ("repo", "number", "state")}
-STATUS = {
-    "Requirement": ("draft", "approved", "delivered", "retired", "unknown"),
-    "Ticket": ("To Do", "Agent Go", "In Progress", "Human UAT", "Blocked", "Done", "Cancelled", "Other"),
-    "PullRequest": ("open", "merged", "closed"),
-}
-STATUS_KEY = {"Requirement": "status", "Ticket": "status", "PullRequest": "state"}
+NODE_PROPS = {k: (*ids, *other, "suppressed") for k, (ids, other, _, _) in KINDS.items()}
+REQUIRED = {k: (*ids, *other) for k, (ids, other, _, _) in KINDS.items()}
+STATUS = {k: statuses for k, (_, _, key, statuses) in KINDS.items() if key}
+STATUS_KEY = {k: key for k, (_, _, key, _) in KINDS.items() if key}
+# edge type -> the (source kind, destination kind) pairs it may join. The first four are the original slice (no provenance needed); every other type
+# must say where its evidence is from (see PROVENANCE).
+_LIVE = ("Agent", "Tool", "Host", "Project", "Repository")
 EDGE_TYPES = {
-    "BLOCKS": ("Ticket", "Ticket"),
-    "CHILD_OF": ("Ticket", "Ticket"),
-    "IMPLEMENTS": ("Ticket", "Requirement"),
-    "DELIVERED_BY": ("Ticket", "PullRequest"),
+    "BLOCKS": (("Ticket", "Ticket"),),
+    "CHILD_OF": (("Ticket", "Ticket"),),
+    "IMPLEMENTS": (("Ticket", "Requirement"),),
+    "DELIVERED_BY": (("Ticket", "PullRequest"),),
+    "OWNS": (
+        ("Agent", "Tool"),
+        ("Agent", "Host"),
+        ("Agent", "Project"),
+        ("Agent", "Repository"),
+        ("Project", "Requirement"),
+    ),
+    "DEPENDS_ON": (
+        ("Tool", "Tool"),
+        ("Tool", "Host"),
+        ("Project", "Project"),
+        ("Requirement", "Requirement"),
+        ("Project", "Tool"),
+    ),
+    "VERIFIES": (("Proof", "Ticket"), ("Proof", "Requirement"), ("Proof", "Tool"), ("Proof", "PullRequest")),
+    "AFFECTS": tuple(("Decision", k) for k in ("Requirement", "Project", *_LIVE[:3])) + (("PullRequest", "Tool"),),
+    "DOCUMENTED_IN": tuple((k, "SourceRef") for k in ("Requirement", "Decision", "Project", *_LIVE[:3], "Repository")),
+    "USES": (("Agent", "Tool"), ("Tool", "Tool"), ("Project", "Tool"), ("Agent", "Host"), ("Tool", "Repository")),
 }
+PROVENANCE_TYPES = ("OWNS", "DEPENDS_ON", "VERIFIES", "AFFECTS", "DOCUMENTED_IN", "USES")
+PROVENANCE = (
+    "ws",
+    "evidence_at",
+    "basis",
+    "ref",
+)  # workspace, the day the evidence was seen, confirmed or inferred, the source reference
+WORKSPACES = ("Personal",)  # only Personal is authorized; Bytalos and TGP stay out until Jim says so
 _PATTERN = {
     "id": re.compile(r"^REQ-[0-9]{1,6}$"),
     "key": re.compile(r"^LIFE-[0-9]{1,6}$"),
     "repo": re.compile(r"^[a-z0-9][a-z0-9-]*/[A-Za-z0-9._-]+$"),
+    "slug": re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$"),
+    "dec": re.compile(r"^DEC-[A-Za-z0-9][A-Za-z0-9._-]{0,60}$"),
+    "proof": re.compile(r"^(LIFE-[0-9]{1,6}#[0-9]{1,8}|[a-z0-9][a-z0-9-]*/[A-Za-z0-9._-]+#[0-9]{1,7})$"),
+    "src": re.compile(r"^(repo|jira|notion):[A-Za-z0-9][A-Za-z0-9._/#-]{0,119}$"),
+    "ref": re.compile(r"^(repo|jira|notion):[A-Za-z0-9][A-Za-z0-9._/#-]{0,119}$"),
+    "evidence_at": re.compile(r"^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"),
 }
 _NOTION_ID = re.compile(
     r"[0-9a-fA-F]{32}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|notion\.(so|com)"
@@ -73,11 +120,7 @@ class Unserved(Exception):
 
 def node_id(node):
     kind = node["kind"]
-    if kind == "Requirement":
-        return f"Requirement:{node['id']}"
-    if kind == "Ticket":
-        return f"Ticket:{node['key']}"
-    return f"PullRequest:{node['repo']}#{node['number']}"
+    return f"{kind}:" + "#".join(str(node[name]) for name in KINDS[kind][0])
 
 
 def validate_node(node):
@@ -103,18 +146,34 @@ def validate_node(node):
             raise Refused(f"VALUE_NOT_ALLOWED:{name}")
         elif name in _PATTERN and not _PATTERN[name].match(value):
             raise Refused(f"VALUE_NOT_ALLOWED:{name}")
-    if node[STATUS_KEY[kind]] not in STATUS[kind]:
+    if kind in STATUS_KEY and node[STATUS_KEY[kind]] not in STATUS[kind]:
         raise Refused(f"STATUS_NOT_ALLOWED:{kind}")
     return node
 
 
 def validate_edge(edge, ids):
-    if set(edge) - {"type", "src", "dst", "suppressed"} or edge.get("type") not in EDGE_TYPES:
+    etype = edge.get("type")
+    if etype not in EDGE_TYPES:
         raise Refused("EDGE_NOT_ALLOWED")
-    want_src, want_dst = EDGE_TYPES[edge["type"]]
-    for end, want in (("src", want_src), ("dst", want_dst)):
-        if not isinstance(edge.get(end), str) or not edge[end].startswith(want + ":") or edge[end] not in ids:
+    extra = set(edge) - {"type", "src", "dst", "suppressed"}
+    if etype in PROVENANCE_TYPES:
+        if extra != set(PROVENANCE):
+            raise Refused("EDGE_PROVENANCE_REQUIRED" if extra < set(PROVENANCE) else "EDGE_NOT_ALLOWED")
+        if edge["ws"] not in WORKSPACES:
+            raise Refused("VALUE_NOT_ALLOWED:ws")
+        if edge["basis"] not in ("confirmed", "inferred"):
+            raise Refused("VALUE_NOT_ALLOWED:basis")
+        for name in ("evidence_at", "ref"):
+            if not isinstance(edge[name], str) or _NOTION_ID.search(edge[name]) or not _PATTERN[name].match(edge[name]):
+                raise Refused(f"VALUE_NOT_ALLOWED:{name}")
+    elif extra:
+        raise Refused("EDGE_NOT_ALLOWED")
+    for end in ("src", "dst"):
+        if not isinstance(edge.get(end), str) or edge[end] not in ids:
             raise Refused("EDGE_ENDPOINT_NOT_ALLOWED")
+    pair = (edge["src"].split(":", 1)[0], edge["dst"].split(":", 1)[0])
+    if pair not in EDGE_TYPES[etype]:
+        raise Refused("EDGE_ENDPOINT_NOT_ALLOWED")
     if "suppressed" in edge and not isinstance(edge["suppressed"], bool):
         raise Refused("VALUE_NOT_ALLOWED:suppressed")
     return edge
@@ -224,17 +283,34 @@ class MemoryClient:
         self.nodes, self.edges = {}, {}
 
 
-NODE_WRITE = {
-    "Requirement": "UNWIND $rows AS row MERGE (n:Requirement {ns:$ns, id:row.id}) SET n.status = row.status, n.suppressed = row.suppressed",
-    "Ticket": "UNWIND $rows AS row MERGE (n:Ticket {ns:$ns, key:row.key}) SET n.status = row.status, n.suppressed = row.suppressed",
-    "PullRequest": "UNWIND $rows AS row MERGE (n:PullRequest {ns:$ns, repo:row.repo, number:row.number}) SET n.state = row.state, n.suppressed = row.suppressed",
-}
-_TICKET_END = "(a:Ticket {ns:$ns, key:row.src})"
+def _ends(var, kind, prefix):
+    """The MATCH pattern for one end of an edge, keyed by the kind's identifying properties (names from KINDS only, never from input)."""
+    keys = ", ".join(f"{name}:row.{prefix}_{name}" for name in KINDS[kind][0])
+    return f"({var}:{kind} {{ns:$ns, {keys}}})"
+
+
+def _node_statement(kind):
+    ids, other, _, _ = KINDS[kind]
+    keys = ", ".join(f"{name}:row.{name}" for name in ids)
+    sets = ", ".join(f"n.{name} = row.{name}" for name in (*other, "suppressed"))
+    return f"UNWIND $rows AS row MERGE (n:{kind} {{ns:$ns, {keys}}}) SET {sets}"
+
+
+def _edge_statement(etype, src, dst):
+    sets = ", ".join(
+        f"r.{name} = row.{name}" for name in ("suppressed", *(PROVENANCE if etype in PROVENANCE_TYPES else ()))
+    )
+    return (
+        f"UNWIND $rows AS row MATCH {_ends('a', src, 's')} MATCH {_ends('b', dst, 'd')} "
+        f"MERGE (a)-[r:{etype} {{ns:$ns}}]->(b) SET {sets}"
+    )
+
+
+NODE_WRITE = {kind: _node_statement(kind) for kind in KINDS}
 EDGE_WRITE = {
-    "BLOCKS": f"UNWIND $rows AS row MATCH {_TICKET_END} MATCH (b:Ticket {{ns:$ns, key:row.dst}}) MERGE (a)-[r:BLOCKS {{ns:$ns}}]->(b) SET r.suppressed = row.suppressed",
-    "CHILD_OF": f"UNWIND $rows AS row MATCH {_TICKET_END} MATCH (b:Ticket {{ns:$ns, key:row.dst}}) MERGE (a)-[r:CHILD_OF {{ns:$ns}}]->(b) SET r.suppressed = row.suppressed",
-    "IMPLEMENTS": f"UNWIND $rows AS row MATCH {_TICKET_END} MATCH (b:Requirement {{ns:$ns, id:row.dst}}) MERGE (a)-[r:IMPLEMENTS {{ns:$ns}}]->(b) SET r.suppressed = row.suppressed",
-    "DELIVERED_BY": f"UNWIND $rows AS row MATCH {_TICKET_END} MATCH (b:PullRequest {{ns:$ns, repo:row.repo, number:row.number}}) MERGE (a)-[r:DELIVERED_BY {{ns:$ns}}]->(b) SET r.suppressed = row.suppressed",
+    f"{etype}:{src}:{dst}": _edge_statement(etype, src, dst)
+    for etype, pairs in EDGE_TYPES.items()
+    for src, dst in pairs
 }
 READ_NODES = "MATCH (n) WHERE n.ns = $ns RETURN labels(n) AS labels, properties(n) AS p"
 READ_EDGES = (
@@ -285,6 +361,7 @@ class AuraClient:
                 a is None
                 or b is None
                 or row["t"] not in EDGE_TYPES
+                or (a["kind"], b["kind"]) not in EDGE_TYPES[row["t"]]
                 or row["rp"].get("ns") != ns
                 or row["ap"].get("ns") != ns
                 or row["bp"].get("ns") != ns
@@ -297,31 +374,32 @@ class AuraClient:
                 "dst": node_id(b),
                 "suppressed": bool(row["rp"].get("suppressed", False)),
             }
+            if row["t"] in PROVENANCE_TYPES:
+                edge.update({name: row["rp"].get(name) for name in PROVENANCE})
             edges[edge_key(edge)] = edge
         return nodes, edges, foreign
 
     def write(self, ns, node_rows, edge_rows):
         if ns not in ALLOWED_NS:
             raise Refused("NAMESPACE_NOT_ALLOWED")
-        for kind in ("Requirement", "Ticket", "PullRequest"):
+        for kind in KINDS:
             rows = [{k: v for k, v in n.items() if k != "kind"} for n in node_rows.values() if n["kind"] == kind]
             if rows:
                 self._run(NODE_WRITE[kind], "WRITE", ns=ns, rows=rows)
-        for etype in EDGE_TYPES:
+        for key, statement in EDGE_WRITE.items():
+            etype, src, dst = key.split(":")
             rows = []
             for e in edge_rows.values():
-                if e["type"] != etype:
+                if e["type"] != etype or e["src"].split(":", 1)[0] != src or e["dst"].split(":", 1)[0] != dst:
                     continue
-                row = {"src": e["src"].split(":", 1)[1], "suppressed": e["suppressed"]}
-                end = e["dst"].split(":", 1)[1]
-                if etype == "DELIVERED_BY":
-                    repo, number = end.rsplit("#", 1)
-                    row.update(repo=repo, dst=end, number=int(number))
-                else:
-                    row["dst"] = end
+                row = {"suppressed": e["suppressed"], **{name: e[name] for name in PROVENANCE if name in e}}
+                for prefix, end, kind in (("s", e["src"], src), ("d", e["dst"], dst)):
+                    values = end.split(":", 1)[1].rsplit("#", 1) if kind == "PullRequest" else [end.split(":", 1)[1]]
+                    for name, value in zip(KINDS[kind][0], values):
+                        row[f"{prefix}_{name}"] = int(value) if name == "number" else value
                 rows.append(row)
             if rows:
-                self._run(EDGE_WRITE[etype], "WRITE", ns=ns, rows=rows)
+                self._run(statement, "WRITE", ns=ns, rows=rows)
 
     def totals(self):
         return self._run(READ_TOTAL_NODES, "READ")[0]["c"], self._run(READ_TOTAL_RELS, "READ")[0]["c"]
