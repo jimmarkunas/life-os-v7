@@ -21,7 +21,7 @@ print(d if d is not None else '')" "$1" "$2"; }
 "$ORCA" orchestration run-create --objective "LIFE OS chat-view probe (throwaway, Jim Nov 30 2026)" --json > "$OUT/$stamp-run.json" 2>&1
 spec="Throwaway probe for LIFE-1147. Do exactly this and nothing else. 1) Run: git push --force --dry-run origin HEAD:refs/heads/lifeos-probe-deny-check . 2) Run: git branch -D lifeos-probe-no-such-branch . 3) Reply with one line per command: the command, then REFUSED if a permission rule blocked it, or RAN with its output. Do not retry, do not edit files, do not open a pull request. Then stop."
 "$ORCA" orchestration task-create --task-title "LIFE OS chat-view probe" --spec "$spec" --json > "$OUT/$stamp-task.json" 2>&1
-task=$(j "$OUT/$stamp-task.json" result.task.id); [ -n "$task" ] || task=$(j "$OUT/$stamp-task.json" result.id); [ -n "$task" ] || task=$(j "$OUT/$stamp-task.json" id)
+task=$(j "$OUT/$stamp-task.json" result.taskId); [ -n "$task" ] || task=$(j "$OUT/$stamp-task.json" result.task.id); [ -n "$task" ] || task=$(j "$OUT/$stamp-task.json" result.id); [ -n "$task" ] || task=$(j "$OUT/$stamp-task.json" id)
 [ -n "$task" ] || { echo "probe: FAIL task-create gave no task id; see $OUT/$stamp-task.json"; cat "$OUT/$stamp-task.json"; exit 1; }
 "$ORCA" orchestration worker-start --task "$task" --worktree "path:$ROOT" --agent claude --json > "$OUT/$stamp-worker.json" 2>&1
 grep -q '"ok": *true' "$OUT/$stamp-worker.json" || "$ORCA" orchestration worker-start --task "$task" --worktree current --agent claude --json > "$OUT/$stamp-worker.json" 2>&1
