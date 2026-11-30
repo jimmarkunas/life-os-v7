@@ -307,7 +307,8 @@ def _begin(agent, ticket, text, key, surface, state):
         return None
     return (
         out
-        if isinstance(out, dict) and out.get("state") in ("started", "waiting_for_jim", "refused", "failed")
+        if isinstance(out, dict)
+        and out.get("state") in ("started", "waiting_for_jim", "refused", "failed", "delivered")
         else None
     )
 
@@ -406,6 +407,14 @@ def run(op, args, state):
                 out["started"] = True
                 out["surface"] = began["surface"]
                 out["ticket_line"] = _line(state, ticket, f"Started {agent} on {began['surface']}, dispatch {key}.")
+            elif began and began["state"] == "delivered":
+                out["delivered_to_live_session"] = True
+                out["surface"] = began["surface"]
+                out["ticket_line"] = _line(
+                    state,
+                    ticket,
+                    f"Sent the task to {agent}'s live session on {began['surface']} (id {began['id']}), dispatch {key}.",
+                )
             elif began and began["state"] == "waiting_for_jim":
                 out["waiting_for_jim"] = f"{began['app']}: {began['click']}"
                 out["surface"] = began["surface"]
