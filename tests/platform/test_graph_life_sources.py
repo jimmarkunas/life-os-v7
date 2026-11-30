@@ -54,6 +54,7 @@ EVENTS = [
     event("e1", "Intro call with Dana Recruiter"),
     event("e2", "Globex panel interview"),
     event("e3", "Dentist"),
+    event("e6", "Phone interview, role TBD"),
     event("e4", "Acme Robotics onsite", status="cancelled"),
     event("e5", "Prep", description="Notes for the Acme Robotics loop"),
 ]
@@ -77,7 +78,7 @@ class Records(unittest.TestCase):
         nodes, edges, excluded = build()
         self.assertEqual(
             kinds(nodes),
-            {"Company": 2, "Role": 2, "Page": 2, "Goal": 1, "Person": 2, "Meeting": 3, "SourceRef": 3},
+            {"Company": 2, "Role": 2, "Page": 2, "Goal": 1, "Person": 2, "Meeting": 4, "SourceRef": 3},
         )
         types = {}
         for e in edges:
@@ -115,12 +116,14 @@ class Records(unittest.TestCase):
     def test_a_calendar_event_is_a_meeting_only_when_it_names_a_pipeline_company_or_a_recruiter_on_file(self):
         nodes, edges, _ = build()
         meet = {n["meet"] for n in nodes if n["kind"] == "Meeting"}
-        self.assertEqual(len(meet), 3)  # e1 (recruiter), e2 (Globex), e5 (Acme in the description)
+        self.assertEqual(
+            len(meet), 4
+        )  # e1 (recruiter), e2 (Globex), e5 (Acme in the description), e6 (a job-search word)
         acme, globex = f"Company:{key('co', 'Acme Robotics')}", f"Company:{key('co', 'Globex')}"
         about = {(e["src"], e["dst"]) for e in edges if e["type"] == "ABOUT" and e["src"].startswith("Meeting:")}
         self.assertEqual({dst for _, dst in about if dst.startswith("Company:")}, {acme, globex})
         goal = f"Goal:{key('goal', GOAL)}"
-        self.assertEqual(sum(1 for _, dst in about if dst == goal), 3)
+        self.assertEqual(sum(1 for _, dst in about if dst == goal), 4)
         attended = [e for e in edges if e["type"] == "ATTENDED"]
         self.assertEqual(attended[0]["src"], f"Person:{key('person', 'Dana Recruiter')}")
         self.assertEqual(attended[0]["basis"], "inferred")
