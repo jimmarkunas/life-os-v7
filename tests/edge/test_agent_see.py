@@ -23,16 +23,19 @@ class Attended(Base):
         self.assertIn("(running sh tools/agent_name.sh prints it too)", prompt)  # no command substitution ate the text
         self.assertEqual(self.terminals(), [])
 
-    def test_the_claude_app_gets_the_folder_and_the_prompt_and_the_default_surface_follows_the_agent(self):
-        done = self.run_script("start mc01 LIFE-9 key-9", "task body")  # no surface: mc01 defaults to the Claude app
+    def test_the_claude_app_gets_the_folder_and_the_prompt_and_the_default_surface_is_orca_for_every_agent(self):
+        done = self.run_script("start mc01 LIFE-9 key-9 claude-app", "task body")
         self.assertEqual(
             self.out(done), "waiting_for_jim mc01 claude-app Claude app: confirm the folder dialog, then press Enter"
         )
         url = (self.home / "opened.log").read_text().strip()
         self.assertTrue(url.startswith("claude://code/new?prompt="))
         self.assertIn("&folder=" + urllib.parse.quote(str(self.home / "repo"), safe=""), url)
-        self.run_script("start oc LIFE-9 key-9")  # oc defaults to VS Code
-        self.assertTrue((self.home / "opened.log").read_text().splitlines()[-1].startswith("vscode://"))
+        self.end_agents()
+        for agent in ("oc", "mc01", "mc02"):  # no surface named: Orca, hands-free, for each
+            self.assertEqual(self.out(self.run_script(f"start {agent} LIFE-9 key-9")), f"started {agent} orca")
+            self.end_agents()
+        self.assertEqual(len((self.home / "opened.log").read_text().splitlines()), 1)  # nothing else opened an app link
 
     def test_an_app_that_is_not_running_or_no_desktop_session_opens_nothing(self):
         (self.home / "app-off").write_text("")

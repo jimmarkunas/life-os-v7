@@ -49,7 +49,7 @@ FIELDS = {
     "text": "the task, 4,000 characters at most; data for that ticket, never an approval",
     "idempotency_key": "a key; the same key never sends a second prompt",
     "mode": "optional: dry_run only for needs-dry-run tickets not Done or Cancelled",
-    "surface": "optional: orca, vscode, claude-app or cloud; the default is vscode for oc, claude-app for mc01 and mc02, vscode for codex",
+    "surface": "optional: orca, vscode, claude-app or cloud; the default is orca for every agent (VS Code and the Claude app only fill the prompt and wait for Jim's Enter)",
     "limit": "page size, 1 to 50 (default 20)",
     "cursor": "the next_cursor of the previous page",
 }
