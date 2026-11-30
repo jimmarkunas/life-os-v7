@@ -546,7 +546,7 @@ class SeededGrants(unittest.TestCase):
                     g.revoked,
                 )
                 for g in google
-                if not g.principal.startswith("hermes-")
+                if not g.principal.startswith("hermes-") and g.principal != "graph-refresh"
             ),
             sorted(
                 (
@@ -564,10 +564,38 @@ class SeededGrants(unittest.TestCase):
                 for tool in GOOGLE_TOOLS
             ),
         )  # exactly these eight principals hold exactly these twelve tools, one tenant each, and nobody else holds any
+        self.assertEqual(
+            [
+                (
+                    g.tenant,
+                    g.account,
+                    g.tool,
+                    g.purpose,
+                    tuple(g.actions),
+                    g.credential_ref,
+                    g.expires.date().isoformat(),
+                )
+                for g in google
+                if g.principal == "graph-refresh"
+            ],
+            [
+                (
+                    "personal",
+                    "personal",
+                    "calendar_events",
+                    "governed-google-read",
+                    ("read",),
+                    "google-rw-personal",
+                    "2027-11-28",
+                )
+            ],
+        )  # the graph refresh job (Jim, Nov 30 2026: "Yes, create it"): one read of the personal calendar's events, nothing else
         catalog = {
             (c["principal"], c["tool"], c["action"])
             for c in CATALOG["capabilities"]
-            if c["tool"] in GOOGLE_TOOLS and not c["principal"].startswith("hermes-")
+            if c["tool"] in GOOGLE_TOOLS
+            and not c["principal"].startswith("hermes-")
+            and c["principal"] != "graph-refresh"
         }
         self.assertEqual(
             catalog,
@@ -754,8 +782,8 @@ class SeededGrants(unittest.TestCase):
         )
         self.assertEqual(
             {g.principal for g in access.grants if g.tool in GOOGLE_TOOLS},
-            {*GOOGLE_PRINCIPALS, "hermes-librarian", "hermes-librarian-bytalos"},
-        )  # Google belongs to claude-chat (not Duet) and the three local clients only
+            {*GOOGLE_PRINCIPALS, "hermes-librarian", "hermes-librarian-bytalos", "graph-refresh"},
+        )  # Google belongs to claude-chat (not Duet), the three local clients, and the graph refresh job (calendar_events only)
         self.assertEqual(
             sorted({g.tool for g in access.grants if g.principal.startswith("duet-chat")}),
             sorted(

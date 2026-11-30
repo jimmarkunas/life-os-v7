@@ -119,6 +119,9 @@
     "buzz": "read",
     "honcho": "read",
     "todoist": "write"
+   },
+   "9a4acf44b1a911bda415c59376d6bed1c07ab3580f6f9d21f60d3d168a48a6a5": {
+    "buzz": "read"
    }
   }
  },
@@ -218,6 +221,14 @@
     "credential": "codex"
    },
    "policy_key": "68bf39346fc506c33e84041304b353e37b99c9bae5ace3d6c1dc153ca92e5274"
+  },
+  {
+   "id": "graph-refresh",
+   "transport": "http",
+   "facts": {
+    "credential": "graph-refresh"
+   },
+   "policy_key": "9a4acf44b1a911bda415c59376d6bed1c07ab3580f6f9d21f60d3d168a48a6a5"
   }
  ],
  "grants": [
@@ -5526,6 +5537,20 @@
    "credential_ref": "mcp-credential-codex",
    "expires": "2027-02-25",
    "revoked": false
+  },
+  {
+   "id": "g-graph-refresh-personal-calendar_events",
+   "principal": "graph-refresh",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_events",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
   }
  ],
  "credentials": [
@@ -5609,6 +5634,16 @@
    "id": "codex",
    "sha256": "7942a5af9e1df3aaa8b6974a99f3318d40af561652429b1a4af74d9a21fdaf4d",
    "expires": "2027-02-25",
+   "revoked": false,
+   "buzz_identity": null,
+   "communities": [
+    "life-os"
+   ]
+  },
+  {
+   "id": "graph-refresh",
+   "sha256": "fe57c8cd7fa0b105cef09ae89d5fdb71abbc45db0d6c28afa872da50fb1c32b1",
+   "expires": "2027-02-22",
    "revoked": false,
    "buzz_identity": null,
    "communities": [
