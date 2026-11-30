@@ -113,7 +113,7 @@ def github_records(pages, ticket_keys, excluded=None):
     of the repository's pull requests (a list of dicts) or [] after the last."""
     excluded = {} if excluded is None else excluded
     excluded.update(pull_requests_without_ticket=0)
-    nodes, edges = {}, {}
+    nodes, edges, proofs = {}, {}, {}
     for n in range(1, GITHUB_PAGES + 1):
         page = pages(n)
         if not isinstance(page, list):
@@ -136,9 +136,28 @@ def github_records(pages, ticket_keys, excluded=None):
                 "src": f"Ticket:{found.group(1)}",
                 "dst": gi.node_id(node),
             }
+            if (
+                state == "merged"
+            ):  # a merged pull request is the proof that the code for its ticket landed; the link is read from the title, so `inferred`
+                proof = {"kind": "Proof", "proof": f"{REPO}#{number}"}
+                proofs[number] = (
+                    proof,
+                    {
+                        "type": "VERIFIES",
+                        "src": gi.node_id(proof),
+                        "dst": f"Ticket:{found.group(1)}",
+                        "ws": "Personal",
+                        "evidence_at": str(pr["merged_at"])[:10],
+                        "basis": "inferred",
+                        "ref": f"jira:{found.group(1)}",
+                    },
+                )
     else:
         raise SourceError("SOURCE_INCOMPLETE")  # the last page was still full: more pages than the bound allows
-    return list(nodes.values()), [edges[k] for k in sorted(edges)]
+    return (
+        list(nodes.values()) + [p for p, _ in proofs.values()],
+        [edges[k] for k in sorted(edges)] + [e for _, e in sorted(proofs.values(), key=lambda pair: pair[0]["proof"])],
+    )
 
 
 def requirement_rows(query, source_id):

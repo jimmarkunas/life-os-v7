@@ -163,7 +163,8 @@ class RealFiles(unittest.TestCase):
         nodes, edges = rs.repo_records(ROOT, TODAY, excluded)
         gi.validate_all(nodes, edges)
         kinds = {n["kind"] for n in nodes}
-        self.assertLessEqual({"Agent", "Tool", "Host", "Decision", "SourceRef"}, kinds)
+        self.assertLessEqual({"Agent", "Tool", "Host", "Decision", "SourceRef", "Project", "Repository"}, kinds)
+        self.assertIn(("DEPENDS_ON", "Project:life-os", "Tool:jira"), {(e["type"], e["src"], e["dst"]) for e in edges})
         self.assertEqual({e["ws"] for e in edges}, {"Personal"})
         for text in [gi.node_id(n) for n in nodes] + [e["ref"] for e in edges]:
             self.assertNotRegex(text, r"https?:|@|\s|[0-9a-f]{32}")
