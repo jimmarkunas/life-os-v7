@@ -166,4 +166,4 @@ A request that breaks these rules stops with `ARCHITECTURAL DRIFT DETECTED — N
 
 ## 12. Dry run gate (scoping, before Agent Go; Jim, Nov 25 2026, LIFE-986)
 
-Every new ticket gets a read-only dry run and the label `dry-run-green` before an agent may claim it; the full rules are in [`policy/dry-run-gate.md`](policy/dry-run-gate.md).
+Agent Go is the approval to claim; only `needs-dry-run` tickets need a dry run and `dry-run-green` (Jim, Nov 30); see [`policy/dry-run-gate.md`](policy/dry-run-gate.md).
