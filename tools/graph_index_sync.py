@@ -22,6 +22,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -98,13 +99,20 @@ def real_records_live(environ):
         source_name="REQUIREMENTS_SOURCE",
     )
 
-    def pages(n):
-        url = f"https://api.github.com/repos/{graph_sources.REPO}/pulls?state=all&per_page={graph_sources.GITHUB_PAGE}&page={n}"
-        request = urllib.request.Request(
-            url, headers={"Accept": "application/vnd.github+json", "User-Agent": "life-os-graph-index"}
-        )
-        with urllib.request.urlopen(request, timeout=30) as reply:
-            return json.loads(reply.read())
+    def fetch(url, headers):
+        request = urllib.request.Request(url, headers=headers)
+        try:
+            with urllib.request.urlopen(request, timeout=30) as reply:
+                return reply.status, reply.headers.get("ETag"), json.loads(reply.read())
+        except urllib.error.HTTPError as error:
+            if error.code == 304:
+                return 304, None, None
+            raise
+
+    state_dir = environ.get(
+        "STATE_DIRECTORY"
+    )  # systemd's per-service state folder; none in a checkout, so no cache there
+    pages = graph_sources.github_pages(fetch, os.path.join(state_dir, "github-pulls.json") if state_dir else None)
 
     try:
         rows = graph_sources.requirement_rows(notion.query_data_source, source)
