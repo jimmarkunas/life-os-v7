@@ -1410,7 +1410,7 @@ class Credentials(Server):
             self.assertEqual(len(fake.requests), reached)  # no refusal reached Google
 
     def test_calendar_and_todoist_direct_tools_run_the_same_gate_as_the_alias(self):
-        """LIFE-1144: calendar_events as its own MCP tool reaches Google for a granted caller and is refused, before
+        """calendar_events as its own MCP tool reaches Google for a granted caller and is refused, before
         Google, for one without the grant; the same reads through buzz_read keep working."""
         from unittest import mock
         from lifeos.platform import google_read

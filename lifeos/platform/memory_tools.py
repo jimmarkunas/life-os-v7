@@ -7,6 +7,7 @@ is the operation's own data (or its fixed error), without the Buzz envelope. Des
 `memory_honcho.OPS`, so the answer rule travels with the tool. Fixed codes only."""
 
 import json
+import os
 
 from lifeos.platform import memory_honcho, mcp_access
 
@@ -17,7 +18,7 @@ READ_ONLY = ("memory_recall", "memory_ask")
 ENUMS = {"workspace": ["Personal"], "account": ["personal", "bytalos"]}
 
 # Read-only operations that models skipped when they sat behind `buzz_read` (Hermes preferred its own unlinked connectors,
-# LIFE-1144): offered as their own MCP tools, rewritten into the same `buzz_read` call, so every gate, grant and receipt
+# the Hermes day-plan check): offered as their own MCP tools, rewritten into the same `buzz_read` call, so every gate, grant and receipt
 # is unchanged. A tool is offered only to a caller holding the grant for that exact name.
 DIRECT = {
     "calendar_events": (
@@ -65,6 +66,18 @@ def tool_entries():
         }
         for name, (description, params) in memory_honcho.OPS.items()
     }
+
+
+def rules_text():
+    """The shared assistant rules (assistant_rules.md next to this file), sent to every client at connect as the MCP
+    `instructions`; "" when the file cannot be read."""
+    try:
+        with open(
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), "assistant_rules.md"), encoding="utf-8"
+        ) as f:
+            return f.read().strip()[:6000]
+    except OSError:
+        return ""
 
 
 def direct_entries():

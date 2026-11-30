@@ -17,18 +17,6 @@ PILOT_ONLY = ("openclaw", "claude-code"); IDENTITIES = ("claude", "chatgpt", "mu
 ALIASES = ("ChatGPT-Chat", "Claude-Chat", "Claude-Code", "Codex")
 PROTOCOL, VERSIONS, MAX_BODY, MAX_RESPONSE = "2025-06-18", ("2025-06-18", "2025-03-26", "2024-11-05"), 65536, 262144
 CONTRACT, VERSION = "1.0", "0.3.0"
-
-
-def _rules():
-    """The shared assistant rules sent to every client at connect (MCP `instructions`); "" when the file is unreadable."""
-    try:
-        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "platform", "assistant_rules.md"), encoding="utf-8") as f:
-            return f.read().strip()[:6000]
-    except OSError:
-        return ""
-
-
-RULES = _rules()
 RELEASE = Path(__file__).resolve().parents[2].name
 # legacy tools use the two hosted communities; the pilot is reached via buzz_read and buzz_publish
 COMM = {"type": "string", "enum": list(COMMUNITIES[:2])}
@@ -202,7 +190,7 @@ def rpc(relay, msg, who=None):
         return None
     if method == "initialize":
         want = (msg.get("params") or {}).get("protocolVersion") if isinstance(msg.get("params"), dict) else None
-        res = {"protocolVersion": want if want in VERSIONS else PROTOCOL, "capabilities": {"tools": {}}, "serverInfo": {"name": "life-os-buzz-bridge", "version": "0.2.0"}, **({"instructions": RULES} if RULES else {})}
+        res = {"protocolVersion": want if want in VERSIONS else PROTOCOL, "capabilities": {"tools": {}}, "serverInfo": {"name": "life-os-buzz-bridge", "version": "0.2.0"}, **({"instructions": memory_tools.rules_text()} if memory_tools and memory_tools.rules_text() else {})}
     elif method == "ping":
         res = {}
     elif method == "tools/list":
