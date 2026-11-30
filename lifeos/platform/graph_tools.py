@@ -18,7 +18,11 @@ SWITCH = Path(__file__).with_name("graph_switch.json")
 NS = graph_index.NS_PROD  # the one served namespace; the rebuild twin is never served
 TENANT = {"Personal": "personal"}
 TICKET, REQUIREMENT = re.compile(r"^LIFE-[0-9]{1,6}$"), re.compile(r"^REQ-[0-9]{1,6}$")
-ENTITY = re.compile(r"^(Agent|Tool|Host|Decision|Project|Repository|Workspace):[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+ENTITY = re.compile(
+    r"^((Agent|Tool|Host|Decision|Project|Workspace):[A-Za-z0-9][A-Za-z0-9._-]{0,63}"
+    r"|Repository:[a-z0-9][a-z0-9-]*/[A-Za-z0-9._-]{1,64}"
+    r"|Proof:[a-z0-9][a-z0-9-]*/[A-Za-z0-9._-]{1,64}#[0-9]{1,7})$"
+)
 RELATED_MAX = 200
 _WORKSPACE = {"workspace": ("str", False)}
 OPS = {
