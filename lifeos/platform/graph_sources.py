@@ -299,13 +299,13 @@ def _plain_text(node):
     return ""
 
 
-_RECEIPT = re.compile(r"^\W*\[receipt\]", re.I)
+_RECEIPT = re.compile(r"^\W*receipt\b", re.I)
 _DAY = re.compile(r"^20[0-9]{2}-[01][0-9]-[0-3][0-9]$")
 RECEIPT_MAX = 5000
 
 
 def receipt_records(jira, ticket_keys, excluded=None):
-    """-> (nodes, edges): every Jira comment that begins `[receipt]` is a `Proof` (`LIFE-n#comment id`) that `VERIFIES` the ticket it is on.
+    """-> (nodes, edges): every Jira comment whose first word is `receipt` (`[receipt]`, `Receipt,` or `Receipt:`) is a `Proof` (`LIFE-n#comment id`) that `VERIFIES` the ticket it is on.
     The link is exact (the comment is on that ticket), so it is `confirmed`, dated by the comment's day; only the id and the day are kept, never the text."""
     excluded = {} if excluded is None else excluded
     excluded.update(receipts_skipped=0)
