@@ -23,7 +23,11 @@ from datetime import datetime, timezone
 from lifeos.platform import agent_start, inbox_send
 
 SOCKET = "/run/lifeos-concord-gateway/orchestrator.sock"
-AGENTS = ("oc", "mc01", "mc02", "codex")
+PROGRAMS = ("claude", "codex")  # a program starts a new window, which LIFE OS names
+NAME = re.compile(
+    r"^(?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])$"
+)  # a window name: place, program, number (orca-cc1); Concord ids are these names
+KINDS = ("orca-cc", "app-cc", "vsc-cc", "orca-cx")  # the places and programs an agent can run as, without the number
 CLIENTS = {"claude": "claude", "chatgpt": "chatgpt"}
 RELEASED = ("Agent Go", "In Progress")
 TICKET = re.compile(r"^LIFE-[0-9]{1,6}$")
@@ -44,7 +48,7 @@ ASKS = tuple(
     )
 )
 FIELDS = {
-    "agent": "oc, mc01, mc02 or codex",
+    "agent": "claude or codex (start a new window, LIFE OS names it) or the name of a live window such as orca-cc1 (that window only)",
     "ticket": "a LIFE ticket key; normal dispatch requires Agent Go or In Progress",
     "text": "the task, 4,000 characters at most; data for that ticket, never an approval",
     "idempotency_key": "a key; the same key never sends a second prompt",
@@ -59,7 +63,7 @@ OPS = {
         {},
     ),
     "agent_dispatch": (
-        "Send one task to one named agent (oc, mc01, mc02, codex) through Concord. Normal mode requires a released ticket; dry_run requires needs-dry-run and a status other than Done or Cancelled. If the agent is offline its session is started on Jim's Mac in a window he can see (never headless); an attended surface answers waiting_for_jim. Never approves anything.",
+        "Send one task to one agent through Concord: a program (claude or codex) starts a new window that LIFE OS names (the lowest free orca-cc1, orca-cc2 and so on), a window name (orca-cc1) gives the task to that window only and is refused, never started, when it is not live. Normal mode requires a released ticket; dry_run requires needs-dry-run and a status other than Done or Cancelled. If the agent is offline its session is started on Jim's Mac in a window he can see (never headless); an attended surface answers waiting_for_jim. Never approves anything.",
         {
             **{k: ("str", True) for k in ("agent", "ticket", "text", "idempotency_key")},
             "mode": ("str", False),
@@ -235,6 +239,11 @@ def _refuse_text(text):
         raise OrchestratorError("text_refused")
 
 
+def _agent_ok(agent):
+    """A program (claude or codex) or the name of a window (orca-cc1)."""
+    return isinstance(agent, str) and (agent in PROGRAMS or bool(NAME.match(agent)))
+
+
 def _window_ok(window):
     """A window is the process id agent_sessions lists (Jim, Nov 30 2026: act on the window named, not the first listed)."""
     return window is None or (isinstance(window, str) and window.isdigit() and len(window) <= 8)
@@ -244,7 +253,7 @@ def _check_dispatch(args, state):
     agent, ticket, text, key = (args.get(k) for k in ("agent", "ticket", "text", "idempotency_key"))
     mode = args.get("mode", "normal")
     if (
-        agent not in AGENTS
+        not _agent_ok(agent)
         or not isinstance(ticket, str)
         or not TICKET.match(ticket)
         or not isinstance(text, str)
@@ -375,7 +384,7 @@ def _session_ops(op, args, state):
         out = mac.sessions()
     else:
         agent, window = args.get("agent"), args.get("window")
-        if agent not in AGENTS or not _window_ok(window):
+        if not (isinstance(agent, str) and NAME.match(agent)) or not _window_ok(window):
             raise OrchestratorError("invalid_argument")
         if op == "agent_session_status":
             out = mac.status(agent, window) if window else mac.status(agent)
@@ -428,7 +437,10 @@ def run(op, args, state):
     dispatch_args = {"agent": agent, "ticket": ticket, "text": text, "idempotency_key": key}
     if mode != "normal":
         dispatch_args["mode"] = mode
-    reply = wire("agent_dispatch", client, dispatch_args)
+    if agent in PROGRAMS:  # a new window: nobody has the name yet, so Concord has no one to hand it to
+        reply = {"ok": True, "data": {"state": "not_delivered", "reason": "agent_offline"}}
+    else:
+        reply = wire("agent_dispatch", client, dispatch_args)
     concord_failed = None
     if reply.get("ok") is not True and str(reply.get("reason") or "") in CONCORD_HANDOFF_FAILED:
         # Concord could not take the task over: what is really running on the Mac decides, not Concord's failure
@@ -451,7 +463,9 @@ def run(op, args, state):
             if began and began["state"] == "started":
                 out["started"] = True
                 out["surface"] = began["surface"]
-                out["ticket_line"] = _line(state, ticket, f"Started {agent} on {began['surface']}, dispatch {key}.")
+                named = began.get("agent") or agent
+                out["window"] = named
+                out["ticket_line"] = _line(state, ticket, f"Started {named} on {began['surface']}, dispatch {key}.")
             elif began and began["state"] == "delivered":
                 out["delivered_to_live_session"] = True
                 out["surface"] = began["surface"]
@@ -466,8 +480,12 @@ def run(op, args, state):
             elif began and began["state"] == "waiting_for_jim":
                 out["waiting_for_jim"] = f"{began['app']}: {began['click']}"
                 out["surface"] = began["surface"]
+                if began.get("agent"):
+                    out["window"] = began["agent"]
                 out["ticket_line"] = _line(
-                    state, ticket, f"waiting_for_jim: {agent} on {began['app']}, dispatch {key}. Jim: {began['click']}."
+                    state,
+                    ticket,
+                    f"waiting_for_jim: {began.get('agent') or agent} on {began['app']}, dispatch {key}. Jim: {began['click']}.",
                 )
             elif began and began["state"] == "refused":
                 out["start_refused"] = began["reason"]
@@ -476,7 +494,12 @@ def run(op, args, state):
             else:
                 if began:
                     out["start_failed"] = began.get("reason", "unknown")
-                out["start_item"] = _fallback(agent, ticket, state, out.get("start_failed"))
+                if agent not in PROGRAMS and out.get("start_failed") == "none_live_window":
+                    out["not_live"] = (
+                        agent  # a name that is not live is refused, never started, and no inbox item asks for it
+                    )
+                else:
+                    out["start_item"] = _fallback(agent, ticket, state, out.get("start_failed"))
     if len(seen) >= SEEN_MAX:
         seen.pop(next(iter(seen)))
     seen[key] = out

@@ -257,7 +257,7 @@ if __name__ == "__main__":
 
 
 class AgentNames(unittest.TestCase):
-    """the app decides, never the machine."""
+    """a window is named by where it runs, given by LIFE OS, never guessed from the app."""
 
     def run_with(self, **env):
         import subprocess, os
@@ -269,27 +269,39 @@ class AgentNames(unittest.TestCase):
         )
         return out.stdout.strip()
 
-    def test_vscode_is_oc(self):
-        self.assertEqual(self.run_with(VSCODE_PID="1"), "OC")
-        self.assertEqual(self.run_with(__CFBundleIdentifier="com.microsoft.VSCode"), "OC")
-        self.assertEqual(self.run_with(CLAUDE_CODE_ENTRYPOINT="claude-vscode"), "OC")
+    def test_an_app_alone_never_names_a_window(self):
+        for env in (
+            {"VSCODE_PID": "1"},
+            {"__CFBundleIdentifier": "com.microsoft.VSCode"},
+            {"CLAUDE_CODE_ENTRYPOINT": "claude-desktop"},
+            {"__CFBundleIdentifier": "com.anthropic.claudefordesktop"},
+            {"__CFBundleIdentifier": "com.stablyai.orca"},
+        ):
+            self.assertEqual(
+                self.run_with(**env), "UNKNOWN", env
+            )  # the name comes from a start or a registration, never a guess
 
-    def test_mac_app_is_mc(self):
-        self.assertEqual(self.run_with(__CFBundleIdentifier="com.anthropic.claudefordesktop"), "MC")
-        self.assertEqual(self.run_with(CLAUDE_CODE_ENTRYPOINT="claude-desktop"), "MC")
+    def test_a_name_a_start_gave_is_printed_in_capitals_and_an_old_or_bad_one_is_not(self):
+        self.assertEqual(self.run_with(LIFEOS_AGENT="orca-cc1"), "ORCA-CC1")
+        self.assertEqual(self.run_with(LIFEOS_AGENT="APP-CC12"), "APP-CC12")
+        for bad in ("OC", "MC01", "codex", "orca-cc0", "orca-cc100", "desk-cc1"):
+            self.assertEqual(self.run_with(LIFEOS_AGENT=bad), "UNKNOWN", bad)
 
     def test_no_signal_is_unknown(self):
         self.assertEqual(self.run_with(), "UNKNOWN")
 
-    def test_boot_file_and_policy_name_agents_by_app(self):
+    def test_boot_file_and_policy_name_windows_by_where_they_run(self):
         text = (ROOT / "CLAUDE.md").read_text()
         for must in (
-            "**OC** is Claude Code inside VS Code",
-            "**MC** is Claude Code inside the Claude Mac app",
+            "`<PLACE>-<PROG><N>`",
+            "`ORCA-CC1`",
             "tools/agent_name.sh",
-            "Claimed by OC",
+            "tools/agent_name.sh --register",
+            "Claimed by ORCA-CC1",
         ):
             self.assertIn(must, text)
+        self.assertNotIn("**OC** is Claude Code inside VS Code", text)
+        self.assertNotIn("MC01 or MC02?", text)
         self.assertNotIn("Mac and Oracle Claude Code", POLICY)
         self.assertNotIn("Mac Claude Code is the exclusive writer", POLICY)
 

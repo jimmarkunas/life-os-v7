@@ -8,11 +8,11 @@ from lifeos.edge.concord import reply_notify as R
 from tests.edge.concord.test_gateway import WORKSPACE, FakeConcord
 
 
-COMMS = {"communications": [{"agentId": "mac-mc02", "promptable": True}, {"agentId": "oc-oracle", "promptable": False}]}
+COMMS = {"communications": [{"agentId": "app-cc2", "promptable": True}, {"agentId": "orca-cc1", "promptable": False}]}
 WORKSPACE = {**WORKSPACE, **COMMS}
 
 
-def run(event="evt-1", recipient="mc02", switch="/nonexistent/DISABLED", workspace=WORKSPACE, update=None):
+def run(event="evt-1", recipient="app-cc2", switch="/nonexistent/DISABLED", workspace=WORKSPACE, update=None):
     sent = []
 
     def prompt(args):
@@ -20,7 +20,7 @@ def run(event="evt-1", recipient="mc02", switch="/nonexistent/DISABLED", workspa
         return update(args) if update else {"messageId": "m1", "deliveryStatus": "delivered"}
 
     FakeConcord.tools = {"inspect_work": lambda a: workspace, "update_work": prompt}
-    return R.notify(event, recipient, "mc01", switch=switch, popen=FakeConcord), sent
+    return R.notify(event, recipient, "app-cc1", switch=switch, popen=FakeConcord), sent
 
 
 class ReplyNotify(unittest.TestCase):
@@ -29,12 +29,12 @@ class ReplyNotify(unittest.TestCase):
         self.assertEqual(word, "delivered")
         self.assertEqual(len(sent), 1)
         self.assertEqual(sent[0]["operation"], "prompt")
-        self.assertEqual(sent[0]["to_agent_id"], "mac-mc02")
-        self.assertEqual(sent[0]["idempotency_key"], "buzz-notify:evt-1:mc02")
+        self.assertEqual(sent[0]["to_agent_id"], "app-cc2")
+        self.assertEqual(sent[0]["idempotency_key"], "buzz-notify:evt-1:app-cc2")
         self.assertIn("Read Buzz event evt-1", sent[0]["content"])
 
     def test_online_but_not_promptable_is_not_reachable(self):
-        word, sent = run(recipient="oc")
+        word, sent = run(recipient="orca-cc1")
         self.assertEqual((word, sent), ("not_reachable", []))
 
     def test_read_receipt(self):
@@ -42,9 +42,9 @@ class ReplyNotify(unittest.TestCase):
         self.assertEqual(word, "read")
 
     def test_closed_session_is_not_reachable_and_nothing_sent(self):
-        word, sent = run(recipient="mc01")  # offline in the workspace
+        word, sent = run(recipient="app-cc1")  # offline in the workspace
         self.assertEqual((word, sent), ("not_reachable", []))
-        word, sent = run(recipient="codex")  # absent
+        word, sent = run(recipient="orca-cx1")  # absent
         self.assertEqual((word, sent), ("not_reachable", []))
         self.assertNotIn("start_work", [c[0] for c in FakeConcord.last.calls])
 
@@ -86,9 +86,19 @@ class ReplyNotify(unittest.TestCase):
         self.assertEqual(run(recipient="claude-code:1a2b3c4d", workspace=ws), ("not_reachable", []))
         self.assertEqual(run(recipient="claude-code:zzzz")[0], "bad_request")
 
+    def test_a_window_name_is_accepted_and_an_old_agent_name_is_refused_before_concord_starts(self):
+        FakeConcord.last = None
+        for old in ("oc", "mc01", "mc02", "codex", "claude"):
+            self.assertEqual(run(recipient=old), ("bad_request", []))
+        self.assertIsNone(FakeConcord.last)
+        for name in ("orca-cc1", "app-cc2", "vsc-cx1", "orca-cx99"):
+            self.assertNotEqual(run(recipient=name)[0], "bad_request", name)
+
     def test_bad_input_and_failure(self):
         self.assertEqual(run(event="bad event!")[0], "bad_request")
         self.assertEqual(run(recipient="nobody")[0], "bad_request")
+        self.assertEqual(run(recipient="orca-cc0")[0], "bad_request")
+        self.assertEqual(run(recipient="desk-cc1")[0], "bad_request")
         self.assertEqual(run(update=lambda a: "ERROR")[0], "failed")
 
 

@@ -51,7 +51,7 @@ One `Given ... when ... then ...` line or bullet per behavior. A tick without ci
 
 ## Executing agent
 
-`OC`, `MC`, or first to claim.
+a window name (for example `ORCA-CC1`, see CLAUDE.md), or first to claim.
 
 ## Verifier
 

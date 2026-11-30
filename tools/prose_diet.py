@@ -12,7 +12,7 @@ import tokenize
 from pathlib import Path
 
 REF = r"(?:LIFE|NET|EDGE|TL|COMM|RECR|NOTION)-\d+(?:\.\d+)*[a-z]?|\bD\d+(?:\.\d+)?\b|\bG\d+\b|\bTL \d+\b"
-PEOPLE = r"Jim(?:'s)?|Claude|Codex|ChatGPT|OC|MC|MC0\d"
+PEOPLE = r"Jim(?:'s)?|Claude|Codex|ChatGPT|OC|MC|MC0\d|(?:ORCA|APP|VSC)-C[CX]\d{1,2}"
 HIST = re.compile(
     r"\b(previously|used to|no longer|formerly|moved (?:from|to|out)|replaced|reverted|rollback|since then|before this"
     r"|(?:Oct|Nov|Dec|Jan) \d{1,2}(?:, \d{4}| \d{4})?)\b|\b(?:%s)\b[ ,]*(?:said|asked|decided|approved|wants|chose)"

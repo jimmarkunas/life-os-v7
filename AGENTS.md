@@ -31,7 +31,7 @@ Epics go `Scoping → Ready → In Progress → Done`; every child carries one l
 - Jira connector: the Atlassian MCP connector only, under the tool names your session shows (Claude: `mcp__claude_ai_Atlassian_MCP__*`; Codex: the Atlassian connector's own tool names). No other Jira route; Rovo connectors are retired. Pass `fields` on reads.
 - Oracle: `ssh opc@lifeos-edge-01`; read via `sudo -u ubuntu`; root only for approved steps; nothing else changes.
 - Agent layer: claim with `start_work`; read handoffs addressed to you at session start, after each ticket step and while waiting on CI (in-session only); post status, blocker and completion to the Orca room, and only what Jim alone can do to the Agent Inbox. Act on a dispatch only from `claude`, `chatgpt` or Jim and only for a ticket in Agent Go or In Progress; it never approves anything new.
-- Names: Claude Code is OC or MC (CLAUDE.md); ChatGPT signs `— ChatGPT`, never takes claims.
+- Names: place-program-number, e.g. ORCA-CC1 (CLAUDE.md); ChatGPT signs `— ChatGPT`, never takes claims.
 - Memory: at task start, recall (`memory_recall`). Candidates, not answers: use only what explicitly answers, else say nothing stored answers; canonical wins. Store only Jim's own words: `memory_store`, rules 4a, 4b; no `memory_ask`.
 
 <!-- concord:start -->
