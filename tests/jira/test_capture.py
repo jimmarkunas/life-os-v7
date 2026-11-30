@@ -275,6 +275,15 @@ class MemoryOkGateTests(unittest.TestCase):
         out = self.go([comment(11, "[memory-ok] x")], FakeMemory(), FakeState())
         self.assertEqual(out["decisions"], 0)
 
+    def test_unsigned_comments_are_jims_and_signed_ones_need_a_marker(self):
+        self.assertEqual(
+            C.decision_text(adf("Drop the Todoist grants for Muse."), True), "Drop the Todoist grants for Muse."
+        )
+        self.assertEqual(C.decision_text(adf("Approved: the plan", "thanks"), True), "Approved: the plan")
+        self.assertEqual(C.decision_text(adf("Looks fine to me."), True), "")
+        self.assertEqual(C.decision_text(adf("Drop the Todoist grants.", "— MC01"), True), "")
+        self.assertEqual(C.decision_text(adf("[decision] Drop X.", "— MC01"), True), "Drop X.")
+
     def test_gate_off_behaves_as_before(self):
         memory = FakeMemory()
         old = comment(11, "[approvals] Jim chat: x")
