@@ -456,7 +456,7 @@ class UntracedWork(unittest.TestCase):
         self.assertEqual(
             facts["untraced active tickets"], "2 of 4"
         )  # 1 and 3 are traced (3 through its parent); 4 and 6 are not active
-        self.assertEqual(out["used"], ["graph"])
+        self.assertEqual((out["used"], out["plan"], out["skipped"], out["status"]), (["graph"], ["graph"], {}, "OK"))
         self.assertTrue(all(f["authority"] == "derived" and f["cite"] for f in out["facts"]))
 
     def test_an_unknown_check_is_refused_and_an_unserved_graph_says_so_instead_of_listing(self):
