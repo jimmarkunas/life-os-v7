@@ -25,8 +25,6 @@ case "${1:-}" in '') ;; --apply-now) now=yes ;; *) echo "install_prune_worktrees
 mkdir -p "$AGENTS" "$HOME/.lifeos/agent-start"
 [ -f "$BIN/prune-worktrees" ] && cp -p "$BIN/prune-worktrees" "$BIN/prune-worktrees.rollback"
 cp "$SRC/prune-worktrees" "$BIN/.prune-worktrees.new" && chmod 700 "$BIN/.prune-worktrees.new" && mv -f "$BIN/.prune-worktrees.new" "$BIN/prune-worktrees"
-[ "$now" = yes ] && "$BIN/prune-worktrees" --apply
-exit 0
 [ -f "$PLIST" ] && cp -p "$PLIST" "$PLIST.rollback"
 sed "s|__HOME__|$HOME|g" "$SRC/$LABEL.plist" > "$PLIST.new" && mv -f "$PLIST.new" "$PLIST"
 "$LAUNCHCTL" bootout "$DOMAIN/$LABEL" 2>/dev/null || true
