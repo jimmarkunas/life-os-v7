@@ -72,7 +72,7 @@ def parse_request(raw):
         raise Refuse("bad_request")
     op, client, args = doc["op"], doc["client"], doc["args"]
     allowed = {
-        "agent_status": set(),
+        "agent_status": {"ticket"},
         "agent_dispatch": {"agent", "ticket", "text", "idempotency_key", "mode"},
         "agent_messages": {"limit", "cursor"},
         "agent_release": {"ticket"},
@@ -88,6 +88,10 @@ def parse_request(raw):
             or len(args["text"]) > 4000
             or args.get("mode", "normal") not in ("normal", "dry_run")
         ):
+            raise Refuse("bad_request")
+    if op == "agent_status" and "ticket" in args:
+        ticket = args["ticket"]
+        if not (isinstance(ticket, str) and re.fullmatch(r"LIFE-[0-9]{1,6}", ticket)):
             raise Refuse("bad_request")
     if op == "agent_sweep" and type(args.get("apply", False)) is not bool:
         raise Refuse("bad_request")
@@ -295,8 +299,39 @@ def _name_of(row):
     return next((label for label in sorted(labels) if NAME.match(label)), "")
 
 
-def status(mcp):
-    """-> {"agents": [...]}: every window name Concord knows (offline when absent), then others by id."""
+def task_event(mcp, ticket):
+    """-> {"ticket", "status", "kind", "at"}: the last thing Concord recorded on this ticket. `kind` is `finish` when the newest record is a finish_work
+    handoff, else the kind of the newest update (`blocker`, `decision`, `finding`, `progress`...), else `none`; `at` is an ISO time (UTC; the caller shows CT)."""
+    result = mcp.call("inspect_work", {"task_id": ticket})
+    task = result.get("task") if isinstance(result, dict) and isinstance(result.get("task"), dict) else None
+    if task is None:
+        return {"ticket": ticket, "status": "unknown", "kind": "none", "at": ""}
+    events = []
+    for u in result.get("updates") or []:
+        if isinstance(u, dict) and u.get("createdAt"):
+            events.append((str(u["createdAt"]), str(u.get("kind") or "update")))
+    handoff = result.get("latest_handoff")
+    if isinstance(handoff, dict) and handoff.get("createdAt"):
+        events.append((str(handoff["createdAt"]), "finish"))
+    review = result.get("latest_review")
+    if isinstance(review, dict) and review.get("createdAt"):
+        events.append((str(review["createdAt"]), "finish"))
+    if task.get("updatedAt"):
+        events.append((str(task["updatedAt"]), "update"))
+    events.sort()
+    at, kind = events[-1] if events else ("", "none")
+    return {
+        "ticket": ticket,
+        "status": _clip(str(task.get("status") or "unknown"), 30),
+        "kind": _clip(kind, 30),
+        "at": _clip(at, 40),
+    }
+
+
+def status(mcp, args=None):
+    """-> {"agents": [...]}: every window name Concord knows (offline when absent), then others by id. With `ticket`, also `task`: its last recorded event."""
+    if args and args.get("ticket"):
+        return {**status(mcp), "task": task_event(mcp, args["ticket"])}
     workspace = mcp.call("inspect_work", {})
     rows = _people(workspace)
     out, seen = [], set()
@@ -550,7 +585,7 @@ def answer(raw, popen=subprocess.Popen, cli=CLI, repo=REPO):
         op, client, args = parse_request(raw)
         mcp = Mcp(client, popen=popen, cli=cli, repo=repo)
         data = (
-            status(mcp)
+            status(mcp, args)
             if op == "agent_status"
             else dispatch(mcp, client, args)
             if op == "agent_dispatch"
