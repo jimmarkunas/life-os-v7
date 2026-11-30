@@ -34,22 +34,22 @@ class Reads(unittest.TestCase):
         self.assertEqual(edges, [])
         self.assertEqual((excluded["life_ledger_configured"], excluded["life_outreach_configured"]), (0, 0))
 
-    def test_the_calendar_is_read_one_week_at_a_time_and_a_full_week_is_counted_not_failed(self):
+    def test_the_calendar_is_read_one_day_at_a_time_and_a_full_day_is_counted_not_failed(self):
         calls = []
 
         def read(operation, arguments):
             calls.append((operation, arguments))
             return {"ok": True, "data": {"results": [], "has_more": len(calls) == 2}}
 
-        excluded = {"calendar_weeks_truncated": 0}
+        excluded = {"calendar_days_truncated": 0}
         live.calendar_events(read, NOW, excluded)
-        self.assertEqual(len(calls), live.WEEKS_BACK + live.WEEKS_AHEAD)
+        self.assertEqual(len(calls), live.DAYS_BACK + live.DAYS_AHEAD)
         self.assertTrue(all(c[0] == "calendar_events" and c[1]["account"] == "personal" for c in calls))
-        self.assertEqual(excluded["calendar_weeks_truncated"], 1)
+        self.assertEqual(excluded["calendar_days_truncated"], 1)
 
     def test_a_calendar_reply_of_the_wrong_shape_or_a_query_past_the_bound_is_incomplete(self):
         with self.assertRaises(SourceError):
-            live.calendar_events(lambda *_: {"ok": False}, NOW, {"calendar_weeks_truncated": 0})
+            live.calendar_events(lambda *_: {"ok": False}, NOW, {"calendar_days_truncated": 0})
         with self.assertRaises(SourceError):
             live.query_all(lambda *_: {"results": [], "has_more": True, "next_cursor": "x"}, "s")
 

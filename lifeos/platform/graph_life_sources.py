@@ -19,6 +19,15 @@ from lifeos.platform.graph_sources import SourceError
 LEDGER_REF, OUTREACH_REF, CALENDAR_REF = "notion:job-ledger", "notion:recruiter-outreach", "calendar:personal"
 GOAL = "job-search"
 STAGES = ("Found", "Applied", "Interviewing", "Offer", "Working", "Ended")
+JOB_WORDS = (
+    "interview",
+    "recruit",
+    "hiring",
+    "resume",
+    "job search",
+    "apply for",
+    "phone screen",
+)  # generic job-search words in an event title
 MIN_NAME = 4  # a shorter name is too likely to appear inside another word or title
 
 
@@ -119,7 +128,8 @@ def calendar_records(events, today, graph, excluded, known, people):
         text = norm(f"{event.get('summary') or ''} {event.get('description') or ''}")
         named_companies = sorted(c for c in companies if _has(text, c))
         named_people = [(n, k) for n, k in people if _has(text, n)]
-        if not named_companies and not named_people:
+        about_jobs = any(word in text for word in JOB_WORDS)
+        if not named_companies and not named_people and not about_jobs:
             excluded["calendar_unrelated"] += 1
             continue
         day = str(event.get("start") or "")[:10]
