@@ -42,7 +42,9 @@
       "Bash(git branch -d:*)",
       "Bash(git branch --delete:*)",
       "Bash(git branch * -D*)",
-      "Bash(git branch * --delete*)"
+      "Bash(git branch * --delete*)",
+      "Bash(gh pr create:*)",
+      "Bash(gh pr update-branch:*)"
     ]
   }
 }
