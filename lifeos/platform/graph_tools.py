@@ -1,4 +1,4 @@
-"""Governed graph retrieval for the Oracle MCP: five fixed, read-only relationship questions over the derived graph index.
+"""Governed retrieval for the Oracle MCP: fixed read-only graph questions over the derived index, and `ask_sources` across the fewest sources a question needs.
 
 Ships OFF. A question is answered only when the switch file says enabled, the caller holds a live grant for the operation
 (the gate decides, before and after this module runs), the input is a plain LIFE-n or REQ-n key, and the newest checkpoint
@@ -12,7 +12,7 @@ from pathlib import Path
 import re
 import sys
 
-from lifeos.platform import ct_stamp, graph_aura, graph_index, jira_ticket, memory_router
+from lifeos.platform import ct_stamp, graph_aura, graph_index, jira_ticket, memory_router, source_lookup
 
 SWITCH = Path(__file__).with_name("graph_switch.json")
 NS = graph_index.NS_PROD  # the one served namespace; the rebuild twin is never served
@@ -41,6 +41,17 @@ OPS = {
     "graph_related": (
         "Everything the derived graph index relates to one agent, tool, host, decision, project, repository, ticket or requirement (who uses, owns, depends on, affects or documents it), each link with its evidence day, confirmed or inferred, and source reference; read only, with provenance.",
         {"entity": ("str", True), **_WORKSPACE},
+    ),
+    "ask_sources": (
+        "Answer one question from the fewest authorized sources it needs (Honcho memory, the graph, Notion, GitHub; Jira only for work status), each source checked against your live grant; every fact cited, canonical wins over a derived fact and any conflict is reported, a source that is denied or down is named, and no evidence is UNKNOWN. Optional targets: entity (graph), github_path, notion_page, ticket. Read only.",
+        {
+            "question": ("str", True),
+            "entity": ("str", False),
+            "github_path": ("str", False),
+            "notion_page": ("str", False),
+            "ticket": ("str", False),
+            **_WORKSPACE,
+        },
     ),
     "graph_delivered_by": (
         "The pull requests that deliver one ticket, with their state, from the derived graph index; read only, with provenance.",
@@ -130,7 +141,10 @@ def answer(op, start, nodes, edges):
                         **{name: edge.get(name) for name in ("basis", "evidence_at", "ref")},
                     }
                 )
-        return {"related": links[:RELATED_MAX], "truncated": len(links) > RELATED_MAX}
+        found = {"related": links[:RELATED_MAX], "truncated": len(links) > RELATED_MAX}
+        if "status" in nodes[start]:
+            found["status"] = nodes[start]["status"]
+        return found
     if op == "graph_blockers_of":
         return {"blockers": [{"key": _key(n)} for n, depth in _walk(edges, start, False) if depth == 1]}
     if op == "graph_dependency_chain":
@@ -170,10 +184,12 @@ def run(op, args, state):
     the input is not a plain key, or the checkpoint cannot be served."""
     if op not in OPS:
         raise GraphError("unknown_operation")
-    if not (state.get("switch") or enabled)():
-        raise GraphError("operation_disabled")
     if args.get("workspace", "Personal") not in TENANT:
         raise GraphError("invalid_argument")
+    if op == "ask_sources":
+        return ask_sources(args, state)
+    if not (state.get("switch") or enabled)():
+        raise GraphError("operation_disabled")
     start = _start(op, args)
     why = {}
 
@@ -203,6 +219,109 @@ def run(op, args, state):
     if why.get("reason") in ("invalid_argument", "not_found"):
         raise GraphError(why["reason"])
     raise GraphError(why.get("reason", "source_unavailable"))
+
+
+SOURCE_TOOL = {
+    "graph": "graph_related",
+    "honcho": "memory_recall",
+    "notion": "source_read",
+    "github": "source_read",
+    "jira": "jira_ticket",
+}
+FACT_MAX = 600
+
+
+def _cite(result):
+    return {"revision": result.get("revision") or result.get("provenance"), "freshness": "fresh"}
+
+
+def _asked(source, args, state, now):
+    """-> {"facts", "freshness", "provenance"} from one source for this question, or None (unavailable). Never raises."""
+    try:
+        if source == "graph":
+            entity = args.get("entity")
+            if not entity or not (state.get("switch") or enabled)():
+                return None
+            data = _served("graph_related", _start("graph_related", {"entity": entity}), state)
+            facts = [
+                {"subject": f"{k['type']} {k['direction']} {k['node']}", "value": f"{k['basis']} {k['ref']}"}
+                for k in data["related"]
+            ]
+            if "status" in data:
+                facts.append({"subject": f"status {entity}", "value": data["status"]})
+            return {"facts": facts, **_cite(data)}
+        if source == "honcho":
+            got = state["honcho"](
+                {"workspace": "Personal", "query": args["question"][:300], "top_k": 3, "_client": args.get("_client")}
+            )
+            facts = [
+                {"subject": f"memory {i['id']}", "value": str(i["text"])[:FACT_MAX]} for i in got.get("items") or []
+            ]
+            return {"facts": facts, "freshness": "fresh", "provenance": {"source": "honcho", "count": len(facts)}}
+        if source == "jira":
+            key = args.get("ticket")
+            record = state["jira_read"](key)
+            return {
+                "facts": [{"subject": f"status {key}", "value": record["status"]}],
+                "freshness": "fresh",
+                "provenance": {"source": "jira", "key": key, "fetched_at": ct_stamp.stamp(now)},
+            }
+        target = {
+            "source": source,
+            "path" if source == "github" else "page_id": args.get(
+                "github_path" if source == "github" else "notion_page"
+            ),
+        }
+        got = state["lookup"](target)
+        subject = f"{source} {target.get('path') or target.get('page_id')}"
+        return {
+            "facts": [{"subject": subject, "value": got["content"][:FACT_MAX]}],
+            "freshness": got["freshness"],
+            "revision": got["revision"],
+        }
+    except Exception:  # noqa: BLE001  any source failure is "unavailable", never a guess
+        return None
+
+
+def ask_sources(args, state):
+    """The governed multi-source answer: `memory_router.reason` over the sources the question needs, each checked against the caller's own live grant."""
+    question = args.get("question")
+    if not isinstance(question, str) or not 3 <= len(question) <= 500:
+        raise GraphError("invalid_argument")
+    for name, pattern in (
+        ("ticket", TICKET),
+        ("entity", None),
+        ("github_path", source_lookup.PATH),
+        ("notion_page", source_lookup.NOTION_ID),
+    ):
+        value = args.get(name)
+        if value is not None and (
+            not isinstance(value, str)
+            or (name == "entity" and not (TICKET.match(value) or REQUIREMENT.match(value) or ENTITY.match(value)))
+            or (pattern is not None and not pattern.match(value.lower() if name == "notion_page" else value))
+        ):
+            raise GraphError("invalid_argument")
+    now = state["now"]() if state.get("now") else datetime.now(timezone.utc)
+    wanted = {s for s in memory_router.plan(question) if s != "jira" or args.get("ticket")}
+    wanted |= {
+        s
+        for s, key in (("graph", "entity"), ("github", "github_path"), ("notion", "notion_page"), ("jira", "ticket"))
+        if args.get(key)
+    }
+    planned = [s for s in ("graph", "honcho", "notion", "github", "jira") if s in wanted]
+    targets = {"graph": "entity", "notion": "notion_page", "github": "github_path", "jira": "ticket"}
+    order = [s for s in planned if s == "honcho" or args.get(targets[s])]
+    providers = {s: (lambda _q, s=s: _asked(s, args, state, now)) for s in order}
+    out = memory_router.reason(
+        question, providers, lambda source, _phase: _canonical_allowed(args, state, SOURCE_TOOL[source]), sources=order
+    )
+    missing = {
+        s: "no_target" for s in planned if s not in order
+    }  # a canonical source can only be read by naming its target
+    if missing:
+        out["skipped"].update(missing)
+        out["status"] = "DEGRADED" if out["facts"] else "UNKNOWN" if out["status"] == "UNKNOWN" else out["status"]
+    return {**out, "plan": planned, "fetched_at": ct_stamp.stamp(now)}
 
 
 CANONICAL_READS = 40  # a dependency chain longer than this is not rebuilt from Jira; the answer is then DEGRADED
@@ -249,10 +368,10 @@ def _canonical(op, start, state):
     return provider
 
 
-def _canonical_allowed(args, state):
-    """True when the verified caller holds a live Personal read grant for `jira_ticket` right now."""
+def _canonical_allowed(args, state, tool="jira_ticket"):
+    """True when the verified caller holds a live Personal read grant for `tool` (default `jira_ticket`) right now."""
     client_id = args.get("_client")
-    if not isinstance(client_id, str) or state.get("jira_read") is None:
+    if not isinstance(client_id, str) or (tool == "jira_ticket" and state.get("jira_read") is None):
         return False
     try:
         from lifeos.platform import mcp_access
@@ -267,9 +386,8 @@ def _canonical_allowed(args, state):
                 continue
         if client is None:
             return False
-        out = mcp_access.call(
-            access, client, "personal", "jira_ticket", "read", "buzz", "buzz", lambda: True, lambda _r: None
-        )
+        account = "honcho" if tool == "memory_recall" else "buzz"
+        out = mcp_access.call(access, client, "personal", tool, "read", account, account, lambda: True, lambda _r: None)
         return bool(out.executed)
     except Exception:  # noqa: BLE001  an unreadable grant file is a no
         return False
@@ -322,6 +440,13 @@ def wire(environ, state):
     jira = {}
     jira_ticket.wire(environ, jira)
     state["jira_read"] = jira.get("read")
+    lookup = {"fetchers": {}}
+    source_lookup.wire(environ, lookup)
+    state["lookup"] = lambda target: source_lookup.read_source(target, lookup["fetchers"], datetime.now(timezone.utc))
+    from lifeos.platform import memory_honcho  # noqa: PLC0415  (only the recall path, with the service's own client)
+
+    honcho = memory_honcho.client_from_env(environ)
+    state["honcho"] = lambda recall: memory_honcho.run("memory_recall", recall, {"client": honcho}) if honcho else None
     if all(aura):
         try:
             state["client"] = graph_index.AuraClient(graph_aura.HttpDriver(*aura, read_only=True))
