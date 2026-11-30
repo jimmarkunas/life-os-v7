@@ -30,7 +30,9 @@ WAITING = re.compile(r"^waiting_for_jim (oc|mc01|mc02|codex) (vscode|claude-app)
 REGISTERED = re.compile(
     r"^refused registered_window (oc|mc01|mc02|codex) (orca|vscode|claude-app|other) ([A-Za-z0-9_.-]{1,80})$"
 )
-DELIVERED = re.compile(r"^delivered (oc|mc01|mc02|codex) orca ([A-Za-z0-9_.-]{1,80})$")
+DELIVERED = re.compile(
+    r"^delivered (oc|mc01|mc02|codex) (orca|vscode|claude-app|other) ([A-Za-z0-9_.-]{1,80}) (orca|socket) (confirmed|unconfirmed)$"
+)
 STARTED = re.compile(r"^started (oc|mc01|mc02|codex) orca$")
 
 
@@ -90,7 +92,13 @@ def make(environ, run=subprocess.run):
             first = out.splitlines()[0] if out else ""
             handed = DELIVERED.match(first) if code == 0 else None
             if handed:
-                return {"state": "delivered", "surface": "orca", "id": handed.group(2)}
+                return {
+                    "state": "delivered",
+                    "surface": handed.group(2),
+                    "id": handed.group(3),
+                    "via": handed.group(4),
+                    "confirmed": handed.group(5) == "confirmed",
+                }
             if code == 0 and STARTED.match(first):
                 return {"state": "started", "surface": "orca"}
             waiting = WAITING.match(first) if code == 0 else None
