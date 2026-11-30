@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Daily junk-worktree cleanup on Jim's Mac (Jim, Nov 30 2026). Runs ~/.lifeos/bin/prune-worktrees in apply mode once a day at 3:17 AM CT.
+     It starts no agent and touches no worktree that has unsaved work or a running process. __HOME__ is filled in by
+     tools/install_prune_worktrees.sh. Off-switch: launchctl bootout gui/$(id -u)/ai.lifeos.prune-worktrees -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>ai.lifeos.prune-worktrees</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>__HOME__/.lifeos/bin/prune-worktrees</string>
+        <string>--apply</string>
+    </array>
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>3</integer>
+        <key>Minute</key>
+        <integer>17</integer>
+    </dict>
+    <key>StandardOutPath</key>
+    <string>__HOME__/.lifeos/agent-start/prune.out</string>
+    <key>StandardErrorPath</key>
+    <string>__HOME__/.lifeos/agent-start/prune.out</string>
+    <key>ProcessType</key>
+    <string>Background</string>
+    <key>LowPriorityIO</key>
+    <true/>
+</dict>
+</plist>
