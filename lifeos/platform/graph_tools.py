@@ -330,13 +330,12 @@ def _asked(source, args, state, now):
 
 
 def _grant_live(access, agent, tool, now):
-    """True when `agent` holds a live (unrevoked, unexpired) Personal read grant for `tool` right now. Read from the grant file, never from the graph."""
+    """True when `agent` holds a live (unrevoked, unexpired) Personal grant for `tool`, whatever its action, right now. Read from the grant file, never from the graph."""
     for grant in access.grants:
         if (
             grant.principal == agent
             and grant.tool == tool
             and grant.tenant == "personal"
-            and "read" in grant.actions
             and not grant.revoked
             and grant.expires > now
         ):
