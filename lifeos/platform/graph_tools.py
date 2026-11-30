@@ -12,7 +12,15 @@ from pathlib import Path
 import re
 import sys
 
-from lifeos.platform import ct_stamp, graph_aura, graph_index, jira_ticket, memory_router, source_lookup
+from lifeos.platform import (
+    ct_stamp,
+    graph_aura,
+    graph_index,
+    graph_life_key,
+    jira_ticket,
+    memory_router,
+    source_lookup,
+)
 
 SWITCH = Path(__file__).with_name("graph_switch.json")
 NS = graph_index.NS_PROD  # the served personal graph; the rebuild twin is never served
@@ -24,6 +32,12 @@ ENTITY = re.compile(
     r"|Repository:[a-z0-9][a-z0-9-]*/[A-Za-z0-9._-]{1,64}"
     r"|Proof:[a-z0-9][a-z0-9-]*/[A-Za-z0-9._-]{1,64}#[0-9]{1,7})$"
 )
+# Jim's job search: a company, person or goal is asked for by name (never stored); the name is hashed here to the node key the load wrote.
+LIFE_ENTITY = re.compile(
+    r"^((Company|Person|Goal):[^\x00-\x1f]{2,80}|(Role|Meeting|Page):[0-9a-f]{16})$"
+)  # a role, meeting or page is known only by the key a link returns
+LIFE_KEY = {"Company": "co", "Person": "person", "Goal": "goal"}
+HEX_KEY = re.compile(r"^[0-9a-f]{16}$")
 RELATED_MAX = 200
 _WORKSPACE = {"workspace": ("str", False)}
 OPS = {
@@ -44,7 +58,7 @@ OPS = {
         {"ticket": ("str", True), **_WORKSPACE},
     ),
     "graph_related": (
-        "Everything the derived graph index relates to one agent, tool, host, decision, project, repository, ticket or requirement (who uses, owns, depends on, affects or documents it), each link with its evidence day, confirmed or inferred, and source reference; read only, with provenance.",
+        "Everything the derived graph index relates to one agent, tool, host, decision, project, repository, ticket, requirement, or (by name, as Company:<name>, Person:<name> or Goal:job-search; a role, meeting or page by the key a link returns) one company, person or goal of Jim's job search (who uses, owns, depends on, affects, is in touch about, attended or documents it), each link with its evidence day, confirmed or inferred, and source reference; read only, with provenance.",
         {"entity": ("str", True), **_WORKSPACE},
     ),
     "ask_sources": (
@@ -94,6 +108,9 @@ def _start(op, args):
             return "Ticket:" + entity
         if REQUIREMENT.match(entity):
             return "Requirement:" + entity
+        if LIFE_ENTITY.match(entity):
+            kind, name = entity.split(":", 1)
+            return f"{kind}:{name if HEX_KEY.match(name) else graph_life_key.key(LIFE_KEY[kind], name)}"
         if not ENTITY.match(entity):
             raise GraphError("invalid_argument")
         return entity
@@ -433,7 +450,12 @@ def ask_sources(args, state):
         value = args.get(name)
         if value is not None and (
             not isinstance(value, str)
-            or (name == "entity" and not (TICKET.match(value) or REQUIREMENT.match(value) or ENTITY.match(value)))
+            or (
+                name == "entity"
+                and not (
+                    TICKET.match(value) or REQUIREMENT.match(value) or ENTITY.match(value) or LIFE_ENTITY.match(value)
+                )
+            )
             or (pattern is not None and not pattern.match(value.lower() if name == "notion_page" else value))
         ):
             raise GraphError("invalid_argument")

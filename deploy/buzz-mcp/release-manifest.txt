@@ -24,6 +24,7 @@ lifeos/platform/google_read.py
 lifeos/platform/google_write.py
 lifeos/platform/graph_aura.py
 lifeos/platform/graph_index.py
+lifeos/platform/graph_life_key.py
 lifeos/platform/graph_switch.json
 lifeos/platform/graph_tools.py
 lifeos/platform/inbox_error.py
