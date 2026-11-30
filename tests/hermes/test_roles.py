@@ -38,7 +38,7 @@ class RoleFiles(unittest.TestCase):
         for name in ROLES:
             text = read("roles", name, "SOUL.md")
             self.assertTrue(text.strip() and text.endswith("\n"), name)
-            self.assertLessEqual(len(text.encode()), 6144, name)  # the deploy script's own limit is 6144
+            self.assertLessEqual(len(text.encode()), 8192, name)  # the deploy script's own limit is 8192
             self.assertIsNone(SECRET.search(text), name)
 
     def test_every_role_carries_the_seven_shared_rules_once(self):
@@ -176,10 +176,10 @@ class Deploy(unittest.TestCase):
         with open(os.path.join(self.home, "SOUL.md")) as handle:
             self.assertEqual(handle.read(), self.old)
         with open(os.path.join(self.pack, "roles", "writer", "SOUL.md"), "w") as handle:
-            handle.write("x" * 7000)
+            handle.write("x" * 9000)
         status, out = self.run_script()
         self.assertEqual(status, 1, out)
-        self.assertIn("over 6144 bytes", out)
+        self.assertIn("over 8192 bytes", out)
 
     def test_a_missing_repo_file_is_refused(self):
         os.remove(os.path.join(self.pack, "roles", "writer", "SOUL.md"))
