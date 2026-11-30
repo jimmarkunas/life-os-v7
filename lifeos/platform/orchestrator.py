@@ -64,6 +64,10 @@ OPS = {
             **{k: ("str", True) for k in ("agent", "ticket", "text", "idempotency_key")},
             "mode": ("str", False),
             "surface": ("str", False),
+            "window": (
+                "str",
+                False,
+            ),  # optional: the id agent_sessions shows; the task goes to that one window, never a new start
         },
     ),
     "agent_messages": (
@@ -75,12 +79,12 @@ OPS = {
         {},
     ),
     "agent_session_status": (
-        "One agent's live session on Jim's Mac: its line and its last 20 lines of output; read-only.",
-        {"agent": ("str", True)},
+        "One agent's live session on Jim's Mac (optional window: the id agent_sessions shows): its line and its last 20 lines of output; read-only.",
+        {"agent": ("str", True), "window": ("str", False)},
     ),
     "agent_cancel": (
-        "Stop one agent's live session on the surface it runs on, then ask the Mac again; answers cancelled only when the session is truly gone, else cancel_failed.",
-        {"agent": ("str", True)},
+        "Stop one agent's live session (optional window: the id agent_sessions shows, when the agent has several) on the surface it runs on, then ask the Mac again; answers cancelled only when the session is truly gone, else cancel_failed.",
+        {"agent": ("str", True), "window": ("str", False)},
     ),
 }
 NEEDS = {
@@ -231,6 +235,11 @@ def _refuse_text(text):
         raise OrchestratorError("text_refused")
 
 
+def _window_ok(window):
+    """A window is the process id agent_sessions lists (Jim, Nov 30 2026: act on the window named, not the first listed)."""
+    return window is None or (isinstance(window, str) and window.isdigit() and len(window) <= 8)
+
+
 def _check_dispatch(args, state):
     agent, ticket, text, key = (args.get(k) for k in ("agent", "ticket", "text", "idempotency_key"))
     mode = args.get("mode", "normal")
@@ -244,6 +253,7 @@ def _check_dispatch(args, state):
         or not IDEM.match(key)
         or mode not in ("normal", "dry_run")
         or args.get("surface") not in (None, *agent_start.SURFACES)
+        or not _window_ok(args.get("window"))
     ):
         raise OrchestratorError("invalid_argument")
     _refuse_text(text)
@@ -296,13 +306,17 @@ def _fallback(agent, ticket, state, reason=None):
     return "created" if out.get("created") else "updated" if out.get("updated") else "duplicate"
 
 
-def _begin(agent, ticket, text, key, surface, state):
+def _begin(agent, ticket, text, key, surface, state, window=None):
     """-> the start answer from the placed Mac, or None when none is placed or the call fails (the inbox item then follows)."""
     mac = state.get("mac")
     if mac is None:
         return None
     try:
-        out = mac.start(agent, ticket, key, text, surface)
+        out = (
+            mac.start(agent, ticket, key, text, surface, window)
+            if window
+            else mac.start(agent, ticket, key, text, surface)
+        )
     except Exception:  # noqa: BLE001 - a failed start is only the fallback
         return None
     return (
@@ -360,14 +374,21 @@ def _session_ops(op, args, state):
     if op == "agent_sessions":
         out = mac.sessions()
     else:
-        agent = args.get("agent")
-        if agent not in AGENTS:
+        agent, window = args.get("agent"), args.get("window")
+        if agent not in AGENTS or not _window_ok(window):
             raise OrchestratorError("invalid_argument")
         if op == "agent_session_status":
-            out = mac.status(agent)
+            out = mac.status(agent, window) if window else mac.status(agent)
         else:
-            before = next((r for r in (mac.sessions().get("sessions") or []) if r.get("agent") == agent), None)
-            out = mac.cancel(agent)
+            before = next(
+                (
+                    r
+                    for r in (mac.sessions().get("sessions") or [])
+                    if r.get("agent") == agent and (window is None or r.get("id") == window)
+                ),
+                None,
+            )
+            out = mac.cancel(agent, window) if window else mac.cancel(agent)
             if before and out.get("state") == "cancelled":
                 out["claim"] = _release_claim(args, before["ticket"], state)
             if out.get("state") == "cancelled" and (freed := _sweep(args, state)):
@@ -426,7 +447,7 @@ def run(op, args, state):
         if out["not_delivered"] == "agent_offline":
             if freed := _sweep(args, state):
                 out["swept"] = freed
-            began = _begin(agent, ticket, text, key, args.get("surface"), state)
+            began = _begin(agent, ticket, text, key, args.get("surface"), state, args.get("window"))
             if began and began["state"] == "started":
                 out["started"] = True
                 out["surface"] = began["surface"]

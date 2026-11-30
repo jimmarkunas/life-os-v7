@@ -530,3 +530,24 @@ class Models(Base):
         (home / "auth.json").write_text("{}")
         self.assertEqual(self.run_script("start codex LIFE-5 k5 orca").returncode, 0)
         self.assertIn("-m gpt-6-luna -c model_reasoning_effort=medium", self.terminals()[0]["command"])
+
+
+class NamedWindow(Base):
+    """Jim, Nov 30 2026: with several windows of one agent, message and stop go to the window named by its id, never the first listed."""
+
+    def test_cancel_with_an_id_stops_only_that_window(self):
+        first = self.claude_session("oc", "LIFE-9", "k1", "vscode", session="aaaaaaaa-1111")
+        second = self.claude_session("oc", "LIFE-9", "k2", "vscode", session="bbbbbbbb-2222")
+        done = self.run_script(f"cancel oc {second.pid}")
+        self.assertEqual(self.out(done), f"cancelled oc vscode {second.pid} gone")
+        self.assertIsNone(first.poll())  # the first window is untouched
+        self.assertIn(str(first.pid), self.out(self.run_script("list")))
+
+    def test_a_bad_window_id_is_refused(self):
+        self.assertEqual(self.run_script("cancel oc 12ab").returncode, 2)
+        self.assertEqual(self.run_script("status oc 123456789").returncode, 2)
+
+    def test_a_named_window_that_is_gone_is_refused_never_replaced_by_a_new_start(self):
+        done = self.run_script("start oc LIFE-9 k3 99999", "for that window only")
+        self.assertEqual((done.returncode, self.out(done)), (3, "refused none_live_window"))
+        self.assertEqual(self.terminals(), [])
