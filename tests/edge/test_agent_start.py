@@ -47,6 +47,11 @@ elif a[:2] == ["orchestration", "run-create"]:
 elif a[:2] == ["orchestration", "task-create"]:
     open(os.path.join(home, "orca-tasks.log"), "a").write(json.dumps({"title": arg("--task-title"), "spec": arg("--spec")}) + "\n")
     print(json.dumps({"ok": True, "result": {"taskId": "task_1"}}))
+elif a[:2] == ["agent", "launch"]:
+    if os.path.exists(os.path.join(home, "worker-start-fails")):
+        print(json.dumps({"ok": False, "error": {"code": "runtime_unavailable"}})); sys.exit(1)
+    open(os.path.join(home, "orca-launches.log"), "a").write(json.dumps({"agent": arg("--agent"), "worktree": arg("--worktree"), "prompt": arg("--prompt"), "focus": "--focus" in a}) + "\n")
+    print(json.dumps({"ok": True, "result": {"outcome": {"kind": "structured"}}}))
 elif a[:2] == ["orchestration", "worker-start"]:
     if os.path.exists(os.path.join(home, "worker-start-fails")):
         print(json.dumps({"ok": False, "error": {"code": "runtime_unavailable"}})); sys.exit(1)
@@ -471,34 +476,34 @@ if __name__ == "__main__":
 
 
 class Chat(Base):
-    """Jim, Nov 30 2026: a dispatched agent opens in Orca's chat view through the worker route, never a terminal tab."""
+    """Jim, Nov 30 2026: a dispatched agent opens in Orca's chat view through `orca agent launch`, never a terminal tab."""
 
     def setUp(self):
         super().setUp()
         (self.state / "ORCA_TERMINAL").unlink()
 
-    def test_an_orca_start_opens_a_chat_worker_with_the_marker_as_its_title_and_no_terminal_tab(self):
+    def test_an_orca_start_launches_a_chat_agent_with_the_whole_prompt_and_no_terminal_tab(self):
         done = self.run_script("start mc01 LIFE-9 key-1 orca", "the task text")
         self.assertEqual((done.returncode, self.out(done)), (0, "started mc01 orca"))
         self.assertEqual(self.terminals(), [])  # no terminal tab
-        calls = (self.home / "orca-calls.log").read_text()
-        self.assertIn('"worker-start", "--task", "task_1", "--worktree", "path:', calls)
-        self.assertIn('"--agent", "claude"', calls)
-        task = json.loads((self.home / "orca-tasks.log").read_text().splitlines()[0])
-        self.assertEqual(task["title"], "lifeos-agent=mc01:LIFE-9:key-1 lifeos-surface=orca")
-        self.assertIn("the task text", task["spec"])
-        self.assertIn("agent MC01", task["spec"])
-        self.assertIn("surface orca-chat task task_1 dispatch ctx_1", (self.state / "start.log").read_text())
+        launch = json.loads((self.home / "orca-launches.log").read_text().splitlines()[0])
+        self.assertEqual((launch["agent"], launch["focus"]), ("claude", True))
+        self.assertTrue(launch["worktree"].startswith("path:"))
+        self.assertIn("lifeos-agent=mc01:LIFE-9:key-1", launch["prompt"])
+        self.assertIn("the task text", launch["prompt"])
+        self.assertIn("agent MC01", launch["prompt"])
+        self.assertNotIn("orchestration", (self.home / "orca-calls.log").read_text())  # needs no calling terminal
+        self.assertIn("surface orca-chat opened structured", (self.state / "start.log").read_text())
 
-    def test_codex_opens_as_a_codex_chat_worker(self):
+    def test_codex_opens_as_a_codex_chat(self):
         home = self.state / "codex-home"
         home.mkdir()
         (home / "config.toml").write_text("")
         (home / "auth.json").write_text("{}")
         self.assertEqual(self.run_script("start codex LIFE-9 key-1 orca").returncode, 0)
-        self.assertIn('"--agent", "codex"', (self.home / "orca-calls.log").read_text())
+        self.assertIn('"launch", "--agent", "codex"', (self.home / "orca-calls.log").read_text())
 
-    def test_a_worker_that_will_not_start_is_refused_and_nothing_else_opens(self):
+    def test_a_launch_that_fails_is_refused_and_nothing_else_opens(self):
         (self.home / "worker-start-fails").write_text("")
         done = self.run_script("start mc01 LIFE-9 key-1 orca")
         self.assertEqual((done.returncode, self.out(done)), (7, "refused no_gui_session"))
