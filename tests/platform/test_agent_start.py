@@ -110,12 +110,22 @@ class Start(unittest.TestCase):
         )
 
     def test_a_task_for_a_running_orca_agent_is_reported_as_delivered_to_the_live_session(self):
-        st = wired(Ssh({"start": (0, "delivered mc02 orca 4242")}))
+        st = wired(Ssh({"start": (0, "delivered mc02 claude-app 4242 socket confirmed")}))
         out = dispatch(st)
-        self.assertEqual((out["delivered_to_live_session"], out["surface"]), (True, "orca"))
+        self.assertEqual(
+            (out["delivered_to_live_session"], out["surface"], out["via"], out["confirmed"]),
+            (True, "claude-app", "socket", True),
+        )
         self.assertNotIn("start_refused", out)
         self.assertNotIn("start_item", out)
         self.assertIn("live session", st["notes_posted"][0][1])
+
+    def test_when_concord_cannot_take_the_task_over_the_live_session_on_the_mac_decides(self):
+        for reason in ("child_start_failed", "handoff_unavailable", "handoff_offer_failed", "agent_ambiguous"):
+            st = wired(Ssh({"start": (0, "delivered mc02 orca 4242 orca confirmed")}))
+            st["gateway"] = lambda op, client, args, reason=reason: {"ok": False, "reason": reason}
+            out = dispatch(st)
+            self.assertEqual((out["concord_failed"], out["delivered_to_live_session"]), (reason, True), reason)
 
     def test_every_other_refusal_gives_the_inbox_item_with_the_reason_and_starts_nothing(self):
         for code, word in (

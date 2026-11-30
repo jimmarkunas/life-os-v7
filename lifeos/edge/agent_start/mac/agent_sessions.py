@@ -7,8 +7,9 @@ standard library only; the options only point at other places in tests):
   status <agent>            that session's line, then its last 20 lines of output
   cancel <agent>            stop it on its own surface, rescan, say `cancelled ... gone` only when it is truly gone
   link <vscode|claude-app> <prompt-file> <folder>   the deep link that opens the session with the prompt filled in
-  deliver <agent> <text-file>  give a new task to the agent's live Orca session (typed into its prompt with Orca's own send, accepted and submitted checked, one
-                            retry of the same request); any other live session is not deliverable from here
+  deliver <agent> <text-file>  give a new task to the agent's live session: typed into its Orca tab with Orca's own send (one replay of the same request,
+                            one re-find of a recreated tab) or sent to an app window's own message socket; either way the answer says whether the
+                            one-time tag was then seen in the tab or the window's transcript
   whoami <pid,pid,...>      the agent name of the session that owns the closest of these process ids (a session asks with its own ancestors), or nothing
   register <name> <surface> <pid,pid,...>   a session Jim started himself says who it is; it is then listed (key `registered`) but never cancelled from here
 A session is found by the marker `lifeos-agent=<agent>:<ticket>:<key>` (Orca: the tab title; Claude sessions: the first prompt in the session's own
@@ -20,9 +21,12 @@ import json
 import os
 import re
 import signal
+import socket
+import stat
 import subprocess
 import sys
 import time
+import uuid
 import urllib.parse
 import zoneinfo
 
@@ -34,6 +38,7 @@ ORCA = "/usr/local/bin/orca"
 CLAUDE = os.path.join(HOME, ".local", "bin", "claude")
 PROJECTS = os.path.join(HOME, ".claude", "projects")
 TAIL = 20
+POLL = 1.0  # seconds between looks for the one-time tag
 WAIT = 20
 
 
@@ -41,6 +46,9 @@ REGISTRY = os.path.join(
     HOME, ".lifeos", "agent-start", "registered"
 )  # one small file per window Jim started himself: name, process start time, surface
 SURFACES = ("orca", "vscode", "claude-app", "other")
+SESSIONS = os.path.join(
+    HOME, ".claude", "sessions"
+)  # Claude Code's own registry: one json (socket path, session id) and one auth key per running session
 
 VIA = []  # the desktop-session prefix (launchctl asuser <uid>): only a fallback, it needs root to enter another session
 
@@ -247,23 +255,102 @@ def send_once(handle, text, retry=None):
     return {}, ""
 
 
-def deliver(agent, path):
-    """-> (answer, code): hand a new task to the agent's live Orca session. A session in an app or one Jim started himself is not typed into."""
-    rows = [r for r in sessions()[0] if r["agent"] == agent]
-    row = next((r for r in rows if r["surface"] == "orca" and r.get("handle") and not r.get("registered")), None)
-    if row is None:
-        where = f"{rows[0]['surface']} {rows[0]['id']}" if rows else "-"
-        return f"refused not_deliverable {agent} {where}", 11
-    with open(path, "rb") as f:
-        text = f.read().decode("utf-8", "replace")
+def tab_shows(handle, nonce, tries=8):
+    """Orca cannot say whether an agent took the prompt, so read the tab: the task carries a one-time tag, and it must appear there."""
+    for _ in range(tries):
+        out = run([ORCA, "terminal", "read", "--terminal", handle, "--json"])
+        try:
+            lines = json.loads(out)["result"]["terminal"]["tail"] if out else []
+        except (ValueError, KeyError, TypeError):
+            lines = []
+        if nonce in "\n".join(str(x) for x in lines):
+            return True
+        time.sleep(POLL)
+    return False
+
+
+def deliver_orca(agent, row, text, nonce):
     doc, request = send_once(row["handle"], text)
-    if doc.get("ok") is not True and request and (doc.get("error") or {}).get("code") != "terminal_handle_stale":
+    code = (doc.get("error") or {}).get("code")
+    if (
+        doc.get("ok") is not True and code == "terminal_handle_stale"
+    ):  # the tab was recreated: find it again once, then send afresh
+        fresh = next(
+            (r for r in sessions()[0] if r["agent"] == agent and r["surface"] == "orca" and r.get("handle")), None
+        )
+        if fresh:
+            row = fresh
+            doc, request = send_once(row["handle"], text)
+            code = (doc.get("error") or {}).get("code")
+    if doc.get("ok") is not True and request and code != "terminal_handle_stale":
         doc, _ = send_once(
             row["handle"], text, retry=request
         )  # an unclear transport failure: replay the same request, never type it again
     if doc.get("ok") is not True:
         return f"refused deliver_failed {agent} orca {row['id']}", 12
-    return f"delivered {agent} orca {row['id']}", 0
+    seen = "confirmed" if tab_shows(row["handle"], nonce) else "unconfirmed"
+    return f"delivered {agent} orca {row['id']} orca {seen}", 0
+
+
+def session_socket(pid):
+    """-> (socket path, session id, auth token) of a running Claude Code session from its own registry files, or None."""
+    try:
+        meta = json.load(open(os.path.join(SESSIONS, f"{pid}.json")))
+        path, sid = str(meta.get("messagingSocketPath") or ""), str(meta.get("sessionId") or "")
+        key = glob.glob(os.path.join(SESSIONS, f"{pid}.*.key"))
+        token = open(key[0]).read().strip() if key else ""
+        info = os.stat(path)
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not (stat.S_ISSOCK(info.st_mode) and info.st_uid == os.getuid() and len(path) < 104 and sid and token):
+        return None
+    return path, sid, token
+
+
+def deliver_socket(agent, row, text, nonce):
+    """Give the task to a window through its own message socket (Claude Code's cross-session inbox): the window gets it as a message from another
+    session, not typed keys. Nothing comes back from the socket, so the window's transcript is read for the one-time tag."""
+    found = session_socket(row["id"])
+    if found is None:
+        return f"refused not_deliverable {agent} {row['surface']} {row['id']}", 11
+    path, sid, token = found
+    try:
+        with socket.socket(socket.AF_UNIX) as s:
+            s.settimeout(5)
+            s.connect(path)
+            s.sendall((json.dumps({"type": "auth", "token": token}) + "\n").encode())
+            s.sendall((json.dumps({"type": "user", "message": {"role": "user", "content": text}}) + "\n").encode())
+    except OSError:
+        return f"refused deliver_failed {agent} {row['surface']} {row['id']}", 12
+    seen = "unconfirmed"
+    for _ in range(10):
+        for transcript in glob.glob(os.path.join(PROJECTS, "*", sid + ".jsonl")):
+            try:
+                with open(transcript, "rb") as f:
+                    f.seek(max(0, os.path.getsize(transcript) - 262144))
+                    if nonce in f.read().decode("utf-8", "replace"):
+                        seen = "confirmed"
+            except OSError:
+                pass
+        if seen == "confirmed":
+            break
+        time.sleep(POLL)
+    return f"delivered {agent} {row['surface']} {row['id']} socket {seen}", 0
+
+
+def deliver(agent, path):
+    """-> (answer, code): hand a new task to the agent's live session: typed into its Orca tab, or sent to an app window's message socket."""
+    rows = [r for r in sessions()[0] if r["agent"] == agent]
+    if not rows:
+        return f"refused none_live {agent}", 11
+    with open(path, "rb") as f:
+        body = f.read().decode("utf-8", "replace")
+    nonce = uuid.uuid4().hex[:10]
+    text = f"(task {nonce}) {body}"
+    orca = next((r for r in rows if r["surface"] == "orca" and r.get("handle") and not r.get("registered")), None)
+    if orca:
+        return deliver_orca(agent, orca, text, nonce)
+    return deliver_socket(agent, rows[0], text, nonce)
 
 
 def program_is_claude(pid):
@@ -393,21 +480,24 @@ def link(kind, prompt_file, folder):
 
 
 def main(argv):
-    global ORCA, CLAUDE, PROJECTS, VIA, PS, REGISTRY
+    global ORCA, CLAUDE, PROJECTS, VIA, PS, REGISTRY, SESSIONS, POLL
     argv = list(argv)
-    while len(argv) > 2 and argv[1] in ("--home", "--orca", "--claude", "--projects", "--via", "--ps"):
+    while len(argv) > 2 and argv[1] in ("--home", "--orca", "--claude", "--projects", "--via", "--ps", "--poll"):
         name, value = argv[1], argv[2]
         del argv[1:3]
         if name == "--home":
             CLAUDE = os.path.join(value, ".local", "bin", "claude")
             PROJECTS = os.path.join(value, ".claude", "projects")
             REGISTRY = os.path.join(value, ".lifeos", "agent-start", "registered")
+            SESSIONS = os.path.join(value, ".claude", "sessions")
         elif name == "--orca":
             ORCA = value
         elif name == "--via":
             VIA = value.split()
         elif name == "--ps":
             PS = value
+        elif name == "--poll":
+            POLL = float(value)
         elif name == "--claude":
             CLAUDE = value
         else:

@@ -47,14 +47,24 @@ elif a[:2] == ["terminal", "list"]:
 elif a[:2] == ["terminal", "send"]:
     log = os.path.join(home, "send.log")
     open(log, "a").write(json.dumps(a) + "\n")
+    if os.path.exists(os.path.join(home, "send-stale-once")) and "--retry-request" not in a:
+        os.remove(os.path.join(home, "send-stale-once"))
+        print(json.dumps({"id": "req-9", "ok": False, "error": {"code": "terminal_handle_stale"}})); sys.exit(1)
     if os.path.exists(os.path.join(home, "send-always-fails")):
         print(json.dumps({"id": "req-1", "ok": False, "error": {"code": "terminal_handle_stale"}})); sys.exit(1)
     if os.path.exists(os.path.join(home, "send-fails-once")) and "--retry-request" not in a:
         os.remove(os.path.join(home, "send-fails-once"))
+        open(os.path.join(home, "sent-text"), "a").write(arg("--text") + "\n")  # typed, but the receipt was lost
         print(json.dumps({"id": "req-7", "ok": False, "error": {"code": "transport_failed"}})); sys.exit(1)
-    print(json.dumps({"id": "req-7", "ok": True, "result": {"accepted": True, "submitted": True}}))
+    if "--text" in a:
+        open(os.path.join(home, "sent-text"), "a").write(arg("--text") + "\n")
+    print(json.dumps({"id": "req-7", "ok": True, "result": {"send": {"accepted": True}}}))
 elif a[:2] == ["terminal", "read"]:
-    print(json.dumps({"ok": True, "result": {"terminal": {"tail": ["first line", "second line"]}}}))
+    tail = ["first line", "second line"]
+    sent = os.path.join(home, "sent-text")
+    if os.path.exists(sent) and not os.path.exists(os.path.join(home, "send-not-shown")):
+        tail += open(sent).read().splitlines()
+    print(json.dumps({"ok": True, "result": {"terminal": {"tail": tail}}}))
 elif a[:2] == ["terminal", "close"]:
     for r in rows:
         if r["handle"] == arg("--terminal") and r.get("pid"):
@@ -103,7 +113,7 @@ class Base(unittest.TestCase):
         self.make("claude", FAKE_CLAUDE)
         self.make(
             "open",
-            '#!/bin/sh\n[ -e "$FAKE_HOME/open-fails" ] && exit 1\nprintf "%s\\n" "$1" >> "$FAKE_HOME/opened.log"\n',
+            '#!/bin/sh\nif [ "$1" = "-a" ]; then echo "$2" >> "$FAKE_HOME/launched.log"; [ -e "$FAKE_HOME/orca-wont-launch" ] || rm -f "$FAKE_HOME/orca-off"; exit 0; fi\n[ -e "$FAKE_HOME/open-fails" ] && exit 1\nprintf "%s\\n" "$1" >> "$FAKE_HOME/opened.log"\n',
         )
         self.make("pgrep", '#!/bin/sh\n[ -e "$FAKE_HOME/app-off" ] && exit 1\nexit 0\n')
         self.make("asuser", '#!/bin/sh\n[ -e "$FAKE_HOME/no-gui" ] && exit 1\nFAKE_VIA_ASUSER=1 exec "$@"\n')
@@ -157,6 +167,8 @@ class Base(unittest.TestCase):
             "LIFEOS_AGENT_START_ASUSER": str(self.home / "asuser"),
             "LIFEOS_AGENT_START_PYTHON": sys.executable,
             "LIFEOS_AGENT_START_SETTLE": "0",
+            "LIFEOS_AGENT_START_ORCA_WAIT": "2",
+            "LIFEOS_AGENT_START_POLL": "0.05",
             "LIFEOS_AGENT_START_PS": str(self.home / "ps"),
             **getattr(self, "extra_env", {}),
             "SSH_ORIGINAL_COMMAND": command,
@@ -331,11 +343,20 @@ class Orca(Base):
         time.sleep(0.3)
         self.assertEqual(self.run_script("start mc02 LIFE-4 k4 orca").returncode, 0)
 
-    def test_orca_not_running_and_no_desktop_session_are_refused_and_start_nothing(self):
+    def test_a_quit_orca_is_opened_and_waited_for_then_the_agent_starts(self):
         (self.home / "orca-off").write_text("")
+        done = self.run_script("start oc LIFE-1 k orca")
+        self.assertEqual((done.returncode, self.out(done)), (0, "started oc orca"))
+        self.assertEqual((self.home / "launched.log").read_text().split(), ["Orca"])
+        self.assertIn("orca not running: opening it", (self.state / "start.log").read_text())
+
+    def test_orca_that_will_not_open_and_no_desktop_session_are_refused_and_start_nothing(self):
+        (self.home / "orca-off").write_text("")
+        (self.home / "orca-wont-launch").write_text("")
         done = self.run_script("start oc LIFE-1 k orca")
         self.assertEqual((done.returncode, self.out(done)), (7, "refused orca_not_running"))
         (self.home / "orca-off").unlink()
+        (self.home / "orca-wont-launch").unlink()
         (self.home / "orca-create-fails").write_text("")
         done = self.run_script("start oc LIFE-1 k orca")
         self.assertEqual((done.returncode, self.out(done)), (7, "refused no_gui_session"))
