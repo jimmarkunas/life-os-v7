@@ -47,7 +47,7 @@ OPS = {
         {"entity": ("str", True), **_WORKSPACE},
     ),
     "ask_sources": (
-        "Answer one question from the fewest authorized sources it needs (Honcho memory, the graph, Notion, GitHub; Jira only for work status), each source checked against your live grant; every fact cited, canonical wins over a derived fact and any conflict is reported, a source that is denied or down is named, and no evidence is UNKNOWN. Optional targets: entity (graph), github_path, notion_page, ticket. check=untraced_work lists active tickets with no requirement evidence in the graph (absence of evidence, not a verdict). Read only.",
+        "Answer one question from the fewest authorized sources it needs (Honcho memory, the graph, Notion, GitHub; Jira only for work status), each source checked against your live grant; every fact cited, canonical wins over a derived fact and any conflict is reported, a source that is denied or down is named, and no evidence is UNKNOWN. Optional targets: entity (graph), github_path, notion_page, ticket. check=untraced_work lists active tickets with no requirement evidence in the graph (absence of evidence, not a verdict); check=eligible_owner with entity=Tool:<name> names the agents that may be routed that tool, after your own live grant check and a claim check (graph relevance never grants). Read only.",
         {
             "question": ("str", True),
             "entity": ("str", False),
@@ -329,6 +329,96 @@ def _asked(source, args, state, now):
         return None
 
 
+def _grant_live(access, agent, tool, now):
+    """True when `agent` holds a live (unrevoked, unexpired) Personal read grant for `tool` right now. Read from the grant file, never from the graph."""
+    for grant in access.grants:
+        if (
+            grant.principal == agent
+            and grant.tool == tool
+            and grant.tenant == "personal"
+            and "read" in grant.actions
+            and not grant.revoked
+            and grant.expires > now
+        ):
+            return True
+    return False
+
+
+def resolve_owner(args, state, now):
+    """Who may be routed a tool: the agents the graph says use it, each re-checked against the live grant file, then against Concord's claims.
+    Graph relevance finds candidates and never grants; a claim is read only when the caller holds the orchestrator's own `agent_status` grant,
+    otherwise it is reported `denied`, and with no claim source `unknown`. An agent is `eligible` only with a live grant and no claim on it."""
+    entity = args.get("entity")
+    if not isinstance(entity, str) or not entity.startswith("Tool:"):
+        raise GraphError("invalid_argument")
+    if not _canonical_allowed(args, state, "graph_related"):
+        return {
+            "status": "denied",
+            "tool": entity,
+            "candidates": [],
+            "eligible": [],
+            "route": [],
+            "skipped": {"graph": "denied"},
+        }
+    data = _asked("graph", {**args, "check": None}, state, now)
+    if data is None:
+        return {
+            "status": "DEGRADED",
+            "tool": entity,
+            "candidates": [],
+            "eligible": [],
+            "route": [],
+            "skipped": {"graph": "unavailable"},
+        }
+    agents = sorted({f["subject"].split(":", 1)[1] for f in data["facts"] if f["subject"].startswith("USES in Agent:")})
+    evidence = {
+        f["subject"].split(":", 1)[1]: f["value"] for f in data["facts"] if f["subject"].startswith("USES in Agent:")
+    }
+    tool = entity.split(":", 1)[1]
+    from lifeos.platform import mcp_access  # noqa: PLC0415
+
+    access = state.get("access") or mcp_access.load()
+    stamp = now if now.tzinfo else now.replace(tzinfo=timezone.utc)
+    claims, claim_note = {}, "unknown"
+    if not _canonical_allowed(args, state, "agent_status"):
+        claim_note = "denied"
+    elif state.get("claims") is None:
+        claim_note = "unknown"
+    else:
+        try:
+            rows = state["claims"](args).get("agents") or []
+            claims = {r["agent"]: r for r in rows if isinstance(r, dict) and r.get("agent")}
+            claim_note = "checked"
+        except Exception:  # noqa: BLE001  an unreadable claim source is unknown, never free
+            claim_note = "unknown"
+    out = []
+    for agent in agents:
+        live = _grant_live(access, agent, tool, stamp)
+        row = claims.get(agent)
+        claim = (
+            ("claimed" if row and row.get("claim") else "free")
+            if claim_note == "checked" and row
+            else claim_note
+            if claim_note != "checked"
+            else "unknown"
+        )
+        out.append({"agent": agent, "graph": evidence[agent], "grant": "live" if live else "none", "claim": claim})
+    eligible = [c["agent"] for c in out if c["grant"] == "live" and c["claim"] != "claimed"]
+    route = sorted(eligible, key=lambda a: (next(c["claim"] for c in out if c["agent"] == a) != "free", a))
+    status = "OK" if eligible and claim_note == "checked" else "DEGRADED" if eligible else "UNKNOWN"
+    return {
+        "status": status,
+        "tool": entity,
+        "candidates": out,
+        "eligible": eligible,
+        "route": route,
+        "claims": claim_note,
+        "skipped": {} if claim_note == "checked" else {"claims": claim_note},
+        "plan": ["graph", "grants", "claims"],
+        "fetched_at": ct_stamp.stamp(now),
+    }
+
+
 def ask_sources(args, state):
     """The governed multi-source answer: `memory_router.reason` over the sources the question needs, each checked against the caller's own live grant."""
     question = args.get("question")
@@ -347,9 +437,11 @@ def ask_sources(args, state):
             or (pattern is not None and not pattern.match(value.lower() if name == "notion_page" else value))
         ):
             raise GraphError("invalid_argument")
-    if args.get("check") not in (None, "untraced_work"):
+    if args.get("check") not in (None, "untraced_work", "eligible_owner"):
         raise GraphError("invalid_argument")
     now = state["now"]() if state.get("now") else datetime.now(timezone.utc)
+    if args.get("check") == "eligible_owner":
+        return resolve_owner(args, state, now)
     wanted = {s for s in memory_router.plan(question) if s != "jira" or args.get("ticket")}
     wanted |= {
         s
@@ -442,8 +534,10 @@ def _canonical_allowed(args, state, tool="jira_ticket"):
                 continue
         if client is None:
             return False
-        account = "honcho" if tool == "memory_recall" else "buzz"
-        out = mcp_access.call(access, client, "personal", tool, "read", account, account, lambda: True, lambda _r: None)
+        account, service = {"memory_recall": ("honcho", "honcho"), "agent_status": ("orchestrator", "buzz")}.get(
+            tool, ("buzz", "buzz")
+        )
+        out = mcp_access.call(access, client, "personal", tool, "read", account, service, lambda: True, lambda _r: None)
         return bool(out.executed)
     except Exception:  # noqa: BLE001  an unreadable grant file is a no
         return False
