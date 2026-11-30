@@ -57,6 +57,17 @@ CREDENTIALS = [
         'renew': 'install-close.sh credential github',
     },
     {
+        'key': 'oracle_github_read',
+        'label': 'Oracle GitHub read token',
+        'provider': 'GitHub',
+        'used_for': "authenticates Oracle's read-only GitHub API calls (graph loader, source lookup) so they get 5,000 calls an hour instead of 60 shared; public data only, no permissions",
+        'read_in': 'Bitwarden lifeos/edge/GITHUB_READ_TOKEN (project LIFE OS EDGE/OPENCLAW), read by the Oracle jobs that call api.github.com',
+        'expiry_source': 'provider_reported',
+        'expires': '2027-11-30',
+        'how_read': "Jim created the fine-grained token 'lifeos-oracle-github-read' on Nov 30 2026 (All repositories, no permissions added) and set its expiry on GitHub's token page: Nov 30 2027. Re-read it there: GitHub, Settings, Developer settings, Fine-grained tokens.",
+        'renew': "regenerate 'lifeos-oracle-github-read' in GitHub settings with the same settings (All repositories, no permissions), then update the Bitwarden secret lifeos/edge/GITHUB_READ_TOKEN",
+    },
+    {
         'key': 'v7_archive_token',
         'label': 'Branch archive token (V7_ARCHIVE_TOKEN)',
         'provider': 'GitHub',
