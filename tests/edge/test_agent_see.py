@@ -72,7 +72,9 @@ class SeeAndCancel(Base):
         self.run_script("start claude LIFE-9 key-1 orca")
         pid = self.terminals()[0]["pid"]
         listed = self.out(self.run_script("list"))
-        self.assertRegex(listed, rf"^orca-cc1 LIFE-9 orca key-1 {pid} [A-Z][a-z]{{2}} \d\d, \d\d:\d\d [AP]M CT$")
+        self.assertRegex(
+            listed, rf"^orca-cc1 LIFE-9 orca key-1 {pid} [A-Z][a-z]{{2}} \d\d, \d\d:\d\d [AP]M CT state=unknown$"
+        )
         status = self.out(self.run_script("status orca-cc1")).splitlines()
         self.assertEqual(status[1:], ["first line", "second line"])
         self.assertEqual(self.out(self.run_script("cancel orca-cc1")), f"cancelled orca-cc1 orca {pid} gone")
@@ -86,7 +88,23 @@ class SeeAndCancel(Base):
         done = self.run_script("start claude LIFE-1127 key-1 orca")
         self.assertEqual((done.returncode, self.out(done)), (0, "started orca-cc1 orca"))
         pid = self.terminals()[0]["pid"]
-        self.assertRegex(self.out(self.run_script("list")), rf"^orca-cc1 LIFE-1127 orca key-1 {pid} -$")
+        # start-agent kept the tab's handle, so the tab is still found and read although its title lost the marker (Codex renames its tab the same way)
+        self.assertRegex(
+            self.out(self.run_script("list")), rf"^orca-cc1 LIFE-1127 orca key-1 {pid} .* CT state=unknown$"
+        )
+        status = self.out(self.run_script("status orca-cc1")).splitlines()
+        self.assertEqual(status[1:], ["first line", "second line"])
+        said = self.out(self.run_script("start orca-cc1 LIFE-1127 k2 orca")).splitlines()[0]
+        self.assertEqual(
+            said, f"delivered orca-cc1 orca {pid} orca confirmed"
+        )  # typed into the tab found by its handle, and seen there
+        for handle in (
+            self.state / "handles"
+        ).iterdir():  # a window started before handles were kept: found by its process, its tab cannot be read
+            handle.unlink()
+        self.assertRegex(
+            self.out(self.run_script("list")), rf"^orca-cc1 LIFE-1127 orca key-1 {pid} - state=unreadable$"
+        )
         status = self.out(self.run_script("status orca-cc1")).splitlines()
         self.assertIn("tab for this session was not found", status[1])
         self.assertEqual(

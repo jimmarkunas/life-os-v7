@@ -19,6 +19,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 from lifeos.platform import agent_start, inbox_send
 
@@ -378,16 +379,71 @@ def _need_mac(state):
     return mac
 
 
+CT = ZoneInfo("America/Chicago")
+
+
+def _ct(iso):
+    """A Concord UTC time as Jim reads it: Central Time, 12-hour."""
+    try:
+        when = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+    except ValueError:
+        return "-"
+    return when.astimezone(CT).strftime("%b %d, %I:%M %p CT")
+
+
+def _watch(row, args, state):
+    """-> row with `state` (working | idle | finished | stopped | gone | moved_unreadable) and `last_event` (what Concord last recorded on the ticket, CT).
+    The screen decides `working` (an agent that is working is working whatever Concord last said); otherwise Concord's last record decides: a finish_work
+    is `finished`, a blocker is `stopped`; a turn summary above an empty prompt is `finished`; an empty prompt is `idle`. A tab that cannot be read is
+    `moved_unreadable`, never `working`."""
+    screen = row.get("screen")
+    event = None
+    ticket = str(row.get("ticket") or "")
+    wire = state.get("gateway") or gateway
+    client = CLIENTS.get(str(args.get("_client") or "")) or {"claude-chat": "claude", "chatgpt-chat": "chatgpt"}.get(
+        str(args.get("_client") or "")
+    )
+    if re.fullmatch(r"LIFE-[0-9]{1,6}", ticket) and client:
+        try:
+            reply = wire("agent_status", client, {"ticket": ticket})
+            task = (reply.get("data") or {}).get("task") if reply.get("ok") is True else None
+        except Exception:  # noqa: BLE001 - Concord being down only removes last_event
+            task = None
+        if isinstance(task, dict) and task.get("kind") not in (None, "none"):
+            event = {"kind": task["kind"], "at": _ct(task.get("at")), "task_status": task.get("status")}
+    if screen == "working":
+        word = "working"
+    elif screen == "unreadable":
+        word = "moved_unreadable"
+    elif event and event["kind"] == "finish":
+        word = "finished"
+    elif event and event["kind"] == "blocker":
+        word = "stopped"
+    elif screen == "finished":
+        word = "finished"
+    elif screen == "idle":
+        word = "idle"
+    else:
+        word = "unknown"
+    return {**row, "state": word, **({"last_event": event} if event else {})}
+
+
 def _session_ops(op, args, state):
     mac = _need_mac(state)
     if op == "agent_sessions":
         out = mac.sessions()
+        if "error" not in out:
+            out["sessions"] = [_watch(r, args, state) for r in out.get("sessions") or []]
     else:
         agent, window = args.get("agent"), args.get("window")
         if not (isinstance(agent, str) and NAME.match(agent)) or not _window_ok(window):
             raise OrchestratorError("invalid_argument")
         if op == "agent_session_status":
             out = mac.status(agent, window) if window else mac.status(agent)
+            if out.get("state") == "none_live":
+                out["state"] = "gone"
+            elif out.get("state") == "live":
+                out = {**_watch({k: v for k, v in out.items() if k != "state"}, args, state), "live": True}
         else:
             before = next(
                 (
@@ -471,6 +527,9 @@ def run(op, args, state):
                 out["surface"] = began["surface"]
                 out["via"] = began["via"]
                 out["confirmed"] = began["confirmed"]
+                out["delivered"] = bool(
+                    began["confirmed"]
+                )  # delivered only when the text shows on the window's screen or transcript
                 out["ticket_line"] = _line(
                     state,
                     ticket,
