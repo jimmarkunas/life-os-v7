@@ -92,6 +92,7 @@ def main(argv=None, jira=None, now=None, out=sys.stdout):
         refused = scope_gate.closure_reason(
             (jira.get(f"/rest/api/3/issue/{key}", {"fields": "labels,description"}) or {}).get("fields") or {},
             proofs.get(key),
+            key,
         )
         if refused:  # scope gate 4: a requirement ticket closes on live proof, never on the default or a synthetic one
             print(f"closeout: {key} refused: {refused}", file=out)
