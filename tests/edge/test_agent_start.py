@@ -612,7 +612,7 @@ class Allowlist(Base):
             self.assertIn(denied, command.split("--disallowedTools", 1)[1])
 
     def test_ssh_and_scp_reach_only_the_oracle_alias_and_every_other_host_stays_unallowed(self):
-        # LIFE-1169 (Jim, Nov 30 2026): same Oracle access as OC in VS Code (host alias lifeos-edge-01 from ~/.ssh/config). dontAsk refuses anything not allowed.
+        # Jim, Nov 30 2026: same Oracle access as OC in VS Code (host alias lifeos-edge-01 from ~/.ssh/config). dontAsk refuses anything not allowed.
         self.assertEqual(self.run_script("start claude LIFE-9 key-2 orca").returncode, 0)
         allowed, denied = self.terminals()[0]["command"].split("--disallowedTools", 1)
         for rule in ("'Bash(ssh lifeos-edge-01:*)'", "'Bash(ssh opc@lifeos-edge-01:*)'", "'Bash(scp * opc@lifeos-edge-01:*)'"):
