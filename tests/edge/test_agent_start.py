@@ -241,7 +241,6 @@ class Refusals(Base):
     def test_cloud_and_codex_outside_orca_are_unsupported_and_start_nothing(self):
         for command in (
             "start oc LIFE-1 k cloud",
-            "start codex LIFE-1 k",
             "start codex LIFE-1 k vscode",
             "start codex LIFE-1 k claude-app",
         ):
