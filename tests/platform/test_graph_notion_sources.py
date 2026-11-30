@@ -109,11 +109,21 @@ class Registry(unittest.TestCase):
 
     def test_approved_personal_software_becomes_a_tool_documented_in_the_registry(self):
         nodes, edges, _ = self.read(
-            [software(), software("Neo4j AuraDB", decision="Proposed"), software("Hostinger", workspace=("Bytalos",))]
+            [
+                software(),
+                software("Neo4j AuraDB", decision="Proposed"),
+                software("Hostinger", workspace=("Bytalos",)),
+                software("Untagged", workspace=()),
+                software("Checked", workspace=("Unverified",)),
+            ]
         )
-        self.assertEqual({gi.node_id(n) for n in nodes}, {"Tool:honcho", "SourceRef:notion:software-registry"})
         self.assertEqual(
-            [(e["type"], e["basis"], e["evidence_at"]) for e in edges], [("DOCUMENTED_IN", "confirmed", "2026-11-20")]
+            {gi.node_id(n) for n in nodes},
+            {"Tool:honcho", "Tool:untagged", "Tool:checked", "SourceRef:notion:software-registry"},
+        )
+        self.assertEqual(
+            sorted({(e["type"], e["basis"], e["evidence_at"]) for e in edges}),
+            [("DOCUMENTED_IN", "confirmed", "2026-11-20")],
         )
 
     def test_approval_that_is_unverified_or_not_in_operation_is_only_inferred(self):
