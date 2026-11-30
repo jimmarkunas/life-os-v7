@@ -63,9 +63,7 @@ agent_ok "$agent" || { say "refused unknown_agent"; exit 2; }
 case "$ticket" in LIFE-[0-9]|LIFE-[0-9][0-9]|LIFE-[0-9][0-9][0-9]|LIFE-[0-9][0-9][0-9][0-9]|LIFE-[0-9][0-9][0-9][0-9][0-9]|LIFE-[0-9][0-9][0-9][0-9][0-9][0-9]) ;; *) say "refused bad_ticket"; exit 2 ;; esac
 case "$key" in *[!A-Za-z0-9_.:@-]*|'') say "refused bad_key"; exit 2 ;; esac
 [ "${#key}" -le 128 ] || { say "refused bad_key"; exit 2; }
-if [ -z "$surface" ]; then
-  case "$agent" in oc|codex) surface=vscode ;; *) surface=claude-app ;; esac
-fi
+[ -n "$surface" ] || surface=orca  # Orca is hands-free; VS Code and the Claude app need Jim's Enter (their links only fill the prompt)
 case "$surface" in orca|vscode|claude-app|cloud) ;; *) say "refused bad_surface"; exit 2 ;; esac
 [ -e "$STATE/DISABLED" ] && { log "refused start_disabled $agent $ticket"; say "refused start_disabled"; exit 4; }
 # no hidden start: cloud has no cancel from here, and Codex has no proven VS Code link yet

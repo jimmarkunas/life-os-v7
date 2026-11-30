@@ -6,7 +6,7 @@ Jim's rule (Nov 29 2026): no agent may run that he cannot see in a window and st
 
 | Say | What happens |
 |---|---|
-| "Dispatch LIFE-nnn to mc02" (optionally "in Orca", "in VS Code", "in the Claude app") | `agent_dispatch` with the optional `surface` (`orca`, `vscode`, `claude-app`). Default surface: `vscode` for oc, `claude-app` for mc01 and mc02. |
+| "Dispatch LIFE-nnn to mc02" (optionally "in Orca", "in VS Code", "in the Claude app") | `agent_dispatch` with the optional `surface` (`orca`, `vscode`, `claude-app`). Default surface: `orca` for every agent (Jim, Nov 29 2026): it is the one hands-free surface. VS Code and the Claude app only fill the prompt and wait for Jim's Enter: both apps' links take a prompt (and a folder or session) and nothing that sends it (checked in the installed Claude Code extension 2.1.332 and the Claude app 7.37095.0 on Nov 29 2026), so they stay opt-in, and agents there coordinate through Buzz. |
 | "What agents are running?" | `agent_sessions`: one line per live session (agent, ticket, surface, dispatch key, id, started), asked of the Mac each time. |
 | "What is mc02 doing?" | `agent_session_status`: that session's line and its last 20 lines of output. |
 | "Stop mc02" | `agent_cancel`: stops it on its own surface, asks the Mac again, and says `cancelled <agent> <surface> <id> gone` only when it is truly gone; otherwise `cancel_failed` with what is still alive; `none_live` if nothing runs. |
