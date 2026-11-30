@@ -398,6 +398,83 @@ class AskSources(unittest.TestCase):
         self.assertEqual((out["status"], out["facts"]), ("denied", []))
 
 
+class UntracedWork(unittest.TestCase):
+    """check=untraced_work: active tickets with no requirement evidence in the graph; absence of evidence, never a verdict or an invented goal."""
+
+    def setUp(self):
+        tickets = [
+            ("LIFE-1", "In Progress"),
+            ("LIFE-2", "Agent Go"),
+            ("LIFE-3", "In Progress"),
+            ("LIFE-4", "Done"),
+            ("LIFE-5", "Human UAT"),
+            ("LIFE-6", "To Do"),
+        ]
+        nodes = [{"kind": "Ticket", "key": k, "status": s} for k, s in tickets]
+        nodes += [
+            {"kind": "Requirement", "id": "REQ-7", "status": "approved"},
+            {"kind": "Requirement", "id": "REQ-8", "status": "retired"},
+            {"kind": "Workspace", "slug": "personal"},
+        ]
+        edges = [
+            {"type": "IMPLEMENTS", "src": "Ticket:LIFE-1", "dst": "Requirement:REQ-7"},
+            {"type": "CHILD_OF", "src": "Ticket:LIFE-3", "dst": "Ticket:LIFE-1"},
+            {"type": "IMPLEMENTS", "src": "Ticket:LIFE-5", "dst": "Requirement:REQ-8"},
+        ]
+        self.client, self.store = Counting(), gi.MemoryStore()
+        gi.apply(self.client, self.store, gt.NS, nodes, edges, T0)
+
+    def run_check(self, **over):
+        st = {
+            **state(self.client, self.store),
+            "access": mcp_access.load(),
+            "honcho": lambda r: {"items": []},
+            "lookup": lambda t: None,
+            "jira_read": lambda k: {"status": "x"},
+        }
+        return gt.run(
+            "ask_sources",
+            {
+                "question": "Which active work has no requirement behind it?",
+                "check": "untraced_work",
+                "_client": "mac-claude-code",
+                **over,
+            },
+            st,
+        )
+
+    def test_active_tickets_with_no_requirement_on_them_or_above_them_are_listed_and_nothing_else(self):
+        out = self.run_check()
+        facts = {f["subject"]: f["value"] for f in out["facts"]}
+        self.assertEqual(
+            sorted(k for k in facts if k.startswith("no requirement evidence")),
+            [
+                "no requirement evidence LIFE-2",
+                "no requirement evidence LIFE-5",
+            ],  # 5 only implements a retired requirement
+        )
+        self.assertEqual(
+            facts["untraced active tickets"], "2 of 4"
+        )  # 1 and 3 are traced (3 through its parent); 4 and 6 are not active
+        self.assertEqual(out["used"], ["graph"])
+        self.assertTrue(all(f["authority"] == "derived" and f["cite"] for f in out["facts"]))
+
+    def test_an_unknown_check_is_refused_and_an_unserved_graph_says_so_instead_of_listing(self):
+        with self.assertRaises(gt.GraphError) as caught:
+            self.run_check(check="what_is_wrong")
+        self.assertEqual(caught.exception.reason, "invalid_argument")
+        out = gt.run(
+            "ask_sources",
+            {
+                "question": "Which active work has no requirement behind it?",
+                "check": "untraced_work",
+                "_client": "mac-claude-code",
+            },
+            {**state(self.client, self.store), "switch": lambda: False, "access": mcp_access.load()},
+        )
+        self.assertEqual((out["facts"], out["skipped"].get("graph")), ([], "unavailable"))
+
+
 class Unserved(unittest.TestCase):
     def refused(self, client, store, reason, when=T0 + timedelta(hours=1)):
         with self.assertRaises(gt.GraphError) as caught:
