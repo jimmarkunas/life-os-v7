@@ -141,13 +141,15 @@ def lookup_agent(args, fetch_rows, now, workspace="Personal"):
     }
 
 
-def github_fetch(opener=urllib.request.urlopen, repo=REPO):
-    """The live GitHub reader (public, no credential)."""
+def github_fetch(opener=urllib.request.urlopen, repo=REPO, token=""):
+    """The live GitHub reader of public files. With a read token it is an authenticated caller (5,000 calls an hour, not 60 per host shared by everything on
+    Oracle); the token goes only in the Authorization header and is never logged or returned."""
 
     def get(url):
-        request = urllib.request.Request(
-            url, headers={"Accept": "application/vnd.github+json", "User-Agent": "life-os-source-lookup"}
-        )
+        headers = {"Accept": "application/vnd.github+json", "User-Agent": "life-os-source-lookup"}
+        if token:
+            headers["Authorization"] = "Bearer " + token
+        request = urllib.request.Request(url, headers=headers)
         with opener(request, timeout=10) as reply:
             return json.loads(reply.read())
 
@@ -250,10 +252,10 @@ def directory_rows(client, source_id):
 
 
 def wire(environ, state):
-    """Fill the lookup state from the environment: GitHub always; Notion when NOTION_READONLY_TOKEN is set; the directory
+    """Fill the lookup state from the environment: GitHub always (with GITHUB_READ_TOKEN when it is set); Notion when NOTION_READONLY_TOKEN is set; the directory
     too when LIFEOS_NOTION_AGENT_DIRECTORY_SOURCE is.
     """
-    state["fetchers"]["github"] = github_fetch()
+    state["fetchers"]["github"] = github_fetch(token=(environ.get("GITHUB_READ_TOKEN") or "").strip())
     token, source = (
         (environ.get("NOTION_READONLY_TOKEN") or "").strip(),
         configured_id("AGENT_DIRECTORY_SOURCE", environ),

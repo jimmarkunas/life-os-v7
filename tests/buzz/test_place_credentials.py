@@ -95,6 +95,15 @@ class PlaceCredentials(unittest.TestCase):
             ["google_read_client_id", "notion_readonly_token"],
         )
 
+    def test_the_github_read_token_is_placed_as_its_own_credential_and_never_echoed(self):
+        done, tmp, creds = self.run_script(
+            [{"key": "lifeos/edge/GITHUB_READ_TOKEN", "value": SENTINEL}], "lifeos/edge/GITHUB_READ_TOKEN"
+        )
+        self.assertEqual(done.stdout.strip(), "lifeos/edge/GITHUB_READ_TOKEN ok")
+        self.assertEqual([p.name for p in creds.iterdir()], ["github_read_token.cred"])
+        self.assertNotIn(SENTINEL, done.stdout + done.stderr)
+        self.assertIn("github_read_token", (tmp / "dropin.conf").read_text())
+
     def test_an_empty_value_a_failing_encrypt_and_no_arguments_change_nothing_and_say_missing(self):
         done, tmp, creds = self.run_script([{"key": "NOTION_READONLY_TOKEN", "value": "  "}], "NOTION_READONLY_TOKEN")
         self.assertEqual((done.stdout.strip(), list(creds.iterdir())), ("NOTION_READONLY_TOKEN missing", []))
