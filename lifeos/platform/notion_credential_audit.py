@@ -1,0 +1,502 @@
+"""Value-blind Notion credential detection helpers.
+
+All matches are transient. Public results contain only category and location metadata; never values or excerpts.
+"""
+
+from __future__ import annotations
+
+import re
+import json
+import sys
+from dataclasses import asdict, dataclass, field, replace
+from typing import Any, Iterator
+
+from lifeos.platform import limits, notion_pages
+from lifeos.platform.notion_client import Client, NotionError
+
+
+@dataclass(frozen=True)
+class Detection:
+    category: str
+    location: str
+
+
+_ASSIGNMENT = re.compile(
+    r"(?i)\b(password|passwd|passphrase|api[_-]?key|client[_-]?secret|access[_-]?token|refresh[_-]?token|secret|token)"
+    r"\b\s*[:=]\s*(?:\"([^\"\n]+)\"|'([^'\n]+)'|([^\s,;]+))"
+)
+_PRIVATE_KEY = re.compile(r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----")
+_URL_CREDENTIALS = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s/@:]+:[^\s/@]+@[^\s/]+")
+_TOKEN_PATTERNS = (
+    ("token", re.compile(r"\bghp_[A-Za-z0-9]{20,}\b")),
+    ("token", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b")),
+    ("token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{16,}\b")),
+    ("token", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+    ("token", re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b")),
+)
+_RECOVERY_CONTEXT = re.compile(r"(?i)\b(recovery|backup)\s+codes?\b")
+_RECOVERY_CODE = re.compile(r"\b(?:\d{4}[- ]?){1,3}\d{4}\b")
+_PLACEHOLDER = re.compile(
+    r"(?i)^(?:<[^>]*>|\{[^}]*\}|your[_ -].*|example.*|sample.*|replace[_ -].*|change[_ -]?me|dummy.*|"
+    r"placeholder.*|redacted.*|test(?:[_ -].*)?|none|null|not[_ -]?set|x{3,}|\.\.\.)$"
+)
+_ATTACHMENT_TYPES = {"file", "image", "pdf", "audio", "video"}
+
+
+@dataclass(frozen=True)
+class Finding:
+    finding_id: str
+    source_title: str
+    source_url: str
+    location: str
+    category: str
+    activity_status: str = "unknown"
+    bitwarden_status: str = "unknown"
+    confidence: str = "suspected"
+    recommended_action: str = "review"
+    remediation_status: str = "pending"
+
+
+@dataclass
+class Coverage:
+    complete: bool = False
+    pages_scanned: int = 0
+    archived_pages_seen: int = 0
+    trashed_pages_seen: int = 0
+    data_sources_scanned: int = 0
+    blocks_scanned: int = 0
+    attachments_unverified: int = 0
+    unverified: list[str] = field(default_factory=list)
+
+    def mark(self, reason: str) -> None:
+        if reason not in self.unverified:
+            self.unverified.append(reason)
+
+
+@dataclass(frozen=True)
+class AuditReport:
+    findings: tuple[Finding, ...]
+    coverage: Coverage
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"findings": [asdict(item) for item in self.findings], "coverage": asdict(self.coverage)}
+
+
+class AuditError(RuntimeError):
+    """Fixed audit failure codes only; never include request bodies or source content."""
+
+
+class _Audit:
+    def __init__(self, client: Any) -> None:
+        self.client = client
+        self.coverage = Coverage()
+        self.coverage.mark("notion_search_cannot_prove_complete_inventory")
+        self.coverage.mark("search_index_may_change_during_pagination")
+        self.coverage.mark("downstream_stores_and_page_history_not_scanned")
+        self.seen_pages: set[str] = set()
+        self.seen_blocks: set[str] = set()
+        self.seen_sources: set[str] = set()
+        self.findings: dict[tuple[str, str, str], Finding] = {}
+
+    @staticmethod
+    def _fail(code: str) -> AuditError:
+        return AuditError(code)
+
+    def _page_stream(self, fetch):
+        return notion_pages.pages(
+            fetch,
+            self._fail,
+            "pagination_incomplete",
+            repeat="pagination_cursor_repeated",
+            capped="pagination_capped",
+            limit=None,
+            read="notion_read_failed",
+        )
+
+    def _request_coverage(self, response: dict[str, Any], kind: str) -> None:
+        status = response.get("request_status")
+        if status is None:
+            return
+        if not isinstance(status, dict) or status.get("type") != "complete" or status.get("incomplete_reason"):
+            self.coverage.mark(f"{kind}_results_incomplete")
+
+    def _metadata(self, value: Any, fallback: str) -> str:
+        if not isinstance(value, str) or not value:
+            return fallback
+        return "[redacted metadata]" if scan_text(value, "metadata") else value
+
+    def _title(self, page: dict[str, Any]) -> str:
+        properties = page.get("properties")
+        if isinstance(properties, dict):
+            for prop in properties.values():
+                if isinstance(prop, dict) and prop.get("type") == "title":
+                    pieces = [text for _, text in _iter_text_fields(prop, "title")]
+                    if pieces:
+                        return "".join(pieces)
+        pieces = [text for _, text in _iter_text_fields(page.get("title"), "title")]
+        return "".join(pieces) if pieces else "[title unavailable]"
+
+    def _add(self, page_id: str, title: str, url: str, detection: Detection) -> None:
+        # Titles and raw URLs are content fields; never echo them, even when no pattern matched.
+        normalized_id = page_id.replace("-", "")
+        safe_url = (
+            f"https://www.notion.so/{normalized_id}"
+            if re.fullmatch(r"[0-9a-fA-F]{32}", normalized_id)
+            else "[source link unavailable]"
+        )
+        safe_location = self._metadata(detection.location, "[location redacted]")
+        key = (page_id, detection.location, detection.category)
+        self.findings.setdefault(
+            key,
+            Finding(
+                finding_id="",
+                source_title="[page title withheld]",
+                source_url=safe_url,
+                location=safe_location,
+                category=detection.category,
+            ),
+        )
+
+    def _scan_value(self, page_id: str, title: str, url: str, location: str, text: str) -> None:
+        for detection in scan_text(text, location):
+            self._add(page_id, title, url, detection)
+
+    def _scan_fields(self, page_id: str, title: str, url: str, value: Any, location: str) -> None:
+        for field_location, text in _iter_text_fields(value, location):
+            self._scan_value(page_id, title, url, field_location, text)
+
+    def _scan_page(self, page_hint: dict[str, Any]) -> None:
+        page_id = page_hint.get("id")
+        if not isinstance(page_id, str) or not page_id:
+            self.coverage.mark("page_without_identifier_unverified")
+            return
+        if page_id in self.seen_pages:
+            return
+        self.seen_pages.add(page_id)
+        try:
+            page = self.client.get_page(page_id)
+        except Exception:
+            page = page_hint
+            self.coverage.mark("page_fetch_failed_unverified")
+        if not isinstance(page, dict):
+            self.coverage.mark("page_response_unverified")
+            return
+
+        self.coverage.pages_scanned += 1
+        if page.get("is_archived"):
+            self.coverage.archived_pages_seen += 1
+        if page.get("in_trash"):
+            self.coverage.trashed_pages_seen += 1
+        title = self._title(page)
+        url = page.get("url") if isinstance(page.get("url"), str) else ""
+        self._scan_value(page_id, title, url, "title", title)
+        self._scan_value(page_id, title, url, "source_url", url)
+        self._scan_fields(page_id, title, url, page.get("properties", {}), "properties")
+        self._scan_fields(page_id, title, url, page.get("title", []), "title")
+        self._scan_attachments(page.get("properties", {}))
+        self._scan_blocks(page_id, title, url)
+
+    def _scan_attachments(self, value: Any) -> None:
+        if isinstance(value, dict):
+            if value.get("type") in _ATTACHMENT_TYPES or isinstance(value.get("files"), list):
+                self.coverage.attachments_unverified += 1
+                self.coverage.mark("attachment_content_not_extracted")
+            for child in value.values():
+                self._scan_attachments(child)
+        elif isinstance(value, list):
+            for child in value:
+                self._scan_attachments(child)
+
+    def _scan_blocks(self, parent_id: str, title: str, url: str) -> None:
+        try:
+            for response in notion_pages.children(
+                self.client,
+                parent_id,
+                self._fail,
+                incomplete="pagination_incomplete",
+                repeat="pagination_cursor_repeated",
+                read="notion_read_failed",
+            ):
+                self._request_coverage(response, "block")
+                for index, block in enumerate(response["results"]):
+                    if not isinstance(block, dict):
+                        self.coverage.mark("malformed_block_unverified")
+                        continue
+                    block_id = block.get("id")
+                    if isinstance(block_id, str) and block_id in self.seen_blocks:
+                        continue
+                    if isinstance(block_id, str):
+                        self.seen_blocks.add(block_id)
+                    self.coverage.blocks_scanned += 1
+                    block_type = block.get("type")
+                    if block_type in _ATTACHMENT_TYPES:
+                        self.coverage.attachments_unverified += 1
+                        self.coverage.mark("attachment_content_not_extracted")
+                    self._scan_fields(parent_id, title, url, block, f"blocks[{index}]")
+                    if block_type == "child_page" and isinstance(block_id, str):
+                        self._scan_page({"id": block_id})
+                    elif block_type == "child_database" and isinstance(block_id, str):
+                        self._discover_database(block_id)
+                    elif block.get("has_children") and isinstance(block_id, str):
+                        self._scan_blocks(block_id, title, url)
+        except Exception:
+            self.coverage.mark("block_tree_incomplete_unverified")
+
+    def _discover_database(self, database_id: str) -> None:
+        if not re.fullmatch(r"[0-9a-fA-F-]{32,36}", database_id):
+            self.coverage.mark("database_identifier_invalid_unverified")
+            return
+        try:
+            database = self.client.call("GET", f"/databases/{database_id.replace('-', '')}")
+        except Exception:
+            self.coverage.mark("database_schema_unavailable_unverified")
+            return
+        if not isinstance(database, dict):
+            self.coverage.mark("database_schema_unavailable_unverified")
+            return
+        data_sources = database.get("data_sources")
+        if not isinstance(data_sources, list) or not data_sources:
+            self.coverage.mark("database_data_sources_unavailable_unverified")
+            return
+        for source in data_sources:
+            if isinstance(source, dict):
+                self._scan_data_source(source)
+
+    def _scan_data_source(self, source: dict[str, Any]) -> None:
+        source_id = source.get("id")
+        if not isinstance(source_id, str) or not source_id:
+            self.coverage.mark("data_source_without_identifier_unverified")
+            return
+        if source_id in self.seen_sources:
+            return
+        self.seen_sources.add(source_id)
+        self.coverage.data_sources_scanned += 1
+        source_title = "".join(text for _, text in _iter_text_fields(source.get("title", []), "title"))
+        self._scan_fields(source_id, source_title, "", source, "schema")
+
+        def fetch(cursor):
+            body = {"page_size": limits.NOTION_PAGE_SIZE}
+            if cursor:
+                body["start_cursor"] = cursor
+            return self.client.query_data_source(source_id, body)
+
+        try:
+            for response in self._page_stream(fetch):
+                self._request_coverage(response, "data_source")
+                for row in response["results"]:
+                    if isinstance(row, dict):
+                        self._scan_page(row)
+                    else:
+                        self.coverage.mark("malformed_data_source_row_unverified")
+        except Exception:
+            self.coverage.mark("data_source_rows_incomplete_unverified")
+
+    def _search(self, kind: str, in_trash: bool) -> None:
+        body = {
+            "page_size": limits.NOTION_PAGE_SIZE,
+            "filter": {"property": "object", "value": kind},
+        }
+        if in_trash:
+            body["filter"]["in_trash"] = True
+
+        def fetch(cursor):
+            payload = dict(body)
+            if cursor:
+                payload["start_cursor"] = cursor
+            return self.client.call("POST", "/search", payload)
+
+        try:
+            for response in self._page_stream(fetch):
+                self._request_coverage(response, "search")
+                for item in response["results"]:
+                    if not isinstance(item, dict):
+                        self.coverage.mark("malformed_search_item_unverified")
+                    elif kind == "page":
+                        self._scan_page(item)
+                    else:
+                        self._scan_data_source(item)
+        except Exception:
+            self.coverage.mark("search_results_incomplete_unverified")
+
+    def run(self, seed_pages=(), seed_data_sources=()) -> AuditReport:
+        for page in seed_pages:
+            if isinstance(page, dict):
+                self._scan_page(page)
+            elif isinstance(page, str):
+                self._scan_page({"id": page})
+            else:
+                self.coverage.mark("invalid_page_seed_unverified")
+        for source in seed_data_sources:
+            if isinstance(source, dict):
+                self._scan_data_source(source)
+            elif isinstance(source, str):
+                self._scan_data_source({"id": source})
+            else:
+                self.coverage.mark("invalid_data_source_seed_unverified")
+
+        for kind in ("page", "data_source"):
+            for in_trash in (False, True):
+                self._search(kind, in_trash)
+
+        ordered = sorted(
+            self.findings.values(),
+            key=lambda item: (item.source_url, item.source_title, item.location, item.category),
+        )
+        numbered = tuple(replace(item, finding_id=f"F-{index:05d}") for index, item in enumerate(ordered, 1))
+        self.coverage.unverified.sort()
+        return AuditReport(numbered, self.coverage)
+
+
+def audit_workspace(client: Any, seed_pages=(), seed_data_sources=()) -> AuditReport:
+    """Scan reachable Notion content in memory and return metadata only.
+
+    Notion Search is not a complete inventory API, so coverage.complete remains false unless a future implementation
+    accepts and verifies an independent inventory source.
+    """
+    try:
+        return _Audit(client).run(seed_pages, seed_data_sources)
+    except Exception:
+        coverage = Coverage()
+        coverage.mark("scanner_failed_unverified")
+        coverage.mark("notion_search_cannot_prove_complete_inventory")
+        coverage.mark("downstream_stores_and_page_history_not_scanned")
+        return AuditReport((), coverage)
+
+
+def main(client: Any | None = None, stdout=None) -> int:
+    """Print metadata-only JSON; errors are fixed codes and raw source objects are never printed."""
+    output = stdout or sys.stdout
+    try:
+        active_client = client or Client(allow_missing_source=True)
+        report = audit_workspace(active_client)
+        output.write(json.dumps(report.as_dict(), ensure_ascii=False, sort_keys=True) + "\n")
+        return 0 if report.coverage.complete else 2
+    except NotionError:
+        output.write('{"error":"notion_unavailable","findings":[],"coverage":{"complete":false}}\n')
+        return 2
+    except Exception:
+        output.write('{"error":"audit_failed","findings":[],"coverage":{"complete":false}}\n')
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
+
+def _placeholder(value: str) -> bool:
+    return bool(_PLACEHOLDER.fullmatch(value.strip().strip("\"'`")))
+
+
+def scan_text(text: str, location: str) -> list[Detection]:
+    """Return only credential category and location for likely secret-shaped text."""
+    if not isinstance(text, str) or not text:
+        return []
+
+    found: set[str] = set()
+    for match in _ASSIGNMENT.finditer(text):
+        value = next((part for part in match.groups()[1:] if part is not None), "")
+        if _placeholder(value):
+            continue
+        key = match.group(1).lower().replace("-", "_")
+        if key in {"password", "passwd", "passphrase"}:
+            found.add("password")
+        elif key in {"api_key", "apikey"}:
+            found.add("api_key")
+        elif key == "client_secret":
+            found.add("client_secret")
+        elif key in {"secret"}:
+            found.add("secret")
+        else:
+            found.add("token")
+
+    if _PRIVATE_KEY.search(text):
+        found.add("private_key")
+    if _URL_CREDENTIALS.search(text):
+        found.add("url_credentials")
+    for category, pattern in _TOKEN_PATTERNS:
+        if pattern.search(text):
+            found.add(category)
+    if _RECOVERY_CONTEXT.search(text) and _RECOVERY_CODE.search(text):
+        found.add("recovery_code")
+
+    return [Detection(category, location) for category in sorted(found)]
+
+
+def _iter_text_fields(value: Any, location: str, *, _inside_file: bool = False) -> Iterator[tuple[str, str]]:
+    """Yield Notion text-bearing fields; skip API-signed file URLs and non-content metadata."""
+    if isinstance(value, dict):
+        structural = {
+            "properties",
+            "rich_text",
+            "title",
+            "plain_text",
+            "text",
+            "content",
+            "url",
+            "email",
+            "phone_number",
+            "expression",
+            "cells",
+            "table_row",
+            "paragraph",
+            "heading_1",
+            "heading_2",
+            "heading_3",
+            "callout",
+            "bulleted_list_item",
+            "numbered_list_item",
+            "to_do",
+            "quote",
+            "code",
+            "bookmark",
+            "embed",
+            "link_preview",
+            "synced_block",
+            "child_page",
+            "child_database",
+            "file",
+            "image",
+            "pdf",
+            "audio",
+            "video",
+            "caption",
+            "description",
+            "data_sources",
+            "parent",
+            "select",
+            "multi_select",
+            "formula",
+            "rollup",
+            "number",
+            "checkbox",
+            "date",
+            "people",
+            "relation",
+            "status",
+        }
+        for index, (key, child) in enumerate(value.items()):
+            if key in {"id", "created_time", "last_edited_time", "created_by", "last_edited_by"}:
+                continue
+            inside_file = _inside_file or key == "file"
+            component = key if key in structural else f"field[{index}]"
+            child_location = f"{location}.{component}"
+            if isinstance(child, str) and key in {
+                "content",
+                "plain_text",
+                "expression",
+                "email",
+                "phone_number",
+                "name",
+                "description",
+                "string",
+            }:
+                yield child_location, child
+            elif isinstance(child, str) and key == "url" and not inside_file:
+                yield child_location, child
+            else:
+                yield from _iter_text_fields(child, child_location, _inside_file=inside_file)
+    elif isinstance(value, list):
+        for index, child in enumerate(value):
+            yield from _iter_text_fields(child, f"{location}[{index}]", _inside_file=_inside_file)
+    elif isinstance(value, str) and location == "text":
+        yield location, value

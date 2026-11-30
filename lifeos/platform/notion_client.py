@@ -67,10 +67,11 @@ class Client:
         jitter: Callable[[], float] = random.random,
         token_name: str = "NOTION_API_TOKEN",
         source_name: str = "NOTION_JOB_LEDGER_DATA_SOURCE_ID",
+        allow_missing_source: bool = False,
     ) -> None:
         self.token = (environ.get(token_name) or "").strip()
         self.source = (environ.get(source_name) or "").strip().replace("collection://", "")
-        if not self.token or not self.source:
+        if not self.token or (not allow_missing_source and not self.source):
             raise NotionError("NOTION_CONFIG_MISSING")
         self._clock, self._sleep, self._jitter, self._last = clock, sleep, jitter, 0.0
         self.calls, self._gap = 0, limits.NOTION_GAP_SECONDS

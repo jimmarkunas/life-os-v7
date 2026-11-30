@@ -84,6 +84,8 @@ Every markdown file under `docs/`, grouped by area, with what it is for and whet
 - [platform/type-baseline.md](platform/type-baseline.md): advisory type-check pilot baseline. Historical baseline.
 - [platform/weekly-review.md](platform/weekly-review.md): the Weekly LIFE OS Review, V7 as sole writer. Current.
 - [workflows.md](workflows.md): generated why-lines for every workflow step; edit the sources, not this file. Current, generated.
+- [superpowers/specs/2026-11-30-notion-credential-audit-design.md](superpowers/specs/2026-11-30-notion-credential-audit-design.md): approved design for the value-blind reusable Notion credential scanner. Current.
+- [superpowers/plans/2026-11-30-notion-credential-audit.md](superpowers/plans/2026-11-30-notion-credential-audit.md): implementation and verification sequence for LIFE-1161. Current.
 
 ## Jira and V3
 
