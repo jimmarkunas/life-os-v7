@@ -4,8 +4,8 @@ Run by start-agent as `/usr/bin/python3 -I agent_sessions.py [--home H] [--orca 
 standard library only; the options only point at other places in tests):
   live <agent>              one line per live session of that agent, or nothing
   list                      one line per live session: agent ticket surface key id started
-  status <agent>            that session's line, then its last 20 lines of output
-  cancel <agent>            stop it on its own surface, rescan, say `cancelled ... gone` only when it is truly gone
+  status <agent> [id]       that session's line (or the window with that id), then its last 20 lines of output
+  cancel <agent> [id]       stop it (or the window with that id) on its own surface, rescan, say `cancelled ... gone` only when it is truly gone
   link <vscode|claude-app> <prompt-file> <folder>   the deep link that opens the session with the prompt filled in
   deliver <agent> <text-file> [ticket]  give a new task to the agent's live session for that ticket (or a window Jim started himself; never a
                             session the orchestrator started for another ticket, which start-agent leaves alone and starts a fresh window beside): typed into its Orca tab with Orca's own send (one replay of the same request,
@@ -342,11 +342,15 @@ def deliver_socket(agent, row, text, nonce):
     return f"delivered {agent} {row['surface']} {row['id']} socket {seen}", 0
 
 
-def deliver(agent, path, ticket=None):
+def deliver(agent, path, ticket=None, pid=None):
     """-> (answer, code): hand a new task to the agent's live session: typed into its Orca tab, or sent to an app window's message socket.
     With a ticket, only a session started for that ticket or a window Jim started himself (ticket `-`) takes it (Jim, Nov 30 2026: a window
     started for another ticket, e.g. a read-only UAT check, must not swallow new work)."""
     rows = [r for r in sessions()[0] if r["agent"] == agent and (ticket is None or r["ticket"] in (ticket, "-"))]
+    if (
+        pid is not None
+    ):  # Jim, Nov 30 2026: with several windows of one agent, the task goes to the one window named, never the first listed
+        rows = [r for r in rows if r["id"] == pid]
     if not rows:
         return f"refused none_live {agent}", 11
     with open(path, "rb") as f:
@@ -460,8 +464,8 @@ def stop(row):
     )  # the agent itself is ended whichever way its tab went (ProcessLookupError means it is already gone)
 
 
-def cancel(agent):
-    rows = live(agent)
+def cancel(agent, pid=None):
+    rows = [r for r in live(agent) if pid is None or r["id"] == pid]  # a named window, or the agent's first
     if not rows:
         return "none_live " + agent, 0
     started_here = [r for r in rows if not r.get("registered")]
@@ -520,12 +524,13 @@ def main(argv):
         rows, unreadable = sessions()
         print("\n".join(line(r) for r in rows) if rows else "none_live")
         return 0 if not unreadable else 10
-    if verb in ("status", "cancel") and arg in AGENTS:
+    if verb in ("status", "cancel") and arg in AGENTS and (len(argv) == 3 or (len(argv) == 4 and argv[3].isdigit())):
+        pid = argv[3] if len(argv) == 4 else None
         if verb == "cancel":
-            answer, code = cancel(arg)
+            answer, code = cancel(arg, pid)
             print(answer)
             return code
-        rows = live(arg)
+        rows = [r for r in live(arg) if pid is None or r["id"] == pid]
         if not rows:
             print("none_live " + arg)
             return 0
@@ -535,9 +540,13 @@ def main(argv):
     if (
         verb == "deliver"
         and arg in AGENTS
-        and (len(argv) == 4 or (len(argv) == 5 and re.fullmatch(r"LIFE-[0-9]{1,6}", argv[4])))
+        and (
+            len(argv) == 4
+            or (len(argv) == 5 and re.fullmatch(r"LIFE-[0-9]{1,6}", argv[4]))
+            or (len(argv) == 6 and re.fullmatch(r"LIFE-[0-9]{1,6}", argv[4]) and argv[5].isdigit())
+        )
     ):
-        answer, code = deliver(arg, argv[3], argv[4] if len(argv) == 5 else None)
+        answer, code = deliver(arg, argv[3], argv[4] if len(argv) >= 5 else None, argv[5] if len(argv) == 6 else None)
         print(answer)
         return code
     pids = [p for p in arg.split(",") if p.isdigit()]
