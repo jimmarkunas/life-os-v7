@@ -12,7 +12,7 @@ import re
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
-from lifeos.jira import release
+from lifeos.jira import release, scope_gate
 from lifeos.jira.search import search
 from lifeos.platform import agent_inbox, inbox_send
 from lifeos.platform.jira import Jira
@@ -123,14 +123,42 @@ def inbox_client(env):
     )
 
 
+def withhold_failed(jira, issues):
+    """A Human UAT ticket whose newest measured proof shows the operational outcome failed is never presented for acceptance: -> (issues, {key: reason})."""
+    keep, withheld = [], {}
+    for issue in issues:
+        fields = issue.get("fields") or {}
+        if (fields.get("status") or {}).get("name") == "Human UAT":
+            found = (
+                jira.get(f"/rest/api/3/issue/{issue['key']}/comment", {"orderBy": "-created", "maxResults": 20}) or {}
+            )
+            proof = next(
+                (
+                    t
+                    for t in (release.text_of(c.get("body")) for c in found.get("comments") or [])
+                    if "measured" in t.lower()
+                ),
+                "",
+            )
+            why = scope_gate.outcome_reason(fields, proof) if proof else None
+            if why and why.startswith("operational_outcome_failed"):
+                withheld[issue["key"]] = why
+                continue
+        keep.append(issue)
+    return keep, withheld
+
+
 def run(limit, live, environ=None, jira=None, client=None, now=None):
     env = os.environ if environ is None else environ
     now = now or datetime.now(timezone.utc)
     jira = jira or Jira.from_env(env)
     issues = search(jira, JQL, FIELDS)
+    issues, withheld = withhold_failed(jira, issues)
     subject, key, details = render(issues, now)
     shown = [i for i in issues if kinds(i.get("fields") or {})]
     out = {"tickets": len(shown), "decided": sum(1 for i in shown if row_for(i)["decided"]), "key": key}
+    if withheld:
+        out["withheld_failed_outcome"] = withheld
     if now.astimezone(CT).hour < START_HOUR:
         return {**out, "written": "before_6am"}
     if not live:
