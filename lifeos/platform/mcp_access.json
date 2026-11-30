@@ -1664,34 +1664,6 @@
    "revoked": false
   },
   {
-   "id": "g-jira-capture-personal-memory_store",
-   "principal": "jira-capture",
-   "tenant": "personal",
-   "account": "honcho",
-   "tool": "memory_store",
-   "purpose": "personal-memory",
-   "actions": [
-    "write"
-   ],
-   "credential_ref": "honcho-memory-token",
-   "expires": "2027-02-22",
-   "revoked": false
-  },
-  {
-   "id": "g-jira-capture-personal-memory_correct",
-   "principal": "jira-capture",
-   "tenant": "personal",
-   "account": "honcho",
-   "tool": "memory_correct",
-   "purpose": "personal-memory",
-   "actions": [
-    "write"
-   ],
-   "credential_ref": "honcho-memory-token",
-   "expires": "2027-02-22",
-   "revoked": false
-  },
-  {
    "id": "g-jira-capture-personal-memory_revoke",
    "principal": "jira-capture",
    "tenant": "personal",

@@ -15,7 +15,8 @@ import sys
 from lifeos.platform import ct_stamp, graph_aura, graph_index, jira_ticket, memory_router, source_lookup
 
 SWITCH = Path(__file__).with_name("graph_switch.json")
-NS = graph_index.NS_PROD  # the one served namespace; the rebuild twin is never served
+NS = graph_index.NS_PROD  # the served personal graph; the rebuild twin is never served
+NS_BUILD = graph_index.NS_BUILD  # LIFE OS's own build records, served only when the question is about LIFE OS work (a ticket, requirement, agent, tool, host, PR or proof)
 TENANT = {"Personal": "personal"}
 TICKET, REQUIREMENT = re.compile(r"^LIFE-[0-9]{1,6}$"), re.compile(r"^REQ-[0-9]{1,6}$")
 ENTITY = re.compile(
@@ -548,9 +549,10 @@ def _served(op, start, state):
     if client is None or store is None:
         raise GraphError("source_unavailable")
     now = state["now"]() if state.get("now") else datetime.now(timezone.utc).replace(tzinfo=None)
+    ns = NS_BUILD if op == "graph_untraced_work" or start.split(":", 1)[0] in graph_index.BUILD_KINDS else NS
     try:
-        nodes, edges = graph_index.serve(client, store, NS, now)
-        row = store.latest(NS)
+        nodes, edges = graph_index.serve(client, store, ns, now)
+        row = store.latest(ns)
     except graph_index.Unserved as unserved:
         raise GraphError("stale_source" if str(unserved) == "CHECKPOINT_STALE" else "source_unavailable") from None
     except Exception:  # noqa: BLE001  an unreadable checkpoint or graph is never answered from
@@ -560,7 +562,7 @@ def _served(op, start, state):
         **data,
         "provenance": {
             "source": "graph_index",
-            "ns": NS,
+            "ns": ns,
             "key": start.split(":", 1)[1],
             "generation": row["generation"],
             "published_at": ct_stamp.stamp(row["published_at"].replace(tzinfo=timezone.utc)),

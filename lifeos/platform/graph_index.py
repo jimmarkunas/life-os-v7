@@ -14,8 +14,12 @@ NS_PROD, NS_REBUILD = (
     "gi3-prod-v1",
     "gi3-rebuild-v1",
 )  # the served real index, and its twin that is built to prove a rebuild and never served
-ALLOWED_NS = (NS_FIXTURE, NS_PROD, NS_REBUILD)
+NS_BUILD = "build-v1"  # LIFE OS's own build records (tickets, pull requests, proofs, requirements, agents, tools, hosts); served only for questions about LIFE OS work
+ALLOWED_NS = (NS_FIXTURE, NS_PROD, NS_REBUILD, NS_BUILD)
 NEVER_SERVED = (NS_REBUILD,)
+BUILD_KINDS = frozenset(
+    ("Ticket", "PullRequest", "Proof", "Requirement", "Agent", "Tool", "Host", "Repository", "SourceRef")
+)  # the node kinds that belong in NS_BUILD and nowhere in the personal graph
 NODE_CAP, REL_CAP = 20000, 40000
 FRESH_HOURS = 24
 BUILDING_GRACE_MINUTES = 15
@@ -203,6 +207,13 @@ def validate_all(nodes, edges):
         validate_edge(edge, by_id)
         by_edge[edge_key(edge)] = {**edge, "suppressed": bool(edge.get("suppressed", False))}
     return by_id, by_edge
+
+
+def personal_records(nodes, edges):
+    """-> the nodes and edges of the personal graph: every record that is not a build kind, and every edge whose two ends both are."""
+    keep = [n for n in nodes if n["kind"] not in BUILD_KINDS]
+    ids = {node_id(n) for n in keep}
+    return keep, [e for e in edges if e["src"] in ids and e["dst"] in ids]
 
 
 def check_target(ns, nodes, edges):

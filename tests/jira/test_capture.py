@@ -10,6 +10,14 @@ from lifeos.jira import capture as C
 NOW = datetime(2026, 11, 26, 15, 0, tzinfo=timezone.utc)
 
 
+def setUpModule():
+    C.MEMORY_WRITE = True  # the capture logic is tested on; the shipped default is off (see MemoryWriteOffTests)
+
+
+def tearDownModule():
+    C.MEMORY_WRITE = False
+
+
 def adf(*paragraphs):
     return {
         "type": "doc",
@@ -450,3 +458,14 @@ class MemoryClient(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MemoryWriteOffTests(unittest.TestCase):
+    def test_the_shipped_capture_step_reads_and_writes_nothing(self):
+        C.MEMORY_WRITE = False
+        try:
+            jira = FakeJira()
+            out = C.run(5, True, environ={"LIFEOS_MCP_JIRA_CAPTURE": "x"}, jira=jira, now=NOW)
+        finally:
+            C.MEMORY_WRITE = True
+        self.assertEqual((out["why"], out["stored"], out["writes"], jira.calls), ({"memory_write_off": 1}, 0, 0, []))
