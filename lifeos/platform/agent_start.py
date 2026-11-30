@@ -78,7 +78,7 @@ def make(environ, run=subprocess.run):
 
     class Mac:
         @staticmethod
-        def start(agent, ticket, key, text, surface=None):
+        def start(agent, ticket, key, text, surface=None, window=None):
             """-> {"state": "started" | "waiting_for_jim" | "refused" | "failed", ...}; only session_live is a refusal, anything else
             falls back to the inbox item."""
             if (
@@ -88,7 +88,10 @@ def make(environ, run=subprocess.run):
                 or surface not in (None, *SURFACES)
             ):
                 return {"state": "failed", "reason": "invalid_argument"}
-            code, out = call(["start", agent, ticket, key] + ([surface] if surface else []), text)
+            if window is not None and not (str(window).isdigit() and len(str(window)) <= 8):
+                return {"state": "failed", "reason": "invalid_argument"}
+            words = ["start", agent, ticket, key] + ([surface] if surface else []) + ([str(window)] if window else [])
+            code, out = call(words, text)
             first = out.splitlines()[0] if out else ""
             handed = DELIVERED.match(first) if code == 0 else None
             if handed:
@@ -138,10 +141,10 @@ def make(environ, run=subprocess.run):
             return {"sessions": rows, "partial": code == 10}
 
         @staticmethod
-        def status(agent):
-            if agent not in AGENTS:
+        def status(agent, window=None):
+            if agent not in AGENTS or (window is not None and not (str(window).isdigit() and len(str(window)) <= 8)):
                 return {"error": "invalid_argument"}
-            code, out = call(["status", agent])
+            code, out = call(["status", agent] + ([str(window)] if window else []))
             if code != 0:
                 return {"error": "ssh_failed" if code is not None else out}
             lines = out.splitlines()
@@ -153,10 +156,10 @@ def make(environ, run=subprocess.run):
             return {"state": "live", **dict(zip(FIELDS, found.groups())), "recent": [x[:300] for x in lines[1:21]]}
 
         @staticmethod
-        def cancel(agent):
-            if agent not in AGENTS:
+        def cancel(agent, window=None):
+            if agent not in AGENTS or (window is not None and not (str(window).isdigit() and len(str(window)) <= 8)):
                 return {"error": "invalid_argument"}
-            code, out = call(["cancel", agent])
+            code, out = call(["cancel", agent] + ([str(window)] if window else []))
             first = out.splitlines()[0] if out else ""
             if code == 0 and first.startswith("none_live"):
                 return {"state": "none_live", "agent": agent}
