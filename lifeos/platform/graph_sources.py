@@ -161,44 +161,73 @@ def github_records(pages, ticket_keys, excluded=None):
     )
 
 
-PR_FIELDS = ("number", "title", "state", "merged_at")
+PR_FIELDS = ("number", "title", "state", "merged_at", "updated_at")
+
+
+def _before(stamp, floor):
+    """True when the ISO stamp is more than one hour older than `floor` (both `YYYY-MM-DDTHH:MM:SSZ`, so they compare as text after the shift)."""
+    if not (isinstance(stamp, str) and isinstance(floor, str) and len(stamp) == len(floor) == 20):
+        return False
+    from datetime import datetime, timedelta
+
+    try:
+        return datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ") < datetime.strptime(
+            floor, "%Y-%m-%dT%H:%M:%SZ"
+        ) - timedelta(hours=1)
+    except ValueError:
+        return False
 
 
 def github_pages(fetch, cache_path=None):
-    """-> `pages(n)` for `github_records`, reading GitHub with conditional requests: a page that has not changed answers 304, which GitHub does not count
-    against the rate limit, so a refresh costs almost nothing and previews cannot use up the hour. `fetch(url, headers)` -> (status, etag, rows); a 304 has
-    no rows. Only the four fields a record needs are kept in the cache file (private, replaced whole); an unreadable cache is ignored."""
-    cache = {}
+    """-> `pages(n)` for `github_records`. GitHub's unauthenticated limit is 60 calls an hour and the repository has about twenty pages of pull requests,
+    so a full read each time cannot fit twice in an hour (a 304 answer is still counted without a token). The pull requests are therefore read newest
+    update first and only until a page is older than the last sync (with one hour of margin); the rest come from a private cache file of the four
+    fields a record needs plus the update time (the first run, or an unreadable cache, reads everything). `fetch(url, headers)` -> (status, etag, rows)."""
+    cache = {"synced": None, "prs": {}}
     if cache_path:
         try:
             with open(cache_path, encoding="utf-8") as f:
                 loaded = json.load(f)
-            cache = loaded if isinstance(loaded, dict) else {}
+            if isinstance(loaded, dict) and isinstance(loaded.get("prs"), dict):
+                cache = {"synced": loaded.get("synced"), "prs": loaded["prs"]}
         except (OSError, ValueError):
-            cache = {}
-
-    def pages(n):
-        url = f"https://api.github.com/repos/{REPO}/pulls?state=all&per_page={GITHUB_PAGE}&page={n}"
-        known = cache.get(url) if isinstance(cache.get(url), dict) else {}
-        headers = {"Accept": "application/vnd.github+json", "User-Agent": "life-os-graph-index"}
-        if known.get("etag"):
-            headers["If-None-Match"] = known["etag"]
-        status, etag, rows = fetch(url, headers)
-        if status == 304 and isinstance(known.get("rows"), list):
-            return known["rows"]
+            pass
+    floor, newest = cache["synced"], None
+    prs = dict(cache["prs"])
+    for n in range(1, GITHUB_PAGES + 1):
+        url = f"https://api.github.com/repos/{REPO}/pulls?state=all&sort=updated&direction=desc&per_page={GITHUB_PAGE}&page={n}"
+        _status, _etag, rows = fetch(
+            url, {"Accept": "application/vnd.github+json", "User-Agent": "life-os-graph-index"}
+        )
         if not isinstance(rows, list):
             raise SourceError("SOURCE_INCOMPLETE")
-        kept = [{k: pr.get(k) for k in PR_FIELDS} if isinstance(pr, dict) else pr for pr in rows]
-        if cache_path and etag:
-            cache[url] = {"etag": etag, "rows": kept}
-            tmp = cache_path + ".tmp"
-            try:
-                with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
-                    json.dump(cache, f)
-                os.replace(tmp, cache_path)
-            except OSError:
-                pass  # a cache that cannot be written only costs quota next time
-        return kept
+        if not rows:
+            break
+        for pr in rows:
+            if isinstance(pr, dict) and isinstance(pr.get("number"), int):
+                prs[str(pr["number"])] = {k: pr.get(k) for k in PR_FIELDS}
+                if newest is None or str(pr.get("updated_at") or "") > newest:
+                    newest = str(pr.get("updated_at") or "")
+            else:
+                raise SourceError("SOURCE_SHAPE")
+        if floor and _before(rows[-1].get("updated_at"), floor):
+            break
+        if len(rows) < GITHUB_PAGE:
+            break
+    else:
+        raise SourceError("SOURCE_INCOMPLETE")  # the last page was still full: more pages than the bound allows
+    if cache_path and newest:
+        tmp = cache_path + ".tmp"
+        try:
+            with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+                json.dump({"synced": max(newest, floor or ""), "prs": prs}, f)
+            os.replace(tmp, cache_path)
+        except OSError:
+            pass  # a cache that cannot be written only costs quota next time
+    ordered = [prs[k] for k in sorted(prs, key=int)]
+
+    def pages(n):
+        return ordered[(n - 1) * GITHUB_PAGE : n * GITHUB_PAGE]
 
     return pages
 
