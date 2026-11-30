@@ -1,0 +1,83 @@
+#!/bin/bash
+# Removes junk git worktrees of the LIFE OS checkout on Jim's Mac, and the Orca workspace entries left pointing at them
+# (Jim, Nov 30 2026: "hundreds of junk worktrees in Orca ... add an automated job in V7 to regularly delete these").
+# Installed in ~/.lifeos/bin and run daily by launchd (ai.lifeos.prune-worktrees); also run by hand:
+#   prune-worktrees            dry run: print what would go and why the rest stays
+#   prune-worktrees --apply    remove them
+# A worktree is removed ONLY when nothing in it can be lost:
+#   not the main checkout, not locked, no uncommitted or untracked file, its commit is on a branch or a remote (removing a worktree
+#   never deletes a branch, so committed work stays in the repo), untouched for MIN_AGE_HOURS, and no running process works inside it
+#   (a live agent's worktree is never touched). Removal is `git worktree remove` without --force, so git itself refuses anything dirty.
+# Branches are never deleted. Every run appends one summary line to ~/.lifeos/agent-start/prune.log. Exit 0 always unless misconfigured.
+set -u
+HOME_DIR="${LIFEOS_AGENT_START_HOME:-$HOME}"
+REPO="${LIFEOS_AGENT_START_REPO:-$HOME_DIR/Developer/LIFEOS/life-os-v7}"
+ORCA="${LIFEOS_AGENT_START_ORCA:-/usr/local/bin/orca}"
+LSOF="${LIFEOS_PRUNE_LSOF:-/usr/sbin/lsof}"
+MIN_AGE_HOURS="${LIFEOS_PRUNE_MIN_AGE_HOURS:-24}"
+LOG="$HOME_DIR/.lifeos/agent-start/prune.log"
+apply=no
+case "${1:-}" in --apply) apply=yes ;; '') ;; *) echo "prune-worktrees: only --apply is an option"; exit 2 ;; esac
+git -C "$REPO" rev-parse --git-dir > /dev/null 2>&1 || { echo "prune-worktrees: refused no_repo ($REPO)"; exit 2; }
+mkdir -p "$(dirname "$LOG")"
+
+main=$(cd "$REPO" && git rev-parse --show-toplevel)
+busy=$("$LSOF" -a -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | sort -u)   # every running process's working folder
+now=$(date +%s)
+removed=0; kept=0; reasons=""
+
+keep() { kept=$((kept + 1)); reasons="$reasons$1 "; [ "$apply" = yes ] || echo "keep   $2  ($1)"; }
+
+git -C "$REPO" worktree prune   # forget worktrees whose folder is already gone
+while IFS= read -r line; do
+  case "$line" in worktree\ *) wt="${line#worktree }"; locked=no; detached=no ;; locked*) locked=yes ;; detached) detached=yes ;; esac
+  [ -n "$line" ] && continue
+  [ -n "${wt:-}" ] || continue
+  path="$wt"; wt=""
+  [ "$path" = "$main" ] && continue
+  [ -d "$path" ] || continue
+  [ "$locked" = yes ] && { keep locked "$path"; continue; }
+  if printf '%s\n' "$busy" | grep -qxF "$path" || printf '%s\n' "$busy" | grep -qF "$path/"; then keep in_use "$path"; continue; fi
+  [ -n "$(git -C "$path" status --porcelain --untracked-files=all 2>/dev/null)" ] && { keep uncommitted "$path"; continue; }
+  head=$(git -C "$path" rev-parse HEAD 2>/dev/null) || { keep unreadable "$path"; continue; }
+  if [ "$detached" = yes ] && [ -z "$(git -C "$REPO" for-each-ref --contains "$head" --count=1 refs/heads refs/remotes)" ]; then
+    keep unsaved_commit "$path"; continue
+  fi
+  mtime=$(stat -c %Y "$path" 2>/dev/null || stat -f %m "$path" 2>/dev/null || echo "$now")  # GNU first: BSD-style -f means something else on Linux
+  [ $(( (now - mtime) / 3600 )) -lt "$MIN_AGE_HOURS" ] && { keep recent "$path"; continue; }
+  if [ "$apply" = yes ]; then
+    if git -C "$REPO" worktree remove "$path" 2>/dev/null; then removed=$((removed + 1)); else keep git_refused "$path"; fi
+  else
+    echo "remove $path"; removed=$((removed + 1))
+  fi
+done < <(git -C "$REPO" worktree list --porcelain; echo)
+git -C "$REPO" worktree prune
+
+# Orca keeps its own workspace list: drop entries whose folder no longer exists (never one whose folder is still there).
+orca_removed=0
+if [ -x "$ORCA" ] && "$ORCA" status --json 2>/dev/null | grep -q '"appRunning": *true'; then
+  gone=$("$ORCA" worktree ps --json 2>/dev/null | /usr/bin/python3 -I -c '
+import json, os, sys
+try:
+    doc = json.load(sys.stdin)
+except ValueError:
+    sys.exit()
+rows = doc.get("result", doc) if isinstance(doc, dict) else doc
+if isinstance(rows, dict):
+    rows = rows.get("worktrees") or rows.get("items") or []
+for r in rows if isinstance(rows, list) else []:
+    if isinstance(r, dict) and r.get("id") and isinstance(r.get("path"), str) and r["path"] and not os.path.exists(r["path"]):
+        print(r["id"])')
+  for id in $gone; do
+    if [ "$apply" = yes ]; then
+      "$ORCA" worktree rm --worktree "id:$id" --json > /dev/null 2>&1 && orca_removed=$((orca_removed + 1))
+    else
+      echo "orca-remove id:$id (folder gone)"; orca_removed=$((orca_removed + 1))
+    fi
+  done
+fi
+
+summary="$(date '+%Y-%m-%d %I:%M %p') CT mode=$([ "$apply" = yes ] && echo apply || echo dry-run) removed=$removed orca_entries=$orca_removed kept=$kept kept_reasons=[$(printf '%s' "$reasons" | tr ' ' '\n' | sort | uniq -c | awk '{printf "%s:%s ", $2, $1}')]"
+echo "$summary"
+echo "$summary" >> "$LOG"
+exit 0
