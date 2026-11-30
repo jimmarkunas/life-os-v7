@@ -30,24 +30,29 @@ class FakeHoncho:
         if self.down:
             raise mh.MemoryError_("memory_unavailable")
 
-    def ensure_peer(self, ws):
+    def ensure_peer(self, ws, peer=mh.PEER):
         self._up()
         self.peers += 1
 
-    def create(self, ws, envelope):
+    def create(self, ws, envelope, peer=mh.PEER):
         self._up()
-        row = {"id": f"c{len(self.rows) + 1}", "content": json.dumps(envelope, sort_keys=True)}
+        self.made = getattr(self, "made", 0) + 1
+        row = {"id": f"c{self.made}", "content": json.dumps(envelope, sort_keys=True), "peer": peer}
         self.rows.append(row)
         return row["id"]
+
+    def mine(self, peer=mh.PEER):
+        """Like real Honcho, every read is scoped to one observer peer."""
+        return [r for r in self.rows if r.get("peer", mh.PEER) == peer]
 
     def query(self, ws, text, top_k):
         self._up()
         words = text.lower().split()
-        return [r for r in self.rows if any(w in r["content"].lower() for w in words)][:top_k]
+        return [r for r in self.mine() if any(w in r["content"].lower() for w in words)][:top_k]
 
-    def listing(self, ws):
+    def listing(self, ws, peer=mh.PEER):
         self._up()
-        return list(self.rows)
+        return list(self.mine(peer))
 
     def get(self, ws, cid):
         self._up()
@@ -66,7 +71,9 @@ class FakeHoncho:
     def chat(self, ws, question, level):
         self._up()
         self.chats.append((question, level))
-        facts = [json.loads(r["content"])["text"] for r in self.rows if json.loads(r["content"]).get("kind") == "fact"]
+        facts = [
+            json.loads(r["content"])["text"] for r in self.mine() if json.loads(r["content"]).get("kind") == "fact"
+        ]
         return "Jim's memory says: " + " ".join(facts) if facts else "Nothing is stored about that."
 
 
@@ -145,17 +152,20 @@ class Memory(unittest.TestCase):
         self.assertIn("canonical wins", out["canonical"]["rule"])
         self.assertEqual(out["canonical"]["ref"], "jira:LIFE-868")
 
-    def test_correct_deletes_the_old_text_keeps_a_metadata_marker_and_only_the_correction_is_current(self):
+    def test_correct_suppresses_the_old_text_keeps_a_metadata_marker_and_only_the_correction_is_current(self):
         new = run(
             "memory_correct",
             {"workspace": "Personal", "id": self.fact["id"], "text": NEW, "source": "uat-note-2"},
             self.h,
             "openclaw",
         )
-        self.assertEqual((new["supersedes"], new["old_text_deleted"]), (self.fact["id"], True))
+        self.assertEqual(
+            (new["supersedes"], new["old_text_deleted"], new["old_text_suppressed"]), (self.fact["id"], False, True)
+        )
         out = run("memory_recall", {"workspace": "Personal", "query": "launch code"}, self.h, "openclaw")
         self.assertEqual([i["text"] for i in out["items"]], [NEW])
-        self.assertNotIn("amber falcon", json.dumps(self.h.rows))
+        self.assertNotIn("amber falcon", json.dumps(self.h.mine()))  # gone from the memory peer
+        self.assertIn("amber falcon", json.dumps(self.h.mine(mh.QUARANTINE)))  # kept for an approved purge only
         hist = run(
             "memory_recall", {"workspace": "Personal", "query": "launch code", "include_history": "true"}, self.h
         )
@@ -171,9 +181,9 @@ class Memory(unittest.TestCase):
         )
         self.assertEqual(by[new["id"]]["supersedes"], self.fact["id"])
 
-    def test_revoke_deletes_the_text_hides_the_item_and_keeps_only_a_metadata_record(self):
+    def test_revoke_suppresses_the_text_hides_the_item_keeps_a_metadata_record_and_never_deletes_on_its_own(self):
         out = run("memory_revoke", {"workspace": "Personal", "id": self.fact["id"]}, self.h, "duet-chat")
-        self.assertEqual((out["status"], out["text_deleted"]), ("revoked", True))
+        self.assertEqual((out["status"], out["text_deleted"], out["suppressed"]), ("revoked", False, True))
         self.assertEqual(run("memory_recall", {"workspace": "Personal", "query": "launch code"}, self.h)["items"], [])
         hist = run(
             "memory_recall", {"workspace": "Personal", "query": "launch code", "include_history": "true"}, self.h
@@ -181,16 +191,31 @@ class Memory(unittest.TestCase):
         self.assertEqual(
             [(i["status"], i["text"], i["client"]) for i in hist["items"]], [("revoked", None, "duet-chat")]
         )
-        self.assertEqual(len(self.h.rows), 1)  # the fact is gone
-        marker = json.loads(self.h.rows[0]["content"])
+        self.assertEqual(len(self.h.mine()), 1)  # the fact left the memory peer
+        marker = json.loads(self.h.mine()[0]["content"])
         self.assertEqual(
             (marker["kind"], marker["of"], marker["why"], marker["client"]),
             ("tombstone", self.fact["id"], "revoked", "duet-chat"),
         )
         self.assertNotIn("text", marker)
-        self.assertNotIn("amber falcon", json.dumps(self.h.rows))
+        self.assertNotIn("amber falcon", json.dumps(self.h.mine()))
+        held = [json.loads(r["content"]) for r in self.h.mine(mh.QUARANTINE)]
+        self.assertEqual([(q["kind"], q["of"], q["why"]) for q in held], [("quarantined", self.fact["id"], "revoked")])
 
-    def test_an_ask_after_a_revoke_or_a_correction_does_not_contain_the_old_text(self):
+    def test_a_restart_does_not_bring_a_revoked_or_superseded_item_back(self):
+        new = run(
+            "memory_correct", {"workspace": "Personal", "id": self.fact["id"], "text": NEW, "source": "s"}, self.h
+        )
+        run("memory_revoke", {"workspace": "Personal", "id": new["id"]}, self.h)
+        restarted = FakeHoncho()  # a new process over the same stored rows: nothing is held in process memory
+        restarted.rows, restarted.made = list(self.h.rows), self.h.made
+        out = run("memory_recall", {"workspace": "Personal", "query": "launch code heron falcon"}, restarted)
+        self.assertEqual(out["items"], [])
+        ask = run("memory_ask", {"workspace": "Personal", "question": "launch code?"}, restarted, "claude-chat")
+        self.assertNotIn("heron", ask["answer"])
+        self.assertNotIn("falcon", ask["answer"])
+
+    def test_an_after_a_revoke_or_a_correction_does_not_contain_the_old_text(self):
         before = run(
             "memory_ask", {"workspace": "Personal", "question": "What is the launch code?"}, self.h, "claude-chat"
         )
@@ -225,7 +250,7 @@ class Memory(unittest.TestCase):
             refused(self, "memory_revoke", {"workspace": "Personal", "id": "nope"}, self.h).reason, "memory_not_found"
         )
 
-    def test_a_revoke_whose_delete_failed_hid_the_item_and_a_second_revoke_finishes_the_deletion(self):
+    def test_a_revoke_whose_move_failed_hid_the_item_and_a_second_revoke_finishes_the_move(self):
         self.h.fail_delete = True
         self.assertEqual(
             refused(self, "memory_revoke", {"workspace": "Personal", "id": self.fact["id"]}, self.h).reason,
@@ -236,8 +261,9 @@ class Memory(unittest.TestCase):
         self.assertEqual(
             run("memory_revoke", {"workspace": "Personal", "id": self.fact["id"]}, self.h)["status"], "revoked"
         )
-        self.assertNotIn("amber falcon", json.dumps(self.h.rows))
+        self.assertNotIn("amber falcon", json.dumps(self.h.mine()))
         self.assertEqual(len([r for r in self.h.rows if "tombstone" in r["content"]]), 1)  # one marker, not two
+        self.assertEqual(len(self.h.mine(mh.QUARANTINE)), 1)  # one quarantine copy, not two
 
     def test_a_marker_or_a_non_memory_row_is_never_a_fact(self):
         self.h.rows.append({"id": "x1", "content": "plain text, not an envelope launch code"})
@@ -700,3 +726,49 @@ class ListingFailsClosed(unittest.TestCase):
                 return {"items": [{"id": f"r{self.n}", "content": "{}"}], "pages": 3}
 
         self.assertEqual([r["id"] for r in Paged().listing("personal")], ["r1", "r2", "r3"])
+
+
+class Purge(unittest.TestCase):
+    """Physical deletion is separate from revoke and needs Jim's approval for the exact id (owner decision 4)."""
+
+    def setUp(self):
+        self.h = FakeHoncho()
+        self.id = run("memory_store", {"workspace": "Personal", "text": OLD, "source": "s"}, self.h)["id"]
+
+    def purge(self, approval):
+        return mh.purge(self.h, "personal", self.id, approval, "memory-purge-tool", "2026-11-30T13:00:00-06:00")
+
+    def test_an_active_memory_cannot_be_purged_and_an_approval_must_quote_jim_and_the_id(self):
+        with self.assertRaises(mh.MemoryError_) as no_quote:
+            self.purge("purge it")
+        self.assertEqual(no_quote.exception.reason, "approval_required")
+        with self.assertRaises(mh.MemoryError_) as active:
+            self.purge(f'Jim: "purge {self.id}"')
+        self.assertEqual(active.exception.reason, "not_suppressed")
+        self.assertIn("amber falcon", json.dumps(self.h.rows))
+
+    def test_an_approved_purge_removes_the_suppressed_text_everywhere_and_keeps_a_metadata_marker(self):
+        run("memory_revoke", {"workspace": "Personal", "id": self.id}, self.h)
+        out = self.purge(f'Jim, Nov 30 2026: "purge {self.id}"')
+        self.assertEqual(out["status"], "purged")
+        self.assertNotIn("amber falcon", json.dumps(self.h.rows))
+        kinds = sorted(json.loads(r["content"])["kind"] for r in self.h.rows)
+        self.assertEqual(kinds, ["purged", "tombstone"])
+        with self.assertRaises(mh.MemoryError_):
+            self.purge(f'Jim: "purge {self.id}"')  # nothing left to purge
+
+    def test_the_tool_refuses_without_the_matching_approval_variable(self):
+        import importlib.util
+        import pathlib
+
+        spec = importlib.util.spec_from_file_location(
+            "memory_purge", pathlib.Path(__file__).resolve().parents[2] / "tools" / "memory_purge.py"
+        )
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        run("memory_revoke", {"workspace": "Personal", "id": self.id}, self.h)
+        argv = ["--id", self.id, "--approval", f'Jim: "purge {self.id}"']
+        self.assertEqual(tool.main(argv, env={}, honcho=self.h), 2)
+        self.assertIn("amber falcon", json.dumps(self.h.rows))
+        self.assertEqual(tool.main(argv, env={"MEMORY_PURGE_APPROVED": self.id}, honcho=self.h), 0)
+        self.assertNotIn("amber falcon", json.dumps(self.h.rows))

@@ -6,7 +6,7 @@ import base64, hashlib, json, os, pathlib, random, shlex, shutil, socket, subpro
 from http.server import ThreadingHTTPServer
 
 from lifeos.buzz import mcp as buzz_mcp
-from lifeos.platform import authorization_gate as G, call_limit, memory_tools
+from lifeos.platform import authorization_gate as G, call_limit, memory_honcho, memory_tools
 
 from lifeos.buzz import nip98
 from lifeos.buzz.auth import AuthError, Verifier
@@ -1885,7 +1885,7 @@ class Credentials(Server):
         self.addCleanup(patch.stop)
         self.start(access=self.access())
 
-    def test_memory_store_recall_correct_revoke_ask_go_through_the_gate_and_the_text_goes_when_it_is_revoked(self):
+    def test_memory_store_recall_correct_revoke_ask_go_through_the_gate_and_a_revoked_text_is_suppressed(self):
         self.with_memory()
         status, stored = self.memory(
             "hermes-librarian",
@@ -1930,8 +1930,13 @@ class Credentials(Server):
         )[1]["data"]
         self.assertEqual(
             ("kestrel" in after["answer"], "heron" in after["answer"], after["considered"]), (False, False, [])
-        )  # the text is gone, so the ask cannot repeat it
-        self.assertNotIn("kestrel", json.dumps(self.honcho.rows))
+        )  # the text left the memory peer, so the ask cannot repeat it
+        self.assertNotIn(
+            "kestrel", json.dumps(self.honcho.mine())
+        )  # out of the memory peer: recall and ask cannot see it
+        self.assertIn(
+            "kestrel", json.dumps(self.honcho.mine(memory_honcho.QUARANTINE))
+        )  # suppressed, not deleted (decision 4)
         receipts = [r for r in self.receipts if r.get("tool", "").startswith("memory_")]
         self.assertEqual(
             {r["tool"] for r in receipts},
