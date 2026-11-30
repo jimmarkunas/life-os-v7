@@ -314,11 +314,15 @@ class Orca(Base):
         self.assertNotIn("sk-ant-oat-test-token-value", prompt)
         self.assertIn("started oc LIFE-9 key key-1 surface orca", (self.state / "start.log").read_text())
 
-    def test_a_second_start_for_the_same_agent_is_refused_from_the_real_process_table_and_another_agent_may_start(self):
+    def test_a_second_start_for_the_same_agent_gives_it_the_task_never_a_second_session_and_another_agent_may_start(
+        self,
+    ):
         self.assertEqual(self.run_script("start mc02 LIFE-1 k1 orca").returncode, 0)
         second = self.run_script("start mc02 LIFE-2 k2 orca")
-        self.assertEqual((second.returncode, self.out(second).splitlines()[0]), (3, "refused session_live"))
-        self.assertEqual(len(self.terminals()), 1)
+        self.assertEqual((second.returncode, self.out(second).split()[0:3]), (0, ["delivered", "mc02", "orca"]))
+        self.assertEqual(
+            len(self.terminals()), 1
+        )  # the live agent was found in the process table and given the task: no second session
         self.assertEqual(self.run_script("start oc LIFE-3 k3 orca").returncode, 0)
         self.assertEqual(len(self.terminals()), 2)
         os.kill(
