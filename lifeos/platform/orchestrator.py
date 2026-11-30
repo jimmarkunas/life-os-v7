@@ -335,6 +335,19 @@ def _release_claim(args, ticket, state):
     return data.get("state") if data.get("state") in ("released", "no_claim", "not_permitted") else "unavailable"
 
 
+def _sweep(args, state):
+    """Free the Concord claims of sessions that are long gone (Jim-owned only) -> the ids freed, or [] (best effort, never fails the call)."""
+    client = CLIENTS.get(str(args.get("_client") or "")) or {"claude-chat": "claude", "chatgpt-chat": "chatgpt"}.get(
+        str(args.get("_client") or "")
+    )
+    try:
+        data = _data((state.get("gateway") or gateway)("agent_sweep", client, {"apply": True}))
+    except OrchestratorError:
+        return []
+    freed = data.get("released")
+    return [t for t in freed if isinstance(t, str)][:10] if isinstance(freed, list) else []
+
+
 def _need_mac(state):
     mac = state.get("mac")
     if mac is None:
@@ -357,6 +370,8 @@ def _session_ops(op, args, state):
             out = mac.cancel(agent)
             if before and out.get("state") == "cancelled":
                 out["claim"] = _release_claim(args, before["ticket"], state)
+            if out.get("state") == "cancelled" and (freed := _sweep(args, state)):
+                out["swept"] = freed
             if before and out.get("state") in ("cancelled", "cancel_failed"):
                 word = "gone" if out["state"] == "cancelled" else "still alive: cancel_failed"
                 claim = f" Concord claim: {out['claim']}." if out.get("claim") else ""
@@ -409,6 +424,8 @@ def run(op, args, state):
         out["delivered"] = False
         out["not_delivered"] = str(data.get("reason") or "delivery_unknown")[:40]
         if out["not_delivered"] == "agent_offline":
+            if freed := _sweep(args, state):
+                out["swept"] = freed
             began = _begin(agent, ticket, text, key, args.get("surface"), state)
             if began and began["state"] == "started":
                 out["started"] = True

@@ -24,7 +24,9 @@ The checkout is pulled, never edited by hand: `sh tools/concord_oracle_pull.sh` 
 2. **Declare claim paths repo-relative** (`docs/x.md`). Concord only normalizes the text; a Mac absolute path never matches an Oracle one.
 3. **Offline is reported, not hidden.** A live prompt to an agent that is not reachable returns `status: failed, error_code: target_unreachable`; to a registered agent with no live session it returns `sent` with `delivery: queued_pull`, `delivered_at: null` and an expiry. A handoff offer stays `deliveryStatus: pending` until the receiver accepts.
 4. **Drops are visible.** ssh uses `ServerAliveInterval 15` and `ServerAliveCountMax 2`; when the link dies the server exits and the client shows the tools as failed. Nothing falls back to local-only by itself, and a claim held by a dropped agent stays until it is finished or released.
-5. Jira stays the authoritative claim for work items. Concord adds file-level overlap and handoff evidence.
+5. **Claim with `owner: 'Jim'`.** Concord lets a supervisor free a dead session's claim only when the agent's owner equals the task's owner, both set; a claim made without an owner can never be freed except by its own holder. The orchestrator registers as Jim and sweeps the rest (`docs/platform/agent-start.md`).
+6. **"Promptable" is per store.** Concord calls an agent promptable only while that agent's own session has a live endpoint in the same store (its inbox hook or an ipc socket on the same host), kept alive for 90 seconds at a time. Mac sessions register with the Mac's local Concord, not this Oracle store, so here they show `promptable: false` and a prompt to them is queued for their next turn. Waking an idle window is done by Chat instead, through Orca's send or the window's own message socket (`docs/platform/agent-start.md`, "Talking to a running agent"). Pointing every agent's hooks at this store would change app-wide settings and is Jim's decision.
+7. Jira stays the authoritative claim for work items. Concord adds file-level overlap and handoff evidence.
 
 ## Rollback
 
