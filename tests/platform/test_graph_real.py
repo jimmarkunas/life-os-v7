@@ -109,13 +109,22 @@ class Sources(unittest.TestCase):
             ]
         )
         nodes, edges = src.github_records(pages, {"LIFE-1", "LIFE-2"}, excluded)
-        self.assertEqual([(n["number"], n["state"]) for n in nodes], [(10, "merged"), (11, "open")])
         self.assertEqual(
-            [(e["src"], e["dst"]) for e in edges],
+            [(n["number"], n["state"]) for n in nodes if n["kind"] == "PullRequest"], [(10, "merged"), (11, "open")]
+        )
+        self.assertEqual(
+            [(e["src"], e["dst"]) for e in edges if e["type"] == "DELIVERED_BY"],
             [
                 ("Ticket:LIFE-1", "PullRequest:jimmarkunas/life-os-v7#10"),
                 ("Ticket:LIFE-2", "PullRequest:jimmarkunas/life-os-v7#11"),
             ],
+        )
+        # only the merged pull request is a proof, read from its title, so `inferred`, dated by its merge day
+        self.assertEqual([n["proof"] for n in nodes if n["kind"] == "Proof"], ["jimmarkunas/life-os-v7#10"])
+        verifies = [e for e in edges if e["type"] == "VERIFIES"]
+        self.assertEqual(
+            [(e["src"], e["dst"], e["basis"], e["ref"]) for e in verifies],
+            [("Proof:jimmarkunas/life-os-v7#10", "Ticket:LIFE-1", "inferred", "jira:LIFE-1")],
         )
         self.assertEqual(excluded, {"pull_requests_without_ticket": 2})
         with self.assertRaisesRegex(src.SourceError, "SOURCE_SHAPE"):
@@ -126,7 +135,7 @@ class Sources(unittest.TestCase):
     def test_the_preview_is_counts_only(self):
         nodes, edges, excluded = src.real_records(FakeJira(ISSUES), paged([pr(10, "[LIFE-1] x", "closed", True)]))
         text = json.dumps(src.preview(nodes, edges, excluded))
-        self.assertIn('"nodes": 6', text)
+        self.assertIn('"nodes": 7', text)
         for secret in ("LIFE-1", "REQ-7", "life-os-v7"):
             self.assertNotIn(secret, text)
 
@@ -308,7 +317,7 @@ def records():
 class RealLoad(unittest.TestCase):
     def test_a_preview_prints_counts_only_and_touches_no_store(self):
         code, out = run_cli(["--source", "real", "--preview"], records=records)
-        self.assertEqual((code, out[0]["mode"], out[0]["nodes"], out[0]["under_caps"]), (0, "preview", 6, True))
+        self.assertEqual((code, out[0]["mode"], out[0]["nodes"], out[0]["under_caps"]), (0, "preview", 7, True))
         self.assertNotIn("LIFE-", json.dumps(out))
 
     def test_a_real_live_load_needs_the_flags_and_the_run_scoped_approval_and_the_flag_alone_is_nothing(self):
