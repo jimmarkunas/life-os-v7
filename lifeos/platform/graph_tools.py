@@ -47,10 +47,11 @@ OPS = {
         {"entity": ("str", True), **_WORKSPACE},
     ),
     "ask_sources": (
-        "Answer one question from the fewest authorized sources it needs (Honcho memory, the graph, Notion, GitHub; Jira only for work status), each source checked against your live grant; every fact cited, canonical wins over a derived fact and any conflict is reported, a source that is denied or down is named, and no evidence is UNKNOWN. Optional targets: entity (graph), github_path, notion_page, ticket. Read only.",
+        "Answer one question from the fewest authorized sources it needs (Honcho memory, the graph, Notion, GitHub; Jira only for work status), each source checked against your live grant; every fact cited, canonical wins over a derived fact and any conflict is reported, a source that is denied or down is named, and no evidence is UNKNOWN. Optional targets: entity (graph), github_path, notion_page, ticket. check=untraced_work lists active tickets with no requirement evidence in the graph (absence of evidence, not a verdict). Read only.",
         {
             "question": ("str", True),
             "entity": ("str", False),
+            "check": ("str", False),
             "github_path": ("str", False),
             "notion_page": ("str", False),
             "ticket": ("str", False),
@@ -129,10 +130,37 @@ def _targets(edges, ticket, kind):
     return sorted(dst for (k, src, dst) in edges if k == kind and src == ticket)
 
 
+ACTIVE = ("Agent Go", "In Progress", "Human UAT")
+UNTRACED_MAX = 50
+
+
+def untraced_work(nodes, edges):
+    """Active tickets with no requirement evidence: neither the ticket nor any ticket above it (CHILD_OF) IMPLEMENTS a requirement that is not retired.
+    This says only that the graph holds no such link; it never says why, and never invents a goal."""
+    parent = {src: dst for (kind, src, dst) in edges if kind == "CHILD_OF"}
+    live = {dst for (kind, _src, dst) in edges if kind == "IMPLEMENTS" and nodes.get(dst, {}).get("status") != "retired"}
+    traced = {src for (kind, src, dst) in edges if kind == "IMPLEMENTS" and dst in live}
+
+    def covered(ticket):
+        seen = set()
+        while ticket and ticket not in seen:
+            if ticket in traced:
+                return True
+            seen.add(ticket)
+            ticket = parent.get(ticket)
+        return False
+
+    active = sorted(n for n, node in nodes.items() if node.get("kind") == "Ticket" and node.get("status") in ACTIVE)
+    loose = [n for n in active if not covered(n)]
+    return {"active": len(active), "untraced": [_key(n) for n in loose[:UNTRACED_MAX]], "untraced_count": len(loose)}
+
+
 def answer(op, start, nodes, edges):
     """The data of one question over the served (active) records."""
     if start not in nodes:
         raise GraphError("not_found")
+    if op == "graph_untraced_work":
+        return untraced_work(nodes, edges)
     if op == "graph_related":
         links = []
         for (kind, src, dst), edge in sorted(edges.items()):
@@ -244,7 +272,14 @@ def _asked(source, args, state, now):
     try:
         if source == "graph":
             entity = args.get("entity")
-            if not entity or not (state.get("switch") or enabled)():
+            if not (state.get("switch") or enabled)():
+                return None
+            if args.get("check") == "untraced_work":
+                data = _served("graph_untraced_work", "Workspace:personal", state)
+                facts = [{"subject": f"no requirement evidence {key}", "value": "no IMPLEMENTS link in the graph"} for key in data["untraced"]]
+                facts.append({"subject": "untraced active tickets", "value": f"{data['untraced_count']} of {data['active']}"})
+                return {"facts": facts, **_cite(data)}
+            if not entity:
                 return None
             data = _served("graph_related", _start("graph_related", {"entity": entity}), state)
             facts = [
@@ -305,16 +340,18 @@ def ask_sources(args, state):
             or (pattern is not None and not pattern.match(value.lower() if name == "notion_page" else value))
         ):
             raise GraphError("invalid_argument")
+    if args.get("check") not in (None, "untraced_work"):
+        raise GraphError("invalid_argument")
     now = state["now"]() if state.get("now") else datetime.now(timezone.utc)
     wanted = {s for s in memory_router.plan(question) if s != "jira" or args.get("ticket")}
     wanted |= {
         s
-        for s, key in (("graph", "entity"), ("github", "github_path"), ("notion", "notion_page"), ("jira", "ticket"))
+        for s, key in (("graph", "entity"), ("graph", "check"), ("github", "github_path"), ("notion", "notion_page"), ("jira", "ticket"))
         if args.get(key)
     }
     planned = [s for s in ("graph", "honcho", "notion", "github", "jira") if s in wanted]
     targets = {"graph": "entity", "notion": "notion_page", "github": "github_path", "jira": "ticket"}
-    order = [s for s in planned if s == "honcho" or args.get(targets[s])]
+    order = [s for s in planned if s == "honcho" or args.get(targets[s]) or (s == "graph" and args.get("check"))]
     providers = {s: (lambda _q, s=s: _asked(s, args, state, now)) for s in order}
     out = memory_router.reason(
         question, providers, lambda source, _phase: _canonical_allowed(args, state, SOURCE_TOOL[source]), sources=order
