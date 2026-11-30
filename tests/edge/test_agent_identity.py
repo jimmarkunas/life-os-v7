@@ -15,23 +15,6 @@ NAME_SH = pathlib.Path(__file__).resolve().parents[2] / "tools" / "agent_name.sh
 
 
 class Identity(Base):
-    def helper(self, *argv):
-        return subprocess.run(
-            [sys.executable, "-I", str(HELPER), "--home", str(self.home), "--ps", str(self.home / "ps"), *argv],
-            capture_output=True,
-            timeout=30,
-            check=False,
-        )
-
-    def window(self):
-        """A window Jim started himself: a process named claude, with no marker."""
-        proc = subprocess.Popen(
-            [str(self.home / "agent-bin" / "claude")], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL
-        )
-        self.spawned.append(proc)
-        threading.Thread(target=proc.wait, daemon=True).start()
-        return proc
-
     def test_a_started_session_is_named_by_its_marker_and_a_stranger_is_not(self):
         self.run_script("start mc01 LIFE-9 key-1 orca")
         pid = str(self.terminals()[0]["pid"])

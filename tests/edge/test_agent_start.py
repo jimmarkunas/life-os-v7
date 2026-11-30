@@ -44,6 +44,15 @@ elif a[:2] == ["terminal", "create"]:
     save(); print(json.dumps({"ok": True, "result": {"terminal": {"handle": rows[-1]["handle"]}}}))
 elif a[:2] == ["terminal", "list"]:
     print(json.dumps({"ok": True, "result": {"terminals": rows}}))
+elif a[:2] == ["terminal", "send"]:
+    log = os.path.join(home, "send.log")
+    open(log, "a").write(json.dumps(a) + "\n")
+    if os.path.exists(os.path.join(home, "send-always-fails")):
+        print(json.dumps({"id": "req-1", "ok": False, "error": {"code": "terminal_handle_stale"}})); sys.exit(1)
+    if os.path.exists(os.path.join(home, "send-fails-once")) and "--retry-request" not in a:
+        os.remove(os.path.join(home, "send-fails-once"))
+        print(json.dumps({"id": "req-7", "ok": False, "error": {"code": "transport_failed"}})); sys.exit(1)
+    print(json.dumps({"id": "req-7", "ok": True, "result": {"accepted": True, "submitted": True}}))
 elif a[:2] == ["terminal", "read"]:
     print(json.dumps({"ok": True, "result": {"terminal": {"tail": ["first line", "second line"]}}}))
 elif a[:2] == ["terminal", "close"]:
@@ -174,6 +183,32 @@ class Base(unittest.TestCase):
         proc = subprocess.Popen(["sleep", "60"])
         self.spawned.append(proc)
         threading.Thread(target=proc.wait, daemon=True).start()  # reaped when it ends, as the app does for its sessions
+        return proc
+
+    def helper(self, *argv):
+        return subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                str(MAC / "agent_sessions.py"),
+                "--home",
+                str(self.home),
+                "--ps",
+                str(self.home / "ps"),
+                *argv,
+            ],
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+
+    def window(self):
+        """A window Jim started himself: a process named claude, with no marker."""
+        proc = subprocess.Popen(
+            [str(self.home / "agent-bin" / "claude")], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL
+        )
+        self.spawned.append(proc)
+        threading.Thread(target=proc.wait, daemon=True).start()
         return proc
 
     def claude_session(
