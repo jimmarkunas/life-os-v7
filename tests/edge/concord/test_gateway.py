@@ -484,5 +484,66 @@ class Release(unittest.TestCase):
             self.assertEqual(calls, [])
 
 
+class Sweep(unittest.TestCase):
+    """Freeing the claims of sessions that are gone: only archived claims on tasks Jim owns, a few per call, never an ownerless one."""
+
+    TASKS = {
+        "LIFE-1": ("archived", "Jim"),  # gone, supervisor-releasable
+        "LIFE-2": ("archived", None),  # gone, nobody but its holder can free it
+        "LIFE-3": ("live", "Jim"),  # still running
+        "LIFE-4": ("idle", "Jim"),  # idle is not gone
+        "LIFE-5": ("archived", "Jim"),
+    }
+
+    def concord(self, calls):
+        tasks = {
+            t: {"taskId": t, "agentId": "claude-code:dead", "owner": o, "version": 1}
+            for t, (_, o) in self.TASKS.items()
+        }
+
+        def inspect(a):
+            if not a.get("task_id"):
+                return {"stale_claims": [{"taskId": t, "agentId": "x", "reason": "agent-away"} for t in self.TASKS]}
+            t = a["task_id"]
+            return {"task": tasks[t], "owner_liveness": self.TASKS[t][0]}
+
+        def transfer(a):
+            calls.append((a["task_id"], a["action"]))
+            task = tasks[a["task_id"]]
+            if a["action"] == "reassign":
+                task.update(agentId="claude-code:dead", assignedAgentId="orchestrator-claude")
+            elif a["action"] == "accept":
+                task.update(agentId="orchestrator-claude", assignedAgentId=None)
+            else:
+                task.update(agentId=None)
+            task["version"] += 1
+            return {"ok": True}
+
+        return {"inspect_work": inspect, "transfer_work": transfer, "start_work": lambda a: {"ok": True}}
+
+    def test_a_dry_run_lists_what_it_would_free_and_changes_nothing(self):
+        calls = []
+        reply = go(request("agent_sweep"), **self.concord(calls))
+        data = reply["data"]
+        self.assertEqual(
+            (data["applied"], data["would_release"], data["ownerless"], data["kept"]),
+            (False, ["LIFE-1", "LIFE-5"], 1, 2),
+        )
+        self.assertEqual(calls, [])
+
+    def test_applying_frees_only_archived_claims_on_jims_tasks_and_counts_the_rest(self):
+        calls = []
+        data = go(request("agent_sweep", apply=True), **self.concord(calls))["data"]
+        self.assertEqual((data["released"], data["ownerless"], data["kept"]), (["LIFE-1", "LIFE-5"], 1, 2))
+        self.assertEqual(
+            {t for t, _ in calls}, {"LIFE-1", "LIFE-5"}
+        )  # the live, idle and ownerless ones were never touched
+        self.assertEqual([a for t, a in calls if t == "LIFE-1"], ["reassign", "accept", "release"])
+
+    def test_a_bad_argument_is_refused(self):
+        for raw in (request("agent_sweep", apply="yes"), request("agent_sweep", all=True)):
+            self.assertEqual(go(raw, **self.concord([]))["ok"], False)
+
+
 if __name__ == "__main__":
     unittest.main()
