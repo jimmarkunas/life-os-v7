@@ -80,6 +80,11 @@ class Sources(unittest.TestCase):
             ],
         )
         self.assertEqual(excluded, {"links_outside_project": 2, "status_other": 1})
+        implements = [e for e in edges if e["type"] == "IMPLEMENTS"]
+        self.assertTrue(
+            all((e["basis"], e["ws"], e["ref"]) == ("inferred", "Personal", "jira:LIFE-1") for e in implements)
+        )
+        self.assertTrue(all(e["type"] == "IMPLEMENTS" or "basis" not in e for e in edges))
         gi.validate_all(nodes, edges)
         self.assertNotIn("private words", json.dumps([nodes, edges]))
 
@@ -161,6 +166,7 @@ class Requirements(unittest.TestCase):
             ],
         )
         self.assertEqual(excluded, {"requirement_pages_skipped": 1, "requirement_keys_unknown": 1})
+        self.assertEqual({(e["basis"], e["ref"][:7]) for e in edges}, {("confirmed", "notion:")})
         self.assertNotIn("private requirement name", json.dumps([nodes, edges]))
         gi.validate_all(
             nodes
