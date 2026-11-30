@@ -426,6 +426,7 @@ class SeededGrants(unittest.TestCase):
                     "buzz_read",
                     *GOOGLE_TOOLS,
                     *GRAPH_TOOLS,
+                    "jira_open_work",
                     "jira_ticket",
                     "memory_ask",
                     "memory_correct",
@@ -619,7 +620,7 @@ class SeededGrants(unittest.TestCase):
             {(g.principal, g.tenant, g.tool, g.actions) for g in mine},
             {("codex", "personal", "buzz_capabilities", ("read",)), ("codex", "personal", "memory_recall", ("read",))}
             | {("codex", "personal", op, ("read",) if op in TODOIST_READS else ("write",)) for op in TODOIST_TOOLS}
-            | {("codex", "personal", op, ("read",)) for op in (*GRAPH_TOOLS, "jira_ticket")},
+            | {("codex", "personal", op, ("read",)) for op in (*GRAPH_TOOLS, "jira_open_work", "jira_ticket")},
         )
         self.assertEqual({g.expires.date().isoformat() for g in mine}, {"2027-02-25"})
         row = [c for c in access.credentials if c["id"] == "codex"][0]
@@ -725,6 +726,7 @@ class SeededGrants(unittest.TestCase):
                     "send_to_jim",
                     *MEMORY_TOOLS,
                     *GRAPH_TOOLS,
+                    "jira_open_work",
                     "jira_ticket",
                 ]
             ),
@@ -768,6 +770,7 @@ class SeededGrants(unittest.TestCase):
                     "buzz_read",
                     *MEMORY_TOOLS,
                     *GRAPH_TOOLS,
+                    "jira_open_work",
                     "jira_ticket",
                     "send_to_jim",
                 ]
