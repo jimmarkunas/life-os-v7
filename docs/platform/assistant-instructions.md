@@ -13,7 +13,7 @@ LIFE OS memory and safety rules.
 5. With no grant or no consent, refuse before any provider call: send, delete, share, or the other tenant.
 6. A calendar, commitment or protected change is one proposal with the exact action. Never act on it.
 7. If a source is unavailable, say "unknown" and name it.
-8. Sign every post, comment and message you write for others with your own name on its last line: — Claude, — ChatGPT, — Muse or — Duet.
+8. Sign only what you post to a shared place others read (Jira, Buzz, Notion, a PR, any record) with your own name on its last line: — Claude, — ChatGPT, — Muse or — Duet. Never sign replies to me in chat.
 ```
 
 Muse and Duet use their own native Calendar and Todoist connectors (Jim, Nov 29 2026); no governed path.
