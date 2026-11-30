@@ -6,8 +6,8 @@ answers ONE line `{"ok": true, "data": ...}` or `{"ok": false, "reason": <fixed 
 agent_dispatch (one prompt or child-task handoff to one named agent; state handoff_offered, message_only, queued_pull,
 not_delivered or unknown), agent_messages (the orchestrator's own inbox, newest first, paged) and agent_release (free a cancelled agent's claim). `concord-mcp` runs per
 request over stdio JSON-RPC as agent orchestrator-<client>. The gateway never reads Jira, holds no credential and prints
-only the reply line. Agents are found by declared name (AGENT_IDS); the prompt always begins with the target name
-because two agents may share one Concord identity. Every parser fails closed to a fixed reason. Stdlib only.
+only the reply line. Agents are found by window name (orca-cc1, app-cc2, vsc-cx1: place, program, number; the Concord id IS the lowercase name); the prompt
+always begins with the target name because two agents may share one Concord identity. Every parser fails closed to a fixed reason. Stdlib only.
 """
 
 import json
@@ -22,12 +22,9 @@ REPO = "/home/concord/life-os-v7"
 HOME = "/home/concord"
 OPS = ("agent_status", "agent_dispatch", "agent_messages", "agent_release", "agent_sweep")
 CLIENTS = ("claude", "chatgpt")
-AGENT_IDS = {
-    "oc": ("oc", "oc-oracle", "oracle-oc", "oracle-claude"),
-    "mc01": ("mc01", "mac-mc01", "mc-01"),
-    "mc02": ("mc02", "mac-mc02", "mc-02"),
-    "codex": ("codex", "mac-codex", "codex-mac"),
-}
+NAME = re.compile(
+    r"^(?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])$"
+)  # a window name; its Concord id is the same lowercase name
 MAX_LINE = 20000
 DEADLINE = 28  # seconds for the whole connection; the bridge waits a little longer
 PAGE_MAX = 50
@@ -85,7 +82,7 @@ def parse_request(raw):
         raise Refuse("bad_request")
     if op == "agent_dispatch":
         if (
-            args.get("agent") not in AGENT_IDS
+            not (isinstance(args.get("agent"), str) and NAME.match(args["agent"]))
             or not all(isinstance(args.get(k), str) and args[k] for k in ("ticket", "text", "idempotency_key"))
             or len(args["idempotency_key"]) > KEY_MAX
             or len(args["text"]) > 4000
@@ -295,18 +292,15 @@ def _version(task):
 
 def _name_of(row):
     labels = _labels(row)
-    for name, ids in AGENT_IDS.items():
-        if labels & {i.lower() for i in ids}:
-            return name
-    return ""
+    return next((label for label in sorted(labels) if NAME.match(label)), "")
 
 
 def status(mcp):
-    """-> {"agents": [...]}: the four named agents always (offline when absent), then others by id."""
+    """-> {"agents": [...]}: every window name Concord knows (offline when absent), then others by id."""
     workspace = mcp.call("inspect_work", {})
     rows = _people(workspace)
     out, seen = [], set()
-    for name in AGENT_IDS:
+    for name in sorted({_name_of(r) for r in rows if _name_of(r)}):
         mine = [r for r in rows if _name_of(r) == name]
         live = [r for r in mine if _online(r)]
         row = (live or mine or [None])[0]

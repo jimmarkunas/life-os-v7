@@ -1,27 +1,29 @@
 #!/bin/sh
-# Prints which LIFE OS agent this session is: OC, MC01, MC02 (or CODEX), or MC / UNKNOWN when no signal names it exactly.
-# The name comes from, in this order (the app decides only when nothing names it):
-#   1. LIFEOS_AGENT, a name a start put in this session's environment;
-#   2. the Mac helper (~/.lifeos/bin/agent_sessions.py whoami): the marker this session was started with, or the name it registered;
-#   3. the app: OC = Claude Code inside VS Code, MC = inside the Claude Mac app. MC cannot tell MC01 from MC02: ask Jim once, then
-#      `sh tools/agent_name.sh --register MC02` so Chat lists this window by its real name (Chat never stops a registered window).
-# `--register OC|MC01|MC02|CODEX` records the name for this session. Prints UNKNOWN when nothing is known.
+# Prints which LIFE OS window this session is, named by where it runs: <PLACE>-<PROG><N>, for example ORCA-CC1, APP-CC2, VSC-CX1 (PLACE ORCA, APP or
+# VSC; PROG CC = Claude Code, CX = Codex; N 1 to 99, given by LIFE OS, never picked by hand), or UNKNOWN when this window has no name yet.
+# The name comes from, in this order:
+#   1. LIFEOS_AGENT, a name a start put in this session's environment (case does not matter);
+#   2. the Mac helper (~/.lifeos/bin/agent_sessions.py whoami): the marker this session was started with, or the name it registered.
+# A window Jim opened himself has no name until it asks for one: `sh tools/agent_name.sh --register` takes the lowest free name at this window's place
+# (APP from the Claude Mac app, VSC from VS Code, ORCA from Orca) and program (CC, or CX with LIFEOS_PROGRAM=cx); run `sh tools/agent_name.sh` again to read it.
+# Chat lists a registered window by its name and never stops it. Sign every Jira comment, Buzz post, PR body and `Agent:` trailer with the name in uppercase.
 bundle="${__CFBundleIdentifier:-}"
 entry="${CLAUDE_CODE_ENTRYPOINT:-}"
 helper="${LIFEOS_AGENT_HELPER:-$HOME/.lifeos/bin/agent_sessions.py}"
 python="${LIFEOS_AGENT_PYTHON:-/usr/bin/python3}"
 
-surface=other
+place=unknown; surface=other
 if [ -n "${VSCODE_PID:-}${VSCODE_IPC_HOOK_CLI:-}${VSCODE_IPC_HOOK:-}" ] || [ "${TERM_PROGRAM:-}" = vscode ] \
    || case "$bundle" in com.microsoft.VSCode*) true;; *) false;; esac \
    || case "$entry" in *vscode*) true;; *) false;; esac; then
-  app=OC; surface=vscode
+  place=vsc; surface=vscode
+elif case "$bundle" in com.stablyai.orca*) true;; *) false;; esac; then
+  place=orca; surface=orca
 elif case "$bundle" in com.anthropic.*) true;; *) false;; esac \
    || case "$entry" in *desktop*) true;; *) false;; esac; then
-  app=MC; surface=claude-app
-else
-  app=UNKNOWN
+  place=app; surface=claude-app
 fi
+prog=cc; [ "${LIFEOS_PROGRAM:-}" = cx ] && prog=cx
 
 # this shell's process id and its parents, nearest first (the session is one of them)
 pids=""; p=$$; n=0
@@ -32,20 +34,22 @@ while [ -n "$p" ] && [ "$p" -gt 1 ] && [ "$n" -lt 25 ]; do
 done
 
 if [ "${1:-}" = "--register" ]; then
-  want=$(printf '%s' "${2:-}" | tr 'a-z' 'A-Z')
-  case "$want" in OC|MC01|MC02|CODEX) ;; *) echo "usage: sh tools/agent_name.sh --register OC|MC01|MC02|CODEX" >&2; exit 2 ;; esac
+  [ "$place" != unknown ] || { echo "cannot tell where this window runs (Claude app, VS Code or Orca): no name was taken" >&2; exit 2; }
   [ -f "$helper" ] || { echo "no helper at $helper: this machine does not list sessions" >&2; exit 3; }
-  lower=$(printf '%s' "$want" | tr 'A-Z' 'a-z')
-  "$python" -I "$helper" register "$lower" "$surface" "$pids"
+  "$python" -I "$helper" register "$place" "$prog" "$surface" "$pids"
   exit $?
 fi
 
 name=UNKNOWN
-case "${LIFEOS_AGENT:-}" in OC|MC01|MC02|CODEX) name="$LIFEOS_AGENT" ;; esac
+valid() { case "$1" in ORCA-C[CX][1-9]|ORCA-C[CX][1-9][0-9]|APP-C[CX][1-9]|APP-C[CX][1-9][0-9]|VSC-C[CX][1-9]|VSC-C[CX][1-9][0-9]) return 0 ;; *) return 1 ;; esac; }
+env_name=$(printf '%s' "${LIFEOS_AGENT:-}" | tr 'a-z' 'A-Z')
+if valid "$env_name"; then name="$env_name"; fi
 if [ "$name" = UNKNOWN ] && [ -f "$helper" ]; then
-  known=$("$python" -I "$helper" whoami "$pids" 2>/dev/null | tr 'a-z' 'A-Z' | tr -cd 'A-Z0-9')
-  case "$known" in OC|MC01|MC02|CODEX) name="$known" ;; esac
+  known=$("$python" -I "$helper" whoami "$pids" 2>/dev/null | tr 'a-z' 'A-Z' | tr -cd 'A-Z0-9-')
+  if valid "$known"; then name="$known"; fi
 fi
-[ "$name" = UNKNOWN ] && name="$app"
 echo "$name"
-echo "signals: bundle=${bundle:-none} entrypoint=${entry:-none} term=${TERM_PROGRAM:-none}" >&2
+if [ "$name" = UNKNOWN ]; then
+  echo "this window has no name yet: run  sh tools/agent_name.sh --register  and then this command again" >&2
+fi
+echo "signals: bundle=${bundle:-none} entrypoint=${entry:-none} term=${TERM_PROGRAM:-none} place=$place" >&2

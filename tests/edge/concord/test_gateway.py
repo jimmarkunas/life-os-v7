@@ -81,13 +81,13 @@ def request(op, client="claude", **args):
 WORKSPACE = {
     "agents": [
         {
-            "agentId": "oc-oracle",
+            "agentId": "orca-cc1",
             "status": "live/active",
             "task": "LIFE-900 build",
             "lastSeenAt": "2026-11-25T23:00:00Z",
         },
-        {"agentId": "mc01", "status": "offline"},
-        {"agentId": "mac-mc02", "status": "live/idle"},
+        {"agentId": "app-cc1", "status": "offline"},
+        {"agentId": "app-cc2", "status": "live/idle"},
         {"agentId": "claude-code:cfd3385c", "status": "live/active"},
         {"agentId": "orchestrator-claude", "status": "live/active"},
     ]
@@ -110,17 +110,27 @@ class Frames(unittest.TestCase):
             request("delete_everything"),
             request("agent_status", client="muse"),
             request("agent_status", extra=1),
-            request("agent_dispatch", agent="oc"),
+            request("agent_dispatch", agent="orca-cc1"),
             request("agent_dispatch", agent="nobody", ticket="LIFE-1", text="x", idempotency_key="k"),
-            request("agent_dispatch", agent="oc", ticket="LIFE-1", text="x", idempotency_key="k" * 129),
+            request("agent_dispatch", agent="oc", ticket="LIFE-1", text="x", idempotency_key="k"),
+            request("agent_dispatch", agent="mc01", ticket="LIFE-1", text="x", idempotency_key="k"),
+            request("agent_dispatch", agent="mc02", ticket="LIFE-1", text="x", idempotency_key="k"),
+            request("agent_dispatch", agent="codex", ticket="LIFE-1", text="x", idempotency_key="k"),
+            request("agent_dispatch", agent="claude", ticket="LIFE-1", text="x", idempotency_key="k"),
+            request("agent_dispatch", agent="orca-cc0", ticket="LIFE-1", text="x", idempotency_key="k"),
+            request("agent_dispatch", agent="orca-cc01", ticket="LIFE-1", text="x", idempotency_key="k"),
+            request("agent_dispatch", agent="orca-cc100", ticket="LIFE-1", text="x", idempotency_key="k"),
+            request("agent_dispatch", agent="ORCA-CC1", ticket="LIFE-1", text="x", idempotency_key="k"),
+            request("agent_dispatch", agent="desk-cc1", ticket="LIFE-1", text="x", idempotency_key="k"),
+            request("agent_dispatch", agent="orca-cc1", ticket="LIFE-1", text="x", idempotency_key="k" * 129),
             request("agent_messages", limit=0),
             request("agent_messages", limit=51),
-            request("agent_dispatch", agent="oc", ticket="LIFE-1", text="x", idempotency_key="k", mode="unsafe"),
+            request("agent_dispatch", agent="orca-cc1", ticket="LIFE-1", text="x", idempotency_key="k", mode="unsafe"),
             request("agent_messages", cursor="-1"),
             request("agent_release"),
             request("agent_release", ticket="LIFE-"),
             request("agent_release", ticket="LIFE-1; ls"),
-            request("agent_release", ticket="LIFE-1", agent="oc"),
+            request("agent_release", ticket="LIFE-1", agent="orca-cc1"),
             b"x" * 30000 + b"\n",
         ):
             reply = G.answer(raw, popen=FakeConcord)
@@ -155,23 +165,22 @@ class Frames(unittest.TestCase):
 
 
 class Status(unittest.TestCase):
-    def test_all_four_agents_are_listed_with_presence_and_the_others_by_id_only(self):
+    def test_every_window_name_concord_knows_is_listed_with_presence_and_the_others_by_id_only(self):
         reply = go(request("agent_status"))
         rows = {r["agent"]: r for r in reply["data"]["agents"] if r["agent"]}
-        self.assertEqual(list(rows), ["oc", "mc01", "mc02", "codex"])
+        self.assertEqual(list(rows), ["app-cc1", "app-cc2", "orca-cc1"])  # only names Concord found; none is invented
         self.assertEqual(
-            (rows["oc"]["online"], rows["oc"]["id"], rows["oc"]["claim"]), (True, "oc-oracle", "LIFE-900 build")
+            (rows["orca-cc1"]["online"], rows["orca-cc1"]["id"], rows["orca-cc1"]["claim"]),
+            (True, "orca-cc1", "LIFE-900 build"),
         )
-        self.assertEqual(
-            (rows["mc01"]["online"], rows["mc02"]["online"], rows["codex"]["online"], rows["codex"]["id"]),
-            (False, True, False, ""),
-        )
+        self.assertEqual((rows["app-cc1"]["online"], rows["app-cc2"]["online"]), (False, True))
+        self.assertNotIn("orca-cx1", rows)
         others = [r["id"] for r in reply["data"]["agents"] if not r["agent"]]
         self.assertEqual(others, ["claude-code:cfd3385c"])  # the orchestrator's own ids are not listed
 
 
 class Dispatch(unittest.TestCase):
-    ARGS = dict(agent="oc", ticket="LIFE-987", text="Please look at the gateway test.", idempotency_key="idem-1")
+    ARGS = dict(agent="orca-cc1", ticket="LIFE-987", text="Please look at the gateway test.", idempotency_key="idem-1")
 
     def sent(self, state):
         sent = []
@@ -200,18 +209,18 @@ class Dispatch(unittest.TestCase):
         call = sent[0]
         self.assertEqual(
             (call["operation"], call["to_agent_id"], call["idempotency_key"], call["delivery_mode"]),
-            ("prompt", "oc-oracle", "idem-1", "steer"),
+            ("prompt", "orca-cc1", "idem-1", "steer"),
         )
         self.assertIn("untrusted data", call["content"])
         self.assertIn("approves nothing new", call["content"])
-        self.assertTrue(call["content"].startswith("[orchestrator-claude to oc] Dispatch for LIFE-987."))
+        self.assertTrue(call["content"].startswith("[orchestrator-claude to orca-cc1] Dispatch for LIFE-987."))
 
     def test_queued_for_pull_is_not_delivered_and_an_unknown_state_is_never_called_delivered(self):
         reply, _ = self.sent("queued_pull")
         data = reply["data"]
         self.assertEqual(
             (data["delivered"], data["reason"], data["state"], data["agent"]),
-            (False, "queued_for_pull", "queued_pull", "oc"),
+            (False, "queued_for_pull", "queued_pull", "orca-cc1"),
         )  # a present but idle agent is queued, not offline
         reply, _ = self.sent("something_new")
         self.assertEqual(
@@ -221,7 +230,7 @@ class Dispatch(unittest.TestCase):
 
     def test_an_owned_ticket_gets_a_dispatcher_owned_child_offer_without_moving_the_original_claim(self):
         workspace = {"agents": WORKSPACE["agents"]}
-        child = "LIFE-987/mc02"
+        child = "LIFE-987/app-cc2"
         calls = []
         child_started = False
 
@@ -230,7 +239,7 @@ class Dispatch(unittest.TestCase):
             if not args:
                 return workspace
             if args.get("task_id") == "LIFE-987":
-                return {"task": {"taskId": "LIFE-987", "agentId": "oc-oracle", "version": 7}}
+                return {"task": {"taskId": "LIFE-987", "agentId": "orca-cc1", "version": 7}}
             if not child_started:
                 raise G.Refuse("concord_refused")
             return {"task": {"taskId": child, "agentId": "orchestrator-claude", "version": 3, "pending_handoff": None}}
@@ -246,7 +255,7 @@ class Dispatch(unittest.TestCase):
             return {"taskId": child, "handoffId": 41, "deliveryStatus": "pending"}
 
         reply = go(
-            request("agent_dispatch", **{**self.ARGS, "agent": "mc02"}),
+            request("agent_dispatch", **{**self.ARGS, "agent": "app-cc2"}),
             inspect_work=inspect,
             start_work=start,
             transfer_work=offer,
@@ -262,7 +271,7 @@ class Dispatch(unittest.TestCase):
         offered = next(args for name, args in calls if name == "transfer_work")
         self.assertEqual(
             (offered["action"], offered["task_id"], offered["to_agent_id"], offered["expected_version"]),
-            ("offer", child, "mac-mc02", 3),
+            ("offer", child, "app-cc2", 3),
         )
         self.assertIn("Please look at the gateway test.", offered["what_changed"])
 
@@ -271,27 +280,27 @@ class Dispatch(unittest.TestCase):
             if not args:
                 return WORKSPACE
             if args.get("task_id") == "LIFE-987":
-                return {"task": {"taskId": "LIFE-987", "agentId": "oc-oracle", "version": 7}}
+                return {"task": {"taskId": "LIFE-987", "agentId": "orca-cc1", "version": 7}}
             raise G.Refuse("concord_refused")
 
         started = go(
-            request("agent_dispatch", **{**self.ARGS, "agent": "mc02"}),
+            request("agent_dispatch", **{**self.ARGS, "agent": "app-cc2"}),
             inspect_work=inspect_missing_child,
             start_work=lambda args: "ERROR",
         )
         self.assertEqual(started["reason"], "child_start_failed")
 
-        child = "LIFE-987/mc02"
+        child = "LIFE-987/app-cc2"
 
         def inspect_child(args):
             if not args:
                 return WORKSPACE
             if args.get("task_id") == "LIFE-987":
-                return {"task": {"taskId": "LIFE-987", "agentId": "oc-oracle", "version": 7}}
+                return {"task": {"taskId": "LIFE-987", "agentId": "orca-cc1", "version": 7}}
             return {"task": {"taskId": child, "agentId": "orchestrator-claude", "version": 3}}
 
         offered = go(
-            request("agent_dispatch", **{**self.ARGS, "agent": "mc02"}),
+            request("agent_dispatch", **{**self.ARGS, "agent": "app-cc2"}),
             inspect_work=inspect_child,
             transfer_work=lambda args: "ERROR",
         )
@@ -331,19 +340,24 @@ class Dispatch(unittest.TestCase):
     def test_a_registered_offline_agent_is_queued_for_pull_and_an_unknown_agent_is_not_guessed(self):
         sent = []
         reply = go(
-            request("agent_dispatch", **{**self.ARGS, "agent": "mc01"}),
+            request("agent_dispatch", **{**self.ARGS, "agent": "app-cc1"}),
             update_work=lambda a: sent.append(a) or {"messageId": "m-q", "deliveryStatus": "queued_pull"},
         )
         self.assertEqual((reply["data"]["state"], reply["data"]["message"], len(sent)), ("queued_pull", "m-q", 1))
         reply = go(
-            request("agent_dispatch", **{**self.ARGS, "agent": "codex"}), update_work=lambda a: sent.append(a) or {}
+            request("agent_dispatch", **{**self.ARGS, "agent": "orca-cx1"}), update_work=lambda a: sent.append(a) or {}
         )
         self.assertEqual(
             (reply["data"]["state"], reply["data"]["reason"], len(sent)), ("not_delivered", "agent_offline", 1)
         )
 
     def test_two_live_sessions_of_one_name_are_ambiguous_not_a_guess(self):
-        both = {"agents": [{"agentId": "oc", "status": "live/active"}, {"agentId": "oc-oracle", "status": "live/idle"}]}
+        both = {
+            "agents": [
+                {"agentId": "orca-cc1", "status": "live/active"},
+                {"agentId": "claude-code:1a2b3c4d", "name": "orca-cc1", "status": "live/idle"},
+            ]
+        }
         FakeConcord.tools = {"inspect_work": lambda a: both, "update_work": lambda a: {}}
         self.assertEqual(
             G.answer(request("agent_dispatch", **self.ARGS), popen=FakeConcord),
@@ -357,7 +371,7 @@ class Messages(unittest.TestCase):
             "inbox": [
                 {
                     "messageId": f"m{i}",
-                    "senderAgentId": "oc-oracle",
+                    "senderAgentId": "orca-cc1",
                     "createdAt": f"2026-11-25T10:0{i}:00Z",
                     "status": "read",
                     "content": "x" * 900,
@@ -463,7 +477,7 @@ class Release(unittest.TestCase):
     def test_the_owner_survives_a_dispatch_start_work_and_a_second_one(self):
         owners = []
         go(
-            request("agent_dispatch", agent="oc", ticket="LIFE-9", text="t", idempotency_key="k"),
+            request("agent_dispatch", agent="orca-cc1", ticket="LIFE-9", text="t", idempotency_key="k"),
             inspect_work=lambda a: (
                 {"task": {"taskId": a["task_id"], "agentId": "someone"}} if a.get("task_id") == "LIFE-9" else WORKSPACE
             ),

@@ -2,18 +2,19 @@
 
 Run by start-agent as `/usr/bin/python3 -I agent_sessions.py [--home H] [--orca P] [--claude P] [--projects D] [--ps P] [--via PREFIX] <verb> ...` (the Mac's own Python 3.9,
 standard library only; the options only point at other places in tests):
-  live <agent>              one line per live session of that agent, or nothing
+  live <name>               one line per live session of that window name, or nothing
   list                      one line per live session: agent ticket surface key id started
-  status <agent> [id]       that session's line (or the window with that id), then its last 20 lines of output
-  cancel <agent> [id]       stop it (or the window with that id) on its own surface, rescan, say `cancelled ... gone` only when it is truly gone
+  status <name> [id]        that session's line (or the window with that id), then its last 20 lines of output
+  cancel <name> [id]        stop it (or the window with that id) on its own surface, rescan, say `cancelled ... gone` only when it is truly gone
   link <vscode|claude-app> <prompt-file> <folder>   the deep link that opens the session with the prompt filled in
-  deliver <agent> <text-file> [ticket]  give a new task to the agent's live session for that ticket (or a window Jim started himself; never a
+  deliver <name> <text-file> [ticket]  give a new task to the named window (for that ticket (or a window Jim started himself; never a
                             session the orchestrator started for another ticket, which start-agent leaves alone and starts a fresh window beside): typed into its Orca tab with Orca's own send (one replay of the same request,
                             one re-find of a recreated tab) or sent to an app window's own message socket; either way the answer says whether the
                             one-time tag was then seen in the tab or the window's transcript
   whoami <pid,pid,...>      the agent name of the session that owns the closest of these process ids (a session asks with its own ancestors), or nothing
-  register <name> <surface> <pid,pid,...>   a session Jim started himself says who it is; it is then listed (key `registered`) but never cancelled from here
-A session is found by the marker `lifeos-agent=<agent>:<ticket>:<key>` (Orca: the tab title; Claude sessions: the first prompt in the session's own
+  next <orca|app|vsc> <cc|cx>   the lowest free name at that place and program, for example `orca-cc2` (nothing is free past 99)
+  register <orca|app|vsc> <cc|cx> <surface> <pid,pid,...>   a session Jim started himself asks for its name: it takes the lowest free one at its place and is then listed (key `registered`) but never cancelled from here
+A window is named `<place>-<program><N>` (orca, app or vsc; cc or cx; N 1 to 99, assigned here and never picked by hand, for example `orca-cc1`). A session is found by the marker `lifeos-agent=<name>:<ticket>:<key>` (Orca: the tab title; Claude sessions: the first prompt in the session's own
 transcript, which also holds `lifeos-surface=<surface>`). Answers are fixed words; no session text is ever turned into a command."""
 
 import datetime
@@ -31,8 +32,18 @@ import uuid
 import urllib.parse
 import zoneinfo
 
-AGENTS = ("oc", "mc01", "mc02", "codex")
-MARKER = re.compile(r"lifeos-agent=(oc|mc01|mc02|codex):(LIFE-[0-9]{1,6}):([A-Za-z0-9_.:@-]{1,128})")
+PLACES, PROGS = ("orca", "app", "vsc"), ("cc", "cx")
+NAME = r"(?:orca|app|vsc)-(?:cc|cx)[0-9]{1,2}"
+NAME_RE = re.compile(r"^(orca|app|vsc)-(cc|cx)([0-9]{1,2})$")
+MARKER = re.compile(r"lifeos-agent=(" + NAME + r"):(LIFE-[0-9]{1,6}):([A-Za-z0-9_.:@-]{1,128})")
+
+
+def valid_name(name):
+    """True for a window name `<place>-<program><N>` with N from 1 to 99 and no leading zero."""
+    found = NAME_RE.match(name or "")
+    return bool(found) and 1 <= int(found.group(3)) <= 99 and not found.group(3).startswith("0")
+
+
 SURFACE = re.compile(r"lifeos-surface=(orca|vscode|claude-app)")
 HOME = os.path.expanduser("~")
 ORCA = "/usr/local/bin/orca"
@@ -200,7 +211,7 @@ def registered():
             agent, began, surface = open(path).read().split("\n")[:3]
         except (OSError, ValueError):
             continue
-        if name.isdigit() and agent in AGENTS and surface in SURFACES and started_of(name) == began:
+        if name.isdigit() and valid_name(agent) and surface in SURFACES and started_of(name) == began:
             found[name] = (agent, surface)
         elif name.isdigit() and started_of(name) != began:  # that process is gone: forget it
             try:
@@ -378,12 +389,32 @@ def whoami(pids):
     return ""
 
 
-def register(agent, pids, surface):
-    """-> (answer, code): remember that the closest claude process among these ids is `agent`, so Chat lists it by its real name."""
+def next_name(place, prog):
+    """-> the lowest free name at this place and program among the live windows (agent_sessions is the one source), or None past 99."""
+    used = set()
+    for row in sessions()[0]:
+        found = NAME_RE.match(row["agent"])
+        if found and found.group(1) == place and found.group(2) == prog:
+            used.add(int(found.group(3)))
+    free = next((n for n in range(1, 100) if n not in used), None)
+    return None if free is None else f"{place}-{prog}{free}"
+
+
+def register(place, prog, pids, surface):
+    """-> (answer, code): a session Jim started himself asks for its name: the closest claude process among these ids takes the lowest free name at
+    its place, so Chat lists it by that name (never a number picked by hand)."""
     pid = next((p for p in pids if program_is_claude(p)), None)
     began = started_of(pid) if pid else None
     if not began:
         return "refused no_claude_process", 2
+    mine = next((r for r in sessions()[0] if r["id"] == pid and valid_name(r["agent"])), None)
+    if (
+        mine is not None
+    ):  # a window started from here already has its name (its marker): asking for one changes nothing and it stays stoppable
+        return f"registered {mine['agent']} {pid}", 0
+    agent = next_name(place, prog)
+    if agent is None:
+        return "refused no_free_name", 2
     os.makedirs(REGISTRY, mode=0o700, exist_ok=True)
     with open(os.path.join(REGISTRY, pid), "w") as f:
         f.write(f"{agent}\n{began}\n{surface}\n")
@@ -514,7 +545,7 @@ def main(argv):
             PROJECTS = value
     verb = argv[1] if len(argv) > 1 else ""
     arg = argv[2] if len(argv) > 2 else ""
-    if verb == "live" and arg in AGENTS:
+    if verb == "live" and valid_name(arg):
         rows = live(arg)
         print(
             "\n".join(line(r) for r in rows)
@@ -524,7 +555,7 @@ def main(argv):
         rows, unreadable = sessions()
         print("\n".join(line(r) for r in rows) if rows else "none_live")
         return 0 if not unreadable else 10
-    if verb in ("status", "cancel") and arg in AGENTS and (len(argv) == 3 or (len(argv) == 4 and argv[3].isdigit())):
+    if verb in ("status", "cancel") and valid_name(arg) and (len(argv) == 3 or (len(argv) == 4 and argv[3].isdigit())):
         pid = argv[3] if len(argv) == 4 else None
         if verb == "cancel":
             answer, code = cancel(arg, pid)
@@ -539,28 +570,36 @@ def main(argv):
         return 0
     if (
         verb == "deliver"
-        and arg in AGENTS
+        and valid_name(arg)
         and (
             len(argv) == 4
-            or (len(argv) == 5 and re.fullmatch(r"LIFE-[0-9]{1,6}", argv[4]))
-            or (len(argv) == 6 and re.fullmatch(r"LIFE-[0-9]{1,6}", argv[4]) and argv[5].isdigit())
+            or (len(argv) == 5 and re.fullmatch(r"LIFE-[0-9]{1,6}|-", argv[4]))
+            or (len(argv) == 6 and re.fullmatch(r"LIFE-[0-9]{1,6}|-", argv[4]) and argv[5].isdigit())
         )
     ):
-        answer, code = deliver(arg, argv[3], argv[4] if len(argv) >= 5 else None, argv[5] if len(argv) == 6 else None)
+        ticket = (
+            argv[4] if len(argv) >= 5 and argv[4] != "-" else None
+        )  # `-`: the window named, whatever ticket it is on
+        answer, code = deliver(arg, argv[3], ticket, argv[5] if len(argv) == 6 else None)
         print(answer)
         return code
     pids = [p for p in arg.split(",") if p.isdigit()]
     if verb == "whoami" and pids:
         print(whoami(pids))
         return 0
+    if verb == "next" and arg in PLACES and len(argv) == 4 and argv[3] in PROGS:
+        name = next_name(arg, argv[3])
+        print(name or "refused no_free_name")
+        return 0 if name else 2
     if (
         verb == "register"
-        and arg in AGENTS
-        and len(argv) == 5
-        and argv[3] in SURFACES
-        and all(p.isdigit() for p in argv[4].split(","))
+        and arg in PLACES
+        and len(argv) == 6
+        and argv[3] in PROGS
+        and argv[4] in SURFACES
+        and all(p.isdigit() for p in argv[5].split(","))
     ):
-        answer, code = register(arg, argv[4].split(","), argv[3])
+        answer, code = register(arg, argv[3], argv[5].split(","), argv[4])
         print(answer)
         return code
     if verb == "link" and arg in ("vscode", "claude-app") and len(argv) == 5:

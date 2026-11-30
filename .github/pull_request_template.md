@@ -21,6 +21,6 @@ Does this change edit production code in two or more packages (for example lifeo
 
 ## Agent
 
-One line, as the last line of this description and of every commit (policy section 3): `Agent: MC01`, `Agent: OC` or `Agent: Codex`. Add the label `agent:mc01`, `agent:oc` or `agent:codex`.
+One line, as the last line of this description and of every commit (policy section 3): `Agent: ORCA-CC1`, `Agent: APP-CC2`, `Agent: VSC-CX1` and so on (place, program, number: `sh tools/agent_name.sh`) or `Agent: Jim`.
 
 Agent: 
