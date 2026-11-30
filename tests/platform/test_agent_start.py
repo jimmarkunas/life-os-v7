@@ -127,6 +127,29 @@ class Start(unittest.TestCase):
             out = dispatch(st)
             self.assertEqual((out["concord_failed"], out["delivered_to_live_session"]), (reason, True), reason)
 
+    def test_a_start_frees_the_claims_of_sessions_that_are_gone_and_says_which(self):
+        ops = []
+
+        def gate(op, client, args):
+            ops.append((op, args))
+            if op == "agent_sweep":
+                return {"ok": True, "data": {"released": ["LIFE-7"]}}
+            return {"ok": True, "data": OFFLINE}
+
+        st = wired(Ssh({"start": (0, "started mc02 orca")}))
+        st["gateway"] = gate
+        out = dispatch(st, surface="orca")
+        self.assertEqual(out["swept"], ["LIFE-7"])
+        self.assertIn(("agent_sweep", {"apply": True}), ops)
+
+    def test_a_failing_sweep_never_fails_the_start(self):
+        st = wired(Ssh({"start": (0, "started mc02 orca")}))
+        st["gateway"] = lambda op, client, args: (
+            {"ok": False, "reason": "gateway_failed"} if op == "agent_sweep" else {"ok": True, "data": OFFLINE}
+        )
+        out = dispatch(st, surface="orca")
+        self.assertEqual((out["started"], "swept" in out), (True, False))
+
     def test_every_other_refusal_gives_the_inbox_item_with_the_reason_and_starts_nothing(self):
         for code, word in (
             (4, "start_disabled"),
@@ -244,7 +267,9 @@ class SeeAndCancel(unittest.TestCase):
                 )
                 out = O.run("agent_cancel", {"_client": client, "agent": "mc02"}, st)
                 self.assertEqual((out["state"], out["claim"]), ("cancelled", want), (client, released))
-                self.assertEqual(calls, [("agent_release", client, {"ticket": "LIFE-1126"})])
+                self.assertEqual(
+                    calls[0], ("agent_release", client, {"ticket": "LIFE-1126"})
+                )  # then the sweep of long-gone claims
                 self.assertIn(f"Concord claim: {want}", st["notes_posted"][0][1])
 
     def test_a_failing_release_never_fails_the_cancel(self):

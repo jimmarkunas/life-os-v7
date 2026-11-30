@@ -11,6 +11,7 @@ because two agents may share one Concord identity. Every parser fails closed to 
 """
 
 import json
+import re
 import os
 import subprocess
 import sys
@@ -19,7 +20,7 @@ import time
 CLI = "/home/concord/.npm-global/bin/concord-mcp"
 REPO = "/home/concord/life-os-v7"
 HOME = "/home/concord"
-OPS = ("agent_status", "agent_dispatch", "agent_messages", "agent_release")
+OPS = ("agent_status", "agent_dispatch", "agent_messages", "agent_release", "agent_sweep")
 CLIENTS = ("claude", "chatgpt")
 AGENT_IDS = {
     "oc": ("oc", "oc-oracle", "oracle-oc", "oracle-claude"),
@@ -78,6 +79,7 @@ def parse_request(raw):
         "agent_dispatch": {"agent", "ticket", "text", "idempotency_key", "mode"},
         "agent_messages": {"limit", "cursor"},
         "agent_release": {"ticket"},
+        "agent_sweep": {"apply"},
     }[op]
     if set(args) - allowed:
         raise Refuse("bad_request")
@@ -90,6 +92,8 @@ def parse_request(raw):
             or args.get("mode", "normal") not in ("normal", "dry_run")
         ):
             raise Refuse("bad_request")
+    if op == "agent_sweep" and type(args.get("apply", False)) is not bool:
+        raise Refuse("bad_request")
     if op == "agent_release":
         ticket = args.get("ticket")
         if (
@@ -495,6 +499,35 @@ def release(mcp, args):
     return {"state": "released", "ticket": ticket}
 
 
+SWEEP_MAX = 5  # claims freed per call
+SWEEP_SCAN = 40  # stale claims looked at per call
+TASK_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,79}$")
+
+
+def sweep(mcp, args):
+    """-> {"applied", "released", "would_release", "not_permitted", "ownerless", "kept"}: free the claims of sessions that are gone. Only a claim Concord
+    itself calls archived (its session ended long ago) AND whose task is owned by Jim, because Concord lets a supervisor free only those; a claim with no
+    owner can only be freed by its holder and is counted, never touched. Nothing is forced beyond what `release` does."""
+    apply = args.get("apply") is True
+    stale = _find(mcp.call("inspect_work", {}), ("stale_claims", "staleClaims"))
+    out = {"applied": apply, "released": [], "would_release": [], "not_permitted": [], "ownerless": 0, "kept": 0}
+    for row in (stale if isinstance(stale, list) else [])[:SWEEP_SCAN]:
+        task_id = row.get("taskId") if isinstance(row, dict) else None
+        if not isinstance(task_id, str) or not TASK_ID.match(task_id):
+            continue
+        detail = mcp.call("inspect_work", {"task_id": task_id})
+        if _find(detail, ("owner_liveness",)) != "archived":
+            out["kept"] += 1
+        elif _task(detail).get("owner") != HUMAN_OWNER:
+            out["ownerless"] += 1
+        elif not apply:
+            out["would_release"].append(task_id)
+        elif len(out["released"]) < SWEEP_MAX:
+            result = release(mcp, {"ticket": task_id})["state"]
+            (out["released"] if result == "released" else out["not_permitted"]).append(task_id)
+    return out
+
+
 def messages(mcp, args):
     """-> {"messages": [...], "next_cursor": str|None}: newest first, clipped, at most PAGE_MAX."""
     box = mcp.call("inspect_work", {"agent_id": mcp.agent_id})
@@ -529,6 +562,8 @@ def answer(raw, popen=subprocess.Popen, cli=CLI, repo=REPO):
             if op == "agent_dispatch"
             else release(mcp, args)
             if op == "agent_release"
+            else sweep(mcp, args)
+            if op == "agent_sweep"
             else messages(mcp, args)
         )
         return {"ok": True, "data": data}
