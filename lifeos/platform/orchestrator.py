@@ -393,8 +393,15 @@ def run(op, args, state):
     if mode != "normal":
         dispatch_args["mode"] = mode
     reply = wire("agent_dispatch", client, dispatch_args)
+    concord_failed = None
+    if reply.get("ok") is not True and str(reply.get("reason") or "") in CONCORD_HANDOFF_FAILED:
+        # Concord could not take the task over: what is really running on the Mac decides, not Concord's failure
+        concord_failed = str(reply["reason"])
+        reply = {"ok": True, "data": {"state": "not_delivered", "reason": "agent_offline"}}
     data = _data(reply)
     out = {"agent": agent, "ticket": ticket, "state": data.get("state", "unknown")}
+    if concord_failed:
+        out["concord_failed"] = concord_failed
     if data.get("delivered") is True:
         out["delivered"] = True
         out["acknowledged"] = data.get("state") == "acknowledged"
@@ -410,10 +417,13 @@ def run(op, args, state):
             elif began and began["state"] == "delivered":
                 out["delivered_to_live_session"] = True
                 out["surface"] = began["surface"]
+                out["via"] = began["via"]
+                out["confirmed"] = began["confirmed"]
                 out["ticket_line"] = _line(
                     state,
                     ticket,
-                    f"Sent the task to {agent}'s live session on {began['surface']} (id {began['id']}), dispatch {key}.",
+                    f"Sent the task to {agent}'s live session on {began['surface']} (id {began['id']}, via {began['via']}, "
+                    f"{'seen there' if began['confirmed'] else 'not yet seen there'}), dispatch {key}.",
                 )
             elif began and began["state"] == "waiting_for_jim":
                 out["waiting_for_jim"] = f"{began['app']}: {began['click']}"
@@ -433,6 +443,9 @@ def run(op, args, state):
         seen.pop(next(iter(seen)))
     seen[key] = out
     return out
+
+
+CONCORD_HANDOFF_FAILED = ("child_start_failed", "handoff_unavailable", "handoff_offer_failed", "agent_ambiguous")
 
 
 def _data(reply):

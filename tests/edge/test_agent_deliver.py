@@ -1,7 +1,13 @@
-"""(synthetic): a start for an agent that is already running gives the task to its live Orca session (typed once, one replay on a transport failure) instead
-of refusing; an app window or a window Jim started himself is never typed into. Same fakes as test_agent_start."""
+"""(synthetic): a start for an agent that is already running gives the task to its live session instead of refusing: typed into its Orca tab (one replay on
+a transport failure, one re-find of a recreated tab) or sent to an app window's own message socket; the answer says whether the one-time tag was then seen.
+Same fakes as test_agent_start."""
 
 import json
+import os
+import socket
+import tempfile
+import threading
+import unittest
 
 from tests.edge.test_agent_start import Base
 
@@ -11,20 +17,26 @@ class Deliver(Base):
         path = self.home / "send.log"
         return [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
 
-    def test_a_task_for_a_running_orca_agent_is_typed_into_its_prompt_and_nothing_new_starts(self):
+    def test_a_task_for_a_running_orca_agent_is_typed_into_its_prompt_seen_in_the_tab_and_nothing_new_starts(self):
         self.run_script("start mc02 LIFE-9 key-1 orca")
         pid = self.terminals()[0]["pid"]
         done = self.run_script("start mc02 LIFE-9 key-2", "second task")
-        self.assertEqual((done.returncode, self.out(done)), (0, f"delivered mc02 orca {pid}"))
+        self.assertEqual((done.returncode, self.out(done)), (0, f"delivered mc02 orca {pid} orca confirmed"))
         sent = self.sends()
         self.assertEqual(len(sent), 1)
         self.assertIn("--enter", sent[0])
         self.assertIn("--wait-submit", sent[0])
         text = sent[0][sent[0].index("--text") + 1]
-        self.assertIn("New task from Chat for LIFE-9 (dispatch key key-2)", text)
+        self.assertRegex(text, r"^\(task [0-9a-f]{10}\) New task from Chat for LIFE-9 \(dispatch key key-2\)")
         self.assertIn("second task", text)
         self.assertIn("approves nothing new", text)
         self.assertEqual(len(self.terminals()), 1)  # no second tab
+
+    def test_a_task_the_tab_never_shows_is_delivered_but_unconfirmed(self):
+        self.run_script("start oc LIFE-9 key-1 orca")
+        (self.home / "send-not-shown").write_text("")
+        done = self.run_script("start oc LIFE-9 key-2")
+        self.assertTrue(self.out(done).endswith("orca unconfirmed"), self.out(done))
 
     def test_an_unclear_send_failure_replays_the_same_request_and_the_task_is_typed_once(self):
         self.run_script("start oc LIFE-9 key-1 orca")
@@ -36,6 +48,15 @@ class Deliver(Base):
         self.assertIn("--text", sent[0])
         self.assertEqual(sent[1][sent[1].index("--retry-request") + 1], "req-7")
         self.assertNotIn("--text", sent[1])  # the replay carries no text: it cannot type the task twice
+        self.assertEqual((self.home / "sent-text").read_text().count("again"), 1)
+
+    def test_a_recreated_tab_is_found_again_once_and_the_task_is_sent_afresh(self):
+        self.run_script("start oc LIFE-9 key-1 orca")
+        (self.home / "send-stale-once").write_text("")
+        done = self.run_script("start oc LIFE-9 key-2")
+        self.assertEqual(done.returncode, 0)
+        self.assertEqual(len(self.sends()), 2)
+        self.assertIn("--text", self.sends()[1])
 
     def test_a_session_that_cannot_take_the_task_is_refused_with_where_it_is(self):
         self.run_script("start oc LIFE-9 key-1 orca")
@@ -43,14 +64,116 @@ class Deliver(Base):
         done = self.run_script("start oc LIFE-9 key-2")
         self.assertEqual((done.returncode, self.out(done).splitlines()[0]), (3, "refused session_live"))
         self.assertIn("where: oc LIFE-9 orca key-1", self.out(done))
-        self.assertEqual(len(self.sends()), 1)  # a stale handle is not replayed
 
-    def test_an_app_window_or_a_registered_window_is_never_typed_into(self):
-        self.claude_session("mc01", "LIFE-9", "k1", "claude-app")
-        done = self.run_script("start mc01 LIFE-9 k2 claude-app")
+
+class FakeWindow:
+    """A running app window: a process named claude, Claude Code's registry files for it (socket path, session id, auth key) and a socket that checks the
+    key and writes each message into the window's transcript, as the real session does."""
+
+    def __init__(self, case, agent="mc01", ticket="LIFE-9", key="k1", surface="claude-app"):
+        self.case = case
+        self.proc = case.window()
+        sid = "dddddddd-4444"
+        self.sock_dir = tempfile.mkdtemp(dir="/tmp")
+        case.addCleanup(self.cleanup)
+        self.path = os.path.join(self.sock_dir, f"{self.proc.pid}.sock")
+        self.token = "tok-" + "x" * 24
+        self.received, self.bad = [], 0
+        sessions = case.home / ".claude" / "sessions"
+        sessions.mkdir(parents=True, exist_ok=True)
+        (sessions / f"{self.proc.pid}.json").write_text(
+            json.dumps({"pid": self.proc.pid, "sessionId": sid, "messagingSocketPath": self.path})
+        )
+        (sessions / f"{self.proc.pid}.abc123.key").write_text(self.token)
+        projects = case.home / ".claude" / "projects" / "p"
+        projects.mkdir(parents=True, exist_ok=True)
+        self.transcript = projects / f"{sid}.jsonl"
+        marker = f"lifeos-agent={agent}:{ticket}:{key} lifeos-surface={surface}"
+        self.transcript.write_text(json.dumps({"message": {"role": "user", "content": f"started ({marker})"}}) + "\n")
+        listing = case.home / "claude-agents.json"
+        listing.write_text(
+            json.dumps([{"pid": self.proc.pid, "kind": "interactive", "sessionId": sid, "startedAt": 1795949550230}])
+        )
+        self.server = socket.socket(socket.AF_UNIX)
+        self.server.bind(self.path)
+        self.server.listen(4)
+        self.running = True
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        while self.running:
+            try:
+                conn, _ = self.server.accept()
+            except OSError:
+                return
+            data = b""
+            conn.settimeout(2)
+            try:
+                while data.count(b"\n") < 2:
+                    chunk = conn.recv(4096)
+                    if not chunk:
+                        break
+                    data += chunk
+            except OSError:
+                pass
+            conn.close()
+            lines = [json.loads(x) for x in data.decode().splitlines() if x.strip()]
+            if len(lines) == 2 and lines[0] == {"type": "auth", "token": self.token} and lines[1].get("type") == "user":
+                self.received.append(lines[1]["message"]["content"])
+                with open(self.transcript, "a") as f:
+                    f.write(json.dumps({"message": {"role": "user", "content": lines[1]["message"]["content"]}}) + "\n")
+            else:
+                self.bad += 1
+
+    def cleanup(self):
+        self.running = False
+        self.server.close()
+        for name in os.listdir(self.sock_dir):
+            os.remove(os.path.join(self.sock_dir, name))
+        os.rmdir(self.sock_dir)
+
+
+class Socket(Base):
+    def test_a_task_for_a_running_app_window_goes_to_its_message_socket_and_is_seen_in_its_transcript(self):
+        window = FakeWindow(self)
+        done = self.run_script("start mc01 LIFE-9 k2 claude-app", "do the next thing")
+        self.assertEqual(
+            (done.returncode, self.out(done)), (0, f"delivered mc01 claude-app {window.proc.pid} socket confirmed")
+        )
+        self.assertEqual(len(window.received), 1)
+        self.assertRegex(window.received[0], r"^\(task [0-9a-f]{10}\) New task from Chat for LIFE-9")
+        self.assertIn("do the next thing", window.received[0])
+        self.assertEqual(window.bad, 0)  # authenticated with the window's own key
+        self.assertEqual(self.opened(), [])  # no link was opened: nothing new started
+
+    def test_a_window_jim_started_himself_gets_the_task_through_its_socket_too(self):
+        window = FakeWindow(self, agent="mc02")
+        self.helper("register", "mc02", "claude-app", str(window.proc.pid))
+        done = self.run_script("start mc02 LIFE-9 k2")
+        self.assertEqual(
+            (done.returncode, self.out(done)), (0, f"delivered mc02 claude-app {window.proc.pid} socket confirmed")
+        )
+
+    def test_a_window_with_no_socket_or_key_is_refused_with_where_it_is_and_nothing_is_sent(self):
+        window = FakeWindow(self)
+        os.remove(window.path)  # the socket is gone: the session is not accepting messages
+        window.server.close()
+        done = self.run_script("start mc01 LIFE-9 k2")
         self.assertEqual((done.returncode, self.out(done).splitlines()[0]), (3, "refused session_live"))
-        proc = self.window()
-        self.helper("register", "mc02", "claude-app", str(proc.pid))
-        done = self.run_script("start mc02 LIFE-9 k3")
-        self.assertEqual(done.returncode, 3)
-        self.assertEqual(self.sends(), [])
+        self.assertIn(f"where: mc01 LIFE-9 claude-app k1 {window.proc.pid}", self.out(done))
+        self.assertEqual(window.received, [])
+
+    def test_a_socket_that_is_not_ours_or_a_wrong_key_is_never_trusted(self):
+        window = FakeWindow(self)
+        (self.home / ".claude" / "sessions" / f"{window.proc.pid}.abc123.key").write_text("wrong-key")
+        self.run_script("start mc01 LIFE-9 k2")
+        self.assertEqual(window.received, [])  # the window refused it
+        self.assertEqual(window.bad, 1)
+
+    def opened(self):
+        path = self.home / "opened.log"
+        return path.read_text().splitlines() if path.exists() else []
+
+
+if __name__ == "__main__":
+    unittest.main()
