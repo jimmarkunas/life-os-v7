@@ -381,6 +381,11 @@ class AskSources(unittest.TestCase):
         }
         return {**base, **over}
 
+    def test_a_graph_link_carries_its_evidence_day(self):
+        out = gt.run("ask_sources", {**self.args, "entity": "Tool:concord"}, self.st())
+        links = [f["value"] for f in out["facts"] if f["source"] == "graph"]
+        self.assertIn("confirmed repo:docs/concord-oracle.md 2026-11-30", links)
+
     def test_every_source_answers_and_canonical_wins_over_the_stale_graph_status(self):
         out = gt.run(
             "ask_sources", {**self.args, "github_path": "docs/concord-oracle.md", "ticket": "LIFE-9001"}, self.st()
