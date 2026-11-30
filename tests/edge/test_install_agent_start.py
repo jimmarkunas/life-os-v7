@@ -1,0 +1,57 @@
+"""(synthetic) tools/install_agent_start.sh: the one install path for the agent-start Mac scripts (Jim, Nov 30 2026: "Allow agent-start
+install"). It copies only start-agent and agent_sessions.py, keeps each previous copy as .rollback, and --rollback restores them."""
+
+import os
+import pathlib
+import subprocess
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / "tools" / "install_agent_start.sh"
+SRC = ROOT / "lifeos" / "edge" / "agent_start" / "mac"
+
+
+class Install(unittest.TestCase):
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        for f in ("start-agent", "agent_sessions.py"):
+            (self.bin / f).write_text(f"old {f}\n")
+        (self.bin / "atlassian_lite_mcp.py").write_text("untouched\n")
+
+    def run_it(self, *args):
+        env = {
+            **os.environ,
+            "LIFEOS_AGENT_START_BIN": str(self.bin),
+            "LIFEOS_AGENT_START_HOME": str(self.tmp),
+            "LIFEOS_INSTALL_SKIP_GIT_CHECK": "1",
+            "HOME": str(self.tmp),
+        }
+        return subprocess.run(["sh", str(SCRIPT), *args], capture_output=True, text=True, env=env, timeout=60)
+
+    def test_installs_only_the_two_scripts_and_keeps_rollback_copies(self):
+        done = self.run_it()
+        self.assertIn("installed start-agent", done.stdout)
+        self.assertIn("installed agent_sessions.py", done.stdout)
+        for f in ("start-agent", "agent_sessions.py"):
+            self.assertEqual((self.bin / f).read_text(), (SRC / f).read_text())
+            self.assertEqual((self.bin / f"{f}.rollback").read_text(), f"old {f}\n")
+        self.assertEqual((self.bin / "atlassian_lite_mcp.py").read_text(), "untouched\n")
+
+    def test_rollback_restores_the_previous_copies(self):
+        self.run_it()
+        done = self.run_it("--rollback")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        for f in ("start-agent", "agent_sessions.py"):
+            self.assertEqual((self.bin / f).read_text(), f"old {f}\n")
+
+    def test_refuses_without_the_bin_folder_or_with_an_unknown_option(self):
+        self.assertEqual(self.run_it("--force").returncode, 2)
+        os.rename(self.bin, self.tmp / "gone")
+        self.assertIn("refused no_bin", self.run_it().stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
