@@ -356,6 +356,7 @@ GRAPH_TOOLS = (
     "graph_blockers_of",
     "graph_delivered_by",
     "graph_dependency_chain",
+    "graph_related",
     "graph_requirements_for_ticket",
     "graph_tickets_for_requirement",
 )
