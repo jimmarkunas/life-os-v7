@@ -43,3 +43,18 @@ The executor dry run (`policy/dry-run-gate.md`) and the owner decisions are batc
 ## Adoption
 
 New experimental work is written as a package. Existing tickets are not migrated. Legacy research and verdict tickets already open run as they were.
+
+## Scope preservation: four gates (LIFE-1140, Jim, Nov 30 2026)
+
+No approved requirement is silently reduced, substituted or counted delivered on research, design, documentation, synthetic proof, merged code or connectivity alone. Code: `lifeos/jira/scope_gate.py` (pure checks, no store, no new workflow). It applies to a ticket that carries a `Requirements covered` section; older tickets are not migrated.
+
+| Gate | Where | What is refused (fixed reason) |
+| --- | --- | --- |
+| 1 Scoping | `release.gate`, so promote, readiness and start-of-work see it | `requirements_unmapped` (no requirement id named), `delivery_scope_unstated` (no `Delivers: complete` or `Delivers: slice` line) |
+| 2 Release | the same gate | `narrowed_without_disposition`: a `slice` names what remains (`Remaining:` with a LIFE key) or cites an `Owner disposition:` |
+| 3 Implementation and CI | `tests/jira/test_scope_gate.py` | the tests fail if a gate stops refusing a narrowed ticket |
+| 4 Closure | `closeout` (per ticket) and `python -m lifeos.jira.scope_gate epic KEY --require ID...` (Epic or parent) | `no_live_proof`, `synthetic_proof_only`, a child `not_done`, a required id `requirement_unmapped` |
+
+An owner-approved drop or deferral is the only other disposition: it stays listed as outstanding with its cited words, and a cancellation keeps its evidence. A past delivery is labelled with what it covered (GI-1 to GI-3 delivered the narrow ticket graph, not the full requirement); no bulk status change.
+
+**Not enforced by this code (BLOCKED, owner step):** moving a ticket or Epic to Done in the Jira screen or by the plain REST API. Stopping that path needs a Jira workflow validator or automation rule on the Done transition, which only Jim can add. Until then the gate is the closeout command and the Epic report above, not a guarantee.

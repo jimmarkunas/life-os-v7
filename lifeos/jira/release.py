@@ -172,10 +172,13 @@ def say_wait_only(jira, key):
 
 
 def gate(fields):
+    from lifeos.jira import scope_gate  # noqa: PLC0415  (scope_gate reads text_of from this module)
+
     return (
         label_reason(fields.get("labels"))
         or wait_only_reason(fields)
         or epic_reason(fields)
+        or scope_gate.scope_reason(fields)
         or (None if blockers_done(fields.get("issuelinks")) else "blocked_by_open")
     )
 
