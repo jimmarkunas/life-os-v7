@@ -222,7 +222,7 @@ class Activation(unittest.TestCase):
     def test_exactly_the_nine_clients_hold_the_six_personal_read_grants_for_at_most_ninety_days(self):
         grants = [g for g in self.access.grants if g.tool in OPS]
         self.assertEqual(sorted({g.principal for g in grants}), sorted(NINE))
-        self.assertEqual(len(grants), 54)
+        self.assertEqual(len(grants), 63)
         self.assertEqual(self.access.purpose["graph_blockers_of"], "graph-read")
         limit = datetime(2027, 2, 26, 23, 59, 59, tzinfo=timezone.utc)
         for g in grants:
@@ -291,6 +291,105 @@ class Activation(unittest.TestCase):
             sorted(c["id"] for c in self.access.clients if c["id"] not in NINE),
             ["claude-code-mac", "honcho-alerts", "jira-capture"],
         )
+
+
+class AskSources(unittest.TestCase):
+    """ask_sources: the fewest authorized sources, each checked against the caller's own grant; canonical wins; gaps are named."""
+
+    def setUp(self):
+        prov = {
+            "ws": "Personal",
+            "evidence_at": "2026-11-30",
+            "basis": "confirmed",
+            "ref": "repo:docs/concord-oracle.md",
+        }
+        self.client, self.store = Counting(), gi.MemoryStore()
+        gi.apply(
+            self.client,
+            self.store,
+            gt.NS,
+            [{"kind": "Ticket", "key": "LIFE-9001", "status": "Done"}, {"kind": "Tool", "slug": "concord"}],
+            [{"type": "DEPENDS_ON", "src": "Tool:concord", "dst": "Tool:concord", **prov}],
+            T0,
+        )
+        self.args = {
+            "question": "Which tools apply to LIFE-9001, what instructions exist, and how do I usually hand off?",
+            "entity": "LIFE-9001",
+            "_client": "mac-claude-code",
+        }
+        self.lookups = []
+
+    def st(self, access=None, **over):
+        def lookup(target):
+            self.lookups.append(target)
+            return {"content": "Concord handoff steps", "freshness": "fresh", "revision": {"commit_sha": "abc"}}
+
+        base = {
+            **state(self.client, self.store),
+            "access": access or mcp_access.load(),
+            "jira_read": lambda key: {"status": "In Progress"},
+            "honcho": lambda recall: {"items": [{"id": "m1", "text": "Jim prefers handoffs on Buzz"}]},
+            "lookup": lookup,
+        }
+        return {**base, **over}
+
+    def test_every_source_answers_and_canonical_wins_over_the_stale_graph_status(self):
+        out = gt.run(
+            "ask_sources", {**self.args, "github_path": "docs/concord-oracle.md", "ticket": "LIFE-9001"}, self.st()
+        )
+        self.assertEqual(out["plan"], ["graph", "honcho", "github", "jira"])
+        self.assertEqual(out["status"], "OK")
+        self.assertEqual(
+            out["conflicts"], [{"subject": "status LIFE-9001", "derived_source": "graph", "canonical_source": "jira"}]
+        )
+        self.assertEqual([f["value"] for f in out["facts"] if f["subject"] == "status LIFE-9001"], ["In Progress"])
+        self.assertTrue(all(f["cite"] and f["source"] for f in out["facts"]))
+
+    def test_a_source_the_caller_holds_no_grant_for_is_named_and_gives_nothing(self):
+        import json as _json
+
+        doc = _json.loads((ROOT / "lifeos/platform/mcp_access.json").read_text())
+        doc["grants"] = [
+            g for g in doc["grants"] if not (g["principal"] == "mac-claude-code" and g["tool"] == "source_read")
+        ]
+        catalog = (ROOT / "lifeos/platform/capability_catalog.json").read_text()
+        out = gt.run(
+            "ask_sources",
+            {**self.args, "github_path": "docs/concord-oracle.md"},
+            self.st(mcp_access.load(_json.dumps(doc), catalog)),
+        )
+        self.assertEqual((out["status"], out["skipped"]), ("DEGRADED", {"github": "denied"}))
+        self.assertEqual(self.lookups, [])  # the source was never called
+
+    def test_a_source_that_is_down_is_named_and_nothing_at_all_is_unknown(self):
+        out = gt.run("ask_sources", self.args, self.st(honcho=lambda recall: None, switch=lambda: False))
+        self.assertEqual(out["skipped"], {"graph": "unavailable", "honcho": "unavailable", "github": "no_target"})
+        self.assertEqual((out["status"], out["facts"]), ("DEGRADED", []))
+        none = gt.run(
+            "ask_sources",
+            {"question": "What is the plan for hello?", "_client": "mac-claude-code"},
+            self.st(honcho=lambda r: {"items": []}, lookup=lambda t: None),
+        )
+        self.assertIn(none["status"], ("UNKNOWN", "DEGRADED"))
+        self.assertEqual(none["facts"], [])
+
+    def test_bad_input_and_the_wrong_workspace_are_refused_before_any_source_is_asked(self):
+        for bad in (
+            {"question": "hi"},
+            {**self.args, "github_path": "../secret"},
+            {**self.args, "notion_page": "not-an-id"},
+            {**self.args, "entity": "Agent:" + "x" * 90},
+            {**self.args, "ticket": "MEJ-1"},
+            {**self.args, "workspace": "Bytalos"},
+        ):
+            with self.assertRaises(gt.GraphError, msg=bad) as caught:
+                gt.run("ask_sources", bad, self.st())
+            self.assertEqual(caught.exception.reason, "invalid_argument")
+        self.assertEqual(self.lookups, [])
+
+    def test_a_caller_with_no_verified_identity_is_denied_every_source(self):
+        out = gt.run("ask_sources", {"question": self.args["question"], "entity": "LIFE-9001"}, self.st())
+        self.assertEqual((out["status"], out["facts"]), ("denied", []))
 
 
 class Unserved(unittest.TestCase):
