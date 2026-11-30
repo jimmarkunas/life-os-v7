@@ -20,6 +20,13 @@ DELIVERS = re.compile(r"^[\s*_>-]*delivers\W*:\W*(complete|slice)\b", re.I | re.
 REMAINING = re.compile(r"^[\s*_>-]*remaining\W*:[^\n]*\bLIFE-\d+", re.I | re.M)
 DISPOSITION = re.compile(r"^[\s*_>-]*owner disposition\W*:\W*\S[^\n]{9,}", re.I | re.M)
 EXEMPT = {"research", "verdict"}
+RELEASED = {
+    "agent go",
+    "in progress",
+    "agent uat",
+    "human uat",
+    "done",
+}  # already released by the owner: scope is held at release, not at start of work
 LIVE = re.compile(r"\b(live|production|first-live)\b", re.I)
 DEFAULT_PROOF = "local proof as in the PR"
 
@@ -43,7 +50,8 @@ def requirements(description):
 def scope_reason(fields):
     """Gates 1 and 2: None, or why this ticket may not be scoped or released as written."""
     present, ids, _ = requirements(fields.get("description"))
-    if not present:
+    status = ((fields.get("status") or {}).get("name") or "").lower() if isinstance(fields.get("status"), dict) else ""
+    if not present or status in RELEASED:
         return None
     text = _text(fields.get("description"))
     if not ids:
