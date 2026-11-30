@@ -95,7 +95,10 @@ def registry_records(rows, today, nodes, edges, excluded):
         if props is None:
             continue
         slug = slug_of(_text(props.get("Software")))
-        if "Personal" not in _multi(props.get("Workspace")):
+        spaces = _multi(props.get("Workspace"))
+        if "Personal" not in spaces and (
+            "Bytalos" in spaces or "TGP" in spaces
+        ):  # Jim, Nov 30: an untagged or unverified row counts as Personal
             excluded["registry_other_workspace"] += 1
         elif _select(props.get("Decision")) not in APPROVED:
             excluded["registry_not_approved"] += 1

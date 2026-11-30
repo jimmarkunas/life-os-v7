@@ -62,7 +62,7 @@ class Records(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             write(root, **files)
             excluded = {}
-            nodes, edges = rs.repo_records(root, TODAY, excluded)
+            nodes, edges = rs.repo_records(root, TODAY, excluded, code=False)
         return nodes, edges, excluded
 
     def test_a_working_capability_gives_an_agent_a_tool_a_host_and_dated_evidence(self):

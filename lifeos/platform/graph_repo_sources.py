@@ -9,7 +9,7 @@ import json
 import os
 import re
 
-from lifeos.platform import graph_index as gi
+from lifeos.platform import graph_index as gi, orchestrator
 
 FILES = {
     "catalog": "lifeos/platform/capability_catalog.json",
@@ -44,7 +44,7 @@ def _personal(principal):
     return not principal.endswith(("-bytalos", "-tgp"))
 
 
-def repo_records(root, today, excluded=None):
+def repo_records(root, today, excluded=None, code=True):
     """-> (nodes, edges) read from the repo at `root`, evidence dated `today` (YYYY-MM-DD) where a file has no day of its own; `excluded` receives counts."""
     excluded = {} if excluded is None else excluded
     excluded.update(other_workspace=0, not_working=0, bad_slug=0, expired_or_revoked=0)
@@ -105,6 +105,33 @@ def repo_records(root, today, excluded=None):
             if e[end].startswith("SourceRef:"):
                 node("SourceRef", src=e[end].split(":", 1)[1])
         edge(e["type"], e["src"], e["dst"], e["ref"], day)
+    # Concord and Buzz: the agents the Concord gateway can address, the orchestrator identities per chat client, and which Buzz operation needs which system
+    gateway_ref, orchestrator_ref = "repo:lifeos/edge/concord/gateway.py", "repo:lifeos/platform/orchestrator.py"
+    concord, orca, buzz = (node("Tool", slug=name) if code else None for name in ("concord", "orca", "buzz"))
+    for name in orchestrator.AGENTS if code else ():
+        edge("USES", node("Agent", slug=name), concord, gateway_ref, today)
+    for client in orchestrator.CLIENTS if code else ():
+        who = node("Agent", slug=f"orchestrator-{client}")
+        edge("USES", who, concord, gateway_ref, today)
+        edge("USES", who, buzz, orchestrator_ref, today)
+    for op in orchestrator.OPS if code else ():
+        tool = node("Tool", slug=op)
+        edge("DEPENDS_ON", tool, buzz, orchestrator_ref, today)
+        if op in ("agent_status", "agent_dispatch", "agent_messages"):
+            edge("DEPENDS_ON", tool, concord, gateway_ref, today)
+        if op in ("agent_dispatch", "agent_sessions", "agent_session_status", "agent_cancel"):
+            edge("DEPENDS_ON", tool, orca, orchestrator_ref, today)
+    if code:
+        for ref in (gateway_ref, orchestrator_ref):
+            node("SourceRef", src=ref)
+        edge("DOCUMENTED_IN", concord, "SourceRef:" + gateway_ref, gateway_ref, today)
+        edge(
+            "DOCUMENTED_IN",
+            node("Tool", slug="agent_dispatch"),
+            "SourceRef:" + orchestrator_ref,
+            orchestrator_ref,
+            today,
+        )
     # every record read here belongs to the one authorized workspace: say so, as an inference from that scope, not as a fact a file states
     workspace = node("Workspace", slug="personal")
     for node_key, record in list(nodes.items()):
