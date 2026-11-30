@@ -316,10 +316,10 @@ def task_event(mcp, ticket):
     review = result.get("latest_review")
     if isinstance(review, dict) and review.get("createdAt"):
         events.append((str(review["createdAt"]), "finish"))
-    if task.get("updatedAt"):
-        events.append((str(task["updatedAt"]), "update"))
     events.sort()
-    at, kind = events[-1] if events else ("", "none")
+    at, kind = events[-1] if events else (str(task.get("updatedAt") or ""), "none")
+    if str(task.get("status") or "") in ("complete", "review_ready", "done", "closed") and kind != "blocker":
+        kind = "finish"  # finish_work moves the task out of active; its own record can be older than the task's last change
     return {
         "ticket": ticket,
         "status": _clip(str(task.get("status") or "unknown"), 30),

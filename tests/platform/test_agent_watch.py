@@ -82,6 +82,14 @@ class TaskEvent(unittest.TestCase):
         reply = self.go("LIFE-1166", {"inspect_work": lambda a: detail if a.get("task_id") else {"presence": []}})
         self.assertEqual(reply["data"]["task"]["kind"], "blocker")
 
+    def test_a_task_that_finish_work_has_completed_is_a_finish_even_when_its_own_record_is_older(self):
+        detail = {
+            "task": {"taskId": "LIFE-7", "status": "complete", "updatedAt": "2026-11-30T23:54:25.043Z"},
+            "updates": [],
+        }
+        reply = self.go("LIFE-7", {"inspect_work": lambda a: detail if a.get("task_id") else {"presence": []}})
+        self.assertEqual(reply["data"]["task"]["kind"], "finish")
+
     def test_an_unknown_ticket_has_no_event_and_a_bad_ticket_is_refused(self):
         reply = self.go("LIFE-9", {"inspect_work": lambda a: {} if a.get("task_id") else {"presence": []}})
         self.assertEqual(reply["data"]["task"]["kind"], "none")
