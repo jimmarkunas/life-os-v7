@@ -76,6 +76,35 @@ class Entries(unittest.TestCase):
         self.assertEqual(out["result"]["tools"], [{"name": "buzz_read"}])
 
 
+class Direct(unittest.TestCase):
+    def test_a_direct_tool_call_becomes_the_alias_with_nested_arguments_and_is_marked(self):
+        msg = T.as_buzz_read(
+            call("calendar_events", {"account": "personal", "time_min": "a", "time_max": "b", "community": "x"}), OPS
+        )
+        self.assertEqual(msg["params"]["name"], "buzz_read")
+        self.assertEqual(
+            msg["params"]["arguments"],
+            {"operation": "calendar_events", "arguments": {"account": "personal", "time_min": "a", "time_max": "b"}},
+        )
+        self.assertEqual(msg["_memory_tool"], "calendar_events")
+
+    def test_the_direct_tools_are_read_only_with_the_two_accounts_and_closed_schemas(self):
+        entries = T.direct_entries()
+        self.assertEqual(tuple(entries), ("calendar_events", "calendar_list", "todoist_tasks", "todoist_projects"))
+        for name, entry in entries.items():
+            self.assertTrue(entry["annotations"]["readOnlyHint"], name)
+            self.assertFalse(entry["inputSchema"]["additionalProperties"], name)
+        props = entries["calendar_events"]["inputSchema"]
+        self.assertEqual(props["properties"]["account"]["enum"], ["personal", "bytalos"])
+        self.assertEqual(props["required"], ["account", "time_min", "time_max"])
+
+    def test_the_memory_tool_list_is_unchanged_by_the_direct_tools(self):
+        self.assertEqual(tuple(T.tool_entries()), OPS)
+
+    def test_an_ungranted_alias_call_still_passes_untouched_through_retired(self):
+        self.assertIsNone(T.retired(call("buzz_read", {"operation": "calendar_events", "arguments": {}}), OPS))
+
+
 class Retired(unittest.TestCase):
     def test_a_memory_operation_through_the_alias_gets_one_refusal_naming_its_tool(self):
         for name in ("buzz_read", "buzz_publish"):

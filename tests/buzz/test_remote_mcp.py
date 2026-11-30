@@ -6,7 +6,7 @@ import base64, hashlib, json, os, pathlib, random, shlex, shutil, socket, subpro
 from http.server import ThreadingHTTPServer
 
 from lifeos.buzz import mcp as buzz_mcp
-from lifeos.platform import authorization_gate as G, call_limit
+from lifeos.platform import authorization_gate as G, call_limit, memory_tools
 
 from lifeos.buzz import nip98
 from lifeos.buzz.auth import AuthError, Verifier
@@ -298,10 +298,10 @@ class DualClient(Server):
                 {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": client, "version": "0"}},
             )
             self.assertEqual((status, init["result"]["protocolVersion"]), (200, "2025-03-26"))
-            seen[client] = (
-                self.rpc(tok, "tools/list")[1]["result"],
-                self.tool(tok, "buzz_get_messages", community="life-os", channel=CHAN),
-            )
+            listed = self.rpc(tok, "tools/list")[1]["result"]
+            # the direct read tools (calendar, Todoist) follow each client's own grants, so parity is judged without them
+            listed = {**listed, "tools": [t for t in listed["tools"] if t["name"] not in memory_tools.DIRECT]}
+            seen[client] = (listed, self.tool(tok, "buzz_get_messages", community="life-os", channel=CHAN))
         self.assertEqual(seen["claude"], seen["chatgpt"])
         self.assertEqual(
             [t["name"] for t in seen["claude"][0]["tools"]],
@@ -1409,6 +1409,36 @@ class Credentials(Server):
                 self.assertEqual((out["error"], out["reason"]), ("access_denied", reason))
             self.assertEqual(len(fake.requests), reached)  # no refusal reached Google
 
+    def test_calendar_and_todoist_direct_tools_run_the_same_gate_as_the_alias(self):
+        """LIFE-1144: calendar_events as its own MCP tool reaches Google for a granted caller and is refused, before
+        Google, for one without the grant; the same reads through buzz_read keep working."""
+        from unittest import mock
+        from lifeos.platform import google_read
+        from tests.platform.test_google_read import FakeGoogle, SYNTHETIC_OWNER_SHA256, T0, T1
+
+        fake = FakeGoogle()
+        self.start(access=self.access(no_identity=True))
+        creds = lambda account, service: {"client_id": "c", "client_secret": "s" * 10, "refresh_token": account}
+        with (
+            mock.patch.dict(google_read.OWNER_SHA256, SYNTHETIC_OWNER_SHA256),
+            mock.patch.dict(buzz_mcp.GOOGLE, {"creds": creds, "opener": fake}),
+        ):
+            hermes = self.tok("hermes-librarian")
+            self.assertLessEqual({"calendar_events", "todoist_tasks"}, set(self.names_of(hermes)))
+            status, out = self.tool(hermes, "calendar_events", account="bytalos", time_min=T0, time_max=T1)
+            self.assertEqual((status, out["ok"], out["account"], len(out["results"])), (200, True, "bytalos", 2))
+            reached = len(fake.requests)
+            chatgpt = token(sub="user-chatgpt")
+            self.assertNotIn("calendar_events", self.names_of(chatgpt))
+            status, out = self.tool(chatgpt, "calendar_events", account="personal", time_min=T0, time_max=T1)
+            self.assertEqual((out["ok"], out["error"], out["reason"]), (False, "access_denied", "no_grant"))
+            self.assertEqual(len(fake.requests), reached)
+            status, out = self.tool(hermes, "buzz_read", operation="calendar_list", arguments={"account": "personal"})
+            self.assertEqual((out["ok"], out["data"]["account"]), (True, "personal"))
+
+    def names_of(self, tok):
+        return [t["name"] for t in self.rpc(tok, "tools/list")[1]["result"]["tools"]]
+
     def test_google_writes_follow_a_write_grant_per_account_and_never_reach_google_without_one(self):
         """the six write operations use the same gate (service buzz, action write); the shipped grants (Jim, Nov 29 2026) are the ones exercised"""
         from unittest import mock
@@ -1702,7 +1732,7 @@ class Credentials(Server):
                 {"buzz_capabilities", "buzz_read"} <= names,
                 "buzz_publish" in names or "buzz_post_message" in names,
             ),
-            (11, True, False),
+            (15, True, False),
         )  # 6 Buzz tools plus its 5 granted first-class memory tools
         status, caps = self.tool(tok, "buzz_capabilities")
         self.assertEqual((status, caps["ok"], caps["data"]["identity"]["communities"]), (200, True, {}))
@@ -1759,7 +1789,7 @@ class Credentials(Server):
         tok = self.tok("openclaw")
         names = {t["name"] for t in self.rpc(tok, "tools/list")[1]["result"]["tools"]}
         self.assertEqual(
-            (len(names), {"buzz_capabilities", "buzz_read", "buzz_publish"} <= names), (13, True)
+            (len(names), {"buzz_capabilities", "buzz_read", "buzz_publish"} <= names), (17, True)
         )  # 8 Buzz tools plus its 5 granted first-class memory tools
         status, caps = self.tool(tok, "buzz_capabilities")
         self.assertEqual(
@@ -2345,6 +2375,10 @@ class Transport(Server):
             self.rpc(tok, "initialize", {"protocolVersion": "2099-01-01"})[1]["result"]["protocolVersion"],
             buzz_mcp.PROTOCOL,
         )
+        instructions = self.rpc(tok, "initialize", {"protocolVersion": buzz_mcp.PROTOCOL})[1]["result"]["instructions"]
+        self.assertIn("memory_recall", instructions)
+        self.assertIn("calendar_events", instructions)
+        self.assertLess(len(instructions), 6000)
 
     def test_no_secret_is_logged_or_returned(self):
         self.start()
@@ -2461,7 +2495,10 @@ class FirstClassMemoryTools(Server):
 
     def test_codex_lists_exactly_discovery_the_alias_and_recall(self):
         self.start(access=self.access())
-        self.assertEqual(sorted(self.names("codex")), ["buzz_capabilities", "buzz_read", "memory_recall"])
+        self.assertEqual(
+            sorted(self.names("codex")),
+            ["buzz_capabilities", "buzz_read", "memory_recall", "todoist_projects", "todoist_tasks"],
+        )
 
     def test_each_client_lists_only_the_memory_tools_it_is_granted(self):
         self.start(access=self.access())
