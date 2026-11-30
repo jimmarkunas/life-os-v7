@@ -117,6 +117,62 @@ class Lookup(unittest.TestCase):
             self.assertNotIn("read", state_)
 
 
+class OpenWork(unittest.TestCase):
+    def search(self, body=None, error=None, sent=None):
+        def opener(request, timeout=None):
+            if sent is not None:
+                sent.append((request.full_url, request.get_method()))
+            if error:
+                raise error
+            return Reply(body)
+
+        return jt.searcher("https://example.test", "a@example.com", "t", opener)
+
+    def test_it_sends_one_fixed_get_and_returns_trimmed_rows_only(self):
+        sent = []
+        body = {
+            "issues": [
+                {
+                    "key": "JFM-186",
+                    "fields": {
+                        "summary": "x" * 300,
+                        "status": {"name": "In Progress"},
+                        "priority": {"name": "Highest"},
+                        "duedate": "2026-11-18",
+                        "updated": "2026-11-29T10:00:00.000-0600",
+                        "description": "never returned",
+                    },
+                },
+                {"key": "not a key", "fields": {}},
+            ]
+        }
+        rows = self.search(body, sent=sent)(15)
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0][1], "GET")
+        self.assertIn("/rest/api/3/search/jql?", sent[0][0])
+        self.assertIn("maxResults=15", sent[0][0])
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["key"], "JFM-186")
+        self.assertEqual(len(rows[0]["summary"]), jt.SUMMARY_MAX)
+        self.assertEqual(set(rows[0]), {"key", "summary", "status", "priority", "due", "updated"})
+
+    def test_a_down_site_is_a_fixed_refusal_and_bad_input_is_refused_before_any_call(self):
+        with self.assertRaises(jt.TicketError) as raised:
+            self.search(error=urllib.error.URLError("down"))(15)
+        self.assertEqual(raised.exception.reason, "source_unavailable")
+        state_ = {"search": lambda limit: [], "now": lambda: datetime(2026, 11, 30, tzinfo=timezone.utc)}
+        for bad in ({"limit": 0}, {"limit": 26}, {"limit": True}, {"limit": "5"}, {"workspace": "Work"}):
+            with self.assertRaises(jt.TicketError) as raised:
+                jt.run("jira_open_work", bad, state_)
+            self.assertEqual(raised.exception.reason, "invalid_argument", bad)
+        with self.assertRaises(jt.TicketError) as raised:
+            jt.run("jira_open_work", {}, {"now": state_["now"]})
+        self.assertEqual(raised.exception.reason, "source_unavailable")
+        out = jt.run("jira_open_work", {}, state_)
+        self.assertEqual((out["issues"], out["untrusted_text"]), ([], True))
+        self.assertEqual(out["provenance"]["source"], "jira")
+
+
 class Grants(unittest.TestCase):
     def test_the_nine_hold_a_personal_read_grant_for_the_lookup_and_nobody_else_does(self):
         access = mcp_access.load()

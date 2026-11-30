@@ -59,12 +59,19 @@ class FanOut(unittest.TestCase):
 
         out = body(D.run(call({"date": "2026-11-30"}), FakeHandler(), post=post))
         self.assertEqual(
-            sorted(seen), [("calendar_events", "bytalos"), ("calendar_events", "personal"), ("todoist_tasks", None)]
+            sorted(seen, key=str),
+            [
+                ("calendar_events", "bytalos"),
+                ("calendar_events", "personal"),
+                ("jira_open_work", None),
+                ("todoist_tasks", None),
+            ],
         )
         self.assertEqual(out["date"], "2026-11-30")
         self.assertEqual(out["calendar_personal"], {"ok": True, "data": {"results": [1, 2]}})
         self.assertEqual(out["calendar_bytalos"], {"ok": False, "error": "access_denied"})
         self.assertEqual(out["todoist"], {"ok": False, "error": "source_unavailable"})
+        self.assertEqual(out["jira"], {"ok": True, "data": {"results": [1, 2]}})
 
 
 class Routing(unittest.TestCase):
