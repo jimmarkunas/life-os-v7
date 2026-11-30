@@ -7,6 +7,8 @@ standard library only; the options only point at other places in tests):
   status <agent>            that session's line, then its last 20 lines of output
   cancel <agent>            stop it on its own surface, rescan, say `cancelled ... gone` only when it is truly gone
   link <vscode|claude-app> <prompt-file> <folder>   the deep link that opens the session with the prompt filled in
+  deliver <agent> <text-file>  give a new task to the agent's live Orca session (typed into its prompt with Orca's own send, accepted and submitted checked, one
+                            retry of the same request); any other live session is not deliverable from here
   whoami <pid,pid,...>      the agent name of the session that owns the closest of these process ids (a session asks with its own ancestors), or nothing
   register <name> <surface> <pid,pid,...>   a session Jim started himself says who it is; it is then listed (key `registered`) but never cancelled from here
 A session is found by the marker `lifeos-agent=<agent>:<ticket>:<key>` (Orca: the tab title; Claude sessions: the first prompt in the session's own
@@ -225,6 +227,45 @@ def line(row):
     return " ".join(row[k] for k in ("agent", "ticket", "surface", "key", "id", "started"))
 
 
+def send_once(handle, text, retry=None):
+    """-> (reply dict, request id): one `orca terminal send` of the prompt, or the same request reissued by its id (never typed twice)."""
+    argv = [ORCA, "terminal", "send", "--terminal", handle, "--json"]
+    argv += ["--retry-request", retry] if retry else ["--text", text, "--enter", "--wait-submit", "20"]
+    for command in (argv, VIA + argv if VIA else None):
+        if command is None:
+            break
+        try:
+            done = subprocess.run(command, capture_output=True, timeout=WAIT + 25, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        try:
+            doc = json.loads(done.stdout.decode("utf-8", "replace"))
+        except ValueError:
+            continue
+        if isinstance(doc, dict):
+            return doc, str(doc.get("id") or "")
+    return {}, ""
+
+
+def deliver(agent, path):
+    """-> (answer, code): hand a new task to the agent's live Orca session. A session in an app or one Jim started himself is not typed into."""
+    rows = [r for r in sessions()[0] if r["agent"] == agent]
+    row = next((r for r in rows if r["surface"] == "orca" and r.get("handle") and not r.get("registered")), None)
+    if row is None:
+        where = f"{rows[0]['surface']} {rows[0]['id']}" if rows else "-"
+        return f"refused not_deliverable {agent} {where}", 11
+    with open(path, "rb") as f:
+        text = f.read().decode("utf-8", "replace")
+    doc, request = send_once(row["handle"], text)
+    if doc.get("ok") is not True and request and (doc.get("error") or {}).get("code") != "terminal_handle_stale":
+        doc, _ = send_once(
+            row["handle"], text, retry=request
+        )  # an unclear transport failure: replay the same request, never type it again
+    if doc.get("ok") is not True:
+        return f"refused deliver_failed {agent} orca {row['id']}", 12
+    return f"delivered {agent} orca {row['id']}", 0
+
+
 def program_is_claude(pid):
     out = run([PS, "-o", "command=", "-p", str(pid)])
     return bool(out) and any(os.path.basename(w) == "claude" for w in out.split()[:3])
@@ -393,6 +434,10 @@ def main(argv):
         print(line(rows[0]))
         print("\n".join(tail_of(rows[0])))
         return 0
+    if verb == "deliver" and arg in AGENTS and len(argv) == 4:
+        answer, code = deliver(arg, argv[3])
+        print(answer)
+        return code
     pids = [p for p in arg.split(",") if p.isdigit()]
     if verb == "whoami" and pids:
         print(whoami(pids))
