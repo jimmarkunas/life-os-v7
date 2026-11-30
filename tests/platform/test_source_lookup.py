@@ -101,10 +101,11 @@ class LiveGitHubReader(unittest.TestCase):
     def test_the_reader_resolves_the_ref_to_a_commit_then_reads_the_file_at_that_commit(self):
         import base64
 
-        seen = []
+        seen, sent_headers = [], []
 
         def opener(request, timeout):
             seen.append(request.full_url)
+            sent_headers.append(dict(request.header_items()))
 
             class Reply:
                 def __init__(self, body):
@@ -128,7 +129,15 @@ class LiveGitHubReader(unittest.TestCase):
                 {"type": "file", "encoding": "base64", "sha": BLOB, "content": base64.b64encode(b"hello").decode()}
             )
 
-        got = S.github_fetch(opener)("docs/x.md", "main")
+        got = S.github_fetch(opener, token="secret-read-token")("docs/x.md", "main")
+        self.assertTrue(all(h.get("Authorization") == "Bearer secret-read-token" for h in sent_headers))
+        sent_headers.clear()
+        S.github_fetch(opener)(
+            "docs/x.md", "main"
+        )  # no token: still a public read, with no Authorization header at all
+        self.assertTrue(sent_headers and not any("Authorization" in h for h in sent_headers))
+        sent_headers.clear()
+        S.github_fetch(opener, token="secret-read-token")("docs/x.md", "main")
         self.assertEqual((got["commit"], got["last_change"], got["blob"], got["text"]), (SHA, LAST, BLOB, "hello"))
         self.assertTrue(seen[2].endswith(f"?ref={SHA}"))
         self.assertTrue(all(u.startswith(f"https://api.github.com/repos/{S.REPO}/") for u in seen))

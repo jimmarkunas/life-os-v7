@@ -485,3 +485,28 @@ class IncrementalGithubReads(unittest.TestCase):
             src.github_pages(lambda u, h: (200, None, "not a list"), self.path)
         with self.assertRaises(src.SourceError):
             src.github_pages(lambda u, h: (200, None, [{"title": "no number"}]), self.path)
+
+
+class OptionalGithubToken(unittest.TestCase):
+    """The loader's optional read token: used when Bitwarden has it, absent (not an error) when it does not, never printed."""
+
+    def secrets(self, present):
+        import subprocess
+        import tempfile
+        from unittest import mock
+
+        rows = [{"key": "a", "value": "1"}, {"key": "b", "value": "2"}] + (
+            [{"key": "lifeos/edge/GITHUB_READ_TOKEN", "value": "tok-123"}] if present else []
+        )
+        with tempfile.NamedTemporaryFile("w", suffix=".env") as env:
+            env.write("export BWS_ACCESS_TOKEN='machine'\n")
+            env.flush()
+            done = subprocess.CompletedProcess([], 0, stdout=json.dumps(rows), stderr="")
+            with mock.patch.object(sync.subprocess, "run", return_value=done):
+                return sync.load_secrets(
+                    {"x": "a", "y": "b"}, env.name, optional={"github_token": sync.GITHUB_TOKEN_NAME}
+                )
+
+    def test_the_token_is_returned_when_present_and_simply_absent_when_missing(self):
+        self.assertEqual(self.secrets(True), {"x": "1", "y": "2", "github_token": "tok-123"})
+        self.assertEqual(self.secrets(False), {"x": "1", "y": "2"})
