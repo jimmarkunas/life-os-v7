@@ -65,6 +65,24 @@ class Records(unittest.TestCase):
         with self.assertRaisesRegex(gi.Refused, "PROPERTY_NOT_ALLOWED"):
             gi.validate_all([{"kind": "Agent", "slug": "oc", "title": "Oracle Claude"}], [])
 
+    def test_implements_carries_the_same_evidence_when_given_and_a_bare_older_edge_still_loads(self):
+        two = [
+            {"kind": "Ticket", "key": "LIFE-999", "status": "Done"},
+            {"kind": "Requirement", "id": "REQ-85", "status": "approved"},
+        ]
+        edge = {"type": "IMPLEMENTS", "src": "Ticket:LIFE-999", "dst": "Requirement:REQ-85"}
+        gi.validate_all(two, [edge])
+        gi.validate_all(two, [{**edge, **PROV, "ref": "notion:REQ-85"}])
+        with self.assertRaisesRegex(gi.Refused, "EDGE_PROVENANCE_REQUIRED"):
+            gi.validate_all(two, [{**edge, "ws": "Personal"}])
+        with self.assertRaisesRegex(gi.Refused, "VALUE_NOT_ALLOWED:basis"):
+            gi.validate_all(two, [{**edge, **PROV, "basis": "guessed"}])
+        with self.assertRaisesRegex(gi.Refused, "EDGE_NOT_ALLOWED"):
+            gi.validate_all(two, [{**edge, "title": "x"}])
+        for legacy in ("BLOCKS", "CHILD_OF", "DELIVERED_BY"):
+            with self.assertRaisesRegex(gi.Refused, "EDGE_NOT_ALLOWED"):
+                gi.validate_all(two, [{"type": legacy, "src": "Ticket:LIFE-999", "dst": "Ticket:LIFE-999", **PROV}])
+
     def test_a_new_edge_without_evidence_or_with_bad_evidence_is_refused(self):
         base = {"type": "USES", "src": "Agent:mc01", "dst": "Tool:orca"}
         with self.assertRaisesRegex(gi.Refused, "EDGE_PROVENANCE_REQUIRED"):
