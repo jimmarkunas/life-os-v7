@@ -45,7 +45,12 @@ class RoleFiles(unittest.TestCase):
         for name in ROLES:
             text = read("roles", name, "SOUL.md")
             self.assertEqual(text.count("Shared rules (LIFE-1143)"), 1, name)
-            for rule in ("(7) Source unavailable: say unknown", "[decision]", "forget that", "nothing stored answers this"):
+            for rule in (
+                "(7) Source unavailable: say unknown",
+                "[decision]",
+                "forget that",
+                "nothing stored answers this",
+            ):
                 self.assertIn(rule, text, (name, rule))
 
     def test_the_librarian_points_at_the_notion_wiki_and_not_a_local_folder(self):
