@@ -87,6 +87,9 @@ EDGE_TYPES = {
     "USES": (("Agent", "Tool"), ("Tool", "Tool"), ("Project", "Tool"), ("Agent", "Host"), ("Tool", "Repository")),
 }
 PROVENANCE_TYPES = ("OWNS", "DEPENDS_ON", "VERIFIES", "AFFECTS", "DOCUMENTED_IN", "USES")
+EVIDENCE_OPTIONAL = (
+    "IMPLEMENTS",
+)  # carries the same evidence when the source gives it, bare when an older load wrote it
 PROVENANCE = (
     "ws",
     "evidence_at",
@@ -163,7 +166,7 @@ def validate_edge(edge, ids):
     if etype not in EDGE_TYPES:
         raise Refused("EDGE_NOT_ALLOWED")
     extra = set(edge) - {"type", "src", "dst", "suppressed"}
-    if etype in PROVENANCE_TYPES:
+    if etype in PROVENANCE_TYPES or (etype in EVIDENCE_OPTIONAL and extra):
         if extra != set(PROVENANCE):
             raise Refused("EDGE_PROVENANCE_REQUIRED" if extra < set(PROVENANCE) else "EDGE_NOT_ALLOWED")
         if edge["ws"] not in WORKSPACES:
@@ -305,7 +308,8 @@ def _node_statement(kind):
 
 def _edge_statement(etype, src, dst):
     sets = ", ".join(
-        f"r.{name} = row.{name}" for name in ("suppressed", *(PROVENANCE if etype in PROVENANCE_TYPES else ()))
+        f"r.{name} = row.{name}"
+        for name in ("suppressed", *(PROVENANCE if etype in (*PROVENANCE_TYPES, *EVIDENCE_OPTIONAL) else ()))
     )
     return (
         f"UNWIND $rows AS row MATCH {_ends('a', src, 's')} MATCH {_ends('b', dst, 'd')} "
@@ -381,7 +385,7 @@ class AuraClient:
                 "dst": node_id(b),
                 "suppressed": bool(row["rp"].get("suppressed", False)),
             }
-            if row["t"] in PROVENANCE_TYPES:
+            if row["t"] in PROVENANCE_TYPES or (row["t"] in EVIDENCE_OPTIONAL and row["rp"].get("basis")):
                 edge.update({name: row["rp"].get(name) for name in PROVENANCE})
             edges[edge_key(edge)] = edge
         return nodes, edges, foreign
