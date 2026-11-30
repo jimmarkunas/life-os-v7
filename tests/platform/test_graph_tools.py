@@ -32,7 +32,7 @@ def loaded(now=T0, client_class=Counting):
     client_class.reads = 0
     client, store = client_class(), gi.MemoryStore()
     nodes, edges = gi.fixture()
-    gi.apply(client, store, gt.NS, nodes, edges, now)
+    gi.apply(client, store, gt.NS_BUILD, nodes, edges, now)
     client_class.reads = 0
     return client, store
 
@@ -43,6 +43,48 @@ def state(client, store, when=T0 + timedelta(hours=1), on=True):
 
 def ask(op, args, client, store, **kw):
     return gt.run(op, args, state(client, store, **kw))
+
+
+class PerNamespace:
+    """A fake Aura that keeps each namespace apart, as the real one does."""
+
+    def __init__(self):
+        self.spaces = {}
+
+    def read_namespace(self, ns):
+        return self.space(ns).read_namespace(ns)
+
+    def write(self, ns, node_rows, edge_rows):
+        self.space(ns).write(ns, node_rows, edge_rows)
+
+    def space(self, ns):
+        return self.spaces.setdefault(ns, gi.MemoryClient())
+
+
+class Namespaces(unittest.TestCase):
+    """Build questions are served from the build area; every other question from the personal graph."""
+
+    def test_a_ticket_or_tool_question_reads_the_build_area_and_a_decision_question_reads_the_personal_graph(self):
+        prov = {"ws": "Personal", "evidence_at": "2026-11-30", "basis": "confirmed", "ref": "repo:docs/x.md"}
+        client, store = PerNamespace(), gi.MemoryStore()
+        gi.apply(client, store, gt.NS_BUILD, [{"kind": "Ticket", "key": "LIFE-9001", "status": "Done"}], [], T0)
+        gi.apply(
+            client,
+            store,
+            gt.NS,
+            [{"kind": "Decision", "dec": "DEC-d1"}, {"kind": "Project", "slug": "p1"}],
+            [{"type": "AFFECTS", "src": "Decision:DEC-d1", "dst": "Project:p1", **prov}],
+            T0,
+        )
+        self.assertEqual(ask("graph_related", {"entity": "LIFE-9001"}, client, store)["provenance"]["ns"], gi.NS_BUILD)
+        self.assertEqual(
+            ask("graph_related", {"entity": "Decision:DEC-d1"}, client, store)["provenance"]["ns"], gi.NS_PROD
+        )
+        self.assertEqual(
+            [k for k in client.read_namespace(gi.NS_PROD)[0] if k.startswith("Ticket:")], []
+        )  # the personal graph holds no ticket
+        with self.assertRaises(gt.GraphError):
+            ask("graph_related", {"entity": "Tool:nothing"}, client, store)  # a build kind is never looked up in it
 
 
 class Related(unittest.TestCase):
@@ -66,7 +108,7 @@ class Related(unittest.TestCase):
             {"type": "DEPENDS_ON", "src": "Tool:concord", "dst": "Host:oracle-edge", **prov, "basis": "inferred"},
         ]
         self.client, self.store = Counting(), gi.MemoryStore()
-        gi.apply(self.client, self.store, gt.NS, nodes, edges, T0)
+        gi.apply(self.client, self.store, gt.NS_BUILD, nodes, edges, T0)
 
     def test_a_tool_shows_who_uses_it_and_what_it_depends_on_with_evidence_both_directions(self):
         got = ask("graph_related", {"entity": "Tool:concord"}, self.client, self.store)
@@ -145,7 +187,7 @@ class Cases(unittest.TestCase):
         nodes, edges = gi.fixture()
         nodes = [n for n in nodes if n.get("key") != "LIFE-9004"]
         edges = [e for e in edges if "LIFE-9004" not in e["src"] + e["dst"]]
-        gi.apply(self.client, self.store, gt.NS, nodes, edges, T0 + timedelta(minutes=30))
+        gi.apply(self.client, self.store, gt.NS_BUILD, nodes, edges, T0 + timedelta(minutes=30))
         self.assertEqual(ask("graph_dependency_chain", {"ticket": "LIFE-9002"}, self.client, self.store)["chain"], [])
 
 
@@ -313,7 +355,7 @@ class AskSources(unittest.TestCase):
         gi.apply(
             self.client,
             self.store,
-            gt.NS,
+            gt.NS_BUILD,
             [{"kind": "Ticket", "key": "LIFE-9001", "status": "Done"}, {"kind": "Tool", "slug": "concord"}],
             [{"type": "DEPENDS_ON", "src": "Tool:concord", "dst": "Tool:concord", **prov}],
             T0,
@@ -422,7 +464,7 @@ class UntracedWork(unittest.TestCase):
             {"type": "IMPLEMENTS", "src": "Ticket:LIFE-5", "dst": "Requirement:REQ-8"},
         ]
         self.client, self.store = Counting(), gi.MemoryStore()
-        gi.apply(self.client, self.store, gt.NS, nodes, edges, T0)
+        gi.apply(self.client, self.store, gt.NS_BUILD, nodes, edges, T0)
 
     def run_check(self, **over):
         st = {
@@ -493,7 +535,7 @@ class EligibleOwner(unittest.TestCase):
             for a in ("mac-claude-code", "codex", "ghost-agent")
         ]
         self.client, self.store = Counting(), gi.MemoryStore()
-        gi.apply(self.client, self.store, gt.NS, nodes, edges, T0)
+        gi.apply(self.client, self.store, gt.NS_BUILD, nodes, edges, T0)
 
     def ask(self, caller="mac-claude-code", access=None, claims=None, **over):
         st = {**state(self.client, self.store), "access": access or mcp_access.load(), "claims": claims}
@@ -572,7 +614,7 @@ class Unserved(unittest.TestCase):
         client, store = loaded()
         self.refused(client, store, "stale_source", when=T0 + timedelta(hours=25))
         client, store = loaded()
-        store.begin(gt.NS, T0 + timedelta(hours=2))  # a newer run is still building
+        store.begin(gt.NS_BUILD, T0 + timedelta(hours=2))  # a newer run is still building
         self.refused(client, store, "source_unavailable", when=T0 + timedelta(hours=2, minutes=1))
         client, store = loaded()
         client.nodes["Ticket:LIFE-9004"] = {

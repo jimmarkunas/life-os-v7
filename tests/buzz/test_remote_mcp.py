@@ -2546,8 +2546,8 @@ class FirstClassMemoryTools(Server):
     def test_each_client_lists_only_the_memory_tools_it_is_granted(self):
         self.start(access=self.access())
         jira = set(self.names("jira-capture"))
-        self.assertLessEqual({"memory_store", "memory_correct", "memory_revoke"}, jira)
-        self.assertNotIn("memory_recall", jira)
+        self.assertLessEqual({"memory_revoke"}, jira)
+        self.assertFalse({"memory_store", "memory_correct", "memory_recall"} & jira)
         for cid in ("mac-claude-code", "hermes-librarian"):
             self.assertLessEqual({"memory_recall", "memory_store"}, set(self.names(cid)), cid)
 

@@ -7,8 +7,8 @@
   python tools/graph_index_sync.py --rebuild             wipe and rebuild the in-memory graph only (refused with --live: no live delete)
   python tools/graph_index_sync.py --source real --preview               read Jira and GitHub and print COUNTS only; no Aura, no checkpoint
   python tools/graph_index_sync.py --source repo --preview               read only this repo's files (agents, tools, hosts, decisions) and print COUNTS; never live
-  python tools/graph_index_sync.py --source real --apply --live --ns both   the real additive load into gi3-prod-v1, then the same records
-                                                         into gi3-rebuild-v1 (never served); needs GI3_PROD_LOAD_APPROVED=1 in this run's environment
+  python tools/graph_index_sync.py --source real --apply --live --ns both   the real additive load into build-v1, then the same records
+                                                         into gi3-rebuild-v1 (never served); --ns prod loads only the personal (non-build) records into gi3-prod-v1; needs GI3_PROD_LOAD_APPROVED=1 in this run's environment
 
 A remote write needs both --apply and --live, and a real load also needs that environment value (the value alone authorizes nothing: Jim's
 approval is on the ticket). Live runs happen on Oracle, as the host user that reads the Bitwarden project, with `pymysql` importable
@@ -161,9 +161,13 @@ def utc_now():
 
 NAMESPACES = {
     "fixture": (gi.NS_FIXTURE,),
-    "prod": (gi.NS_PROD,),
+    "prod": (gi.NS_PROD,),  # the personal graph: the real records that are not build kinds
     "rebuild": (gi.NS_REBUILD,),
-    "both": (gi.NS_PROD, gi.NS_REBUILD),
+    "build": (
+        gi.NS_BUILD,
+        gi.NS_REBUILD,
+    ),  # every real record into the build area, then the same records into the never-served twin
+    "both": (gi.NS_BUILD, gi.NS_REBUILD),
 }
 
 
@@ -212,6 +216,8 @@ def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=
             gi.validate_all(nodes, edges)
             out(mode="preview", **graph_sources.preview(nodes, edges, excluded))
             return 0
+        if real and args.ns == "prod":
+            nodes, edges = gi.personal_records(nodes, edges)
         if args.live:
             client, store = (client, store) if client else live_parts()
         else:
@@ -239,7 +245,7 @@ def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=
         if len(spaces) == 2:
             out(
                 mode="rebuild-proof",
-                rebuild_equals_prod=done[0]["checksum16"] == done[1]["checksum16"]
+                rebuild_equals_build=done[0]["checksum16"] == done[1]["checksum16"]
                 and done[0]["nodes"] == done[1]["nodes"],
             )
         return 0
