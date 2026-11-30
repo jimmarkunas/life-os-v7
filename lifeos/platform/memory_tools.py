@@ -9,7 +9,7 @@ is the operation's own data (or its fixed error), without the Buzz envelope. Des
 import json
 import os
 
-from lifeos.platform import memory_honcho, mcp_access
+from lifeos.platform import day_snapshot, memory_honcho, mcp_access
 
 TYPES = {"str": "string", "int": "integer"}
 READ_ONLY = ("memory_recall", "memory_ask")
@@ -109,10 +109,12 @@ def as_buzz_read(msg, memory_ops):
     }
 
 
-def retired(msg, memory_ops):
+def retired(msg, memory_ops, handler=None):
     """A memory operation sent through the old `buzz_read` or `buzz_publish` alias -> one fixed refusal naming the
     first-class tool to call instead; None for anything else (a first-class call is marked and passes)."""
     params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+    if handler is not None and msg.get("method") == "tools/call" and params.get("name") == day_snapshot.NAME:
+        return day_snapshot.run(msg, handler)
     arguments = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
     operation = arguments.get("operation")
     if (
@@ -164,6 +166,8 @@ def add_tools(reply, msg, who, access):
     entries = {**tool_entries(), **direct_entries()}
     have = {t.get("name") for t in reply["result"].get("tools", [])}
     extra = [entries[name] for name in entries if name in granted and name not in have]
+    if set(day_snapshot.NEEDS) <= granted and day_snapshot.NAME not in have:
+        extra.append(day_snapshot.entry())
     return {**reply, "result": {**reply["result"], "tools": [*reply["result"].get("tools", []), *extra]}}
 
 

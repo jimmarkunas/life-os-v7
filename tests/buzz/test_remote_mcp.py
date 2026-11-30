@@ -300,7 +300,10 @@ class DualClient(Server):
             self.assertEqual((status, init["result"]["protocolVersion"]), (200, "2025-03-26"))
             listed = self.rpc(tok, "tools/list")[1]["result"]
             # the direct read tools (calendar, Todoist) follow each client's own grants, so parity is judged without them
-            listed = {**listed, "tools": [t for t in listed["tools"] if t["name"] not in memory_tools.DIRECT]}
+            listed = {
+                **listed,
+                "tools": [t for t in listed["tools"] if t["name"] not in (*memory_tools.DIRECT, "day_snapshot")],
+            }
             seen[client] = (listed, self.tool(tok, "buzz_get_messages", community="life-os", channel=CHAN))
         self.assertEqual(seen["claude"], seen["chatgpt"])
         self.assertEqual(
@@ -1436,6 +1439,36 @@ class Credentials(Server):
             status, out = self.tool(hermes, "buzz_read", operation="calendar_list", arguments={"account": "personal"})
             self.assertEqual((out["ok"], out["data"]["account"]), (True, "personal"))
 
+    def test_day_snapshot_gathers_the_sources_through_the_normal_gates(self):
+        """One call returns both calendars and Todoist, each through its own grant check; a caller without the grants
+        is not offered the tool and is refused on a direct call."""
+        from unittest import mock
+        from lifeos.platform import google_read
+        from tests.platform.test_google_read import FakeGoogle, SYNTHETIC_OWNER_SHA256
+
+        fake = FakeGoogle()
+        self.start(access=self.access(no_identity=True))
+        creds = lambda account, service: {"client_id": "c", "client_secret": "s" * 10, "refresh_token": account}
+        with (
+            mock.patch.dict(google_read.OWNER_SHA256, SYNTHETIC_OWNER_SHA256),
+            mock.patch.dict(buzz_mcp.GOOGLE, {"creds": creds, "opener": fake}),
+        ):
+            hermes = self.tok("hermes-librarian")
+            self.assertIn("day_snapshot", self.names_of(hermes))
+            self.assertNotIn("day_snapshot", self.names_of(token(sub="user-chatgpt")))
+            status, out = self.tool(hermes, "day_snapshot")
+            self.assertEqual((status, out["ok"], out["timezone"]), (200, True, "America/Chicago"))
+            for key in ("calendar_personal", "calendar_bytalos"):
+                self.assertTrue(out[key]["ok"], key)
+            self.assertIn("ok", out["todoist"])
+            reached = len(fake.requests)
+            status, out = self.tool(token(sub="user-chatgpt"), "day_snapshot")
+            self.assertEqual(
+                [out[k].get("error") for k in ("calendar_personal", "calendar_bytalos")], ["access_denied"] * 2
+            )
+            self.assertFalse(out["todoist"]["ok"])  # its own source answers on its own (not wired in this server)
+            self.assertEqual(len(fake.requests), reached)
+
     def names_of(self, tok):
         return [t["name"] for t in self.rpc(tok, "tools/list")[1]["result"]["tools"]]
 
@@ -1732,7 +1765,7 @@ class Credentials(Server):
                 {"buzz_capabilities", "buzz_read"} <= names,
                 "buzz_publish" in names or "buzz_post_message" in names,
             ),
-            (15, True, False),
+            (16, True, False),
         )  # 6 Buzz tools plus its 5 granted first-class memory tools
         status, caps = self.tool(tok, "buzz_capabilities")
         self.assertEqual((status, caps["ok"], caps["data"]["identity"]["communities"]), (200, True, {}))
@@ -1789,7 +1822,7 @@ class Credentials(Server):
         tok = self.tok("openclaw")
         names = {t["name"] for t in self.rpc(tok, "tools/list")[1]["result"]["tools"]}
         self.assertEqual(
-            (len(names), {"buzz_capabilities", "buzz_read", "buzz_publish"} <= names), (17, True)
+            (len(names), {"buzz_capabilities", "buzz_read", "buzz_publish"} <= names), (18, True)
         )  # 8 Buzz tools plus its 5 granted first-class memory tools
         status, caps = self.tool(tok, "buzz_capabilities")
         self.assertEqual(
