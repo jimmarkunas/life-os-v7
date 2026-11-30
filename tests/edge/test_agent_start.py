@@ -326,11 +326,11 @@ class Orca(Base):
         self.assertNotIn("sk-ant-oat-test-token-value", prompt)
         self.assertIn("started oc LIFE-9 key key-1 surface orca", (self.state / "start.log").read_text())
 
-    def test_a_second_start_for_the_same_agent_gives_it_the_task_never_a_second_session_and_another_agent_may_start(
+    def test_a_second_start_for_the_same_ticket_gives_it_the_task_never_a_second_session_and_another_agent_may_start(
         self,
     ):
         self.assertEqual(self.run_script("start mc02 LIFE-1 k1 orca").returncode, 0)
-        second = self.run_script("start mc02 LIFE-2 k2 orca")
+        second = self.run_script("start mc02 LIFE-1 k2 orca")
         self.assertEqual((second.returncode, self.out(second).split()[0:3]), (0, ["delivered", "mc02", "orca"]))
         self.assertEqual(
             len(self.terminals()), 1
@@ -342,6 +342,25 @@ class Orca(Base):
         )  # the agent ends: that agent may start again, the tab list is not consulted for liveness
         time.sleep(0.3)
         self.assertEqual(self.run_script("start mc02 LIFE-4 k4 orca").returncode, 0)
+
+    def test_a_session_started_for_another_ticket_never_takes_the_task_and_a_fresh_window_starts_beside_it(self):
+        """Jim, Nov 30 2026: a read-only UAT window started for one ticket swallowed (and rightly refused) a task for another."""
+        self.assertEqual(self.run_script("start mc02 LIFE-999 uat-1 orca").returncode, 0)
+        other = self.run_script("start mc02 LIFE-1150 build-1 orca", "the build task")
+        self.assertEqual((other.returncode, self.out(other)), (0, "started mc02 orca"))
+        self.assertEqual(len(self.terminals()), 2)  # the old window is left alone, nothing was typed into it
+        self.assertFalse((self.home / "send.log").exists())
+        titles = sorted(t["title"] for t in self.terminals())
+        self.assertEqual(
+            titles,
+            [
+                "lifeos-agent=mc02:LIFE-1150:build-1 lifeos-surface=orca",
+                "lifeos-agent=mc02:LIFE-999:uat-1 lifeos-surface=orca",
+            ],
+        )
+        again = self.run_script("start mc02 LIFE-1150 build-2 orca", "more for the same ticket")
+        self.assertEqual(self.out(again).split()[0:3], ["delivered", "mc02", "orca"])  # same ticket: its own window
+        self.assertEqual(len(self.terminals()), 2)
 
     def test_a_quit_orca_is_opened_and_waited_for_then_the_agent_starts(self):
         (self.home / "orca-off").write_text("")
