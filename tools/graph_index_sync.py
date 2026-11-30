@@ -28,7 +28,14 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from lifeos.platform import graph_aura, graph_index as gi, graph_notion_sources, graph_repo_sources, graph_sources  # noqa: E402
+from lifeos.platform import (  # noqa: E402
+    graph_aura,
+    graph_index as gi,
+    graph_life_live,
+    graph_notion_sources,
+    graph_repo_sources,
+    graph_sources,
+)
 from lifeos.platform.jira import Jira  # noqa: E402
 from lifeos.platform.notion_client import Client as Notion, NotionError  # noqa: E402
 from lifeos.platform.notion_ids import configured_id  # noqa: E402
@@ -171,7 +178,25 @@ NAMESPACES = {
 }
 
 
-def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=None):
+def life_records_live(environ, excluded, now):
+    """The personal job-search records (Job Ledger, Recruiter Outreach, personal calendar). Each source is optional: no id or no gateway key leaves it out, counted."""
+    secrets = load_secrets({"notion_token": SOURCE_NAMES["notion_token"]})
+    notion = Notion(
+        {"NOTION_READONLY_TOKEN": secrets["notion_token"]},
+        token_name="NOTION_READONLY_TOKEN",
+        allow_missing_source=True,
+    )
+    ledger, outreach = (configured_id(n, environ) for n in ("JOB_LEDGER_SOURCE", "RECRUITER_OUTREACH_SOURCE"))
+    read = graph_life_live.gateway_read((environ.get("LIFEOS_GATEWAY_KEY") or "").strip())
+    try:
+        return graph_life_live.live_life_records(
+            notion.query_data_source, ledger, outreach, read, now.date().isoformat(), now, excluded
+        )
+    except NotionError:
+        raise graph_sources.SourceError("SOURCE_INCOMPLETE") from None
+
+
+def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=None, life=None):
     environ = os.environ if environ is None else environ
     ap = argparse.ArgumentParser(prog="graph_index_sync")
     ap.add_argument("--apply", action="store_true")
@@ -218,6 +243,11 @@ def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=
             return 0
         if real and args.ns == "prod":
             nodes, edges = gi.personal_records(nodes, edges)
+            if life or (
+                args.source == "real" and not records
+            ):  # the injected `records` of a test carry no live sources
+                life_nodes, life_edges = (life or life_records_live)(environ, excluded, now())
+                nodes, edges = [*nodes, *life_nodes], [*edges, *life_edges]
         if args.live:
             client, store = (client, store) if client else live_parts()
         else:
