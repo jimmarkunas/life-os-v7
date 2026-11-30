@@ -16,6 +16,21 @@ def reply(payload):
     return {"jsonrpc": "2.0", "id": 7, "result": {"content": [{"type": "text", "text": json.dumps(payload)}]}}
 
 
+class Rules(unittest.TestCase):
+    """The shared assistant rules every client receives at connect: what a coding agent may store straight away."""
+
+    def test_a_coding_agent_stores_marked_lines_and_a_session_wrap_up_straight_to_memory_with_limits(self):
+        rules = T.rules_text()
+        self.assertLess(len(rules), 6000)  # the whole text is sent: nothing is cut off
+        lines = {line.split(" ", 1)[0]: line for line in rules.splitlines()}
+        self.assertIn("[memory-ok]", lines["4a."])
+        self.assertIn("no Jira ticket", lines["4a."])
+        self.assertIn("at most 5", lines["4b."])
+        self.assertIn("forget that", lines["4b."])
+        self.assertIn("Nothing he did not say himself", lines["4b."])
+        self.assertIn("At most 10 a day", lines["4."])  # the daily limit and the never-store list still bind both
+
+
 class Rewrite(unittest.TestCase):
     def test_a_memory_tool_call_becomes_the_alias_with_nested_arguments_and_no_community(self):
         msg = T.as_buzz_read(call("memory_recall", {"workspace": "Personal", "query": "q", "community": "x"}), OPS)
