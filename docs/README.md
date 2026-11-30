@@ -44,7 +44,6 @@ Every markdown file under `docs/`, grouped by area, with what it is for and whet
 - [platform/agent-jira-settings.md](platform/agent-jira-settings.md): how to keep Jira tool answers small. Current.
 - [platform/agent-loop-baseline.md](platform/agent-loop-baseline.md): agent-loop timing baseline from 20 merged PRs. Historical measurement.
 - [platform/assistant-access-matrix.md](platform/assistant-access-matrix.md): who may do what per assistant, mismatches and the owner-click table; nothing applied. Current.
-- [platform/assistant-instructions.md](platform/assistant-instructions.md): the paste blocks Jim pastes into Claude, ChatGPT, Muse, Duet and OpenClaw (LIFE-1143). Current.
 - [platform/authorization-gate.md](platform/authorization-gate.md): the central authorization gate, synthetic only. Current.
 - [platform/bitwarden-layout.md](platform/bitwarden-layout.md): the three-project Bitwarden layout. Current.
 - [platform/boards-in-tick.md](platform/boards-in-tick.md): the `BOARDS_IN_TICK` switch and employer boards in the hourly tick. Current.
