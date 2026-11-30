@@ -615,8 +615,14 @@ class Allowlist(Base):
         # Jim, Nov 30 2026: same Oracle access as OC in VS Code (host alias lifeos-edge-01 from ~/.ssh/config). dontAsk refuses anything not allowed.
         self.assertEqual(self.run_script("start claude LIFE-9 key-2 orca").returncode, 0)
         allowed, denied = self.terminals()[0]["command"].split("--disallowedTools", 1)
-        for rule in ("'Bash(ssh lifeos-edge-01:*)'", "'Bash(ssh opc@lifeos-edge-01:*)'", "'Bash(scp * opc@lifeos-edge-01:*)'"):
+        for rule in (
+            "'Bash(ssh lifeos-edge-01:*)'",
+            "'Bash(ssh opc@lifeos-edge-01:*)'",
+            "'Bash(scp * opc@lifeos-edge-01:*)'",
+        ):
             self.assertIn(rule, allowed)
         self.assertNotIn("Bash(ssh:*)", allowed + denied)
         self.assertNotIn("Bash(scp:*)", allowed + denied)
-        self.assertNotIn("Bash(ssh *", allowed.replace("Bash(ssh lifeos-edge-01", "").replace("Bash(ssh opc@lifeos-edge-01", ""))
+        self.assertNotIn(
+            "Bash(ssh *", allowed.replace("Bash(ssh lifeos-edge-01", "").replace("Bash(ssh opc@lifeos-edge-01", "")
+        )
