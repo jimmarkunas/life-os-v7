@@ -2,7 +2,7 @@
 
     python tools/open_pr.py --title "[LIFE-n] outcome" --summary FILE [--rework MIN] [--dry-run]
 
-It refuses before any push when: the tree is dirty, the branch is behind origin/main (rebase locally; never `gh pr update-branch`, which
+It refuses before any push when: the tree is dirty, CI's lint or format check would fail, the branch is behind origin/main (rebase locally; never `gh pr update-branch`, which
 makes a merge commit with no trailer), a commit has no `Agent:` trailer or is a merge commit, or preflight fails. The description it writes
 (your summary, then `Local tests:`, `Time:` and `Agent:` lines) is checked with the same functions as the CI job in tools/agent_trailer_check.py."""
 
@@ -57,6 +57,14 @@ def main(argv=None):
     if bad or not all(AGENT.search(m) for _, m in commits):
         refuse(f"commit(s) {', '.join(bad) or '?'} lack the `Agent: MC01|MC02|OC` last line (amend the message)")
     started = time.time()
+    lint = sh(
+        "bash", "tools/test.sh", "--lint", check=False
+    )  # CI's format and lint job; it formats in place, so a changed tree means commit and rerun
+    if lint.returncode or sh("git", "status", "--porcelain").stdout.strip():
+        refuse(
+            "`bash tools/test.sh --lint` failed or reformatted files: commit them (git add -u; git commit --amend --no-edit) and rerun:\n"
+            + (lint.stdout + lint.stderr)[-600:]
+        )
     run = sh("sh", "tools/preflight.sh", check=False)
     ran = re.search(r"(\d+) tests ran, exit 0, (\d+) s", run.stdout + run.stderr)
     if run.returncode or not ran:
