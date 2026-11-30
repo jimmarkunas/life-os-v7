@@ -5,6 +5,7 @@ find `REQ-n` numbers and is then dropped, never kept, printed or sent anywhere. 
 has an id that does not fit its pattern, or has an unusable shape stops the whole read with a fixed code, so nothing is
 loaded from incomplete or cross-workspace input; a link that points outside the project is left out and only counted."""
 
+from datetime import datetime, timezone
 import json
 import re
 
@@ -52,6 +53,11 @@ def search(jira, jql, fields):
     raise SourceError("SOURCE_INCOMPLETE")
 
 
+def _evidence(basis, ref):
+    """The evidence an IMPLEMENTS edge carries: read from the requirement database is `confirmed`, a ticket that only names the number is `inferred`."""
+    return {"ws": "Personal", "evidence_at": datetime.now(timezone.utc).date().isoformat(), "basis": basis, "ref": ref}
+
+
 def jira_records(jira, excluded=None):
     """-> (nodes, edges) for every ticket of the project; `excluded` (a dict) receives counts only."""
     excluded = {} if excluded is None else excluded
@@ -79,7 +85,7 @@ def jira_records(jira, excluded=None):
         key, fields = issue["key"], issue["fields"]
         for number in sorted(set(_REQ.findall(issue.pop("_text")))):
             requirements.add(number)
-            edges[("IMPLEMENTS", f"Ticket:{key}", f"Requirement:{number}")] = None
+            edges[("IMPLEMENTS", f"Ticket:{key}", f"Requirement:{number}")] = _evidence("inferred", f"jira:{key}")
         parent = (fields.get("parent") or {}).get("key")
         if parent is not None:
             if parent in keys:
@@ -99,7 +105,7 @@ def jira_records(jira, excluded=None):
                 pair = (key, other) if here_blocks else (other, key)
                 edges[("BLOCKS", f"Ticket:{pair[0]}", f"Ticket:{pair[1]}")] = None
     nodes += [{"kind": "Requirement", "id": number, "status": "unknown"} for number in sorted(requirements)]
-    return nodes, [{"type": t, "src": s, "dst": d} for (t, s, d) in sorted(edges)]
+    return nodes, [{"type": t, "src": s, "dst": d, **(edges[(t, s, d)] or {})} for (t, s, d) in sorted(edges)]
 
 
 def github_records(pages, ticket_keys, excluded=None):
@@ -181,10 +187,14 @@ def requirement_records(rows, ticket_keys, excluded=None):
         nodes[number_id] = {"kind": "Requirement", "id": number_id, "status": REQ_STATUS[status]}
         for key in sorted(set(_KEY_IN_TEXT.findall(_plain(props.get("LIFE keys"))))):
             if key in ticket_keys:
-                edges[("IMPLEMENTS", f"Ticket:{key}", f"Requirement:{number_id}")] = None
+                edges[("IMPLEMENTS", f"Ticket:{key}", f"Requirement:{number_id}")] = _evidence(
+                    "confirmed", f"notion:{number_id}"
+                )
             else:
                 excluded["requirement_keys_unknown"] += 1
-    return list(nodes.values()), [{"type": t, "src": s, "dst": d} for (t, s, d) in sorted(edges)]
+    return list(nodes.values()), [
+        {"type": t, "src": s, "dst": d, **(edges[(t, s, d)] or {})} for (t, s, d) in sorted(edges)
+    ]
 
 
 def real_records(jira, pages, requirement_pages=None):
