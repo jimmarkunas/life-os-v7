@@ -8,6 +8,21 @@ class ClientTests(unittest.TestCase):
         with self.assertRaises(notion_client.NotionError):
             notion_client.Client({})
 
+    def test_source_independent_mode_accepts_token_without_default_data_source(self):
+        client = notion_client.Client({"NOTION_API_TOKEN": "synthetic-token"}, allow_missing_source=True)
+        self.assertEqual(client.source, "")
+
+    def test_source_independent_mode_still_requires_token(self):
+        with self.assertRaises(notion_client.NotionError) as caught:
+            notion_client.Client({}, allow_missing_source=True)
+        self.assertEqual(str(caught.exception), "NOTION_CONFIG_MISSING")
+
+    def test_source_query_requires_an_explicit_source_in_source_independent_mode(self):
+        client = notion_client.Client({"NOTION_API_TOKEN": "synthetic-token"}, allow_missing_source=True)
+        with self.assertRaises(notion_client.NotionError) as caught:
+            client.query_data_source()
+        self.assertEqual(str(caught.exception), "NOTION_SOURCE_INVALID")
+
 
 class RateTests(unittest.TestCase):
     def test_calls_are_paced_under_three_per_second(self):
