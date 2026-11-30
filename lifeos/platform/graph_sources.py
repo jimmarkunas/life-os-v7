@@ -7,6 +7,7 @@ loaded from incomplete or cross-workspace input; a link that points outside the 
 
 from datetime import datetime, timezone
 import json
+import os
 import re
 
 from lifeos.platform import graph_index as gi
@@ -139,6 +140,48 @@ def github_records(pages, ticket_keys, excluded=None):
     else:
         raise SourceError("SOURCE_INCOMPLETE")  # the last page was still full: more pages than the bound allows
     return list(nodes.values()), [edges[k] for k in sorted(edges)]
+
+
+PR_FIELDS = ("number", "title", "state", "merged_at")
+
+
+def github_pages(fetch, cache_path=None):
+    """-> `pages(n)` for `github_records`, reading GitHub with conditional requests: a page that has not changed answers 304, which GitHub does not count
+    against the rate limit, so a refresh costs almost nothing and previews cannot use up the hour. `fetch(url, headers)` -> (status, etag, rows); a 304 has
+    no rows. Only the four fields a record needs are kept in the cache file (private, replaced whole); an unreadable cache is ignored."""
+    cache = {}
+    if cache_path:
+        try:
+            with open(cache_path, encoding="utf-8") as f:
+                loaded = json.load(f)
+            cache = loaded if isinstance(loaded, dict) else {}
+        except (OSError, ValueError):
+            cache = {}
+
+    def pages(n):
+        url = f"https://api.github.com/repos/{REPO}/pulls?state=all&per_page={GITHUB_PAGE}&page={n}"
+        known = cache.get(url) if isinstance(cache.get(url), dict) else {}
+        headers = {"Accept": "application/vnd.github+json", "User-Agent": "life-os-graph-index"}
+        if known.get("etag"):
+            headers["If-None-Match"] = known["etag"]
+        status, etag, rows = fetch(url, headers)
+        if status == 304 and isinstance(known.get("rows"), list):
+            return known["rows"]
+        if not isinstance(rows, list):
+            raise SourceError("SOURCE_INCOMPLETE")
+        kept = [{k: pr.get(k) for k in PR_FIELDS} if isinstance(pr, dict) else pr for pr in rows]
+        if cache_path and etag:
+            cache[url] = {"etag": etag, "rows": kept}
+            tmp = cache_path + ".tmp"
+            try:
+                with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+                    json.dump(cache, f)
+                os.replace(tmp, cache_path)
+            except OSError:
+                pass  # a cache that cannot be written only costs quota next time
+        return kept
+
+    return pages
 
 
 def requirement_rows(query, source_id):
