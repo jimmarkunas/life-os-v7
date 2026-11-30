@@ -13,6 +13,7 @@ PROV = {"ws": "Personal", "evidence_at": "2026-11-30", "basis": "confirmed", "re
 
 def nodes():
     return [
+        {"kind": "Workspace", "slug": "personal"},
         {"kind": "Agent", "slug": "mc01"},
         {"kind": "Tool", "slug": "orca"},
         {"kind": "Tool", "slug": "concord"},
@@ -32,6 +33,7 @@ def edges():
         {"type": "USES", "src": "Agent:mc01", "dst": "Tool:orca", **PROV},
         {"type": "DEPENDS_ON", "src": "Tool:concord", "dst": "Host:lifeos-edge-01", **PROV},
         {"type": "OWNS", "src": "Agent:mc01", "dst": "Project:life-os", **PROV},
+        {"type": "OWNS", "src": "Workspace:personal", "dst": "Agent:mc01", **PROV, "basis": "inferred"},
         {"type": "AFFECTS", "src": "Decision:DEC-REQ-83-Q15", "dst": "Requirement:REQ-85", **PROV, "basis": "inferred"},
         {"type": "VERIFIES", "src": "Proof:LIFE-999#15073", "dst": "Ticket:LIFE-999", **PROV},
         {"type": "DOCUMENTED_IN", "src": "Tool:orca", "dst": "SourceRef:repo:docs/platform/agent-start.md", **PROV},
@@ -41,7 +43,7 @@ def edges():
 class Records(unittest.TestCase):
     def test_every_new_kind_and_edge_type_validates_with_its_evidence(self):
         by_id, by_edge = gi.validate_all(nodes(), edges())
-        self.assertEqual((len(by_id), len(by_edge)), (11, 6))
+        self.assertEqual((len(by_id), len(by_edge)), (12, 7))
         self.assertIn("Proof:LIFE-999#15073", by_id)
         self.assertIn(
             "PullRequest:a/b#1",
@@ -94,9 +96,9 @@ class Live(unittest.TestCase):
     def test_the_live_client_writes_and_reads_back_the_new_records_with_their_evidence(self):
         client = gi.AuraClient(FakeDriver())
         result = gi.apply(client, gi.MemoryStore(), NS, nodes(), edges(), T0)
-        self.assertEqual((result["nodes"], result["edges"]), (11, 6))
+        self.assertEqual((result["nodes"], result["edges"]), (12, 7))
         read_nodes, read_edges, foreign = client.read_namespace(NS)
-        self.assertEqual((len(read_nodes), len(read_edges), foreign), (11, 6, 0))
+        self.assertEqual((len(read_nodes), len(read_edges), foreign), (12, 7, 0))
         used = read_edges[("USES", "Agent:mc01", "Tool:orca")]
         self.assertEqual({k: used[k] for k in gi.PROVENANCE}, PROV)
         again = gi.apply(client, gi.MemoryStore(), NS, nodes(), edges(), T0, live=True)
@@ -110,7 +112,7 @@ class Live(unittest.TestCase):
         gi.apply(client, gi.MemoryStore(), NS, nodes(), edges()[1:], T0, live=True)
         _, read_edges, _ = client.read_namespace(NS)
         self.assertTrue(read_edges[("USES", "Agent:mc01", "Tool:orca")]["suppressed"])
-        self.assertEqual(len(read_edges), 6)
+        self.assertEqual(len(read_edges), 7)
 
     def test_the_statements_are_fixed_text_built_from_the_tables_and_none_deletes(self):
         statements = list(gi.NODE_WRITE.values()) + list(gi.EDGE_WRITE.values())

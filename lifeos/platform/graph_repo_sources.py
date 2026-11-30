@@ -105,6 +105,11 @@ def repo_records(root, today, excluded=None):
             if e[end].startswith("SourceRef:"):
                 node("SourceRef", src=e[end].split(":", 1)[1])
         edge(e["type"], e["src"], e["dst"], e["ref"], day)
+    # every record read here belongs to the one authorized workspace: say so, as an inference from that scope, not as a fact a file states
+    workspace = node("Workspace", slug="personal")
+    for node_key, record in list(nodes.items()):
+        if record["kind"] in ("Agent", "Tool", "Host", "Decision"):
+            edge("OWNS", workspace, node_key, "repo:" + FILES["architecture"], today, "inferred")
     node_list, edge_list = sorted(nodes.values(), key=gi.node_id), sorted(edges.values(), key=gi.edge_key)
     try:
         gi.validate_all(node_list, edge_list)

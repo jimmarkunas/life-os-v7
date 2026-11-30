@@ -75,8 +75,14 @@ class Records(unittest.TestCase):
                 "Tool:jira",
                 "Host:mac-worktree",
                 "SourceRef:repo:lifeos/platform/capability_catalog.json",
+                "Workspace:personal",
             },
         )
+        owned = {e["dst"] for e in edges if e["type"] == "OWNS"}
+        self.assertEqual(
+            owned, {"Agent:claude-code", "Tool:jira", "Host:mac-worktree"}
+        )  # the workspace owns what is read in it: an inference
+        self.assertEqual({e["basis"] for e in edges if e["type"] == "OWNS"}, {"inferred"})
         used = next(e for e in edges if (e["type"], e["dst"]) == ("USES", "Tool:jira"))
         self.assertEqual(
             (used["ws"], used["evidence_at"], used["basis"], used["ref"]),
@@ -111,7 +117,8 @@ class Records(unittest.TestCase):
             }
         )
         self.assertEqual(
-            [(e["src"], e["dst"], e["evidence_at"]) for e in edges], [("Agent:claude-chat", "Tool:buzz_read", TODAY)]
+            [(e["src"], e["dst"], e["evidence_at"]) for e in edges if e["type"] == "USES"],
+            [("Agent:claude-chat", "Tool:buzz_read", TODAY)],
         )
         self.assertEqual((excluded["expired_or_revoked"], excluded["other_workspace"]), (2, 2))
 
@@ -136,7 +143,7 @@ class Records(unittest.TestCase):
         }
         nodes, edges, _ = self.read(arch=arch)
         self.assertIn("SourceRef:repo:docs/concord-oracle.md", {gi.node_id(n) for n in nodes})
-        self.assertEqual({e["type"] for e in edges}, {"DEPENDS_ON", "DOCUMENTED_IN"})
+        self.assertEqual({e["type"] for e in edges}, {"DEPENDS_ON", "DOCUMENTED_IN", "OWNS"})
 
     def test_a_bad_file_or_record_stops_the_read_with_a_fixed_code(self):
         with tempfile.TemporaryDirectory() as root:
