@@ -20,18 +20,25 @@ done
 MAP="main:SOUL.md claude-hermes:profiles/claude-hermes/SOUL.md librarian:profiles/librarian/SOUL.md writer:profiles/writer/SOUL.md"
 SECRET='sk-[A-Za-z0-9]{10,}|nsec1[a-z0-9]{20,}|BEGIN [A-Z ]*PRIVATE KEY|(api[_-]?key|password|token|secret)[[:space:]]*[:=][[:space:]]*[^[:space:]]{6,}'
 h12() { sha256sum "$1" | cut -c1-12; }
+# LIFE-1144 (Jim, Nov 30 2026: "write the Hermes style guide"): one shared chat style, roles/STYLE.md, is appended to every role's SOUL.md
+# here, so it is written once and never drifts between roles. The size limit and the hashes apply to the combined file that is installed.
+STYLE="$HERE/roles/STYLE.md"
+[ -f "$STYLE" ] || { echo "REFUSED: missing roles/STYLE.md"; exit 1; }
+BUILD=$(mktemp -d); trap 'rm -rf "$BUILD"' EXIT
+built() { out="$BUILD/$1.SOUL.md"; [ -f "$out" ] || { cat "$HERE/roles/$1/SOUL.md"; printf '\n\n'; cat "$STYLE"; } > "$out"; echo "$out"; }
 echo "== $([ "$APPLY" = yes ] && echo APPLY || echo 'DRY RUN (nothing is written)'): repo roles -> $HOME_DIR =="
 # 1) every repo file must exist, be small, and be free of anything that looks like a secret, before anything is touched
 for pair in $MAP; do
-  name=${pair%%:*}; src="$HERE/roles/$name/SOUL.md"
-  [ -f "$src" ] || { echo "REFUSED: missing repo file for $name"; exit 1; }
+  name=${pair%%:*}
+  [ -f "$HERE/roles/$name/SOUL.md" ] || { echo "REFUSED: missing repo file for $name"; exit 1; }
+  src=$(built "$name")
   size=$(wc -c < "$src"); [ "$size" -gt 0 ] && [ "$size" -le 8192 ] || { echo "REFUSED: $name is empty or over 8192 bytes"; exit 1; }
   if grep -E -i -q "$SECRET" "$src"; then echo "REFUSED: $name looks like it contains a secret"; exit 1; fi
 done
 # 2) compare
 changed=0
 for pair in $MAP; do
-  name=${pair%%:*}; rel=${pair#*:}; src="$HERE/roles/$name/SOUL.md"; dst="$HOME_DIR/$rel"
+  name=${pair%%:*}; rel=${pair#*:}; src=$(built "$name"); dst="$HOME_DIR/$rel"
   cur="missing"; [ -f "$dst" ] && cur=$(h12 "$dst")
   new=$(h12 "$src"); state=SAME; [ "$cur" = "$new" ] || { state=CHANGED; changed=$((changed+1)); }
   printf '  %-14s current=%-12s repo=%-12s %s\n' "$name" "$cur" "$new" "$state"
@@ -44,7 +51,7 @@ echo "== $changed file(s) would change =="
 install -d -m 0700 "$BACKUP"
 OWNER=""; if [ "$(id -u)" = 0 ] && id hermes >/dev/null 2>&1; then OWNER="-o hermes -g hermes"; fi
 for pair in $MAP; do
-  name=${pair%%:*}; rel=${pair#*:}; src="$HERE/roles/$name/SOUL.md"; dst="$HOME_DIR/$rel"
+  name=${pair%%:*}; rel=${pair#*:}; src=$(built "$name"); dst="$HOME_DIR/$rel"
   [ -f "$dst" ] && [ "$(h12 "$dst")" = "$(h12 "$src")" ] && continue
   [ -f "$dst" ] && cp -p "$dst" "$BACKUP/$name.SOUL.md"
   # shellcheck disable=SC2086
