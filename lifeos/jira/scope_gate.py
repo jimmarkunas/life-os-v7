@@ -29,9 +29,7 @@ RELEASED = {
 }  # already released by the owner: scope is held at release, not at start of work
 LIVE = re.compile(r"\b(live|production|first-live)\b", re.I)
 DEFAULT_PROOF = "local proof as in the PR"
-POLICY_FROM = (
-    1102  # tickets from LIFE-1102 on (integrated delivery) are held to these gates even when they omit the section
-)
+POLICY_FROM = 1102  # ticket numbers from here on are held to these gates even when they omit the section
 NO_SECTION_OK = {"research", "verdict", "uat"}
 NUMBER = r"[\d][\d,]*"
 BASELINE = re.compile(rf"^[\s*_>-]*baseline\W*:\s*([A-Za-z][\w .-]{{0,40}}?)\s*=\s*({NUMBER})", re.I | re.M)
