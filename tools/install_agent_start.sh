@@ -38,4 +38,4 @@ for f in $FILES; do
   cp "$SRC/$f" "$tmp" && chmod 700 "$tmp" && mv -f "$tmp" "$BIN/$f"
   echo "installed $f $(shasum -a 256 "$BIN/$f" 2>/dev/null | cut -c1-12 || sha256sum "$BIN/$f" | cut -c1-12)"
 done
-"$BIN/start-agent" list 2>&1 || true
+SSH_ORIGINAL_COMMAND=list "$BIN/start-agent" 2>&1 || true  # start-agent reads its verb from the ssh forced command, not from argv
