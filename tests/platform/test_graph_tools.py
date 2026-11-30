@@ -45,6 +45,53 @@ def ask(op, args, client, store, **kw):
     return gt.run(op, args, state(client, store, **kw))
 
 
+class Related(unittest.TestCase):
+    """graph_related: everything linked to one agent, tool, host, decision or ticket, each link with its evidence."""
+
+    def setUp(self):
+        prov = {
+            "ws": "Personal",
+            "evidence_at": "2026-11-30",
+            "basis": "confirmed",
+            "ref": "repo:docs/concord-oracle.md",
+        }
+        nodes = [
+            {"kind": "Agent", "slug": "mc01"},
+            {"kind": "Tool", "slug": "concord"},
+            {"kind": "Host", "slug": "oracle-edge"},
+            {"kind": "Ticket", "key": "LIFE-9001", "status": "Done"},
+        ]
+        edges = [
+            {"type": "USES", "src": "Agent:mc01", "dst": "Tool:concord", **prov},
+            {"type": "DEPENDS_ON", "src": "Tool:concord", "dst": "Host:oracle-edge", **prov, "basis": "inferred"},
+        ]
+        self.client, self.store = Counting(), gi.MemoryStore()
+        gi.apply(self.client, self.store, gt.NS, nodes, edges, T0)
+
+    def test_a_tool_shows_who_uses_it_and_what_it_depends_on_with_evidence_both_directions(self):
+        got = ask("graph_related", {"entity": "Tool:concord"}, self.client, self.store)
+        self.assertEqual(
+            [(r["type"], r["direction"], r["node"], r["basis"]) for r in got["related"]],
+            [
+                ("DEPENDS_ON", "out", "Host:oracle-edge", "inferred"),
+                ("USES", "in", "Agent:mc01", "confirmed"),
+            ],
+        )
+        self.assertEqual(got["related"][0]["ref"], "repo:docs/concord-oracle.md")
+        self.assertEqual((got["truncated"], got["provenance"]["source"]), (False, "graph_index"))
+
+    def test_a_bad_or_unknown_entity_is_refused_and_a_ticket_key_is_accepted(self):
+        for bad in ("concord", "Tool:con cord", "Secret:x", "Tool:" + "a" * 80, 5):
+            self.refused("graph_related", {"entity": bad}, "invalid_argument")
+        self.refused("graph_related", {"entity": "Tool:nothing"}, "not_found")
+        self.assertEqual(ask("graph_related", {"entity": "LIFE-9001"}, self.client, self.store)["related"], [])
+
+    def refused(self, op, args, reason):
+        with self.assertRaises(gt.GraphError) as caught:
+            ask(op, args, self.client, self.store)
+        self.assertEqual(caught.exception.reason, reason)
+
+
 class Cases(unittest.TestCase):
     """The three dependency cases of the first baseline, put on the synthetic graph (its kinds are requirement, ticket and
     pull request): impact, gaps and chain."""
@@ -172,10 +219,10 @@ class Activation(unittest.TestCase):
         self.access = mcp_access.load()
         self.clients = {c["id"]: c for c in self.access.clients}
 
-    def test_exactly_the_nine_clients_hold_the_five_personal_read_grants_for_at_most_ninety_days(self):
+    def test_exactly_the_nine_clients_hold_the_six_personal_read_grants_for_at_most_ninety_days(self):
         grants = [g for g in self.access.grants if g.tool in OPS]
         self.assertEqual(sorted({g.principal for g in grants}), sorted(NINE))
-        self.assertEqual(len(grants), 45)
+        self.assertEqual(len(grants), 54)
         self.assertEqual(self.access.purpose["graph_blockers_of"], "graph-read")
         limit = datetime(2027, 2, 26, 23, 59, 59, tzinfo=timezone.utc)
         for g in grants:
