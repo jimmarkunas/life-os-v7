@@ -232,6 +232,8 @@ class Settings(unittest.TestCase):
         "git branch --delete:*",
         "git branch * -D*",
         "git branch * --delete*",
+        "gh pr create:*",
+        "gh pr update-branch:*",
     ]
 
     def test_the_wrapper_is_allowed_and_every_force_and_delete_form_stays_denied(self):
