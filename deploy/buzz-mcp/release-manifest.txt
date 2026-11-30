@@ -13,6 +13,7 @@ lifeos/platform/agent_inbox.py
 lifeos/platform/agent_start.py
 lifeos/platform/alert_store.py
 lifeos/platform/api_counts.py
+lifeos/platform/assistant_rules.md
 lifeos/platform/authorization_gate.py
 lifeos/platform/call_limit.py
 lifeos/platform/capability_catalog.json
