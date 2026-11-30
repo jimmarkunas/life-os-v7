@@ -46,7 +46,10 @@ JIRA_NAMES = {"jira_token": "LIFEOS-OpenClaw-Jira", "jira_email": "openclaw/jira
 SOURCE_NAMES = {**JIRA_NAMES, "notion_token": "lifeos/edge/NOTION_READONLY_TOKEN"}
 
 
-def load_secrets(names, env_file="~/.config/bws/openclaw.env"):
+GITHUB_TOKEN_NAME = "lifeos/edge/GITHUB_READ_TOKEN"  # optional: with it the pull-request read is an authenticated caller (5,000 calls an hour)
+
+
+def load_secrets(names, env_file="~/.config/bws/openclaw.env", optional=None):
     """Oracle only: the machine-account token is read from its file into this process, `bws` lists the project, and only the named values are kept."""
     token = ""
     for line in open(os.path.expanduser(env_file)):
@@ -65,7 +68,11 @@ def load_secrets(names, env_file="~/.config/bws/openclaw.env"):
     by = {r["key"]: r.get("value") for r in json.loads(done.stdout)}
     if not all(by.get(n) for n in names.values()):
         raise SystemExit("secret_missing")
-    return {k: by[v] for k, v in names.items()}
+    out = {k: by[v] for k, v in names.items()}
+    out.update(
+        {k: by[v] for k, v in (optional or {}).items() if by.get(v)}
+    )  # an optional secret that is missing is simply absent
+    return out
 
 
 def live_parts():
@@ -87,7 +94,7 @@ def live_parts():
 
 def real_records_live(environ):
     """Read Jira, the repository's pull requests and the requirements database; ids and status words only leave graph_sources."""
-    secrets = load_secrets(SOURCE_NAMES)
+    secrets = load_secrets(SOURCE_NAMES, optional={"github_token": GITHUB_TOKEN_NAME})
     base = (environ.get("JIRA_BASE_URL") or "").strip()
     jira = Jira(base, secrets["jira_email"], secrets["jira_token"])
     source = configured_id("PRODUCT_REQUIREMENTS_SOURCE", environ)
@@ -100,6 +107,8 @@ def real_records_live(environ):
     )
 
     def fetch(url, headers):
+        if secrets.get("github_token"):
+            headers = {**headers, "Authorization": "Bearer " + secrets["github_token"]}  # never printed or logged
         request = urllib.request.Request(url, headers=headers)
         try:
             with urllib.request.urlopen(request, timeout=30) as reply:
