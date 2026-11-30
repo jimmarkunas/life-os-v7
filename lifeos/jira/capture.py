@@ -1,6 +1,6 @@
 """Hourly capture of LIFE-project decisions from Jira into shared memory through the governed memory tools.
 
-A comment created in the last two hours is a decision when it has a `[memory-ok]` line (switch MEMORY_OK_GATE on; off
+A comment created in the last two hours is a decision when it has a `[memory-ok]` or `[decision]` line, or when it is unsigned (no agent signature, so Jim's own) and a line opens with decision wording (switch MEMORY_OK_GATE on; off
 keeps the old `[approvals]` / opening-wording rule); each becomes one Personal memory item. Output: counts and fixed
 words, never text.
 """
@@ -32,7 +32,12 @@ MAX_ISSUES, WRITE_CAP, TEXT_MAX = 40, 30, 500
 URL_DEFAULT = "https://lifeos-buzz.tailnet.example.invalid/mcp"
 SOURCE = "jira-decision"
 TAG = re.compile(r"\[approvals\]", re.I)
-MARK = re.compile(r"\[memory-ok\]", re.I)
+MARK = re.compile(r"\[(?:memory-ok|decision)\]", re.I)
+# Agents sign every comment with their full id (CLAUDE.md), so a comment with no such signature is Jim's own words.
+SIGNED = re.compile(r"^\W*(?:OC|MC\d{0,2}|CODEX|HERMES|CHATGPT|CLAUDE|MUSE|DUET|OPENCLAW)\b", re.I)
+DECISIVE = re.compile(
+    r"^\W*(?:decision|decided|approved?|drop(?:ped)?|cancel(?:l?ed)?|from now on|going forward|rule)\b", re.I
+)
 LEAD = re.compile(
     r"^\W*(?:jim'?s (?:decisions?|rules?|approvals?)\b|jim,\s+[A-Z][a-z]{2,8}\s+\d{1,2}\b[^\n:]{0,60}:)", re.I
 )
@@ -64,7 +69,10 @@ def decision_text(body, gate=False):
     lines, else the opening paragraph."""
     text = flatten(body).strip()
     if gate:
-        lines = (re.sub(r"\s+", " ", MARK.sub(" ", ln)).strip() for ln in text.splitlines() if MARK.search(ln))
+        rows = [ln for ln in text.splitlines() if ln.strip()]
+        signed = bool(rows) and bool(SIGNED.search(re.sub(r"^\W+", "", rows[-1])))
+        pick = [ln for ln in rows if MARK.search(ln) or (not signed and DECISIVE.search(ln))]
+        lines = (re.sub(r"\s+", " ", MARK.sub(" ", ln)).strip() for ln in pick)
         return " ".join(ln for ln in lines if ln)[:TEXT_MAX]
     tagged = [ln.strip() for ln in text.splitlines() if TAG.search(ln)]
     if tagged:
