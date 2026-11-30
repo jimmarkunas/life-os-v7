@@ -147,7 +147,7 @@ LIVE_RUN = "live run, Nov 30 4:10 AM CT\n"
 
 
 class Operational(unittest.TestCase):
-    """The regression of LIFE-986 and LIFE-1102: a responsive API, a missing section, a keyword or green CI is not delivery."""
+    """The delivery regression: a responsive API, a missing section, a keyword or green CI is not delivery."""
 
     def test_the_ticket_as_written_for_life_1161_is_refused_before_release_and_before_closure(self):
         f = fields(LIFE_1161)
