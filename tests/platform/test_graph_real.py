@@ -64,6 +64,55 @@ ISSUES = [
 ]
 
 
+class ReceiptJira(FakeJira):
+    """answers the receipt search with comments on two tickets (one receipt, one plain comment, one bad id), the ticket search as before"""
+
+    def get(self, path, params):
+        if '"receipt"' in params["jql"]:
+
+            def doc(text):
+                return {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": text}]}]}
+
+            comments = [
+                {
+                    "id": "15",
+                    "created": "2026-11-29T10:00:00.000-0600",
+                    "body": doc("[receipt] MC02: merged, live, proved. Secret words here."),
+                },
+                {"id": "16", "created": "2026-11-29T11:00:00.000-0600", "body": doc("just a comment")},
+                {"id": "x7", "created": "2026-11-29T12:00:00.000-0600", "body": doc("[receipt] bad id")},
+            ]
+            return {
+                "issues": [
+                    {"key": "LIFE-1", "fields": {"comment": {"comments": comments}}},
+                    {"key": "LIFE-77", "fields": {"comment": {"comments": comments}}},
+                ],
+                "isLast": True,
+            }
+        return super().get(path, params)
+
+
+class Receipts(unittest.TestCase):
+    def test_a_receipt_comment_is_a_confirmed_proof_of_its_ticket_with_only_its_id_and_day(self):
+        excluded = {}
+        nodes, edges = src.receipt_records(ReceiptJira(ISSUES), {"LIFE-1", "LIFE-2"}, excluded)
+        self.assertEqual([n["proof"] for n in nodes], ["LIFE-1#15"])
+        self.assertEqual(
+            [(e["src"], e["dst"], e["basis"], e["ref"], e["evidence_at"]) for e in edges],
+            [("Proof:LIFE-1#15", "Ticket:LIFE-1", "confirmed", "jira:LIFE-1", "2026-11-29")],
+        )
+        self.assertEqual(excluded, {"receipts_skipped": 2})  # the bad comment id, and a ticket that is not in the load
+        self.assertNotIn("Secret words", json.dumps([nodes, edges]))
+        gi.validate_all(nodes + [{"kind": "Ticket", "key": "LIFE-1", "status": "Done"}], edges)
+
+    def test_the_real_load_carries_them_beside_the_pull_request_proofs(self):
+        nodes, edges, excluded = src.real_records(ReceiptJira(ISSUES), paged([pr(10, "[LIFE-1] x", "closed", True)]))
+        proofs = sorted(n["proof"] for n in nodes if n["kind"] == "Proof")
+        self.assertEqual(proofs, ["LIFE-1#15", "jimmarkunas/life-os-v7#10"])
+        self.assertIn("receipts_skipped", excluded)
+        gi.validate_all(nodes, edges)
+
+
 class Sources(unittest.TestCase):
     def test_tickets_links_and_requirement_numbers_become_ids_only(self):
         excluded = {}
