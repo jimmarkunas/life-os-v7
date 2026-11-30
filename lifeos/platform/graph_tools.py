@@ -308,7 +308,10 @@ def _asked(source, args, state, now):
                 return None
             data = _served("graph_related", _start("graph_related", {"entity": entity}), state)
             facts = [
-                {"subject": f"{k['type']} {k['direction']} {k['node']}", "value": f"{k['basis']} {k['ref']}"}
+                {
+                    "subject": f"{k['type']} {k['direction']} {k['node']}",
+                    "value": f"{k['basis']} {k['ref']} {k.get('evidence_at') or ''}".strip(),
+                }
                 for k in data["related"]
             ]
             if "status" in data:
