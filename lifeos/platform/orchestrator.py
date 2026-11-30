@@ -19,9 +19,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
-from zoneinfo import ZoneInfo
 
-from lifeos.platform import agent_start, inbox_send
+from lifeos.platform import agent_start, ct_stamp, inbox_send
 
 SOCKET = "/run/lifeos-concord-gateway/orchestrator.sock"
 PROGRAMS = ("claude", "codex")  # a program starts a new window, which LIFE OS names
@@ -379,16 +378,13 @@ def _need_mac(state):
     return mac
 
 
-CT = ZoneInfo("America/Chicago")
-
-
 def _ct(iso):
     """A Concord UTC time as Jim reads it: Central Time, 12-hour."""
     try:
         when = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
     except ValueError:
         return "-"
-    return when.astimezone(CT).strftime("%b %d, %I:%M %p CT")
+    return ct_stamp.stamp(when)
 
 
 def _watch(row, args, state):
