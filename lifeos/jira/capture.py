@@ -34,7 +34,10 @@ SOURCE = "jira-decision"
 TAG = re.compile(r"\[approvals\]", re.I)
 MARK = re.compile(r"\[(?:memory-ok|decision)\]", re.I)
 # Agents sign every comment with their full id (CLAUDE.md), so a comment with no such signature is Jim's own words.
-SIGNED = re.compile(r"^\W*(?:OC|MC\d{0,2}|CODEX|HERMES|CHATGPT|CLAUDE|MUSE|DUET|OPENCLAW|LIBRARIAN|WRITER)\b", re.I)
+SIGNED = re.compile(
+    r"^\W*(?:(?:ORCA|APP|VSC)-C[CX]\d{1,2}|OC|MC\d{0,2}|CODEX|HERMES|CHATGPT|CLAUDE|MUSE|DUET|OPENCLAW|LIBRARIAN|WRITER)\b",
+    re.I,
+)
 DECISIVE = re.compile(
     r"^\W*(?:decision|decided|approved?|drop(?:ped)?|cancel(?:l?ed)?|from now on|going forward|rule)\b", re.I
 )

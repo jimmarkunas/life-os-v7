@@ -14,7 +14,7 @@ import time
 
 import agent_trailer_check as ci
 
-AGENT = re.compile(r"^Agent: (MC01|MC02|OC)\s*$", re.MULTILINE)
+AGENT = re.compile(r"^Agent: ((?:ORCA|APP|VSC)-(?:CC|CX)(?:[1-9]|[1-9][0-9]))\s*$", re.MULTILINE)
 
 
 def sh(*cmd, check=True):
@@ -53,9 +53,11 @@ def main(argv=None):
     ]
     if not commits:
         refuse("no commits ahead of origin/main")
-    bad = ci.missing("Agent: MC02", commits)[1]
+    bad = ci.missing("Agent: APP-CC1", commits)[1]
     if bad or not all(AGENT.search(m) for _, m in commits):
-        refuse(f"commit(s) {', '.join(bad) or '?'} lack the `Agent: MC01|MC02|OC` last line (amend the message)")
+        refuse(
+            f"commit(s) {', '.join(bad) or '?'} lack the `Agent: <place>-<program><N>` last line (for example ORCA-CC1) (amend the message)"
+        )
     started = time.time()
     lint = sh(
         "bash", "tools/test.sh", "--lint", check=False

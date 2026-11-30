@@ -40,7 +40,7 @@ elif a[:2] == ["terminal", "create"]:
         prompt = arg("--title")
         pid = subprocess.Popen([os.path.join(home, "agent-bin", "claude"), prompt], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True).pid
     lost = os.path.exists(os.path.join(home, "orca-title-lost"))
-    rows.append({"handle": "term_%d" % (len(rows) + 1), "title": "MC01" if lost else arg("--title"), "connected": True, "orphaned": False, "lastOutputAt": 1795949550230, "command": arg("--command"), "args": a, "pid": pid})
+    rows.append({"handle": "term_%d" % (len(rows) + 1), "title": "ORCA-CC1" if lost else arg("--title"), "connected": True, "orphaned": False, "lastOutputAt": 1795949550230, "command": arg("--command"), "args": a, "pid": pid})
     save(); print(json.dumps({"ok": True, "result": {"terminal": {"handle": rows[-1]["handle"]}}}))
 elif a[:2] == ["orchestration", "run-create"]:
     print(json.dumps({"ok": True, "result": {"runId": "run_1"}}))
@@ -229,6 +229,7 @@ class Base(unittest.TestCase):
             capture_output=True,
             timeout=30,
             check=False,
+            env={**os.environ, "FAKE_HOME": str(self.home)},
         )
 
     def window(self):
@@ -241,7 +242,7 @@ class Base(unittest.TestCase):
         return proc
 
     def claude_session(
-        self, agent="oc", ticket="LIFE-9", key="k1", surface="vscode", session="aaaaaaaa-1111", proc=None
+        self, agent="vsc-cc1", ticket="LIFE-9", key="k1", surface="vscode", session="aaaaaaaa-1111", proc=None
     ):
         """A live app session: a real process, listed by the fake `claude agents`, with its transcript holding the marker."""
         proc = proc or self.sleeper()
@@ -267,44 +268,63 @@ class Refusals(Base):
     def test_it_refuses_anything_that_is_not_one_of_the_four_fixed_verbs(self):
         for bad in (
             "",
-            "oc",
-            "oc LIFE-1 k",
+            "orca-cc1",
+            "orca-cc1 LIFE-1 k",
             "bash -c id",
             "list extra",
             "status",
             "status root",
-            "status oc extra",
+            "status orca-cc1 extra",
             "cancel",
             "cancel root",
             "start",
-            "start oc LIFE-1",
+            "start claude LIFE-1",
             "start root LIFE-1 k",
-            "start oc LIFE-x k",
-            "start oc LIFE-1 k;ls",
-            "start oc LIFE-1 *",
-            "start oc LIFE-1234567 k",
-            "start oc LIFE-1 k terminal",
-            "start oc LIFE-1 k orca extra",
+            "start claude LIFE-x k",
+            "start claude LIFE-1 k;ls",
+            "start claude LIFE-1 *",
+            "start claude LIFE-1234567 k",
+            "start claude LIFE-1 k terminal",
+            "start claude LIFE-1 k orca extra",
+            "start orca-cc0 LIFE-1 k",
+            "start orca-cc100 LIFE-1 k",
+            "start orca-cc01 LIFE-1 k",
+            "start orca-xx1 LIFE-1 k",
         ):
             done = self.run_script(bad)
             self.assertEqual(done.returncode, 2, bad)
             self.assertTrue(done.stdout.startswith(b"refused"), bad)
         self.assertEqual(self.terminals(), [])
 
+    def test_the_old_agent_names_are_gone_for_every_verb(self):
+        for old in ("oc", "mc01", "mc02", "OC", "ORCA-CC1"):
+            for command in (f"start {old} LIFE-1 k", f"status {old}", f"cancel {old}"):
+                done = self.run_script(command)
+                self.assertEqual((done.returncode, self.out(done)), (2, "refused unknown_agent"), command)
+        self.assertEqual(self.terminals(), [])
+        for argv in (["live", "oc"], ["status", "mc01"], ["cancel", "mc02"], ["deliver", "oc", "/dev/null"]):
+            self.assertEqual(self.helper(*argv).returncode, 2, argv)
+
+    def test_a_window_id_never_goes_with_a_program_start(self):
+        for command in ("start claude LIFE-1 k 123", "start claude LIFE-1 k orca 123", "start codex LIFE-1 k orca 123"):
+            done = self.run_script(command)
+            self.assertEqual((done.returncode, self.out(done)), (2, "refused bad_request"), command)
+        self.assertEqual(self.terminals(), [])
+
     def test_the_kill_switch_stops_every_start_but_never_list_status_or_cancel(self):
         (self.state / "DISABLED").write_text("")
         for surface in ("orca", "vscode", "claude-app"):
-            done = self.run_script(f"start oc LIFE-1 k {surface}")
+            done = self.run_script(f"start claude LIFE-1 k {surface}")
             self.assertEqual((done.returncode, self.out(done)), (4, "refused start_disabled"), surface)
         self.assertEqual(self.terminals(), [])
         self.assertFalse((self.home / "opened.log").exists())
         self.assertEqual(self.out(self.run_script("list")), "none_live")
-        self.assertEqual(self.out(self.run_script("cancel oc")), "none_live oc")
-        self.assertEqual(self.run_script("status oc").returncode, 0)
+        self.assertEqual(self.out(self.run_script("cancel orca-cc1")), "none_live orca-cc1")
+        self.assertEqual(self.run_script("status orca-cc1").returncode, 0)
 
     def test_cloud_and_codex_outside_orca_are_unsupported_and_start_nothing(self):
         for command in (
-            "start oc LIFE-1 k cloud",
+            "start claude LIFE-1 k cloud",
             "start codex LIFE-1 k vscode",
             "start codex LIFE-1 k claude-app",
         ):
@@ -316,10 +336,10 @@ class Refusals(Base):
 
 class Orca(Base):
     def test_an_orca_start_opens_one_visible_tab_with_the_marker_and_never_headless(self):
-        done = self.run_script("start oc LIFE-9 key-1 orca", "the task text")
-        self.assertEqual((done.returncode, self.out(done)), (0, "started oc orca"))
+        done = self.run_script("start claude LIFE-9 key-1 orca", "the task text")
+        self.assertEqual((done.returncode, self.out(done)), (0, "started orca-cc1 orca"))
         tab = self.terminals()[0]
-        self.assertEqual(tab["title"], "lifeos-agent=oc:LIFE-9:key-1 lifeos-surface=orca")
+        self.assertEqual(tab["title"], "lifeos-agent=orca-cc1:LIFE-9:key-1 lifeos-surface=orca")
         self.assertIn("--focus", tab["args"])  # revealed, so Jim sees it
         command = tab["command"]
         for needed in (
@@ -329,7 +349,7 @@ class Orca(Base):
             "--disallowedTools",
             "Bash(sudo:*)",
             "exec",
-            "--name 'OC lifeos-agent=oc:LIFE-9:key-1'",  # the tab's name carries the marker, so the tab can be found to close it
+            "--name 'ORCA-CC1 lifeos-agent=orca-cc1:LIFE-9:key-1'",  # the tab's name carries the marker, so the tab can be found to close it
         ):
             self.assertIn(needed, command)
         for forbidden in (" -p ", "--max-turns", "nohup", "sk-ant-oat-test-token-value"):
@@ -337,101 +357,128 @@ class Orca(Base):
         self.assertIn(
             "$(cat '" + str(self.secret / "oauth-token") + "')", command
         )  # the token is read when the agent starts, never typed
-        prompt = (self.state / "prompts" / "oc-LIFE-9.txt").read_text()
-        self.assertIn("lifeos-agent=oc:LIFE-9:key-1", prompt)
+        prompt = (self.state / "prompts" / "orca-cc1-LIFE-9.txt").read_text()
+        self.assertIn("lifeos-agent=orca-cc1:LIFE-9:key-1", prompt)
+        self.assertIn("as agent ORCA-CC1", prompt)  # the signature name is the uppercase window name
         self.assertIn("the task text", prompt)
         self.assertNotIn("sk-ant-oat-test-token-value", prompt)
-        self.assertIn("started oc LIFE-9 key key-1 surface orca", (self.state / "start.log").read_text())
+        self.assertIn("started orca-cc1 LIFE-9 key key-1 surface orca", (self.state / "start.log").read_text())
 
-    def test_a_second_start_for_the_same_ticket_gives_it_the_task_never_a_second_session_and_another_agent_may_start(
-        self,
-    ):
-        self.assertEqual(self.run_script("start mc02 LIFE-1 k1 orca").returncode, 0)
-        second = self.run_script("start mc02 LIFE-1 k2 orca")
-        self.assertEqual((second.returncode, self.out(second).split()[0:3]), (0, ["delivered", "mc02", "orca"]))
-        self.assertEqual(
-            len(self.terminals()), 1
-        )  # the live agent was found in the process table and given the task: no second session
-        self.assertEqual(self.run_script("start oc LIFE-3 k3 orca").returncode, 0)
-        self.assertEqual(len(self.terminals()), 2)
-        os.kill(
-            self.terminals()[0]["pid"], 9
-        )  # the agent ends: that agent may start again, the tab list is not consulted for liveness
+    def test_a_program_start_always_opens_a_new_window_named_with_the_lowest_free_number(self):
+        self.assertEqual(self.out(self.run_script("start claude LIFE-1 k1 orca")), "started orca-cc1 orca")
+        self.assertEqual(self.out(self.run_script("start claude LIFE-1 k2 orca")), "started orca-cc2 orca")
+        self.assertEqual(len(self.terminals()), 2)  # same ticket, same program: still a second window
+        self.assertEqual(self.out(self.run_script("start claude LIFE-3 k3 orca")), "started orca-cc3 orca")
+        os.kill(self.terminals()[0]["pid"], 9)  # orca-cc1 ends: its number is the lowest free again
         time.sleep(0.3)
-        self.assertEqual(self.run_script("start mc02 LIFE-4 k4 orca").returncode, 0)
+        self.assertEqual(self.out(self.run_script("start claude LIFE-4 k4 orca")), "started orca-cc1 orca")
+        titles = sorted(t["title"] for t in self.terminals() if t.get("pid"))
+        self.assertIn("lifeos-agent=orca-cc1:LIFE-4:k4 lifeos-surface=orca", titles)
 
-    def test_a_session_started_for_another_ticket_never_takes_the_task_and_a_fresh_window_starts_beside_it(self):
-        """Jim, Nov 30 2026: a read-only UAT window started for one ticket swallowed (and rightly refused) a task for another."""
-        self.assertEqual(self.run_script("start mc02 LIFE-999 uat-1 orca").returncode, 0)
-        other = self.run_script("start mc02 LIFE-1150 build-1 orca", "the build task")
-        self.assertEqual((other.returncode, self.out(other)), (0, "started mc02 orca"))
+    def test_each_place_and_program_counts_its_own_numbers(self):
+        home = self.state / "codex-home"
+        home.mkdir()
+        (home / "config.toml").write_text("")
+        (home / "auth.json").write_text("{}")
+        self.assertEqual(self.out(self.run_script("start claude LIFE-1 k1 orca")), "started orca-cc1 orca")
+        self.assertEqual(self.out(self.run_script("start codex LIFE-1 k2 orca")), "started orca-cx1 orca")
+        self.assertEqual(self.out(self.run_script("start codex LIFE-1 k3 orca")), "started orca-cx2 orca")
+        self.assertEqual(self.out(self.run_script("start claude LIFE-1 k4 vscode")).split()[1], "vsc-cc1")
+        self.assertEqual(self.out(self.run_script("start claude LIFE-1 k5 claude-app")).split()[1], "app-cc1")
+
+    def test_a_name_gives_the_task_to_that_window_only_and_never_starts_one(self):
+        self.assertEqual(self.run_script("start claude LIFE-1 k1 orca").returncode, 0)
+        self.assertEqual(self.run_script("start claude LIFE-1 k2 orca").returncode, 0)
+        done = self.run_script("start orca-cc2 LIFE-1 k3 orca", "for the second window")
+        self.assertEqual((done.returncode, self.out(done).split()[0:3]), (0, ["delivered", "orca-cc2", "orca"]))
+        self.assertEqual(len(self.terminals()), 2)  # no third tab
+        sends = [json.loads(x) for x in (self.home / "send.log").read_text().splitlines()]
+        self.assertEqual(len(sends), 1)
+        self.assertEqual(sends[0][sends[0].index("--terminal") + 1], "term_2")  # orca-cc1 was not touched
+        self.assertIn("for the second window", sends[0][sends[0].index("--text") + 1])
+
+    def test_a_name_that_is_not_live_is_refused_and_nothing_starts(self):
+        for command in ("start orca-cc1 LIFE-1 k orca", "start orca-cx3 LIFE-1 k", "start vsc-cc1 LIFE-1 k vscode"):
+            done = self.run_script(command)
+            self.assertEqual((done.returncode, self.out(done)), (3, "refused none_live_window"), command)
+        self.assertEqual(self.run_script("start claude LIFE-1 k1 orca").returncode, 0)
+        done = self.run_script("start orca-cc2 LIFE-1 k2 orca")  # orca-cc1 is live, orca-cc2 is not
+        self.assertEqual((done.returncode, self.out(done)), (3, "refused none_live_window"))
+        self.assertEqual(len(self.terminals()), 1)
+        self.assertFalse((self.home / "opened.log").exists())
+
+    def test_a_window_on_another_ticket_stays_alone_for_a_program_start_and_takes_a_named_task(self):
+        """A read-only window started for one ticket must not swallow a new program start; a name still reaches it on purpose."""
+        self.assertEqual(self.run_script("start claude LIFE-999 uat-1 orca").returncode, 0)
+        other = self.run_script("start claude LIFE-1150 build-1 orca", "the build task")
+        self.assertEqual((other.returncode, self.out(other)), (0, "started orca-cc2 orca"))
         self.assertEqual(len(self.terminals()), 2)  # the old window is left alone, nothing was typed into it
         self.assertFalse((self.home / "send.log").exists())
         titles = sorted(t["title"] for t in self.terminals())
         self.assertEqual(
             titles,
             [
-                "lifeos-agent=mc02:LIFE-1150:build-1 lifeos-surface=orca",
-                "lifeos-agent=mc02:LIFE-999:uat-1 lifeos-surface=orca",
+                "lifeos-agent=orca-cc1:LIFE-999:uat-1 lifeos-surface=orca",
+                "lifeos-agent=orca-cc2:LIFE-1150:build-1 lifeos-surface=orca",
             ],
         )
-        again = self.run_script("start mc02 LIFE-1150 build-2 orca", "more for the same ticket")
-        self.assertEqual(self.out(again).split()[0:3], ["delivered", "mc02", "orca"])  # same ticket: its own window
+        again = self.run_script("start orca-cc2 LIFE-1150 build-2 orca", "more for the same window")
+        self.assertEqual(self.out(again).split()[0:3], ["delivered", "orca-cc2", "orca"])
         self.assertEqual(len(self.terminals()), 2)
 
     def test_a_quit_orca_is_opened_and_waited_for_then_the_agent_starts(self):
         (self.home / "orca-off").write_text("")
-        done = self.run_script("start oc LIFE-1 k orca")
-        self.assertEqual((done.returncode, self.out(done)), (0, "started oc orca"))
+        done = self.run_script("start claude LIFE-1 k orca")
+        self.assertEqual((done.returncode, self.out(done)), (0, "started orca-cc1 orca"))
         self.assertEqual((self.home / "launched.log").read_text().split(), ["Orca"])
         self.assertIn("orca not running: opening it", (self.state / "start.log").read_text())
 
     def test_orca_that_will_not_open_and_no_desktop_session_are_refused_and_start_nothing(self):
         (self.home / "orca-off").write_text("")
         (self.home / "orca-wont-launch").write_text("")
-        done = self.run_script("start oc LIFE-1 k orca")
+        done = self.run_script("start claude LIFE-1 k orca")
         self.assertEqual((done.returncode, self.out(done)), (7, "refused orca_not_running"))
         (self.home / "orca-off").unlink()
         (self.home / "orca-wont-launch").unlink()
         (self.home / "orca-create-fails").write_text("")
-        done = self.run_script("start oc LIFE-1 k orca")
+        done = self.run_script("start claude LIFE-1 k orca")
         self.assertEqual((done.returncode, self.out(done)), (7, "refused no_gui_session"))
         self.assertEqual(self.terminals(), [])
 
     def test_the_forced_ssh_session_reaches_orca_directly_and_asuser_is_only_the_fallback(self):
         # from the forced ssh command `launchctl asuser` is not permitted (two no_gui_session refusals with Jim logged in): it must not be needed
         (self.home / "no-gui").write_text("")  # asuser always fails here
-        done = self.run_script("start oc LIFE-1 k orca")
-        self.assertEqual((done.returncode, self.out(done)), (0, "started oc orca"))
+        done = self.run_script("start claude LIFE-1 k orca")
+        self.assertEqual((done.returncode, self.out(done)), (0, "started orca-cc1 orca"))
         calls = (self.home / "orca-calls.log").read_text().splitlines()
         self.assertTrue(all(line.endswith("via_asuser=0") for line in calls), calls)
         # and where Orca can only be reached through the desktop session, the fallback does it
         (self.home / "no-gui").unlink()
         (self.home / "orca-needs-asuser").write_text("")
         self.end_agents()
-        done = self.run_script("start oc LIFE-2 k2 orca")
-        self.assertEqual((done.returncode, self.out(done)), (0, "started oc orca"))
+        done = self.run_script("start claude LIFE-2 k2 orca")
+        self.assertEqual((done.returncode, self.out(done)), (0, "started orca-cc1 orca"))
         self.assertTrue((self.home / "orca-calls.log").read_text().splitlines()[-1].endswith("via_asuser=1"))
         # both routes failing says so, with the real error in the log
         (self.home / "no-gui").write_text("")
         self.end_agents()
-        done = self.run_script("start oc LIFE-3 k3 orca")
+        done = self.run_script("start claude LIFE-3 k3 orca")
         self.assertEqual((done.returncode, self.out(done)), (7, "refused orca_not_running"))
         self.assertIn("Operation not permitted", (self.state / "start.log").read_text())
 
     def test_a_tab_whose_agent_dies_at_once_is_session_exited_not_started(self):
         (self.home / "orca-dies").write_text("")
-        done = self.run_script("start oc LIFE-1 k orca")
+        done = self.run_script("start claude LIFE-1 k orca")
         self.assertEqual((done.returncode, self.out(done)), (6, "refused session_exited"))
 
     def test_the_sign_in_files_and_the_codex_home_are_checked_before_any_tab_opens(self):
         (self.secret / "oauth-token").chmod(0o644)
-        self.assertEqual(self.out(self.run_script("start oc LIFE-1 k orca")), "refused token_permissions")
+        self.assertEqual(self.out(self.run_script("start claude LIFE-1 k orca")), "refused token_permissions")
         (self.secret / "oauth-token").chmod(0o600)
         (self.secret / "atlassian-mcp.json").unlink()
-        self.assertEqual(self.out(self.run_script("start oc LIFE-1 k orca")), "refused no_jira")
+        self.assertEqual(self.out(self.run_script("start claude LIFE-1 k orca")), "refused no_jira")
         (self.secret / "oauth-token").unlink()
-        self.assertEqual(self.out(self.run_script("start oc LIFE-1 k orca")), "refused no_token")
+        self.assertEqual(self.out(self.run_script("start claude LIFE-1 k orca")), "refused no_token")
         self.assertEqual(self.out(self.run_script("start codex LIFE-1 k orca")), "refused no_codex_home")
         self.assertEqual(self.terminals(), [])
 
@@ -441,7 +488,7 @@ class Orca(Base):
         (home / "config.toml").write_text("")
         (home / "auth.json").write_text("{}")
         done = self.run_script("start codex LIFE-5 k5 orca")
-        self.assertEqual((done.returncode, self.out(done)), (0, "started codex orca"))
+        self.assertEqual((done.returncode, self.out(done)), (0, "started orca-cx1 orca"))
         command = self.terminals()[0]["command"]
         self.assertIn("CODEX_HOME='" + str(home) + "'", command)
         self.assertIn("--sandbox workspace-write", command)
@@ -480,7 +527,7 @@ class MovedToChat(Base):
     process with no marker on its command line; it must still be listed, named and stopped from Chat (found by its transcript)."""
 
     def chat_session(self):
-        proc = self.claude_session("oc", "LIFE-1153", "k1", "orca", session="cccccccc-3333")
+        proc = self.claude_session("orca-cc1", "LIFE-1153", "k1", "orca", session="cccccccc-3333")
         listing = self.home / "claude-agents.json"
         rows = json.loads(listing.read_text())
         rows[-1]["kind"] = "sdk"  # Orca's chat runs it as --input-format stream-json, not an interactive terminal
@@ -489,11 +536,11 @@ class MovedToChat(Base):
 
     def test_a_session_moved_to_chat_is_listed_by_its_marker(self):
         proc = self.chat_session()
-        self.assertIn(f"oc LIFE-1153 orca k1 {proc.pid} ", self.out(self.run_script("list")) + " ")
+        self.assertIn(f"orca-cc1 LIFE-1153 orca k1 {proc.pid} ", self.out(self.run_script("list")) + " ")
 
     def test_a_session_moved_to_chat_can_be_cancelled(self):
         proc = self.chat_session()
-        self.assertEqual(self.out(self.run_script("cancel oc")), f"cancelled oc orca {proc.pid} gone")
+        self.assertEqual(self.out(self.run_script("cancel orca-cc1")), f"cancelled orca-cc1 orca {proc.pid} gone")
 
     def test_a_session_moved_to_chat_still_knows_its_name(self):
         proc = self.chat_session()
@@ -513,14 +560,14 @@ class MovedToChat(Base):
             timeout=30,
             env={**os.environ, "FAKE_HOME": str(self.home)},
         )
-        self.assertEqual(named.stdout.strip(), "oc", named.stderr)
+        self.assertEqual(named.stdout.strip(), "orca-cc1", named.stderr)
 
 
 class Models(Base):
     """Jim, Nov 30 2026: every task starts on Sonnet 5.5 (Claude) or Luna 6.1 on medium (Codex)."""
 
     def test_claude_starts_on_sonnet_5_5(self):
-        self.assertEqual(self.run_script("start oc LIFE-9 key-1 orca").returncode, 0)
+        self.assertEqual(self.run_script("start claude LIFE-9 key-1 orca").returncode, 0)
         self.assertIn("--model claude-sonnet-5-5", self.terminals()[0]["command"])
 
     def test_codex_starts_on_luna_at_medium_effort(self):
@@ -536,18 +583,18 @@ class NamedWindow(Base):
     """Jim, Nov 30 2026: with several windows of one agent, message and stop go to the window named by its id, never the first listed."""
 
     def test_cancel_with_an_id_stops_only_that_window(self):
-        first = self.claude_session("oc", "LIFE-9", "k1", "vscode", session="aaaaaaaa-1111")
-        second = self.claude_session("oc", "LIFE-9", "k2", "vscode", session="bbbbbbbb-2222")
-        done = self.run_script(f"cancel oc {second.pid}")
-        self.assertEqual(self.out(done), f"cancelled oc vscode {second.pid} gone")
+        first = self.claude_session("vsc-cc1", "LIFE-9", "k1", "vscode", session="aaaaaaaa-1111")
+        second = self.claude_session("vsc-cc1", "LIFE-9", "k2", "vscode", session="bbbbbbbb-2222")
+        done = self.run_script(f"cancel vsc-cc1 {second.pid}")
+        self.assertEqual(self.out(done), f"cancelled vsc-cc1 vscode {second.pid} gone")
         self.assertIsNone(first.poll())  # the first window is untouched
         self.assertIn(str(first.pid), self.out(self.run_script("list")))
 
     def test_a_bad_window_id_is_refused(self):
-        self.assertEqual(self.run_script("cancel oc 12ab").returncode, 2)
-        self.assertEqual(self.run_script("status oc 123456789").returncode, 2)
+        self.assertEqual(self.run_script("cancel vsc-cc1 12ab").returncode, 2)
+        self.assertEqual(self.run_script("status vsc-cc1 123456789").returncode, 2)
 
     def test_a_named_window_that_is_gone_is_refused_never_replaced_by_a_new_start(self):
-        done = self.run_script("start oc LIFE-9 k3 99999", "for that window only")
+        done = self.run_script("start vsc-cc1 LIFE-9 k3 99999", "for that window only")
         self.assertEqual((done.returncode, self.out(done)), (3, "refused none_live_window"))
         self.assertEqual(self.terminals(), [])

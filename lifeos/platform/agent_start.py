@@ -9,7 +9,8 @@ Every answer is a fixed word."""
 import re
 import subprocess
 
-AGENTS = ("oc", "mc01", "mc02", "codex")
+PROGRAMS = ("claude", "codex")  # a program starts a new window; a name (orca-cc1) is one window that already exists
+NAME = re.compile(r"^(?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])$")
 SURFACES = ("orca", "vscode", "claude-app", "cloud")
 TICKET = re.compile(r"^LIFE-[0-9]{1,6}$")
 KEY = re.compile(r"^[A-Za-z0-9_.:@-]{1,128}$")
@@ -20,20 +21,24 @@ SSH = "/usr/bin/ssh"
 WAIT = 25
 FIELDS = ("agent", "ticket", "surface", "key", "id", "started")
 LINE = re.compile(
-    r"^(oc|mc01|mc02|codex) (LIFE-[0-9]{1,6}|-) (orca|vscode|claude-app|other) ([A-Za-z0-9_.:@-]{1,128}) ([A-Za-z0-9_.-]{1,80}) (.{1,40})$"
+    r"^((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (LIFE-[0-9]{1,6}|-) (orca|vscode|claude-app|other) ([A-Za-z0-9_.:@-]{1,128}) ([A-Za-z0-9_.-]{1,80}) (.{1,40})$"
 )
-CANCELLED = re.compile(r"^cancelled (oc|mc01|mc02|codex) (orca|vscode|claude-app) ([A-Za-z0-9_.-]{1,80}) gone$")
+CANCELLED = re.compile(
+    r"^cancelled ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (orca|vscode|claude-app) ([A-Za-z0-9_.-]{1,80}) gone$"
+)
 FAILED_CANCEL = re.compile(
-    r"^cancel_failed (oc|mc01|mc02|codex) (orca|vscode|claude-app) ([A-Za-z0-9_.-]{1,80}) still_alive$"
+    r"^cancel_failed ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (orca|vscode|claude-app) ([A-Za-z0-9_.-]{1,80}) still_alive$"
 )
-WAITING = re.compile(r"^waiting_for_jim (oc|mc01|mc02|codex) (vscode|claude-app) (VS Code|Claude app): (.{1,120})$")
+WAITING = re.compile(
+    r"^waiting_for_jim ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (vscode|claude-app) (VS Code|Claude app): (.{1,120})$"
+)
 REGISTERED = re.compile(
-    r"^refused registered_window (oc|mc01|mc02|codex) (orca|vscode|claude-app|other) ([A-Za-z0-9_.-]{1,80})$"
+    r"^refused registered_window ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (orca|vscode|claude-app|other) ([A-Za-z0-9_.-]{1,80})$"
 )
 DELIVERED = re.compile(
-    r"^delivered (oc|mc01|mc02|codex) (orca|vscode|claude-app|other) ([A-Za-z0-9_.-]{1,80}) (orca|socket) (confirmed|unconfirmed)$"
+    r"^delivered ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (orca|vscode|claude-app|other) ([A-Za-z0-9_.-]{1,80}) (orca|socket) (confirmed|unconfirmed)$"
 )
-STARTED = re.compile(r"^started (oc|mc01|mc02|codex) orca$")
+STARTED = re.compile(r"^started ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) orca$")
 
 
 def make(environ, run=subprocess.run):
@@ -76,13 +81,16 @@ def make(environ, run=subprocess.run):
             return None, "ssh_unavailable"
         return done.returncode, done.stdout.decode("utf-8", "replace").strip()
 
+    def valid_agent(agent):
+        return isinstance(agent, str) and (agent in PROGRAMS or bool(NAME.match(agent)))
+
     class Mac:
         @staticmethod
         def start(agent, ticket, key, text, surface=None, window=None):
             """-> {"state": "started" | "waiting_for_jim" | "refused" | "failed", ...}; only session_live is a refusal, anything else
             falls back to the inbox item."""
             if (
-                agent not in AGENTS
+                not valid_agent(agent)
                 or not TICKET.match(ticket)
                 or not KEY.match(key)
                 or surface not in (None, *SURFACES)
@@ -102,12 +110,14 @@ def make(environ, run=subprocess.run):
                     "via": handed.group(4),
                     "confirmed": handed.group(5) == "confirmed",
                 }
-            if code == 0 and STARTED.match(first):
-                return {"state": "started", "surface": "orca"}
+            began = STARTED.match(first) if code == 0 else None
+            if began:
+                return {"state": "started", "surface": "orca", "agent": began.group(1)}
             waiting = WAITING.match(first) if code == 0 else None
             if waiting:
                 return {
                     "state": "waiting_for_jim",
+                    "agent": waiting.group(1),
                     "surface": waiting.group(2),
                     "app": waiting.group(3),
                     "click": waiting.group(4),
@@ -142,7 +152,9 @@ def make(environ, run=subprocess.run):
 
         @staticmethod
         def status(agent, window=None):
-            if agent not in AGENTS or (window is not None and not (str(window).isdigit() and len(str(window)) <= 8)):
+            if not (isinstance(agent, str) and NAME.match(agent)) or (
+                window is not None and not (str(window).isdigit() and len(str(window)) <= 8)
+            ):
                 return {"error": "invalid_argument"}
             code, out = call(["status", agent] + ([str(window)] if window else []))
             if code != 0:
@@ -157,7 +169,9 @@ def make(environ, run=subprocess.run):
 
         @staticmethod
         def cancel(agent, window=None):
-            if agent not in AGENTS or (window is not None and not (str(window).isdigit() and len(str(window)) <= 8)):
+            if not (isinstance(agent, str) and NAME.match(agent)) or (
+                window is not None and not (str(window).isdigit() and len(str(window)) <= 8)
+            ):
                 return {"error": "invalid_argument"}
             code, out = call(["cancel", agent] + ([str(window)] if window else []))
             first = out.splitlines()[0] if out else ""

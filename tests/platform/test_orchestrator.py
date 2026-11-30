@@ -15,7 +15,7 @@ from tests.inbox.test_agent_inbox import FakeClient
 
 NOW = datetime(2026, 11, 25, 23, 0, tzinfo=timezone.utc)
 ARGS = {
-    "agent": "oc",
+    "agent": "orca-cc1",
     "ticket": "LIFE-987",
     "text": "Please run the gateway smoke test.",
     "idempotency_key": "idem-1",
@@ -27,7 +27,11 @@ class Gate:
     """A gateway double: records every call and answers from a script."""
 
     def __init__(self, data=None, reply=None):
-        self.calls, self.data, self.reply = [], data or {"delivered": True, "state": "delivered", "agent": "oc"}, reply
+        self.calls, self.data, self.reply = (
+            [],
+            data or {"delivered": True, "state": "delivered", "agent": "orca-cc1"},
+            reply,
+        )
 
     def __call__(self, op, client, args):
         self.calls.append((op, client, args))
@@ -179,6 +183,18 @@ class Trust(unittest.TestCase):
         for over in (
             {"agent": "nobody"},
             {"agent": "OC"},
+            {"agent": "oc"},
+            {"agent": "mc01"},
+            {"agent": "mc02"},
+            {"agent": "codex-mac"},
+            {"agent": "orca-cc0"},
+            {"agent": "orca-cc01"},
+            {"agent": "orca-cc100"},
+            {"agent": "ORCA-CC1"},
+            {"agent": "desk-cc1"},
+            {"agent": "Claude"},
+            {"agent": "claude "},
+            {"agent": 5},
             {"ticket": "ABC-1"},
             {"ticket": "LIFE-1; DROP"},
             {"text": ""},
@@ -249,6 +265,19 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(len(st["gateway"].calls), 1)
         self.assertEqual((first["delivered"], again["repeat"]), (True, True))
 
+    def test_a_program_starts_a_new_window_and_never_asks_concord_while_a_name_goes_to_concord_first(self):
+        for program in ("claude", "codex"):
+            st = state()
+            out = O.run("agent_dispatch", {**ARGS, "agent": program, "idempotency_key": f"idem-{program}"}, st)
+            self.assertNotIn(
+                "agent_dispatch", [c[0] for c in st["gateway"].calls], program
+            )  # only the sweep of dead claims
+            self.assertEqual((out["delivered"], out["not_delivered"]), (False, "agent_offline"), program)
+        st = state()
+        O.run("agent_dispatch", {**ARGS, "agent": "vsc-cx1", "idempotency_key": "idem-named"}, st)
+        self.assertEqual([c[0] for c in st["gateway"].calls], ["agent_dispatch"])
+        self.assertEqual(st["gateway"].calls[0][2]["agent"], "vsc-cx1")
+
     def test_a_failure_is_never_cached_so_the_retry_can_succeed(self):
         st = state(Gate(reply={"ok": False, "reason": "concord_timeout"}))
         with self.assertRaises(O.OrchestratorError) as raised:
@@ -259,34 +288,36 @@ class Dispatch(unittest.TestCase):
 
     def test_acknowledged_is_reported_as_acknowledged(self):
         out = O.run(
-            "agent_dispatch", ARGS, state(Gate(data={"delivered": True, "state": "acknowledged", "agent": "oc"}))
+            "agent_dispatch", ARGS, state(Gate(data={"delivered": True, "state": "acknowledged", "agent": "orca-cc1"}))
         )
         self.assertEqual((out["delivered"], out["acknowledged"], out["state"]), (True, True, "acknowledged"))
 
     def test_an_offline_agent_is_not_delivered_and_gets_exactly_one_start_item(self):
-        gate = Gate(data={"delivered": False, "reason": "agent_offline", "state": "not_delivered", "agent": "mc01"})
+        gate = Gate(data={"delivered": False, "reason": "agent_offline", "state": "not_delivered", "agent": "app-cc1"})
         st = state(gate)
         client = st["inbox"]["client"]
-        out = O.run("agent_dispatch", {**ARGS, "agent": "mc01"}, st)
+        out = O.run("agent_dispatch", {**ARGS, "agent": "app-cc1"}, st)
         self.assertEqual(
             (out["delivered"], out["not_delivered"], out["start_item"]),
             (False, "agent_offline", "created"),
         )
         self.assertEqual(len(client.rows), 1)
-        again = O.run("agent_dispatch", {**ARGS, "agent": "mc01", "idempotency_key": "idem-2"}, st)
+        again = O.run("agent_dispatch", {**ARGS, "agent": "app-cc1", "idempotency_key": "idem-2"}, st)
         self.assertNotEqual(again["start_item"], "created")
         self.assertEqual(len(client.rows), 1)
         O.run(
             "agent_dispatch",
-            {**ARGS, "agent": "mc02", "idempotency_key": "idem-3"},
+            {**ARGS, "agent": "app-cc2", "idempotency_key": "idem-3"},
             state(
-                Gate(data={"delivered": False, "reason": "agent_offline", "state": "not_delivered", "agent": "mc02"}),
+                Gate(
+                    data={"delivered": False, "reason": "agent_offline", "state": "not_delivered", "agent": "app-cc2"}
+                ),
                 inbox=True,
             ),
         )
 
     def test_an_offline_agent_with_no_inbox_client_still_answers_truthfully(self):
-        gate = Gate(data={"delivered": False, "reason": "agent_offline", "state": "not_delivered", "agent": "oc"})
+        gate = Gate(data={"delivered": False, "reason": "agent_offline", "state": "not_delivered", "agent": "orca-cc1"})
         out = O.run("agent_dispatch", ARGS, state(gate, inbox=False))
         self.assertEqual((out["delivered"], out["start_item"]), (False, "unavailable"))
 
@@ -350,11 +381,11 @@ class QueuedIsNotOffline(unittest.TestCase):
     """a present but idle agent has the prompt stored for pull"""
 
     def test_queued_for_pull_creates_no_start_item(self):
-        gate = Gate(data={"delivered": False, "reason": "queued_for_pull", "state": "queued_pull", "agent": "mc01"})
+        gate = Gate(data={"delivered": False, "reason": "queued_for_pull", "state": "queued_pull", "agent": "app-cc1"})
         out = (
-            O.run("agent_dispatch", {**ARGS, "agent": "mc01", "idempotency_key": "idem-q1"}, state(gate), now=NOW)
+            O.run("agent_dispatch", {**ARGS, "agent": "app-cc1", "idempotency_key": "idem-q1"}, state(gate), now=NOW)
             if "now" in O.run.__code__.co_varnames
-            else O.run("agent_dispatch", {**ARGS, "agent": "mc01", "idempotency_key": "idem-q1"}, state(gate))
+            else O.run("agent_dispatch", {**ARGS, "agent": "app-cc1", "idempotency_key": "idem-q1"}, state(gate))
         )
         self.assertEqual((out["delivered"], out["not_delivered"]), (False, "queued_for_pull"))
         self.assertNotIn("start_item", out)
@@ -445,7 +476,7 @@ class JiraTicketState(unittest.TestCase):
             st = state()
             st["ticket_state"] = lambda key, status=status: status
             args = {
-                "agent": "oc",
+                "agent": "orca-cc1",
                 "ticket": "LIFE-987",
                 "text": "do it",
                 "idempotency_key": "k-" + str(status).replace(" ", "-"),

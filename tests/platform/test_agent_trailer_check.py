@@ -8,8 +8,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import agent_trailer_check as check  # noqa: E402
 
 RECEIPT = "\nLocal tests: 12 tests, 9 s, exit 0\nTime: total 20 min, local tests 1 min, CI waits 5 min, rework 2 min"
-OK = "[LIFE-1] x\n\nCo-Authored-By: Someone\nAgent: MC01"
-EVENT = {"pull_request": {"number": 7, "body": "text\n\nAgent: OC"}}
+OK = "[LIFE-1] x\n\nCo-Authored-By: Someone\nAgent: ORCA-CC1"
+EVENT = {"pull_request": {"number": 7, "body": "text\n\nAgent: APP-CC2"}}
 
 
 def go(body, commits, name="pull_request", raises=False, created="2026-12-01T00:00:00Z", receipt=True):
@@ -26,11 +26,11 @@ def go(body, commits, name="pull_request", raises=False, created="2026-12-01T00:
 
 class Trailer(unittest.TestCase):
     def test_every_commit_and_the_description_with_a_trailer_passes(self):
-        code, text = go("a\nAgent: MC01", [("a" * 40, OK), ("b" * 40, "x\n\nAgent: Codex")])
+        code, text = go("a\nAgent: ORCA-CC1", [("a" * 40, OK), ("b" * 40, "x\n\nAgent: VSC-CX1")])
         self.assertEqual((code, "ok (2 commits" in text), (0, True))
 
     def test_a_commit_without_the_trailer_fails_and_names_its_short_id(self):
-        code, text = go("a\nAgent: MC01", [("a" * 40, OK), ("b" * 40, "no trailer here")])
+        code, text = go("a\nAgent: ORCA-CC1", [("a" * 40, OK), ("b" * 40, "no trailer here")])
         self.assertEqual(code, 1)
         self.assertIn("1 commit(s)", text)
         self.assertIn("bbbbbbb", text)
@@ -41,13 +41,23 @@ class Trailer(unittest.TestCase):
         self.assertIn("description has no", text)
 
     def test_the_trailer_must_be_a_whole_line_with_a_known_name(self):
-        for bad in ("Agent: Someone", "Agent: MC01 and more", "the Agent: OC said", "agent: oc"):
+        for bad in (
+            "Agent: Someone",
+            "Agent: ORCA-CC1 and more",
+            "the Agent: APP-CC2 said",
+            "agent: orca-cc1",
+            "Agent: MC01",
+            "Agent: OC",
+            "Agent: ORCA-CC0",
+            "Agent: ORCA-CC100",
+            "Agent: ORCA-CC01",
+        ):
             self.assertEqual(go("x\n" + bad, [])[0], 1, bad)
         self.assertEqual(go("x\nAgent: Jim", [])[0], 0)
 
     def test_a_trailer_among_other_trailers_counts(self):
-        message = "x\n\nCo-Authored-By: A\nAgent: OC\nSigned-off-by: B"
-        self.assertEqual(go("Agent: OC", [("c" * 40, message)])[0], 0)
+        message = "x\n\nCo-Authored-By: A\nAgent: APP-CC2\nSigned-off-by: B"
+        self.assertEqual(go("Agent: APP-CC2", [("c" * 40, message)])[0], 0)
 
     def test_a_pull_request_opened_before_the_rule_began_is_never_checked(self):
         code, text = go("none", [("a" * 40, "none")], created="2026-11-27T22:00:00Z")
@@ -55,7 +65,7 @@ class Trailer(unittest.TestCase):
         self.assertEqual(go("none", [("a" * 40, "none")], created="2026-11-28T00:00:00Z")[0], 1)  # from the cutoff on
 
     def test_a_description_needs_the_local_tests_and_time_lines_from_the_receipt_cutoff(self):
-        ok = "a\nAgent: MC01"
+        ok = "a\nAgent: ORCA-CC1"
         self.assertEqual(go(ok, [("a" * 40, OK)])[0], 0)
         code, text = go(ok, [("a" * 40, OK)], receipt=False)
         self.assertEqual((code, "Local tests:" in text), (1, True))
@@ -77,7 +87,7 @@ class Trailer(unittest.TestCase):
         self.assertEqual(go("none", [("a" * 40, "none")], name="push")[0], 0)
 
     def test_an_unreadable_commit_list_warns_and_still_checks_the_description(self):
-        code, text = go("a\nAgent: MC01", [], raises=True)
+        code, text = go("a\nAgent: ORCA-CC1", [], raises=True)
         self.assertEqual((code, "::warning::" in text), (0, True))
         self.assertEqual(go("none", [], raises=True)[0], 1)
 
