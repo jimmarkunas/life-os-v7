@@ -38,8 +38,15 @@ class RoleFiles(unittest.TestCase):
         for name in ROLES:
             text = read("roles", name, "SOUL.md")
             self.assertTrue(text.strip() and text.endswith("\n"), name)
-            self.assertLessEqual(len(text.encode()), 3000, name)  # the deploy script's own limit is 4096
+            self.assertLessEqual(len(text.encode()), 4096, name)  # the deploy script's own limit is 4096
             self.assertIsNone(SECRET.search(text), name)
+
+    def test_every_role_carries_the_seven_shared_rules_once(self):
+        for name in ROLES:
+            text = read("roles", name, "SOUL.md")
+            self.assertEqual(text.count("Shared rules (LIFE-1143)"), 1, name)
+            for rule in ("(7) Source unavailable: say unknown", "[memory-ok]", "nothing stored answers this"):
+                self.assertIn(rule, text, (name, rule))
 
     def test_the_librarian_points_at_the_notion_wiki_and_not_a_local_folder(self):
         text = read("roles", "librarian", "SOUL.md")
