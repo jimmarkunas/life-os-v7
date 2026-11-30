@@ -2,12 +2,13 @@
 
 Run by start-agent as `/usr/bin/python3 -I agent_sessions.py [--home H] [--orca P] [--claude P] [--projects D] [--ps P] [--via PREFIX] <verb> ...` (the Mac's own Python 3.9,
 standard library only; the options only point at other places in tests):
-  live <agent>              the one live session line for that agent, or nothing
+  live <agent>              one line per live session of that agent, or nothing
   list                      one line per live session: agent ticket surface key id started
   status <agent>            that session's line, then its last 20 lines of output
   cancel <agent>            stop it on its own surface, rescan, say `cancelled ... gone` only when it is truly gone
   link <vscode|claude-app> <prompt-file> <folder>   the deep link that opens the session with the prompt filled in
-  deliver <agent> <text-file>  give a new task to the agent's live session: typed into its Orca tab with Orca's own send (one replay of the same request,
+  deliver <agent> <text-file> [ticket]  give a new task to the agent's live session for that ticket (or a window Jim started himself; never a
+                            session the orchestrator started for another ticket, which start-agent leaves alone and starts a fresh window beside): typed into its Orca tab with Orca's own send (one replay of the same request,
                             one re-find of a recreated tab) or sent to an app window's own message socket; either way the answer says whether the
                             one-time tag was then seen in the tab or the window's transcript
   whoami <pid,pid,...>      the agent name of the session that owns the closest of these process ids (a session asks with its own ancestors), or nothing
@@ -338,9 +339,11 @@ def deliver_socket(agent, row, text, nonce):
     return f"delivered {agent} {row['surface']} {row['id']} socket {seen}", 0
 
 
-def deliver(agent, path):
-    """-> (answer, code): hand a new task to the agent's live session: typed into its Orca tab, or sent to an app window's message socket."""
-    rows = [r for r in sessions()[0] if r["agent"] == agent]
+def deliver(agent, path, ticket=None):
+    """-> (answer, code): hand a new task to the agent's live session: typed into its Orca tab, or sent to an app window's message socket.
+    With a ticket, only a session started for that ticket or a window Jim started himself (ticket `-`) takes it (Jim, Nov 30 2026: a window
+    started for another ticket, e.g. a read-only UAT check, must not swallow new work)."""
+    rows = [r for r in sessions()[0] if r["agent"] == agent and (ticket is None or r["ticket"] in (ticket, "-"))]
     if not rows:
         return f"refused none_live {agent}", 11
     with open(path, "rb") as f:
@@ -506,7 +509,9 @@ def main(argv):
     arg = argv[2] if len(argv) > 2 else ""
     if verb == "live" and arg in AGENTS:
         rows = live(arg)
-        print(line(rows[0]) if rows else "")
+        print(
+            "\n".join(line(r) for r in rows)
+        )  # every live session of the agent: start-agent picks the one for its ticket
         return 0
     if verb == "list":
         rows, unreadable = sessions()
@@ -524,8 +529,12 @@ def main(argv):
         print(line(rows[0]))
         print("\n".join(tail_of(rows[0])))
         return 0
-    if verb == "deliver" and arg in AGENTS and len(argv) == 4:
-        answer, code = deliver(arg, argv[3])
+    if (
+        verb == "deliver"
+        and arg in AGENTS
+        and (len(argv) == 4 or (len(argv) == 5 and re.fullmatch(r"LIFE-[0-9]{1,6}", argv[4])))
+    ):
+        answer, code = deliver(arg, argv[3], argv[4] if len(argv) == 5 else None)
         print(answer)
         return code
     pids = [p for p in arg.split(",") if p.isdigit()]
