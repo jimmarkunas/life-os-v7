@@ -475,42 +475,58 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class Chat(Base):
-    """Jim, Nov 30 2026: a dispatched agent opens in Orca's chat view through `orca agent launch`, never a terminal tab."""
+class MovedToChat(Base):
+    """Jim, Nov 30 2026: agents open as Orca terminal tabs and Jim moves them to Orca's chat view. Orca then resumes the session as a stream-json
+    process with no marker on its command line; it must still be listed, named and stopped from Chat (found by its transcript)."""
 
-    def setUp(self):
-        super().setUp()
-        (self.state / "ORCA_TERMINAL").unlink()
+    def chat_session(self):
+        proc = self.claude_session("oc", "LIFE-1153", "k1", "orca", session="cccccccc-3333")
+        listing = self.home / "claude-agents.json"
+        rows = json.loads(listing.read_text())
+        rows[-1]["kind"] = "sdk"  # Orca's chat runs it as --input-format stream-json, not an interactive terminal
+        listing.write_text(json.dumps(rows))
+        return proc
 
-    def test_an_orca_start_launches_a_chat_agent_with_the_whole_prompt_and_no_terminal_tab(self):
-        done = self.run_script("start mc01 LIFE-9 key-1 orca", "the task text")
-        self.assertEqual((done.returncode, self.out(done)), (0, "started mc01 orca"))
-        self.assertEqual(self.terminals(), [])  # no terminal tab
-        launch = json.loads((self.home / "orca-launches.log").read_text().splitlines()[0])
-        self.assertEqual((launch["agent"], launch["focus"]), ("claude", True))
-        self.assertTrue(launch["worktree"].startswith("path:"))
-        self.assertIn("lifeos-agent=mc01:LIFE-9:key-1", launch["prompt"])
-        self.assertIn("the task text", launch["prompt"])
-        self.assertIn("agent MC01", launch["prompt"])
-        self.assertNotIn("orchestration", (self.home / "orca-calls.log").read_text())  # needs no calling terminal
-        self.assertIn("surface orca-chat opened structured", (self.state / "start.log").read_text())
+    def test_a_session_moved_to_chat_is_listed_by_its_marker(self):
+        proc = self.chat_session()
+        self.assertIn(f"oc LIFE-1153 orca k1 {proc.pid} ", self.out(self.run_script("list")) + " ")
 
-    def test_codex_opens_as_a_codex_chat(self):
+    def test_a_session_moved_to_chat_can_be_cancelled(self):
+        proc = self.chat_session()
+        self.assertEqual(self.out(self.run_script("cancel oc")), f"cancelled oc orca {proc.pid} gone")
+
+    def test_a_session_moved_to_chat_still_knows_its_name(self):
+        proc = self.chat_session()
+        named = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                str(MAC / "agent_sessions.py"),
+                "--home",
+                str(self.home),
+                "--ps",
+                str(self.home / "ps"),
+            ]
+            + ["--claude", str(self.home / "claude"), "--orca", str(self.home / "orca"), "whoami", str(proc.pid)],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            env={**os.environ, "FAKE_HOME": str(self.home)},
+        )
+        self.assertEqual(named.stdout.strip(), "oc", named.stderr)
+
+
+class Models(Base):
+    """Jim, Nov 30 2026: every task starts on Sonnet 5.5 (Claude) or Luna 6.1 on medium (Codex)."""
+
+    def test_claude_starts_on_sonnet_5_5(self):
+        self.assertEqual(self.run_script("start oc LIFE-9 key-1 orca").returncode, 0)
+        self.assertIn("--model claude-sonnet-5-5", self.terminals()[0]["command"])
+
+    def test_codex_starts_on_luna_at_medium_effort(self):
         home = self.state / "codex-home"
         home.mkdir()
         (home / "config.toml").write_text("")
         (home / "auth.json").write_text("{}")
-        self.assertEqual(self.run_script("start codex LIFE-9 key-1 orca").returncode, 0)
-        self.assertIn('"launch", "--agent", "codex"', (self.home / "orca-calls.log").read_text())
-
-    def test_a_launch_that_fails_is_refused_and_nothing_else_opens(self):
-        (self.home / "worker-start-fails").write_text("")
-        done = self.run_script("start mc01 LIFE-9 key-1 orca")
-        self.assertEqual((done.returncode, self.out(done)), (7, "refused no_gui_session"))
-        self.assertEqual(self.terminals(), [])
-
-    def test_the_rollback_file_brings_back_the_terminal_tab(self):
-        (self.state / "ORCA_TERMINAL").write_text("")
-        done = self.run_script("start mc01 LIFE-9 key-1 orca")
-        self.assertEqual((done.returncode, self.out(done)), (0, "started mc01 orca"))
-        self.assertEqual(len(self.terminals()), 1)
+        self.assertEqual(self.run_script("start codex LIFE-5 k5 orca").returncode, 0)
+        self.assertIn("-m gpt-6-luna -c model_reasoning_effort=medium", self.terminals()[0]["command"])
