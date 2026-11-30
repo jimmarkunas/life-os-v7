@@ -614,6 +614,7 @@ class Credentials(Server):
         "muse": "G" * 43,
         "jira-capture": "H" * 43,
         "codex": "I" * 43,
+        "graph-refresh": "J" * 43,
     }
 
     def access(self, edit=None, no_identity=False, cat_edit=None):
@@ -652,7 +653,7 @@ class Credentials(Server):
         for cid in (
             c
             for c in self.SECRETS
-            if c not in ("openclaw", "hermes-librarian", "honcho-alerts", "muse", "jira-capture")
+            if c not in ("openclaw", "hermes-librarian", "honcho-alerts", "muse", "jira-capture", "graph-refresh")
         ):
             status, out = self.rpc(self.tok(cid), "tools/list")
             names = {t["name"] for t in out["result"]["tools"]}
@@ -1193,7 +1194,9 @@ class Credentials(Server):
         with mock.patch.dict(
             buzz_mcp.LOOKUP, {"fetchers": {"github": github}, "rows": lambda: F.rows(), "now": lambda: now}
         ):
-            for cid in (c for c in self.SECRETS if c not in ("honcho-alerts", "muse", "jira-capture", "codex")):
+            for cid in (
+                c for c in self.SECRETS if c not in ("honcho-alerts", "muse", "jira-capture", "codex", "graph-refresh")
+            ):
                 comm = "pilot" if cid == "openclaw" else "life-os"  # openclaw's only community
                 status, out = self.tool(
                     self.tok(cid),
@@ -1599,7 +1602,12 @@ class Credentials(Server):
         self.assertEqual(doc["tool_purpose"]["calendar_list"], "governed-google-read")
         for tool in ("calendar_list", "calendar_events"):
             rows = [g for g in doc["grants"] if g["tool"] == tool]
-            self.assertEqual(sorted(g["principal"] for g in rows), sorted(principals), tool)  # not the Librarian
+            extra = (
+                ["graph-refresh"] if tool == "calendar_events" else []
+            )  # the graph refresh job reads Calendar events (personal) only
+            self.assertEqual(
+                sorted(g["principal"] for g in rows), sorted([*principals, *extra]), tool
+            )  # not the Librarian
             for g in rows:
                 tenant = "bytalos" if g["principal"].endswith("-bytalos") else "personal"
                 self.assertEqual(
@@ -1617,7 +1625,7 @@ class Credentials(Server):
                 )
         self.assertEqual(  # no write-capable grant to anyone else, whatever the tool
             {g["principal"] for g in doc["grants"] if g["tool"] in writes or g["tool"].startswith("calendar_")},
-            set(principals),
+            {*principals, "graph-refresh"},  # plus the graph refresh job: one personal Calendar read
         )
 
     def test_a_revoked_google_consent_and_an_unwired_service_have_fixed_reasons(self):
