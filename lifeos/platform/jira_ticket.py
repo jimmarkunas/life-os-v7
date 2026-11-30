@@ -1,11 +1,11 @@
-"""Two read-only Jira reads for the governed MCP. `jira_ticket`: the ids of one ticket's status, blocking links and parent,
-never any text. `jira_open_work` (Jim, Nov 30 2026, the unified layer, so no assistant needs its own Jira connector): one
-small page of Jim's open work with each issue's key, a trimmed summary, status, priority and due date, from one fixed query.
+"""Two read-only Jira reads for the governed MCP: one ticket's ids, and Jim's open work.
 
-It sends one GET with a fixed path and a fixed list of fields to the Jira site the service already reads for dispatch checks,
-and returns only the key, the status word, the keys it blocks and is blocked by, and the parent key, with provenance. A key
-that is not a plain LIFE-n, a ticket that does not exist, or an unreadable site is a fixed refusal. It is the canonical source
-the graph answers fall back to, behind its own grant."""
+`jira_ticket` returns the ids of one ticket's status, blocking links and parent, never any text. `jira_open_work` (Jim,
+Nov 30 2026: the unified layer, so no assistant needs its own Jira connector) returns one small page of Jim's open work from
+one fixed query, each issue with its key, a trimmed summary, status, priority and due date. Both send one GET with a fixed
+path to the Jira site the service already reads for dispatch checks, with provenance, behind their own grants. A key that is
+not a plain LIFE-n, a ticket that does not exist, or an unreadable site is a fixed refusal; the graph answers fall back to
+the ticket lookup as their canonical source."""
 
 import base64
 from datetime import datetime, timezone
