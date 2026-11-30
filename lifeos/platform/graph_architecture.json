@@ -20,9 +20,19 @@
     {"kind": "Decision", "dec": "DEC-REQ-83-Q15"},
     {"kind": "Decision", "dec": "DEC-REQ-83-Q16"},
     {"kind": "Decision", "dec": "DEC-REQ-85-REOPEN-GRAPH"},
-    {"kind": "Decision", "dec": "DEC-ORCA-DEFAULT"}
+    {"kind": "Decision", "dec": "DEC-ORCA-DEFAULT"},
+    {"kind": "Project", "slug": "life-os"},
+    {"kind": "Repository", "repo": "jimmarkunas/life-os-v7"}
   ],
   "edges": [
+    {"type": "DEPENDS_ON", "src": "Project:life-os", "dst": "Tool:jira", "ref": "repo:AGENTS.md"},
+    {"type": "DEPENDS_ON", "src": "Project:life-os", "dst": "Tool:github", "ref": "repo:AGENTS.md"},
+    {"type": "DEPENDS_ON", "src": "Project:life-os", "dst": "Tool:notion", "ref": "notion:REQ-83"},
+    {"type": "DEPENDS_ON", "src": "Project:life-os", "dst": "Tool:honcho", "ref": "notion:REQ-85"},
+    {"type": "DEPENDS_ON", "src": "Project:life-os", "dst": "Tool:auradb", "ref": "notion:REQ-85"},
+    {"type": "USES", "src": "Tool:github", "dst": "Repository:jimmarkunas/life-os-v7", "ref": "repo:AGENTS.md"},
+    {"type": "DOCUMENTED_IN", "src": "Repository:jimmarkunas/life-os-v7", "dst": "SourceRef:repo:AGENTS.md", "ref": "repo:AGENTS.md"},
+    {"type": "DOCUMENTED_IN", "src": "Project:life-os", "dst": "SourceRef:notion:REQ-83", "ref": "notion:REQ-83"},
     {"type": "DEPENDS_ON", "src": "Tool:concord", "dst": "Host:oracle-edge", "ref": "repo:docs/concord-oracle.md"},
     {"type": "DEPENDS_ON", "src": "Tool:buzz", "dst": "Host:oracle-edge", "ref": "repo:docs/buzz-remote-mcp-deploy.md"},
     {"type": "DEPENDS_ON", "src": "Tool:honcho", "dst": "Host:oracle-edge", "ref": "notion:REQ-85"},
