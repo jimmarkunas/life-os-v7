@@ -136,5 +136,73 @@ class Fallback(unittest.TestCase):
         self.assertEqual(calls, ["canonical"])
 
 
+def fact(subject, value, source_key="rev1"):
+    return {"facts": [{"subject": subject, "value": value}], "freshness": "fresh", "provenance": {"ref": source_key}}
+
+
+class Reasoning(unittest.TestCase):
+    QUESTION = "Which agents and tools apply to this new initiative, where are their instructions, and what does the requirement say?"
+
+    def test_the_plan_is_the_fewest_sources_and_jira_is_never_a_default(self):
+        self.assertEqual(r.plan(self.QUESTION), ("graph", "notion", "github"))
+        self.assertEqual(r.plan("What does the registry say?"), ("notion",))
+        self.assertEqual(r.plan("hello"), ("notion", "github"))
+        self.assertNotIn("jira", r.plan(self.QUESTION))
+        self.assertEqual(r.plan(None), ("notion", "github"))
+
+    def test_sources_agree_every_fact_is_cited_and_only_planned_sources_are_asked(self):
+        p, calls = providers(graph=fact("agent", "hermes"), canonical=fact("req", "x"))
+        found = {
+            "graph": p["graph"],
+            "notion": lambda q: fact("req", "text", "n1"),
+            "github": lambda q: fact("agent", "hermes", "g1"),
+            "honcho": p["honcho"],
+        }
+        gate = allow()
+        out = r.reason(self.QUESTION, found, gate)
+        self.assertEqual(
+            (out["status"], out["used"], out["skipped"], out["conflicts"]),
+            ("OK", ["graph", "notion", "github"], {}, []),
+        )
+        self.assertTrue(all(f["cite"] and f["source"] and f["authority"] for f in out["facts"]))
+        self.assertEqual(calls, ["graph"])  # Honcho was not planned, so not called
+        self.assertIn(("notion", "after"), gate.seen)
+
+    def test_canonical_wins_over_a_derived_fact_and_the_conflict_is_reported(self):
+        found = {"graph": lambda q: fact("owner", "mc01"), "notion": lambda q: fact("owner", "oc")}
+        out = r.reason("Which agents own this requirement?", found, allow(), sources=("graph", "notion"))
+        self.assertEqual([f["value"] for f in out["facts"]], ["oc"])
+        self.assertEqual(
+            out["conflicts"], [{"subject": "owner", "derived_source": "graph", "canonical_source": "notion"}]
+        )
+        self.assertEqual(out["status"], "OK")
+
+    def test_a_denied_down_stale_or_revoked_source_is_named_and_adds_nothing(self):
+        stale = {"facts": [{"subject": "a", "value": 1}], "freshness": "stale", "provenance": {"r": 1}}
+        found = {"graph": lambda q: fact("a", 1), "notion": lambda q: None, "github": lambda q: stale}
+        out = r.reason(self.QUESTION, found, allow())
+        self.assertEqual(out["status"], "DEGRADED")
+        self.assertEqual(out["skipped"], {"notion": "unavailable", "github": "incomplete"})
+        calls = []
+        out = r.reason(
+            self.QUESTION,
+            {"graph": lambda q: calls.append(1) or fact("a", 1), "notion": lambda q: fact("b", 2)},
+            allow("graph"),
+        )
+        self.assertEqual(
+            (calls, out["skipped"]["graph"], [f["source"] for f in out["facts"]]), ([], "denied", ["notion"])
+        )
+        phases = iter([True, False])
+        out = r.reason("hello", {"notion": lambda q: fact("a", 1)}, lambda s, ph: next(phases), sources=("notion",))
+        self.assertEqual((out["status"], out["facts"], out["skipped"]), ("denied", [], {"notion": "denied"}))
+
+    def test_nothing_found_is_unknown_and_everything_down_is_degraded_never_invented(self):
+        self.assertEqual(r.reason("hello", {}, allow(), sources=())["status"], "UNKNOWN")
+        out = r.reason("hello", {"notion": lambda q: None, "github": lambda q: None}, allow())
+        self.assertEqual((out["status"], out["facts"]), ("DEGRADED", []))
+        out = r.reason("hello", {"notion": lambda q: None}, allow(), sources=("notion", "jira"))
+        self.assertEqual(out["skipped"], {"notion": "unavailable", "jira": "unavailable"})
+
+
 if __name__ == "__main__":
     unittest.main()
