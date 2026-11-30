@@ -1,6 +1,6 @@
 """Reply-notify (policy section 3): after an agent posts a Buzz reply it may send ONE Concord `prompt` to the addressed,
 already-running agent that says only "read Buzz event X". It starts no session, wakes nothing stopped, runs no timer or loop, and
-adds no credential: it reuses the gateway's `concord-mcp` stdio client. A recipient named oc, mc01, mc02 or codex is looked up in
+adds no credential: it reuses the gateway's `concord-mcp` stdio client. A recipient named by window (orca-cc1, app-cc2, vsc-cx1) is looked up in
 Oracle's Concord workspace over the ssh path the gateway already uses. A recipient given as an exact session id
 (`claude-code:1a2b3c4d`, `codex:1a2b3c4d`) is looked up in this Mac's own Concord workspace, because a Mac session's live
 receiver registers there and Oracle never sees it as promptable.
@@ -21,7 +21,6 @@ from lifeos.edge.concord import gateway
 SWITCH = os.path.expanduser("~/.lifeos/agent-start/DISABLED")
 EVENT = re.compile(r"^[A-Za-z0-9_.:-]{1,80}$")
 SENDER = re.compile(r"^[a-z0-9-]{2,40}$")
-RECIPIENTS = tuple(gateway.AGENT_IDS)
 SESSION = re.compile(r"^(?:claude-code|codex):[0-9a-f]{8}$")
 SSH = [
     "/usr/bin/ssh",
@@ -85,7 +84,9 @@ def notify(event, recipient, sender, switch=SWITCH, popen=None):
     if os.path.exists(switch):
         return "disabled"
     exact = bool(SESSION.match(recipient or ""))
-    if not (EVENT.match(event or "") and (exact or recipient in RECIPIENTS) and SENDER.match(sender or "")):
+    if not (
+        EVENT.match(event or "") and (exact or bool(gateway.NAME.match(recipient or ""))) and SENDER.match(sender or "")
+    ):
         return "bad_request"
     mcp = None
     try:

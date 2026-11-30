@@ -1,14 +1,14 @@
 # Agents sharing the repository (policy section 3)
 
-Jim, Nov 27 2026 (LIFE-1096). MC01, OC and Codex work in the same repository at the same time. These rules keep them from colliding. No bot accounts, tokens or keys are added: all agents still push as the one existing identity.
+Jim, Nov 27 2026 (LIFE-1096). Several Claude Code and Codex windows work in the same repository at the same time, each named by where it runs (`ORCA-CC1`, `APP-CC2`, `VSC-CX1`). These rules keep them from colliding. No bot accounts, tokens or keys are added: all agents still push as the one existing identity.
 
 ## Agent trailer
 
-Every commit and every pull request description carries one line `Agent: MC01`, `Agent: OC` or `Agent: Codex` (a human-made pull request may use `Agent: Jim`). Put it last in the commit message, after any `Co-Authored-By` line. The pull request also carries the label `agent:mc01`, `agent:oc` or `agent:codex` (`gh pr create --label agent:mc01`). The check `tools/agent_trailer_check.py` runs in the required `unit-tests` job and fails a pull request that has a commit or a description without the trailer. It never reads or writes secrets and does not run on the merge queue. It applies to pull requests opened from Nov 27 2026, 6:00 PM CT; a pull request opened earlier is never checked, so work in flight is not held up.
+Every commit and every pull request description carries one line `Agent: ORCA-CC1`, `Agent: APP-CC2`, `Agent: VSC-CX1` and so on, the window's name from `sh tools/agent_name.sh` (a human-made pull request may use `Agent: Jim`). Put it last in the commit message, after any `Co-Authored-By` line. The check `tools/agent_trailer_check.py` runs in the required `unit-tests` job and fails a pull request that has a commit or a description without the trailer. It never reads or writes secrets and does not run on the merge queue. It applies to pull requests opened from Nov 27 2026, 6:00 PM CT; a pull request opened earlier is never checked, so work in flight is not held up.
 
 ## Signature and identity (Jim, Nov 29 2026, LIFE-1130)
 
-Every Buzz post, Jira comment, claim comment, pull request description and any other message an agent writes for others ends with its full id: `— MC01`, `— MC02` or `— OC`, never a bare `— MC`. All Claude sessions share one Buzz key, so the signature is what tells them apart. `sh tools/agent_name.sh` prints OC or MC and cannot tell MC01 from MC02, so at the start of each new session on MC the agent asks Jim once which one it is, then uses that id in every signature and in the `Agent:` trailer.
+Every Buzz post, Jira comment, claim comment, pull request description and any other message an agent writes for others ends with its full name: `— ORCA-CC1`, `— APP-CC2` or `— VSC-CX1`. All Claude sessions share one Buzz key, so the signature is what tells them apart. `sh tools/agent_name.sh` prints the window's name, or UNKNOWN (then `sh tools/agent_name.sh --register` takes the next free name for the window's place and program); the agent uses that name in every signature and in the `Agent:` trailer.
 
 ## Buzz connector for Claude Code (Jim, Nov 29 2026, LIFE-1130)
 

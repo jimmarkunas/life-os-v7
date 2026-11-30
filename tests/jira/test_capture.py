@@ -283,6 +283,8 @@ class MemoryOkGateTests(unittest.TestCase):
         self.assertEqual(C.decision_text(adf("Looks fine to me."), True), "")
         self.assertEqual(C.decision_text(adf("Drop the Todoist grants.", "— MC01"), True), "")
         self.assertEqual(C.decision_text(adf("[decision] Drop X.", "— MC01"), True), "Drop X.")
+        self.assertEqual(C.decision_text(adf("Drop the Todoist grants.", "— ORCA-CC1"), True), "")
+        self.assertEqual(C.decision_text(adf("[decision] Drop X.", "— APP-CC2"), True), "Drop X.")
 
     def test_gate_off_behaves_as_before(self):
         memory = FakeMemory()

@@ -48,7 +48,7 @@ class Refusals(unittest.TestCase):
         ready = {
             **base,
             "rev-list --reverse": (0, "abc123\n"),
-            "log -1": (0, "[LIFE-1] x\n\nAgent: MC02\n"),
+            "log -1": (0, "[LIFE-1] x\n\nAgent: APP-CC2\n"),
         }
         self.assertIn("test.sh --lint", self.go({**ready, "tools/test.sh --lint": (1, "would reformat")}))
 
