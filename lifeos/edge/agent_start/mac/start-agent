@@ -117,6 +117,30 @@ case "$surface" in
       n=0; while [ "$n" -lt "$ORCA_WAIT" ] && ! orca_up; do sleep 1; n=$((n + 1)); done
     fi
     orca_up || { log "refused orca_not_running $agent $ticket"; say "refused orca_not_running"; exit 7; }
+    if [ ! -e "$STATE/ORCA_TERMINAL" ]; then
+      # Chat view (Jim, Nov 30 2026: "agents must open in Orca's agent coding (chat) UI, not its terminal tab"): Orca's worker route opens the
+      # agent as a structured chat with Orca's own sign-in and permissions (deny rules proved, LIFE-1147 probe). `touch $STATE/ORCA_TERMINAL`
+      # goes back to the terminal tab below. The marker is the task title, so the chat is found through Orca, never a file of ours.
+      kind=claude; [ "$agent" = codex ] && kind=codex
+      field() { "$PYTHON" -I -c 'import json,sys
+try: d=json.load(open(sys.argv[1]))
+except Exception: sys.exit()
+for path in sys.argv[2:]:
+    v=d
+    for k in path.split("."):
+        v=v.get(k) if isinstance(v,dict) else None
+    if isinstance(v,str) and v: print(v); break' "$@"; }
+      gui "$ORCA" orchestration run-create --objective "$marker" --json > "$STATE/orca-run.json" 2>&1
+      gui "$ORCA" orchestration task-create --task-title "$marker lifeos-surface=orca" --spec "$prompt" --json > "$STATE/orca-task.json" 2>&1
+      task=$(field "$STATE/orca-task.json" result.taskId result.task.id result.id)
+      [ -n "$task" ] || { log "refused no_gui_session $agent $ticket (task-create)"; say "refused no_gui_session"; exit 7; }
+      gui "$ORCA" orchestration worker-start --task "$task" --worktree "path:$REPO" --agent "$kind" --json > "$STATE/orca-last.json" 2>&1
+      dispatch=$(field "$STATE/orca-last.json" result.dispatch.id result.dispatchId result.id)
+      [ -n "$dispatch" ] || { log "refused no_gui_session $agent $ticket (worker-start)"; say "refused no_gui_session"; exit 7; }
+      log "started $agent $ticket key $key surface orca-chat task $task dispatch $dispatch"
+      say "started $agent orca"
+      exit 0
+    fi
     if [ "$agent" = codex ]; then
       cmd="cd '$REPO' && CODEX_HOME='$STATE/codex-home' exec '$CODEX' --sandbox workspace-write \"\$(cat '$promptfile')\""
     else
