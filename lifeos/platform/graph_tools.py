@@ -363,6 +363,8 @@ def ask_sources(args, state):
         if args.get(key)
     }
     planned = [s for s in ("graph", "honcho", "notion", "github", "jira") if s in wanted]
+    if args.get("check"):  # a check is a question about the graph alone; the wording must not pull other sources in
+        planned = ["graph"]
     targets = {"graph": "entity", "notion": "notion_page", "github": "github_path", "jira": "ticket"}
     order = [s for s in planned if s == "honcho" or args.get(targets[s]) or (s == "graph" and args.get("check"))]
     providers = {s: (lambda _q, s=s: _asked(s, args, state, now)) for s in order}
