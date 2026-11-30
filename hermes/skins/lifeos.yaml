@@ -1,0 +1,45 @@
+# LIFE OS skin for the Hermes desktop app (Jim, Nov 30 2026: "Build the LIFE OS Hermes skin"). Installed to ~/.hermes/skins/lifeos.yaml by
+# tools/install_hermes_skin.sh; pick "lifeos" in Hermes Settings > Appearance. Colors inherit from the default (Nous) theme; customCSS only
+# restyles what the shared chat style (hermes/roles/STYLE.md) produces. Chat Studio (reading width, spacing, bubbles) stays separate.
+# Selectors are Hermes's own data-slot names (aui_assistant-message-content), the same ones Chat Studio 1.1.0 uses; a Desktop update may rename them.
+name: lifeos
+description: LIFE OS - clean tables, card callouts, tidy collapsibles; inherits the Nous colors
+
+customCSS: |
+  /* Tables: framed, readable, zebra rows */
+  [data-slot="aui_assistant-message-content"] table {
+    width: 100%; border-collapse: separate; border-spacing: 0; margin: .75em 0;
+    border: 1px solid color-mix(in srgb, currentColor 16%, transparent); border-radius: 10px; overflow: hidden; font-size: .95em;
+  }
+  [data-slot="aui_assistant-message-content"] th {
+    text-align: left; font-weight: 600; letter-spacing: .01em;
+    background: color-mix(in srgb, currentColor 7%, transparent);
+  }
+  [data-slot="aui_assistant-message-content"] th,
+  [data-slot="aui_assistant-message-content"] td { padding: .55em .8em; vertical-align: top; border: 0; }
+  [data-slot="aui_assistant-message-content"] tr + tr td { border-top: 1px solid color-mix(in srgb, currentColor 9%, transparent); }
+  [data-slot="aui_assistant-message-content"] tbody tr:nth-child(even) td { background: color-mix(in srgb, currentColor 3%, transparent); }
+  /* A short first column (times, ids) and a tag column never wrap mid-word */
+  [data-slot="aui_assistant-message-content"] td:first-child { white-space: nowrap; width: 1%; }
+  [data-slot="aui_assistant-message-content"] td:has(> code:only-child),
+  [data-slot="aui_assistant-message-content"] td code { white-space: nowrap; }
+  [data-slot="aui_assistant-message-content"] td:last-child:has(> code:only-child) { width: 1%; text-align: right; }
+  [data-slot="aui_assistant-message-content"] td > code:only-child {
+    display: inline-block; padding: .1em .55em; border-radius: 999px; font-size: .85em;
+    background: color-mix(in srgb, currentColor 9%, transparent); border: 0;
+  }
+  /* Quote blocks become cards; consecutive cards stack with a gap */
+  [data-slot="aui_assistant-message-content"] blockquote {
+    margin: .6em 0; padding: .65em .95em; border: 0; border-left: 3px solid color-mix(in srgb, currentColor 35%, transparent);
+    border-radius: 8px; background: color-mix(in srgb, currentColor 5%, transparent); font-style: normal;
+  }
+  [data-slot="aui_assistant-message-content"] blockquote p { margin: .15em 0; }
+  /* Collapsible details */
+  [data-slot="aui_assistant-message-content"] details {
+    margin: .6em 0; padding: .45em .8em; border-radius: 8px; border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  }
+  [data-slot="aui_assistant-message-content"] details > summary { cursor: pointer; font-weight: 600; }
+  [data-slot="aui_assistant-message-content"] details[open] > summary { margin-bottom: .4em; }
+  /* Headers and dividers: calm, not shouty */
+  [data-slot="aui_assistant-message-content"] h2 { font-size: 1.08em; margin: 1em 0 .4em; }
+  [data-slot="aui_assistant-message-content"] hr { border: 0; border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent); margin: 1em 0; }
