@@ -4,7 +4,8 @@ Run by start-agent as `/usr/bin/python3 -I agent_sessions.py [--home H] [--orca 
 standard library only; the options only point at other places in tests):
   live <name>               one line per live session of that window name, or nothing
   list                      one line per live session: agent ticket surface key id started
-  status <name> [id]        that session's line (or the window with that id), then its last 20 lines of output
+  status <name> [id]        that session's line (or the window with that id), then its last 20 lines of output. Every line of `list` and `status` ends with
+                            `state=<working|idle|finished|unknown|unreadable>`, read from the session's own screen or transcript, never guessed
   cancel <name> [id]        stop it (or the window with that id) on its own surface, rescan, say `cancelled ... gone` only when it is truly gone
   link <vscode|claude-app> <prompt-file> <folder>   the deep link that opens the session with the prompt filled in
   deliver <name> <text-file> [ticket]  give a new task to the named window (for that ticket (or a window Jim started himself; never a
@@ -57,6 +58,9 @@ WAIT = 20
 REGISTRY = os.path.join(
     HOME, ".lifeos", "agent-start", "registered"
 )  # one small file per window Jim started himself: name, process start time, surface
+HANDLES = os.path.join(
+    HOME, ".lifeos", "agent-start", "handles"
+)  # start-agent writes the Orca handle of a tab it created: Codex renames its own tab, so the title marker is soon gone. A hint only: it counts when the live terminal list still has that handle.
 SURFACES = ("orca", "vscode", "claude-app", "other")
 SESSIONS = os.path.join(
     HOME, ".claude", "sessions"
@@ -137,7 +141,12 @@ def tab_of(row):
     for t in terminals:
         if mark in str(t.get("title") or "") or mark in str(t.get("paneTitle") or ""):
             return t
-    return None
+    try:
+        with open(os.path.join(HANDLES, "%s.%s.%s" % (row["agent"], row["ticket"], row["key"]))) as f:
+            handle = f.read().strip()
+    except (OSError, KeyError):
+        return None
+    return next((t for t in terminals if handle and t.get("handle") == handle), None)
 
 
 def orca_rows():
@@ -246,8 +255,73 @@ def sessions():
     return rows, a is None or b is None
 
 
-def line(row):
-    return " ".join(row[k] for k in ("agent", "ticket", "surface", "key", "id", "started"))
+def read_tail(handle):
+    out = run([ORCA, "terminal", "read", "--terminal", handle, "--json"])
+    try:
+        return [str(x) for x in json.loads(out)["result"]["terminal"]["tail"]]
+    except (ValueError, KeyError, TypeError):
+        return []
+
+
+def line(row, with_state=True):
+    base = " ".join(row[k] for k in ("agent", "ticket", "surface", "key", "id", "started"))
+    return base + " state=" + state_of(row) if with_state else base
+
+
+EMPTY_PROMPT = re.compile(r"^\s*[\u203a\u276f>]\s*(?:Ask Codex to do anything)?\s*$")
+WORKING = re.compile(r"esc to interrupt", re.I)
+FINISHED = re.compile(r"Worked for \d|\bfor \d+[smh][^\n]*\u00b7 done \d", re.I)
+
+
+def screen_state(lines):
+    """-> working | finished | idle | unknown, from the last lines of an Orca tab. `working`: the agent says it can be interrupted. `finished`: a turn summary
+    (`Worked for 14m 41s`, `Crunched for 1m 30s . done 3:50 PM`) above an empty prompt. `idle`: an empty prompt and nothing else. Anything else is unknown, never a guess."""
+    tail = [str(x) for x in lines][-14:]
+    if any(WORKING.search(x) for x in tail):
+        return "working"
+    if not any(EMPTY_PROMPT.match(x) for x in tail):
+        return "unknown"
+    return "finished" if any(FINISHED.search(x) for x in tail) else "idle"
+
+
+def transcript_state(path):
+    """-> working | idle | unknown for a Claude session without a screen here (VS Code, the app): the last message of its own transcript. An assistant message that
+    ended its turn is idle; a tool call or a user message the assistant has not answered is working."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 262144))
+            raw = f.read().decode("utf-8", "replace").splitlines()
+    except (OSError, TypeError):
+        return "unknown"
+    for entry in reversed(raw):
+        try:
+            doc = json.loads(entry)
+        except ValueError:
+            continue
+        message = doc.get("message") if isinstance(doc, dict) else None
+        if not isinstance(message, dict) or message.get("role") not in ("assistant", "user"):
+            continue
+        if message["role"] == "user":
+            return "working"
+        content = message.get("content")
+        if message.get("stop_reason") == "end_turn" and not (
+            isinstance(content, list) and any(isinstance(p, dict) and p.get("type") == "tool_use" for p in content)
+        ):
+            return "idle"
+        return "working"
+    return "unknown"
+
+
+def state_of(row):
+    """-> the session's state word. A window Jim started himself is not read (its screen is not ours); an Orca tab that cannot be found is `unreadable`, never `working`."""
+    if row.get("registered"):
+        return "unreadable"
+    if row["surface"] == "orca":
+        if not row.get("handle"):
+            return "unreadable"
+        return screen_state(read_tail(row["handle"]))
+    return transcript_state(row.get("path"))
 
 
 def send_once(handle, text, retry=None):
@@ -432,12 +506,7 @@ def tail_of(row):
     if row["surface"] == "orca":
         if not row.get("handle"):
             return ["(the tab for this session was not found, so there is no output to read)"]
-        out = run([ORCA, "terminal", "read", "--terminal", row["handle"], "--json"])
-        try:
-            lines = json.loads(out)["result"]["terminal"]["tail"]
-        except (ValueError, KeyError, TypeError):
-            return []
-        return [str(x)[:300] for x in lines][-TAIL:]
+        return [x[:300] for x in read_tail(row["handle"])][-TAIL:]
     try:
         with open(row["path"], "rb") as f:
             f.seek(0, os.SEEK_END)
@@ -521,7 +590,7 @@ def link(kind, prompt_file, folder):
 
 
 def main(argv):
-    global ORCA, CLAUDE, PROJECTS, VIA, PS, REGISTRY, SESSIONS, POLL
+    global ORCA, CLAUDE, PROJECTS, VIA, PS, REGISTRY, SESSIONS, POLL, HANDLES
     argv = list(argv)
     while len(argv) > 2 and argv[1] in ("--home", "--orca", "--claude", "--projects", "--via", "--ps", "--poll"):
         name, value = argv[1], argv[2]
@@ -531,6 +600,7 @@ def main(argv):
             PROJECTS = os.path.join(value, ".claude", "projects")
             REGISTRY = os.path.join(value, ".lifeos", "agent-start", "registered")
             SESSIONS = os.path.join(value, ".claude", "sessions")
+            HANDLES = os.path.join(value, ".lifeos", "agent-start", "handles")
         elif name == "--orca":
             ORCA = value
         elif name == "--via":
@@ -548,7 +618,7 @@ def main(argv):
     if verb == "live" and valid_name(arg):
         rows = live(arg)
         print(
-            "\n".join(line(r) for r in rows)
+            "\n".join(line(r, False) for r in rows)
         )  # every live session of the agent: start-agent picks the one for its ticket
         return 0
     if verb == "list":
