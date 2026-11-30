@@ -19,6 +19,14 @@ class Scoping(unittest.TestCase):
         self.assertIsNone(scope_gate.scope_reason(fields(SLICE)))
         self.assertIsNone(scope_gate.scope_reason(fields("## Outcome\n\nDo it.\n")))
 
+    def test_a_ticket_the_owner_already_released_is_not_refused_again_at_start_of_work(self):
+        text = "## Requirements covered\n\nQ08.\n"
+        for name in ("Agent Go", "In Progress"):
+            self.assertIsNone(scope_gate.scope_reason({"description": text, "status": {"name": name}}))
+        self.assertEqual(
+            scope_gate.scope_reason({"description": text, "status": {"name": "To Do"}}), "delivery_scope_unstated"
+        )
+
     def test_each_silent_narrowing_is_refused_with_its_own_code(self):
         for text, code in (
             ("## Requirements covered\n\nnothing named\n\nDelivers: complete\n", "requirements_unmapped"),
