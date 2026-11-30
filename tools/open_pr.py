@@ -1,0 +1,91 @@
+"""Open a pull request the one way CI accepts: checks CI's own PR rules first, runs preflight, then pushes, opens and arms auto-merge.
+
+    python tools/open_pr.py --title "[LIFE-n] outcome" --summary FILE [--rework MIN] [--dry-run]
+
+It refuses before any push when: the tree is dirty, the branch is behind origin/main (rebase locally; never `gh pr update-branch`, which
+makes a merge commit with no trailer), a commit has no `Agent:` trailer or is a merge commit, or preflight fails. The description it writes
+(your summary, then `Local tests:`, `Time:` and `Agent:` lines) is checked with the same functions as the CI job in tools/agent_trailer_check.py."""
+
+import argparse
+import re
+import subprocess
+import sys
+import time
+
+import agent_trailer_check as ci
+
+AGENT = re.compile(r"^Agent: (MC01|MC02|OC)\s*$", re.MULTILINE)
+
+
+def sh(*cmd, check=True):
+    done = subprocess.run(cmd, capture_output=True, text=True)
+    if check and done.returncode:
+        sys.exit(f"open_pr: FAIL: {' '.join(cmd[:3])}: {(done.stdout + done.stderr).strip()[-600:]}")
+    return done
+
+
+def refuse(why):
+    sys.exit(f"open_pr: REFUSED before any push: {why}")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--title", required=True)
+    ap.add_argument("--summary", required=True, help="file: what changed and why, plain text, no receipt lines")
+    ap.add_argument("--rework", type=int, default=0, help="minutes of rework")
+    ap.add_argument("--dry-run", action="store_true", help="check and print the description; push nothing")
+    args = ap.parse_args(argv)
+    sh("git", "fetch", "-q", "origin", "main")
+    branch = sh("git", "branch", "--show-current").stdout.strip()
+    if branch in ("", "main") or not re.match(r"^\[LIFE-\d+\] ", args.title):
+        refuse("be on a work branch and title the PR `[LIFE-n] outcome`")
+    if sh("git", "status", "--porcelain").stdout.strip():
+        refuse("uncommitted changes; commit by file name first")
+    if sh("git", "merge-base", "--is-ancestor", "origin/main", "HEAD", check=False).returncode:
+        refuse(
+            "branch is behind origin/main: `git rebase origin/main`, then push under a NEW branch name (force-push is not allowed)"
+        )
+    if sh("git", "rev-list", "--merges", "origin/main..HEAD").stdout.strip():
+        refuse("the branch has a merge commit, which carries no Agent trailer; rebase instead")
+    commits = [
+        (sha, sh("git", "log", "-1", "--format=%B", sha).stdout)
+        for sha in sh("git", "rev-list", "--reverse", "origin/main..HEAD").stdout.split()
+    ]
+    if not commits:
+        refuse("no commits ahead of origin/main")
+    bad = ci.missing("Agent: MC02", commits)[1]
+    if bad or not all(AGENT.search(m) for _, m in commits):
+        refuse(f"commit(s) {', '.join(bad) or '?'} lack the `Agent: MC01|MC02|OC` last line (amend the message)")
+    started = time.time()
+    run = sh("sh", "tools/preflight.sh", check=False)
+    ran = re.search(r"(\d+) tests ran, exit 0, (\d+) s", run.stdout + run.stderr)
+    if run.returncode or not ran:
+        refuse("`sh tools/preflight.sh` did not PASS:\n" + (run.stdout + run.stderr)[-800:])
+    first = int(sh("git", "log", "--reverse", "--format=%ct", "origin/main..HEAD").stdout.split()[0])
+    total = max(1, round((time.time() - first) / 60))
+    local = max(1, round((time.time() - started) / 60))
+    agent = AGENT.search(commits[-1][1]).group(1)
+    body = (
+        open(args.summary, encoding="utf-8").read().strip()
+        + f"\n\nLocal tests: {ran.group(1)} tests, {ran.group(2)} s, exit 0 (sh tools/preflight.sh PASS)\n"
+        + f"Time: total {total} min, local tests {local} min, CI waits 3 min, rework {args.rework} min\n\nAgent: {agent}\n"
+    )
+    if not (ci.missing(body, commits)[0] and ci.receipt_lines(body)):
+        refuse("the description failed CI's own check (internal error)")
+    print(body)
+    if args.dry_run:
+        return print("open_pr: dry run OK, nothing pushed")
+    sh("git", "push", "-q", "-u", "origin", branch)
+    url = (
+        sh("gh", "pr", "create", "--title", args.title, "--body", body, "--base", "main")
+        .stdout.strip()
+        .splitlines()[-1]
+    )
+    sh("sh", "tools/automerge.sh", url.rsplit("/", 1)[-1])
+    print(
+        f"open_pr: opened {url}; auto-merge armed. Stop on it until it merges; do not push to it again without a new preflight."
+    )
+
+
+if __name__ == "__main__":
+    main()
