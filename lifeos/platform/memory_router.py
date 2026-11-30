@@ -1,12 +1,6 @@
-"""Route one question to exactly one store: the graph index, Honcho memory or the canonical source.
+"""Route a question to one store (fixed graph questions) or to the fewest authorized sources (reasoning questions).
 
-A relationship question goes to the graph, a question about what Jim usually does or decided to Honcho, a plain fact or
-anything unclear to the canonical source. Never a union of two stores.
-
-`route` only classifies. `answer` runs the chosen provider behind an authorization check made before the provider is
-called and again before its output is returned. A graph answer that cannot be served falls back to the canonical source
-only when both the graph operation and the canonical source are authorized right now; a canonical answer that is
-missing, incomplete or unauthorized is `DEGRADED` or a denial. A grant is never invented or bypassed. Fixed codes only."""
+`route` and `answer` run one store behind an authorization check made before the provider is called and again before its output is returned; a graph answer that cannot be served falls back to the canonical source under the fallback rules. `plan` picks the fewest sources a question needs; `reason` asks only those, names any denied or failed source, flags conflicts, lets the canonical fact win, cites every fact and says UNKNOWN or DEGRADED when evidence is missing. Never a blind union, never a mandatory Jira step, never an invented grant. Fixed codes only."""
 
 import re
 
@@ -90,3 +84,98 @@ def answer(question, providers, authorize, chosen=None):
         "fallback": True,
         "reason": "graph_unavailable",
     }
+
+
+# Sources for a reasoning question. Derived stores (graph, Honcho) only point at or suggest; canonical sources (Notion, GitHub, Jira) decide.
+DERIVED, CANONICAL_SOURCES = ("graph", "honcho"), ("notion", "github", "jira")
+_INTENT = (
+    ("graph", _GRAPH),
+    (
+        "graph",
+        re.compile(
+            r"\b(relevant|applies to|which (?:agents?|tools?|projects?|decisions?)|initiative|who can|routes?|affects?|owns?|uses?)\b",
+            re.I,
+        ),
+    ),
+    ("honcho", _BEHAVIOR),
+    (
+        "notion",
+        re.compile(
+            r"\b(requirements?|goals?|objectives?|decisions?|projects?|initiative|registry|registries|documented|spec)\b",
+            re.I,
+        ),
+    ),
+    (
+        "github",
+        re.compile(
+            r"\b(procedures?|instructions?|skills?|capabilit(?:y|ies)|grants?|config(?:uration)?|code|implemented)\b",
+            re.I,
+        ),
+    ),
+    ("jira", re.compile(r"\b(status|assigned|ticket|in progress|due|work on)\b", re.I)),
+)
+
+
+def plan(question):
+    """-> the sources a question needs, fewest first, in a fixed order; a question that matches nothing asks Notion and GitHub, never Jira alone."""
+    text = question if isinstance(question, str) else ""
+    wanted = {source for source, pattern in _INTENT if pattern.search(text)}
+    wanted = wanted or {"notion", "github"}
+    return tuple(source for source in (*DERIVED, *CANONICAL_SOURCES) if source in wanted)
+
+
+def _facts(result):
+    """-> the cited facts of a complete provider result, or None. A fact is {subject, value}; the result needs fresh data and provenance."""
+    if (
+        not isinstance(result, dict)
+        or result.get("freshness") != FRESH
+        or not (result.get("revision") or result.get("provenance"))
+    ):
+        return None
+    facts = [f for f in result.get("facts") or [] if isinstance(f, dict) and f.get("subject") and "value" in f]
+    return facts or None
+
+
+def reason(question, providers, authorize, sources=None):
+    """-> {"status": OK | DEGRADED | UNKNOWN | denied, "facts", "conflicts", "used", "skipped"}.
+
+    `providers` maps a source name to a function of the question returning {"facts": [{"subject", "value"}], "freshness", "provenance"}.
+    Each planned source is authorized before and after its call; a denied or failed source is listed in `skipped` and contributes nothing.
+    When a derived fact and a canonical fact give the same subject different values, the canonical one stays, the derived one is
+    removed and the pair is listed in `conflicts`. Every kept fact carries its source and authority."""
+    chosen = tuple(sources) if sources is not None else plan(question)
+    kept, skipped, used = [], {}, []
+    for source in chosen:
+        provider = providers.get(source)
+        if provider is None or not authorize(source, "before"):
+            skipped[source] = "denied" if provider is not None else "unavailable"
+            continue
+        result = _call(provider, question)
+        if not authorize(source, "after"):
+            skipped[source] = "denied"
+            continue
+        facts = _facts(result)
+        if facts is None:
+            skipped[source] = "unavailable" if result is None else "incomplete"
+            continue
+        used.append(source)
+        authority = "derived" if source in DERIVED else "canonical"
+        kept += [
+            {**f, "source": source, "authority": authority, "cite": result.get("revision") or result.get("provenance")}
+            for f in facts
+        ]
+    canonical = {f["subject"]: f for f in kept if f["authority"] == "canonical"}
+    conflicts, final = [], []
+    for fact in kept:
+        owner = canonical.get(fact["subject"])
+        if fact["authority"] == "derived" and owner is not None and owner["value"] != fact["value"]:
+            conflicts.append(
+                {"subject": fact["subject"], "derived_source": fact["source"], "canonical_source": owner["source"]}
+            )
+        else:
+            final.append(fact)
+    if not final:
+        status = "denied" if skipped and set(skipped.values()) == {"denied"} else "DEGRADED" if skipped else "UNKNOWN"
+    else:
+        status = "DEGRADED" if skipped else "OK"
+    return {"status": status, "facts": final, "conflicts": conflicts, "used": used, "skipped": skipped}
