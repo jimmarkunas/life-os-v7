@@ -13,6 +13,7 @@ ChatGPT reviews every child of an Epic against this list, then records one comme
 7. Source authority named: one canonical owner per Notion requirement.
 
 8. For experimental work, one `package` Task with every package section (policy section 7), not separate research and verdict tickets; each protected act names its target and budget.
+9. A ticket with a `Requirements covered` section names the requirement ids, says `Delivers: complete` or `slice`, and a slice names what remains or cites an owner disposition (policy section 7, scope preservation).
 
 ## Each child must not have
 
