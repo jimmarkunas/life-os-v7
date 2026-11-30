@@ -27,7 +27,7 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from lifeos.platform import graph_aura, graph_index as gi, graph_repo_sources, graph_sources  # noqa: E402
+from lifeos.platform import graph_aura, graph_index as gi, graph_notion_sources, graph_repo_sources, graph_sources  # noqa: E402
 from lifeos.platform.jira import Jira  # noqa: E402
 from lifeos.platform.notion_client import Client as Notion, NotionError  # noqa: E402
 from lifeos.platform.notion_ids import configured_id  # noqa: E402
@@ -111,7 +111,22 @@ def real_records_live(environ):
     except NotionError:
         raise graph_sources.SourceError("SOURCE_INCOMPLETE") from None
     nodes, edges, excluded = graph_sources.real_records(jira, pages, rows)
-    repo_nodes, repo_edges = graph_repo_sources.repo_records(ROOT, utc_now().date().isoformat(), excluded)
+    today = utc_now().date().isoformat()
+    # the two Notion registries, when their data-source ids are configured: a load without them would suppress what an earlier load held
+    directory, registry = (configured_id(n, environ) for n in ("AGENT_DIRECTORY_SOURCE", "SOFTWARE_REGISTRY_SOURCE"))
+    excluded["notion_registries_configured"] = int(bool(directory)) + int(bool(registry))
+    if directory and registry:
+        try:
+            note_nodes, note_edges = graph_notion_sources.notion_records(
+                graph_sources.requirement_rows(notion.query_data_source, directory),
+                graph_sources.requirement_rows(notion.query_data_source, registry),
+                today,
+                excluded,
+            )
+        except NotionError:
+            raise graph_sources.SourceError("SOURCE_INCOMPLETE") from None
+        nodes, edges = [*nodes, *note_nodes], [*edges, *note_edges]
+    repo_nodes, repo_edges = graph_repo_sources.repo_records(ROOT, today, excluded)
     return (
         [*nodes, *repo_nodes],
         [*edges, *repo_edges],
