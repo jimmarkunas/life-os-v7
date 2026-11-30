@@ -80,6 +80,12 @@ class Related(unittest.TestCase):
         self.assertEqual(got["related"][0]["ref"], "repo:docs/concord-oracle.md")
         self.assertEqual((got["truncated"], got["provenance"]["source"]), (False, "graph_index"))
 
+    def test_a_repository_and_a_proof_are_valid_entities_even_though_their_ids_hold_a_slash_and_a_hash(self):
+        for good in ("Repository:jimmarkunas/life-os-v7", "Proof:jimmarkunas/life-os-v7#1894"):
+            self.assertTrue(gt.ENTITY.match(good), good)
+        for bad in ("Repository:../x", "Repository:a/b/c", "Proof:a/b#", "Proof:a/b#12345678", "Tool:a/b", "Proof:a/b"):
+            self.assertFalse(gt.ENTITY.match(bad), bad)
+
     def test_a_bad_or_unknown_entity_is_refused_and_a_ticket_key_is_accepted(self):
         for bad in ("concord", "Tool:con cord", "Secret:x", "Tool:" + "a" * 80, 5):
             self.refused("graph_related", {"entity": bad}, "invalid_argument")
