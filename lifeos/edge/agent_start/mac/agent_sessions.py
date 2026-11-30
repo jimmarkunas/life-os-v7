@@ -160,11 +160,13 @@ def claude_rows():
         return None
     rows = []
     for s in sessions if isinstance(sessions, list) else []:
-        if s.get("kind") != "interactive":
-            continue
         head, path = transcript_head(str(s.get("sessionId") or ""))
         found, surface = MARKER.search(head), SURFACE.search(head)
-        if not found or not surface or surface.group(1) == "orca":  # an Orca session is listed from Orca's own tab
+        if not found or not surface:
+            continue
+        # An Orca terminal session is listed from the process table; once Jim moves it to Orca's chat view (Nov 30 2026) Orca resumes it as a
+        # stream-json process with no marker on its command line, so it is listed here from its transcript instead (sessions() drops a duplicate).
+        if s.get("kind") != "interactive" and surface.group(1) != "orca":
             continue
         rows.append(
             {
@@ -212,7 +214,8 @@ def sessions():
     """-> (rows, unreadable): every live session found, and whether a source could not be read. A window that registered under another name than the
     marker it was started with, or that was never started from here, is listed as `registered`: seen, never stopped from here."""
     a, b = orca_rows(), claude_rows()
-    rows = (a or []) + (b or [])
+    seen = {r["id"] for r in a or []}
+    rows = (a or []) + [r for r in b or [] if not (r["surface"] == "orca" and r["id"] in seen)]
     for pid, (agent, surface) in registered().items():
         row = next((r for r in rows if r["id"] == pid), None)
         if row is None:
