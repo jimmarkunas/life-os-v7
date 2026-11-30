@@ -464,10 +464,7 @@ class SeededGrants(unittest.TestCase):
                 for p in MEMORY_CLIENTS
                 for op in ("memory_store", "memory_correct", "memory_revoke")
             }
-            | {
-                ("jira-capture", t, "personal-memory", "honcho-memory-token")
-                for t in ("memory_store", "memory_correct", "memory_revoke")
-            }
+            | {("jira-capture", t, "personal-memory", "honcho-memory-token") for t in ("memory_revoke",)}
             | {
                 ("openclaw", "buzz_publish", "buzz-publish", "mcp-credential-openclaw")
             }  # OpenClaw's own pilot-only relay identity
@@ -503,7 +500,7 @@ class SeededGrants(unittest.TestCase):
         )
         self.assertEqual({g.tenant for g in writes if g.tool == "send_to_jim"}, {"personal"})
         self.assertEqual(
-            len(writes), 24 + 8 * 3 + 8 * 6 + 2 + 10 * 6
+            len(writes), 22 + 8 * 3 + 8 * 6 + 2 + 10 * 6
         )  # three memory writes for each of eight clients; six Todoist writes for each of eight; two Claude Code publish grants; six Google writes for each of ten principals (the four clients and the Hermes librarian, each tenant)
         google = [g for g in access.grants if g.tool in GOOGLE_TOOLS]
         self.assertEqual(
@@ -686,8 +683,8 @@ class SeededGrants(unittest.TestCase):
             | {(p, t) for p in ("duet-chat", "muse-chat") for t in MEMORY_TOOLS},
         )
 
-    def test_jira_capture_holds_exactly_store_correct_and_revoke_in_personal_and_nothing_else(self):
-        """no recall, no ask, no Gmail, Drive, Buzz, source lookup or inbox"""
+    def test_jira_capture_holds_exactly_revoke_in_personal_and_nothing_else(self):
+        """no store, no correct (Jim, Nov 30 2026: memory never points to a Jira ticket), no recall, no ask, no Gmail, Drive, Buzz, source lookup or inbox"""
         access = M.load()
         mine = [g for g in access.grants if g.principal == "jira-capture"]
         self.assertEqual(
@@ -695,14 +692,11 @@ class SeededGrants(unittest.TestCase):
                 (g.tool, g.actions, g.tenant, g.account, g.purpose, g.expires.date().isoformat(), g.revoked)
                 for g in mine
             },
-            {
-                (t, ("write",), "personal", "honcho", "personal-memory", "2027-02-22", False)
-                for t in ("memory_store", "memory_correct", "memory_revoke")
-            },
+            {(t, ("write",), "personal", "honcho", "personal-memory", "2027-02-22", False) for t in ("memory_revoke",)},
         )
         self.assertEqual(
             sorted(c["tool"] for c in CATALOG["capabilities"] if c["principal"] == "jira-capture"),
-            ["memory_correct", "memory_revoke", "memory_store"],
+            ["memory_revoke"],
         )
         self.assertEqual(
             {c["status"] for c in CATALOG["capabilities"] if c["principal"] == "jira-capture"}, {"synthetic"}
