@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import unittest
 import urllib.error
@@ -407,3 +408,53 @@ class RealLoad(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ConditionalGithubReads(unittest.TestCase):
+    """The pull-request read uses conditional requests so an unchanged page costs no rate limit."""
+
+    def setUp(self):
+        import tempfile
+
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.path = self.dir.name + "/github-pulls.json"
+        self.calls = []
+        self.rows = [
+            {
+                "number": 1,
+                "title": "[LIFE-1] x",
+                "state": "open",
+                "merged_at": None,
+                "body": "never kept",
+                "user": {"login": "x"},
+            }
+        ]
+
+    def fetch(self, url, headers):
+        self.calls.append(headers.get("If-None-Match"))
+        if headers.get("If-None-Match") == '"v1"':
+            return 304, None, None
+        return 200, '"v1"', self.rows
+
+    def test_the_second_read_sends_the_etag_gets_not_modified_and_serves_the_cache(self):
+        first = src.github_pages(self.fetch, self.path)(1)
+        second = src.github_pages(self.fetch, self.path)(1)  # a new run: the cache file is read back
+        self.assertEqual(self.calls, [None, '"v1"'])
+        self.assertEqual(first, second)
+
+    def test_only_the_four_fields_a_record_needs_are_kept_and_the_file_is_private(self):
+        src.github_pages(self.fetch, self.path)(1)
+        text = open(self.path).read()
+        self.assertNotIn("never kept", text)
+        self.assertNotIn("login", text)
+        self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o600)
+
+    def test_no_cache_path_an_unreadable_cache_and_a_bad_reply_are_safe(self):
+        self.assertEqual(src.github_pages(self.fetch)(1)[0]["number"], 1)  # no state folder: plain reads
+        open(self.path, "w").write("not json")
+        self.assertEqual(src.github_pages(self.fetch, self.path)(1)[0]["number"], 1)
+        with self.assertRaises(src.SourceError):
+            src.github_pages(lambda u, h: (200, None, "not a list"), self.path)(1)
+        with self.assertRaises(src.SourceError):  # a 304 with nothing cached cannot be answered
+            src.github_pages(lambda u, h: (304, None, None))(1)
