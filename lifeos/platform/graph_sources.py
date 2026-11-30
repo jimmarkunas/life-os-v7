@@ -288,6 +288,59 @@ def requirement_records(rows, ticket_keys, excluded=None):
     ]
 
 
+def _plain_text(node):
+    """The text of a Jira document body (ADF) or string, only to test how a comment begins; never kept."""
+    if isinstance(node, str):
+        return node
+    if isinstance(node, list):
+        return "".join(_plain_text(n) for n in node)
+    if isinstance(node, dict):
+        return node.get("text", "") + _plain_text(node.get("content") or [])
+    return ""
+
+
+_RECEIPT = re.compile(r"^\W*\[receipt\]", re.I)
+_DAY = re.compile(r"^20[0-9]{2}-[01][0-9]-[0-3][0-9]$")
+RECEIPT_MAX = 5000
+
+
+def receipt_records(jira, ticket_keys, excluded=None):
+    """-> (nodes, edges): every Jira comment that begins `[receipt]` is a `Proof` (`LIFE-n#comment id`) that `VERIFIES` the ticket it is on.
+    The link is exact (the comment is on that ticket), so it is `confirmed`, dated by the comment's day; only the id and the day are kept, never the text."""
+    excluded = {} if excluded is None else excluded
+    excluded.update(receipts_skipped=0)
+    nodes, edges = {}, []
+    for found in search(jira, f'project = {PROJECT} AND comment ~ "receipt" ORDER BY key ASC', "comment"):
+        key = found.get("key")
+        comments = ((found.get("fields") or {}).get("comment") or {}).get("comments") or []
+        if key not in ticket_keys or not isinstance(comments, list):
+            excluded["receipts_skipped"] += 1
+            continue
+        for comment in comments:
+            cid, day = str((comment or {}).get("id")), str((comment or {}).get("created") or "")[:10]
+            if not _RECEIPT.match(_plain_text((comment or {}).get("body"))):
+                continue
+            if not (cid.isdigit() and len(cid) <= 8 and _DAY.match(day)):
+                excluded["receipts_skipped"] += 1
+                continue
+            proof = {"kind": "Proof", "proof": f"{key}#{cid}"}
+            nodes[proof["proof"]] = proof
+            edges.append(
+                {
+                    "type": "VERIFIES",
+                    "src": gi.node_id(proof),
+                    "dst": f"Ticket:{key}",
+                    "ws": "Personal",
+                    "evidence_at": day,
+                    "basis": "confirmed",
+                    "ref": f"jira:{key}",
+                }
+            )
+    if len(nodes) > RECEIPT_MAX:
+        raise SourceError("SOURCE_INCOMPLETE")
+    return list(nodes.values()), edges
+
+
 def real_records(jira, pages, requirement_pages=None):
     """-> (nodes, edges, excluded counts) from Jira, GitHub and (when given) the requirements database together. A requirement
     number that only a ticket mentions keeps status `unknown`; one the database lists takes the database's status."""
@@ -295,7 +348,9 @@ def real_records(jira, pages, requirement_pages=None):
     jira_nodes, jira_edges = jira_records(jira, excluded)
     keys = {n["key"] for n in jira_nodes if n["kind"] == "Ticket"}
     pr_nodes, pr_edges = github_records(pages, keys, excluded)
-    nodes, edges = jira_nodes + pr_nodes, {(e["type"], e["src"], e["dst"]): e for e in jira_edges + pr_edges}
+    receipt_nodes, receipt_edges = receipt_records(jira, keys, excluded)
+    nodes = jira_nodes + pr_nodes + receipt_nodes
+    edges = {(e["type"], e["src"], e["dst"]): e for e in jira_edges + pr_edges + receipt_edges}
     if requirement_pages is not None:
         req_nodes, req_edges = requirement_records(requirement_pages, keys, excluded)
         known = {n["id"] for n in req_nodes}
