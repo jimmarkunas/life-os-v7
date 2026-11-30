@@ -410,8 +410,8 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class ConditionalGithubReads(unittest.TestCase):
-    """The pull-request read uses conditional requests so an unchanged page costs no rate limit."""
+class IncrementalGithubReads(unittest.TestCase):
+    """The pull-request read costs one call when nothing changed, because it stops at the first page older than the last sync."""
 
     def setUp(self):
         import tempfile
@@ -419,42 +419,69 @@ class ConditionalGithubReads(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
         self.path = self.dir.name + "/github-pulls.json"
-        self.calls = []
-        self.rows = [
+        self.prs = [  # 250 pull requests, newest update first
             {
-                "number": 1,
-                "title": "[LIFE-1] x",
-                "state": "open",
-                "merged_at": None,
+                "number": 250 - i,
+                "title": f"[LIFE-{i}] x",
+                "state": "closed",
+                "merged_at": "2026-11-01T00:00:00Z",
+                "updated_at": f"2026-11-{30 - i // 10:02d}T{23 - i % 10:02d}:00:00Z",
                 "body": "never kept",
                 "user": {"login": "x"},
             }
+            for i in range(250)
         ]
+        self.urls = []
 
     def fetch(self, url, headers):
-        self.calls.append(headers.get("If-None-Match"))
-        if headers.get("If-None-Match") == '"v1"':
-            return 304, None, None
-        return 200, '"v1"', self.rows
+        self.urls.append(url)
+        page = int(url.rsplit("page=", 1)[1])
+        return 200, None, self.prs[(page - 1) * 100 : page * 100]
 
-    def test_the_second_read_sends_the_etag_gets_not_modified_and_serves_the_cache(self):
-        first = src.github_pages(self.fetch, self.path)(1)
-        second = src.github_pages(self.fetch, self.path)(1)  # a new run: the cache file is read back
-        self.assertEqual(self.calls, [None, '"v1"'])
-        self.assertEqual(first, second)
+    def read(self):
+        pages = src.github_pages(self.fetch, self.path)
+        return [pr for n in range(1, 6) for pr in pages(n)]
 
-    def test_only_the_four_fields_a_record_needs_are_kept_and_the_file_is_private(self):
-        src.github_pages(self.fetch, self.path)(1)
-        text = open(self.path).read()
+    def test_a_first_read_takes_every_page_and_a_second_takes_one(self):
+        first = self.read()
+        self.assertEqual((len(first), len(self.urls)), (250, 3))
+        self.urls.clear()
+        second = self.read()
+        self.assertEqual(len(self.urls), 1)  # nothing changed since the last sync: one call
+        self.assertEqual(sorted(p["number"] for p in second), sorted(p["number"] for p in first))
+
+    def test_a_pull_request_updated_since_the_last_sync_is_picked_up(self):
+        self.read()
+        self.urls.clear()
+        self.prs[0] = {
+            **self.prs[0],
+            "state": "open",
+            "merged_at": None,
+            "updated_at": "2026-12-01T10:00:00Z",
+            "number": 250,
+        }
+        self.prs.insert(0, {**self.prs.pop(0)})
+        got = {p["number"]: p for p in self.read()}
+        self.assertEqual((got[250]["state"], len(self.urls)), ("open", 1))
+
+    def test_only_the_five_fields_a_record_needs_are_kept_and_the_file_is_private(self):
+        self.read()
+        with open(self.path) as f:
+            text = f.read()
         self.assertNotIn("never kept", text)
         self.assertNotIn("login", text)
         self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o600)
 
-    def test_no_cache_path_an_unreadable_cache_and_a_bad_reply_are_safe(self):
-        self.assertEqual(src.github_pages(self.fetch)(1)[0]["number"], 1)  # no state folder: plain reads
-        open(self.path, "w").write("not json")
-        self.assertEqual(src.github_pages(self.fetch, self.path)(1)[0]["number"], 1)
+    def test_no_state_folder_an_unreadable_or_old_format_cache_and_a_bad_reply_are_safe(self):
+        plain = src.github_pages(self.fetch)
+        self.assertEqual(len([p for n in range(1, 4) for p in plain(n)]), 250)  # plain full read
+        for text in ("not json", '{"https://x": {"etag": "a", "rows": []}}'):  # unreadable, or the earlier ETag format
+            open(self.path, "w").write(text)
+            self.urls.clear()
+            pages = src.github_pages(self.fetch, self.path)
+            self.assertEqual(len([p for n in range(1, 4) for p in pages(n)]), 250)
+            self.assertEqual(len(self.urls), 3)
         with self.assertRaises(src.SourceError):
-            src.github_pages(lambda u, h: (200, None, "not a list"), self.path)(1)
-        with self.assertRaises(src.SourceError):  # a 304 with nothing cached cannot be answered
-            src.github_pages(lambda u, h: (304, None, None))(1)
+            src.github_pages(lambda u, h: (200, None, "not a list"), self.path)
+        with self.assertRaises(src.SourceError):
+            src.github_pages(lambda u, h: (200, None, [{"title": "no number"}]), self.path)
