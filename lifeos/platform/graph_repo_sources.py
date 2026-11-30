@@ -9,7 +9,6 @@ import json
 import os
 import re
 
-from lifeos.edge.concord import gateway as concord_gateway
 from lifeos.platform import graph_index as gi, orchestrator
 
 FILES = {
@@ -109,9 +108,9 @@ def repo_records(root, today, excluded=None, code=True):
     # Concord and Buzz: the agents the Concord gateway can address, the orchestrator identities per chat client, and which Buzz operation needs which system
     gateway_ref, orchestrator_ref = "repo:lifeos/edge/concord/gateway.py", "repo:lifeos/platform/orchestrator.py"
     concord, orca, buzz = (node("Tool", slug=name) if code else None for name in ("concord", "orca", "buzz"))
-    for name in concord_gateway.AGENT_IDS if code else ():
+    for name in orchestrator.AGENTS if code else ():
         edge("USES", node("Agent", slug=name), concord, gateway_ref, today)
-    for client in concord_gateway.CLIENTS if code else ():
+    for client in orchestrator.CLIENTS if code else ():
         who = node("Agent", slug=f"orchestrator-{client}")
         edge("USES", who, concord, gateway_ref, today)
         edge("USES", who, buzz, orchestrator_ref, today)
