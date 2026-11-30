@@ -8,6 +8,7 @@ import argparse
 import re
 import sys
 
+from lifeos.jira import scope_gate
 from lifeos.jira.release import text_of
 from lifeos.platform.ct_stamp import stamp
 from lifeos.platform.jira import Jira
@@ -88,6 +89,14 @@ def main(argv=None, jira=None, now=None, out=sys.stdout):
     text, mark = receipt(args.keys, args.pr, args.sha, args.run, proofs, now), marker(args.pr, args.sha)
     worst = 0
     for key in args.keys:
+        refused = scope_gate.closure_reason(
+            (jira.get(f"/rest/api/3/issue/{key}", {"fields": "labels,description"}) or {}).get("fields") or {},
+            proofs.get(key),
+        )
+        if refused:  # scope gate 4: a requirement ticket closes on live proof, never on the default or a synthetic one
+            print(f"closeout: {key} refused: {refused}", file=out)
+            worst = 1
+            continue
         result = close(jira, key, text, mark, args.live)
         print(
             f"closeout: {key} {result['outcome']}"

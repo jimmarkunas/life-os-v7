@@ -25,7 +25,7 @@ echo "== $([ "$APPLY" = yes ] && echo APPLY || echo 'DRY RUN (nothing is written
 for pair in $MAP; do
   name=${pair%%:*}; src="$HERE/roles/$name/SOUL.md"
   [ -f "$src" ] || { echo "REFUSED: missing repo file for $name"; exit 1; }
-  size=$(wc -c < "$src"); [ "$size" -gt 0 ] && [ "$size" -le 6144 ] || { echo "REFUSED: $name is empty or over 6144 bytes"; exit 1; }
+  size=$(wc -c < "$src"); [ "$size" -gt 0 ] && [ "$size" -le 8192 ] || { echo "REFUSED: $name is empty or over 8192 bytes"; exit 1; }
   if grep -E -i -q "$SECRET" "$src"; then echo "REFUSED: $name looks like it contains a secret"; exit 1; fi
 done
 # 2) compare
