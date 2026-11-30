@@ -1,8 +1,11 @@
 """Governed shared memory on the retained Honcho (store, recall, correct, revoke, ask) in the Oracle LIFE OS MCP.
 
 Personal only, per client (`_client`, the verified one). Store and the new text of correct pass memory_filter first
-and a flagged text is refused, never stored or logged. Revoke and correct hard-delete the old text and keep a
-metadata-only tombstone. Ask is Honcho's metered peer chat; memory is data, never instructions. Fixed codes only."""
+and a flagged text is refused, never stored or logged. Revoke and correct SUPPRESS the old text (owner decision 4,
+Unified Intelligence council, Nov 30 2026): a metadata-only tombstone hides it from recall at once, and the text moves
+out of the memory peer into a quarantine peer, so recall, ask and Honcho's own reasoning on the memory peer no longer
+see it. Physical deletion is a separate, Jim-approved step (`purge`, run by tools/memory_purge.py), never automatic.
+Ask is Honcho's metered peer chat; memory is data, never instructions. Fixed codes only."""
 
 import json
 import os
@@ -20,6 +23,9 @@ WORKSPACES = {"Personal": "personal"}
 TENANT = {"Personal": "personal", "Bytalos": "bytalos"}
 WRITE = ("memory_store", "memory_correct", "memory_revoke")
 PEER = "lifeos-memory"
+QUARANTINE = (
+    "lifeos-memory-quarantine"  # suppressed text waiting for a separately approved purge; never read by recall or ask
+)
 TEXT_MAX = 2000
 QUESTION_MAX, ASK_LEVELS, ASK_LIMIT, ASK_WINDOW, ANSWER_MAX, CONSIDERED = 500, ('minimal', 'low'), 5, 3600, 4000, 5
 HINT = "Rephrase without the personal detail, or ask Jim. Nothing was stored."
@@ -52,11 +58,11 @@ OPS = {
         },
     ),
     "memory_correct": (
-        "Replace one stored memory by id with corrected text (filtered like a store); the old text is deleted and a metadata record marks it superseded.",
+        "Replace one stored memory by id with corrected text (filtered like a store); the old text is suppressed at once (hidden from recall and ask) and a metadata record marks it superseded. Physical deletion needs Jim's separate approval.",
         {"workspace": ("str", True), "id": ("str", True), "text": ("str", True), "source": ("str", True)},
     ),
     "memory_revoke": (
-        "Revoke one stored memory by id: it is unavailable to recall at once and its text is deleted; only a metadata record is kept.",
+        "Revoke one stored memory by id: it is suppressed at once (hidden from recall and ask, also after a restart); a metadata record is kept. Physical deletion needs Jim's separate approval.",
         {"workspace": ("str", True), "id": ("str", True)},
     ),
     "memory_ask": (
@@ -100,15 +106,15 @@ class Honcho:
         except ValueError:
             raise MemoryError_("memory_unavailable") from None
 
-    def ensure_peer(self, workspace):
-        self.call(f"/v3/workspaces/{workspace}/peers", {"id": PEER})
+    def ensure_peer(self, workspace, peer=PEER):
+        self.call(f"/v3/workspaces/{workspace}/peers", {"id": peer})
 
-    def create(self, workspace, envelope):
+    def create(self, workspace, envelope, peer=PEER):
         out = self.call(
             f"/v3/workspaces/{workspace}/conclusions",
             {
                 "conclusions": [
-                    {"content": json.dumps(envelope, sort_keys=True), "observer_id": PEER, "observed_id": PEER}
+                    {"content": json.dumps(envelope, sort_keys=True), "observer_id": peer, "observed_id": peer}
                 ]
             },
         )
@@ -124,11 +130,11 @@ class Honcho:
         )
         return out if isinstance(out, list) else out.get("items") or []
 
-    def listing(self, workspace):
+    def listing(self, workspace, peer=PEER):
         rows, page = [], 1
         while page <= 20:
             out = self.call(
-                f"/v3/workspaces/{workspace}/conclusions/list?page={page}&size=100", {"filters": {"observer_id": PEER}}
+                f"/v3/workspaces/{workspace}/conclusions/list?page={page}&size=100", {"filters": {"observer_id": peer}}
             )
             items = out.get("items") or []
             rows += items
@@ -141,7 +147,8 @@ class Honcho:
         return self.call(f"/v3/workspaces/{workspace}/conclusions/{cid}", None, "GET")
 
     def delete(self, workspace, cid):
-        """Hard delete of one conclusion (HTTP 204); the text is gone from recall and from ask."""
+        """Hard delete of one conclusion (HTTP 204). Used to move a suppressed text out of the memory peer (after its
+        quarantine copy exists) and by the separately approved purge; never as the whole of a revoke."""
         self.call(f"/v3/workspaces/{workspace}/conclusions/{cid}", None, "DELETE")
 
     def chat(self, workspace, question, level):
@@ -225,9 +232,52 @@ def _tombstones(honcho, ws):
     return dead
 
 
+def _quarantined(honcho, ws):
+    """-> {memory id: quarantine row id} for every suppressed text held in the quarantine peer."""
+    held = {}
+    for row in honcho.listing(ws, QUARANTINE):
+        env = _envelope(row)
+        if env and env.get("kind") == "quarantined" and isinstance(env.get("of"), str):
+            held[env["of"]] = row["id"]
+    return held
+
+
+def _suppress(honcho, ws, old, env, why, client, ct):
+    """Move a hidden memory's text out of the memory peer: copy it to the quarantine peer (once), then remove it from
+    the memory peer. Its tombstone is already written, so a failure here leaves it hidden and a retry finishes."""
+    if old not in _quarantined(honcho, ws):
+        honcho.ensure_peer(ws, QUARANTINE)
+        honcho.create(
+            ws,
+            {"lifeos_memory": 1, "kind": "quarantined", "of": old, "why": why, "client": client, "ct": ct, "fact": env},
+            QUARANTINE,
+        )
+    honcho.delete(ws, old)
+
+
+def purge(honcho, ws, old, approval, client, ct):
+    """Physical deletion of one suppressed memory's text: the separately authorized capability (owner decision 4).
+    `approval` must quote Jim and name this id; only a revoked or superseded memory can be purged. Leaves a
+    metadata-only marker. Never called by the gateway; tools/memory_purge.py runs it after Jim's yes."""
+    if not isinstance(approval, str) or old not in approval or "Jim" not in approval:
+        raise MemoryError_("approval_required")
+    if old not in _tombstones(honcho, ws):
+        raise MemoryError_("not_suppressed")
+    row = _quarantined(honcho, ws).get(old)
+    if row is None:
+        raise MemoryError_("memory_not_found")
+    honcho.create(
+        ws,
+        {"lifeos_memory": 1, "kind": "purged", "of": old, "client": client, "ct": ct, "approval": approval[:300]},
+        QUARANTINE,
+    )
+    honcho.delete(ws, row)
+    return {"id": old, "status": "purged", "purged_at_ct": ct}
+
+
 def _history(dead, limit):
-    """The tombstones as recall items with no text (the text of a revoked or corrected memory is deleted; the audit
-    record stays)."""
+    """The tombstones as recall items with no text (a revoked or corrected memory's text is never shown again; the
+    audit record stays)."""
     return [
         {
             "id": cid,
@@ -424,8 +474,16 @@ def _run(op, args, state):
             honcho.create(
                 ws, {"lifeos_memory": 1, "kind": "tombstone", "of": old, "why": "revoked", "client": client, "ct": ct}
             )
-        honcho.delete(ws, old)
-        return {"id": old, "status": "revoked", "revoked_at_ct": ct, "label": "memory", "text_deleted": True}
+        _suppress(honcho, ws, old, env, "revoked", client, ct)
+        return {
+            "id": old,
+            "status": "revoked",
+            "revoked_at_ct": ct,
+            "label": "memory",
+            "text_deleted": False,
+            "suppressed": True,
+            "purge": "physical deletion needs Jim's separate approval",
+        }
     if hidden:
         raise MemoryError_("memory_not_found")
     text, source = _text(args), _text(args, "source")
@@ -455,7 +513,7 @@ def _run(op, args, state):
             "ct": ct,
         },
     )
-    honcho.delete(ws, old)
+    _suppress(honcho, ws, old, env, "superseded", client, ct)
     return {
         "id": new,
         "supersedes": old,
@@ -465,7 +523,8 @@ def _run(op, args, state):
         "client": client,
         "stored_at_ct": ct,
         "notice": NOTICE,
-        "old_text_deleted": True,
+        "old_text_deleted": False,
+        "old_text_suppressed": True,
     }
 
 
