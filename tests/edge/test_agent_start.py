@@ -42,6 +42,15 @@ elif a[:2] == ["terminal", "create"]:
     lost = os.path.exists(os.path.join(home, "orca-title-lost"))
     rows.append({"handle": "term_%d" % (len(rows) + 1), "title": "MC01" if lost else arg("--title"), "connected": True, "orphaned": False, "lastOutputAt": 1795949550230, "command": arg("--command"), "args": a, "pid": pid})
     save(); print(json.dumps({"ok": True, "result": {"terminal": {"handle": rows[-1]["handle"]}}}))
+elif a[:2] == ["orchestration", "run-create"]:
+    print(json.dumps({"ok": True, "result": {"runId": "run_1"}}))
+elif a[:2] == ["orchestration", "task-create"]:
+    open(os.path.join(home, "orca-tasks.log"), "a").write(json.dumps({"title": arg("--task-title"), "spec": arg("--spec")}) + "\n")
+    print(json.dumps({"ok": True, "result": {"taskId": "task_1"}}))
+elif a[:2] == ["orchestration", "worker-start"]:
+    if os.path.exists(os.path.join(home, "worker-start-fails")):
+        print(json.dumps({"ok": False, "error": {"code": "runtime_unavailable"}})); sys.exit(1)
+    print(json.dumps({"ok": True, "result": {"dispatch": {"id": "ctx_1"}, "outcome": {"kind": "structured"}}}))
 elif a[:2] == ["terminal", "list"]:
     print(json.dumps({"ok": True, "result": {"terminals": rows}}))
 elif a[:2] == ["terminal", "send"]:
@@ -109,6 +118,9 @@ class Base(unittest.TestCase):
             (secret / name).write_text(body)
             (secret / name).chmod(0o600)
         self.secret = secret
+        (self.state / "ORCA_TERMINAL").write_text(
+            ""
+        )  # the terminal-tab tests below use the rollback route; Chat covers the chat route
         self.make("orca", FAKE_ORCA)
         self.make("claude", FAKE_CLAUDE)
         self.make(
@@ -456,3 +468,44 @@ class Helper(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Chat(Base):
+    """Jim, Nov 30 2026: a dispatched agent opens in Orca's chat view through the worker route, never a terminal tab."""
+
+    def setUp(self):
+        super().setUp()
+        (self.state / "ORCA_TERMINAL").unlink()
+
+    def test_an_orca_start_opens_a_chat_worker_with_the_marker_as_its_title_and_no_terminal_tab(self):
+        done = self.run_script("start mc01 LIFE-9 key-1 orca", "the task text")
+        self.assertEqual((done.returncode, self.out(done)), (0, "started mc01 orca"))
+        self.assertEqual(self.terminals(), [])  # no terminal tab
+        calls = (self.home / "orca-calls.log").read_text()
+        self.assertIn('"worker-start", "--task", "task_1", "--worktree", "path:', calls)
+        self.assertIn('"--agent", "claude"', calls)
+        task = json.loads((self.home / "orca-tasks.log").read_text().splitlines()[0])
+        self.assertEqual(task["title"], "lifeos-agent=mc01:LIFE-9:key-1 lifeos-surface=orca")
+        self.assertIn("the task text", task["spec"])
+        self.assertIn("agent MC01", task["spec"])
+        self.assertIn("surface orca-chat task task_1 dispatch ctx_1", (self.state / "start.log").read_text())
+
+    def test_codex_opens_as_a_codex_chat_worker(self):
+        home = self.state / "codex-home"
+        home.mkdir()
+        (home / "config.toml").write_text("")
+        (home / "auth.json").write_text("{}")
+        self.assertEqual(self.run_script("start codex LIFE-9 key-1 orca").returncode, 0)
+        self.assertIn('"--agent", "codex"', (self.home / "orca-calls.log").read_text())
+
+    def test_a_worker_that_will_not_start_is_refused_and_nothing_else_opens(self):
+        (self.home / "worker-start-fails").write_text("")
+        done = self.run_script("start mc01 LIFE-9 key-1 orca")
+        self.assertEqual((done.returncode, self.out(done)), (7, "refused no_gui_session"))
+        self.assertEqual(self.terminals(), [])
+
+    def test_the_rollback_file_brings_back_the_terminal_tab(self):
+        (self.state / "ORCA_TERMINAL").write_text("")
+        done = self.run_script("start mc01 LIFE-9 key-1 orca")
+        self.assertEqual((done.returncode, self.out(done)), (0, "started mc01 orca"))
+        self.assertEqual(len(self.terminals()), 1)
