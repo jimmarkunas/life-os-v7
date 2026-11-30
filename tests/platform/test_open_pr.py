@@ -45,6 +45,12 @@ class Refusals(unittest.TestCase):
             "lack the `Agent:", self.go({**base, "rev-list --reverse": (0, "abc123\n"), "log -1": (0, "[LIFE-1] x\n")})
         )
         self.assertIn("no commits", self.go(base))
+        ready = {
+            **base,
+            "rev-list --reverse": (0, "abc123\n"),
+            "log -1": (0, "[LIFE-1] x\n\nAgent: MC02\n"),
+        }
+        self.assertIn("test.sh --lint", self.go({**ready, "tools/test.sh --lint": (1, "would reformat")}))
 
 
 if __name__ == "__main__":
