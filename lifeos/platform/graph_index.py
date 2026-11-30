@@ -52,6 +52,13 @@ KINDS = {
     "Repository": (("repo",), (), None, ()),
     "Proof": (("proof",), (), None, ()),
     "SourceRef": (("src",), (), None, ()),
+    # Jim's real knowledge (job search, meetings, people): each key is a 16-character hash of a normalized name, id or event id, never the name, title, email or text.
+    "Company": (("co",), (), None, ()),
+    "Role": (("role",), (), None, ()),
+    "Person": (("person",), (), None, ()),
+    "Meeting": (("meet",), (), None, ()),
+    "Page": (("page",), (), None, ()),
+    "Goal": (("goal",), (), None, ()),
 }
 NODE_PROPS = {k: (*ids, *other, "suppressed") for k, (ids, other, _, _) in KINDS.items()}
 REQUIRED = {k: (*ids, *other) for k, (ids, other, _, _) in KINDS.items()}
@@ -60,6 +67,7 @@ STATUS_KEY = {k: key for k, (_, _, key, _) in KINDS.items() if key}
 # edge type -> the (source kind, destination kind) pairs it may join. The first four are the original slice (no provenance needed); every other type
 # must say where its evidence is from (see PROVENANCE).
 _LIVE = ("Agent", "Tool", "Host", "Project", "Repository")
+_LIFE = ("Company", "Role", "Person", "Meeting", "Page", "Goal")
 EDGE_TYPES = {
     "BLOCKS": (("Ticket", "Ticket"),),
     "CHILD_OF": (("Ticket", "Ticket"),),
@@ -87,10 +95,27 @@ EDGE_TYPES = {
     ),
     "VERIFIES": (("Proof", "Ticket"), ("Proof", "Requirement"), ("Proof", "Tool"), ("Proof", "PullRequest")),
     "AFFECTS": tuple(("Decision", k) for k in ("Requirement", "Project", *_LIVE[:3])) + (("PullRequest", "Tool"),),
-    "DOCUMENTED_IN": tuple((k, "SourceRef") for k in ("Requirement", "Decision", "Project", *_LIVE[:3], "Repository")),
+    "DOCUMENTED_IN": tuple(
+        (k, "SourceRef") for k in ("Requirement", "Decision", "Project", *_LIVE[:3], "Repository", *_LIFE)
+    ),
     "USES": (("Agent", "Tool"), ("Tool", "Tool"), ("Project", "Tool"), ("Agent", "Host"), ("Tool", "Repository")),
+    "AT": (("Role", "Company"),),
+    "CONTACT_FOR": (("Person", "Role"), ("Person", "Company")),
+    "ATTENDED": (("Person", "Meeting"),),
+    "ABOUT": tuple((a, b) for a in ("Meeting", "Page") for b in ("Company", "Role", "Goal")),
 }
-PROVENANCE_TYPES = ("OWNS", "DEPENDS_ON", "VERIFIES", "AFFECTS", "DOCUMENTED_IN", "USES")
+PROVENANCE_TYPES = (
+    "OWNS",
+    "DEPENDS_ON",
+    "VERIFIES",
+    "AFFECTS",
+    "DOCUMENTED_IN",
+    "USES",
+    "AT",
+    "CONTACT_FOR",
+    "ATTENDED",
+    "ABOUT",
+)
 EVIDENCE_OPTIONAL = (
     "IMPLEMENTS",
 )  # carries the same evidence when the source gives it, bare when an older load wrote it
@@ -108,8 +133,9 @@ _PATTERN = {
     "slug": re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$"),
     "dec": re.compile(r"^DEC-[A-Za-z0-9][A-Za-z0-9._-]{0,60}$"),
     "proof": re.compile(r"^(LIFE-[0-9]{1,6}#[0-9]{1,8}|[a-z0-9][a-z0-9-]*/[A-Za-z0-9._-]+#[0-9]{1,7})$"),
-    "src": re.compile(r"^(repo|jira|notion):[A-Za-z0-9][A-Za-z0-9._/#-]{0,119}$"),
-    "ref": re.compile(r"^(repo|jira|notion):[A-Za-z0-9][A-Za-z0-9._/#-]{0,119}$"),
+    "src": re.compile(r"^(repo|jira|notion|calendar|granola):[A-Za-z0-9][A-Za-z0-9._/#-]{0,119}$"),
+    "ref": re.compile(r"^(repo|jira|notion|calendar|granola):[A-Za-z0-9][A-Za-z0-9._/#-]{0,119}$"),
+    **{name: re.compile(r"^[0-9a-f]{16}$") for name in ("co", "role", "person", "meet", "page", "goal")},
     "evidence_at": re.compile(r"^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"),
 }
 _NOTION_ID = re.compile(

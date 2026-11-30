@@ -1,0 +1,158 @@
+"""Jim's job search reduced to hashed keys: fabricated Job Ledger, Recruiter Outreach and calendar rows only (no real name, email or id)."""
+
+import json
+import unittest
+
+from lifeos.platform import graph_index as gi
+from lifeos.platform.graph_life_sources import GOAL, key, life_records, norm
+from lifeos.platform.graph_sources import SourceError
+
+TODAY = "2026-11-30"
+
+
+def ledger(page_id, company, job, stage="Applied", edited="2026-11-20T10:00:00.000Z", archived=False):
+    return {
+        "id": page_id,
+        "archived": archived,
+        "last_edited_time": edited,
+        "properties": {
+            "Company": {"rich_text": [{"plain_text": company}]},
+            "Job": {"title": [{"plain_text": job}]},
+            "Stage": {"select": {"name": stage} if stage else None},
+        },
+    }
+
+
+def outreach(name, company="", role="", day="2026-11-25"):
+    return {
+        "id": "o-" + name,
+        "properties": {
+            "Recruiter": {"title": [{"plain_text": name}]},
+            "Company": {"rich_text": [{"plain_text": company}]},
+            "Role": {"rich_text": [{"plain_text": role}]},
+            "Last Contact": {"date": {"start": day}},
+        },
+    }
+
+
+def event(ident, summary, start="2026-12-02T15:00:00-06:00", status="confirmed", description=None):
+    return {"id": ident, "summary": summary, "status": status, "start": start, "description": description}
+
+
+LEDGER = [
+    ledger("ledger-row-1", "Acme Robotics, Inc.", "Director of Product"),
+    ledger("ledger-row-2", "Globex", "VP Engineering", stage="Interviewing"),
+    ledger("ledger-row-3", "Initech", "CTO", stage=None),
+    ledger("ledger-row-4", "Hooli", "Head of Data", archived=True),
+]
+OUTREACH = [
+    outreach("Dana Recruiter", "Acme Robotics", "Director of Product"),
+    outreach("Sam Search", "Globex"),
+    outreach(""),
+]
+EVENTS = [
+    event("e1", "Intro call with Dana Recruiter"),
+    event("e2", "Globex panel interview"),
+    event("e3", "Dentist"),
+    event("e4", "Acme Robotics onsite", status="cancelled"),
+    event("e5", "Prep", description="Notes for the Acme Robotics loop"),
+]
+
+
+def build():
+    excluded = {}
+    nodes, edges = life_records(LEDGER, OUTREACH, EVENTS, TODAY, excluded)
+    return nodes, edges, excluded
+
+
+def kinds(nodes):
+    out = {}
+    for n in nodes:
+        out[n["kind"]] = out.get(n["kind"], 0) + 1
+    return out
+
+
+class Records(unittest.TestCase):
+    def test_the_pipeline_outreach_and_calendar_become_hashed_nodes_and_typed_edges(self):
+        nodes, edges, excluded = build()
+        self.assertEqual(
+            kinds(nodes),
+            {"Company": 2, "Role": 2, "Page": 2, "Goal": 1, "Person": 2, "Meeting": 3, "SourceRef": 3},
+        )
+        types = {}
+        for e in edges:
+            types[e["type"]] = types.get(e["type"], 0) + 1
+        self.assertEqual(types["AT"], 2)
+        self.assertEqual(types["CONTACT_FOR"], 3)  # Dana: company and role; Sam: company
+        self.assertEqual(types["ATTENDED"], 1)
+        gi.validate_all(nodes, edges)
+        self.assertEqual(
+            excluded,
+            {
+                "ledger_no_stage": 1,
+                "ledger_no_name": 0,
+                "outreach_no_name": 1,
+                "calendar_cancelled": 1,
+                "calendar_unrelated": 1,
+            },
+        )
+
+    def test_no_company_role_person_title_or_page_id_is_in_the_output(self):
+        nodes, edges, _ = build()
+        text = json.dumps([nodes, edges]).lower()
+        for leaked in ("acme", "globex", "dana", "sam search", "director", "intro call", "dentist", "ledger-row"):
+            self.assertNotIn(leaked, text)
+        for node in nodes:
+            for name, value in node.items():
+                if name not in ("kind", "src", "suppressed"):
+                    self.assertRegex(value, r"^[0-9a-f]{16}$")
+
+    def test_the_same_company_hashes_the_same_whatever_its_spelling(self):
+        self.assertEqual(key("co", "Acme Robotics, Inc."), key("co", "ACME robotics"))
+        self.assertNotEqual(key("co", "Acme"), key("person", "Acme"))
+        self.assertEqual(norm("The Globex Corp."), "globex")
+
+    def test_a_calendar_event_is_a_meeting_only_when_it_names_a_pipeline_company_or_a_recruiter_on_file(self):
+        nodes, edges, _ = build()
+        meet = {n["meet"] for n in nodes if n["kind"] == "Meeting"}
+        self.assertEqual(len(meet), 3)  # e1 (recruiter), e2 (Globex), e5 (Acme in the description)
+        acme, globex = f"Company:{key('co', 'Acme Robotics')}", f"Company:{key('co', 'Globex')}"
+        about = {(e["src"], e["dst"]) for e in edges if e["type"] == "ABOUT" and e["src"].startswith("Meeting:")}
+        self.assertEqual({dst for _, dst in about if dst.startswith("Company:")}, {acme, globex})
+        goal = f"Goal:{key('goal', GOAL)}"
+        self.assertEqual(sum(1 for _, dst in about if dst == goal), 3)
+        attended = [e for e in edges if e["type"] == "ATTENDED"]
+        self.assertEqual(attended[0]["src"], f"Person:{key('person', 'Dana Recruiter')}")
+        self.assertEqual(attended[0]["basis"], "inferred")
+
+    def test_a_recruiter_is_tied_to_the_role_only_when_the_pipeline_holds_that_role(self):
+        nodes, edges, _ = build()
+        dana = f"Person:{key('person', 'Dana Recruiter')}"
+        targets = {e["dst"].split(":")[0] for e in edges if e["type"] == "CONTACT_FOR" and e["src"] == dana}
+        self.assertEqual(targets, {"Company", "Role"})
+        sam = f"Person:{key('person', 'Sam Search')}"
+        self.assertEqual(
+            {e["dst"].split(":")[0] for e in edges if e["type"] == "CONTACT_FOR" and e["src"] == sam}, {"Company"}
+        )
+
+    def test_every_edge_says_where_it_is_from(self):
+        _, edges, _ = build()
+        for e in edges:
+            self.assertEqual(e["ws"], "Personal")
+            self.assertIn(e["ref"], ("notion:job-ledger", "notion:recruiter-outreach", "calendar:personal"))
+            self.assertIn(e["basis"], ("confirmed", "inferred"))
+        edited = next(e for e in edges if e["type"] == "AT")
+        self.assertEqual(edited["evidence_at"], "2026-11-20")
+
+    def test_a_row_of_the_wrong_shape_stops_the_read(self):
+        with self.assertRaises(SourceError):
+            life_records(["not a page"], [], [], TODAY)
+        with self.assertRaises(SourceError):
+            life_records(LEDGER, OUTREACH, [{"summary": "no id"}], TODAY)
+
+    def test_a_short_company_name_does_not_match_inside_another_word(self):
+        excluded = {}
+        rows = [ledger("ledger-row-9", "Ad", "Lead")]
+        nodes, _ = life_records(rows, [], [event("x", "Meeting with the AD team")], TODAY, excluded)
+        self.assertEqual(excluded["calendar_unrelated"], 1)
+        self.assertNotIn("Meeting", kinds(nodes))

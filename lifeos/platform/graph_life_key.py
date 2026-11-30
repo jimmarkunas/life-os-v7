@@ -1,0 +1,22 @@
+"""The hashed node key of the personal graph: kind plus a normalized name or id, never the name itself."""
+
+import hashlib
+import re
+
+_SUFFIX = re.compile(r"\b(inc|llc|ltd|corp|corporation|co|company|plc|gmbh|the)\b")
+
+
+def norm(text):
+    """Lower-case words only: punctuation, a corporate suffix and spacing do not make a different company or person."""
+    words = re.sub(r"[^a-z0-9]+", " ", str(text or "").lower())
+    return " ".join(_SUFFIX.sub(" ", words).split())
+
+
+def key(kind, text):
+    """The 16-character hash a node is keyed by. `kind` keeps a company and a person with the same words apart."""
+    return hashlib.sha256(f"life-os-graph|{kind}|{norm(text)}".encode()).hexdigest()[:16]
+
+
+def id_key(kind, ident):
+    """The same hash for a Notion page id or a calendar event id (dashes and case do not matter)."""
+    return hashlib.sha256(f"life-os-graph|{kind}|{str(ident).replace('-', '').lower()}".encode()).hexdigest()[:16]

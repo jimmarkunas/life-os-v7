@@ -1,0 +1,105 @@
+"""Reads the live sources of the personal graph: Job Ledger, Recruiter Outreach (read-only Notion) and the personal calendar (the gateway read).
+
+The Job Ledger rows with a Stage and the Recruiter Outreach rows come through the existing read-only Notion token; the personal calendar's events come through
+the gateway's `calendar_events`, one week at a time. Each source is optional: one that is not configured is left out and counted, so a load never fails
+because a source is not set up yet. Only `graph_life_sources.life_records` sees the rows; nothing is kept or printed."""
+
+from datetime import datetime, timedelta, timezone
+
+from lifeos.platform import graph_life_sources
+from lifeos.platform.graph_sources import NOTION_PAGES, SourceError
+
+WEEKS_BACK, WEEKS_AHEAD = 4, 5
+PER_WEEK = 25  # the calendar read's own limit for one call
+
+
+def query_all(query, source_id, body=None):
+    """Every page of a Notion data source query (token paging, bounded). A page of the wrong shape or one past the bound is SOURCE_INCOMPLETE."""
+    out, cursor = [], None
+    for _ in range(NOTION_PAGES):
+        reply = query(source_id, {"page_size": 100, **(body or {}), **({"start_cursor": cursor} if cursor else {})})
+        results = reply.get("results") if isinstance(reply, dict) else None
+        if not isinstance(results, list):
+            raise SourceError("SOURCE_INCOMPLETE")
+        out.extend(results)
+        cursor = reply.get("next_cursor")
+        if not (reply.get("has_more") and cursor):
+            return out
+    raise SourceError("SOURCE_INCOMPLETE")
+
+
+def calendar_events(read, now, excluded):
+    """Personal-calendar events from four weeks back to five ahead. `read(operation, arguments)` is the gateway read; a week that holds more events than
+    one call returns is counted, never failed."""
+    start = (now - timedelta(weeks=WEEKS_BACK)).replace(hour=0, minute=0, second=0, microsecond=0)
+    events = []
+    for week in range(WEEKS_BACK + WEEKS_AHEAD):
+        low = start + timedelta(weeks=week)
+        reply = read(
+            "calendar_events",
+            {
+                "account": "personal",
+                "time_min": low.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "time_max": (low + timedelta(weeks=1)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "limit": PER_WEEK,
+            },
+        )
+        data = reply.get("data") if isinstance(reply, dict) else None
+        found = data.get("results") if isinstance(data, dict) else None
+        if not isinstance(found, list):
+            raise SourceError("SOURCE_INCOMPLETE")
+        excluded["calendar_weeks_truncated"] += int(bool(data.get("has_more")))
+        events.extend(found)
+    return events
+
+
+def live_life_records(query, ledger_source, outreach_source, read, today, now=None, excluded=None):
+    """-> (nodes, edges) for the personal graph. A source with no id (or, for the calendar, no `read`) is left out and counted in `excluded`."""
+    excluded = {} if excluded is None else excluded
+    excluded.update(
+        life_ledger_configured=int(bool(ledger_source)), life_outreach_configured=int(bool(outreach_source))
+    )
+    excluded.update(life_calendar_configured=int(read is not None), calendar_weeks_truncated=0)
+    ledger = (
+        query_all(query, ledger_source, {"filter": {"property": "Stage", "select": {"is_not_empty": True}}})
+        if ledger_source
+        else []
+    )
+    outreach = query_all(query, outreach_source) if outreach_source else []
+    events = calendar_events(read, now or datetime.now(timezone.utc), excluded) if read is not None else []
+    return graph_life_sources.life_records(ledger, outreach, events, today, excluded)
+
+
+def gateway_read(key, url="http://127.0.0.1:8787/mcp", opener=None):
+    """-> `read(operation, arguments)` that calls the gateway's read tool on loopback with one scoped key, or None when no key is set. The key is sent only in
+    the request header and is never printed."""
+    if not key:
+        return None
+    import json
+    import urllib.request
+
+    def read(operation, arguments):
+        body = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "buzz_read", "arguments": {"operation": operation, "arguments": arguments}},
+        }
+        request = urllib.request.Request(
+            url,
+            data=json.dumps(body).encode(),
+            method="POST",
+            headers={
+                "Authorization": f"Bearer {key}",
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "MCP-Protocol-Version": "2025-06-18",
+            },
+        )
+        try:
+            with (opener or urllib.request.urlopen)(request, timeout=30) as reply:
+                return json.loads(json.loads(reply.read())["result"]["content"][0]["text"])
+        except (OSError, ValueError, KeyError, IndexError, TypeError):
+            raise SourceError("SOURCE_INCOMPLETE") from None
+
+    return read
