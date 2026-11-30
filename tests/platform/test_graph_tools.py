@@ -475,6 +475,80 @@ class UntracedWork(unittest.TestCase):
         self.assertEqual((out["facts"], out["skipped"].get("graph")), ([], "unavailable"))
 
 
+class EligibleOwner(unittest.TestCase):
+    """check=eligible_owner: the graph finds candidates, the live grant file decides who may be routed, Concord's claims say who is free."""
+
+    def setUp(self):
+        prov = {
+            "ws": "Personal",
+            "evidence_at": "2026-11-30",
+            "basis": "confirmed",
+            "ref": "repo:lifeos/platform/mcp_access.json",
+        }
+        nodes = [{"kind": "Tool", "slug": "memory_recall"}, {"kind": "Workspace", "slug": "personal"}] + [
+            {"kind": "Agent", "slug": a} for a in ("mac-claude-code", "codex", "ghost-agent")
+        ]
+        edges = [
+            {"type": "USES", "src": f"Agent:{a}", "dst": "Tool:memory_recall", **prov}
+            for a in ("mac-claude-code", "codex", "ghost-agent")
+        ]
+        self.client, self.store = Counting(), gi.MemoryStore()
+        gi.apply(self.client, self.store, gt.NS, nodes, edges, T0)
+
+    def ask(self, caller="mac-claude-code", access=None, claims=None, **over):
+        st = {**state(self.client, self.store), "access": access or mcp_access.load(), "claims": claims}
+        args = {
+            "question": "Who can be routed memory recall?",
+            "check": "eligible_owner",
+            "entity": "Tool:memory_recall",
+            "_client": caller,
+            **over,
+        }
+        return gt.run("ask_sources", args, st)
+
+    def test_grants_are_checked_live_and_an_agent_the_graph_lists_without_a_grant_is_not_eligible(self):
+        out = self.ask()
+        grants = {c["agent"]: c["grant"] for c in out["candidates"]}
+        self.assertEqual(grants, {"codex": "live", "ghost-agent": "none", "mac-claude-code": "live"})
+        self.assertEqual(out["eligible"], ["codex", "mac-claude-code"])
+        self.assertEqual((out["status"], out["claims"], out["skipped"]), ("DEGRADED", "denied", {"claims": "denied"}))
+
+    def test_a_revoked_grant_removes_the_agent_even_though_the_graph_still_lists_it(self):
+        doc = json.loads((ROOT / "lifeos/platform/mcp_access.json").read_text())
+        for grant in doc["grants"]:
+            if grant["principal"] == "codex" and grant["tool"] == "memory_recall":
+                grant["revoked"] = True
+        access = mcp_access.load(json.dumps(doc), (ROOT / "lifeos/platform/capability_catalog.json").read_text())
+        out = self.ask(access=access)
+        self.assertEqual(out["eligible"], ["mac-claude-code"])
+        self.assertEqual({c["agent"]: c["grant"] for c in out["candidates"]}["codex"], "none")
+
+    def test_a_caller_with_the_claim_grant_gets_free_and_claimed_and_a_claimed_agent_is_not_routed(self):
+        rows = {
+            "agents": [
+                {"agent": "codex", "claim": "LIFE-9 build", "online": True},
+                {"agent": "mac-claude-code", "claim": "", "online": True},
+            ]
+        }
+        out = self.ask(caller="claude", claims=lambda a: rows)
+        claims = {c["agent"]: c["claim"] for c in out["candidates"]}
+        self.assertEqual(claims, {"codex": "claimed", "ghost-agent": "unknown", "mac-claude-code": "free"})
+        self.assertEqual(
+            (out["eligible"], out["route"], out["status"], out["claims"]),
+            (["mac-claude-code"], ["mac-claude-code"], "OK", "checked"),
+        )
+
+    def test_an_unreadable_claim_source_is_unknown_never_free_and_bad_input_or_no_grant_is_refused(self):
+        def down(_a):
+            raise OSError("down")
+
+        out = self.ask(caller="claude", claims=down)
+        self.assertEqual((out["claims"], {c["claim"] for c in out["candidates"]}), ("unknown", {"unknown"}))
+        with self.assertRaises(gt.GraphError):
+            self.ask(entity="Agent:codex")
+        self.assertEqual(self.ask(caller="nobody")["status"], "denied")
+
+
 class Unserved(unittest.TestCase):
     def refused(self, client, store, reason, when=T0 + timedelta(hours=1)):
         with self.assertRaises(gt.GraphError) as caught:
