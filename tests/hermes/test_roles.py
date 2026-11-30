@@ -38,14 +38,14 @@ class RoleFiles(unittest.TestCase):
         for name in ROLES:
             text = read("roles", name, "SOUL.md")
             self.assertTrue(text.strip() and text.endswith("\n"), name)
-            self.assertLessEqual(len(text.encode()), 4096, name)  # the deploy script's own limit is 4096
+            self.assertLessEqual(len(text.encode()), 6144, name)  # the deploy script's own limit is 6144
             self.assertIsNone(SECRET.search(text), name)
 
     def test_every_role_carries_the_seven_shared_rules_once(self):
         for name in ROLES:
             text = read("roles", name, "SOUL.md")
             self.assertEqual(text.count("Shared rules (LIFE-1143)"), 1, name)
-            for rule in ("(7) Source unavailable: say unknown", "[memory-ok]", "nothing stored answers this"):
+            for rule in ("(7) Source unavailable: say unknown", "[decision]", "forget that", "nothing stored answers this"):
                 self.assertIn(rule, text, (name, rule))
 
     def test_the_librarian_points_at_the_notion_wiki_and_not_a_local_folder(self):
@@ -170,10 +170,10 @@ class Deploy(unittest.TestCase):
         with open(os.path.join(self.home, "SOUL.md")) as handle:
             self.assertEqual(handle.read(), self.old)
         with open(os.path.join(self.pack, "roles", "writer", "SOUL.md"), "w") as handle:
-            handle.write("x" * 5000)
+            handle.write("x" * 7000)
         status, out = self.run_script()
         self.assertEqual(status, 1, out)
-        self.assertIn("over 4096 bytes", out)
+        self.assertIn("over 6144 bytes", out)
 
     def test_a_missing_repo_file_is_refused(self):
         os.remove(os.path.join(self.pack, "roles", "writer", "SOUL.md"))
