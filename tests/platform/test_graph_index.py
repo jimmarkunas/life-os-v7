@@ -279,7 +279,7 @@ class FakeDriver:
 
     def _write_nodes(self, kind, ns, rows):
         for row in rows:
-            ident = {k: v for k, v in row.items() if k in ("id", "key", "repo", "number")}
+            ident = {k: v for k, v in row.items() if k in gi.KINDS[kind][0]}
             for node in self.model_nodes:
                 if node["labels"] == [kind] and all(node["p"].get(k) == v for k, v in ident.items()):
                     node["p"].update(row)
@@ -293,24 +293,15 @@ class FakeDriver:
                 return node
         raise AssertionError("an edge write named a node that is not there")
 
-    def _write_edges(self, etype, ns, rows):
-        ends = {
-            "BLOCKS": ("Ticket", "Ticket"),
-            "CHILD_OF": ("Ticket", "Ticket"),
-            "IMPLEMENTS": ("Ticket", "Requirement"),
-            "DELIVERED_BY": ("Ticket", "PullRequest"),
-        }[etype]
+    def _write_edges(self, key, ns, rows):
+        etype, src, dst = key.split(":")
         for row in rows:
-            a = self._find(ends[0], {"key": row["src"]})
-            b = self._find(
-                ends[1],
-                {"repo": row["repo"], "number": row["number"]}
-                if etype == "DELIVERED_BY"
-                else ({"key": row["dst"]} if ends[1] == "Ticket" else {"id": row["dst"]}),
-            )
+            a = self._find(src, {n: row[f"s_{n}"] for n in gi.KINDS[src][0]})
+            b = self._find(dst, {n: row[f"d_{n}"] for n in gi.KINDS[dst][0]})
+            props = {k: v for k, v in row.items() if k == "suppressed" or k in gi.PROVENANCE}
             for edge in self.model_edges:
                 if edge["al"] == a["labels"] and edge["ap"] is a["p"] and edge["t"] == etype and edge["bp"] is b["p"]:
-                    edge["rp"]["suppressed"] = row["suppressed"]
+                    edge["rp"].update(props)
                     break
             else:
                 self.model_edges.append(
@@ -318,7 +309,7 @@ class FakeDriver:
                         "al": a["labels"],
                         "ap": a["p"],
                         "t": etype,
-                        "rp": {"ns": ns, "suppressed": row["suppressed"]},
+                        "rp": {"ns": ns, **props},
                         "bl": b["labels"],
                         "bp": b["p"],
                     }
