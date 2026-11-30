@@ -513,6 +513,19 @@ class EligibleOwner(unittest.TestCase):
         self.assertEqual(out["eligible"], ["codex", "mac-claude-code"])
         self.assertEqual((out["status"], out["claims"], out["skipped"]), ("DEGRADED", "denied", {"claims": "denied"}))
 
+    def test_a_write_grant_counts_as_holding_the_tool(self):
+        """routing asks who holds the tool, not which verb: a dispatch tool is granted as a write"""
+        self.assertTrue(
+            gt._grant_live(
+                mcp_access.load(), "claude-chat", "agent_dispatch", datetime(2026, 12, 1, tzinfo=timezone.utc)
+            )
+        )
+        self.assertFalse(
+            gt._grant_live(
+                mcp_access.load(), "mac-claude-code", "agent_dispatch", datetime(2026, 12, 1, tzinfo=timezone.utc)
+            )
+        )
+
     def test_a_revoked_grant_removes_the_agent_even_though_the_graph_still_lists_it(self):
         doc = json.loads((ROOT / "lifeos/platform/mcp_access.json").read_text())
         for grant in doc["grants"]:
