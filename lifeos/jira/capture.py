@@ -44,6 +44,7 @@ DECISIVE = re.compile(
 LEAD = re.compile(
     r"^\W*(?:jim'?s (?:decisions?|rules?|approvals?)\b|jim,\s+[A-Z][a-z]{2,8}\s+\d{1,2}\b[^\n:]{0,60}:)", re.I
 )
+MEMORY_WRITE = False  # Jim, Nov 30 2026 4:07 PM CT: memory never holds a pointer to a Jira ticket, so this step writes nothing to it
 COMMENT_STORE = Store("jira_capture_comment", "comment_id", "BIGINT")
 ISSUE_STORE = Store("jira_capture_issue", "issue_key", "VARCHAR(32)")
 
@@ -329,6 +330,8 @@ def run(limit, live, environ=os.environ, jira=None, now=None, connect=None, memo
         "writes": 0,
         "why": {},
     }
+    if not MEMORY_WRITE:
+        return {**total, "why": {"memory_write_off": 1}}
     token = (environ.get("LIFEOS_MCP_JIRA_CAPTURE") or "").strip()
     if live and memory is None and not token:
         return {**total, "why": {"capture_not_configured": 1}}

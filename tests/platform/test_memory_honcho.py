@@ -452,6 +452,22 @@ class SensitiveRefusal(unittest.TestCase):
         self.assertEqual(raised.exception.reason, "memory_unavailable")
         self.assertEqual((self.h.rows, self.h.peers, self.receipts), ([], 0, []))
 
+    def test_a_memory_that_points_to_a_jira_ticket_is_refused_on_store_and_correct_and_nothing_is_written(self):
+        fact = self.store("Jim wants Notion pages full width, always.")
+        before = len(self.h.rows)
+        for args in (
+            {"text": "Ship the gateway first.", "source": "jira-decision:LIFE-12#34"},
+            {"text": "Jim approved this in LIFE-1165.", "source": "chat"},
+        ):
+            for op, extra in (("memory_store", {}), ("memory_correct", {"id": fact["id"]})):
+                with self.assertRaises(mh.MemoryError_) as raised:
+                    run(op, {"workspace": "Personal", **extra, **args}, self.h, "openclaw", receipts=self.receipts)
+                self.assertEqual(
+                    (raised.exception.reason, raised.exception.detail["stored"]), ("jira_reference_refused", False)
+                )
+        self.assertEqual(len(self.h.rows), before)
+        self.assertFalse(mh.points_to_jira("a ticket without a key, LIFE OS", "chat"))
+
     def test_a_correction_is_filtered_too_and_a_refused_correction_leaves_the_old_memory_alone(self):
         fact = self.store("Jim wants Notion pages full width, always.")
         with self.assertRaises(mh.MemoryError_) as raised:
@@ -756,6 +772,43 @@ class Purge(unittest.TestCase):
         self.assertEqual(kinds, ["purged", "tombstone"])
         with self.assertRaises(mh.MemoryError_):
             self.purge(f'Jim: "purge {self.id}"')  # nothing left to purge
+
+    def test_the_jira_clear_tool_revokes_and_purges_every_fact_that_points_to_a_ticket_and_leaves_the_rest(self):
+        import importlib.util
+        import pathlib
+
+        spec = importlib.util.spec_from_file_location(
+            "memory_clear_jira", pathlib.Path(__file__).resolve().parents[2] / "tools" / "memory_clear_jira.py"
+        )
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        h = FakeHoncho()
+        keep = run("memory_store", {"workspace": "Personal", "text": "Jim likes tea.", "source": "chat"}, h)
+        for text, source in (("Plan A", "jira-decision:LIFE-5#9"), ("see LIFE-77 for it", "chat")):
+            h.create(
+                "personal",
+                {"lifeos_memory": 1, "kind": "fact", "text": text, "source": source, "client": "x", "ct": "t"},
+            )
+        old = h.create(
+            "personal",
+            {"lifeos_memory": 1, "kind": "fact", "text": "Plan B", "source": "jira-decision:LIFE-6#1", "client": "x"},
+        )
+        mh_run = mh.run("memory_revoke", {"workspace": "Personal", "id": old}, {"client": h})  # already quarantined
+        self.assertEqual(mh_run["status"], "revoked")
+        self.assertEqual(tool.main(["--apply"], env={}, honcho=h), 2)  # no approval variable: refused, nothing changed
+        before = tool.scan(h, "personal")[2]
+        self.assertEqual((before["active_pointing_to_jira"], before["quarantined_pointing_to_jira"]), (2, 1))
+        self.assertEqual(tool.main([], env={}, honcho=h), 0)  # a dry run changes nothing
+        self.assertEqual(tool.scan(h, "personal")[2], before)
+        self.assertEqual(tool.main(["--apply"], env={"MEMORY_CLEAR_JIRA_APPROVED": "1"}, honcho=h), 0)
+        after = tool.scan(h, "personal")[2]
+        self.assertEqual((after["active_pointing_to_jira"], after["quarantined_pointing_to_jira"]), (0, 0))
+        text = json.dumps(h.rows)
+        for gone in ("Plan A", "Plan B", "LIFE-77"):
+            self.assertNotIn(gone, text)
+        self.assertIn("Jim likes tea.", text)
+        self.assertEqual(run("memory_recall", {"workspace": "Personal", "query": "tea"}, h)["count"], 1)
+        self.assertTrue(keep["id"])
 
     def test_the_tool_refuses_without_the_matching_approval_variable(self):
         import importlib.util

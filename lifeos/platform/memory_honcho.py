@@ -312,7 +312,24 @@ def _print_receipt(record):
     print(json.dumps(record, separators=(",", ":"), sort_keys=True), file=sys.stderr, flush=True)
 
 
+JIRA_KEY = re.compile(r"\bLIFE-[0-9]{1,6}\b")
+
+
+def points_to_jira(text, source):
+    """True when a memory would point at a Jira ticket: its source starts with `jira` or its text names a `LIFE-n` key."""
+    return bool(
+        (isinstance(source, str) and source.strip().lower().startswith("jira"))
+        or (isinstance(text, str) and JIRA_KEY.search(text))
+    )
+
+
 def _screen(state, client, ct, text, source):
+    if points_to_jira(text, source):
+        raise MemoryError_(
+            "jira_reference_refused",
+            stored=False,
+            hint="Memory never holds a pointer to a Jira ticket: Jira is the canonical record. Say the fact without the ticket key, or leave it in Jira.",
+        )
     flagged = memory_filter.patterns(source)
     if flagged:
         _refuse_sensitive(state, client, ct, flagged)

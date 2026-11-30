@@ -402,7 +402,7 @@ class RealLoad(unittest.TestCase):
         ):
             self.assertEqual(run_cli(argv, client=client, store=store, records=records)[0], 2, argv)
 
-    def test_the_load_goes_to_prod_then_the_same_records_to_the_never_served_twin_and_a_second_load_changes_nothing(
+    def test_the_load_goes_to_the_build_area_then_the_same_records_to_the_never_served_twin_and_a_second_load_changes_nothing(
         self,
     ):
         client, store = gi.MemoryClient(), gi.MemoryStore()
@@ -415,8 +415,8 @@ class RealLoad(unittest.TestCase):
             environ=env,
         )
         self.assertEqual(code, 0)
-        self.assertEqual([o.get("ns") for o in out[:2]], [gi.NS_PROD, gi.NS_REBUILD])
-        self.assertEqual(out[2], {"mode": "rebuild-proof", "rebuild_equals_prod": True})
+        self.assertEqual([o.get("ns") for o in out[:2]], [gi.NS_BUILD, gi.NS_REBUILD])
+        self.assertEqual(out[2], {"mode": "rebuild-proof", "rebuild_equals_build": True})
         again = run_cli(
             ["--source", "real", "--apply", "--live", "--ns", "both"],
             client=client,
@@ -425,7 +425,7 @@ class RealLoad(unittest.TestCase):
             environ=env,
         )[1]
         self.assertEqual([(o["written_nodes"], o["written_edges"]) for o in again[:2]], [(0, 0), (0, 0)])
-        nodes, edges = gi.serve(client, store, gi.NS_PROD, T0 + timedelta(hours=1))
+        nodes, edges = gi.serve(client, store, gi.NS_BUILD, T0 + timedelta(hours=1))
         self.assertTrue(nodes and edges)
         with self.assertRaisesRegex(gi.Unserved, "NAMESPACE_NEVER_SERVED"):
             gi.serve(client, store, gi.NS_REBUILD, T0 + timedelta(hours=1))
@@ -433,7 +433,13 @@ class RealLoad(unittest.TestCase):
     def test_a_record_that_leaves_the_source_is_suppressed_not_deleted_and_the_readback_matches_the_checkpoint(self):
         client, store = gi.MemoryClient(), gi.MemoryStore()
         env = {"GI3_PROD_LOAD_APPROVED": "1"}
-        run_cli(["--source", "real", "--apply", "--live"], client=client, store=store, records=records, environ=env)
+        run_cli(
+            ["--source", "real", "--apply", "--live", "--ns", "build"],
+            client=client,
+            store=store,
+            records=records,
+            environ=env,
+        )
         before = len(client.nodes)
 
         def fewer():
@@ -444,11 +450,43 @@ class RealLoad(unittest.TestCase):
                 excluded,
             )
 
-        run_cli(["--source", "real", "--apply", "--live"], client=client, store=store, records=fewer, environ=env)
+        run_cli(
+            ["--source", "real", "--apply", "--live", "--ns", "build"],
+            client=client,
+            store=store,
+            records=fewer,
+            environ=env,
+        )
         self.assertEqual(len(client.nodes), before)
         self.assertTrue(client.nodes["Ticket:LIFE-2"]["suppressed"])
-        code, out = run_cli(["--source", "real", "--readback", "--live"], client=client, store=store, records=records)
+        code, out = run_cli(
+            ["--source", "real", "--readback", "--live", "--ns", "build"], client=client, store=store, records=records
+        )
         self.assertEqual((code, out[0]["equals_source"], out[0]["served"], out[0]["foreign"]), (0, True, True, 0))
+
+    def test_the_personal_graph_load_holds_no_build_kind_and_an_earlier_build_record_in_it_is_suppressed_not_deleted(
+        self,
+    ):
+        client, store = gi.MemoryClient(), gi.MemoryStore()
+        env = {"GI3_PROD_LOAD_APPROVED": "1"}
+        nodes, edges, _ = records()
+        gi.apply(
+            client, store, gi.NS_PROD, nodes, edges, T0, live=True
+        )  # what the served namespace held before the split
+        self.assertTrue(client.nodes)
+        code, out = run_cli(
+            ["--source", "real", "--apply", "--live", "--ns", "prod"],
+            client=client,
+            store=store,
+            records=records,
+            environ=env,
+        )
+        self.assertEqual(code, 0)
+        served_nodes, served_edges = gi.serve(client, store, gi.NS_PROD, T0 + timedelta(hours=1))
+        self.assertEqual((served_nodes, served_edges), ({}, {}))  # zero build nodes served from the personal graph
+        self.assertTrue(client.nodes)  # nothing was deleted: the records are suppressed
+        self.assertTrue(all(n["suppressed"] for n in client.nodes.values()))
+        self.assertTrue(gi.BUILD_KINDS >= {n["kind"] for n in nodes})
 
     def test_incomplete_or_outside_input_publishes_nothing(self):
         client, store = gi.MemoryClient(), gi.MemoryStore()

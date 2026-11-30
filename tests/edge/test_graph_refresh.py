@@ -31,7 +31,8 @@ class Units(unittest.TestCase):
         self.assertEqual(
             command,
             [
-                "ExecStart=/usr/bin/python3 -I /opt/lifeos-graph-refresh/current/tools/graph_index_sync.py --source real --apply --live --ns prod"
+                "ExecStart=/usr/bin/python3 -I /opt/lifeos-graph-refresh/current/tools/graph_index_sync.py --source real --apply --live --ns build",
+                "ExecStart=/usr/bin/python3 -I /opt/lifeos-graph-refresh/current/tools/graph_index_sync.py --source real --apply --live --ns prod",
             ],
         )
         for needed in (
