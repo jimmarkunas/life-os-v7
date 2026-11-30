@@ -12,6 +12,14 @@ The AuraDB graph is a **derived, rebuildable relationship index**. Jira, Notion 
 
 Every node and edge also carries `ns`, the namespace of the load. Edges: `BLOCKS` and `CHILD_OF` (Ticket to Ticket), `IMPLEMENTS` (Ticket to Requirement), `DELIVERED_BY` (Ticket to PullRequest); property `suppressed` only. A title, text, Notion id, hash, URL or any other property fails validation before a write, as does a value shaped like a Notion id.
 
+## The relationship ontology (Jim, Nov 30 2026: "Approved", reopening the Nov 27 slice)
+
+The original REQ-85 design is restored in steps: Aura is the second brain's map of how everything relates, not a ticket graph. Jira owns work and is one source among several. New node kinds, each identified by a short slug or key and nothing else (no title, text, URL or Notion id): `Project` (`slug`), `Decision` (`dec`, `DEC-<REQ>-<Qn>` style), `Agent` (`slug`), `Tool` (`slug`), `Host` (`slug`), `Repository` (`repo`), `Proof` (`proof`: `LIFE-n#<comment id>` or `owner/repo#<pr>`), `SourceRef` (`src`: `repo:<path>`, `jira:<key>` or `notion:REQ-n`, never a Notion id).
+
+New edge types and the (source, destination) pairs each may join: `OWNS` (agent to tool, host, project or repository; project to requirement), `DEPENDS_ON` (tool to tool or host; project to project or tool; requirement to requirement), `VERIFIES` (proof to ticket, requirement, tool or pull request), `AFFECTS` (decision to requirement, project, agent, tool or host; pull request to tool), `DOCUMENTED_IN` (requirement, decision, project, agent, tool, host or repository to a source reference), `USES` (agent to tool or host; tool to tool or repository; project to tool). Every one of these edges carries its evidence and nothing else: `ws` (only `Personal` today), `evidence_at` (the day the evidence was seen), `basis` (`confirmed` or `inferred`) and `ref` (the source reference). A missing or malformed field fails validation before any write. The four original edge types carry none of this. An edge that leaves its source is suppressed, never deleted, so freshness and revocation work as before. The code is data-driven (`KINDS` and `EDGE_TYPES` in `graph_index.py`; every statement is generated from those tables, never from input).
+
+Sources, in order: the repository (grants and capability catalog for agents and tools, hosts and repositories from deploy config, decisions and requirements named in docs), Concord and Buzz (agents, tools), then Notion's agent directory and software registry by REQ id. None is read or loaded yet: this step is the schema and its proofs; a real load into Aura needs Jim's yes at load time.
+
 ## Rules of a load
 
 * **Namespaces:** only `gi1-fixture-v1` is allowed today (synthetic records). Any other namespace, or a namespace holding foreign content (another label, an unlisted property, an edge crossing out), stops with a non-zero exit **before any write**. Caps: 20,000 nodes and 40,000 relationships.
