@@ -109,6 +109,14 @@ class Start(unittest.TestCase):
             },
         )
 
+    def test_a_task_for_a_running_orca_agent_is_reported_as_delivered_to_the_live_session(self):
+        st = wired(Ssh({"start": (0, "delivered mc02 orca 4242")}))
+        out = dispatch(st)
+        self.assertEqual((out["delivered_to_live_session"], out["surface"]), (True, "orca"))
+        self.assertNotIn("start_refused", out)
+        self.assertNotIn("start_item", out)
+        self.assertIn("live session", st["notes_posted"][0][1])
+
     def test_every_other_refusal_gives_the_inbox_item_with_the_reason_and_starts_nothing(self):
         for code, word in (
             (4, "start_disabled"),
