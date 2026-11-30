@@ -47,7 +47,7 @@ class RoleFiles(unittest.TestCase):
             self.assertEqual(text.count("Shared rules (LIFE-1143)"), 1, name)
             for rule in (
                 "(7) Source unavailable: say unknown",
-                "(8) Sign every post",
+                "(8) Sign only what you post",
                 "[decision]",
                 "forget that",
                 "nothing stored answers this",
