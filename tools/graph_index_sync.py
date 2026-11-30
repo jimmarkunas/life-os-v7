@@ -6,6 +6,7 @@
   python tools/graph_index_sync.py --readback --live     read-only: the live namespace equals its source or checkpoint, pilot data unchanged
   python tools/graph_index_sync.py --rebuild             wipe and rebuild the in-memory graph only (refused with --live: no live delete)
   python tools/graph_index_sync.py --source real --preview               read Jira and GitHub and print COUNTS only; no Aura, no checkpoint
+  python tools/graph_index_sync.py --source repo --preview               read only this repo's files (agents, tools, hosts, decisions) and print COUNTS; never live
   python tools/graph_index_sync.py --source real --apply --live --ns both   the real additive load into gi3-prod-v1, then the same records
                                                          into gi3-rebuild-v1 (never served); needs GI3_PROD_LOAD_APPROVED=1 in this run's environment
 
@@ -26,7 +27,7 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from lifeos.platform import graph_aura, graph_index as gi, graph_sources  # noqa: E402
+from lifeos.platform import graph_aura, graph_index as gi, graph_repo_sources, graph_sources  # noqa: E402
 from lifeos.platform.jira import Jira  # noqa: E402
 from lifeos.platform.notion_client import Client as Notion, NotionError  # noqa: E402
 from lifeos.platform.notion_ids import configured_id  # noqa: E402
@@ -109,7 +110,13 @@ def real_records_live(environ):
         rows = graph_sources.requirement_rows(notion.query_data_source, source)
     except NotionError:
         raise graph_sources.SourceError("SOURCE_INCOMPLETE") from None
-    return graph_sources.real_records(jira, pages, rows)
+    nodes, edges, excluded = graph_sources.real_records(jira, pages, rows)
+    repo_nodes, repo_edges = graph_repo_sources.repo_records(ROOT, utc_now().date().isoformat(), excluded)
+    return (
+        [*nodes, *repo_nodes],
+        [*edges, *repo_edges],
+        excluded,
+    )  # one namespace holds both: a load of only one would suppress the other
 
 
 def emit(**kv):
@@ -136,11 +143,11 @@ def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=
     ap.add_argument("--readback", action="store_true")
     ap.add_argument("--rebuild", action="store_true")
     ap.add_argument("--preview", action="store_true")
-    ap.add_argument("--source", choices=("fixture", "real"), default="fixture")
+    ap.add_argument("--source", choices=("fixture", "real", "repo"), default="fixture")
     ap.add_argument("--ns", choices=tuple(NAMESPACES), default=None)
     ap.add_argument("--times", type=int, default=1)
     args = ap.parse_args(argv)
-    real = args.source == "real"
+    real = args.source in ("real", "repo")
     args.ns = args.ns or ("prod" if real else "fixture")
     out = emit
     refused = None
@@ -150,6 +157,8 @@ def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=
         refused = "NO_LIVE_DELETE"
     elif args.readback and not args.live:
         refused = "READBACK_IS_LIVE"
+    elif args.source == "repo" and (args.live or args.readback):
+        refused = "REPO_SOURCE_NOT_LIVE"  # the repo records alone would suppress every Jira, GitHub and requirement record in the namespace
     elif args.preview and (not real or args.apply or args.readback or args.live):
         refused = "PREVIEW_IS_REAL_AND_READ_ONLY"
     elif (args.ns == "fixture") == real:
@@ -160,7 +169,10 @@ def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=
         out(refused=refused)
         return 2
     try:
-        if real:
+        if args.source == "repo":
+            excluded = {}
+            nodes, edges = graph_repo_sources.repo_records(ROOT, now().date().isoformat(), excluded)
+        elif real:
             nodes, edges, excluded = records() if records else real_records_live(environ)
         else:
             (nodes, edges), excluded = gi.fixture(), {}
