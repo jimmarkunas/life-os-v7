@@ -126,7 +126,7 @@ case "$surface" in
     if [ "$agent" = codex ]; then
       cmd="cd '$REPO' && CODEX_HOME='$STATE/codex-home' exec '$CODEX' -m gpt-6-luna -c model_reasoning_effort=medium --sandbox workspace-write \"\$(cat '$promptfile')\""
     else
-      cmd="cd '$REPO' && CLAUDE_CODE_OAUTH_TOKEN=\"\$(cat '$TOKEN_FILE')\" exec '$CLAUDE' --model claude-sonnet-5-5 --name '$name $marker' --mcp-config '$JIRA_CONFIG' --permission-mode dontAsk --allowedTools Read Edit Write Glob Grep 'Bash(git:*)' 'Bash(gh:*)' 'Bash(sh tools/*)' 'Bash(python3:*)' 'Bash(date:*)' 'Bash(ls:*)' 'Bash(cat:*)' 'mcp__concord-oracle__*' 'mcp__concord__*' 'mcp__atlassian__*' --disallowedTools 'Bash(sudo:*)' 'Bash(ssh:*)' 'Bash(scp:*)' 'Bash(rm -rf:*)' 'Bash(curl:*)' 'Bash(chmod:*)' 'Bash(chown:*)' -- \"\$(cat '$promptfile')\""
+      cmd="cd '$REPO' && CLAUDE_CODE_OAUTH_TOKEN=\"\$(cat '$TOKEN_FILE')\" exec '$CLAUDE' --model claude-sonnet-5-5 --name '$name $marker' --mcp-config '$JIRA_CONFIG' --permission-mode dontAsk --allowedTools Read Edit Write Glob Grep 'Bash(git:*)' 'Bash(gh:*)' 'Bash(sh tools/*)' 'Bash(python3:*)' 'Bash(date:*)' 'Bash(ls:*)' 'Bash(cat:*)' 'Bash(cd:*)' EnterWorktree ExitWorktree 'mcp__concord-oracle__*' 'mcp__concord__*' 'mcp__atlassian__*' --disallowedTools 'Bash(sudo:*)' 'Bash(ssh:*)' 'Bash(scp:*)' 'Bash(rm -rf:*)' 'Bash(curl:*)' 'Bash(chmod:*)' 'Bash(chown:*)' -- \"\$(cat '$promptfile')\""
     fi
     gui "$ORCA" terminal create --worktree "path:$REPO" --title "$marker lifeos-surface=orca" --command "$cmd" --focus --json > "$STATE/orca-last.json" 2>&1 \
       && grep -q '"ok": true' "$STATE/orca-last.json" || { log "refused no_gui_session $agent $ticket"; say "refused no_gui_session"; exit 7; }
