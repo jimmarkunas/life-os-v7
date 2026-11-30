@@ -104,10 +104,15 @@ class SeeAndCancel(Base):
         )  # the other agent's session is untouched
 
     def test_a_session_without_the_marker_or_an_orca_session_in_the_claude_list_is_never_listed_twice(self):
-        self.claude_session(
+        orca = self.claude_session(
             "oc", "LIFE-9", "k1", "orca"
-        )  # an Orca session also shows in `claude agents`: Orca's own tab is the one record
-        self.assertEqual(self.out(self.run_script("list")), "none_live")
+        )  # an Orca session with no marker on its command line (moved to chat, Nov 30 2026) is listed once, from its transcript
+        self.assertEqual(
+            self.out(self.run_script("list")).splitlines(), [self.out(self.run_script("list")).splitlines()[0]]
+        )
+        self.assertIn(f"oc LIFE-9 orca k1 {orca.pid}", self.out(self.run_script("list")))
+        orca.kill()
+        orca.wait()
         proc = self.sleeper()
         (self.home / "claude-agents.json").write_text(
             json.dumps([{"pid": proc.pid, "kind": "interactive", "sessionId": "cccccccc-3333", "startedAt": 1}])

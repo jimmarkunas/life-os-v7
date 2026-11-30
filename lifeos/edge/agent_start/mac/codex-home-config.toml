@@ -2,7 +2,7 @@
 # session never loads his other tools (computer use, analytics, notes, the account-wide Atlassian entry). Install: replace __HOME__ and __REPO__, save as
 # ~/.lifeos/agent-start/codex-home/config.toml (mode 600), and link ~/.lifeos/agent-start/codex-home/auth.json to ~/.codex/auth.json (same sign-in).
 model = "gpt-6-luna"
-model_reasoning_effort = "high"
+model_reasoning_effort = "medium"  # Jim, Nov 30 2026: Luna 6.1 on medium
 approval_policy = "never"
 
 [mcp_servers.concord-oracle]
