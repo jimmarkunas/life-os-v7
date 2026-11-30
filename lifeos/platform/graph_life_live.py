@@ -9,8 +9,8 @@ from datetime import datetime, timedelta, timezone
 from lifeos.platform import graph_life_sources
 from lifeos.platform.graph_sources import NOTION_PAGES, SourceError
 
-WEEKS_BACK, WEEKS_AHEAD = 4, 5
-PER_WEEK = 25  # the calendar read's own limit for one call
+DAYS_BACK, DAYS_AHEAD = 14, 28
+PER_DAY = 25  # the calendar read's own limit for one call
 
 
 def query_all(query, source_id, body=None):
@@ -29,28 +29,33 @@ def query_all(query, source_id, body=None):
 
 
 def calendar_events(read, now, excluded):
-    """Personal-calendar events from four weeks back to five ahead. `read(operation, arguments)` is the gateway read; a week that holds more events than
-    one call returns is counted, never failed."""
-    start = (now - timedelta(weeks=WEEKS_BACK)).replace(hour=0, minute=0, second=0, microsecond=0)
+    """Personal-calendar events from 14 days back to 28 ahead, one day per read. `read(operation, arguments)` is the gateway read; a day with more events than one call returns is counted, never failed."""
+    start = (now - timedelta(days=DAYS_BACK)).replace(hour=0, minute=0, second=0, microsecond=0)
     events = []
-    for week in range(WEEKS_BACK + WEEKS_AHEAD):
-        low = start + timedelta(weeks=week)
+    for day in range(DAYS_BACK + DAYS_AHEAD):
+        low = start + timedelta(days=day)
         reply = read(
             "calendar_events",
             {
                 "account": "personal",
                 "time_min": low.strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "time_max": (low + timedelta(weeks=1)).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "limit": PER_WEEK,
+                "time_max": (low + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "limit": PER_DAY,
             },
         )
         data = reply.get("data") if isinstance(reply, dict) else None
         found = data.get("results") if isinstance(data, dict) else None
         if not isinstance(found, list):
             raise SourceError("SOURCE_INCOMPLETE")
-        excluded["calendar_weeks_truncated"] += int(bool(data.get("has_more")))
+        excluded["calendar_days_truncated"] += int(bool(data.get("has_more")))
         events.extend(found)
-    return events
+    seen = {}
+    for event in events:  # an event that spans midnight is returned for both days
+        if isinstance(event, dict) and isinstance(event.get("id"), str):
+            seen[event["id"]] = event
+        else:
+            raise SourceError("SOURCE_SHAPE")
+    return list(seen.values())
 
 
 def live_life_records(query, ledger_source, outreach_source, read, today, now=None, excluded=None):
@@ -59,7 +64,7 @@ def live_life_records(query, ledger_source, outreach_source, read, today, now=No
     excluded.update(
         life_ledger_configured=int(bool(ledger_source)), life_outreach_configured=int(bool(outreach_source))
     )
-    excluded.update(life_calendar_configured=int(read is not None), calendar_weeks_truncated=0)
+    excluded.update(life_calendar_configured=int(read is not None), calendar_days_truncated=0)
     ledger = (
         query_all(query, ledger_source, {"filter": {"property": "Stage", "select": {"is_not_empty": True}}})
         if ledger_source
