@@ -551,3 +551,15 @@ class NamedWindow(Base):
         done = self.run_script("start oc LIFE-9 k3 99999", "for that window only")
         self.assertEqual((done.returncode, self.out(done)), (3, "refused none_live_window"))
         self.assertEqual(self.terminals(), [])
+
+
+class Allowlist(Base):
+    """Jim, Nov 30 2026: "Allow agents cd and worktrees". Nothing else widens: ssh, scp, sudo, curl, rm -rf, chmod and chown stay denied."""
+
+    def test_a_started_agent_may_cd_and_use_its_own_worktree_and_nothing_else_widens(self):
+        self.assertEqual(self.run_script("start oc LIFE-9 key-1 orca").returncode, 0)
+        command = self.terminals()[0]["command"]
+        for allowed in ("'Bash(cd:*)'", " EnterWorktree ", " ExitWorktree "):
+            self.assertIn(allowed, command)
+        for denied in ("'Bash(ssh:*)'", "'Bash(scp:*)'", "'Bash(sudo:*)'", "'Bash(curl:*)'", "'Bash(rm -rf:*)'"):
+            self.assertIn(denied, command.split("--disallowedTools", 1)[1])
