@@ -47,7 +47,8 @@
   "jira_ticket": "jira-read",
   "agent_sessions": "orchestrator-read",
   "agent_session_status": "orchestrator-read",
-  "agent_cancel": "orchestrator-dispatch"
+  "agent_cancel": "orchestrator-dispatch",
+  "jira_open_work": "jira-read"
  },
  "communities": {
   "life-os": "personal",
@@ -5398,6 +5399,132 @@
    ],
    "credential_ref": "google-rw-bytalos",
    "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-personal-jira_open_work",
+   "principal": "claude-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "jira_open_work",
+   "purpose": "jira-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-26",
+   "revoked": false
+  },
+  {
+   "id": "g-chatgpt-chat-personal-jira_open_work",
+   "principal": "chatgpt-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "jira_open_work",
+   "purpose": "jira-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-26",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-personal-jira_open_work",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "jira_open_work",
+   "purpose": "jira-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-mac-claude-code",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-personal-jira_open_work",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "jira_open_work",
+   "purpose": "jira-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-oracle-claude-code",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-personal-jira_open_work",
+   "principal": "openclaw",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "jira_open_work",
+   "purpose": "jira-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-openclaw",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-librarian-personal-jira_open_work",
+   "principal": "hermes-librarian",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "jira_open_work",
+   "purpose": "jira-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-librarian",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-muse-chat-personal-jira_open_work",
+   "principal": "muse-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "jira_open_work",
+   "purpose": "jira-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-duet-chat-personal-jira_open_work",
+   "principal": "duet-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "jira_open_work",
+   "purpose": "jira-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-26",
+   "revoked": false
+  },
+  {
+   "id": "g-codex-personal-jira_open_work",
+   "principal": "codex",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "jira_open_work",
+   "purpose": "jira-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-codex",
+   "expires": "2027-02-25",
    "revoked": false
   }
  ],
