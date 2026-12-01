@@ -84,7 +84,7 @@ INBOX, ROUTES = {"client": None, "now": None}, {}; ORCH = {"gateway": None, "tic
 def _lift(module, op, state):
     def run(relay, community, args):
         try:
-            return module.run(op, args, state), None
+            return module.run(op, args, {**state, "relay": relay} if getattr(module, "wants_relay", False) else state), None
         except ValueError as error:
             raise BuzzError(getattr(error, "reason", "invalid_argument"), **getattr(error, "detail", {})) from None
     return run
@@ -107,7 +107,7 @@ NEEDS_COMMUNITY = set(READ) - {"list_communities", *ROUTES}
 RETRYABLE = ("relay_error", "relay_unreachable", "precheck_unavailable")
 ERRORS = {"unsupported": ["unknown_operation", "unknown_tool", "page_boundary_unsupported"], "unauthorized": ["insufficient_scope", "community_not_authorized", "recipient_not_authorized", "recipient_not_channel_member", "write_disabled", "client_identity_not_configured", "access_denied", "governance_unavailable"],
           "disabled": ["operation_disabled", "write_disabled", "recipient_not_authorized"], "degraded": list(RETRYABLE) + ["delivery_unknown", "relay_refused", "relay_bad_response"],
-          "caller": ["invalid_argument", "invalid_cursor", "expired_cursor", "idempotency_conflict", "reply_target_not_found", "not_found", "community_required", "unknown_source", "stale_source", "source_unavailable", "output_has_secret", "bad_request", "directory_unavailable", "unknown_agent", "ambiguous_alias", "broadcast_refused", "workspace_not_granted", "cross_space_denied"]}
+          "caller": ["invalid_argument", "invalid_cursor", "expired_cursor", "idempotency_conflict", "reply_target_not_found", "not_found", "community_required", "unknown_source", "stale_source", "source_unavailable", "output_has_secret", "bad_request", "directory_unavailable", "unknown_agent", "name_taken", "bad_pattern", "ambiguous_window", "ambiguous_alias", "broadcast_refused", "workspace_not_granted", "cross_space_denied"]}
 
 
 def _page(res):
@@ -151,7 +151,7 @@ def dispatch(relay, name, args, who):
         raise BuzzError("community_required")
     if comm is not None and comm not in who["communities"]:
         raise BuzzError("community_not_authorized")
-    a = {**a, "_client": (who.get("facts") or {}).get("credential") or who.get("client") or "unknown"} if op in (*MEMORY_OPS, "send_to_jim", "agent_status", "agent_dispatch", "agent_messages", "agent_sessions", "agent_session_status", "agent_cancel", *(todoist_governed.OPS if todoist_governed else ()), *(graph_tools.OPS if graph_tools else ())) else a
+    a = {**a, "_client": (who.get("facts") or {}).get("credential") or who.get("client") or "unknown"} if op in (*MEMORY_OPS, "send_to_jim", "agent_status", "agent_dispatch", "agent_messages", "agent_sessions", "agent_session_status", "agent_cancel", "agent_rename", *(todoist_governed.OPS if todoist_governed else ()), *(graph_tools.OPS if graph_tools else ())) else a
     data, nxt = ([c for c in who["communities"] if c in relay.keys], None) if op == "list_communities" else READ[op][2](relay, comm, a)
     return {"ok": True, "contract": CONTRACT, "operation": op, "data": data, "next_cursor": nxt}
 

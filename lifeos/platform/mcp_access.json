@@ -48,6 +48,7 @@
   "agent_sessions": "orchestrator-read",
   "agent_session_status": "orchestrator-read",
   "agent_cancel": "orchestrator-dispatch",
+  "agent_rename": "orchestrator-dispatch",
   "jira_open_work": "jira-read",
   "notion_write": "notion-write",
   "granola_search": "granola-read",
@@ -3806,6 +3807,20 @@
    "revoked": false
   },
   {
+   "id": "g-claude-chat-personal-agent_rename",
+   "principal": "claude-chat",
+   "tenant": "personal",
+   "account": "orchestrator",
+   "tool": "agent_rename",
+   "purpose": "orchestrator-dispatch",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "concord-gateway-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
    "id": "g-chatgpt-chat-personal-agent_sessions",
    "principal": "chatgpt-chat",
    "tenant": "personal",
@@ -3839,6 +3854,20 @@
    "tenant": "personal",
    "account": "orchestrator",
    "tool": "agent_cancel",
+   "purpose": "orchestrator-dispatch",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "concord-gateway-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-chatgpt-chat-personal-agent_rename",
+   "principal": "chatgpt-chat",
+   "tenant": "personal",
+   "account": "orchestrator",
+   "tool": "agent_rename",
    "purpose": "orchestrator-dispatch",
    "actions": [
     "write"

@@ -327,6 +327,7 @@ ORCHESTRATOR_TOOLS = (
     "agent_sessions",
     "agent_session_status",
     "agent_cancel",
+    "agent_rename",
 )
 TODOIST_TOOLS = (
     "todoist_comment_add",
@@ -419,6 +420,7 @@ class SeededGrants(unittest.TestCase):
                     "agent_dispatch",
                     "agent_lookup",
                     "agent_messages",
+                    "agent_rename",
                     "agent_session_status",
                     "agent_sessions",
                     "agent_status",
@@ -496,7 +498,7 @@ class SeededGrants(unittest.TestCase):
             | {
                 (p, tool, "orchestrator-dispatch", "concord-gateway-socket")
                 for p in ("claude-chat", "chatgpt-chat")
-                for tool in ("agent_dispatch", "agent_cancel")
+                for tool in ("agent_dispatch", "agent_cancel", "agent_rename")
             }
             | {
                 (p, op, "todoist-write", "todoist-access-token")
@@ -507,7 +509,7 @@ class SeededGrants(unittest.TestCase):
         )
         self.assertEqual({g.tenant for g in writes if g.tool == "send_to_jim"}, {"personal"})
         self.assertEqual(
-            len(writes), 22 + 8 * 3 + 8 * 6 + 2 + 10 * 6 + len(NOTION_WRITE_CLIENTS)
+            len(writes), 24 + 8 * 3 + 8 * 6 + 2 + 10 * 6 + len(NOTION_WRITE_CLIENTS)
         )  # one Notion write for each of three clients; three memory writes for each of eight clients; six Todoist writes for each of eight; two Claude Code publish grants; six Google writes for each of ten principals (the four clients and the Hermes librarian, each tenant)
         google = [g for g in access.grants if g.tool in GOOGLE_TOOLS]
         self.assertEqual(

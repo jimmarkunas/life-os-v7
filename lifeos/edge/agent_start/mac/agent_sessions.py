@@ -15,6 +15,7 @@ standard library only; the options only point at other places in tests):
   whoami <pid,pid,...>      the agent name of the session that owns the closest of these process ids (a session asks with its own ancestors), or nothing
   next <orca|app|vsc> <cc|cx>   the lowest free name at that place and program, for example `orca-cc2` (nothing is free past 99)
   register <orca|app|vsc> <cc|cx> <surface> <pid,pid,...>   a session Jim started himself asks for its name: it takes the lowest free one at its place and is then listed (key `registered`) but never cancelled from here
+  rename <old> <new> [id]   change the name of a live window in the registry (the one entry the other verbs and tools/agent_name.sh read), then tell the window in one line
 A window is named `<place>-<program><N>` (orca, app or vsc; cc or cx; N 1 to 99, assigned here and never picked by hand, for example `orca-cc1`). A session is found by the marker `lifeos-agent=<name>:<ticket>:<key>` (Orca: the tab title; Claude sessions: the first prompt in the session's own
 transcript, which also holds `lifeos-surface=<surface>`). Answers are fixed words; no session text is ever turned into a command."""
 
@@ -34,6 +35,11 @@ import urllib.parse
 import zoneinfo
 
 PLACES, PROGS = ("orca", "app", "vsc"), ("cc", "cx")
+PLACE_OF = {
+    "orca": "orca",
+    "vscode": "vsc",
+    "claude-app": "app",
+}  # the place a window runs in, by its surface (a surface `other` may take any)
 NAME = r"(?:orca|app|vsc)-(?:cc|cx)[0-9]{1,2}"
 NAME_RE = re.compile(r"^(orca|app|vsc)-(cc|cx)([0-9]{1,2})$")
 MARKER = re.compile(r"lifeos-agent=(" + NAME + r"):(LIFE-[0-9]{1,6}):([A-Za-z0-9_.:@-]{1,128})")
@@ -208,7 +214,8 @@ def started_of(pid):
 
 
 def registered():
-    """-> {pid: (agent, surface)} for the windows that said who they are and are still the same process (its start time still matches)."""
+    """-> {pid: (agent, surface, renamed)} for the windows that said who they are (or were renamed) and are still the same process (its start time still matches).
+    `renamed` is true for a window started from here that was later given another name (its marker still carries the first one)."""
     found = {}
     try:
         names = os.listdir(REGISTRY)
@@ -217,11 +224,11 @@ def registered():
     for name in names:
         path = os.path.join(REGISTRY, name)
         try:
-            agent, began, surface = open(path).read().split("\n")[:3]
+            agent, began, surface, *rest = open(path).read().split("\n")[:4]
         except (OSError, ValueError):
             continue
         if name.isdigit() and valid_name(agent) and surface in SURFACES and started_of(name) == began:
-            found[name] = (agent, surface)
+            found[name] = (agent, surface, "renamed" in rest)
         elif name.isdigit() and started_of(name) != began:  # that process is gone: forget it
             try:
                 os.remove(path)
@@ -236,7 +243,7 @@ def sessions():
     a, b = orca_rows(), claude_rows()
     seen = {r["id"] for r in a or []}
     rows = (a or []) + [r for r in b or [] if not (r["surface"] == "orca" and r["id"] in seen)]
-    for pid, (agent, surface) in registered().items():
+    for pid, (agent, surface, renamed) in registered().items():
         row = next((r for r in rows if r["id"] == pid), None)
         if row is None:
             rows.append(
@@ -250,6 +257,10 @@ def sessions():
                     "registered": True,
                 }
             )
+        elif (
+            row["agent"] != agent and renamed
+        ):  # started from here, renamed since: still readable and stoppable, only the name changed
+            row["agent"] = agent
         elif row["agent"] != agent:
             row.update(agent=agent, key="registered", registered=True)
     return rows, a is None or b is None
@@ -495,6 +506,63 @@ def register(place, prog, pids, surface):
     return f"registered {agent} {pid}", 0
 
 
+def rename(old, new, pid=None):
+    """-> (answer, code): give the live window `old` the name `new` by rewriting its one registry entry (agent_sessions, status and tools/agent_name.sh
+    read it, so they all show the new name), then tell the window in one line. A window whose screen cannot be read is renamed just the same. Refused,
+    with a fixed word: bad_pattern (not a window name, another program, or another place than the window's surface), unknown_agent, ambiguous_window
+    (several windows hold the name: say which id), name_taken (a live window holds `new`), sessions_unreadable (a source could not be read, so a holder
+    could be missed), rename_failed. A name whose window closed is free."""
+    if not valid_name(new):
+        return "refused bad_pattern", 2
+    rows, unreadable = sessions()
+    mine = [r for r in rows if r["agent"] == old and (pid is None or r["id"] == pid)]
+    if not mine:
+        return (f"refused sessions_unreadable {old}", 10) if unreadable else (f"refused unknown_agent {old}", 11)
+    if len(mine) > 1:
+        return f"refused ambiguous_window {old}", 14
+    row = mine[0]
+    was, now = NAME_RE.match(old), NAME_RE.match(new)
+    if was.group(2) != now.group(2) or (
+        row["surface"] in PLACE_OF and PLACE_OF[row["surface"]] != now.group(1)
+    ):  # the program stays; the place must be the one the window runs in
+        return "refused bad_pattern", 2
+    if new == old:
+        return f"renamed {old} {new} {row['surface']} {row['id']} unchanged", 0
+    holder = next((r for r in rows if r["agent"] == new), None)
+    if holder:
+        return f"refused name_taken {new} {holder['surface']} {holder['id']}", 13
+    if unreadable:  # a live window holding `new` could be among the sources that could not be read
+        return f"refused sessions_unreadable {old}", 10
+    began = started_of(row["id"])
+    if not began:
+        return f"refused rename_failed {old}", 15
+    surface = row["surface"] if row["surface"] in SURFACES else "other"
+    path = os.path.join(REGISTRY, row["id"])
+    try:
+        os.makedirs(REGISTRY, mode=0o700, exist_ok=True)
+        with open(path + ".tmp", "w") as f:
+            f.write(f"{new}\n{began}\n{surface}\n" + ("" if row.get("registered") else "renamed\n"))
+        os.replace(path + ".tmp", path)
+    except OSError:
+        return f"refused rename_failed {old}", 15
+    row = {**row, "agent": new}
+    text = "Registry renamed you from %s to %s. Sign as %s from now on." % (old.upper(), new.upper(), new.upper())
+    nonce = uuid.uuid4().hex[:10]
+    text = f"(notice {nonce}) {text}"
+    if row["surface"] == "orca" and row.get("handle"):
+        told, _ = deliver_orca(new, row, text, nonce)
+    else:
+        told, _ = deliver_socket(new, row, text, nonce)
+    seen = (
+        "notified"
+        if told.endswith(" confirmed")
+        else "unconfirmed"
+        if told.startswith("delivered")
+        else "not_delivered"
+    )
+    return f"renamed {old} {new} {row['surface']} {row['id']} {seen}", 0
+
+
 def live(agent):
     rows, _ = sessions()
     return [r for r in rows if r["agent"] == agent]
@@ -670,6 +738,14 @@ def main(argv):
         and all(p.isdigit() for p in argv[5].split(","))
     ):
         answer, code = register(arg, argv[3], argv[5].split(","), argv[4])
+        print(answer)
+        return code
+    if verb == "rename" and len(argv) in (4, 5) and (len(argv) == 4 or argv[4].isdigit()):
+        answer, code = (
+            rename(arg, argv[3], argv[4] if len(argv) == 5 else None)
+            if valid_name(arg)
+            else ("refused unknown_agent", 11)
+        )
         print(answer)
         return code
     if verb == "link" and arg in ("vscode", "claude-app") and len(argv) == 5:
