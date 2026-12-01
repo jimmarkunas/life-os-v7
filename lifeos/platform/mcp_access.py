@@ -196,6 +196,7 @@ PREGRANT = (
     "calendar_event_create",
     "calendar_event_update",
     "notion_write",
+    "notion_search",
 )
 
 

@@ -438,6 +438,7 @@ class SeededGrants(unittest.TestCase):
                     "memory_recall",
                     "memory_revoke",
                     "memory_store",
+                    "notion_search",
                     "notion_write",
                     "send_to_jim",
                     "source_read",
@@ -796,7 +797,7 @@ class SeededGrants(unittest.TestCase):
                 not in ORCHESTRATOR_TOOLS
                 + TODOIST_TOOLS
                 + GOOGLE_TOOLS
-                + ("source_read", "notion_write", "granola_search", "granola_read")
+                + ("source_read", "notion_write", "notion_search", "granola_search", "granola_read")
             )
         )  # notion_write: not Duet; source_read: Jim granted it to claude-chat and chatgpt-chat only (Nov 30 2026), not Duet
         self.assertEqual(shape("duet-chat"), shape("claude-chat"))  # the same rows, the same scope, no widening
