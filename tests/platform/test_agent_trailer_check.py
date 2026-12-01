@@ -83,7 +83,7 @@ class Trailer(unittest.TestCase):
         self.assertEqual(before[0], 0)
 
     def test_a_description_needs_a_tokens_line_from_the_tokens_cutoff(self):
-        """LIFE-1170: `Tokens: <total> (cache read <n>)`, or `Tokens: n/a <why>`, next to `Time:`."""
+        """`Tokens: <total> (cache read <n>)`, or `Tokens: n/a <why>`, next to `Time:`."""
         ok, late = "a\nAgent: ORCA-CC1", "2026-12-01T02:00:00Z"
         code, text = go(ok, [("a" * 40, OK)], created=late)
         self.assertEqual((code, "Tokens:" in text), (1, True))

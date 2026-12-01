@@ -341,7 +341,7 @@ class Dispatch(unittest.TestCase):
 
 
 class OneWindowPerTicket(unittest.TestCase):
-    """LIFE-1170: a named window that is live with another ticket never takes the task; a fresh window of the same program starts."""
+    """A named window that is live with another ticket never takes the task; a fresh window of the same program starts."""
 
     class Mac:
         def __init__(self, rows):
