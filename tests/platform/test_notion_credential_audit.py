@@ -275,5 +275,57 @@ class AuditTests(unittest.TestCase):
         self.assertTrue(client.assert_no_query)
 
 
+class ParallelTests(unittest.TestCase):
+    def tree(self, count=40):
+        pages = {
+            f"{n:032x}": {
+                "id": f"{n:032x}",
+                "url": f"https://www.notion.so/{n:032x}",
+                "properties": {
+                    "Notes": {"type": "rich_text", "rich_text": [{"plain_text": "password=synthetic-secret-1"}]}
+                }
+                if n % 7 == 0
+                else {},
+            }
+            for n in range(1, count + 1)
+        }
+        blocks = {pid: [{"id": f"b{pid}", "type": "paragraph", "paragraph": {"rich_text": []}}] for pid in pages}
+        return FakeNotionClient(pages=pages, blocks=blocks)
+
+    def test_several_workers_find_the_same_pages_blocks_and_findings_as_one(self):
+        one = audit.audit_workspace(self.tree(), workers=1)
+        many = audit.audit_workspace(self.tree(), workers=8)
+        self.assertEqual(one.coverage.pages_scanned, 40)
+        self.assertEqual(
+            (many.coverage.pages_scanned, many.coverage.blocks_scanned, many.coverage.unverified),
+            (one.coverage.pages_scanned, one.coverage.blocks_scanned, one.coverage.unverified),
+        )
+        self.assertEqual(many.findings, one.findings)
+        self.assertEqual(len(many.findings), 5)
+
+    def test_a_pool_spreads_calls_over_every_token_and_counts_them_all(self):
+        class Lane(FakeNotionClient):
+            calls = 0
+
+            def call(self, method, path, body=None):
+                Lane.calls += 1
+                self.mine = getattr(self, "mine", 0) + 1
+                return super().call(method, path, body)
+
+        tree = self.tree()
+        lanes = []
+        for _ in range(4):
+            lane = Lane(pages=tree.pages, blocks=tree.blocks)
+            lanes.append(lane)
+        report = audit.audit_workspace(audit.ClientPool(lanes), workers=12)
+        self.assertEqual(report.coverage.pages_scanned, 40)
+        self.assertTrue(all(getattr(lane, "mine", 0) > 0 for lane in lanes))
+
+    def test_scan_tokens_in_the_environment_make_one_client_each_and_none_falls_back_to_the_one_token(self):
+        env = {"NOTION_SCAN_TOKEN_1": "a" * 30, "NOTION_SCAN_TOKEN_2": "b" * 30, "NOTION_SCAN_TOKEN_4": "c" * 30}
+        self.assertEqual(len(audit.scan_clients(env)), 3)
+        self.assertEqual(len(audit.scan_clients({"NOTION_API_TOKEN": "d" * 30})), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
