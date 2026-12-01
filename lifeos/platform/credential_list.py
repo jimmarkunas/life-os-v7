@@ -436,6 +436,7 @@ PATTERNS = [
         'match': ['FOLLOWUP_*', 'JIRA_*', 'NOTION_*', 'GCAL_*', 'GMAIL_*'],
     },
     {'file': 'lifeos/platform/jira.py', 'match': ['JIRA_*']},
+    {'file': 'lifeos/platform/notion_credential_audit.py', 'match': ['NOTION_SCAN_TOKEN_*']},
     {'file': 'lifeos/platform/notion_client.py', 'match': ['NOTION_*']},
     {'file': 'lifeos/platform/notion_ids.py', 'match': ['LIFEOS_NOTION_*']},
     {
