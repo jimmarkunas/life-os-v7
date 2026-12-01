@@ -22,7 +22,7 @@ if [ "${1:-}" = --rollback ]; then
     if [ -f "$BIN/$f.rollback" ]; then cp -p "$BIN/$f.rollback" "$BIN/$f"; echo "rolled_back $f"
     else rm -f "$BIN/$f"; echo "removed $f"; fi
   done
-  rm -f "$HOME/.lifeos/agent-start/codex-home/shim/ssh"; rm -f "$HOME"/.lifeos/agent-start/codex-home/zdot/.z*; rmdir "$HOME/.lifeos/agent-start/codex-home/zdot" 2>/dev/null; rm -f "$RULES_DIR/lifeos-ssh.rules" && echo "removed lifeos-ssh.rules"
+  rm -f "$HOME/.lifeos/agent-start/codex-home/shim/ssh"; rm -f "$HOME"/.lifeos/agent-start/codex-home/zdot/.z*; { rmdir "$HOME/.lifeos/agent-start/codex-home/zdot" 2>/dev/null || true; }; rm -f "$RULES_DIR/lifeos-ssh.rules" && echo "removed lifeos-ssh.rules"
   exit 0
 fi
 [ $# -eq 0 ] || { echo "install_agent_start: only --rollback is an option"; exit 2; }
