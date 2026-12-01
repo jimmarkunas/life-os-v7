@@ -46,6 +46,7 @@ lifeos/platform/notion_pages.py
 lifeos/platform/notion_write.py
 lifeos/platform/orchestrator.py
 lifeos/platform/pilot_community.py
+lifeos/platform/reconstruction.py
 lifeos/platform/relay_choice.py
 lifeos/platform/source_lookup.py
 lifeos/platform/todoist_governed.py
