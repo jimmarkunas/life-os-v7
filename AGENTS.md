@@ -36,8 +36,8 @@ Look here or recall memory before asking Jim.
 
 - **Name:** `sh tools/agent_name.sh` (`--register` = next free); registry `~/.lifeos/agent-start/registered/`.
 - **Buzz = community `pilot` only** (never `life-os`: hosted, read-only; `bytalos` never the default). `buzz_capabilities` first, then `buzz_read` / `buzz_publish` (operation `message`, `progress`, `blocker`), `community: "pilot"`. Never `buzz_post_message`. Channels: `life-os-main`, `life-os-test`, `life-os-llm-council`, `life-369-shared-ai-tools`; ids: `list_channels`; check: `python3 -I ~/.lifeos/bin/buzz_selfcheck.py`.
-- **Jira:** the Atlassian MCP connector only (Claude `mcp__claude_ai_Atlassian_MCP__*`, Codex its own names); cloudId `jimmarkunas.atlassian.net`, project `LIFE`, claim = transition `14`. `agent_dispatch` answers `started`, `waiting_for_jim` or `failed` + reason.
-- **Memory:** `memory_recall` at task start for logins, vault entries and personal pointers; none stored = say so. Store only Jim's own words (`memory_store`, rules 4a, 4b).
+- **Jira:** the Atlassian MCP connector only (Claude `mcp__claude_ai_Atlassian_MCP__*`); Rovo connectors are retired; cloudId `jimmarkunas.atlassian.net`, project `LIFE`, claim = transition `14`. `agent_dispatch` answers `started`, `waiting_for_jim` or `failed` + reason.
+- **Memory:** `memory_recall` at task start for logins, vault entries and personal pointers; else say so. Store only Jim's own words (`memory_store`, rules 4a, 4b).
 
 <!-- concord:start -->
 ## Concord — shared work-state for coding agents
