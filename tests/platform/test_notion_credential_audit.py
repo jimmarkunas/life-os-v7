@@ -311,6 +311,18 @@ class ParallelTests(unittest.TestCase):
         report = audit.audit_workspace(tree, workers=4)
         self.assertEqual((report.coverage.pages_scanned, fetched), (10, []))
 
+    def test_trashed_and_archived_pages_are_counted_but_their_content_is_not_read(self):
+        tree = self.tree(6)
+        for index, page in enumerate(tree.pages.values()):
+            if index < 2:
+                page["in_trash"] = True
+            elif index < 3:
+                page["is_archived"] = True
+        report = audit.audit_workspace(tree, workers=2)
+        c = report.coverage
+        self.assertEqual((c.pages_scanned, c.trashed_pages_seen, c.archived_pages_seen), (3, 2, 1))
+        self.assertIn("trashed_and_archived_page_content_not_read", c.unverified)
+
     def test_a_pool_spreads_calls_over_every_token_and_counts_them_all(self):
         class Lane(FakeNotionClient):
             calls = 0
