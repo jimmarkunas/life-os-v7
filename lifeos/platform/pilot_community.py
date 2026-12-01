@@ -13,19 +13,20 @@ COMMUNITY = "pilot"
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
-def default_community(who):
-    """an identity whose only community is the pilot (Claude Code, OpenClaw) defaults to it; hosted life-os is never a default."""
-    return COMMUNITY if tuple(who["communities"]) == (COMMUNITY,) else None
+def default_community(who, pilot_only):
+    """A client that lives only on the pilot (`pilot_only`: Claude Code, OpenClaw) defaults to it; hosted life-os is never a default.
+    The client decides, not the grant list: a credential may be granted life-os and still have no hosted key."""
+    return COMMUNITY if who.get("client") in pilot_only else None
 
 
-def default_for(who, community, needs_one):
+def default_for(who, community, needs_one, pilot_only):
     """The community a call uses: the one named, else the default when the operation needs one."""
-    return community if community is not None or not needs_one else default_community(who)
+    return community if community is not None or not needs_one else default_community(who, pilot_only)
 
 
-def legacy_tools(who, tools):
-    """The legacy tools reach only the two hosted communities, so an identity with neither is not offered them."""
-    return tools if set(who["communities"]) & {"life-os", "bytalos"} else {}
+def legacy_tools(who, tools, pilot_only):
+    """The legacy tools reach only the two hosted communities, so a pilot-only client is not offered them."""
+    return {} if who.get("client") in pilot_only else tools
 
 
 def wire(env, relays, decode):
