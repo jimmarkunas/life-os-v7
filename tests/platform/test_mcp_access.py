@@ -380,6 +380,7 @@ GOOGLE_CLIENTS = (
     "openclaw",
 )  # Jim approved, Nov 29 2026
 GOOGLE_PRINCIPALS = GOOGLE_CLIENTS + tuple(c + "-bytalos" for c in GOOGLE_CLIENTS)
+NOTION_WRITE_CLIENTS = ("hermes-librarian", "claude-chat", "mac-claude-code")  # LIFE-1163, Jim approved Nov 30 2026 3:47 PM CT
 
 
 def google_credential(principal, tool):
@@ -433,13 +434,14 @@ class SeededGrants(unittest.TestCase):
                     "memory_recall",
                     "memory_revoke",
                     "memory_store",
+                    "notion_write",
                     "send_to_jim",
                     "source_read",
                     *TODOIST_TOOLS,
                 ]
             ),
         )
-        writes = [g for g in access.grants if "write" in g.actions]
+        writes =[g for g in access.grants if "write" in g.actions]
         self.assertEqual(
             {(g.principal, g.tool, g.purpose, g.credential_ref) for g in writes},
             {
@@ -487,6 +489,9 @@ class SeededGrants(unittest.TestCase):
                 )
             }  # the Agent Inbox, Personal only
             | {
+                (p, "notion_write", "notion-write", "notion-readonly-token") for p in NOTION_WRITE_CLIENTS
+            }  # governed Notion writes (LIFE-1163), Personal only, on the gateway's one existing Notion token
+            | {
                 (p, tool, "orchestrator-dispatch", "concord-gateway-socket")
                 for p in ("claude-chat", "chatgpt-chat")
                 for tool in ("agent_dispatch", "agent_cancel")
@@ -500,8 +505,8 @@ class SeededGrants(unittest.TestCase):
         )
         self.assertEqual({g.tenant for g in writes if g.tool == "send_to_jim"}, {"personal"})
         self.assertEqual(
-            len(writes), 22 + 8 * 3 + 8 * 6 + 2 + 10 * 6
-        )  # three memory writes for each of eight clients; six Todoist writes for each of eight; two Claude Code publish grants; six Google writes for each of ten principals (the four clients and the Hermes librarian, each tenant)
+            len(writes), 22 + 8 * 3 + 8 * 6 + 2 + 10 * 6 + len(NOTION_WRITE_CLIENTS)
+        )  # one Notion write for each of three clients; three memory writes for each of eight clients; six Todoist writes for each of eight; two Claude Code publish grants; six Google writes for each of ten principals (the four clients and the Hermes librarian, each tenant)
         google = [g for g in access.grants if g.tool in GOOGLE_TOOLS]
         self.assertEqual(
             {
