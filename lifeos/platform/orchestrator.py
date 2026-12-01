@@ -1,4 +1,4 @@
-"""The orchestrator operations of the Buzz bridge for the two chat clients: status, dispatch, messages, sessions, session status and cancel.
+"""The orchestrator operations of the Buzz bridge for the two chat clients: status, dispatch, messages, sessions, session status, cancel and rename.
 
 The bridge reaches Concord through ONE fixed Unix socket (lifeos/edge/concord/gateway.py); without it every operation
 answers `gateway_unavailable`. A normal dispatch needs the ticket Agent Go or In Progress; `mode=dry_run` needs the
@@ -7,7 +7,7 @@ that fails closed `ticket_state_unavailable`. The text is untrusted data (refuse
 credential, spend, deletion, scope change or permission) and the idempotency key makes a repeat safe. An offline agent
 gets a session started on Jim's Mac through one restricted ssh key (lifeos/platform/agent_start.py), only in a window Jim can see, unless
 the Mac's switch (~/.lifeos/agent-start/DISABLED) is on; `agent_sessions`, `agent_session_status` and `agent_cancel` list, read and stop
-them. Any other case, and any refused or failed start, gets ONE deduplicated Agent Inbox item. Reasons are fixed words."""
+them; `agent_rename` renames a live window in the Mac's registry. Any other case, and any refused or failed start, gets ONE deduplicated Agent Inbox item. Reasons are fixed words."""
 
 import base64
 import json
@@ -22,6 +22,9 @@ from datetime import datetime, timezone
 
 from lifeos.platform import agent_start, ct_stamp, inbox_send
 
+wants_relay = (
+    True  # the bridge hands this module its Buzz relay (state["relay"]) so a rename can post its one audit line
+)
 SOCKET = "/run/lifeos-concord-gateway/orchestrator.sock"
 PROGRAMS = ("claude", "codex")  # a program starts a new window, which LIFE OS names
 NAME = re.compile(
@@ -86,6 +89,13 @@ OPS = {
         "One agent's live session on Jim's Mac (optional window: the id agent_sessions shows): its line and its last 20 lines of output; read-only.",
         {"agent": ("str", True), "window": ("str", False)},
     ),
+    "agent_rename": (
+        "Rename one live window in the registry (the one entry agent_sessions, agent_status and sh tools/agent_name.sh read): agent is its current name (app-cc5), new_name the name it takes (app-cc2; same program, the place its surface runs in). Refused: name_taken (a live window holds it; the holder is named), bad_pattern, unknown_agent, ambiguous_window (several hold the name: pass window, the id agent_sessions shows). Works on a window whose screen cannot be read. The window gets one line to sign as the new name; one progress post on the pilot channel records old, new and who asked. The same idempotency_key never renames twice.",
+        {
+            **{k: ("str", True) for k in ("agent", "new_name", "idempotency_key")},
+            "window": ("str", False),
+        },
+    ),
     "agent_cancel": (
         "Stop one agent's live session (optional window: the id agent_sessions shows, when the agent has several) on the surface it runs on, then ask the Mac again; answers cancelled only when the session is truly gone, else cancel_failed.",
         {"agent": ("str", True), "window": ("str", False)},
@@ -98,13 +108,15 @@ NEEDS = {
     "agent_sessions": "read",
     "agent_session_status": "read",
     "agent_cancel": "write",
+    "agent_rename": "write",
 }
 
 
 class OrchestratorError(ValueError):
-    def __init__(self, reason):
+    def __init__(self, reason, detail=None):
         super().__init__(reason)
         self.reason = reason
+        self.detail = detail or {}
 
 
 def route(op, args, tenant):
@@ -394,6 +406,63 @@ def _sweep(args, state):
     return [t for t in freed if isinstance(t, str)][:10] if isinstance(freed, list) else []
 
 
+def _audit(state, text, key):
+    """One progress post on the pilot channel (never life-os) -> "posted" | "unavailable". Best effort, never raises."""
+    relay = state.get("relay")
+    try:
+        channel = sorted(c for (community, c) in relay.writes if community == "pilot")[0]
+        relay.post_message("pilot", channel, text[:500], "rename-" + key[:100], etype="progress")
+        return "posted"
+    except Exception:  # noqa: BLE001 - the rename is done; the audit only reports that it could not be posted
+        return "unavailable"
+
+
+def _rename(args, state):
+    """agent_rename: one rename of a live window in the Mac's registry. A repeat of the same idempotency_key answers the first result and never renames or posts again."""
+    agent, new, key, window = (args.get(k) for k in ("agent", "new_name", "idempotency_key", "window"))
+    if not isinstance(key, str) or not IDEM.match(key) or not isinstance(new, str) or not isinstance(agent, str):
+        raise OrchestratorError("invalid_argument")
+    agent, new = agent.lower(), new.lower()
+    if not NAME.match(agent):
+        raise OrchestratorError("unknown_agent")
+    if not NAME.match(new):
+        raise OrchestratorError("bad_pattern")
+    if not _window_ok(window):
+        raise OrchestratorError("invalid_argument")
+    seen = state.setdefault("seen", {})
+    if "rename:" + key in seen:
+        return {**seen["rename:" + key], "repeat": True}
+    mac = _need_mac(state)
+    out = mac.rename(agent, new, window) if window else mac.rename(agent, new)
+    if out.get("state") == "refused":
+        raise OrchestratorError(
+            out["reason"], {"holder": out["holder"]} if out["reason"] == "name_taken" and out.get("holder") else None
+        )
+    if out.get("state") != "renamed":
+        raise OrchestratorError(
+            str(out["error"]) if re.match(r"^[a-z_]{3,40}$", str(out.get("error"))) else "mac_failed"
+        )
+    asked = str(args.get("_client") or "unknown")[:40]
+    result = {
+        "state": "renamed",
+        "agent": out["agent"],
+        "new_name": out["new_name"],
+        "surface": out["surface"],
+        "id": out["id"],
+        "notice": out["notice"],
+    }
+    if out["notice"] != "unchanged":
+        result["audit"] = _audit(
+            state,
+            f"Agent rename: {out['agent']} -> {out['new_name']} ({out['surface']}, window {out['id']}), asked by {asked}; notice to the window: {out['notice']}.",
+            key,
+        )
+    if len(seen) >= SEEN_MAX:
+        seen.pop(next(iter(seen)))
+    seen["rename:" + key] = result
+    return result
+
+
 def _need_mac(state):
     mac = state.get("mac")
     if mac is None:
@@ -501,6 +570,8 @@ def run(op, args, state):
     if op == "agent_messages":
         extra = {k: args[k] for k in ("limit", "cursor") if k in args}
         return _data(wire("agent_messages", client, extra))
+    if op == "agent_rename":
+        return _rename(args, state)
     if op in ("agent_sessions", "agent_session_status", "agent_cancel"):
         return _session_ops(op, args, state)
     if op != "agent_dispatch":

@@ -39,6 +39,13 @@ REGISTERED = re.compile(
 DELIVERED = re.compile(
     r"^delivered ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (orca|vscode|claude-app|other) ([A-Za-z0-9_.-]{1,80}) (orca|socket) (confirmed|unconfirmed)$"
 )
+RENAMED = re.compile(
+    r"^renamed ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (orca|vscode|claude-app|other) ([A-Za-z0-9_.-]{1,80}) (notified|unconfirmed|not_delivered|unchanged)$"
+)
+TAKEN = re.compile(
+    r"^refused name_taken ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (orca|vscode|claude-app|other) ([A-Za-z0-9_.-]{1,80})$"
+)
+RENAME_REFUSED = ("bad_pattern", "unknown_agent", "ambiguous_window", "sessions_unreadable", "rename_failed")
 STARTED = re.compile(r"^started ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) orca$")
 
 
@@ -211,6 +218,39 @@ def make(environ, run=subprocess.run):
                     "id": failed.group(3),
                     "gone": False,
                 }
+            return {"error": "ssh_failed" if code is not None else out}
+
+        @staticmethod
+        def rename(agent, new_name, window=None):
+            """-> {"state": "renamed", agent, new_name, surface, id, notice} or {"state": "refused", "reason": word, ...} or {"error": word}."""
+            if (
+                not (isinstance(agent, str) and NAME.match(agent))
+                or not (isinstance(new_name, str) and NAME.match(new_name))
+                or (window is not None and not (str(window).isdigit() and len(str(window)) <= 8))
+            ):
+                return {"error": "invalid_argument"}
+            code, out = call(["rename", agent, new_name] + ([str(window)] if window else []))
+            first = out.splitlines()[0] if out else ""
+            done = RENAMED.match(first) if code == 0 else None
+            if done:
+                return {
+                    "state": "renamed",
+                    "agent": done.group(1),
+                    "new_name": done.group(2),
+                    "surface": done.group(3),
+                    "id": done.group(4),
+                    "notice": done.group(5),
+                }
+            held = TAKEN.match(first)
+            if held:
+                return {
+                    "state": "refused",
+                    "reason": "name_taken",
+                    "holder": {"agent": held.group(1), "surface": held.group(2), "id": held.group(3)},
+                }
+            word = first.split(" ", 2)[1] if first.startswith("refused ") else ""
+            if word in RENAME_REFUSED:
+                return {"state": "refused", "reason": word}
             return {"error": "ssh_failed" if code is not None else out}
 
     return Mac()
