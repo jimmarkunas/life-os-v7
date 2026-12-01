@@ -280,6 +280,11 @@ class _Audit:
             if page_id in self.seen_pages:
                 return
             self.seen_pages.add(page_id)
+        if page_hint.get("in_trash") or page_hint.get("is_archived"):
+            # Jim, Dec 1 2026: trashed and archived pages are counted, not read (their content is not live, and Notion refuses their blocks)
+            self._count("trashed_pages_seen" if page_hint.get("in_trash") else "archived_pages_seen")
+            self._mark("trashed_and_archived_page_content_not_read")
+            return
         self._submit(self._scan_page_now, page_hint, page_id)
 
     def _scan_page_now(self, page_hint: dict[str, Any], page_id: str) -> None:
