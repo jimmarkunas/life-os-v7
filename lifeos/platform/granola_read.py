@@ -39,7 +39,7 @@ class GranolaError(ValueError):
 
 
 def route(op, args, tenant):
-    return "personal", "read", "granola-read", "granola"
+    return "personal", "read", "granola-read", "buzz"
 
 
 def exchange(path, data, wait=WAIT):
