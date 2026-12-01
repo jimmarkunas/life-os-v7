@@ -6,6 +6,7 @@ travels on stdin as untrusted data. The host key is pinned in a known-hosts file
 VS Code or the Claude app); what is running is asked of the Mac each time, and nothing here retries, schedules, polls or records liveness.
 Every answer is a fixed word."""
 
+import json
 import re
 import subprocess
 
@@ -162,6 +163,16 @@ def make(environ, run=subprocess.run):
                 if found:
                     rows.append(_row(found))
             return {"sessions": rows, "partial": code == 10}
+
+        @staticmethod
+        def natives():
+            """-> {agent: {category: {state, confirmed}}} of what each live window recorded about its own tools ), or {} when the Mac cannot say."""
+            code, out = call(["natives"])
+            try:
+                found = json.loads(out) if code == 0 and out else {}
+            except ValueError:
+                return {}
+            return found if isinstance(found, dict) else {}
 
         @staticmethod
         def status(agent, window=None):
