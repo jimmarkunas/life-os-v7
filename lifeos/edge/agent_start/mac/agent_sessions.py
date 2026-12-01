@@ -649,12 +649,13 @@ def when_iso(iso):
 
 
 def transcript_lines(path):
-    """-> (the last 20 lines of what a Claude session's own transcript shows, the UTC time of the last of them) or None when the file cannot be read.
+    """-> (the last 20 lines of what a Claude session's own transcript shows, the UTC time of the last of them) or None when the file cannot be read. The last
+    megabyte is read: a transcript ends in large tool results and prompt records, so a smaller piece can hold fewer than 20 lines.
     Text blocks are kept as lines and a tool call is one `tool: <name>` line; nothing else of the transcript is returned. Read-only."""
     try:
         with open(path, "rb") as f:
             f.seek(0, os.SEEK_END)
-            f.seek(max(0, f.tell() - 65536))
+            f.seek(max(0, f.tell() - 1048576))
             raw = f.read().decode("utf-8", "replace").splitlines()
     except (OSError, TypeError):
         return None
