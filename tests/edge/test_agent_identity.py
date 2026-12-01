@@ -116,6 +116,107 @@ class Identity(Base):
         self.assertEqual(list((self.state / "registered").glob("*")), [])
 
 
+class Rename(Base):
+    """The registry entry is the one place a window's name lives, so a rename shows in list, status and tools/agent_name.sh at once."""
+
+    def rename(self, *argv):
+        done = self.helper("--claude", str(self.home / "claude"), "rename", *argv)
+        return done.returncode, done.stdout.decode().strip()
+
+    def registered_window(self):
+        proc = self.window()
+        self.helper("register", "app", "cc", "claude-app", str(proc.pid))
+        return proc
+
+    def test_a_rename_changes_the_one_entry_every_reader_shows_and_tells_the_window(self):
+        proc = self.registered_window()
+        code, said = self.rename("app-cc1", "app-cc2")
+        self.assertEqual((code, said), (0, f"renamed app-cc1 app-cc2 claude-app {proc.pid} not_delivered"))
+        self.assertEqual(self.helper("whoami", str(proc.pid)).stdout.decode().strip(), "app-cc2")  # tools/agent_name.sh
+        self.assertEqual(
+            self.out(self.run_script("list")), f"app-cc2 - claude-app registered {proc.pid} - state=unreadable"
+        )
+        self.assertIn("started himself", self.out(self.run_script("status app-cc2")))
+        self.assertEqual(self.out(self.run_script("status app-cc1")), "none_live app-cc1")
+        self.assertEqual(len(list((self.state / "registered").glob("*"))), 1)  # one entry, no second copy
+        self.assertEqual(self.helper("next", "app", "cc").stdout.decode().strip(), "app-cc1")  # the old name is free
+
+    def test_a_rename_by_the_script_works_with_a_window_id_and_is_logged(self):
+        proc = self.registered_window()
+        done = self.run_script(f"rename app-cc1 app-cc3 {proc.pid}")
+        self.assertEqual(
+            (done.returncode, self.out(done)), (0, f"renamed app-cc1 app-cc3 claude-app {proc.pid} not_delivered")
+        )
+        self.assertIn("rename app-cc1 -> app-cc3", (self.state / "start.log").read_text())
+
+    def test_a_name_held_by_a_live_window_is_refused_and_names_the_holder_and_a_closed_windows_name_is_free(self):
+        first, second = self.registered_window(), self.registered_window()
+        code, said = self.rename("app-cc2", "app-cc1")
+        self.assertEqual((code, said), (13, f"refused name_taken app-cc1 claude-app {first.pid}"))
+        first.kill()
+        first.wait()
+        time.sleep(0.2)
+        self.assertEqual(self.rename("app-cc2", "app-cc1")[0], 0)  # its window closed: the name is free
+        self.assertEqual(self.helper("whoami", str(second.pid)).stdout.decode().strip(), "app-cc1")
+
+    def test_a_bad_name_an_unknown_agent_and_a_wrong_place_or_program_are_refused_and_change_nothing(self):
+        proc = self.registered_window()
+        for new in ("app-cc0", "app-cc100", "app-cc01", "root", "APP-CC2", "orca-cc2", "vsc-cc2", "app-cx2", ""):
+            self.assertEqual(self.rename("app-cc1", new), (2, "refused bad_pattern"), new)
+        self.assertEqual(self.rename("app-cc7", "app-cc2"), (11, "refused unknown_agent app-cc7"))
+        self.assertEqual(self.rename("root", "app-cc2"), (11, "refused unknown_agent"))
+        self.assertEqual(self.helper("whoami", str(proc.pid)).stdout.decode().strip(), "app-cc1")
+
+    def test_renaming_to_the_same_name_changes_nothing(self):
+        proc = self.registered_window()
+        self.assertEqual(
+            self.rename("app-cc1", "app-cc1"), (0, f"renamed app-cc1 app-cc1 claude-app {proc.pid} unchanged")
+        )
+
+    def test_two_windows_of_one_name_need_the_id_and_the_id_decides(self):
+        self.run_script("start claude LIFE-9 key-1 orca")
+        self.run_script("start claude LIFE-9 key-2 orca")
+        names = [r.split()[0] for r in self.out(self.run_script("list")).splitlines()]
+        self.assertEqual(names, ["orca-cc1", "orca-cc2"])
+        pid = self.out(self.run_script("list")).splitlines()[1].split()[4]
+        self.assertEqual(self.rename("orca-cc2", "orca-cc5", pid)[0], 0)
+        self.assertEqual(self.rename("orca-cc2", "orca-cc6", "1")[1], "refused unknown_agent orca-cc2")
+
+    def test_a_window_started_from_here_keeps_its_ticket_and_stays_stoppable_and_readable_after_a_rename(self):
+        self.run_script("start claude LIFE-9 key-1 orca")
+        pid = self.out(self.run_script("list")).split()[4]
+        code, said = self.rename("orca-cc1", "orca-cc4")
+        self.assertEqual((code, said.split()[:5]), (0, ["renamed", "orca-cc1", "orca-cc4", "orca", pid]))
+        listed = self.out(self.run_script("list")).split()
+        self.assertEqual((listed[0], listed[1], listed[3], listed[4]), ("orca-cc4", "LIFE-9", "key-1", pid))
+        self.assertNotIn("state=unreadable", listed[-1])  # the screen is still read: only the name changed
+        self.assertEqual(self.helper("whoami", pid).stdout.decode().strip(), "orca-cc4")
+        done = self.run_script(f"cancel orca-cc4 {pid}")
+        self.assertEqual(done.returncode, 0)
+
+    def test_a_window_whose_screen_cannot_be_read_is_renamed_just_the_same(self):
+        self.run_script("start claude LIFE-9 key-1 orca")
+        (self.home / "orca-terminals.json").write_text("[]")  # the tab is gone: the process still lives
+        listed = self.out(self.run_script("list"))
+        self.assertIn("state=unreadable", listed)
+        self.assertEqual(self.rename("orca-cc1", "orca-cc3")[0], 0)
+        self.assertIn("orca-cc3", self.out(self.run_script("list")))
+
+    def test_the_script_refuses_a_bad_request_before_the_helper_runs(self):
+        self.registered_window()
+        for command in ("rename", "rename app-cc1", "rename app-cc1 app-cc2 x", "rename app-cc1 app-cc2 1 2"):
+            self.assertEqual(self.run_script(command).returncode, 2, command)
+        self.assertEqual((self.run_script("rename root app-cc2").returncode), 11)
+        done = self.run_script("rename app-cc1 root")
+        self.assertEqual((done.returncode, self.out(done)), (2, "refused bad_pattern"))
+        self.assertEqual(self.run_script("rename app-cc1 app-cc2; id").returncode, 2)
+
+    def test_a_rename_still_works_when_starts_are_switched_off(self):
+        self.registered_window()
+        (self.state / "DISABLED").write_text("")
+        self.assertEqual(self.rename("app-cc1", "app-cc2")[0], 0)
+
+
 class NameScript(Base):
     def name(self, **env):
         base = {

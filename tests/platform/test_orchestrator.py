@@ -395,7 +395,7 @@ class Grants(unittest.TestCase):
         access = M.load()
         rows = [g for g in access.grants if g.tool in O.OPS]
         self.assertEqual(sorted({g.principal for g in rows}), ["chatgpt-chat", "claude-chat"])
-        self.assertEqual(len(rows), 12)
+        self.assertEqual(len(rows), 14)
         self.assertEqual(
             {(g.tool, g.purpose, tuple(g.actions)) for g in rows},
             {
@@ -405,6 +405,7 @@ class Grants(unittest.TestCase):
                 ("agent_session_status", "orchestrator-read", ("read",)),
                 ("agent_dispatch", "orchestrator-dispatch", ("write",)),
                 ("agent_cancel", "orchestrator-dispatch", ("write",)),
+                ("agent_rename", "orchestrator-dispatch", ("write",)),
             },
         )
         self.assertEqual(
