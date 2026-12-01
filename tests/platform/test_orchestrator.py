@@ -257,13 +257,61 @@ class Trust(unittest.TestCase):
         self.refused("invalid_argument", mode="unsafe")
 
 
+class OneState(unittest.TestCase):
+    """the answer carries one state, never delivered together with not_delivered."""
+
+    def test_each_outcome_maps_to_exactly_one_state(self):
+        cases = [
+            ({"delivered": True, "state": "delivered"}, "started", None),
+            (
+                {
+                    "delivered": True,
+                    "not_delivered": "agent_offline",
+                    "delivered_to_live_session": True,
+                    "confirmed": True,
+                },
+                "started",
+                None,
+            ),
+            ({"delivered": False, "not_delivered": "agent_offline", "started": True}, "started", None),
+            (
+                {"delivered": False, "not_delivered": "agent_offline", "waiting_for_jim": "Orca: click"},
+                "waiting_for_jim",
+                None,
+            ),
+            (
+                {
+                    "delivered": False,
+                    "not_delivered": "agent_offline",
+                    "delivered_to_live_session": True,
+                    "confirmed": False,
+                },
+                "failed",
+                "not_seen_on_window",
+            ),
+            (
+                {"delivered": False, "not_delivered": "agent_offline", "start_refused": "window_busy"},
+                "failed",
+                "window_busy",
+            ),
+            ({"delivered": False, "not_delivered": "queued_for_pull"}, "failed", "queued_for_pull"),
+        ]
+        for given, state, reason in cases:
+            out = O._one_state(dict(given))
+            self.assertEqual((out["state"], out.get("reason")), (state, reason), given)
+            if state != "failed":
+                self.assertNotIn("not_delivered", out, given)
+            else:
+                self.assertIs(out["delivered"], False, given)
+
+
 class Dispatch(unittest.TestCase):
     def test_a_repeat_with_the_same_key_never_reaches_the_gateway_twice(self):
         st = state()
         first = O.run("agent_dispatch", ARGS, st)
         again = O.run("agent_dispatch", ARGS, st)
         self.assertEqual(len(st["gateway"].calls), 1)
-        self.assertEqual((first["delivered"], again["repeat"]), (True, True))
+        self.assertEqual((first["state"], again["repeat"]), ("started", True))
 
     def test_a_program_starts_a_new_window_and_never_asks_concord_while_a_name_goes_to_concord_first(self):
         for program in ("claude", "codex"):
@@ -290,7 +338,8 @@ class Dispatch(unittest.TestCase):
         out = O.run(
             "agent_dispatch", ARGS, state(Gate(data={"delivered": True, "state": "acknowledged", "agent": "orca-cc1"}))
         )
-        self.assertEqual((out["delivered"], out["acknowledged"], out["state"]), (True, True, "acknowledged"))
+        self.assertEqual((out["acknowledged"], out["state"]), (True, "started"))
+        self.assertNotIn("not_delivered", out)  # one truthful state, never delivered and not delivered together
 
     def test_an_offline_agent_is_not_delivered_and_gets_exactly_one_start_item(self):
         gate = Gate(data={"delivered": False, "reason": "agent_offline", "state": "not_delivered", "agent": "app-cc1"})
