@@ -53,7 +53,15 @@ class Install(unittest.TestCase):
         rules = (self.tmp / ".lifeos/agent-start/codex-home/rules/lifeos-ssh.rules").read_text()
         self.assertIn(f'"{self.tmp}/.lifeos/bin/lifeos-ssh"', rules)
         self.assertNotIn("__HOME__", rules)
+        # Codex runs `zsh -lc`, which moves the shim behind /usr/bin: the ZDOTDIR files load Jim's own and then put the shim first again
+        home = self.tmp / ".lifeos/agent-start/codex-home"
+        self.assertTrue((home / "shim/ssh").exists())
+        for name in (".zshenv", ".zprofile", ".zlogin", ".zshrc"):
+            text = (home / "zdot" / name).read_text()
+            self.assertIn(f'. "$HOME/{name}"', text)
+            self.assertIn(f'PATH="{self.tmp}/.lifeos/agent-start/codex-home/shim:$PATH"', text)
         self.assertEqual(self.run_it("--rollback").returncode, 0)
+        self.assertFalse((home / "zdot/.zprofile").exists())
         self.assertFalse((self.bin / "lifeos-ssh").exists())
         self.assertFalse((self.tmp / ".lifeos/agent-start/codex-home/rules/lifeos-ssh.rules").exists())
 

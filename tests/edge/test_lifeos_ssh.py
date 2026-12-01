@@ -73,6 +73,11 @@ class Wrapper(unittest.TestCase):
             self.assertEqual(done.returncode, 2, f"{args}: {done.stdout}{done.stderr}")
             self.assertEqual(done.stdout, "", args)
 
+    def test_start_agent_gives_codex_the_zdotdir_and_the_shim_first_on_path(self):
+        text = (MAC / "start-agent").read_text()
+        self.assertIn("ZDOTDIR='$STATE/codex-home/zdot'", text)
+        self.assertIn("PATH='$STATE/codex-home/shim'", text)
+
     def test_the_wrapper_adds_no_key_identity_or_config(self):
         text = WRAPPER.read_text()
         for bad in (" -i ", "IdentityFile", " -F ", "ProxyCommand=", "StrictHostKeyChecking", "LIFEOS_SSH"):

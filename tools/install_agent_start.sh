@@ -22,7 +22,7 @@ if [ "${1:-}" = --rollback ]; then
     if [ -f "$BIN/$f.rollback" ]; then cp -p "$BIN/$f.rollback" "$BIN/$f"; echo "rolled_back $f"
     else rm -f "$BIN/$f"; echo "removed $f"; fi
   done
-  rm -f "$HOME/.lifeos/agent-start/codex-home/shim/ssh"; rm -f "$RULES_DIR/lifeos-ssh.rules" && echo "removed lifeos-ssh.rules"
+  rm -f "$HOME/.lifeos/agent-start/codex-home/shim/ssh"; rm -f "$HOME"/.lifeos/agent-start/codex-home/zdot/.z*; rmdir "$HOME/.lifeos/agent-start/codex-home/zdot" 2>/dev/null; rm -f "$RULES_DIR/lifeos-ssh.rules" && echo "removed lifeos-ssh.rules"
   exit 0
 fi
 [ $# -eq 0 ] || { echo "install_agent_start: only --rollback is an option"; exit 2; }
@@ -49,6 +49,11 @@ if [ -d "$HOME/.lifeos/agent-start/codex-home" ]; then
   sed "s#__HOME__#$HOME#g" "$SRC/lifeos-ssh.rules.tmpl" > "$RULES_DIR/.lifeos-ssh.rules.new" && mv -f "$RULES_DIR/.lifeos-ssh.rules.new" "$RULES_DIR/lifeos-ssh.rules"
   # LIFE-1172: rule prefixes cannot see an attached option (ssh lifeos-edge-01 -oProxyCommand=x), so a dispatched Codex window finds `ssh` first on PATH as a shim that only calls the wrapper
   mkdir -p "$HOME/.lifeos/agent-start/codex-home/shim"
+  # Codex runs each command in `zsh -lc`, and the login shell's path_helper moves the shim behind /usr/bin: a ZDOTDIR whose startup files load Jim's own and then put the shim first again keeps it first
+  mkdir -p "$HOME/.lifeos/agent-start/codex-home/zdot"
+  for zf in .zshenv .zprofile .zlogin .zshrc; do
+    printf '[ -r "$HOME/%s" ] && . "$HOME/%s"\nPATH="%s/.lifeos/agent-start/codex-home/shim:$PATH"; export PATH\n' "$zf" "$zf" "$HOME" > "$HOME/.lifeos/agent-start/codex-home/zdot/$zf"
+  done
   printf '#!/bin/sh\nexec "%s/lifeos-ssh" ssh "$@"\n' "$BIN" > "$HOME/.lifeos/agent-start/codex-home/shim/ssh" && chmod 755 "$HOME/.lifeos/agent-start/codex-home/shim/ssh"
   echo "installed lifeos-ssh.rules $(shasum -a 256 "$RULES_DIR/lifeos-ssh.rules" 2>/dev/null | cut -c1-12 || sha256sum "$RULES_DIR/lifeos-ssh.rules" | cut -c1-12)"
 fi
