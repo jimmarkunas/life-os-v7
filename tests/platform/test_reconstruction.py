@@ -67,8 +67,8 @@ def reason(fn, *a, **k):
 class Contract(unittest.TestCase):
     def fixture(self):
         c1 = "# Part one\n\nplain text"
-        c2 = "mail <[who@example.org](mailto:who@example.org)> and <[who@example.org](mailto:who@example.org)> end"
-        original = c1 + "\n\n" + "mail <who@example.org> and <who@example.org> end"
+        c2 = "mail <[who@example.com](mailto:who@example.com)> and <[who@example.com](mailto:who@example.com)> end"
+        original = c1 + "\n\n" + "mail <who@example.com> and <who@example.com> end"
         body, pages = build({C1: c1, C2: c2}, None)
         segments = [
             {"type": "child", "page_id": C1},
@@ -88,7 +88,7 @@ class Contract(unittest.TestCase):
         self.assertEqual(R.TRANSFORMS["bold_domain_autolink"](linked), (bare, 2))
         deliberate = "</b>[<b>AB.CD</b>](http://other.example)<b>"
         self.assertEqual(R.TRANSFORMS["bold_domain_autolink"](deliberate), (deliberate, 0))
-        deliberate_mail = "[a@example.org](mailto:x@example.net)"
+        deliberate_mail = "[a@example.com](mailto:x@example.com)"
         self.assertEqual(R.TRANSFORMS["mailto_self_link"](deliberate_mail), (deliberate_mail, 0))
 
     def test_retained_master_fragments_and_references_and_the_join_rule(self):
