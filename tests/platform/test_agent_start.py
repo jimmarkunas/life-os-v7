@@ -51,7 +51,7 @@ class Start(unittest.TestCase):
         out = dispatch(wired(ssh), text="Please do the test.", surface="orca")
         self.assertEqual((out["started"], out["surface"]), (True, "orca"))
         self.assertNotIn("start_item", out)
-        argv, kwargs = ssh.calls[0]
+        argv, kwargs = ssh.calls[-1]  # the call before it only lists the windows, to keep one window per ticket
         self.assertEqual(argv[0], "/usr/bin/ssh")
         self.assertEqual(argv[-2:], ["@".join(("someone", "100.64.0.9")), "start app-cc2 LIFE-987 idem-1 orca"])
         for needed in (
@@ -68,7 +68,7 @@ class Start(unittest.TestCase):
     def test_no_surface_named_sends_none_so_the_mac_applies_the_default(self):
         ssh = Ssh()
         dispatch(wired(ssh))
-        self.assertEqual(ssh.calls[0][0][-1], "start app-cc2 LIFE-987 idem-1")
+        self.assertEqual(ssh.calls[-1][0][-1], "start app-cc2 LIFE-987 idem-1")
 
     def test_an_attended_start_says_waiting_for_jim_with_the_app_and_posts_one_ticket_line(self):
         ssh = Ssh(
@@ -235,7 +235,7 @@ class Start(unittest.TestCase):
         st = wired(ssh)
         out = dispatch(st)
         self.assertIn("agent_dispatch", [c[0] for c in st["gateway"].calls])
-        self.assertEqual(ssh.calls[0][0][-1], "start app-cc2 LIFE-987 idem-1")
+        self.assertEqual(ssh.calls[-1][0][-1], "start app-cc2 LIFE-987 idem-1")
         self.assertTrue(out["delivered_to_live_session"])
 
     def test_old_agent_names_never_reach_ssh_through_the_mac_calls(self):
@@ -260,7 +260,7 @@ class Start(unittest.TestCase):
         st = wired(ssh)
         st["gateway"] = Gate()
         out = O.run("agent_dispatch", ARGS, st)
-        self.assertEqual((out["delivered"], ssh.calls), (True, []))
+        self.assertEqual((out["delivered"], [c[0][-1] for c in ssh.calls if "start" in c[0][-1]]), (True, []))
 
 
 class SeeAndCancel(unittest.TestCase):

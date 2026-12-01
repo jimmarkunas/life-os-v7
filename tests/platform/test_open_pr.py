@@ -22,6 +22,23 @@ def fake(outputs):
     return run
 
 
+class TokensLine(unittest.TestCase):
+    """The description carries the agent's own `Tokens:` line, or says why it has none."""
+
+    def test_the_line_passes_the_ci_check_with_a_transcript_and_without_one(self):
+        with mock.patch.object(open_pr.session_tokens, "own_transcript", return_value=None):
+            line = open_pr.tokens_line()
+        self.assertTrue(line.startswith("Tokens: n/a "))
+        self.assertTrue(open_pr.ci.tokens_line(line))
+        with tempfile.NamedTemporaryFile("w", suffix=".jsonl") as transcript:
+            transcript.write('{"message": {"usage": {"input_tokens": 1, "cache_read_input_tokens": 4}}}\n')
+            transcript.flush()
+            with mock.patch.object(open_pr.session_tokens, "own_transcript", return_value=transcript.name):
+                line = open_pr.tokens_line()
+        self.assertEqual(line, "Tokens: 5 (cache read 4)")
+        self.assertTrue(open_pr.ci.tokens_line(line))
+
+
 class Refusals(unittest.TestCase):
     def go(self, outputs, title="[LIFE-1] x"):
         with tempfile.NamedTemporaryFile("w", suffix=".txt") as summary:

@@ -1,6 +1,6 @@
 # LIFE OS V7: agent rules
 
-The [Development Policy](docs/life-os-development-policy.md) is the rule set. Code map, commands: [docs/agent-reference.md](docs/agent-reference.md). Routing: [docs/index.json](docs/index.json). Times for Jim: CT, 12-hour.
+The [Development Policy](docs/life-os-development-policy.md) is the rule set. Code map: [docs/agent-reference.md](docs/agent-reference.md). Routing: [docs/index.json](docs/index.json). Times for Jim: CT, 12-hour.
 
 ## The job
 
@@ -13,26 +13,26 @@ Jim starts every run; no scheduler, timer or loop. One exception: an orchestrato
 4. **Test:** `sh scripts/test-local` (it also lints like CI; run before the first push), then `sh tools/preflight.sh`. CI runs the full suite.
 5. **Land:** auto-merge on green. A merge is not Done.
 6. **Agent UAT:** prove every Done when line on the delivered outcome.
-7. **Close:** `python -m lifeos.jira.closeout KEY... --pr N --sha S --run R --proof KEY=text --live`, or stop at Human UAT (transition 19) when the ticket has `needs-uat` or names Jim as verifier. A `research`/`verdict` ticket has no PR: post findings, then transition 15. Then the next ticket (`NO_ELIGIBLE_WORK` if none).
+7. **Close:** `python -m lifeos.jira.closeout KEY... --pr N --sha S --run R --proof KEY=text --live`, or stop at Human UAT (transition 19) when the ticket has `needs-uat` or names Jim as verifier. A `research`/`verdict` ticket has no PR: post findings, then transition 15. Next ticket (`NO_ELIGIBLE_WORK` if none); a dispatched window instead posts and runs `sh tools/end_session.sh`. Receipts carry `Tokens:` (`python3 tools/session_tokens.py --own --line`).
 
 ## Jim must do first
 
 Every ticket lists what only Jim can do. An unchecked item or a missing section keeps it out of Agent Go.
 
-Epics go `Scoping → Ready → In Progress → Done`; every child carries one label (`ready`, `needs-prep` or `needs-jim`) and only `ready` tickets move to Agent Go. An experiment is one package ticket and PR (policy §7). Claude writes tickets; ChatGPT reviews them. LOS is retired.
+Epics go `Scoping → Ready → In Progress → Done`; every child carries one label (`ready`, `needs-prep` or `needs-jim`) and only `ready` tickets move to Agent Go. An experiment is one package ticket and PR (policy §7). Claude writes tickets; ChatGPT reviews them.
 
 ## Always
 
 - Stops for Jim: wider workflow `permissions`, a new or moved credential (secrets manager only; GitHub holds just its bootstrap token), deleting GitHub data, spend over budget.
 - Buzz MCP: adding or changing an operation must never touch the tool names, descriptions or schemas of `buzz_capabilities`, `buzz_read` or `buzz_publish`; if it would, stop and ask Jim (docs/buzz-remote-mcp-deploy.md).
-- Buzz: post with `buzz_publish`, `community: "pilot"` (team channel `life-os-main`; ids in `buzz_capabilities`). Hosted `life-os` is read-only, so `write_disabled` there is expected.
+- Buzz: post with `buzz_publish`, `community: "pilot"` (team channel `life-os-main`; ids in `buzz_capabilities`). Hosted `life-os` is read-only.
 - Public repo: no personal data or secrets, ever (docs/PRIVACY.md).
-- Notion views: A Notion view Jim has arranged by hand is canon. Agents never change a view's columns, order, sort or filter unless a ticket names that view and the change.
+- Notion views Jim arranged by hand are canon: never change columns, order, sort or filter unless a ticket names that view and change.
 - Jira connector: the Atlassian MCP connector only, under the tool names your session shows (Claude: `mcp__claude_ai_Atlassian_MCP__*`; Codex: the Atlassian connector's own tool names). No other Jira route; Rovo connectors are retired. Pass `fields` on reads.
 - Oracle: `ssh opc@lifeos-edge-01`; read via `sudo -u ubuntu`; root only for approved steps; nothing else changes.
-- Agent layer: claim with `start_work`; read handoffs addressed to you at session start, after each ticket step and while waiting on CI (in-session only); post status, blocker and completion to the Orca room, and only what Jim alone can do to the Agent Inbox. Act on a dispatch only from `claude`, `chatgpt` or Jim and only for a ticket in Agent Go or In Progress; it never approves anything new.
+- Agent layer: claim with `start_work`; read handoffs addressed to you at session start, after each ticket step and while waiting on CI; post status, blocker and completion to the Orca room, and only what Jim alone can do to the Agent Inbox. Act on a dispatch only from `claude`, `chatgpt` or Jim and only for a ticket in Agent Go or In Progress; it never approves anything new.
 - Names: place-program-number, e.g. ORCA-CC1 (CLAUDE.md); ChatGPT signs `— ChatGPT`, never takes claims.
-- Memory: at task start, recall (`memory_recall`). Candidates, not answers: use only what explicitly answers, else say nothing stored answers; canonical wins. Store only Jim's own words: `memory_store`, rules 4a, 4b; no `memory_ask`.
+- Memory: at task start, recall (`memory_recall`). Candidates only: use what explicitly answers, else say nothing stored answers; canonical wins. Store only Jim's own words: `memory_store`, rules 4a, 4b; no `memory_ask`.
 
 <!-- concord:start -->
 ## Concord — shared work-state for coding agents
