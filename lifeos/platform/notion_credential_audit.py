@@ -5,9 +5,13 @@ All matches are transient. Public results contain only category and location met
 
 from __future__ import annotations
 
+import os
 import re
 import json
 import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Iterator
 
@@ -66,6 +70,8 @@ class Coverage:
     data_sources_scanned: int = 0
     blocks_scanned: int = 0
     attachments_unverified: int = 0
+    api_calls: int = 0
+    elapsed_seconds: float = 0.0
     unverified: list[str] = field(default_factory=list)
 
     def mark(self, reason: str) -> None:
@@ -86,17 +92,99 @@ class AuditError(RuntimeError):
     """Fixed audit failure codes only; never include request bodies or source content."""
 
 
+class ClientPool:
+    """Several Notion clients (one per integration token) used as one. Each call goes to a token that is free, and holds that token's lock for the whole
+    call, so a token never exceeds its own rate (its Client paces itself) while the tokens work side by side."""
+
+    def __init__(self, clients: list[Any]) -> None:
+        self._lanes = [(client, threading.Lock()) for client in clients]
+        self._turn = 0
+        self._pick = threading.Lock()
+
+    def _use(self, name: str, *args: Any) -> Any:
+        with self._pick:
+            start, self._turn = self._turn, self._turn + 1
+        lanes = self._lanes[start % len(self._lanes) :] + self._lanes[: start % len(self._lanes)]
+        for client, lock in lanes:
+            if lock.acquire(blocking=False):
+                break
+        else:
+            client, lock = lanes[0]
+            lock.acquire()
+        try:
+            return getattr(client, name)(*args)
+        finally:
+            lock.release()
+
+    def call(self, method: str, path: str, body: Any = None) -> Any:
+        return self._use("call", method, path, body)
+
+    def get_page(self, page_id: Any) -> Any:
+        return self._use("get_page", page_id)
+
+    def query_data_source(self, source_id: str | None = None, body: dict[str, Any] | None = None) -> Any:
+        return self._use("query_data_source", source_id, body)
+
+    @property
+    def calls(self) -> int:
+        return sum(getattr(client, "calls", 0) for client, _ in self._lanes)
+
+
+SCAN_TOKEN_NAMES = ("NOTION_SCAN_TOKEN_1", "NOTION_SCAN_TOKEN_2", "NOTION_SCAN_TOKEN_3", "NOTION_SCAN_TOKEN_4")
+
+
+def scan_clients(environ=os.environ) -> list[Any]:
+    """One Client per scan token present, else the one existing token. Only a count of tokens is ever reported."""
+    names = [name for name in SCAN_TOKEN_NAMES if (environ.get(name) or "").strip()]
+    if not names:
+        return [Client(environ, allow_missing_source=True)]
+    return [Client(environ, token_name=name, allow_missing_source=True) for name in names]
+
+
 class _Audit:
-    def __init__(self, client: Any) -> None:
+    def __init__(self, client: Any, workers: int = 1, progress=None) -> None:
         self.client = client
+        self.workers, self.progress = max(1, workers), progress
+        self.lock = threading.RLock()
+        self.pending, self.done = 0, threading.Condition(self.lock)
+        self.pool = ThreadPoolExecutor(max_workers=self.workers)
+        self.started = time.monotonic()
         self.coverage = Coverage()
-        self.coverage.mark("notion_search_cannot_prove_complete_inventory")
-        self.coverage.mark("search_index_may_change_during_pagination")
-        self.coverage.mark("downstream_stores_and_page_history_not_scanned")
+        self._mark("notion_search_cannot_prove_complete_inventory")
+        self._mark("search_index_may_change_during_pagination")
+        self._mark("downstream_stores_and_page_history_not_scanned")
         self.seen_pages: set[str] = set()
         self.seen_blocks: set[str] = set()
         self.seen_sources: set[str] = set()
         self.findings: dict[tuple[str, str, str], Finding] = {}
+
+    def _mark(self, reason: str) -> None:
+        with self.lock:
+            self.coverage.mark(reason)
+
+    def _count(self, name: str, amount: int = 1) -> None:
+        with self.lock:
+            setattr(self.coverage, name, getattr(self.coverage, name) + amount)
+
+    def _submit(self, work, *args) -> None:
+        with self.lock:
+            self.pending += 1
+
+        def run() -> None:
+            try:
+                work(*args)
+            except Exception:
+                self._mark("scan_task_failed_unverified")
+            finally:
+                with self.done:
+                    self.pending -= 1
+                    self.done.notify_all()
+
+        self.pool.submit(run)
+
+    def _wait(self) -> None:
+        with self.done:
+            self.done.wait_for(lambda: self.pending == 0)
 
     @staticmethod
     def _fail(code: str) -> AuditError:
@@ -118,7 +206,7 @@ class _Audit:
         if status is None:
             return
         if not isinstance(status, dict) or status.get("type") != "complete" or status.get("incomplete_reason"):
-            self.coverage.mark(f"{kind}_results_incomplete")
+            self._mark(f"{kind}_results_incomplete")
 
     def _metadata(self, value: Any, fallback: str) -> str:
         if not isinstance(value, str) or not value:
@@ -168,25 +256,29 @@ class _Audit:
     def _scan_page(self, page_hint: dict[str, Any]) -> None:
         page_id = page_hint.get("id")
         if not isinstance(page_id, str) or not page_id:
-            self.coverage.mark("page_without_identifier_unverified")
+            self._mark("page_without_identifier_unverified")
             return
-        if page_id in self.seen_pages:
-            return
-        self.seen_pages.add(page_id)
+        with self.lock:
+            if page_id in self.seen_pages:
+                return
+            self.seen_pages.add(page_id)
+        self._submit(self._scan_page_now, page_hint, page_id)
+
+    def _scan_page_now(self, page_hint: dict[str, Any], page_id: str) -> None:
         try:
             page = self.client.get_page(page_id)
         except Exception:
             page = page_hint
-            self.coverage.mark("page_fetch_failed_unverified")
+            self._mark("page_fetch_failed_unverified")
         if not isinstance(page, dict):
-            self.coverage.mark("page_response_unverified")
+            self._mark("page_response_unverified")
             return
 
-        self.coverage.pages_scanned += 1
+        self._count("pages_scanned")
         if page.get("is_archived"):
-            self.coverage.archived_pages_seen += 1
+            self._count("archived_pages_seen")
         if page.get("in_trash"):
-            self.coverage.trashed_pages_seen += 1
+            self._count("trashed_pages_seen")
         title = self._title(page)
         url = page.get("url") if isinstance(page.get("url"), str) else ""
         self._scan_value(page_id, title, url, "title", title)
@@ -195,12 +287,19 @@ class _Audit:
         self._scan_fields(page_id, title, url, page.get("title", []), "title")
         self._scan_attachments(page.get("properties", {}))
         self._scan_blocks(page_id, title, url)
+        if self.progress and self.coverage.pages_scanned % 50 == 0:
+            self.progress(
+                self.coverage.pages_scanned,
+                self.coverage.blocks_scanned,
+                getattr(self.client, "calls", 0),
+                time.monotonic() - self.started,
+            )
 
     def _scan_attachments(self, value: Any) -> None:
         if isinstance(value, dict):
             if value.get("type") in _ATTACHMENT_TYPES or isinstance(value.get("files"), list):
-                self.coverage.attachments_unverified += 1
-                self.coverage.mark("attachment_content_not_extracted")
+                self._count("attachments_unverified")
+                self._mark("attachment_content_not_extracted")
             for child in value.values():
                 self._scan_attachments(child)
         elif isinstance(value, list):
@@ -220,18 +319,19 @@ class _Audit:
                 self._request_coverage(response, "block")
                 for index, block in enumerate(response["results"]):
                     if not isinstance(block, dict):
-                        self.coverage.mark("malformed_block_unverified")
+                        self._mark("malformed_block_unverified")
                         continue
                     block_id = block.get("id")
-                    if isinstance(block_id, str) and block_id in self.seen_blocks:
-                        continue
-                    if isinstance(block_id, str):
-                        self.seen_blocks.add(block_id)
-                    self.coverage.blocks_scanned += 1
+                    with self.lock:
+                        if isinstance(block_id, str) and block_id in self.seen_blocks:
+                            continue
+                        if isinstance(block_id, str):
+                            self.seen_blocks.add(block_id)
+                    self._count("blocks_scanned")
                     block_type = block.get("type")
                     if block_type in _ATTACHMENT_TYPES:
-                        self.coverage.attachments_unverified += 1
-                        self.coverage.mark("attachment_content_not_extracted")
+                        self._count("attachments_unverified")
+                        self._mark("attachment_content_not_extracted")
                     self._scan_fields(parent_id, title, url, block, f"blocks[{index}]")
                     if block_type == "child_page" and isinstance(block_id, str):
                         self._scan_page({"id": block_id})
@@ -240,23 +340,23 @@ class _Audit:
                     elif block.get("has_children") and isinstance(block_id, str):
                         self._scan_blocks(block_id, title, url)
         except Exception:
-            self.coverage.mark("block_tree_incomplete_unverified")
+            self._mark("block_tree_incomplete_unverified")
 
     def _discover_database(self, database_id: str) -> None:
         if not re.fullmatch(r"[0-9a-fA-F-]{32,36}", database_id):
-            self.coverage.mark("database_identifier_invalid_unverified")
+            self._mark("database_identifier_invalid_unverified")
             return
         try:
             database = self.client.call("GET", f"/databases/{database_id.replace('-', '')}")
         except Exception:
-            self.coverage.mark("database_schema_unavailable_unverified")
+            self._mark("database_schema_unavailable_unverified")
             return
         if not isinstance(database, dict):
-            self.coverage.mark("database_schema_unavailable_unverified")
+            self._mark("database_schema_unavailable_unverified")
             return
         data_sources = database.get("data_sources")
         if not isinstance(data_sources, list) or not data_sources:
-            self.coverage.mark("database_data_sources_unavailable_unverified")
+            self._mark("database_data_sources_unavailable_unverified")
             return
         for source in data_sources:
             if isinstance(source, dict):
@@ -265,12 +365,13 @@ class _Audit:
     def _scan_data_source(self, source: dict[str, Any]) -> None:
         source_id = source.get("id")
         if not isinstance(source_id, str) or not source_id:
-            self.coverage.mark("data_source_without_identifier_unverified")
+            self._mark("data_source_without_identifier_unverified")
             return
-        if source_id in self.seen_sources:
-            return
-        self.seen_sources.add(source_id)
-        self.coverage.data_sources_scanned += 1
+        with self.lock:
+            if source_id in self.seen_sources:
+                return
+            self.seen_sources.add(source_id)
+        self._count("data_sources_scanned")
         source_title = "".join(text for _, text in _iter_text_fields(source.get("title", []), "title"))
         self._scan_fields(source_id, source_title, "", source, "schema")
 
@@ -287,9 +388,9 @@ class _Audit:
                     if isinstance(row, dict):
                         self._scan_page(row)
                     else:
-                        self.coverage.mark("malformed_data_source_row_unverified")
+                        self._mark("malformed_data_source_row_unverified")
         except Exception:
-            self.coverage.mark("data_source_rows_incomplete_unverified")
+            self._mark("data_source_rows_incomplete_unverified")
 
     def _search(self, kind: str, in_trash: bool) -> None:
         body = {
@@ -310,13 +411,13 @@ class _Audit:
                 self._request_coverage(response, "search")
                 for item in response["results"]:
                     if not isinstance(item, dict):
-                        self.coverage.mark("malformed_search_item_unverified")
+                        self._mark("malformed_search_item_unverified")
                     elif kind == "page":
                         self._scan_page(item)
                     else:
                         self._scan_data_source(item)
         except Exception:
-            self.coverage.mark("search_results_incomplete_unverified")
+            self._mark("search_results_incomplete_unverified")
 
     def run(self, seed_pages=(), seed_data_sources=()) -> AuditReport:
         for page in seed_pages:
@@ -325,36 +426,40 @@ class _Audit:
             elif isinstance(page, str):
                 self._scan_page({"id": page})
             else:
-                self.coverage.mark("invalid_page_seed_unverified")
+                self._mark("invalid_page_seed_unverified")
         for source in seed_data_sources:
             if isinstance(source, dict):
                 self._scan_data_source(source)
             elif isinstance(source, str):
                 self._scan_data_source({"id": source})
             else:
-                self.coverage.mark("invalid_data_source_seed_unverified")
+                self._mark("invalid_data_source_seed_unverified")
 
         for kind in ("page", "data_source"):
             for in_trash in (False, True):
                 self._search(kind, in_trash)
+        self._wait()
+        self.pool.shutdown(wait=True)
+        self.coverage.api_calls = int(getattr(self.client, "calls", 0) or 0)
+        self.coverage.elapsed_seconds = round(time.monotonic() - self.started, 1)
 
         ordered = sorted(
             self.findings.values(),
             key=lambda item: (item.source_url, item.source_title, item.location, item.category),
         )
         numbered = tuple(replace(item, finding_id=f"F-{index:05d}") for index, item in enumerate(ordered, 1))
-        self.coverage.unverified.sort()
+        self.coverage.unverified = sorted(set(self.coverage.unverified))
         return AuditReport(numbered, self.coverage)
 
 
-def audit_workspace(client: Any, seed_pages=(), seed_data_sources=()) -> AuditReport:
+def audit_workspace(client: Any, seed_pages=(), seed_data_sources=(), workers: int = 1, progress=None) -> AuditReport:
     """Scan reachable Notion content in memory and return metadata only.
 
     Notion Search is not a complete inventory API, so coverage.complete remains false unless a future implementation
     accepts and verifies an independent inventory source.
     """
     try:
-        return _Audit(client).run(seed_pages, seed_data_sources)
+        return _Audit(client, workers, progress).run(seed_pages, seed_data_sources)
     except Exception:
         coverage = Coverage()
         coverage.mark("scanner_failed_unverified")
@@ -367,8 +472,17 @@ def main(client: Any | None = None, stdout=None) -> int:
     """Print metadata-only JSON; errors are fixed codes and raw source objects are never printed."""
     output = stdout or sys.stdout
     try:
-        active_client = client or Client(allow_missing_source=True)
-        report = audit_workspace(active_client)
+        clients = [] if client is not None else scan_clients()
+        active_client = client or (ClientPool(clients) if len(clients) > 1 else clients[0])
+
+        def progress(pages: int, blocks: int, calls: int, seconds: float) -> None:
+            print(
+                f"progress pages={pages} blocks={blocks} calls={calls} seconds={seconds:.0f}",
+                file=sys.stderr,
+                flush=True,
+            )
+
+        report = audit_workspace(active_client, workers=3 * max(1, len(clients)), progress=progress)
         output.write(json.dumps(report.as_dict(), ensure_ascii=False, sort_keys=True) + "\n")
         return 0 if report.coverage.complete else 2
     except NotionError:
