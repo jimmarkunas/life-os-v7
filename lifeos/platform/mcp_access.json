@@ -53,7 +53,10 @@
   "notion_write": "notion-write",
   "granola_search": "granola-read",
   "granola_read": "granola-read",
-  "notion_search": "notion-write"
+  "notion_search": "notion-write",
+  "notion_rows": "source-read",
+  "notion_block_parent": "source-read",
+  "agent_native": "agent-lookup"
  },
  "communities": {
   "life-os": "personal",
@@ -5723,6 +5726,230 @@
    ],
    "credential_ref": "gran-helper-socket",
    "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-personal-notion_rows",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "notion_rows",
+   "purpose": "source-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-mac-claude-code",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-personal-notion_block_parent",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "notion_block_parent",
+   "purpose": "source-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-mac-claude-code",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-personal-agent_native",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "agent_native",
+   "purpose": "agent-lookup",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-mac-claude-code",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-personal-notion_rows",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "notion_rows",
+   "purpose": "source-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-oracle-claude-code",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-personal-notion_block_parent",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "notion_block_parent",
+   "purpose": "source-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-oracle-claude-code",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-personal-agent_native",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "agent_native",
+   "purpose": "agent-lookup",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-oracle-claude-code",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-personal-notion_rows",
+   "principal": "openclaw",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "notion_rows",
+   "purpose": "source-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-openclaw",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-personal-notion_block_parent",
+   "principal": "openclaw",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "notion_block_parent",
+   "purpose": "source-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-openclaw",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-personal-agent_native",
+   "principal": "openclaw",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "agent_native",
+   "purpose": "agent-lookup",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-openclaw",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-librarian-personal-notion_rows",
+   "principal": "hermes-librarian",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "notion_rows",
+   "purpose": "source-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-librarian",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-librarian-personal-notion_block_parent",
+   "principal": "hermes-librarian",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "notion_block_parent",
+   "purpose": "source-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-librarian",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-librarian-personal-agent_native",
+   "principal": "hermes-librarian",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "agent_native",
+   "purpose": "agent-lookup",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-librarian",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-personal-notion_rows",
+   "principal": "claude-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "notion_rows",
+   "purpose": "source-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-26",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-personal-notion_block_parent",
+   "principal": "claude-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "notion_block_parent",
+   "purpose": "source-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-26",
+   "revoked": false
+  },
+  {
+   "id": "g-chatgpt-chat-personal-notion_rows",
+   "principal": "chatgpt-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "notion_rows",
+   "purpose": "source-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-26",
+   "revoked": false
+  },
+  {
+   "id": "g-chatgpt-chat-personal-notion_block_parent",
+   "principal": "chatgpt-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "notion_block_parent",
+   "purpose": "source-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-26",
    "revoked": false
   }
  ],

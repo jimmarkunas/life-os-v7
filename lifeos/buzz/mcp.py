@@ -73,7 +73,7 @@ READ = {
                      lambda r, c, a: _page(r.evidence_page(c, a.get("type"), a.get("case"), a.get("channel"), a.get("limit"), a.get("cursor")))),
 }
 LOOKUP = {"fetchers": {}, "rows": None}
-GOOGLE = {"creds": None, "opener": None}; NOTIONW = {"client": None, "parents": {}}; GRANR = {"path": None, "send": None}  # governed Notion writes: off until a token and LIFEOS_NOTION_WRITE_PARENTS are placed
+GOOGLE = {"creds": None, "opener": None}; NOTIONW = {"client": None, "parents": {}}; GRANR = {"path": None, "send": None}; NATIVEF = {"client": None, "environ": {}, "orch": None}  # governed Notion writes: off until a token and LIFEOS_NOTION_WRITE_PARENTS are placed
 TODOIST = {"read_token": None, "write_token": None, "writes_enabled": False, "allowed_projects": set(), "bws": None, "cache": {}}  # no operation answers until a client holds a grant; writes stay off until TODOIST_WRITES=on
 # shared memory on Honcho, one gate tool per operation; memory_not_configured until HONCHO_MEMORY_TOKEN is set
 MEMORY, MEMORY_OPS = {"client": None, "now": None}, ("memory_store", "memory_recall", "memory_correct", "memory_revoke", "memory_ask")
@@ -91,12 +91,12 @@ def _lift(module, op, state):
 
 
 try:
-    from lifeos.platform import call_limit, google_read, google_write, granola_read, graph_tools, inbox_send, jira_ticket, mcp_access, notion_write, orchestrator, pilot_community, source_lookup, todoist_governed, todoist_guard
-    for _module, _state in ((source_lookup, LOOKUP), (google_read, GOOGLE), (google_write, GOOGLE), (inbox_send, INBOX), (orchestrator, ORCH), (todoist_governed, TODOIST), (graph_tools, GRAPH), (jira_ticket, JIRAT), (notion_write, NOTIONW), (granola_read, GRANR)):
+    from lifeos.platform import call_limit, google_read, google_write, granola_read, graph_tools, inbox_send, jira_ticket, mcp_access, native_first, notion_write, orchestrator, pilot_community, source_lookup, todoist_governed, todoist_guard
+    for _module, _state in ((source_lookup, LOOKUP), (google_read, GOOGLE), (google_write, GOOGLE), (inbox_send, INBOX), (orchestrator, ORCH), (todoist_governed, TODOIST), (graph_tools, GRAPH), (jira_ticket, JIRAT), (notion_write, NOTIONW), (granola_read, GRANR), (native_first, NATIVEF)):
         READ.update({op: (text, params, _lift(_module, op, _state)) for op, (text, params) in _module.OPS.items()})
         ROUTES.update({op: _module.route for op in _module.OPS})
 except ImportError:
-    call_limit = google_read = google_write = granola_read = graph_tools = inbox_send = jira_ticket = mcp_access = notion_write = orchestrator = pilot_community = source_lookup = todoist_governed = todoist_guard = None
+    call_limit = google_read = google_write = granola_read = graph_tools = inbox_send = jira_ticket = mcp_access = native_first = notion_write = orchestrator = pilot_community = source_lookup = todoist_governed = todoist_guard = None
 try:
     from lifeos.platform import memory_honcho, memory_monitor, memory_tools
     memory_honcho.register(READ, _lift, MEMORY)
@@ -145,14 +145,14 @@ def dispatch(relay, name, args, who):
             raise BuzzError("invalid_argument")
         out = relay.post_message(comm, a["channel"], a["text"], a["idempotency_key"], a.get("recipient"), etype, a.get("case"), a.get("reply_to"), flat=(op == "reply"))
         return {"ok": True, "contract": CONTRACT, "operation": op, "data": out}
-    params = READ[op][1]
+    params = READ[op][1]; a, declined = native_first.gate(op, a, who, ORCH) if native_first and op in native_first.FALLBACK else (a, None)
     _check(params, a)
     if op in NEEDS_COMMUNITY and comm is None:
         raise BuzzError("community_required")
     if comm is not None and comm not in who["communities"]:
         raise BuzzError("community_not_authorized")
     a = {**a, "_client": (who.get("facts") or {}).get("credential") or who.get("client") or "unknown"} if op in (*MEMORY_OPS, "send_to_jim", "agent_status", "agent_dispatch", "agent_messages", "agent_sessions", "agent_session_status", "agent_cancel", "agent_rename", *(todoist_governed.OPS if todoist_governed else ()), *(graph_tools.OPS if graph_tools else ())) else a
-    data, nxt = ([c for c in who["communities"] if c in relay.keys], None) if op == "list_communities" else READ[op][2](relay, comm, a)
+    data, nxt = ([c for c in who["communities"] if c in relay.keys], None) if op == "list_communities" else (declined, None) if declined else READ[op][2](relay, comm, a)
     return {"ok": True, "contract": CONTRACT, "operation": op, "data": data, "next_cursor": nxt}
 
 
@@ -166,7 +166,7 @@ def capabilities(relay, who):
             "identity": {"client": who["client"], "communities": {c: "key:" + nip98.pubkey(relay.keys[c])[:16] for c in comms}},
             "limits": {"page_max": 50, "text_max": MAX_TEXT, "request_max_bytes": MAX_BODY, "response_max_bytes": MAX_RESPONSE, "cursor_ttl_seconds": CURSOR_TTL},
             "pagination": {"cursor": "opaque, signed, bound to its query; send it back unchanged", "lossless": True, "unsupported_boundary": f"more than {RELAY_MAX} matching events in a single second", "search": "one relevance-ordered page, not lossless"},
-            "read": {n: {"summary": d, "parameters": {k: {"type": t, "required": q} for k, (t, q) in p.items()}, "scope": "buzz:read", "available": reason("buzz:read") is None, "reason": reason("buzz:read")} for n, (d, p, _) in READ.items()},
+            "read": {n: {"summary": d, "parameters": {k: {"type": t, "required": q} for k, (t, q) in p.items()}, "scope": "buzz:read", "available": reason("buzz:read") is None, "reason": reason("buzz:read"), **({"tag": native_first.tag(n), **({"native_category": native_first.FALLBACK[n]} if n in native_first.FALLBACK else {})} if native_first else {})} for n, (d, p, _) in READ.items()},
             "publish": {n: {"summary": d, "parameters": {k: {"type": t, "required": q} for k, (t, q) in {**POST_ARGS, "case": ("str", nc), "reply_to": ("str", nr)}.items()}, "scope": "buzz:write", "event_type": et,
                             "available": n not in DISABLED and reason("buzz:write", None if any(writable.values()) else "write_disabled") is None,
                             "reason": DISABLED.get(n) or reason("buzz:write", None if any(writable.values()) else "write_disabled")} for n, (d, et, nc, nr) in PUBLISH.items()},
@@ -435,7 +435,7 @@ def main():
         # JIRA_* names, else agent_dispatch fails closed
         orchestrator and orchestrator.wire(credentials(os.environ), ORCH); inbox_send.wire(credentials(os.environ), INBOX)
         memory_monitor and memory_monitor.wire(MEMORY, inbox_send, INBOX)  # event-driven memory alerts; no timer
-        GOOGLE["creds"] = google_read.creds_from_env(credentials(os.environ)); notion_write and notion_write.wire(credentials(os.environ), NOTIONW); granola_read and granola_read.wire(credentials(os.environ), GRANR)
+        GOOGLE["creds"] = google_read.creds_from_env(credentials(os.environ)); notion_write and notion_write.wire(credentials(os.environ), NOTIONW); native_first and native_first.wire(credentials(os.environ), NATIVEF); NATIVEF["orch"] = ORCH; granola_read and granola_read.wire(credentials(os.environ), GRANR)
         todoist_governed and todoist_governed.wire(credentials(os.environ), TODOIST)
         todoist_guard and todoist_guard.wire(credentials(os.environ), TODOIST, inbox_send, INBOX)  # off unless TODOIST_GUARD=on
         source_lookup.wire(credentials(os.environ), LOOKUP); graph_tools and graph_tools.wire(credentials(os.environ), GRAPH); GRAPH["claims"] = (lambda a: orchestrator.run("agent_status", a, ORCH)) if orchestrator else None; jira_ticket and jira_ticket.wire(credentials(os.environ), JIRAT)
