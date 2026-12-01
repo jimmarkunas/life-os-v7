@@ -22,6 +22,7 @@ lifeos/platform/ct_stamp.py
 lifeos/platform/day_snapshot.py
 lifeos/platform/google_read.py
 lifeos/platform/google_write.py
+lifeos/platform/granola_read.py
 lifeos/platform/graph_aura.py
 lifeos/platform/graph_index.py
 lifeos/platform/graph_life_key.py
