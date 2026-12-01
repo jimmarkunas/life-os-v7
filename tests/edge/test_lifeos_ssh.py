@@ -1,0 +1,118 @@
+"""(synthetic) the lifeos-ssh wrapper and the Codex rules file. Jim, Nov 30 2026: a started Codex window reaches the Oracle server
+(lifeos-edge-01, opc@lifeos-edge-01) and no other host. Codex prefix rules cannot limit scp to one host, so the wrapper does."""
+
+import os
+import pathlib
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+MAC = pathlib.Path(__file__).resolve().parents[2] / "lifeos" / "edge" / "agent_start" / "mac"
+WRAPPER = MAC / "lifeos-ssh"
+RULES = MAC / "lifeos-ssh.rules.tmpl"
+CODEX = shutil.which("codex") or str(pathlib.Path.home() / ".local/bin/codex")
+
+
+class Wrapper(unittest.TestCase):
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        # a copy whose ssh and scp are fakes that print their argv, so an allowed call proves what would have run
+        for name in ("ssh", "scp"):
+            fake = self.tmp / name
+            fake.write_text('#!/bin/sh\necho "%s $*"\n' % name)
+            fake.chmod(0o755)
+        text = (
+            WRAPPER.read_text()
+            .replace("/usr/bin/ssh", str(self.tmp / "ssh"))
+            .replace("/usr/bin/scp", str(self.tmp / "scp"))
+        )
+        self.script = self.tmp / "lifeos-ssh"
+        self.script.write_text(text)
+
+    def run_it(self, *args):
+        return subprocess.run(["sh", str(self.script), *args], capture_output=True, text=True, timeout=30)
+
+    def test_both_aliases_are_allowed_for_ssh_and_scp(self):
+        for host in ("lifeos-edge-01", "opc@lifeos-edge-01"):
+            done = self.run_it("ssh", host, "hostname")
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertIn(f"{host} hostname", done.stdout)
+            up = self.run_it("scp", "local.txt", f"{host}:/tmp/x")
+            self.assertEqual(up.returncode, 0, up.stderr)
+            down = self.run_it("scp", "-r", f"{host}:/tmp/x", ".")
+            self.assertEqual(down.returncode, 0, down.stderr)
+        self.assertIn("BatchMode=yes", self.run_it("ssh", "lifeos-edge-01", "id").stdout)
+
+    def test_every_other_host_is_refused_and_nothing_runs(self):
+        for args in (
+            ("ssh", "example.com"),
+            ("ssh", "root@lifeos-edge-01"),
+            ("ssh", "lifeos-edge-01.evil.com"),
+            ("ssh", "-o", "ProxyCommand=x", "lifeos-edge-01"),
+            ("ssh", "-J", "evil", "lifeos-edge-01"),
+            ("scp", "a", "example.com:/b"),
+            ("scp", "example.com:/b", "a"),
+            ("scp", "a", "lifeos-edge-01:/b", "example.com:/c"),
+            ("scp", "-o", "ProxyCommand=x", "a", "lifeos-edge-01:/b"),
+            ("scp", "-3", "a", "lifeos-edge-01:/b"),
+            ("scp", "a", "b"),
+            ("scp", "./a:b", "lifeos-edge-01:/c"),
+            ("sftp", "lifeos-edge-01"),
+            ("bash", "-c", "id"),
+            ("ssh",),
+            (),
+        ):
+            done = self.run_it(*args)
+            self.assertEqual(done.returncode, 2, f"{args}: {done.stdout}{done.stderr}")
+            self.assertEqual(done.stdout, "", args)
+
+    def test_the_wrapper_adds_no_key_identity_or_config(self):
+        text = WRAPPER.read_text()
+        for bad in (" -i ", "IdentityFile", " -F ", "ProxyCommand=", "StrictHostKeyChecking", "LIFEOS_SSH"):
+            self.assertNotIn(bad, text.replace("ProxyCommand=x", ""))
+
+
+@unittest.skipUnless(os.path.exists(CODEX), "codex CLI not installed here")
+class Rules(unittest.TestCase):
+    def check(self, *command):
+        rules = pathlib.Path(tempfile.mkdtemp()) / "lifeos-ssh.rules"
+        rules.write_text(RULES.read_text().replace("__HOME__", "/Users/x"))
+        done = subprocess.run(
+            [CODEX, "execpolicy", "check", "--rules", str(rules), "--", *command],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return '"decision":"allow"' in done.stdout
+
+    def test_only_the_two_aliases_and_the_wrapper_are_allowed_outside_the_sandbox(self):
+        self.assertTrue(self.check("ssh", "lifeos-edge-01", "hostname"))
+        self.assertTrue(self.check("ssh", "opc@lifeos-edge-01", "hostname"))
+        self.assertTrue(self.check("/Users/x/.lifeos/bin/lifeos-ssh", "scp", "a", "lifeos-edge-01:/b"))
+        for command in (
+            ("ssh", "example.com"),
+            ("ssh", "-o", "ProxyCommand=x", "lifeos-edge-01"),
+            ("scp", "a", "example.com:/b"),
+            ("scp", "a", "lifeos-edge-01:/b"),
+            ("curl", "https://example.com"),
+            ("sudo", "id"),
+            ("rm", "-rf", "/"),
+            ("chmod", "777", "x"),
+            ("chown", "x", "y"),
+        ):
+            self.assertFalse(self.check(*command), command)
+
+    def test_the_rules_file_names_no_other_host_and_no_wide_prefix(self):
+        text = RULES.read_text()
+        rules = [line for line in text.splitlines() if line.startswith("prefix_rule")]
+        self.assertEqual(len(rules), 3)
+        for line in rules:
+            self.assertIn('decision = "allow"', line)
+        for bad in ("danger-full-access", "sudo", "curl", '["ssh"]', '["scp"'):
+            self.assertNotIn(bad, text)
+
+
+if __name__ == "__main__":
+    unittest.main()
