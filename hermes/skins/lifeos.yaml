@@ -28,12 +28,37 @@ customCSS: |
     display: inline-block; padding: .1em .55em; border-radius: 999px; font-size: .85em;
     background: color-mix(in srgb, currentColor 9%, transparent); border: 0;
   }
-  /* Quote blocks become cards; consecutive cards stack with a gap */
+  /* Quote blocks become cards (title line + one short line); consecutive cards stack with a gap */
   [data-slot="aui_assistant-message-content"] blockquote {
-    margin: .6em 0; padding: .65em .95em; border: 0; border-left: 3px solid color-mix(in srgb, currentColor 35%, transparent);
-    border-radius: 8px; background: color-mix(in srgb, currentColor 5%, transparent); font-style: normal;
+    margin: .7em 0; padding: .75em 1em; border: 1px solid color-mix(in srgb, currentColor 13%, transparent);
+    border-left: 3px solid color-mix(in srgb, currentColor 40%, transparent); border-radius: 12px;
+    background: color-mix(in srgb, currentColor 4%, transparent); box-shadow: 0 1px 2px color-mix(in srgb, currentColor 10%, transparent);
+    font-style: normal; color: inherit;
   }
-  [data-slot="aui_assistant-message-content"] blockquote p { margin: .15em 0; }
+  [data-slot="aui_assistant-message-content"] blockquote p { margin: .2em 0; line-height: 1.5; font-style: normal; }
+  [data-slot="aui_assistant-message-content"] blockquote > p:first-child > strong:first-child { font-size: 1.03em; }
+  [data-slot="aui_assistant-message-content"] blockquote em { font-style: normal; }
+  /* Priority marker: a small backticked word (High, Med, Low) in a card's title line, not an emoji */
+  [data-slot="aui_assistant-message-content"] blockquote > p:first-child > code {
+    float: right; margin-left: .8em; padding: .05em .55em; border: 0; border-radius: 999px; font-size: .75em; font-weight: 600;
+    letter-spacing: .03em; text-transform: uppercase; background: color-mix(in srgb, currentColor 12%, transparent);
+  }
+  /* Comfortable reading rhythm */
+  [data-slot="aui_assistant-message-content"] p { line-height: 1.6; margin-block: .55em; }
+  [data-slot="aui_assistant-message-content"] ul,
+  [data-slot="aui_assistant-message-content"] ol { margin-block: .55em; line-height: 1.6; }
+  /* A closing plain line after a table or card (the Sources line) is one short muted line */
+  [data-slot="aui_assistant-message-content"] table ~ p:last-child,
+  [data-slot="aui_assistant-message-content"] blockquote ~ p:last-child {
+    font-size: .85em; font-style: normal; opacity: .68; margin-top: 1em; line-height: 1.45;
+  }
+  [data-slot="aui_assistant-message-content"] table ~ p:last-child em,
+  [data-slot="aui_assistant-message-content"] blockquote ~ p:last-child em { font-style: normal; }
+  /* Tool activity: readable size and color (the app default is tiny and tertiary grey) */
+  [data-slot="aui_response-group"] { --conversation-tool-font-size: .875rem; }
+  [data-slot="aui_response-group"] [data-slot="tool-block"][data-tool-row] {
+    color: var(--ui-text-secondary); line-height: 1.5; padding-block: .15em;
+  }
   /* Collapsible details */
   [data-slot="aui_assistant-message-content"] details {
     margin: .6em 0; padding: .45em .8em; border-radius: 8px; border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
