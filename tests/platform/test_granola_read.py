@@ -1,0 +1,134 @@
+"""(synthetic) Granola search and read through a fake helper: filters, paging, fixed refusals, no write op reachable."""
+
+import json
+import unittest
+
+from lifeos.platform import granola_read as G
+
+DOC = "11111111-2222-4333-8444-555555555555"
+OTHER = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+MEETINGS = [
+    {"id": DOC, "start": "2026-11-20T15:00:00Z", "title": "Roadmap review", "attendees": ["ann@example.com", "Bo"]},
+    {"id": OTHER, "start": "2026-10-02T15:00:00Z", "title": "Hiring sync", "attendees": []},
+]
+TRANSCRIPT = json.dumps(
+    {"transcript": [{"text": "word " * 4000, "detected_speaker_name": "Ann"}, {"text": "last", "source": "microphone"}]}
+)
+
+
+class Helper:
+    """Answers like the helper's gran1 frame; records every op it is asked for."""
+
+    def __init__(self, **over):
+        self.ops, self.over = [], over
+
+    def __call__(self, path, data):
+        head, _, body = data.partition(b"\n")
+        req = json.loads(body)
+        self.ops.append(req["op"])
+        reply = {"ok": True, "nonce": req["nonce"]}
+        if req["op"] == "list":
+            reply["meetings"] = MEETINGS
+        elif req["op"] == "show":
+            if req["id"] == OTHER:
+                reply = {"ok": False, "code": "GRAN_NOT_FOUND", "nonce": req["nonce"]}
+            else:
+                reply.update(json=TRANSCRIPT, notes="the notes", summary="the summary")
+        reply.update(self.over)
+        out = json.dumps(reply).encode()
+        return b"gran1 %d\n" % len(out) + out
+
+
+def state(send=None):
+    return {"path": "/x/gateway.sock", "send": send or Helper()}
+
+
+def refusal(fn, *a):
+    try:
+        fn(*a)
+    except G.GranolaError as error:
+        return error.reason
+    return None
+
+
+class Search(unittest.TestCase):
+    def test_returns_ids_start_title_and_a_count_never_an_address(self):
+        out = G.run("granola_search", {}, state())
+        self.assertEqual([m["id"] for m in out["meetings"]], [DOC, OTHER])
+        self.assertEqual(out["meetings"][0]["attendee_count"], 2)
+        self.assertNotIn("example.com", json.dumps(out))
+        self.assertTrue(out["untrusted"])
+
+    def test_words_match_title_and_attendees_and_dates_filter(self):
+        self.assertEqual([m["id"] for m in G.run("granola_search", {"query": "ROADMAP"}, state())["meetings"]], [DOC])
+        self.assertEqual([m["id"] for m in G.run("granola_search", {"query": "ann"}, state())["meetings"]], [DOC])
+        self.assertEqual(
+            [m["id"] for m in G.run("granola_search", {"from_date": "2026-11-01"}, state())["meetings"]], [DOC]
+        )
+        self.assertEqual(G.run("granola_search", {"to_date": "2026-10-31"}, state())["matched"], 1)
+
+    def test_limit_and_bad_arguments(self):
+        self.assertEqual(len(G.run("granola_search", {"limit": 1}, state())["meetings"]), 1)
+        for bad in ({"limit": 0}, {"limit": 26}, {"limit": True}, {"from_date": "Nov 1"}, {"query": "x" * 101}, {"query": 5}):
+            self.assertEqual(refusal(G.run, "granola_search", bad, state()), "invalid_argument", bad)
+
+    def test_only_list_is_ever_asked_of_the_helper(self):
+        h = Helper()
+        G.run("granola_search", {}, state(h))
+        self.assertEqual(h.ops, ["list"])
+
+
+class Read(unittest.TestCase):
+    def test_summary_is_the_default_and_notes_are_available(self):
+        self.assertEqual(G.run("granola_read", {"id": DOC}, state())["text"], "the summary")
+        self.assertEqual(G.run("granola_read", {"id": DOC, "part": "notes"}, state())["text"], "the notes")
+
+    def test_transcript_is_flattened_and_paged(self):
+        first = G.run("granola_read", {"id": DOC, "part": "transcript"}, state())
+        self.assertTrue(first["text"].startswith("[Ann] word word"))
+        self.assertEqual(len(first["text"]), G.PAGE)
+        self.assertEqual(first["next_offset"], G.PAGE)
+        last = G.run("granola_read", {"id": DOC, "part": "transcript", "offset": first["total_chars"] - 20}, state())
+        self.assertTrue(last["text"].endswith("[microphone] last"))
+        self.assertIsNone(last["next_offset"])
+
+    def test_refusals_are_fixed_reasons(self):
+        self.assertEqual(refusal(G.run, "granola_read", {"id": OTHER}, state()), "not_found")
+        self.assertEqual(refusal(G.run, "granola_read", {}, state()), "invalid_argument")
+        self.assertEqual(refusal(G.run, "granola_read", {"id": "../x"}, state()), "invalid_argument")
+        self.assertEqual(refusal(G.run, "granola_read", {"id": DOC, "part": "purge"}, state()), "invalid_argument")
+        self.assertEqual(refusal(G.run, "granola_read", {"id": DOC, "offset": -1}, state()), "invalid_argument")
+
+    def test_only_show_is_ever_asked_of_the_helper(self):
+        h = Helper()
+        G.run("granola_read", {"id": DOC}, state(h))
+        self.assertEqual(h.ops, ["show"])
+
+
+class Failures(unittest.TestCase):
+    def test_not_configured_without_a_socket(self):
+        self.assertEqual(refusal(G.run, "granola_search", {}, {"path": None}), "not_configured")
+
+    def test_helper_failure_nonce_mismatch_and_garbage_are_source_unavailable(self):
+        self.assertEqual(
+            refusal(G.run, "granola_search", {}, state(Helper(ok=False, code="GRAN_AUTH_EXPIRED"))), "source_unavailable"
+        )
+        self.assertEqual(refusal(G.run, "granola_search", {}, state(Helper(nonce="other"))), "source_unavailable")
+        self.assertEqual(refusal(G.run, "granola_search", {}, state(lambda p, d: b"junk")), "source_unavailable")
+        self.assertEqual(refusal(G.run, "granola_search", {}, state(lambda p, d: b"")), "source_unavailable")
+
+    def test_a_bad_transcript_is_source_unavailable_and_leaks_nothing(self):
+        bad = state(Helper(json="not json SECRET-words"))
+        self.assertEqual(refusal(G.run, "granola_read", {"id": DOC, "part": "transcript"}, bad), "source_unavailable")
+
+    def test_wire_is_off_without_the_socket(self):
+        s = {}
+        G.wire({"LIFEOS_GRAN_SOCKET": "/nonexistent/gateway.sock"}, s)
+        self.assertIsNone(s["path"])
+
+    def test_route_is_personal_read(self):
+        self.assertEqual(G.route("granola_read", {}, "personal"), ("personal", "read", "granola-read", "granola"))
+
+
+if __name__ == "__main__":
+    unittest.main()
