@@ -89,6 +89,39 @@ class TestRecordAndDecision(unittest.TestCase):
         self.assertEqual(nf.record_for("vsc-cc2", "mac-claude-code", rows)["notion"]["state"], "unknown")
 
 
+class FakeMac:
+    def __init__(self, found):
+        self.found = found
+
+    def natives(self):
+        return self.found
+
+
+class TestGate(unittest.TestCase):
+    WHO = {"client": "mac-claude-code", "facts": {"credential": "mac-claude-code"}}
+
+    def test_named_window_with_native_notion_gets_use_native_and_arg_is_removed(self):
+        mac = FakeMac({"vsc-cc1": {"notion": {"state": "native", "confirmed": "2026-12-01T22:00:00Z"}}})
+        args, declined = nf.gate(
+            "notion_rows", {"source": "runtime-configuration", "as_agent": "vsc-cc1"}, self.WHO, {"mac": mac}
+        )
+        self.assertNotIn("as_agent", args)
+        self.assertEqual(declined["result"], "use_native")
+
+    def test_denied_unnamed_unreachable_and_extra_are_served(self):
+        mac = FakeMac({"vsc-cc1": {"notion": {"state": "native_denied", "confirmed": "2026-12-01T22:00:00Z"}}})
+        self.assertIsNone(nf.gate("notion_rows", {"as_agent": "vsc-cc1"}, self.WHO, {"mac": mac})[1])
+        self.assertIsNone(nf.gate("notion_rows", {}, self.WHO, {"mac": mac})[1])
+        self.assertIsNone(nf.gate("notion_rows", {"as_agent": "vsc-cc1"}, self.WHO, {})[1])
+        self.assertIsNone(nf.gate("notion_block_parent", {"as_agent": "vsc-cc1"}, self.WHO, {"mac": mac})[1])
+
+    def test_chat_client_baseline_applies_without_naming_a_window(self):
+        who = {"client": "claude-chat", "facts": {}}
+        self.assertEqual(nf.gate("jira_ticket", {}, who, {})[1]["category"], "jira")
+        who = {"client": "chatgpt-chat", "facts": {}}
+        self.assertIsNone(nf.gate("jira_ticket", {}, who, {})[1])
+
+
 class TestNotionRows(unittest.TestCase):
     def run_op(self, args, client):
         return nf.run("notion_rows", args, {"client": client, "environ": ENV})

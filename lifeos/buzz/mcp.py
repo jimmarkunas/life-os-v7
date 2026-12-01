@@ -73,7 +73,7 @@ READ = {
                      lambda r, c, a: _page(r.evidence_page(c, a.get("type"), a.get("case"), a.get("channel"), a.get("limit"), a.get("cursor")))),
 }
 LOOKUP = {"fetchers": {}, "rows": None}
-GOOGLE = {"creds": None, "opener": None}; NOTIONW = {"client": None, "parents": {}}; GRANR = {"path": None, "send": None}; NATIVEF = {"client": None, "environ": {}, "sessions": None}  # governed Notion writes: off until a token and LIFEOS_NOTION_WRITE_PARENTS are placed
+GOOGLE = {"creds": None, "opener": None}; NOTIONW = {"client": None, "parents": {}}; GRANR = {"path": None, "send": None}; NATIVEF = {"client": None, "environ": {}, "orch": None}  # governed Notion writes: off until a token and LIFEOS_NOTION_WRITE_PARENTS are placed
 TODOIST = {"read_token": None, "write_token": None, "writes_enabled": False, "allowed_projects": set(), "bws": None, "cache": {}}  # no operation answers until a client holds a grant; writes stay off until TODOIST_WRITES=on
 # shared memory on Honcho, one gate tool per operation; memory_not_configured until HONCHO_MEMORY_TOKEN is set
 MEMORY, MEMORY_OPS = {"client": None, "now": None}, ("memory_store", "memory_recall", "memory_correct", "memory_revoke", "memory_ask")
@@ -145,30 +145,15 @@ def dispatch(relay, name, args, who):
             raise BuzzError("invalid_argument")
         out = relay.post_message(comm, a["channel"], a["text"], a["idempotency_key"], a.get("recipient"), etype, a.get("case"), a.get("reply_to"), flat=(op == "reply"))
         return {"ok": True, "contract": CONTRACT, "operation": op, "data": out}
-    params = READ[op][1]
-    as_agent = None
-    if native_first and op in native_first.FALLBACK:  # the caller may name its own window so the gateway can read its record; data about access, never a grant
-        a = dict(a); as_agent = a.pop("as_agent", None)
+    params = READ[op][1]; a, declined = native_first.gate(op, a, who, ORCH) if native_first and op in native_first.FALLBACK else (a, None)
     _check(params, a)
     if op in NEEDS_COMMUNITY and comm is None:
         raise BuzzError("community_required")
     if comm is not None and comm not in who["communities"]:
         raise BuzzError("community_not_authorized")
-    declined = native_first.decide(op, a, native_first.record_for(as_agent if isinstance(as_agent, str) else None, (who.get("facts") or {}).get("credential") or who.get("client"), _native_rows())) if native_first and op in native_first.FALLBACK else None
-    if declined:
-        return {"ok": True, "contract": CONTRACT, "operation": op, "data": declined, "next_cursor": None}
     a = {**a, "_client": (who.get("facts") or {}).get("credential") or who.get("client") or "unknown"} if op in (*MEMORY_OPS, "send_to_jim", "agent_status", "agent_dispatch", "agent_messages", "agent_sessions", "agent_session_status", "agent_cancel", "agent_rename", *(todoist_governed.OPS if todoist_governed else ()), *(graph_tools.OPS if graph_tools else ())) else a
-    data, nxt = ([c for c in who["communities"] if c in relay.keys], None) if op == "list_communities" else READ[op][2](relay, comm, a)
+    data, nxt = ([c for c in who["communities"] if c in relay.keys], None) if op == "list_communities" else (declined, None) if declined else READ[op][2](relay, comm, a)
     return {"ok": True, "contract": CONTRACT, "operation": op, "data": data, "next_cursor": nxt}
-
-
-def _native_rows():
-    """The windows' own records of their native tools, from the Mac each time; nothing reachable reads as unknown (the gateway then serves the call)."""
-    try:
-        mac = ORCH.get("mac")
-        return [{"agent": n, "native": r} for n, r in (mac.natives() if mac else {}).items()]
-    except Exception:  # noqa: BLE001
-        return []
 
 
 def capabilities(relay, who):
@@ -450,7 +435,7 @@ def main():
         # JIRA_* names, else agent_dispatch fails closed
         orchestrator and orchestrator.wire(credentials(os.environ), ORCH); inbox_send.wire(credentials(os.environ), INBOX)
         memory_monitor and memory_monitor.wire(MEMORY, inbox_send, INBOX)  # event-driven memory alerts; no timer
-        GOOGLE["creds"] = google_read.creds_from_env(credentials(os.environ)); notion_write and notion_write.wire(credentials(os.environ), NOTIONW); native_first and native_first.wire(credentials(os.environ), NATIVEF); NATIVEF["sessions"] = _native_rows; granola_read and granola_read.wire(credentials(os.environ), GRANR)
+        GOOGLE["creds"] = google_read.creds_from_env(credentials(os.environ)); notion_write and notion_write.wire(credentials(os.environ), NOTIONW); native_first and native_first.wire(credentials(os.environ), NATIVEF); NATIVEF["orch"] = ORCH; granola_read and granola_read.wire(credentials(os.environ), GRANR)
         todoist_governed and todoist_governed.wire(credentials(os.environ), TODOIST)
         todoist_guard and todoist_guard.wire(credentials(os.environ), TODOIST, inbox_send, INBOX)  # off unless TODOIST_GUARD=on
         source_lookup.wire(credentials(os.environ), LOOKUP); graph_tools and graph_tools.wire(credentials(os.environ), GRAPH); GRAPH["claims"] = (lambda a: orchestrator.run("agent_status", a, ORCH)) if orchestrator else None; jira_ticket and jira_ticket.wire(credentials(os.environ), JIRAT)
