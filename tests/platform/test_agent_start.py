@@ -23,13 +23,21 @@ class Ssh:
     """A fake transport: answers by the first word of the forced command (start, list, status, cancel)."""
 
     def __init__(self, answers=None, error=None):
-        self.calls, self.answers, self.error = [], answers or {}, error
+        self.calls, self.answers, self.error, self.began = [], answers or {}, error, None
 
     def __call__(self, argv, **kwargs):
         self.calls.append((argv, kwargs))
         if self.error:
             raise self.error
-        code, out = self.answers.get(argv[-1].split()[0], (0, "started app-cc2 orca"))
+        words = argv[-1].split()
+        if words[0] == "start":
+            self.began = words
+        default = (0, "started app-cc2 orca")
+        if words[0] == "list" and "list" not in self.answers and self.began:
+            # a window the Mac just started is on its live list, readable (the dispatch confirms a start there)
+            said = self.answers.get("start", default)[1].split()
+            default = (0, f"{said[1]} {self.began[2]} orca {self.began[3]} 4242 Nov 29, 05:00 AM CT state=unknown")
+        code, out = self.answers.get(words[0], default)
         return subprocess.CompletedProcess(argv, code, out.encode(), b"")
 
 
@@ -51,7 +59,7 @@ class Start(unittest.TestCase):
         out = dispatch(wired(ssh), text="Please do the test.", surface="orca")
         self.assertEqual((out["started"], out["surface"]), (True, "orca"))
         self.assertNotIn("start_item", out)
-        argv, kwargs = ssh.calls[-1]  # the call before it only lists the windows, to keep one window per ticket
+        argv, kwargs = next(c for c in ssh.calls if c[0][-1].startswith("start"))  # the others only list the windows
         self.assertEqual(argv[0], "/usr/bin/ssh")
         self.assertEqual(argv[-2:], ["@".join(("someone", "100.64.0.9")), "start app-cc2 LIFE-987 idem-1 orca"])
         for needed in (
@@ -68,7 +76,9 @@ class Start(unittest.TestCase):
     def test_no_surface_named_sends_none_so_the_mac_applies_the_default(self):
         ssh = Ssh()
         dispatch(wired(ssh))
-        self.assertEqual(ssh.calls[-1][0][-1], "start app-cc2 LIFE-987 idem-1")
+        self.assertEqual(
+            [c[0][-1] for c in ssh.calls if c[0][-1].startswith("start")], ["start app-cc2 LIFE-987 idem-1"]
+        )
 
     def test_an_attended_start_says_waiting_for_jim_with_the_app_and_posts_one_ticket_line(self):
         ssh = Ssh(
@@ -392,3 +402,42 @@ class SeeAndCancel(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StartConfirmed(unittest.TestCase):
+    """A dispatch answers `started` only when the Mac's live list (the one agent_sessions reads) shows that window, readable; else `start_unconfirmed`."""
+
+    LISTED = "app-cc2 LIFE-987 orca idem-1 4242 Dec 01, 03:33 PM CT state=working last=Dec 01, 03:34 PM CT"
+
+    def run_dispatch(self, listing):
+        ssh = Ssh({"start": (0, "started app-cc2 orca"), "list": listing})
+        st = wired(ssh)
+        return dispatch(st, surface="orca"), st, ssh
+
+    def test_a_started_window_that_the_live_list_shows_readable_is_started(self):
+        out, st, ssh = self.run_dispatch((0, self.LISTED))
+        self.assertEqual((out["state"], out["started"], out["window"]), ("started", True, "app-cc2"))
+        self.assertNotIn("start_unconfirmed", out)
+        self.assertIn("Started app-cc2 on orca", st["notes_posted"][0][1])
+
+    def test_a_window_moved_to_the_chat_view_after_the_start_is_still_confirmed_from_its_transcript(self):
+        out, _, _ = self.run_dispatch((0, self.LISTED.replace("state=working", "state=idle")))
+        self.assertEqual((out["state"], out["window"]), ("started", "app-cc2"))
+
+    def test_a_window_the_live_list_does_not_show_is_start_unconfirmed_with_its_name_never_started(self):
+        for listing in ((0, "none_live"), (0, "orca-cc5 LIFE-1 orca k 9 - state=idle"), (255, "")):
+            out, st, _ = self.run_dispatch(listing)
+            self.assertEqual(
+                (out["state"], out["start_unconfirmed"], out["window"]), ("start_unconfirmed", "app-cc2", "app-cc2")
+            )
+            self.assertIs(out["delivered"], False)
+            self.assertNotIn("started", out)
+            self.assertIn("start_unconfirmed", st["notes_posted"][0][1])
+
+    def test_a_window_listed_but_unreadable_or_on_another_ticket_is_start_unconfirmed(self):
+        for listing in (
+            "app-cc2 LIFE-987 orca idem-1 4242 - state=unreadable",
+            "app-cc2 LIFE-1 orca idem-1 4242 - state=idle",
+        ):
+            out, _, _ = self.run_dispatch((0, listing))
+            self.assertEqual(out["state"], "start_unconfirmed", listing)
