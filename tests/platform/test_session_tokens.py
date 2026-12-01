@@ -101,7 +101,9 @@ class Hook(unittest.TestCase):
     def test_below_the_limit_the_hook_is_silent_and_never_fails(self):
         self.assertEqual(self.run_hook(149_999_999), "")
         out = io.StringIO()
-        self.assertEqual(S.main(["--hook"], stdin=io.StringIO("not json"), environ={"CLAUDE_CONFIG_DIR": "/nonexistent"}, out=out), 0)
+        self.assertEqual(
+            S.main(["--hook"], stdin=io.StringIO("not json"), environ={"CLAUDE_CONFIG_DIR": "/nonexistent"}, out=out), 0
+        )
 
     def test_a_second_call_within_30_seconds_does_not_count_again(self):
         with tempfile.TemporaryDirectory() as tmp:

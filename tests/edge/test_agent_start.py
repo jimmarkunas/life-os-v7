@@ -596,7 +596,12 @@ class TokenGuardrails(Base):
     def test_the_start_prompt_tells_the_agent_to_end_its_window_and_report_tokens(self):
         self.assertEqual(self.run_script("start claude LIFE-9 key-1 orca").returncode, 0)
         prompt = (self.state / "prompts" / "orca-cc1-LIFE-9.txt").read_text()
-        for needed in ("sh tools/end_session.sh", "tools/session_tokens.py --own --line", "150 million tokens", "One window per ticket"):
+        for needed in (
+            "sh tools/end_session.sh",
+            "tools/session_tokens.py --own --line",
+            "150 million tokens",
+            "One window per ticket",
+        ):
             self.assertIn(needed, prompt)
 
     def test_a_named_window_on_another_ticket_starts_a_new_window_and_a_same_ticket_one_still_takes_it(self):
@@ -626,7 +631,9 @@ class EndSession(unittest.TestCase):
         )
 
     def test_a_window_that_was_not_dispatched_is_never_touched(self):
-        with tempfile.TemporaryDirectory() as tmp:  # a process table where nothing carries the marker (this test may itself run in a dispatched window)
+        with (
+            tempfile.TemporaryDirectory() as tmp
+        ):  # a process table where nothing carries the marker (this test may itself run in a dispatched window)
             ps = pathlib.Path(tmp) / "ps"
             ps.write_text('#!/bin/sh\n[ "$2" = "command=" ] && echo "/bin/zsh -l" || echo 1\n')
             ps.chmod(0o755)
@@ -637,7 +644,9 @@ class EndSession(unittest.TestCase):
     def test_a_dispatched_session_is_found_by_its_marker_and_stopped(self):
         with tempfile.TemporaryDirectory() as tmp:
             agent = pathlib.Path(tmp) / "claude"
-            agent.symlink_to("/bin/sh")  # a process named claude (its command line starts with the path ending in claude)
+            agent.symlink_to(
+                "/bin/sh"
+            )  # a process named claude (its command line starts with the path ending in claude)
             # the dispatched agent: its command line carries the marker, and this script runs as its child
             proc = subprocess.Popen(
                 [str(agent), "-c", f"/bin/sh {self.SCRIPT} --dry-run; echo done $0", "lifeos-agent=orca-cc9:LIFE-1:k"],
