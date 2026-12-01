@@ -407,5 +407,40 @@ class IncrementalTests(unittest.TestCase):
         self.assertEqual(audit.load_state(path + ".missing"), {"pages": {}})
 
 
+class ManifestTests(unittest.TestCase):
+    def test_the_manifest_has_ids_parents_sizes_and_gaps_but_never_text(self):
+        secret = "synthetic-secret-1"
+        parent = {"type": "page_id", "page_id": "a" * 32}
+        pages = {
+            f"{n:032x}": {
+                "id": f"{n:032x}",
+                "url": "https://www.notion.so/x",
+                "created_time": "2026-01-01T00:00:00.000Z",
+                "last_edited_time": "2026-11-30T10:00:00.000Z",
+                "parent": parent,
+                "properties": {"Notes": {"type": "rich_text", "rich_text": [{"plain_text": f"password={secret}"}]}},
+            }
+            for n in range(1, 4)
+        }
+        pages[f"{9:032x}"] = {"id": f"{9:032x}", "in_trash": True, "parent": parent, "properties": {}}
+        nested = {
+            "id": "n1",
+            "type": "paragraph",
+            "has_children": True,
+            "paragraph": {"rich_text": [{"plain_text": "hello"}]},
+        }
+        blocks = {pid: [nested] for pid in pages}
+        blocks["n1"] = [{"id": "n2", "type": "paragraph", "paragraph": {"rich_text": [{"plain_text": "world"}]}}]
+        report = audit.audit_workspace(FakeNotionClient(pages=pages, blocks=blocks), workers=2)
+        record = report.manifest["pages"][f"{1:032x}"]
+        self.assertEqual(record["parent"], ["page_id", "a" * 32])
+        self.assertEqual((record["blocks"], record["depth"]), (2, 2))
+        self.assertGreater(record["chars"], len(secret))
+        self.assertTrue(report.manifest["pages"][f"{9:032x}"]["trashed"])
+        self.assertNotIn(secret, repr(report.manifest))
+        self.assertNotIn("hello", repr(report.manifest))
+        self.assertEqual(report.manifest["gaps"], [])
+
+
 if __name__ == "__main__":
     unittest.main()
