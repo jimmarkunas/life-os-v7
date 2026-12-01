@@ -6,12 +6,14 @@
 #   list                          one line per live session: agent ticket surface key id started
 #   status <name>                 that session's line, then its last 20 lines of output
 #   cancel <name>                 stop it on its own surface; `cancelled <name> <surface> <id> gone` only when it is truly gone
+#   rename <name> <new> [window id]   rename a live window in the registry (works whatever the window's screen state), then tell the window in one line;
+#                                 `renamed <name> <new> <surface> <id> <notified|unconfirmed|not_delivered|unchanged>`, or `refused <bad_pattern|unknown_agent|ambiguous_window|name_taken|sessions_unreadable|rename_failed>`
 # Every agent runs where Jim can see it: an Orca tab, a VS Code Claude tab, or a Claude app session. Never headless, never a hidden window.
 # Orca starts by itself; VS Code and the Claude app start attended (the link opens the session with the prompt filled in and Jim presses Enter or
 # confirms the folder once): the answer is `waiting_for_jim <agent> <surface> <app>: <what to click>`. cloud, and codex outside Orca, are refused surface_unsupported.
 # What is running is asked of the real system each time (agent_sessions.py); no file records it. The log line per start is an audit trail only.
 # Exit codes: 0 ok, 2 bad request, 3 session_live, 4 start_disabled, 5 no token / jira / codex home, 6 session_exited, 7 orca_not_running, app_not_running,
-# no_gui_session or surface_unsupported, 8 registered_window (cancel refused), 9 cancel_failed, (deliver to a live Orca session answers `delivered <agent> orca <id>`, exit 0), 10 list partly unreadable. The kill switch `touch ~/.lifeos/agent-start/DISABLED` stops every
+# no_gui_session or surface_unsupported, 8 registered_window (cancel refused), 9 cancel_failed, (deliver to a live Orca session answers `delivered <agent> orca <id>`, exit 0), 10 list partly unreadable (a rename: sessions_unreadable), 11 unknown_agent (rename), 13 name_taken, 14 ambiguous_window, 15 rename_failed. The kill switch `touch ~/.lifeos/agent-start/DISABLED` stops every
 # start; list, status and cancel always work. Installed OUTSIDE the checkout (~/.lifeos/bin/start-agent) so changing a branch can never change what the key runs.
 set -u -f
 umask 077
@@ -54,6 +56,11 @@ verb="${1:-}"
 name_ok() { case "${1:-}" in orca-c[cx][1-9]|orca-c[cx][1-9][0-9]|app-c[cx][1-9]|app-c[cx][1-9][0-9]|vsc-c[cx][1-9]|vsc-c[cx][1-9][0-9]) return 0 ;; *) return 1 ;; esac; }
 case "$verb" in
   list) [ "$#" -eq 1 ] || { say "refused bad_request"; exit 2; }; sessions list; exit $? ;;
+  rename)  # rename <name> <new> [window id]: the registry entry only; always works, like status
+    { [ "$#" -eq 3 ] || { [ "$#" -eq 4 ] && case "$4" in *[!0-9]*|'') false ;; *) [ "${#4}" -le 8 ] ;; esac; }; } || { say "refused bad_request"; exit 2; }
+    name_ok "$2" || { say "refused unknown_agent"; exit 11; }
+    name_ok "$3" || { say "refused bad_pattern"; exit 2; }
+    log "rename $2 -> $3 ${4:-}"; sessions rename "$2" "$3" ${4:+"$4"}; exit $? ;;
   status|cancel)  # optional window id (Jim, Nov 30 2026: act on the window named, not the first listed)
     { [ "$#" -eq 2 ] || { [ "$#" -eq 3 ] && case "$3" in *[!0-9]*|'') false ;; *) [ "${#3}" -le 8 ] ;; esac; }; } || { say "refused bad_request"; exit 2; }
     name_ok "$2" || { say "refused unknown_agent"; exit 2; }
