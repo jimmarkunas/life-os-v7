@@ -83,10 +83,8 @@ INBOX, ROUTES = {"client": None, "now": None}, {}; ORCH = {"gateway": None, "tic
 
 def _lift(module, op, state):
     def run(relay, community, args):
-        if getattr(module, "wants_relay", False):
-            state["relay"] = relay
         try:
-            return module.run(op, args, state), None
+            return module.run(op, args, {**state, "relay": relay} if getattr(module, "wants_relay", False) else state), None
         except ValueError as error:
             raise BuzzError(getattr(error, "reason", "invalid_argument"), **getattr(error, "detail", {})) from None
     return run
