@@ -86,7 +86,7 @@ class GitHubAndNotion(unittest.TestCase):
             refused({"source": "github", "path": "AGENTS.md", "max_age_seconds": True}, {"github": gh()}), "bad_request"
         )
 
-    def test_a_secret_in_the_text_is_refused_and_long_text_is_cut(self):
+    def test_a_secret_in_the_text_is_refused_and_long_text_is_paged_not_cut(self):
         self.assertEqual(
             refused(
                 {"source": "github", "path": "a.md"}, {"github": gh(text="api_key = sk-abcdefghijklmnopqrstuvwxyz")}
@@ -94,7 +94,8 @@ class GitHubAndNotion(unittest.TestCase):
             "output_has_secret",
         )
         out = S.read_source({"source": "github", "path": "a.md"}, {"github": gh(text="x" * 9000)}, NOW)
-        self.assertEqual((len(out["content"]), out["truncated"]), (S.MAX_TEXT, True))
+        self.assertEqual((len(out["content"]), out["truncated"], out["next_offset"]), (S.MAX_TEXT, True, S.MAX_TEXT))
+        self.assertEqual((out["total_chars"], out["complete"]), (9000, False))
 
 
 class LiveGitHubReader(unittest.TestCase):
@@ -225,7 +226,9 @@ class LiveNotion(unittest.TestCase):
             (out["title"], out["content"], out["revision"]["last_edited_time"]),
             ("Spec", "line one\nHead", "2026-11-20T12:00:00+00:00"),
         )
-        self.assertEqual([c[0] for c in client.calls], ["GET", "GET"])
+        self.assertEqual(
+            [c[0] for c in client.calls], ["GET", "GET", "GET"]
+        )  # page, its blocks, page again (revision check)
 
     def test_a_404_is_unknown_source_and_any_other_failure_is_source_unavailable(self):
         for code, reason in (
@@ -316,3 +319,161 @@ class AgentLookup(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PagedBlocks:
+    """A Notion client serving block pages by cursor, nested children, a code block, a table and a child page."""
+
+    def __init__(self, tree, edited=("2026-11-20T12:00:00.000Z",)):
+        self.tree, self.edited, self.calls, self.pages = tree, list(edited), [], 0
+
+    def get_page(self, page_id):
+        self.pages += 1
+        stamp = self.edited[min(self.pages - 1, len(self.edited) - 1)]
+        return {"last_edited_time": stamp, "properties": {"Name": {"type": "title", "title": [{"plain_text": "Big"}]}}}
+
+    def call(self, method, path, body=None):
+        self.calls.append(path)
+        parent, _, query = path.partition("/children?")
+        parent = parent.rsplit("/", 1)[1]
+        cursor = dict(p.split("=") for p in query.split("&")).get("start_cursor")
+        pages = self.tree[parent]
+        index = int(cursor) if cursor else 0
+        more = index + 1 < len(pages)
+        return {"results": pages[index], "has_more": more, "next_cursor": str(index + 1) if more else None}
+
+
+def para(text, bid=None, children=False):
+    return {
+        "id": bid or "p",
+        "type": "paragraph",
+        "has_children": children,
+        "paragraph": {"rich_text": [{"plain_text": text}]},
+    }
+
+
+class CompleteRetrieval(unittest.TestCase):
+    """A page longer than one block page and one 4,000-character slice is read whole and reassembles exactly."""
+
+    def big_tree(self):
+        code = '{"a": 1,\n\n "b": [1, 2]}'
+        return {
+            PAGE.replace("-", ""): [
+                [para("alpha " * 40, f"a{i}") for i in range(100)],  # a full first block page
+                [
+                    {
+                        "id": "c",
+                        "type": "code",
+                        "has_children": False,
+                        "code": {"language": "json", "rich_text": [{"plain_text": code}]},
+                    },
+                    para("parent", "n", children=True),
+                    {"id": "kid", "type": "child_page", "has_children": True, "child_page": {"title": "Part 2"}},
+                    {"id": "t", "type": "table", "has_children": True, "table": {}},
+                ],
+            ],
+            "n": [[para("nested one", "n1")]],
+            "t": [
+                [
+                    {
+                        "id": "r1",
+                        "type": "table_row",
+                        "has_children": False,
+                        "table_row": {"cells": [[{"plain_text": "h1"}], [{"plain_text": "h2"}]]},
+                    }
+                ]
+            ],
+            "kid": [[para("MUST NOT APPEAR", "x")]],
+        }
+
+    def read_all(self, client, size):
+        fetch = S.notion_fetch(client)
+        offset, parts, sha = 0, [], None
+        while True:
+            args = {"source": "notion", "page_id": PAGE, "offset": offset, "max_chars": size}
+            if sha:
+                args["expect_sha256"] = sha
+            out = S.read_source(args, {"notion": fetch}, NOW)
+            parts.append(out["content"])
+            sha = out["content_sha256"]
+            if not out["truncated"]:
+                return "".join(parts), out
+            offset = out["next_offset"]
+
+    def test_every_block_page_and_nested_block_is_read_in_order_and_child_pages_are_markers(self):
+        client = PagedBlocks(self.big_tree())
+        text, last = self.read_all(client, 4000)
+        lines = text.split("\n")
+        self.assertEqual(lines[0], "alpha " * 40)
+        self.assertEqual(len([x for x in lines if x.startswith("alpha")]), 100)
+        tail = "\n".join(lines[100:])
+        self.assertEqual(
+            tail,
+            '```json\n{"a": 1,\n\n "b": [1, 2]}\n```\nparent\nnested one\n[child_page kid Part 2]\nh1 | h2',
+        )
+        self.assertNotIn("MUST NOT APPEAR", text)
+        self.assertEqual(last["total_chars"], len(text))
+        self.assertGreater(len(text), 4 * S.MAX_TEXT)
+
+    def test_pages_of_any_size_reassemble_to_the_same_bytes_and_hash(self):
+        whole = self.read_all(PagedBlocks(self.big_tree()), S.MAX_PAGE)[0]
+        for size in (1000, 4000, 7777):
+            text, out = self.read_all(PagedBlocks(self.big_tree()), size)
+            self.assertEqual(text, whole)
+            self.assertEqual(out["content_sha256"], __import__("hashlib").sha256(whole.encode()).hexdigest())
+
+    def test_continuation_pages_reuse_one_walk_instead_of_reading_the_page_again(self):
+        client = PagedBlocks(self.big_tree())
+        self.read_all(client, 1000)
+        self.assertEqual(len(client.calls), 4)  # 2 block pages + nested + table, once; not once per slice
+
+    def test_a_pinned_hash_that_no_longer_matches_is_revision_changed(self):
+        fetch = S.notion_fetch(PagedBlocks(self.big_tree()))
+        args = {"source": "notion", "page_id": PAGE, "expect_sha256": "0" * 64}
+        self.assertEqual(refused(args, {"notion": fetch}), "revision_changed")
+
+    def test_a_page_edited_while_it_is_read_is_revision_changed_not_a_mixed_text(self):
+        client = PagedBlocks(self.big_tree(), edited=("2026-11-20T12:00:00.000Z", "2026-11-20T12:01:00.000Z"))
+        self.assertEqual(
+            refused({"source": "notion", "page_id": PAGE}, {"notion": S.notion_fetch(client)}), "revision_changed"
+        )
+
+    def test_more_pages_promised_without_a_cursor_or_past_the_bounds_is_incomplete_source(self):
+        class NoCursor(PagedBlocks):
+            def call(self, method, path, body=None):
+                return {"results": [para("x")], "has_more": True, "next_cursor": None}
+
+        self.assertEqual(
+            refused({"source": "notion", "page_id": PAGE}, {"notion": S.notion_fetch(NoCursor({}))}),
+            "incomplete_source",
+        )
+        deep = {
+            PAGE.replace("-", ""): [[para("a", "d0", True)]],
+            **{f"d{i}": [[para("a", f"d{i + 1}", True)]] for i in range(20)},
+        }
+        self.assertEqual(
+            refused({"source": "notion", "page_id": PAGE}, {"notion": S.notion_fetch(PagedBlocks(deep))}),
+            "incomplete_source",
+        )
+
+    def test_bad_paging_arguments_are_bad_request_and_the_secret_gate_covers_every_page(self):
+        f = {"github": gh(text="x" * 9000)}
+        for bad in (
+            {"offset": -1},
+            {"offset": 9000},
+            {"offset": True},
+            {"max_chars": 0},
+            {"max_chars": S.MAX_PAGE + 1},
+            {"expect_sha256": "zz"},
+        ):
+            self.assertEqual(refused({"source": "github", "path": "a.md", **bad}, f), "bad_request")
+        late = gh(text="x" * 8000 + " api_key = sk-abcdefghijklmnopqrstuvwxyz")
+        self.assertEqual(
+            refused({"source": "github", "path": "a.md", "offset": 4000}, {"github": late}), "output_has_secret"
+        )
+
+    def test_no_default_read_changes_for_a_short_source(self):
+        out = S.read_source({"source": "github", "path": "a.md"}, {"github": gh(text="short")}, NOW)
+        self.assertEqual(
+            (out["content"], out["truncated"], out["next_offset"], out["complete"]), ("short", False, None, True)
+        )
