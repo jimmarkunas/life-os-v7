@@ -359,5 +359,53 @@ class EntrypointTests(unittest.TestCase):
         self.assertEqual(guards, [len(tree.body) - 1])
 
 
+class IncrementalTests(unittest.TestCase):
+    def tree(self):
+        marker = "synthetic-secret-1"
+        pages = {
+            f"{n:032x}": {
+                "id": f"{n:032x}",
+                "url": f"https://www.notion.so/{n:032x}",
+                "last_edited_time": "2026-11-30T10:00:00.000Z",
+                "properties": {"Notes": {"type": "rich_text", "rich_text": [{"plain_text": f"password={marker}"}]}}
+                if n == 3
+                else {},
+            }
+            for n in range(1, 7)
+        }
+        blocks = {pid: [{"id": f"b{pid}", "type": "paragraph", "paragraph": {"rich_text": []}}] for pid in pages}
+        return FakeNotionClient(pages=pages, blocks=blocks)
+
+    def test_a_second_run_reads_only_pages_edited_since_and_keeps_the_findings_of_the_rest(self):
+        state = {"pages": {}}
+        first = audit.audit_workspace(self.tree(), workers=2, state=state)
+        self.assertEqual((first.coverage.pages_scanned, first.coverage.pages_unchanged, len(first.findings)), (6, 0, 1))
+        self.assertEqual(first.coverage.blocks_scanned, 6)
+        again = self.tree()
+        again.pages[f"{2:032x}"]["last_edited_time"] = "2026-12-01T09:00:00.000Z"
+        second = audit.audit_workspace(again, workers=2, state=state)
+        self.assertEqual((second.coverage.pages_scanned, second.coverage.pages_unchanged), (6, 5))
+        self.assertEqual(second.coverage.blocks_scanned, 1)  # only the edited page was read
+        self.assertEqual(second.findings, first.findings)
+
+    def test_a_page_that_was_not_read_completely_is_read_again_and_state_is_metadata_only(self):
+        state = {"pages": {"x" * 32: {"edited": "t", "ok": False, "findings": [], "children": []}}}
+        tree = self.tree()
+        audit.audit_workspace(tree, workers=1, state=state)
+        text = repr(state)
+        self.assertNotIn("synthetic-secret-1", text)
+        self.assertTrue(all(row["ok"] for row in state["pages"].values()))
+
+    def test_state_files_are_owner_only_and_replaced_whole(self):
+        import os
+        import tempfile
+
+        path = os.path.join(tempfile.mkdtemp(), "state.json")
+        audit.save_state(path, {"pages": {"a": {"edited": "t", "ok": True, "findings": [], "children": []}}})
+        self.assertEqual(oct(os.stat(path).st_mode & 0o777), "0o600")
+        self.assertEqual(audit.load_state(path)["pages"]["a"]["edited"], "t")
+        self.assertEqual(audit.load_state(path + ".missing"), {"pages": {}})
+
+
 if __name__ == "__main__":
     unittest.main()
