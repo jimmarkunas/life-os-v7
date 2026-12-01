@@ -1,6 +1,7 @@
 """(synthetic): a session knows its exact name (a start's marker or its own registration beats the app guess), a window Jim started himself is listed by
 its real name but never stopped from here, and a start is refused while a registered window holds the name. Same fakes as test_agent_start."""
 
+import json
 import os
 import pathlib
 import shutil
@@ -31,7 +32,9 @@ class Identity(Base):
         self.assertEqual(
             self.out(self.run_script("list")), f"app-cc1 - claude-app registered {proc.pid} - state=unreadable"
         )
-        self.assertIn("started himself", self.out(self.run_script("status app-cc1")))
+        self.assertEqual(
+            self.out(self.run_script("status app-cc1")).splitlines()[1], f"transcript_not_found {proc.pid}"
+        )
         done = self.run_script("cancel app-cc1")
         self.assertEqual(
             (done.returncode, self.out(done)), (8, f"refused registered_window app-cc1 claude-app {proc.pid}")
@@ -154,7 +157,9 @@ class Rename(Base):
         self.assertEqual(
             self.out(self.run_script("list")), f"app-cc2 - claude-app registered {proc.pid} - state=unreadable"
         )
-        self.assertIn("started himself", self.out(self.run_script("status app-cc2")))
+        self.assertEqual(
+            self.out(self.run_script("status app-cc2")).splitlines()[1], f"transcript_not_found {proc.pid}"
+        )
         self.assertEqual(self.out(self.run_script("status app-cc1")), "none_live app-cc1")
         self.assertEqual(len(list((self.state / "registered").glob("*"))), 1)  # one entry, no second copy
         self.assertEqual(self.helper("next", "app", "cc").stdout.decode().strip(), "app-cc1")  # the old name is free
@@ -290,3 +295,124 @@ class NameScript(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SelfStartedTranscript(Base):
+    """a window Jim started himself, or an Orca tab he moved to the chat view, is read from its own transcript, read-only: the last 20 lines and
+    the time of the last one; a transcript that is not there is said so with the window id; a window that exited is gone."""
+
+    SID = "feedface0badc0de"
+
+    def vsc_window(self, entries=None, raw=None):
+        proc = self.window()
+        self.helper("register", "vsc", "cc", "vscode", str(proc.pid))
+        sessions = self.home / ".claude" / "sessions"
+        sessions.mkdir(parents=True, exist_ok=True)
+        (sessions / f"{proc.pid}.json").write_text(
+            json.dumps({"pid": proc.pid, "sessionId": self.SID, "kind": "interactive"})
+        )
+        (sessions / f"{proc.pid}.deadbeef.key").write_text("not-a-real-key-and-never-read")
+        if entries is not None or raw is not None:
+            folder = self.home / ".claude" / "projects" / "-some-project"
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / f"{self.SID}.jsonl").write_text(
+                raw if raw is not None else "\n".join(json.dumps(e) for e in entries)
+            )
+        return proc
+
+    @staticmethod
+    def said(text, at, role="assistant", **extra):
+        return {
+            "type": role,
+            "timestamp": at,
+            "message": {"role": role, "content": [{"type": "text", "text": text}], **extra},
+        }
+
+    def test_a_found_transcript_gives_its_last_20_lines_and_the_time_of_the_last_one_in_central(self):
+        entries = [
+            self.said(f"line {n}", f"2026-12-01T21:{n:02d}:00.000Z", "assistant" if n % 2 else "user")
+            for n in range(30)
+        ]
+        entries.append(
+            {
+                "type": "assistant",
+                "timestamp": "2026-12-01T21:28:28.800Z",
+                "message": {
+                    "role": "assistant",
+                    "stop_reason": "end_turn",
+                    "content": [{"type": "text", "text": "all done"}],
+                },
+            }
+        )
+        entries.insert(
+            5,
+            {
+                "type": "api-request-blob",
+                "message": {"role": "system", "content": [{"type": "text", "text": "WHOLE PROMPT"}]},
+            },
+        )
+        proc = self.vsc_window(entries)
+        got = self.out(self.run_script("status vsc-cc1")).splitlines()
+        self.assertEqual(got[0], f"vsc-cc1 - vscode registered {proc.pid} - state=idle last=Dec 01, 03:28 PM CT")
+        self.assertEqual(got[1], "last_line_at=Dec 01, 03:28 PM CT")
+        self.assertEqual((len(got) - 2, got[-1], got[2]), (20, "all done", "line 11"))
+        self.assertNotIn("WHOLE PROMPT", "\n".join(got))
+        self.assertIn("state=idle last=Dec 01, 03:28 PM CT", self.out(self.run_script("list")))
+
+    def test_a_tool_call_is_one_line_and_a_tool_result_shows_nothing(self):
+        entries = [
+            {
+                "type": "assistant",
+                "timestamp": "2026-12-01T21:00:00.000Z",
+                "message": {
+                    "role": "assistant",
+                    "content": [{"type": "tool_use", "name": "Bash", "input": {"command": "cat secret"}}],
+                },
+            },
+            {
+                "type": "user",
+                "timestamp": "2026-12-01T21:00:01.000Z",
+                "message": {"role": "user", "content": [{"type": "tool_result", "content": "OUTPUT OF THE TOOL"}]},
+            },
+        ]
+        self.vsc_window(entries)
+        got = self.out(self.run_script("status vsc-cc1")).splitlines()
+        self.assertEqual(got[1:], ["last_line_at=Dec 01, 03:00 PM CT", "tool: Bash"])
+
+    def test_a_transcript_that_is_not_there_is_transcript_not_found_with_the_window_id_never_an_empty_answer(self):
+        proc = self.vsc_window()  # the session file exists, the transcript does not
+        got = self.out(self.run_script("status vsc-cc1")).splitlines()
+        self.assertEqual((got[0].endswith("state=unreadable"), got[1:]), (True, [f"transcript_not_found {proc.pid}"]))
+        (self.home / ".claude" / "sessions" / f"{proc.pid}.json").unlink()  # no session file either
+        self.assertEqual(
+            self.out(self.run_script("status vsc-cc1")).splitlines()[1:], [f"transcript_not_found {proc.pid}"]
+        )
+
+    def test_an_empty_transcript_says_so_by_a_dash_time_and_no_lines(self):
+        self.vsc_window(raw="")
+        got = self.out(self.run_script("status vsc-cc1")).splitlines()
+        self.assertEqual(got[1:], ["last_line_at=-"])
+
+    def test_a_session_file_for_another_process_is_not_trusted_and_a_bad_session_id_finds_nothing(self):
+        proc = self.vsc_window([self.said("hello", "2026-12-01T21:00:00.000Z")])
+        (self.home / ".claude" / "sessions" / f"{proc.pid}.json").write_text(
+            json.dumps({"pid": 1, "sessionId": self.SID})
+        )
+        self.assertEqual(
+            self.out(self.run_script("status vsc-cc1")).splitlines()[1:], [f"transcript_not_found {proc.pid}"]
+        )
+        (self.home / ".claude" / "sessions" / f"{proc.pid}.json").write_text(
+            json.dumps({"pid": proc.pid, "sessionId": "../../etc/passwd"})
+        )
+        self.assertEqual(
+            self.out(self.run_script("status vsc-cc1")).splitlines()[1:], [f"transcript_not_found {proc.pid}"]
+        )
+
+    def test_a_window_that_exited_is_gone_and_chat_still_cannot_stop_a_live_one(self):
+        proc = self.vsc_window([self.said("hello", "2026-12-01T21:00:00.000Z")])
+        done = self.run_script("cancel vsc-cc1")
+        self.assertEqual((done.returncode, self.out(done)), (8, f"refused registered_window vsc-cc1 vscode {proc.pid}"))
+        self.assertIsNone(proc.poll())
+        proc.kill()
+        proc.wait()
+        self.assertEqual(self.out(self.run_script("status vsc-cc1")), "none_live vsc-cc1")
