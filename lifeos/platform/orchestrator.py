@@ -348,6 +348,16 @@ def _begin(agent, ticket, text, key, surface, state, window=None):
     )
 
 
+def _live_and_readable(agent, ticket, state):
+    """True when the live list of the Mac (the one agent_sessions reads, asked now) has the window `agent` on `ticket` with a screen or a transcript to read."""
+    mac = state.get("mac")
+    try:
+        rows = (mac.sessions().get("sessions") or []) if mac is not None else []
+    except Exception:  # noqa: BLE001 - a start that cannot be confirmed is said so
+        return False
+    return any(r.get("agent") == agent and r.get("ticket") == ticket and r.get("screen") != "unreadable" for r in rows)
+
+
 PLACE_SURFACE = {"orca": "orca", "vsc": "vscode", "app": "claude-app"}
 
 
@@ -666,7 +676,15 @@ def run(op, args, state):
                 out["surface"] = began["surface"]
                 named = began.get("agent") or agent
                 out["window"] = named
-                out["ticket_line"] = _line(state, ticket, f"Started {named} on {began['surface']}, dispatch {key}.")
+                if _live_and_readable(named, ticket, state):
+                    out["ticket_line"] = _line(state, ticket, f"Started {named} on {began['surface']}, dispatch {key}.")
+                else:  # the Mac said started, but the live list does not show a readable window: never `started` without it (one ask, no retry)
+                    out["start_unconfirmed"] = named
+                    out["ticket_line"] = _line(
+                        state,
+                        ticket,
+                        f"Start of {named} on {began['surface']} not confirmed live (start_unconfirmed), dispatch {key}.",
+                    )
             elif began and began["state"] == "delivered":
                 out["delivered_to_live_session"] = True
                 out["surface"] = began["surface"]
@@ -715,6 +733,12 @@ def _one_state(out):
     """One truthful answer: state is started, waiting_for_jim or failed (with reason), never a mix such as delivered
     with not_delivered. The detail keys stay; the contradicting ones go."""
     seen_on_window = out.get("delivered_to_live_session") and out.get("confirmed")
+    if out.get("start_unconfirmed"):
+        out["state"], out["delivered"] = "start_unconfirmed", False
+        out.pop("started", None)
+        for contradicted in ("not_delivered", "start_item"):
+            out.pop(contradicted, None)
+        return out
     if out.get("waiting_for_jim"):
         state, reason = "waiting_for_jim", None
     elif out.get("started") or out.get("delivered") is True or seen_on_window:
