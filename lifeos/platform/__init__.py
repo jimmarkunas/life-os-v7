@@ -27,6 +27,7 @@ __all__ = [
     "google_consent_readonly",
     "google_consent_rw",
     "google_write",
+    "granola_read",
     "hidden",
     "http",
     "impersonate",

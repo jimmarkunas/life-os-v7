@@ -50,7 +50,9 @@
   "agent_cancel": "orchestrator-dispatch",
   "agent_rename": "orchestrator-dispatch",
   "jira_open_work": "jira-read",
-  "notion_write": "notion-write"
+  "notion_write": "notion-write",
+  "granola_search": "granola-read",
+  "granola_read": "granola-read"
  },
  "communities": {
   "life-os": "personal",
@@ -5621,6 +5623,90 @@
     "write"
    ],
    "credential_ref": "notion-readonly-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-librarian-personal-granola_search",
+   "principal": "hermes-librarian",
+   "tenant": "personal",
+   "account": "granola-read",
+   "tool": "granola_search",
+   "purpose": "granola-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "gran-helper-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-librarian-personal-granola_read",
+   "principal": "hermes-librarian",
+   "tenant": "personal",
+   "account": "granola-read",
+   "tool": "granola_read",
+   "purpose": "granola-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "gran-helper-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-personal-granola_search",
+   "principal": "claude-chat",
+   "tenant": "personal",
+   "account": "granola-read",
+   "tool": "granola_search",
+   "purpose": "granola-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "gran-helper-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-personal-granola_read",
+   "principal": "claude-chat",
+   "tenant": "personal",
+   "account": "granola-read",
+   "tool": "granola_read",
+   "purpose": "granola-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "gran-helper-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-personal-granola_search",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "granola-read",
+   "tool": "granola_search",
+   "purpose": "granola-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "gran-helper-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-personal-granola_read",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "granola-read",
+   "tool": "granola_read",
+   "purpose": "granola-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "gran-helper-socket",
    "expires": "2027-02-22",
    "revoked": false
   }

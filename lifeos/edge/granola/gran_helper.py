@@ -305,6 +305,11 @@ def handle(req, ctx):
     if not isinstance(nonce, str) or len(nonce) > 64:
         return fail("GRAN_BAD_FRAME")
     op = OPS.get(req.get("op")) if isinstance(req.get("op"), str) else None
+    allowed = os.environ.get(
+        "GRAN_ALLOWED_OPS"
+    )  # the gateway's socket sets list,show: sync and purge are not reachable from it
+    if op is not None and allowed is not None and req.get("op") not in allowed.split(","):
+        op = None
     if op is None:
         return fail("GRAN_BAD_OP", nonce)
     try:
