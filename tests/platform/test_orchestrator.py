@@ -401,6 +401,9 @@ class OneWindowPerTicket(unittest.TestCase):
 
         def start(self, agent, ticket, key, text, surface=None, window=None):
             self.started.append((agent, ticket, surface, window))
+            self.rows = self.rows + [
+                {"agent": "orca-cc2", "ticket": ticket, "surface": "orca", "key": key, "id": "999", "started": "x"}
+            ]  # the window just started is on the live list
             return {"state": "started", "surface": "orca", "agent": "orca-cc2"}
 
     def row(self, ticket):

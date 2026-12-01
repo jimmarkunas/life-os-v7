@@ -416,3 +416,82 @@ class SelfStartedTranscript(Base):
         proc.kill()
         proc.wait()
         self.assertEqual(self.out(self.run_script("status vsc-cc1")), "none_live vsc-cc1")
+
+    def test_a_window_that_lives_in_an_orca_profile_is_found_and_read_by_a_caller_without_its_config_dir(self):
+        """Orca runs its windows with the profile's home as CLAUDE_CONFIG_DIR, so Claude's own list and session registry for them are there; the Mac
+        script is called without that variable and must still list and read them."""
+        profile = self.home / "Library" / "Application Support" / "orca" / "claude-profiles" / "p1" / "home"
+        (profile / "sessions").mkdir(parents=True)
+        (self.home / "claude").write_text(
+            "#!/bin/sh\n"
+            f'[ "$CLAUDE_CONFIG_DIR" = "{profile}" ] && exec /usr/bin/python3 - <<\'PY\'\n'
+            "import json, os\n"
+            "print(json.dumps([{'pid': int(os.environ['FAKE_PID']), 'kind': 'interactive', 'sessionId': 'cafe0001', 'startedAt': 1795949550230}]))\n"
+            "PY\n"
+            "echo '[]'\n"
+        )
+        proc = self.window()
+        marker = "lifeos-agent=orca-cc7:LIFE-9:k1 lifeos-surface=orca"
+        folder = self.home / ".claude" / "projects" / "p"
+        folder.mkdir(parents=True)
+        (folder / "cafe0001.jsonl").write_text(
+            json.dumps(
+                {
+                    "type": "user",
+                    "timestamp": "2026-12-01T21:00:00.000Z",
+                    "message": {"role": "user", "content": f"({marker})"},
+                }
+            )
+            + "\n"
+            + json.dumps(self.said("working on it", "2026-12-01T21:01:00.000Z"))
+            + "\n"
+        )
+        env = {**os.environ, "FAKE_PID": str(proc.pid)}
+        done = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                str(HELPER),
+                "--home",
+                str(self.home),
+                "--claude",
+                str(self.home / "claude"),
+                "status",
+                "orca-cc7",
+            ],
+            capture_output=True,
+            env={k: v for k, v in env.items() if k in ("FAKE_PID", "PATH", "HOME")},
+        )
+        lines = done.stdout.decode().strip().splitlines()
+        self.assertEqual(
+            lines[0], f"orca-cc7 LIFE-9 orca k1 {proc.pid} Nov 29, 04:52 AM CT state=working last=Dec 01, 03:01 PM CT"
+        )
+        self.assertEqual(lines[1:], ["last_line_at=Dec 01, 03:01 PM CT", "(" + marker + ")", "working on it"])
+
+    def test_a_registered_window_whose_session_file_is_in_an_orca_profile_is_read_too(self):
+        proc = self.window()
+        self.helper("register", "vsc", "cc", "vscode", str(proc.pid))
+        profile = (
+            self.home / "Library" / "Application Support" / "orca" / "claude-profiles" / "p1" / "home" / "sessions"
+        )
+        profile.mkdir(parents=True)
+        (profile / f"{proc.pid}.json").write_text(json.dumps({"pid": proc.pid, "sessionId": self.SID}))
+        folder = self.home / ".claude" / "projects" / "-p"
+        folder.mkdir(parents=True)
+        (folder / f"{self.SID}.jsonl").write_text(
+            json.dumps(self.said("from the profile", "2026-12-01T21:00:00.000Z")) + "\n"
+        )
+        got = self.out(self.run_script("status vsc-cc1")).splitlines()
+        self.assertEqual(got[1:], ["last_line_at=Dec 01, 03:00 PM CT", "from the profile"])
+
+    def test_the_last_20_lines_are_found_even_when_large_records_follow_them(self):
+        entries = [self.said(f"line {n}", f"2026-12-01T21:{n:02d}:00.000Z") for n in range(25)]
+        big = {
+            "type": "user",
+            "timestamp": "2026-12-01T22:00:00.000Z",
+            "message": {"role": "user", "content": [{"type": "tool_result", "content": "x" * 200000}]},
+        }
+        self.vsc_window(entries + [big, big, big])
+        got = self.out(self.run_script("status vsc-cc1")).splitlines()
+        self.assertEqual((len(got) - 2, got[2], got[-1]), (20, "line 5", "line 24"))
+        self.assertEqual(got[1], "last_line_at=Dec 01, 03:24 PM CT")
