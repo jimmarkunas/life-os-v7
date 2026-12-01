@@ -22,6 +22,7 @@ from lifeos.sources.proofs import m1m2_proof as base
 
 CONFIRM = "E10"
 SYN = "(SYNTHETIC)"
+CHILD_PAGES = 8  # ordered child pages tried when a cut-over page keeps only an index
 WALMART_PAGE = notion_id("WALMART_PAGE")
 SMITH_PAGE = notion_id("SMITH_PAGE")
 SMITH_COMPANY, SMITH_ROLE = "Smith", "Senior Project Manager — Commerce"
@@ -91,14 +92,8 @@ def sandbox(client, now):
     return {"container": container, "human": human, "ledger": ledger}
 
 
-def description_lines(client, page_id, after=None, size=12):
-    """READ ONLY: the first lines of a production page's own job description (under the heading that starts with
-    `after`, else its opening lines)."""
-    try:
-        tops = notion.children(client, page_id, [notion.MAX_CALLS])
-    except NotionError:
-        return []
-    items = [(b.get("type", ""), notion.text(b)) for b in tops]
+def _lines(blocks, after, size):
+    items = [(b.get("type", ""), notion.text(b)) for b in blocks]
     if after:
         start = next(
             (i for i, (kind, text) in enumerate(items) if kind.startswith("heading") and text.startswith(after)), None
@@ -113,6 +108,25 @@ def description_lines(client, page_id, after=None, size=12):
         if len(out) == size:
             break
     return out
+
+
+def description_lines(client, page_id, after=None, size=12):
+    """READ ONLY: the first lines of a production page's own job description (under the heading that starts with
+    `after`, else its opening lines). A page whose body was moved into ordered child pages is read through those
+    children, in order, and the first one that holds the description answers."""
+    try:
+        tops = notion.children(client, page_id, [notion.MAX_CALLS])
+    except NotionError:
+        return []
+    found = _lines(tops, after, size)
+    for block in [b for b in tops if b.get("type") == "child_page"][:CHILD_PAGES]:
+        if found:
+            break
+        try:
+            found = _lines(notion.children(client, block["id"], [notion.MAX_CALLS]), after, size)
+        except NotionError:
+            continue
+    return found
 
 
 def ledger_row(client, box, company, role, key, apply_url, lines, leads=None):
