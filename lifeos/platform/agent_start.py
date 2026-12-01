@@ -19,10 +19,10 @@ USER = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 WORD = re.compile(r"^[a-z_]{3,30}$")
 SSH = "/usr/bin/ssh"
 WAIT = 25
-FIELDS = ("agent", "ticket", "surface", "key", "id", "started", "screen")
+FIELDS = ("agent", "ticket", "surface", "key", "id", "started", "screen", "last_line_at")
 SCREEN = ("working", "idle", "finished", "unknown", "unreadable")
 LINE = re.compile(
-    r"^((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (LIFE-[0-9]{1,6}|-) (orca|vscode|claude-app|other) ([A-Za-z0-9_.:@-]{1,128}) ([A-Za-z0-9_.-]{1,80}) (.{1,40}?)(?: state=(working|idle|finished|unknown|unreadable))?$"
+    r"^((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (LIFE-[0-9]{1,6}|-) (orca|vscode|claude-app|other) ([A-Za-z0-9_.:@-]{1,128}) ([A-Za-z0-9_.-]{1,80}) (.{1,40}?)(?: state=(working|idle|finished|unknown|unreadable))?(?: last=(.{1,30}))?$"
 )
 CANCELLED = re.compile(
     r"^cancelled ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (orca|vscode|claude-app) ([A-Za-z0-9_.-]{1,80}) gone$"
@@ -178,7 +178,21 @@ def make(environ, run=subprocess.run):
             found = LINE.match(lines[0])
             if not found:
                 return {"error": "bad_reply"}
-            return {"state": "live", **_row(found), "recent": [x[:300] for x in lines[1:21]]}
+            row = _row(found)
+            if len(lines) > 1 and lines[1].startswith(
+                "transcript_not_found "
+            ):  # a window read from its transcript, which is not there
+                return {"state": "transcript_not_found", **row, "window": row["id"]}
+            if len(lines) > 1 and lines[1].startswith(
+                "last_line_at="
+            ):  # the time of the last line, then the last 20 lines of the transcript
+                return {
+                    "state": "live",
+                    **row,
+                    "last_line_at": lines[1][13:43],
+                    "recent": [x[:300] for x in lines[2:22]],
+                }
+            return {"state": "live", **row, "recent": [x[:300] for x in lines[1:21]]}
 
         @staticmethod
         def cancel(agent, window=None):
