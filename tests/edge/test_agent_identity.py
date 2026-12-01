@@ -483,3 +483,15 @@ class SelfStartedTranscript(Base):
         )
         got = self.out(self.run_script("status vsc-cc1")).splitlines()
         self.assertEqual(got[1:], ["last_line_at=Dec 01, 03:00 PM CT", "from the profile"])
+
+    def test_the_last_20_lines_are_found_even_when_large_records_follow_them(self):
+        entries = [self.said(f"line {n}", f"2026-12-01T21:{n:02d}:00.000Z") for n in range(25)]
+        big = {
+            "type": "user",
+            "timestamp": "2026-12-01T22:00:00.000Z",
+            "message": {"role": "user", "content": [{"type": "tool_result", "content": "x" * 200000}]},
+        }
+        self.vsc_window(entries + [big, big, big])
+        got = self.out(self.run_script("status vsc-cc1")).splitlines()
+        self.assertEqual((len(got) - 2, got[2], got[-1]), (20, "line 5", "line 24"))
+        self.assertEqual(got[1], "last_line_at=Dec 01, 03:24 PM CT")
