@@ -283,11 +283,16 @@ class _Audit:
         self._submit(self._scan_page_now, page_hint, page_id)
 
     def _scan_page_now(self, page_hint: dict[str, Any], page_id: str) -> None:
-        try:
-            page = self.client.get_page(page_id)
-        except Exception:
+        if isinstance(
+            page_hint.get("properties"), dict
+        ):  # a search or data-source result is already the whole page object: no second read
             page = page_hint
-            self._mark("page_fetch_failed_unverified")
+        else:
+            try:
+                page = self.client.get_page(page_id)
+            except Exception:
+                page = page_hint
+                self._mark("page_fetch_failed_unverified")
         if not isinstance(page, dict):
             self._mark("page_response_unverified")
             return
