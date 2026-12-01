@@ -120,6 +120,10 @@ NOTION_BILLS_DATA_SOURCE_ID input Notion data source id (bills)
 NOTION_BILLS_TOKEN secret Notion integration token for the bills integration
 NOTION_FIT_SYNC_TOKEN secret Notion integration token for the fit_sync integration
 NOTION_READONLY_TOKEN secret The governed LIFE OS service's Notion integration ('LIFE OS Oracle Read'): source lookup and directory reads (LIFE-888) and, since Nov 22 2026 (LIFE-876), Insert and Update on the Agent Inbox only; never the hourly pipeline's write token
+NOTION_SCAN_TOKEN_1 secret Read-only Notion integration token 1 of 4 for the credential-audit scanner, which spreads its page reads over them (set in the scanner's own run environment on Oracle, never in a workflow)
+NOTION_SCAN_TOKEN_2 secret Read-only Notion integration token 2 of 4 for the credential-audit scanner, which spreads its page reads over them (set in the scanner's own run environment on Oracle, never in a workflow)
+NOTION_SCAN_TOKEN_3 secret Read-only Notion integration token 3 of 4 for the credential-audit scanner, which spreads its page reads over them (set in the scanner's own run environment on Oracle, never in a workflow)
+NOTION_SCAN_TOKEN_4 secret Read-only Notion integration token 4 of 4 for the credential-audit scanner, which spreads its page reads over them (set in the scanner's own run environment on Oracle, never in a workflow)
 NOTION_WEEKLY_REVIEWS_DATA_SOURCE_ID input Notion data source id of the Weekly Reviews database (LIFE-945)
 NTFY_TOPIC secret Phone push topic name (the topic name is the secret)
 OPEN_JOBS_CONTACT secret:probe Contact line sent with open-jobs requests
