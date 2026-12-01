@@ -1835,8 +1835,8 @@ class Credentials(Server):
         tok = self.tok("openclaw")
         names = {t["name"] for t in self.rpc(tok, "tools/list")[1]["result"]["tools"]}
         self.assertEqual(
-            (len(names), {"buzz_capabilities", "buzz_read", "buzz_publish"} <= names), (18, True)
-        )  # 8 Buzz tools plus its 5 granted first-class memory tools
+            (len(names), {"buzz_capabilities", "buzz_read", "buzz_publish"} <= names), (13, True)
+        )  # 3 Buzz tools (a pilot-only identity gets no hosted legacy tools) plus its 5 granted first-class memory tools
         status, caps = self.tool(tok, "buzz_capabilities")
         self.assertEqual(
             (status, caps["ok"], sorted(caps["data"]["identity"]["communities"]), caps["data"]["writable_channels"]),

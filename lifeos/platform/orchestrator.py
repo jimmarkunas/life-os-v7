@@ -655,9 +655,38 @@ def run(op, args, state):
                     )
                 else:
                     out["start_item"] = _fallback(agent, ticket, state, out.get("start_failed"))
+    out = _one_state(out)
     if len(seen) >= SEEN_MAX:
         seen.pop(next(iter(seen)))
     seen[key] = out
+    return out
+
+
+def _one_state(out):
+    """One truthful answer: state is started, waiting_for_jim or failed (with reason), never a mix such as delivered
+    with not_delivered. The detail keys stay; the contradicting ones go."""
+    seen_on_window = out.get("delivered_to_live_session") and out.get("confirmed")
+    if out.get("waiting_for_jim"):
+        state, reason = "waiting_for_jim", None
+    elif out.get("started") or out.get("delivered") is True or seen_on_window:
+        state, reason = "started", None
+    else:
+        reason = (
+            out.get("start_refused")
+            or out.get("start_failed")
+            or ("not_live" if out.get("not_live") else None)
+            or ("not_seen_on_window" if out.get("delivered_to_live_session") else None)
+            or out.get("not_delivered")
+            or "delivery_unknown"
+        )
+        state = "failed"
+    out["state"] = state
+    if state == "failed":
+        out["reason"], out["delivered"] = str(reason)[:40], False
+        out.pop("started", None)
+    else:
+        for contradicted in ("not_delivered", "start_item"):
+            out.pop(contradicted, None)
     return out
 
 
