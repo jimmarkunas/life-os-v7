@@ -13,6 +13,21 @@ COMMUNITY = "pilot"
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
+def default_community(who):
+    """an identity whose only community is the pilot (Claude Code, OpenClaw) defaults to it; hosted life-os is never a default."""
+    return COMMUNITY if tuple(who["communities"]) == (COMMUNITY,) else None
+
+
+def default_for(who, community, needs_one):
+    """The community a call uses: the one named, else the default when the operation needs one."""
+    return community if community is not None or not needs_one else default_community(who)
+
+
+def legacy_tools(who, tools):
+    """The legacy tools reach only the two hosted communities, so an identity with neither is not offered them."""
+    return tools if set(who["communities"]) & {"life-os", "bytalos"} else {}
+
+
 def wire(env, relays, decode):
     if relay_choice.mode(env) != "pilot":
         return ()

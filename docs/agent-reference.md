@@ -64,3 +64,9 @@ Before OpenClaw, Oracle, channel, local-model, assistant, meeting-capture or AI-
 ## Reporting
 
 Counts only; say what you could not verify (real data, live runs). **Times for Jim: Central Time only** (labeled CT, 12-hour; never UTC, not even in brackets; convert log, API and cron times; take it from `python -m lifeos.platform.ct_stamp`).
+
+## Tickets and Notion
+
+Epics go `Scoping → Ready → In Progress → Done`; every child carries one label (`ready`, `needs-prep` or `needs-jim`) and only `ready` tickets move to Agent Go. An experiment is one package ticket and PR (policy §7). Claude writes tickets; ChatGPT reviews them.
+
+Notion views Jim arranged by hand are canon: never change columns, order, sort or filter unless a ticket names that view and change.

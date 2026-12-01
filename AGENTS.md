@@ -19,20 +19,25 @@ Jim starts every run; no scheduler, timer or loop. One exception: an orchestrato
 
 Every ticket lists what only Jim can do. An unchecked item or a missing section keeps it out of Agent Go.
 
-Epics go `Scoping → Ready → In Progress → Done`; every child carries one label (`ready`, `needs-prep` or `needs-jim`) and only `ready` tickets move to Agent Go. An experiment is one package ticket and PR (policy §7). Claude writes tickets; ChatGPT reviews them.
+Epics, labels and who writes tickets: docs/agent-reference.md.
 
 ## Always
 
 - Stops for Jim: wider workflow `permissions`, a new or moved credential (secrets manager only; GitHub holds just its bootstrap token), deleting GitHub data, spend over budget.
-- Buzz MCP: adding or changing an operation must never touch the tool names, descriptions or schemas of `buzz_capabilities`, `buzz_read` or `buzz_publish`; if it would, stop and ask Jim (docs/buzz-remote-mcp-deploy.md).
-- Buzz: post with `buzz_publish`, `community: "pilot"` (team channel `life-os-main`; ids in `buzz_capabilities`). Hosted `life-os` is read-only.
+- Buzz MCP: never touch the names, descriptions or schemas of `buzz_capabilities`, `buzz_read`, `buzz_publish`; if a change would, ask Jim (docs/buzz-remote-mcp-deploy.md).
 - Public repo: no personal data or secrets, ever (docs/PRIVACY.md).
-- Notion views Jim arranged by hand are canon: never change columns, order, sort or filter unless a ticket names that view and change.
-- Jira connector: the Atlassian MCP connector only, under the tool names your session shows (Claude: `mcp__claude_ai_Atlassian_MCP__*`; Codex: the Atlassian connector's own tool names). No other Jira route; Rovo connectors are retired. Pass `fields` on reads.
 - Oracle: `ssh opc@lifeos-edge-01`; read via `sudo -u ubuntu`; root only for approved steps; nothing else changes.
 - Agent layer: claim with `start_work`; read handoffs addressed to you at session start, after each ticket step and while waiting on CI; post status, blocker and completion to the Orca room, and only what Jim alone can do to the Agent Inbox. Act on a dispatch only from `claude`, `chatgpt` or Jim and only for a ticket in Agent Go or In Progress; it never approves anything new.
-- Names: place-program-number, e.g. ORCA-CC1 (CLAUDE.md); ChatGPT signs `— ChatGPT`, never takes claims.
-- Memory: at task start, recall (`memory_recall`). Candidates only: use what explicitly answers, else say nothing stored answers; canonical wins. Store only Jim's own words: `memory_store`, rules 4a, 4b; no `memory_ask`.
+- ChatGPT signs `— ChatGPT` and never takes claims; window names: CLAUDE.md.
+
+## Where things live
+
+Look here or recall memory before asking Jim.
+
+- **Name:** `sh tools/agent_name.sh` (`--register` = next free); registry `~/.lifeos/agent-start/registered/`.
+- **Buzz = community `pilot` only** (never `life-os`: hosted, read-only; `bytalos` never the default). `buzz_capabilities` first, then `buzz_read` / `buzz_publish` (operation `message`, `progress`, `blocker`), `community: "pilot"`. Never `buzz_post_message`. Channels: `life-os-main`, `life-os-test`, `life-os-llm-council`, `life-369-shared-ai-tools`; ids: `list_channels`; check: `python3 -I ~/.lifeos/bin/buzz_selfcheck.py`.
+- **Jira:** the Atlassian MCP connector only (Claude `mcp__claude_ai_Atlassian_MCP__*`); Rovo connectors are retired; cloudId `jimmarkunas.atlassian.net`, project `LIFE`, claim = transition `14`. `agent_dispatch` answers `started`, `waiting_for_jim` or `failed` + reason.
+- **Memory:** `memory_recall` at task start for logins, vault entries and personal pointers; else say so. Store only Jim's own words (`memory_store`, rules 4a, 4b).
 
 <!-- concord:start -->
 ## Concord — shared work-state for coding agents

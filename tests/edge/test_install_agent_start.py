@@ -43,6 +43,8 @@ class Install(unittest.TestCase):
             (self.bin / "token-guard-settings.json").read_text(), (SRC / "token-guard-settings.json").read_text()
         )
         self.assertEqual((self.bin / "atlassian_lite_mcp.py").read_text(), "untouched\n")
+        self.assertIn("installed buzz_selfcheck.py", done.stdout)
+        self.assertEqual((self.bin / "buzz_selfcheck.py").read_text(), (SRC / "buzz_selfcheck.py").read_text())
 
     def test_installs_the_ssh_wrapper_and_the_codex_rules_with_home_filled_in_and_rollback_removes_them(self):
         (self.tmp / ".lifeos/agent-start/codex-home").mkdir(parents=True)
@@ -72,6 +74,7 @@ class Install(unittest.TestCase):
         for f in ("start-agent", "agent_sessions.py"):
             self.assertEqual((self.bin / f).read_text(), f"old {f}\n")
         self.assertFalse((self.bin / "token-guard-settings.json").exists())  # it had no earlier copy
+        self.assertFalse((self.bin / "buzz_selfcheck.py").exists())  # nor had the Buzz self-check
 
     def test_refuses_without_the_bin_folder_or_with_an_unknown_option(self):
         self.assertEqual(self.run_it("--force").returncode, 2)
