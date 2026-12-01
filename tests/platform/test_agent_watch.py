@@ -104,3 +104,98 @@ class StartText(unittest.TestCase):
         self.assertEqual(
             text.count("post one completion or blocker to the Orca room with the ticket"), 2
         )  # a new window and a task given to a live one
+
+
+VSC = "vsc-cc1 - vscode registered 77440 - state=idle last=Dec 01, 03:28 PM CT"
+ORCA = "orca-cc1 LIFE-9 orca key-1 9548 - state=unreadable"
+MOVED = "orca-cc2 LIFE-1180 orca key-9 3259 Dec 01, 03:33 PM CT state=working last=Dec 01, 03:37 PM CT"
+CODEX = row(agent="orca-cx1", ticket="LIFE-1172", screen="finished", ident="62844")
+
+
+class SelfStartedWindows(unittest.TestCase):
+    """chat reads a window Jim started himself (or an Orca tab he moved) from its transcript, and agent_status lists every live window."""
+
+    @staticmethod
+    def asked(op, ssh, mac=True, **args):
+        st = state(Gate(data={"agents": []}))
+        st["mac"] = A.make(ENV, run=ssh) if mac else None
+        return O.run(op, {"_client": "claude", **args}, st)
+
+    def test_status_of_a_self_started_window_gives_its_lines_and_the_time_of_the_last_one(self):
+        ssh = Ssh({"status": (0, VSC + "\nlast_line_at=Dec 01, 03:28 PM CT\nfirst\nsecond")})
+        out = self.asked("agent_session_status", ssh, agent="vsc-cc1", window="77440")
+        self.assertEqual(
+            (out["state"], out["live"], out["readable"], out["last_line_at"], out["recent"]),
+            ("idle", True, True, "Dec 01, 03:28 PM CT", ["first", "second"]),
+        )
+        self.assertEqual(ssh.calls[0][0][-1], "status vsc-cc1 77440")
+
+    def test_a_window_whose_transcript_is_not_found_answers_transcript_not_found_with_its_id(self):
+        ssh = Ssh({"status": (0, ORCA + "\ntranscript_not_found 9548")})
+        out = self.asked("agent_session_status", ssh, agent="orca-cc1")
+        self.assertEqual(
+            (out["state"], out["window"], out["live"], out["readable"]), ("transcript_not_found", "9548", True, False)
+        )
+        self.assertNotIn("recent", out)
+
+    def test_an_empty_transcript_is_an_empty_list_with_no_time_not_a_failure(self):
+        out = self.asked("agent_session_status", Ssh({"status": (0, VSC + "\nlast_line_at=-")}), agent="vsc-cc1")
+        self.assertEqual((out["recent"], out["last_line_at"], out["state"]), ([], "-", "idle"))
+
+    def test_a_secret_like_line_refuses_the_whole_answer_with_output_has_secret(self):
+        fake = "api_key: " + "x1" * 12
+        ssh = Ssh({"status": (0, VSC + "\nlast_line_at=Dec 01, 03:28 PM CT\nfine\n" + fake)})
+        with self.assertRaises(O.OrchestratorError) as raised:
+            self.asked("agent_session_status", ssh, agent="vsc-cc1")
+        self.assertEqual(raised.exception.reason, "output_has_secret")
+
+    def test_a_window_that_exited_is_gone(self):
+        out = self.asked("agent_session_status", Ssh({"status": (0, "none_live vsc-cc1")}), agent="vsc-cc1")
+        self.assertEqual(out["state"], "gone")
+
+    def test_sessions_say_readable_or_unreadable_truthfully(self):
+        listed = self.asked("agent_sessions", Ssh({"list": (0, "\n".join((VSC, ORCA, MOVED, CODEX)))}))["sessions"]
+        self.assertEqual(
+            {r["agent"]: (r["state"], r["readable"]) for r in listed},
+            {
+                "vsc-cc1": ("idle", True),
+                "orca-cc1": ("moved_unreadable", False),
+                "orca-cc2": ("working", True),
+                "orca-cx1": ("finished", True),
+            },
+        )
+        self.assertEqual(listed[0]["last_line_at"], "Dec 01, 03:28 PM CT")
+
+    def test_agent_status_lists_every_live_window_with_a_last_event_time(self):
+        ssh = Ssh({"list": (0, "\n".join((VSC, ORCA, MOVED, CODEX)))})
+        out = self.asked("agent_status", ssh)
+        by = {a["agent"]: a for a in out["agents"]}
+        self.assertEqual(sorted(by), ["orca-cc1", "orca-cc2", "orca-cx1", "vsc-cc1"])
+        self.assertEqual(
+            (by["vsc-cc1"]["online"], by["vsc-cc1"]["ticket"], by["vsc-cc1"]["surface"], by["vsc-cc1"]["window"]),
+            (True, "-", "vscode", "77440"),
+        )
+        self.assertEqual(by["vsc-cc1"]["last_event"], {"kind": "last_line", "at": "Dec 01, 03:28 PM CT"})
+        self.assertEqual((by["orca-cc1"]["state"], by["orca-cc1"]["readable"]), ("moved_unreadable", False))
+        self.assertNotIn("last_event", by["orca-cc1"])
+        self.assertNotIn("windows_error", out)
+        self.assertEqual(
+            ssh.calls[0][0][-1], "list"
+        )  # the one live list agent_sessions reads, nothing else records liveness
+
+    def test_a_ticket_event_from_concord_is_the_last_event_and_concords_own_rows_are_kept(self):
+        st = state(Gate(data={"agents": [{"agent": "orca-cx1", "online": True}], "task": FINISH}))
+        st["mac"] = A.make(ENV, run=Ssh({"list": (0, "\n".join((CODEX, MOVED)))}))
+        out = O.run("agent_status", {"_client": "claude"}, st)
+        self.assertEqual(
+            out["agents"][0], {"agent": "orca-cx1", "online": True}
+        )  # Concord's row wins for a name it lists
+        moved = out["agents"][1]
+        self.assertEqual((moved["agent"], moved["last_event"]["kind"]), ("orca-cc2", "finish"))
+
+    def test_no_mac_or_a_failed_ask_is_windows_error_never_a_silent_empty_list(self):
+        self.assertEqual(self.asked("agent_status", Ssh(), mac=False)["windows_error"], "mac_unavailable")
+        failed = self.asked("agent_status", Ssh({"list": (255, "")}))
+        self.assertEqual((failed["agents"], failed["windows_error"]), ([], "ssh_failed"))
+        partial = self.asked("agent_status", Ssh({"list": (10, VSC)}))
+        self.assertEqual((len(partial["agents"]), partial["windows_partial"]), (1, True))

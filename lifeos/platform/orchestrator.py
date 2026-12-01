@@ -513,7 +513,48 @@ def _watch(row, args, state):
         word = "idle"
     else:
         word = "unknown"
-    return {**row, "state": word, **({"last_event": event} if event else {})}
+    seen = (
+        {"readable": screen != "unreadable"} if screen is not None else {}
+    )  # a screen or a transcript could be read, or neither
+    return {**row, **seen, "state": word, **({"last_event": event} if event else {})}
+
+
+def _with_windows(data, args, state):
+    """-> Concord's agent_status answer with every live registered window on the Mac added to `agents` (name, surface, online, ticket or `-`, state,
+    whether its screen or transcript can be read, last event with its time in CT). The windows come from the same live list `agent_sessions` reads
+    (the Mac asked each time); nothing here records liveness. A window Concord already lists by name keeps Concord's row. When the Mac cannot be
+    asked, the answer is Concord's with `windows_error` saying why, never a silent empty list."""
+    agents = list(data.get("agents") or []) if isinstance(data.get("agents"), list) else []
+    mac = state.get("mac")
+    try:
+        if mac is None:
+            raise OrchestratorError("mac_unavailable")
+        out = mac.sessions()
+        if "error" in out:
+            raise OrchestratorError(out["error"] if re.match(r"^[a-z_]{3,40}$", str(out["error"])) else "mac_failed")
+    except OrchestratorError as failed:
+        return {**data, "agents": agents, "windows_error": failed.reason}
+    named = {str(a.get("agent") or a.get("name") or "") for a in agents if isinstance(a, dict)}
+    for row in out.get("sessions") or []:
+        if row["agent"] in named:
+            continue
+        row = _watch(row, args, state)
+        last = row.get("last_event") or (
+            {"kind": "last_line", "at": row["last_line_at"]} if row.get("last_line_at") else None
+        )
+        agents.append(
+            {
+                "agent": row["agent"],
+                "surface": row["surface"],
+                "online": True,
+                "ticket": row["ticket"],
+                "window": row["id"],
+                "state": row["state"],
+                "readable": row.get("readable"),
+                **({"last_event": last} if last else {}),
+            }
+        )
+    return {**data, "agents": agents, **({"windows_partial": True} if out.get("partial") else {})}
 
 
 def _session_ops(op, args, state):
@@ -530,7 +571,15 @@ def _session_ops(op, args, state):
             out = mac.status(agent, window) if window else mac.status(agent)
             if out.get("state") == "none_live":
                 out["state"] = "gone"
+            elif (
+                out.get("state") == "transcript_not_found"
+            ):  # a window the Mac found, whose transcript it could not: said so, with the window id
+                out = {**{k: v for k, v in out.items() if k != "screen"}, "live": True, "readable": False}
             elif out.get("state") == "live":
+                if any(SECRET.search(str(x)) for x in out.get("recent") or []):
+                    raise OrchestratorError(
+                        "output_has_secret"
+                    )  # the same rule as everything else chat reads: no lines at all, never a part
                 out = {**_watch({k: v for k, v in out.items() if k != "state"}, args, state), "live": True}
         else:
             before = next(
@@ -566,7 +615,7 @@ def run(op, args, state):
     wire = state.get("gateway") or gateway
     if op == "agent_status":
         reply = wire("agent_status", client, {})
-        return _data(reply)
+        return _with_windows(_data(reply), args, state)
     if op == "agent_messages":
         extra = {k: args[k] for k in ("limit", "cursor") if k in args}
         return _data(wire("agent_messages", client, extra))
