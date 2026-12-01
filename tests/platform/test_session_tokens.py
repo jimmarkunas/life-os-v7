@@ -1,4 +1,4 @@
-"""(synthetic): tools/session_tokens.py counts a session's tokens the way LIFE-1166 did and the 150 million token hook fires above the limit."""
+"""(synthetic): tools/session_tokens.py counts a session's tokens the way the token report did and the 150 million token hook fires above the limit."""
 
 import importlib.util
 import io

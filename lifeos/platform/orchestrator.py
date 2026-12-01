@@ -340,7 +340,7 @@ PLACE_SURFACE = {"orca": "orca", "vsc": "vscode", "app": "claude-app"}
 
 
 def _busy_window(agent, ticket, window, state):
-    """-> the surface a fresh window should use when the named window is live but carries a different ticket (LIFE-1170: one window per
+    """-> the surface a fresh window should use when the named window is live but carries a different ticket (one window per
     ticket), else None. A window for this ticket, or one Jim started himself (ticket `-`), keeps taking the task. Best effort: an unreadable
     Mac list leaves the old route."""
     mac = state.get("mac")
@@ -510,7 +510,7 @@ def run(op, args, state):
     if key in seen:
         return {**seen[key], "repeat": True}
     busy = _busy_window(agent, ticket, args.get("window"), state)
-    if busy:  # one window per ticket (LIFE-1170): a window with another ticket never takes this one; a fresh window starts instead
+    if busy:  # one window per ticket: a window with another ticket never takes this one; a fresh window starts instead
         busy_name, agent = agent, "codex" if "-cx" in agent else "claude"
         args = {**args, "surface": args.get("surface") or busy, "window": None}
     dispatch_args = {"agent": agent, "ticket": ticket, "text": text, "idempotency_key": key}

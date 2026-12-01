@@ -23,7 +23,7 @@ def fake(outputs):
 
 
 class TokensLine(unittest.TestCase):
-    """LIFE-1170: the description carries the agent's own `Tokens:` line, or says why it has none."""
+    """The description carries the agent's own `Tokens:` line, or says why it has none."""
 
     def test_the_line_passes_the_ci_check_with_a_transcript_and_without_one(self):
         with mock.patch.object(open_pr.session_tokens, "own_transcript", return_value=None):
