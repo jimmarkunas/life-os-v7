@@ -24,6 +24,7 @@ Epics, labels and who writes tickets: docs/agent-reference.md.
 ## Always
 
 - Stops for Jim: wider workflow `permissions`, a new or moved credential (secrets manager only; GitHub holds just its bootstrap token), deleting GitHub data, spend over budget.
+- Native tools first (LIFE-1181): use your own installed tools (Jira, GitHub, Notion MCP) before the shared Buzz gateway, which is the fallback and adds extras. Record yours with `sh tools/agent_name.sh --native notion=native,jira=native`; on `use_native` call your own tool (docs/platform/agent-start.md).
 - Buzz MCP: never touch the names, descriptions or schemas of `buzz_capabilities`, `buzz_read`, `buzz_publish`; if a change would, ask Jim (docs/buzz-remote-mcp-deploy.md).
 - Public repo: no personal data or secrets, ever (docs/PRIVACY.md).
 - Oracle: `ssh opc@lifeos-edge-01`; read via `sudo -u ubuntu`; root only for approved steps; nothing else changes.
