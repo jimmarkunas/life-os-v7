@@ -116,6 +116,7 @@ METER_CAP_USD input LIFE-889: the metering proxy's hard spend cap in US dollars 
 METER_PORT input LIFE-889: the port the Honcho metering proxy listens on (default 8081)
 METER_STATE_DIR input LIFE-889: where the metering proxy keeps its spend ledger and audit lines
 METER_STOP_AFTER input LIFE-867: optional UTC time after which the Honcho metering proxy refuses every Anthropic request: Jim's own hard stop if the monthly credit ever ends (unset by default; the window renews by itself, LIFE-950)
+NOTION_AUDIT_STATE input Owner-only file the credential-audit scanner keeps between runs (page ids, edited times, finding categories; no content), so a repeat run reads only pages edited since the last one
 NOTION_BILLS_DATA_SOURCE_ID input Notion data source id (bills)
 NOTION_BILLS_TOKEN secret Notion integration token for the bills integration
 NOTION_FIT_SYNC_TOKEN secret Notion integration token for the fit_sync integration

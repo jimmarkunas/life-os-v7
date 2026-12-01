@@ -65,6 +65,7 @@ class Finding:
 class Coverage:
     complete: bool = False
     pages_scanned: int = 0
+    pages_unchanged: int = 0
     archived_pages_seen: int = 0
     trashed_pages_seen: int = 0
     data_sources_scanned: int = 0
@@ -142,8 +143,11 @@ def scan_clients(environ=os.environ) -> list[Any]:
 
 
 class _Audit:
-    def __init__(self, client: Any, workers: int = 1, progress=None) -> None:
+    def __init__(self, client: Any, workers: int = 1, progress=None, state: dict | None = None) -> None:
         self.client = client
+        self.old = (state or {}).get("pages", {}) if isinstance((state or {}).get("pages", {}), dict) else {}
+        self.new: dict[str, dict] = {}
+        self.local = threading.local()
         self.workers, self.progress = max(1, workers), progress
         self.lock = threading.RLock()
         self.pending, self.done = 0, threading.Condition(self.lock)
@@ -252,6 +256,9 @@ class _Audit:
         )
         safe_location = self._metadata(detection.location, "[location redacted]")
         key = (page_id, detection.location, detection.category)
+        found = getattr(self.local, "found", None)
+        if found is not None:
+            found.append((detection.location, detection.category))
         self.findings.setdefault(
             key,
             Finding(
@@ -302,6 +309,20 @@ class _Audit:
             self._mark("page_response_unverified")
             return
 
+        edited = page.get("last_edited_time") if isinstance(page.get("last_edited_time"), str) else ""
+        before = self.old.get(page_id)
+        if edited and isinstance(before, dict) and before.get("edited") == edited and before.get("ok") is True:
+            self._count("pages_scanned")
+            self._count("pages_unchanged")
+            for location, category in before.get("findings", []):
+                self._add(page_id, "", "", Detection(category, location))
+            with self.lock:
+                self.new[page_id] = before
+            for child in before.get("children", []):  # a child may have changed even though this page did not
+                if isinstance(child, str):
+                    self._scan_page({"id": child})
+            return
+        self.local.found, self.local.children, self.local.ok = [], [], True
         self._count("pages_scanned")
         if page.get("is_archived"):
             self._count("archived_pages_seen")
@@ -315,6 +336,14 @@ class _Audit:
         self._scan_fields(page_id, title, url, page.get("title", []), "title")
         self._scan_attachments(page.get("properties", {}))
         self._scan_blocks(page_id, title, url)
+        if edited:
+            with self.lock:
+                self.new[page_id] = {
+                    "edited": edited,
+                    "ok": bool(self.local.ok),
+                    "findings": sorted(set(self.local.found)),
+                    "children": sorted(set(self.local.children)),
+                }
 
     def _scan_attachments(self, value: Any) -> None:
         if isinstance(value, dict):
@@ -355,12 +384,16 @@ class _Audit:
                         self._mark("attachment_content_not_extracted")
                     self._scan_fields(parent_id, title, url, block, f"blocks[{index}]")
                     if block_type == "child_page" and isinstance(block_id, str):
+                        if getattr(self.local, "children", None) is not None:
+                            self.local.children.append(block_id)
                         self._scan_page({"id": block_id})
                     elif block_type == "child_database" and isinstance(block_id, str):
                         self._discover_database(block_id)
                     elif block.get("has_children") and isinstance(block_id, str):
                         self._scan_blocks(block_id, title, url)
         except Exception:
+            if getattr(self.local, "ok", None) is not None:
+                self.local.ok = False
             self._mark("block_tree_incomplete_unverified")
 
     def _discover_database(self, database_id: str) -> None:
@@ -476,20 +509,45 @@ class _Audit:
         return AuditReport(numbered, self.coverage)
 
 
-def audit_workspace(client: Any, seed_pages=(), seed_data_sources=(), workers: int = 1, progress=None) -> AuditReport:
+def audit_workspace(
+    client: Any, seed_pages=(), seed_data_sources=(), workers: int = 1, progress=None, state: dict | None = None
+) -> AuditReport:
     """Scan reachable Notion content in memory and return metadata only.
 
     Notion Search is not a complete inventory API, so coverage.complete remains false unless a future implementation
     accepts and verifies an independent inventory source.
     """
     try:
-        return _Audit(client, workers, progress).run(seed_pages, seed_data_sources)
+        audit = _Audit(client, workers, progress, state)
+        report = audit.run(seed_pages, seed_data_sources)
+        if state is not None:
+            state["pages"] = audit.new
+        return report
     except Exception:
         coverage = Coverage()
         coverage.mark("scanner_failed_unverified")
         coverage.mark("notion_search_cannot_prove_complete_inventory")
         coverage.mark("downstream_stores_and_page_history_not_scanned")
         return AuditReport((), coverage)
+
+
+def load_state(path: str) -> dict:
+    """The last run's per-page record ({page id: edited time, whether it was read completely, finding categories and places, child ids}), or empty. Metadata only."""
+    try:
+        with open(path) as handle:
+            state = json.load(handle)
+        return state if isinstance(state, dict) and isinstance(state.get("pages"), dict) else {"pages": {}}
+    except (OSError, ValueError, TypeError):
+        return {"pages": {}}
+
+
+def save_state(path: str, state: dict) -> None:
+    """Replace the state file whole (owner-only), so an interrupted run never leaves half a file."""
+    temporary = f"{path}.tmp"
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as handle:
+        json.dump(state, handle, sort_keys=True)
+    os.replace(temporary, path)
 
 
 def main(client: Any | None = None, stdout=None) -> int:
@@ -506,7 +564,13 @@ def main(client: Any | None = None, stdout=None) -> int:
                 flush=True,
             )
 
-        report = audit_workspace(active_client, workers=3 * max(1, len(clients)), progress=progress)
+        state_path = (os.environ.get("NOTION_AUDIT_STATE") or "").strip()
+        state = load_state(state_path)
+        report = audit_workspace(
+            active_client, workers=3 * max(1, len(clients)), progress=progress, state=state if state_path else None
+        )
+        if state_path:
+            save_state(state_path, state)
         output.write(json.dumps(report.as_dict(), ensure_ascii=False, sort_keys=True) + "\n")
         return 0 if report.coverage.complete else 2
     except NotionError:
