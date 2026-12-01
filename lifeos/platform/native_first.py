@@ -109,7 +109,11 @@ def tag(op):
 def category_of(op, args):
     """The tool category a call falls in, or None for an extra operation. source_read follows its source."""
     if op == "source_read":
-        if (args or {}).get("view") == "logical" or (args or {}).get("expect_sha256"):
+        if (
+            (args or {}).get("view") == "logical"
+            or (args or {}).get("expect_sha256")
+            or (args or {}).get("as_of_revision")
+        ):
             return None  # a hash-pinned or rebuilt read is something no native tool does
         return "github" if (args or {}).get("source") == "github" else "notion"
     return FALLBACK.get(op)

@@ -76,6 +76,7 @@ class TestRecordAndDecision(unittest.TestCase):
         self.assertIsNotNone(nf.decide("source_read", {"source": "notion"}, record))
         self.assertEqual(nf.decide("source_read", {"source": "github"}, record)["category"], "github")
         self.assertIsNone(nf.decide("source_read", {"source": "notion", "view": "logical"}, record))
+        self.assertIsNone(nf.decide("source_read", {"source": "notion", "as_of_revision": "x"}, record))
         self.assertIsNone(nf.decide("source_read", {"source": "notion", "expect_sha256": "0" * 64}, record))
 
     def test_each_client_identity(self):
