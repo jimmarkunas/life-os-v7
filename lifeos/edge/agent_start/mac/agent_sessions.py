@@ -17,6 +17,8 @@ standard library only; the options only point at other places in tests):
   whoami <pid,pid,...>      the agent name of the session that owns the closest of these process ids (a session asks with its own ancestors), or nothing
   next <orca|app|vsc> <cc|cx>   the lowest free name at that place and program, for example `orca-cc2` (nothing is free past 99)
   register <orca|app|vsc> <cc|cx> <surface> <pid,pid,...>   a session Jim started himself asks for its name: it takes the lowest free one at its place and is then listed (key `registered`) but never cancelled from here
+  natives                   one json line {name: {category: {state, confirmed}}} of what each live window says it can do with its own tools
+  native <pid,pid,...> <cat=state,...>   a window records its own native tools (notion, jira, github, google, todoist, buzz = native | native_denied | none) in its registry entry, with the time confirmed
   rename <old> <new> [id]   change the name of a live window in the registry (the one entry the other verbs and tools/agent_name.sh read), then tell the window in one line
 A window is named `<place>-<program><N>` (orca, app or vsc; cc or cx; N 1 to 99, assigned here and never picked by hand, for example `orca-cc1`). A session is found by the marker `lifeos-agent=<name>:<ticket>:<key>` (Orca: the tab title; Claude sessions: the first prompt in the session's own
 transcript, which also holds `lifeos-surface=<surface>`). Answers are fixed words; no session text is ever turned into a command."""
@@ -282,7 +284,7 @@ def registered():
     for name in names:
         path = os.path.join(REGISTRY, name)
         try:
-            agent, began, surface, *rest = open(path).read().split("\n")[:4]
+            agent, began, surface, *rest = open(path).read().split("\n")[:20]
         except (OSError, ValueError):
             continue
         if name.isdigit() and valid_name(agent) and surface in SURFACES and started_of(name) == began:
@@ -293,6 +295,78 @@ def registered():
             except OSError:
                 pass
     return found
+
+
+NATIVE_CATEGORIES = ("notion", "jira", "github", "google", "todoist", "buzz")
+NATIVE_STATES = ("native", "native_denied", "none")
+NATIVE_LINE = re.compile(
+    r"^native (notion|jira|github|google|todoist|buzz) (native|native_denied|none) ([0-9T:Z-]{20})$"
+)
+
+
+def native_lines(path):
+    """-> the `native <category> <state> <time>` lines of one registry entry, in order, one per category (the last wins)."""
+    try:
+        text = open(path).read().split("\n")[3:40]
+    except OSError:
+        return []
+    found = {}
+    for entry in text:
+        m = NATIVE_LINE.match(entry)
+        if m:
+            found[m.group(1)] = entry
+    return list(found.values())
+
+
+def natives():
+    """-> {agent: {category: {"state", "confirmed"}}} from the registry entries of the windows still alive."""
+    out = {}
+    for pid, (agent, _surface, _renamed) in registered().items():
+        for entry in native_lines(os.path.join(REGISTRY, pid)):
+            _, category, state, when_ = entry.split(" ")
+            out.setdefault(agent, {})[category] = {"state": state, "confirmed": when_}
+    return out
+
+
+def set_native(pids, pairs):
+    """-> (answer, code): the closest live window among these process ids records what it can do natively. The entry keeps its name, start time,
+    surface and `renamed` mark; each category given is replaced, the others stay. A window never recorded before gets an entry now (event-driven: nothing polls)."""
+    wanted = {}
+    for pair in pairs.split(","):
+        category, _, state = pair.partition("=")
+        if category not in NATIVE_CATEGORIES or state not in NATIVE_STATES:
+            return "refused bad_request", 2
+        wanted[category] = state
+    rows, _ = sessions()
+    row = next((r for p in pids for r in rows if r["id"] == p and valid_name(r["agent"])), None)
+    if row is None or not wanted:
+        return "refused unknown_agent", 11
+    began = started_of(row["id"])
+    if not began:
+        return f"refused native_failed {row['agent']}", 15
+    path = os.path.join(REGISTRY, row["id"])
+    try:
+        lines = open(path).read().split("\n")[:20]
+    except OSError:
+        lines = []
+    renamed = "renamed" in lines[3:]
+    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    kept = {m.group(1): e for e in native_lines(path) for m in [NATIVE_LINE.match(e)] if m}
+    for category, state in wanted.items():
+        kept[category] = f"native {category} {state} {now}"
+    surface = row["surface"] if row["surface"] in SURFACES else "other"
+    try:
+        os.makedirs(REGISTRY, mode=0o700, exist_ok=True)
+        with open(path + ".tmp", "w") as f:
+            f.write(
+                f"{row['agent']}\n{began}\n{surface}\n"
+                + ("renamed\n" if renamed else "")
+                + "".join(e + "\n" for e in kept.values())
+            )
+        os.replace(path + ".tmp", path)
+    except OSError:
+        return f"refused native_failed {row['agent']}", 15
+    return f"native {row['agent']} {row['id']} " + " ".join(f"{c}={s}" for c, s in wanted.items()), 0
 
 
 def sessions():
@@ -612,7 +686,11 @@ def rename(old, new, pid=None):
     try:
         os.makedirs(REGISTRY, mode=0o700, exist_ok=True)
         with open(path + ".tmp", "w") as f:
-            f.write(f"{new}\n{began}\n{surface}\n" + ("" if row.get("registered") else "renamed\n"))
+            f.write(
+                f"{new}\n{began}\n{surface}\n"
+                + ("" if row.get("registered") else "renamed\n")
+                + "".join(l + "\n" for l in native_lines(path))
+            )
         os.replace(path + ".tmp", path)
     except OSError:
         return f"refused rename_failed {old}", 15
@@ -844,6 +922,13 @@ def main(argv):
         and all(p.isdigit() for p in argv[5].split(","))
     ):
         answer, code = register(arg, argv[3], argv[5].split(","), argv[4])
+        print(answer)
+        return code
+    if verb == "natives":
+        print(json.dumps(natives(), separators=(",", ":")))
+        return 0
+    if verb == "native" and pids and len(argv) == 4:
+        answer, code = set_native(pids, argv[3])
         print(answer)
         return code
     if verb == "rename" and len(argv) in (4, 5) and (len(argv) == 4 or argv[4].isdigit()):

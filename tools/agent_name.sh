@@ -6,6 +6,7 @@
 #   2. the Mac helper (~/.lifeos/bin/agent_sessions.py whoami): the marker this session was started with, or the name it registered.
 # A window Jim opened himself has no name until it asks for one: `sh tools/agent_name.sh --register` takes the lowest free name at this window's place
 # (APP from the Claude Mac app, VSC from VS Code, ORCA from Orca) and program (CC, or CX with LIFEOS_PROGRAM=cx); run `sh tools/agent_name.sh` again to read it.
+#   `sh tools/agent_name.sh --native notion=native,jira=native,...` records which tools this window has natively (the gateway then answers use_native for them).
 # Chat lists a registered window by its name and never stops it. Sign every Jira comment, Buzz post, PR body and `Agent:` trailer with the name in uppercase.
 bundle="${__CFBundleIdentifier:-}"
 entry="${CLAUDE_CODE_ENTRYPOINT:-}"
@@ -37,6 +38,14 @@ if [ "${1:-}" = "--register" ]; then
   [ "$place" != unknown ] || { echo "cannot tell where this window runs (Claude app, VS Code or Orca): no name was taken" >&2; exit 2; }
   [ -f "$helper" ] || { echo "no helper at $helper: this machine does not list sessions" >&2; exit 3; }
   "$python" -I "$helper" register "$place" "$prog" "$surface" "$pids"
+  exit $?
+fi
+
+if [ "${1:-}" = "--native" ]; then
+  # Record what this window can do with its own installed tools: sh tools/agent_name.sh --native notion=native,jira=native,github=none (native | native_denied | none per category: notion jira github google todoist buzz). Run again when a native call is refused.
+  [ -n "${2:-}" ] || { echo "usage: sh tools/agent_name.sh --native notion=native,jira=native" >&2; exit 2; }
+  [ -f "$helper" ] || { echo "no helper at $helper: this machine does not list sessions" >&2; exit 3; }
+  "$python" -I "$helper" native "$pids" "$2"
   exit $?
 fi
 
