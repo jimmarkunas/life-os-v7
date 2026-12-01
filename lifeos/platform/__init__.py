@@ -42,6 +42,7 @@ __all__ = [
     "notion_ids",
     "notion_pages",
     "notion_text",
+    "notion_write",
     "outlook",
     "outlook_tokens",
     "read_slots",
