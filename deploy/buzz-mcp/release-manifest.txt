@@ -27,6 +27,7 @@ lifeos/platform/graph_index.py
 lifeos/platform/graph_life_key.py
 lifeos/platform/graph_switch.json
 lifeos/platform/graph_tools.py
+lifeos/platform/hidden.py
 lifeos/platform/inbox_error.py
 lifeos/platform/inbox_send.py
 lifeos/platform/jira_ticket.py
@@ -41,6 +42,7 @@ lifeos/platform/memory_tools.py
 lifeos/platform/notion_client.py
 lifeos/platform/notion_ids.py
 lifeos/platform/notion_pages.py
+lifeos/platform/notion_write.py
 lifeos/platform/orchestrator.py
 lifeos/platform/pilot_community.py
 lifeos/platform/relay_choice.py
