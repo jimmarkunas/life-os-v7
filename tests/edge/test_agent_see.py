@@ -106,7 +106,9 @@ class SeeAndCancel(Base):
             self.out(self.run_script("list")), rf"^orca-cc1 LIFE-1127 orca key-1 {pid} - state=unreadable$"
         )
         status = self.out(self.run_script("status orca-cc1")).splitlines()
-        self.assertIn("tab for this session was not found", status[1])
+        self.assertEqual(
+            status[1], f"transcript_not_found {pid}"
+        )  # no tab and no transcript: said so, never an empty answer
         self.assertEqual(
             self.out(self.run_script("start orca-cc1 LIFE-1127 k2 orca")).splitlines()[0], "refused session_live"
         )  # same ticket, so the task goes to this session, but its tab cannot be found to type into

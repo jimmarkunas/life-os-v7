@@ -256,10 +256,15 @@ class Base(unittest.TestCase):
         projects.mkdir(parents=True, exist_ok=True)
         marker = f"lifeos-agent={agent}:{ticket}:{key} lifeos-surface={surface}"
         (projects / f"{session}.jsonl").write_text(
-            json.dumps({"message": {"role": "user", "content": f"You were started ({marker}). Do the task."}})
+            json.dumps(
+                {"type": "user", "message": {"role": "user", "content": f"You were started ({marker}). Do the task."}}
+            )
             + "\n"
             + json.dumps(
-                {"message": {"role": "assistant", "content": [{"type": "text", "text": "reading the ticket"}]}}
+                {
+                    "type": "assistant",
+                    "message": {"role": "assistant", "content": [{"type": "text", "text": "reading the ticket"}]},
+                }
             )
             + "\n"
         )
