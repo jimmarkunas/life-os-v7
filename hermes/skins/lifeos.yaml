@@ -5,6 +5,14 @@
 name: lifeos
 description: LIFE OS - clean tables, card callouts, tidy collapsibles; inherits the Nous colors
 
+# Hermes only registers a skin that has a colors block (no colors = skin never appears in Settings and its customCSS is never injected).
+# These match the default Nous light theme, so the look is unchanged apart from customCSS.
+colors:
+  background: "#ffffff"
+  ui_text: "#1f2328"
+  ui_accent: "#0969da"
+  ui_border: "#d0d7de"
+
 customCSS: |
   /* Tables: framed, readable, zebra rows */
   [data-slot="aui_assistant-message-content"] table {
