@@ -131,7 +131,7 @@ def dispatch(relay, name, args, who):
         if args:
             raise BuzzError("invalid_argument")
         return {"ok": True, "contract": CONTRACT, "operation": "capabilities", "data": capabilities(relay, who)}
-    op, comm, a = args.get("operation"), args.get("community"), mcp_access.operation_arguments(args); comm = pilot_community.default_for(who, comm, name == "buzz_publish" or op in NEEDS_COMMUNITY)
+    op, comm, a = args.get("operation"), args.get("community"), mcp_access.operation_arguments(args); comm = pilot_community.default_for(who, comm, name == "buzz_publish" or op in NEEDS_COMMUNITY, PILOT_ONLY)
     if set(args) - set(FROZEN[name][1]) or not isinstance(op, str) or op not in (READ if name == "buzz_read" else PUBLISH):
         raise BuzzError("unknown_operation", operation=op[:64], valid=mcp_access.valid_operations(who, name, READ, ROUTES, PUBLISH, DISABLED)) if isinstance(op, str) and not set(args) - set(FROZEN[name][1]) else BuzzError("invalid_argument")
     if name == "buzz_publish":
@@ -162,7 +162,7 @@ def capabilities(relay, who):
     agents = {c: sorted(a for cc, a in relay.recipients if cc == c) for c in comms}
     def reason(scope, extra=None):
         return None if scope in scopes and not extra else ("missing_scope" if scope not in scopes else extra)
-    return {"contract": CONTRACT, "server": {"name": "life-os-buzz-bridge", "version": VERSION, "release": RELEASE}, "fingerprint": fingerprint(), "legacy_tools": list(pilot_community.legacy_tools(who, TOOLS)), "default_community": pilot_community.default_community(who),
+    return {"contract": CONTRACT, "server": {"name": "life-os-buzz-bridge", "version": VERSION, "release": RELEASE}, "fingerprint": fingerprint(), "legacy_tools": list(pilot_community.legacy_tools(who, TOOLS, PILOT_ONLY)), "default_community": pilot_community.default_community(who, PILOT_ONLY),
             "identity": {"client": who["client"], "communities": {c: "key:" + nip98.pubkey(relay.keys[c])[:16] for c in comms}},
             "limits": {"page_max": 50, "text_max": MAX_TEXT, "request_max_bytes": MAX_BODY, "response_max_bytes": MAX_RESPONSE, "cursor_ttl_seconds": CURSOR_TTL},
             "pagination": {"cursor": "opaque, signed, bound to its query; send it back unchanged", "lossless": True, "unsupported_boundary": f"more than {RELAY_MAX} matching events in a single second", "search": "one relevance-ordered page, not lossless"},
@@ -195,7 +195,7 @@ def rpc(relay, msg, who=None):
         res = {}
     elif method == "tools/list":
         res = {"tools": [{"name": n, "description": d, "inputSchema": {"type": "object", "properties": p, "required": r, "additionalProperties": False},
-                          "annotations": {"readOnlyHint": ro, "destructiveHint": False, "openWorldHint": True}} for n, (d, p, r, ro, *_) in [*FROZEN.items(), *pilot_community.legacy_tools(who, TOOLS).items()]]}
+                          "annotations": {"readOnlyHint": ro, "destructiveHint": False, "openWorldHint": True}} for n, (d, p, r, ro, *_) in [*FROZEN.items(), *pilot_community.legacy_tools(who, TOOLS, PILOT_ONLY).items()]]}
     elif method == "tools/call":
         params = msg.get("params") or {}
         name, args = params.get("name"), (mcp_access.lift_flat(params.get("arguments") or {}, MEMORY_OPS) if mcp_access and params.get("name") == "buzz_read" else params.get("arguments") or {})
