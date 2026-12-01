@@ -39,7 +39,9 @@ class Install(unittest.TestCase):
         for f in ("start-agent", "agent_sessions.py"):
             self.assertEqual((self.bin / f).read_text(), (SRC / f).read_text())
             self.assertEqual((self.bin / f"{f}.rollback").read_text(), f"old {f}\n")
-        self.assertEqual((self.bin / "token-guard-settings.json").read_text(), (SRC / "token-guard-settings.json").read_text())
+        self.assertEqual(
+            (self.bin / "token-guard-settings.json").read_text(), (SRC / "token-guard-settings.json").read_text()
+        )
         self.assertEqual((self.bin / "atlassian_lite_mcp.py").read_text(), "untouched\n")
 
     def test_rollback_restores_the_previous_copies_and_removes_the_new_guard_settings(self):

@@ -78,7 +78,9 @@ def transcript_for(session_id, config):
 
 def _parent(pid):
     try:
-        out = subprocess.run(["/bin/ps", "-o", "ppid=", "-p", str(pid)], capture_output=True, text=True, timeout=5).stdout
+        out = subprocess.run(
+            ["/bin/ps", "-o", "ppid=", "-p", str(pid)], capture_output=True, text=True, timeout=5
+        ).stdout
         return int(out.strip() or 0)
     except (OSError, ValueError, subprocess.SubprocessError):
         return 0
@@ -142,7 +144,9 @@ def main(argv=None, environ=None, stdin=None, out=None):
     parser.add_argument("target", nargs="?", help="a transcript file or a session id")
     parser.add_argument("--own", action="store_true", help="this session")
     parser.add_argument("--line", action="store_true", help="print only the receipt line")
-    parser.add_argument("--hook", action="store_true", help="the per-turn guard: print the handoff notice only past the limit")
+    parser.add_argument(
+        "--hook", action="store_true", help="the per-turn guard: print the handoff notice only past the limit"
+    )
     parser.add_argument("--limit", type=int, default=LIMIT)
     args = parser.parse_args(argv)
     config = config_dir(environ)
@@ -155,11 +159,17 @@ def main(argv=None, environ=None, stdin=None, out=None):
         event = event if isinstance(event, dict) else {}
         path = event.get("transcript_path")
         path = path if isinstance(path, str) and os.path.isfile(path) else own_transcript(config)
-        name = event.get("hook_event_name") if event.get("hook_event_name") in ("UserPromptSubmit", "PostToolUse") else "PostToolUse"
+        name = (
+            event.get("hook_event_name")
+            if event.get("hook_event_name") in ("UserPromptSubmit", "PostToolUse")
+            else "PostToolUse"
+        )
         if path and not _recent(path, environ):
             notice = hook_notice(count_file(path), args.limit)
             if notice:
-                out.write(json.dumps({"hookSpecificOutput": {"hookEventName": name, "additionalContext": notice}}) + "\n")
+                out.write(
+                    json.dumps({"hookSpecificOutput": {"hookEventName": name, "additionalContext": notice}}) + "\n"
+                )
         return 0
     if args.own:
         path = own_transcript(config)
