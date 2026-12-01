@@ -303,6 +303,14 @@ class ParallelTests(unittest.TestCase):
         self.assertEqual(many.findings, one.findings)
         self.assertEqual(len(many.findings), 5)
 
+    def test_a_search_result_that_is_already_the_whole_page_is_not_fetched_again(self):
+        tree = self.tree(10)
+        fetched = []
+        original = tree.get_page
+        tree.get_page = lambda pid: fetched.append(pid) or original(pid)
+        report = audit.audit_workspace(tree, workers=4)
+        self.assertEqual((report.coverage.pages_scanned, fetched), (10, []))
+
     def test_a_pool_spreads_calls_over_every_token_and_counts_them_all(self):
         class Lane(FakeNotionClient):
             calls = 0

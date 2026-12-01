@@ -282,6 +282,21 @@ class Helper(unittest.TestCase):
             reply, fake = self.call(None, raw=raw)
             self.assertEqual(reply["code"], "GRAN_BAD_FRAME", raw)
 
+    def test_the_gateway_listener_limits_the_helper_to_list_and_show(self):
+        os.environ["GRAN_ALLOWED_OPS"] = "list,show"
+        try:
+            for body in (
+                {"op": "sync", "nonce": "n"},
+                {"op": "purge", "id": DOC, "content_sha256": "a" * 64, "nonce": "n"},
+            ):
+                reply, fake = self.call(body)
+                self.assertEqual((reply["ok"], reply["code"]), (False, "GRAN_BAD_OP"), body)
+                self.assertEqual(fake.calls, [], body)
+            reply, _ = self.call({"op": "list", "nonce": "n"})
+            self.assertTrue(reply["ok"])
+        finally:
+            del os.environ["GRAN_ALLOWED_OPS"]
+
     def test_every_reply_code_is_registered(self):
         from lifeos.platform import codes
 
