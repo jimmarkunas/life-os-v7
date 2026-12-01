@@ -147,7 +147,93 @@ class Config(unittest.TestCase):
 
     def test_route_and_operation_are_one_notion_write(self):
         self.assertEqual(W.route("notion_write", {}, "x"), ("personal", "write", "notion-write", "notion"))
-        self.assertEqual(list(W.OPS), ["notion_write"])
+        self.assertEqual(list(W.OPS), ["notion_write", "notion_search"])
+        self.assertEqual(W.route("notion_search", {}, "x"), ("personal", "read", "notion-write", "notion"))
+
+
+class FakeSearch:
+    """Answers POST /search from a fixed list and records the body."""
+
+    def __init__(self, results, more=False):
+        self.results, self.more, self.bodies = results, more, []
+
+    def call(self, method, path, body=None):
+        self.bodies.append((method, path, body))
+        return {"results": self.results, "has_more": self.more}
+
+
+def page(ident, title, archived=False):
+    return {
+        "object": "page",
+        "id": ident,
+        "archived": archived,
+        "parent": {"type": "page_id"},
+        "last_edited_time": "2026-11-30T00:00:00.000Z",
+        "url": "https://www.notion.so/x",
+        "properties": {"Name": {"type": "title", "title": [{"plain_text": title}]}},
+    }
+
+
+class Search(unittest.TestCase):
+    def go(self, client, **args):
+        return W.run("notion_search", args, {"client": client, "parents": {}})
+
+    def test_one_read_only_search_by_title_words_returns_a_small_list(self):
+        fake = FakeSearch(
+            [page("a" * 32, "Hiring Pipeline"), page("b" * 32, "Old", archived=True), page("c" * 32, "Hermes Wiki")],
+            more=True,
+        )
+        out = self.go(fake, query=" hiring ", limit=5)
+        self.assertEqual([r["title"] for r in out["results"]], ["Hiring Pipeline", "Hermes Wiki"])
+        self.assertEqual((out["count"], out["more"]), (2, True))
+        self.assertEqual(out["results"][0]["kind"], "page")
+        method, path, body = fake.bodies[0]
+        self.assertEqual((method, path), ("POST", "/search"))
+        self.assertEqual(body["query"], "hiring")
+        self.assertEqual(body["filter"], {"property": "object", "value": "page"})
+        self.assertEqual(body["page_size"], 5)
+        self.assertEqual(len(fake.bodies), 1)
+
+    def test_a_database_is_found_as_a_data_source(self):
+        fake = FakeSearch([{"object": "data_source", "id": "d" * 32, "title": [{"plain_text": "Job Ledger"}]}])
+        out = self.go(fake, query="ledger", kind="data_source")
+        self.assertEqual((out["results"][0]["kind"], out["results"][0]["title"]), ("data_source", "Job Ledger"))
+        self.assertEqual(fake.bodies[0][2]["filter"]["value"], "data_source")
+
+    def test_a_title_that_holds_a_secret_is_not_returned(self):
+        fake = FakeSearch([page("a" * 32, "api_key = abcdefghij1234")])
+        self.assertEqual(self.go(fake, query="key")["results"][0]["title"], "")
+
+    def test_bad_arguments_never_reach_notion(self):
+        fake = FakeSearch([])
+        for bad in (
+            {"query": ""},
+            {"query": "   "},
+            {"query": "x" * 201},
+            {"query": 5},
+            {"query": "x", "kind": "block"},
+            {"query": "x", "limit": 0},
+            {"query": "x", "limit": 21},
+            {"query": "x", "limit": True},
+            {},
+        ):
+            with self.assertRaises(W.NotionWriteError) as caught:
+                self.go(fake, **bad)
+            self.assertEqual(caught.exception.reason, "bad_argument", bad)
+        self.assertEqual(fake.bodies, [])
+
+    def test_it_needs_a_client_but_no_write_parents_and_a_notion_failure_is_a_fixed_word(self):
+        with self.assertRaises(W.NotionWriteError) as caught:
+            self.go(None, query="x")
+        self.assertEqual(caught.exception.reason, "not_configured")
+
+        class Down:
+            def call(self, *a, **k):
+                raise NotionError("NOTION_NETWORK")
+
+        with self.assertRaises(W.NotionWriteError) as caught:
+            self.go(Down(), query="x")
+        self.assertEqual(caught.exception.reason, "notion_unavailable")
 
 
 class Refusals(unittest.TestCase):

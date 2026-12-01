@@ -52,7 +52,8 @@
   "jira_open_work": "jira-read",
   "notion_write": "notion-write",
   "granola_search": "granola-read",
-  "granola_read": "granola-read"
+  "granola_read": "granola-read",
+  "notion_search": "notion-write"
  },
  "communities": {
   "life-os": "personal",
@@ -5593,6 +5594,20 @@
    "purpose": "notion-write",
    "actions": [
     "write"
+   ],
+   "credential_ref": "notion-readonly-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-librarian-personal-notion_search",
+   "principal": "hermes-librarian",
+   "tenant": "personal",
+   "account": "notion-write",
+   "tool": "notion_search",
+   "purpose": "notion-write",
+   "actions": [
+    "read"
    ],
    "credential_ref": "notion-readonly-token",
    "expires": "2027-02-22",
