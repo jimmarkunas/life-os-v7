@@ -24,7 +24,6 @@ Epics, labels and who writes tickets: docs/agent-reference.md.
 ## Always
 
 - Stops for Jim: wider workflow `permissions`, a new or moved credential (secrets manager only; GitHub holds just its bootstrap token), deleting GitHub data, spend over budget.
-- Native tools first (LIFE-1181): use your own installed tools (Jira, GitHub, Notion MCP) before the shared Buzz gateway, which is the fallback and adds extras. Record yours with `sh tools/agent_name.sh --native notion=native,jira=native`; on `use_native` call your own tool (docs/platform/agent-start.md).
 - Buzz MCP: never touch the names, descriptions or schemas of `buzz_capabilities`, `buzz_read`, `buzz_publish`; if a change would, ask Jim (docs/buzz-remote-mcp-deploy.md).
 - Public repo: no personal data or secrets, ever (docs/PRIVACY.md).
 - Oracle: `ssh opc@lifeos-edge-01`; read via `sudo -u ubuntu`; root only for approved steps; nothing else changes.
@@ -33,9 +32,7 @@ Epics, labels and who writes tickets: docs/agent-reference.md.
 
 ## Where things live
 
-Look here or recall memory before asking Jim.
-
-- **Name:** `sh tools/agent_name.sh` (`--register` = next free); registry `~/.lifeos/agent-start/registered/`.
+- **Name:** `sh tools/agent_name.sh` (`--register` = next free; `--native notion=native`: own tools first); registry `~/.lifeos/agent-start/registered/`.
 - **Buzz = community `pilot` only** (never `life-os`: hosted, read-only; `bytalos` never the default). `buzz_capabilities` first, then `buzz_read` / `buzz_publish` (operation `message`, `progress`, `blocker`), `community: "pilot"`. Never `buzz_post_message`. Channels: `life-os-main`, `life-os-test`, `life-os-llm-council`, `life-369-shared-ai-tools`; ids: `list_channels`; check: `python3 -I ~/.lifeos/bin/buzz_selfcheck.py`.
 - **Jira:** the Atlassian MCP connector only (Claude `mcp__claude_ai_Atlassian_MCP__*`); Rovo connectors are retired; cloudId `jimmarkunas.atlassian.net`, project `LIFE`, claim = transition `14`. `agent_dispatch` answers `started`, `waiting_for_jim` or `failed` + reason.
 - **Memory:** `memory_recall` at task start for logins, vault entries and personal pointers; else say so. Store only Jim's own words (`memory_store`, rules 4a, 4b).
