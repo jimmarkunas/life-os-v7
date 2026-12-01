@@ -84,6 +84,7 @@ class Coverage:
 class AuditReport:
     findings: tuple[Finding, ...]
     coverage: Coverage
+    manifest: dict[str, Any] = field(default_factory=dict, compare=False)
 
     def as_dict(self) -> dict[str, Any]:
         return {"findings": [asdict(item) for item in self.findings], "coverage": asdict(self.coverage)}
@@ -147,6 +148,8 @@ class _Audit:
         self.client = client
         self.old = (state or {}).get("pages", {}) if isinstance((state or {}).get("pages", {}), dict) else {}
         self.new: dict[str, dict] = {}
+        self.sources: dict[str, dict] = {}
+        self.gaps: list[list[str]] = []
         self.local = threading.local()
         self.workers, self.progress = max(1, workers), progress
         self.lock = threading.RLock()
@@ -162,6 +165,18 @@ class _Audit:
         self.seen_blocks: set[str] = set()
         self.seen_sources: set[str] = set()
         self.findings: dict[tuple[str, str, str], Finding] = {}
+
+    @staticmethod
+    def _parent(item: dict[str, Any]) -> list[str]:
+        """-> [type, id] of an item's parent, ids only (`workspace` has none)."""
+        parent = item.get("parent") if isinstance(item.get("parent"), dict) else {}
+        kind = str(parent.get("type") or "unknown")
+        found = parent.get(kind)
+        return [kind[:30], found if isinstance(found, str) and re.fullmatch(r"[0-9a-fA-F-]{32,36}", found) else ""]
+
+    def _gap(self, kind: str, ident: str) -> None:
+        with self.lock:
+            self.gaps.append([kind, ident])
 
     def _mark(self, reason: str) -> None:
         with self.lock:
@@ -290,6 +305,20 @@ class _Audit:
         if page_hint.get("in_trash") or page_hint.get("is_archived"):
             # Jim, Dec 1 2026: trashed and archived pages are counted, not read (their content is not live, and Notion refuses their blocks)
             self._count("trashed_pages_seen" if page_hint.get("in_trash") else "archived_pages_seen")
+            with self.lock:
+                self.new[page_id] = {
+                    "edited": str(page_hint.get("last_edited_time") or "")[:30],
+                    "ok": False,
+                    "findings": [],
+                    "children": [],
+                    "parent": self._parent(page_hint),
+                    "created": str(page_hint.get("created_time") or "")[:30],
+                    "blocks": 0,
+                    "chars": 0,
+                    "depth": 0,
+                    "trashed": bool(page_hint.get("in_trash")),
+                    "archived": bool(page_hint.get("is_archived")),
+                }
             self._mark("trashed_and_archived_page_content_not_read")
             return
         self._submit(self._scan_page_now, page_hint, page_id)
@@ -305,6 +334,7 @@ class _Audit:
             except Exception:
                 page = page_hint
                 self._mark("page_fetch_failed_unverified")
+                self._gap("page_fetch_failed", page_id)
         if not isinstance(page, dict):
             self._mark("page_response_unverified")
             return
@@ -323,6 +353,8 @@ class _Audit:
                     self._scan_page({"id": child})
             return
         self.local.found, self.local.children, self.local.ok = [], [], True
+        self.local.blocks, self.local.chars, self.local.depth = 0, 0, 0
+        self.local.chars = sum(len(text) for _, text in _iter_text_fields(page.get("properties", {}), "properties"))
         self._count("pages_scanned")
         if page.get("is_archived"):
             self._count("archived_pages_seen")
@@ -343,7 +375,16 @@ class _Audit:
                     "ok": bool(self.local.ok),
                     "findings": sorted(set(self.local.found)),
                     "children": sorted(set(self.local.children)),
+                    "parent": self._parent(page),
+                    "created": str(page.get("created_time") or "")[:30],
+                    "blocks": self.local.blocks,
+                    "chars": self.local.chars,
+                    "depth": self.local.depth,
+                    "trashed": bool(page.get("in_trash")),
+                    "archived": bool(page.get("is_archived")),
                 }
+        if not self.local.ok:
+            self._gap("blocks_incomplete", page_id)
 
     def _scan_attachments(self, value: Any) -> None:
         if isinstance(value, dict):
@@ -356,7 +397,7 @@ class _Audit:
             for child in value:
                 self._scan_attachments(child)
 
-    def _scan_blocks(self, parent_id: str, title: str, url: str) -> None:
+    def _scan_blocks(self, parent_id: str, title: str, url: str, depth: int = 1) -> None:
         try:
             for response in notion_pages.children(
                 self.client,
@@ -378,6 +419,10 @@ class _Audit:
                         if isinstance(block_id, str):
                             self.seen_blocks.add(block_id)
                     self._count("blocks_scanned")
+                    if getattr(self.local, "blocks", None) is not None:
+                        self.local.blocks += 1
+                        self.local.chars += sum(len(text) for _, text in _iter_text_fields(block, "blocks"))
+                        self.local.depth = max(self.local.depth, depth)
                     block_type = block.get("type")
                     if block_type in _ATTACHMENT_TYPES:
                         self._count("attachments_unverified")
@@ -390,7 +435,7 @@ class _Audit:
                     elif block_type == "child_database" and isinstance(block_id, str):
                         self._discover_database(block_id)
                     elif block.get("has_children") and isinstance(block_id, str):
-                        self._scan_blocks(block_id, title, url)
+                        self._scan_blocks(block_id, title, url, depth + 1)
         except Exception:
             if getattr(self.local, "ok", None) is not None:
                 self.local.ok = False
@@ -435,16 +480,22 @@ class _Audit:
                 body["start_cursor"] = cursor
             return self.client.query_data_source(source_id, body)
 
+        record = {"parent": self._parent(source), "rows": 0, "ok": True}
         try:
             for response in self._page_stream(fetch):
                 self._request_coverage(response, "data_source")
                 for row in response["results"]:
                     if isinstance(row, dict):
+                        record["rows"] += 1
                         self._scan_page(row)
                     else:
                         self._mark("malformed_data_source_row_unverified")
         except Exception:
+            record["ok"] = False
+            self._gap("data_source_rows_incomplete", source_id)
             self._mark("data_source_rows_incomplete_unverified")
+        with self.lock:
+            self.sources[source_id] = record
 
     def _search(self, kind: str, in_trash: bool) -> None:
         body = {
@@ -506,7 +557,13 @@ class _Audit:
         )
         numbered = tuple(replace(item, finding_id=f"F-{index:05d}") for index, item in enumerate(ordered, 1))
         self.coverage.unverified = sorted(set(self.coverage.unverified))
-        return AuditReport(numbered, self.coverage)
+        manifest = {
+            "pages": self.new,
+            "data_sources": self.sources,
+            "gaps": sorted({tuple(g) for g in self.gaps}),
+            "search_may_be_incomplete": True,
+        }
+        return AuditReport(numbered, self.coverage, manifest)
 
 
 def audit_workspace(
@@ -571,6 +628,11 @@ def main(client: Any | None = None, stdout=None) -> int:
         )
         if state_path:
             save_state(state_path, state)
+        manifest_path = (os.environ.get("NOTION_AUDIT_MANIFEST") or "").strip()
+        if manifest_path:
+            save_state(
+                manifest_path, report.manifest
+            )  # same owner-only whole-file write; ids, times, counts and category names only
         output.write(json.dumps(report.as_dict(), ensure_ascii=False, sort_keys=True) + "\n")
         return 0 if report.coverage.complete else 2
     except NotionError:
