@@ -517,10 +517,6 @@ def main(client: Any | None = None, stdout=None) -> int:
         return 2
 
 
-if __name__ == "__main__":
-    raise SystemExit(main())
-
-
 def _placeholder(value: str) -> bool:
     return bool(_PLACEHOLDER.fullmatch(value.strip().strip("\"'`")))
 
@@ -638,3 +634,7 @@ def _iter_text_fields(value: Any, location: str, *, _inside_file: bool = False) 
             yield from _iter_text_fields(child, f"{location}[{index}]", _inside_file=_inside_file)
     elif isinstance(value, str) and location == "text":
         yield location, value
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -347,5 +347,17 @@ class ParallelTests(unittest.TestCase):
         self.assertEqual(len(audit.scan_clients({"NOTION_API_TOKEN": "d" * 30})), 1)
 
 
+class EntrypointTests(unittest.TestCase):
+    def test_the_command_line_entry_is_the_last_statement_so_every_function_exists_when_it_runs(self):
+        import ast
+        from pathlib import Path
+
+        tree = ast.parse(Path(audit.__file__).read_text())
+        guards = [
+            i for i, node in enumerate(tree.body) if isinstance(node, ast.If) and "__main__" in ast.dump(node.test)
+        ]
+        self.assertEqual(guards, [len(tree.body) - 1])
+
+
 if __name__ == "__main__":
     unittest.main()
