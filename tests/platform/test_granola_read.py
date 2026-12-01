@@ -134,8 +134,16 @@ class Failures(unittest.TestCase):
         G.wire({"LIFEOS_GRAN_SOCKET": "/nonexistent/gateway.sock"}, s)
         self.assertIsNone(s["path"])
 
+    def test_the_routed_service_is_one_the_access_policy_knows(self):
+        import json as j
+        import pathlib
+
+        policy = j.loads(pathlib.Path("lifeos/platform/mcp_access.json").read_text())["policy"]["agents"]
+        known = {service for levels in policy.values() for service in levels}
+        self.assertIn(G.route("granola_read", {}, "personal")[3], known)  # an unknown service is policy_denied
+
     def test_route_is_personal_read(self):
-        self.assertEqual(G.route("granola_read", {}, "personal"), ("personal", "read", "granola-read", "granola"))
+        self.assertEqual(G.route("granola_read", {}, "personal"), ("personal", "read", "granola-read", "buzz"))
 
 
 if __name__ == "__main__":
