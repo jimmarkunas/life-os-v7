@@ -152,7 +152,7 @@ case "$surface" in
     # Orca terminal tab; Jim moves it to Orca's chat view himself (Nov 30 2026). Models (Jim, Nov 30 2026): Claude on Sonnet 5.5 (medium
     # effort, regular speed: Claude Code's defaults), Codex on Luna 6.1 (gpt-6-luna) at medium effort.
     if [ "$prog" = codex ]; then
-      cmd="cd '$REPO' && CODEX_HOME='$STATE/codex-home' exec '$CODEX' -m gpt-6-luna -c model_reasoning_effort=medium --sandbox workspace-write \"\$(cat '$promptfile')\""
+      cmd="cd '$REPO' && CODEX_HOME='$STATE/codex-home' PATH='$STATE/codex-home/shim':\"\$PATH\" exec '$CODEX' -m gpt-6-luna -c model_reasoning_effort=medium --sandbox workspace-write \"\$(cat '$promptfile')\""
     else
       # the 150 million token guard: hooks on each prompt and tool call, read from a settings file installed beside this script
       guard=""; [ -f "$BIN/token-guard-settings.json" ] && guard=" --settings '$BIN/token-guard-settings.json'"

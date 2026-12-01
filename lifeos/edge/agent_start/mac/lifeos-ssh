@@ -5,7 +5,7 @@
 # (exit 2) before anything runs. It adds no key, identity or config: ssh and scp read ~/.ssh/config exactly as they would by hand.
 #   lifeos-ssh ssh <host> [remote command ...]
 #   lifeos-ssh scp [-r] [-p] [-q] <src> ... <dst>      every operand with a colon must be <host>:<path> with an allowed host; at least one is
-# Options are refused except -r -p -q on scp; ssh takes no options (the host must be the first argument after `ssh`).
+# Options are refused except -r -p -q on scp; ssh takes no options, before or after the host (the host is the first argument after `ssh`, then only the remote command).
 set -eu
 H1=lifeos-edge-01
 H2=opc@lifeos-edge-01
@@ -16,6 +16,8 @@ verb=$1; shift
 case "$verb" in
   ssh)
     host_ok "$1" || refuse "host_not_allowed"
+    # ssh reads options placed after the host too (ssh host -o ProxyCommand=x), so the first word after the host must not be one
+    [ $# -lt 2 ] || case "$2" in -*) refuse "option_not_allowed" ;; esac
     exec /usr/bin/ssh -o BatchMode=yes -o ConnectTimeout=10 "$@"
     ;;
   scp)
