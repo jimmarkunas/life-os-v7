@@ -1,6 +1,7 @@
 """(synthetic) the lifeos-ssh wrapper and the Codex rules file. Jim, Nov 30 2026: a started Codex window reaches the Oracle server
 (lifeos-edge-01, opc@lifeos-edge-01) and no other host. Codex prefix rules cannot limit scp to one host, so the wrapper does."""
 
+import json
 import os
 import pathlib
 import shutil
@@ -96,7 +97,7 @@ class Rules(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(done.returncode, 0, done.stderr)
-        return '"decision":"allow"' in done.stdout
+        return json.loads(done.stdout).get("decision") == "allow"
 
     def test_only_the_two_aliases_and_the_wrapper_are_allowed_outside_the_sandbox(self):
         self.assertTrue(self.check("ssh", "lifeos-edge-01", "hostname"))
