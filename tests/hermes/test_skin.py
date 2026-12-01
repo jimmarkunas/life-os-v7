@@ -18,6 +18,9 @@ class Skin(unittest.TestCase):
     def test_the_skin_is_valid_and_its_css_is_small_and_scoped(self):
         doc = yaml.safe_load(SKIN.read_text())
         self.assertEqual(doc["name"], "lifeos")
+        self.assertTrue(
+            doc["colors"]["ui_text"]
+        )  # no colors block = Hermes never registers the skin or injects its CSS
         css = doc["customCSS"]
         self.assertLessEqual(len(css.encode()), 32768)
         rules = [
