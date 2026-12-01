@@ -42,6 +42,9 @@ class Wrapper(unittest.TestCase):
             self.assertEqual(up.returncode, 0, up.stderr)
             down = self.run_it("scp", "-r", f"{host}:/tmp/x", ".")
             self.assertEqual(down.returncode, 0, down.stderr)
+        self.assertEqual(
+            self.run_it("ssh", "lifeos-edge-01", "ls", "-la").returncode, 0
+        )  # a dash word in the remote command is fine
         self.assertIn("BatchMode=yes", self.run_it("ssh", "lifeos-edge-01", "id").stdout)
 
     def test_every_other_host_is_refused_and_nothing_runs(self):
@@ -51,6 +54,9 @@ class Wrapper(unittest.TestCase):
             ("ssh", "lifeos-edge-01.evil.com"),
             ("ssh", "-o", "ProxyCommand=x", "lifeos-edge-01"),
             ("ssh", "-J", "evil", "lifeos-edge-01"),
+            ("ssh", "lifeos-edge-01", "-o", "ProxyCommand=x"),
+            ("ssh", "lifeos-edge-01", "-oProxyCommand=x", "id"),
+            ("ssh", "opc@lifeos-edge-01", "-J", "evil"),
             ("scp", "a", "example.com:/b"),
             ("scp", "example.com:/b", "a"),
             ("scp", "a", "lifeos-edge-01:/b", "example.com:/c"),
@@ -94,6 +100,8 @@ class Rules(unittest.TestCase):
         for command in (
             ("ssh", "example.com"),
             ("ssh", "-o", "ProxyCommand=x", "lifeos-edge-01"),
+            ("ssh", "lifeos-edge-01", "-o", "ProxyCommand=x"),
+            ("ssh", "opc@lifeos-edge-01", "-J", "evil"),
             ("scp", "a", "example.com:/b"),
             ("scp", "a", "lifeos-edge-01:/b"),
             ("curl", "https://example.com"),
@@ -107,9 +115,11 @@ class Rules(unittest.TestCase):
     def test_the_rules_file_names_no_other_host_and_no_wide_prefix(self):
         text = RULES.read_text()
         rules = [line for line in text.splitlines() if line.startswith("prefix_rule")]
-        self.assertEqual(len(rules), 3)
-        for line in rules:
+        self.assertEqual(len(rules), 5)
+        for line in rules[:3]:
             self.assertIn('decision = "allow"', line)
+        for line in rules[3:]:
+            self.assertIn('decision = "forbidden"', line)
         for bad in ("danger-full-access", "sudo", "curl", '["ssh"]', '["scp"'):
             self.assertNotIn(bad, text)
 

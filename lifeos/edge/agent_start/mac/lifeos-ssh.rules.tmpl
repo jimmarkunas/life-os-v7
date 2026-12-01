@@ -5,3 +5,6 @@
 prefix_rule(pattern = ["ssh", "lifeos-edge-01"], decision = "allow")
 prefix_rule(pattern = ["ssh", "opc@lifeos-edge-01"], decision = "allow")
 prefix_rule(pattern = ["__HOME__/.lifeos/bin/lifeos-ssh"], decision = "allow")
+# ssh also reads options after the host (ssh lifeos-edge-01 -o ProxyCommand=x), which would run a local command outside the sandbox: forbid a dash word right after either alias.
+prefix_rule(pattern = ["ssh", "lifeos-edge-01", ["-o", "-J", "-W", "-F", "-L", "-R", "-D", "-w", "-S", "-i", "-E", "-B", "-b", "-c", "-m", "-p", "-l", "-Q", "-G", "-O", "-X", "-Y", "-A", "-a", "-t", "-T", "-f", "-n", "-N", "-s", "-v", "-q", "-V", "-4", "-6", "-C", "-g", "-K", "-k", "-M", "-x", "-y", "-e", "-I", "-P", "-h"]], decision = "forbidden")
+prefix_rule(pattern = ["ssh", "opc@lifeos-edge-01", ["-o", "-J", "-W", "-F", "-L", "-R", "-D", "-w", "-S", "-i", "-E", "-B", "-b", "-c", "-m", "-p", "-l", "-Q", "-G", "-O", "-X", "-Y", "-A", "-a", "-t", "-T", "-f", "-n", "-N", "-s", "-v", "-q", "-V", "-4", "-6", "-C", "-g", "-K", "-k", "-M", "-x", "-y", "-e", "-I", "-P", "-h"]], decision = "forbidden")
