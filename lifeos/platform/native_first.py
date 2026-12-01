@@ -155,6 +155,26 @@ def decide(op, args, record):
     }
 
 
+def window_rows(orch):
+    """The windows' own records from the Mac each time; nothing reachable reads as unknown (the gateway then serves the call)."""
+    try:
+        mac = (orch or {}).get("mac")
+        return [{"agent": n, "native": r} for n, r in (mac.natives() if mac else {}).items()]
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def gate(op, args, who, orch):
+    """-> (arguments without the caller's own `as_agent`, the use_native answer or None). The caller may name its window; a client's baseline applies without it."""
+    args = dict(args)
+    named = args.pop("as_agent", None)
+    client = (who.get("facts") or {}).get("credential") or who.get("client")
+    if category_of(op, args) is None:
+        return args, None
+    record = record_for(named if isinstance(named, str) else None, client, window_rows(orch))
+    return args, decide(op, args, record)
+
+
 # ---------------------------------------------------------------- Notion reads the native tools lack
 
 
@@ -364,8 +384,7 @@ def run(op, args, state):
     if op == "notion_block_parent":
         return block_parents(state.get("client"), args, environ)
     if op == "agent_native":
-        sessions = state.get("sessions")
-        found = sessions() if callable(sessions) else []
+        found = window_rows(state.get("orch"))
         want = args.get("agent")
         table = {
             r["agent"]: normalize(r.get("native"))
