@@ -73,7 +73,7 @@ READ = {
                      lambda r, c, a: _page(r.evidence_page(c, a.get("type"), a.get("case"), a.get("channel"), a.get("limit"), a.get("cursor")))),
 }
 LOOKUP = {"fetchers": {}, "rows": None}
-GOOGLE = {"creds": None, "opener": None}; NOTIONW = {"client": None, "parents": {}}  # governed Notion writes: off until a token and LIFEOS_NOTION_WRITE_PARENTS are placed
+GOOGLE = {"creds": None, "opener": None}; NOTIONW = {"client": None, "parents": {}}; GRANR = {"path": None, "send": None}  # governed Notion writes: off until a token and LIFEOS_NOTION_WRITE_PARENTS are placed
 TODOIST = {"read_token": None, "write_token": None, "writes_enabled": False, "allowed_projects": set(), "bws": None, "cache": {}}  # no operation answers until a client holds a grant; writes stay off until TODOIST_WRITES=on
 # shared memory on Honcho, one gate tool per operation; memory_not_configured until HONCHO_MEMORY_TOKEN is set
 MEMORY, MEMORY_OPS = {"client": None, "now": None}, ("memory_store", "memory_recall", "memory_correct", "memory_revoke", "memory_ask")
@@ -91,12 +91,12 @@ def _lift(module, op, state):
 
 
 try:
-    from lifeos.platform import call_limit, google_read, google_write, graph_tools, inbox_send, jira_ticket, mcp_access, notion_write, orchestrator, pilot_community, source_lookup, todoist_governed, todoist_guard
-    for _module, _state in ((source_lookup, LOOKUP), (google_read, GOOGLE), (google_write, GOOGLE), (inbox_send, INBOX), (orchestrator, ORCH), (todoist_governed, TODOIST), (graph_tools, GRAPH), (jira_ticket, JIRAT), (notion_write, NOTIONW)):
+    from lifeos.platform import call_limit, google_read, google_write, granola_read, graph_tools, inbox_send, jira_ticket, mcp_access, notion_write, orchestrator, pilot_community, source_lookup, todoist_governed, todoist_guard
+    for _module, _state in ((source_lookup, LOOKUP), (google_read, GOOGLE), (google_write, GOOGLE), (inbox_send, INBOX), (orchestrator, ORCH), (todoist_governed, TODOIST), (graph_tools, GRAPH), (jira_ticket, JIRAT), (notion_write, NOTIONW), (granola_read, GRANR)):
         READ.update({op: (text, params, _lift(_module, op, _state)) for op, (text, params) in _module.OPS.items()})
         ROUTES.update({op: _module.route for op in _module.OPS})
 except ImportError:
-    call_limit = google_read = google_write = graph_tools = inbox_send = jira_ticket = mcp_access = notion_write = orchestrator = pilot_community = source_lookup = todoist_governed = todoist_guard = None
+    call_limit = google_read = google_write = granola_read = graph_tools = inbox_send = jira_ticket = mcp_access = notion_write = orchestrator = pilot_community = source_lookup = todoist_governed = todoist_guard = None
 try:
     from lifeos.platform import memory_honcho, memory_monitor, memory_tools
     memory_honcho.register(READ, _lift, MEMORY)
@@ -435,7 +435,7 @@ def main():
         # JIRA_* names, else agent_dispatch fails closed
         orchestrator and orchestrator.wire(credentials(os.environ), ORCH); inbox_send.wire(credentials(os.environ), INBOX)
         memory_monitor and memory_monitor.wire(MEMORY, inbox_send, INBOX)  # event-driven memory alerts; no timer
-        GOOGLE["creds"] = google_read.creds_from_env(credentials(os.environ)); notion_write and notion_write.wire(credentials(os.environ), NOTIONW)
+        GOOGLE["creds"] = google_read.creds_from_env(credentials(os.environ)); notion_write and notion_write.wire(credentials(os.environ), NOTIONW); granola_read and granola_read.wire(credentials(os.environ), GRANR)
         todoist_governed and todoist_governed.wire(credentials(os.environ), TODOIST)
         todoist_guard and todoist_guard.wire(credentials(os.environ), TODOIST, inbox_send, INBOX)  # off unless TODOIST_GUARD=on
         source_lookup.wire(credentials(os.environ), LOOKUP); graph_tools and graph_tools.wire(credentials(os.environ), GRAPH); GRAPH["claims"] = (lambda a: orchestrator.run("agent_status", a, ORCH)) if orchestrator else None; jira_ticket and jira_ticket.wire(credentials(os.environ), JIRAT)
