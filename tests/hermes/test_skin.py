@@ -25,9 +25,10 @@ class Skin(unittest.TestCase):
         ]
         self.assertTrue(rules)
         for line in rules:
-            self.assertIn(
-                '[data-slot="aui_assistant-message-content"]', line, line
-            )  # never restyles the rest of the app
+            self.assertTrue(
+                '[data-slot="aui_assistant-message-content"]' in line or '[data-slot="aui_response-group"]' in line,
+                line,
+            )  # only the answer and its tool rows; never restyles the rest of the app
         self.assertNotIn("@import", css)
         self.assertNotIn("url(", css)  # no outside fetches
 
