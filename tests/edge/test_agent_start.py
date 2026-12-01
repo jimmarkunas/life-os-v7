@@ -580,7 +580,7 @@ class Models(Base):
 
 
 class TokenGuardrails(Base):
-    """LIFE-1170, Jim, Nov 30 2026: one window per ticket, an early auto-compact, the 150 million token hook and the end-of-ticket exit."""
+    """Jim, Nov 30 2026: one window per ticket, an early auto-compact, the 150 million token hook and the end-of-ticket exit."""
 
     def test_a_claude_start_sets_the_40_percent_compact_the_guard_flag_and_the_hook_settings(self):
         self.assertEqual(self.run_script("start claude LIFE-9 key-1 orca").returncode, 0)
