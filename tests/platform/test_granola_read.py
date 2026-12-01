@@ -69,7 +69,14 @@ class Search(unittest.TestCase):
 
     def test_limit_and_bad_arguments(self):
         self.assertEqual(len(G.run("granola_search", {"limit": 1}, state())["meetings"]), 1)
-        for bad in ({"limit": 0}, {"limit": 26}, {"limit": True}, {"from_date": "Nov 1"}, {"query": "x" * 101}, {"query": 5}):
+        for bad in (
+            {"limit": 0},
+            {"limit": 26},
+            {"limit": True},
+            {"from_date": "Nov 1"},
+            {"query": "x" * 101},
+            {"query": 5},
+        ):
             self.assertEqual(refusal(G.run, "granola_search", bad, state()), "invalid_argument", bad)
 
     def test_only_list_is_ever_asked_of_the_helper(self):
@@ -111,7 +118,8 @@ class Failures(unittest.TestCase):
 
     def test_helper_failure_nonce_mismatch_and_garbage_are_source_unavailable(self):
         self.assertEqual(
-            refusal(G.run, "granola_search", {}, state(Helper(ok=False, code="GRAN_AUTH_EXPIRED"))), "source_unavailable"
+            refusal(G.run, "granola_search", {}, state(Helper(ok=False, code="GRAN_AUTH_EXPIRED"))),
+            "source_unavailable",
         )
         self.assertEqual(refusal(G.run, "granola_search", {}, state(Helper(nonce="other"))), "source_unavailable")
         self.assertEqual(refusal(G.run, "granola_search", {}, state(lambda p, d: b"junk")), "source_unavailable")
