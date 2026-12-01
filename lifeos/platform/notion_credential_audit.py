@@ -149,6 +149,7 @@ class _Audit:
         self.pending, self.done = 0, threading.Condition(self.lock)
         self.pool = ThreadPoolExecutor(max_workers=self.workers)
         self.started = time.monotonic()
+        self.finished = threading.Event()
         self.coverage = Coverage()
         self._mark("notion_search_cannot_prove_complete_inventory")
         self._mark("search_index_may_change_during_pagination")
@@ -182,9 +183,26 @@ class _Audit:
 
         self.pool.submit(run)
 
+    def _report(self) -> None:
+        if self.progress:
+            self.progress(
+                self.coverage.pages_scanned,
+                self.coverage.blocks_scanned,
+                getattr(self.client, "calls", 0),
+                time.monotonic() - self.started,
+                self.pending,
+            )
+
+    def _tick(self) -> None:
+        """Counts-only progress every 15 seconds while the scan runs, so a slow or stuck run is visible from the first minute."""
+        while self.pool is not None and not self.finished.wait(15):
+            self._report()
+
     def _wait(self) -> None:
         with self.done:
-            self.done.wait_for(lambda: self.pending == 0)
+            while not self.done.wait_for(lambda: self.pending == 0, timeout=15):
+                self._report()
+        self._report()
 
     @staticmethod
     def _fail(code: str) -> AuditError:
@@ -287,13 +305,6 @@ class _Audit:
         self._scan_fields(page_id, title, url, page.get("title", []), "title")
         self._scan_attachments(page.get("properties", {}))
         self._scan_blocks(page_id, title, url)
-        if self.progress and self.coverage.pages_scanned % 50 == 0:
-            self.progress(
-                self.coverage.pages_scanned,
-                self.coverage.blocks_scanned,
-                getattr(self.client, "calls", 0),
-                time.monotonic() - self.started,
-            )
 
     def _scan_attachments(self, value: Any) -> None:
         if isinstance(value, dict):
@@ -435,11 +446,14 @@ class _Audit:
             else:
                 self._mark("invalid_data_source_seed_unverified")
 
+        ticker = threading.Thread(target=self._tick, daemon=True)
+        ticker.start()
         for kind in ("page", "data_source"):
             for in_trash in (False, True):
                 self._search(kind, in_trash)
         self._wait()
         self.pool.shutdown(wait=True)
+        self.finished.set()
         self.coverage.api_calls = int(getattr(self.client, "calls", 0) or 0)
         self.coverage.elapsed_seconds = round(time.monotonic() - self.started, 1)
 
@@ -475,9 +489,9 @@ def main(client: Any | None = None, stdout=None) -> int:
         clients = [] if client is not None else scan_clients()
         active_client = client or (ClientPool(clients) if len(clients) > 1 else clients[0])
 
-        def progress(pages: int, blocks: int, calls: int, seconds: float) -> None:
+        def progress(pages: int, blocks: int, calls: int, seconds: float, pending: int = 0) -> None:
             print(
-                f"progress pages={pages} blocks={blocks} calls={calls} seconds={seconds:.0f}",
+                f"progress pages={pages} blocks={blocks} calls={calls} pending={pending} seconds={seconds:.0f}",
                 file=sys.stderr,
                 flush=True,
             )
