@@ -380,7 +380,7 @@ GOOGLE_CLIENTS = (
     "openclaw",
 )  # Jim approved, Nov 29 2026
 GOOGLE_PRINCIPALS = GOOGLE_CLIENTS + tuple(c + "-bytalos" for c in GOOGLE_CLIENTS)
-NOTION_WRITE_CLIENTS = ("hermes-librarian", "claude-chat", "mac-claude-code")  # LIFE-1163, Jim approved Nov 30 2026 3:47 PM CT
+NOTION_WRITE_CLIENTS = ("hermes-librarian", "claude-chat", "mac-claude-code")  # Jim approved Nov 30 2026 3:47 PM CT
 
 
 def google_credential(principal, tool):
@@ -490,7 +490,7 @@ class SeededGrants(unittest.TestCase):
             }  # the Agent Inbox, Personal only
             | {
                 (p, "notion_write", "notion-write", "notion-readonly-token") for p in NOTION_WRITE_CLIENTS
-            }  # governed Notion writes (LIFE-1163), Personal only, on the gateway's one existing Notion token
+            }  # governed Notion writes, Personal only, on the gateway's one existing Notion token
             | {
                 (p, tool, "orchestrator-dispatch", "concord-gateway-socket")
                 for p in ("claude-chat", "chatgpt-chat")
@@ -779,8 +779,8 @@ class SeededGrants(unittest.TestCase):
             (g.tenant, g.tool, g.purpose, tuple(g.actions), g.credential_ref, g.expires.date().isoformat(), g.revoked)
             for g in access.grants
             if g.principal.startswith(principal)
-            and g.tool not in ORCHESTRATOR_TOOLS + TODOIST_TOOLS + GOOGLE_TOOLS + ("source_read",)
-        )  # source_read: Jim granted it to claude-chat and chatgpt-chat only (Nov 30 2026), not Duet
+            and g.tool not in ORCHESTRATOR_TOOLS + TODOIST_TOOLS + GOOGLE_TOOLS + ("source_read", "notion_write")
+        )  # notion_write: not Duet; source_read: Jim granted it to claude-chat and chatgpt-chat only (Nov 30 2026), not Duet
         self.assertEqual(shape("duet-chat"), shape("claude-chat"))  # the same rows, the same scope, no widening
         self.assertEqual(
             [g.id for g in access.grants if g.principal.startswith("duet-chat") and g.tool in GOOGLE_TOOLS], []

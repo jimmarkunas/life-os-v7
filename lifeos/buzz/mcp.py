@@ -73,8 +73,7 @@ READ = {
                      lambda r, c, a: _page(r.evidence_page(c, a.get("type"), a.get("case"), a.get("channel"), a.get("limit"), a.get("cursor")))),
 }
 LOOKUP = {"fetchers": {}, "rows": None}
-GOOGLE = {"creds": None, "opener": None}
-NOTIONW = {"client": None, "parents": {}}  # governed Notion writes (LIFE-1163): off until a token and LIFEOS_NOTION_WRITE_PARENTS are placed
+GOOGLE = {"creds": None, "opener": None}; NOTIONW = {"client": None, "parents": {}}  # governed Notion writes: off until a token and LIFEOS_NOTION_WRITE_PARENTS are placed
 TODOIST = {"read_token": None, "write_token": None, "writes_enabled": False, "allowed_projects": set(), "bws": None, "cache": {}}  # no operation answers until a client holds a grant; writes stay off until TODOIST_WRITES=on
 # shared memory on Honcho, one gate tool per operation; memory_not_configured until HONCHO_MEMORY_TOKEN is set
 MEMORY, MEMORY_OPS = {"client": None, "now": None}, ("memory_store", "memory_recall", "memory_correct", "memory_revoke", "memory_ask")
@@ -436,8 +435,7 @@ def main():
         # JIRA_* names, else agent_dispatch fails closed
         orchestrator and orchestrator.wire(credentials(os.environ), ORCH); inbox_send.wire(credentials(os.environ), INBOX)
         memory_monitor and memory_monitor.wire(MEMORY, inbox_send, INBOX)  # event-driven memory alerts; no timer
-        GOOGLE["creds"] = google_read.creds_from_env(credentials(os.environ))
-        notion_write and notion_write.wire(credentials(os.environ), NOTIONW)
+        GOOGLE["creds"] = google_read.creds_from_env(credentials(os.environ)); notion_write and notion_write.wire(credentials(os.environ), NOTIONW)
         todoist_governed and todoist_governed.wire(credentials(os.environ), TODOIST)
         todoist_guard and todoist_guard.wire(credentials(os.environ), TODOIST, inbox_send, INBOX)  # off unless TODOIST_GUARD=on
         source_lookup.wire(credentials(os.environ), LOOKUP); graph_tools and graph_tools.wire(credentials(os.environ), GRAPH); GRAPH["claims"] = (lambda a: orchestrator.run("agent_status", a, ORCH)) if orchestrator else None; jira_ticket and jira_ticket.wire(credentials(os.environ), JIRAT)

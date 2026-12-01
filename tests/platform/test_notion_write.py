@@ -1,4 +1,4 @@
-"""(synthetic) Governed Notion writes (LIFE-1163) against an in-memory fake Notion."""
+"""(synthetic) Governed Notion writes against an in-memory fake Notion."""
 
 import json
 import unittest
@@ -104,8 +104,8 @@ def run(st, **args):
 
 class Config(unittest.TestCase):
     def test_parents_come_from_names_and_bad_entries_are_dropped(self):
-        env = {"LIFEOS_NOTION_WRITE_PARENTS": f"ok=page:{PARENT}, Bad Name=page:{PARENT},x=file:{PARENT},y=page:zz,z=data_source:{ROW_SOURCE}"}
-        self.assertEqual(W.parents_from_env(env), {"ok": ("page", PARENT), "z": ("data_source", ROW_SOURCE)})
+        env = {"LIFEOS_NOTION_WRITE_PARENTS": f"ok=page:{PARENT}, Bad Name=page:{PARENT},x=file:{PARENT},y=page:zz,rows=data_source:{ROW_SOURCE}"}
+        self.assertEqual(W.parents_from_env(env), {"ok": ("page", PARENT), "rows": ("data_source", ROW_SOURCE)})
         self.assertEqual(W.parents_from_env({}), {})
 
     def test_unconfigured_refuses(self):

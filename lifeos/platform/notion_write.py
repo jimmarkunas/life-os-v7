@@ -1,4 +1,4 @@
-"""Narrow Notion writes for the governed MCP (LIFE-1163): the one path every assistant uses to write Notion.
+"""Narrow Notion writes for the governed MCP: the one path every assistant uses to write Notion.
 
 What may be written: create one page under a configured parent, append blocks to one page, set plain properties of one page.
 There is NO route for delete, archive, move, share or permission changes: any other action is refused by name before Notion is
