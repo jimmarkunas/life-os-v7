@@ -31,21 +31,26 @@ class Install(unittest.TestCase):
         }
         return subprocess.run(["sh", str(SCRIPT), *args], capture_output=True, text=True, env=env, timeout=60)
 
-    def test_installs_only_the_two_scripts_and_keeps_rollback_copies(self):
+    def test_installs_only_the_two_scripts_and_the_guard_settings_and_keeps_rollback_copies(self):
         done = self.run_it()
         self.assertIn("installed start-agent", done.stdout)
         self.assertIn("installed agent_sessions.py", done.stdout)
+        self.assertIn("installed token-guard-settings.json", done.stdout)
         for f in ("start-agent", "agent_sessions.py"):
             self.assertEqual((self.bin / f).read_text(), (SRC / f).read_text())
             self.assertEqual((self.bin / f"{f}.rollback").read_text(), f"old {f}\n")
+        self.assertEqual(
+            (self.bin / "token-guard-settings.json").read_text(), (SRC / "token-guard-settings.json").read_text()
+        )
         self.assertEqual((self.bin / "atlassian_lite_mcp.py").read_text(), "untouched\n")
 
-    def test_rollback_restores_the_previous_copies(self):
+    def test_rollback_restores_the_previous_copies_and_removes_the_new_guard_settings(self):
         self.run_it()
         done = self.run_it("--rollback")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         for f in ("start-agent", "agent_sessions.py"):
             self.assertEqual((self.bin / f).read_text(), f"old {f}\n")
+        self.assertFalse((self.bin / "token-guard-settings.json").exists())  # it had no earlier copy
 
     def test_refuses_without_the_bin_folder_or_with_an_unknown_option(self):
         self.assertEqual(self.run_it("--force").returncode, 2)
