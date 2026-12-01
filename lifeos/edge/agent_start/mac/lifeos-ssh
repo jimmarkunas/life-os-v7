@@ -1,0 +1,37 @@
+#!/bin/sh
+# LIFE-1172 (Jim, Nov 30 2026: "fix this NOW"): the one way a started Codex window reaches the Oracle server. Codex's exec policy matches
+# literal argument prefixes, so it cannot limit `scp` to one host; this wrapper does the limiting. It runs ssh or scp and ONLY toward the
+# alias lifeos-edge-01 (or opc@lifeos-edge-01), the same two hosts the Claude launch allows (LIFE-1169). Every other host is refused
+# (exit 2) before anything runs. It adds no key, identity or config: ssh and scp read ~/.ssh/config exactly as they would by hand.
+#   lifeos-ssh ssh <host> [remote command ...]
+#   lifeos-ssh scp [-r] [-p] [-q] <src> ... <dst>      every operand with a colon must be <host>:<path> with an allowed host; at least one is
+# Options are refused except -r -p -q on scp; ssh takes no options (the host must be the first argument after `ssh`).
+set -eu
+H1=lifeos-edge-01
+H2=opc@lifeos-edge-01
+refuse() { echo "lifeos-ssh: refused $1" >&2; exit 2; }
+host_ok() { [ "$1" = "$H1" ] || [ "$1" = "$H2" ]; }
+[ $# -ge 2 ] || refuse "usage: lifeos-ssh ssh <host> [cmd] | lifeos-ssh scp <operands>"
+verb=$1; shift
+case "$verb" in
+  ssh)
+    host_ok "$1" || refuse "host_not_allowed"
+    exec /usr/bin/ssh -o BatchMode=yes -o ConnectTimeout=10 "$@"
+    ;;
+  scp)
+    remote=0
+    for a in "$@"; do
+      case "$a" in
+        -r|-p|-q) ;;
+        -*) refuse "option_not_allowed" ;;
+        *:*)
+          host_ok "${a%%:*}" || refuse "host_not_allowed"
+          remote=1 ;;
+        *) ;;
+      esac
+    done
+    [ "$remote" = 1 ] || refuse "no_allowed_remote_operand"
+    exec /usr/bin/scp -o BatchMode=yes -o ConnectTimeout=10 "$@"
+    ;;
+  *) refuse "verb_not_allowed" ;;
+esac
