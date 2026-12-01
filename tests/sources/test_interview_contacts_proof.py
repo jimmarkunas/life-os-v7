@@ -225,5 +225,53 @@ class Reader(unittest.TestCase):
         )
 
 
+class CutOverPages(unittest.TestCase):
+    """A production job page whose body moved into ordered child pages still gives the proof its description."""
+
+    def client(self, tops, kids):
+        class Fake:
+            def call(self, method, path, body=None):
+                page = path.split("/blocks/")[1].split("/children")[0]
+                return {"results": {**{"top": tops}, **kids}[page], "has_more": False}
+
+        return Fake()
+
+    def test_the_description_is_found_in_the_first_child_page_that_holds_it(self):
+        child = {"id": "c1", "type": "child_page", "child_page": {"title": "01 - Body"}}
+        other = {"id": "c2", "type": "child_page", "child_page": {"title": "02 - Notes"}}
+        tops = [heading("Transcript navigation", "h0"), para("Index only", "p0"), child, other]
+        kids = {
+            "c1": [
+                para("preface", "a0"),
+                heading("Job Description - Source", "a1"),
+                para("Lead the work.", "a2"),
+                para("Own the plan.", "a3"),
+            ],
+            "c2": [heading("Job Description - Source", "b1"), para("WRONG", "b2")],
+        }
+        got = proof.description_lines(self.client(tops, kids), "top", after="Job Description - Source")
+        self.assertEqual(got, ["Lead the work.", "Own the plan."])
+
+    def test_an_intact_page_is_read_as_before_and_children_are_not_read(self):
+        tops = [heading("Job Description - Source", "h"), para("Direct line.", "p"), {"id": "c1", "type": "child_page"}]
+        reads = []
+        client = self.client(tops, {})
+        original = client.call
+        client.call = lambda m, path, body=None: (reads.append(path), original(m, path, body))[1]
+        self.assertEqual(proof.description_lines(client, "top", after="Job Description - Source"), ["Direct line."])
+        self.assertEqual(len(reads), 1)
+
+    def test_no_description_anywhere_is_an_empty_list_and_an_unreadable_child_is_skipped(self):
+        tops = [para("Index only", "p0"), {"id": "bad", "type": "child_page"}, {"id": "c2", "type": "child_page"}]
+
+        class Fake:
+            def call(self, method, path, body=None):
+                if "/bad/" in path:
+                    raise NotionError("NOTION_HTTP_404")
+                return {"results": tops if "/top/" in path else [para("unrelated", "u")], "has_more": False}
+
+        self.assertEqual(proof.description_lines(Fake(), "top", after="Job Description - Source"), [])
+
+
 if __name__ == "__main__":
     unittest.main()
