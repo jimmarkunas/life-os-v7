@@ -56,6 +56,7 @@ verb="${1:-}"
 name_ok() { case "${1:-}" in orca-c[cx][1-9]|orca-c[cx][1-9][0-9]|app-c[cx][1-9]|app-c[cx][1-9][0-9]|vsc-c[cx][1-9]|vsc-c[cx][1-9][0-9]) return 0 ;; *) return 1 ;; esac; }
 case "$verb" in
   list) [ "$#" -eq 1 ] || { say "refused bad_request"; exit 2; }; sessions list; exit $? ;;
+  natives) [ "$#" -eq 1 ] || { say "refused bad_request"; exit 2; }; sessions natives; exit $? ;;
   rename)  # rename <name> <new> [window id]: the registry entry only; always works, like status
     { [ "$#" -eq 3 ] || { [ "$#" -eq 4 ] && case "$4" in *[!0-9]*|'') false ;; *) [ "${#4}" -le 8 ] ;; esac; }; } || { say "refused bad_request"; exit 2; }
     name_ok "$2" || { say "refused unknown_agent"; exit 11; }
