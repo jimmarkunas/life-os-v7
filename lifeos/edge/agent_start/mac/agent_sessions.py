@@ -74,6 +74,10 @@ SESSIONS = os.path.join(
     HOME, ".claude", "sessions"
 )  # Claude Code's own registry: one json (socket path, session id) and one auth key per running session
 
+PROFILES = os.path.join(
+    HOME, "Library", "Application Support", "orca", "claude-profiles"
+)  # one folder per Orca Claude profile: a window Orca runs uses `<profile>/home` as its CLAUDE_CONFIG_DIR, so Claude's own list and session registry for it live there, not in ~/.claude
+
 VIA = []  # the desktop-session prefix (launchctl asuser <uid>): only a fallback, it needs root to enter another session
 
 
@@ -194,24 +198,52 @@ def session_transcript(pid):
     `sessionId`); the auth key file beside it is never opened. None when the session file or the transcript is not there."""
     if not str(pid).isdigit():
         return None
-    try:
-        with open(os.path.join(SESSIONS, str(pid) + ".json"), "rb") as f:
-            doc = json.loads(f.read(65536).decode("utf-8", "replace"))
-    except (OSError, ValueError):
-        return None
-    if not isinstance(doc, dict) or (doc.get("pid") is not None and str(doc.get("pid")) != str(pid)):
-        return None
-    return transcript_path(str(doc.get("sessionId") or ""))
+    for folder in [SESSIONS] + [os.path.join(h, "sessions") for h in profile_homes()]:
+        try:
+            with open(os.path.join(folder, str(pid) + ".json"), "rb") as f:
+                doc = json.loads(f.read(65536).decode("utf-8", "replace"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(doc, dict) and (doc.get("pid") is None or str(doc.get("pid")) == str(pid)):
+            found = transcript_path(str(doc.get("sessionId") or ""))
+            if found:
+                return found
+    return None
 
 
-def claude_rows():
-    out = run([CLAUDE, "agents", "--json"])
+def profile_homes():
+    """The Orca Claude profile folders that exist (each one a CLAUDE_CONFIG_DIR)."""
+    return sorted(p for p in glob.glob(os.path.join(PROFILES, "*", "home")) if os.path.isdir(p))
+
+
+def agents_json(config_dir=None):
+    """-> Claude's own list of running sessions for one config dir (the default one, or an Orca profile's), [] when it says none, None when it cannot be read."""
+    out = run(
+        [CLAUDE, "agents", "--json"]
+        if config_dir is None
+        else ["/usr/bin/env", "CLAUDE_CONFIG_DIR=" + config_dir, CLAUDE, "agents", "--json"]
+    )
     try:
         sessions = json.loads(out) if out else []
     except ValueError:
         return None
+    return sessions if isinstance(sessions, list) else []
+
+
+def claude_rows():
+    sessions = agents_json()
+    if sessions is None:
+        return None
+    seen = {s.get("pid") for s in sessions if isinstance(s, dict)}
+    for home in (
+        profile_homes()
+    ):  # a window Orca runs lists itself in its profile's config dir, which a caller without that variable cannot see
+        for s in agents_json(home) or []:
+            if isinstance(s, dict) and s.get("pid") not in seen:
+                seen.add(s.get("pid"))
+                sessions.append(s)
     rows = []
-    for s in sessions if isinstance(sessions, list) else []:
+    for s in sessions:
         head, path = transcript_head(str(s.get("sessionId") or ""))
         found, surface = MARKER.search(head), SURFACE.search(head)
         if not found or not surface:
@@ -731,7 +763,7 @@ def link(kind, prompt_file, folder):
 
 
 def main(argv):
-    global ORCA, CLAUDE, PROJECTS, VIA, PS, REGISTRY, SESSIONS, POLL, HANDLES
+    global ORCA, CLAUDE, PROJECTS, VIA, PS, REGISTRY, SESSIONS, POLL, HANDLES, PROFILES
     argv = list(argv)
     while len(argv) > 2 and argv[1] in ("--home", "--orca", "--claude", "--projects", "--via", "--ps", "--poll"):
         name, value = argv[1], argv[2]
@@ -742,6 +774,7 @@ def main(argv):
             REGISTRY = os.path.join(value, ".lifeos", "agent-start", "registered")
             SESSIONS = os.path.join(value, ".claude", "sessions")
             HANDLES = os.path.join(value, ".lifeos", "agent-start", "handles")
+            PROFILES = os.path.join(value, "Library", "Application Support", "orca", "claude-profiles")
         elif name == "--orca":
             ORCA = value
         elif name == "--via":
