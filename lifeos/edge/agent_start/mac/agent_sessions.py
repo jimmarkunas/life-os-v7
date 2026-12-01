@@ -4,8 +4,10 @@ Run by start-agent as `/usr/bin/python3 -I agent_sessions.py [--home H] [--orca 
 standard library only; the options only point at other places in tests):
   live <name>               one line per live session of that window name, or nothing
   list                      one line per live session: agent ticket surface key id started
-  status <name> [id]        that session's line (or the window with that id), then its last 20 lines of output. Every line of `list` and `status` ends with
-                            `state=<working|idle|finished|unknown|unreadable>`, read from the session's own screen or transcript, never guessed
+  status <name> [id]        that session's line (or the window with that id), then its last 20 lines of output (a window read from its transcript: first a
+                            `last_line_at=<CT>` line; a transcript that cannot be found: the one line `transcript_not_found <id>`). Every line of `list` and
+                            `status` ends with `state=<working|idle|finished|unknown|unreadable>`, read from the session's own screen or transcript, never
+                            guessed, and `last=<CT>` after it when the window is read from its transcript
   cancel <name> [id]        stop it (or the window with that id) on its own surface, rescan, say `cancelled ... gone` only when it is truly gone
   link <vscode|claude-app> <prompt-file> <folder>   the deep link that opens the session with the prompt filled in
   deliver <name> <text-file> [ticket]  give a new task to the named window (for that ticket (or a window Jim started himself; never a
@@ -166,16 +168,40 @@ def orca_rows():
     return rows
 
 
-def transcript_head(session_id):
+def transcript_path(session_id):
+    """-> the path of a Claude session's own transcript (`~/.claude/projects/<project>/<sessionId>.jsonl`), or None when there is none."""
     if not re.fullmatch(r"[0-9a-fA-F-]{8,64}", session_id or ""):
-        return "", None
+        return None
     for path in glob.glob(os.path.join(PROJECTS, "*", session_id + ".jsonl")):
-        try:
-            with open(path, "rb") as f:
-                return f.read(65536).decode("utf-8", "replace"), path
-        except OSError:
-            continue
-    return "", None
+        if os.path.isfile(path):
+            return path
+    return None
+
+
+def transcript_head(session_id):
+    path = transcript_path(session_id)
+    if path is None:
+        return "", None
+    try:
+        with open(path, "rb") as f:
+            return f.read(65536).decode("utf-8", "replace"), path
+    except OSError:
+        return "", None
+
+
+def session_transcript(pid):
+    """-> the transcript path of the Claude Code session running as process `pid`, from Claude's own registry `~/.claude/sessions/<pid>.json` (its
+    `sessionId`); the auth key file beside it is never opened. None when the session file or the transcript is not there."""
+    if not str(pid).isdigit():
+        return None
+    try:
+        with open(os.path.join(SESSIONS, str(pid) + ".json"), "rb") as f:
+            doc = json.loads(f.read(65536).decode("utf-8", "replace"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(doc, dict) or (doc.get("pid") is not None and str(doc.get("pid")) != str(pid)):
+        return None
+    return transcript_path(str(doc.get("sessionId") or ""))
 
 
 def claude_rows():
@@ -255,6 +281,7 @@ def sessions():
                     "id": pid,
                     "started": "-",
                     "registered": True,
+                    "path": session_transcript(pid),
                 }
             )
         elif (
@@ -263,6 +290,8 @@ def sessions():
             row["agent"] = agent
         elif row["agent"] != agent:
             row.update(agent=agent, key="registered", registered=True)
+            if not row.get("path"):
+                row["path"] = session_transcript(pid)
     return rows, a is None or b is None
 
 
@@ -276,7 +305,10 @@ def read_tail(handle):
 
 def line(row, with_state=True):
     base = " ".join(row[k] for k in ("agent", "ticket", "surface", "key", "id", "started"))
-    return base + " state=" + state_of(row) if with_state else base
+    if not with_state:
+        return base
+    last = transcript_last(row["path"]) if read_by_transcript(row) else None
+    return base + " state=" + state_of(row) + (" last=" + last if last else "")
 
 
 EMPTY_PROMPT = re.compile(r"^\s*[\u203a\u276f>]\s*(?:Ask Codex to do anything)?\s*$")
@@ -310,7 +342,7 @@ def transcript_state(path):
             doc = json.loads(entry)
         except ValueError:
             continue
-        message = doc.get("message") if isinstance(doc, dict) else None
+        message = doc.get("message") if isinstance(doc, dict) and doc.get("type") in ("user", "assistant") else None
         if not isinstance(message, dict) or message.get("role") not in ("assistant", "user"):
             continue
         if message["role"] == "user":
@@ -324,15 +356,20 @@ def transcript_state(path):
     return "unknown"
 
 
+def read_by_transcript(row):
+    """True when this window is read from its own transcript: any window without an Orca tab to read (a window Jim started himself, a VS Code or app
+    window, an Orca tab Jim moved to the chat view) that has one. An Orca tab that can be found is read from its screen."""
+    return bool(row.get("path")) and not (row["surface"] == "orca" and row.get("handle"))
+
+
 def state_of(row):
-    """-> the session's state word. A window Jim started himself is not read (its screen is not ours); an Orca tab that cannot be found is `unreadable`, never `working`."""
-    if row.get("registered"):
-        return "unreadable"
-    if row["surface"] == "orca":
-        if not row.get("handle"):
-            return "unreadable"
+    """-> the session's state word. A window with a screen here is read from it; any other window from its own transcript (a window Jim started himself
+    too, read-only); a window with neither is `unreadable`, never `working`."""
+    if row["surface"] == "orca" and row.get("handle"):
         return screen_state(read_tail(row["handle"]))
-    return transcript_state(row.get("path"))
+    if row.get("path"):
+        return transcript_state(row["path"])
+    return "unreadable"
 
 
 def send_once(handle, text, retry=None):
@@ -570,34 +607,68 @@ def live(agent):
     return [r for r in rows if r["agent"] == agent]
 
 
-def tail_of(row):
-    if row.get("registered"):
-        return ["(a window Jim started himself: Chat lists it but does not read or stop it)"]
-    if row["surface"] == "orca":
-        if not row.get("handle"):
-            return ["(the tab for this session was not found, so there is no output to read)"]
-        return [x[:300] for x in read_tail(row["handle"])][-TAIL:]
+def when_iso(iso):
+    """A transcript line's UTC time (`2026-12-01T21:28:28.800Z`) as Jim reads it, Central Time 12-hour; None when it cannot be read."""
     try:
-        with open(row["path"], "rb") as f:
+        moment = datetime.datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+        return moment.astimezone(zoneinfo.ZoneInfo("America/Chicago")).strftime("%b %d, %I:%M %p CT")
+    except (TypeError, ValueError, OverflowError, OSError, KeyError):
+        return None
+
+
+def transcript_lines(path):
+    """-> (the last 20 lines of what a Claude session's own transcript shows, the UTC time of the last of them) or None when the file cannot be read.
+    Text blocks are kept as lines and a tool call is one `tool: <name>` line; nothing else of the transcript is returned. Read-only."""
+    try:
+        with open(path, "rb") as f:
             f.seek(0, os.SEEK_END)
             f.seek(max(0, f.tell() - 65536))
             raw = f.read().decode("utf-8", "replace").splitlines()
-    except (OSError, KeyError):
-        return []
-    text = []
+    except (OSError, TypeError):
+        return None
+    text, stamps = [], []
     for entry in raw:
         try:
-            message = json.loads(entry).get("message") or {}
-        except ValueError:
+            doc = json.loads(entry)
+            if doc.get("type") not in (
+                "user",
+                "assistant",
+            ):  # not `api-request-blob` and the like: they hold the whole prompt sent to the model
+                continue
+            message = doc.get("message") or {}
+            content = message.get("content")
+        except (ValueError, AttributeError):
             continue
-        content = message.get("content")
         parts = content if isinstance(content, list) else [{"type": "text", "text": content}]
         for part in parts:
             if isinstance(part, dict) and part.get("type") == "text" and part.get("text"):
-                text.extend(str(part["text"]).splitlines())
+                shown = [x for x in str(part["text"]).splitlines() if x.strip()]
             elif isinstance(part, dict) and part.get("type") == "tool_use":
-                text.append("tool: " + str(part.get("name"))[:80])
-    return [x[:300] for x in text if x.strip()][-TAIL:]
+                shown = ["tool: " + str(part.get("name"))[:80]]
+            else:
+                continue
+            text.extend(shown)
+            stamps.extend([doc.get("timestamp")] * len(shown))
+    keep = [(x[:300], t) for x, t in zip(text, stamps)][-TAIL:]
+    return [x for x, _ in keep], (keep[-1][1] if keep else None)
+
+
+def transcript_last(path):
+    """-> the time of the last line of a window's transcript in CT, or None (no file, no lines)."""
+    got = transcript_lines(path)
+    return when_iso(got[1]) if got and got[1] else None
+
+
+def tail_of(row):
+    """-> the lines `status` prints after the session's line. An Orca tab that can be found: its screen. Any other window with a transcript (one Jim
+    started himself too: read-only, never stopped from here): `last_line_at=<CT or ->`, then its last 20 lines. A window whose transcript cannot be
+    found or read: the one word `transcript_not_found <id>`, never an empty success."""
+    if row["surface"] == "orca" and row.get("handle"):
+        return [x[:300] for x in read_tail(row["handle"])][-TAIL:]
+    got = transcript_lines(row["path"]) if row.get("path") else None
+    if got is None:
+        return ["transcript_not_found " + str(row["id"])]
+    return ["last_line_at=" + (when_iso(got[1]) or "-")] + got[0]
 
 
 def kill(pid):

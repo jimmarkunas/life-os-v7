@@ -41,16 +41,18 @@ class Transcript(unittest.TestCase):
 
     def test_an_ended_turn_is_idle_and_an_unanswered_message_or_a_tool_call_is_working(self):
         ended = {
-            "message": {"role": "assistant", "stop_reason": "end_turn", "content": [{"type": "text", "text": "done"}]}
+            "type": "assistant",
+            "message": {"role": "assistant", "stop_reason": "end_turn", "content": [{"type": "text", "text": "done"}]},
         }
         tool = {
+            "type": "assistant",
             "message": {
                 "role": "assistant",
                 "stop_reason": "tool_use",
                 "content": [{"type": "tool_use", "name": "Bash"}],
-            }
+            },
         }
-        asked = {"message": {"role": "user", "content": "do it"}}
+        asked = {"type": "user", "message": {"role": "user", "content": "do it"}}
         self.assertEqual(S.transcript_state(self.write(asked, ended)), "idle")
         self.assertEqual(S.transcript_state(self.write(ended, asked)), "working")
         self.assertEqual(S.transcript_state(self.write(asked, tool)), "working")
