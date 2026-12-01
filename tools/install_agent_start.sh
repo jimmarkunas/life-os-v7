@@ -1,4 +1,5 @@
 #!/bin/sh
+# LIFE-1172 adds the lifeos-ssh wrapper and its Codex rules file (lifeos-ssh.rules, written only when the Codex home exists).
 # Installs the agent-start Mac scripts from THIS checkout into ~/.lifeos/bin, the one install path a dispatched agent may run
 # (Jim, Nov 30 2026: "Allow agent-start install"). Only these three files, only from main, each previous copy kept as <file>.rollback.
 #   sh tools/install_agent_start.sh            install, then print `installed <file> <sha>` per file and the live session list
@@ -8,18 +9,20 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$ROOT/lifeos/edge/agent_start/mac"
 BIN="${LIFEOS_AGENT_START_BIN:-$HOME/.lifeos/bin}"
-FILES="start-agent agent_sessions.py token-guard-settings.json"
+FILES="start-agent agent_sessions.py token-guard-settings.json lifeos-ssh"
+RULES_DIR="$HOME/.lifeos/agent-start/codex-home/rules"  # LIFE-1172: Codex reads its exec-policy rules from <CODEX_HOME>/rules/*.rules
 
 [ -d "$BIN" ] || { echo "install_agent_start: refused no_bin ($BIN is not set up; see docs/platform/agent-start.md)"; exit 2; }
 
 if [ "${1:-}" = --rollback ]; then
-  for f in $FILES; do  # the token guard settings file is new in LIFE-1170: with no earlier copy, rolling back removes it
-    [ -f "$BIN/$f.rollback" ] || [ "$f" = token-guard-settings.json ] || { echo "install_agent_start: refused no_rollback $f"; exit 2; }
+  for f in $FILES; do  # the token guard settings file (LIFE-1170) and lifeos-ssh (LIFE-1172) are new: with no earlier copy, rolling back removes them
+    [ -f "$BIN/$f.rollback" ] || [ "$f" = token-guard-settings.json ] || [ "$f" = lifeos-ssh ] || { echo "install_agent_start: refused no_rollback $f"; exit 2; }
   done
   for f in $FILES; do
     if [ -f "$BIN/$f.rollback" ]; then cp -p "$BIN/$f.rollback" "$BIN/$f"; echo "rolled_back $f"
     else rm -f "$BIN/$f"; echo "removed $f"; fi
   done
+  rm -f "$RULES_DIR/lifeos-ssh.rules" && echo "removed lifeos-ssh.rules"
   exit 0
 fi
 [ $# -eq 0 ] || { echo "install_agent_start: only --rollback is an option"; exit 2; }
@@ -41,4 +44,9 @@ for f in $FILES; do
   cp "$SRC/$f" "$tmp" && chmod 700 "$tmp" && mv -f "$tmp" "$BIN/$f"
   echo "installed $f $(shasum -a 256 "$BIN/$f" 2>/dev/null | cut -c1-12 || sha256sum "$BIN/$f" | cut -c1-12)"
 done
+if [ -d "$HOME/.lifeos/agent-start/codex-home" ]; then
+  mkdir -p "$RULES_DIR"
+  sed "s#__HOME__#$HOME#g" "$SRC/lifeos-ssh.rules.tmpl" > "$RULES_DIR/.lifeos-ssh.rules.new" && mv -f "$RULES_DIR/.lifeos-ssh.rules.new" "$RULES_DIR/lifeos-ssh.rules"
+  echo "installed lifeos-ssh.rules $(shasum -a 256 "$RULES_DIR/lifeos-ssh.rules" 2>/dev/null | cut -c1-12 || sha256sum "$RULES_DIR/lifeos-ssh.rules" | cut -c1-12)"
+fi
 SSH_ORIGINAL_COMMAND=list "$BIN/start-agent" 2>&1 || true  # start-agent reads its verb from the ssh forced command, not from argv

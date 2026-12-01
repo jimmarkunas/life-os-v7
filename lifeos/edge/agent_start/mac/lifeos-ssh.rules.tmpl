@@ -1,0 +1,7 @@
+# Codex exec-policy rules for a dispatched Codex window (LIFE-1172). Installed by tools/install_agent_start.sh to
+# ~/.lifeos/agent-start/codex-home/rules/lifeos-ssh.rules with __HOME__ replaced. Each prefix_rule is a literal argument prefix; an allowed
+# command runs outside the no-network workspace-write sandbox, every other command keeps the sandbox (so any other ssh/scp fails there).
+# scp cannot be limited to one host by a prefix, so scp goes only through the wrapper, which refuses every other host itself.
+prefix_rule(pattern = ["ssh", "lifeos-edge-01"], decision = "allow")
+prefix_rule(pattern = ["ssh", "opc@lifeos-edge-01"], decision = "allow")
+prefix_rule(pattern = ["__HOME__/.lifeos/bin/lifeos-ssh"], decision = "allow")
