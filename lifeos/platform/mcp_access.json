@@ -48,7 +48,8 @@
   "agent_sessions": "orchestrator-read",
   "agent_session_status": "orchestrator-read",
   "agent_cancel": "orchestrator-dispatch",
-  "jira_open_work": "jira-read"
+  "jira_open_work": "jira-read",
+  "notion_write": "notion-write"
  },
  "communities": {
   "life-os": "personal",
@@ -5550,6 +5551,48 @@
    ],
    "credential_ref": "google-rw-personal",
    "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-librarian-personal-notion_write",
+   "principal": "hermes-librarian",
+   "tenant": "personal",
+   "account": "notion-write",
+   "tool": "notion_write",
+   "purpose": "notion-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "notion-readonly-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-personal-notion_write",
+   "principal": "claude-chat",
+   "tenant": "personal",
+   "account": "notion-write",
+   "tool": "notion_write",
+   "purpose": "notion-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "notion-readonly-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-personal-notion_write",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "notion-write",
+   "tool": "notion_write",
+   "purpose": "notion-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "notion-readonly-token",
+   "expires": "2027-02-22",
    "revoked": false
   }
  ],

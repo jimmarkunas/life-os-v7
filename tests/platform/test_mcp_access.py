@@ -380,6 +380,7 @@ GOOGLE_CLIENTS = (
     "openclaw",
 )  # Jim approved, Nov 29 2026
 GOOGLE_PRINCIPALS = GOOGLE_CLIENTS + tuple(c + "-bytalos" for c in GOOGLE_CLIENTS)
+NOTION_WRITE_CLIENTS = ("hermes-librarian", "claude-chat", "mac-claude-code")  # Jim approved Nov 30 2026 3:47 PM CT
 
 
 def google_credential(principal, tool):
@@ -433,6 +434,7 @@ class SeededGrants(unittest.TestCase):
                     "memory_recall",
                     "memory_revoke",
                     "memory_store",
+                    "notion_write",
                     "send_to_jim",
                     "source_read",
                     *TODOIST_TOOLS,
@@ -487,6 +489,9 @@ class SeededGrants(unittest.TestCase):
                 )
             }  # the Agent Inbox, Personal only
             | {
+                (p, "notion_write", "notion-write", "notion-readonly-token") for p in NOTION_WRITE_CLIENTS
+            }  # governed Notion writes, Personal only, on the gateway's one existing Notion token
+            | {
                 (p, tool, "orchestrator-dispatch", "concord-gateway-socket")
                 for p in ("claude-chat", "chatgpt-chat")
                 for tool in ("agent_dispatch", "agent_cancel")
@@ -500,8 +505,8 @@ class SeededGrants(unittest.TestCase):
         )
         self.assertEqual({g.tenant for g in writes if g.tool == "send_to_jim"}, {"personal"})
         self.assertEqual(
-            len(writes), 22 + 8 * 3 + 8 * 6 + 2 + 10 * 6
-        )  # three memory writes for each of eight clients; six Todoist writes for each of eight; two Claude Code publish grants; six Google writes for each of ten principals (the four clients and the Hermes librarian, each tenant)
+            len(writes), 22 + 8 * 3 + 8 * 6 + 2 + 10 * 6 + len(NOTION_WRITE_CLIENTS)
+        )  # one Notion write for each of three clients; three memory writes for each of eight clients; six Todoist writes for each of eight; two Claude Code publish grants; six Google writes for each of ten principals (the four clients and the Hermes librarian, each tenant)
         google = [g for g in access.grants if g.tool in GOOGLE_TOOLS]
         self.assertEqual(
             {
@@ -770,12 +775,22 @@ class SeededGrants(unittest.TestCase):
         22 2027
         """
         access = M.load()
-        shape = lambda principal: sorted(
-            (g.tenant, g.tool, g.purpose, tuple(g.actions), g.credential_ref, g.expires.date().isoformat(), g.revoked)
-            for g in access.grants
-            if g.principal.startswith(principal)
-            and g.tool not in ORCHESTRATOR_TOOLS + TODOIST_TOOLS + GOOGLE_TOOLS + ("source_read",)
-        )  # source_read: Jim granted it to claude-chat and chatgpt-chat only (Nov 30 2026), not Duet
+        shape = (
+            lambda principal: sorted(
+                (
+                    g.tenant,
+                    g.tool,
+                    g.purpose,
+                    tuple(g.actions),
+                    g.credential_ref,
+                    g.expires.date().isoformat(),
+                    g.revoked,
+                )
+                for g in access.grants
+                if g.principal.startswith(principal)
+                and g.tool not in ORCHESTRATOR_TOOLS + TODOIST_TOOLS + GOOGLE_TOOLS + ("source_read", "notion_write")
+            )
+        )  # notion_write: not Duet; source_read: Jim granted it to claude-chat and chatgpt-chat only (Nov 30 2026), not Duet
         self.assertEqual(shape("duet-chat"), shape("claude-chat"))  # the same rows, the same scope, no widening
         self.assertEqual(
             [g.id for g in access.grants if g.principal.startswith("duet-chat") and g.tool in GOOGLE_TOOLS], []
