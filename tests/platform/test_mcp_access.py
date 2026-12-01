@@ -426,6 +426,8 @@ class SeededGrants(unittest.TestCase):
                     "buzz_publish",
                     "buzz_read",
                     *GOOGLE_TOOLS,
+                    "granola_read",
+                    "granola_search",
                     *GRAPH_TOOLS,
                     "jira_open_work",
                     "jira_ticket",
@@ -788,7 +790,11 @@ class SeededGrants(unittest.TestCase):
                 )
                 for g in access.grants
                 if g.principal.startswith(principal)
-                and g.tool not in ORCHESTRATOR_TOOLS + TODOIST_TOOLS + GOOGLE_TOOLS + ("source_read", "notion_write")
+                and g.tool
+                not in ORCHESTRATOR_TOOLS
+                + TODOIST_TOOLS
+                + GOOGLE_TOOLS
+                + ("source_read", "notion_write", "granola_search", "granola_read")
             )
         )  # notion_write: not Duet; source_read: Jim granted it to claude-chat and chatgpt-chat only (Nov 30 2026), not Duet
         self.assertEqual(shape("duet-chat"), shape("claude-chat"))  # the same rows, the same scope, no widening

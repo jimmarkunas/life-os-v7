@@ -1,0 +1,17 @@
+# LIFE-1163: a second listener for the Buzz MCP gateway (user buzz-mcp), beside lifeos-gran.socket, which stays as it is for the private endpoint.
+# Same helper, same grans user, but its own socket (grans:buzz-mcp, 0660) and its own service template, which limits the helper to list and show.
+[Unit]
+Description=LIFE OS Granola helper (local socket for the Buzz MCP gateway, read only)
+
+[Socket]
+ListenStream=/run/lifeos-gran/gateway.sock
+SocketUser=grans
+SocketGroup=buzz-mcp
+SocketMode=0660
+DirectoryMode=0755
+Accept=yes
+MaxConnections=2
+MaxConnectionsPerSource=2
+
+[Install]
+WantedBy=sockets.target
