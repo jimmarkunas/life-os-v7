@@ -100,7 +100,7 @@ def _apply(text, transforms):
     return text
 
 
-def logical_text(master_text, read_page, serializer, now, max_age, _path=()):
+def logical_text(master_text, read_page, serializer, now, max_age, _path=(), historical=False):
     """-> (text, details). `read_page(page_id)` -> {"id", "modified", "text"} through the caller's own authorized reader."""
     manifest, body = _manifest_block(master_text)
     if manifest is None:
@@ -131,14 +131,16 @@ def logical_text(master_text, read_page, serializer, now, max_age, _path=()):
             if key in _path:
                 raise ReconstructionError("reconstruction_invalid")  # a cycle
             got = read_page(key)
-            if now - got["modified"] > max_age:
-                raise ReconstructionError("stale_source")
+            if now - got["modified"] > max_age and not (historical and segment.get("revision") is not None):
+                raise ReconstructionError(
+                    "stale_source"
+                )  # a historical read skips age only for a child the manifest pins
             if segment.get("revision") is not None and segment["revision"] != got["modified"].isoformat():
                 raise ReconstructionError("revision_changed")
             used.append({"page_id": key, "revision": got["modified"].isoformat()})
             text = got["text"]
             if segment.get("logical") is True:
-                text, inner = logical_text(text, read_page, serializer, now, max_age, _path + (key,))
+                text, inner = logical_text(text, read_page, serializer, now, max_age, _path + (key,), historical)
                 used.extend(inner["children"])
             parts.append(_apply(text, segment.get("transforms", [])))
         else:

@@ -477,3 +477,109 @@ class CompleteRetrieval(unittest.TestCase):
         self.assertEqual(
             (out["content"], out["truncated"], out["next_offset"], out["complete"]), ("short", False, None, True)
         )
+
+
+class HistoricalAndAttachments(unittest.TestCase):
+    """A pinned historical read of an old page, and native attachment ids in the text."""
+
+    OLD = NOW - timedelta(days=700)  # past the one-year limit
+
+    def old_page(self, text="old body"):
+        return {"notion": lambda page: {"id": page, "title": "Old", "modified": self.OLD, "text": text}}
+
+    def test_an_old_page_is_stale_without_a_pin_and_readable_with_its_exact_revision(self):
+        args = {"source": "notion", "page_id": PAGE}
+        self.assertEqual(refused({**args, "max_age_seconds": 31_536_000}, self.old_page()), "stale_source")
+        out = S.read_source({**args, "as_of_revision": self.OLD.isoformat()}, self.old_page(), NOW)
+        self.assertEqual((out["content"], out["freshness"], out["max_age_seconds"]), ("old body", "historical", None))
+        self.assertEqual((out["pinned_revision"], out["age_seconds"] > 31_536_000), (self.OLD.isoformat(), True))
+        z = self.OLD.strftime("%Y-%m-%dT%H:%M:%S.000Z")  # the form Notion prints
+        self.assertEqual(S.read_source({**args, "as_of_revision": z}, self.old_page(), NOW)["freshness"], "historical")
+
+    def test_a_pin_that_is_not_the_pages_revision_or_not_a_time_is_refused(self):
+        args = {"source": "notion", "page_id": PAGE}
+        other = (self.OLD + timedelta(minutes=1)).isoformat()
+        self.assertEqual(refused({**args, "as_of_revision": other}, self.old_page()), "revision_changed")
+        for bad in ("yesterday", "2026-11-22T00:00:00", 5):
+            self.assertEqual(refused({**args, "as_of_revision": bad}, self.old_page()), "bad_request")
+        gh_args = {"source": "github", "path": "a.md", "as_of_revision": self.OLD.isoformat()}
+        self.assertEqual(refused(gh_args, {"github": gh()}), "bad_request")
+
+    def test_a_pinned_read_keeps_paging_secret_and_hash_safeguards(self):
+        args = {"source": "notion", "page_id": PAGE, "as_of_revision": self.OLD.isoformat()}
+        out = S.read_source({**args, "max_chars": 3}, self.old_page("x" * 10), NOW)
+        self.assertEqual((out["content"], out["next_offset"]), ("xxx", 3))
+        self.assertEqual(refused({**args, "expect_sha256": "0" * 64}, self.old_page()), "revision_changed")
+        self.assertEqual(refused(args, self.old_page("api_key = sk-abcdefghijklmnopqrstuvwxyz")), "output_has_secret")
+        self.assertEqual(
+            S.read_source({"source": "notion", "page_id": PAGE}, {"notion": nt()}, NOW)["freshness"], "fresh"
+        )
+
+    def test_a_historical_logical_read_skips_age_only_for_a_pinned_child(self):
+        from tests.platform import test_reconstruction as T
+
+        old = NOW - timedelta(days=700)
+        c1, c2 = "part one", "part two"
+        original = c1 + "\n\n" + c2
+        body = f"intro\n[child_page {T.C1} One]\n[child_page {T.C2} Two]"
+
+        def build(pin2):
+            seg2 = {"type": "child", "page_id": T.C2, **({"revision": old.isoformat()} if pin2 else {})}
+            seg1 = {"type": "child", "page_id": T.C1, "revision": old.isoformat()}
+            master = body + "\n" + T.manifest_block(T.manifest_for(original, [seg1, seg2], serializer=S.SERIALIZER))
+            texts = {T.R.page_key(T.MASTER): master, T.R.page_key(T.C1): c1, T.R.page_key(T.C2): c2}
+            return {"notion": lambda key: {"id": key, "title": "T", "modified": old, "text": texts[key]}}
+
+        args = {"source": "notion", "page_id": T.MASTER, "view": "logical", "as_of_revision": old.isoformat()}
+        self.assertEqual(S.read_source(args, build(True), NOW)["content"], original)
+        self.assertEqual(refused(args, build(False)), "stale_source")
+
+    def page_with_media(self):
+        class Media(PagedBlocks):
+            pass
+
+        tree = {
+            PAGE.replace("-", ""): [
+                [
+                    para("before", "a"),
+                    {
+                        "id": "img-1",
+                        "type": "image",
+                        "has_children": False,
+                        "image": {"type": "external", "external": {"url": "https://secret.example/x.png?sig=abc"}},
+                    },
+                    {
+                        "id": "pdf-1",
+                        "type": "file",
+                        "has_children": False,
+                        "file": {"type": "file", "file": {"url": "https://s3.example/y?X-Amz-Signature=zzz"}},
+                    },
+                    para("after", "b"),
+                ]
+            ]
+        }
+        return Media(tree)
+
+    def test_block_ids_adds_native_ids_and_kinds_never_addresses_and_default_text_is_unchanged(self):
+        client = self.page_with_media()
+        fetch = S.notion_fetch(client)
+        args = {"source": "notion", "page_id": PAGE}
+        plain = S.read_source(args, {"notion": fetch}, NOW)
+        self.assertEqual(plain["content"], "before\n[image]\n[file]\nafter")
+        with_ids = S.read_source({**args, "block_ids": "true"}, {"notion": fetch}, NOW)
+        self.assertEqual(with_ids["content"], "before\n[image img-1 external]\n[file pdf-1 file]\nafter")
+        self.assertNotIn("secret.example", with_ids["content"] + plain["content"])
+        self.assertNotIn("Signature", with_ids["content"])
+        self.assertNotEqual(plain["content_sha256"], with_ids["content_sha256"])
+        again = S.read_source(args, {"notion": fetch}, NOW)  # the plain text is not poisoned by the id read
+        self.assertEqual(again["content_sha256"], plain["content_sha256"])
+
+    def test_block_ids_arguments_are_checked_and_never_combined_with_the_logical_view(self):
+        ok = {"notion": nt()}
+        self.assertEqual(refused({"source": "notion", "page_id": PAGE, "block_ids": "yes"}, ok), "bad_request")
+        self.assertEqual(
+            refused({"source": "notion", "page_id": PAGE, "block_ids": "true", "view": "logical"}, ok), "bad_request"
+        )
+        self.assertEqual(
+            S.read_source({"source": "notion", "page_id": PAGE, "block_ids": "false"}, ok, NOW)["content"], "spec body"
+        )
