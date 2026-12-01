@@ -441,7 +441,7 @@ class SeededGrants(unittest.TestCase):
                 ]
             ),
         )
-        writes =[g for g in access.grants if "write" in g.actions]
+        writes = [g for g in access.grants if "write" in g.actions]
         self.assertEqual(
             {(g.principal, g.tool, g.purpose, g.credential_ref) for g in writes},
             {
@@ -775,11 +775,21 @@ class SeededGrants(unittest.TestCase):
         22 2027
         """
         access = M.load()
-        shape = lambda principal: sorted(
-            (g.tenant, g.tool, g.purpose, tuple(g.actions), g.credential_ref, g.expires.date().isoformat(), g.revoked)
-            for g in access.grants
-            if g.principal.startswith(principal)
-            and g.tool not in ORCHESTRATOR_TOOLS + TODOIST_TOOLS + GOOGLE_TOOLS + ("source_read", "notion_write")
+        shape = (
+            lambda principal: sorted(
+                (
+                    g.tenant,
+                    g.tool,
+                    g.purpose,
+                    tuple(g.actions),
+                    g.credential_ref,
+                    g.expires.date().isoformat(),
+                    g.revoked,
+                )
+                for g in access.grants
+                if g.principal.startswith(principal)
+                and g.tool not in ORCHESTRATOR_TOOLS + TODOIST_TOOLS + GOOGLE_TOOLS + ("source_read", "notion_write")
+            )
         )  # notion_write: not Duet; source_read: Jim granted it to claude-chat and chatgpt-chat only (Nov 30 2026), not Duet
         self.assertEqual(shape("duet-chat"), shape("claude-chat"))  # the same rows, the same scope, no widening
         self.assertEqual(
