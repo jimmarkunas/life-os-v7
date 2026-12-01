@@ -82,6 +82,17 @@ class Trailer(unittest.TestCase):
         )  # opened before 8:00 PM CT: only the trailer is needed
         self.assertEqual(before[0], 0)
 
+    def test_a_description_needs_a_tokens_line_from_the_tokens_cutoff(self):
+        """LIFE-1170: `Tokens: <total> (cache read <n>)`, or `Tokens: n/a <why>`, next to `Time:`."""
+        ok, late = "a\nAgent: ORCA-CC1", "2026-12-01T02:00:00Z"
+        code, text = go(ok, [("a" * 40, OK)], created=late)
+        self.assertEqual((code, "Tokens:" in text), (1, True))
+        for good in ("Tokens: 12,345,678 (cache read 12,000,000)", "Tokens: 9 (cache read 0)", "Tokens: n/a Codex window"):
+            self.assertEqual(go(ok + "\n" + good, [("a" * 40, OK)], created=late)[0], 0, good)
+        for bad in ("Tokens: lots", "Tokens: 5", "Tokens:", "Tokens: n/a"):
+            self.assertEqual(go(ok + "\n" + bad, [("a" * 40, OK)], created=late)[0], 1, bad)
+        self.assertEqual(go(ok, [("a" * 40, OK)], created="2026-12-01T00:30:00Z")[0], 0)  # opened before 7:00 PM CT
+
     def test_only_a_pull_request_event_is_checked(self):
         self.assertEqual(go("none", [("a" * 40, "none")], name="merge_group")[0], 0)
         self.assertEqual(go("none", [("a" * 40, "none")], name="push")[0], 0)
