@@ -44,6 +44,19 @@ class Install(unittest.TestCase):
         )
         self.assertEqual((self.bin / "atlassian_lite_mcp.py").read_text(), "untouched\n")
 
+    def test_installs_the_ssh_wrapper_and_the_codex_rules_with_home_filled_in_and_rollback_removes_them(self):
+        (self.tmp / ".lifeos/agent-start/codex-home").mkdir(parents=True)
+        done = self.run_it()
+        self.assertIn("installed lifeos-ssh ", done.stdout)
+        self.assertIn("installed lifeos-ssh.rules", done.stdout)
+        self.assertEqual((self.bin / "lifeos-ssh").read_text(), (SRC / "lifeos-ssh").read_text())
+        rules = (self.tmp / ".lifeos/agent-start/codex-home/rules/lifeos-ssh.rules").read_text()
+        self.assertIn(f'"{self.tmp}/.lifeos/bin/lifeos-ssh"', rules)
+        self.assertNotIn("__HOME__", rules)
+        self.assertEqual(self.run_it("--rollback").returncode, 0)
+        self.assertFalse((self.bin / "lifeos-ssh").exists())
+        self.assertFalse((self.tmp / ".lifeos/agent-start/codex-home/rules/lifeos-ssh.rules").exists())
+
     def test_rollback_restores_the_previous_copies_and_removes_the_new_guard_settings(self):
         self.run_it()
         done = self.run_it("--rollback")
