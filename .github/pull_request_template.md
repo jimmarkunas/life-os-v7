@@ -8,6 +8,7 @@ Jira: LIFE-
 
 Local tests: 
 Time: total N min, local tests N min, CI waits N min, rework N min
+Tokens: N (cache read N)
 
 ## Net size (python -m lifeos.platform.net_size)
 
