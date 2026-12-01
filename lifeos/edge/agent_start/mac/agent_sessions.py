@@ -459,9 +459,10 @@ def deliver(agent, path, ticket=None, pid=None):
     return deliver_socket(agent, rows[0], text, nonce)
 
 
-def program_is_claude(pid):
+def program_is_claude(pid, program="claude"):
+    """Is process `pid` this program (claude, or codex for a Codex window)? Tested by the first three words of its command line."""
     out = run([PS, "-o", "command=", "-p", str(pid)])
-    return bool(out) and any(os.path.basename(w) == "claude" for w in out.split()[:3])
+    return bool(out) and any(os.path.basename(w) == program for w in out.split()[:3])
 
 
 def whoami(pids):
@@ -488,10 +489,11 @@ def next_name(place, prog):
 def register(place, prog, pids, surface):
     """-> (answer, code): a session Jim started himself asks for its name: the closest claude process among these ids takes the lowest free name at
     its place, so Chat lists it by that name (never a number picked by hand)."""
-    pid = next((p for p in pids if program_is_claude(p)), None)
+    names = ("codex", "claude") if prog == "cx" else ("claude",)  # a Codex window registers like a Claude one
+    pid = next((p for p in pids if any(program_is_claude(p, name) for name in names)), None)
     began = started_of(pid) if pid else None
     if not began:
-        return "refused no_claude_process", 2
+        return f"refused no_{names[0]}_process", 2
     mine = next((r for r in sessions()[0] if r["id"] == pid and valid_name(r["agent"])), None)
     if (
         mine is not None

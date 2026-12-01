@@ -3,6 +3,7 @@ its real name but never stopped from here, and a start is refused while a regist
 
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import time
@@ -114,6 +115,23 @@ class Identity(Base):
         ):
             self.assertEqual(self.helper(*argv).returncode, 2, argv)
         self.assertEqual(list((self.state / "registered").glob("*")), [])
+
+    def test_a_codex_window_registers_and_a_refusal_names_the_process_it_looked_for(self):
+        done = self.helper("register", "orca", "cx", "orca", "1")
+        self.assertEqual((done.returncode, done.stdout.decode().strip()), (2, "refused no_codex_process"))
+        shutil.copy(self.home / "agent-bin" / "claude", self.home / "agent-bin" / "codex")
+        proc = subprocess.Popen(
+            [str(self.home / "agent-bin" / "codex")], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL
+        )
+        self.spawned.append(proc)
+        self.assertEqual(
+            self.helper("register", "orca", "cx", "orca", str(proc.pid)).stdout.decode().strip(),
+            f"registered orca-cx1 {proc.pid}",
+        )
+        claude_only = self.helper("register", "orca", "cc", "orca", str(proc.pid))
+        self.assertEqual(
+            claude_only.stdout.decode().strip(), "refused no_claude_process"
+        )  # a Codex process is never taken for a Claude window
 
 
 class Rename(Base):

@@ -135,6 +135,7 @@ class Base(unittest.TestCase):
         self.make("pgrep", '#!/bin/sh\n[ -e "$FAKE_HOME/app-off" ] && exit 1\nexit 0\n')
         self.make("asuser", '#!/bin/sh\n[ -e "$FAKE_HOME/no-gui" ] && exit 1\nFAKE_VIA_ASUSER=1 exec "$@"\n')
         self.make("codex", "#!/bin/sh\nexit 0\n")
+        (self.home / "selfcheck.py").write_text('import sys\nprint("OK fake buzz pilot writable for " + sys.argv[2])\n')
         (self.home / "agent-bin").mkdir()
         # the process table as the helper sees it: only this test's fake agents, never a real agent running on the machine
         self.make(
@@ -183,6 +184,7 @@ class Base(unittest.TestCase):
             "LIFEOS_AGENT_START_PGREP": str(self.home / "pgrep"),
             "LIFEOS_AGENT_START_ASUSER": str(self.home / "asuser"),
             "LIFEOS_AGENT_START_PYTHON": sys.executable,
+            "LIFEOS_AGENT_START_SELFCHECK": str(self.home / "selfcheck.py"),  # never the real Keychain or Oracle
             "LIFEOS_AGENT_START_SETTLE": "0",
             "LIFEOS_AGENT_START_ORCA_WAIT": "2",
             "LIFEOS_AGENT_START_POLL": "0.05",
@@ -601,8 +603,10 @@ class TokenGuardrails(Base):
             "tools/session_tokens.py --own --line",
             "150 million tokens",
             "One window per ticket",
+            "Buzz self-check at start: OK fake buzz pilot writable for mac-claude-code",
         ):
             self.assertIn(needed, prompt)
+        self.assertIn("buzz self-check", (self.state / "start.log").read_text())
 
     def test_a_named_window_on_another_ticket_starts_a_new_window_and_a_same_ticket_one_still_takes_it(self):
         self.assertEqual(self.run_script("start claude LIFE-999 uat-1 orca").returncode, 0)
