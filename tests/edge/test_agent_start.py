@@ -579,6 +579,86 @@ class Models(Base):
         self.assertIn("-m gpt-6-luna -c model_reasoning_effort=medium", self.terminals()[0]["command"])
 
 
+class TokenGuardrails(Base):
+    """Jim, Nov 30 2026: one window per ticket, an early auto-compact, the 150 million token hook and the end-of-ticket exit."""
+
+    def test_a_claude_start_sets_the_40_percent_compact_the_guard_flag_and_the_hook_settings(self):
+        self.assertEqual(self.run_script("start claude LIFE-9 key-1 orca").returncode, 0)
+        command = self.terminals()[0]["command"]
+        self.assertIn("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=40 LIFEOS_TOKEN_GUARD=1 exec", command)
+        self.assertIn(f"--settings '{MAC}/token-guard-settings.json'", command)
+        hooks = json.loads((MAC / "token-guard-settings.json").read_text())["hooks"]
+        self.assertEqual(sorted(hooks), ["PostToolUse", "UserPromptSubmit"])
+        for event in hooks.values():
+            self.assertIn("session_tokens.py\" --hook", event[0]["hooks"][0]["command"])
+            self.assertIn("LIFEOS_TOKEN_GUARD", event[0]["hooks"][0]["command"])  # silent in Jim's own windows
+
+    def test_the_start_prompt_tells_the_agent_to_end_its_window_and_report_tokens(self):
+        self.assertEqual(self.run_script("start claude LIFE-9 key-1 orca").returncode, 0)
+        prompt = (self.state / "prompts" / "orca-cc1-LIFE-9.txt").read_text()
+        for needed in (
+            "sh tools/end_session.sh",
+            "tools/session_tokens.py --own --line",
+            "150 million tokens",
+            "One window per ticket",
+        ):
+            self.assertIn(needed, prompt)
+
+    def test_a_named_window_on_another_ticket_starts_a_new_window_and_a_same_ticket_one_still_takes_it(self):
+        self.assertEqual(self.run_script("start claude LIFE-999 uat-1 orca").returncode, 0)
+        done = self.run_script("start orca-cc1 LIFE-1150 build-1 orca", "a different ticket")
+        self.assertEqual((done.returncode, self.out(done)), (0, "started orca-cc2 orca"))
+        self.assertEqual(len(self.terminals()), 2)
+        self.assertFalse((self.home / "send.log").exists())  # nothing was typed into the busy window
+        same = self.run_script("start orca-cc1 LIFE-999 uat-2 orca", "a follow-up")
+        self.assertEqual(self.out(same).split()[0:3], ["delivered", "orca-cc1", "orca"])
+        self.assertEqual(len(self.terminals()), 2)
+        self.assertIn("busy with another ticket", (self.state / "start.log").read_text())
+
+
+class EndSession(unittest.TestCase):
+    """tools/end_session.sh stops only a session the orchestrator started."""
+
+    SCRIPT = pathlib.Path(__file__).resolve().parents[2] / "tools" / "end_session.sh"
+
+    def run_it(self, *args, ps="/bin/ps"):
+        return subprocess.run(
+            ["/bin/sh", str(self.SCRIPT), *args],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            env={**os.environ, "LIFEOS_END_PS": ps},
+        )
+
+    def test_a_window_that_was_not_dispatched_is_never_touched(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp
+        ):  # a process table where nothing carries the marker (this test may itself run in a dispatched window)
+            ps = pathlib.Path(tmp) / "ps"
+            ps.write_text('#!/bin/sh\n[ "$2" = "command=" ] && echo "/bin/zsh -l" || echo 1\n')
+            ps.chmod(0o755)
+            done = self.run_it("--dry-run", ps=str(ps))
+        self.assertEqual(done.returncode, 3)
+        self.assertIn("not_dispatched", done.stdout)
+
+    def test_a_dispatched_session_is_found_by_its_marker_and_stopped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            agent = pathlib.Path(tmp) / "claude"
+            agent.symlink_to(
+                "/bin/sh"
+            )  # a process named claude (its command line starts with the path ending in claude)
+            # the dispatched agent: its command line carries the marker, and this script runs as its child
+            proc = subprocess.Popen(
+                [str(agent), "-c", f"/bin/sh {self.SCRIPT} --dry-run; echo done $0", "lifeos-agent=orca-cc9:LIFE-1:k"],
+                stdout=subprocess.PIPE,
+                text=True,
+                env={**os.environ, "LIFEOS_END_PS": "/bin/ps"},
+            )
+            out, _ = proc.communicate(timeout=30)
+            self.assertIn("would_end", out)
+            self.assertEqual(proc.returncode, 0)
+
+
 class NamedWindow(Base):
     """Jim, Nov 30 2026: with several windows of one agent, message and stop go to the window named by its id, never the first listed."""
 

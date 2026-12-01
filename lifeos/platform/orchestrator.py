@@ -336,6 +336,29 @@ def _begin(agent, ticket, text, key, surface, state, window=None):
     )
 
 
+PLACE_SURFACE = {"orca": "orca", "vsc": "vscode", "app": "claude-app"}
+
+
+def _busy_window(agent, ticket, window, state):
+    """-> the surface a fresh window should use when the named window is live but carries a different ticket (one window per
+    ticket), else None. A window for this ticket, or one Jim started himself (ticket `-`), keeps taking the task. Best effort: an unreadable
+    Mac list leaves the old route."""
+    mac = state.get("mac")
+    if mac is None or agent in PROGRAMS or not NAME.match(agent):
+        return None
+    try:
+        rows = [
+            r
+            for r in (mac.sessions().get("sessions") or [])
+            if r.get("agent") == agent and (window is None or r.get("id") == window)
+        ]
+    except Exception:  # noqa: BLE001 - the old route decides
+        return None
+    if not rows or any(r.get("ticket") in (ticket, "-") for r in rows):
+        return None
+    return PLACE_SURFACE.get(agent.split("-")[0])
+
+
 def _line(state, ticket, text):
     """One line on the ticket for a start, an attended wait or a cancel -> "posted" | "unavailable". Best effort, never raises."""
     note = state.get("note")
@@ -486,6 +509,10 @@ def run(op, args, state):
     seen = state.setdefault("seen", {})
     if key in seen:
         return {**seen[key], "repeat": True}
+    busy = _busy_window(agent, ticket, args.get("window"), state)
+    if busy:  # one window per ticket: a window with another ticket never takes this one; a fresh window starts instead
+        busy_name, agent = agent, "codex" if "-cx" in agent else "claude"
+        args = {**args, "surface": args.get("surface") or busy, "window": None}
     dispatch_args = {"agent": agent, "ticket": ticket, "text": text, "idempotency_key": key}
     if mode != "normal":
         dispatch_args["mode"] = mode
@@ -500,6 +527,8 @@ def run(op, args, state):
         reply = {"ok": True, "data": {"state": "not_delivered", "reason": "agent_offline"}}
     data = _data(reply)
     out = {"agent": agent, "ticket": ticket, "state": data.get("state", "unknown")}
+    if busy:
+        out["busy_window"] = busy_name
     if concord_failed:
         out["concord_failed"] = concord_failed
     if data.get("delivered") is True:

@@ -1,0 +1,24 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"$LIFEOS_TOKEN_GUARD\" ] && python3 \"$CLAUDE_PROJECT_DIR/tools/session_tokens.py\" --hook; exit 0"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"$LIFEOS_TOKEN_GUARD\" ] && python3 \"$CLAUDE_PROJECT_DIR/tools/session_tokens.py\" --hook; exit 0"
+          }
+        ]
+      }
+    ]
+  }
+}

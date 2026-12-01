@@ -340,6 +340,54 @@ class Dispatch(unittest.TestCase):
             self.assertEqual(raised.exception.reason, want)
 
 
+class OneWindowPerTicket(unittest.TestCase):
+    """A named window that is live with another ticket never takes the task; a fresh window of the same program starts."""
+
+    class Mac:
+        def __init__(self, rows):
+            self.rows, self.started = rows, []
+
+        def sessions(self):
+            return {"sessions": self.rows}
+
+        def start(self, agent, ticket, key, text, surface=None, window=None):
+            self.started.append((agent, ticket, surface, window))
+            return {"state": "started", "surface": "orca", "agent": "orca-cc2"}
+
+    def row(self, ticket):
+        return {"agent": "orca-cc1", "ticket": ticket, "surface": "orca", "key": "k", "id": "321", "started": "x"}
+
+    def test_a_window_with_another_ticket_is_skipped_and_concord_is_never_asked_for_it(self):
+        mac = self.Mac([self.row("LIFE-5")])
+        st = state(mac=mac)
+        out = O.run("agent_dispatch", ARGS, st)
+        self.assertEqual(mac.started, [("claude", "LIFE-987", "orca", None)])
+        self.assertEqual((out["busy_window"], out["started"], out["window"]), ("orca-cc1", True, "orca-cc2"))
+        self.assertNotIn("agent_dispatch", [c[0] for c in st["gateway"].calls])
+
+    def test_a_codex_name_starts_a_codex_window(self):
+        mac = self.Mac([{**self.row("LIFE-5"), "agent": "orca-cx1"}])
+        O.run("agent_dispatch", {**ARGS, "agent": "orca-cx1"}, state(mac=mac))
+        self.assertEqual(mac.started[0][0], "codex")
+
+    def test_the_same_ticket_or_a_window_jim_started_keeps_the_old_route_to_the_window(self):
+        for ticket in ("LIFE-987", "-"):
+            mac = self.Mac([self.row(ticket)])
+            st = state(mac=mac)
+            out = O.run("agent_dispatch", {**ARGS, "idempotency_key": "k-" + ticket}, st)
+            self.assertNotIn("busy_window", out, ticket)
+            self.assertEqual((mac.started, [c[0] for c in st["gateway"].calls]), ([], ["agent_dispatch"]), ticket)
+
+    def test_an_unreadable_list_and_a_name_that_is_not_live_keep_the_old_route(self):
+        class Broken:
+            def sessions(self):
+                raise OSError("down")
+
+        for mac in (Broken(), self.Mac([])):
+            out = O.run("agent_dispatch", ARGS, state(mac=mac))
+            self.assertNotIn("busy_window", out)
+
+
 class Grants(unittest.TestCase):
     def test_only_claude_chat_and_chatgpt_chat_hold_the_orchestrator_tools_personal_only_and_the_catalog_names_them(
         self,
