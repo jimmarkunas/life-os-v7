@@ -105,7 +105,11 @@ def blocks(text):
                 out.append(_block(kind, line[len(prefix) :].strip() or " "))
                 break
         else:
-            out.append(_block("bulleted_list_item", line[2:].strip() or " ") if line.startswith("- ") else _block("paragraph", line))
+            out.append(
+                _block("bulleted_list_item", line[2:].strip() or " ")
+                if line.startswith("- ")
+                else _block("paragraph", line)
+            )
     if len(out) > MAX_BLOCKS:
         raise NotionWriteError("too_many_blocks")
     return out
@@ -116,7 +120,9 @@ def _marker_block(marker):
 
 
 def _plain(rich):
-    return "".join(p.get("plain_text") or (p.get("text") or {}).get("content", "") for p in rich or [] if isinstance(p, dict))
+    return "".join(
+        p.get("plain_text") or (p.get("text") or {}).get("content", "") for p in rich or [] if isinstance(p, dict)
+    )
 
 
 def _block_text(block):
@@ -170,7 +176,13 @@ def _guard(client, page_id, allowed):
 
 
 def _receipt(outcome, page_id, ok, **more):
-    return {"service": "notion", "outcome": outcome, "page_id": page_id, "read_back": "verified" if ok else "mismatch", **more}
+    return {
+        "service": "notion",
+        "outcome": outcome,
+        "page_id": page_id,
+        "read_back": "verified" if ok else "mismatch",
+        **more,
+    }
 
 
 def create_page(client, allowed, args):
@@ -198,17 +210,27 @@ def create_page(client, allowed, args):
         for candidate in existing:
             if _marked(_children(client, _bare(candidate["id"])), marker):
                 return _receipt("already_created", _bare(candidate["id"]), True)
-        parent = {"type": "page_id", "page_id": parent_id} if kind == "page" else {"type": "data_source_id", "data_source_id": parent_id}
+        parent = (
+            {"type": "page_id", "page_id": parent_id}
+            if kind == "page"
+            else {"type": "data_source_id", "data_source_id": parent_id}
+        )
         props = {"title": {"title": rich_text(title)}}
         if kind != "page":
             props = {_title_property(client, parent_id): props["title"]}
-        made = client.call_once("POST", "/pages", {"parent": parent, "properties": props, "children": [_marker_block(marker), *body]})
+        made = client.call_once(
+            "POST", "/pages", {"parent": parent, "properties": props, "children": [_marker_block(marker), *body]}
+        )
         page_id = _bare(made["id"])
     except NotionError as error:
         raise NotionWriteError("outcome_unknown" if str(error) == "NOTION_NETWORK" else "notion_rejected") from None
     got = _children(client, page_id)
     wanted = [_block_text(b) for b in body]
-    ok = _marked(got, marker) and [_block_text(b) for b in got[1:]] == wanted and _title_of(client.get_page(page_id)) == title
+    ok = (
+        _marked(got, marker)
+        and [_block_text(b) for b in got[1:]] == wanted
+        and _title_of(client.get_page(page_id)) == title
+    )
     return _receipt("created", page_id, ok)
 
 
@@ -254,7 +276,12 @@ def _convert(kind, value):
         return {"date": {"start": value}}
     if kind in ("url", "email", "phone_number") and isinstance(value, str):
         return {kind: _text(value, 500)}
-    if kind == "multi_select" and isinstance(value, list) and len(value) <= 10 and all(isinstance(v, str) and v for v in value):
+    if (
+        kind == "multi_select"
+        and isinstance(value, list)
+        and len(value) <= 10
+        and all(isinstance(v, str) and v for v in value)
+    ):
         return {"multi_select": [{"name": _text(v, 100)} for v in value]}
     raise NotionWriteError("property_not_allowed")
 
@@ -270,7 +297,7 @@ def _shown(prop):
     if kind == "multi_select":
         return sorted(o.get("name") for o in value or [])
     if kind == "date":
-        return ((value or {}).get("start") or "")
+        return (value or {}).get("start") or ""
     return value
 
 
@@ -295,9 +322,7 @@ def update_properties(client, allowed, args):
     except NotionError as error:
         raise NotionWriteError("outcome_unknown" if str(error) == "NOTION_NETWORK" else "notion_rejected") from None
     back = client.get_page(page_id).get("properties") or {}
-    ok = all(
-        (_shown(back.get(n, {})) == (sorted(v) if isinstance(v, list) else v)) for n, v in want.items()
-    )
+    ok = all((_shown(back.get(n, {})) == (sorted(v) if isinstance(v, list) else v)) for n, v in want.items())
     return _receipt("updated", page_id, ok, properties=sorted(want))
 
 

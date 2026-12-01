@@ -9,7 +9,10 @@ from lifeos.platform.notion_client import NotionError
 PARENT = "a" * 32
 ROW_SOURCE = "b" * 32
 OUTSIDE = "c" * 32
-ENV = {"LIFEOS_NOTION_WRITE_PARENTS": f"tests=page:{PARENT},rows=data_source:{ROW_SOURCE}", "NOTION_READONLY_TOKEN": "tok-xxxxxxxx"}
+ENV = {
+    "LIFEOS_NOTION_WRITE_PARENTS": f"tests=page:{PARENT},rows=data_source:{ROW_SOURCE}",
+    "NOTION_READONLY_TOKEN": "tok-xxxxxxxx",
+}
 
 
 class FakeNotion:
@@ -40,7 +43,16 @@ class FakeNotion:
         ident = f"{self.n:032x}"
         parent = body["parent"]
         title = body["properties"][next(iter(body["properties"]))]["title"][0]["text"]["content"]
-        self.pages[ident] = self._page(ident, parent, title, {"Status": {"type": "select", "select": None}, "Count": {"type": "number", "number": None}, "Rel": {"type": "relation", "relation": []}})
+        self.pages[ident] = self._page(
+            ident,
+            parent,
+            title,
+            {
+                "Status": {"type": "select", "select": None},
+                "Count": {"type": "number", "number": None},
+                "Rel": {"type": "relation", "relation": []},
+            },
+        )
         self.children[ident] = [self._shape(b) for b in body.get("children", [])]
         if parent["type"] == "page_id":
             self.children[parent["page_id"]].append(
@@ -81,7 +93,14 @@ class FakeNotion:
     def query_data_source(self, source_id, body):
         self.calls.append(("QUERY", source_id, body))
         want = body["filter"]["title"]["equals"]
-        return {"results": [p for p in self.pages.values() if p["parent"].get("data_source_id") == source_id and p["properties"]["Name"]["title"][0]["plain_text"] == want]}
+        return {
+            "results": [
+                p
+                for p in self.pages.values()
+                if p["parent"].get("data_source_id") == source_id
+                and p["properties"]["Name"]["title"][0]["plain_text"] == want
+            ]
+        }
 
     def update_page_properties(self, page_id, properties):
         self.calls.append(("UPDATE", page_id, properties))
@@ -104,7 +123,9 @@ def run(st, **args):
 
 class Config(unittest.TestCase):
     def test_parents_come_from_names_and_bad_entries_are_dropped(self):
-        env = {"LIFEOS_NOTION_WRITE_PARENTS": f"ok=page:{PARENT}, Bad Name=page:{PARENT},x=file:{PARENT},y=page:zz,rows=data_source:{ROW_SOURCE}"}
+        env = {
+            "LIFEOS_NOTION_WRITE_PARENTS": f"ok=page:{PARENT}, Bad Name=page:{PARENT},x=file:{PARENT},y=page:zz,rows=data_source:{ROW_SOURCE}"
+        }
         self.assertEqual(W.parents_from_env(env), {"ok": ("page", PARENT), "rows": ("data_source", ROW_SOURCE)})
         self.assertEqual(W.parents_from_env({}), {})
 
@@ -115,7 +136,11 @@ class Config(unittest.TestCase):
             self.assertEqual(caught.exception.reason, "not_configured")
 
     def test_wire_needs_token_and_parents(self):
-        for env, ok in ((ENV, True), ({"NOTION_READONLY_TOKEN": "t-xxxxxxxx"}, False), ({k: v for k, v in ENV.items() if k != "NOTION_READONLY_TOKEN"}, False)):
+        for env, ok in (
+            (ENV, True),
+            ({"NOTION_READONLY_TOKEN": "t-xxxxxxxx"}, False),
+            ({k: v for k, v in ENV.items() if k != "NOTION_READONLY_TOKEN"}, False),
+        ):
             st = {}
             W.wire(env, st)
             self.assertEqual(st["client"] is not None, ok)
@@ -143,7 +168,10 @@ class Refusals(unittest.TestCase):
 
     def test_a_page_outside_the_list_cannot_be_appended_or_updated(self):
         fake, st = state()
-        for args in ({"action": "append_blocks", "text": "x"}, {"action": "update_properties", "properties": '{"Name": "x"}'}):
+        for args in (
+            {"action": "append_blocks", "text": "x"},
+            {"action": "update_properties", "properties": '{"Name": "x"}'},
+        ):
             with self.assertRaises(W.NotionWriteError) as caught:
                 run(st, page_id=OUTSIDE, **args)
             self.assertEqual(caught.exception.reason, "parent_not_allowed")
@@ -168,7 +196,9 @@ class Refusals(unittest.TestCase):
 class Create(unittest.TestCase):
     def test_creates_one_page_and_reads_it_back(self):
         fake, st = state()
-        out = run(st, action="create_page", parent="tests", title="Proof", text="# Head\nplain\n- item", request_id="r1")
+        out = run(
+            st, action="create_page", parent="tests", title="Proof", text="# Head\nplain\n- item", request_id="r1"
+        )
         self.assertEqual((out["outcome"], out["read_back"], out["service"]), ("created", "verified", "notion"))
         kinds = [b["type"] for b in fake.children[out["page_id"]]]
         self.assertEqual(kinds, ["paragraph", "heading_1", "paragraph", "bulleted_list_item"])  # marker first
@@ -217,8 +247,15 @@ class AppendAndUpdate(unittest.TestCase):
         self.assertEqual(run(self.st, action="append_blocks", page_id=PARENT, text="x")["outcome"], "appended")
 
     def test_update_sets_plain_properties_and_reads_back(self):
-        out = run(self.st, action="update_properties", page_id=self.page, properties=json.dumps({"Name": "New", "Status": "Done", "Count": 3}))
-        self.assertEqual((out["outcome"], out["read_back"], out["properties"]), ("updated", "verified", ["Count", "Name", "Status"]))
+        out = run(
+            self.st,
+            action="update_properties",
+            page_id=self.page,
+            properties=json.dumps({"Name": "New", "Status": "Done", "Count": 3}),
+        )
+        self.assertEqual(
+            (out["outcome"], out["read_back"], out["properties"]), ("updated", "verified", ["Count", "Name", "Status"])
+        )
 
     def test_update_refuses_unknown_and_relation_properties_and_bad_json(self):
         for props, reason in (
