@@ -1170,6 +1170,41 @@ class Credentials(Server):
             self.assertFalse(out.get("ok"), out)
             self.assertEqual(len(sent), 1)
 
+    def test_source_read_pages_a_long_notion_source_through_the_gate_and_the_pages_rejoin_exactly(self):
+        """a 67,459-character page comes back whole, in order, pinned to one hash, under the response limit"""
+        import hashlib
+        from datetime import datetime, timedelta
+        from unittest import mock
+        from lifeos.platform import agent_directory
+
+        now = datetime(2026, 11, 16, 12, 0, tzinfo=agent_directory.CENTRAL)
+        source = "".join(f"{i:05d}\u00e9\n" for i in range(11_000))[:67_459]
+        notion = lambda page: {"id": page, "title": "Big", "modified": now - timedelta(hours=1), "text": source}
+        self.start(access=self.access(no_identity=True))
+        with mock.patch.dict(buzz_mcp.LOOKUP, {"fetchers": {"notion": notion}, "now": lambda: now}):
+            got, args, pages = [], {"source": "notion", "page_id": "0" * 31 + "9", "max_chars": 20_000}, 0
+            while True:
+                status, out = self.tool(
+                    self.tok(), "buzz_read", operation="source_read", community="life-os", arguments=args
+                )
+                self.assertEqual((status, out["ok"]), (200, True), out)
+                data = out["data"]
+                got.append(data["content"])
+                pages += 1
+                if not data["truncated"]:
+                    break
+                args = {**args, "offset": data["next_offset"], "expect_sha256": data["content_sha256"]}
+            self.assertEqual(("".join(got), pages, data["total_chars"]), (source, 4, 67_459))
+            self.assertEqual(data["content_sha256"], hashlib.sha256(source.encode()).hexdigest())
+            status, out = self.tool(
+                self.tok(),
+                "buzz_read",
+                operation="source_read",
+                community="life-os",
+                arguments={**args, "expect_sha256": "0" * 64},
+            )
+            self.assertEqual(out["error"], "revision_changed")
+
     def test_source_read_and_agent_lookup_are_their_own_gate_tools_for_every_proved_client_and_not_for_the_chat_clients(
         self,
     ):
