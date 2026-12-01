@@ -329,6 +329,12 @@ class Refusals(Base):
         self.assertEqual(self.out(self.run_script("cancel orca-cc1")), "none_live orca-cc1")
         self.assertEqual(self.run_script("status orca-cc1").returncode, 0)
 
+    def test_natives_verb_answers_one_json_line_even_when_start_is_disabled(self):
+        (self.state / "DISABLED").write_text("")
+        done = self.run_script("natives")
+        self.assertEqual((done.returncode, self.out(done)), (0, "{}"))
+        self.assertEqual(self.out(self.run_script("natives extra")), "refused bad_request")
+
     def test_cloud_and_codex_outside_orca_are_unsupported_and_start_nothing(self):
         for command in (
             "start claude LIFE-1 k cloud",
