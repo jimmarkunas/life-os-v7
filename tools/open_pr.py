@@ -13,6 +13,7 @@ import sys
 import time
 
 import agent_trailer_check as ci
+import session_tokens
 
 AGENT = re.compile(r"^Agent: ((?:ORCA|APP|VSC)-(?:CC|CX)(?:[1-9]|[1-9][0-9]))\s*$", re.MULTILINE)
 
@@ -22,6 +23,17 @@ def sh(*cmd, check=True):
     if check and done.returncode:
         sys.exit(f"open_pr: FAIL: {' '.join(cmd[:3])}: {(done.stdout + done.stderr).strip()[-600:]}")
     return done
+
+
+def tokens_line():
+    """The `Tokens:` line of this session (LIFE-1170), or `Tokens: n/a <why>` when its transcript cannot be found (a Codex window)."""
+    try:
+        path = session_tokens.own_transcript(session_tokens.config_dir())
+        if path:
+            return session_tokens.line(session_tokens.count_file(path))
+    except Exception:  # noqa: BLE001 - a missing count never stops a pull request
+        pass
+    return "Tokens: n/a no Claude transcript found for this window"
 
 
 def refuse(why):
@@ -78,9 +90,10 @@ def main(argv=None):
     body = (
         open(args.summary, encoding="utf-8").read().strip()
         + f"\n\nLocal tests: {ran.group(1)} tests, {ran.group(2)} s, exit 0 (sh tools/preflight.sh PASS)\n"
-        + f"Time: total {total} min, local tests {local} min, CI waits 3 min, rework {args.rework} min\n\nAgent: {agent}\n"
+        + f"Time: total {total} min, local tests {local} min, CI waits 3 min, rework {args.rework} min\n"
+        + f"{tokens_line()}\n\nAgent: {agent}\n"
     )
-    if not (ci.missing(body, commits)[0] and ci.receipt_lines(body)):
+    if not (ci.missing(body, commits)[0] and ci.receipt_lines(body) and ci.tokens_line(body)):
         refuse("the description failed CI's own check (internal error)")
     print(body)
     if args.dry_run:
