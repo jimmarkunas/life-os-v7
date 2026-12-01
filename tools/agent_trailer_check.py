@@ -23,6 +23,9 @@ TIME = re.compile(
     re.MULTILINE,
 )
 TRAILER = re.compile(r"^Agent: ((?:ORCA|APP|VSC)-(?:CC|CX)(?:[1-9]|[1-9][0-9])|Jim)[ \t]*$", re.MULTILINE)
+# From this moment (Nov 30 2026, 7:00 PM CT) the description also needs the agent's own `Tokens:` line (LIFE-1170).
+TOKENS_FROM = "2026-12-01T01:00:00Z"
+TOKENS = re.compile(r"^Tokens: (?:\d[\d,]* \(cache read \d[\d,]*\)|n/a \S.*)$", re.MULTILINE)
 NAMES = "ORCA-CC1, APP-CC2, VSC-CX1 and so on, or Jim"
 
 
@@ -34,6 +37,12 @@ def missing(body, commits):
 def receipt_lines(body):
     """True when the description has a `Local tests:` line (not empty) and a well-formed `Time:` line."""
     return bool(LOCAL_TESTS.search(body or "")) and bool(TIME.search(body or ""))
+
+
+def tokens_line(body):
+    """True when the description has a `Tokens:` line: `Tokens: 12,345,678 (cache read 12,000,000)` from tools/session_tokens.py, or
+    `Tokens: n/a <why>` when the agent has no transcript to count (a Codex window)."""
+    return bool(TOKENS.search(body or ""))
 
 
 def fetch_commits(repo, number, token, opener=urllib.request.urlopen):
@@ -67,7 +76,8 @@ def run(event_name, event, repo, token, fetch=fetch_commits, out=sys.stdout):
         commits = None
     body_ok, bad = missing(pull.get("body"), commits or [])
     receipt = str(pull.get("created_at") or "") < RECEIPT_FROM or receipt_lines(pull.get("body"))
-    if body_ok and not bad and receipt:
+    tokens = str(pull.get("created_at") or "") < TOKENS_FROM or tokens_line(pull.get("body"))
+    if body_ok and not bad and receipt and tokens:
         out.write("agent trailer: ok (%s commits and the description)\n" % ("?" if commits is None else len(commits)))
         return 0
     if not body_ok:
@@ -82,6 +92,11 @@ def run(event_name, event, repo, token, fetch=fetch_commits, out=sys.stdout):
         out.write(
             "::error::the description needs `Local tests: <sh scripts/test-local line, or none>` and "
             "`Time: total N min, local tests N min, CI waits N min, rework N min` (docs/policy/local-tests.md)\n"
+        )
+    if not tokens:
+        out.write(
+            "::error::the description needs `Tokens: <total> (cache read <n>)`: run `python3 tools/session_tokens.py --own --line` "
+            "and paste its line (a window with no transcript writes `Tokens: n/a <why>`) (docs/platform/agent-start.md)\n"
         )
     return 1
 
