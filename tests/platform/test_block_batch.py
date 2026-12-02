@@ -478,3 +478,12 @@ class CommandLine(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TextParts(unittest.TestCase):
+    def test_a_long_manifest_is_several_text_elements_under_the_limit_and_joins_back_exactly(self):
+        text = "x" * 4500 + "end"
+        parts = B._text_parts(text)
+        self.assertEqual(len(parts), 3)
+        self.assertTrue(all(len(p["text"]["content"]) <= 2000 for p in parts))
+        self.assertEqual("".join(p["text"]["content"] for p in parts), text)
