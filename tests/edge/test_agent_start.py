@@ -157,12 +157,22 @@ class Base(unittest.TestCase):
     def kill_everything(self):
         for p in self.spawned:
             p.kill()
-        for row in self.terminals():
-            if row.get("pid"):  # never kill(0, ...): that is the whole process group
+        pids = {row["pid"] for row in self.terminals() if row.get("pid")}
+        pids |= set(
+            self.stubs()
+        )  # a test that wiped the tab list still leaves its fake agent running: find it by its own path
+        for pid in pids:
+            if pid > 0:  # never kill(0, ...): that is the whole process group
                 try:
-                    os.kill(row["pid"], 9)
+                    os.kill(pid, 9)
                 except OSError:
                     pass
+
+    def stubs(self):
+        """-> the pids of this test's own fake agents still running (their command starts with this test's temporary agent-bin path)."""
+        out = subprocess.run(["/bin/ps", "-axo", "pid=,command="], capture_output=True, check=False).stdout.decode()
+        mine = str(self.home / "agent-bin" / "claude")
+        return [int(x.split()[0]) for x in out.splitlines() if len(x.split()) > 2 and x.split()[2] == mine]
 
     def make(self, name, body):
         path = self.home / name
@@ -348,6 +358,14 @@ class Refusals(Base):
 
 
 class Orca(Base):
+    def test_cleanup_ends_a_fake_agent_whose_tab_the_test_wiped_so_none_outlives_the_test(self):
+        self.run_script("start claude LIFE-9 key-1 orca")
+        (self.home / "orca-terminals.json").write_text("[]")  # the pid is no longer in the tab list
+        self.assertEqual(len(self.stubs()), 1)
+        self.kill_everything()
+        time.sleep(0.3)
+        self.assertEqual(self.stubs(), [])  # a leaked stub would sit in Jim's live list as orca-cc1 for days
+
     def test_an_orca_start_opens_one_visible_tab_with_the_marker_and_never_headless(self):
         done = self.run_script("start claude LIFE-9 key-1 orca", "the task text")
         self.assertEqual((done.returncode, self.out(done)), (0, "started orca-cc1 orca"))

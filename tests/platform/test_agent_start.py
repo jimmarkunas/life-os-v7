@@ -102,6 +102,17 @@ class Start(unittest.TestCase):
         self.assertNotIn("start_item", out)
         self.assertEqual(len(st["inbox"]["client"].rows), 0)
 
+    def test_a_live_window_that_only_typing_could_reach_is_refused_window_not_promptable_with_one_state(self):
+        # vsc-cx1, a Codex window Jim started in VS Code: Concord says offline, the Mac says live but not promptable.
+        where = "vsc-cx1 - vscode registered 75143 -"
+        st = wired(Ssh({"start": (16, f"refused window_not_promptable\nwhere: {where}")}))
+        out = dispatch(st, agent="vsc-cx1")
+        self.assertEqual((out["state"], out["reason"], out["delivered"]), ("failed", "window_not_promptable", False))
+        self.assertEqual(out["live_session"]["id"], "75143")
+        for contradiction in ("not_delivered", "started", "start_item"):
+            self.assertNotIn(contradiction, out)  # never agent_offline beside a live window, never a duplicate start
+        self.assertEqual(len(st["inbox"]["client"].rows), 0)
+
     def test_a_live_session_refusal_says_where_the_live_one_is(self):
         where = "app-cc1 - claude-app registered 4242 -"
         st = wired(Ssh({"start": (3, f"refused session_live\nwhere: {where}")}))

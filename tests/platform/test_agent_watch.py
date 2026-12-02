@@ -188,10 +188,36 @@ class SelfStartedWindows(unittest.TestCase):
         st["mac"] = A.make(ENV, run=Ssh({"list": (0, "\n".join((CODEX, MOVED)))}))
         out = O.run("agent_status", {"_client": "claude"}, st)
         self.assertEqual(
-            out["agents"][0], {"agent": "orca-cx1", "online": True}
-        )  # Concord's row wins for a name it lists
+            {k: out["agents"][0][k] for k in ("agent", "online", "window", "state")},
+            {"agent": "orca-cx1", "online": True, "window": "62844", "state": "finished"},
+        )  # Concord's row for a name it lists is filled from the Mac's live list
         moved = out["agents"][1]
         self.assertEqual((moved["agent"], moved["last_event"]["kind"]), ("orca-cc2", "finish"))
+
+    def test_a_window_concord_calls_offline_but_the_mac_has_live_is_one_live_row_with_its_state(self):
+        # never `online: false` from Concord beside a live, readable window on the Mac
+        line = "vsc-cx1 - vscode registered 75143 - state=idle last=Dec 02, 11:22 AM CT"
+        st = state(
+            Gate(data={"agents": [{"agent": "vsc-cx1", "id": "codex-1", "online": False, "claim": "", "last": ""}]})
+        )
+        st["mac"] = A.make(ENV, run=Ssh({"list": (0, line)}))
+        rows = [a for a in O.run("agent_status", {"_client": "claude"}, st)["agents"] if a["agent"] == "vsc-cx1"]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(
+            (rows[0]["online"], rows[0]["state"], rows[0]["readable"], rows[0]["window"], rows[0]["id"]),
+            (True, "idle", True, "75143", "codex-1"),
+        )
+        self.assertEqual(rows[0]["last_event"], {"kind": "last_line", "at": "Dec 02, 11:22 AM CT"})
+        listed = self.asked("agent_sessions", Ssh({"list": (0, line)}))["sessions"][0]
+        self.assertEqual(
+            (listed["state"], listed["readable"], listed["last_event"]["at"]), ("idle", True, "Dec 02, 11:22 AM CT")
+        )
+
+    def test_a_live_window_outside_orca_with_no_transcript_is_unreadable_not_moved(self):
+        listed = self.asked(
+            "agent_sessions", Ssh({"list": (0, "vsc-cx1 - vscode registered 75143 - state=unreadable")})
+        )
+        self.assertEqual((listed["sessions"][0]["state"], listed["sessions"][0]["readable"]), ("unreadable", False))
 
     def test_no_mac_or_a_failed_ask_is_windows_error_never_a_silent_empty_list(self):
         self.assertEqual(self.asked("agent_status", Ssh(), mac=False)["windows_error"], "mac_unavailable")

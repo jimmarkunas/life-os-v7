@@ -110,8 +110,9 @@ class SeeAndCancel(Base):
             status[1], f"transcript_not_found {pid}"
         )  # no tab and no transcript: said so, never an empty answer
         self.assertEqual(
-            self.out(self.run_script("start orca-cc1 LIFE-1127 k2 orca")).splitlines()[0], "refused session_live"
-        )  # same ticket, so the task goes to this session, but its tab cannot be found to type into
+            self.out(self.run_script("start orca-cc1 LIFE-1127 k2 orca")).splitlines()[0],
+            "refused window_not_promptable",
+        )  # same ticket, so the task goes to this session, but its tab cannot be found to type into: refused, nothing starts beside it
         self.assertEqual(self.out(self.run_script("cancel orca-cc1")), f"cancelled orca-cc1 orca {pid} gone")
         self.assertEqual(self.out(self.run_script("list")), "none_live")
 
