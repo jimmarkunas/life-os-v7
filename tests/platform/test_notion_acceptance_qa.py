@@ -149,17 +149,12 @@ class UnreachableCursorClient:
 
 
 class CursorContract(unittest.TestCase):
-    def test_invalid_continuation_never_returns_partial_content_and_records_current_reason(self):
-        """The API's invalid start_cursor detail is currently misclassified as source_unavailable.
-
-        The retrieval contract calls an unreachable continuation incomplete_source. This captures the
-        reproducible current result for OC to correct; the contract verdict is FAIL until that correction
-        maps the cursor-specific error to incomplete_source.
-        """
+    def test_invalid_continuation_never_returns_partial_content_and_is_incomplete_source(self):
+        """An invalid continuation cursor must fail closed as incomplete_source."""
         client = UnreachableCursorClient()
         with self.assertRaises(S.LookupError_) as raised:
             S.read_source({"source": "notion", "page_id": PAGE}, {"notion": S.notion_fetch(client)}, NOW)
-        self.assertEqual(raised.exception.reason, "source_unavailable")
+        self.assertEqual(raised.exception.reason, "incomplete_source")
         self.assertEqual(len(client.calls), 2)
 
     def test_client_can_prove_a_join_from_truncated_markers_when_final_slice_complete_flag_is_false(self):

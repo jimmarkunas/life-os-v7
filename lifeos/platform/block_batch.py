@@ -86,9 +86,11 @@ def _kids(client, block_id, budget):
             "GET", f"/blocks/{block_id}/children?page_size=100" + (f"&start_cursor={cursor}" if cursor else "")
         )
         out += [b for b in reply.get("results") or [] if isinstance(b, dict)]
-        cursor = reply.get("next_cursor")
-        if not (reply.get("has_more") and cursor):
+        if not reply.get("has_more"):
             return out
+        cursor = reply.get("next_cursor")
+        if not isinstance(cursor, str) or not cursor:
+            raise BatchError("incomplete_source")
 
 
 def _tree(client, block, budget, depth=0):

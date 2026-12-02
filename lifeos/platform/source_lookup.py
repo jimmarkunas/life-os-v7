@@ -337,7 +337,13 @@ def notion_fetch(client, clock=time.monotonic):
             if stamp(client.get_page(page_id)) != modified:  # edited while we read: the text may mix two revisions
                 raise LookupError_("revision_changed")
         except NotionError as error:
-            raise LookupError_("unknown_source" if str(error) == "NOTION_HTTP_404" else "source_unavailable") from None
+            if str(error) == "NOTION_HTTP_404":
+                reason = "unknown_source"
+            elif "body.start_cursor" in getattr(error, "detail", ""):
+                reason = "incomplete_source"
+            else:
+                reason = "source_unavailable"
+            raise LookupError_(reason) from None
         got = {"id": page_id, "title": title_of(page), "modified": modified, "text": "\n".join(lines)}
         while len(cache) >= 16:  # a logical read holds its master and children together; the oldest goes first
             cache.pop(next(iter(cache)))

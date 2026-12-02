@@ -95,6 +95,8 @@ class FakeNotion:
         return self.call(method, path, body)
 
     def call(self, method, path, body=None):
+        if method == "GET" and "/children" in path and getattr(self, "omit_cursor", False):
+            return {"results": [], "has_more": True, "next_cursor": None}
         key = (method, path.split("?")[0].rsplit("/", 1)[-1] if method == "GET" else path.split("/")[1])
         if method != "GET":
             self.writes.append((method, path))
@@ -230,6 +232,13 @@ class Plan(unittest.TestCase):
         )
         self.assertIn(ids["child"], why)
 
+    def test_a_page_that_promises_another_chunk_without_a_cursor_is_incomplete(self):
+        f, _ = build()
+        f.omit_cursor = True
+        with self.assertRaises(B.BatchError) as raised:
+            B.read_page(f, MASTER)
+        self.assertEqual(raised.exception.reason, "incomplete_source")
+
     def test_named_blocks_and_hidden_runs_stay_and_a_part_cannot_contain_a_kept_block(self):
         f, ids = build()
         f.blocks[ids["head"]]["heading_2"]["rich_text"] = [hidden.run("ref-1")]
@@ -254,6 +263,7 @@ class Plan(unittest.TestCase):
 class Apply(unittest.TestCase):
     def test_blocks_move_as_objects_and_the_logical_read_equals_the_original(self):
         f, ids = build()
+        f.pages[MASTER]["props"]["Related"] = {"relation": [{"id": OTHER}]}
         it = item(f)
         original = (it["expect_sha256"], B.read_page(f, MASTER, B._titles({}))["length"])
         props = dict(f.pages[MASTER]["props"])
@@ -262,6 +272,7 @@ class Apply(unittest.TestCase):
         text, info = B._verify_logical(f, MASTER)
         self.assertEqual((B._digest(text), len(text)), original)
         self.assertEqual(f.pages[MASTER]["props"], props)  # the row's identity and properties are untouched
+        self.assertEqual(f.pages[MASTER]["props"]["Related"], {"relation": [{"id": OTHER}]})
         kept_live = [i for i in f.kids[MASTER.replace("-", "")] if i not in f.trash]
         for key in ("marker", "source", "image", "child"):
             self.assertIn(ids[key], kept_live)  # kept blocks keep their own ids and place
