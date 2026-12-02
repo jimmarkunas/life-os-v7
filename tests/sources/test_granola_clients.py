@@ -256,6 +256,227 @@ def run(meetings, notion, catalog=None, live=True, value="", limit=3, **kw):
     return out, seen, catalog
 
 
+def compact(notion, row_id, parts=2, damage=None, filler=0, counts=False):
+    """The Meetings row as the block-native batch leaves it: marker and source kept, the transcript blocks in ordered child pages,
+    a navigation note and a reconstruction manifest. `damage` may change the pieces before they are written."""
+    import json
+
+    from lifeos.platform import block_batch as B
+
+    row = notion.rows[row_id]
+    blocks = row["children"]
+    for block in blocks:
+        for part in (block.get(block["type"]) or {}).get("rich_text") or []:
+            part.setdefault("plain_text", (part.get("text") or {}).get("content", ""))
+    lines = lambda items: [line for block in items for line in B._lines_of(block, lambda _: [])]
+    kept, moved = blocks[:2], blocks[2:]
+    size = -(-len(moved) // parts)
+    chunks = [moved[at : at + size] for at in range(0, len(moved), size)]
+    text = "\n".join(lines(blocks))
+    end = len("\n".join(lines(kept)))
+    manifest = {
+        "schema": "reconstruction/v1",
+        "serializer": "lifeos-plain/1",
+        "unit": "code_points",
+        "hash": "sha256",
+        "join": "\n",
+        "original": {"length": len(text), "sha256": B._digest(text)},
+        "segments": [{"type": "master", "start": 0, "end": end, "sha256": B._digest("\n".join(lines(kept)))}]
+        + [
+            {"type": "child", "page_id": f"child{i}", **({"blocks": len(chunk)} if counts else {})}
+            for i, chunk in enumerate(chunks)
+        ],
+    }
+    pages = {}
+    for i, chunk in enumerate(chunks):
+        blank = {"type": "paragraph", "paragraph": {"rich_text": []}}
+        pages[f"child{i}"] = [dict(blank, id=f"f{i}x{k}") for k in range(filler)] + [
+            dict(b, id=f"c{i}x{n}") for n, b in enumerate(chunk)
+        ]
+    refs = [
+        {"type": "child_page", "id": f"child{i}", "has_children": True, "child_page": {"title": f"0{i + 1}"}}
+        for i in range(len(chunks))
+    ]
+    note = {
+        "type": "paragraph",
+        "id": "note1",
+        "paragraph": {"rich_text": [{"type": "text", "text": {"content": B.NOTE}, "plain_text": B.NOTE}]},
+    }
+    code = {
+        "type": "code",
+        "id": "man1",
+        "code": {
+            "language": "json",
+            "rich_text": [
+                {"type": "text", "text": {"content": json.dumps(manifest)}, "plain_text": json.dumps(manifest)}
+            ],
+        },
+    }
+    state = {"pages": pages, "refs": refs, "note": note, "code": code, "manifest": manifest, "kept": kept}
+    if damage:
+        damage(state)
+    row["children"] = state["kept"] + state["refs"] + [state["note"], state["code"]]
+    for name, kids in state["pages"].items():
+        notion.rows[name] = {"id": name, "properties": {}, "children": kids}
+    return state
+
+
+def written(key="k1"):
+    notion = Meetings()
+    gc.write(notion, gc.CLIENT, M(), key, envelope(), True)
+    return notion
+
+
+def writes(notion):
+    return len([c for c in notion.calls if c[0] in ("POST", "PATCH")])
+
+
+class Compacted(unittest.TestCase):
+    """A meeting row whose transcript was moved into ordered child pages is still the writer's own filed row."""
+
+    def test_a_replay_of_a_compacted_row_is_a_noop_that_writes_nothing(self):
+        notion = written()
+        compact(notion, "row-0")
+        before = writes(notion)
+        self.assertEqual(gc.write(notion, gc.CLIENT, M(), "k1", envelope(), True)[0], "TRANSCRIPT_NOOP")
+        self.assertEqual(writes(notion), before)
+
+    def test_the_readback_of_a_compacted_row_equals_the_readback_of_the_intact_row(self):
+        notion = written()
+        intact = gc._read_back(notion, "row-0")
+        compact(notion, "row-0", parts=3)
+        again = gc._read_back(notion, "row-0")
+        self.assertEqual(again[:3], intact[:3])  # marker, transcript lines and the full block count
+        self.assertEqual(again[3]["id"], intact[3]["id"])  # the first block is the page's own, kept in place
+
+    def test_an_intact_unsplit_row_is_unchanged_and_still_filed_by_the_same_path(self):
+        notion = written()
+        self.assertEqual(gc.write(notion, gc.CLIENT, M(), "k1", envelope(), True)[0], "TRANSCRIPT_NOOP")
+
+    def test_a_count_difference_is_never_waved_through(self):
+        notion = written()
+
+        def extra(state):  # a divider reads as no text, so the hash holds but the block count does not
+            state["pages"]["child0"].append({"type": "divider", "id": "d1", "divider": {}})
+
+        compact(notion, "row-0", damage=extra)
+        before = writes(notion)
+        self.assertEqual(gc.write(notion, gc.CLIENT, M(), "k1", envelope(), True)[0], "TRANSCRIPT_READBACK_MISMATCH")
+        self.assertEqual(writes(notion), before)
+
+    def test_every_broken_compaction_fails_closed_without_a_write(self):
+        def lost_child(state):
+            state["refs"].pop()
+
+        def changed(state):
+            block = state["pages"]["child0"][0]
+            block["paragraph"]["rich_text"][0]["plain_text"] = "changed words"
+
+        def bad_json(state):
+            state["code"]["code"]["rich_text"][0]["plain_text"] = '{"schema": "reconstruction/v1", '
+
+        def wrong_hash(state):
+            import json
+
+            state["manifest"]["original"]["sha256"] = "0" * 64
+            text = json.dumps(state["manifest"])
+            state["code"]["code"]["rich_text"][0]["plain_text"] = text
+
+        def second_manifest(state):
+            state["refs"].append(dict(state["code"], id="man2"))
+
+        def foreign_kept_block(state):
+            state["kept"].append(
+                {
+                    "type": "paragraph",
+                    "id": "x1",
+                    "paragraph": {"rich_text": [{"type": "text", "text": {"content": "extra"}, "plain_text": "extra"}]},
+                }
+            )
+
+        for name, damage in (
+            ("child missing", lost_child),
+            ("changed transcript", changed),
+            ("invalid manifest", bad_json),
+            ("mismatched manifest", wrong_hash),
+            ("two manifests", second_manifest),
+            ("blocks the manifest does not account for", foreign_kept_block),
+        ):
+            with self.subTest(name):
+                notion = written()
+                compact(notion, "row-0", damage=damage)
+                before = writes(notion)
+                self.assertEqual(
+                    gc.write(notion, gc.CLIENT, M(), "k1", envelope(), True)[0], "TRANSCRIPT_READBACK_MISMATCH"
+                )
+                self.assertEqual(writes(notion), before)
+
+    def test_the_templates_one_blank_first_block_per_child_is_tolerated_and_nothing_more(self):
+        for filler, counts, ok in ((1, False, True), (1, True, True), (2, False, False), (2, True, False)):
+            with self.subTest(blank_blocks=filler, counts_recorded=counts):
+                notion = written()
+                intact = gc._read_back(notion, "row-0")
+                compact(notion, "row-0", filler=filler, counts=counts)
+                code = gc.write(notion, gc.CLIENT, M(), "k1", envelope(), True)[0]
+                self.assertEqual(code, "TRANSCRIPT_NOOP" if ok else "TRANSCRIPT_READBACK_MISMATCH")
+                if ok:
+                    self.assertEqual(gc._read_back(notion, "row-0")[:3], intact[:3])
+
+    def test_a_recorded_block_count_that_disagrees_is_a_mismatch(self):
+        notion = written()
+
+        def wrong(state):
+            state["manifest"]["segments"][1]["blocks"] = 99
+            import json
+
+            text = json.dumps(state["manifest"])
+            state["code"]["code"]["rich_text"][0]["plain_text"] = text
+
+        compact(notion, "row-0", counts=True, damage=wrong)
+        self.assertEqual(gc.write(notion, gc.CLIENT, M(), "k1", envelope(), True)[0], "TRANSCRIPT_READBACK_MISMATCH")
+
+    def test_a_marker_that_is_not_this_transcripts_is_not_ours_even_when_the_manifest_is_valid(self):
+        notion = written()
+        compact(notion, "row-0")
+        other = envelope(n=4)
+        code = gc.write(notion, gc.CLIENT, M(), "k1", other, True)[0]
+        self.assertIn(code, ("CLIENT_PAGE_NOT_OURS", "TRANSCRIPT_READBACK_MISMATCH"))
+        self.assertNotEqual(code, "TRANSCRIPT_NOOP")
+
+    def test_a_row_compacted_by_the_real_batch_reads_back_like_the_row_before(self):
+        from lifeos.platform import block_batch as B
+        from tests.platform import test_block_batch as T
+
+        f = T.FakeNotion()
+        f.page(T.MASTER)
+        marker = {
+            "type": "paragraph",
+            "paragraph": {"rich_text": [gc.hidden.run("v7-transcript:1;accepted=" + "a" * 64)]},
+        }
+        f.add(T.MASTER, marker)
+        f.add(T.MASTER, T.para("Source: Granola transcript via LIFE OS (completeness not verified by the source)."))
+        for n in range(30):
+            f.add(T.MASTER, T.para(f"00:{n:02d}  You: line {n} " + "w" * 120))
+        before = gc._read_back(f, T.MASTER)
+        page = B.read_page(f, T.MASTER, B._titles({}))
+        item = {
+            "page_id": T.MASTER,
+            "auto": {"max_chars": 1200},
+            "expect_revision": page["revision"],
+            "expect_sha256": page["sha256"],
+        }
+        done = B.run_batch(f, {"allow": [T.MASTER], "items": [item]}, apply=True, remove=True, make_page=f.make_page)[0]
+        self.assertEqual(done["state"], "done")
+        after = gc._read_back(f, T.MASTER)
+        self.assertEqual(after[:3], before[:3])
+        self.assertEqual(after[3]["id"], before[3]["id"])
+        child = [i for i in f.kids[T.MASTER.replace("-", "")] if f.blocks[i]["type"] == "child_page"][0]
+        first = f.kids[child.replace("-", "")][0]
+        f.blocks[first]["paragraph"]["rich_text"][0]["plain_text"] = "tampered"
+        with self.assertRaises(B.BatchError):
+            gc._read_back(f, T.MASTER)
+
+
 class Auto(unittest.TestCase):
     def test_a_client_titled_meeting_is_filed_on_a_row_catalogued_and_only_then_purged(self):
         notion = Meetings()
