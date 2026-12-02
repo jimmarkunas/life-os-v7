@@ -396,8 +396,31 @@ class Apply(unittest.TestCase):
         self.assertEqual(result["state"], "restored")
         self.assertGreater(result["reordered"], 0)
         live = [i for i in f.kids[MASTER.replace("-", "")] if i not in f.trash]
-        self.assertEqual([i for i in live if i in before], before)
+        self.assertEqual(
+            live[: len(before)], before
+        )  # the page's own blocks first, in order; this run's child pages after
+        self.assertEqual({B._key(i) for i in live[len(before) :]}, set(result["children"]))
         self.assertEqual(B.read_page(f, MASTER, B._titles({}))["sha256"], it["expect_sha256"])
+
+    def test_after_a_restore_the_original_blocks_are_unchanged_and_a_rerun_finishes_once(self):
+        f, it, before, result = self.failed_proof("end")
+        self.assertEqual(result["state"], "restored")
+        snapshot = {i: json.dumps(f.blocks[i], sort_keys=True) for i in before}
+        pages = len(f.pages)
+        again = run(f, it)  # the proof now passes: the run reuses its child pages and finishes
+        self.assertEqual((again["state"], again["verified"]), ("done", True))
+        self.assertEqual(len(f.pages), pages)  # no second set of child pages
+        self.assertGreater(again["mapped"], 0)  # children made by the first run are still mapped
+        text, _ = B._verify_logical(f, MASTER)
+        self.assertEqual(B._digest(text), it["expect_sha256"])
+        kept = [i for i in before if i not in f.trash]
+        self.assertTrue(kept)
+        self.assertTrue(
+            all(json.dumps(f.blocks[i], sort_keys=True) == snapshot[i] for i in before)
+        )  # content unchanged
+        writes = len(f.writes)
+        self.assertEqual(run(f, it)["state"], "already_done")
+        self.assertEqual(len(f.writes), writes)
 
     def test_a_restore_that_cannot_be_put_back_in_order_is_unverified_never_restored(self):
         f, it, before, result = self.failed_proof("front")
@@ -522,3 +545,31 @@ class TextParts(unittest.TestCase):
         self.assertEqual(len(parts), 3)
         self.assertTrue(all(len(p["text"]["content"]) <= 2000 for p in parts))
         self.assertEqual("".join(p["text"]["content"] for p in parts), text)
+
+
+class MovedIds(unittest.TestCase):
+    def test_the_manifest_maps_every_moved_and_nested_block_to_a_live_copy_with_the_same_content(self):
+        f, ids = build()
+        result = run(f, item(f))
+        manifest = B._manifest_of(B.read_page(f, MASTER, B._titles({}), result["children"]))
+        moved_ids = manifest["moved_ids"]
+        top = [ids["head"], *ids["p"], ids["list"], ids["code"], ids["table"], *ids["tail"]]
+        nested = f.kids[ids["list"].replace("-", "")] + f.kids[ids["table"].replace("-", "")]
+        self.assertEqual(set(moved_ids), {B._key(i) for i in top + nested})
+        self.assertEqual(result["mapped"], len(moved_ids))
+        for key in ("marker", "source", "image", "child"):
+            self.assertNotIn(B._key(ids[key]), moved_ids)  # kept blocks keep their ids, so they are not mapped
+        for old, new in moved_ids.items():
+            a, b = f.blocks[f._full(old)], f.blocks[f._full(new)]
+            self.assertNotIn(f._full(new), f.trash)
+            self.assertEqual(a["type"], b["type"])
+            self.assertEqual(S._block_lines(a, a["type"]), S._block_lines(b, b["type"]))
+        self.assertEqual(len(set(moved_ids.values())), len(moved_ids))
+
+    def test_a_copy_with_a_different_shape_is_refused_never_guessed(self):
+        one = {"block": {"id": "a", "type": "paragraph"}, "kids": []}
+        other = {"block": {"id": "b", "type": "heading_2"}, "kids": []}
+        for originals, copies in (([one], []), ([one], [other])):
+            with self.assertRaises(B.BatchError) as caught:
+                B._pair(originals, copies, {})
+            self.assertEqual(caught.exception.reason, "id_map_mismatch")
