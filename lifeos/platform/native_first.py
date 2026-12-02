@@ -271,10 +271,33 @@ def rows(client, args, environ_source):
     }
 
 
-def _block_id(value, environ):
-    """A stable name (`FOO_BLOCK_ID`, resolved from the environment) or a 32-hex id the caller holds at run time -> bare id, else NativeError."""
+def _runtime_value(client, name, environ):
+    """The Value of the one active Runtime Configuration row called `name`, or "" (no source, no row, two rows, unreadable)."""
+    source = configured_id(ROW_SOURCES["runtime-configuration"], environ)
+    if client is None or not source:
+        return ""
+    flt = {
+        "and": [{"property": "Name", "title": {"equals": name}}, {"property": "Active", "checkbox": {"equals": True}}]
+    }
+    try:
+        reply = client.query_data_source(source, {"page_size": 2, "filter": flt}) or {}
+    except NotionError:
+        return ""
+    found = [
+        p for p in reply.get("results") or [] if isinstance(p, dict) and not p.get("archived") and not p.get("in_trash")
+    ]
+    if len(found) != 1:
+        return ""
+    value = ((found[0].get("properties") or {}).get("Value") or {}).get("rich_text") or []
+    return "".join(str(t.get("plain_text") or "") for t in value if isinstance(t, dict)).strip()
+
+
+def _block_id(value, environ, client=None):
+    """A stable name (`FOO_BLOCK_ID`, from the environment, else its active Runtime Configuration row) or a 32-hex id the caller holds at run time -> bare id, else NativeError."""
     if isinstance(value, str) and BLOCK_NAME.match(value):
         real = configured_id(value, environ)
+        if not HEX32.match(real):
+            real = _runtime_value(client, value, environ)
         if HEX32.match(real):
             return real.replace("-", "").lower()
         raise NativeError("not_visible", block=value)
@@ -296,7 +319,7 @@ def block_parents(client, args, environ):
     results = []
     for given in ids:
         try:
-            current = _block_id(given, environ)
+            current = _block_id(given, environ, client)
         except NativeError as error:
             results.append({"block": str(given)[:80], "status": error.reason})
             continue
