@@ -38,7 +38,7 @@ REGISTERED = re.compile(
     r"^refused registered_window ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (orca|vscode|claude-app|other) ([A-Za-z0-9_.-]{1,80})$"
 )
 DELIVERED = re.compile(
-    r"^delivered ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (orca|vscode|claude-app|other) ([A-Za-z0-9_.-]{1,80}) (orca|socket) (confirmed|unconfirmed)$"
+    r"^delivered ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (orca|vscode|claude-app|other) ([A-Za-z0-9_.-]{1,80}) (orca|socket|codex_ipc) (confirmed|unconfirmed)$"
 )
 RENAMED = re.compile(
     r"^renamed ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (orca|vscode|claude-app|other) ([A-Za-z0-9_.-]{1,80}) (notified|unconfirmed|not_delivered|unchanged)$"
@@ -47,6 +47,9 @@ TAKEN = re.compile(
     r"^refused name_taken ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (orca|vscode|claude-app|other) ([A-Za-z0-9_.-]{1,80})$"
 )
 RENAME_REFUSED = ("bad_pattern", "unknown_agent", "ambiguous_window", "sessions_unreadable", "rename_failed")
+TAB = re.compile(
+    r"^orca_tab (closed|unknown) (term_[A-Za-z0-9-]{1,80}) ([A-Za-z0-9_.:@-]{1,40}) ([A-Za-z0-9_.:@-]{1,40})$"
+)
 STARTED = re.compile(r"^started ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) orca$")
 
 
@@ -136,10 +139,14 @@ def make(environ, run=subprocess.run):
                     "app": waiting.group(3),
                     "click": waiting.group(4),
                 }
-            if code in (
-                3,
-                16,
-            ):  # 16: the window is live but can only be typed into: refused, never started beside it
+            if (
+                code
+                in (
+                    3,
+                    16,
+                    17,
+                )
+            ):  # 16: the window is live but can only be typed into; 17: it is still working on another ticket (LIFE-1191). Refused, never started beside it
                 where = (
                     out.splitlines()[1][7:]
                     if len(out.splitlines()) > 1 and out.splitlines()[1].startswith("where: ")
@@ -148,7 +155,7 @@ def make(environ, run=subprocess.run):
                 found = LINE.match(where)
                 return {
                     "state": "refused",
-                    "reason": "window_not_promptable" if code == 16 else "session_live",
+                    "reason": {16: "window_not_promptable", 17: "window_busy"}.get(code, "session_live"),
                     **({"where": _row(found)} if found else {}),
                 }
             word = first.split(" ", 1)[1] if first.startswith("refused ") else ""
@@ -156,16 +163,25 @@ def make(environ, run=subprocess.run):
 
         @staticmethod
         def sessions():
-            """-> {"sessions": [{agent, ticket, surface, key, id, started}], "partial": bool} or {"error": word}."""
+            """-> {"sessions": [{agent, ticket, surface, key, id, started}], "partial": bool, "orca_tabs": {"closed": [...], "unknown": [...]}}
+            or {"error": word}."""
             code, out = call(["list"])
             if code not in (0, 10):
                 return {"error": "ssh_failed" if code is not None else out}
-            rows = []
+            rows, tabs = [], {"closed": [], "unknown": []}
             for line in out.splitlines():
                 found = LINE.match(line)
                 if found:
                     rows.append(_row(found))
-            return {"sessions": rows, "partial": code == 10}
+                tab = TAB.match(line)
+                if tab:  # LIFE-1191 target G: tabs of ended agents the Mac closed, and tabs nobody there knows (closed only on Jim's yes)
+                    kind, handle, a, b = tab.groups()
+                    tabs[kind].append(
+                        {"tab": handle, "agent": a, "ticket": b}
+                        if kind == "closed"
+                        else {"tab": handle, "age": a, "title": b}
+                    )
+            return {"sessions": rows, "partial": code == 10, "orca_tabs": tabs}
 
         @staticmethod
         def natives():
