@@ -365,6 +365,11 @@ def _trim_template(client, page_id, expected):
     _write(client, "DELETE", f"/blocks/{_key(kids[0]['id'])}")
 
 
+def _text_parts(text, size=1900):
+    """Notion allows 2,000 characters in one text element, so a long manifest is several elements (the reader joins them)."""
+    return [{"type": "text", "text": {"content": text[n : n + size]}} for n in range(0, len(text), size)]
+
+
 def _stage(client, page_id, plan, top, make_page, made, copied):
     """Create or reuse each part's child page and prove its text; -> child ids in part order."""
     fetch = source_lookup.notion_fetch(client)
@@ -451,7 +456,7 @@ def apply_item(client, item, allow, remove=False, make_page=None, budget=None):
         code = {
             "object": "block",
             "type": "code",
-            "code": {"language": "json", "rich_text": [{"type": "text", "text": {"content": json.dumps(body)}}]},
+            "code": {"language": "json", "rich_text": _text_parts(json.dumps(body))},
         }
         note = {
             "object": "block",
