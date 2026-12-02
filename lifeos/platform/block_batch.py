@@ -386,6 +386,7 @@ def _manifest(plan, child_ids, moved_ids=None):
         "original": {"length": plan["original"]["length"], "sha256": plan["original"]["sha256"]},
         "segments": segments,
         "excluded_blocks": [],  # a batch master holds only its fragments, sections and navigation: nothing else to leave out
+        "arrangement": reconstruction._batch_layout(segments),  # kept fragments stay in place; sections follow them
         "moved_ids": moved_ids or {},
     }
 

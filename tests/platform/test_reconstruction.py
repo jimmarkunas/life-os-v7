@@ -248,282 +248,423 @@ class ThroughSourceRead(unittest.TestCase):
 
 
 ASTRO = '{"chart": {"sun": "Leo", "houses": [{"n": 1, "sign": "Virgo"}, {"n": 2, "sign": "Libra"}]}}'
-K1, K2, K3 = ("k1" * 16, "k2" * 16, "k3" * 16)  # kept master blocks
-NEW = "ne" * 16
+K1, K2, NEW, NAV = ("k1" * 16, "k2" * 16, "ne" * 16, "na" * 16)
+MIGRATED = (NOW - timedelta(days=200)).isoformat()  # when the manifest block was written
+BEFORE = (NOW - timedelta(days=300)).isoformat()
+LATER = (NOW - timedelta(days=1)).isoformat()
+
+
+def block(bid, lines, kind="paragraph", made=BEFORE, edited=None):
+    return {"id": bid, "type": kind, "lines": list(lines), "created_time": made, "last_edited_time": edited or made}
 
 
 class Live(unittest.TestCase):
-    """view=logical as a live read: the current document of an edited page, anchored on block ids, never the original's hash."""
+    """view=logical as a live read: units anchored by block id, order from the recorded arrangement, text exactly as written."""
 
-    def make(self, sections=None, kept=None, layout=None, transforms=None, upgraded=True, proof=True, pin=None):
-        """A master with child sections C1, C2 (and kept blocks K1/K2 before C1 when `kept`), its manifest and pages.
-        -> (pages, fetchers, original). `layout` replaces the master's physical block order (ids), for reorders and additions."""
-        sections = sections or {C1: "part one", C2: ASTRO}
-        kept = kept or {}
-        segments, original_parts = [], []
-        if kept:
-            text = "\n".join(kept.values())
-            segments.append({"type": "master", "start": 0, "end": len(text), "sha256": sha(text)})
-            if upgraded:
-                segments[-1]["block_ids"] = list(kept)
-            original_parts.append(text)
-        for pid, text in sections.items():
-            seg = {"type": "child", "page_id": pid, "blocks": 1}
-            if transforms and pid in transforms:
-                seg["transforms"] = transforms[pid]
-            if pin and pid == C2:
-                seg["revision"] = pin
-            segments.append(seg)
-            original_parts.append(text)
-        original = "\n".join(original_parts)
-        manifest = manifest_for(original, segments, join="\n", serializer=S.SERIALIZER, with_original=proof)
-        if upgraded:
-            manifest["excluded_blocks"] = []
+    def setUp(self):
+        self.texts = {C1: "part one", C2: ASTRO}
+        self.pages = {}
+
+    def page(self, segments, layout, original_parts=None, proof=True, extra=None):
+        """Builds the master (`layout`: its own blocks in physical order; the manifest block is added last) and its sections."""
+        original = "\n".join(original_parts) if original_parts is not None else None
+        manifest = {
+            "schema": R.SCHEMA,
+            "serializer": S.SERIALIZER,
+            "unit": "code_points",
+            "hash": "sha256",
+            "join": "\n",
+        }
+        manifest["segments"] = segments
+        if proof and original is not None:
+            manifest["original"] = {"length": len(original), "sha256": sha(original)}
+        manifest.update(extra or {})
         self.manifest = manifest
-        blocks = {k: (k, "paragraph", [v]) for k, v in kept.items()}
-        for pid in sections:
-            blocks[R.page_key(pid)] = marker(pid, "Section")
-        blocks["nav"] = ("na" * 16, "paragraph", [R.NAV_NOTE])
-        order = layout or list(blocks)
-        top = [blocks[k] for k in order] + [("m" * 32, "code", [manifest_block(manifest)])]
-        pages = {R.page_key(MASTER): page_of(MASTER, top, NOW - timedelta(days=200))}
-        for pid, text in sections.items():
-            pages[R.page_key(pid)] = page_of(pid, [(R.page_key(pid)[:30] + "aa", "paragraph", [text])])
-        return pages, {"notion": lambda key: self.get(pages, key)}, original
+        self.layout = list(layout)
+        self.publish()
+        for pid, text in self.texts.items():
+            self.pages.setdefault(R.page_key(pid), page_of(pid, [(R.page_key(pid)[:30] + "aa", "paragraph", [text])]))
+        return original
 
-    @staticmethod
-    def get(pages, key):
-        if key not in pages:
-            raise S.LookupError_("unknown_source")
-        return pages[key]
-
-    def read(self, fetchers, **args):
-        return S.read_source({"source": "notion", "page_id": MASTER, "view": "logical", **args}, fetchers, NOW)
-
-    def edit(self, pages, key, text, when=None):
-        pages[R.page_key(key)] = {
-            **pages[R.page_key(key)],
-            "text": text,
-            "modified": when or NOW - timedelta(minutes=5),
+    def publish(self, manifest=None):
+        fence = manifest_block(manifest or self.manifest)
+        top = self.layout + [block("m" * 32, [fence], "code", MIGRATED)]
+        self.pages[R.page_key(MASTER)] = {
+            "id": R.page_key(MASTER),
+            "title": "T",
+            "modified": NOW - timedelta(days=200),
+            "text": "\n".join(line for b in top for line in b["lines"]),
+            "top": top,
         }
 
-    def test_an_unchanged_document_matches_the_original(self):
-        _, fetchers, original = self.make()
-        out = self.read(fetchers)
-        rec = out["reconstruction"]
-        self.assertEqual(
-            (out["content"], rec["matches_original"], rec["historical_proof"]), (original, True, "available")
-        )
+    def fetchers(self):
+        def get(key):
+            if key not in self.pages:
+                raise S.LookupError_("unknown_source")
+            return self.pages[key]
 
-    def test_an_edited_child_with_nested_json_is_the_current_document_and_the_strict_proof_still_refuses(self):
-        pages, fetchers, original = self.make()
-        edited = ASTRO.replace("Libra", "Scorpio").replace("]}}", ', {"n": 3, "sign": "Sagittarius"}]}}')
-        self.edit(pages, C2, edited)
-        out = self.read(fetchers)
-        self.assertEqual(out["content"], "part one\n" + edited)
-        self.assertEqual((out["reconstruction"]["matches_original"], out["reconstruction"]["verified"]), (False, False))
+        return {"notion": get}
+
+    def read(self, **args):
+        return S.read_source({"source": "notion", "page_id": MASTER, "view": "logical", **args}, self.fetchers(), NOW)
+
+    def edit(self, pid, text, when=None):
+        key = R.page_key(pid)
+        self.pages[key] = {**self.pages[key], "text": text, "modified": when or NOW - timedelta(minutes=5)}
+
+    def sections(self, pin=None, immutable=False):
+        seg = [{"type": "child", "page_id": C1, "blocks": 1}, {"type": "child", "page_id": C2, "blocks": 1}]
+        if pin:
+            seg[1]["revision"] = pin
+        if immutable:
+            seg[1]["immutable"] = True
+        return seg
+
+    def markers(self):
+        return [
+            block(R.page_key(C1), [f"[child_page {C1} 01]"], "child_page"),
+            block(R.page_key(C2), [f"[child_page {C2} 02]"], "child_page"),
+        ]
+
+    def nav(self):
+        return block(NAV, [R.NAV_NOTE])
+
+    def mixed(self, layout_kind):
+        """Kept text, section, kept text, section. `inline`: blocks stand in document order; `batch`: kept text first."""
+        k1, k2 = block(K1, ["kept one"]), block(K2, ["kept two"])
+        m1, m2 = self.markers()
+        segments = [
+            {"type": "master", "start": 0, "end": 8, "sha256": sha("kept one"), "block_ids": [K1]},
+            {"type": "child", "page_id": C1, "blocks": 1},
+            {"type": "master", "start": 9, "end": 17, "sha256": sha("kept two"), "block_ids": [K2]},
+            {"type": "child", "page_id": C2, "blocks": 1},
+        ]
+        layout = [k1, m1, k2, m2, self.nav()] if layout_kind == "inline" else [k1, k2, m1, m2, self.nav()]
+        arrangement = [0, 1, 2, 3] if layout_kind == "inline" else [0, 2, 1, 3]
+        original = self.page(
+            segments,
+            layout,
+            ["kept one", "part one", "kept two", ASTRO],
+            extra={"excluded_blocks": [], "arrangement": arrangement},
+        )
+        return original, {"k1": k1, "k2": k2, "m1": m1, "m2": m2}
+
+    def relayout(self, *blocks):
+        self.layout = list(blocks) + [self.nav()]
+        self.publish()
+
+    # previously passed behaviour, on the same contract
+
+    def test_an_unchanged_child_only_document_matches_the_original(self):
+        original = self.page(self.sections(), self.markers() + [self.nav()], ["part one", ASTRO])
+        out = self.read()
+        rec = out["reconstruction"]
+        self.assertEqual((out["content"], rec["matches_original"], rec["order"]), (original, True, "native"))
+
+    def test_an_edited_child_with_nested_json_is_the_document_and_the_strict_proof_still_refuses(self):
+        original = self.page(self.sections(), self.markers() + [self.nav()], ["part one", ASTRO])
+        edited = ASTRO.replace("Libra", "Scorpio")
+        self.edit(C2, edited)
+        out = self.read()
+        self.assertEqual((out["content"], out["reconstruction"]["matches_original"]), ("part one\n" + edited, False))
         self.assertEqual(out["reconstruction"]["original_sha256"], sha(original))
-        self.assertEqual(out["revision"]["document_last_edited_time"], (NOW - timedelta(minutes=5)).isoformat())
         with self.assertRaises(R.ReconstructionError) as caught:
             R.logical_text(
-                pages[R.page_key(MASTER)]["text"], fetchers["notion"], S.SERIALIZER, NOW, timedelta(days=365)
+                self.pages[R.page_key(MASTER)]["text"],
+                self.fetchers()["notion"],
+                S.SERIALIZER,
+                NOW,
+                timedelta(days=365),
             )
         self.assertEqual(caught.exception.reason, "reconstruction_mismatch")
 
-    def test_added_and_deleted_content_inside_a_section_is_read_as_it_is_now(self):
-        for text in ("part one\nan added line", "part"):
-            pages, fetchers, _ = self.make()
-            self.edit(pages, C1, text)
-            self.assertEqual(self.read(fetchers)["content"], text + "\n" + ASTRO)
-
-    def test_reordered_sections_read_in_their_current_order(self):
-        pages, fetchers, _ = self.make(layout=[R.page_key(C2), R.page_key(C1), "nav"])
-        out = self.read(fetchers)
-        self.assertEqual(out["content"], ASTRO + "\npart one")
-        self.assertEqual(out["reconstruction"]["matches_original"], False)
-
-    def test_sections_moved_around_kept_text_are_refused_not_guessed(self):
-        kept = {K1: "kept intro"}
-        _, fetchers, _ = self.make(kept=kept, layout=[K1, R.page_key(C2), R.page_key(C1), "nav"])
-        self.assertEqual(reason(self.read, fetchers), "section_order_changed")
+    def test_a_child_only_document_follows_its_sections_current_order(self):
+        m1, m2 = self.markers()
+        self.page(self.sections(), [m2, m1, self.nav()], ["part one", ASTRO])
+        self.assertEqual(self.read()["content"], ASTRO + "\npart one")
 
     def test_a_link_someone_adds_is_kept_and_migration_repairs_only_decide_the_proof(self):
-        repaired = "write to a@example.com"
-        artifact = "write to [a@example.com](mailto:a@example.com)"  # the editor's own link, repaired at migration
-        steps = {C1: [{"id": "mailto_self_link", "count": 1}]}
-        pages, fetchers, original = self.make(sections={C1: repaired, C2: ASTRO}, transforms=steps)
-        self.edit(pages, C1, artifact, NOW - timedelta(hours=2))
-        out = self.read(fetchers)
-        self.assertEqual(out["content"], artifact + "\n" + ASTRO)  # the text as it is: nothing rewritten
-        self.assertEqual(
-            out["reconstruction"]["matches_original"], True
-        )  # the recorded repair still proves it migrated
-        added = artifact + "\nand [b@example.com](mailto:b@example.com)"  # a self-link written after migration
-        self.edit(pages, C1, added)
-        out = self.read(fetchers)
+        artifact = "write to [a@example.com](mailto:a@example.com)"
+        self.texts[C1] = artifact
+        segments = self.sections()
+        segments[0]["transforms"] = [{"id": "mailto_self_link", "count": 1}]
+        self.page(segments, self.markers() + [self.nav()], ["write to a@example.com", ASTRO])
+        out = self.read()
+        self.assertEqual((out["content"], out["reconstruction"]["matches_original"]), (artifact + "\n" + ASTRO, True))
+        self.edit(C1, artifact + " and [b@example.com](mailto:b@example.com)")
+        out = self.read()
         self.assertIn("[b@example.com](mailto:b@example.com)", out["content"])
         self.assertEqual(out["reconstruction"]["matches_original"], False)
 
     def test_no_original_hash_is_a_current_document_without_historical_proof(self):
-        _, fetchers, original = self.make(proof=False)
-        out = self.read(fetchers)
-        rec = out["reconstruction"]
-        self.assertEqual((out["content"], rec["verified"], rec["matches_original"]), (original, False, None))
-        self.assertEqual(rec["historical_proof"], "unavailable")
-        pinned = (NOW - timedelta(days=200)).isoformat()
-        self.assertEqual(reason(self.read, fetchers, as_of_revision=pinned), "reconstruction_unverified")
+        self.page(self.sections(), self.markers() + [self.nav()], ["part one", ASTRO], proof=False)
+        rec = self.read()["reconstruction"]
+        self.assertEqual(
+            (rec["verified"], rec["matches_original"], rec["historical_proof"]), (False, None, "unavailable")
+        )
+        self.assertEqual(reason(self.read, as_of_revision=MIGRATED), "reconstruction_unverified")
 
-    def test_anchored_kept_text_can_be_edited_added_to_reordered_and_removed(self):
-        kept = {K1: "kept one", K2: "kept two"}
-        base = [K1, K2, R.page_key(C1), R.page_key(C2), "na" * 16]
-        pages, fetchers, original = self.make(kept=kept)
-        self.assertEqual(self.read(fetchers)["content"], original)
-        master = pages[R.page_key(MASTER)]
+    # finding 1: order is the recorded arrangement, never a stale manifest order
 
-        def relayout(top):
-            pages[R.page_key(MASTER)] = {**master, "top": top, "text": "\n".join(l for b in top for l in b["lines"])}
+    def test_an_inline_document_reads_its_native_order_in_both_directions(self):
+        original, b = self.mixed("inline")
+        self.assertEqual((self.read()["content"], self.read()["reconstruction"]["order"]), (original, "native"))
+        self.relayout(b["k1"], b["k2"], b["m1"], b["m2"])  # kept text moved up across a section
+        self.assertEqual(self.read()["content"], "kept one\nkept two\npart one\n" + ASTRO)
+        self.relayout(b["k1"], b["m1"], b["m2"], b["k2"])  # kept text moved down across a section
+        self.assertEqual(self.read()["content"], "kept one\npart one\n" + ASTRO + "\nkept two")
+        self.relayout(b["m2"], b["k1"], b["m1"], b["k2"])  # a section moved to the top
+        self.assertEqual(self.read()["content"].split("\n")[-3:], ["kept one", "part one", "kept two"])
+        self.relayout(
+            b["k1"], b["m1"], block(NEW, ["new text"], made=LATER), b["m2"]
+        )  # kept two removed, new text added
+        self.assertEqual(self.read()["content"], "kept one\npart one\nnew text\n" + ASTRO)
 
-        by = {b["id"]: b for b in master["top"]}
-        relayout([{**by[K1], "lines": ["kept one, edited"]}] + [by[k] for k in base[1:]] + [master["top"][-1]])
-        self.assertEqual(self.read(fetchers)["content"].split("\n")[:2], ["kept one, edited", "kept two"])
-        added = {"id": NEW, "type": "paragraph", "lines": ["new kept line"]}
-        relayout([by[K1], added, by[K2]] + [by[k] for k in base[2:]] + [master["top"][-1]])
-        self.assertEqual(self.read(fetchers)["content"].split("\n")[:3], ["kept one", "new kept line", "kept two"])
-        relayout([by[K2], by[K1]] + [by[k] for k in base[2:]] + [master["top"][-1]])
-        self.assertEqual(self.read(fetchers)["content"].split("\n")[:2], ["kept two", "kept one"])
-        relayout([by[K2]] + [by[k] for k in base[2:]] + [master["top"][-1]])
-        self.assertEqual(self.read(fetchers)["content"].split("\n")[0], "kept two")
-        relayout([by[k] for k in base[:3]] + [added] + [by[k] for k in base[3:]] + [master["top"][-1]])
-        self.assertEqual(reason(self.read, fetchers), "live_layout_ambiguous")  # text after a section has no fragment
+    def test_a_batch_document_reads_its_document_order_and_refuses_any_cross_boundary_move(self):
+        original, b = self.mixed("batch")
+        out = self.read()
+        self.assertEqual((out["content"], out["reconstruction"]["order"]), (original, "recorded"))
+        for layout in (
+            (b["k1"], b["m1"], b["k2"], b["m2"]),  # kept text moved down past a section
+            (b["m1"], b["k1"], b["k2"], b["m2"]),  # a section moved up past kept text
+            (b["k1"], b["k2"], b["m2"], b["m1"]),  # sections swapped
+            (b["k2"], b["k1"], b["m1"], b["m2"]),  # kept fragments swapped
+        ):
+            self.relayout(*layout)
+            self.assertEqual(reason(self.read), "section_order_changed")
+        self.relayout(b["k1"], block(NEW, ["new kept line"], made=LATER), b["k2"], b["m1"], b["m2"])
+        self.assertEqual(self.read()["content"].split("\n")[:2], ["kept one", "new kept line"])
+        self.relayout(b["k1"], b["k2"], b["m1"], b["m2"], block(NEW, ["after the sections"], made=LATER))
+        self.assertEqual(reason(self.read), "live_layout_ambiguous")
+        self.relayout(b["k1"], b["m1"], b["m2"])  # kept two removed: its fragment is simply empty now
+        self.assertEqual(self.read()["content"], "kept one\npart one\n" + ASTRO)
 
-    def test_a_v1_master_is_anchored_once_while_unchanged_and_refused_once_edited(self):
-        kept = {K1: "kept one", K2: "kept two"}
-        pages, fetchers, original = self.make(kept=kept, upgraded=False)
-        out = self.read(fetchers)
-        self.assertEqual((out["content"], out["reconstruction"]["anchors"]), (original, "derived"))
-        master = pages[R.page_key(MASTER)]
-        top = [{**b, "lines": ["kept one, edited"]} if b["id"] == K1 else b for b in master["top"]]
-        pages[R.page_key(MASTER)] = {**master, "top": top, "text": "\n".join(l for b in top for l in b["lines"])}
-        self.assertEqual(reason(self.read, fetchers), "needs_anchor_upgrade")  # the one-time legacy exception
-        manifest, body = R._manifest_block(master["text"])
-        upgraded = R.anchor_manifest(manifest, master["top"], body)  # run once, before the edit, by the page owner
-        self.assertEqual([s.get("block_ids") for s in upgraded["segments"]], [[K1, K2], None, None])
-        self.assertEqual(upgraded["excluded_blocks"], ["na" * 16])
-        top = [
-            {**b, "lines": [manifest_block(upgraded)]} if b["type"] == "code" else b
-            for b in pages[R.page_key(MASTER)]["top"]
+    # finding 2: a one-time upgrade excludes only proven migration-era non-content
+
+    def v1(self, intro_made=BEFORE, intro_edited=None, trailing=None):
+        """A batch-shaped v1 page (no anchors, no arrangement): an intro line kept out of the document, kept text, two sections."""
+        intro = block("in" * 16, ["intro written before migration"], made=intro_made, edited=intro_edited)
+        k1 = block(K1, ["kept one"])
+        body_lines = ["intro written before migration", "kept one"]
+        start = len(body_lines[0]) + 1
+        segments = [
+            {"type": "master", "start": start, "end": start + 8, "sha256": sha("kept one")},
+            {"type": "child", "page_id": C1, "blocks": 1},
+            {"type": "child", "page_id": C2, "blocks": 1},
         ]
-        pages[R.page_key(MASTER)] = {**master, "top": top, "text": "\n".join(l for b in top for l in b["lines"])}
-        self.assertEqual(self.read(fetchers)["content"].split("\n")[0], "kept one, edited")
+        layout = [intro, k1] + self.markers() + [self.nav()] + ([trailing] if trailing else [])
+        return self.page(segments, layout, ["kept one", "part one", ASTRO])
 
-    def test_an_older_master_with_its_own_lines_needs_the_one_time_upgrade(self):
-        pages, fetchers, original = self.make(upgraded=False)
-        master = pages[R.page_key(MASTER)]
-        top = [{"id": "in" * 16, "type": "paragraph", "lines": ["intro written at migration"]}] + master["top"]
-        pages[R.page_key(MASTER)] = {**master, "top": top, "text": "\n".join(l for b in top for l in b["lines"])}
-        self.assertEqual(reason(self.read, fetchers), "needs_anchor_upgrade")
-        manifest, body = R._manifest_block(pages[R.page_key(MASTER)]["text"])
-        upgraded = R.anchor_manifest(manifest, top, body)
-        self.assertIn("in" * 16, upgraded["excluded_blocks"])
-        top = [{**b, "lines": [manifest_block(upgraded)]} if b["type"] == "code" else b for b in top]
-        pages[R.page_key(MASTER)] = {**master, "top": top, "text": "\n".join(l for b in top for l in b["lines"])}
-        self.assertEqual(self.read(fetchers)["content"], original)  # the recorded intro stays out, as it was
+    def test_an_unchanged_v1_page_is_anchored_in_memory_with_only_proven_exclusions(self):
+        original = self.v1()
+        out = self.read()
+        self.assertEqual((out["content"], out["reconstruction"]["anchors"]), (original, "derived"))
+
+    def test_unknown_or_later_blocks_are_never_classified_as_exclusions(self):
+        self.v1(trailing=block(NEW, ["a line someone added after migration"], made=LATER))
+        self.assertEqual(reason(self.read), "needs_anchor_upgrade")
+        self.setUp()
+        self.v1(intro_edited=LATER)  # a migration-era block edited later: not proven non-content any more
+        self.assertEqual(reason(self.read), "needs_anchor_upgrade")
+        self.setUp()
+        self.v1(intro_made=None)  # no provenance at all
+        self.assertEqual(reason(self.read), "needs_anchor_upgrade")
+
+    def test_the_one_time_upgrade_keeps_content_and_evidence_and_leaves_the_page_editable(self):
+        original = self.v1()
+        master = self.pages[R.page_key(MASTER)]
+        manifest, body = R._manifest_block(master["text"])
+        upgraded = R.anchor_manifest(manifest, master["top"], body, R._fence(master["text"]))
+        self.assertEqual(upgraded["original"], manifest["original"])  # the migration evidence is untouched
+        self.assertEqual(upgraded["segments"][0]["block_ids"], [K1])
+        self.assertEqual([e["id"] for e in upgraded["excluded_blocks"]], ["in" * 16])
+        self.assertEqual(upgraded["arrangement"], [0, 1, 2])
+        self.publish(upgraded)
+        self.assertEqual((self.read()["content"], self.read()["reconstruction"]["anchors"]), (original, "recorded"))
+        self.layout[1] = block(K1, ["kept one, edited"], edited=LATER)
+        self.publish(upgraded)
+        self.assertEqual(self.read()["content"].split("\n")[0], "kept one, edited")  # editable from now on
+        self.layout[0] = block("in" * 16, ["intro, edited"], edited=LATER)
+        self.publish(upgraded)
+        self.assertEqual(reason(self.read), "live_layout_ambiguous")  # recorded non-content edited: the owner decides
 
     def test_a_fragment_that_splits_a_block_or_an_unserializable_master_is_never_anchored(self):
-        top = [{"id": K1, "type": "paragraph", "lines": ["kept one"]}]
+        top = [block(K1, ["kept one"])]
         manifest = {"segments": [{"type": "master", "start": 0, "end": 4, "sha256": sha("kept")}]}
         for body in ("kept one", "something else"):
             with self.assertRaises(R.ReconstructionError) as caught:
-                R.anchor_manifest(manifest, top, body)
+                R.anchor_manifest(manifest, top, body, "```json\n{}\n```")
             self.assertEqual(caught.exception.reason, "needs_anchor_upgrade")
 
+    # finding 3: the manifest is the one parsed manifest block, not any code that names the schema
+
+    def test_a_code_sample_naming_the_schema_is_content_and_two_real_manifests_are_invalid(self):
+        sample = block("cd" * 16, ['```python\nSCHEMA = "reconstruction/v1"\n```'], "code")
+        k1 = block(K1, ["kept one"])
+        segments = [
+            {"type": "master", "start": 0, "end": 0, "sha256": "", "block_ids": [K1, "cd" * 16]},
+            {"type": "child", "page_id": C1, "blocks": 1},
+            {"type": "child", "page_id": C2, "blocks": 1},
+        ]
+        kept = "kept one\n" + sample["lines"][0]
+        segments[0].update({"end": len(kept), "sha256": sha(kept)})
+        original = self.page(
+            segments,
+            [k1, sample] + self.markers() + [self.nav()],
+            [kept, "part one", ASTRO],
+            extra={"excluded_blocks": [], "arrangement": [0, 1, 2]},
+        )
+        self.assertEqual(self.read()["content"], original)  # the sample stays in the document
+        twin = block("tw" * 16, [manifest_block(self.manifest)], "code")
+        self.layout.insert(1, twin)
+        self.publish()
+        self.assertEqual(reason(self.read), "reconstruction_invalid")
+
+    # finding 4: a migration revision is a snapshot; only an explicit pin is immutable
+
+    def test_a_living_child_with_a_migration_revision_stays_editable(self):
+        self.page(
+            self.sections(pin=(NOW - timedelta(hours=2)).isoformat()),
+            self.markers() + [self.nav()],
+            ["part one", ASTRO],
+        )
+        self.edit(C2, ASTRO + " edited")
+        out = self.read()
+        self.assertEqual(out["content"], "part one\n" + ASTRO + " edited")
+        self.assertEqual(out["revision"]["children"][1]["changed_since_migration"], True)
+        self.assertEqual(
+            reason(self.read, as_of_revision=MIGRATED), "revision_changed"
+        )  # the strict proof still pins it
+
+    def test_an_explicitly_immutable_child_such_as_a_transcript_is_refused_once_changed(self):
+        self.page(
+            self.sections(pin=(NOW - timedelta(hours=2)).isoformat(), immutable=True),
+            self.markers() + [self.nav()],
+            ["part one", ASTRO],
+        )
+        self.assertEqual(self.read()["content"], "part one\n" + ASTRO)
+        self.edit(C2, ASTRO + " edited")
+        self.assertEqual(reason(self.read), "revision_changed")
+        self.setUp()
+        self.page(self.sections(immutable=True), self.markers() + [self.nav()], ["part one", ASTRO])
+        self.assertEqual(reason(self.read), "revision_changed")  # immutable with no revision to hold: refused
+
+    # all four together
+
+    def test_one_mixed_document_with_an_edit_a_move_a_code_sample_and_a_migration_pin(self):
+        sample = block("cd" * 16, ['```json\n{"schema": "not-a-manifest", "note": "reconstruction/v1"}\n```'], "code")
+        k1, k2 = block(K1, ["kept one"]), block(K2, ["kept two"])
+        m1, m2 = self.markers()
+        kept2 = "kept two\n" + sample["lines"][0]
+        segments = [
+            {"type": "master", "start": 0, "end": 8, "sha256": sha("kept one"), "block_ids": [K1]},
+            {"type": "child", "page_id": C1, "blocks": 1, "revision": (NOW - timedelta(hours=2)).isoformat()},
+            {"type": "master", "start": 9, "end": 9 + len(kept2), "sha256": sha(kept2), "block_ids": [K2, "cd" * 16]},
+            {"type": "child", "page_id": C2, "blocks": 1},
+        ]
+        self.page(
+            segments,
+            [k1, m1, k2, sample, m2, self.nav()],
+            ["kept one", "part one", kept2, ASTRO],
+            extra={"excluded_blocks": [], "arrangement": [0, 1, 2, 3]},
+        )
+        self.edit(C1, "part one, edited")  # a migration-pinned child edited
+        self.relayout(
+            block(K1, ["kept one, edited"], edited=LATER), k2, sample, m1, m2
+        )  # kept text moved up, then edited
+        out = self.read()
+        self.assertEqual(
+            out["content"], "kept one, edited\nkept two\n" + sample["lines"][0] + "\npart one, edited\n" + ASTRO
+        )
+        self.assertEqual((out["reconstruction"]["matches_original"], out["reconstruction"]["order"]), (False, "native"))
+
+    # structure, consistency and cost
+
     def test_missing_unlisted_referenced_and_duplicate_sections(self):
-        pages, fetchers, _ = self.make(layout=[R.page_key(C1), "nav"])
-        self.assertEqual(reason(self.read, fetchers), "section_missing")
-        pages, fetchers, _ = self.make()
-        master = pages[R.page_key(MASTER)]
-        top = master["top"][:-1] + [{"id": R.page_key(C3), "type": "child_page", "lines": [f"[child_page {C3} New]"]}]
-        top += master["top"][-1:]
-        pages[R.page_key(MASTER)] = {**master, "top": top, "text": "\n".join(l for b in top for l in b["lines"])}
-        self.assertEqual(reason(self.read, fetchers), "unlisted_child")  # never silently left out or taken in
+        m1, m2 = self.markers()
+        self.page(self.sections(), [m1, self.nav()], ["part one", ASTRO])
+        self.assertEqual(reason(self.read), "section_missing")
+        self.setUp()
+        new_page = block(R.page_key(C3), [f"[child_page {C3} New]"], "child_page", made=LATER)
+        self.page(self.sections(), [m1, m2, new_page, self.nav()], ["part one", ASTRO])
+        self.assertEqual(reason(self.read), "unlisted_child")
         self.manifest["segments"].append({"type": "reference", "page_id": C3})
-        top = [{**b, "lines": [manifest_block(self.manifest)]} if b["type"] == "code" else b for b in top]
-        pages[R.page_key(MASTER)] = {**master, "top": top, "text": "\n".join(l for b in top for l in b["lines"])}
-        self.assertEqual(self.read(fetchers)["content"], "part one\n" + ASTRO)  # a reference is recorded, not text
+        self.publish()
+        self.assertEqual(self.read()["content"], "part one\n" + ASTRO)  # a reference is recorded, not text
         self.manifest["segments"].append({"type": "child", "page_id": C1})
-        top = [{**b, "lines": [manifest_block(self.manifest)]} if b["type"] == "code" else b for b in top]
-        pages[R.page_key(MASTER)] = {**master, "top": top, "text": "\n".join(l for b in top for l in b["lines"])}
-        self.assertEqual(reason(self.read, fetchers), "reconstruction_invalid")
+        self.publish()
+        self.assertEqual(reason(self.read), "reconstruction_invalid")
 
     def test_old_unchanged_sections_are_not_stale_but_an_old_document_is(self):
-        pages, fetchers, _ = self.make()
-        for key in (C1, C2):
-            pages[R.page_key(key)] = {**pages[R.page_key(key)], "modified": NOW - timedelta(days=200)}
-        self.assertEqual(reason(self.read, fetchers), "stale_source")
-        self.edit(pages, C2, ASTRO, NOW - timedelta(days=1))
-        self.assertEqual(self.read(fetchers)["content"], "part one\n" + ASTRO)
+        self.page(self.sections(), self.markers() + [self.nav()], ["part one", ASTRO])
+        for pid in (C1, C2):
+            self.pages[R.page_key(pid)] = {**self.pages[R.page_key(pid)], "modified": NOW - timedelta(days=200)}
+        self.assertEqual(reason(self.read), "stale_source")
+        self.edit(C2, ASTRO, NOW - timedelta(days=1))
+        self.assertEqual(self.read()["content"], "part one\n" + ASTRO)
 
-    def test_a_pinned_child_is_immutable_and_malformed_or_cyclic_manifests_are_refused(self):
-        pages, fetchers, _ = self.make(pin=(NOW - timedelta(hours=2)).isoformat())
-        self.assertTrue(self.read(fetchers)["reconstruction"]["matches_original"])
-        self.edit(pages, C2, ASTRO, NOW - timedelta(minutes=1))
-        self.assertEqual(reason(self.read, fetchers), "revision_changed")
-        pages, fetchers, _ = self.make()
-        master = pages[R.page_key(MASTER)]
-        broken = master["text"].replace('"unit": "code_points"', '"unit": "bytes"')
-        pages[R.page_key(MASTER)] = {**master, "text": broken}
-        self.assertEqual(reason(self.read, fetchers), "reconstruction_invalid")
+    def test_malformed_and_cyclic_manifests_are_refused(self):
+        self.page(self.sections(), self.markers() + [self.nav()], ["part one", ASTRO])
+        master = self.pages[R.page_key(MASTER)]
+        self.pages[R.page_key(MASTER)] = {**master, "text": master["text"].replace('"code_points"', '"bytes"')}
+        self.assertEqual(reason(self.read), "reconstruction_invalid")
+        get = self.fetchers()["notion"]
         self.assertEqual(
-            reason(R.live_text, master, fetchers["notion"], S.SERIALIZER, NOW, (R.page_key(C1),) * 3),
-            "reconstruction_invalid",
+            reason(R.live_text, master, get, S.SERIALIZER, NOW, (R.page_key(C1),) * 3), "reconstruction_invalid"
         )
         self.assertEqual(
-            reason(R.live_text, master, fetchers["notion"], S.SERIALIZER, NOW, (R.page_key(MASTER), R.page_key(C1))),
+            reason(R.live_text, master, get, S.SERIALIZER, NOW, (R.page_key(MASTER), R.page_key(C1))),
             "reconstruction_invalid",
         )
 
     def test_reader_refusals_pass_through_and_the_secret_gate_still_applies(self):
-        for refusal in ("source_unavailable", "incomplete_source"):  # access denied, block budget spent
-            pages, fetchers, _ = self.make()
+        self.page(self.sections(), self.markers() + [self.nav()], ["part one", ASTRO])
+        for refusal in ("source_unavailable", "incomplete_source"):
+            inner = self.fetchers()["notion"]
 
-            def fetch(key, pages=pages, refusal=refusal):
+            def fetch(key, inner=inner, refusal=refusal):
                 if key == R.page_key(C2):
                     raise S.LookupError_(refusal)
-                return self.get(pages, key)
+                return inner(key)
 
-            self.assertEqual(reason(self.read, {"notion": fetch}), refusal)
-        pages, fetchers, _ = self.make()
-        self.edit(pages, C2, "token ghp_" + "a" * 36)
-        self.assertEqual(reason(self.read, fetchers), "output_has_secret")
+            self.assertEqual(
+                reason(
+                    S.read_source, {"source": "notion", "page_id": MASTER, "view": "logical"}, {"notion": fetch}, NOW
+                ),
+                refusal,
+            )
+        self.edit(C2, "token ghp_" + "a" * 36)
+        self.assertEqual(reason(self.read), "output_has_secret")
 
     def test_paging_and_assembly_see_one_revision(self):
-        pages, fetchers, _ = self.make()
-        first = self.read(fetchers, max_chars=5)
-        self.edit(pages, C1, "part one, edited between pages")
+        self.page(self.sections(), self.markers() + [self.nav()], ["part one", ASTRO])
+        first = self.read(max_chars=5)
+        self.edit(C1, "part one, edited between pages")
         self.assertEqual(
-            reason(self.read, fetchers, offset=5, max_chars=5, expect_sha256=first["content_sha256"]),
-            "revision_changed",
+            reason(self.read, offset=5, max_chars=5, expect_sha256=first["content_sha256"]), "revision_changed"
         )
-        pages, _, _ = self.make()
-        seen = {"n": 0}
+        inner, seen = self.fetchers()["notion"], {"n": 0}
 
         def moving(key):
-            got = self.get(pages, key)
+            got = inner(key)
             if key == R.page_key(C1):
                 seen["n"] += 1
                 if seen["n"] > 1:
                     return {**got, "modified": NOW}
             return got
 
-        self.assertEqual(reason(self.read, {"notion": moving}), "revision_changed")
+        self.assertEqual(
+            reason(S.read_source, {"source": "notion", "page_id": MASTER, "view": "logical"}, {"notion": moving}, NOW),
+            "revision_changed",
+        )
 
     def test_reads_and_hashing_are_bounded(self):
-        pages, _, _ = self.make(kept={K1: "kept one"})
-        calls, digests, real = {}, {"n": 0}, R._digest
+        self.mixed("batch")
+        inner, calls, digests, real = self.fetchers()["notion"], {}, {"n": 0}, R._digest
 
         def count(key):
             calls[key] = calls.get(key, 0) + 1
-            return self.get(pages, key)
+            return inner(key)
 
         def digest(text):
             digests["n"] += 1
@@ -531,20 +672,16 @@ class Live(unittest.TestCase):
 
         R._digest = digest
         try:
-            self.read({"notion": count})
+            S.read_source({"source": "notion", "page_id": MASTER, "view": "logical"}, {"notion": count}, NOW)
         finally:
             R._digest = real
-        self.assertEqual(calls[R.page_key(C1)], 2)  # one read to assemble, one revision check
-        self.assertEqual(calls[R.page_key(MASTER)], 2)
-        self.assertLessEqual(digests["n"], 4)  # no hash sweep over the master: a constant number per read
+        self.assertEqual((calls[R.page_key(C1)], calls[R.page_key(MASTER)]), (2, 2))
+        self.assertLessEqual(digests["n"], 4)  # no search over the master: a constant number per read
 
     def test_a_historical_read_stays_the_strict_proof(self):
-        pages, fetchers, _ = self.make()
-        self.edit(pages, C1, "part one edited")
-        self.assertEqual(
-            reason(self.read, fetchers, as_of_revision=(NOW - timedelta(days=200)).isoformat()),
-            "reconstruction_mismatch",
-        )
+        self.page(self.sections(), self.markers() + [self.nav()], ["part one", ASTRO])
+        self.edit(C1, "part one edited")
+        self.assertEqual(reason(self.read, as_of_revision=MIGRATED), "reconstruction_mismatch")
 
 
 if __name__ == "__main__":
