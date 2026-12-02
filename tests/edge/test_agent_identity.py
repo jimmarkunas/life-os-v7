@@ -72,8 +72,8 @@ class Identity(Base):
         proc = self.window()
         self.helper("register", "app", "cc", "claude-app", str(proc.pid))
         done = self.run_script("start app-cc1 LIFE-1 k orca")
-        self.assertEqual(done.returncode, 3)
-        self.assertEqual(self.out(done).splitlines()[0], "refused session_live")
+        self.assertEqual(done.returncode, 16)
+        self.assertEqual(self.out(done).splitlines()[0], "refused window_not_promptable")
         self.assertIn(f"where: app-cc1 - claude-app registered {proc.pid}", self.out(done))
         self.assertEqual(self.terminals(), [])
 
