@@ -558,7 +558,13 @@ class EligibleOwner(unittest.TestCase):
         grants = {c["agent"]: c["grant"] for c in out["candidates"]}
         self.assertEqual(grants, {"codex": "live", "ghost-agent": "none", "mac-claude-code": "live"})
         self.assertEqual(out["eligible"], ["codex", "mac-claude-code"])
-        self.assertEqual((out["status"], out["claims"], out["skipped"]), ("DEGRADED", "denied", {"claims": "denied"}))
+        self.assertEqual(
+            (out["status"], out["claims"], out["skipped"]), ("DEGRADED", "unknown", {"claims": "unknown"})
+        )  # the caller holds agent_status (Dec 2 2026), so claims are asked for; none are wired here
+        raw = json.loads(mcp_access.FILE.read_text())
+        raw["grants"] = [g for g in raw["grants"] if (g["principal"], g["tool"]) != ("mac-claude-code", "agent_status")]
+        out = self.ask(access=mcp_access.load(json.dumps(raw)))
+        self.assertEqual((out["claims"], out["skipped"]), ("denied", {"claims": "denied"}))  # no agent_status grant
 
     def test_a_write_grant_counts_as_holding_the_tool(self):
         """routing asks who holds the tool, not which verb: a dispatch tool is granted as a write"""
@@ -568,9 +574,7 @@ class EligibleOwner(unittest.TestCase):
             )
         )
         self.assertFalse(
-            gt._grant_live(
-                mcp_access.load(), "mac-claude-code", "agent_dispatch", datetime(2026, 12, 1, tzinfo=timezone.utc)
-            )
+            gt._grant_live(mcp_access.load(), "openclaw", "agent_dispatch", datetime(2026, 12, 1, tzinfo=timezone.utc))
         )
 
     def test_a_revoked_grant_removes_the_agent_even_though_the_graph_still_lists_it(self):

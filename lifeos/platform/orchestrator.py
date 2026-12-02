@@ -1,4 +1,4 @@
-"""The orchestrator operations of the Buzz bridge for the two chat clients: status, dispatch, messages, sessions, session status, cancel and rename.
+"""The orchestrator operations of the Buzz bridge for the chats and coding agents: status, dispatch, messages, sessions, session status, cancel and rename.
 
 The bridge reaches Concord through ONE fixed Unix socket (lifeos/edge/concord/gateway.py); without it every operation
 answers `gateway_unavailable`. A normal dispatch needs the ticket Agent Go or In Progress; `mode=dry_run` needs the
@@ -31,7 +31,21 @@ NAME = re.compile(
     r"^(?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])$"
 )  # a window name: place, program, number (orca-cc1); Concord ids are these names
 KINDS = ("orca-cc", "app-cc", "vsc-cc", "orca-cx")  # the places and programs an agent can run as, without the number
-CLIENTS = {"claude": "claude", "chatgpt": "chatgpt"}
+CLIENTS = {  # caller -> the client the Concord gateway acts for (orchestrator-<client>); the chats and, since Jim chose "Read and dispatch" on Dec 2 2026, the coding agents
+    "claude": "claude",
+    "chatgpt": "chatgpt",
+    "claude-chat": "claude",
+    "chatgpt-chat": "chatgpt",
+    "mac-claude-code": "claude-code",
+    "oracle-claude-code": "claude-code",
+    "codex": "codex",
+}
+
+
+def _client_of(args):  # the gateway client of the verified caller, None when it may not use these operations
+    return CLIENTS.get(str(args.get("_client") or ""))
+
+
 RELEASED = ("Agent Go", "In Progress")
 TICKET = re.compile(r"^LIFE-[0-9]{1,6}$")
 IDEM = re.compile(r"^[A-Za-z0-9_.:@-]{1,128}$")
@@ -393,9 +407,7 @@ def _line(state, ticket, text):
 def _release_claim(args, ticket, state):
     """After a cancel that is confirmed gone: free the agent's Concord claim on that ticket -> "released" | "no_claim" | "not_permitted" | "unavailable".
     Best effort; Concord decides who may release, and a refusal is reported, never forced."""
-    client = CLIENTS.get(str(args.get("_client") or "")) or {"claude-chat": "claude", "chatgpt-chat": "chatgpt"}.get(
-        str(args.get("_client") or "")
-    )
+    client = _client_of(args)
     try:
         data = _data((state.get("gateway") or gateway)("agent_release", client, {"ticket": ticket}))
     except OrchestratorError:
@@ -405,9 +417,7 @@ def _release_claim(args, ticket, state):
 
 def _sweep(args, state):
     """Free the Concord claims of sessions that are long gone (Jim-owned only) -> the ids freed, or [] (best effort, never fails the call)."""
-    client = CLIENTS.get(str(args.get("_client") or "")) or {"claude-chat": "claude", "chatgpt-chat": "chatgpt"}.get(
-        str(args.get("_client") or "")
-    )
+    client = _client_of(args)
     try:
         data = _data((state.get("gateway") or gateway)("agent_sweep", client, {"apply": True}))
     except OrchestratorError:
@@ -498,9 +508,7 @@ def _watch(row, args, state):
     event = None
     ticket = str(row.get("ticket") or "")
     wire = state.get("gateway") or gateway
-    client = CLIENTS.get(str(args.get("_client") or "")) or {"claude-chat": "claude", "chatgpt-chat": "chatgpt"}.get(
-        str(args.get("_client") or "")
-    )
+    client = _client_of(args)
     if re.fullmatch(r"LIFE-[0-9]{1,6}", ticket) and client:
         try:
             reply = wire("agent_status", client, {"ticket": ticket})
@@ -627,9 +635,7 @@ def _session_ops(op, args, state):
 
 
 def run(op, args, state):
-    client = CLIENTS.get(str(args.get("_client") or ""))
-    if client is None:
-        client = {"claude-chat": "claude", "chatgpt-chat": "chatgpt"}.get(str(args.get("_client") or ""))
+    client = _client_of(args)
     if client is None:
         raise OrchestratorError("client_not_allowed")
     wire = state.get("gateway") or gateway
