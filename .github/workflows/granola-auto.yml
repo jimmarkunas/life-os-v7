@@ -15,6 +15,10 @@ on:
         description: "One-off, optional: file every meeting that matches no round and no client rule as client work. Type client (TGP Project page) or internal (Bytalos page); blank leaves them on Oracle. Dry run first and check the count"
         type: string
         default: ""
+      replay_ids:
+        description: "Read-only replay of at most two already-listed meeting source UUIDs; leave blank for the normal run"
+        type: string
+        default: ""
 permissions:
   contents: read
 concurrency:
@@ -31,6 +35,11 @@ jobs:
           git init -q . && git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           for try in 1 2 3; do git -c "http.extraheader=AUTHORIZATION: basic $auth" fetch -q --no-tags --depth=1 origin "$GITHUB_SHA" && break; [ "$try" = 3 ] && exit 1; sleep $((try * 5)); done
           git checkout -q --detach FETCH_HEAD
+      - name: Refuse live mode for a read-only replay
+        if: ${{ inputs.replay_ids != '' && inputs.live }}
+        run: |
+          echo "GRAN_REPLAY_LIVE_FORBIDDEN"
+          exit 1
       - uses: ./.github/actions/python
       - name: Bitwarden helper from a saved, fingerprint-checked copy (LIFE-406; downloads, with a long retry, only when no saved copy exists)
         uses: ./.github/actions/bws-helper
@@ -97,6 +106,7 @@ jobs:
         env:
           NOTION_JIRA_TOKEN: ${{ steps.bws_settings.outputs.NOTION_JIRA_TOKEN }}
           V7_RUNTIME_CONFIG_SOURCE_ID: ${{ steps.bws_settings.outputs.V7_RUNTIME_CONFIG_SOURCE_ID }}
+          LIFEOS_SETTINGS_READ_ONLY: ${{ inputs.replay_ids != '' && 'true' || 'false' }}
           LIFEOS_NOTION_IDS: ""
           NOTION_JOB_LEDGER_DATA_SOURCE_ID: ""   # LIFE-360 (Jim approved Nov 7, 4:17 PM CT): the readers take opportunities from Ledger rows first (read-only, Interview token)
           HIRING_PIPELINE_PAGE_ID: ""
@@ -111,4 +121,5 @@ jobs:
           IMESSAGE_ALERTS_HOST: ${{ steps.bws_auto.outputs.IMESSAGE_ALERTS_HOST }}
           LIVE: ${{ inputs.live }}
           GRAN_UNMATCHED_TO: ${{ inputs.unmatched_to }}
+          GRANOLA_READONLY_REPLAY_IDS: ${{ inputs.replay_ids }}
         run: python -m lifeos.run granola-auto $([ "$LIVE" = "true" ] && echo --live)

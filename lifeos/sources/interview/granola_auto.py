@@ -9,6 +9,7 @@ hash.
 
 import hashlib
 import os
+import uuid
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -102,6 +103,22 @@ def header_of(shown):
     return tuple(out)
 
 
+def replay_ids(value):
+    """Parse a bounded comma-separated list of source meeting ids for a read-only replay."""
+    raw = [part.strip() for part in (value or "").split(",") if part.strip()]
+    if not raw:
+        return ()
+    if len(raw) > 2:
+        raise ValueError("GRAN_REPLAY_LIMIT")
+    try:
+        parsed = tuple(str(uuid.UUID(item)) for item in raw)
+    except (ValueError, AttributeError):
+        raise ValueError("GRAN_REPLAY_ID_INVALID") from None
+    if len(set(parsed)) != len(parsed):
+        raise ValueError("GRAN_REPLAY_ID_DUPLICATE")
+    return parsed
+
+
 def run(
     limit,
     live,
@@ -112,6 +129,12 @@ def run(
     connect=store.connect,
     now=None,
 ):
+    try:
+        replay = replay_ids(environ.get("GRANOLA_READONLY_REPLAY_IDS"))
+    except ValueError as error:
+        return {"code": str(error), "counts": {"failed": 1, "replay": []}}
+    if replay and live:
+        return {"code": "GRAN_REPLAY_LIVE_FORBIDDEN", "counts": {"failed": 1, "replay": []}}
     counts = {
         "meetings": 0,
         "already": 0,
@@ -134,6 +157,10 @@ def run(
         "segments": 0,
         "failed": 0,
         "purge_capable": 0,
+        "replay": [],
+        "replay_passed": 0,
+        "replay_failed": 0,
+        "replay_catalog_recognized": 0,
         "why": {},
     }
     context = context or RunContext.start(840)
@@ -192,8 +219,19 @@ def run(
                 if live:
                     raise
                 done, read_tries = set(), {}
-        todo = [m for m in listed if keys[m.id] not in done]
+        if replay:
+            missing = set(replay) - set(keys)
+            if missing:
+                return {"code": "GRAN_REPLAY_SOURCE_MISSING", "counts": {**counts, "failed": 1}}
+            todo = [m for m in listed if m.id in replay]
+            counts["replay_catalog_recognized"] = sum(keys[mid] in done for mid in replay)
+            if counts["replay_catalog_recognized"] != len(replay):
+                return {"code": "GRAN_REPLAY_CATALOG_UNRECOGNIZED", "counts": {**counts, "failed": 1}}
+        else:
+            todo = [m for m in listed if keys[m.id] not in done]
         counts["already"] = len(listed) - len(todo)
+        if replay:
+            counts["already"] = counts["replay_catalog_recognized"]
         if not todo:
             return {"code": "GRAN_AUTO_NOTHING_NEW", "counts": counts}
         context.require_time()
@@ -208,6 +246,19 @@ def run(
             (environ.get("GRAN_UNMATCHED_TO") or "").strip().lower()
         )
         by_key = {keys[m.id]: m for m in listed}
+
+        def record_replay(meeting, result):
+            if not replay:
+                return
+            recognized = keys[meeting.id] in done
+            passed = result == "TRANSCRIPT_NOOP"
+            counts["replay"].append(
+                {"meeting_key": keys[meeting.id], "catalog_recognized": recognized, "result": result}
+            )
+            counts["replay_passed"] += int(passed)
+            counts["replay_failed"] += int(not passed)
+            if not passed:
+                left(result, int(result not in ("TRANSCRIPT_PLANNED",)))
 
         def meetings_ok():
             if not meetings_state:
@@ -308,8 +359,10 @@ def run(
                 return True
             envelope, header = got
             result, wrote = granola_clients.write(client, filed_to, meeting, keys[meeting.id], envelope, live, header)
+            record_replay(meeting, result)
             if not live or result not in ("TRANSCRIPT_WRITTEN", "TRANSCRIPT_NOOP"):
-                left(result, int(result not in ("TRANSCRIPT_PLANNED",)))
+                if not replay:
+                    left(result, int(result not in ("TRANSCRIPT_PLANNED",)))
                 return True
             return finish(meeting, envelope, header, result, key_of(f"meetings:{filed_to}"), None)
 
@@ -363,9 +416,10 @@ def run(
                     done.add(keys[meeting.id])
 
         listed_unfiled = []
-        triage()
+        if not replay:
+            triage()
         for meeting in order:
-            if keys[meeting.id] in done:
+            if not replay and keys[meeting.id] in done:
                 continue
             code, round_id = matched[meeting.id]
             if code != "MATCH":
@@ -387,8 +441,10 @@ def run(
                 continue
             envelope, header = got
             result, wrote = granola_write.write(client, round_id, envelope, live, header)
+            record_replay(meeting, result)
             if not live or result not in ("TRANSCRIPT_WRITTEN", "TRANSCRIPT_NOOP"):
-                left(result, int(result not in ("TRANSCRIPT_PLANNED",)))
+                if not replay:
+                    left(result, int(result not in ("TRANSCRIPT_PLANNED",)))
                 continue
             job_key = None
             try:
@@ -404,14 +460,30 @@ def run(
                 job_key,
                 after=lambda round_id=round_id: create.link_transcript(client, round_id, True, {}),
             )
-        if listed_unfiled and meetings_ok():
+        if not replay and listed_unfiled and meetings_ok():
             for meeting in listed_unfiled:
                 outcome = granola_clients.unfiled_row(client, meeting, keys[meeting.id], live)
                 counts["unfiled_" + outcome] += 1
-        elif listed_unfiled:
+        elif not replay and listed_unfiled:
             why("GRAN_CLIENT_TARGET_NOT_OK")
-        if meetings_state and meetings_state[0] == "target_ok":
+        if not replay and meetings_state and meetings_state[0] == "target_ok":
             counts["unfiled_waiting"] = len(granola_clients.rows_where(client, granola_clients.UNFILED, False))
+        if replay:
+            recorded = {entry["meeting_key"] for entry in counts["replay"]}
+            for meeting_id in replay:
+                if keys[meeting_id] not in recorded:
+                    counts["replay"].append(
+                        {
+                            "meeting_key": keys[meeting_id],
+                            "catalog_recognized": keys[meeting_id] in done,
+                            "result": "GRAN_REPLAY_NOT_PROCESSED",
+                        }
+                    )
+                    counts["replay_failed"] += 1
+            return {
+                "code": "GRAN_REPLAY_DONE" if counts["replay_passed"] == len(replay) else "GRAN_REPLAY_PARTIAL",
+                "counts": counts,
+            }
         return {"code": "GRAN_AUTO_DONE", "counts": counts}
     except Stop as stop:
         counts["failed"] += 1

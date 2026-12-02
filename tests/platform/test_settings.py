@@ -97,6 +97,30 @@ class LastAccepted(unittest.TestCase):
             (1, {"GRANOLA_AUTO": "on", "JIRA_CARD_BLOCK_ID": ID}),
         )
 
+    def test_manual_read_only_replay_reads_live_settings_without_saving_a_snapshot(self):
+        connected = []
+        env = {
+            "GITHUB_ACTIONS": "true",
+            "LIFEOS_SETTINGS_READ_ONLY": "true",
+            "V7_RUNTIME_CONFIG_SOURCE_ID": SOURCE,
+            "NOTION_JIRA_TOKEN": "token",
+        }
+
+        def source(environ, client, connect, out):
+            connected.append(connect)
+            out["status"] = "ok"
+            return True
+
+        with (
+            mock.patch("lifeos.platform.notion_client.Client", return_value=object()),
+            mock.patch.object(settings, "_from_source", side_effect=source),
+            mock.patch.object(settings, "_store_connect") as store_connect,
+        ):
+            out = settings.apply(env)
+
+        self.assertEqual((out["status"], connected, self.store.saves), ("ok", [None], 0))
+        store_connect.assert_not_called()
+
     def test_an_unreadable_page_falls_back_to_the_last_accepted_map_and_says_so(self):
         run({}, Page(["GRANOLA_AUTO on", f"JIRA_CARD_BLOCK_ID {ID}"]), connect=connect)
         self.store.rows[settings.SNAPSHOT_KEY]["values"]["V7_LIVE"] = "false"
