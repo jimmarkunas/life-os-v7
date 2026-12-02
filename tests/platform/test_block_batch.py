@@ -32,6 +32,7 @@ class FakeNotion:
         self.counter = 0
         self.owner = {}
         self.filler = False
+        self.restore_to = "place"
 
     def new_id(self):
         self.counter += 1
@@ -127,7 +128,12 @@ class FakeNotion:
             self.touch(block)
             return {}
         if method == "PATCH" and path.startswith("/blocks/") and body.get("in_trash") is False:
-            self.trash.pop(self._full(path.split("/")[2]), None)
+            full = self._full(path.split("/")[2])
+            self.trash.pop(full, None)
+            for ids in self.kids.values():  # where Notion puts the block back: its old place, the end or the front
+                if full in ids and self.restore_to in ("end", "front"):
+                    ids.remove(full)
+                    ids.insert(len(ids) if self.restore_to == "end" else 0, full)
             self.touch(path.split("/")[2])
             return {}
         if method == "PATCH" and path.startswith("/pages/"):
@@ -364,12 +370,41 @@ class Apply(unittest.TestCase):
         finally:
             B._verify_logical = real
         self.assertEqual((result["state"], result["reason"]), ("restored", "logical_mismatch"))
+        self.assertNotIn("reordered", result)  # blocks that come back in place need no second pass
         live = [i for i in f.kids[MASTER.replace("-", "")] if i not in f.trash]
-        self.assertTrue(set(before) <= set(live))
+        self.assertEqual([i for i in live if i in before], before)  # every original block, same id, same order
         self.assertEqual(B.read_page(f, MASTER, B._titles({}))["sha256"], it["expect_sha256"])
         self.assertEqual(
             B.read_page(f, MASTER, B._titles({}))["ours"][-1]["block"]["type"], "child_page"
         )  # no manifest or note left
+
+    def failed_proof(self, restore_to):
+        f, ids = build()
+        f.restore_to = restore_to
+        it = item(f)
+        before = [i for i in f.kids[MASTER.replace("-", "")] if i not in f.trash]
+        real = B._verify_logical
+        B._verify_logical = lambda client, page_id: ("different", {})
+        try:
+            result = run(f, it)
+        finally:
+            B._verify_logical = real
+        return f, it, before, result
+
+    def test_blocks_notion_puts_back_at_the_end_are_put_back_in_order_with_the_same_ids(self):
+        f, it, before, result = self.failed_proof("end")  # rows 207, 236, 237 and 242: restored blocks landed last
+        self.assertEqual(result["state"], "restored")
+        self.assertGreater(result["reordered"], 0)
+        live = [i for i in f.kids[MASTER.replace("-", "")] if i not in f.trash]
+        self.assertEqual([i for i in live if i in before], before)
+        self.assertEqual(B.read_page(f, MASTER, B._titles({}))["sha256"], it["expect_sha256"])
+
+    def test_a_restore_that_cannot_be_put_back_in_order_is_unverified_never_restored(self):
+        f, it, before, result = self.failed_proof("front")
+        self.assertEqual(result["state"], "restore_unverified")
+        self.assertEqual(result["restore_problem"], "order_or_hash_differs")
+        self.assertIsInstance(result["first_out_of_place"], int)
+        self.assertNotEqual(B.read_page(f, MASTER, B._titles({}))["sha256"], it["expect_sha256"])
 
 
 class Template(unittest.TestCase):

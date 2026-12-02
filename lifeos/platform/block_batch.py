@@ -3,7 +3,8 @@
 An item names one exact page, the revision and SHA-256 it was planned against, and parts (block ranges, or an automatic split).
 Dry run (the default) lists the plan and writes nothing. Apply stages each part as a child page by copying the block objects,
 checks every child's text equals its part, writes a `reconstruction/v1` manifest, then (only with remove) archives the moved
-blocks and proves the logical read equals the original; a failed proof restores them. Unsupported blocks, hidden markers,
+blocks and proves the logical read equals the original; a failed proof restores them and proves the page is back in its
+original order with its original hash (else `restore_unverified`, never `restored`). Unsupported blocks, hidden markers,
 attachments, child pages and named ids stay where they are. Copies get new block ids; kept blocks keep theirs.
 """
 
@@ -484,13 +485,54 @@ def apply_item(client, item, allow, remove=False, make_page=None, budget=None):
             _write(client, "PATCH", f"/blocks/{_key(block_id)}", {"in_trash": False})
         for block_id in cleanup:
             _write(client, "DELETE", f"/blocks/{_key(block_id)}")
+        order = [_key(t["block"]["id"]) for t in again["top"]]
+        check = _restore_order(client, page_id, order, titles, mine, want, budget)
         return {
             **result,
-            "state": "restored",
+            "state": "restored" if check["ok"] else "restore_unverified",
             "reason": getattr(error, "reason", "verify_failed"),
             "restored": len(done),
+            **{k: v for k, v in check.items() if k != "ok"},
         }
     return {**result, "state": "done", "moved": len(moved), "verified": True}
+
+
+def _top_order(client, page_id, titles, mine, budget):
+    page = read_page(client, page_id, titles, mine, budget)
+    return [_key(t["block"]["id"]) for t in page["top"]], page["sha256"]
+
+
+def _restore_order(client, page_id, order, titles, mine, want, budget):
+    """Prove a restore put the page back exactly: its own blocks in their original order and its hash the original.
+
+    Notion can put an un-trashed block at the end of the page instead of its old place. Then every original block from the
+    first one out of place onward is trashed and un-trashed again in the original order, so each lands last in turn: the
+    order comes back and every block keeps its id. Anything still not exact is `restore_unverified` with the page id and
+    positions, never reported as restored. -> {"ok", ...ids and counts}."""
+    live, digest = _top_order(client, page_id, titles, mine, budget)
+    if live == order and digest == want:
+        return {"ok": True}
+    if sorted(live) != sorted(order):
+        return {
+            "ok": False,
+            "restore_problem": "blocks_missing_or_extra",
+            "live_blocks": len(live),
+            "blocks": len(order),
+        }
+    first = next(n for n, (a, b) in enumerate(zip(live, order)) if a != b) if live != order else len(order)
+    for block_id in order[first:]:
+        _write(client, "DELETE", f"/blocks/{block_id}")
+    for block_id in order[first:]:
+        _write(client, "PATCH", f"/blocks/{block_id}", {"in_trash": False})
+    live, digest = _top_order(client, page_id, titles, mine, budget)
+    if live == order and digest == want:
+        return {"ok": True, "reordered": len(order) - first}
+    return {
+        "ok": False,
+        "restore_problem": "order_or_hash_differs",
+        "first_out_of_place": next((n for n, (a, b) in enumerate(zip(live, order)) if a != b), None),
+        "reordered": len(order) - first,
+    }
 
 
 def run_batch(client, spec, apply=False, remove=False, make_page=None, workers=1):
