@@ -114,7 +114,10 @@ class SeeAndCancel(Base):
             "refused window_not_promptable",
         )  # same ticket, so the task goes to this session, but its tab cannot be found to type into: refused, nothing starts beside it
         self.assertEqual(self.out(self.run_script("cancel orca-cc1")), f"cancelled orca-cc1 orca {pid} gone")
-        self.assertEqual(self.out(self.run_script("list")), "none_live")
+        listed = self.out(self.run_script("list")).splitlines()
+        # its tab could not be found to close (no marker, no handle): it is left for Jim and reported, never closed blind (LIFE-1191 target G)
+        self.assertEqual(listed[0], "none_live")
+        self.assertRegex(listed[1], r"^orca_tab unknown term_1 \S+ ORCA-CC1$")
 
     def test_an_app_session_is_found_by_its_marker_listed_and_cancelled_by_its_own_process(self):
         proc = self.claude_session("app-cc1", "LIFE-9", "k1", "claude-app")

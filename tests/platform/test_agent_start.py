@@ -297,6 +297,27 @@ class SeeAndCancel(unittest.TestCase):
             self.assertFalse(out["partial"])
         self.assertEqual(ssh.calls[0][0][-1], "list")
 
+    def test_the_orca_tabs_the_mac_closed_or_does_not_know_reach_both_chat_clients(self):
+        # LIFE-1191 target G: every agent_sessions call reports what the tidy closed and the tabs nobody knows (closed only on Jim's yes)
+        lines = "none_live\norca_tab closed term_1 orca-cc3 LIFE-1191\norca_tab unknown term_77 42m zsh"
+        for client in CLIENTS:
+            out = self.run_op("agent_sessions", Ssh({"list": (0, lines)}), client)
+            self.assertEqual(out["sessions"], [])
+            self.assertEqual(
+                out["orca_tabs"],
+                {
+                    "closed": [{"tab": "term_1", "agent": "orca-cc3", "ticket": "LIFE-1191"}],
+                    "unknown": [{"tab": "term_77", "age": "42m", "title": "zsh"}],
+                },
+                client,
+            )
+
+    def test_a_named_window_still_working_on_another_ticket_is_refused_window_busy_for_both_chat_clients(self):
+        for client in CLIENTS:
+            st = wired(Ssh({"start": (17, f"refused window_busy\nwhere: {ROW}")}))
+            out = O.run("agent_dispatch", {**ARGS, "_client": client, "agent": "app-cc2"}, st)
+            self.assertEqual((out["answer"], out["delivered"]), ("refused window_busy", False), client)
+
     def test_nothing_running_and_a_partly_unreadable_list_are_said_plainly(self):
         self.assertEqual(self.run_op("agent_sessions", Ssh({"list": (0, "none_live")}))["sessions"], [])
         out = self.run_op("agent_sessions", Ssh({"list": (10, ROW)}))
