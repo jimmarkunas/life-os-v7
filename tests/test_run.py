@@ -68,6 +68,12 @@ class GranolaHeadlineTests(unittest.TestCase):
             status = run.main(["granola-auto"])
         return status, out.getvalue(), err.getvalue()
 
+    def test_a_failed_read_only_replay_exits_1_with_the_registered_granola_code(self):
+        counts = {**self.COUNTS, "code": "GRAN_REPLAY_PARTIAL", "failed": 1, "replay_failed": 1}
+        status, _, err = self.run_stage(counts)
+        self.assertEqual(status, 1)
+        self.assertEqual(err, "GRANOLA-AUTO FAILED: GRAN_AUTO_FAILED\n")
+
     def test_a_plain_sentence_comes_before_the_json_line(self):
         status, out, _ = self.run_stage(self.COUNTS)
         self.assertEqual(status, 0)
