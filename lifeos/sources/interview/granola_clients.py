@@ -13,7 +13,7 @@ import re
 from lifeos.platform.notion_ids import notion_id
 from lifeos.interview import create, granola_write, notion
 from lifeos.interview.granola_match import central_day
-from lifeos.platform import hidden
+from lifeos.platform import block_batch, hidden
 from lifeos.platform.notion_client import NotionError, rich_text
 
 DATA_SOURCE = notion_id("DATA_SOURCE")
@@ -185,7 +185,14 @@ def _marker_block(marker):
 
 
 def _read_back(client, page_id):
+    """(marker, transcript lines, block count, first paragraph). A row compacted into ordered child pages (a valid
+    reconstruction manifest on the page) is read as the original ordered blocks rebuilt from them and proved against the
+    manifest's recorded length and SHA-256; any manifest that does not check out raises BatchError. An intact row is read
+    exactly as before."""
     found = notion.children(client, page_id, [400])
+    budget = [400]
+    rebuilt = block_batch.rebuilt_top_level(found, lambda block_id: notion.children(client, block_id, budget))
+    found = found if rebuilt is None else rebuilt
     paras = [b for b in found if b.get("type") == "paragraph"]
     texts = [notion.text(b) for b in paras]
     first = (hidden.refs(paras[0]) or [texts[0] if texts else ""])[0] if paras else ""
@@ -210,7 +217,11 @@ def write(client, filed_to, meeting, key, envelope, live, header=()):
     row = find(client, key)
     page = row["id"] if row else None
     if page:
-        first, got, total, head = _read_back(client, page)
+        try:
+            first, got, total, head = _read_back(client, page)
+        except block_batch.BatchError:  # a compacted row that does not rebuild is never called filed and never touched
+            counts["readback_failed"] = 1
+            return "TRANSCRIPT_READBACK_MISMATCH", counts
         if first == marker:  # a page of ours counts as filed only if it reads back whole, never on the marker alone
             if granola_write.digest(got) != granola_write.digest(want) or total != len(body):
                 counts["readback_failed"] = 1

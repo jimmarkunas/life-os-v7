@@ -316,9 +316,13 @@ def _find_child(top, title):
 
 
 def _manifest(plan, child_ids):
-    segments, ids = [], iter(child_ids)
+    segments, ids, parts = [], iter(child_ids), iter(plan["parts"])
     for seg in plan["segments"]:
-        segments.append({"type": "child", "page_id": next(ids)} if seg["type"] == "child" else seg)
+        segments.append(
+            {"type": "child", "page_id": next(ids), "blocks": len(next(parts)["blocks"])}
+            if seg["type"] == "child"
+            else seg
+        )
     return {
         "schema": reconstruction.SCHEMA,
         "serializer": source_lookup.SERIALIZER,
@@ -338,6 +342,27 @@ def _verify_logical(client, page_id):
         master["text"], lambda k: fetch(k), source_lookup.SERIALIZER, now, timedelta(days=36500), (_key(page_id),)
     )
     return text, info
+
+
+def _empty_paragraph(block):
+    body = block.get("paragraph") or {}
+    return (
+        block.get("type") == "paragraph"
+        and not block.get("has_children")
+        and not source_lookup._plain(body.get("rich_text")).strip()
+    )
+
+
+def _trim_template(client, page_id, expected):
+    """The Full Width template can leave one blank first block on a new page. Archive it (and only it) so the page holds
+    exactly the copied blocks; any other surplus is an error, never trimmed."""
+    kids = _kids(client, page_id, [source_lookup.MAX_BLOCK_CALLS])
+    extra = len(kids) - expected
+    if extra == 0:
+        return
+    if extra < 0 or extra > 1 or not _empty_paragraph(kids[0]):
+        raise BatchError("child_block_count", child=page_id)
+    _write(client, "DELETE", f"/blocks/{_key(kids[0]['id'])}")
 
 
 def plain_page(client, parent_id, title):
@@ -365,6 +390,7 @@ def _stage(client, page_id, plan, top, make_page, made, copied):
         made.append(child)
         trees = [t for t in top if t["block"]["id"] in set(part["blocks"])]
         copied.append(len(_append(client, _key(child), trees)))
+        _trim_template(client, _key(child), len(part["blocks"]))
         if fetch(_key(child))["text"] != want:
             raise BatchError("child_text_differs", child=child)
         ids.append(child)
@@ -497,3 +523,106 @@ def run_batch(client, spec, apply=False, remove=False, make_page=None, workers=1
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         list(pool.map(one, items))
     return [out[key] for key in pages]
+
+
+def _lines_of(block, children):
+    kind = block.get("type")
+    out = [line for line in source_lookup._block_lines(block, kind) if line or kind == "code"]
+    if block.get("has_children") and kind not in LEAF:
+        for kid in children(block["id"]):
+            out += _lines_of(kid, children)
+    return out
+
+
+def rebuilt_top_level(top, children):
+    """The original ordered top-level blocks of a compacted page, or None when the page has no manifest (an intact page).
+
+    `top` is the page's own blocks and `children(block_id)` lists a page's or block's blocks. A page that has a manifest must check
+    out completely or this raises BatchError with a fixed reason: an unreadable or second manifest, a wrong serializer, a child
+    page the manifest names but the page does not hold, a kept fragment that no longer matches its hash, blocks the manifest does
+    not account for, or a rebuilt text whose length or SHA-256 differs from the recorded original.
+    """
+    code = [
+        b
+        for b in top
+        if b.get("type") == "code"
+        and '"reconstruction/v1"' in source_lookup._plain((b.get("code") or {}).get("rich_text"))
+    ]
+    if not code:
+        return None
+    if len(code) > 1:
+        raise BatchError("manifest_ambiguous")
+    try:
+        manifest = json.loads(source_lookup._plain(code[0]["code"]["rich_text"]))
+        original, segments = manifest["original"], manifest["segments"]
+        valid = (
+            manifest.get("schema") == reconstruction.SCHEMA
+            and manifest.get("serializer") == source_lookup.SERIALIZER
+            and manifest.get("join") == "\n"
+            and type(original["length"]) is int
+            and isinstance(original["sha256"], str)
+            and isinstance(segments, list)
+            and segments
+        )
+    except (ValueError, KeyError, TypeError):
+        raise BatchError("manifest_invalid") from None
+    if not valid:
+        raise BatchError("manifest_invalid")
+    named = [_key(seg.get("page_id", "")) for seg in segments if isinstance(seg, dict) and seg.get("type") == "child"]
+    held = {_key(b["id"]) for b in top if b.get("type") == "child_page"}
+    if len(set(named)) != len(named) or not set(named) <= held:
+        raise BatchError("child_missing")
+    mine = {_key(code[0]["id"])} | set(named)
+    kept = []
+    for block in top:
+        if _key(block["id"]) in mine or (
+            block.get("type") == "paragraph" and " ".join(source_lookup._block_lines(block, "paragraph")) == NOTE
+        ):
+            continue
+        if block.get("has_children") and block.get("type") not in LEAF:
+            raise BatchError("kept_block_nested")
+        kept.append(block)
+    spans, cursor, lines = [], 0, []
+    for block in kept:
+        own = [
+            line for line in source_lookup._block_lines(block, block.get("type")) if line or block.get("type") == "code"
+        ]
+        if not own:
+            raise BatchError("kept_block_empty")
+        text = "\n".join(own)
+        spans.append((cursor, cursor + len(text)))
+        cursor += len(text) + 1
+        lines += own
+    body, out, at = "\n".join(lines), [], 0
+    for seg in segments:
+        kind = seg.get("type") if isinstance(seg, dict) else None
+        if kind == "master":
+            start, end = seg.get("start"), seg.get("end")
+            if (
+                type(start) is not int
+                or type(end) is not int
+                or not 0 <= start < end <= len(body)
+                or seg.get("sha256") != _digest(body[start:end])
+            ):
+                raise BatchError("fragment_mismatch")
+            first = at
+            while at < len(kept) and spans[at][0] >= start and spans[at][1] <= end:
+                out.append(kept[at])
+                at += 1
+            if at == first or spans[at - 1][1] != end:
+                raise BatchError("fragment_misaligned")
+        elif kind == "child":
+            kids = children(_key(seg["page_id"]))
+            if kids and _empty_paragraph(kids[0]):  # the page template's blank first block holds no transcript
+                kids = kids[1:]
+            if seg.get("blocks") is not None and len(kids) != seg["blocks"]:
+                raise BatchError("child_block_count")
+            out += kids
+        else:
+            raise BatchError("manifest_invalid")
+    if at != len(kept):
+        raise BatchError("blocks_unaccounted")
+    text = "\n".join(line for block in out for line in _lines_of(block, children))
+    if len(text) != original["length"] or _digest(text) != original["sha256"]:
+        raise BatchError("transcript_changed")
+    return out
