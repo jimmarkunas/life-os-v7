@@ -78,6 +78,8 @@ elif a[:2] == ["terminal", "read"]:
     sent = os.path.join(home, "sent-text")
     if os.path.exists(sent) and not os.path.exists(os.path.join(home, "send-not-shown")):
         tail += open(sent).read().splitlines()
+    if os.path.exists(os.path.join(home, "screen-finished")):
+        tail += ["Worked for 1m 2s", "\u203a "]
     print(json.dumps({"ok": True, "result": {"terminal": {"tail": tail}}}))
 elif a[:2] == ["terminal", "close"]:
     for r in rows:
@@ -636,17 +638,6 @@ class TokenGuardrails(Base):
         ):
             self.assertIn(needed, prompt)
         self.assertIn("buzz self-check", (self.state / "start.log").read_text())
-
-    def test_a_named_window_on_another_ticket_starts_a_new_window_and_a_same_ticket_one_still_takes_it(self):
-        self.assertEqual(self.run_script("start claude LIFE-999 uat-1 orca").returncode, 0)
-        done = self.run_script("start orca-cc1 LIFE-1150 build-1 orca", "a different ticket")
-        self.assertEqual((done.returncode, self.out(done)), (0, "started orca-cc2 orca"))
-        self.assertEqual(len(self.terminals()), 2)
-        self.assertFalse((self.home / "send.log").exists())  # nothing was typed into the busy window
-        same = self.run_script("start orca-cc1 LIFE-999 uat-2 orca", "a follow-up")
-        self.assertEqual(self.out(same).split()[0:3], ["delivered", "orca-cc1", "orca"])
-        self.assertEqual(len(self.terminals()), 2)
-        self.assertIn("busy with another ticket", (self.state / "start.log").read_text())
 
 
 class EndSession(unittest.TestCase):

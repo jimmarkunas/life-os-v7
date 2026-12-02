@@ -12,8 +12,14 @@ standard library only; the options only point at other places in tests):
   link <vscode|claude-app> <prompt-file> <folder>   the deep link that opens the session with the prompt filled in
   deliver <name> <text-file> [ticket]  give a new task to the named window (for that ticket (or a window Jim started himself; never a
                             session the orchestrator started for another ticket, which start-agent leaves alone and starts a fresh window beside): typed into its Orca tab with Orca's own send (one replay of the same request,
-                            one re-find of a recreated tab) or sent to an app window's own message socket; either way the answer says whether the
-                            one-time tag was then seen in the tab or the window's transcript
+                            one re-find of a recreated tab), sent to an app window's own message socket, or (a Codex window in VS Code) handed to the
+                            window that owns its thread through Codex's own IPC socket; either way the answer says whether the one-time tag was then
+                            seen in the tab or the window's transcript. A window on another ticket takes the task only when it is idle or finished
+                            one still working is refused `window_busy`
+  tidy                      close the Orca tab of every window started from here whose agent has ended (its own end_session or exit), then one line
+                            per closed tab (`orca_tab closed <handle> <name> <ticket>`) and per tab nobody here knows (`orca_tab unknown <handle> <age> <title>`),
+                            which is never closed from here. `list` runs it first
+  reusable <orca> <cc|cx>   the name and id of a live window started from here at that place and program that is idle or finished, or nothing
   whoami <pid,pid,...>      the agent name of the session that owns the closest of these process ids (a session asks with its own ancestors), or nothing
   next <orca|app|vsc> <cc|cx>   the lowest free name at that place and program, for example `orca-cc2` (nothing is free past 99)
   register <orca|app|vsc> <cc|cx> <surface> <pid,pid,...>   a session Jim started himself asks for its name: it takes the lowest free one at its place and is then listed (key `registered`) but never cancelled from here
@@ -31,6 +37,7 @@ import re
 import signal
 import socket
 import stat
+import struct
 import subprocess
 import sys
 import time
@@ -72,6 +79,7 @@ WAIT = 20
 REGISTRY = os.path.join(
     HOME, ".lifeos", "agent-start", "registered"
 )  # one small file per window Jim started himself: name, process start time, surface
+STATE = os.path.join(HOME, ".lifeos", "agent-start")
 HANDLES = os.path.join(
     HOME, ".lifeos", "agent-start", "handles"
 )  # start-agent writes the Orca handle of a tab it created: Codex renames its own tab, so the title marker is soon gone. A hint only: it counts when the live terminal list still has that handle.
@@ -428,7 +436,7 @@ def sessions():
         ):  # started from here, renamed since: still readable and stoppable, only the name changed
             row["agent"] = agent
         elif row["agent"] != agent:
-            row.update(agent=agent, key="registered", registered=True)
+            row.update(agent=agent, key="registered", registered=True, marker_key=row["key"])
             if not row.get("path"):
                 row["path"] = session_transcript(pid) or codex_transcript(pid)
     return rows, a is None or b is None
@@ -679,25 +687,174 @@ def deliver_socket(agent, row, text, nonce):
     return f"delivered {agent} {row['surface']} {row['id']} socket {seen}", 0
 
 
+THREAD_OF = re.compile(r"-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$")
+IPC_MAX = 1048576
+
+
+def ipc_frame(doc):
+    """One message of Codex's IPC socket: a 4-byte little-endian length, then the JSON."""
+    body = json.dumps(doc).encode()
+    return struct.pack("<I", len(body)) + body
+
+
+def ipc_reply(sock, request, seconds):
+    """-> the response to `request` read from Codex's IPC socket within `seconds`, or None. Broadcasts and other replies are skipped."""
+    buf, end = b"", time.time() + seconds
+    sock.settimeout(0.5)
+    while time.time() < end:
+        try:
+            chunk = sock.recv(65536)
+        except socket.timeout:
+            continue
+        except OSError:
+            return None
+        if not chunk:
+            return None
+        buf += chunk
+        while len(buf) >= 4:
+            size = struct.unpack("<I", buf[:4])[0]
+            if size == 0 or size > IPC_MAX:
+                return None
+            if len(buf) < 4 + size:
+                break
+            try:
+                doc = json.loads(buf[4 : 4 + size].decode("utf-8", "replace"))
+            except ValueError:
+                doc = None
+            buf = buf[4 + size :]
+            if isinstance(doc, dict) and doc.get("type") == "response" and doc.get("requestId") == request:
+                return doc
+    return None
+
+
+def codex_ipc():
+    """-> the path of Codex's own IPC socket (the VS Code extension's router, `~/.codex/ipc/ipc.sock`) when it is a socket this user owns, or None."""
+    path = os.path.join(CODEX, "ipc", "ipc.sock")
+    try:
+        info = os.stat(path)
+    except OSError:
+        return None
+    return path if stat.S_ISSOCK(info.st_mode) and info.st_uid == os.getuid() and len(path) < 104 else None
+
+
+def rollout_shows(path, nonce, tries=10):
+    """True once the one-time tag is in the last 256 KB of a Codex rollout (the thread's own record of what it received)."""
+    for _ in range(tries):
+        try:
+            with open(path, "rb") as f:
+                f.seek(max(0, os.path.getsize(path) - 262144))
+                if nonce in f.read().decode("utf-8", "replace"):
+                    return True
+        except OSError:
+            pass
+        time.sleep(POLL)
+    return False
+
+
+def deliver_codex(agent, row, text, nonce):
+    """Give the task to a Codex window outside Orca (Codex in VS Code) through Codex's own IPC socket: `thread-follower-start-turn` goes to the window
+    that owns the thread, which starts the turn itself, as when Jim types there (no second writer on the thread, no keys typed, no new credential).
+    Only an idle or finished thread is started; a running turn is refused `window_busy`. The thread's own rollout is read for the one-time tag."""
+    found = THREAD_OF.search(os.path.basename(str(row.get("path") or "")))
+    where = f"{agent} {row['surface']} {row['id']}"
+    if found is None:
+        return f"refused window_not_promptable {where}", 11
+    if codex_state(row["path"]) == "working":
+        return f"refused window_busy {where}", 17
+    path = codex_ipc()
+    if path is None:  # no Codex window that could own the thread is running its router
+        return f"refused window_not_promptable {where}", 11
+    thread = found.group(1)
+    ask = str(uuid.uuid4())
+    turn = {
+        "type": "request",
+        "requestId": ask,
+        "method": "thread-follower-start-turn",
+        "version": 2,
+        "timeoutMs": 20000,
+        "params": {
+            "conversationId": thread,
+            "turnStart": {
+                "request": {
+                    "threadId": thread,
+                    "clientUserMessageId": str(uuid.uuid4()),
+                    "input": [{"type": "text", "text": text, "text_elements": []}],
+                },
+                # the thread keeps its own model, approvals and sandbox: nothing about them is sent
+                "context": {
+                    "useAppServerPermissionDefault": True,
+                    "inheritThreadSettings": True,
+                    "attachments": [],
+                    "commentAttachments": [],
+                },
+            },
+        },
+    }
+    try:
+        with socket.socket(socket.AF_UNIX) as s:
+            s.settimeout(5)
+            s.connect(path)
+            hello = str(uuid.uuid4())
+            s.sendall(
+                ipc_frame(
+                    {
+                        "type": "request",
+                        "requestId": hello,
+                        "method": "initialize",
+                        "version": 0,
+                        "params": {"clientType": "lifeos-dispatch"},
+                    }
+                )
+            )
+            if (ipc_reply(s, hello, 5) or {}).get("resultType") != "success":
+                return f"refused deliver_failed {where}", 12
+            s.sendall(ipc_frame(turn))
+            answer = ipc_reply(s, ask, 25) or {}
+    except OSError:
+        return f"refused deliver_failed {where}", 12
+    if answer.get("resultType") != "success":
+        # no Codex window has this thread open (closed, or moved to another app): nothing to hand it to
+        reason = "thread_not_open" if answer.get("error") == "no-client-found" else "deliver_failed"
+        return f"refused {reason} {where}", 12
+    seen = "confirmed" if rollout_shows(row["path"], nonce) else "unconfirmed"
+    return f"delivered {agent} {row['surface']} {row['id']} codex_ipc {seen}", 0
+
+
+def deliver_row(agent, row, text, nonce):
+    """The one way in for each kind of window: an Orca tab is typed into with Orca's own send, a Codex window outside Orca gets a turn through
+    Codex's IPC socket, a Claude window a message on its own socket."""
+    if row["surface"] == "orca" and row.get("handle") and not row.get("registered"):
+        return deliver_orca(agent, row, text, nonce)
+    if is_codex(row.get("path")):
+        return deliver_codex(agent, row, text, nonce)
+    return deliver_socket(agent, row, text, nonce)
+
+
+FREE = ("idle", "finished")
+
+
 def deliver(agent, path, ticket=None, pid=None):
-    """-> (answer, code): hand a new task to the agent's live session: typed into its Orca tab, or sent to an app window's message socket.
-    With a ticket, only a session started for that ticket or a window Jim started himself (ticket `-`) takes it (Jim, Nov 30 2026: a window
-    started for another ticket, e.g. a read-only UAT check, must not swallow new work)."""
-    rows = [r for r in sessions()[0] if r["agent"] == agent and (ticket is None or r["ticket"] in (ticket, "-"))]
+    """-> (answer, code): hand a new task to the agent's live session (see deliver_row). With a ticket, a session started for that ticket or a
+    window Jim started himself (ticket `-`) takes it, and so does a window on another ticket that is idle or finished (Jim, Dec 2 2026:
+    a finished window is promptable). One still working on another ticket is refused `window_busy`, never typed into (Jim, Nov 30 2026: a window
+    busy with another ticket must not swallow new work), and nothing new is started beside it."""
+    rows = [r for r in sessions()[0] if r["agent"] == agent]
     if (
         pid is not None
     ):  # Jim, Nov 30 2026: with several windows of one agent, the task goes to the one window named, never the first listed
         rows = [r for r in rows if r["id"] == pid]
     if not rows:
         return f"refused none_live {agent}", 11
+    takers = [r for r in rows if ticket is None or r["ticket"] in (ticket, "-")]
+    takers += [r for r in rows if r not in takers and state_of(r) in FREE]
+    if not takers:
+        return f"refused window_busy {agent} {rows[0]['surface']} {rows[0]['id']}", 17
     with open(path, "rb") as f:
         body = f.read().decode("utf-8", "replace")
     nonce = uuid.uuid4().hex[:10]
     text = f"(task {nonce}) {body}"
-    orca = next((r for r in rows if r["surface"] == "orca" and r.get("handle") and not r.get("registered")), None)
-    if orca:
-        return deliver_orca(agent, orca, text, nonce)
-    return deliver_socket(agent, rows[0], text, nonce)
+    orca = next((r for r in takers if r["surface"] == "orca" and r.get("handle") and not r.get("registered")), None)
+    return deliver_row(agent, orca or takers[0], text, nonce)
 
 
 def program_is_claude(pid, program="claude"):
@@ -796,10 +953,7 @@ def rename(old, new, pid=None):
     text = "Registry renamed you from %s to %s. Sign as %s from now on." % (old.upper(), new.upper(), new.upper())
     nonce = uuid.uuid4().hex[:10]
     text = f"(notice {nonce}) {text}"
-    if row["surface"] == "orca" and row.get("handle"):
-        told, _ = deliver_orca(new, row, text, nonce)
-    else:
-        told, _ = deliver_socket(new, row, text, nonce)
+    told, _ = deliver_row(new, row, text, nonce)
     seen = (
         "notified"
         if told.endswith(" confirmed")
@@ -932,6 +1086,121 @@ def cancel(agent, pid=None):
     return f"cancelled {agent} {mine['surface']} {mine['id']} gone", 0
 
 
+TAB_MARK = re.compile(r"lifeos-agent=(" + NAME + r"):(LIFE-[0-9]{1,6}):([A-Za-z0-9_.:@-]{1,128})")
+FRESH = 180  # seconds: a tab whose prompt file is this new may be starting its agent right now, so it is never closed
+
+
+def terminals():
+    """-> Orca's own list of terminal tabs, or None when it cannot be read."""
+    out = run([ORCA, "terminal", "list", "--json"])
+    try:
+        found = json.loads(out)["result"]["terminals"] if out else None
+    except (ValueError, KeyError, TypeError):
+        return None
+    return [t for t in found if isinstance(t, dict)] if isinstance(found, list) else None
+
+
+def handle_keys():
+    """-> {Orca handle: (name, ticket, key)} from the handle files start-agent writes for the tabs it creates."""
+    keys = {}
+    try:
+        names = os.listdir(HANDLES)
+    except OSError:
+        return keys
+    for name in names:
+        parts = name.split(".", 2)
+        if len(parts) != 3 or not valid_name(parts[0]):
+            continue
+        try:
+            with open(os.path.join(HANDLES, name)) as f:
+                keys[f.read().strip()] = tuple(parts)
+        except OSError:
+            continue
+    return keys
+
+
+def clean(text, size=40):
+    """A tab title as one safe word for a fixed-word answer line."""
+    return (re.sub(r"[^A-Za-z0-9_.:@-]+", "_", str(text or "")).strip("_") or "-")[:size]
+
+
+def tidy(rows=None):
+    """-> (answer lines, the live rows or None, the names on tabs started here) of one tidy pass (Jim, Dec 2 2026: "You need to have a mechanism to close these"). A tab started from
+    here (its title marker or its handle file) whose agent has ended, by its own end_session or any exit, is closed with Orca's own close and its handle
+    file removed; the name is free again because only live agents hold names. A tab whose agent is still running (working, idle, or stopped on a blocker),
+    a window Jim started himself, and a tab started in the last few minutes are never closed. A tab nobody here knows is only reported, for Jim to close.
+    No timer: this runs when someone asks (list, a program start). The live list is asked only when a tab needs it."""
+    tabs = terminals()
+    if not tabs:
+        return [], rows, set()
+    by_handle, now = handle_keys(), time.time()
+    looked, named = [], set()
+    for t in tabs:
+        handle = str(t.get("handle") or "")
+        if not re.fullmatch(r"term_[A-Za-z0-9-]{1,80}", handle):
+            continue
+        title = f"{t.get('title') or ''} {t.get('paneTitle') or ''}"
+        found = TAB_MARK.search(title)
+        key = found.groups() if found else by_handle.get(handle)
+        if key is not None:
+            named.add(key[0])
+            try:
+                started = os.path.getmtime(os.path.join(STATE, "prompts", f"{key[0]}-{key[1]}.txt"))
+            except OSError:
+                started = 0
+            if now - started < FRESH:
+                continue  # it may be starting its agent right now
+        looked.append((t, handle, title, key))
+    if not looked:
+        return [], rows, named
+    if rows is None:
+        rows, unreadable = sessions()
+        if unreadable:  # an agent that could not be seen might be alive: close nothing
+            return [], rows, named
+    # a dispatch key names one start: compared without the name, which a rename changes while the tab title keeps the first one
+    alive = {(r["ticket"], r.get("marker_key") or r["key"]) for r in rows}
+    live_handles = {r.get("handle") for r in rows if r.get("handle")}
+    names = {r["agent"].upper() for r in rows}  # an agent renames its tab to its own name (ORCA-CC1): that tab is known
+    lines = []
+    for t, handle, title, key in looked:
+        if key is None:
+            if handle in live_handles or any(n in title.upper() for n in names):
+                continue
+            ms = t.get("lastOutputAt")
+            age = f"{int((now * 1000 - ms) / 60000)}m" if isinstance(ms, (int, float)) and ms > 0 else "-"
+            lines.append(f"orca_tab unknown {handle} {age} {clean(t.get('title'))}")
+            continue
+        if (key[1], key[2]) in alive or handle in live_handles:
+            continue
+        run([ORCA, "terminal", "close", "--terminal", handle, "--tab", "--json"])
+        try:
+            os.remove(os.path.join(HANDLES, ".".join(key)))
+        except OSError:
+            pass
+        lines.append(f"orca_tab closed {handle} {key[0]} {key[1]}")
+        named.discard(key[0])
+    return lines, rows, named
+
+
+def reusable(place, prog):
+    """-> "<name> <id>" of a live window started from here at this place and program that is idle or finished (reuse it before opening another
+    tab), or "" when there is none. A window Jim started himself is never reused. The tabs of ended agents are closed first (tidy)."""
+    _, rows, named = tidy()
+    if not any(n.startswith(f"{place}-{prog}") for n in named):
+        return ""  # a window started here in Orca always has its tab (marker or handle): none of this program, nothing to reuse
+    for row in rows if rows is not None else sessions()[0]:
+        found = NAME_RE.match(row["agent"])
+        if (
+            found
+            and found.group(1) == place
+            and found.group(2) == prog
+            and not row.get("registered")
+            and state_of(row) in FREE
+        ):
+            return f"{row['agent']} {row['id']}"
+    return ""
+
+
 def link(kind, prompt_file, folder):
     with open(prompt_file, "rb") as f:
         prompt = f.read().decode("utf-8", "replace")
@@ -942,7 +1211,7 @@ def link(kind, prompt_file, folder):
 
 
 def main(argv):
-    global ORCA, CLAUDE, PROJECTS, VIA, PS, REGISTRY, SESSIONS, POLL, HANDLES, PROFILES, CODEX, LSOF
+    global ORCA, CLAUDE, PROJECTS, VIA, PS, REGISTRY, SESSIONS, POLL, HANDLES, PROFILES, CODEX, LSOF, STATE
     argv = list(argv)
     while len(argv) > 2 and argv[1] in (
         "--home",
@@ -962,6 +1231,7 @@ def main(argv):
             REGISTRY = os.path.join(value, ".lifeos", "agent-start", "registered")
             SESSIONS = os.path.join(value, ".claude", "sessions")
             HANDLES = os.path.join(value, ".lifeos", "agent-start", "handles")
+            STATE = os.path.join(value, ".lifeos", "agent-start")
             PROFILES = os.path.join(value, "Library", "Application Support", "orca", "claude-profiles")
             CODEX = os.path.join(value, ".codex")
         elif name == "--lsof":
@@ -988,8 +1258,17 @@ def main(argv):
         return 0
     if verb == "list":
         rows, unreadable = sessions()
-        print("\n".join(line(r) for r in rows) if rows else "none_live")
+        tidied = tidy(rows if not unreadable else None)[
+            0
+        ]  # every list closes the tabs of ended agents and reports tabs nobody knows
+        print("\n".join(([line(r) for r in rows] or ["none_live"]) + tidied))
         return 0 if not unreadable else 10
+    if verb == "tidy" and len(argv) == 2:
+        print("\n".join(tidy()[0]))
+        return 0
+    if verb == "reusable" and arg in PLACES and len(argv) == 4 and argv[3] in PROGS:
+        print(reusable(arg, argv[3]))
+        return 0
     if verb in ("status", "cancel") and valid_name(arg) and (len(argv) == 3 or (len(argv) == 4 and argv[3].isdigit())):
         pid = argv[3] if len(argv) == 4 else None
         if verb == "cancel":
