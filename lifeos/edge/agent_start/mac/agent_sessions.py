@@ -60,6 +60,10 @@ HOME = os.path.expanduser("~")
 ORCA = "/usr/local/bin/orca"
 CLAUDE = os.path.join(HOME, ".local", "bin", "claude")
 PROJECTS = os.path.join(HOME, ".claude", "projects")
+CODEX = os.path.join(
+    HOME, ".codex"
+)  # Jim's own Codex home: a Codex window he started writes its rollouts under sessions/ here
+LSOF = "/usr/sbin/lsof"
 TAIL = 20
 POLL = 1.0  # seconds between looks for the one-time tag
 WAIT = 20
@@ -211,6 +215,35 @@ def session_transcript(pid):
             if found:
                 return found
     return None
+
+
+CODEX_LOCK = re.compile(r"/thread-writer-locks/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.lock$")
+
+
+def codex_transcript(pid):
+    """-> the rollout file of the Codex thread that process `pid` is writing, or None. A Codex window holds
+    `~/.codex/thread-writer-locks/<thread id>.lock` open while it writes `~/.codex/sessions/YYYY/MM/DD/rollout-<time>-<thread id>.jsonl`,
+    so the process's own open files tie the window to its transcript: nothing is guessed from folder or timing. Of several threads it holds,
+    the newest-written one that is not a subagent's is the window's own. Read-only: only the first line of each candidate is opened."""
+    if not str(pid).isdigit():
+        return None
+    out = run([LSOF, "-a", "-p", str(pid), "-Fn"])
+    ids = {m.group(1) for x in (out or "").splitlines() if x.startswith("n") for m in [CODEX_LOCK.search(x)] if m}
+    found = []
+    for thread in ids:
+        for path in glob.glob(os.path.join(CODEX, "sessions", "*", "*", "*", "rollout-*-" + thread + ".jsonl")):
+            try:
+                with open(path, "rb") as f:
+                    head = f.readline(65536).decode("utf-8", "replace")
+                found.append(('"subagent"' not in head, os.path.getmtime(path), path))
+            except OSError:
+                continue
+    return max(found)[2] if found else None
+
+
+def is_codex(path):
+    """True when a transcript is a Codex rollout (read and stated differently from a Claude transcript)."""
+    return bool(path) and os.path.basename(str(path)).startswith("rollout-") and str(path).startswith(CODEX + os.sep)
 
 
 def profile_homes():
@@ -387,7 +420,7 @@ def sessions():
                     "id": pid,
                     "started": "-",
                     "registered": True,
-                    "path": session_transcript(pid),
+                    "path": session_transcript(pid) or codex_transcript(pid),
                 }
             )
         elif (
@@ -397,7 +430,7 @@ def sessions():
         elif row["agent"] != agent:
             row.update(agent=agent, key="registered", registered=True)
             if not row.get("path"):
-                row["path"] = session_transcript(pid)
+                row["path"] = session_transcript(pid) or codex_transcript(pid)
     return rows, a is None or b is None
 
 
@@ -436,6 +469,8 @@ def screen_state(lines):
 def transcript_state(path):
     """-> working | idle | unknown for a Claude session without a screen here (VS Code, the app): the last message of its own transcript. An assistant message that
     ended its turn is idle; a tool call or a user message the assistant has not answered is working."""
+    if is_codex(path):
+        return codex_state(path)
     try:
         with open(path, "rb") as f:
             f.seek(0, os.SEEK_END)
@@ -460,6 +495,67 @@ def transcript_state(path):
             return "idle"
         return "working"
     return "unknown"
+
+
+def codex_tail(path, size):
+    """-> the parsed entries of the last `size` bytes of a Codex rollout (it grows past 60 MB: never read whole), or None when it cannot be read."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - size))
+            raw = f.read().decode("utf-8", "replace").splitlines()
+    except (OSError, TypeError):
+        return None
+    docs = []
+    for entry in raw:
+        try:
+            doc = json.loads(entry)
+        except ValueError:
+            continue  # the first piece is cut mid-line
+        if isinstance(doc, dict) and isinstance(doc.get("payload"), dict):
+            docs.append(doc)
+    return docs
+
+
+def codex_state(path):
+    """-> working | idle | unknown from a Codex rollout: the turn ended (`task_complete`, `turn_aborted`) is idle; a turn that started, a user
+    message, or any model or tool output after the last end is working."""
+    for doc in reversed(codex_tail(path, 262144) or []):
+        kind, inner = doc.get("type"), doc["payload"].get("type")
+        if kind == "event_msg" and inner in ("task_complete", "turn_aborted"):
+            return "idle"
+        if (kind == "event_msg" and inner in ("task_started", "user_message")) or kind == "response_item":
+            return "working"
+    return "unknown"
+
+
+def codex_lines(path):
+    """-> (the last 20 lines a Codex window shows, UTC time of the last) like transcript_lines: user and assistant text as lines, a tool call as
+    one `tool: <name>` line; developer messages, reasoning and tool output are never returned. Read-only."""
+    docs = codex_tail(path, 1048576)
+    if docs is None:
+        return None
+    text, stamps = [], []
+    for doc in docs:
+        item = doc["payload"]
+        if doc.get("type") != "response_item":
+            continue
+        if item.get("type") == "message" and item.get("role") in ("user", "assistant"):
+            shown = []
+            for part in item.get("content") if isinstance(item.get("content"), list) else []:
+                body = str(part.get("text") or "") if isinstance(part, dict) else ""
+                if body and part.get("type") in ("input_text", "output_text") and not body.lstrip().startswith("<"):
+                    shown.extend(
+                        x for x in body.splitlines() if x.strip()
+                    )  # `<environment_context>` and the like are not what Jim sees
+        elif item.get("type") in ("function_call", "custom_tool_call", "local_shell_call"):
+            shown = ["tool: " + str(item.get("name") or item.get("type"))[:80]]
+        else:
+            continue
+        text.extend(shown)
+        stamps.extend([doc.get("timestamp")] * len(shown))
+    keep = [(x[:300], t) for x, t in zip(text, stamps)][-TAIL:]
+    return [x for x, _ in keep], (keep[-1][1] if keep else None)
 
 
 def read_by_transcript(row):
@@ -553,9 +649,11 @@ def session_socket(pid):
 def deliver_socket(agent, row, text, nonce):
     """Give the task to a window through its own message socket (Claude Code's cross-session inbox): the window gets it as a message from another
     session, not typed keys. Nothing comes back from the socket, so the window's transcript is read for the one-time tag."""
-    found = session_socket(row["id"])
-    if found is None:
-        return f"refused not_deliverable {agent} {row['surface']} {row['id']}", 11
+    found = None if is_codex(row.get("path")) else session_socket(row["id"])
+    if (
+        found is None
+    ):  # a Codex window outside Orca, or a Claude window with no message socket, has no way in that is not typing
+        return f"refused window_not_promptable {agent} {row['surface']} {row['id']}", 11
     path, sid, token = found
     try:
         with socket.socket(socket.AF_UNIX) as s:
@@ -730,6 +828,8 @@ def transcript_lines(path):
     """-> (the last 20 lines of what a Claude session's own transcript shows, the UTC time of the last of them) or None when the file cannot be read. The last
     megabyte is read: a transcript ends in large tool results and prompt records, so a smaller piece can hold fewer than 20 lines.
     Text blocks are kept as lines and a tool call is one `tool: <name>` line; nothing else of the transcript is returned. Read-only."""
+    if is_codex(path):
+        return codex_lines(path)
     try:
         with open(path, "rb") as f:
             f.seek(0, os.SEEK_END)
@@ -842,9 +942,18 @@ def link(kind, prompt_file, folder):
 
 
 def main(argv):
-    global ORCA, CLAUDE, PROJECTS, VIA, PS, REGISTRY, SESSIONS, POLL, HANDLES, PROFILES
+    global ORCA, CLAUDE, PROJECTS, VIA, PS, REGISTRY, SESSIONS, POLL, HANDLES, PROFILES, CODEX, LSOF
     argv = list(argv)
-    while len(argv) > 2 and argv[1] in ("--home", "--orca", "--claude", "--projects", "--via", "--ps", "--poll"):
+    while len(argv) > 2 and argv[1] in (
+        "--home",
+        "--orca",
+        "--claude",
+        "--projects",
+        "--via",
+        "--ps",
+        "--poll",
+        "--lsof",
+    ):
         name, value = argv[1], argv[2]
         del argv[1:3]
         if name == "--home":
@@ -854,6 +963,9 @@ def main(argv):
             SESSIONS = os.path.join(value, ".claude", "sessions")
             HANDLES = os.path.join(value, ".lifeos", "agent-start", "handles")
             PROFILES = os.path.join(value, "Library", "Application Support", "orca", "claude-profiles")
+            CODEX = os.path.join(value, ".codex")
+        elif name == "--lsof":
+            LSOF = value
         elif name == "--orca":
             ORCA = value
         elif name == "--via":
