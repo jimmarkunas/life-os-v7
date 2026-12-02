@@ -31,6 +31,7 @@ class FakeNotion:
         self.fail_on = None
         self.counter = 0
         self.owner = {}
+        self.filler = False
 
     def new_id(self):
         self.counter += 1
@@ -150,6 +151,8 @@ class FakeNotion:
         self.pages[page] = {"title": title, "props": {}, "edited": 0}
         self.kids[page.replace("-", "")] = []
         self.owner[page.replace("-", "")] = page.replace("-", "")
+        if self.filler:  # the Full Width template can leave one blank first block
+            self.add(page, {"type": "paragraph", "paragraph": {"rich_text": [], "color": "default"}})
         block = {"type": "child_page", "child_page": {"title": title}}
         self.blocks[page] = dict(block, id=page, has_children=True)
         self.kids.setdefault(parent.replace("-", ""), []).append(page)
@@ -367,6 +370,42 @@ class Apply(unittest.TestCase):
         self.assertEqual(
             B.read_page(f, MASTER, B._titles({}))["ours"][-1]["block"]["type"], "child_page"
         )  # no manifest or note left
+
+
+class Template(unittest.TestCase):
+    def test_the_blank_first_block_a_new_page_template_leaves_is_trimmed_and_each_childs_block_count_is_recorded(self):
+        f, _ = build()
+        f.filler = True
+        it = item(f)
+        self.assertEqual(run(f, it)["state"], "done")
+        counts = []
+        for name in [p for p in f.pages if p != MASTER and p.replace("-", "") in f.kids]:
+            live = [i for i in f.kids[name.replace("-", "")] if i not in f.trash]
+            if live:
+                self.assertFalse(B._empty_paragraph(f.blocks[live[0]]))  # no blank first block is left
+                counts.append(len(live))
+        manifest = B._manifest_of(B.read_page(f, MASTER, B._titles({})))
+        self.assertEqual(
+            sorted(seg["blocks"] for seg in manifest["segments"] if seg["type"] == "child"), sorted(counts)
+        )
+
+    def test_a_second_surplus_block_is_an_error_and_never_trimmed(self):
+        f, _ = build()
+        f.filler = True
+        real = f.make_page
+
+        def two(client, parent, title):
+            page = real(client, parent, title)
+            f.add(page, {"type": "paragraph", "paragraph": {"rich_text": [], "color": "default"}})
+            return page
+
+        result = (
+            run(f, item(f), remove=False)
+            if False
+            else B.run_batch(f, {"allow": [MASTER], "items": [item(f)]}, apply=True, remove=True, make_page=two)[0]
+        )
+        self.assertEqual((result["state"], result["reason"]), ("refused", "child_block_count"))
+        self.assertEqual([w for w in f.writes if w[0] == "DELETE"], [])
 
 
 class Bounds(unittest.TestCase):
