@@ -138,6 +138,17 @@ class Frames(unittest.TestCase):
             self.assertIn(reply["reason"], ("bad_frame", "bad_request"))
         self.assertIsNone(FakeConcord.last)
 
+    def test_a_coding_agent_acts_as_its_own_orchestrator_name_and_any_other_client_is_refused(self):
+        for client in ("claude-code", "codex"):
+            go(request("agent_status", client=client))
+            self.assertEqual(FakeConcord.last.env["CONCORD_AGENT_ID"], "orchestrator-" + client)
+        FakeConcord.last = None
+        for client in ("openclaw", "orchestrator-claude", "mac-claude-code", ""):
+            self.assertEqual(
+                G.answer(request("agent_status", client=client), popen=FakeConcord)["reason"], "bad_request"
+            )
+        self.assertIsNone(FakeConcord.last)
+
     def test_the_concord_process_gets_the_orchestrator_identity_and_a_clean_environment(self):
         go(request("agent_status", client="chatgpt"))
         env = FakeConcord.last.env
