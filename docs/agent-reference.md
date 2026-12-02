@@ -28,6 +28,8 @@ Before OpenClaw, Oracle, channel, local-model, assistant, meeting-capture or AI-
 
 ## Commands
 
+- **Buzz channels:** `life-os-main`, `life-os-test`, `life-os-llm-council`, `life-369-shared-ai-tools`; ids: `list_channels`; check: `python3 -I ~/.lifeos/bin/buzz_selfcheck.py`.
+- **Memory:** `memory_recall` at task start for logins, vault entries and personal pointers; else say so. Store only Jim's own words (`memory_store`, rules 4a, 4b).
 - **Rate limits:** Never poll or loop on rate-limited APIs (GitHub, Notion REST): use git for repo state, batch single calls.
 - **Format:** run `ruff format lifeos tools` before you commit; CI runs `ruff format --check` on both.
 - **Tests:** locally run only `sh scripts/test-local` (quick gate; CI runs the full suite; never a command over 3 minutes); `sh tools/automerge.sh <pr>` exits 4 without its PASS for HEAD; one file `python -m unittest <module>`; setup `sh tools/setup-dev.sh`. Tickets on the same files may share one PR.
