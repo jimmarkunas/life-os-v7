@@ -502,3 +502,25 @@ class LongTextElement(unittest.TestCase):
         self.assertEqual("".join(p["text"]["content"] for p in out), "y" * 4500)
         self.assertTrue(all(p["text"]["link"] == {"url": "https://example.com/x"} for p in out))
         self.assertTrue(all(p["annotations"] == {"bold": True} for p in out))
+
+    def test_the_limit_counts_utf16_units_so_emoji_text_is_split_without_breaking_a_character(self):
+        def units(text):
+            return len(text.encode("utf-16-le")) // 2
+
+        text = "\U0001f600" * 1900 + "a\u00e9" + "\U0001f680" * 1200  # 1,900 emoji alone are 3,800 units
+        part = {
+            "type": "text",
+            "text": {"content": text, "link": {"url": "https://example.com/x"}},
+            "annotations": {"italic": True},
+        }
+        out = B._rich([part])
+        self.assertGreater(len(out), 1)
+        self.assertTrue(all(units(p["text"]["content"]) <= B.TEXT_LIMIT for p in out))
+        self.assertEqual("".join(p["text"]["content"] for p in out), text)  # rebuilds exactly: no half emoji
+        self.assertTrue(all(p["text"]["link"] == {"url": "https://example.com/x"} for p in out))
+        self.assertTrue(all(p["annotations"] == {"italic": True} for p in out))
+
+    def test_text_at_the_limit_stays_one_element(self):
+        text = "\U0001f600" * (B.TEXT_LIMIT // 2)
+        out = B._rich([{"type": "text", "text": {"content": text, "link": None}}])
+        self.assertEqual([p["text"]["content"] for p in out], [text])
