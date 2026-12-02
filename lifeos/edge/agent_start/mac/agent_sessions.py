@@ -1124,24 +1124,17 @@ def clean(text, size=40):
     return (re.sub(r"[^A-Za-z0-9_.:@-]+", "_", str(text or "")).strip("_") or "-")[:size]
 
 
-def tidy():
-    """-> the answer lines of one tidy pass (Jim, Dec 2 2026: "You need to have a mechanism to close these"). A tab started from
+def tidy(rows=None):
+    """-> (answer lines, the live rows or None, the names on tabs started here) of one tidy pass (Jim, Dec 2 2026: "You need to have a mechanism to close these"). A tab started from
     here (its title marker or its handle file) whose agent has ended, by its own end_session or any exit, is closed with Orca's own close and its handle
     file removed; the name is free again because only live agents hold names. A tab whose agent is still running (working, idle, or stopped on a blocker),
     a window Jim started himself, and a tab started in the last few minutes are never closed. A tab nobody here knows is only reported, for Jim to close.
-    No timer: this runs when someone asks (list, a dispatch)."""
+    No timer: this runs when someone asks (list, a program start). The live list is asked only when a tab needs it."""
     tabs = terminals()
-    if tabs is None:
-        return []
-    rows, unreadable = sessions()
-    if unreadable:  # an agent that could not be seen might be alive: close nothing
-        return []
-    # a dispatch key names one start: compared without the name, which a rename changes while the tab title keeps the first one
-    alive = {(r["ticket"], r.get("marker_key") or r["key"]) for r in rows}
-    live_handles = {r.get("handle") for r in rows if r.get("handle")}
-    names = {r["agent"].upper() for r in rows}  # an agent renames its tab to its own name (ORCA-CC1): that tab is known
-    by_handle = handle_keys()
-    lines, now = [], time.time()
+    if not tabs:
+        return [], rows, set()
+    by_handle, now = handle_keys(), time.time()
+    looked, named = [], set()
     for t in tabs:
         handle = str(t.get("handle") or "")
         if not re.fullmatch(r"term_[A-Za-z0-9-]{1,80}", handle):
@@ -1149,20 +1142,35 @@ def tidy():
         title = f"{t.get('title') or ''} {t.get('paneTitle') or ''}"
         found = TAB_MARK.search(title)
         key = found.groups() if found else by_handle.get(handle)
+        if key is not None:
+            named.add(key[0])
+            try:
+                started = os.path.getmtime(os.path.join(STATE, "prompts", f"{key[0]}-{key[1]}.txt"))
+            except OSError:
+                started = 0
+            if now - started < FRESH:
+                continue  # it may be starting its agent right now
+        looked.append((t, handle, title, key))
+    if not looked:
+        return [], rows, named
+    if rows is None:
+        rows, unreadable = sessions()
+        if unreadable:  # an agent that could not be seen might be alive: close nothing
+            return [], rows, named
+    # a dispatch key names one start: compared without the name, which a rename changes while the tab title keeps the first one
+    alive = {(r["ticket"], r.get("marker_key") or r["key"]) for r in rows}
+    live_handles = {r.get("handle") for r in rows if r.get("handle")}
+    names = {r["agent"].upper() for r in rows}  # an agent renames its tab to its own name (ORCA-CC1): that tab is known
+    lines = []
+    for t, handle, title, key in looked:
         if key is None:
             if handle in live_handles or any(n in title.upper() for n in names):
-                continue  # a window the list knows (Jim's own, or a tab whose title its agent renamed)
+                continue
             ms = t.get("lastOutputAt")
             age = f"{int((now * 1000 - ms) / 60000)}m" if isinstance(ms, (int, float)) and ms > 0 else "-"
             lines.append(f"orca_tab unknown {handle} {age} {clean(t.get('title'))}")
             continue
         if (key[1], key[2]) in alive or handle in live_handles:
-            continue
-        try:
-            started = os.path.getmtime(os.path.join(STATE, "prompts", f"{key[0]}-{key[1]}.txt"))
-        except OSError:
-            started = 0
-        if now - started < FRESH:
             continue
         run([ORCA, "terminal", "close", "--terminal", handle, "--tab", "--json"])
         try:
@@ -1170,13 +1178,17 @@ def tidy():
         except OSError:
             pass
         lines.append(f"orca_tab closed {handle} {key[0]} {key[1]}")
-    return lines
+        named.discard(key[0])
+    return lines, rows, named
 
 
 def reusable(place, prog):
-    """-> "<name> <id>" of a live window started from here at this place and program that is idle or finished (reuse it before
-    opening another tab), or "" when there is none. A window Jim started himself is never reused."""
-    for row in sessions()[0]:
+    """-> "<name> <id>" of a live window started from here at this place and program that is idle or finished (reuse it before opening another
+    tab), or "" when there is none. A window Jim started himself is never reused. The tabs of ended agents are closed first (tidy)."""
+    _, rows, named = tidy()
+    if not any(n.startswith(f"{place}-{prog}") for n in named):
+        return ""  # a window started here in Orca always has its tab (marker or handle): none of this program, nothing to reuse
+    for row in rows if rows is not None else sessions()[0]:
         found = NAME_RE.match(row["agent"])
         if (
             found
@@ -1245,12 +1257,14 @@ def main(argv):
         )  # every live session of the agent: start-agent picks the one for its ticket
         return 0
     if verb == "list":
-        tidied = tidy()  # every list closes the tabs of ended agents first and reports tabs nobody knows
         rows, unreadable = sessions()
+        tidied = tidy(rows if not unreadable else None)[
+            0
+        ]  # every list closes the tabs of ended agents and reports tabs nobody knows
         print("\n".join(([line(r) for r in rows] or ["none_live"]) + tidied))
         return 0 if not unreadable else 10
     if verb == "tidy" and len(argv) == 2:
-        print("\n".join(tidy()))
+        print("\n".join(tidy()[0]))
         return 0
     if verb == "reusable" and arg in PLACES and len(argv) == 4 and argv[3] in PROGS:
         print(reusable(arg, argv[3]))
