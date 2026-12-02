@@ -21,7 +21,6 @@ def main(argv=None, environ=os.environ, client=None):
     ap.add_argument("spec")
     ap.add_argument("--apply", action="store_true", help="stage the child pages and the manifest")
     ap.add_argument("--remove", action="store_true", help="with --apply: move the originals out and prove the rebuild")
-    ap.add_argument("--plain-pages", action="store_true", help="make children without the Full Width template")
     ap.add_argument("--workers", type=int, default=1)
     ap.add_argument("--token-name", default="NOTION_API_TOKEN")
     args = ap.parse_args(argv)
@@ -36,7 +35,7 @@ def main(argv=None, environ=os.environ, client=None):
             spec,
             apply=args.apply,
             remove=args.remove,
-            make_page=block_batch.plain_page if args.plain_pages else full_width.create,
+            make_page=full_width.create,
             workers=args.workers,
         )
     except block_batch.BatchError as error:
