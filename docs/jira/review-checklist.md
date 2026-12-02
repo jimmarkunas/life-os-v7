@@ -1,6 +1,6 @@
 # Epic review checklist (LIFE-851)
 
-ChatGPT reviews every child of an Epic against this list, then records one comment on the Epic in Jira. The Epic moves to Ready only after a current `ChatGPT review: pass`. Policy: `docs/life-os-development-policy.md` sections 4 and 7.
+ChatGPT reviews every child of an Epic against this list, then records one comment on the Epic in Jira. The Epic moves to Ready only after a current `ChatGPT review: pass`. Policy: `docs/life-os-development-policy.md` sections 2, 4 and 7.
 
 ## Each child has
 
@@ -13,13 +13,15 @@ ChatGPT reviews every child of an Epic against this list, then records one comme
 7. Source authority named: one canonical owner per Notion requirement.
 
 8. For experimental work, one `package` Task with every package section (policy section 7), not separate research and verdict tickets; each protected act names its target and budget.
-9. A ticket with a `Requirements covered` section names the requirement ids, says `Delivers: complete` or `slice`, and a slice names what remains or cites an owner disposition (policy section 7, scope preservation).
+9. Lifecycle risk (policy section 2): for each that applies, what happens on a legitimate edit to a mutable source, stale or missing data, a failed or repeated run, and to downstream consumers, with a measurable Done when line; or one justified `N/A` (docs-only work).
+10. A ticket with a `Requirements covered` section names the requirement ids, says `Delivers: complete` or `slice`, and a slice names what remains or cites an owner disposition (policy section 7, scope preservation).
 
 ## Each child must not have
 
 - Plan-shaped or gate-filled text (a placeholder that only satisfies a check).
 - Something Jim must do hidden in Steps.
 - A second authority beside an existing one.
+- A design that binds a mutable source to a permanent snapshot hash, count or offset, or needs recurring avoidable manual upkeep (policy section 2). It fails review; keying on structural IDs or current revisions, proved by edit, stale, repeat-run and recovery tests, passes. Strict checksums on immutable inputs and migrations stay.
 
 ## One round
 
