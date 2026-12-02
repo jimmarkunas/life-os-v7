@@ -171,7 +171,7 @@ class Socket(Base):
         os.remove(window.path)  # the socket is gone: the session is not accepting messages
         window.server.close()
         done = self.run_script("start app-cc1 LIFE-9 k2")
-        self.assertEqual((done.returncode, self.out(done).splitlines()[0]), (3, "refused session_live"))
+        self.assertEqual((done.returncode, self.out(done).splitlines()[0]), (16, "refused window_not_promptable"))
         self.assertIn(f"where: app-cc1 LIFE-9 claude-app k1 {window.proc.pid}", self.out(done))
         self.assertEqual(window.received, [])
 
