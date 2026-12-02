@@ -60,3 +60,7 @@ No approved requirement is silently reduced, substituted or counted delivered on
 An owner-approved drop or deferral is the only other disposition: it stays listed as outstanding with its cited words, and a cancellation keeps its evidence. A past delivery is labelled with what it covered (GI-1 to GI-3 delivered the narrow ticket graph, not the full requirement); no bulk status change.
 
 **Not enforced by this code (BLOCKED, owner step):** moving a ticket or Epic to Done in the Jira screen or by the plain REST API. Stopping that path needs a Jira workflow validator or automation rule on the Done transition, which only Jim can add. Until then the gate is the closeout command and the Epic report above, not a guarantee.
+
+## Closing research and verdict tickets (moved from policy section 3 with no change in meaning)
+
+**Close a `research` ticket:** no PR, so no closeout script. Post one findings comment that answers every Done when line (UNCLEAR or UNVERIFIED with the reason counts), then move it to Done with transition 15. A `verdict` ticket closes the same way after its authorized writes are read back.
