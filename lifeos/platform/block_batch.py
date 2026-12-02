@@ -15,7 +15,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
-from lifeos.platform import full_width, hidden, reconstruction, source_lookup
+from lifeos.platform import full_width, hidden, notion_client, reconstruction, source_lookup
 
 MOVABLE = frozenset(
     {
@@ -54,6 +54,7 @@ KEEP = {
 MENTIONS = ("page", "database", "user", "date")
 LEAF = ("child_page", "child_database")
 MAX_ITEMS, MAX_BLOCKS, CHUNK, MAX_PART = 25, 5000, 90, 20_000
+TEXT_LIMIT = 1900
 STAGE_KEEP = ("v7-", "Source: Granola transcript")
 MAX_MANIFEST = (
     100 * 1900
@@ -215,6 +216,12 @@ def plan_item(page, item):
             ):
                 size += sum(len(x) + 1 for x in top[n]["lines"])
                 n += 1
+            if not any(top[i]["lines"] for i in range(first, n)):
+                for i in range(
+                    first, n
+                ):  # a run with no text (a lone divider) is no child page: its empty text would add a stray line
+                    why[i] = "no_text"
+                continue
             spans.append((first, n - 1, ""))
     if not spans:
         raise BatchError("nothing_to_move")
@@ -276,6 +283,12 @@ def _rich(parts):
             }
         if part.get("annotations"):
             item["annotations"] = part["annotations"]
+        pieces = (
+            notion_client._pieces((item.get("text") or {}).get("content", ""), TEXT_LIMIT) if kind == "text" else []
+        )
+        if len(pieces) > 1:  # Notion refuses more than 2,000 UTF-16 units in one text element (an emoji counts as two)
+            out += [{**item, "text": {**item["text"], "content": piece}} for piece in pieces]
+            continue
         out.append(item)
     return out
 
