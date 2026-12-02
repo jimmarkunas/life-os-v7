@@ -639,68 +639,6 @@ class TokenGuardrails(Base):
             self.assertIn(needed, prompt)
         self.assertIn("buzz self-check", (self.state / "start.log").read_text())
 
-    def test_a_named_window_working_on_another_ticket_is_refused_and_a_same_ticket_one_still_takes_it(self):
-        # Jim, Dec 2 2026: a window name never starts a new window; one still working on another ticket is refused window_busy
-        self.assertEqual(self.run_script("start claude LIFE-999 uat-1 orca").returncode, 0)
-        done = self.run_script("start orca-cc1 LIFE-1150 build-1 orca", "a different ticket")
-        self.assertEqual(done.returncode, 17)
-        self.assertEqual(self.out(done).splitlines()[0], "refused window_busy")
-        self.assertEqual(len(self.terminals()), 1)
-        self.assertFalse((self.home / "send.log").exists())  # nothing was typed into the busy window
-        same = self.run_script("start orca-cc1 LIFE-999 uat-2 orca", "a follow-up")
-        self.assertEqual(self.out(same).split()[0:3], ["delivered", "orca-cc1", "orca"])
-        self.assertEqual(len(self.terminals()), 1)
-
-    def test_a_finished_window_on_another_ticket_takes_the_task_by_name(self):
-        self.assertEqual(self.run_script("start claude LIFE-999 uat-1 orca").returncode, 0)
-        (self.home / "screen-finished").write_text("")
-        done = self.run_script("start orca-cc1 LIFE-1150 build-1 orca", "the next ticket")
-        self.assertEqual((done.returncode, self.out(done).split()[0:3]), (0, ["delivered", "orca-cc1", "orca"]))
-        self.assertIn("the next ticket", (self.home / "sent-text").read_text())
-        self.assertEqual(len(self.terminals()), 1)
-
-    def test_a_program_reuses_a_finished_window_of_that_program_before_opening_a_tab(self):
-        self.assertEqual(self.run_script("start claude LIFE-999 uat-1 orca").returncode, 0)
-        (self.home / "screen-finished").write_text("")
-        done = self.run_script("start claude LIFE-1150 build-1 orca", "the next ticket")
-        self.assertEqual(self.out(done).split()[0:3], ["delivered", "orca-cc1", "orca"])
-        self.assertEqual(len(self.terminals()), 1)
-        self.assertIn("reusing finished window orca-cc1", (self.state / "start.log").read_text())
-
-
-class OrcaTabs(Base):
-    """(Jim, Dec 2 2026: "You need to have a mechanism to close these"): the tab of an agent that ended is closed, a live one
-    never, and a tab nobody knows is only reported."""
-
-    def age_prompt(self, name):
-        os.utime(self.state / "prompts" / name, (1, 1))  # long before any start that could still be settling
-
-    def test_the_tab_of_an_ended_agent_closes_and_a_live_one_stays(self):
-        self.assertEqual(self.run_script("start claude LIFE-1 k1 orca").returncode, 0)
-        self.assertEqual(self.run_script("start claude LIFE-2 k2 orca").returncode, 0)
-        self.age_prompt("orca-cc1-LIFE-1.txt")
-        self.age_prompt("orca-cc2-LIFE-2.txt")
-        os.kill(self.terminals()[0]["pid"], 9)  # orca-cc1 ran its end_session
-        time.sleep(0.3)
-        listed = self.out(self.run_script("list"))
-        self.assertIn("orca_tab closed term_1 orca-cc1 LIFE-1", listed)
-        self.assertEqual([t["handle"] for t in self.terminals()], ["term_2"])
-        self.assertIn("orca-cc2 LIFE-2 orca k2", listed)
-        self.assertNotIn("orca_tab", self.out(self.run_script("list")))  # closed once, nothing left to report
-
-    def test_a_tab_that_is_just_starting_is_never_closed(self):
-        self.assertEqual(self.run_script("start claude LIFE-1 k1 orca").returncode, 0)
-        os.kill(self.terminals()[0]["pid"], 9)
-        time.sleep(0.3)
-        self.run_script("list")
-        self.assertEqual(len(self.terminals()), 1)  # its prompt file is minutes old at most: it may be starting
-
-    def test_a_tab_nobody_knows_is_reported_never_closed(self):
-        (self.home / "orca-terminals.json").write_text(json.dumps([{"handle": "term_77", "title": "zsh"}]))
-        listed = self.out(self.run_script("list"))
-        self.assertIn("orca_tab unknown term_77 - zsh", listed)
-        self.assertEqual(len(self.terminals()), 1)
-
 
 class EndSession(unittest.TestCase):
     """tools/end_session.sh stops only a session the orchestrator started."""

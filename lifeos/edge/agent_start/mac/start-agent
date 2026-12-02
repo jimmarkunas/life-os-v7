@@ -103,8 +103,7 @@ fi
 # Only in Orca, where a program starts hands-free; the window gets the task like a named one.
 if [ -z "$named" ] && [ "$surface" = orca ]; then
   case "$prog" in codex) pcode=cx ;; *) pcode=cc ;; esac
-  sessions tidy > /dev/null 2>&1 || true   # LIFE-1191 target G: the tabs of ended agents close before a new one opens
-  reuse=$(sessions reusable orca "$pcode" 2>/dev/null) || reuse=""
+  reuse=$(sessions reusable orca "$pcode" 2>/dev/null) || reuse=""   # also closes the tabs of ended agents first (target G)
   case "$reuse" in
     orca-c[cx][0-9]*" "[0-9]*) named=${reuse%% *}; session=${reuse##* }; current=$(sessions live "$named" | awk -v s="$session" '$5 == s'); log "reusing finished window $named for $ticket" ;;
   esac
