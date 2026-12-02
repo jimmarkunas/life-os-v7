@@ -13,7 +13,7 @@ Jim starts every run, or an orchestrator dispatch for a released ticket does (LI
 4. **Test:** `sh scripts/test-local` (lints like CI; run before the first push), then `sh tools/preflight.sh`. CI runs the full suite.
 5. **Land:** auto-merge on green. A merge is not Done.
 6. **Agent UAT:** prove every Done when line on the delivered outcome.
-7. **Close:** `python -m lifeos.jira.closeout KEY... --pr N --sha S --run R --proof KEY=text --live`, or stop at Human UAT (transition 19) when the ticket has `needs-uat` or names Jim as verifier. A `research`/`verdict` ticket has no PR: post findings, then transition 15. Next ticket (`NO_ELIGIBLE_WORK` if none); a dispatched window instead posts and runs `sh tools/end_session.sh`. Receipts carry `Tokens:` (`python3 tools/session_tokens.py --own --line`).
+7. **Close:** `python -m lifeos.jira.closeout KEY... --pr N --sha S --run R --proof KEY=text --live`, or stop at Human UAT (transition 19) when the ticket has `needs-uat` or names Jim as verifier. Next ticket (`NO_ELIGIBLE_WORK` if none); a dispatched window instead posts and runs `sh tools/end_session.sh`. Receipts carry `Tokens:` (`python3 tools/session_tokens.py --own --line`).
 
 ## Jim must do first
 
@@ -36,11 +36,15 @@ Every ticket lists what only Jim can do. An unchecked item or a missing section 
 
 Exception: `extra` gateway operations (memory, graph, ask_sources, agent dispatch/status, Agent Inbox, `notion_block_parent`) have no native twin: call them directly.
 
+## Delivery
+
+One PR per ticket unless a split is needed, and a split never pauses for Jim. One live proof after the last merge, not after each PR. Stop only for a human-only step the ticket lists in advance, or a hard blocker you post on the ticket.
+
 ## Where things live
 
 - **Name:** `sh tools/agent_name.sh` (`--register` = next free; `--native`: Tool order); registry `~/.lifeos/agent-start/registered/`.
-- **Buzz = community `pilot` only** (never `life-os`: hosted, read-only; `bytalos` never the default). `buzz_capabilities` first, then `buzz_read` / `buzz_publish` (operation `message`, `progress`, `blocker`), `community: "pilot"`. Never `buzz_post_message`. Channels, memory: docs/agent-reference.md.
-- **Jira:** the Atlassian MCP connector only (Claude `mcp__claude_ai_Atlassian_MCP__*`); Rovo connectors are retired; cloudId `jimmarkunas.atlassian.net`, project `LIFE`, claim = transition `14`. `agent_dispatch` answers `started`, `waiting_for_jim` or `failed` + reason.
+- **Buzz = community `pilot` only.** `buzz_capabilities` first, then `buzz_read` / `buzz_publish`, `community: "pilot"`. Never `buzz_post_message`. Details, channels, memory: docs/agent-reference.md.
+- **Jira:** the Atlassian MCP connector only (Claude `mcp__claude_ai_Atlassian_MCP__*`); Rovo connectors are retired; cloudId, project, transitions, `agent_dispatch` answers: docs/agent-reference.md.
 
 <!-- concord:start -->
 ## Concord — shared work-state for coding agents
