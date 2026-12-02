@@ -1,4 +1,4 @@
-"""The orchestrator operations of the Buzz bridge for the two chat clients: status, dispatch, messages, sessions, session status, cancel and rename.
+"""The orchestrator operations of the Buzz bridge for the chats and coding agents: status, dispatch, messages, sessions, session status, cancel and rename.
 
 The bridge reaches Concord through ONE fixed Unix socket (lifeos/edge/concord/gateway.py); without it every operation
 answers `gateway_unavailable`. A normal dispatch needs the ticket Agent Go or In Progress; `mode=dry_run` needs the
@@ -31,7 +31,21 @@ NAME = re.compile(
     r"^(?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])$"
 )  # a window name: place, program, number (orca-cc1); Concord ids are these names
 KINDS = ("orca-cc", "app-cc", "vsc-cc", "orca-cx")  # the places and programs an agent can run as, without the number
-CLIENTS = {"claude": "claude", "chatgpt": "chatgpt"}
+CLIENTS = {  # caller -> the client the Concord gateway acts for (orchestrator-<client>); the chats and, since Jim chose "Read and dispatch" on Dec 2 2026, the coding agents
+    "claude": "claude",
+    "chatgpt": "chatgpt",
+    "claude-chat": "claude",
+    "chatgpt-chat": "chatgpt",
+    "mac-claude-code": "claude-code",
+    "oracle-claude-code": "claude-code",
+    "codex": "codex",
+}
+
+
+def _client_of(args):  # the gateway client of the verified caller, None when it may not use these operations
+    return CLIENTS.get(str(args.get("_client") or ""))
+
+
 RELEASED = ("Agent Go", "In Progress")
 TICKET = re.compile(r"^LIFE-[0-9]{1,6}$")
 IDEM = re.compile(r"^[A-Za-z0-9_.:@-]{1,128}$")
@@ -393,9 +407,7 @@ def _line(state, ticket, text):
 def _release_claim(args, ticket, state):
     """After a cancel that is confirmed gone: free the agent's Concord claim on that ticket -> "released" | "no_claim" | "not_permitted" | "unavailable".
     Best effort; Concord decides who may release, and a refusal is reported, never forced."""
-    client = CLIENTS.get(str(args.get("_client") or "")) or {"claude-chat": "claude", "chatgpt-chat": "chatgpt"}.get(
-        str(args.get("_client") or "")
-    )
+    client = _client_of(args)
     try:
         data = _data((state.get("gateway") or gateway)("agent_release", client, {"ticket": ticket}))
     except OrchestratorError:
@@ -405,9 +417,7 @@ def _release_claim(args, ticket, state):
 
 def _sweep(args, state):
     """Free the Concord claims of sessions that are long gone (Jim-owned only) -> the ids freed, or [] (best effort, never fails the call)."""
-    client = CLIENTS.get(str(args.get("_client") or "")) or {"claude-chat": "claude", "chatgpt-chat": "chatgpt"}.get(
-        str(args.get("_client") or "")
-    )
+    client = _client_of(args)
     try:
         data = _data((state.get("gateway") or gateway)("agent_sweep", client, {"apply": True}))
     except OrchestratorError:
@@ -498,9 +508,7 @@ def _watch(row, args, state):
     event = None
     ticket = str(row.get("ticket") or "")
     wire = state.get("gateway") or gateway
-    client = CLIENTS.get(str(args.get("_client") or "")) or {"claude-chat": "claude", "chatgpt-chat": "chatgpt"}.get(
-        str(args.get("_client") or "")
-    )
+    client = _client_of(args)
     if re.fullmatch(r"LIFE-[0-9]{1,6}", ticket) and client:
         try:
             reply = wire("agent_status", client, {"ticket": ticket})
@@ -511,8 +519,10 @@ def _watch(row, args, state):
             event = {"kind": task["kind"], "at": _ct(task.get("at")), "task_status": task.get("status")}
     if screen == "working":
         word = "working"
-    elif screen == "unreadable":
-        word = "moved_unreadable"
+    elif (
+        screen == "unreadable"
+    ):  # an Orca tab that cannot be found was moved; any other live window with no transcript is unreadable
+        word = "moved_unreadable" if row.get("surface") == "orca" else "unreadable"
     elif event and event["kind"] == "finish":
         word = "finished"
     elif event and event["kind"] == "blocker":
@@ -526,14 +536,21 @@ def _watch(row, args, state):
     seen = (
         {"readable": screen != "unreadable"} if screen is not None else {}
     )  # a screen or a transcript could be read, or neither
+    if event is None and row.get("last_line_at") not in (
+        None,
+        "",
+        "-",
+    ):  # no Concord record on a ticket (a window Jim started): its transcript's last line is the last event
+        event = {"kind": "last_line", "at": row["last_line_at"]}
     return {**row, **seen, "state": word, **({"last_event": event} if event else {})}
 
 
 def _with_windows(data, args, state):
     """-> Concord's agent_status answer with every live registered window on the Mac added to `agents` (name, surface, online, ticket or `-`, state,
     whether its screen or transcript can be read, last event with its time in CT). The windows come from the same live list `agent_sessions` reads
-    (the Mac asked each time); nothing here records liveness. A window Concord already lists by name keeps Concord's row. When the Mac cannot be
-    asked, the answer is Concord's with `windows_error` saying why, never a silent empty list."""
+    (the Mac asked each time); nothing here records liveness. A window Concord already lists by name keeps Concord's id and claim, but the Mac's live
+    list decides `online`, `state`, `window`, `readable` and `last_event` (one window, one state; never Concord offline beside a live
+    window). When the Mac cannot be asked, the answer is Concord's with `windows_error` saying why, never a silent empty list."""
     agents = list(data.get("agents") or []) if isinstance(data.get("agents"), list) else []
     mac = state.get("mac")
     try:
@@ -544,26 +561,27 @@ def _with_windows(data, args, state):
             raise OrchestratorError(out["error"] if re.match(r"^[a-z_]{3,40}$", str(out["error"])) else "mac_failed")
     except OrchestratorError as failed:
         return {**data, "agents": agents, "windows_error": failed.reason}
-    named = {str(a.get("agent") or a.get("name") or "") for a in agents if isinstance(a, dict)}
+    named = {str(a.get("agent") or a.get("name") or ""): a for a in agents if isinstance(a, dict)}
+    merged = set()
     for row in out.get("sessions") or []:
-        if row["agent"] in named:
-            continue
         row = _watch(row, args, state)
-        last = row.get("last_event") or (
-            {"kind": "last_line", "at": row["last_line_at"]} if row.get("last_line_at") else None
-        )
-        agents.append(
-            {
-                "agent": row["agent"],
-                "surface": row["surface"],
-                "online": True,
-                "ticket": row["ticket"],
-                "window": row["id"],
-                "state": row["state"],
-                "readable": row.get("readable"),
-                **({"last_event": last} if last else {}),
-            }
-        )
+        last = row.get("last_event")
+        live = {
+            "agent": row["agent"],
+            "surface": row["surface"],
+            "online": True,
+            "ticket": row["ticket"],
+            "window": row["id"],
+            "state": row["state"],
+            "readable": row.get("readable"),
+            **({"last_event": last} if last else {}),
+        }
+        concord = named.get(row["agent"])
+        if concord is not None and row["agent"] not in merged:  # the first live window of that name fills Concord's row
+            merged.add(row["agent"])
+            concord.update(live)
+        else:
+            agents.append(live)
     return {**data, "agents": agents, **({"windows_partial": True} if out.get("partial") else {})}
 
 
@@ -617,9 +635,7 @@ def _session_ops(op, args, state):
 
 
 def run(op, args, state):
-    client = CLIENTS.get(str(args.get("_client") or ""))
-    if client is None:
-        client = {"claude-chat": "claude", "chatgpt-chat": "chatgpt"}.get(str(args.get("_client") or ""))
+    client = _client_of(args)
     if client is None:
         raise OrchestratorError("client_not_allowed")
     wire = state.get("gateway") or gateway
@@ -757,6 +773,10 @@ def _one_state(out):
     if state == "failed":
         out["reason"], out["delivered"] = str(reason)[:40], False
         out.pop("started", None)
+        if (
+            out.get("not_delivered") != out["reason"]
+        ):  # Concord's `agent_offline` never stands beside the Mac's live refusal
+            out.pop("not_delivered", None)
     else:
         for contradicted in ("not_delivered", "start_item"):
             out.pop(contradicted, None)

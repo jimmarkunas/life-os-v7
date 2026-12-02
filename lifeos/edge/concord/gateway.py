@@ -21,7 +21,12 @@ CLI = "/home/concord/.npm-global/bin/concord-mcp"
 REPO = "/home/concord/life-os-v7"
 HOME = "/home/concord"
 OPS = ("agent_status", "agent_dispatch", "agent_messages", "agent_release", "agent_sweep")
-CLIENTS = ("claude", "chatgpt")
+CLIENTS = (
+    "claude",
+    "chatgpt",
+    "claude-code",
+    "codex",
+)  # the coding agents too since Dec 2 2026 (Jim: "Read and dispatch"); each acts as orchestrator-<client>
 NAME = re.compile(
     r"^(?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])$"
 )  # a window name; its Concord id is the same lowercase name

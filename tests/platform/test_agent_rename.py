@@ -144,13 +144,13 @@ class Rename(unittest.TestCase):
         st["mac"] = None
         self.assertEqual(reason(st).reason, "mac_unavailable")
 
-    def test_the_operation_is_a_write_and_is_listed_in_the_bridge_and_granted_to_both_chat_clients(self):
+    def test_the_operation_is_a_write_and_is_listed_in_the_bridge_and_granted_to_the_chats_and_coding_agents(self):
         self.assertEqual(O.route("agent_rename", {}, "x"), ("personal", "write", "orchestrator", "buzz"))
         self.assertEqual(sorted(O.OPS["agent_rename"][1]), ["agent", "idempotency_key", "new_name", "window"])
         self.assertIn("agent_rename", mcp.READ)
         self.assertNotIn("agent_rename", str(mcp.FROZEN))
         access = M.load()
-        for principal in ("claude-chat", "chatgpt-chat"):
+        for principal in ("claude-chat", "chatgpt-chat", "mac-claude-code", "oracle-claude-code", "codex"):
             self.assertTrue(
                 any(
                     g.principal == principal and g.tool == "agent_rename" and g.actions == ("write",)

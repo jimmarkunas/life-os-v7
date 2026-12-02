@@ -50,6 +50,9 @@ def reason(replies):
     return json.loads(replies[0]["result"]["content"][0]["text"]).get("reason")
 
 
+ORCH_READS = ("agent_status", "agent_messages", "agent_sessions", "agent_session_status")
+
+
 class Identity(unittest.TestCase):
     ACCESS = build()
 
@@ -501,7 +504,7 @@ class SeededGrants(unittest.TestCase):
             }  # governed Notion writes, Personal only, on the gateway's one existing Notion token
             | {
                 (p, tool, "orchestrator-dispatch", "concord-gateway-socket")
-                for p in ("claude-chat", "chatgpt-chat")
+                for p in ("claude-chat", "chatgpt-chat", "mac-claude-code", "oracle-claude-code", "codex")
                 for tool in ("agent_dispatch", "agent_cancel", "agent_rename")
             }
             | {
@@ -513,8 +516,8 @@ class SeededGrants(unittest.TestCase):
         )
         self.assertEqual({g.tenant for g in writes if g.tool == "send_to_jim"}, {"personal"})
         self.assertEqual(
-            len(writes), 24 + 8 * 3 + 8 * 6 + 2 + 10 * 6 + len(NOTION_WRITE_CLIENTS)
-        )  # one Notion write for each of three clients; three memory writes for each of eight clients; six Todoist writes for each of eight; two Claude Code publish grants; six Google writes for each of ten principals (the four clients and the Hermes librarian, each tenant)
+            len(writes), 24 + 8 * 3 + 8 * 6 + 2 + 10 * 6 + len(NOTION_WRITE_CLIENTS) + 3 * 3
+        )  # three orchestrator writes for each of the three coding-agent credentials (Jim, Dec 2 2026: "Read and dispatch"); one Notion write for each of three clients; three memory writes for each of eight clients; six Todoist writes for each of eight; two Claude Code publish grants; six Google writes for each of ten principals (the four clients and the Hermes librarian, each tenant)
         google = [g for g in access.grants if g.tool in GOOGLE_TOOLS]
         self.assertEqual(
             {
@@ -650,15 +653,19 @@ class SeededGrants(unittest.TestCase):
         for principal in granted:
             self.assertEqual(raw["policy"]["agents"][keys[principal]].get("todoist"), "write", principal)
 
-    def test_codex_holds_personal_recall_discovery_and_todoist_only_expiring_within_ninety_days(self):
-        """Jim, Nov 27 2026: verified Codex, Personal recall only, up to 90 days; no store, ask, publish or Bytalos. Nov 28 2026: the nine Todoist operations added."""
+    def test_codex_holds_personal_recall_discovery_todoist_and_the_agent_tools_only_expiring_within_ninety_days(self):
+        """Jim, Nov 27 2026: verified Codex, Personal recall only, up to 90 days; no store, ask, publish or Bytalos. Nov 28 2026: the nine Todoist operations added. Dec 2 2026: the seven agent tools."""
         access = M.load()
         mine = [g for g in access.grants if g.principal.startswith("codex")]
         self.assertEqual(
             {(g.principal, g.tenant, g.tool, g.actions) for g in mine},
             {("codex", "personal", "buzz_capabilities", ("read",)), ("codex", "personal", "memory_recall", ("read",))}
             | {("codex", "personal", op, ("read",) if op in TODOIST_READS else ("write",)) for op in TODOIST_TOOLS}
-            | {("codex", "personal", op, ("read",)) for op in (*GRAPH_TOOLS, "jira_open_work", "jira_ticket")},
+            | {("codex", "personal", op, ("read",)) for op in (*GRAPH_TOOLS, "jira_open_work", "jira_ticket")}
+            | {
+                ("codex", "personal", op, ("read",) if op in ORCH_READS else ("write",))
+                for op in ORCH_READS + ("agent_dispatch", "agent_cancel", "agent_rename")
+            },  # Jim, Dec 2 2026: "Read and dispatch" for the coding agents
         )
         self.assertEqual({g.expires.date().isoformat() for g in mine}, {"2027-02-25"})
         row = [c for c in access.credentials if c["id"] == "codex"][0]

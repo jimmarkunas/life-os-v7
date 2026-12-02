@@ -124,7 +124,7 @@
     "honcho": "write"
    },
    "68bf39346fc506c33e84041304b353e37b99c9bae5ace3d6c1dc153ca92e5274": {
-    "buzz": "read",
+    "buzz": "write",
     "honcho": "read",
     "todoist": "write"
    },
@@ -5950,6 +5950,300 @@
    ],
    "credential_ref": "buzz-scoped-member-key",
    "expires": "2027-02-26",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-personal-agent_status",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "orchestrator",
+   "tool": "agent_status",
+   "purpose": "orchestrator-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "concord-gateway-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-personal-agent_messages",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "orchestrator",
+   "tool": "agent_messages",
+   "purpose": "orchestrator-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "concord-gateway-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-personal-agent_sessions",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "orchestrator",
+   "tool": "agent_sessions",
+   "purpose": "orchestrator-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "concord-gateway-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-personal-agent_session_status",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "orchestrator",
+   "tool": "agent_session_status",
+   "purpose": "orchestrator-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "concord-gateway-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-personal-agent_dispatch",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "orchestrator",
+   "tool": "agent_dispatch",
+   "purpose": "orchestrator-dispatch",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "concord-gateway-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-personal-agent_cancel",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "orchestrator",
+   "tool": "agent_cancel",
+   "purpose": "orchestrator-dispatch",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "concord-gateway-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-personal-agent_rename",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "orchestrator",
+   "tool": "agent_rename",
+   "purpose": "orchestrator-dispatch",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "concord-gateway-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-personal-agent_status",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "orchestrator",
+   "tool": "agent_status",
+   "purpose": "orchestrator-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "concord-gateway-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-personal-agent_messages",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "orchestrator",
+   "tool": "agent_messages",
+   "purpose": "orchestrator-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "concord-gateway-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-personal-agent_sessions",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "orchestrator",
+   "tool": "agent_sessions",
+   "purpose": "orchestrator-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "concord-gateway-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-personal-agent_session_status",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "orchestrator",
+   "tool": "agent_session_status",
+   "purpose": "orchestrator-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "concord-gateway-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-personal-agent_dispatch",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "orchestrator",
+   "tool": "agent_dispatch",
+   "purpose": "orchestrator-dispatch",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "concord-gateway-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-personal-agent_cancel",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "orchestrator",
+   "tool": "agent_cancel",
+   "purpose": "orchestrator-dispatch",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "concord-gateway-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-personal-agent_rename",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "orchestrator",
+   "tool": "agent_rename",
+   "purpose": "orchestrator-dispatch",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "concord-gateway-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-codex-personal-agent_status",
+   "principal": "codex",
+   "tenant": "personal",
+   "account": "orchestrator",
+   "tool": "agent_status",
+   "purpose": "orchestrator-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "concord-gateway-socket",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-codex-personal-agent_messages",
+   "principal": "codex",
+   "tenant": "personal",
+   "account": "orchestrator",
+   "tool": "agent_messages",
+   "purpose": "orchestrator-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "concord-gateway-socket",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-codex-personal-agent_sessions",
+   "principal": "codex",
+   "tenant": "personal",
+   "account": "orchestrator",
+   "tool": "agent_sessions",
+   "purpose": "orchestrator-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "concord-gateway-socket",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-codex-personal-agent_session_status",
+   "principal": "codex",
+   "tenant": "personal",
+   "account": "orchestrator",
+   "tool": "agent_session_status",
+   "purpose": "orchestrator-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "concord-gateway-socket",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-codex-personal-agent_dispatch",
+   "principal": "codex",
+   "tenant": "personal",
+   "account": "orchestrator",
+   "tool": "agent_dispatch",
+   "purpose": "orchestrator-dispatch",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "concord-gateway-socket",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-codex-personal-agent_cancel",
+   "principal": "codex",
+   "tenant": "personal",
+   "account": "orchestrator",
+   "tool": "agent_cancel",
+   "purpose": "orchestrator-dispatch",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "concord-gateway-socket",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-codex-personal-agent_rename",
+   "principal": "codex",
+   "tenant": "personal",
+   "account": "orchestrator",
+   "tool": "agent_rename",
+   "purpose": "orchestrator-dispatch",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "concord-gateway-socket",
+   "expires": "2027-02-25",
    "revoked": false
   }
  ],
