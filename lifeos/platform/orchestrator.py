@@ -372,29 +372,6 @@ def _live_and_readable(agent, ticket, state):
     return any(r.get("agent") == agent and r.get("ticket") == ticket and r.get("screen") != "unreadable" for r in rows)
 
 
-PLACE_SURFACE = {"orca": "orca", "vsc": "vscode", "app": "claude-app"}
-
-
-def _busy_window(agent, ticket, window, state):
-    """-> the surface a fresh window should use when the named window is live but carries a different ticket (one window per
-    ticket), else None. A window for this ticket, or one Jim started himself (ticket `-`), keeps taking the task. Best effort: an unreadable
-    Mac list leaves the old route."""
-    mac = state.get("mac")
-    if mac is None or agent in PROGRAMS or not NAME.match(agent):
-        return None
-    try:
-        rows = [
-            r
-            for r in (mac.sessions().get("sessions") or [])
-            if r.get("agent") == agent and (window is None or r.get("id") == window)
-        ]
-    except Exception:  # noqa: BLE001 - the old route decides
-        return None
-    if not rows or any(r.get("ticket") in (ticket, "-") for r in rows):
-        return None
-    return PLACE_SURFACE.get(agent.split("-")[0])
-
-
 def _line(state, ticket, text):
     """One line on the ticket for a start, an attended wait or a cancel -> "posted" | "unavailable". Best effort, never raises."""
     note = state.get("note")
@@ -655,10 +632,8 @@ def run(op, args, state):
     seen = state.setdefault("seen", {})
     if key in seen:
         return {**seen[key], "repeat": True}
-    busy = _busy_window(agent, ticket, args.get("window"), state)
-    if busy:  # one window per ticket: a window with another ticket never takes this one; a fresh window starts instead
-        busy_name, agent = agent, "codex" if "-cx" in agent else "claude"
-        args = {**args, "surface": args.get("surface") or busy, "window": None}
+    # A window name never starts a new window: the Mac delivers into it when it is idle or finished, or on this ticket,
+    # and refuses `window_busy` when it is still working on another ticket. Only a program (claude, codex) may start one.
     dispatch_args = {"agent": agent, "ticket": ticket, "text": text, "idempotency_key": key}
     if mode != "normal":
         dispatch_args["mode"] = mode
@@ -673,8 +648,6 @@ def run(op, args, state):
         reply = {"ok": True, "data": {"state": "not_delivered", "reason": "agent_offline"}}
     data = _data(reply)
     out = {"agent": agent, "ticket": ticket, "state": data.get("state", "unknown")}
-    if busy:
-        out["busy_window"] = busy_name
     if concord_failed:
         out["concord_failed"] = concord_failed
     if data.get("delivered") is True:
@@ -746,7 +719,23 @@ def run(op, args, state):
 
 
 def _one_state(out):
-    """One truthful answer: state is started, waiting_for_jim or failed (with reason), never a mix such as delivered
+    """One truthful answer, the same for every caller (Claude chat, ChatGPT, a coding agent): `answer` is exactly one of `delivered` (the task is in
+    a window that already existed and its screen or transcript shows it), `started_new_window` (only when a program was asked for, never a window
+    name; `waiting_for_jim` says when that window still needs Jim's Enter) or `refused <reason>`. `state` stays as before."""
+    out = _state_of(out)
+    if out["state"] == "failed":
+        out["answer"] = "refused " + out["reason"]
+    elif out.get("delivered_to_live_session") or (out.get("delivered") is True and not out.get("started")):
+        out["answer"] = "delivered"
+    elif out["state"] == "start_unconfirmed":
+        out["answer"] = "refused start_unconfirmed"
+    else:
+        out["answer"] = "started_new_window"
+    return out
+
+
+def _state_of(out):
+    """state is started, waiting_for_jim or failed (with reason), never a mix such as delivered
     with not_delivered. The detail keys stay; the contradicting ones go."""
     seen_on_window = out.get("delivered_to_live_session") and out.get("confirmed")
     if out.get("start_unconfirmed"):
