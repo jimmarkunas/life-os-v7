@@ -158,7 +158,9 @@ class Base(unittest.TestCase):
         for p in self.spawned:
             p.kill()
         pids = {row["pid"] for row in self.terminals() if row.get("pid")}
-        pids |= set(self.stubs())  # a test that wiped the tab list still leaves its fake agent running: find it by its own path
+        pids |= set(
+            self.stubs()
+        )  # a test that wiped the tab list still leaves its fake agent running: find it by its own path
         for pid in pids:
             if pid > 0:  # never kill(0, ...): that is the whole process group
                 try:
