@@ -113,7 +113,7 @@ def _tree(client, block, budget, depth=0):
     return {"block": block, "kids": kids, "lines": lines}
 
 
-NOTE = "Source navigation: the original is kept in the ordered full-width sections above."
+NOTE = reconstruction.NAV_NOTE
 
 
 def _is_ours(tree, titles, ids=()):

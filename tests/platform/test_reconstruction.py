@@ -224,5 +224,196 @@ class ThroughSourceRead(unittest.TestCase):
         )
 
 
+ASTRO = '{"chart": {"sun": "Leo", "houses": [{"n": 1, "sign": "Virgo"}, {"n": 2, "sign": "Libra"}]}}'
+
+
+class Live(unittest.TestCase):
+    """view=logical as a live read: the current document of a page people keep editing, never the original's hash."""
+
+    def doc(self, c1="part one", c2=ASTRO, fragment=None, old=timedelta(hours=2), pin=None):
+        """-> (texts, modified, fetch, original). A master listing C1 and C2; with `fragment`, a kept master fragment comes first."""
+        original_parts = ([fragment] if fragment else []) + ["part one", ASTRO]
+        original = "\n".join(original_parts)
+        body = (
+            fragment + "\n" if fragment else ""
+        ) + f"[child_page {C1} 01 — Section]\n[child_page {C2} 02 — Section]\n{R.NAV_NOTE}"
+        segments = []
+        if fragment:
+            segments.append({"type": "master", "start": 0, "end": len(fragment), "sha256": sha(fragment)})
+        segments += [
+            {"type": "child", "page_id": C1, "blocks": 1},  # the batch's manifest shape (each child's block count)
+            {"type": "child", "page_id": C2, "blocks": 1, **({"revision": pin} if pin else {})},
+        ]
+        manifest = manifest_for(original, segments, join="\n", serializer=S.SERIALIZER)
+        texts = {R.page_key(MASTER): body + "\n" + manifest_block(manifest), R.page_key(C1): c1, R.page_key(C2): c2}
+        modified = {R.page_key(MASTER): NOW - timedelta(days=200), R.page_key(C1): NOW - old, R.page_key(C2): NOW - old}
+
+        def fetch(key):
+            if key not in texts:
+                raise S.LookupError_("unknown_source")
+            return {"id": key, "title": "T", "modified": modified[key], "text": texts[key]}
+
+        return texts, modified, {"notion": fetch}, original
+
+    def read(self, fetchers, **args):
+        return S.read_source({"source": "notion", "page_id": MASTER, "view": "logical", **args}, fetchers, NOW)
+
+    def test_an_unchanged_document_reads_as_before_and_matches_the_original(self):
+        _, _, fetchers, original = self.doc()
+        out = self.read(fetchers)
+        self.assertEqual((out["content"], out["reconstruction"]["matches_original"]), (original, True))
+        self.assertEqual(out["reconstruction"]["mode"], "live")
+
+    def test_an_edited_child_with_nested_json_is_the_current_document_not_a_mismatch(self):
+        edited = ASTRO.replace("Libra", "Scorpio").replace("]}}", ', {"n": 3, "sign": "Sagittarius"}]}}')
+        texts, modified, fetchers, original = self.doc(c2=edited)
+        modified[R.page_key(C2)] = NOW - timedelta(minutes=5)
+        out = self.read(fetchers)
+        self.assertEqual(out["content"], "part one\n" + edited)
+        self.assertEqual(out["content_sha256"], sha("part one\n" + edited))
+        rec = out["reconstruction"]
+        self.assertEqual((rec["matches_original"], rec["verified"], rec["length"]), (False, False, len(out["content"])))
+        self.assertEqual(rec["original_sha256"], sha(original))  # the migration evidence is reported unchanged
+        self.assertEqual(out["revision"]["document_last_edited_time"], (NOW - timedelta(minutes=5)).isoformat())
+        with self.assertRaises(
+            R.ReconstructionError
+        ) as caught:  # the strict proof is unchanged: an edit is not the original
+            R.logical_text(texts[R.page_key(MASTER)], fetchers["notion"], S.SERIALIZER, NOW, timedelta(days=365))
+        self.assertEqual(caught.exception.reason, "reconstruction_mismatch")
+
+    def test_added_and_deleted_content_inside_a_section_is_read_as_it_is_now(self):
+        for c1 in ("part one\nan added line", "part"):
+            _, _, fetchers, _ = self.doc(c1=c1)
+            self.assertEqual(self.read(fetchers)["content"], c1 + "\n" + ASTRO)
+
+    def test_old_unchanged_sections_are_not_stale_when_the_document_was_edited_recently(self):
+        texts, modified, fetchers, _ = self.doc(old=timedelta(days=200))
+        modified[R.page_key(C2)] = NOW - timedelta(
+            days=1
+        )  # one section edited yesterday; the master and C1 untouched for 200 days
+        self.assertEqual(self.read(fetchers)["content"].split("\n")[0], "part one")
+        modified[R.page_key(C2)] = NOW - timedelta(days=200)  # every part old: the document itself is stale
+        self.assertEqual(reason(self.read, fetchers), "stale_source")
+
+    def test_a_kept_master_fragment_is_found_where_it_is_and_an_edit_to_it_is_refused(self):
+        texts, _, fetchers, original = self.doc(fragment="kept intro")
+        self.assertEqual(self.read(fetchers)["content"], original)
+        master = texts[R.page_key(MASTER)]
+        texts[R.page_key(MASTER)] = (
+            "a line added above\n" + master
+        )  # text around the fragment moved; the fragment did not
+        self.assertEqual(
+            reason(self.read, fetchers), "live_layout_ambiguous"
+        )  # but the added master line is outside the contract
+        texts[R.page_key(MASTER)] = master.replace(
+            "[child_page " + C1 + " 01 — Section]", "[child_page " + C1 + " 01 — Renamed section]"
+        )
+        texts[R.page_key(C1)] = "part one edited"
+        self.assertEqual(self.read(fetchers)["content"].split("\n")[:2], ["kept intro", "part one edited"])
+        texts[R.page_key(MASTER)] = master.replace("kept intro", "kept intro, edited")
+        self.assertEqual(
+            reason(self.read, fetchers), "live_layout_ambiguous"
+        )  # the added words sit outside the fragment
+        texts[R.page_key(MASTER)] = master.replace("kept intro", "kept INTRO")
+        self.assertEqual(
+            reason(self.read, fetchers), "live_master_edited"
+        )  # v1 has offsets, not anchors: never guessed
+
+    def test_an_older_master_with_its_own_lines_reads_only_while_unchanged(self):
+        fetchers, original, master = (
+            ThroughSourceRead().fetchers()
+        )  # no block counts: an older cutover; "intro" is outside
+        out = self.read(fetchers)
+        self.assertEqual((out["content"], out["reconstruction"]["master_lines_outside_contract"]), (original, 1))
+        inner = fetchers["notion"]
+        edited = {
+            "notion": lambda key: {**inner(key), "text": "part one edited"} if key == R.page_key(C1) else inner(key)
+        }
+        self.assertEqual(
+            reason(self.read, edited), "live_layout_ambiguous"
+        )  # the bounded legacy exception: never guessed
+
+    def test_a_shifted_fragment_is_relocated_only_when_it_occurs_once(self):
+        segments = [{"type": "master", "start": 0, "end": 4, "sha256": sha("keep")}]
+        self.assertEqual(R._fragments("xx keep yy", segments), [(3, 7)])
+        with self.assertRaises(R.ReconstructionError) as caught:
+            R._fragments("xx keep keep", segments)
+        self.assertEqual(caught.exception.reason, "live_master_edited")
+
+    def test_missing_duplicate_unlisted_and_unauthorized_sections_are_refused(self):
+        texts, _, fetchers, _ = self.doc()
+        master = texts[R.page_key(MASTER)]
+        texts[R.page_key(MASTER)] = master.replace(f"[child_page {C2} 02 — Section]\n", "")
+        self.assertEqual(reason(self.read, fetchers), "unauthorized_segment")  # a section the master no longer lists
+        texts[R.page_key(MASTER)] = master.replace(R.NAV_NOTE, f"[child_page {C3} 03 — New]\n{R.NAV_NOTE}")
+        self.assertEqual(reason(self.read, fetchers), "unlisted_child")  # a new section is never silently left out
+        texts[R.page_key(MASTER)] = master.replace(f'"page_id": "{C2}"', f'"page_id": "{C1}"')
+        self.assertEqual(reason(self.read, fetchers), "reconstruction_invalid")  # the same page twice
+        texts[R.page_key(MASTER)] = master
+        del texts[R.page_key(C2)]
+        self.assertEqual(reason(self.read, fetchers), "unknown_source")
+
+    def test_a_pinned_child_is_immutable_and_a_cycle_or_bad_manifest_is_refused(self):
+        _, modified, fetchers, _ = self.doc(pin=(NOW - timedelta(hours=2)).isoformat())
+        self.assertEqual(self.read(fetchers)["reconstruction"]["matches_original"], True)
+        modified[R.page_key(C2)] = NOW - timedelta(minutes=1)
+        self.assertEqual(reason(self.read, fetchers), "revision_changed")  # a transcript-style pin stays strict
+        texts, _, fetchers, _ = self.doc()
+        texts[R.page_key(MASTER)] = texts[R.page_key(MASTER)].replace('"unit": "code_points"', '"unit": "bytes"')
+        self.assertEqual(reason(self.read, fetchers), "reconstruction_invalid")
+        texts, _, fetchers, _ = self.doc()
+        texts[R.page_key(MASTER)] = texts[R.page_key(MASTER)].replace('"original"', '"was_original"')
+        self.assertEqual(
+            reason(self.read, fetchers), "reconstruction_unverified"
+        )  # a legacy cutover without a hash stays refused
+        self.assertEqual(
+            reason(
+                R.live_text, texts[R.page_key(MASTER)], fetchers["notion"], S.SERIALIZER, NOW, (R.page_key(C1),) * 3
+            ),
+            "reconstruction_invalid",
+        )
+
+    def test_reader_refusals_pass_through_and_the_secret_gate_still_applies(self):
+        for refusal in ("source_unavailable", "incomplete_source"):  # access denied, block budget spent
+            texts, _, fetchers, _ = self.doc()
+            inner = fetchers["notion"]
+
+            def fetch(key, inner=inner, refusal=refusal):
+                if key == R.page_key(C2):
+                    raise S.LookupError_(refusal)
+                return inner(key)
+
+            self.assertEqual(reason(self.read, {"notion": fetch}), refusal)
+        _, _, fetchers, _ = self.doc(c2="token ghp_" + "a" * 36)
+        self.assertEqual(reason(self.read, fetchers), "output_has_secret")
+
+    def test_paging_refuses_a_document_that_changed_between_pages_and_a_page_that_changed_while_it_was_assembled(self):
+        texts, modified, fetchers, _ = self.doc()
+        first = self.read(fetchers, max_chars=5)
+        texts[R.page_key(C1)] = "part one, edited between pages"
+        modified[R.page_key(C1)] = NOW - timedelta(minutes=1)
+        self.assertEqual(
+            reason(self.read, fetchers, offset=5, max_chars=5, expect_sha256=first["content_sha256"]),
+            "revision_changed",
+        )
+        calls = {"n": 0}
+        inner = fetchers["notion"]
+
+        def moving(key):
+            got = inner(key)
+            if key == R.page_key(C1):
+                calls["n"] += 1
+                if calls["n"] > 1:  # the second look at C1 (the snapshot check) sees a newer revision
+                    return {**got, "modified": NOW}
+            return got
+
+        self.assertEqual(reason(self.read, {"notion": moving}), "revision_changed")
+
+    def test_a_historical_read_stays_the_strict_proof(self):
+        texts, modified, fetchers, _ = self.doc(c1="part one edited")
+        pinned = modified[R.page_key(MASTER)].isoformat()
+        self.assertEqual(reason(self.read, fetchers, as_of_revision=pinned), "reconstruction_mismatch")
+
+
 if __name__ == "__main__":
     unittest.main()
