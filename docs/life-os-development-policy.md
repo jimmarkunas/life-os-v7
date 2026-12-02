@@ -27,7 +27,7 @@ Link to the owner; never copy a fact into a second place.
 
 `user outcome → bounded change → targeted proof → land`. The process stays smaller than the product. If work turns exploratory, historical or process-heavy, stop and simplify.
 
-**Sustainable by design (Jim, Dec 2 2026, LIFE-1185).** Every change must remain correct, maintainable and operationally sustainable throughout its lifecycle—not merely at delivery. Prefer subtraction over addition, dynamic state over static assumptions, and existing capabilities over new infrastructure. A solution requiring recurring avoidable manual maintenance is incomplete. Binding at review and Done:
+**Sustainable by design (Jim, Dec 2 2026).** Every change must remain correct, maintainable and operationally sustainable throughout its lifecycle—not merely at delivery. Prefer subtraction over addition, dynamic state over static assumptions, and existing capabilities over new infrastructure. A solution requiring recurring avoidable manual maintenance is incomplete. Binding at review and Done:
 
 1. **Mutable sources stay usable** after legitimate edits: key on structural IDs or current revisions, never a permanent snapshot hash, count or offset. Immutable inputs and migrations keep their strict proofs.
 2. **One canonical source;** derived outputs record provenance and freshness, and refresh on change.
@@ -35,9 +35,9 @@ Link to the owner; never copy a fact into a second place.
 4. **Retire what it replaces** (paths, tests, dependencies) in the same change; positive net size is justified.
 5. **No avoidable manual synchronization** or recurring maintenance job.
 6. **Bounded lifecycle:** recovery, restart and repeat runs are idempotent; consumers stay compatible.
-7. **Report** the applicable API, token, time, cost and resource impact.
+7. **Report** applicable API, token, time, cost and resource impact.
 
-None loosens a security, integrity or CI gate. Proof, or a justified N/A for docs-only work: [detail](policy/proof-and-tests.md).
+None loosens a security, integrity or CI gate. Proof, or N/A for docs-only work: [detail](policy/proof-and-tests.md).
 
 ## 3. Delivery
 
@@ -53,7 +53,7 @@ None loosens a security, integrity or CI gate. Proof, or a justified N/A for doc
 - **Close:** `python -m lifeos.jira.closeout KEY... --pr N --sha S --run R --proof KEY=text --live` posts the one record (PR, SHA, CI run, outcome proof per Done when line) and moves the ticket to Done; `research` and `verdict` tickets: [detail](policy/integrated-delivery.md).
 - **Human UAT:** only with label `needs-uat` or when Jim is the real user of the outcome. Stop at Human UAT (transition 19) with exact click-through steps; Jim's check moves it to Done.
 - **Schedules:** adding, moving or changing the cadence of any scheduled workload is a Production Contract change: it is in the ticket's Jim must do first, per workload, before release.
-- **Leading and dispatching work (LIFE-1185):** whoever dispatches or leads a ticket owns its sustainability (§2) and execution. Before dispatch: verify config, access, dependencies and the worklist, and name the exact deliverable, start state, one exclusive owner, acceptance and stop. Resolve routine blockers yourself, reuse tooling and evidence, keep one canonical directive, freeze scope at release, count only verified outcomes, track every gate to green, keep ordinary acts apart from protected ones (§5). Escalate only a business decision, exceeded authorization, material security, financial or irreversible risk, or an unresolved technical blocker. Runtime rules stay in the Production Contract.
+- **Leading work:** whoever dispatches or leads a ticket owns its sustainability (§2) and execution. Before dispatch: verify config, access, dependencies and worklist; name the exact deliverable, start state, one exclusive owner, acceptance and stop. Resolve routine blockers yourself, reuse tooling and evidence, keep one canonical directive, freeze scope at release, count only verified outcomes, track every gate to green, keep ordinary acts apart from protected ones (§5). Escalate only a business decision, exceeded authorization, material security, financial or irreversible risk, or an unresolved technical blocker.
 - **Scope:** never change or drop a ticket's stated scope, or swap a stated fix for a workaround, without asking Jim. Optional improvements become a proposal, not extra work.
 
 ## 4. Jim must do first (the release rule)
@@ -116,7 +116,7 @@ Keep the description under 4,000 characters; one ticket is one PR. Reference sec
 - Every ticket has exactly one Component (its owning OS) and the matching Fix Version `<component> X.Y.Z`. These are filled automatically (LIFE-741). Agents never invent releases.
 - Done and Cancelled issues keep their parents.
 
-**Epic lifecycle (Jim, Nov 21, 2026):** `Scoping → Ready → In Progress → Done`; one readiness label per child (`ready`, `needs-prep`, `needs-jim`); only `ready` tickets move to Agent Go. Claude writes children, ChatGPT reviews them: [detail](policy/scoping-discipline.md).
+**Epic lifecycle (Jim, Nov 21, 2026):** `Scoping → Ready → In Progress → Done`. A new outcome starts as a LIFE Epic in Scoping; Claude writes, ChatGPT reviews its children, each with one label (`ready`, `needs-prep`, `needs-jim`). Only `ready` tickets move to Agent Go. Discovery answers are read back before the next question: [detail](policy/scoping-discipline.md).
 - **New Epics and experiments (Jim, Nov 27, 2026):** an experimental outcome is one package Task and PR (candidate POCs, integrated proof, conditional promotion), not research then verdict tickets; research-only requests keep those: [detail](policy/integrated-delivery.md).
 
 ## 8. Locked architecture
