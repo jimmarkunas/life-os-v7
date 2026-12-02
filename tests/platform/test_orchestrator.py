@@ -229,14 +229,27 @@ class Trust(unittest.TestCase):
         ):
             self.assertTrue(O.run("agent_dispatch", {**ARGS, "text": text}, state())["delivered"], text)
 
-    def test_only_the_two_chat_clients_are_allowed_and_a_caller_cannot_name_one(self):
-        for client in ("muse", "duet", "", "orchestrator-claude"):
+    def test_the_chats_and_the_coding_agents_are_allowed_each_as_itself_and_a_caller_cannot_name_one(self):
+        for client in ("muse", "duet", "openclaw", "hermes-librarian", "", "orchestrator-claude", "claude-code"):
             with self.assertRaises(O.OrchestratorError) as raised:
                 O.run("agent_status", {"_client": client}, state())
             self.assertEqual(raised.exception.reason, "client_not_allowed")
-        gate = Gate(data={"agents": []})
-        O.run("agent_status", {"_client": "claude-chat"}, state(gate))
-        self.assertEqual(gate.calls[0][1], "claude")
+        for caller, acts_as in (
+            ("claude-chat", "claude"),
+            ("chatgpt-chat", "chatgpt"),
+            ("mac-claude-code", "claude-code"),
+            ("oracle-claude-code", "claude-code"),
+            ("codex", "codex"),
+        ):  # Jim, Dec 2 2026: "Read and dispatch" for the coding agents too; Concord sees orchestrator-<acts_as>
+            gate = Gate(data={"agents": []})
+            O.run("agent_status", {"_client": caller}, state(gate))
+            self.assertEqual(gate.calls[0][1], acts_as, caller)
+
+    def test_a_coding_agent_dispatches_under_its_own_orchestrator_name(self):
+        gate = Gate()
+        out = O.run("agent_dispatch", {**ARGS, "_client": "mac-claude-code"}, state(gate))
+        self.assertTrue(out["delivered"])
+        self.assertEqual([c[1] for c in gate.calls if c[0] == "agent_dispatch"], ["claude-code"])
 
     def test_dry_run_requires_the_label_and_refuses_done_or_cancelled(self):
         for status, labels, reason in (
@@ -441,13 +454,17 @@ class OneWindowPerTicket(unittest.TestCase):
 
 
 class Grants(unittest.TestCase):
-    def test_only_claude_chat_and_chatgpt_chat_hold_the_orchestrator_tools_personal_only_and_the_catalog_names_them(
+    def test_the_chats_and_the_coding_agents_hold_the_orchestrator_tools_personal_only_and_the_catalog_names_them(
         self,
     ):
         access = M.load()
         rows = [g for g in access.grants if g.tool in O.OPS]
-        self.assertEqual(sorted({g.principal for g in rows}), ["chatgpt-chat", "claude-chat"])
-        self.assertEqual(len(rows), 14)
+        holders = ["chatgpt-chat", "claude-chat", "codex", "mac-claude-code", "oracle-claude-code"]
+        self.assertEqual(sorted({g.principal for g in rows}), holders)
+        self.assertEqual(len(rows), 7 * len(holders))
+        self.assertEqual(
+            sorted({g.principal for g in rows} - set(O.CLIENTS)), []
+        )  # every holder is a client the code accepts
         self.assertEqual(
             {(g.tool, g.purpose, tuple(g.actions)) for g in rows},
             {
@@ -469,8 +486,7 @@ class Grants(unittest.TestCase):
         for g in rows:
             self.assertIn((g.principal, g.tool, g.actions[0]), catalog)
         self.assertFalse(
-            {"muse-chat", "duet-chat", "claude-code-mac", "mac-claude-code", "oracle-claude-code", "openclaw"}
-            & {g.principal for g in rows}
+            {"muse-chat", "duet-chat", "claude-code-mac", "openclaw", "hermes-librarian"} & {g.principal for g in rows}
         )
 
 
