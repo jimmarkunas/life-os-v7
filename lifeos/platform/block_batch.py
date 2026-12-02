@@ -113,7 +113,7 @@ def _tree(client, block, budget, depth=0):
     return {"block": block, "kids": kids, "lines": lines}
 
 
-NOTE = "Source navigation: the original is kept in the ordered full-width sections above."
+NOTE = reconstruction.NAV_NOTE
 
 
 def _is_ours(tree, titles, ids=()):
@@ -244,18 +244,29 @@ def plan_item(page, item):
             raise BatchError("parts_overlap")
     moved = {n for part in parts for n in range(part["first"], part["last"] + 1)}
     segments, kept_lines, cursor = [], [], 0
-    for part in parts:
-        run = [line for n in range(cursor, part["first"]) for line in top[n]["lines"]]
+
+    def kept_run(
+        first, last
+    ):  # a master fragment: its offsets and hash for the strict proof, its block ids as live anchors
+        run = [line for n in range(first, last) for line in top[n]["lines"]]
         if run:
             text, start = "\n".join(run), len("\n".join(kept_lines)) + (1 if kept_lines else 0)
-            segments.append({"type": "master", "start": start, "end": start + len(text), "sha256": _digest(text)})
-            kept_lines += run
+            segments.append(
+                {
+                    "type": "master",
+                    "start": start,
+                    "end": start + len(text),
+                    "sha256": _digest(text),
+                    "block_ids": [_key(top[n]["block"]["id"]) for n in range(first, last)],
+                }
+            )
+            kept_lines.extend(run)
+
+    for part in parts:
+        kept_run(cursor, part["first"])
         segments.append({"type": "child", "title": part["title"]})
         cursor = part["last"] + 1
-    run = [line for n in range(cursor, len(top)) for line in top[n]["lines"]]
-    if run:
-        text, start = "\n".join(run), len("\n".join(kept_lines)) + (1 if kept_lines else 0)
-        segments.append({"type": "master", "start": start, "end": start + len(text), "sha256": _digest(text)})
+    kept_run(cursor, len(top))
     return {
         "original": {"length": page["length"], "sha256": page["sha256"], "revision": page["revision"]},
         "parts": parts,
@@ -374,6 +385,8 @@ def _manifest(plan, child_ids, moved_ids=None):
         "join": "\n",
         "original": {"length": plan["original"]["length"], "sha256": plan["original"]["sha256"]},
         "segments": segments,
+        "excluded_blocks": [],  # a batch master holds only its fragments, sections and navigation: nothing else to leave out
+        "arrangement": reconstruction._batch_layout(segments),  # kept fragments stay in place; sections follow them
         "moved_ids": moved_ids or {},
     }
 

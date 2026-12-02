@@ -636,3 +636,30 @@ class NoTextRun(unittest.TestCase):
         )  # trailing no-text block stays in the text run
         self.assertTrue(all(p["chars"] > 0 for p in plan["parts"]))
         self.assertIn("b" * 32, [k["block"] for k in plan["kept"]])  # the lone divider is kept in place
+
+
+class LiveRead(unittest.TestCase):
+    def test_a_page_the_batch_cut_over_reads_live_through_the_real_reader_and_an_edit_is_the_document(self):
+        f, ids = build()
+        it = item(f)
+        result = run(f, it)
+        manifest = B._manifest_of(B.read_page(f, MASTER, B._titles({}), result["children"]))
+        masters = [seg for seg in manifest["segments"] if seg["type"] == "master"]
+        self.assertTrue(masters and all(seg["block_ids"] for seg in masters))  # anchors written with every new manifest
+        self.assertEqual(manifest["excluded_blocks"], [])
+        now = datetime(2026, 12, 1, 2, 0, tzinfo=timezone.utc)
+        fetch = S.notion_fetch(f)
+        args = {"source": "notion", "page_id": MASTER, "view": "logical"}
+        out = S.read_source(args, {"notion": fetch}, now)
+        self.assertEqual(
+            (out["content_sha256"], out["reconstruction"]["matches_original"]), (it["expect_sha256"], True)
+        )
+        self.assertEqual(out["reconstruction"]["anchors"], "recorded")
+        child = next(b for b in f.kids[B._key(result["children"][0])] if f.blocks[b]["type"] == "paragraph")
+        f.blocks[child]["paragraph"]["rich_text"][0]["text"]["content"] = "an edited first line"
+        f.blocks[child]["paragraph"]["rich_text"][0]["plain_text"] = "an edited first line"
+        f.touch(result["children"][0])
+        f.pages[f._pid(result["children"][0])]["edited"] += 1
+        out = S.read_source(args, {"notion": S.notion_fetch(f)}, now)
+        self.assertIn("an edited first line", out["content"])
+        self.assertEqual(out["reconstruction"]["matches_original"], False)
