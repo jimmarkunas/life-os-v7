@@ -121,6 +121,9 @@ class ClientPool:
     def call(self, method: str, path: str, body: Any = None) -> Any:
         return self._use("call", method, path, body)
 
+    def call_once(self, method: str, path: str, body: Any = None) -> Any:
+        return self._use("call_once", method, path, body)
+
     def get_page(self, page_id: Any) -> Any:
         return self._use("get_page", page_id)
 

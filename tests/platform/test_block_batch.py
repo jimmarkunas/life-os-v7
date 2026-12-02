@@ -1,0 +1,430 @@
+"""(synthetic fixtures): the governed block-native batch moves blocks as objects and proves the rebuild."""
+
+import json
+import unittest
+from datetime import datetime, timedelta, timezone
+
+from lifeos.platform import block_batch as B
+from lifeos.platform import hidden, notion_credential_audit as audit
+from lifeos.platform import reconstruction as R
+from lifeos.platform import source_lookup as S
+
+MASTER = "11111111-0000-0000-0000-000000000001"
+OTHER = "11111111-0000-0000-0000-000000000002"
+
+
+def rt(text, **note):
+    part = {"type": "text", "text": {"content": text, "link": None}, "plain_text": text, "href": None}
+    if note.get("link"):
+        part["text"]["link"] = {"url": note["link"]}
+        part["href"] = note["link"]
+    if note.get("bold"):
+        part["annotations"] = {"bold": True}
+    return part
+
+
+class FakeNotion:
+    """An in-memory Notion: pages, blocks, ordered children, append, archive and restore, with a write-failure injector."""
+
+    def __init__(self):
+        self.blocks, self.kids, self.trash, self.pages, self.writes, self.clock = {}, {}, {}, {}, [], 0
+        self.fail_on = None
+        self.counter = 0
+        self.owner = {}
+
+    def new_id(self):
+        self.counter += 1
+        return f"22222222-0000-0000-0000-{self.counter:012d}"
+
+    def page(self, page_id, title="Row", props=None):
+        self.pages[page_id] = {
+            "title": title,
+            "props": props or {"Requirement ID": "REQ-84", "Status": "Researching"},
+            "edited": 0,
+        }
+        self.kids.setdefault(page_id.replace("-", ""), [])
+        return page_id
+
+    @staticmethod
+    def _fill(parts):
+        for part in parts or []:
+            if "plain_text" not in part:
+                part["plain_text"] = (part.get("text") or {}).get("content", "")
+                part["href"] = ((part.get("text") or {}).get("link") or {}).get("url")
+
+    def add(self, parent, block, kids=()):
+        body = block.get(block["type"]) or {}
+        self._fill(body.get("rich_text"))
+        for cell in body.get("cells") or []:
+            self._fill(cell)
+        block = dict(block, id=self.new_id(), has_children=bool(kids))
+        self.blocks[block["id"]] = block
+        key = parent.replace("-", "")
+        self.owner[block["id"].replace("-", "")] = self.owner.get(key, key)
+        self.kids.setdefault(key, []).append(block["id"])
+        for kid in kids:
+            self.add(block["id"], kid)
+        return block["id"]
+
+    def touch(self, parent):
+        key = str(parent or "").replace("-", "")
+        root = self.owner.get(key, key)
+        for name, page in self.pages.items():
+            if name.replace("-", "") == root:
+                page["edited"] += 1
+
+    def get_page(self, page_id):
+        page = self.pages[self._pid(page_id)]
+        stamp = (
+            (datetime(2026, 12, 1, tzinfo=timezone.utc) + timedelta(minutes=page["edited"]))
+            .isoformat()
+            .replace("+00:00", ".000Z")
+        )
+        return {
+            "last_edited_time": stamp,
+            "properties": {"Name": {"type": "title", "title": [{"plain_text": page["title"]}]}},
+        }
+
+    def _pid(self, page_id):
+        for key in self.pages:
+            if key.replace("-", "") == str(page_id).replace("-", ""):
+                return key
+        raise S.NotionError("NOTION_HTTP_404")
+
+    def call_once(self, method, path, body=None):
+        return self.call(method, path, body)
+
+    def call(self, method, path, body=None):
+        key = (method, path.split("?")[0].rsplit("/", 1)[-1] if method == "GET" else path.split("/")[1])
+        if method != "GET":
+            self.writes.append((method, path))
+            if self.fail_on and self.fail_on(method, path, len(self.writes)):
+                raise S.NotionError("NOTION_NETWORK")
+        if method == "GET" and "/children" in path:
+            parent = path.split("/")[2]
+            ids = [i for i in self.kids.get(parent.replace("-", ""), []) if i not in self.trash]
+            start = int(path.split("start_cursor=")[1]) if "start_cursor=" in path else 0
+            chunk = ids[start : start + 100]
+            return {
+                "results": [self._view(i) for i in chunk],
+                "has_more": start + 100 < len(ids),
+                "next_cursor": str(start + 100) if start + 100 < len(ids) else None,
+            }
+        if method == "PATCH" and path.endswith("/children"):
+            parent = path.split("/")[2]
+            made = []
+            for block in body["children"]:
+                kids = block.get(block["type"], {}).pop("children", [])
+                made.append({"id": self.add(parent, {k: v for k, v in block.items()}, kids)})
+            self.touch(parent)
+            return {"results": made}
+        if method == "DELETE":
+            block = path.split("/")[2]
+            self.trash[self._full(block)] = True
+            self.touch(block)
+            return {}
+        if method == "PATCH" and path.startswith("/blocks/") and body.get("in_trash") is False:
+            self.trash.pop(self._full(path.split("/")[2]), None)
+            self.touch(path.split("/")[2])
+            return {}
+        if method == "PATCH" and path.startswith("/pages/"):
+            self.trash[self._pid(path.split("/")[2])] = True
+            return {}
+        raise AssertionError((method, path))
+
+    def _full(self, block):
+        for key in self.blocks:
+            if key.replace("-", "") == block.replace("-", ""):
+                return key
+        raise AssertionError(block)
+
+    def _view(self, block_id):
+        block = dict(self.blocks[block_id])
+        block["has_children"] = bool(self.kids.get(block_id.replace("-", "")))
+        return block
+
+    def make_page(self, client, parent, title):
+        page = self.new_id()
+        self.pages[page] = {"title": title, "props": {}, "edited": 0}
+        self.kids[page.replace("-", "")] = []
+        self.owner[page.replace("-", "")] = page.replace("-", "")
+        block = {"type": "child_page", "child_page": {"title": title}}
+        self.blocks[page] = dict(block, id=page, has_children=True)
+        self.kids.setdefault(parent.replace("-", ""), []).append(page)
+        self.touch(parent)
+        return page
+
+
+def para(text, **note):
+    return {"type": "paragraph", "paragraph": {"rich_text": [rt(text, **note)], "color": "default"}}
+
+
+def build():
+    f = FakeNotion()
+    f.page(MASTER)
+    marker = {"type": "paragraph", "paragraph": {"rich_text": [rt("v7-transcript:1;accepted=" + "a" * 64)]}}
+    ids = {"marker": f.add(MASTER, marker), "source": f.add(MASTER, para("Source: Granola transcript via LIFE OS."))}
+    ids["head"] = f.add(
+        MASTER,
+        {"type": "heading_2", "heading_2": {"rich_text": [rt("Notes")], "color": "default", "is_toggleable": False}},
+    )
+    ids["p"] = [
+        f.add(MASTER, para(f"line {n} " + "x" * 400, bold=(n == 3), link="https://example.com/a" if n == 4 else None))
+        for n in range(12)
+    ]
+    ids["list"] = f.add(
+        MASTER,
+        {"type": "bulleted_list_item", "bulleted_list_item": {"rich_text": [rt("parent item")], "color": "default"}},
+        [para("nested one"), para("nested two")],
+    )
+    ids["code"] = f.add(
+        MASTER, {"type": "code", "code": {"rich_text": [rt('{"a": 1,\n\n "b": 2}')], "language": "json", "caption": []}}
+    )
+    ids["table"] = f.add(
+        MASTER,
+        {"type": "table", "table": {"table_width": 2, "has_column_header": True, "has_row_header": False}},
+        [
+            {"type": "table_row", "table_row": {"cells": [[rt("h1")], [rt("h2")]]}},
+            {"type": "table_row", "table_row": {"cells": [[rt("a")], [rt("b")]]}},
+        ],
+    )
+    ids["image"] = f.add(
+        MASTER, {"type": "image", "image": {"type": "external", "external": {"url": "https://example.com/x.png"}}}
+    )
+    ids["tail"] = [f.add(MASTER, para(f"tail {n} " + "y" * 400)) for n in range(6)]
+    ids["child"] = f.make_page(None, MASTER, "Existing child")
+    return f, ids
+
+
+def item(f, remove=False, **extra):
+    page = B.read_page(f, MASTER, B._titles({}))
+    return {
+        "page_id": MASTER,
+        "expect_revision": page["revision"],
+        "expect_sha256": page["sha256"],
+        "auto": {"max_chars": 2500},
+        **extra,
+    }
+
+
+def run(f, it, apply=True, remove=True):
+    return B.run_batch(f, {"allow": [MASTER], "items": [it]}, apply=apply, remove=remove, make_page=f.make_page)[0]
+
+
+class Plan(unittest.TestCase):
+    def test_a_dry_run_lists_the_plan_and_writes_nothing(self):
+        f, ids = build()
+        result = run(f, item(f), apply=False)
+        self.assertEqual(result["state"], "planned")
+        self.assertGreater(len(result["parts"]), 1)
+        self.assertEqual(f.writes, [])
+        kept = B.plan_item(B.read_page(f, MASTER, B._titles({})), item(f))["kept"]
+        why = {k["block"]: k["why"] for k in kept}
+        self.assertEqual(
+            (why[ids["marker"]], why[ids["source"]], why[ids["image"]]),
+            (
+                "hidden_marker" if hidden.refs(f.blocks[ids["marker"]]) else "writer_marker",
+                "writer_marker",
+                "type:image",
+            ),
+        )
+        self.assertIn(ids["child"], why)
+
+    def test_named_blocks_and_hidden_runs_stay_and_a_part_cannot_contain_a_kept_block(self):
+        f, ids = build()
+        f.blocks[ids["head"]]["heading_2"]["rich_text"] = [hidden.run("ref-1")]
+        plan = B.plan_item(B.read_page(f, MASTER, B._titles({})), item(f, protect=[ids["p"][5]]))
+        why = {k["block"]: k["why"] for k in plan["kept"]}
+        self.assertEqual((why[ids["head"]], why[ids["p"][5]]), ("hidden_marker", "named"))
+        bad = item(f, parts=[{"title": "x", "from_block": ids["p"][0], "to_block": ids["image"]}])
+        del bad["auto"]
+        with self.assertRaises(B.BatchError) as raised:
+            B.plan_item(B.read_page(f, MASTER, B._titles({})), bad)
+        self.assertEqual(raised.exception.reason, "part_has_kept_block")
+
+    def test_a_block_that_cannot_be_copied_as_an_object_keeps_its_place(self):
+        f, ids = build()
+        f.blocks[ids["p"][2]]["paragraph"]["rich_text"].append(
+            {"type": "mention", "mention": {"type": "link_preview", "link_preview": {"url": "u"}}, "plain_text": "u"}
+        )
+        plan = B.plan_item(B.read_page(f, MASTER, B._titles({})), item(f))
+        self.assertEqual({k["block"]: k["why"] for k in plan["kept"]}[ids["p"][2]], "mention")
+
+
+class Apply(unittest.TestCase):
+    def test_blocks_move_as_objects_and_the_logical_read_equals_the_original(self):
+        f, ids = build()
+        it = item(f)
+        original = (it["expect_sha256"], B.read_page(f, MASTER, B._titles({}))["length"])
+        props = dict(f.pages[MASTER]["props"])
+        result = run(f, it)
+        self.assertEqual((result["state"], result["verified"]), ("done", True))
+        text, info = B._verify_logical(f, MASTER)
+        self.assertEqual((B._digest(text), len(text)), original)
+        self.assertEqual(f.pages[MASTER]["props"], props)  # the row's identity and properties are untouched
+        kept_live = [i for i in f.kids[MASTER.replace("-", "")] if i not in f.trash]
+        for key in ("marker", "source", "image", "child"):
+            self.assertIn(ids[key], kept_live)  # kept blocks keep their own ids and place
+        self.assertEqual(kept_live[:2], [ids["marker"], ids["source"]])
+        self.assertNotIn(ids["p"][0], kept_live)
+        self.assertEqual(len(info["children"]), len(result["children"]))
+
+    def test_formatting_links_and_nested_blocks_arrive_unchanged_without_a_text_round_trip(self):
+        f, ids = build()
+        run(f, item(f))
+        moved = [
+            b
+            for b in f.blocks.values()
+            if b["type"] == "paragraph"
+            and b["paragraph"]["rich_text"]
+            and b["paragraph"]["rich_text"][0]["text"]["content"].startswith("line 4")
+        ]
+        self.assertEqual(moved[-1]["paragraph"]["rich_text"][0]["text"]["link"], {"url": "https://example.com/a"})
+        bold = [
+            b
+            for b in f.blocks.values()
+            if b["type"] == "paragraph"
+            and b["paragraph"]["rich_text"]
+            and b["paragraph"]["rich_text"][0]["text"]["content"].startswith("line 3")
+        ]
+        self.assertEqual(bold[-1]["paragraph"]["rich_text"][0]["annotations"], {"bold": True})
+        copies = [b for b in f.blocks.values() if b["type"] == "bulleted_list_item" and b["id"] != ids["list"]]
+        self.assertEqual(len(f.kids[copies[-1]["id"].replace("-", "")]), 2)  # nested children came along
+        tables = [b for b in f.blocks.values() if b["type"] == "table" and b["id"] != ids["table"]]
+        self.assertEqual(len(f.kids[tables[-1]["id"].replace("-", "")]), 2)
+        self.assertNotEqual(copies[-1]["id"], ids["list"])  # copies have new ids
+
+    def test_a_second_run_changes_nothing_and_a_staged_run_resumes_to_done(self):
+        f, ids = build()
+        it = item(f)
+        first = run(f, it)
+        writes, pages = len(f.writes), len(f.pages)
+        again = run(f, it)
+        self.assertEqual((again["state"], again["verified"]), ("already_done", True))
+        self.assertEqual((len(f.writes), len(f.pages)), (writes, pages))
+        g, _ = build()
+        git = item(g)
+        staged = run(g, git, remove=False)
+        self.assertEqual(staged["state"], "staged")
+        self.assertEqual(run(g, git, remove=False)["state"], "staged")  # staging twice makes no second child
+        self.assertEqual(
+            len([p for p in g.pages if p != MASTER]), len(staged["children"]) + 1
+        )  # plus the page that was already a child
+        self.assertEqual(run(g, git)["state"], "done")
+        self.assertEqual(len([p for p in g.pages if p != MASTER]), len(staged["children"]) + 1)
+
+    def test_the_wrong_revision_or_hash_or_page_is_refused_before_any_write(self):
+        f, _ = build()
+        for change in ({"expect_revision": "2020-01-01T00:00:00.000Z"}, {"expect_sha256": "0" * 64}):
+            self.assertEqual(run(f, {**item(f), **change})["reason"], "revision_or_hash_changed")
+        self.assertEqual(f.writes, [])
+        out = B.run_batch(f, {"allow": [OTHER], "items": [item(f)]}, apply=True, remove=True, make_page=f.make_page)
+        self.assertEqual(out[0]["reason"], "not_allowlisted")
+        self.assertEqual(f.writes, [])
+
+    def test_a_failed_copy_archives_its_half_made_child_removes_nothing_and_a_rerun_succeeds(self):
+        f, _ = build()
+        it = item(f)
+        f.fail_on = lambda method, path, n: method == "PATCH" and path.endswith("/children") and n >= 4
+        result = run(f, it)
+        self.assertEqual(result["state"], "failed")
+        self.assertEqual([w for w in f.writes if w[0] == "DELETE"], [])
+        stubs = [p for p in f.pages if p != MASTER and p in f.trash]
+        self.assertTrue(stubs)
+        f.fail_on = None
+        self.assertEqual(
+            run(f, it)["reason"], "revision_or_hash_changed"
+        )  # the failed attempt itself edited the master's stamp
+        again = item(f)  # a fresh plan: same content hash, new revision stamp
+        self.assertEqual(again["expect_sha256"], it["expect_sha256"])
+        self.assertEqual(run(f, again)["state"], "done")
+
+    def test_a_failed_proof_after_removal_restores_the_blocks_and_removes_the_manifest(self):
+        f, ids = build()
+        it = item(f)
+        before = [i for i in f.kids[MASTER.replace("-", "")] if i not in f.trash]
+        real = B._verify_logical
+        B._verify_logical = lambda client, page_id: ("different", {})
+        try:
+            result = run(f, it)
+        finally:
+            B._verify_logical = real
+        self.assertEqual((result["state"], result["reason"]), ("restored", "logical_mismatch"))
+        live = [i for i in f.kids[MASTER.replace("-", "")] if i not in f.trash]
+        self.assertTrue(set(before) <= set(live))
+        self.assertEqual(B.read_page(f, MASTER, B._titles({}))["sha256"], it["expect_sha256"])
+        self.assertEqual(
+            B.read_page(f, MASTER, B._titles({}))["ours"][-1]["block"]["type"], "child_page"
+        )  # no manifest or note left
+
+
+class Bounds(unittest.TestCase):
+    def test_the_batch_is_bounded_unique_and_allowlisted(self):
+        f, _ = build()
+        with self.assertRaises(B.BatchError):
+            B.run_batch(f, {"allow": [MASTER], "items": []})
+        with self.assertRaises(B.BatchError):
+            B.run_batch(f, {"allow": [MASTER], "items": [{"page_id": MASTER}] * 2})
+        with self.assertRaises(B.BatchError):
+            B.run_batch(f, {"allow": [MASTER], "items": [{"page_id": f"{n:032x}"} for n in range(B.MAX_ITEMS + 1)]})
+
+    def test_two_pages_run_side_by_side_and_each_succeeds_or_fails_alone(self):
+        f, _ = build()
+        second = "33333333-0000-0000-0000-000000000003"
+        f.page(second)
+        for n in range(4):
+            f.add(second, para(f"s{n} " + "z" * 900))
+        a = item(f)
+        page = B.read_page(f, second, B._titles({}))
+        b = {
+            "page_id": second,
+            "expect_revision": page["revision"],
+            "expect_sha256": page["sha256"],
+            "auto": {"max_chars": 1500},
+        }
+        out = B.run_batch(
+            f,
+            {"allow": [MASTER, second], "items": [a, b, {"page_id": OTHER}]},
+            apply=True,
+            remove=True,
+            make_page=f.make_page,
+            workers=2,
+        )
+        self.assertEqual([o["state"] for o in out[:2]], ["done", "done"])
+        self.assertEqual(out[2]["state"], "refused")
+
+    def test_the_client_pool_offers_the_non_retried_write_the_batch_uses(self):
+        f, _ = build()
+        pool = audit.ClientPool([f])
+        pool.call_once("PATCH", f"/blocks/{MASTER}/children", {"children": [para("pooled")]})
+        self.assertEqual(f.writes[-1][0], "PATCH")
+
+
+class CommandLine(unittest.TestCase):
+    def test_the_command_defaults_to_a_dry_run_prints_ids_and_counts_only_and_needs_apply_for_remove(self):
+        import contextlib
+        import io
+        import os
+        import tempfile
+
+        from tools import notion_block_batch as cli
+
+        f, _ = build()
+        spec = {"allow": [MASTER], "items": [item(f)]}
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "spec.json")
+            with open(path, "w") as handle:
+                json.dump(spec, handle)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = cli.main([path], client=f)
+            printed = json.loads(out.getvalue())
+            self.assertEqual((code, printed[0]["state"], f.writes), (0, "planned", []))
+            self.assertNotIn("xxxx", out.getvalue())  # no page text
+            with self.assertRaises(SystemExit):
+                with contextlib.redirect_stderr(io.StringIO()):
+                    cli.main([path, "--remove"], client=f)
+
+
+if __name__ == "__main__":
+    unittest.main()
