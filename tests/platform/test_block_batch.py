@@ -487,3 +487,18 @@ class TextParts(unittest.TestCase):
         self.assertEqual(len(parts), 3)
         self.assertTrue(all(len(p["text"]["content"]) <= 2000 for p in parts))
         self.assertEqual("".join(p["text"]["content"] for p in parts), text)
+
+
+class LongTextElement(unittest.TestCase):
+    def test_a_text_element_over_the_limit_is_split_with_the_same_link_and_formatting(self):
+        part = {
+            "type": "text",
+            "text": {"content": "y" * 4500, "link": {"url": "https://example.com/x"}},
+            "annotations": {"bold": True},
+        }
+        out = B._rich([part])
+        self.assertEqual(len(out), 3)
+        self.assertTrue(all(len(p["text"]["content"]) <= 2000 for p in out))
+        self.assertEqual("".join(p["text"]["content"] for p in out), "y" * 4500)
+        self.assertTrue(all(p["text"]["link"] == {"url": "https://example.com/x"} for p in out))
+        self.assertTrue(all(p["annotations"] == {"bold": True} for p in out))
