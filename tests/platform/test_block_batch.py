@@ -32,6 +32,7 @@ class FakeNotion:
         self.counter = 0
         self.owner = {}
         self.filler = False
+        self.restore_to = "place"
 
     def new_id(self):
         self.counter += 1
@@ -127,7 +128,12 @@ class FakeNotion:
             self.touch(block)
             return {}
         if method == "PATCH" and path.startswith("/blocks/") and body.get("in_trash") is False:
-            self.trash.pop(self._full(path.split("/")[2]), None)
+            full = self._full(path.split("/")[2])
+            self.trash.pop(full, None)
+            for ids in self.kids.values():  # where Notion puts the block back: its old place, the end or the front
+                if full in ids and self.restore_to in ("end", "front"):
+                    ids.remove(full)
+                    ids.insert(len(ids) if self.restore_to == "end" else 0, full)
             self.touch(path.split("/")[2])
             return {}
         if method == "PATCH" and path.startswith("/pages/"):
@@ -364,12 +370,64 @@ class Apply(unittest.TestCase):
         finally:
             B._verify_logical = real
         self.assertEqual((result["state"], result["reason"]), ("restored", "logical_mismatch"))
+        self.assertNotIn("reordered", result)  # blocks that come back in place need no second pass
         live = [i for i in f.kids[MASTER.replace("-", "")] if i not in f.trash]
-        self.assertTrue(set(before) <= set(live))
+        self.assertEqual([i for i in live if i in before], before)  # every original block, same id, same order
         self.assertEqual(B.read_page(f, MASTER, B._titles({}))["sha256"], it["expect_sha256"])
         self.assertEqual(
             B.read_page(f, MASTER, B._titles({}))["ours"][-1]["block"]["type"], "child_page"
         )  # no manifest or note left
+
+    def failed_proof(self, restore_to):
+        f, ids = build()
+        f.restore_to = restore_to
+        it = item(f)
+        before = [i for i in f.kids[MASTER.replace("-", "")] if i not in f.trash]
+        real = B._verify_logical
+        B._verify_logical = lambda client, page_id: ("different", {})
+        try:
+            result = run(f, it)
+        finally:
+            B._verify_logical = real
+        return f, it, before, result
+
+    def test_blocks_notion_puts_back_at_the_end_are_put_back_in_order_with_the_same_ids(self):
+        f, it, before, result = self.failed_proof("end")  # rows 207, 236, 237 and 242: restored blocks landed last
+        self.assertEqual(result["state"], "restored")
+        self.assertGreater(result["reordered"], 0)
+        live = [i for i in f.kids[MASTER.replace("-", "")] if i not in f.trash]
+        self.assertEqual(
+            live[: len(before)], before
+        )  # the page's own blocks first, in order; this run's child pages after
+        self.assertEqual({B._key(i) for i in live[len(before) :]}, set(result["children"]))
+        self.assertEqual(B.read_page(f, MASTER, B._titles({}))["sha256"], it["expect_sha256"])
+
+    def test_after_a_restore_the_original_blocks_are_unchanged_and_a_rerun_finishes_once(self):
+        f, it, before, result = self.failed_proof("end")
+        self.assertEqual(result["state"], "restored")
+        snapshot = {i: json.dumps(f.blocks[i], sort_keys=True) for i in before}
+        pages = len(f.pages)
+        again = run(f, it)  # the proof now passes: the run reuses its child pages and finishes
+        self.assertEqual((again["state"], again["verified"]), ("done", True))
+        self.assertEqual(len(f.pages), pages)  # no second set of child pages
+        self.assertGreater(again["mapped"], 0)  # children made by the first run are still mapped
+        text, _ = B._verify_logical(f, MASTER)
+        self.assertEqual(B._digest(text), it["expect_sha256"])
+        kept = [i for i in before if i not in f.trash]
+        self.assertTrue(kept)
+        self.assertTrue(
+            all(json.dumps(f.blocks[i], sort_keys=True) == snapshot[i] for i in before)
+        )  # content unchanged
+        writes = len(f.writes)
+        self.assertEqual(run(f, it)["state"], "already_done")
+        self.assertEqual(len(f.writes), writes)
+
+    def test_a_restore_that_cannot_be_put_back_in_order_is_unverified_never_restored(self):
+        f, it, before, result = self.failed_proof("front")
+        self.assertEqual(result["state"], "restore_unverified")
+        self.assertEqual(result["restore_problem"], "order_or_hash_differs")
+        self.assertIsInstance(result["first_out_of_place"], int)
+        self.assertNotEqual(B.read_page(f, MASTER, B._titles({}))["sha256"], it["expect_sha256"])
 
 
 class Template(unittest.TestCase):
@@ -487,3 +545,94 @@ class TextParts(unittest.TestCase):
         self.assertEqual(len(parts), 3)
         self.assertTrue(all(len(p["text"]["content"]) <= 2000 for p in parts))
         self.assertEqual("".join(p["text"]["content"] for p in parts), text)
+
+
+class MovedIds(unittest.TestCase):
+    def test_the_manifest_maps_every_moved_and_nested_block_to_a_live_copy_with_the_same_content(self):
+        f, ids = build()
+        result = run(f, item(f))
+        manifest = B._manifest_of(B.read_page(f, MASTER, B._titles({}), result["children"]))
+        moved_ids = manifest["moved_ids"]
+        top = [ids["head"], *ids["p"], ids["list"], ids["code"], ids["table"], *ids["tail"]]
+        nested = f.kids[ids["list"].replace("-", "")] + f.kids[ids["table"].replace("-", "")]
+        self.assertEqual(set(moved_ids), {B._key(i) for i in top + nested})
+        self.assertEqual(result["mapped"], len(moved_ids))
+        for key in ("marker", "source", "image", "child"):
+            self.assertNotIn(B._key(ids[key]), moved_ids)  # kept blocks keep their ids, so they are not mapped
+        for old, new in moved_ids.items():
+            a, b = f.blocks[f._full(old)], f.blocks[f._full(new)]
+            self.assertNotIn(f._full(new), f.trash)
+            self.assertEqual(a["type"], b["type"])
+            self.assertEqual(S._block_lines(a, a["type"]), S._block_lines(b, b["type"]))
+        self.assertEqual(len(set(moved_ids.values())), len(moved_ids))
+
+    def test_a_copy_with_a_different_shape_is_refused_never_guessed(self):
+        one = {"block": {"id": "a", "type": "paragraph"}, "kids": []}
+        other = {"block": {"id": "b", "type": "heading_2"}, "kids": []}
+        for originals, copies in (([one], []), ([one], [other])):
+            with self.assertRaises(B.BatchError) as caught:
+                B._pair(originals, copies, {})
+            self.assertEqual(caught.exception.reason, "id_map_mismatch")
+
+
+class LongTextElement(unittest.TestCase):
+    def test_a_text_element_over_the_limit_is_split_with_the_same_link_and_formatting(self):
+        part = {
+            "type": "text",
+            "text": {"content": "y" * 4500, "link": {"url": "https://example.com/x"}},
+            "annotations": {"bold": True},
+        }
+        out = B._rich([part])
+        self.assertEqual(len(out), 3)
+        self.assertTrue(all(len(p["text"]["content"]) <= 2000 for p in out))
+        self.assertEqual("".join(p["text"]["content"] for p in out), "y" * 4500)
+        self.assertTrue(all(p["text"]["link"] == {"url": "https://example.com/x"} for p in out))
+        self.assertTrue(all(p["annotations"] == {"bold": True} for p in out))
+
+    def test_the_limit_counts_utf16_units_so_emoji_text_is_split_without_breaking_a_character(self):
+        def units(text):
+            return len(text.encode("utf-16-le")) // 2
+
+        text = "\U0001f600" * 1900 + "a\u00e9" + "\U0001f680" * 1200  # 1,900 emoji alone are 3,800 units
+        part = {
+            "type": "text",
+            "text": {"content": text, "link": {"url": "https://example.com/x"}},
+            "annotations": {"italic": True},
+        }
+        out = B._rich([part])
+        self.assertGreater(len(out), 1)
+        self.assertTrue(all(units(p["text"]["content"]) <= B.TEXT_LIMIT for p in out))
+        self.assertEqual("".join(p["text"]["content"] for p in out), text)  # rebuilds exactly: no half emoji
+        self.assertTrue(all(p["text"]["link"] == {"url": "https://example.com/x"} for p in out))
+        self.assertTrue(all(p["annotations"] == {"italic": True} for p in out))
+
+    def test_text_at_the_limit_stays_one_element(self):
+        text = "\U0001f600" * (B.TEXT_LIMIT // 2)
+        out = B._rich([{"type": "text", "text": {"content": text, "link": None}}])
+        self.assertEqual([p["text"]["content"] for p in out], [text])
+
+
+class NoTextRun(unittest.TestCase):
+    def test_a_run_with_no_text_between_kept_blocks_is_kept_not_made_a_child_page(self):
+        def tree(block_id, kind, lines):
+            return {"block": {"id": block_id, "type": kind}, "lines": lines, "kids": []}
+
+        page = {
+            "top": [
+                tree("a" * 32, "image", ["[image]"]),
+                tree("b" * 32, "divider", []),
+                tree("c" * 32, "image", ["[image]"]),
+                tree("d" * 32, "paragraph", ["text"]),
+                tree("e" * 32, "divider", []),
+            ],
+            "length": 20,
+            "sha256": "0" * 64,
+            "revision": "r",
+        }
+        plan = B.plan_item(page, {})
+        self.assertEqual(len(plan["parts"]), 1)
+        self.assertEqual(
+            plan["parts"][0]["blocks"], ["d" * 32, "e" * 32]
+        )  # trailing no-text block stays in the text run
+        self.assertTrue(all(p["chars"] > 0 for p in plan["parts"]))
+        self.assertIn("b" * 32, [k["block"] for k in plan["kept"]])  # the lone divider is kept in place
