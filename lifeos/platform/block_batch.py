@@ -210,6 +210,12 @@ def plan_item(page, item):
             ):
                 size += sum(len(x) + 1 for x in top[n]["lines"])
                 n += 1
+            if not any(top[i]["lines"] for i in range(first, n)):
+                for i in range(
+                    first, n
+                ):  # a run with no text (a lone divider) is no child page: its empty text would add a stray line
+                    why[i] = "no_text"
+                continue
             spans.append((first, n - 1, ""))
     if not spans:
         raise BatchError("nothing_to_move")
