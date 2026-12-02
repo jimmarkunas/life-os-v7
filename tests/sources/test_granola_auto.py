@@ -12,6 +12,7 @@ from tests.kit.shared import SelfCursorDb
 ENV = {"NOTION_INTERVIEW_TOKEN": "t", "HIRING_PIPELINE_PAGE_ID": "p", "IMESSAGE_ALERTS_HOST": "oracle.test"}
 DAY = "2026-10-13"
 SECOND = "00000000-0000-0000-0000-000000001039"
+THIRD = "00000000-0000-4000-8000-000000000009"
 MEETING = {"id": UUID, "start": "2026-10-13T17:30:00Z", "title": "Becton Dickinson follow-up", "attendees": []}
 OTHER = {"id": SECOND, "start": "2026-10-14T17:30:00Z", "title": "Nothing to do with a round", "attendees": []}
 ROW = granola_match.Round(ROUND, DAY, "Becton Dickinson", "Senior Technical Program Manager", "")
@@ -84,7 +85,7 @@ def nothing():
     yield SelfCursorDb()
 
 
-def go(send, client, catalog, live=True, rounds=(ROW,), limit=3, patch_meetings=True):
+def go(send, client, catalog, live=True, rounds=(ROW,), limit=3, patch_meetings=True, environ=None):
     """`patch_meetings`: the Meetings database is stubbed to an empty, reachable table"""
     stub = (
         [
@@ -98,13 +99,13 @@ def go(send, client, catalog, live=True, rounds=(ROW,), limit=3, patch_meetings=
     for patcher in stub:
         patcher.start()
     try:
-        return _go(send, client, catalog, live, rounds, limit)
+        return _go(send, client, catalog, live, rounds, limit, environ or ENV)
     finally:
         for patcher in stub:
             patcher.stop()
 
 
-def _go(send, client, catalog, live, rounds, limit):
+def _go(send, client, catalog, live, rounds, limit, environ):
     with (
         mock.patch.object(ga, "rounds_with_parents", lambda *a: (list(rounds), {ROUND: "parent-page"})),
         mock.patch.object(ga.notion, "target_check", lambda *a: "target_ok"),
@@ -120,7 +121,7 @@ def _go(send, client, catalog, live, rounds, limit):
         return ga.run(
             limit,
             live,
-            environ=ENV,
+            environ=environ,
             send=send,
             client=client,
             connect=lambda: nothing().__enter__() if False else _conn(),
@@ -160,6 +161,66 @@ class Auto(unittest.TestCase):
             (out["code"], out["counts"]["already"], [op for op, _ in seen]),
             ("GRAN_AUTO_NOTHING_NEW", 1, ["sync", "list"]),
         )
+
+    def test_read_only_replay_bypasses_catalog_skip_for_only_the_requested_source_id(self):
+        seen, catalog = [], Catalog(done=[ga.key_of(UUID)])
+        notion = FakeNotion()
+        replay_env = {**ENV, "GRANOLA_READONLY_REPLAY_IDS": UUID, "GRAN_UNMATCHED_TO": "client"}
+        with mock.patch.object(ga.granola_clients, "write", return_value=("TRANSCRIPT_NOOP", {})) as writer:
+            out = go(oracle([MEETING, OTHER], sink=seen), notion, catalog, live=False, rounds=(), environ=replay_env)
+
+        self.assertEqual((out["code"], out["counts"]["replay_passed"]), ("GRAN_REPLAY_DONE", 1))
+        self.assertEqual(
+            out["counts"]["replay"],
+            [{"meeting_key": ga.key_of(UUID), "catalog_recognized": True, "result": "TRANSCRIPT_NOOP"}],
+        )
+        self.assertEqual(writer.call_count, 1)
+        self.assertFalse(writer.call_args.args[5])
+        self.assertEqual([op for op, _ in seen], ["sync", "list", "show"])
+        self.assertEqual(catalog.saved, [])
+        self.assertFalse([call for call in notion.calls if call[0] in ("POST", "PATCH", "DELETE")])
+
+    def test_read_only_replay_rejects_live_before_any_external_call(self):
+        seen = []
+        out = go(
+            oracle([MEETING], sink=seen),
+            FakeNotion(),
+            Catalog(),
+            live=True,
+            environ={**ENV, "GRANOLA_READONLY_REPLAY_IDS": UUID},
+        )
+        self.assertEqual(out["code"], "GRAN_REPLAY_LIVE_FORBIDDEN")
+        self.assertEqual(seen, [])
+
+    def test_read_only_replay_requires_catalog_recognition_before_transcript_access(self):
+        seen = []
+        out = go(
+            oracle([MEETING], sink=seen),
+            FakeNotion(),
+            Catalog(),
+            live=False,
+            environ={**ENV, "GRANOLA_READONLY_REPLAY_IDS": UUID},
+        )
+        self.assertEqual(out["code"], "GRAN_REPLAY_CATALOG_UNRECOGNIZED")
+        self.assertEqual(out["counts"]["replay_catalog_recognized"], 0)
+        self.assertEqual([op for op, _ in seen], ["sync", "list"])
+
+    def test_read_only_replay_rejects_invalid_duplicate_and_oversized_id_lists(self):
+        three_ids = f"{UUID},{SECOND},{THIRD}"
+        for value, code in (
+            ("not-an-id", "GRAN_REPLAY_ID_INVALID"),
+            (f"{UUID},{UUID}", "GRAN_REPLAY_ID_DUPLICATE"),
+            (three_ids, "GRAN_REPLAY_LIMIT"),
+        ):
+            with self.subTest(value=value):
+                out = go(
+                    oracle([MEETING]),
+                    FakeNotion(),
+                    Catalog(),
+                    live=False,
+                    environ={**ENV, "GRANOLA_READONLY_REPLAY_IDS": value},
+                )
+                self.assertEqual(out["code"], code)
 
     def test_a_meeting_with_no_round_is_left_on_oracle_untouched_and_counted(self):
         seen, catalog = [], Catalog()

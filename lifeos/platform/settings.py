@@ -257,7 +257,11 @@ def apply(environ=os.environ, client=None, connect=None):
     if switch == "off" or (client is None and switch != "on" and environ.get("GITHUB_ACTIONS") != "true"):
         return out
     token = next((environ.get(t).strip() for t in TOKENS if (environ.get(t) or "").strip()), "")
-    store = client is None and environ.get("GITHUB_ACTIONS") == "true"
+    store = (
+        client is None
+        and environ.get("GITHUB_ACTIONS") == "true"
+        and (environ.get("LIFEOS_SETTINGS_READ_ONLY") or "").strip().lower() != "true"
+    )
     if not token and client is None:
         read_only = next(
             (
