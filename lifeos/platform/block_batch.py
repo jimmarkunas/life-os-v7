@@ -52,6 +52,7 @@ KEEP = {
 MENTIONS = ("page", "database", "user", "date")
 LEAF = ("child_page", "child_database")
 MAX_ITEMS, MAX_BLOCKS, CHUNK, MAX_PART = 25, 5000, 90, 20_000
+TEXT_LIMIT = 1900
 STAGE_KEEP = ("v7-", "Source: Granola transcript")
 
 
@@ -271,6 +272,13 @@ def _rich(parts):
             }
         if part.get("annotations"):
             item["annotations"] = part["annotations"]
+        content = (item.get("text") or {}).get("content", "")
+        if (
+            kind == "text" and len(content) > TEXT_LIMIT
+        ):  # Notion refuses more than 2,000 characters in one text element
+            for n in range(0, len(content), TEXT_LIMIT):
+                out.append({**item, "text": {**item["text"], "content": content[n : n + TEXT_LIMIT]}})
+            continue
         out.append(item)
     return out
 
