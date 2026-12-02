@@ -365,15 +365,6 @@ def _trim_template(client, page_id, expected):
     _write(client, "DELETE", f"/blocks/{_key(kids[0]['id'])}")
 
 
-def plain_page(client, parent_id, title):
-    """A child page without the Full Width template (only when the caller says so): -> its id."""
-    body = {
-        "parent": {"type": "page_id", "page_id": parent_id},
-        "properties": {"title": {"type": "title", "title": [{"type": "text", "text": {"content": title}}]}},
-    }
-    return _write(client, "POST", "/pages", body)["id"]
-
-
 def _stage(client, page_id, plan, top, make_page, made, copied):
     """Create or reuse each part's child page and prove its text; -> child ids in part order."""
     fetch = source_lookup.notion_fetch(client)
