@@ -3,8 +3,10 @@
 An item names one exact page, the revision and SHA-256 it was planned against, and parts (block ranges, or an automatic split).
 Dry run (the default) lists the plan and writes nothing. Apply stages each part as a child page by copying the block objects,
 checks every child's text equals its part, writes a `reconstruction/v1` manifest, then (only with remove) archives the moved
-blocks and proves the logical read equals the original; a failed proof restores them. Unsupported blocks, hidden markers,
-attachments, child pages and named ids stay where they are. Copies get new block ids; kept blocks keep theirs.
+blocks and proves the logical read equals the original; a failed proof restores them and proves the page is back in its
+original order with its original hash (else `restore_unverified`, never `restored`). Unsupported blocks, hidden markers,
+attachments, child pages and named ids stay where they are. Copies get new block ids; kept blocks keep theirs. The manifest
+records `moved_ids`, each moved block's old id with its copy's new id, so a reference to an old id can be followed.
 """
 
 import hashlib
@@ -13,7 +15,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
-from lifeos.platform import full_width, hidden, reconstruction, source_lookup
+from lifeos.platform import full_width, hidden, notion_client, reconstruction, source_lookup
 
 MOVABLE = frozenset(
     {
@@ -52,7 +54,11 @@ KEEP = {
 MENTIONS = ("page", "database", "user", "date")
 LEAF = ("child_page", "child_database")
 MAX_ITEMS, MAX_BLOCKS, CHUNK, MAX_PART = 25, 5000, 90, 20_000
+TEXT_LIMIT = 1900
 STAGE_KEEP = ("v7-", "Source: Granola transcript")
+MAX_MANIFEST = (
+    100 * 1900
+)  # one code block holds at most 100 text elements of the 1,900 characters each `_text_parts` writes
 
 
 class BatchError(RuntimeError):
@@ -210,6 +216,12 @@ def plan_item(page, item):
             ):
                 size += sum(len(x) + 1 for x in top[n]["lines"])
                 n += 1
+            if not any(top[i]["lines"] for i in range(first, n)):
+                for i in range(
+                    first, n
+                ):  # a run with no text (a lone divider) is no child page: its empty text would add a stray line
+                    why[i] = "no_text"
+                continue
             spans.append((first, n - 1, ""))
     if not spans:
         raise BatchError("nothing_to_move")
@@ -271,6 +283,12 @@ def _rich(parts):
             }
         if part.get("annotations"):
             item["annotations"] = part["annotations"]
+        pieces = (
+            notion_client._pieces((item.get("text") or {}).get("content", ""), TEXT_LIMIT) if kind == "text" else []
+        )
+        if len(pieces) > 1:  # Notion refuses more than 2,000 UTF-16 units in one text element (an emoji counts as two)
+            out += [{**item, "text": {**item["text"], "content": piece}} for piece in pieces]
+            continue
         out.append(item)
     return out
 
@@ -315,7 +333,32 @@ def _find_child(top, title):
     return None
 
 
-def _manifest(plan, child_ids):
+def _pair(originals, copies, out):
+    """Pair each moved block with its copy by position, nested blocks too; a different shape is refused, never guessed."""
+    if len(originals) != len(copies):
+        raise BatchError("id_map_mismatch")
+    for old, new in zip(originals, copies):
+        if old["block"].get("type") != new["block"].get("type"):
+            raise BatchError("id_map_mismatch")
+        out[_key(old["block"]["id"])] = _key(new["block"]["id"])
+        _pair(old["kids"], new["kids"], out)
+    return out
+
+
+def _moved_ids(client, plan, top, child_ids, budget):
+    """{old block id: new block id} for every moved block, read back from the child pages (copied now or by an earlier run)."""
+    out = {}
+    for part, child in zip(plan["parts"], child_ids):
+        wanted = set(part["blocks"])
+        originals = [t for t in top if t["block"]["id"] in wanted]
+        copies = [_tree(client, b, budget) for b in _kids(client, _key(child), budget)]
+        if len(copies) == len(originals) + 1 and _empty_paragraph(copies[0]["block"]):
+            copies = copies[1:]  # the page template's blank first block is not a copy
+        _pair(originals, copies, out)
+    return out
+
+
+def _manifest(plan, child_ids, moved_ids=None):
     segments, ids, parts = [], iter(child_ids), iter(plan["parts"])
     for seg in plan["segments"]:
         segments.append(
@@ -331,6 +374,7 @@ def _manifest(plan, child_ids):
         "join": "\n",
         "original": {"length": plan["original"]["length"], "sha256": plan["original"]["sha256"]},
         "segments": segments,
+        "moved_ids": moved_ids or {},
     }
 
 
@@ -451,8 +495,12 @@ def apply_item(client, item, allow, remove=False, make_page=None, budget=None):
     if again["sha256"] != want:
         raise BatchError("page_changed_while_staging", page=page_id)
     cleanup = [t["block"]["id"] for t in again["ours"] if t["block"].get("type") != "child_page"]
+    moved_ids = {}
     if not manifest:
-        body = _manifest(plan, child_ids)
+        moved_ids = _moved_ids(client, plan, page["top"], child_ids, budget or [source_lookup.MAX_BLOCK_CALLS])
+        body = _manifest(plan, child_ids, moved_ids)
+        if len(json.dumps(body)) > MAX_MANIFEST:
+            raise BatchError("manifest_too_large", page=page_id, mapped=len(moved_ids))
         code = {
             "object": "block",
             "type": "code",
@@ -467,7 +515,7 @@ def apply_item(client, item, allow, remove=False, make_page=None, budget=None):
             "results"
         ) or []
         cleanup += [m["id"] for m in made_blocks]
-    result = {**base, "children": mine, "state": "staged", "copied_blocks": sum(copied)}
+    result = {**base, "children": mine, "state": "staged", "copied_blocks": sum(copied), "mapped": len(moved_ids)}
     if not remove:
         return result
     moved = [b for p in plan["parts"] for b in p["blocks"]]
@@ -484,13 +532,60 @@ def apply_item(client, item, allow, remove=False, make_page=None, budget=None):
             _write(client, "PATCH", f"/blocks/{_key(block_id)}", {"in_trash": False})
         for block_id in cleanup:
             _write(client, "DELETE", f"/blocks/{_key(block_id)}")
+        order = [_key(t["block"]["id"]) for t in again["top"]]
+        check = _restore_order(client, page_id, order, titles, mine, want, budget)
         return {
             **result,
-            "state": "restored",
+            "state": "restored" if check["ok"] else "restore_unverified",
             "reason": getattr(error, "reason", "verify_failed"),
             "restored": len(done),
+            **{k: v for k, v in check.items() if k != "ok"},
         }
     return {**result, "state": "done", "moved": len(moved), "verified": True}
+
+
+def _page_order(client, page_id, titles, mine, budget):
+    """-> (every live top-level block id in page order, the hash of the page's own content)."""
+    page = read_page(client, page_id, titles, mine, budget)
+    return [_key(b["id"]) for b in _kids(client, _key(page_id), budget or [source_lookup.MAX_BLOCK_CALLS])], page[
+        "sha256"
+    ]
+
+
+def _restore_order(client, page_id, order, titles, mine, want, budget):
+    """Prove a restore put the page back exactly: its own blocks in their original order, then this run's child pages, and its
+    hash the original.
+
+    Notion can put an un-trashed block at the end of the page instead of its old place. Then every block from the first one
+    out of place onward (the page's own blocks and this run's child pages) is trashed and un-trashed again in the expected
+    order, so each lands last in turn: the order comes back and every block keeps its id. Anything still not exact is
+    `restore_unverified` with the page id and positions, never reported as restored. -> {"ok", ...ids and counts}."""
+    live, digest = _page_order(client, page_id, titles, mine, budget)
+    children = set(mine)
+    expected = order + [i for i in live if i in children]
+    if live == expected and digest == want:
+        return {"ok": True}
+    if sorted(live) != sorted(expected):
+        return {
+            "ok": False,
+            "restore_problem": "blocks_missing_or_extra",
+            "live_blocks": len(live),
+            "blocks": len(expected),
+        }
+    first = next((n for n, (a, b) in enumerate(zip(live, expected)) if a != b), len(expected))
+    for block_id in expected[first:]:
+        _write(client, "DELETE", f"/blocks/{block_id}")
+    for block_id in expected[first:]:
+        _write(client, "PATCH", f"/blocks/{block_id}", {"in_trash": False})
+    live, digest = _page_order(client, page_id, titles, mine, budget)
+    if live == expected and digest == want:
+        return {"ok": True, "reordered": len(expected) - first}
+    return {
+        "ok": False,
+        "restore_problem": "order_or_hash_differs",
+        "first_out_of_place": next((n for n, (a, b) in enumerate(zip(live, expected)) if a != b), None),
+        "reordered": len(expected) - first,
+    }
 
 
 def run_batch(client, spec, apply=False, remove=False, make_page=None, workers=1):
