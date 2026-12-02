@@ -259,13 +259,14 @@ def _projection(top, unit):
     return out
 
 
-def anchor_manifest(manifest, top, body, fence):
+def anchor_manifest(manifest, top, body, fence, proven=False):
     """The one-time upgrade of a v1 manifest: anchors, exclusions and arrangement, derived only from proven evidence. Pure.
 
     Each master fragment becomes the ids of the blocks it covers, while every fragment still hashes at its offsets and falls on block
-    boundaries. A block outside the fragments is excluded only when it is proven migration-era non-content: created and last edited no
-    later than the manifest block itself (its edit time is recorded, so a later edit is caught). Any other unknown block, a page in
-    neither known arrangement, or an edited fragment is `needs_anchor_upgrade`: owner review, never a guessed exclusion."""
+    boundaries. A block outside the fragments is excluded only with both kinds of evidence: it was created and last edited no later
+    than the manifest block (its edit time is recorded, so a later edit is caught), and `proven` says the whole unchanged legacy
+    document without it equals the recorded original (`live_text` checks this; age alone never makes a block non-content). Any other
+    unknown block, a page in neither known arrangement, or an edited fragment is `needs_anchor_upgrade`: owner review, never a guess."""
     segments = manifest["segments"]
     blocks = [b for b in top if not (b["type"] == "code" and "\n".join(b["lines"]) == fence)]
     joined, offsets = "", []
@@ -304,8 +305,8 @@ def anchor_manifest(manifest, top, body, fence):
     excluded = []
     for block in other:
         made, edited = _when(block.get("created_time")), _when(block.get("last_edited_time"))
-        if born is None or made is None or edited is None or made > born or edited > born:
-            raise ReconstructionError("needs_anchor_upgrade")  # not proven to predate the migration: owner review
+        if not proven or born is None or made is None or edited is None or made > born or edited > born:
+            raise ReconstructionError("needs_anchor_upgrade")  # not proven non-content: owner review
         excluded.append({"id": block["id"], "last_edited_time": block.get("last_edited_time")})
     arrangement = _projection(top, unit)
     if arrangement not in (_units(out), _batch_layout(out)):
@@ -354,8 +355,8 @@ def live_text(master, read_page, serializer, now, _path=()):
     recorded = all(isinstance(s.get("block_ids"), list) for s in segments if s["type"] == "master") and (
         isinstance(manifest.get("arrangement"), list) or not any(s["type"] == "master" for s in segments)
     )
-    if not recorded:
-        manifest = anchor_manifest(manifest, top, body, fence)  # derived now, written by no one
+    if not recorded:  # derived now, written by no one; an exclusion holds only if the original proof below confirms it
+        manifest = anchor_manifest(manifest, top, body, fence, proven=True)
         segments = manifest["segments"]
     _, unit, other = _classify(segments, top, fence)
     units = _units(segments)
@@ -437,6 +438,10 @@ def live_text(master, read_page, serializer, now, _path=()):
         if read_page(child["page_id"])["modified"].isoformat() != child["revision"]:
             raise ReconstructionError("revision_changed")
     same = _proof(proof, manifest, original) if proven else None
+    if not recorded and manifest.get("excluded_blocks") and same is not True:
+        raise ReconstructionError(
+            "needs_anchor_upgrade"
+        )  # an exclusion the unchanged original does not confirm: never omitted
     return joined, {
         "schema": SCHEMA,
         "serializer": serializer,

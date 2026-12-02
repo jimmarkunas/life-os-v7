@@ -474,7 +474,12 @@ class Live(unittest.TestCase):
         original = self.v1()
         master = self.pages[R.page_key(MASTER)]
         manifest, body = R._manifest_block(master["text"])
-        upgraded = R.anchor_manifest(manifest, master["top"], body, R._fence(master["text"]))
+        with self.assertRaises(R.ReconstructionError):  # age alone never makes the intro non-content
+            R.anchor_manifest(manifest, master["top"], body, R._fence(master["text"]))
+        self.assertTrue(
+            self.read()["reconstruction"]["matches_original"]
+        )  # the unchanged original proves the exclusion
+        upgraded = R.anchor_manifest(manifest, master["top"], body, R._fence(master["text"]), proven=True)
         self.assertEqual(upgraded["original"], manifest["original"])  # the migration evidence is untouched
         self.assertEqual(upgraded["segments"][0]["block_ids"], [K1])
         self.assertEqual([e["id"] for e in upgraded["excluded_blocks"]], ["in" * 16])
@@ -483,10 +488,48 @@ class Live(unittest.TestCase):
         self.assertEqual((self.read()["content"], self.read()["reconstruction"]["anchors"]), (original, "recorded"))
         self.layout[1] = block(K1, ["kept one, edited"], edited=LATER)
         self.publish(upgraded)
-        self.assertEqual(self.read()["content"].split("\n")[0], "kept one, edited")  # editable from now on
+        self.edit(C1, "part one, edited")
+        out = self.read()  # editable from now on: no proof gate and no repeated repair once anchors are recorded
+        self.assertEqual(out["content"].split("\n")[:2], ["kept one, edited", "part one, edited"])
+        self.assertEqual(out["reconstruction"]["matches_original"], False)
         self.layout[0] = block("in" * 16, ["intro, edited"], edited=LATER)
         self.publish(upgraded)
         self.assertEqual(reason(self.read), "live_layout_ambiguous")  # recorded non-content edited: the owner decides
+
+    def test_an_old_authored_block_is_never_excluded_when_the_original_proof_does_not_confirm_it(self):
+        intro = block("in" * 16, ["old authored text"])  # written before migration, and part of the migrated document
+        k1 = block(K1, ["kept one"])
+        start = len("old authored text") + 1
+        segments = [
+            {"type": "master", "start": start, "end": start + 8, "sha256": sha("kept one")},
+            {"type": "child", "page_id": C1, "blocks": 1},
+            {"type": "child", "page_id": C2, "blocks": 1},
+        ]
+        self.page(
+            segments, [intro, k1] + self.markers() + [self.nav()], ["old authored text", "kept one", "part one", ASTRO]
+        )
+        self.assertEqual(
+            reason(self.read), "needs_anchor_upgrade"
+        )  # excluding it would drop it: matches_original false
+
+    def test_an_exclusion_needs_proof_so_missing_proof_or_a_changed_child_is_refused(self):
+        self.v1()
+        self.edit(C1, "part one, edited")  # the proof that confirmed the intro is no longer available
+        self.assertEqual(reason(self.read), "needs_anchor_upgrade")
+        self.setUp()
+        self.v1()
+        self.manifest.pop("original")  # no recorded original: nothing can confirm the exclusion
+        self.publish()
+        self.assertEqual(reason(self.read), "needs_anchor_upgrade")
+
+    def test_child_only_and_anchored_pages_need_no_proof_to_stay_editable(self):
+        self.page(self.sections(), self.markers() + [self.nav()], ["part one", ASTRO], proof=False)
+        self.edit(C2, ASTRO.replace("Leo", "Virgo"))
+        self.assertIn("Virgo", self.read()["content"])
+        self.setUp()
+        self.mixed("batch")
+        self.edit(C1, "part one, edited")
+        self.assertEqual(self.read()["content"].split("\n")[1], "part one, edited")
 
     def test_a_fragment_that_splits_a_block_or_an_unserializable_master_is_never_anchored(self):
         top = [block(K1, ["kept one"])]
