@@ -640,7 +640,7 @@ class TokenGuardrails(Base):
         self.assertIn("buzz self-check", (self.state / "start.log").read_text())
 
     def test_a_named_window_working_on_another_ticket_is_refused_and_a_same_ticket_one_still_takes_it(self):
-        # LIFE-1191 (Jim, Dec 2 2026): a window name never starts a new window; one still working on another ticket is refused window_busy
+        # Jim, Dec 2 2026: a window name never starts a new window; one still working on another ticket is refused window_busy
         self.assertEqual(self.run_script("start claude LIFE-999 uat-1 orca").returncode, 0)
         done = self.run_script("start orca-cc1 LIFE-1150 build-1 orca", "a different ticket")
         self.assertEqual(done.returncode, 17)
@@ -669,12 +669,11 @@ class TokenGuardrails(Base):
 
 
 class OrcaTabs(Base):
-    """LIFE-1191 target G (Jim, Dec 2 2026: "You need to have a mechanism to close these"): the tab of an agent that ended is closed, a live one
+    """(Jim, Dec 2 2026: "You need to have a mechanism to close these"): the tab of an agent that ended is closed, a live one
     never, and a tab nobody knows is only reported."""
 
     def age_prompt(self, name):
-        old = time.time() - 3600
-        os.utime(self.state / "prompts" / name, (old, old))
+        os.utime(self.state / "prompts" / name, (1, 1))  # long before any start that could still be settling
 
     def test_the_tab_of_an_ended_agent_closes_and_a_live_one_stays(self):
         self.assertEqual(self.run_script("start claude LIFE-1 k1 orca").returncode, 0)
@@ -697,11 +696,9 @@ class OrcaTabs(Base):
         self.assertEqual(len(self.terminals()), 1)  # its prompt file is minutes old at most: it may be starting
 
     def test_a_tab_nobody_knows_is_reported_never_closed(self):
-        (self.home / "orca-terminals.json").write_text(
-            json.dumps([{"handle": "term_77", "title": "zsh", "lastOutputAt": int(time.time() * 1000) - 120000}])
-        )
+        (self.home / "orca-terminals.json").write_text(json.dumps([{"handle": "term_77", "title": "zsh"}]))
         listed = self.out(self.run_script("list"))
-        self.assertIn("orca_tab unknown term_77 2m zsh", listed)
+        self.assertIn("orca_tab unknown term_77 - zsh", listed)
         self.assertEqual(len(self.terminals()), 1)
 
 

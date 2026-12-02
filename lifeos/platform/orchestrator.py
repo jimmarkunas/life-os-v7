@@ -632,7 +632,7 @@ def run(op, args, state):
     seen = state.setdefault("seen", {})
     if key in seen:
         return {**seen[key], "repeat": True}
-    # A window name never starts a new window (LIFE-1191 target D): the Mac delivers into it when it is idle or finished, or on this ticket,
+    # A window name never starts a new window: the Mac delivers into it when it is idle or finished, or on this ticket,
     # and refuses `window_busy` when it is still working on another ticket. Only a program (claude, codex) may start one.
     dispatch_args = {"agent": agent, "ticket": ticket, "text": text, "idempotency_key": key}
     if mode != "normal":
@@ -721,7 +721,7 @@ def run(op, args, state):
 def _one_state(out):
     """One truthful answer, the same for every caller (Claude chat, ChatGPT, a coding agent): `answer` is exactly one of `delivered` (the task is in
     a window that already existed and its screen or transcript shows it), `started_new_window` (only when a program was asked for, never a window
-    name; `waiting_for_jim` says when that window still needs Jim's Enter) or `refused <reason>` (LIFE-1191 target D). `state` stays as before."""
+    name; `waiting_for_jim` says when that window still needs Jim's Enter) or `refused <reason>`. `state` stays as before."""
     out = _state_of(out)
     if out["state"] == "failed":
         out["answer"] = "refused " + out["reason"]

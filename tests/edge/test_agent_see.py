@@ -115,7 +115,7 @@ class SeeAndCancel(Base):
         )  # same ticket, so the task goes to this session, but its tab cannot be found to type into: refused, nothing starts beside it
         self.assertEqual(self.out(self.run_script("cancel orca-cc1")), f"cancelled orca-cc1 orca {pid} gone")
         listed = self.out(self.run_script("list")).splitlines()
-        # its tab could not be found to close (no marker, no handle): it is left for Jim and reported, never closed blind (LIFE-1191 target G)
+        # its tab could not be found to close (no marker, no handle): it is left for Jim and reported, never closed blind
         self.assertEqual(listed[0], "none_live")
         self.assertRegex(listed[1], r"^orca_tab unknown term_1 \S+ ORCA-CC1$")
 

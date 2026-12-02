@@ -15,10 +15,10 @@ standard library only; the options only point at other places in tests):
                             one re-find of a recreated tab), sent to an app window's own message socket, or (a Codex window in VS Code) handed to the
                             window that owns its thread through Codex's own IPC socket; either way the answer says whether the one-time tag was then
                             seen in the tab or the window's transcript. A window on another ticket takes the task only when it is idle or finished
-                            (LIFE-1191); one still working is refused `window_busy`
+                            one still working is refused `window_busy`
   tidy                      close the Orca tab of every window started from here whose agent has ended (its own end_session or exit), then one line
                             per closed tab (`orca_tab closed <handle> <name> <ticket>`) and per tab nobody here knows (`orca_tab unknown <handle> <age> <title>`),
-                            which is never closed from here (LIFE-1191 target G). `list` runs it first
+                            which is never closed from here. `list` runs it first
   reusable <orca> <cc|cx>   the name and id of a live window started from here at that place and program that is idle or finished, or nothing
   whoami <pid,pid,...>      the agent name of the session that owns the closest of these process ids (a session asks with its own ancestors), or nothing
   next <orca|app|vsc> <cc|cx>   the lowest free name at that place and program, for example `orca-cc2` (nothing is free past 99)
@@ -835,7 +835,7 @@ FREE = ("idle", "finished")
 
 def deliver(agent, path, ticket=None, pid=None):
     """-> (answer, code): hand a new task to the agent's live session (see deliver_row). With a ticket, a session started for that ticket or a
-    window Jim started himself (ticket `-`) takes it, and so does a window on another ticket that is idle or finished (LIFE-1191, Jim, Dec 2 2026:
+    window Jim started himself (ticket `-`) takes it, and so does a window on another ticket that is idle or finished (Jim, Dec 2 2026:
     a finished window is promptable). One still working on another ticket is refused `window_busy`, never typed into (Jim, Nov 30 2026: a window
     busy with another ticket must not swallow new work), and nothing new is started beside it."""
     rows = [r for r in sessions()[0] if r["agent"] == agent]
@@ -1125,7 +1125,7 @@ def clean(text, size=40):
 
 
 def tidy():
-    """-> the answer lines of one tidy pass (LIFE-1191 target G, Jim, Dec 2 2026: "You need to have a mechanism to close these"). A tab started from
+    """-> the answer lines of one tidy pass (Jim, Dec 2 2026: "You need to have a mechanism to close these"). A tab started from
     here (its title marker or its handle file) whose agent has ended, by its own end_session or any exit, is closed with Orca's own close and its handle
     file removed; the name is free again because only live agents hold names. A tab whose agent is still running (working, idle, or stopped on a blocker),
     a window Jim started himself, and a tab started in the last few minutes are never closed. A tab nobody here knows is only reported, for Jim to close.
@@ -1174,7 +1174,7 @@ def tidy():
 
 
 def reusable(place, prog):
-    """-> "<name> <id>" of a live window started from here at this place and program that is idle or finished (LIFE-1191 target G2: reuse it before
+    """-> "<name> <id>" of a live window started from here at this place and program that is idle or finished (reuse it before
     opening another tab), or "" when there is none. A window Jim started himself is never reused."""
     for row in sessions()[0]:
         found = NAME_RE.match(row["agent"])
@@ -1245,9 +1245,7 @@ def main(argv):
         )  # every live session of the agent: start-agent picks the one for its ticket
         return 0
     if verb == "list":
-        tidied = (
-            tidy()
-        )  # LIFE-1191 target G: every list closes the tabs of ended agents first and reports tabs nobody knows
+        tidied = tidy()  # every list closes the tabs of ended agents first and reports tabs nobody knows
         rows, unreadable = sessions()
         print("\n".join(([line(r) for r in rows] or ["none_live"]) + tidied))
         return 0 if not unreadable else 10

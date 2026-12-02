@@ -146,7 +146,7 @@ def make(environ, run=subprocess.run):
                     16,
                     17,
                 )
-            ):  # 16: the window is live but can only be typed into; 17: it is still working on another ticket (LIFE-1191). Refused, never started beside it
+            ):  # 16: the window is live but can only be typed into; 17: it is still working on another ticket. Refused, never started beside it
                 where = (
                     out.splitlines()[1][7:]
                     if len(out.splitlines()) > 1 and out.splitlines()[1].startswith("where: ")
@@ -174,7 +174,7 @@ def make(environ, run=subprocess.run):
                 if found:
                     rows.append(_row(found))
                 tab = TAB.match(line)
-                if tab:  # LIFE-1191 target G: tabs of ended agents the Mac closed, and tabs nobody there knows (closed only on Jim's yes)
+                if tab:  # tabs of ended agents the Mac closed, and tabs nobody there knows (closed only on Jim's yes)
                     kind, handle, a, b = tab.groups()
                     tabs[kind].append(
                         {"tab": handle, "agent": a, "ticket": b}
