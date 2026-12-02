@@ -487,3 +487,29 @@ class TextParts(unittest.TestCase):
         self.assertEqual(len(parts), 3)
         self.assertTrue(all(len(p["text"]["content"]) <= 2000 for p in parts))
         self.assertEqual("".join(p["text"]["content"] for p in parts), text)
+
+
+class NoTextRun(unittest.TestCase):
+    def test_a_run_with_no_text_between_kept_blocks_is_kept_not_made_a_child_page(self):
+        def tree(block_id, kind, lines):
+            return {"block": {"id": block_id, "type": kind}, "lines": lines, "kids": []}
+
+        page = {
+            "top": [
+                tree("a" * 32, "image", ["[image]"]),
+                tree("b" * 32, "divider", []),
+                tree("c" * 32, "image", ["[image]"]),
+                tree("d" * 32, "paragraph", ["text"]),
+                tree("e" * 32, "divider", []),
+            ],
+            "length": 20,
+            "sha256": "0" * 64,
+            "revision": "r",
+        }
+        plan = B.plan_item(page, {})
+        self.assertEqual(len(plan["parts"]), 1)
+        self.assertEqual(
+            plan["parts"][0]["blocks"], ["d" * 32, "e" * 32]
+        )  # trailing no-text block stays in the text run
+        self.assertTrue(all(p["chars"] > 0 for p in plan["parts"]))
+        self.assertIn("b" * 32, [k["block"] for k in plan["kept"]])  # the lone divider is kept in place
