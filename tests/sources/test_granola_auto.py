@@ -6,7 +6,7 @@ from unittest import mock
 from lifeos.interview import granola_match, granola_write as gw
 from lifeos.interview.models import Ownership
 from lifeos.sources.interview import granola_auto as ga
-from tests.interview.support import FakeNotion, ROUND, UUID, envelope
+from tests.interview.support import FakeNotion, ROUND, UUID
 from tests.kit.shared import SelfCursorDb
 
 ENV = {"NOTION_INTERVIEW_TOKEN": "t", "HIRING_PIPELINE_PAGE_ID": "p", "IMESSAGE_ALERTS_HOST": "oracle.test"}
@@ -162,23 +162,152 @@ class Auto(unittest.TestCase):
             ("GRAN_AUTO_NOTHING_NEW", 1, ["sync", "list"]),
         )
 
-    def test_read_only_replay_bypasses_catalog_skip_for_only_the_requested_source_id(self):
+    def test_read_only_replay_files_catalog_recognized_match_none_meeting_by_existing_row(self):
         seen, catalog = [], Catalog(done=[ga.key_of(UUID)])
         notion = FakeNotion()
         replay_env = {**ENV, "GRANOLA_READONLY_REPLAY_IDS": UUID, "GRAN_UNMATCHED_TO": "client"}
-        with mock.patch.object(ga.granola_clients, "write", return_value=("TRANSCRIPT_NOOP", {})) as writer:
+        row = {
+            "id": "filed-page",
+            "properties": {
+                ga.granola_clients.KEY: {"type": "rich_text", "rich_text": [{"plain_text": ga.key_of(UUID)}]},
+                ga.granola_clients.STATUS: {"type": "select", "select": {"name": ga.granola_clients.FILED}},
+                ga.granola_clients.FILED_TO: {"type": "select", "select": {"name": ga.granola_clients.CLIENT}},
+            },
+        }
+        with (
+            mock.patch.object(ga.granola_clients, "find", return_value=row) as find,
+            mock.patch.object(ga.granola_clients, "write", return_value=("TRANSCRIPT_NOOP", {})) as writer,
+        ):
             out = go(oracle([MEETING, OTHER], sink=seen), notion, catalog, live=False, rounds=(), environ=replay_env)
 
         self.assertEqual((out["code"], out["counts"]["replay_passed"]), ("GRAN_REPLAY_DONE", 1))
+        self.assertEqual((out["counts"]["failed"], out["counts"]["replay_failed"]), (0, 0))
         self.assertEqual(
             out["counts"]["replay"],
             [{"meeting_key": ga.key_of(UUID), "catalog_recognized": True, "result": "TRANSCRIPT_NOOP"}],
         )
+        find.assert_called_once_with(notion, ga.key_of(UUID))
         self.assertEqual(writer.call_count, 1)
+        self.assertEqual(writer.call_args.args[1], ga.granola_clients.CLIENT)
         self.assertFalse(writer.call_args.args[5])
         self.assertEqual([op for op, _ in seen], ["sync", "list", "show"])
         self.assertEqual(catalog.saved, [])
         self.assertFalse([call for call in notion.calls if call[0] in ("POST", "PATCH", "DELETE")])
+
+    def test_read_only_replay_requires_noop_and_fails_the_stage_for_any_other_writer_result(self):
+        catalog = Catalog(done=[ga.key_of(UUID)])
+        replay_env = {**ENV, "GRANOLA_READONLY_REPLAY_IDS": UUID}
+        row = {
+            "id": "filed-page",
+            "properties": {
+                ga.granola_clients.KEY: {"type": "rich_text", "rich_text": [{"plain_text": ga.key_of(UUID)}]},
+                ga.granola_clients.STATUS: {"type": "select", "select": {"name": ga.granola_clients.FILED}},
+                ga.granola_clients.FILED_TO: {"type": "select", "select": {"name": ga.granola_clients.CLIENT}},
+            },
+        }
+        with (
+            mock.patch.object(ga.granola_clients, "find", return_value=row),
+            mock.patch.object(ga.granola_clients, "write", return_value=("TRANSCRIPT_WRITTEN", {})),
+        ):
+            out = go(oracle([MEETING]), FakeNotion(), catalog, live=False, rounds=(), environ=replay_env)
+
+        self.assertEqual(out["code"], "GRAN_REPLAY_PARTIAL")
+        self.assertGreater(out["counts"]["failed"], 0)
+        self.assertEqual(out["counts"]["replay"][0]["result"], "TRANSCRIPT_WRITTEN")
+
+    def test_read_only_replay_counts_a_source_fetch_failure_once(self):
+        catalog = Catalog(done=[ga.key_of(UUID)])
+        replay_env = {**ENV, "GRANOLA_READONLY_REPLAY_IDS": UUID}
+        row = {
+            "id": "filed-page",
+            "properties": {
+                ga.granola_clients.KEY: {"type": "rich_text", "rich_text": [{"plain_text": ga.key_of(UUID)}]},
+                ga.granola_clients.STATUS: {"type": "select", "select": {"name": ga.granola_clients.FILED}},
+                ga.granola_clients.FILED_TO: {"type": "select", "select": {"name": ga.granola_clients.CLIENT}},
+            },
+        }
+        with (
+            mock.patch.object(ga.granola_clients, "find", return_value=row),
+            mock.patch.object(ga.granola_clients, "write") as writer,
+        ):
+            out = go(
+                oracle([MEETING], bad={UUID: "GRAN_NOT_FOUND"}),
+                FakeNotion(),
+                catalog,
+                live=False,
+                rounds=(),
+                environ=replay_env,
+            )
+
+        self.assertEqual(out["code"], "GRAN_REPLAY_PARTIAL")
+        self.assertEqual(out["counts"]["failed"], 1)
+        self.assertEqual(out["counts"]["replay_failed"], 1)
+        self.assertEqual(out["counts"]["replay"][0]["result"], "GRAN_REPLAY_SOURCE_UNAVAILABLE")
+        writer.assert_not_called()
+
+    def test_read_only_replay_fails_closed_on_ambiguous_existing_source_key(self):
+        catalog = Catalog(done=[ga.key_of(UUID)])
+        replay_env = {**ENV, "GRANOLA_READONLY_REPLAY_IDS": UUID}
+        with (
+            mock.patch.object(ga.granola_clients, "find", side_effect=ga.NotionError("MEETINGS_ROW_AMBIGUOUS")),
+            mock.patch.object(ga.granola_clients, "write") as writer,
+        ):
+            out = go(oracle([MEETING]), FakeNotion(), catalog, live=False, rounds=(), environ=replay_env)
+
+        self.assertGreater(out["counts"]["failed"], 0)
+        self.assertEqual(out["counts"]["replay_failed"], 1)
+        self.assertEqual(out["counts"]["replay"][0]["result"], "GRAN_REPLAY_ROW_AMBIGUOUS")
+        writer.assert_not_called()
+
+    def test_read_only_replay_rejects_a_noop_unless_the_existing_row_identity_is_exact(self):
+        catalog = Catalog(done=[ga.key_of(UUID)])
+        replay_env = {**ENV, "GRANOLA_READONLY_REPLAY_IDS": UUID}
+        wrong_row = {
+            "id": "filed-page",
+            "properties": {
+                ga.granola_clients.KEY: {"type": "rich_text", "rich_text": [{"plain_text": "wrong-source"}]},
+                ga.granola_clients.STATUS: {"type": "select", "select": {"name": ga.granola_clients.FILED}},
+                ga.granola_clients.FILED_TO: {"type": "select", "select": {"name": ga.granola_clients.CLIENT}},
+            },
+        }
+        with (
+            mock.patch.object(ga.granola_clients, "find", return_value=wrong_row),
+            mock.patch.object(ga.granola_clients, "write", return_value=("TRANSCRIPT_NOOP", {})) as writer,
+        ):
+            out = go(oracle([MEETING]), FakeNotion(), catalog, live=False, rounds=(), environ=replay_env)
+
+        self.assertGreater(out["counts"]["failed"], 0)
+        self.assertEqual(out["counts"]["replay"][0]["result"], "GRAN_REPLAY_IDENTITY_MISMATCH")
+        writer.assert_not_called()
+
+    def test_read_only_replay_requires_filed_status_and_recorded_destination(self):
+        catalog = Catalog(done=[ga.key_of(UUID)])
+        replay_env = {**ENV, "GRANOLA_READONLY_REPLAY_IDS": UUID}
+        for status, destination, expected in (
+            (ga.granola_clients.UNFILED, ga.granola_clients.CLIENT, "GRAN_REPLAY_ROW_NOT_FILED"),
+            (ga.granola_clients.FILED, "Unknown", "GRAN_REPLAY_DESTINATION_UNKNOWN"),
+        ):
+            with self.subTest(status=status, destination=destination):
+                row = {
+                    "id": "filed-page",
+                    "properties": {
+                        ga.granola_clients.KEY: {
+                            "type": "rich_text",
+                            "rich_text": [{"plain_text": ga.key_of(UUID)}],
+                        },
+                        ga.granola_clients.STATUS: {"type": "select", "select": {"name": status}},
+                        ga.granola_clients.FILED_TO: {"type": "select", "select": {"name": destination}},
+                    },
+                }
+                with (
+                    mock.patch.object(ga.granola_clients, "find", return_value=row),
+                    mock.patch.object(ga.granola_clients, "write") as writer,
+                ):
+                    out = go(oracle([MEETING]), FakeNotion(), catalog, live=False, rounds=(), environ=replay_env)
+
+                self.assertGreater(out["counts"]["failed"], 0)
+                self.assertEqual(out["counts"]["replay"][0]["result"], expected)
+                writer.assert_not_called()
 
     def test_read_only_replay_rejects_live_before_any_external_call(self):
         seen = []

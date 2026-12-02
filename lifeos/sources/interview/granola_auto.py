@@ -235,8 +235,11 @@ def run(
         if not todo:
             return {"code": "GRAN_AUTO_NOTHING_NEW", "counts": counts}
         context.require_time()
-        have, parent_of = rounds_with_parents(client, environ, context)
-        matched = granola_match.match(listed, have)
+        if replay:
+            parent_of, matched = {}, {}
+        else:
+            have, parent_of = rounds_with_parents(client, environ, context)
+            matched = granola_match.match(listed, have)
         order = sorted(todo, key=lambda m: m.start, reverse=True)
         order.sort(key=lambda m: keys[m.id] in read_tries)
         carried_now = 0
@@ -258,7 +261,7 @@ def run(
             counts["replay_passed"] += int(passed)
             counts["replay_failed"] += int(not passed)
             if not passed:
-                left(result, int(result not in ("TRANSCRIPT_PLANNED",)))
+                left(result, 1)
 
         def meetings_ok():
             if not meetings_state:
@@ -319,7 +322,7 @@ def run(
             except Stop as stop:
                 if stop.code not in PER_MEETING:
                     raise
-                left(stop.code, 1)
+                left(stop.code, int(not replay))
                 read_streak += 1
                 if live:
                     with connect() as connection, connection.cursor() as cursor:
@@ -342,7 +345,7 @@ def run(
             try:
                 envelope = normalize_granz(meeting.id, shown.get("json") or "")
             except ContractError as error:
-                left(error.code, 1)
+                left(error.code, int(not replay))
                 return None
             return envelope, (header_of(shown) if "notes" in caps else ())
 
@@ -378,6 +381,50 @@ def run(
             counts["client_routed"] += 1
             file_on_meetings(meeting, target)
             return True
+
+        def replay_filed_meeting(meeting):
+            """Replay only a catalog-recognized meeting whose existing filed row proves its identity and destination."""
+            if not meetings_ok():
+                record_replay(meeting, "GRAN_REPLAY_TARGET_UNAVAILABLE")
+                return
+            key = keys[meeting.id]
+            try:
+                row = granola_clients.find(client, key)
+            except NotionError as error:
+                code = (
+                    "GRAN_REPLAY_ROW_AMBIGUOUS"
+                    if str(error) == "MEETINGS_ROW_AMBIGUOUS"
+                    else "GRAN_REPLAY_ROW_UNREADABLE"
+                )
+                record_replay(meeting, code)
+                return
+            if row is None:
+                record_replay(meeting, "GRAN_REPLAY_ROW_NOT_FOUND")
+                return
+            properties = row.get("properties") if isinstance(row, dict) else None
+            if (
+                not isinstance(row, dict)
+                or not row.get("id")
+                or not isinstance(properties, dict)
+                or granola_clients._plain(properties.get(granola_clients.KEY)) != key
+            ):
+                record_replay(meeting, "GRAN_REPLAY_IDENTITY_MISMATCH")
+                return
+            if granola_clients._plain(properties.get(granola_clients.STATUS)) != granola_clients.FILED:
+                record_replay(meeting, "GRAN_REPLAY_ROW_NOT_FILED")
+                return
+            filed_to = granola_clients._plain(properties.get(granola_clients.FILED_TO))
+            if filed_to not in (granola_clients.CLIENT, granola_clients.INTERNAL, granola_clients.PERSONAL):
+                record_replay(meeting, "GRAN_REPLAY_DESTINATION_UNKNOWN")
+                return
+            context.require_time()
+            got = fetch(meeting)
+            if got is None:
+                record_replay(meeting, "GRAN_REPLAY_SOURCE_UNAVAILABLE")
+                return
+            envelope, header = got
+            result, _ = granola_clients.write(client, filed_to, meeting, key, envelope, False, header)
+            record_replay(meeting, result)
 
         def triage():
             """A row marked Unfiled with a File as is filed there; Delete removes the meeting from Oracle. Rows whose
@@ -418,7 +465,12 @@ def run(
         listed_unfiled = []
         if not replay:
             triage()
+        if replay:
+            for meeting in order:
+                replay_filed_meeting(meeting)
         for meeting in order:
+            if replay:
+                continue
             if not replay and keys[meeting.id] in done:
                 continue
             code, round_id = matched[meeting.id]
@@ -480,6 +532,7 @@ def run(
                         }
                     )
                     counts["replay_failed"] += 1
+                    counts["failed"] += 1
             return {
                 "code": "GRAN_REPLAY_DONE" if counts["replay_passed"] == len(replay) else "GRAN_REPLAY_PARTIAL",
                 "counts": counts,
