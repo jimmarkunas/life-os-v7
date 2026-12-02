@@ -13,7 +13,7 @@ import json
 import re
 
 SCHEMA = "reconstruction/v1"
-MAX_SEGMENTS, MAX_LEVELS, MAX_SEARCH = 64, 3, 200_000
+MAX_SEGMENTS, MAX_LEVELS = 64, 3
 _HEX = re.compile(r"^[0-9a-f]{64}$")
 _FENCE = re.compile(r"```json\n(.*?)\n```", re.S)
 _MARKER = re.compile(r"^\[child_page ([0-9a-f-]{32,36}) ", re.M)
@@ -166,123 +166,200 @@ def logical_text(master_text, read_page, serializer, now, max_age, _path=(), his
     }
 
 
-def _fragments(body, segments):
-    """-> [(start, end)] of every master fragment in the current master, in manifest order, or raise.
+def _shape(manifest, serializer):
+    """The manifest's own structure, without the migration proof: -> segments, or raise reconstruction_invalid."""
+    segments = manifest.get("segments")
+    if (
+        manifest.get("serializer") != serializer
+        or manifest.get("unit") != "code_points"
+        or manifest.get("hash") != "sha256"
+        or not isinstance(manifest.get("join"), str)
+        or not isinstance(segments, list)
+        or not 1 <= len(segments) <= MAX_SEGMENTS
+        or any(not isinstance(s, dict) or s.get("type") not in ("child", "master", "reference") for s in segments)
+    ):
+        raise ReconstructionError("reconstruction_invalid")
+    named = [page_key(s.get("page_id", "")) for s in segments if s["type"] != "master"]
+    if len(set(named)) != len(named) or not all(named):
+        raise ReconstructionError("reconstruction_invalid")
+    return segments
 
-    A fragment is found at its recorded offsets when its hash still matches there, else at its one exact occurrence after the previous
-    fragment (text around it moved, the fragment did not). A fragment that is not found was itself edited: `live_master_edited`, because
-    v1 records offsets, not block anchors, so where the edited text begins and ends cannot be known without guessing."""
-    out, after = [], 0
-    for n, segment in enumerate(segments):
-        if segment.get("type") != "master":
+
+def _is_manifest(block):
+    return block["type"] == "code" and any('"reconstruction/v1"' in line for line in block["lines"])
+
+
+def anchor_manifest(manifest, top, body):
+    """The one-time upgrade of a v1 manifest to block anchors: each master fragment becomes the ids of the top-level blocks it covers,
+    and every other own block of the master is recorded as `excluded`. Derived only while the master is exactly as migrated (every
+    fragment's hash at its offsets) and fragments fall on block boundaries; otherwise `needs_anchor_upgrade`, never guessed. Pure:
+    whoever writes the upgraded manifest to the page does so once, under its own release control."""
+    blocks = [b for b in top if not _is_manifest(b)]
+    joined, offsets = "", []
+    for block in blocks:
+        if not block["lines"]:
+            offsets.append((len(joined), len(joined)))
+            continue
+        if joined:
+            joined += "\n"
+        start = len(joined)
+        joined += "\n".join(block["lines"])
+        offsets.append((start, len(joined)))
+    if body not in (joined, joined + "\n"):  # the manifest block last on the page leaves the newline before it
+        raise ReconstructionError("needs_anchor_upgrade")  # the blocks do not serialize to the master: no safe mapping
+    out, used = [], set()
+    for segment in manifest["segments"]:
+        if segment["type"] != "master":
+            out.append(segment)
             continue
         start, end = segment.get("start"), segment.get("end")
-        if type(start) is not int or type(end) is not int or not 0 <= start < end:
-            raise ReconstructionError("reconstruction_invalid")
-        if end <= len(body) and start >= after and _digest(body[start:end]) == segment.get("sha256"):
-            out.append((start, end))
-            after = end
-            continue
-        size = end - start  # v1 keeps a fragment's hash and length, not its text: slide that length over the master
-        if len(body) > MAX_SEARCH:
-            raise ReconstructionError("live_master_edited")
-        found = [i for i in range(after, len(body) - size + 1) if _digest(body[i : i + size]) == segment.get("sha256")]
-        if len(found) != 1:
-            raise ReconstructionError("live_master_edited")
-        out.append((found[0], found[0] + size))
-        after = found[0] + size
-    return out
+        if (
+            type(start) is not int
+            or type(end) is not int
+            or not 0 <= start < end <= len(body)
+            or _digest(body[start:end]) != segment.get("sha256")
+        ):
+            raise ReconstructionError("needs_anchor_upgrade")  # edited since migration, before any upgrade
+        inside = [n for n, (a, b) in enumerate(offsets) if a >= start and b <= end and (a < b or start < a < end)]
+        texted = [n for n in inside if offsets[n][0] < offsets[n][1]]
+        if not texted or offsets[texted[0]][0] != start or offsets[texted[-1]][1] != end:
+            raise ReconstructionError("needs_anchor_upgrade")  # a fragment that splits a block
+        out.append({**segment, "block_ids": [blocks[n]["id"] for n in inside]})
+        used.update(blocks[n]["id"] for n in inside)
+    sections = {page_key(s["page_id"]) for s in manifest["segments"] if s["type"] != "master"}
+    excluded = [b["id"] for b in blocks if b["id"] not in used and b["id"] not in sections]
+    return {**manifest, "segments": out, "excluded_blocks": excluded}
 
 
-def live_text(master_text, read_page, serializer, now, _path=()):
-    """-> (text, details): the current logical document, assembled at read time. `read_page(page_id)` -> {"id", "modified", "text"}.
+def _proof(parts_by_kind, manifest, original):
+    """True when the current sections, with the migration's own link repairs at their recorded counts, equal the original."""
+    pieces = []
+    for kind, text, transforms in parts_by_kind:
+        if kind == "child":
+            for step in transforms:
+                fix = TRANSFORMS.get(step.get("id")) if isinstance(step, dict) else None
+                if fix is None:
+                    return False
+                text, changed = fix(text)
+                if changed != step.get("count"):
+                    return False  # the repairs described the migrated text; a different count is not that text
+        pieces.append(text)
+    joined = manifest["join"].join(pieces)
+    return len(joined) == original["length"] and _digest(joined) == original["sha256"]
 
-    The manifest is the structure contract: its sections in its order, each child a page the master lists as its own. Children are read
-    as they are now (an edit is the document, not a failure; an old unchanged child is not stale). Refused, never guessed: a section
-    the master no longer lists (`unauthorized_segment`), a child page on the master the contract does not name (`unlisted_child`, a new
-    section is never silently left out), the same page twice or a cycle (`reconstruction_invalid`), an edited master fragment
-    (`live_master_edited`), master text outside the contract (`live_layout_ambiguous`: outside the master fragments a batch master holds
-    only child markers and the navigation line; an older master may keep other lines only while its document is still the original,
-    and their count is reported), a
-    child whose segment pins a revision and has changed (`revision_changed`: a pin means immutable, as for a transcript), and a page
-    that changed while the document was assembled (`revision_changed`). Reader refusals (access, budget, completeness) pass through."""
-    manifest, body = _manifest_block(master_text)
+
+def live_text(master, read_page, serializer, now, _path=()):
+    """-> (text, details): the current logical document. `master` and `read_page(id)` give {"id", "modified", "text", "top"}.
+
+    The structure is the page's own blocks now: master fragments are their anchored block ids (recorded, or derived once from an
+    unchanged v1 master), a new block joins the fragment it follows, kept blocks keep their current order, and sections follow the
+    current order of their child pages (a child-only document) or must keep the manifest's order (refused otherwise). Section text is
+    returned as it is now: migration link repairs are never applied to it, so a link someone adds stays; they are used only to say
+    whether the document still equals the migrated original. No original hash is `matches_original: None`, never a pass. Refused,
+    never guessed: needs_anchor_upgrade, section_missing, unlisted_child, section_order_changed, live_layout_ambiguous, a changed
+    pinned child or a page that moved during assembly (revision_changed), a bad shape or cycle (reconstruction_invalid)."""
+    manifest, body = _manifest_block(master["text"])
     if manifest is None:
         raise ReconstructionError("no_reconstruction")
     if len(_path) >= MAX_LEVELS:
         raise ReconstructionError("reconstruction_invalid")
-    segments, original = _check_manifest(manifest, serializer)
-    if any(not isinstance(s, dict) or s.get("type") not in ("child", "master", "reference") for s in segments):
-        raise ReconstructionError("reconstruction_invalid")
-    named = [page_key(s.get("page_id", "")) for s in segments if s["type"] in ("child", "reference")]
-    if len(set(named)) != len(named):
-        raise ReconstructionError("reconstruction_invalid")
-    listed = {page_key(m) for m in _MARKER.findall(body)}
-    spans = iter(_fragments(body, segments))
-    located = []
-    parts, used = [], []
-    for segment in segments:
-        kind = segment["type"]
-        if kind == "reference":
+    segments = _shape(manifest, serializer)
+    original = manifest.get("original")
+    proven = (
+        isinstance(original, dict) and type(original.get("length")) is int and _HEX.match(str(original.get("sha256")))
+    )
+    top = [b for b in master.get("top") or [] if not _is_manifest(b)]
+    masters = [s for s in segments if s["type"] == "master"]
+    if masters and not all(isinstance(s.get("block_ids"), list) for s in masters):
+        manifest = anchor_manifest(
+            manifest, master.get("top") or [], body
+        )  # v1, still as migrated: anchors derived now
+        segments = manifest["segments"]
+    owner = {page_key(b): n for n, s in enumerate(segments) if s["type"] == "master" for b in s["block_ids"]}
+    children = [page_key(s["page_id"]) for s in segments if s["type"] == "child"]
+    references = {page_key(s["page_id"]) for s in segments if s["type"] == "reference"}
+    upgraded = isinstance(
+        manifest.get("excluded_blocks"), list
+    )  # anchors recorded once: new text can be placed by structure
+    excluded = {page_key(b) for b in manifest.get("excluded_blocks") or []}
+    if not top and (owner or children):
+        raise ReconstructionError(
+            "live_layout_ambiguous"
+        )  # the reader gave no block structure: nothing can be anchored
+    kept, order, after = {n: [] for n in owner.values()}, [], None
+    for block in top:
+        key = page_key(block["id"])
+        if key in owner:
+            kept[owner[key]].append(block)
+            after = owner[key]
+        elif block["type"] == "child_page":
+            if key in children:
+                order.append(key)
+            elif key not in references and key not in excluded:
+                raise ReconstructionError("unlisted_child")  # a new page is never silently left out or taken in
+            after = None
+        elif key in excluded or block["lines"] == [NAV_NOTE] or not any(line.strip() for line in block["lines"]):
             continue
-        if kind == "master":
-            start, end = next(spans)
-            located.append((start, end))
-            parts.append(body[start:end])
+        elif not upgraded:
+            raise ReconstructionError(
+                "needs_anchor_upgrade"
+            )  # v1 cannot tell this text's origin: the one-time upgrade decides
+        elif after is None:
+            raise ReconstructionError(
+                "live_layout_ambiguous"
+            )  # new text that follows no kept fragment: no place for it
+        else:
+            kept[after].append(block)  # new text after a kept block belongs to that fragment
+    if sorted(order) != sorted(children):
+        raise ReconstructionError("section_missing")
+    if owner and order != children:
+        raise ReconstructionError("section_order_changed")  # sections moved around kept text: refused, not guessed
+    sequence = iter(order)
+    parts, used, proof = [], [], []
+    for index, segment in enumerate(segments):
+        if segment["type"] == "reference":
             continue
-        key = page_key(segment.get("page_id", ""))
-        if key not in listed:
-            raise ReconstructionError("unauthorized_segment")
+        if segment["type"] == "master":
+            text = "\n".join(line for block in kept[index] for line in block["lines"])
+            proof.append(("master", text, []))
+            if text:
+                parts.append(text)
+            continue
+        key = next(sequence)
         if key in _path:
             raise ReconstructionError("reconstruction_invalid")  # a cycle
         got = read_page(key)
-        if segment.get("revision") is not None and segment["revision"] != got["modified"].isoformat():
+        listed = next(s for s in segments if s["type"] == "child" and page_key(s["page_id"]) == key)
+        if listed.get("revision") is not None and listed["revision"] != got["modified"].isoformat():
             raise ReconstructionError("revision_changed")  # a pinned child is immutable
         used.append({"page_id": key, "revision": got["modified"].isoformat()})
         text = got["text"]
-        if segment.get("logical") is True:
-            text, inner = live_text(text, read_page, serializer, now, _path + (key,))
+        if listed.get("logical") is True:
+            text, inner = live_text(got, read_page, serializer, now, _path + (key,))
             used.extend(inner["children"])
-        if not isinstance(segment.get("transforms", []), list):
-            raise ReconstructionError("reconstruction_invalid")
-        for step in segment.get(
-            "transforms", []
-        ):  # the same reversible link repairs; their count described the original only
-            fix = TRANSFORMS.get(step.get("id")) if isinstance(step, dict) else None
-            if fix is None:
-                raise ReconstructionError("reconstruction_invalid")
-            text = fix(text)[0]
+        proof.append(("child", text, listed.get("transforms", [])))
         parts.append(text)
     if not parts:
         raise ReconstructionError("reconstruction_invalid")
-    outside = body
-    for start, end in sorted(located, reverse=True):
-        outside = outside[:start] + outside[end:]
-    extra = [line for line in outside.split("\n") if line.strip()]
-    unlisted = {page_key(m.group(1)) for line in extra if (m := _MARKER_LINE.match(line))} - set(named)
-    if unlisted:
-        raise ReconstructionError("unlisted_child")
     joined = manifest["join"].join(parts)
-    same = len(joined) == original["length"] and _digest(joined) == original["sha256"]
-    loose = sum(1 for line in extra if not _MARKER_LINE.match(line) and line != NAV_NOTE)
-    kids = [s for s in segments if s["type"] == "child"]
-    batch = bool(kids) and all(type(s.get("blocks")) is int for s in kids)  # the batch records each child's block count
-    if loose and (batch or not same):  # master text the contract does not place is never silently left out
-        raise ReconstructionError("live_layout_ambiguous")
     for child in used:  # one consistent snapshot: every page still at the revision its text came from
         if read_page(child["page_id"])["modified"].isoformat() != child["revision"]:
             raise ReconstructionError("revision_changed")
+    same = _proof(proof, manifest, original) if proven else None
     return joined, {
         "schema": SCHEMA,
         "serializer": serializer,
         "mode": "live",
-        "verified": same,
+        "verified": bool(same),
         "matches_original": same,
-        "original_length": original["length"],
-        "original_sha256": original["sha256"],
+        "historical_proof": "available" if proven else "unavailable",
+        "original_length": original["length"] if proven else None,
+        "original_sha256": original["sha256"] if proven else None,
         "length": len(joined),
         "sha256": _digest(joined),
         "segments": len(segments),
-        "master_lines_outside_contract": loose,
+        "anchors": "recorded"
+        if not masters or all(isinstance(s.get("block_ids"), list) for s in masters)
+        else "derived",
         "children": used,
     }
