@@ -136,7 +136,10 @@ def make(environ, run=subprocess.run):
                     "app": waiting.group(3),
                     "click": waiting.group(4),
                 }
-            if code == 3:
+            if code in (
+                3,
+                16,
+            ):  # 16: the window is live but can only be typed into: refused, never started beside it
                 where = (
                     out.splitlines()[1][7:]
                     if len(out.splitlines()) > 1 and out.splitlines()[1].startswith("where: ")
@@ -145,7 +148,7 @@ def make(environ, run=subprocess.run):
                 found = LINE.match(where)
                 return {
                     "state": "refused",
-                    "reason": "session_live",
+                    "reason": "window_not_promptable" if code == 16 else "session_live",
                     **({"where": _row(found)} if found else {}),
                 }
             word = first.split(" ", 1)[1] if first.startswith("refused ") else ""
