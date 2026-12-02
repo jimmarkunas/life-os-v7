@@ -113,7 +113,7 @@ The Mac must be awake with Jim logged in. Nothing here wakes it.
 
 ## Native tools first (LIFE-1181, Dec 1 2026)
 
-Every agent follows the three-step tool order in [AGENTS.md, Tool order](../../AGENTS.md#tool-order) (the rule lives there only). The shared gateway keeps a record of what each agent has natively and adds what the agent lacks.
+Every agent follows the three-step tool order in [AGENTS.md, Tool order](../../AGENTS.md#tool-order) (the rule lives there only); how much a session delivers before it stops: [AGENTS.md, Delivery](../../AGENTS.md#delivery). The shared gateway keeps a record of what each agent has natively and adds what the agent lacks.
 
 - **The record:** per window and per category (notion, jira, github, google, todoist, buzz): `native` (installed and signed in), `native_denied` (installed but refused or signed out), `none`, or `unknown` (never confirmed, never assumed), with the time confirmed. It lives in the one Mac registry entry `agent_sessions` and `agent_status` already read (extra `native <category> <state> <time>` lines). The chat clients, which have no window, carry a fixed baseline in `lifeos/platform/native_first.py` with its confirmed date.
 - **How it is filled (event-driven, no timer):** a window runs `sh tools/agent_name.sh --native notion=native,jira=native,github=native` at its start and again when a native call is refused (`notion=native_denied`). `agent_sessions.py natives` reads them back; `agent_native` (gateway) shows them.
