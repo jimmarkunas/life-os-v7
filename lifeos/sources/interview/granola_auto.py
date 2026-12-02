@@ -322,7 +322,7 @@ def run(
             except Stop as stop:
                 if stop.code not in PER_MEETING:
                     raise
-                left(stop.code, 1)
+                left(stop.code, int(not replay))
                 read_streak += 1
                 if live:
                     with connect() as connection, connection.cursor() as cursor:
@@ -345,7 +345,7 @@ def run(
             try:
                 envelope = normalize_granz(meeting.id, shown.get("json") or "")
             except ContractError as error:
-                left(error.code, 1)
+                left(error.code, int(not replay))
                 return None
             return envelope, (header_of(shown) if "notes" in caps else ())
 

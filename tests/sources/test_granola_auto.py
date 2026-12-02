@@ -215,6 +215,36 @@ class Auto(unittest.TestCase):
         self.assertGreater(out["counts"]["failed"], 0)
         self.assertEqual(out["counts"]["replay"][0]["result"], "TRANSCRIPT_WRITTEN")
 
+    def test_read_only_replay_counts_a_source_fetch_failure_once(self):
+        catalog = Catalog(done=[ga.key_of(UUID)])
+        replay_env = {**ENV, "GRANOLA_READONLY_REPLAY_IDS": UUID}
+        row = {
+            "id": "filed-page",
+            "properties": {
+                ga.granola_clients.KEY: {"type": "rich_text", "rich_text": [{"plain_text": ga.key_of(UUID)}]},
+                ga.granola_clients.STATUS: {"type": "select", "select": {"name": ga.granola_clients.FILED}},
+                ga.granola_clients.FILED_TO: {"type": "select", "select": {"name": ga.granola_clients.CLIENT}},
+            },
+        }
+        with (
+            mock.patch.object(ga.granola_clients, "find", return_value=row),
+            mock.patch.object(ga.granola_clients, "write") as writer,
+        ):
+            out = go(
+                oracle([MEETING], bad={UUID: "GRAN_NOT_FOUND"}),
+                FakeNotion(),
+                catalog,
+                live=False,
+                rounds=(),
+                environ=replay_env,
+            )
+
+        self.assertEqual(out["code"], "GRAN_REPLAY_PARTIAL")
+        self.assertEqual(out["counts"]["failed"], 1)
+        self.assertEqual(out["counts"]["replay_failed"], 1)
+        self.assertEqual(out["counts"]["replay"][0]["result"], "GRAN_REPLAY_SOURCE_UNAVAILABLE")
+        writer.assert_not_called()
+
     def test_read_only_replay_fails_closed_on_ambiguous_existing_source_key(self):
         catalog = Catalog(done=[ga.key_of(UUID)])
         replay_env = {**ENV, "GRANOLA_READONLY_REPLAY_IDS": UUID}
