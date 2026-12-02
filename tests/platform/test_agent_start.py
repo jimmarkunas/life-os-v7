@@ -298,7 +298,7 @@ class SeeAndCancel(unittest.TestCase):
         self.assertEqual(ssh.calls[0][0][-1], "list")
 
     def test_the_orca_tabs_the_mac_closed_or_does_not_know_reach_both_chat_clients(self):
-        # LIFE-1191 target G: every agent_sessions call reports what the tidy closed and the tabs nobody knows (closed only on Jim's yes)
+        # every agent_sessions call reports what the tidy closed and the tabs nobody knows (closed only on Jim's yes)
         lines = "none_live\norca_tab closed term_1 orca-cc3 LIFE-1191\norca_tab unknown term_77 42m zsh"
         for client in CLIENTS:
             out = self.run_op("agent_sessions", Ssh({"list": (0, lines)}), client)

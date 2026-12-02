@@ -403,7 +403,7 @@ class Dispatch(unittest.TestCase):
 
 
 class OneWindowPerTicket(unittest.TestCase):
-    """LIFE-1191 (Jim, Dec 2 2026): a window name never starts a new window. The Mac delivers into a named window that is idle or finished (or
+    """(Jim, Dec 2 2026): a window name never starts a new window. The Mac delivers into a named window that is idle or finished (or
     on this ticket) and refuses `window_busy` for one still working on another ticket; only a program starts a window. Every caller gets the
     same `answer`: delivered, started_new_window or refused <reason>."""
 

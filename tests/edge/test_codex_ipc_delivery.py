@@ -1,4 +1,4 @@
-"""(synthetic): LIFE-1191 target C. A task for a Codex window in VS Code goes through Codex's own IPC socket (`~/.codex/ipc/ipc.sock`, the
+"""(synthetic): a task for a Codex window in VS Code goes through Codex's own IPC socket (`~/.codex/ipc/ipc.sock`, the
 VS Code extension's router) as `thread-follower-start-turn` to the window that owns the thread; delivered is said only when the one-time tag is
 in that thread's own rollout. A fake router stands in for the extension: nothing here touches a real Codex window."""
 
