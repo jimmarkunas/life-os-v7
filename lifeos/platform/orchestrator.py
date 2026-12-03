@@ -80,7 +80,7 @@ OPS = {
         {},
     ),
     "agent_dispatch": (
-        "Send one task to one agent through Concord: a program (claude or codex) starts a new window that LIFE OS names (the lowest free orca-cc1, orca-cc2 and so on), a window name (orca-cc1) gives the task to that window only and is refused, never started, when it is not live. Normal mode requires a released ticket; dry_run requires needs-dry-run and a status other than Done or Cancelled. If the agent is offline its session is started on Jim's Mac in a window he can see (never headless); an attended surface answers waiting_for_jim. Never approves anything.",
+        "Send one task to one agent through Concord: a program (claude or codex) starts a new window that LIFE OS names (the lowest free orca-cc1, orca-cc2 and so on), a window name (orca-cc1) gives the task to that window only and is refused, never started, when it is not live. Normal mode requires a released ticket; dry_run requires needs-dry-run and a status other than Done or Cancelled. If the agent is offline its session is started on Jim's Mac in a window he can see (never headless); an attended surface answers waiting_for_jim. Never approves anything. Tell Jim the answer's `say` sentence word for word: an Orca start opens a terminal tab, never a chat, and proves only that the tab opened; the agent is working only once its own 'Started by orchestrator' comment is on the ticket.",
         {
             **{k: ("str", True) for k in ("agent", "ticket", "text", "idempotency_key")},
             "mode": ("str", False),
@@ -666,7 +666,12 @@ def run(op, args, state):
                 named = began.get("agent") or agent
                 out["window"] = named
                 if _live_and_readable(named, ticket, state):
-                    out["ticket_line"] = _line(state, ticket, f"Started {named} on {began['surface']}, dispatch {key}.")
+                    out["ticket_line"] = _line(
+                        state,
+                        ticket,
+                        f"Opened {_where(began['surface'])} for {named}, dispatch {key}. Not yet confirmed working: "
+                        f"that window's own 'Started by orchestrator' comment is the proof.",
+                    )
                 else:  # the Mac said started, but the live list does not show a readable window: never `started` without it (one ask, no retry)
                     out["start_unconfirmed"] = named
                     out["ticket_line"] = _line(
@@ -731,7 +736,34 @@ def _one_state(out):
         out["answer"] = "refused start_unconfirmed"
     else:
         out["answer"] = "started_new_window"
+    out["say"] = _say(out)
     return out
+
+
+def _where(surface):
+    """-> what a start really opens on that surface: Orca gets a terminal tab, never a chat (a chat start loses the permission and ssh guards)."""
+    return {
+        "orca": "an Orca terminal tab (not a chat)",
+        "vscode": "a VS Code Claude tab",
+        "claude-app": "a Claude app session",
+    }.get(str(surface), "a window on " + str(surface))
+
+
+def _say(out):
+    """-> the one sentence every caller repeats to Jim, word for word: what happened, never more (Dec 3 2026: ChatGPT reported 'started an
+    Orca chat' three times for terminal tabs that stopped within minutes)."""
+    who = str(out.get("window") or out.get("agent") or "the agent").upper()
+    ticket = out.get("ticket") or "the ticket"
+    if out["answer"].startswith("refused"):
+        return f"Not started: {out['answer'][len('refused ') :]}. Nothing is running for {ticket}."
+    if out["answer"] == "delivered":
+        return f"Delivered to {who}'s existing window for {ticket}. Working once it replies on the ticket."
+    if out.get("waiting_for_jim"):
+        return f"Opened {_where(out.get('surface'))} for {who} with the prompt filled in. It starts only when Jim presses Enter."
+    return (
+        f"Opened {_where(out.get('surface'))} for {who} on {ticket}. Not yet confirmed working: the proof is {who}'s own Jira "
+        f"comment starting 'Started by orchestrator'."
+    )
 
 
 def _state_of(out):
