@@ -663,3 +663,17 @@ class LiveRead(unittest.TestCase):
         out = S.read_source(args, {"notion": S.notion_fetch(f)}, now)
         self.assertIn("an edited first line", out["content"])
         self.assertEqual(out["reconstruction"]["matches_original"], False)
+
+
+class HeadingFour(unittest.TestCase):
+    def test_a_heading_4_moves_like_the_other_headings(self):
+        f = FakeNotion()
+        f.page(MASTER)
+        for n in range(4):
+            f.add(MASTER, {"type": "heading_4", "heading_4": {"rich_text": [rt(f"Part {n}")], "is_toggleable": False}})
+            f.add(MASTER, para(f"body {n} " + "w" * 600))
+        plan = B.plan_item(B.read_page(f, MASTER, B._titles({})), {"auto": {"max_chars": 1400}})
+        self.assertEqual((plan["kept"], len(plan["parts"])), ([], 4))
+        self.assertEqual(
+            B._payload({"block": f._view(f.kids[MASTER.replace("-", "")][0]), "kids": []})["type"], "heading_4"
+        )
