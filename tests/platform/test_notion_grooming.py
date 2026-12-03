@@ -100,6 +100,29 @@ class ChecksTest(unittest.TestCase):
         flags, coverage = g.evaluate(manifest((1, rec)), NOW)
         assert flags == [] and coverage["pages_without_title_fingerprint"] == 1
 
+    def test_numbered_section_pages_are_not_duplicate_titles(self):
+        for name in ("01 — Section", "02 — Transcript section", "R1 section 01", "R1 section 01 — intact original"):
+            assert audit.title_key(name) == "section", name
+        assert audit.title_key("Section notes") not in ("section", "")
+        old = audit.title_digest("01 — section01 — section")  # saved when titles were read twice over
+        m = manifest(
+            (1, page(1, title_key="section", parent=["page_id", pid(70)])),
+            (2, page(2, title_key="section", parent=["page_id", pid(71)])),
+            (3, page(3, title_key=old, parent=["page_id", pid(72)])),
+            (4, page(4, title_key=old, parent=["page_id", pid(73)])),
+            (5, page(5, title_key="real")),
+            (6, page(6, title_key="real")),
+        )
+        flags, coverage = g.evaluate(m, NOW)
+        assert kinds(flags) == [("duplicate_title", 5), ("duplicate_title", 6)]
+        assert coverage["numbered_section_pages_not_compared"] == 4
+
+    def test_page_title_reads_each_piece_once(self):
+        piece = {"type": "text", "plain_text": "Weekly plan", "text": {"content": "Weekly plan"}}
+        assert audit.page_title({"properties": {"Name": {"type": "title", "title": [piece]}}}) == "Weekly plan"
+        assert audit.page_title({"title": [{"text": {"content": "Db"}}]}) == "Db"
+        assert audit.page_title({"properties": {}}) == "[title unavailable]"
+
 
 class Inbox:
     """A fake Agent Inbox data source: one row per key, as agent_inbox.send keeps it."""

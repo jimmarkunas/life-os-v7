@@ -710,27 +710,58 @@ def main(client: Any | None = None, stdout=None) -> int:
 _ID = re.compile(r"[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}")
 
 
+def _title_text(items: Any) -> str | None:
+    """A rich-text title read once per piece (plain_text, else text.content); Notion sends both, so reading every text
+    field would print each title twice."""
+    if not isinstance(items, list):
+        return None
+    pieces = []
+    for item in items:
+        if isinstance(item, dict):
+            text = item.get("plain_text")
+            if not isinstance(text, str):
+                text = (item.get("text") or {}).get("content") if isinstance(item.get("text"), dict) else None
+            if isinstance(text, str):
+                pieces.append(text)
+    return "".join(pieces) if pieces else None
+
+
 def page_title(page: dict[str, Any]) -> str:
     properties = page.get("properties")
     if isinstance(properties, dict):
         for prop in properties.values():
             if isinstance(prop, dict) and prop.get("type") == "title":
-                pieces = [text for _, text in _iter_text_fields(prop, "title")]
-                if pieces:
-                    return "".join(pieces)
-    pieces = [text for _, text in _iter_text_fields(page.get("title"), "title")]
-    return "".join(pieces) if pieces else "[title unavailable]"
+                text = _title_text(prop.get("title"))
+                if text is not None:
+                    return text
+    text = _title_text(page.get("title"))
+    return text if text is not None else "[title unavailable]"
+
+
+# Numbered child pages a long page is split into ("01 — Section", "02 — Transcript section", "R1 section 01"): the
+# same names repeat under every split page by design, so they are never duplicate titles.
+SECTION_TITLE = re.compile(r"(?:\d{1,3} [—–-] (?:[a-z]+ )?section|r\d{1,2} section \d{1,3})(?: [—–-] .*)?")
+
+
+def title_words(title: str) -> str:
+    return " ".join(str(title or "").split()).casefold()
+
+
+def title_digest(words: str) -> str:
+    return hashlib.sha256(words.encode()).hexdigest()[:16]
 
 
 def title_key(title: str) -> str:
     """A short fingerprint of a page title, so duplicate titles can be found without keeping any title text: "" for a
-    missing title, "withheld" when the title itself looks like a credential."""
-    words = " ".join(str(title or "").split()).casefold()
+    missing title, "withheld" when the title itself looks like a credential, "section" for a numbered section page."""
+    words = title_words(title)
     if not words or words == "[title unavailable]":
         return ""
     if scan_text(words, "title"):
         return "withheld"
-    return hashlib.sha256(words.encode()).hexdigest()[:16]
+    if SECTION_TITLE.fullmatch(words):
+        return "section"
+    return title_digest(words)
 
 
 def page_links(value: Any) -> list[str]:
