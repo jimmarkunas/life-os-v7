@@ -5,6 +5,7 @@ All matches are transient. Public results contain only category and location met
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import json
@@ -254,15 +255,7 @@ class _Audit:
         return "[redacted metadata]" if scan_text(value, "metadata") else value
 
     def _title(self, page: dict[str, Any]) -> str:
-        properties = page.get("properties")
-        if isinstance(properties, dict):
-            for prop in properties.values():
-                if isinstance(prop, dict) and prop.get("type") == "title":
-                    pieces = [text for _, text in _iter_text_fields(prop, "title")]
-                    if pieces:
-                        return "".join(pieces)
-        pieces = [text for _, text in _iter_text_fields(page.get("title"), "title")]
-        return "".join(pieces) if pieces else "[title unavailable]"
+        return page_title(page)
 
     def _add(self, page_id: str, title: str, url: str, detection: Detection) -> None:
         # Titles and raw URLs are content fields; never echo them, even when no pattern matched.
@@ -344,7 +337,13 @@ class _Audit:
 
         edited = page.get("last_edited_time") if isinstance(page.get("last_edited_time"), str) else ""
         before = self.old.get(page_id)
-        if edited and isinstance(before, dict) and before.get("edited") == edited and before.get("ok") is True:
+        if (
+            edited
+            and isinstance(before, dict)
+            and before.get("edited") == edited
+            and before.get("ok") is True
+            and "title_key" in before  # an older record lacks title and link fields: read the page once more
+        ):
             self._count("pages_scanned")
             self._count("pages_unchanged")
             for location, category in before.get("findings", []):
@@ -355,7 +354,7 @@ class _Audit:
                 if isinstance(child, str):
                     self._scan_page({"id": child})
             return
-        self.local.found, self.local.children, self.local.ok = [], [], True
+        self.local.found, self.local.children, self.local.ok, self.local.links = [], [], True, []
         self.local.blocks, self.local.chars, self.local.depth = 0, 0, 0
         self.local.chars = sum(len(text) for _, text in _iter_text_fields(page.get("properties", {}), "properties"))
         self._count("pages_scanned")
@@ -385,6 +384,8 @@ class _Audit:
                     "depth": self.local.depth,
                     "trashed": bool(page.get("in_trash")),
                     "archived": bool(page.get("is_archived")),
+                    "title_key": title_key(title),
+                    "links": sorted(set(self.local.links) - {page_id.replace("-", "").lower()}),
                 }
         if not self.local.ok:
             self._gap("blocks_incomplete", page_id)
@@ -431,6 +432,8 @@ class _Audit:
                         self._count("attachments_unverified")
                         self._mark("attachment_content_not_extracted")
                     self._scan_fields(parent_id, title, url, block, f"blocks[{index}]")
+                    if getattr(self.local, "links", None) is not None:
+                        self.local.links.extend(page_links(block))
                     if block_type == "child_page" and isinstance(block_id, str):
                         if getattr(self.local, "children", None) is not None:
                             self.local.children.append(block_id)
@@ -644,6 +647,53 @@ def main(client: Any | None = None, stdout=None) -> int:
     except Exception:
         output.write('{"error":"audit_failed","findings":[],"coverage":{"complete":false}}\n')
         return 2
+
+
+_ID = re.compile(r"[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}")
+
+
+def page_title(page: dict[str, Any]) -> str:
+    properties = page.get("properties")
+    if isinstance(properties, dict):
+        for prop in properties.values():
+            if isinstance(prop, dict) and prop.get("type") == "title":
+                pieces = [text for _, text in _iter_text_fields(prop, "title")]
+                if pieces:
+                    return "".join(pieces)
+    pieces = [text for _, text in _iter_text_fields(page.get("title"), "title")]
+    return "".join(pieces) if pieces else "[title unavailable]"
+
+
+def title_key(title: str) -> str:
+    """A short fingerprint of a page title, so duplicate titles can be found without keeping any title text: "" for a
+    missing title, "withheld" when the title itself looks like a credential."""
+    words = " ".join(str(title or "").split()).casefold()
+    if not words or words == "[title unavailable]":
+        return ""
+    if scan_text(words, "title"):
+        return "withheld"
+    return hashlib.sha256(words.encode()).hexdigest()[:16]
+
+
+def page_links(value: Any) -> list[str]:
+    """Ids of the pages a block points at (a link_to_page block or an @page mention), dashes removed."""
+    found: list[str] = []
+    if isinstance(value, dict):
+        link, mention = value.get("link_to_page"), value.get("mention")
+        ident = None
+        if isinstance(link, dict) and link.get("type") == "page_id":
+            ident = link.get("page_id")
+        elif isinstance(mention, dict) and mention.get("type") == "page":
+            ident = (mention.get("page") or {}).get("id")
+        if isinstance(ident, str) and _ID.fullmatch(ident):
+            found.append(ident.replace("-", "").lower())
+        for child in value.values():
+            if isinstance(child, (dict, list)):
+                found.extend(page_links(child))
+    elif isinstance(value, list):
+        for child in value:
+            found.extend(page_links(child))
+    return found
 
 
 def _placeholder(value: str) -> bool:
