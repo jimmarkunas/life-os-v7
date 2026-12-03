@@ -161,6 +161,8 @@ class _Audit:
     ) -> None:
         self.client = client
         self.old = (state or {}).get("pages", {}) if isinstance((state or {}).get("pages", {}), dict) else {}
+        sources = (state or {}).get("data_sources")
+        self.old_sources = sources if isinstance(sources, dict) else {}
         # since: read only what was edited after this time (search newest first, rows filtered); "" reads everything
         self.since, self.max_calls, self.max_seconds = since, max_calls, max_seconds
         self.new: dict[str, dict] = {}
@@ -496,6 +498,10 @@ class _Audit:
         self._count("data_sources_scanned")
         source_title = "".join(text for _, text in _iter_text_fields(source.get("title", []), "title"))
         self._scan_fields(source_id, source_title, "", source, "schema")
+        if source.get("in_trash") or source.get("is_archived"):  # Notion refuses a trashed source's rows: listed only
+            with self.lock:
+                self.sources[source_id] = {"parent": self._parent(source), "rows": 0, "ok": True, "trashed": True}
+            return
 
         def fetch(cursor):
             body: dict[str, Any] = {"page_size": limits.NOTION_PAGE_SIZE}
@@ -581,6 +587,11 @@ class _Audit:
         for kind in ("page", "data_source"):
             for in_trash in (False, True):
                 self._search(kind, in_trash)
+        if self.since:  # a page that could not be read last time is tried again, edited or not
+            for page_id, before in list(self.old.items()):
+                if isinstance(before, dict) and before.get("ok") is False:
+                    if not before.get("trashed") and not before.get("archived"):
+                        self._scan_page({"id": page_id})
         self._wait()
         self.pool.shutdown(wait=True)
         self.finished.set()
@@ -595,6 +606,9 @@ class _Audit:
         self.coverage.unverified = sorted(set(self.coverage.unverified))
         if self.since:  # pages not edited since the checkpoint keep their last record
             self.new = {**{k: v for k, v in self.old.items() if k not in self.new}, **self.new}
+            # search does not list every data source every time; one it skips keeps its record, so its rows keep
+            # their parent (and with it any protection)
+            self.sources = {**{k: v for k, v in self.old_sources.items() if k not in self.sources}, **self.sources}
         manifest = {
             "pages": self.new,
             "data_sources": self.sources,
@@ -645,6 +659,7 @@ def audit_workspace(
         report = audit.run(seed_pages, seed_data_sources)
         if state is not None and not set(INCOMPLETE) & set(report.coverage.unverified):
             state["pages"] = audit.new
+            state["data_sources"] = audit.sources
             state["checkpoint"] = started
         return report
     except Exception:
