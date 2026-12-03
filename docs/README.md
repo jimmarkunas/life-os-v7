@@ -65,6 +65,7 @@ Every markdown file under `docs/`, grouped by area, with what it is for and whet
 - [platform/module-inventory.md](platform/module-inventory.md): inventory of `lifeos/` and the repo as of Nov 9. Historical.
 - [platform/monitoring-finish.md](platform/monitoring-finish.md): monitoring wrap-up as of Nov 10. Historical.
 - [platform/notion-rate-limits.md](platform/notion-rate-limits.md): Notion API limits and the one rule, tied to `limits.py`. Current.
+- [platform/notion-grooming.md](platform/notion-grooming.md): the Notion grooming scanner (exceptions to the Agent Inbox; no schedule). Current.
 - [platform/notion-writers.md](platform/notion-writers.md): list of every writer on the Daily Report page. Current.
 - [platform/receipt-template.md](platform/receipt-template.md): the shape of every ticket receipt and summary. Current.
 - [platform/release-proof.md](platform/release-proof.md): proof run after every deploy. Current.
