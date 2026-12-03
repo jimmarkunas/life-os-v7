@@ -1,8 +1,8 @@
 """Two governed steps around the block batch, for a section that is itself a child of a reconstructed master.
 
 `unwrap`: a page whose whole text sits inside one toggle heading cannot be split, because the batch moves top-level
-blocks. The toggle's blocks are copied out beside the heading, the originals go to the trash and the heading stops being
-a toggle. The page's text is the same lines in the same order, so its SHA-256 must not change; if it does, everything
+blocks. A plain copy of the heading and copies of its blocks are appended, then the toggle goes to the trash with the
+originals inside it (the API cannot turn a toggle heading plain). The page's text is the same lines in the same order, so its SHA-256 must not change; if it does, everything
 is put back and the result says so.
 
 `mark_logical`: once the section is a master itself, its parent's `reconstruction/v1` segment for it gets `logical`, so
@@ -58,25 +58,20 @@ def unwrap(client, page_id, expect_sha256="", apply=False):
     if read["sha256"] != expect_sha256:
         raise B.BatchError("revision_or_hash_changed", page=B._key(page_id))
     head_id = head["block"]["id"]
-    made, trashed, flat, step = [], [], False, "copy"
+    plain = {**head, "kids": [], "block": {**head["block"], kind: {**head["block"][kind], "is_toggleable": False}}}
+    made, trashed, step = [], False, "copy"
     try:
-        made = _append_top(client, page_id, head["kids"])
-        step = "trash_originals"
-        for kid in head["kids"]:
-            B._write(client, "DELETE", f"/blocks/{B._key(kid['block']['id'])}")
-            trashed.append(kid["block"]["id"])
-        step = "plain_heading"
-        B._write(client, "PATCH", f"/blocks/{B._key(head_id)}", {kind: {"is_toggleable": False}})
-        flat = True
+        made = _append_top(client, page_id, [plain, *head["kids"]])  # a plain copy of the heading, then its blocks
+        step = "trash_toggle"
+        B._write(client, "DELETE", f"/blocks/{B._key(head_id)}")  # the toggle goes with the originals inside it
+        trashed = True
         step = "proof"
         after = B.read_page(client, page_id, B._titles({}))
         if after["sha256"] != read["sha256"] or len(after["top"]) != 1 + len(head["kids"]):
             raise B.BatchError("unwrap_mismatch")
     except Exception as error:
-        if flat:
-            B._write(client, "PATCH", f"/blocks/{B._key(head_id)}", {kind: {"is_toggleable": True}})
-        for block_id in trashed:
-            B._write(client, "PATCH", f"/blocks/{B._key(block_id)}", {"in_trash": False})
+        if trashed:
+            B._write(client, "PATCH", f"/blocks/{B._key(head_id)}", {"in_trash": False})
         for block_id in made:
             B._write(client, "DELETE", f"/blocks/{B._key(block_id)}")
         back = B.read_page(client, page_id, B._titles({}))
