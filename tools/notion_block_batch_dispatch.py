@@ -4,7 +4,8 @@
                                                     from GITHUB_EVENT_PATH (never from the workflow text), needs NOTION_API_TOKEN
 
 mode plan (the default) reads and writes nothing; apply stages the child pages; apply-remove also moves the text out and
-proves the rebuild (tools/notion_block_batch.py). unwrap opens a one-toggle page (dry run unless confirm is APPLY);
+proves the rebuild (tools/notion_block_batch.py). unwrap opens a one-toggle page (dry run unless confirm is APPLY); reorganize splits a
+reconstructed master's kept text further and rebuilds its manifest (cuts, drop, prefix; dry run unless APPLY);
 mark-logical marks a split section logical in its parent (parent_id; dry run unless confirm is APPLY)
 (lifeos/platform/nest_split.py). Every Notion id in the result is printed as <id>; states, counts and
 hashes stay."""
@@ -50,7 +51,18 @@ def nested(inputs, client, out):
     page, mode = str(inputs.get("page_id") or "").strip(), str(inputs.get("mode")).strip()
     apply = str(inputs.get("confirm") or "").strip() == "APPLY"
     try:
-        if mode == "unwrap":
+        if mode == "reorganize":
+            numbers = lambda name: [int(x) for x in str(inputs.get(name) or "").replace(" ", "").split(",") if x]  # noqa: E731
+            result = nest_split.reorganize(
+                client,
+                page,
+                apply,
+                int(inputs.get("max_chars") or 10_000),
+                numbers("cuts") or None,
+                numbers("drop") or None,
+                str(inputs.get("prefix") or "Part").strip()[:40],
+            )
+        elif mode == "unwrap":
             result = nest_split.unwrap(client, page, str(inputs.get("expect_sha256") or "").strip(), apply)
         else:
             parent = str(inputs.get("parent_id") or "").strip()
@@ -66,7 +78,7 @@ def nested(inputs, client, out):
 def main(event_path=None, runner_temp=None, run=notion_block_batch.main, out=sys.stdout, client=None):
     with open(event_path or os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as handle:
         inputs = json.load(handle).get("inputs") or {}
-    if str(inputs.get("mode") or "") in ("unwrap", "mark-logical"):
+    if str(inputs.get("mode") or "") in ("unwrap", "mark-logical", "reorganize"):
         if not NOTION_ID.fullmatch(str(inputs.get("page_id") or "").strip()):
             out.write('{"error": "bad_input"}\n')
             return 2
