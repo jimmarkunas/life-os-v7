@@ -12,9 +12,9 @@ on:
         required: true
         type: string
       mode:
-        description: "plan = dry run (writes nothing); apply = stage the child pages; apply-remove = move the text out and prove the rebuild"
+        description: "plan = dry run (writes nothing); apply = stage the child pages; apply-remove = move the text out and prove the rebuild; unwrap = open a one-toggle page (dry run unless confirm is APPLY); mark-logical = mark a split section logical in its parent (needs parent_id; dry run unless confirm is APPLY)"
         type: choice
-        options: [plan, apply, apply-remove]
+        options: [plan, apply, apply-remove, unwrap, mark-logical]
         default: plan
       expect_revision:
         description: "For apply: the revision the plan reported"
@@ -22,6 +22,14 @@ on:
         default: ""
       expect_sha256:
         description: "For apply: the SHA-256 the plan reported"
+        type: string
+        default: ""
+      parent_id:
+        description: "For mark-logical: the reconstructed master the section belongs to (masked in the log)"
+        type: string
+        default: ""
+      confirm:
+        description: "For unwrap and mark-logical: type APPLY to write (anything else is a dry run)"
         type: string
         default: ""
       max_chars:
@@ -49,10 +57,11 @@ jobs:
           python3 - <<'PY'
           import json, os
           inputs = json.load(open(os.environ["GITHUB_EVENT_PATH"])).get("inputs") or {}
-          page = str(inputs.get("page_id") or "").strip()
-          for form in {page, page.replace("-", "")}:
-              if form:
-                  print("::add-mask::" + form)
+          for name in ("page_id", "parent_id"):
+              page = str(inputs.get(name) or "").strip()
+              for form in {page, page.replace("-", "")}:
+                  if form:
+                      print("::add-mask::" + form)
           PY
       - uses: ./.github/actions/python
       - name: Bitwarden helper from a saved, fingerprint-checked copy (LIFE-406; downloads, with a long retry, only when no saved copy exists)

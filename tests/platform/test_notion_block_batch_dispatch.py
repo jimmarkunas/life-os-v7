@@ -57,3 +57,26 @@ class Dispatch(unittest.TestCase):
         for inputs in ({"page_id": "not-an-id"}, {"page_id": PAGE, "mode": "delete"}):
             code, out, seen = go(inputs, "{}")
             self.assertEqual((code, out.strip(), seen), (2, '{"error": "bad_input"}', {}))
+
+
+class Nested(unittest.TestCase):
+    def run_mode(self, inputs, client):
+        with tempfile.TemporaryDirectory() as tmp:
+            event = Path(tmp) / "event.json"
+            event.write_text(json.dumps({"inputs": inputs}))
+            out = io.StringIO()
+            code = dispatch.main(str(event), tmp, out=out, client=client)
+        return code, out.getvalue()
+
+    def test_unwrap_is_a_dry_run_unless_confirmed_and_prints_no_id(self):
+        from tests.platform.test_nest_split import PAGE as TOGGLE, EditingNotion, toggle_page
+
+        f = EditingNotion()
+        toggle_page(f)
+        code, out = self.run_mode({"page_id": TOGGLE, "mode": "unwrap"}, f)
+        self.assertEqual((code, json.loads(out)["state"], f.writes), (0, "planned", []))
+        self.assertNotIn("3333", out)
+
+    def test_mark_logical_needs_a_parent_id(self):
+        code, out = self.run_mode({"page_id": PAGE, "mode": "mark-logical"}, object())
+        self.assertEqual((code, json.loads(out)["reason"]), (1, "bad_input"))
