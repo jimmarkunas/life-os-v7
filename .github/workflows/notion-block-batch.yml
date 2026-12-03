@@ -12,9 +12,9 @@ on:
         required: true
         type: string
       mode:
-        description: "plan = dry run (writes nothing); apply = stage the child pages; apply-remove = move the text out and prove the rebuild; unwrap = open a one-toggle page (dry run unless confirm is APPLY); mark-logical = mark a split section logical in its parent (needs parent_id; dry run unless confirm is APPLY)"
+        description: "plan = dry run (writes nothing); apply = stage the child pages; apply-remove = move the text out and prove the rebuild; unwrap = open a one-toggle page (dry run unless confirm is APPLY); mark-logical = mark a split section logical in its parent (needs parent_id; dry run unless confirm is APPLY); reorganize = split a reconstructed master's kept text further and rebuild its manifest (cuts, drop, prefix; dry run unless confirm is APPLY)"
         type: choice
-        options: [plan, apply, apply-remove, unwrap, mark-logical]
+        options: [plan, apply, apply-remove, unwrap, mark-logical, reorganize]
         default: plan
       expect_revision:
         description: "For apply: the revision the plan reported"
@@ -32,6 +32,18 @@ on:
         description: "For unwrap and mark-logical: type APPLY to write (anything else is a dry run)"
         type: string
         default: ""
+      cuts:
+        description: "For reorganize: line numbers of a long paragraph where a new reading starts, comma-separated"
+        type: string
+        default: ""
+      drop:
+        description: "For reorganize: first,last line of an exact duplicate span inside that paragraph to drop"
+        type: string
+        default: ""
+      prefix:
+        description: "For reorganize: title of the new sections (NN — prefix)"
+        type: string
+        default: "Part"
       max_chars:
         description: "Largest child page in characters (Jim's bands: under 10k preferred)"
         type: string
