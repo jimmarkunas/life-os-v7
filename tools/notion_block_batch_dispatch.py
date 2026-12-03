@@ -4,7 +4,9 @@
                                                     from GITHUB_EVENT_PATH (never from the workflow text), needs NOTION_API_TOKEN
 
 mode plan (the default) reads and writes nothing; apply stages the child pages; apply-remove also moves the text out and
-proves the rebuild (tools/notion_block_batch.py). Every Notion id in the result is printed as <id>; states, counts and
+proves the rebuild (tools/notion_block_batch.py). unwrap opens a one-toggle page (dry run unless confirm is APPLY);
+mark-logical marks a split section logical in its parent (parent_id; dry run unless confirm is APPLY)
+(lifeos/platform/nest_split.py). Every Notion id in the result is printed as <id>; states, counts and
 hashes stay."""
 
 import contextlib
@@ -41,9 +43,38 @@ def redact(text):
     return NOTION_ID.sub("<id>", text)
 
 
-def main(event_path=None, runner_temp=None, run=notion_block_batch.main, out=sys.stdout):
+def nested(inputs, client, out):
+    """unwrap / mark-logical (lifeos/platform/nest_split.py) -> exit code."""
+    from lifeos.platform import block_batch, nest_split  # noqa: PLC0415
+
+    page, mode = str(inputs.get("page_id") or "").strip(), str(inputs.get("mode")).strip()
+    apply = str(inputs.get("confirm") or "").strip() == "APPLY"
+    try:
+        if mode == "unwrap":
+            result = nest_split.unwrap(client, page, str(inputs.get("expect_sha256") or "").strip(), apply)
+        else:
+            parent = str(inputs.get("parent_id") or "").strip()
+            if not NOTION_ID.fullmatch(parent):
+                raise block_batch.BatchError("bad_input")
+            result = nest_split.mark_logical(client, parent, page, apply)
+    except block_batch.BatchError as error:
+        result = {"state": "refused", "reason": error.reason, **error.detail}
+    out.write(redact(json.dumps(result, indent=1)) + "\n")
+    return 0 if result.get("state") in ("planned", "done", "already_done") else 1
+
+
+def main(event_path=None, runner_temp=None, run=notion_block_batch.main, out=sys.stdout, client=None):
     with open(event_path or os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as handle:
         inputs = json.load(handle).get("inputs") or {}
+    if str(inputs.get("mode") or "") in ("unwrap", "mark-logical"):
+        if not NOTION_ID.fullmatch(str(inputs.get("page_id") or "").strip()):
+            out.write('{"error": "bad_input"}\n')
+            return 2
+        if client is None:
+            from lifeos.platform.notion_client import Client  # noqa: PLC0415
+
+            client = Client(os.environ, token_name="NOTION_API_TOKEN", allow_missing_source=True)
+        return nested(inputs, client, out)
     try:
         spec, flags = spec_of(inputs)
     except ValueError:
