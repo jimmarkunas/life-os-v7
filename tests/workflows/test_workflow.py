@@ -1125,6 +1125,7 @@ SETTINGS_JOBS = {
     "hermes-stage": {"hermes"},
     "manual-job": {"manual"},
     "profile-sync": {"settings", "sync"},
+    "notion-block-batch": {"batch"},
     "recruiters": {"recruiters"},
     "interview-proof": {"proof"},
     "readiness-live": {"readiness"},
