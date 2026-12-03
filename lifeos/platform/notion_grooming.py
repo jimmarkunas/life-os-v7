@@ -59,7 +59,8 @@ NOT_CHECKED = {
 }
 FAIL_CLOSED = audit.INCOMPLETE
 NOT_QUEUED = ("size_review",)  # counted every run, never put in the daily item (policy "not_queued" overrides)
-REFRESH_MAX = 1000  # title re-reads per run for duplicate candidates saved before titles were read once
+REFRESH_MAX = 1000
+BLOCK_READS_MAX = 2000  # block reads per run to find the page a block-nested page sits in  # title re-reads per run for duplicate candidates saved before titles were read once
 
 
 def _section_keys() -> frozenset[str]:
@@ -128,7 +129,7 @@ def evaluate(manifest: dict, now: datetime, policy: dict | None = None) -> tuple
     pages = {_id(k): v for k, v in manifest["pages"].items() if isinstance(v, dict)}
     live = {k: v for k, v in pages.items() if not v.get("trashed") and not v.get("archived")}
     gone = {k for k, v in pages.items() if v.get("trashed") or v.get("archived")}
-    parents = {k: _id((v.get("parent") or ["", ""])[1]) for k, v in pages.items()}
+    parents = {k: _id(v.get("parent_page") or (v.get("parent") or ["", ""])[1]) for k, v in pages.items()}
     for source_id, source in (manifest.get("data_sources") or {}).items():  # a row's parent is its data source
         if isinstance(source, dict):
             parents.setdefault(_id(source_id), _id((source.get("parent") or ["", ""])[1]))
@@ -294,6 +295,39 @@ def refresh_duplicate_titles(manifest: dict, reader: Any, now: datetime, policy:
     return fresh
 
 
+def resolve_block_parents(manifest: dict, reader: Any) -> dict[str, str]:
+    """A page inside a toggle, column or callout has a block for a parent, which breaks the chain to its page (and to
+    any protection above it). Walk each such block up to its page once and keep it as parent_page."""
+    found: dict[str, str] = {}
+    memo: dict[str, str] = {}
+    reads = 0
+    for key, rec in (manifest.get("pages") or {}).items():
+        parent = rec.get("parent") if isinstance(rec, dict) else None
+        if not parent or parent[0] != "block_id" or "parent_page" in rec:
+            continue
+        block, chain, page = parent[1], [], None
+        while reads < BLOCK_READS_MAX and len(chain) < 20:
+            if block in memo:
+                page = memo[block]
+                break
+            try:
+                above = (reader.call("GET", f"/blocks/{block}") or {}).get("parent") or {}
+            except Exception:
+                break  # unread: tried again next run
+            reads += 1
+            chain.append(block)
+            if above.get("type") == "block_id":
+                block = above.get("block_id") or ""
+                continue
+            page = above.get("page_id") or above.get("database_id") or above.get("data_source_id") or ""
+            break
+        if page is None:
+            continue
+        memo.update({b: page for b in chain})
+        rec["parent_page"] = found[key] = page
+    return found
+
+
 def run(
     manifest: dict,
     coverage_reasons: list[str],
@@ -413,6 +447,8 @@ def main(argv=None, environ=None, stdout=None) -> int:
                 fresh = refresh_duplicate_titles(
                     manifest, reader, datetime.now(timezone.utc), load(policy_path) if policy_path else {}
                 )
+                for key, page in resolve_block_parents(manifest, reader).items():
+                    fresh.setdefault(key, {})["parent_page"] = page
                 for key, fields in fresh.items():
                     if isinstance((state.get("pages") or {}).get(key), dict):
                         state["pages"][key].update(fields)
@@ -422,7 +458,8 @@ def main(argv=None, environ=None, stdout=None) -> int:
                 "notion_calls": report.coverage.api_calls,
                 "seconds": report.coverage.elapsed_seconds,
                 "pages_read": report.coverage.pages_scanned - report.coverage.pages_unchanged,
-                "titles_refreshed": len(fresh),
+                "titles_refreshed": sum(1 for f in fresh.values() if "title_key" in f),
+                "block_parents_resolved": sum(1 for f in fresh.values() if "parent_page" in f),
             }
             manifest_path = (env.get("NOTION_AUDIT_MANIFEST") or "").strip()
             if manifest_path and manifest:
