@@ -673,7 +673,9 @@ class HeadingFour(unittest.TestCase):
             f.add(MASTER, {"type": "heading_4", "heading_4": {"rich_text": [rt(f"Part {n}")], "is_toggleable": False}})
             f.add(MASTER, para(f"body {n} " + "w" * 600))
         plan = B.plan_item(B.read_page(f, MASTER, B._titles({})), {"auto": {"max_chars": 1400}})
-        self.assertEqual((plan["kept"], len(plan["parts"])), ([], 4))
+        self.assertEqual(
+            (plan["kept"], len(plan["parts"])), ([], 2)
+        )  # nothing kept back; two heading+body pairs per part
         self.assertEqual(
             B._payload({"block": f._view(f.kids[MASTER.replace("-", "")][0]), "kids": []})["type"], "heading_4"
         )
