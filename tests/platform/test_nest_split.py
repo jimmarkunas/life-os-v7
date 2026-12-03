@@ -44,10 +44,12 @@ class Unwrap(unittest.TestCase):
         self.assertEqual((plan["state"], plan["blocks"]), ("planned", 8))
         self.assertEqual(f.writes, [])  # a plan writes nothing
         done = N.unwrap(f, PAGE, before["sha256"], apply=True)
-        self.assertEqual((done["state"], done["verified"], done["moved"]), ("done", True, 8))
+        self.assertEqual((done["state"], done["verified"], done["moved"]), ("done", True, 9))
         after = B.read_page(f, PAGE, B._titles({}))
         self.assertEqual((after["sha256"], len(after["top"])), (before["sha256"], 9))
-        self.assertFalse(f.blocks[head]["heading_3"]["is_toggleable"])
+        self.assertIn(head, f.trash)  # the toggle is gone with the originals inside it
+        new_head = after["top"][0]["block"]
+        self.assertEqual((new_head["type"], new_head["heading_3"]["is_toggleable"]), ("heading_3", False))
 
     def test_a_changed_page_is_refused_and_a_failure_puts_everything_back(self):
         f = EditingNotion()
@@ -56,12 +58,13 @@ class Unwrap(unittest.TestCase):
         with self.assertRaises(B.BatchError) as refused:
             N.unwrap(f, PAGE, "0" * 64, apply=True)
         self.assertEqual(refused.exception.reason, "revision_or_hash_changed")
-        f.fail_on = lambda method, path, n, seen=[]: (  # the first in-place edit (the heading's toggle) fails
-            method == "PATCH" and not path.endswith("/children") and not seen.append(1) and len(seen) == 1
+        deletes = []
+        f.fail_on = lambda method, path, n: (  # trashing the toggle (the first delete) fails; the rollback's do not
+            method == "DELETE" and not deletes.append(1) and len(deletes) == 1
         )
         back = N.unwrap(f, PAGE, before["sha256"], apply=True)
         self.assertEqual(
-            (back["state"], back["failed_step"], back["reason"]), ("restored", "plain_heading", "NOTION_NETWORK")
+            (back["state"], back["failed_step"], back["reason"]), ("restored", "trash_toggle", "NOTION_NETWORK")
         )
         again = B.read_page(f, PAGE, B._titles({}))
         self.assertEqual((again["sha256"], len(again["top"])), (before["sha256"], 1))
