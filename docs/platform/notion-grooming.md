@@ -20,7 +20,7 @@ Every run summary lists `not_checked`: full width (not in the public API), descr
 ## Run
 
 - `python -m lifeos.platform.notion_grooming --manifest FILE` judges a saved manifest. It makes zero Notion reads and writes nothing.
-- With no `--manifest`, it first runs the incremental credential scan (`NOTION_SCAN_TOKEN_*`, `NOTION_AUDIT_STATE`, optional `NOTION_AUDIT_MANIFEST`). A page recorded before title fingerprints existed is read once more.
+- With no `--manifest`, it first runs the incremental credential scan (`NOTION_SCAN_TOKEN_*`, `NOTION_AUDIT_STATE`, optional `NOTION_AUDIT_MANIFEST`). A page recorded before title fingerprints existed is read once more. Only pages edited since the last complete run are read again, but the whole trash list is fetched every run (metadata only), because trashing a page does not change its last-edited time. A page restored from the trash without being edited stays marked trashed until it is next edited or a `--full` run.
 - `--titles` reads the live titles of the listed rows only, after the credential filter. `--live` writes the item, using `NOTION_API_TOKEN` (the Agent Inbox writer) and `NOTION_GROOMING_STATE`.
 
 ## Safety
