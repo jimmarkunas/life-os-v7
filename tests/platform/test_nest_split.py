@@ -143,7 +143,11 @@ def live(f, page):
 
     fetch = S.notion_fetch(f)
     return R.live_text(
-        fetch(B._key(page)), lambda k: fetch(k), S.SERIALIZER, datetime.now(timezone.utc), (B._key(page),)
+        fetch(B._key(page)),
+        lambda k: fetch(k),
+        S.SERIALIZER,
+        datetime(2026, 12, 3, tzinfo=timezone.utc),
+        (B._key(page),),
     )
 
 
