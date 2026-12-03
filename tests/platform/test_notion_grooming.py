@@ -154,6 +154,33 @@ class ChecksTest(unittest.TestCase):
         assert set(fresh) == {pid(1), pid(2)} and m["pages"][pid(1)]["title_key"] == "section"
         assert kinds(g.evaluate(m, NOW)[0]) == [("duplicate_title", 3), ("duplicate_title", 4)]
 
+    def test_a_page_inside_a_block_inherits_protection_through_its_page(self):
+        class Blocks:
+            reads = 0
+
+            def call(self, method, path, body=None):
+                self.reads += 1
+                return {
+                    f"/blocks/{pid(80)}": {"parent": {"type": "block_id", "block_id": pid(81)}},
+                    f"/blocks/{pid(81)}": {"parent": {"type": "page_id", "page_id": pid(70)}},
+                }[path]
+
+        m = manifest(
+            (70, page(70, parent=["page_id", pid(60)])),
+            (1, page(1, chars=150_000, parent=["block_id", pid(80)])),
+            (2, page(2, chars=150_000, parent=["block_id", pid(80)])),
+        )
+        assert (
+            len([f for f in g.evaluate(m, NOW, {"protected": {pid(60): "archive"}})[0] if f.check == "size_critical"])
+            == 2
+        )
+        reader = Blocks()
+        found = g.resolve_block_parents(m, reader)
+        assert found == {pid(1): pid(70), pid(2): pid(70)} and reader.reads == 2  # the second page reuses the walk
+        flags, coverage = g.evaluate(m, NOW, {"protected": {pid(60): "archive"}})
+        assert flags == [] and coverage["protected_pages_skipped"] == 3
+        assert g.resolve_block_parents(m, reader) == {}  # resolved once
+
     def test_review_band_is_counted_but_not_queued(self):
         m = manifest((1, page(1, chars=25_000)), (2, page(2, chars=40_000)))
         code, out = g.run(m, [], False, {}, now=NOW)
