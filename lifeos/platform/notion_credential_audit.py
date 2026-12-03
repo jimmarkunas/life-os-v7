@@ -362,7 +362,13 @@ class _Audit:
 
         edited = page.get("last_edited_time") if isinstance(page.get("last_edited_time"), str) else ""
         before = self.old.get(page_id)
-        if edited and isinstance(before, dict) and before.get("edited") == edited and before.get("ok") is True:
+        if (
+            edited
+            and isinstance(before, dict)
+            and before.get("edited") == edited
+            and before.get("ok") is True
+            and not remeasure(before)
+        ):
             self._count("pages_scanned")
             self._count("pages_unchanged")
             for location, category in before.get("findings", []):
@@ -375,7 +381,7 @@ class _Audit:
             return
         self.local.found, self.local.children, self.local.ok, self.local.links = [], [], True, []
         self.local.blocks, self.local.chars, self.local.depth = 0, 0, 0
-        self.local.chars = sum(len(text) for _, text in _iter_text_fields(page.get("properties", {}), "properties"))
+        self.local.chars = char_count(page.get("properties", {}), "properties")
         self._count("pages_scanned")
         if page.get("is_archived"):
             self._count("archived_pages_seen")
@@ -400,6 +406,7 @@ class _Audit:
                     "created": str(page.get("created_time") or "")[:30],
                     "blocks": self.local.blocks,
                     "chars": self.local.chars,
+                    "chars_v": CHARS_VERSION,
                     "depth": self.local.depth,
                     "trashed": bool(page.get("in_trash")),
                     "archived": bool(page.get("is_archived")),
@@ -445,7 +452,7 @@ class _Audit:
                     self._count("blocks_scanned")
                     if getattr(self.local, "blocks", None) is not None:
                         self.local.blocks += 1
-                        self.local.chars += sum(len(text) for _, text in _iter_text_fields(block, "blocks"))
+                        self.local.chars += char_count(block, "blocks")
                         self.local.depth = max(self.local.depth, depth)
                     block_type = block.get("type")
                     if block_type in _ATTACHMENT_TYPES:
@@ -590,9 +597,9 @@ class _Audit:
                 self._search(kind, in_trash)
         if self.since:  # a page that could not be read last time is tried again, edited or not
             for page_id, before in list(self.old.items()):
-                if isinstance(before, dict) and before.get("ok") is False:
+                if isinstance(before, dict) and (before.get("ok") is False or remeasure(before)):
                     if not before.get("trashed") and not before.get("archived"):
-                        self._scan_page({"id": page_id})
+                        self._scan_page({"id": page_id})  # failed last time, or a large page counted the old way
         self._wait()
         self.pool.shutdown(wait=True)
         self.finished.set()
@@ -743,6 +750,30 @@ def _title_text(items: Any) -> str | None:
             if isinstance(text, str):
                 pieces.append(text)
     return "".join(pieces) if pieces else None
+
+
+# Characters are counted once per piece of text. Notion sends each rich-text piece twice (plain_text and text.content,
+# plus the link URL), and counts before version 2 added them all up, about doubling every size.
+CHARS_VERSION = 2
+REMEASURE_ABOVE = 36_000  # an old count above this may hide a page over 20k: it is read again once
+
+
+def char_count(value: Any, location: str) -> int:
+    return sum(len(text) for where, text in _iter_text_fields(value, location) if not _duplicate_text(where))
+
+
+def _duplicate_text(where: str) -> bool:
+    return where.endswith(".text.content") or ".text.field[" in where
+
+
+def remeasure(record: dict) -> bool:
+    return record.get("chars_v") != CHARS_VERSION and int(record.get("chars") or 0) > REMEASURE_ABOVE
+
+
+def chars_of(record: dict) -> int:
+    """A record's size; an old count, read before characters were counted once, is halved."""
+    chars = int(record.get("chars") or 0)
+    return chars if record.get("chars_v") == CHARS_VERSION else chars // 2
 
 
 def page_title(page: dict[str, Any]) -> str:
