@@ -16,6 +16,7 @@ from lifeos.platform.notion_client import NotionError
 
 DASH = "–"
 ROWS, COLS = 7, 10
+WIDTHS = (COLS, 8)  # 8 weeks + Cumulative until the page's table is replaced by the 6-week one (LIFE-1184)
 LABELS = ("Outreach", "Scheduled", "Networking calls", "Recruiter calls", "Company calls")
 SUMMARY, DASH_NOTE, PHONE = "summary for claude:", "a dash means", "phone calls:"
 SUMMARY_MAX = 1000
@@ -24,7 +25,7 @@ REGISTER_TITLE = "V3 block ID register (Jim & Matt V3)"
 MATT_SOURCE_TITLE = "Matt — MegIBOW weekly (manual)"
 V3_PAGE_TITLE = "Jim & Matt V3"
 HISTORY_TITLE = {"Jim": "Megibow history (Jim)", "Matt": "Megibow history (Matt)"}
-TYPED_NOTE = "* typed over by Jim in the weekly database"
+TYPED_NOTE = "* typed by Jim in the weekly database, plus activities found since"
 MATT_FIELDS = {"Week Start": "date", **{a: "number" for a in C.ACTIVITIES}}
 
 
@@ -87,9 +88,10 @@ def locate(client, block_id):
         or kids[1].get("type") != "paragraph"
         or len(tables) != 1
         or tables[0] != 2
-        or (kids[2].get("table") or {}).get("table_width") != COLS
+        or (kids[2].get("table") or {}).get("table_width") not in WIDTHS
     ):
         raise V3Error("MEGIBOW_V3_BLOCK_SHAPE")
+    cols = kids[2]["table"]["table_width"]
     last = kids[-1]
     mention = [
         p
@@ -99,7 +101,7 @@ def locate(client, block_id):
     if last.get("type") != "paragraph" or not _text(last).lower().startswith(SUMMARY) or len(mention) != 1:
         raise V3Error("MEGIBOW_V3_BLOCK_SHAPE")
     rows = report_region.children(client, kids[2]["id"], V3Error)
-    if len(rows) != ROWS or any(len(_cells(r)) != COLS for r in rows):
+    if len(rows) != ROWS or any(len(_cells(r)) != cols for r in rows):
         raise V3Error("MEGIBOW_V3_BLOCK_SHAPE")
     anchor = 2
     if kids[3].get("type") == "paragraph" and _text(kids[3]).lower().startswith(DASH_NOTE):
@@ -115,16 +117,19 @@ def locate(client, block_id):
         "table": kids[2],
         "rows": rows,
         "notes": notes,
+        "cols": cols,
         "anchor": kids[anchor]["id"],
         "summary": mention[0]["mention"]["page"]["id"],
     }
 
 
 def write(client, block_id, stamp, table_rows, notes, live):
-    """stamp: the gray first line; table_rows: ROWS x COLS strings or None (leave the table); notes: [(text, link)] or
-    None. -> counts."""
+    """stamp: the gray first line; table_rows: ROWS x width strings, a function of the weeks the block's table holds
+    (width - 2), or None (leave the table); notes: [(text, link)] or None. -> counts incl. `cols`."""
     found = locate(client, block_id)
-    if table_rows is not None and (len(table_rows) != ROWS or any(len(r) != COLS for r in table_rows)):
+    if callable(table_rows):
+        table_rows = table_rows(found["cols"] - 2)
+    if table_rows is not None and (len(table_rows) != ROWS or any(len(r) != found["cols"] for r in table_rows)):
         raise V3Error("MEGIBOW_V3_RENDER_SHAPE")
     changed = [(r["id"], want) for r, want in zip(found["rows"], table_rows or [], strict=False) if _cells(r) != want]
     stamp_changed = _text(found["stamp"]) != stamp
@@ -135,6 +140,7 @@ def write(client, block_id, stamp, table_rows, notes, live):
         "notes_written": False,
         "rows_changed": len(changed),
         "summary_page": found["summary"],
+        "cols": found["cols"],
         "verified": True,
     }
     if not live or not (changed or stamp_changed or notes_changed):
