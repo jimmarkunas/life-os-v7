@@ -1,0 +1,59 @@
+import io
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+
+import notion_block_batch_dispatch as dispatch  # noqa: E402
+
+PAGE = "0" * 8 + "-1111-2222-3333-" + "4" * 12
+
+
+def go(inputs, printed):
+    seen = {}
+
+    def run(argv):
+        seen["argv"] = argv
+        seen["spec"] = json.loads(Path(argv[0]).read_text())
+        print(printed)
+        return 0
+
+    with tempfile.TemporaryDirectory() as tmp:
+        event = Path(tmp) / "event.json"
+        event.write_text(json.dumps({"inputs": inputs}))
+        out = io.StringIO()
+        code = dispatch.main(str(event), tmp, run=run, out=out)
+    return code, out.getvalue(), seen
+
+
+class Dispatch(unittest.TestCase):
+    def test_plan_is_the_default_and_every_notion_id_is_redacted_but_hashes_stay(self):
+        sha = "ab" * 32
+        code, out, seen = go(
+            {"page_id": PAGE}, json.dumps({"page_id": PAGE.replace("-", ""), "sha256": sha, "child": PAGE})
+        )
+        self.assertEqual((code, seen["argv"][1:]), (0, []))
+        self.assertEqual(seen["spec"]["allow"], [PAGE])
+        self.assertEqual(seen["spec"]["items"][0]["auto"], {"max_chars": 10_000})
+        self.assertNotIn("1111", out)
+        self.assertIn(sha, out)
+        self.assertEqual(out.count("<id>"), 2)
+
+    def test_apply_remove_quotes_the_planned_revision_and_hash(self):
+        inputs = {
+            "page_id": PAGE,
+            "mode": "apply-remove",
+            "expect_revision": "2026-12-03T20:00:00.000Z",
+            "expect_sha256": "cd" * 32,
+        }
+        _, _, seen = go(inputs, "{}")
+        self.assertEqual(seen["argv"][1:], ["--apply", "--remove"])
+        self.assertEqual(seen["spec"]["items"][0]["expect_sha256"], "cd" * 32)
+
+    def test_a_bad_page_id_or_mode_is_refused_before_any_run(self):
+        for inputs in ({"page_id": "not-an-id"}, {"page_id": PAGE, "mode": "delete"}):
+            code, out, seen = go(inputs, "{}")
+            self.assertEqual((code, out.strip(), seen), (2, '{"error": "bad_input"}', {}))
