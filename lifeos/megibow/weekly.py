@@ -62,7 +62,10 @@ def read(client, source_id):
             p = row.get("properties") or {}
             if ((p.get("Source") or {}).get("select") or {}).get("name") == SUMMARY_SOURCE:
                 if weeks.summary is None:  # a second one is a stray: ignored, never counted
-                    weeks.summary = {"id": row.get("id"), "counts": {a: (p.get(a) or {}).get("number") for a in C.ACTIVITIES}}
+                    weeks.summary = {
+                        "id": row.get("id"),
+                        "counts": {a: (p.get(a) or {}).get("number") for a in C.ACTIVITIES},
+                    }
                 else:
                     ignored += 1
                 continue
@@ -106,10 +109,7 @@ def shown(week, current, row, engine, extra=None):
         return None, frozenset()
     extra = extra or {}
     return (
-        {
-            a: over[a] + extra.get(a, 0) if over.get(a) is not None else (base or {}).get(a, 0)
-            for a in C.ACTIVITIES
-        },
+        {a: over[a] + extra.get(a, 0) if over.get(a) is not None else (base or {}).get(a, 0) for a in C.ACTIVITIES},
         frozenset(a for a in C.ACTIVITIES if over.get(a) is not None),
     )
 
@@ -197,8 +197,7 @@ def close(client, source_id, rows, proj, live):
             )
             out["created"] += 1
             wanted[w] = engine
-        # LIFE-1184: a typed row is never rewritten. The old path replaced the sheet numbers of the week open at load
-        # with the engine's reading once it ended, which discarded what Jim had typed.
+        # A typed row is never rewritten: finalizing it with the engine reading discards human-entered values.
     if wanted:
         ok, _ = readback.confirmed(
             lambda: read(client, source_id)[0],

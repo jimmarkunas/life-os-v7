@@ -1,6 +1,6 @@
-# Automated MegIBOW: scope and roadmap (scoping only, no code)
+# Automated MegIBOW: scope, implementation and cutover contract
 
-Status: defined for Jim's review. Nothing here is built, and this document changes no schema, secret, workflow or `docs/DECISIONS.md`. The product contract is the live Notion page "Automated Megibow Dashboard" (read in full for this document); this file says how V7 computes it, what is missing, and in what order to build it.
+Status: core V7 implementation is in place; native dashboard cutover and human UAT remain gated. This document changes no schema, secret, workflow or `docs/DECISIONS.md`. The product contract is the live Notion page "Automated Megibow Dashboard"; this file records how V7 computes it, what remains, and the safe cutover boundary.
 
 **Settled by Jim**
 - **Automate it, and define it.** This document is the definition. **Promoted in Notion on October 4, 2026** (status line, a promotion record, the Product Backlog row, and the contract changes below), because Jim asked for it.
@@ -140,6 +140,14 @@ Jim's and Matt's V3 callouts show real history. Each person has a Notion databas
 - **Matt's weeks are all typed**; the engine only reads them. The Cumulative of both people stays correct if rows are added, overridden or ever hidden by a view.
 - **Note on definitions.** The sheet's Recruiter definition (independent recruiter) is narrower than V7's (any recruiter); history is kept as typed.
 - Code: `lifeos/megibow/weekly.py`, `lifeos/sources/cards/megibow.py`; tests `tests/megibow/test_weekly.py`. If the weekly database is missing the engine's own table and legacy Cumulative show as before; if it is unreadable the callout says DEGRADED and keeps the last table.
+
+### 8b. LIFE-1184 six-week native-view cutover contract
+
+The existing per-person weekly databases remain the only historical sources and the registered Megibow stage remains their only automated writer. The dashboard may link to those databases; it must not create a parallel weekly database or copy rows into a second store. The six-week view is a presentation filter over retained history, never a retention boundary. Lifetime totals are computed from all eligible rows through the current Chicago week, with the single `Source = Summary` row excluded from inputs and warnings. If Notion cannot reliably sort that derived row last while showing the six newest weeks, show the lifetime summary immediately below the six-week linked view instead of presenting a six-week subtotal.
+
+Before a native-view cutover, record read-only snapshots of both database schemas, stable row IDs, typed values, existing summary values, view filters, sorts and widths. Dry-run the exact six-week membership and lifetime calculation from the canonical database reads; verify duplicate weeks, future weeks, blanks and typed zeroes, and confirm no manual edit differs between the snapshot and cutover read. Stop on a concurrent edit, ambiguous duplicate, incomplete page, schema mismatch or failed source read. The UI owner changes only the dashboard's linked-view placement and presentation; the scheduled stage continues writing the same database rows. There is no interval with two writers and no row rewrite as part of view cutover.
+
+After the view change, read back both linked views and verify the six Monday-start weeks in newest-first order, five categories plus Total, all-time values from complete history, the lifetime row placement, normal-width fit and preservation of existing links and surrounding sections. Keep the old dashboard blocks and stable targets until human UAT accepts the result. On failure, restore the prior view configuration from its snapshot; do not restore disputed row values or delete either database. Any data correction requires separate evidence, approval and its own readback. This contract is review-ready guidance only; it performs no live Notion write and does not authorize cutover, deployment or recovery.
 
 ## 9. How each measure is decided without a model
 

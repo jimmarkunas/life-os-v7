@@ -16,7 +16,7 @@ from lifeos.platform.notion_client import NotionError
 
 DASH = "–"
 ROWS, COLS = 7, 10
-WIDTHS = (COLS, 8)  # 8 weeks + Cumulative until the page's table is replaced by the 6-week one (LIFE-1184)
+WIDTHS = (COLS, 8)  # Legacy 8-week table or six weeks plus Cumulative during the native-view cutover.
 LABELS = ("Outreach", "Scheduled", "Networking calls", "Recruiter calls", "Company calls")
 SUMMARY, DASH_NOTE, PHONE = "summary for claude:", "a dash means", "phone calls:"
 SUMMARY_MAX = 1000

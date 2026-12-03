@@ -1,4 +1,4 @@
-"""Additive reconciliation of Jim's typed weekly counts with newly found activities (LIFE-1184). Pure.
+"""Additive reconciliation of typed weekly counts with newly found activities. Pure.
 
 A typed count is a human total with no event identities, so it can never be matched to mail or calendar items by
 number. Per (week, activity) the state remembers the typed value, the evidence keys that were already known when it was

@@ -1,4 +1,4 @@
-"""(synthetic): typed weekly counts reconcile additively with newly found activities (LIFE-1184)"""
+"""(synthetic): typed weekly counts reconcile additively with newly found activities."""
 
 import unittest
 from datetime import date, datetime, timedelta, timezone
@@ -12,7 +12,12 @@ OUT = C.OUTREACH
 
 
 def row(typed, activity=OUT):
-    return {"stored": None, "over": {a: (typed if a == activity else None) for a in C.ACTIVITIES}, "source": "Typed", "id": "x"}
+    return {
+        "stored": None,
+        "over": {a: (typed if a == activity else None) for a in C.ACTIVITIES},
+        "source": "Typed",
+        "id": "x",
+    }
 
 
 def keys(*names, at=T0):
@@ -85,9 +90,7 @@ class Additive(unittest.TestCase):
         self.assertEqual((extra, review), (0, 1))
 
     def test_imported_history_before_the_cutover_stays_as_typed(self):
-        extra, changed, review = R.run(
-            {WEEK: row(2)}, {(WEEK, OUT): keys("a")}, {}, T0, date(2026, 11, 9)
-        )
+        extra, changed, review = R.run({WEEK: row(2)}, {(WEEK, OUT): keys("a")}, {}, T0, date(2026, 11, 9))
         self.assertEqual((extra, changed, review), ({}, {}, []))
 
     def test_timezones_do_not_change_the_order(self):
