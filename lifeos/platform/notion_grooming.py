@@ -111,6 +111,9 @@ def evaluate(manifest: dict, now: datetime, policy: dict | None = None) -> tuple
     live = {k: v for k, v in pages.items() if not v.get("trashed") and not v.get("archived")}
     gone = {k for k, v in pages.items() if v.get("trashed") or v.get("archived")}
     parents = {k: _id((v.get("parent") or ["", ""])[1]) for k, v in pages.items()}
+    for source_id, source in (manifest.get("data_sources") or {}).items():  # a row's parent is its data source
+        if isinstance(source, dict):
+            parents.setdefault(_id(source_id), _id((source.get("parent") or ["", ""])[1]))
     freshness = {_id(k): int(v) for k, v in ((policy or {}).get("freshness") or {}).items()}
     protected = {_id(k) for k in ((policy or {}).get("protected") or {})}
     flags: list[Flag] = []

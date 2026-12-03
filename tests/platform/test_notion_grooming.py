@@ -316,6 +316,8 @@ class IncrementalScanTest(unittest.TestCase):
             (2, page(2, chars=150_000, parent=["page_id", pid(1)], findings=[["title", "token"]])),
             (3, page(3, chars=150_000)),
         )
-        flags, coverage = g.evaluate(m, NOW, {"protected": {pid(1): "historical original"}})
+        m["pages"][pid(4)] = page(4, chars=150_000, parent=["data_source_id", pid(70)])  # a row of a protected database
+        m["data_sources"][pid(70)] = {"parent": ["database_id", pid(71)], "rows": 1, "ok": True}
+        flags, coverage = g.evaluate(m, NOW, {"protected": {pid(1): "historical original", pid(71): "job ledger"}})
         assert kinds(flags) == [("credential", 2), ("size_critical", 3)]
-        assert coverage["protected_pages_skipped"] == 2
+        assert coverage["protected_pages_skipped"] == 3
