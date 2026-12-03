@@ -1,6 +1,7 @@
 """The thin Saturn reference is names and IDs only, resolves nothing without configuration, and rides the existing
 router so canonical wins, a changed revision stays usable and a stale or missing one is never answered from. Fake providers only."""
 
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -37,6 +38,63 @@ class Reference(unittest.TestCase):
         for name in (REF["doctrine"]["id_name"], "SATURN_WALLED_SAT_P15"):
             self.assertEqual(configured_id(name, {}), "")
         self.assertNotEqual(notion_id(REF["doctrine"]["id_name"]), "")  # a synthetic hash that matches no page
+
+
+def accepts(read):
+    """Apply the reference's own read contract to a logical read (the logical reader's result shape)."""
+    rule = REF["doctrine"]["read"]["accept_when"]
+    text = read.get("content") or ""
+    checks = {
+        "complete": not read.get("truncated", False),
+        "content_sha256_matches_returned_content": read.get("content_sha256")
+        == hashlib.sha256(text.encode()).hexdigest(),
+        "freshness": read.get("freshness") == "fresh",
+        "revision_present": bool(read.get("revision")),
+    }
+    return set(rule) <= set(checks) and all(checks[k] for k in rule)
+
+
+class ReadContract(unittest.TestCase):
+    ORIGINAL = "Saturn doctrine as migrated."
+
+    def read(self, content, **over):
+        sha = hashlib.sha256(content.encode()).hexdigest()
+        base = {
+            "content": content,
+            "content_sha256": sha,
+            "freshness": "fresh",
+            "revision": "2026-12-04T09:00:00+00:00",
+            "truncated": False,
+            "reconstruction": {
+                "matches_original": content == self.ORIGINAL,
+                "original_sha256": hashlib.sha256(self.ORIGINAL.encode()).hexdigest(),
+            },
+        }
+        return {**base, **over}
+
+    def test_the_contract_never_gates_a_current_read_on_the_migration_checksum(self):
+        spec = REF["doctrine"]["read"]
+        self.assertEqual(spec["view"], "logical")
+        self.assertFalse(any("original" in k or "reconstruction" in k for k in spec["accept_when"]))
+        self.assertIn("reconstruction.matches_original", spec["never_require"])
+
+    def test_a_legitimately_edited_doctrine_is_accepted_though_its_checksum_differs_from_the_historical_one(self):
+        edited = self.read(self.ORIGINAL + " Edited by Jim.")
+        self.assertNotEqual(edited["content_sha256"], edited["reconstruction"]["original_sha256"])
+        self.assertFalse(edited["reconstruction"]["matches_original"])
+        self.assertTrue(accepts(edited))
+        self.assertTrue(accepts(self.read(self.ORIGINAL)))  # unedited stays accepted
+
+    def test_incomplete_stale_unrevisioned_or_inconsistent_reads_are_rejected(self):
+        good = self.read("Edited doctrine.")
+        self.assertTrue(accepts(good))
+        for bad in (
+            {**good, "truncated": True},
+            {**good, "freshness": "stale"},
+            {**good, "revision": None},
+            {**good, "content": good["content"] + " tampered"},  # digest no longer matches the content returned
+        ):
+            self.assertFalse(accepts(bad))
 
 
 class Routing(unittest.TestCase):
