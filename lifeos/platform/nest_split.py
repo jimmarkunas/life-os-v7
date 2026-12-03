@@ -23,12 +23,13 @@ def _view(read):
     return {"length": read["length"], "sha256": read["sha256"], "revision": read["revision"]}
 
 
-def _insert_after(client, page_id, after_id, trees):
-    """Copy top-level trees in order right after `after_id`; -> the new top-level ids."""
+def _append_top(client, page_id, trees):
+    """Copy top-level trees in order to the end of the page (the heading is its only block, so they land right after it;
+    the API version in use has no plain `after`); -> the new top-level ids."""
     made = []
     for start in range(0, len(trees), B.CHUNK):
         chunk = trees[start : start + B.CHUNK]
-        body = {"children": [B._payload(t) for t in chunk], "after": B._key(after_id)}
+        body = {"children": [B._payload(t) for t in chunk]}
         results = (B._write(client, "PATCH", f"/blocks/{B._key(page_id)}/children", body) or {}).get("results") or []
         if len(results) != len(chunk):
             raise B.BatchError("append_incomplete")
@@ -36,7 +37,6 @@ def _insert_after(client, page_id, after_id, trees):
             made.append(new["id"])
             if tree["kids"] and tree["block"]["type"] != "table":
                 B._append(client, new["id"], tree["kids"])
-        after_id = results[-1]["id"]
     return made
 
 
@@ -58,14 +58,17 @@ def unwrap(client, page_id, expect_sha256="", apply=False):
     if read["sha256"] != expect_sha256:
         raise B.BatchError("revision_or_hash_changed", page=B._key(page_id))
     head_id = head["block"]["id"]
-    made, trashed, flat = [], [], False
+    made, trashed, flat, step = [], [], False, "copy"
     try:
-        made = _insert_after(client, page_id, head_id, head["kids"])
+        made = _append_top(client, page_id, head["kids"])
+        step = "trash_originals"
         for kid in head["kids"]:
             B._write(client, "DELETE", f"/blocks/{B._key(kid['block']['id'])}")
             trashed.append(kid["block"]["id"])
+        step = "plain_heading"
         B._write(client, "PATCH", f"/blocks/{B._key(head_id)}", {kind: {"is_toggleable": False}})
         flat = True
+        step = "proof"
         after = B.read_page(client, page_id, B._titles({}))
         if after["sha256"] != read["sha256"] or len(after["top"]) != 1 + len(head["kids"]):
             raise B.BatchError("unwrap_mismatch")
@@ -80,7 +83,8 @@ def unwrap(client, page_id, expect_sha256="", apply=False):
         return {
             **result,
             "state": "restored" if back["sha256"] == read["sha256"] else "restore_unverified",
-            "reason": getattr(error, "reason", type(error).__name__),
+            "reason": getattr(error, "reason", None) or str(error)[:40] or type(error).__name__,
+            "failed_step": step,
         }
     return {**result, "state": "done", "verified": True, "moved": len(made)}
 
