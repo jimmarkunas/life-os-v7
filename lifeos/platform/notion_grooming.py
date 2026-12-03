@@ -135,6 +135,9 @@ def evaluate(manifest: dict, now: datetime, policy: dict | None = None) -> tuple
             parents.setdefault(_id(source_id), _id((source.get("parent") or ["", ""])[1]))
     freshness = {_id(k): int(v) for k, v in ((policy or {}).get("freshness") or {}).items()}
     protected = {_id(k) for k in ((policy or {}).get("protected") or {})}
+    accepted = {
+        _id(k): set(v) for k, v in ((policy or {}).get("accepted") or {}).items() if isinstance(v, dict)
+    }  # page -> checks Jim reviewed and accepted (recorded with his reason in the policy file)
     flags: list[Flag] = []
     titles: dict[str, list[str]] = {}
     without_title_key = held = sections = 0
@@ -181,6 +184,8 @@ def evaluate(manifest: dict, now: datetime, policy: dict | None = None) -> tuple
     for kind, ident in manifest.get("gaps") or []:
         if kind == "data_source_rows_incomplete":
             flags.append(Flag(_id(ident), "read_incomplete", "database rows"))
+    kept = [f for f in flags if f.check not in accepted.get(_id(f.page), ())]
+    skipped, flags = len(flags) - len(kept), kept
     order = list(CHECKS)
     flags.sort(key=lambda f: (order.index(f.check), f.page))
     coverage = {
@@ -193,6 +198,7 @@ def evaluate(manifest: dict, now: datetime, policy: dict | None = None) -> tuple
         "stale_check": "on" if freshness else "off: no freshness policy set",
         "not_checked": NOT_CHECKED,
         "protected_pages_skipped": held,
+        "accepted_flags_skipped": skipped,
         "numbered_section_pages_not_compared": sections,
         "llm_tokens": 0,
     }

@@ -188,6 +188,24 @@ class ChecksTest(unittest.TestCase):
         assert out["by_check"] == {"size_review": 1, "size_remediation": 1}
         assert out["counted_not_queued"] == {"size_review": 1}
 
+    def test_job_board_ids_and_notion_file_links_are_not_tokens(self):
+        assert audit.scan_text("Apply: https://job-boards.greenhouse.io/acme/jobs?for=acme&token=7712345", "url") == []
+        signed = (
+            "https://prod-files-secure.s3.us-west-2.amazonaws.com/a/b.png?X-Amz-Expires=3600&X-Amz-Security-Token="
+            + "Q" * 40
+        )
+        assert audit.scan_text(signed, "embed") == []
+        assert [d.category for d in audit.scan_text("token=" + "Zx9" * 10, "p")] == [
+            "token"
+        ]  # a real value still counts
+        assert audit.scan_text("https://example.com/?token=" + "Zx9" * 10, "url") != []
+
+    def test_accepted_checks_are_skipped_per_page_and_counted(self):
+        m = manifest((1, page(1, chars=40_000, findings=[["blocks[0].embed", "token"]])), (2, page(2, chars=40_000)))
+        policy = {"accepted": {pid(1): {"credential": "Notion file link", "size_remediation": "saved article"}}}
+        flags, coverage = g.evaluate(m, NOW, policy)
+        assert kinds(flags) == [("size_remediation", 2)] and coverage["accepted_flags_skipped"] == 2
+
     def test_page_title_reads_each_piece_once(self):
         piece = {"type": "text", "plain_text": "Weekly plan", "text": {"content": "Weekly plan"}}
         assert audit.page_title({"properties": {"Name": {"type": "title", "title": [piece]}}}) == "Weekly plan"

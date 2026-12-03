@@ -31,6 +31,7 @@ _ASSIGNMENT = re.compile(
     r"(?i)\b(password|passwd|passphrase|api[_-]?key|client[_-]?secret|access[_-]?token|refresh[_-]?token|secret|token)"
     r"\b\s*[:=]\s*(?:\"([^\"\n]+)\"|'([^'\n]+)'|([^\s,;]+))"
 )
+_SIGNED_URL = re.compile(r"https?://[^\s]*[?&]X-Amz-Expires=[^\s]*", re.I)
 _PRIVATE_KEY = re.compile(r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----")
 _URL_CREDENTIALS = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s/@:]+:[^\s/@]+@[^\s/]+")
 _TOKEN_PATTERNS = (
@@ -831,10 +832,13 @@ def scan_text(text: str, location: str) -> list[Detection]:
         return []
 
     found: set[str] = set()
+    text = _SIGNED_URL.sub(" ", text)  # Notion's own expiring file links carry X-Amz-Security-Token, never a secret
     for match in _ASSIGNMENT.finditer(text):
         value = next((part for part in match.groups()[1:] if part is not None), "")
         if _placeholder(value):
             continue
+        if value.isdigit() and text[max(0, match.start() - 1) : match.start()] in ("?", "&"):
+            continue  # a numeric query value such as a job board's ?token=<job id>
         key = match.group(1).lower().replace("-", "_")
         if key in {"password", "passwd", "passphrase"}:
             found.add("password")
