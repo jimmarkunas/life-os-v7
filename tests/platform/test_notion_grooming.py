@@ -236,38 +236,77 @@ def test_audit_records_title_fingerprint_and_page_links():
     assert audit.page_links(block) == [pid(1)] and audit.page_links(link) == [pid(2)]
 
 
-def test_old_audit_records_are_read_once_more_to_gain_new_fields():
-    class Client:
-        calls = 0
+class Workspace:
+    """A fake Notion: search honours the newest-first sort, row queries honour the edited-since filter."""
 
-        def __init__(self):
-            self.children_reads = 0
+    def __init__(self, pages):
+        self.pages, self.calls, self.block_reads, self.searches = pages, 0, [], []
 
-        def call(self, method, path, body=None):
-            if path == "/search":
-                results = (
-                    []
-                    if body["filter"].get("in_trash") or body["filter"]["value"] != "page"
-                    else [{"id": pid(1), "last_edited_time": "2026-12-01T00:00:00.000Z", "properties": {}}]
-                )
-                return {"results": results, "has_more": False, "next_cursor": None}
-            self.children_reads += 1
-            return {"results": [], "has_more": False, "next_cursor": None}
+    def call(self, method, path, body=None):
+        self.calls += 1
+        if path == "/search":
+            self.searches.append(body)
+            if body["filter"]["value"] != "page" or body["filter"].get("in_trash"):
+                return {"results": [], "has_more": False, "next_cursor": None}
+            found = [
+                {"id": i, "last_edited_time": t, "properties": {}, "parent": {"type": "page_id", "page_id": pid(999)}}
+                for i, t in self.pages.items()
+            ]
+            if body.get("sort"):
+                found.sort(key=lambda p: p["last_edited_time"], reverse=True)
+            return {"results": found, "has_more": False, "next_cursor": None}
+        self.block_reads.append(path)
+        return {"results": [], "has_more": False, "next_cursor": None}
 
-        call_once = call
+    call_once = call
 
-        def get_page(self, page_id):
-            raise AssertionError("not needed")
+    def get_page(self, page_id):
+        raise AssertionError("not needed")
 
-    old = {"edited": "2026-12-01T00:00:00.000Z", "ok": True, "findings": [], "children": []}
-    client = Client()
-    state = {"pages": {pid(1): dict(old)}}
-    audit.audit_workspace(client, state=state)
-    assert (
-        client.children_reads == 1
-        and state["pages"][pid(1)]["title_key"] == ""
-        and state["pages"][pid(1)]["links"] == []
+
+def test_incremental_scan_reads_only_edits_since_the_checkpoint_and_keeps_the_rest():
+    old = {"edited": "2026-11-30T00:00:00.000Z", "ok": True, "findings": [], "children": [pid(9)], "chars": 50_000}
+    state = {"pages": {pid(1): dict(old), pid(2): dict(old)}, "checkpoint": "2026-12-01T00:00:00.000Z"}
+    notion = Workspace(
+        {pid(1): "2026-11-30T00:00:00.000Z", pid(2): "2026-12-02T00:00:00.000Z", pid(3): "2026-12-02T01:00:00.000Z"}
     )
-    client2 = Client()
-    audit.audit_workspace(client2, state=state)
-    assert client2.children_reads == 0  # now unchanged: not read again
+    report = audit.audit_workspace(notion, state=state, incremental=True)
+    assert notion.searches[0]["sort"] == {"direction": "descending", "timestamp": "last_edited_time"}
+    assert len(notion.block_reads) == 2  # page 2 (edited) and page 3 (new); page 1 and its child are not read
+    assert set(report.manifest["pages"]) == {pid(1), pid(2), pid(3)}
+    assert report.manifest["pages"][pid(1)]["chars"] == 50_000 and report.manifest["pages"][pid(2)]["chars"] == 0
+    assert state["checkpoint"] > "2026-12-03" and set(state["pages"]) == {pid(1), pid(2), pid(3)}
+
+
+def test_first_incremental_run_starts_from_the_newest_saved_edit():
+    state = {"pages": {pid(1): {"edited": "2026-12-01T03:51:00.000Z"}, pid(2): {"edited": "2026-11-01T00:00:00.000Z"}}}
+    assert audit.checkpoint_of(state) == "2026-12-01T02:51:00.000Z"
+    assert audit.checkpoint_of({"pages": {}}) == ""
+
+
+def test_over_budget_scan_keeps_the_old_state_and_writes_nothing(tmp_path, monkeypatch):
+    state = {
+        "pages": {pid(1): {"edited": "2026-11-30T00:00:00.000Z", "ok": True}},
+        "checkpoint": "2026-12-01T00:00:00.000Z",
+    }
+    before = json.dumps(state, sort_keys=True)
+    notion = Workspace({pid(n): "2026-12-02T00:00:00.000Z" for n in range(2, 6)})
+    notion.calls = 10
+    report = audit.audit_workspace(notion, state=state, incremental=True, max_calls=5)
+    assert "budget_exceeded_unverified" in report.coverage.unverified and json.dumps(state, sort_keys=True) == before
+    sent = deliver_spy(monkeypatch, Inbox())
+    code, out = g.run(
+        report.manifest, report.coverage.unverified, True, {"NOTION_GROOMING_STATE": str(tmp_path / "s")}, now=NOW
+    )
+    assert code == 2 and out["written"] == "refused" and sent == []
+
+
+def test_protected_pages_and_descendants_are_judged_only_for_credentials():
+    m = manifest(
+        (1, page(1, chars=150_000)),
+        (2, page(2, chars=150_000, parent=["page_id", pid(1)], findings=[["title", "token"]])),
+        (3, page(3, chars=150_000)),
+    )
+    flags, coverage = g.evaluate(m, NOW, {"protected": {pid(1): "historical original"}})
+    assert kinds(flags) == [("credential", 2), ("size_critical", 3)]
+    assert coverage["protected_pages_skipped"] == 2

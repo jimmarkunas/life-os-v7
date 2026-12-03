@@ -14,6 +14,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
+from datetime import datetime, timedelta, timezone
 from typing import Any, Iterator
 
 from lifeos.platform import limits, notion_pages
@@ -148,9 +149,20 @@ def scan_clients(environ=os.environ) -> list[Any]:
 
 
 class _Audit:
-    def __init__(self, client: Any, workers: int = 1, progress=None, state: dict | None = None) -> None:
+    def __init__(
+        self,
+        client: Any,
+        workers: int = 1,
+        progress=None,
+        state: dict | None = None,
+        since: str = "",
+        max_calls: int = 0,
+        max_seconds: float = 0,
+    ) -> None:
         self.client = client
         self.old = (state or {}).get("pages", {}) if isinstance((state or {}).get("pages", {}), dict) else {}
+        # since: read only what was edited after this time (search newest first, rows filtered); "" reads everything
+        self.since, self.max_calls, self.max_seconds = since, max_calls, max_seconds
         self.new: dict[str, dict] = {}
         self.sources: dict[str, dict] = {}
         self.gaps: list[list[str]] = []
@@ -319,7 +331,17 @@ class _Audit:
             return
         self._submit(self._scan_page_now, page_hint, page_id)
 
+    def _over_budget(self) -> bool:
+        calls = int(getattr(self.client, "calls", 0) or 0)
+        late = self.max_seconds and time.monotonic() - self.started > self.max_seconds
+        if (self.max_calls and calls >= self.max_calls) or late:
+            self._mark("budget_exceeded_unverified")
+            return True
+        return False
+
     def _scan_page_now(self, page_hint: dict[str, Any], page_id: str) -> None:
+        if self._over_budget():
+            return
         if isinstance(
             page_hint.get("properties"), dict
         ):  # a search or data-source result is already the whole page object: no second read
@@ -337,20 +359,14 @@ class _Audit:
 
         edited = page.get("last_edited_time") if isinstance(page.get("last_edited_time"), str) else ""
         before = self.old.get(page_id)
-        if (
-            edited
-            and isinstance(before, dict)
-            and before.get("edited") == edited
-            and before.get("ok") is True
-            and "title_key" in before  # an older record lacks title and link fields: read the page once more
-        ):
+        if edited and isinstance(before, dict) and before.get("edited") == edited and before.get("ok") is True:
             self._count("pages_scanned")
             self._count("pages_unchanged")
             for location, category in before.get("findings", []):
                 self._add(page_id, "", "", Detection(category, location))
             with self.lock:
                 self.new[page_id] = before
-            for child in before.get("children", []):  # a child may have changed even though this page did not
+            for child in [] if self.since else before.get("children", []):  # an edited child is found by search itself
                 if isinstance(child, str):
                     self._scan_page({"id": child})
             return
@@ -481,7 +497,9 @@ class _Audit:
         self._scan_fields(source_id, source_title, "", source, "schema")
 
         def fetch(cursor):
-            body = {"page_size": limits.NOTION_PAGE_SIZE}
+            body: dict[str, Any] = {"page_size": limits.NOTION_PAGE_SIZE}
+            if self.since:
+                body["filter"] = {"timestamp": "last_edited_time", "last_edited_time": {"on_or_after": self.since}}
             if cursor:
                 body["start_cursor"] = cursor
             return self.client.query_data_source(source_id, body)
@@ -510,6 +528,9 @@ class _Audit:
         }
         if in_trash:
             body["filter"]["in_trash"] = True
+        newest_first = bool(self.since) and kind == "page"  # every data source is still listed; its rows are filtered
+        if newest_first:
+            body["sort"] = {"direction": "descending", "timestamp": "last_edited_time"}
 
         def fetch(cursor):
             payload = dict(body)
@@ -520,13 +541,19 @@ class _Audit:
         try:
             for response in self._page_stream(fetch):
                 self._request_coverage(response, "search")
+                older = False
                 for item in response["results"]:
+                    if newest_first and isinstance(item, dict) and str(item.get("last_edited_time") or "") < self.since:
+                        older = True  # everything after this was edited before the checkpoint
+                        break
                     if not isinstance(item, dict):
                         self._mark("malformed_search_item_unverified")
                     elif kind == "page":
                         self._scan_page(item)
                     else:
                         self._scan_data_source(item)
+                if older or self._over_budget():
+                    break
         except Exception:
             self._mark("search_results_incomplete_unverified")
 
@@ -563,6 +590,8 @@ class _Audit:
         )
         numbered = tuple(replace(item, finding_id=f"F-{index:05d}") for index, item in enumerate(ordered, 1))
         self.coverage.unverified = sorted(set(self.coverage.unverified))
+        if self.since:  # pages not edited since the checkpoint keep their last record
+            self.new = {**{k: v for k, v in self.old.items() if k not in self.new}, **self.new}
         manifest = {
             "pages": self.new,
             "data_sources": self.sources,
@@ -572,19 +601,48 @@ class _Audit:
         return AuditReport(numbered, self.coverage, manifest)
 
 
+def checkpoint_of(state: dict | None) -> str:
+    """Where an incremental run starts: the saved checkpoint, else the newest edit the saved records know of, less an
+    hour for search-index lag. "" (read everything) when there is no record at all."""
+    pages = (state or {}).get("pages") if isinstance((state or {}).get("pages"), dict) else {}
+    mark = str((state or {}).get("checkpoint") or "") or max(
+        (str(r.get("edited") or "") for r in pages.values() if isinstance(r, dict)), default=""
+    )
+    try:
+        moment = datetime.fromisoformat(mark.replace("Z", "+00:00"))
+    except ValueError:
+        return ""
+    return (moment - timedelta(hours=1)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+INCOMPLETE = ("scanner_failed_unverified", "search_results_incomplete_unverified", "budget_exceeded_unverified")
+
+
 def audit_workspace(
-    client: Any, seed_pages=(), seed_data_sources=(), workers: int = 1, progress=None, state: dict | None = None
+    client: Any,
+    seed_pages=(),
+    seed_data_sources=(),
+    workers: int = 1,
+    progress=None,
+    state: dict | None = None,
+    incremental: bool = False,
+    max_calls: int = 0,
+    max_seconds: float = 0,
 ) -> AuditReport:
     """Scan reachable Notion content in memory and return metadata only.
 
     Notion Search is not a complete inventory API, so coverage.complete remains false unless a future implementation
-    accepts and verifies an independent inventory source.
+    accepts and verifies an independent inventory source. With incremental=True only pages edited since the state's
+    checkpoint are read; the checkpoint moves forward only after a run that read everything it set out to.
     """
     try:
-        audit = _Audit(client, workers, progress, state)
+        started = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        since = checkpoint_of(state) if incremental else ""
+        audit = _Audit(client, workers, progress, state, since, max_calls, max_seconds)
         report = audit.run(seed_pages, seed_data_sources)
-        if state is not None:
+        if state is not None and not set(INCOMPLETE) & set(report.coverage.unverified):
             state["pages"] = audit.new
+            state["checkpoint"] = started
         return report
     except Exception:
         coverage = Coverage()
