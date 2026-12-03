@@ -6,6 +6,9 @@ typed row. One derived all-time row (Source = Summary) is kept in step and never
 """
 
 from datetime import date
+import hashlib
+import json
+import math
 from urllib.parse import quote
 
 from lifeos.megibow import classify as C, project as P
@@ -49,9 +52,58 @@ def _number(prop):
     value = (prop or {}).get("number")
     if value is None:
         return None
-    if value < 0 or value != int(value):
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or (isinstance(value, float) and not math.isfinite(value))
+        or value < 0
+        or value != int(value)
+    ):
         raise ValueError
     return int(value)
+
+
+def _native_row(p, stamp):
+    required = {
+        "Week",
+        "Week Start",
+        "Source",
+        *C.ACTIVITIES,
+        *OVERRIDE.values(),
+        *DISPLAY_FIELDS.values(),
+        RESOLVE_FIELD,
+    }
+    if not isinstance(p, dict) or not isinstance(stamp, str) or not stamp or any(name not in p for name in required):
+        raise ValueError
+    title = (p.get("Week") or {}).get("title")
+    start = ((p.get("Week Start") or {}).get("date") or {}).get("start")
+    source = ((p.get("Source") or {}).get("select") or {}).get("name")
+    resolve = (p.get(RESOLVE_FIELD) or {}).get("checkbox")
+    if not title or not start or not isinstance(source, str) or not source or not isinstance(resolve, bool):
+        raise ValueError
+    for name in (*C.ACTIVITIES, *OVERRIDE.values(), *DISPLAY_FIELDS.values()):
+        if not isinstance(p.get(name), dict) or "number" not in p[name]:
+            raise ValueError
+        _number(p[name])
+    return start
+
+
+def _native_summary(p, stamp):
+    if not isinstance(p, dict) or not isinstance(stamp, str) or not stamp:
+        raise ValueError
+    title = (p.get("Week") or {}).get("title")
+    source = ((p.get("Source") or {}).get("select") or {}).get("name")
+    if not title or source != SUMMARY_SOURCE:
+        raise ValueError
+    for name in DISPLAY_FIELDS.values():
+        if name not in p or not isinstance(p[name], dict) or "number" not in p[name]:
+            raise ValueError
+        _number(p[name])
+
+
+def _resolution_revision(stamp, stored, over):
+    snapshot = json.dumps([stamp, stored, over], sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(snapshot.encode()).hexdigest()
 
 
 class Weeks(dict):
@@ -78,7 +130,20 @@ def read(client, source_id, native=False):
         page = client.query_data_source(source_id, {"page_size": 100, **({"start_cursor": cursor} if cursor else {})})
         for row in page.get("results") or []:
             p = row.get("properties") or {}
-            if ((p.get("Source") or {}).get("select") or {}).get("name") == SUMMARY_SOURCE:
+            if not isinstance(p, dict):
+                if native:
+                    raise WeeklyError("MEGIBOW_WEEKLY_ROW_INVALID")
+                ignored += 1
+                continue
+            source_prop = p.get("Source")
+            source_select = source_prop.get("select") if isinstance(source_prop, dict) else None
+            source = source_select.get("name") if isinstance(source_select, dict) else None
+            if source == SUMMARY_SOURCE:
+                if native:
+                    try:
+                        _native_summary(p, row.get("last_edited_time") or "")
+                    except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+                        raise WeeklyError("MEGIBOW_WEEKLY_ROW_INVALID") from None
                 weeks.summary_count += 1
                 if weeks.summary is None:  # a second one is a stray: ignored, never counted
                     weeks.summary = {
@@ -91,16 +156,21 @@ def read(client, source_id, native=False):
                 else:
                     ignored += 1
                 continue
+            stamp = row.get("last_edited_time") or ""
             try:
-                week = monday(
-                    date.fromisoformat((((p.get("Week Start") or {}).get("date") or {}).get("start") or "")[:10])
+                start = (
+                    _native_row(p, stamp)
+                    if native
+                    else (((p.get("Week Start") or {}).get("date") or {}).get("start") or "")
                 )
+                week = monday(date.fromisoformat(start[:10]))
                 stored = {a: _number(p.get(a)) for a in C.ACTIVITIES}
                 over = {a: _number(p.get(o)) for a, o in OVERRIDE.items()}
-            except ValueError:
+            except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+                if native:
+                    raise WeeklyError("MEGIBOW_WEEKLY_ROW_INVALID") from None
                 ignored += 1
                 continue
-            stamp = row.get("last_edited_time") or ""
             if week in weeks:
                 ignored += 1
                 weeks.duplicates += 1
@@ -116,6 +186,7 @@ def read(client, source_id, native=False):
                     "source": ((p.get("Source") or {}).get("select") or {}).get("name") or "",
                     "id": row.get("id"),
                     "edited": stamp,
+                    "revision": _resolution_revision(stamp, stored, over) if native else None,
                     "resolve": bool((p.get(RESOLVE_FIELD) or {}).get("checkbox")),
                     "displayed": {a: (p.get(DISPLAY_FIELDS[a]) or {}).get("number") for a in C.ACTIVITIES},
                 },
@@ -292,13 +363,25 @@ def clear_resolutions(client, source_id, rows, live):
     pending = [row for row in rows.values() if row.get("resolve")]
     if not pending or not live:
         return 0
+    before, _ = read(client, source_id, native=True)
+    before_by_id = {row.get("id"): row for row in before.values()}
+    for row in pending:
+        current = before_by_id.get(row.get("id"))
+        if current is None or current.get("revision") != row.get("revision") or not current.get("resolve"):
+            raise WeeklyError("MEGIBOW_WEEKLY_CONCURRENT_EDIT")
     for row in pending:
         client.update_page_properties(row["id"], {RESOLVE_FIELD: {"checkbox": False}})
     after, _ = read(client, source_id, native=True)
     weeks = {row["id"]: week for week, row in rows.items()}
     for old in pending:
         week = weeks.get(old["id"])
-        if week is None or week not in after or after[week].get("resolve"):
+        if (
+            week is None
+            or week not in after
+            or after[week].get("resolve")
+            or after[week].get("id") != old.get("id")
+            or _input_fingerprint(after[week]) != _input_fingerprint(old)
+        ):
             raise WeeklyError("MEGIBOW_WEEKLY_RESOLUTION_VERIFY_FAILED")
     return len(pending)
 
@@ -315,12 +398,17 @@ def close(client, source_id, rows, proj, live):
         if w >= proj["current"] or engine is None:
             continue
         if row is None:
+            properties = _props(w, engine, "Engine")
+            if rows.native:
+                properties.update({o: {"number": None} for o in OVERRIDE.values()})
+                properties.update({n: {"number": None} for n in DISPLAY_FIELDS.values()})
+                properties[RESOLVE_FIELD] = {"checkbox": False}
             client.call_once(
                 "POST",
                 "/pages",
                 {
                     "parent": {"type": "data_source_id", "data_source_id": source_id},
-                    "properties": _props(w, engine, "Engine"),
+                    "properties": properties,
                 },
             )
             out["created"] += 1

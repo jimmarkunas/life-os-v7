@@ -17,6 +17,7 @@ def row(typed, activity=OUT):
         "over": {a: (typed if a == activity else None) for a in C.ACTIVITIES},
         "source": "Typed",
         "id": "x",
+        "revision": "row-rev-1",
     }
 
 
@@ -82,6 +83,89 @@ class Additive(unittest.TestCase):
             {WEEK: row(3)}, {(WEEK, OUT): found}, states, T0 + timedelta(hours=2), date(2026, 10, 5)
         )
         self.assertEqual((replay, replay_review), ({}, []))
+
+    def test_replayed_confirmation_does_not_resolve_new_backfilled_evidence(self):
+        _, states, _ = step(3, keys("a", "b"), {}, T0)
+        resolved = row(3)
+        resolved["resolve"] = True
+        resolved["revision"] = "confirmation-rev-2"
+        _, changed, review = R.run(
+            {WEEK: resolved}, {(WEEK, OUT): keys("a", "b")}, states, T0 + timedelta(hours=1), date(2026, 10, 5)
+        )
+        self.assertEqual(review, [])
+        states.update(changed)
+
+        retry = row(3)
+        retry["resolve"] = True
+        retry["revision"] = "confirmation-rev-2"
+        found = keys("a", "b") | keys("backfilled", at=T0 - timedelta(days=1))
+        extra, changed, review = R.run(
+            {WEEK: retry}, {(WEEK, OUT): found}, states, T0 + timedelta(hours=2), date(2026, 10, 5)
+        )
+        self.assertEqual(extra, {})
+        self.assertEqual(review, [(WEEK, OUT, 1)])
+
+    def test_confirmation_with_a_changed_manual_input_revision_fails_closed(self):
+        _, states, _ = step(3, keys("a", "b"), {}, T0)
+        resolved = row(3)
+        resolved["resolve"] = True
+        resolved["revision"] = "confirmation-rev-2"
+        _, changed, _ = R.run(
+            {WEEK: resolved}, {(WEEK, OUT): keys("a", "b")}, states, T0 + timedelta(hours=1), date(2026, 10, 5)
+        )
+        states.update(changed)
+
+        corrected = row(4)
+        corrected["resolve"] = True
+        corrected["revision"] = "confirmation-rev-3"
+        with self.assertRaisesRegex(Exception, "MEGIBOW_RECON_RESOLUTION_STALE"):
+            R.run(
+                {WEEK: corrected},
+                {(WEEK, OUT): keys("a", "b")},
+                states,
+                T0 + timedelta(hours=2),
+                date(2026, 10, 5),
+            )
+        cleared = row(None)
+        cleared["resolve"] = True
+        cleared["revision"] = "confirmation-rev-4"
+        with self.assertRaisesRegex(Exception, "MEGIBOW_RECON_RESOLUTION_STALE"):
+            R.run(
+                {WEEK: cleared},
+                {(WEEK, OUT): keys("a", "b")},
+                states,
+                T0 + timedelta(hours=2),
+                date(2026, 10, 5),
+            )
+
+    def test_unchecked_control_discards_old_confirmation_for_a_later_explicit_review(self):
+        _, states, _ = step(3, keys("a", "b"), {}, T0)
+        resolved = row(3)
+        resolved["resolve"] = True
+        resolved["revision"] = "confirmation-rev-2"
+        _, changed, _ = R.run(
+            {WEEK: resolved}, {(WEEK, OUT): keys("a", "b")}, states, T0 + timedelta(hours=1), date(2026, 10, 5)
+        )
+        states.update(changed)
+        _, changed, _ = R.run(
+            {WEEK: row(3)},
+            {(WEEK, OUT): keys("a", "b", "later", at=T0 - timedelta(days=1))},
+            states,
+            T0 + timedelta(hours=2),
+            date(2026, 10, 5),
+        )
+        states.update(changed)
+        confirmed_again = row(3)
+        confirmed_again["resolve"] = True
+        confirmed_again["revision"] = "confirmation-rev-4"
+        extra, changed, review = R.run(
+            {WEEK: confirmed_again},
+            {(WEEK, OUT): keys("a", "b", "later", at=T0 - timedelta(days=1))},
+            states,
+            T0 + timedelta(hours=3),
+            date(2026, 10, 5),
+        )
+        self.assertEqual((extra, review), ({}, []))
 
     def test_manual_count_correction_does_not_silently_rebaseline_ambiguous_evidence(self):
         _, states, _ = step(2, {}, {}, T0)

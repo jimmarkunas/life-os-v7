@@ -194,7 +194,7 @@ class Page:
             label = "jim" if target is self.jim_rows else "matt"
             source = body["properties"].get("Source", {}).get("select", {}).get("name")
             ident = f"{label}-summary" if source == "Summary" else f"{label}-new-{len(target)}"
-            target.append({"id": ident, "properties": body["properties"]})
+            target.append({"id": ident, "last_edited_time": "2026-11-20T00:00:00Z", "properties": body["properties"]})
             return {}
         path = path.replace(MATT_ID, "matt").replace(JIM_ID, "jim").replace(ELSEWHERE_ID, "elsewhere")
         bid = path.split("/")[2]
@@ -249,7 +249,9 @@ def row(monday, outreach, scheduled=0, net=0, rec=0, comp=0, edited="2026-11-01T
         "id": f"p{monday}",
         "last_edited_time": edited,
         "properties": {
+            "Week": {"title": [{"plain_text": f"Week of {monday.isoformat()}"}]},
             "Week Start": {"date": {"start": monday.isoformat()}},
+            "Source": {"select": {"name": "Sheet"}},
             **{a: {"number": n} for a, n in nums.items()},
         },
     }
@@ -319,6 +321,59 @@ class Matt(unittest.TestCase):
         self.assertEqual(page.matt_rows[-1]["properties"]["Source"]["select"]["name"], "Summary")
         self.assertEqual(page.matt_rows[-1]["properties"][C.OUTREACH]["number"], 1)
         self.assertNotIn("Week Start", page.matt_rows[-1]["properties"])
+
+    def test_native_matt_reader_fails_closed_on_malformed_date(self):
+        bad = row(WEEKS[1], 3)
+        bad["properties"]["Week Start"]["date"]["start"] = "not-a-date"
+        with self.assertRaisesRegex(v3.V3Error, "MEGIBOW_V3_MATT_ROW_INVALID"):
+            v3.matt_rows(Page([bad], matt_native=True), "mattdb", native=True)
+
+    def test_native_matt_reader_fails_closed_on_negative_and_fractional_counts(self):
+        for invalid in (-1, 1.5):
+            with self.subTest(invalid=invalid):
+                bad = row(WEEKS[1], invalid)
+                with self.assertRaisesRegex(v3.V3Error, "MEGIBOW_V3_MATT_ROW_INVALID"):
+                    v3.matt_rows(Page([bad], matt_native=True), "mattdb", native=True)
+
+    def test_native_matt_reader_fails_closed_on_incomplete_properties(self):
+        bad = row(WEEKS[1], 3)
+        del bad["properties"][C.SCHEDULED]
+        with self.assertRaisesRegex(v3.V3Error, "MEGIBOW_V3_MATT_ROW_INVALID"):
+            v3.matt_rows(Page([bad], matt_native=True), "mattdb", native=True)
+
+    def test_native_matt_reader_keeps_valid_blank_zero_and_summary_rows_distinct(self):
+        blank = row(WEEKS[1], None, None, None, None, None)
+        zero = row(WEEKS[2], 0)
+        summary = {
+            "id": "summary",
+            "last_edited_time": "2026-11-20T00:00:00Z",
+            "properties": {
+                "Week": {"title": [{"plain_text": "All time"}]},
+                "Source": {"select": {"name": "Summary"}},
+                **{a: {"number": None} for a in C.ACTIVITIES},
+            },
+        }
+        rows, _ = v3.matt_rows(Page([blank, zero, summary], matt_native=True), "mattdb", native=True)
+        self.assertIsNone(rows[WEEKS[1]])
+        self.assertEqual(rows[WEEKS[2]][C.OUTREACH], 0)
+        self.assertEqual(rows.summary_count, 1)
+
+    def test_native_matt_malformed_summary_row_fails_closed(self):
+        summary = {
+            "id": "summary",
+            "last_edited_time": "2026-11-20T00:00:00Z",
+            "properties": {"Source": {"select": {"name": "Summary"}}},
+        }
+        with self.assertRaisesRegex(v3.V3Error, "MEGIBOW_V3_MATT_ROW_INVALID"):
+            v3.matt_rows(Page([summary], matt_native=True), "mattdb", native=True)
+
+    def test_native_matt_malformed_row_degrades_without_replacing_last_display(self):
+        bad = row(WEEKS[1], -1)
+        page = Page([bad], matt_native=True)
+        page.kids["matt"] = ["matt-h", "matt-stamp", "matt-note", "matt-sum"]
+        out = stage._matt(page, NOW, True)
+        self.assertEqual(out["code"], "MEGIBOW_V3_MATT_ROW_INVALID")
+        self.assertTrue(page.text("matt-stamp").startswith("DEGRADED at"))
 
     def test_all_eight_weeks_are_shown_with_cumulative_and_warnings_evaluated(self):
         page = Page([row(w, 5, 1, 1, 1, 1) for w in WEEKS[:-1]] + [row(WEEKS[-1], 0, 0, 0, 0, 0)])

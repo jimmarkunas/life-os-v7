@@ -6,6 +6,7 @@ outside the callout and are never structurally mutated by this writer.
 """
 
 from datetime import date
+import math
 from statistics import median
 import re
 from urllib.parse import quote
@@ -328,6 +329,57 @@ class MattWeeks(dict):
     duplicates = 0
 
 
+def _native_matt_row(p, stamp):
+    if not isinstance(p, dict) or not isinstance(stamp, str) or not stamp:
+        raise ValueError
+    required = {"Week", "Week Start", "Source", *C.ACTIVITIES}
+    if any(name not in p for name in required):
+        raise ValueError
+    title = (p.get("Week") or {}).get("title")
+    start = ((p.get("Week Start") or {}).get("date") or {}).get("start")
+    source = ((p.get("Source") or {}).get("select") or {}).get("name")
+    if not title or not start or not isinstance(source, str) or not source:
+        raise ValueError
+    numbers = {}
+    for activity in C.ACTIVITIES:
+        prop = p.get(activity)
+        if not isinstance(prop, dict) or "number" not in prop:
+            raise ValueError
+        value = prop["number"]
+        if value is not None and (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or (isinstance(value, float) and not math.isfinite(value))
+            or value < 0
+            or value != int(value)
+        ):
+            raise ValueError
+        numbers[activity] = value
+    return start, numbers
+
+
+def _native_matt_summary(p, stamp):
+    if not isinstance(p, dict) or not isinstance(stamp, str) or not stamp:
+        raise ValueError
+    title = (p.get("Week") or {}).get("title")
+    source = ((p.get("Source") or {}).get("select") or {}).get("name")
+    if not title or source != SUMMARY_SOURCE:
+        raise ValueError
+    for activity in C.ACTIVITIES:
+        prop = p.get(activity)
+        if not isinstance(prop, dict) or "number" not in prop:
+            raise ValueError
+        value = prop["number"]
+        if value is not None and (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or (isinstance(value, float) and not math.isfinite(value))
+            or value < 0
+            or value != int(value)
+        ):
+            raise ValueError
+
+
 def matt_rows(client, source_id, native=False):
     """Matt's typed weeks -> ({monday: counts}, rows ignored). A row counts when any number is filled (blanks are 0);
     of two rows for one week the most recently edited wins."""
@@ -344,7 +396,15 @@ def matt_rows(client, source_id, native=False):
         page = client.query_data_source(source_id, body)
         for row in page.get("results") or []:
             p = row.get("properties") or {}
-            if ((p.get("Source") or {}).get("select") or {}).get("name") == SUMMARY_SOURCE:
+            source_prop = p.get("Source") if isinstance(p, dict) else None
+            source_select = source_prop.get("select") if isinstance(source_prop, dict) else None
+            source = source_select.get("name") if isinstance(source_select, dict) else None
+            if source == SUMMARY_SOURCE:
+                if native:
+                    try:
+                        _native_matt_summary(p, row.get("last_edited_time") or "")
+                    except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+                        raise V3Error("MEGIBOW_V3_MATT_ROW_INVALID") from None
                 weeks.summary_count += 1
                 if weeks.summary is None:
                     weeks.summary = {
@@ -352,20 +412,25 @@ def matt_rows(client, source_id, native=False):
                         "counts": {a: (p.get(a) or {}).get("number") for a in C.ACTIVITIES},
                     }
                 continue
-            start = ((p.get("Week Start") or {}).get("date") or {}).get("start") or ""
-            numbers = {a: (p.get(a) or {}).get("number") for a in C.ACTIVITIES}
             try:
+                stamp = row.get("last_edited_time") or ""
+                if native:
+                    start, numbers = _native_matt_row(p, stamp)
+                else:
+                    start = ((p.get("Week Start") or {}).get("date") or {}).get("start") or ""
+                    numbers = {a: (p.get(a) or {}).get("number") for a in C.ACTIVITIES}
                 week = monday(date.fromisoformat(start[:10]))
-                if any(n is not None and (n < 0 or n != int(n)) for n in numbers.values()):
+                if not native and any(n is not None and (n < 0 or n != int(n)) for n in numbers.values()):
                     raise ValueError
-            except ValueError:
+            except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+                if native:
+                    raise V3Error("MEGIBOW_V3_MATT_ROW_INVALID") from None
                 ignored += 1
                 continue
             blank = all(n is None for n in numbers.values())
             if blank and not native:
                 continue
             counts = None if blank else {a: int(n or 0) for a, n in numbers.items()}
-            stamp = row.get("last_edited_time") or ""
             if week in weeks:
                 ignored += 1
                 weeks.duplicates += 1
