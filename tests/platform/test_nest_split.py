@@ -60,7 +60,9 @@ class Unwrap(unittest.TestCase):
             method == "PATCH" and not path.endswith("/children") and not seen.append(1) and len(seen) == 1
         )
         back = N.unwrap(f, PAGE, before["sha256"], apply=True)
-        self.assertEqual(back["state"], "restored")
+        self.assertEqual(
+            (back["state"], back["failed_step"], back["reason"]), ("restored", "plain_heading", "NOTION_NETWORK")
+        )
         again = B.read_page(f, PAGE, B._titles({}))
         self.assertEqual((again["sha256"], len(again["top"])), (before["sha256"], 1))
 
