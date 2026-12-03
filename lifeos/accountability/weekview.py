@@ -71,7 +71,7 @@ def spec(week, today, site, project, now):
                     _tile(
                         "⛔", metrics["blocked_in_sprint"], "Blocked in sprint", "Counted within committed scope", True
                     ),
-                    _tile("🧭", metrics["other"], "Other workflow states", "Active sprint · separately classified"),
+                    _tile("🧭", metrics["other"], "Other / unknown states", "Active sprint · no status guessed"),
                     _tile("📅", metrics["overdue"], "Overdue", "All unresolved work", True),
                     _tile(
                         "🚧", metrics["blocked_outside"], "Blocked outside sprint", "Backlog and future sprint", True
