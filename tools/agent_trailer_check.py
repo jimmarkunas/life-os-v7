@@ -7,6 +7,7 @@ N 1 to 99; for example `Agent: ORCA-CC1`) or `Agent: Jim`. Only counts and short
 and pushes to main pass. If GitHub's commit list cannot be read the check warns and passes, so an outage cannot hold up
 every merge."""
 
+import hashlib
 import json
 import os
 import re
@@ -27,6 +28,30 @@ TRAILER = re.compile(r"^Agent: ((?:ORCA|APP|VSC)-(?:CC|CX)(?:[1-9]|[1-9][0-9])|J
 TOKENS_FROM = "2026-12-01T01:00:00Z"
 TOKENS = re.compile(r"^Tokens: (?:\d[\d,]* \(cache read \d[\d,]*\)|n/a \S.*)$", re.MULTILINE)
 NAMES = "ORCA-CC1, APP-CC2, VSC-CX1 and so on, or Jim"
+# Codes Jim keeps only in Notion: the repository holds just their SHA-256 (docs/PRIVACY.md), and a description, title or
+# commit message carrying one fails too. The text is public once posted, so the failure names only where it is.
+HASHES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "contracts", "private_text_hashes.txt")
+CODE_TOKEN = re.compile(r"(?<![A-Za-z0-9])[A-Za-z0-9][A-Za-z0-9-]{6,}[A-Za-z0-9](?![A-Za-z0-9])")
+
+
+def private_hashes(path=HASHES):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return {line.strip() for line in handle if re.fullmatch(r"[0-9a-f]{64}", line.strip())}
+    except OSError:
+        return set()
+
+
+def private_code_hits(texts, hashes):
+    """-> the names of the texts that carry a private code; never the code."""
+    return [
+        name
+        for name, text in texts
+        if any(
+            any(c.isdigit() for c in m.group(0)) and hashlib.sha256(m.group(0).upper().encode()).hexdigest() in hashes
+            for m in CODE_TOKEN.finditer(text or "")
+        )
+    ]
 
 
 def missing(body, commits):
@@ -60,7 +85,7 @@ def fetch_commits(repo, number, token, opener=urllib.request.urlopen):
         page += 1
 
 
-def run(event_name, event, repo, token, fetch=fetch_commits, out=sys.stdout):
+def run(event_name, event, repo, token, fetch=fetch_commits, out=sys.stdout, hashes=None):
     """-> exit code: 0 passes (or skips), 1 fails."""
     if event_name != "pull_request":
         out.write("agent trailer: skipped (not a pull request event)\n")
@@ -77,7 +102,11 @@ def run(event_name, event, repo, token, fetch=fetch_commits, out=sys.stdout):
     body_ok, bad = missing(pull.get("body"), commits or [])
     receipt = str(pull.get("created_at") or "") < RECEIPT_FROM or receipt_lines(pull.get("body"))
     tokens = str(pull.get("created_at") or "") < TOKENS_FROM or tokens_line(pull.get("body"))
-    if body_ok and not bad and receipt and tokens:
+    texts = [("description", pull.get("body")), ("title", pull.get("title"))]
+    hits = private_code_hits(
+        texts + [(f"commit {sha[:7]}", m) for sha, m in commits or []], private_hashes() if hashes is None else hashes
+    )
+    if body_ok and not bad and receipt and tokens and not hits:
         out.write("agent trailer: ok (%s commits and the description)\n" % ("?" if commits is None else len(commits)))
         return 0
     if not body_ok:
@@ -92,6 +121,10 @@ def run(event_name, event, repo, token, fetch=fetch_commits, out=sys.stdout):
         out.write(
             "::error::the description needs `Local tests: <sh scripts/test-local line, or none>` and "
             "`Time: total N min, local tests N min, CI waits N min, rework N min` (docs/policy/local-tests.md)\n"
+        )
+    if hits:
+        out.write(
+            f"::error::a private code (kept only in Notion) is in: {', '.join(hits[:10])}; remove it (docs/PRIVACY.md)\n"
         )
     if not tokens:
         out.write(
