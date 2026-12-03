@@ -65,7 +65,30 @@ class Additive(unittest.TestCase):
     def test_a_correction_rebaselines_and_clears_the_review(self):
         _, states, _ = step(3, keys("a", "b"), {}, T0)
         extra, states, review = step(5, keys("a", "b"), states, T0 + timedelta(hours=1))
-        self.assertEqual((extra, review), (0, 0))
+        self.assertEqual((extra, review), (0, 2))
+
+    def test_explicit_resolution_acknowledges_current_ambiguous_keys_once(self):
+        found = keys("a", "b")
+        _, states, review = step(3, found, {}, T0)
+        self.assertEqual(review, 2)
+        resolved_row = row(3)
+        resolved_row["resolve"] = True
+        extra, changed, review_items = R.run(
+            {WEEK: resolved_row}, {(WEEK, OUT): found}, states, T0 + timedelta(hours=1), date(2026, 10, 5)
+        )
+        states = {**states, **changed}
+        self.assertEqual((extra, review_items), ({}, []))
+        replay, _, replay_review = R.run(
+            {WEEK: row(3)}, {(WEEK, OUT): found}, states, T0 + timedelta(hours=2), date(2026, 10, 5)
+        )
+        self.assertEqual((replay, replay_review), ({}, []))
+
+    def test_manual_count_correction_does_not_silently_rebaseline_ambiguous_evidence(self):
+        _, states, _ = step(2, {}, {}, T0)
+        later = T0 + timedelta(hours=2)
+        _, states, _ = step(2, keys("a", "b", at=later), states, later)
+        extra, states, review = step(3, keys("a", "b", at=later), states, later + timedelta(hours=1))
+        self.assertEqual((extra, review), (0, 2))
 
     def test_backfilled_evidence_older_than_the_typed_value_is_review_not_total(self):
         _, states, _ = step(2, {}, {}, T0)
