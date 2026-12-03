@@ -742,6 +742,21 @@ class Allowlist(Base):
         self.assertIn("not that Bash is off", prompt)
         self.assertIn("python3 -m lifeos.platform.ct_stamp", prompt)
 
+    def test_the_local_test_gate_runs_on_the_repos_python_from_a_worktree_inside_the_repo(self):
+        # Dec 3 2026 (Jim: "go, including the test-local permission"): a dispatched window made its worktree outside the repo, where
+        # every command was refused, its python3 was the Mac's 3.9, and `sh scripts/test-local` was not allowed
+        self.assertEqual(self.run_script("start claude LIFE-9 key-4 orca").returncode, 0)
+        command = self.terminals()[0]["command"]
+        allowed = command.split("--disallowedTools", 1)[0]
+        repo = str(self.home / "repo")
+        self.assertIn(f"PATH='{repo}/.venv/bin':", command)
+        for rule in ("'Bash(sh scripts/test-local:*)'", f"'Bash(sh {repo}/.claude/worktrees/*/scripts/test-local:*)'"):
+            self.assertIn(rule, allowed)
+        self.assertNotIn("'Bash(sh scripts/*)'", allowed)  # only the test gate, no other script folder
+        prompt = (self.state / "prompts" / "orca-cc1-LIFE-9.txt").read_text()
+        self.assertIn("EnterWorktree tool", prompt)
+        self.assertIn("Never 'git worktree add' outside this folder", prompt)
+
     def test_ssh_and_scp_reach_only_the_oracle_alias_and_every_other_host_stays_unallowed(self):
         # Jim, Nov 30 2026: same Oracle access as OC in VS Code (host alias lifeos-edge-01 from ~/.ssh/config). dontAsk refuses anything not allowed.
         self.assertEqual(self.run_script("start claude LIFE-9 key-2 orca").returncode, 0)
