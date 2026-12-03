@@ -401,6 +401,7 @@ class _Audit:
                     "trashed": bool(page.get("in_trash")),
                     "archived": bool(page.get("is_archived")),
                     "title_key": title_key(title),
+                    "title_v": TITLE_VERSION,
                     "links": sorted(set(self.local.links) - {page_id.replace("-", "").lower()}),
                 }
         if not self.local.ok:
@@ -740,9 +741,27 @@ def page_title(page: dict[str, Any]) -> str:
     return text if text is not None else "[title unavailable]"
 
 
-# Numbered child pages a long page is split into ("01 — Section", "02 — Transcript section", "R1 section 01"): the
+# The child pages a long page is split into, and the fixed pages a split leaves beside them ("01 — Section",
+# "01 — Interview transcript — paragraphs 1–103", "R1 section 01", "Continuation 02", "Organization receipt"): the
 # same names repeat under every split page by design, so they are never duplicate titles.
-SECTION_TITLE = re.compile(r"(?:\d{1,3} [—–-] (?:[a-z]+ )?section|r\d{1,2} section \d{1,3})(?: [—–-] .*)?")
+_D = "[—–·-]"
+SECTION_TITLE = re.compile(
+    rf"(?:\d{{1,3}} {_D} (?:[a-z]+ ){{0,3}}section"
+    rf"|\d{{1,3}} {_D} .+ {_D} (?:paragraphs|source sections|rows|part) \d.*"
+    r"|r\d{1,2} section \d{1,3}|section \d{1,3}|continuation \d{1,3}|part \d{1,3}(?: of \d{1,3})?)"
+    rf"(?: {_D} .*)?"
+)
+SPLIT_PAGE_NAMES = frozenset(
+    {
+        "organization receipt",
+        "supporting reference — continued",
+        "supporting interview reference",
+        "supporting text — original attachments retained",
+        "original illustrations — preservation gallery",
+        "archived report deltas and supporting text",
+    }
+)
+TITLE_VERSION = 2  # titles read once per piece; records without it were fingerprinted from a doubled title
 
 
 def title_words(title: str) -> str:
@@ -761,7 +780,7 @@ def title_key(title: str) -> str:
         return ""
     if scan_text(words, "title"):
         return "withheld"
-    if SECTION_TITLE.fullmatch(words):
+    if SECTION_TITLE.fullmatch(words) or words in SPLIT_PAGE_NAMES:
         return "section"
     return title_digest(words)
 
