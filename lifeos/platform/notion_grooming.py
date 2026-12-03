@@ -135,12 +135,15 @@ def evaluate(manifest: dict, now: datetime, policy: dict | None = None) -> tuple
             parents.setdefault(_id(source_id), _id((source.get("parent") or ["", ""])[1]))
     freshness = {_id(k): int(v) for k, v in ((policy or {}).get("freshness") or {}).items()}
     protected = {_id(k) for k in ((policy or {}).get("protected") or {})}
+    # Creative writing (Jim, Dec 3 2026): a chapter is the smallest unit and is never split further, so pages under a
+    # creative root are not size-checked; every other check still applies.
+    creative = {_id(k) for k in ((policy or {}).get("creative") or {})}
     accepted = {
         _id(k): set(v) for k, v in ((policy or {}).get("accepted") or {}).items() if isinstance(v, dict)
     }  # page -> checks Jim reviewed and accepted (recorded with his reason in the policy file)
     flags: list[Flag] = []
     titles: dict[str, list[str]] = {}
-    without_title_key = held = sections = 0
+    without_title_key = held = sections = creative_pages = 0
     for pid, rec in live.items():
         categories = sorted({c for _, c in rec.get("findings") or []})
         if categories:  # credential holds show on every page, protected or not
@@ -151,10 +154,13 @@ def evaluate(manifest: dict, now: datetime, policy: dict | None = None) -> tuple
         if rec.get("ok") is False:
             flags.append(Flag(pid, "read_incomplete", "page body"))
         chars = audit.chars_of(rec)
-        for limit, check in SIZE_BANDS:
-            if chars > limit:
-                flags.append(Flag(pid, check, f"{chars:,}"))
-                break
+        if creative and creative & {pid, *_ancestors(pid, parents)}:
+            creative_pages += 1
+        else:
+            for limit, check in SIZE_BANDS:
+                if chars > limit:
+                    flags.append(Flag(pid, check, f"{chars:,}"))
+                    break
         broken = [link for link in rec.get("links") or [] if _id(link) in gone]
         if broken:
             flags.append(Flag(pid, "broken_link", str(len(broken))))
@@ -198,6 +204,7 @@ def evaluate(manifest: dict, now: datetime, policy: dict | None = None) -> tuple
         "stale_check": "on" if freshness else "off: no freshness policy set",
         "not_checked": NOT_CHECKED,
         "protected_pages_skipped": held,
+        "creative_pages_not_size_checked": creative_pages,
         "accepted_flags_skipped": skipped,
         "numbered_section_pages_not_compared": sections,
         "llm_tokens": 0,
