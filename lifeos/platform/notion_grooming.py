@@ -58,6 +58,22 @@ NOT_CHECKED = {
     "attachments": "attachment content is never downloaded",
 }
 FAIL_CLOSED = audit.INCOMPLETE
+
+
+def _section_keys() -> frozenset[str]:
+    """Fingerprints of numbered section titles, so records saved before section pages were marked are recognised too.
+    Titles were once read twice over ("01 — Section01 — Section"), so the doubled form is included."""
+    names = []
+    for n in range(200):
+        for num in {f"{n:02d}", str(n)}:
+            for dash in "—–-":
+                names += [f"{num} {dash} section", f"{num} {dash} transcript section"]
+            names += [f"r{r} section {num}" for r in range(1, 10)]
+    names += [f"{name} — intact original" for name in names if name.startswith("r")]
+    return frozenset(audit.title_digest(w) for name in names for w in (name, name + name))
+
+
+SECTION_KEYS = _section_keys()
 MAX_CALLS, MAX_SECONDS = 20_000, 1_200  # a daily run that would pass either stops and writes nothing
 
 
@@ -118,7 +134,7 @@ def evaluate(manifest: dict, now: datetime, policy: dict | None = None) -> tuple
     protected = {_id(k) for k in ((policy or {}).get("protected") or {})}
     flags: list[Flag] = []
     titles: dict[str, list[str]] = {}
-    without_title_key = held = 0
+    without_title_key = held = sections = 0
     for pid, rec in live.items():
         categories = sorted({c for _, c in rec.get("findings") or []})
         if categories:  # credential holds show on every page, protected or not
@@ -147,6 +163,8 @@ def evaluate(manifest: dict, now: datetime, policy: dict | None = None) -> tuple
             pass
         elif rec["title_key"] == "":
             flags.append(Flag(pid, "untitled", ""))
+        elif rec["title_key"] == "section" or rec["title_key"] in SECTION_KEYS:
+            sections += 1
         elif rec["title_key"] != "withheld":
             titles.setdefault(rec["title_key"], []).append(pid)
         if freshness:
@@ -172,6 +190,7 @@ def evaluate(manifest: dict, now: datetime, policy: dict | None = None) -> tuple
         "stale_check": "on" if freshness else "off: no freshness policy set",
         "not_checked": NOT_CHECKED,
         "protected_pages_skipped": held,
+        "numbered_section_pages_not_compared": sections,
         "llm_tokens": 0,
     }
     return flags, coverage

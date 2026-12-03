@@ -12,7 +12,7 @@
 | read_incomplete | the page body or a database's rows could not be read completely |
 | size_critical / size_remediation / size_review | over 100k / over 30k / 20-30k characters (Jim, Nov 30 2026); never truncated |
 | broken_link | a link_to_page or @page mention points at a trashed or archived page |
-| duplicate_title, untitled | standalone pages only; database rows repeat titles by design |
+| duplicate_title, untitled | standalone pages only; database rows and numbered section pages ("01 — Section", "R1 section 01") repeat titles by design |
 | stale_candidate | only under a freshness policy (`NOTION_GROOMING_POLICY`, `{"freshness": {page id: days}}`); age alone proves nothing |
 
 Every run summary lists `not_checked`: full width (not in the public API), descriptions, supersession and canonical authority (these need the registry), archive candidates and attachments.
