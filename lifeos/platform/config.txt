@@ -121,7 +121,9 @@ METER_STOP_AFTER input LIFE-867: optional UTC time after which the Honcho meteri
 NOTION_AUDIT_STATE input Owner-only file the credential-audit scanner keeps between runs (page ids, edited times, finding categories; no content), so a repeat run reads only pages edited since the last one
 NOTION_AUDIT_MANIFEST input Owner-only file the credential-audit scanner writes after a run: page and data-source ids, parent ids, edited and created times, block and character counts, depth and read gaps, title fingerprints and linked page ids (no titles or text)
 NOTION_GROOMING_STATE input Owner-only file the Notion grooming scanner keeps: fingerprints of flags already shown in the Agent Inbox and the date shown (no text)
-NOTION_GROOMING_POLICY input Optional JSON file of freshness limits for the Notion grooming scanner ({"freshness": {page id: days}}); unset, the stale check is off
+NOTION_GROOMING_POLICY input Optional JSON file of freshness limits for the Notion grooming scanner ({"freshness": {page id: days}, "protected": {page id: reason}}); protected pages and their descendants are judged only for credentials
+NOTION_GROOMING_MAX_CALLS input Optional cap on Notion calls for one grooming scan (default 20000); past it the run writes nothing
+NOTION_GROOMING_MAX_SECONDS input Optional cap on seconds for one grooming scan (default 1200); past it the run writes nothing
 NOTION_BILLS_DATA_SOURCE_ID input Notion data source id (bills)
 NOTION_BILLS_TOKEN secret Notion integration token for the bills integration
 NOTION_FIT_SYNC_TOKEN secret Notion integration token for the fit_sync integration

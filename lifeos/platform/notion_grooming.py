@@ -57,7 +57,8 @@ NOT_CHECKED = {
     "archive_candidates": "needs an archive rule from Jim; age alone is not proof",
     "attachments": "attachment content is never downloaded",
 }
-FAIL_CLOSED = ("scanner_failed_unverified", "search_results_incomplete_unverified")
+FAIL_CLOSED = audit.INCOMPLETE
+MAX_CALLS, MAX_SECONDS = 20_000, 1_200  # a daily run that would pass either stops and writes nothing
 
 
 class GroomingError(RuntimeError):
@@ -110,14 +111,21 @@ def evaluate(manifest: dict, now: datetime, policy: dict | None = None) -> tuple
     live = {k: v for k, v in pages.items() if not v.get("trashed") and not v.get("archived")}
     gone = {k for k, v in pages.items() if v.get("trashed") or v.get("archived")}
     parents = {k: _id((v.get("parent") or ["", ""])[1]) for k, v in pages.items()}
+    for source_id, source in (manifest.get("data_sources") or {}).items():  # a row's parent is its data source
+        if isinstance(source, dict):
+            parents.setdefault(_id(source_id), _id((source.get("parent") or ["", ""])[1]))
     freshness = {_id(k): int(v) for k, v in ((policy or {}).get("freshness") or {}).items()}
+    protected = {_id(k) for k in ((policy or {}).get("protected") or {})}
     flags: list[Flag] = []
     titles: dict[str, list[str]] = {}
-    without_title_key = 0
+    without_title_key = held = 0
     for pid, rec in live.items():
         categories = sorted({c for _, c in rec.get("findings") or []})
-        if categories:
+        if categories:  # credential holds show on every page, protected or not
             flags.append(Flag(pid, "credential", ", ".join(categories)))
+        if protected and protected & {pid, *_ancestors(pid, parents)}:
+            held += 1  # historical originals, automated-writer pages, Job Ledger: never judged for shape
+            continue
         if rec.get("ok") is False:
             flags.append(Flag(pid, "read_incomplete", "page body"))
         chars = int(rec.get("chars") or 0)
@@ -163,6 +171,7 @@ def evaluate(manifest: dict, now: datetime, policy: dict | None = None) -> tuple
         "pages_without_title_fingerprint": without_title_key,
         "stale_check": "on" if freshness else "off: no freshness policy set",
         "not_checked": NOT_CHECKED,
+        "protected_pages_skipped": held,
         "llm_tokens": 0,
     }
     return flags, coverage
@@ -248,6 +257,7 @@ def run(
     now: datetime | None = None,
     reader: Any = None,
     writer: Any = None,
+    scan: dict | None = None,
 ) -> tuple[int, dict]:
     """-> (exit code, summary). Fails closed before any write when the scan itself was incomplete."""
     env = os.environ if environ is None else environ
@@ -255,7 +265,7 @@ def run(
     started = time.monotonic()
     blocked = [r for r in coverage_reasons if r in FAIL_CLOSED]
     if blocked:
-        return 2, {"written": "refused", "reason": "scan_incomplete", "unverified": blocked}
+        return 2, {"written": "refused", "reason": "scan_incomplete", "unverified": blocked, "scan": scan or {}}
     policy = load((env.get("NOTION_GROOMING_POLICY") or "").strip()) if env.get("NOTION_GROOMING_POLICY") else {}
     flags, coverage = evaluate(manifest, now, policy)
     state_path = (env.get("NOTION_GROOMING_STATE") or "").strip()
@@ -275,6 +285,7 @@ def run(
         "already_shown": already,
         "waiting": more,
         "coverage": coverage,
+        "scan": scan or {"notion_calls": 0, "source": "saved manifest"},
     }
     if not rows:
         return 0, {**summary, "written": "nothing_new", "seconds": round(time.monotonic() - started, 1)}
@@ -323,9 +334,10 @@ def main(argv=None, environ=None, stdout=None) -> int:
     parser.add_argument("--manifest", help="judge this manifest file; no scan and no Notion reads")
     parser.add_argument("--titles", action="store_true", help="read the live titles of today's rows only")
     parser.add_argument("--live", action="store_true", help="write the Agent Inbox item")
+    parser.add_argument("--full", action="store_true", help="read every page (the weekly check), not only edits")
     args = parser.parse_args(argv)
     try:
-        reader = None
+        reader, scan = None, None
         if args.manifest:
             manifest, reasons = load(args.manifest), []
             if not manifest:
@@ -337,10 +349,23 @@ def main(argv=None, environ=None, stdout=None) -> int:
             if not state_path:
                 raise GroomingError("audit_state_missing")
             state = audit.load_state(state_path)
-            report = audit.audit_workspace(reader, workers=3 * len(clients), state=state)
-            if "scanner_failed_unverified" not in report.coverage.unverified:
-                audit.save_state(state_path, state)
+            since = "" if args.full else audit.checkpoint_of(state)
+            report = audit.audit_workspace(
+                reader,
+                workers=3 * len(clients),
+                state=state,
+                incremental=not args.full,
+                max_calls=int(env.get("NOTION_GROOMING_MAX_CALLS") or MAX_CALLS),
+                max_seconds=float(env.get("NOTION_GROOMING_MAX_SECONDS") or MAX_SECONDS),
+            )
+            audit.save_state(state_path, state)  # unchanged unless the scan was complete
             manifest, reasons = report.manifest, list(report.coverage.unverified)
+            scan = {
+                "since": since or "everything",
+                "notion_calls": report.coverage.api_calls,
+                "seconds": report.coverage.elapsed_seconds,
+                "pages_read": report.coverage.pages_scanned - report.coverage.pages_unchanged,
+            }
             manifest_path = (env.get("NOTION_AUDIT_MANIFEST") or "").strip()
             if manifest_path and manifest:
                 audit.save_state(manifest_path, manifest)
@@ -348,7 +373,7 @@ def main(argv=None, environ=None, stdout=None) -> int:
             clients = audit.scan_clients(env)
             reader = clients[0]
         code, summary = run(
-            manifest, reasons, args.live, env, reader=reader if args.titles or not args.manifest else None
+            manifest, reasons, args.live, env, reader=reader if args.titles or not args.manifest else None, scan=scan
         )
     except (GroomingError, NotionError) as error:
         out.write(json.dumps({"error": str(error)[:60], "written": "nothing"}) + "\n")
