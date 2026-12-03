@@ -472,6 +472,13 @@ class OneWindowPerTicket(unittest.TestCase):
         }
         out = O.run("agent_dispatch", {**ARGS, "agent": "claude"}, state(mac=mac))
         self.assertEqual((out["answer"], out["window"]), ("started_new_window", "orca-cc2"))
+        # Dec 3 2026: the answer says exactly what opened, a terminal tab and not a chat, and that working is not yet confirmed
+        self.assertEqual(
+            out["say"],
+            "Opened an Orca terminal tab (not a chat) for ORCA-CC2 on LIFE-987. Not yet confirmed working: the proof is "
+            "ORCA-CC2's own Jira comment starting 'Started by orchestrator'.",
+        )
+        self.assertNotIn("chat)", out["say"].replace("(not a chat)", ""))
 
     def test_concord_delivery_and_every_refusal_share_the_one_answer_shape(self):
         out = O.run("agent_dispatch", ARGS, state())
@@ -488,6 +495,8 @@ class OneWindowPerTicket(unittest.TestCase):
             ({"delivered": False, "start_unconfirmed": "orca-cc2"}, "refused start_unconfirmed"),
         ):
             self.assertEqual(O._one_state(dict(given))["answer"], want, given)
+        refused = O._one_state({"delivered": False, "start_unconfirmed": "orca-cc2", "ticket": "LIFE-5"})
+        self.assertEqual(refused["say"], "Not started: start_unconfirmed. Nothing is running for LIFE-5.")
 
 
 class Grants(unittest.TestCase):
