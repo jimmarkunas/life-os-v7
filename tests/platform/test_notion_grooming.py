@@ -117,6 +117,50 @@ class ChecksTest(unittest.TestCase):
         assert kinds(flags) == [("duplicate_title", 5), ("duplicate_title", 6)]
         assert coverage["numbered_section_pages_not_compared"] == 4
 
+    def test_split_piece_names_are_not_duplicate_titles(self):
+        for name in (
+            "03 — Requirement section",
+            "01 — Interview transcript — paragraphs 1–103",
+            "02 — Rules — source sections 20–37",
+            "01 — Archived jobs backlog · rows 1–31",
+            "Continuation 02",
+            "Section 04 — Prayers V — Part 01",
+            "Organization receipt",
+            "Supporting reference — continued",
+        ):
+            assert audit.title_key(name) == "section", name
+        for name in ("Life", "Employment", "Psalm 43", "01 — Candidate market identity", "Interview notes"):
+            assert audit.title_key(name) not in ("section", ""), name
+
+    def test_stale_duplicate_candidates_are_re_read_once(self):
+        titles = {pid(1): "Continuation 02", pid(2): "Continuation 02", pid(3): "Weekly plan", pid(4): "Weekly plan"}
+
+        class Reader:
+            reads = []
+
+            def get_page(self, page_id):
+                self.reads.append(page_id)
+                return {"properties": {"Name": {"type": "title", "title": [{"plain_text": titles[page_id]}]}}}
+
+        m = manifest(
+            (1, page(1, title_key="old1")),
+            (2, page(2, title_key="old1")),
+            (3, page(3, title_key=audit.title_key("Weekly plan"), title_v=audit.TITLE_VERSION)),
+            (4, page(4, title_key=audit.title_key("Weekly plan"), title_v=audit.TITLE_VERSION)),
+        )
+        reader = Reader()
+        fresh = g.refresh_duplicate_titles(m, reader, NOW)
+        assert sorted(reader.reads) == [pid(1), pid(2)]  # current fingerprints are not read again
+        assert set(fresh) == {pid(1), pid(2)} and m["pages"][pid(1)]["title_key"] == "section"
+        assert kinds(g.evaluate(m, NOW)[0]) == [("duplicate_title", 3), ("duplicate_title", 4)]
+
+    def test_review_band_is_counted_but_not_queued(self):
+        m = manifest((1, page(1, chars=25_000)), (2, page(2, chars=40_000)))
+        code, out = g.run(m, [], False, {}, now=NOW)
+        assert code == 0 and out["rows_today"] == 1 and out["flags_open"] == 1
+        assert out["by_check"] == {"size_review": 1, "size_remediation": 1}
+        assert out["counted_not_queued"] == {"size_review": 1}
+
     def test_page_title_reads_each_piece_once(self):
         piece = {"type": "text", "plain_text": "Weekly plan", "text": {"content": "Weekly plan"}}
         assert audit.page_title({"properties": {"Name": {"type": "title", "title": [piece]}}}) == "Weekly plan"
@@ -184,7 +228,7 @@ class InboxRunTest(unittest.TestCase):
         inbox = Inbox()
         deliver_spy(self, inbox)
         env = {"NOTION_GROOMING_STATE": str(tmp_path / "groom.json")}
-        m = manifest(*[(n, page(n, chars=25_000)) for n in range(1, 46)])
+        m = manifest(*[(n, page(n, chars=40_000)) for n in range(1, 46)])
         _, day1 = g.run(m, [], True, env, now=NOW, writer=inbox)
         _, day2 = g.run(m, [], True, env, now=NOW.replace(day=4), writer=inbox)
         assert (day1["rows_today"], day1["waiting"], day2["rows_today"], day2["waiting"]) == (29, 16, 16, 0)

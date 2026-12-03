@@ -58,6 +58,8 @@ NOT_CHECKED = {
     "attachments": "attachment content is never downloaded",
 }
 FAIL_CLOSED = audit.INCOMPLETE
+NOT_QUEUED = ("size_review",)  # counted every run, never put in the daily item (policy "not_queued" overrides)
+REFRESH_MAX = 1000  # title re-reads per run for duplicate candidates saved before titles were read once
 
 
 def _section_keys() -> frozenset[str]:
@@ -268,6 +270,30 @@ def inbox_client(env) -> Client:
     )
 
 
+def refresh_duplicate_titles(manifest: dict, reader: Any, now: datetime, policy: dict | None = None) -> dict[str, dict]:
+    """Re-read the titles of duplicate-title candidates fingerprinted before titles were read once, so a split-piece
+    name is recognised and a doubled title no longer hides or fakes a duplicate. -> {page id: new title fields}."""
+    flags, _ = evaluate(manifest, now, policy)
+    pages = {_id(k): k for k in manifest.get("pages") or {}}
+    stale = []
+    for f in flags:
+        key = pages.get(_id(f.page))
+        rec = manifest["pages"].get(key) if key else None
+        if f.check == "duplicate_title" and isinstance(rec, dict) and rec.get("title_v") != audit.TITLE_VERSION:
+            stale.append(key)
+    fresh: dict[str, dict] = {}
+    for key in stale[:REFRESH_MAX]:
+        try:
+            page = reader.get_page(key)
+        except Exception:
+            continue  # unread: the page stays flagged as it was
+        if isinstance(page, dict):
+            fields = {"title_key": audit.title_key(audit.page_title(page)), "title_v": audit.TITLE_VERSION}
+            manifest["pages"][key].update(fields)
+            fresh[key] = fields
+    return fresh
+
+
 def run(
     manifest: dict,
     coverage_reasons: list[str],
@@ -286,7 +312,9 @@ def run(
     if blocked:
         return 2, {"written": "refused", "reason": "scan_incomplete", "unverified": blocked, "scan": scan or {}}
     policy = load((env.get("NOTION_GROOMING_POLICY") or "").strip()) if env.get("NOTION_GROOMING_POLICY") else {}
-    flags, coverage = evaluate(manifest, now, policy)
+    every, coverage = evaluate(manifest, now, policy)
+    quiet = set((policy or {}).get("not_queued", NOT_QUEUED))
+    flags = [f for f in every if f.check not in quiet]
     state_path = (env.get("NOTION_GROOMING_STATE") or "").strip()
     state = load(state_path) if state_path else {}
     today = now.astimezone(CT).strftime("%Y-%m-%d")
@@ -295,11 +323,12 @@ def run(
     shown = state.get("shown") if isinstance(state.get("shown"), dict) else {}
     already = sum(1 for p in shown if p in open_prints)
     counts: dict[str, int] = {}
-    for f in flags:
+    for f in every:
         counts[f.check] = counts.get(f.check, 0) + 1
     summary = {
         "flags_open": len(flags),
         "by_check": counts,
+        "counted_not_queued": {c: n for c, n in counts.items() if c in quiet},
         "rows_today": len(rows),
         "already_shown": already,
         "waiting": more,
@@ -377,13 +406,23 @@ def main(argv=None, environ=None, stdout=None) -> int:
                 max_calls=int(env.get("NOTION_GROOMING_MAX_CALLS") or MAX_CALLS),
                 max_seconds=float(env.get("NOTION_GROOMING_MAX_SECONDS") or MAX_SECONDS),
             )
-            audit.save_state(state_path, state)  # unchanged unless the scan was complete
             manifest, reasons = report.manifest, list(report.coverage.unverified)
+            fresh: dict[str, dict] = {}
+            if not [r for r in reasons if r in FAIL_CLOSED]:
+                policy_path = (env.get("NOTION_GROOMING_POLICY") or "").strip()
+                fresh = refresh_duplicate_titles(
+                    manifest, reader, datetime.now(timezone.utc), load(policy_path) if policy_path else {}
+                )
+                for key, fields in fresh.items():
+                    if isinstance((state.get("pages") or {}).get(key), dict):
+                        state["pages"][key].update(fields)
+            audit.save_state(state_path, state)  # unchanged unless the scan was complete
             scan = {
                 "since": since or "everything",
                 "notion_calls": report.coverage.api_calls,
                 "seconds": report.coverage.elapsed_seconds,
                 "pages_read": report.coverage.pages_scanned - report.coverage.pages_unchanged,
+                "titles_refreshed": len(fresh),
             }
             manifest_path = (env.get("NOTION_AUDIT_MANIFEST") or "").strip()
             if manifest_path and manifest:
