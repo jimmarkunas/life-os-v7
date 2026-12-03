@@ -35,6 +35,7 @@ class Fake:
     def __init__(self):
         self.pages, self.blocks, self.kids, self.writes = {}, {}, {}, []
         self.bump, self.fail, self.corrupt = True, None, False
+        self.after_write, self.unreadable = None, False
 
     def page(self, pid, title="T"):
         self.pages[pid] = {"edited": 0, "title": title}
@@ -72,6 +73,8 @@ class Fake:
         if method == "GET" and parts[-1] == "children":
             return {"results": [json.loads(json.dumps(self.blocks[b])) for b in self.kids[parts[1]]], "has_more": False}
         if method == "GET":
+            if self.unreadable:
+                raise S.NotionError("NOTION_HTTP_502")
             return json.loads(json.dumps(self.blocks[parts[1]]))
         self.writes.append((method, path))
         if self.fail == "before":
@@ -86,6 +89,9 @@ class Fake:
         owner = block["parent"]["page_id"]
         if self.bump:
             self.pages[owner]["edited"] += 1
+        hook, self.after_write = self.after_write, None
+        if hook:  # another writer, right after this write
+            hook()
         if self.fail == "after":
             self.fail = None
             raise S.NotionError("NOTION_HTTP_502")
@@ -232,17 +238,60 @@ class Upgrade(unittest.TestCase):
         self.assertEqual((result["state"], result["reason"]), ("skipped", "not_anchor_only"))
         self.assertEqual(self.fake.writes, [])
 
-    def test_failed_read_back_restores_the_preimage_and_stops(self):
+    def two_pages(self):
         second, _, _ = legacy(self.fake, 2)
-        rows = [self.row, ledger_row(self.fake, second)]
-        ledger, lsha, listed, csha = files(rows)
-        loaded = U.load(ledger, lsha, listed, csha, 2)
-        self.fake.corrupt = True
+        ledger, lsha, listed, csha = files([self.row, ledger_row(self.fake, second)])
+        return second, U.load(ledger, lsha, listed, csha, 2)
+
+    def test_failed_read_back_restores_the_preimage_and_stops(self):
+        second, loaded = self.two_pages()
+        kept = self.master[:2] + "b" * 30
+
+        def edit_other_block():  # the write landed, but the page around it changed, so the read-back is not proven
+            self.fake.blocks[kept]["last_edited_time"] = "2026-12-03T00:01:00.000Z"
+
+        self.fake.after_write = edit_other_block
         results = U.run(self.fake, loaded, self.dir, apply=True)
         self.assertEqual(len(results), 1)  # the run stopped before the second page
         self.assertEqual((results[0]["state"], results[0]["rollback"]), ("rolled_back", "verified"))
         self.assertEqual(json.loads(self.manifest_text()), self.old)
         self.assertEqual(json.loads(self.manifest_text(second))["segments"][0].get("block_ids"), None)
+
+    def test_manifest_edited_by_another_writer_after_the_write_is_never_overwritten(self):
+        _, loaded = self.two_pages()
+        self.fake.corrupt = True  # the block holds neither this row's new manifest nor its old one
+        results = U.run(self.fake, loaded, self.dir, apply=True)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(
+            (results[0]["state"], results[0]["reason"], results[0]["rollback"]),
+            ("stop", "manifest_changed_since_upgrade", "not_written"),
+        )
+        self.assertEqual(len(self.fake.writes), 1)  # the upgrade's PATCH only: no rollback write over the other edit
+        self.assertEqual(self.manifest_text(), "{}")
+        self.assertTrue(os.path.exists(os.path.join(self.dir, self.master + ".json")))  # the pre-image is kept
+
+    def test_rollback_of_a_block_still_old_writes_nothing(self):
+        U._save_preimage(self.dir, self.rows[0], {"code": {"language": "json", "rich_text": []}}, "r")
+        result = U.rollback_row(self.fake, self.rows[0], os.path.join(self.dir, self.master + ".json"))
+        self.assertEqual((result["state"], result["rollback"]), ("skipped", "not_needed"))
+        self.assertEqual(self.fake.writes, [])
+
+    def test_rollback_with_the_block_unreadable_stops_without_writing(self):
+        U.run(self.fake, self.rows, self.dir, apply=True)
+        self.fake.unreadable = True
+        result = U.rollback_row(self.fake, self.rows[0], os.path.join(self.dir, self.master + ".json"))
+        self.assertEqual(
+            (result["state"], result["reason"], result["rollback"]), ("stop", "state_unreadable", "not_written")
+        )
+        self.assertEqual(len(self.fake.writes), 1)
+        self.assertTrue(os.path.exists(os.path.join(self.dir, self.master + ".json")))
+
+    def test_uncertain_rollback_write_that_landed_is_proven(self):
+        U.run(self.fake, self.rows, self.dir, apply=True)
+        self.fake.fail = "after"
+        result = U.run(self.fake, self.rows, self.dir, rollback=True)[0]
+        self.assertEqual((result["state"], result["rollback"]), ("rolled_back", "verified"))
+        self.assertEqual(json.loads(self.manifest_text()), self.old)
 
     def test_uncertain_write_that_landed_is_proven(self):
         self.fake.fail = "after"
