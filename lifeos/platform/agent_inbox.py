@@ -148,16 +148,21 @@ def _rich(text):
 
 
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
+_MARK = re.compile(r"\*\*(.+?)\*\*|\[([^\]\n]{1,200})\]\((https://[^\s)]{1,400})\)")
 
 
 def _spans(text):
+    """Plain text with **bold** and [words](https://link) spans."""
     out, last = [], 0
-    for found in list(_BOLD.finditer(text)) + [None]:
+    for found in list(_MARK.finditer(text)) + [None]:
         plain = text[last : found.start() if found else len(text)]
         if plain:
             out.append({"type": "text", "text": {"content": plain[:1900]}})
-        if found:
+        if found and found.group(1) is not None:
             out.append({"type": "text", "text": {"content": found.group(1)[:1900]}, "annotations": {"bold": True}})
+        elif found:
+            out.append({"type": "text", "text": {"content": found.group(2), "link": {"url": found.group(3)}}})
+        if found:
             last = found.end()
     return out
 
