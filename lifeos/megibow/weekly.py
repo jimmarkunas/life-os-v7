@@ -27,6 +27,17 @@ FIELDS = {
     **{a: "number" for a in C.ACTIVITIES},
     **{o: "number" for o in OVERRIDE.values()},
 }
+LEGACY_FIELDS = dict(FIELDS)
+DISPLAY_FIELDS = {a: f"Displayed {a}" for a in C.ACTIVITIES}
+RESOLVE_FIELD = "Resolve ambiguity"
+NATIVE_FIELDS = {
+    "Week": "title",
+    **LEGACY_FIELDS,
+    **{n: "number" for n in DISPLAY_FIELDS.values()},
+    RESOLVE_FIELD: "checkbox",
+    "Total": "formula",
+}
+TOTAL_FORMULA = 'if(and(empty(prop("Displayed Outreach")), empty(prop("Displayed Scheduled")), empty(prop("Displayed Networking Calls")), empty(prop("Displayed Recruiter Calls")), empty(prop("Displayed Company Calls"))), "", prop("Displayed Outreach") + prop("Displayed Scheduled") + prop("Displayed Networking Calls") + prop("Displayed Recruiter Calls") + prop("Displayed Company Calls"))'
 SUMMARY_SOURCE = "Summary"  # the one derived all-time row: excluded from every aggregation and warning
 
 
@@ -47,24 +58,35 @@ class Weeks(dict):
     """{monday: row}; `.summary` is the derived all-time row {id, counts} or None. Never an input."""
 
     summary = None
+    summary_count = 0
+    duplicates = 0
+    native = False
 
 
-def read(client, source_id):
+def read(client, source_id, native=False):
     """-> ({monday: {stored, over: {activity: n or None}, source, id}}, rows ignored)."""
     meta = client.call("GET", f"/data_sources/{quote(source_id, safe='')}")
     props = (meta or {}).get("properties") or {}
-    if any((props.get(n) or {}).get("type") != t for n, t in FIELDS.items()):
+    required = NATIVE_FIELDS if native else LEGACY_FIELDS
+    if any((props.get(n) or {}).get("type") != t for n, t in required.items()):
+        raise WeeklyError("MEGIBOW_WEEKLY_SCHEMA")
+    if native and ((props.get("Total") or {}).get("formula") or {}).get("expression") != TOTAL_FORMULA:
         raise WeeklyError("MEGIBOW_WEEKLY_SCHEMA")
     weeks, edited, ignored, cursor = Weeks(), {}, 0, None
+    weeks.native = native
     for _ in range(20):
         page = client.query_data_source(source_id, {"page_size": 100, **({"start_cursor": cursor} if cursor else {})})
         for row in page.get("results") or []:
             p = row.get("properties") or {}
             if ((p.get("Source") or {}).get("select") or {}).get("name") == SUMMARY_SOURCE:
+                weeks.summary_count += 1
                 if weeks.summary is None:  # a second one is a stray: ignored, never counted
                     weeks.summary = {
                         "id": row.get("id"),
-                        "counts": {a: (p.get(a) or {}).get("number") for a in C.ACTIVITIES},
+                        "counts": {
+                            a: ((p.get(DISPLAY_FIELDS[a]) if native else p.get(a)) or {}).get("number")
+                            for a in C.ACTIVITIES
+                        },
                     }
                 else:
                     ignored += 1
@@ -81,6 +103,7 @@ def read(client, source_id):
             stamp = row.get("last_edited_time") or ""
             if week in weeks:
                 ignored += 1
+                weeks.duplicates += 1
                 if stamp <= edited[week]:
                     continue
             weeks[week], edited[week] = (
@@ -88,13 +111,21 @@ def read(client, source_id):
                     "stored": None
                     if all(n is None for n in stored.values())
                     else {a: n or 0 for a, n in stored.items()},
+                    "stored_raw": stored,
                     "over": over,
                     "source": ((p.get("Source") or {}).get("select") or {}).get("name") or "",
                     "id": row.get("id"),
+                    "edited": stamp,
+                    "resolve": bool((p.get(RESOLVE_FIELD) or {}).get("checkbox")),
+                    "displayed": {a: (p.get(DISPLAY_FIELDS[a]) or {}).get("number") for a in C.ACTIVITIES},
                 },
                 stamp,
             )
         if not page.get("has_more"):
+            if native and weeks.duplicates:
+                raise WeeklyError("MEGIBOW_WEEKLY_DUPLICATE_WEEK")
+            if native and weeks.summary_count > 1:
+                raise WeeklyError("MEGIBOW_WEEKLY_DUPLICATE_SUMMARY")
             return weeks, ignored
         cursor = page.get("next_cursor")
     raise WeeklyError("MEGIBOW_WEEKLY_READ_INCOMPLETE")
@@ -144,12 +175,19 @@ def sync_summary(client, source_id, rows, lifetime, live):
     """Keep the one derived all-time row equal to the lifetime Cumulative (all historical weeks, not a filtered sum).
     No date, so it never joins a week. -> "created" | "updated" | "same"."""
     want = {a: lifetime[a] for a in C.ACTIVITIES}
+    if rows.summary_count > 1:
+        raise WeeklyError("MEGIBOW_WEEKLY_DUPLICATE_SUMMARY")
+    if rows.native and live:
+        before, _ = read(client, source_id, native=True)
+        if _input_snapshot(before) != _input_snapshot(rows):
+            raise WeeklyError("MEGIBOW_WEEKLY_CONCURRENT_EDIT")
     have = rows.summary
     if have and have["counts"] == want:
         return "same"
     if not live:
         return "same"
-    numbers = {a: {"number": want[a]} for a in C.ACTIVITIES}
+    fields = DISPLAY_FIELDS if rows.native else {a: a for a in C.ACTIVITIES}
+    numbers = {fields[a]: {"number": want[a]} for a in C.ACTIVITIES}
     if have:
         client.update_page_properties(have["id"], numbers)
         result = "updated"
@@ -168,11 +206,101 @@ def sync_summary(client, source_id, rows, lifetime, live):
         )
         result = "created"
     ok, _ = readback.confirmed(
-        lambda: read(client, source_id)[0], lambda after: after.summary is not None and after.summary["counts"] == want
+        lambda: read(client, source_id, native=rows.native)[0],
+        lambda after: (
+            after.summary is not None
+            and after.summary["counts"] == want
+            and (not rows.native or _input_snapshot(after) == _input_snapshot(rows))
+        ),
     )
     if not ok:
         raise WeeklyError("MEGIBOW_WEEKLY_VERIFY_FAILED")
     return result
+
+
+def _input_fingerprint(row):
+    return (row.get("stored_raw"), row.get("over"))
+
+
+def _input_snapshot(rows):
+    return {week: _input_fingerprint(row) for week, row in rows.items()}
+
+
+def sync_displayed(client, source_id, rows, displayed, live):
+    """Persist only derived outputs for native linked views; create blank-input placeholders for visible weeks."""
+    if rows.duplicates or rows.summary_count > 1:
+        raise WeeklyError("MEGIBOW_WEEKLY_AMBIGUOUS_ROWS")
+    if not live:
+        return {"created": 0, "updated": 0, "verified": True}
+    before = {w: _input_fingerprint(row) for w, row in rows.items() if w in displayed}
+    created = updated = 0
+    for week, counts in displayed.items():
+        values = {DISPLAY_FIELDS[a]: {"number": (counts or {}).get(a)} for a in C.ACTIVITIES}
+        row = rows.get(week)
+        if row is None:
+            client.call_once(
+                "POST",
+                "/pages",
+                {
+                    "parent": {"type": "data_source_id", "data_source_id": source_id},
+                    "properties": {
+                        "Week": {"title": rich_text(f"Week of {week.strftime('%b')} {week.day}")},
+                        "Week Start": {"date": {"start": week.isoformat()}},
+                        "Source": {"select": {"name": "Engine"}},
+                        **{a: {"number": None} for a in C.ACTIVITIES},
+                        **{o: {"number": None} for o in OVERRIDE.values()},
+                        RESOLVE_FIELD: {"checkbox": False},
+                        **values,
+                    },
+                },
+            )
+            created += 1
+        elif row.get("displayed") != counts:
+            client.update_page_properties(row["id"], values)
+            updated += 1
+    after, _ = read(client, source_id, native=True)
+    if after.duplicates or after.summary_count > 1:
+        raise WeeklyError("MEGIBOW_WEEKLY_AMBIGUOUS_ROWS")
+    for week, counts in displayed.items():
+        row = after.get(week)
+        expected = counts or {a: None for a in C.ACTIVITIES}
+        if row is None or row["displayed"] != expected:
+            raise WeeklyError("MEGIBOW_WEEKLY_VERIFY_FAILED")
+        if week in before and _input_fingerprint(row) != before[week]:
+            raise WeeklyError("MEGIBOW_WEEKLY_CONCURRENT_EDIT")
+        if week not in before and (row["stored"] is not None or any(v is not None for v in row["over"].values())):
+            raise WeeklyError("MEGIBOW_WEEKLY_CONCURRENT_EDIT")
+    return {"created": created, "updated": updated, "verified": True}
+
+
+def verify_native(client, source_id, rows, displayed, lifetime):
+    """Final pre-stamp check: inputs, six visible values and the full-history row still match the projection."""
+    after, _ = read(client, source_id, native=True)
+    if _input_snapshot(after) != _input_snapshot(rows):
+        raise WeeklyError("MEGIBOW_WEEKLY_CONCURRENT_EDIT")
+    if any(
+        (after.get(w) or {}).get("displayed") != (counts or {a: None for a in C.ACTIVITIES})
+        for w, counts in displayed.items()
+    ):
+        raise WeeklyError("MEGIBOW_WEEKLY_VERIFY_FAILED")
+    if after.summary is None or after.summary["counts"] != lifetime:
+        raise WeeklyError("MEGIBOW_WEEKLY_VERIFY_FAILED")
+
+
+def clear_resolutions(client, source_id, rows, live):
+    """Consume explicit one-shot ambiguity confirmations only after the reconciliation state has been saved."""
+    pending = [row for row in rows.values() if row.get("resolve")]
+    if not pending or not live:
+        return 0
+    for row in pending:
+        client.update_page_properties(row["id"], {RESOLVE_FIELD: {"checkbox": False}})
+    after, _ = read(client, source_id, native=True)
+    weeks = {row["id"]: week for week, row in rows.items()}
+    for old in pending:
+        week = weeks.get(old["id"])
+        if week is None or week not in after or after[week].get("resolve"):
+            raise WeeklyError("MEGIBOW_WEEKLY_RESOLUTION_VERIFY_FAILED")
+    return len(pending)
 
 
 def close(client, source_id, rows, proj, live):
