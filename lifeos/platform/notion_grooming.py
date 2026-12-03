@@ -150,7 +150,7 @@ def evaluate(manifest: dict, now: datetime, policy: dict | None = None) -> tuple
             continue
         if rec.get("ok") is False:
             flags.append(Flag(pid, "read_incomplete", "page body"))
-        chars = int(rec.get("chars") or 0)
+        chars = audit.chars_of(rec)
         for limit, check in SIZE_BANDS:
             if chars > limit:
                 flags.append(Flag(pid, check, f"{chars:,}"))
