@@ -528,7 +528,9 @@ class _Audit:
         }
         if in_trash:
             body["filter"]["in_trash"] = True
-        newest_first = bool(self.since) and kind == "page"  # every data source is still listed; its rows are filtered
+        # every data source is still listed (its rows are filtered), and so is all of the trash: trashing a page leaves
+        # its last-edited time alone, so a trash list cut at the checkpoint would miss pages trashed since the last run
+        newest_first = bool(self.since) and kind == "page" and not in_trash
         if newest_first:
             body["sort"] = {"direction": "descending", "timestamp": "last_edited_time"}
 

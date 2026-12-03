@@ -268,18 +268,25 @@ class InboxRunTest(unittest.TestCase):
 class Workspace:
     """A fake Notion: search honours the newest-first sort, row queries honour the edited-since filter."""
 
-    def __init__(self, pages):
-        self.pages, self.calls, self.block_reads, self.searches = pages, 0, [], []
+    def __init__(self, pages, trash=None):
+        self.pages, self.trash, self.calls, self.block_reads, self.searches = pages, trash or {}, 0, [], []
 
     def call(self, method, path, body=None):
         self.calls += 1
         if path == "/search":
             self.searches.append(body)
-            if body["filter"]["value"] != "page" or body["filter"].get("in_trash"):
+            if body["filter"]["value"] != "page":
                 return {"results": [], "has_more": False, "next_cursor": None}
+            trashed = bool(body["filter"].get("in_trash"))
             found = [
-                {"id": i, "last_edited_time": t, "properties": {}, "parent": {"type": "page_id", "page_id": pid(999)}}
-                for i, t in self.pages.items()
+                {
+                    "id": i,
+                    "last_edited_time": t,
+                    "properties": {},
+                    "in_trash": trashed,
+                    "parent": {"type": "page_id", "page_id": pid(999)},
+                }
+                for i, t in (self.trash if trashed else self.pages).items()
             ]
             if body.get("sort"):
                 found.sort(key=lambda p: p["last_edited_time"], reverse=True)
@@ -306,6 +313,19 @@ class IncrementalScanTest(unittest.TestCase):
         assert set(report.manifest["pages"]) == {pid(1), pid(2), pid(3)}
         assert report.manifest["pages"][pid(1)]["chars"] == 50_000 and report.manifest["pages"][pid(2)]["chars"] == 0
         assert state["checkpoint"] > "2026-12-03" and set(state["pages"]) == {pid(1), pid(2), pid(3)}
+
+    def test_a_page_trashed_since_the_checkpoint_is_seen_though_its_edit_time_is_old(self):
+        old = {"edited": "2026-11-30T00:00:00.000Z", "ok": True, "findings": [], "children": [], "chars": 10}
+        state = {"pages": {pid(1): dict(old), pid(2): dict(old)}, "checkpoint": "2026-12-01T00:00:00.000Z"}
+        notion = Workspace({pid(1): "2026-11-30T00:00:00.000Z"}, trash={pid(2): "2026-11-30T00:00:00.000Z"})
+        report = audit.audit_workspace(notion, state=state, incremental=True)
+        assert [
+            b.get("sort") for b in notion.searches if b["filter"].get("in_trash") and b["filter"]["value"] == "page"
+        ] == [None]
+        assert report.manifest["pages"][pid(2)]["trashed"] is True and not report.manifest["pages"][pid(1)].get(
+            "trashed"
+        )
+        assert notion.block_reads == []  # a trashed page is listed, never read
 
     def test_first_incremental_run_starts_from_the_newest_saved_edit(self):
         state = {
