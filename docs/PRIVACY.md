@@ -7,6 +7,7 @@ Anything committed here, written in a PR, or printed in a GitHub Actions log is 
 - real mailbox content: sender addresses, subjects, job titles, company names, job URLs (tracking links carry personal tokens);
 - secrets of any kind: passwords, API keys, OAuth client secrets, refresh tokens, SSH keys, Notion tokens, database names/hosts/users;
 - Notion page/database IDs, Hostinger hostnames, GitHub Actions variable *values*.
+- product serial numbers, license keys and download codes (Jim keeps them in Notion so his machines can find them). `tests/contracts/private_text_hashes.txt` holds only the SHA-256 of each code, upper-cased, and the privacy test refuses any file that carries one; the pull request check refuses a description, title or commit message that does. Add a fingerprint the same way, computed where the code lives; never paste the code.
 
 **Where private things live:** GitHub Actions *Secrets* (credentials), the Hostinger database (job data), Notion (published jobs). The repo holds **code and synthetic examples only**.
 
