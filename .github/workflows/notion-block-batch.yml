@@ -76,6 +76,33 @@ jobs:
           token: ${{ secrets.DOPPLER_TOKEN }}
           names: NOTION_API_TOKEN
           bitwarden: '{}'
+      - id: bws_settings
+        continue-on-error: true
+        name: Notion token from Bitwarden for the V7 settings page (the Full Width template id lives there)
+        uses: ./.github/actions/bws-load
+        with:
+          access_token: ${{ secrets.LIFEOS_BWS_RUNTIME_TOKEN }}
+          set_env: false
+          secrets: |
+            53f47cb9-f6bb-4cde-87f4-b4db015ef928 > NOTION_JIRA_TOKEN
+            0053654c-d504-4453-87f7-b5080113d136 > V7_RUNTIME_CONFIG_SOURCE_ID
+      - id: doppler_bws_settings
+        if: ${{ steps.bws_settings.outcome == 'success' }}
+        continue-on-error: true       # LIFE-981: a Doppler problem is a fixed code in the log and never fails the job; the Bitwarden values above are the ones this job uses
+        name: Doppler parity compare (LIFE-981; the same 2 names read from Doppler and compared with Bitwarden's value by hash; counts and a fixed code only; production keeps Bitwarden)
+        uses: ./.github/actions/doppler-load
+        with:
+          token: ${{ secrets.DOPPLER_TOKEN }}
+          names: NOTION_JIRA_TOKEN,V7_RUNTIME_CONFIG_SOURCE_ID
+          bitwarden: '{}'
+      - name: Full Width template id from the V7 settings page (masked; names and counts only; read only)
+        continue-on-error: true
+        env:
+          NOTION_JIRA_TOKEN: ${{ steps.bws_settings.outputs.NOTION_JIRA_TOKEN }}
+          V7_RUNTIME_CONFIG_SOURCE_ID: ${{ steps.bws_settings.outputs.V7_RUNTIME_CONFIG_SOURCE_ID }}
+          LIFEOS_NOTION_FULL_WIDTH_TEMPLATE: ""
+          LIFEOS_SETTINGS_READ_ONLY: "true"
+        run: python -m lifeos.platform.settings
       - name: Block batch for the one page (states, counts and hashes only; ids printed as <id>)
         env:
           NOTION_API_TOKEN: ${{ steps.bws_batch.outputs.NOTION_API_TOKEN }}
