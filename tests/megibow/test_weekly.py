@@ -80,6 +80,10 @@ class WeeklyPage(T.Page):
     def call_once(self, method, path, body=None):
         if method == "POST" and path == "/pages":
             p = body["properties"]
+            if "Week Start" not in p:  # the derived all-time row
+                self.summary_writes = getattr(self, "summary_writes", 0) + 1
+                self.jim_rows.append({"id": "summary", "last_edited_time": "2026-11-20T00:00:00Z", "properties": p})
+                return {}
             self.created.append(date.fromisoformat(p["Week Start"]["date"]["start"]))
             self.jim_rows.append(
                 {
@@ -95,7 +99,10 @@ class WeeklyPage(T.Page):
         for r in self.jim_rows:
             if r["id"] == page_id:
                 r["properties"].update(props)
-                self.created.append(("finalized", page_id))
+                if page_id == "summary":
+                    self.summary_writes = getattr(self, "summary_writes", 0) + 1
+                else:
+                    self.created.append(("finalized", page_id))
                 return {}
         raise AssertionError(page_id)
 
@@ -156,23 +163,24 @@ class History(unittest.TestCase):
         self.assertEqual(cumulative(page)["Outreach"], 29)
         self.assertIn(v3.TYPED_NOTE, page.text("jim-notes"))
 
-    def test_the_engine_writes_a_finished_week_once_and_finalizes_the_open_at_load_sheet_week(self):
+    def test_a_typed_sheet_row_is_never_rewritten_by_the_engine_when_its_week_ends(self):
         later = datetime(2026, 11, 20, 14, 0, tzinfo=T.CHI)
         page = WeeklyPage(sheet_rows())
         run(page, now=later)
-        self.assertIn(("finalized", f"w{date(2026, 11, 9)}"), page.created)
-        final = next(r for r in page.jim_rows if r["id"] == f"w{date(2026, 11, 9)}")
-        self.assertEqual(final["properties"]["Source"]["select"]["name"], "Engine")
+        self.assertNotIn(("finalized", f"w{date(2026, 11, 9)}"), page.created)
+        kept = next(r for r in page.jim_rows if r["id"] == f"w{date(2026, 11, 9)}")
+        self.assertEqual(kept["properties"]["Source"]["select"]["name"], "Sheet")
         before = len(page.created)
         run(page, now=later)
-        self.assertEqual(len(page.created), before)  # written once, never again
+        self.assertEqual(len(page.created), before)  # nothing written twice
 
     def test_a_week_with_no_row_shows_the_engine_reading_and_is_written_when_it_ends(self):
         rows = [r for r in sheet_rows() if r["properties"]["Week Start"]["date"]["start"] != "2026-11-02"]
         page = WeeklyPage(rows)
         run(page, now=T.NOW)
         self.assertEqual(page.created, [date(2026, 11, 2)])
-        self.assertEqual(page.jim_rows[-1]["properties"]["Source"]["select"]["name"], "Engine")
+        made = next(r for r in page.jim_rows if r["id"] == "new1")
+        self.assertEqual(made["properties"]["Source"]["select"]["name"], "Engine")
         self.assertEqual(page.cells("jim")[1][-3], "1")
 
     def test_an_unreadable_weekly_database_keeps_the_last_table_and_says_degraded(self):
