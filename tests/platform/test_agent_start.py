@@ -450,7 +450,7 @@ class StartConfirmed(unittest.TestCase):
         out, st, ssh = self.run_dispatch((0, self.LISTED))
         self.assertEqual((out["state"], out["started"], out["window"]), ("started", True, "app-cc2"))
         self.assertNotIn("start_unconfirmed", out)
-        self.assertIn("Started app-cc2 on orca", st["notes_posted"][0][1])
+        self.assertIn("Opened an Orca terminal tab (not a chat) for app-cc2", st["notes_posted"][0][1])
 
     def test_a_window_moved_to_the_chat_view_after_the_start_is_still_confirmed_from_its_transcript(self):
         out, _, _ = self.run_dispatch((0, self.LISTED.replace("state=working", "state=idle")))
