@@ -155,7 +155,9 @@ def _matt(notion, now, live):
         out["summary_written"] = v3.write_summary(
             notion,
             out.pop("summary_page"),
-            v3.summary("Matt", stamp, proj["weeks"][-(out.pop("cols") - 2) :], proj["counts"], proj["cumulative"], lines),
+            v3.summary(
+                "Matt", stamp, proj["weeks"][-(out.pop("cols") - 2) :], proj["counts"], proj["cumulative"], lines
+            ),
             live,
         )
         out.update(status="OK", entered=proj["entered"], warnings=len(warns))
@@ -414,7 +416,16 @@ def _finish(counts, live, environ, notion, connection, now, today, msgs, evs, ow
             weekly_error = counts["weekly_code"] = _code(error)
         counts.update(
             _jim_v3(
-                notion, block_id, shown, warns, degraded, review_db, now, live, weekly_error, counts.get("reconcile_review", 0)
+                notion,
+                block_id,
+                shown,
+                warns,
+                degraded,
+                review_db,
+                now,
+                live,
+                weekly_error,
+                counts.get("reconcile_review", 0),
             )
         )
     else:
@@ -447,7 +458,9 @@ def _jim_v3(notion, block_id, proj, warns, degraded, review_db, now, live, weekl
         (warns or [W.HEALTHY])
         + ([v3.TYPED_NOTE] if any(proj.get("typed", {}).values()) else [])
         + (
-            [f"Check typed counts — {recon_review} detected activities may already be in them; retype the number to confirm"]
+            [
+                f"Check typed counts — {recon_review} detected activities may already be in them; retype the number to confirm"
+            ]
             if recon_review
             else []
         )
@@ -470,7 +483,12 @@ def _jim_v3(notion, block_id, proj, warns, degraded, review_db, now, live, weekl
         notion,
         out.pop("summary_page"),
         v3.summary(
-            "Jim", stamp, proj["weeks"][-(out.pop("cols") - 2) :], proj["counts"], proj["cumulative"], lines + [review_line]
+            "Jim",
+            stamp,
+            proj["weeks"][-(out.pop("cols") - 2) :],
+            proj["counts"],
+            proj["cumulative"],
+            lines + [review_line],
         ),
         live,
     )
