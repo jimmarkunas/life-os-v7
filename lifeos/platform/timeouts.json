@@ -380,6 +380,14 @@
    "slowest_seconds": 1818,
    "target": 30
   },
+  "notion-block-batch.yml::batch": {
+   "basis": "new job (LIFE-1199): one governed page split by hand; the slowest steps are the Bitwarden helper (200 s wait) and a 25-part copy and proof; no run measured yet",
+   "current": 20,
+   "median_seconds": null,
+   "runs_measured": 0,
+   "slowest_seconds": null,
+   "target": 20
+  },
   "outlook.yml::outlook": {
    "basis": "twice the slowest run (227 s) rounds to 20 min, not below the current 20: unchanged",
    "current": 20,

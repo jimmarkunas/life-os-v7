@@ -1,0 +1,63 @@
+"""Run the governed block-native batch for ONE page from a manual workflow run, with no Notion id in the public log.
+
+    python tools/notion_block_batch_dispatch.py     reads page_id, mode, expect_revision, expect_sha256 and max_chars
+                                                    from GITHUB_EVENT_PATH (never from the workflow text), needs NOTION_API_TOKEN
+
+mode plan (the default) reads and writes nothing; apply stages the child pages; apply-remove also moves the text out and
+proves the rebuild (tools/notion_block_batch.py). Every Notion id in the result is printed as <id>; states, counts and
+hashes stay."""
+
+import contextlib
+import io
+import json
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import notion_block_batch  # noqa: E402
+
+FLAGS = {"plan": [], "apply": ["--apply"], "apply-remove": ["--apply", "--remove"]}
+NOTION_ID = re.compile(
+    r"(?<![0-9a-fA-F])(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9a-fA-F]{32})(?![0-9a-fA-F])"
+)
+
+
+def spec_of(inputs):
+    """-> (spec, flags) for one page; refuses a missing page id or an unknown mode."""
+    page = str(inputs.get("page_id") or "").strip()
+    mode = str(inputs.get("mode") or "plan").strip()
+    if not NOTION_ID.fullmatch(page) or mode not in FLAGS:
+        raise ValueError("bad_input")
+    item = {"page_id": page, "auto": {"max_chars": int(inputs.get("max_chars") or 10_000)}}
+    for key in ("expect_revision", "expect_sha256"):
+        if str(inputs.get(key) or "").strip():
+            item[key] = str(inputs[key]).strip()
+    return {"allow": [page], "items": [item]}, FLAGS[mode]
+
+
+def redact(text):
+    return NOTION_ID.sub("<id>", text)
+
+
+def main(event_path=None, runner_temp=None, run=notion_block_batch.main, out=sys.stdout):
+    with open(event_path or os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as handle:
+        inputs = json.load(handle).get("inputs") or {}
+    try:
+        spec, flags = spec_of(inputs)
+    except ValueError:
+        out.write('{"error": "bad_input"}\n')
+        return 2
+    path = os.path.join(runner_temp or os.environ.get("RUNNER_TEMP", "/tmp"), "block-batch-spec.json")
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(spec, handle)
+    captured = io.StringIO()
+    with contextlib.redirect_stdout(captured):
+        code = run([path, *flags])
+    out.write(redact(captured.getvalue()))
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
