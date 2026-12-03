@@ -371,6 +371,61 @@ class IncrementalScanTest(unittest.TestCase):
         )
         assert notion.block_reads == []  # a trashed page is listed, never read
 
+    def test_a_trashed_data_source_is_listed_but_its_rows_are_not_queried(self):
+        source = {
+            "object": "data_source",
+            "id": pid(40),
+            "in_trash": True,
+            "title": [],
+            "parent": {"type": "database_id", "database_id": pid(41)},
+        }
+
+        class Trashy(Workspace):
+            def call(self, method, path, body=None):
+                if path == "/search" and body["filter"]["value"] == "data_source" and body["filter"].get("in_trash"):
+                    self.calls += 1
+                    return {"results": [source], "has_more": False, "next_cursor": None}
+                return super().call(method, path, body)
+
+            call_once = call
+
+            def query_data_source(self, source_id, body):
+                raise AssertionError("a trashed source is never queried")
+
+        state = {"pages": {}, "checkpoint": "2026-12-01T00:00:00.000Z"}
+        report = audit.audit_workspace(Trashy({}), state=state, incremental=True)
+        assert report.manifest["gaps"] == [] and report.manifest["data_sources"][pid(40)]["trashed"] is True
+
+    def test_a_page_that_failed_last_time_is_read_again_though_not_edited(self):
+        old = {"edited": "2026-11-30T00:00:00.000Z", "ok": False, "findings": [], "children": [], "chars": 0}
+        state = {
+            "pages": {pid(1): dict(old), pid(2): {**old, "trashed": True}},
+            "checkpoint": "2026-12-01T00:00:00.000Z",
+        }
+
+        class Retry(Workspace):
+            def get_page(self, page_id):
+                return {
+                    "id": page_id,
+                    "last_edited_time": old["edited"],
+                    "properties": {},
+                    "parent": {"type": "workspace"},
+                }
+
+        notion = Retry({})
+        report = audit.audit_workspace(notion, state=state, incremental=True)
+        assert report.manifest["pages"][pid(1)]["ok"] is True and len(notion.block_reads) == 1  # the trashed one is not
+        assert state["pages"][pid(1)]["ok"] is True
+
+    def test_a_data_source_search_skips_keeps_its_record_so_its_rows_stay_protected(self):
+        kept = {"parent": ["database_id", pid(50)], "rows": 3, "ok": True}
+        row = {**page(1, chars=150_000), "parent": ["data_source_id", pid(51)]}
+        state = {"pages": {pid(1): row}, "data_sources": {pid(51): kept}, "checkpoint": "2026-12-01T00:00:00.000Z"}
+        report = audit.audit_workspace(Workspace({}), state=state, incremental=True)
+        assert report.manifest["data_sources"][pid(51)] == kept and state["data_sources"][pid(51)] == kept
+        flags, coverage = g.evaluate(report.manifest, NOW, {"protected": {pid(50): "ledger"}})
+        assert flags == [] and coverage["protected_pages_skipped"] == 1
+
     def test_first_incremental_run_starts_from_the_newest_saved_edit(self):
         state = {
             "pages": {pid(1): {"edited": "2026-12-01T03:51:00.000Z"}, pid(2): {"edited": "2026-11-01T00:00:00.000Z"}}
