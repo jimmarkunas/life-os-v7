@@ -28,6 +28,7 @@ def page(n, chars=100, **extra):
         "created": "2025-01-01T00:00:00.000Z",
         "blocks": 3,
         "chars": chars,
+        "chars_v": audit.CHARS_VERSION,
         "depth": 1,
         "trashed": False,
         "archived": False,
@@ -391,7 +392,14 @@ class Workspace:
 
 class IncrementalScanTest(unittest.TestCase):
     def test_incremental_scan_reads_only_edits_since_the_checkpoint_and_keeps_the_rest(self):
-        old = {"edited": "2026-11-30T00:00:00.000Z", "ok": True, "findings": [], "children": [pid(9)], "chars": 50_000}
+        old = {
+            "edited": "2026-11-30T00:00:00.000Z",
+            "ok": True,
+            "findings": [],
+            "children": [pid(9)],
+            "chars": 50_000,
+            "chars_v": audit.CHARS_VERSION,
+        }
         state = {"pages": {pid(1): dict(old), pid(2): dict(old)}, "checkpoint": "2026-12-01T00:00:00.000Z"}
         notion = Workspace(
             {pid(1): "2026-11-30T00:00:00.000Z", pid(2): "2026-12-02T00:00:00.000Z", pid(3): "2026-12-02T01:00:00.000Z"}
@@ -470,6 +478,36 @@ class IncrementalScanTest(unittest.TestCase):
         assert report.manifest["data_sources"][pid(51)] == kept and state["data_sources"][pid(51)] == kept
         flags, coverage = g.evaluate(report.manifest, NOW, {"protected": {pid(50): "ledger"}})
         assert flags == [] and coverage["protected_pages_skipped"] == 1
+
+    def test_characters_are_counted_once_and_old_counts_are_halved(self):
+        piece = {"type": "text", "text": {"content": "Hello world", "link": {"url": "https://x.example/a"}}}
+        block = {"type": "paragraph", "paragraph": {"rich_text": [{**piece, "plain_text": "Hello world"}]}}
+        assert audit.char_count(block, "blocks") == 11
+        old = page(1, chars=50_000)
+        old.pop("chars_v")
+        flags, _ = g.evaluate(manifest((1, old)), NOW)
+        assert [f.check for f in flags] == ["size_review"]  # 25k once halved, not 50k
+
+    def test_a_large_page_counted_the_old_way_is_read_again_once(self):
+        old = {"edited": "2026-11-30T00:00:00.000Z", "ok": True, "findings": [], "children": []}
+        state = {
+            "pages": {pid(1): {**old, "chars": 80_000}, pid(2): {**old, "chars": 9_000}},
+            "checkpoint": "2026-12-01T00:00:00.000Z",
+        }
+
+        class Again(Workspace):
+            def get_page(self, page_id):
+                return {
+                    "id": page_id,
+                    "last_edited_time": old["edited"],
+                    "properties": {},
+                    "parent": {"type": "workspace"},
+                }
+
+        notion = Again({})
+        report = audit.audit_workspace(notion, state=state, incremental=True)
+        assert len(notion.block_reads) == 1 and report.manifest["pages"][pid(1)]["chars_v"] == audit.CHARS_VERSION
+        assert "chars_v" not in report.manifest["pages"][pid(2)]  # small: kept, and halved when judged
 
     def test_first_incremental_run_starts_from_the_newest_saved_edit(self):
         state = {
