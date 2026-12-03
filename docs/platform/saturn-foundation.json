@@ -5,7 +5,18 @@
     "name": "saturn:doctrine",
     "id_name": "SATURN_OS_DOCTRINE",
     "version": "1.0",
-    "read": "source_read view=logical; accept only a complete read whose content_sha256 equals the reconstruction original_sha256 at the live revision; a stale or incomplete read is DEGRADED"
+    "read": {
+      "view": "logical",
+      "accept_when": {
+        "complete": true,
+        "content_sha256_matches_returned_content": true,
+        "freshness": "fresh",
+        "revision_present": true
+      },
+      "never_require": ["reconstruction.matches_original", "reconstruction.original_sha256"],
+      "migration_proof": "kept apart as history; informational, never a gate on a current read",
+      "otherwise": "DEGRADED"
+    }
   },
   "principles": ["SAT-P01", "SAT-P02", "SAT-P03", "SAT-P04", "SAT-P05", "SAT-P06", "SAT-P07", "SAT-P08", "SAT-P09", "SAT-P10", "SAT-P11", "SAT-P12", "SAT-P13", "SAT-P14", "SAT-P15", "SAT-P16", "SAT-P17"],
   "walled": ["saturn:walled/sat-p15", "saturn:walled/framework-layer"],
