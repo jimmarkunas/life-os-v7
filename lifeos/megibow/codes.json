@@ -18,7 +18,9 @@
   "MEGIBOW_V3_MATT_SCHEMA": ["megibow", "blocked", false, "Matt's native database lacks Week Start, Week, Source, the five number columns or the exact Total formula.", "Restore the native schema contract."],
   "MEGIBOW_V3_MATT_VERIFY_FAILED": ["megibow", "retry", false, "Matt's blank placeholder or lifetime summary did not read back as written.", "None; the next run retries."],
   "MEGIBOW_RECON_STORE_UNAVAILABLE": ["megibow", "degraded", false, "The native Megibow layout cannot safely reconcile inputs because the existing durable state store is unavailable.", "Restore the existing store connection; no new store is required."],
+  "MEGIBOW_RECON_RESOLUTION_STALE": ["megibow", "degraded", false, "An ambiguity confirmation no longer matches the saved evidence and manual input revision.", "Review the current ambiguity and confirm it again after the source row is current."],
   "MEGIBOW_V3_MATT_READ_INCOMPLETE": ["megibow", "degraded", false, "Matt's Megibow database read did not finish.", "None; the next run retries."],
+  "MEGIBOW_V3_MATT_ROW_INVALID": ["megibow", "degraded", false, "Matt's canonical weekly source contains a malformed or incomplete non-summary row.", "Correct the source row; the last accepted display remains in place."],
   "MEGIBOW_WEEKLY_AMBIGUOUS_ROWS": ["megibow", "blocked", false, "Jim's native database has duplicate week or lifetime summary rows.", "Resolve duplicate rows before the stage runs again."],
   "MEGIBOW_WEEKLY_CONCURRENT_EDIT": ["megibow", "retry", false, "A human input changed during the derived-value write; the stage did not stamp fresh counts.", "Review the row, then retry on the next run."],
   "MEGIBOW_WEEKLY_DUPLICATE_SUMMARY": ["megibow", "blocked", false, "Jim's weekly database has more than one derived lifetime summary row.", "Resolve the duplicate summary before the stage runs again."],
@@ -27,5 +29,6 @@
   "MEGIBOW_WEEKLY_SCHEMA": ["megibow", "blocked", false, "Jim's weekly database lacks the legacy fields or exact native display, resolution and Total formula properties.", "Restore the matching legacy or native schema contract."],
   "MEGIBOW_WEEKLY_SOURCE_MISSING_OR_AMBIGUOUS": ["megibow", "degraded", false, "Jim's canonical weekly source was missing, ambiguous or could not be resolved from its stable target.", "Restore the exact registered source target; the stage leaves the last accepted display unchanged."],
   "MEGIBOW_WEEKLY_READ_INCOMPLETE": ["megibow", "degraded", false, "Jim's weekly Megibow database read did not finish.", "None; the next run retries."],
+  "MEGIBOW_WEEKLY_ROW_INVALID": ["megibow", "degraded", false, "Jim's canonical weekly source contains a malformed or incomplete non-summary row.", "Correct the source row; the last accepted display remains in place."],
   "MEGIBOW_WEEKLY_VERIFY_FAILED": ["megibow", "retry", false, "A weekly Megibow row write did not read back as written.", "None; the next run retries."]
 }

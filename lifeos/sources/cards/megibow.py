@@ -460,6 +460,12 @@ def _finish(counts, live, environ, notion, connection, now, today, msgs, evs, ow
                 counts["weekly_summary"] = weekly.sync_summary(notion, source_id, rows, shown["cumulative"], live)
                 if layout_mode == "native":
                     weekly.verify_native(notion, source_id, rows, visible, shown["cumulative"])
+        except reconcile.ReconcileError as error:
+            weekly_error = counts["weekly_code"] = _code(error)
+            counts["sources_failed"] += 1
+            counts["why"].append("jim_weekly:" + weekly_error)
+            counts["degraded"] = True
+            degraded = True
         except v3.V3Error as error:
             weekly_error = counts["weekly_code"] = (
                 "MEGIBOW_WEEKLY_SOURCE_MISSING_OR_AMBIGUOUS"
