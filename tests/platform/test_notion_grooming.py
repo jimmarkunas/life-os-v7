@@ -182,6 +182,17 @@ class ChecksTest(unittest.TestCase):
         assert flags == [] and coverage["protected_pages_skipped"] == 3
         assert g.resolve_block_parents(m, reader) == {}  # resolved once
 
+    def test_creative_chapters_are_never_size_flagged_but_still_checked_for_credentials(self):
+        m = manifest(
+            (90, page(90, parent=["workspace", ""])),
+            (1, page(1, chars=60_000, parent=["page_id", pid(90)])),
+            (2, page(2, chars=60_000, parent=["page_id", pid(1)], findings=[["blocks[0].paragraph", "password"]])),
+            (3, page(3, chars=60_000)),
+        )
+        flags, coverage = g.evaluate(m, NOW, {"creative": {pid(90): "Writing"}})
+        assert kinds(flags) == [("credential", 2), ("size_remediation", 3)]
+        assert coverage["creative_pages_not_size_checked"] == 3
+
     def test_review_band_is_counted_but_not_queued(self):
         m = manifest((1, page(1, chars=25_000)), (2, page(2, chars=40_000)))
         code, out = g.run(m, [], False, {}, now=NOW)

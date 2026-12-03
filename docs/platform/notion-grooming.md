@@ -32,3 +32,7 @@ Every run summary lists `not_checked`: full width (not in the public API), descr
 ## Dry run, Dec 3 2026
 
 Against the Dec 1 manifest on Oracle: 19,077 pages (14,364 live), 728 flags (29 credential, 17 incomplete reads, 52 critical, 190 over 30k, 440 at 20-30k). It took 0.25 s and 51 MB, with 0 Notion calls and 0 LLM tokens.
+
+## Creative writing (Jim, Dec 3 2026)
+
+Creative and novel-length writing is organized by chapter, and a chapter is the smallest unit: it is never split into smaller pieces, whatever its size. The scan policy lists the creative roots (`creative`, today the Writing page in LIFE OS). Pages under them are not size-checked; every other check still applies. A creative work that was split below chapter level is reorganized back to whole chapters.
