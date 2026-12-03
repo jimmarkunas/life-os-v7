@@ -38,7 +38,10 @@ elif a[:2] == ["terminal", "create"]:
     if not os.path.exists(os.path.join(home, "orca-dies")):
         # the agent: a process named claude whose command line holds the whole prompt, as the real one does
         prompt = arg("--title")
-        pid = subprocess.Popen([os.path.join(home, "agent-bin", "claude"), prompt], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True).pid
+        cmd = [os.path.join(home, "agent-bin", "claude"), prompt]
+        if os.path.exists(os.path.join(home, "orca-late")):  # the agent shows up only after a while, as a real one can
+            cmd = ["/bin/sh", "-c", 'sleep 1; exec "$0" "$@"'] + cmd
+        pid = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True).pid
     lost = os.path.exists(os.path.join(home, "orca-title-lost"))
     rows.append({"handle": "term_%d" % (len(rows) + 1), "title": "ORCA-CC1" if lost else arg("--title"), "connected": True, "orphaned": False, "lastOutputAt": 1795949550230, "command": arg("--command"), "args": a, "pid": pid})
     save(); print(json.dumps({"ok": True, "result": {"terminal": {"handle": rows[-1]["handle"]}}}))
@@ -198,6 +201,7 @@ class Base(unittest.TestCase):
             "LIFEOS_AGENT_START_PYTHON": sys.executable,
             "LIFEOS_AGENT_START_SELFCHECK": str(self.home / "selfcheck.py"),  # never the real Keychain or Oracle
             "LIFEOS_AGENT_START_SETTLE": "0",
+            "LIFEOS_AGENT_START_WAIT": "0",
             "LIFEOS_AGENT_START_ORCA_WAIT": "2",
             "LIFEOS_AGENT_START_POLL": "0.05",
             "LIFEOS_AGENT_START_PS": str(self.home / "ps"),
@@ -503,6 +507,12 @@ class Orca(Base):
         (self.home / "orca-dies").write_text("")
         done = self.run_script("start claude LIFE-1 k orca")
         self.assertEqual((done.returncode, self.out(done)), (6, "refused session_exited"))
+
+    def test_a_window_that_shows_up_late_is_started_not_session_exited(self):
+        (self.home / "orca-late").write_text("")
+        self.extra_env = {"LIFEOS_AGENT_START_WAIT": "8"}
+        done = self.run_script("start claude LIFE-1 k orca")
+        self.assertEqual((done.returncode, self.out(done).splitlines()[0]), (0, "started orca-cc1 orca"))
 
     def test_the_sign_in_files_and_the_codex_home_are_checked_before_any_tab_opens(self):
         (self.secret / "oauth-token").chmod(0o644)

@@ -35,6 +35,7 @@ POLL="${LIFEOS_AGENT_START_POLL:-1}"
 PGREP="${LIFEOS_AGENT_START_PGREP:-/usr/bin/pgrep}"
 PS="${LIFEOS_AGENT_START_PS:-/bin/ps}"
 SETTLE="${LIFEOS_AGENT_START_SETTLE:-3}"
+START_WAIT="${LIFEOS_AGENT_START_WAIT:-30}"  # seconds a new Orca window may take to show up after the settle
 PATH="$HOME_DIR/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"; export PATH
 perm() { stat -c '%a %u' "$1" 2>/dev/null || stat -f '%Lp %u' "$1"; }
 say() { printf '%s\n' "$*"; }
@@ -189,7 +190,12 @@ case "$surface" in
     handle=$(sed -n 's/.*"handle": "\(term_[A-Za-z0-9-]*\)".*/\1/p' "$STATE/orca-last.json" | head -n 1)
     [ -z "$handle" ] || { mkdir -p "$STATE/handles" && printf '%s\n' "$handle" > "$STATE/handles/$agent.$ticket.$key"; }
     sleep "$SETTLE"
-    [ -n "$(sessions live "$agent" | awk -v k="$key" '$4 == k')" ] || { log "refused session_exited $agent $ticket key $key"; say "refused session_exited"; exit 6; }
+    # a new window can take several seconds to show up (Dec 3 2026: one live at 12:54 AM CT was answered session_exited): look once a second
+    # until it does, and say session_exited only when it never does
+    n=0; until [ -n "$(sessions live "$agent" | awk -v k="$key" '$4 == k')" ]; do
+      [ "$n" -lt "$START_WAIT" ] || { log "refused session_exited $agent $ticket key $key"; say "refused session_exited"; exit 6; }
+      sleep 1; n=$((n + 1))
+    done
     log "started $agent $ticket key $key surface orca"
     say "started $agent orca"
     exit 0 ;;
