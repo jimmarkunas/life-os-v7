@@ -135,7 +135,7 @@ class WeekView(unittest.TestCase):
         self.assertEqual(
             lines[0],
             "Sprint: 1/4 committed complete (25%) · 1 in progress · 1 to do · 1 blocked in sprint · "
-            "0 other states · 1 overdue · 2 blocked outside sprint",
+            "0 other / unknown states · 1 overdue · 2 blocked outside sprint",
         )
         self.assertIn("Overdue: MEJ-20", " ".join(lines))
         self.assertIn("Blocked in sprint: MEJ-3", " ".join(lines))
@@ -154,7 +154,7 @@ class WeekView(unittest.TestCase):
         self.assertEqual(
             lines[0],
             "Sprint: 0/0 committed complete (unknown) · 0 in progress · 0 to do · 0 blocked in sprint · "
-            "0 other states · 0 overdue · 0 blocked outside sprint",
+            "0 other / unknown states · 0 overdue · 0 blocked outside sprint",
         )
         big = Board("MEJ", [issue(f"MEJ-{n}", "To Do", "2026-11-01") for n in range(1, 60)], [])
         _, many = render.week_view(read.week(big, "MEJ", TODAY, v3_week_view=True), TODAY, SITE)

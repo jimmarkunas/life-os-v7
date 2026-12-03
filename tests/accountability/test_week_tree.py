@@ -40,7 +40,7 @@ class Wireframe(unittest.TestCase):
                 labels,
                 [
                     ["Committed scope", "Completed", "In progress", "To do"],
-                    ["Blocked in sprint", "Other workflow states", "Overdue", "Blocked outside sprint"],
+                    ["Blocked in sprint", "Other / unknown states", "Overdue", "Blocked outside sprint"],
                 ],
             )  # a 2 x 2 grid
             numbers = [

@@ -83,7 +83,7 @@ def _v3_week_view(week, today, site):
     head = (
         f"Sprint: {metrics['done']}/{metrics['committed']} committed complete ({percent}) · "
         f"{metrics['in_progress']} in progress · {metrics['to_do']} to do · "
-        f"{metrics['blocked_in_sprint']} blocked in sprint · {metrics['other']} other states · "
+        f"{metrics['blocked_in_sprint']} blocked in sprint · {metrics['other']} other / unknown states · "
         f"{metrics['overdue']} overdue · {metrics['blocked_outside']} blocked outside sprint"
     )
     parts, lines = [p(head)], [head]
