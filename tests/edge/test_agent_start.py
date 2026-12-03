@@ -725,6 +725,23 @@ class Allowlist(Base):
         for denied in ("'Bash(sudo:*)'", "'Bash(curl:*)'", "'Bash(rm -rf:*)'", "'Bash(chmod:*)'", "'Bash(chown:*)'"):
             self.assertIn(denied, command.split("--disallowedTools", 1)[1])
 
+    def test_repo_scripts_are_allowed_by_full_path_too_and_the_agent_is_told_a_refusal_is_one_command(self):
+        # Dec 3 2026: orca-cc1 ran `sh <repo>/tools/agent_name.sh`; only `sh tools/*` was allowed, dontAsk refused it,
+        # and the agent took that as "Bash is denied in this session"
+        self.assertEqual(self.run_script("start claude LIFE-9 key-3 orca").returncode, 0)
+        allowed = self.terminals()[0]["command"].split("--disallowedTools", 1)[0]
+        repo = str(self.home / "repo")
+        for rule in (
+            "'Bash(sh tools/*)'",
+            f"'Bash(sh {repo}/tools/*)'",
+            f"'Bash(sh {repo}/.claude/worktrees/*/tools/*)'",
+        ):
+            self.assertIn(rule, allowed)
+        self.assertNotIn("'Bash(sh:*)'", allowed)  # scripts outside the repo stay unallowed
+        prompt = (self.state / "prompts" / "orca-cc1-LIFE-9.txt").read_text()
+        self.assertIn("not that Bash is off", prompt)
+        self.assertIn("python3 -m lifeos.platform.ct_stamp", prompt)
+
     def test_ssh_and_scp_reach_only_the_oracle_alias_and_every_other_host_stays_unallowed(self):
         # Jim, Nov 30 2026: same Oracle access as OC in VS Code (host alias lifeos-edge-01 from ~/.ssh/config). dontAsk refuses anything not allowed.
         self.assertEqual(self.run_script("start claude LIFE-9 key-2 orca").returncode, 0)
