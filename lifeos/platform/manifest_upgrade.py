@@ -249,7 +249,7 @@ def upgrade_row(client, row, preimages, apply=False, fetch=None):
     try:  # a fresh reader: Notion's edit time is to the minute, so a cached read could predate the write
         master2, written, text2, info2 = _state(source_lookup.notion_fetch(client), page_id, block_id)
     except (reconstruction.ReconstructionError, source_lookup.LookupError_, UpgradeError) as error:
-        return {**out, **rollback_row(client, row, path), "reason": getattr(error, "reason", "read_back_failed")}
+        return _after_failed_read_back(client, row, path, out, getattr(error, "reason", "read_back_failed"))
     if _digest(written) == row["old_manifest_sha256"]:
         return {**out, "state": "stop", "reason": "write_not_applied"}  # nothing changed; the run stops to look
     proven = (
@@ -261,7 +261,7 @@ def upgrade_row(client, row, preimages, apply=False, fetch=None):
         and _children(info2) == children
     )
     if not proven:
-        return {**out, **rollback_row(client, row, path), "reason": "read_back_differs"}
+        return _after_failed_read_back(client, row, path, out, "read_back_differs")
     return {
         **out,
         "state": "upgraded",
@@ -271,22 +271,51 @@ def upgrade_row(client, row, preimages, apply=False, fetch=None):
     }
 
 
+def _after_failed_read_back(client, row, path, out, why):
+    """The read-back did not prove the upgrade: roll back through the guarded path. Anything but a verified rollback stops the run."""
+    back = rollback_row(client, row, path)
+    if back["state"] == "rolled_back":
+        return {**out, **back, "reason": why}
+    return {**out, **back, "state": "stop", "read_back": why}
+
+
+def _live_digest(client, block_id):
+    """The manifest block's digest from one uncached GET of the block itself; a trashed or retyped block counts as changed."""
+    raw = client.call("GET", f"/blocks/{block_id}")
+    body = raw.get("code") or {}
+    if raw.get("type") != "code" or raw.get("in_trash") or raw.get("archived"):
+        return "changed"
+    return _digest(f"```{body.get('language') or ''}\n{source_lookup._plain(body.get('rich_text'))}\n```")
+
+
 def rollback_row(client, row, path):
-    """Write the saved pre-image back to the same block, only while the block holds this upgrade's manifest (or a failed write
-    left something else), and prove the old manifest is back with a fresh read. -> {"state": "rolled_back"} or {"state": "stop"}."""
+    """The one rollback path, used after a failed read-back and by --rollback. A fresh uncached read of the block decides:
+    this row's exact new manifest -> write the pre-image back and prove the old digest; already the old manifest -> nothing to
+    do; anything else -> another writer's edit, so stop without writing; unreadable -> stop without writing. The pre-image file
+    is always kept. Notion has no conditional write, so a window remains between this check and the PATCH: the run must stay
+    the only writer of these blocks."""
     with open(path, encoding="utf-8") as handle:
         saved = json.load(handle)
-    page_id, block_id = saved["page_id"], block_batch._key(saved["manifest_block_id"])
+    block_id = block_batch._key(saved["manifest_block_id"])
     if (
         block_id != block_batch._key(row["manifest_block_id"])
         or saved["old_manifest_sha256"] != row["old_manifest_sha256"]
     ):
-        return {"state": "stop", "rollback": "preimage_mismatch"}
+        return {"state": "stop", "reason": "preimage_mismatch", "rollback": "not_written"}
+    try:
+        current = _live_digest(client, block_id)
+    except Exception:  # noqa: BLE001
+        return {"state": "stop", "reason": "state_unreadable", "rollback": "not_written"}
+    if current == row["old_manifest_sha256"]:
+        return {"state": "skipped", "reason": "not_upgraded", "rollback": "not_needed"}
+    if current != row["new_manifest_sha256"]:
+        return {"state": "stop", "reason": "manifest_changed_since_upgrade", "rollback": "not_written"}
     try:
         _write_manifest(client, block_id, block_batch._rich(saved["rich_text"]), saved["language"] or "json")
-        master = source_lookup.notion_fetch(client)(page_id)
-        found = [b for b in master["top"] if b["id"] == block_id]
-        back = len(found) == 1 and _digest("\n".join(found[0]["lines"])) == saved["old_manifest_sha256"]
+    except Exception:  # noqa: BLE001 - an uncertain write is read back below, never repeated
+        pass
+    try:
+        back = _live_digest(client, block_id) == saved["old_manifest_sha256"]
     except Exception:  # noqa: BLE001
         back = False
     return {"state": "rolled_back" if back else "stop", "rollback": "verified" if back else "unverified"}
@@ -303,7 +332,7 @@ def run(client, rows, preimages, apply=False, rollback=False):
             result = (
                 {"page_id": row["page_id"], "state": "skipped", "reason": "no_preimage"}
                 if not os.path.exists(path)
-                else {"page_id": row["page_id"], **_rollback_if_upgraded(client, row, path)}
+                else {"page_id": row["page_id"], **rollback_row(client, row, path)}
             )
         else:
             result = upgrade_row(client, row, preimages, apply, fetch)
@@ -311,14 +340,3 @@ def run(client, rows, preimages, apply=False, rollback=False):
         if result["state"] in ("stop", "rolled_back") and not rollback:
             break
     return results
-
-
-def _rollback_if_upgraded(client, row, path):
-    master = source_lookup.notion_fetch(client)(row["page_id"])
-    found = [b for b in master["top"] if b["id"] == block_batch._key(row["manifest_block_id"])]
-    current = _digest("\n".join(found[0]["lines"])) if len(found) == 1 else None
-    if current == row["old_manifest_sha256"]:
-        return {"state": "skipped", "reason": "not_upgraded"}
-    if current != row["new_manifest_sha256"]:
-        return {"state": "stop", "reason": "manifest_changed_since_upgrade"}
-    return rollback_row(client, row, path)
