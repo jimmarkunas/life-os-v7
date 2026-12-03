@@ -499,6 +499,16 @@ class IncrementalScanTest(unittest.TestCase):
         flags, _ = g.evaluate(manifest((1, old)), NOW)
         assert [f.check for f in flags] == ["size_review"]  # 25k once halved, not 50k
 
+    def test_a_split_pages_manifest_is_not_content(self):
+        text = '{"schema": "reconstruction/v1", "segments": []}' + " " * 5000
+        manifest = {
+            "type": "code",
+            "code": {"rich_text": [{"plain_text": text, "text": {"content": text}}], "language": "json"},
+        }
+        sample = {"type": "code", "code": {"rich_text": [{"plain_text": "x = 1", "text": {"content": "x = 1"}}]}}
+        assert audit.char_count(manifest, "blocks") == 0 and audit.char_count(sample, "blocks") == 5
+        assert audit.remeasure({"chars_v": 2, "chars": 25_000}) and not audit.remeasure({"chars_v": 2, "chars": 9_000})
+
     def test_a_large_page_counted_the_old_way_is_read_again_once(self):
         old = {"edited": "2026-11-30T00:00:00.000Z", "ok": True, "findings": [], "children": []}
         state = {
