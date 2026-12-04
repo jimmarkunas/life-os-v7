@@ -19,6 +19,7 @@ import subprocess
 import urllib.request
 from pathlib import Path
 
+from lifeos.platform import security_checks
 from lifeos.platform.security_checks import CHECKS, FAIL, PASS, UNVERIFIED
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -499,8 +500,8 @@ def audit(root=ROOT, receipts=None, now=None, **options):
 def run_security_audit(limit, live, environ=os.environ):
     report = audit()
     for row in report["checks"]:
-        print(json.dumps(row, sort_keys=True))
-    print(json.dumps({"summary": report["summary"], "as_of": report["as_of"]}, sort_keys=True))
+        print(security_checks.encode(row))
+    print(security_checks.encode({"summary": report["summary"], "as_of": report["as_of"]}))
     if report["summary"][FAIL]:
         failed = ",".join(r["check"] for r in report["checks"] if r["status"] == FAIL)
         raise AuditError(f"SECURITY_AUDIT_FAILED:{report['summary'][FAIL]}of{len(CHECKS)}:{failed}")
