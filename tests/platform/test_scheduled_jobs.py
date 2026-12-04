@@ -135,7 +135,7 @@ class Coverage(unittest.TestCase):
     """A job that starts on a clock and has no row fails here."""
 
     def test_every_scheduled_workflow_and_every_timer_or_launchd_unit_has_a_row(self):
-        jobs = sj.load()["jobs"]
+        jobs = sj.all_jobs()
         sources = {j.get("source") for j in jobs}
         for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
             if re.search(r"^\s+schedule:", path.read_text(), re.M):
@@ -155,7 +155,7 @@ class Coverage(unittest.TestCase):
             "after": ("source", "after", "late"),
             "unknown": ("unit",),
         }
-        for job in sj.load()["jobs"]:
+        for job in sj.all_jobs():
             self.assertIn(job["rule"], need, job["job"])
             self.assertTrue(set(need[job["rule"]]) <= set(job), job["job"])
             self.assertTrue(set(job["host"].replace(" ", "").split(",")) <= {"github", "oracle", "mac"}, job["job"])

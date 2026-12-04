@@ -116,6 +116,293 @@ def fetch(api, jobs=None):
     return runs
 
 
+# ---- maintenance status: the evidence behind one row per workload ------------------------------------------------
+# An attempt is one execution seen in a receipt: {when, outcome, event, mode, url}. outcome: success, failed, skipped,
+# running. event: schedule (the clock or its chain) or on-demand. mode: Live, Read-only, Dry run or Unknown. Cadence
+# (late, missing) and outcome (what the latest relevant attempt did) are kept apart; a workload is never Success from
+# a missing, failed, skipped, dry-run or unreadable receipt.
+
+SUCCESS, FAILED, DEGRADED, RUNNING, NOT_VERIFIED, NOT_DUE_STATUS, STALE = (
+    "Success",
+    "Failed",
+    "Degraded",
+    "Running",
+    "Not verified",
+    "Not due",
+    "Stale",
+)
+COUNTED = ("Live", "Read-only")  # modes whose success is evidence the work happened
+
+
+def all_jobs():
+    doc = load()
+    return doc["jobs"] + doc.get("supplemental", [])
+
+
+def github_attempts(runs, job):
+    """-> attempts of one workload from its workflow's run list (None when that list was unreadable)."""
+    if runs.get(job.get("source")) is None:
+        return None
+    out = []
+    for r in runs[job["source"]]:
+        if r.get("event") in ("push", "pull_request", "pull_request_target"):
+            continue  # a code change that ran the workflow's checks is not an execution of the job
+        if any(r.get(k) != v for k, v in job.get("match", {}).items()):
+            continue
+        status, conclusion = r.get("status"), r.get("conclusion")
+        if status != "completed":
+            outcome = "running"
+        elif conclusion == "success":
+            outcome = "success"
+        elif conclusion == "cancelled" and job.get("cancel_ok"):
+            continue  # the gate cancels a duplicate tick on purpose; it is not an attempt
+        elif conclusion in ("failure", "timed_out", "startup_failure", "action_required"):
+            outcome = "failed"
+        else:
+            outcome = "skipped"  # cancelled, skipped, neutral, stale: the work did not complete
+        clock = job.get("events") == "any" or r.get("event") in ("schedule", "workflow_run")
+        if clock:
+            mode = "Live" if job["mode"] == "Mixed" else job["mode"]  # a clock start runs the live path
+        else:
+            mode = "Unknown" if job.get("dispatch") == "unknown" else job["mode"]  # a hand start may be a dry run
+        if "dry" in str(r.get("display_title", "")).lower():
+            mode = "Dry run"
+        out.append(
+            {
+                "when": _t(r["updated_at"] if outcome != "running" and r.get("updated_at") else r["created_at"]),
+                "outcome": outcome,
+                "event": "schedule" if clock else "on-demand",
+                "mode": mode,
+                "url": r.get("html_url"),
+            }
+        )
+    return out
+
+
+def systemd_attempts(props, job):
+    """-> attempts from `systemctl show <unit>.service -p Result,ExecMainStatus,ExecMainExitTimestamp,ActiveState` (a dict), or None when unread."""
+    if not props:
+        return None
+    stamp = (props.get("ExecMainExitTimestamp") or "").strip()
+    if props.get("ActiveState") in ("activating", "active"):
+        return [{"when": None, "outcome": "running", "event": "schedule", "mode": job["mode"], "url": None}]  # noqa: E501
+    if not stamp or stamp in ("n/a", "0"):
+        return []  # the unit has never run: no receipt, not a failure
+    when = _systemd_time(stamp)
+    if when is None:
+        return []
+    ok = props.get("Result") == "success" and str(props.get("ExecMainStatus", "0")) == "0"
+    mode = "Live" if job["mode"] == "Unknown" else job["mode"]
+    return [{"when": when, "outcome": "success" if ok else "failed", "event": "schedule", "mode": mode, "url": None}]
+
+
+def launchd_attempts(info, job):
+    """-> attempts from {"exit": int or None, "when": datetime or None} (the last exit status and the log's last write), or None when unread."""
+    if not info:
+        return None
+    if info.get("when") is None or info.get("exit") is None:
+        return []
+    return [
+        {
+            "when": info["when"],
+            "outcome": "success" if info["exit"] == 0 else "failed",
+            "event": "schedule",
+            "mode": "Live" if job["mode"] == "Unknown" else job["mode"],
+            "url": None,
+        }
+    ]
+
+
+def cron_next(crons, now):
+    """-> the next UTC time any of the `m h * * dow` crons (numbers or *) fires after `now`, or None."""
+    best = None
+    for text in crons or ():
+        m, h, _dom, _mon, dow = text.split()
+        probe = now.astimezone(dt.timezone.utc).replace(second=0, microsecond=0) + dt.timedelta(minutes=1)
+        for _ in range(8 * 24 * 60):
+            if (
+                (m == "*" or probe.minute == int(m))
+                and (h == "*" or probe.hour == int(h))
+                and (dow == "*" or (probe.weekday() + 1) % 7 == int(dow) % 7)
+            ):
+                best = probe if best is None or probe < best else best
+                break
+            probe += dt.timedelta(minutes=1)
+    return best
+
+
+def local_next(spec, now):
+    """-> the next time a Central-time calendar slot {weekday?, hour, minute} comes, DST-correct."""
+    here = now.astimezone(CT)
+    for add in range(0, 9):
+        day = (here + dt.timedelta(days=add)).date()
+        if "weekday" in spec and (day.weekday() + 1) % 7 != spec["weekday"]:  # launchd counts Sunday as 0
+            continue
+        cand = dt.datetime(day.year, day.month, day.day, spec["hour"], spec["minute"], tzinfo=CT)
+        if cand > here:
+            return cand.astimezone(dt.timezone.utc)
+    return None
+
+
+def derive(job, attempts, now, cadence=None, next_expected=None):
+    """-> one status row for one workload. `attempts` is None when its receipt source could not be read.
+    `cadence` is the existing rule's state for a GitHub job (on time, late, missing, not due, unknown)."""
+    row = {
+        "key": job["key"],
+        "job": job["job"],
+        "runtime": job["runtime"],
+        "run_status": NOT_VERIFIED,
+        "mode": job["mode"],
+        "last_verified": None,
+        "next_expected": next_expected,
+        "evidence": None,
+        "result": "",
+    }
+    if job.get("on_demand") and not attempts:
+        row["run_status"], row["result"] = NOT_DUE_STATUS, "On demand; no scheduled run expected."
+        return row
+    if attempts is None:
+        row["result"] = "Receipt source unreadable; not verified."
+        return row
+    counted = [a for a in attempts if a["outcome"] == "success" and a["mode"] in COUNTED and a["when"]]
+    if counted:
+        best = max(counted, key=lambda a: a["when"])
+        row["last_verified"], row["evidence"] = best["when"], best["url"]
+    if job.get("on_demand"):
+        row["run_status"], row["result"] = NOT_DUE_STATUS, "On demand; no scheduled run expected."
+        if attempts:
+            last = max(attempts, key=lambda a: a["when"] or now)
+            if last["outcome"] == "failed":
+                row["run_status"], row["result"] = FAILED, "Latest attempt failed."
+        return row
+    clock = [a for a in attempts if a["event"] == "schedule"] or attempts
+    latest = max(clock, key=lambda a: a["when"] or now) if clock else None
+    if latest is None and job.get("partial"):
+        row["result"] = "Run history holds no clock-started run; the run path is not fully mapped, so not verified."
+        return row
+    if latest is None:
+        row["result"] = "No receipt found yet." if cadence != MISSING else "No receipt found; expected by now."
+        row["run_status"] = STALE if cadence == MISSING else (NOT_DUE_STATUS if cadence == NOT_DUE else NOT_VERIFIED)
+        return row
+    row["mode"] = latest["mode"] if latest["mode"] != "Unknown" else row["mode"]
+    if latest["outcome"] == "running":
+        row["run_status"], row["result"] = RUNNING, "Run in progress."
+    elif latest["outcome"] == "failed":
+        row["run_status"], row["result"] = FAILED, "Latest attempt failed."
+    elif latest["outcome"] == "skipped":
+        row["run_status"], row["result"] = DEGRADED, "Latest attempt was skipped or cancelled; no completion."
+    elif latest["mode"] == "Dry run":
+        row["run_status"], row["result"] = DEGRADED, "Latest attempt was a dry run; no live evidence."
+    elif latest["mode"] not in COUNTED:
+        row["run_status"], row["result"] = NOT_VERIFIED, "Latest attempt completed; mode not established."
+    elif job.get("max_age") is not None and (now - latest["when"]).total_seconds() / 60 > job["max_age"]:
+        row["run_status"], row["result"] = STALE, "Latest successful receipt is older than expected."
+    elif cadence in (LATE, MISSING):
+        row["run_status"], row["result"] = STALE, f"Latest success but the schedule reads {cadence}."
+    else:
+        row["run_status"], row["result"] = SUCCESS, "Latest scheduled attempt succeeded."
+    return row
+
+
+def summary(rows, now):
+    """-> the one line the Weekly Review callout carries, from the same rows the table holds."""
+    counts = {}
+    for r in rows:
+        counts[r["run_status"]] = counts.get(r["run_status"], 0) + 1
+    order = [s for s in (SUCCESS, FAILED, DEGRADED, STALE, RUNNING, NOT_VERIFIED, NOT_DUE_STATUS) if s in counts]
+    return (
+        f"{len(rows)} workloads: "
+        + ", ".join(f"{counts[s]} {s.lower()}" for s in order)
+        + f" (as of {now.astimezone(CT).strftime('%b %-d, %-I:%M %p CT')})"
+    )
+
+
+def status_rows(now, runs, oracle=None, mac=None):
+    """-> every maintenance row. `runs` is fetch()'s map; `oracle` maps a unit to its `systemctl show` dict (and 'next'); `mac` a label to its info."""
+    oracle, mac = oracle or {}, mac or {}
+    rows = []
+    for job in all_jobs():
+        host = job["host"].split(",")[0].strip()
+        nxt = None
+        if job.get("source") and job["rule"] != "unknown":
+            attempts = github_attempts(runs, job)
+            clock_only = {
+                k: None
+                if v is None
+                else [r for r in v if r.get("event") not in ("push", "pull_request", "pull_request_target")]
+                for k, v in runs.items()
+            }
+            if job.get("events") != "any" and job.get("dispatch") == "unknown":
+                clock_only = {
+                    k: None if v is None else [r for r in v if r.get("event") in ("schedule", "workflow_run")]
+                    for k, v in clock_only.items()
+                }
+            cadence = state(job, clock_only, now)[0]
+            if job.get("cron"):
+                nxt = cron_next(job["cron"], now)
+            elif job["rule"] == "weekly":
+                nxt = slot(now, job["weekday"], job["utc"]) + dt.timedelta(days=7)
+        elif host == "oracle":
+            props = oracle.get(job["unit"])
+            attempts, cadence = systemd_attempts(props, job), None
+            raw = (props or {}).get("NextElapseUSecRealtime", "")
+            nxt = _systemd_time(raw)
+        else:
+            attempts, cadence = launchd_attempts(mac.get(job["unit"]), job), None
+            nxt = local_next(job["local"], now) if job.get("local") else None
+        rows.append(derive(job, attempts, now, cadence, nxt))
+    return rows
+
+
+def _systemd_time(text):
+    """`Fri 2026-12-04 08:38:25 UTC` -> an aware datetime; anything else -> None."""
+    try:
+        day, clock, zone = text.split()[1:4]
+        return dt.datetime.fromisoformat(f"{day}T{clock}+00:00") if zone == "UTC" else None
+    except (ValueError, IndexError):
+        return None
+
+
+def oracle_receipts(run, jobs=None):
+    """-> {unit: `systemctl show` properties} read through `run(command) -> text` (the existing ssh path); a unit it cannot read is left out."""
+    out = {}
+    for job in jobs or all_jobs():
+        if job.get("unit", "").endswith(".timer"):
+            name = job["unit"][: -len(".timer")]
+            try:
+                service = run(
+                    f"systemctl show {name}.service -p Result -p ExecMainStatus -p ExecMainExitTimestamp -p ActiveState"
+                )
+                timer = run(f"systemctl show {name}.timer -p NextElapseUSecRealtime")
+            except Exception:  # noqa: BLE001
+                continue
+            props = dict(line.split("=", 1) for line in (service + "\n" + timer).splitlines() if "=" in line)
+            if props:
+                out[job["unit"]] = props
+    return out
+
+
+def mac_receipts(run, log_time, jobs=None):
+    """-> {launchd label: {"exit", "when"}}: the last exit status `launchctl list` reports and the time `log_time(label)` gives (the log's last write, or None)."""
+    out = {}
+    for job in jobs or all_jobs():
+        label = job.get("unit", "")
+        if job["host"] != "mac" or not label or job.get("on_demand"):
+            continue
+        try:
+            listing = run("launchctl list")
+        except Exception:  # noqa: BLE001
+            return out
+        for line in listing.splitlines():
+            parts = line.split()
+            if len(parts) == 3 and parts[2] == label:
+                out[label] = {
+                    "exit": int(parts[1]) if parts[1].lstrip("-").isdigit() else None,
+                    "when": log_time(label),
+                }
+    return out
+
+
 def main():
     repo = os.environ.get("GITHUB_REPOSITORY") or subprocess.run(
         ["git", "remote", "get-url", "origin"], capture_output=True, text=True
@@ -133,7 +420,61 @@ def main():
         with urllib.request.urlopen(request, timeout=30) as response:
             return json.loads(response.read())
 
-    rows = evaluate(dt.datetime.now(dt.timezone.utc), fetch(api))
+    now = dt.datetime.now(dt.timezone.utc)
+    if (
+        "--status" in sys.argv
+    ):  # read-only: print each maintenance row as it would be written; nothing is sent to Notion
+        host = next(
+            (a.split("=", 1)[1] for a in sys.argv if a.startswith("--oracle=")), ""
+        )  # the ssh target, named on the command line
+
+        def over_ssh(command):
+            done = subprocess.run(
+                ["ssh", "-o", "BatchMode=yes", host, command], capture_output=True, text=True, timeout=60
+            )
+            if done.returncode:
+                raise OSError("unreadable")
+            return done.stdout
+
+        def log_time(label):
+            plist = Path.home() / "Library/LaunchAgents" / f"{label}.plist"
+            try:
+                import plistlib
+
+                logs = plistlib.loads(plist.read_bytes()).get("StandardOutPath")
+                return dt.datetime.fromtimestamp(Path(logs).stat().st_mtime, dt.timezone.utc)
+            except (OSError, ValueError, TypeError):
+                return None
+
+        def local(command):
+            return subprocess.run(command.split(), capture_output=True, text=True, timeout=30).stdout
+
+        rows = status_rows(
+            now,
+            fetch(api, all_jobs()),
+            oracle_receipts(over_ssh) if host else {},
+            mac_receipts(local, log_time),
+        )
+        for r in rows:
+            print(
+                " | ".join(
+                    (
+                        r["key"],
+                        r["run_status"],
+                        r["mode"],
+                        r["last_verified"].astimezone(CT).strftime("%b %-d %-I:%M %p CT")
+                        if r["last_verified"]
+                        else "-",
+                        r["next_expected"].astimezone(CT).strftime("%b %-d %-I:%M %p CT")
+                        if r["next_expected"]
+                        else "-",
+                        r["result"],
+                    )
+                )
+            )
+        print(summary(rows, now))
+        return 0
+    rows = evaluate(now, fetch(api))
     print(render(rows))
     print(f"{len(rows)} jobs; late or missing: {len(late_names(rows))}")
     return 0
