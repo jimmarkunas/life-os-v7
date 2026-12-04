@@ -543,8 +543,13 @@ def watch(token, topic, opener=urllib.request.urlopen, run=None, environ=None, d
 def main(argv=None, opener=urllib.request.urlopen, run=None, environ=None, receipt_run=subprocess.run):
     argv = sys.argv[1:] if argv is None else argv
     command = argv[0] if argv else ""
+    if (
+        command == "receipts"
+    ):  # read-only: print the bounded receipt JSON the tick would send; needs no credential, sends nothing
+        print(maintenance_receipts(receipt_run))
+        return 0
     if command not in ("tick", "watch", "dry"):
-        print("usage: ticker.py tick | watch | dry")
+        print("usage: ticker.py tick | watch | dry | receipts")
         return 2
     environ = environ if environ is not None else os.environ
     token, topic = credential("github", environ), credential("ntfy", environ)
