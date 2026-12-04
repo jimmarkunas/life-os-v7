@@ -849,6 +849,12 @@ def _say(out):
         return f"Not started: {out['answer'][len('refused ') :]}. Nothing is running for {ticket}."
     if out["answer"] == "delivered":
         return f"Delivered to {who}'s existing window for {ticket}. Working once it replies on the ticket."
+    if out.get("waiting_for_jim") and who.startswith("VSC-CX"):
+        # a Codex thread in VS Code gets its task through Codex's own IPC once VS Code opens it: no Enter to press
+        return (
+            f"Opening a Codex thread in VS Code for {who} on {ticket}; it takes the task once VS Code shows it (bring VS Code to the "
+            f"front if it does not open within a few minutes). Working once {who}'s own 'Started by orchestrator' comment is on the ticket."
+        )
     if out.get("waiting_for_jim"):
         return f"Opened {_where(out.get('surface'))} for {who} with the prompt filled in. It starts only when Jim presses Enter."
     return (
