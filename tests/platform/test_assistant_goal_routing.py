@@ -24,6 +24,18 @@ class GoalRouting(unittest.TestCase):
     def test_no_private_identifier_is_in_the_rules(self):
         self.assertIsNone(re.search(r"[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-|notion\.so", RULES))
 
+    def test_tool_order_is_referenced_not_gateway_first(self):
+        self.assertIn("AGENTS.md (Tool order)", RULES)
+        self.assertNotIn("Do not use a built-in Calendar or Todoist connector", RULES)
+
+    def test_paste_block_is_stable_and_points_at_rules_and_bootstrap(self):
+        doc = (Path(__file__).parents[2] / "docs/platform/assistant-instructions.md").read_text(encoding="utf-8")
+        block = re.search(r"## Shared block.*?```text\n(.*?)```", doc, re.S).group(1)
+        for part in ("lifeos-buzz", "Agent Bootstrap", '"unknown"', "— Claude, — ChatGPT, — Muse or — Duet"):
+            self.assertIn(part, block)
+        self.assertLess(len(block.encode()), 1000)
+        self.assertIsNone(re.search(r"[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-|notion\.so", doc))
+
     def test_the_rules_stay_small(self):
         self.assertLess(len(RULES.encode()), 4500)
 
