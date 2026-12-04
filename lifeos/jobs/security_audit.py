@@ -1,25 +1,15 @@
-"""The weekly Security & System Health audit: nine read-only checks, each PASS, FAIL or UNVERIFIED. Counts and fixed codes only.
+"""The weekly Security & System Health audit: nine read-only checks, each PASS, FAIL or UNVERIFIED.
 
-Runs as the `safety-security-audit` stage of the existing Monday safety workflow (no new schedule, store or credential).
-A check says PASS only when it read its own evidence and found nothing wrong; evidence it could not reach is UNVERIFIED, never
-PASS. FAIL beats UNVERIFIED beats PASS inside a check. Nothing is changed, rotated, restored or scanned outside this
-repository: the only outside read is a public advisory lookup of pinned package names and versions.
+Runs as the `safety-security-audit` stage of the Monday safety workflow: no new schedule, store or credential. A check
+says PASS only when it read its own evidence and found nothing wrong; evidence it could not reach is UNVERIFIED, and FAIL
+beats UNVERIFIED beats PASS inside a check. Nothing is changed or scanned outside this repository (the one outside read
+is a public advisory lookup of pinned names and versions). Checks: credential exposure, dependency advisories, agent
+operations and tenant isolation (synthetic denials through the real gate, zero provider calls), grant health, host
+drift, GitHub controls, backup evidence, privacy enforcement.
 
-  1 credential_exposure    secret-shaped text in tracked files; the edited-Notion scan is a receipt (UNVERIFIED without one)
-  2 dependency_advisories  every pinned package in the requirement lock files against the public OSV database (fails closed)
-  3 agent_operations       synthetic: an agent with no grant, an expired or revoked grant or an unlisted action is refused
-                           before the provider is called
-  4 tenant_isolation       synthetic: Personal, Bytalos and TGP sessions are denied every other tenant, zero provider calls
-  5 grant_health           the synthetic expiry check is run here; real grant and credential health is a receipt
-  6 host_drift             Oracle and Mac services, ports and installed files: a receipt
-  7 github_controls        every workflow's permissions (read here); branch protection and required checks: a receipt
-  8 backup_evidence        backup freshness, integrity and restore: a receipt
-  9 privacy_enforcement    private-identifier shapes in tracked files; logs and authorized stores: a receipt
-
-A receipt is one JSON file (path in LIFEOS_SECURITY_RECEIPTS) of {check: {"ok": true|false, "as_of": "<ISO time>",
-"code": "<fixed code>"}} written by the job that owns that evidence; it counts only while younger than RECEIPT_MAX_HOURS.
-Output: one JSON line per check and one summary line, counts and codes only. The run raises when any check is FAIL.
-"""
+A receipt is `.security-receipts.json` in the checkout, {check: {"ok", "as_of", "code"}}, written by the job that owns
+that evidence; it counts only while younger than RECEIPT_MAX_HOURS. Output: one JSON line per check and a summary,
+counts and codes only. The run raises when any check is FAIL."""
 
 import datetime as dt
 import json
@@ -31,6 +21,7 @@ from pathlib import Path
 
 PASS, FAIL, UNVERIFIED = "PASS", "FAIL", "UNVERIFIED"
 ROOT = Path(__file__).resolve().parents[2]
+RECEIPTS_FILE = ".security-receipts.json"
 RECEIPT_MAX_HOURS = 24 * 8  # a weekly run plus a day
 OSV_URL = "https://api.osv.dev/v1/querybatch"
 OSV_BATCH = 500
@@ -104,13 +95,10 @@ def scan_shapes(shapes, root=ROOT):
     return scanned, hits
 
 
-def load_receipts(environ=os.environ):
-    """-> {check: receipt} from the one receipts file, or {} when none is given or it cannot be read."""
-    path = environ.get("LIFEOS_SECURITY_RECEIPTS")
-    if not path:
-        return {}
+def load_receipts(root=ROOT):
+    """-> {check: receipt} from the one receipts file, or {} when there is none or it cannot be read."""
     try:
-        data = json.loads(Path(path).read_text())
+        data = json.loads((Path(root) / RECEIPTS_FILE).read_text())
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
