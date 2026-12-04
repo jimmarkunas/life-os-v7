@@ -138,7 +138,9 @@ class Rules(unittest.TestCase):
     def test_only_the_two_aliases_and_the_wrapper_are_allowed_outside_the_sandbox(self):
         self.assertTrue(self.check("ssh", "lifeos-edge-01", "hostname"))
         self.assertTrue(self.check("ssh", "opc@lifeos-edge-01", "hostname"))
-        self.assertTrue(self.check("ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "opc@lifeos-edge-01", "hostname"))
+        self.assertTrue(
+            self.check("ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "opc@lifeos-edge-01", "hostname")
+        )
         self.assertTrue(self.check("ssh", "-o", "ConnectTimeout=5", "lifeos-edge-01", "hostname"))
         self.assertTrue(self.check("/Users/x/.lifeos/bin/lifeos-ssh", "scp", "a", "lifeos-edge-01:/b"))
         for command in (
