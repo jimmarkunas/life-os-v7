@@ -1,5 +1,6 @@
 """CI guard for the public-repo privacy rule (docs/PRIVACY.md)."""
 
+import hashlib
 import pathlib
 import re
 import subprocess
@@ -109,6 +110,31 @@ def bare_id_findings(files):
     return sorted(found)
 
 
+# Private codes that live only in Notion (product serial numbers, license keys, download codes): the repository holds
+# just the SHA-256 of each code, upper-cased, so a commit carrying one is refused without the code ever being here.
+PRIVATE_HASHES_FILE = "tests/contracts/private_text_hashes.txt"
+CODE_TOKEN = re.compile(r"(?<![A-Za-z0-9])[A-Za-z0-9][A-Za-z0-9-]{6,}[A-Za-z0-9](?![A-Za-z0-9])")
+
+
+def private_hashes():
+    text = (ROOT / PRIVATE_HASHES_FILE).read_text()
+    return {line.strip() for line in text.splitlines() if re.fullmatch(r"[0-9a-f]{64}", line.strip())}
+
+
+def private_code_findings(files, hashes):
+    """-> sorted [(file name, why)] for every file holding a private code; never the code itself."""
+    found = []
+    for name, text in files:
+        if name == PRIVATE_HASHES_FILE:
+            continue
+        for match in CODE_TOKEN.finditer(text):
+            token = match.group(0)
+            if any(c.isdigit() for c in token) and hashlib.sha256(token.upper().encode()).hexdigest() in hashes:
+                found.append((name, "private code"))
+                break
+    return sorted(found)
+
+
 def tracked_text_files():
     names = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
     for name in names:
@@ -184,6 +210,25 @@ class PrivacyGuard(unittest.TestCase):
             if n.startswith("lifeos/") and n.endswith(".py") and n not in NOT_NOTION_IDS:
                 bad += [(n, "id literal") for m in ID_LITERAL.finditer(t) if not synthetic(m.group(1))]
         self.assertEqual(bad, [], "live Notion id committed; use lifeos.platform.notion_ids (see docs/PRIVACY.md)")
+
+
+class PrivateCodes(unittest.TestCase):
+    """codes Jim keeps only in Notion never reach this public repository (docs/PRIVACY.md)"""
+
+    def test_the_fingerprint_file_holds_only_fingerprints(self):
+        lines = [x for x in (ROOT / PRIVATE_HASHES_FILE).read_text().splitlines() if x.strip()]
+        self.assertTrue(lines and all(re.fullmatch(r"[0-9a-f]{64}", x) for x in lines))
+
+    def test_the_repository_holds_no_private_code(self):
+        self.assertEqual(private_code_findings(tracked_text_files(), private_hashes()), [], "see docs/PRIVACY.md")
+
+    def test_negative_control_a_planted_code_is_caught_in_any_case_and_never_printed(self):
+        code = "ZQ7K" + "-41XW-" + "88PL"
+        hashes = {hashlib.sha256(code.upper().encode()).hexdigest()}
+        planted = [("fake/notes.md", "license: " + code.lower() + "\n"), ("fake/ok.md", "no code here 2026-12-03\n")]
+        found = private_code_findings(planted, hashes)
+        self.assertEqual(found, [("fake/notes.md", "private code")])
+        self.assertNotIn(code.lower(), str(found))
 
 
 class BareIdsAndNames(unittest.TestCase):

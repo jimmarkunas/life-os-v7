@@ -403,54 +403,100 @@ class Dispatch(unittest.TestCase):
 
 
 class OneWindowPerTicket(unittest.TestCase):
-    """A named window that is live with another ticket never takes the task; a fresh window of the same program starts."""
+    """(Jim, Dec 2 2026): a window name never starts a new window. The Mac delivers into a named window that is idle or finished (or
+    on this ticket) and refuses `window_busy` for one still working on another ticket; only a program starts a window. Every caller gets the
+    same `answer`: delivered, started_new_window or refused <reason>."""
 
     class Mac:
-        def __init__(self, rows):
-            self.rows, self.started = rows, []
+        def __init__(self, reply):
+            self.reply, self.started = reply, []
 
         def sessions(self):
-            return {"sessions": self.rows}
+            return {
+                "sessions": [
+                    {
+                        "agent": "orca-cc1",
+                        "ticket": "LIFE-5",
+                        "surface": "orca",
+                        "key": "k",
+                        "id": "321",
+                        "started": "x",
+                    }
+                ]
+            }
 
         def start(self, agent, ticket, key, text, surface=None, window=None):
             self.started.append((agent, ticket, surface, window))
-            self.rows = self.rows + [
-                {"agent": "orca-cc2", "ticket": ticket, "surface": "orca", "key": key, "id": "999", "started": "x"}
-            ]  # the window just started is on the live list
-            return {"state": "started", "surface": "orca", "agent": "orca-cc2"}
+            return dict(self.reply)
 
-    def row(self, ticket):
-        return {"agent": "orca-cc1", "ticket": ticket, "surface": "orca", "key": "k", "id": "321", "started": "x"}
+    OFFLINE = Gate(data={"delivered": False, "state": "not_delivered", "reason": "agent_offline"})
 
-    def test_a_window_with_another_ticket_is_skipped_and_concord_is_never_asked_for_it(self):
-        mac = self.Mac([self.row("LIFE-5")])
-        st = state(mac=mac)
-        out = O.run("agent_dispatch", ARGS, st)
-        self.assertEqual(mac.started, [("claude", "LIFE-987", "orca", None)])
-        self.assertEqual((out["busy_window"], out["started"], out["window"]), ("orca-cc1", True, "orca-cc2"))
-        self.assertNotIn("agent_dispatch", [c[0] for c in st["gateway"].calls])
+    def run_with(self, reply, **extra):
+        mac = self.Mac(reply)
+        gate = Gate(data={"delivered": False, "state": "not_delivered", "reason": "agent_offline"})
+        return O.run("agent_dispatch", {**ARGS, **extra}, state(gate=gate, mac=mac)), mac
 
-    def test_a_codex_name_starts_a_codex_window(self):
-        mac = self.Mac([{**self.row("LIFE-5"), "agent": "orca-cx1"}])
-        O.run("agent_dispatch", {**ARGS, "agent": "orca-cx1"}, state(mac=mac))
-        self.assertEqual(mac.started[0][0], "codex")
+    def test_a_finished_window_on_another_ticket_takes_the_task_by_name_and_nothing_new_starts(self):
+        out, mac = self.run_with(
+            {"state": "delivered", "surface": "orca", "id": "321", "via": "orca", "confirmed": True}
+        )
+        self.assertEqual(mac.started, [("orca-cc1", "LIFE-987", None, None)])  # the name itself, never a program
+        self.assertEqual((out["answer"], out["delivered"]), ("delivered", True))
+        self.assertNotIn("started", out)
 
-    def test_the_same_ticket_or_a_window_jim_started_keeps_the_old_route_to_the_window(self):
-        for ticket in ("LIFE-987", "-"):
-            mac = self.Mac([self.row(ticket)])
-            st = state(mac=mac)
-            out = O.run("agent_dispatch", {**ARGS, "idempotency_key": "k-" + ticket}, st)
-            self.assertNotIn("busy_window", out, ticket)
-            self.assertEqual((mac.started, [c[0] for c in st["gateway"].calls]), ([], ["agent_dispatch"]), ticket)
+    def test_a_window_still_working_on_another_ticket_is_refused_window_busy_never_replaced(self):
+        out, mac = self.run_with({"state": "refused", "reason": "window_busy"})
+        self.assertEqual(len(mac.started), 1)
+        self.assertEqual((out["answer"], out["state"], out["delivered"]), ("refused window_busy", "failed", False))
 
-    def test_an_unreadable_list_and_a_name_that_is_not_live_keep_the_old_route(self):
-        class Broken:
-            def sessions(self):
-                raise OSError("down")
+    def test_codex_in_vs_code_is_delivered_through_its_ipc_and_confirmed(self):
+        out, _ = self.run_with(
+            {"state": "delivered", "surface": "vscode", "id": "75143", "via": "codex_ipc", "confirmed": True},
+            agent="vsc-cx1",
+        )
+        self.assertEqual((out["answer"], out["via"]), ("delivered", "codex_ipc"))
 
-        for mac in (Broken(), self.Mac([])):
-            out = O.run("agent_dispatch", ARGS, state(mac=mac))
-            self.assertNotIn("busy_window", out)
+    def test_only_a_program_starts_a_new_window(self):
+        mac = self.Mac({"state": "started", "surface": "orca", "agent": "orca-cc2"})
+        mac.sessions = lambda: {
+            "sessions": [
+                {
+                    "agent": "orca-cc2",
+                    "ticket": "LIFE-987",
+                    "surface": "orca",
+                    "key": "idem-1",
+                    "id": "9",
+                    "started": "x",
+                }
+            ]
+        }
+        out = O.run("agent_dispatch", {**ARGS, "agent": "claude"}, state(mac=mac))
+        self.assertEqual((out["answer"], out["window"]), ("started_new_window", "orca-cc2"))
+        # Dec 3 2026: the answer says exactly what opened, a terminal tab and not a chat, and that working is not yet confirmed
+        self.assertEqual(
+            out["say"],
+            "Opened an Orca terminal tab (not a chat) for ORCA-CC2 on LIFE-987. Not yet confirmed working: the proof is "
+            "ORCA-CC2's own Jira comment starting 'Started by orchestrator'.",
+        )
+        self.assertNotIn("chat)", out["say"].replace("(not a chat)", ""))
+
+    def test_concord_delivery_and_every_refusal_share_the_one_answer_shape(self):
+        out = O.run("agent_dispatch", ARGS, state())
+        self.assertEqual(out["answer"], "delivered")
+        for given, want in (
+            (
+                {"delivered": False, "not_delivered": "agent_offline", "waiting_for_jim": "VS Code: Enter"},
+                "started_new_window",
+            ),
+            (
+                {"delivered": False, "not_delivered": "agent_offline", "start_refused": "window_not_promptable"},
+                "refused window_not_promptable",
+            ),
+            ({"delivered": False, "start_unconfirmed": "orca-cc2"}, "refused start_unconfirmed"),
+        ):
+            self.assertEqual(O._one_state(dict(given))["answer"], want, given)
+        refused = O._one_state({"delivered": False, "start_unconfirmed": "orca-cc2", "ticket": "LIFE-5"})
+        self.assertEqual(refused["say"], "Not started: start_unconfirmed. Nothing is running for LIFE-5.")
 
 
 class Grants(unittest.TestCase):
@@ -461,7 +507,7 @@ class Grants(unittest.TestCase):
         rows = [g for g in access.grants if g.tool in O.OPS]
         holders = ["chatgpt-chat", "claude-chat", "codex", "mac-claude-code", "oracle-claude-code"]
         self.assertEqual(sorted({g.principal for g in rows}), holders)
-        self.assertEqual(len(rows), 7 * len(holders))
+        self.assertEqual(len(rows), 8 * len(holders))
         self.assertEqual(
             sorted({g.principal for g in rows} - set(O.CLIENTS)), []
         )  # every holder is a client the code accepts
@@ -472,6 +518,7 @@ class Grants(unittest.TestCase):
                 ("agent_messages", "orchestrator-read", ("read",)),
                 ("agent_sessions", "orchestrator-read", ("read",)),
                 ("agent_session_status", "orchestrator-read", ("read",)),
+                ("agent_reply", "orchestrator-read", ("read",)),
                 ("agent_dispatch", "orchestrator-dispatch", ("write",)),
                 ("agent_cancel", "orchestrator-dispatch", ("write",)),
                 ("agent_rename", "orchestrator-dispatch", ("write",)),

@@ -48,6 +48,7 @@ class Recorded(unittest.TestCase):
                 "Close release": sj.UNKNOWN,
                 "Mac backup": sj.UNKNOWN,
                 "Graph index refresh": sj.UNKNOWN,
+                "Notion grooming scan": sj.UNKNOWN,
                 "iMessage attention": sj.UNKNOWN,
                 "iMessage relay": sj.UNKNOWN,
                 "private Buzz pilot health": sj.UNKNOWN,

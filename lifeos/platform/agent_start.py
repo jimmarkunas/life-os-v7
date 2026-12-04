@@ -1,7 +1,7 @@
 """See, start and cancel coding agents on Jim's Mac with ONE fixed ssh call each (stdlib only).
 
 The gateway holds one restricted key; the Mac's `authorized_keys` line forces the command `start-agent`, so the key can run nothing else. The
-words sent here are the whole request (`start <agent> <ticket> <key> [surface]`, `list`, `status <agent>`, `cancel <agent>`); the dispatch text
+words sent here are the whole request (`start <agent> <ticket> <key> [surface]`, `list`, `status <agent>`, `reply <agent> <key>`, `cancel <agent>`); the dispatch text
 travels on stdin as untrusted data. The host key is pinned in a known-hosts file, never learned. Every agent runs in a window Jim can see (Orca,
 VS Code or the Claude app); what is running is asked of the Mac each time, and nothing here retries, schedules, polls or records liveness.
 Every answer is a fixed word."""
@@ -38,7 +38,7 @@ REGISTERED = re.compile(
     r"^refused registered_window ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (orca|vscode|claude-app|other) ([A-Za-z0-9_.-]{1,80})$"
 )
 DELIVERED = re.compile(
-    r"^delivered ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (orca|vscode|claude-app|other) ([A-Za-z0-9_.-]{1,80}) (orca|socket) (confirmed|unconfirmed)$"
+    r"^delivered ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (orca|vscode|claude-app|other) ([A-Za-z0-9_.-]{1,80}) (orca|socket|codex_ipc) (confirmed|unconfirmed)$"
 )
 RENAMED = re.compile(
     r"^renamed ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (orca|vscode|claude-app|other) ([A-Za-z0-9_.-]{1,80}) (notified|unconfirmed|not_delivered|unchanged)$"
@@ -47,6 +47,11 @@ TAKEN = re.compile(
     r"^refused name_taken ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (orca|vscode|claude-app|other) ([A-Za-z0-9_.-]{1,80})$"
 )
 RENAME_REFUSED = ("bad_pattern", "unknown_agent", "ambiguous_window", "sessions_unreadable", "rename_failed")
+TAB = re.compile(
+    r"^orca_tab (closed|unknown) (term_[A-Za-z0-9-]{1,80}) ([A-Za-z0-9_.:@-]{1,40}) ([A-Za-z0-9_.:@-]{1,40})$"
+)
+REPLY_STATE = re.compile(r"^reply_state=(replied|working|no_reply_yet|dispatch_not_found)$")
+REPLY_MAX = 6100  # the Mac cuts a reply at 6,000 characters and says so
 STARTED = re.compile(r"^started ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) orca$")
 
 
@@ -136,10 +141,14 @@ def make(environ, run=subprocess.run):
                     "app": waiting.group(3),
                     "click": waiting.group(4),
                 }
-            if code in (
-                3,
-                16,
-            ):  # 16: the window is live but can only be typed into: refused, never started beside it
+            if (
+                code
+                in (
+                    3,
+                    16,
+                    17,
+                )
+            ):  # 16: the window is live but can only be typed into; 17: it is still working on another ticket. Refused, never started beside it
                 where = (
                     out.splitlines()[1][7:]
                     if len(out.splitlines()) > 1 and out.splitlines()[1].startswith("where: ")
@@ -148,7 +157,7 @@ def make(environ, run=subprocess.run):
                 found = LINE.match(where)
                 return {
                     "state": "refused",
-                    "reason": "window_not_promptable" if code == 16 else "session_live",
+                    "reason": {16: "window_not_promptable", 17: "window_busy"}.get(code, "session_live"),
                     **({"where": _row(found)} if found else {}),
                 }
             word = first.split(" ", 1)[1] if first.startswith("refused ") else ""
@@ -156,16 +165,25 @@ def make(environ, run=subprocess.run):
 
         @staticmethod
         def sessions():
-            """-> {"sessions": [{agent, ticket, surface, key, id, started}], "partial": bool} or {"error": word}."""
+            """-> {"sessions": [{agent, ticket, surface, key, id, started}], "partial": bool, "orca_tabs": {"closed": [...], "unknown": [...]}}
+            or {"error": word}."""
             code, out = call(["list"])
             if code not in (0, 10):
                 return {"error": "ssh_failed" if code is not None else out}
-            rows = []
+            rows, tabs = [], {"closed": [], "unknown": []}
             for line in out.splitlines():
                 found = LINE.match(line)
                 if found:
                     rows.append(_row(found))
-            return {"sessions": rows, "partial": code == 10}
+                tab = TAB.match(line)
+                if tab:  # tabs of ended agents the Mac closed, and tabs nobody there knows (closed only on Jim's yes)
+                    kind, handle, a, b = tab.groups()
+                    tabs[kind].append(
+                        {"tab": handle, "agent": a, "ticket": b}
+                        if kind == "closed"
+                        else {"tab": handle, "age": a, "title": b}
+                    )
+            return {"sessions": rows, "partial": code == 10, "orca_tabs": tabs}
 
         @staticmethod
         def natives():
@@ -207,6 +225,36 @@ def make(environ, run=subprocess.run):
                     "recent": [x[:300] for x in lines[2:22]],
                 }
             return {"state": "live", **row, "recent": [x[:300] for x in lines[1:21]]}
+
+        @staticmethod
+        def reply(agent, key, window=None):
+            """-> {"state": replied | working | no_reply_yet | dispatch_not_found | transcript_not_found | none_live, ...}: that window's answer
+            to the dispatch with that key, read on the Mac from the window's own transcript; {"error": ...} when the Mac cannot be asked."""
+            if (
+                not (isinstance(agent, str) and NAME.match(agent))
+                or not (isinstance(key, str) and KEY.match(key))
+                or (window is not None and not (str(window).isdigit() and len(str(window)) <= 8))
+            ):
+                return {"error": "invalid_argument"}
+            code, out = call(["reply", agent, key] + ([str(window)] if window else []))
+            if code != 0:
+                return {"error": "ssh_failed" if code is not None else out}
+            lines = out.splitlines()
+            if not lines or lines[0].startswith("none_live"):
+                return {"state": "none_live", "agent": agent}
+            found = LINE.match(lines[0])
+            if not found or len(lines) < 2:
+                return {"error": "bad_reply"}
+            row = _row(found)
+            if lines[1].startswith("transcript_not_found "):
+                return {"state": "transcript_not_found", **row}
+            said = REPLY_STATE.match(lines[1])
+            if not said:
+                return {"error": "bad_reply"}
+            if said.group(1) != "replied":
+                return {"state": said.group(1), **row}
+            at = lines[2][3:43] if len(lines) > 2 and lines[2].startswith("at=") else "-"
+            return {"state": "replied", **row, "at": at, "text": "\n".join(lines[3:])[:REPLY_MAX]}
 
         @staticmethod
         def cancel(agent, window=None):

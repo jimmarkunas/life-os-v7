@@ -97,6 +97,16 @@ class GitHubAndNotion(unittest.TestCase):
         self.assertEqual((len(out["content"]), out["truncated"], out["next_offset"]), (S.MAX_TEXT, True, S.MAX_TEXT))
         self.assertEqual((out["total_chars"], out["complete"]), (9000, False))
 
+    def test_a_design_token_label_is_not_a_secret_but_a_real_value_still_is(self):
+        page = "## 5.1 Section Headers\n\n**Token: `TYPE_SECTION`**\n\n- Size: 12 pt\n\n**Token: `FRAME-EVIDENCE`**\n"
+        out = S.read_source({"source": "github", "path": "design.md"}, {"github": gh(text=page)}, NOW)
+        self.assertEqual(out["content"], page)
+        for value in ("token: AKIAIOSFODNN7EXAMPLE", "password: hunter_two_x", "secret: TYPE_SECTION9"):
+            with self.subTest(value=value):
+                self.assertEqual(
+                    refused({"source": "github", "path": "a.md"}, {"github": gh(text=value)}), "output_has_secret"
+                )
+
 
 class LiveGitHubReader(unittest.TestCase):
     def test_the_reader_resolves_the_ref_to_a_commit_then_reads_the_file_at_that_commit(self):

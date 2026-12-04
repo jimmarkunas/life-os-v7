@@ -211,6 +211,23 @@ class TestBlockParent(unittest.TestCase):
         self.assertEqual(out["status"], "ok")
         self.assertEqual(self.run_op("NOPE_CARD_BLOCK_ID", client)["results"][0]["status"], "not_visible")
 
+    def test_stable_name_resolves_from_its_runtime_configuration_row(self):
+        row = page(
+            "1" * 32,
+            Name=prop_title("RECRUITER_COUNT_BLOCK_ID"),
+            Value={"type": "rich_text", "rich_text": [{"plain_text": BLK}]},
+        )
+        client = FakeClient(blocks={BLK: block("page_id", TOP)}, pages={TOP: {"properties": {}}}, rows=[row])
+        out = self.run_op("RECRUITER_COUNT_BLOCK_ID", client, ENV)["results"][0]
+        self.assertEqual((out["status"], out["top_page_id"]), ("ok", TOP))
+        self.assertEqual(client.queries[0][0], SRC)
+        # no source, two rows, or no row: still not_visible
+        self.assertEqual(self.run_op("RECRUITER_COUNT_BLOCK_ID", client)["results"][0]["status"], "not_visible")
+        two = FakeClient(blocks={BLK: block("page_id", TOP)}, rows=[row, row])
+        self.assertEqual(self.run_op("RECRUITER_COUNT_BLOCK_ID", two, ENV)["results"][0]["status"], "not_visible")
+        none = FakeClient(blocks={BLK: block("page_id", TOP)})
+        self.assertEqual(self.run_op("RECRUITER_COUNT_BLOCK_ID", none, ENV)["results"][0]["status"], "not_visible")
+
     def test_more_than_twenty_blocks_refused(self):
         with self.assertRaises(nf.NativeError):
             self.run_op(",".join([BLK] * 21), FakeClient())

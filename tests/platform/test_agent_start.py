@@ -189,14 +189,14 @@ class Start(unittest.TestCase):
             self.assertEqual(st["notes_posted"], [])
 
     def test_a_failed_ssh_falls_back_to_the_inbox_item(self):
-        for ssh in (
-            Ssh({"start": (255, "")}),
-            Ssh(error=subprocess.TimeoutExpired("ssh", 12)),
-            Ssh(error=OSError()),
-        ):
+        for ssh in (Ssh({"start": (255, "")}), Ssh(error=OSError())):
             out = dispatch(wired(ssh))
             self.assertEqual(out["start_item"], "created")
             self.assertNotIn("started", out)
+        timed_out = dispatch(
+            wired(Ssh(error=subprocess.TimeoutExpired("ssh", 12)))
+        )  # it may have opened: never a second ask
+        self.assertEqual((timed_out["state"], timed_out.get("start_item")), ("start_unconfirmed", None))
 
     def test_without_a_placed_mac_it_is_the_inbox_item_only(self):
         st = wired(Ssh())
@@ -296,6 +296,27 @@ class SeeAndCancel(unittest.TestCase):
             self.assertEqual(out["sessions"][0]["surface"], "orca")
             self.assertFalse(out["partial"])
         self.assertEqual(ssh.calls[0][0][-1], "list")
+
+    def test_the_orca_tabs_the_mac_closed_or_does_not_know_reach_both_chat_clients(self):
+        # every agent_sessions call reports what the tidy closed and the tabs nobody knows (closed only on Jim's yes)
+        lines = "none_live\norca_tab closed term_1 orca-cc3 LIFE-1191\norca_tab unknown term_77 42m zsh"
+        for client in CLIENTS:
+            out = self.run_op("agent_sessions", Ssh({"list": (0, lines)}), client)
+            self.assertEqual(out["sessions"], [])
+            self.assertEqual(
+                out["orca_tabs"],
+                {
+                    "closed": [{"tab": "term_1", "agent": "orca-cc3", "ticket": "LIFE-1191"}],
+                    "unknown": [{"tab": "term_77", "age": "42m", "title": "zsh"}],
+                },
+                client,
+            )
+
+    def test_a_named_window_still_working_on_another_ticket_is_refused_window_busy_for_both_chat_clients(self):
+        for client in CLIENTS:
+            st = wired(Ssh({"start": (17, f"refused window_busy\nwhere: {ROW}")}))
+            out = O.run("agent_dispatch", {**ARGS, "_client": client, "agent": "app-cc2"}, st)
+            self.assertEqual((out["answer"], out["delivered"]), ("refused window_busy", False), client)
 
     def test_nothing_running_and_a_partly_unreadable_list_are_said_plainly(self):
         self.assertEqual(self.run_op("agent_sessions", Ssh({"list": (0, "none_live")}))["sessions"], [])
@@ -429,7 +450,7 @@ class StartConfirmed(unittest.TestCase):
         out, st, ssh = self.run_dispatch((0, self.LISTED))
         self.assertEqual((out["state"], out["started"], out["window"]), ("started", True, "app-cc2"))
         self.assertNotIn("start_unconfirmed", out)
-        self.assertIn("Started app-cc2 on orca", st["notes_posted"][0][1])
+        self.assertIn("Opened an Orca terminal tab (not a chat) for app-cc2", st["notes_posted"][0][1])
 
     def test_a_window_moved_to_the_chat_view_after_the_start_is_still_confirmed_from_its_transcript(self):
         out, _, _ = self.run_dispatch((0, self.LISTED.replace("state=working", "state=idle")))
@@ -452,3 +473,35 @@ class StartConfirmed(unittest.TestCase):
         ):
             out, _, _ = self.run_dispatch((0, listing))
             self.assertEqual(out["state"], "start_unconfirmed", listing)
+
+
+class TimeoutChecked(unittest.TestCase):
+    """The Mac's start call timed out: the live list is asked once for that dispatch key before any answer."""
+
+    def run_dispatch(self, listing):
+        ssh = Ssh({"list": listing})
+        st = wired(ssh)
+        real = ssh.__call__
+
+        def slow_start(argv, **kwargs):
+            if argv[-1].startswith("start"):
+                ssh.calls.append((argv, kwargs))
+                raise subprocess.TimeoutExpired(argv, 25)
+            return real(argv, **kwargs)
+
+        st["mac"] = A.make(ENV, run=slow_start)
+        return dispatch(st, agent="claude", surface="orca"), st
+
+    def test_a_window_that_opened_anyway_is_started_with_its_name(self):
+        out, st = self.run_dispatch((0, "orca-cc1 LIFE-987 orca idem-1 48978 - state=finished"))
+        self.assertEqual((out["state"], out["window"], out["answer"]), ("started", "orca-cc1", "started_new_window"))
+        self.assertNotIn("start_failed", out)
+        self.assertNotIn("start_item", out)
+
+    def test_no_window_for_that_key_is_start_unconfirmed_never_nothing_is_running(self):
+        for listing in ((0, "none_live"), (0, "orca-cc1 LIFE-987 orca other-key 48978 - state=idle"), (255, "")):
+            out, st = self.run_dispatch(listing)
+            self.assertEqual((out["state"], out["delivered"]), ("start_unconfirmed", False), listing)
+            self.assertNotIn("start_item", out)
+            self.assertEqual(out["answer"], "refused start_unconfirmed")
+            self.assertIn("not confirmed", st["notes_posted"][0][1])

@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from lifeos.platform import access_policy, capability_catalog
+from lifeos.platform import access_policy, agent_directory, capability_catalog
 
 TENANTS = ("personal", "bytalos", "tgp")
 ACTIONS = ("read", "write", "send", "delete", "permission", "production")
@@ -28,8 +28,11 @@ KIND = {
 APPROVAL_TTL = timedelta(minutes=15)
 SKEW = timedelta(seconds=60)
 NAME = re.compile(r"[a-z][a-z0-9_.:-]{1,63}")
+# A design-token label ("Token: `TYPE_SECTION`") is not a secret: the same exception as the directory's check.
 SECRET = re.compile(
-    r"(?i)(?:api[_-]?key|secret|password|token)\s*[:=]\s*\S{8,}|-----BEGIN [A-Z ]*PRIVATE KEY|\b(?:ghp_|sk-|xox[abprs]-)[A-Za-z0-9_-]{10,}"
+    r"(?i)(?:api[_-]?key|secret|password|token)\s*[:=]\s*"
+    + agent_directory.LABEL_VALUE
+    + r"\S{8,}|-----BEGIN [A-Z ]*PRIVATE KEY|\b(?:ghp_|sk-|xox[abprs]-)[A-Za-z0-9_-]{10,}"
 )
 
 

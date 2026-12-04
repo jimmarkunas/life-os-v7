@@ -108,6 +108,7 @@ LIFEOS_RACE_DB_NAME workflow_only:workflow Database name of that throwaway conta
 LIFEOS_RACE_DB_PORT workflow_only:workflow Port of that throwaway MariaDB container (LIFE-903)
 LIFEOS_RACE_DB_USER workflow_only:workflow User of that throwaway MariaDB container (root, no password: the container has no secret and is reachable only from the runner; LIFE-903)
 LIFEOS_SETTINGS flag LIFE-699: on reads the V7 settings page outside GitHub Actions, off never reads it (production runs read it by default)
+LIFEOS_NOTION_FULL_WIDTH_TEMPLATE workflow_only:workflow The Full Width page template id, filled (masked) from the V7 settings page for notion-block-batch.yml; never in the repo
 LIFEOS_SETTINGS_READ_ONLY workflow_only:workflow Prevents settings snapshot writes while the manual Granola replay uses the same live runtime configuration
 LIFEOS_TEST_NOW workflow_only:workflow The test clock date of the second-date unit-test job (an ISO date; tests read it through tests/kit/clock.py; LIFE-692)
 LIVE flag:workflow Run switch: write for real instead of a dry run
@@ -119,7 +120,11 @@ METER_PORT input LIFE-889: the port the Honcho metering proxy listens on (defaul
 METER_STATE_DIR input LIFE-889: where the metering proxy keeps its spend ledger and audit lines
 METER_STOP_AFTER input LIFE-867: optional UTC time after which the Honcho metering proxy refuses every Anthropic request: Jim's own hard stop if the monthly credit ever ends (unset by default; the window renews by itself, LIFE-950)
 NOTION_AUDIT_STATE input Owner-only file the credential-audit scanner keeps between runs (page ids, edited times, finding categories; no content), so a repeat run reads only pages edited since the last one
-NOTION_AUDIT_MANIFEST input Owner-only file the credential-audit scanner writes after a run: page and data-source ids, parent ids, edited and created times, block and character counts, depth and read gaps (no titles or text)
+NOTION_AUDIT_MANIFEST input Owner-only file the credential-audit scanner writes after a run: page and data-source ids, parent ids, edited and created times, block and character counts, depth and read gaps, title fingerprints and linked page ids (no titles or text)
+NOTION_GROOMING_STATE input Owner-only file the Notion grooming scanner keeps: fingerprints of flags already shown in the Agent Inbox and the date shown (no text)
+NOTION_GROOMING_POLICY input Optional JSON file of freshness limits for the Notion grooming scanner ({"freshness": {page id: days}, "protected": {page id: reason}}); protected pages and their descendants are judged only for credentials
+NOTION_GROOMING_MAX_CALLS input Optional cap on Notion calls for one grooming scan (default 20000); past it the run writes nothing
+NOTION_GROOMING_MAX_SECONDS input Optional cap on seconds for one grooming scan (default 1200); past it the run writes nothing
 NOTION_BILLS_DATA_SOURCE_ID input Notion data source id (bills)
 NOTION_BILLS_TOKEN secret Notion integration token for the bills integration
 NOTION_FIT_SYNC_TOKEN secret Notion integration token for the fit_sync integration

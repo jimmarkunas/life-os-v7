@@ -6,6 +6,8 @@ Order: validate, tenant (personal, bytalos, tgp; a caller may exclude one), trus
 
 Approvals are one request each, from a human the host names (never the agent), and go stale after 15 minutes. An approval never widens a grant, never beats a revoked grant or a policy deny.
 
+A result that looks like it holds a secret is refused as `output_has_secret`: `api_key`, `secret`, `password` or `token` followed by `:` or `=` and a value of 8 or more characters, a private-key header, or a `ghp_`/`sk-`/`xox?-` key. One exception (LIFE-1206, Jim Dec 4 2026): a value that is only an upper-case name of letters joined by `_` or `-` (a design token such as `Token: TYPE_SECTION`) is a label, not a secret. It needs a separator and allows no digit or lower-case letter, so access keys and ordinary values still match. The exception is defined once, `agent_directory.LABEL_VALUE`, and applies to both secret checks: the gate's output check and `agent_directory.SECRET`, which `source_read`, `notion_rows` and the Notion writer use.
+
 **What this proves:** the rules above, with fabricated agents and a fake provider (`tests/platform/test_authorization_gate.py`). **What it does not prove:** any live adapter, tenant, grant or client boundary. `live_proven` is always False and receipts say `mode=synthetic` unless the catalog row says `working`. The live proof stays with Jim's separate protected approval.
 
 ## Wired into the MCP servers (LIFE-865)

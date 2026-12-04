@@ -86,9 +86,9 @@ def _parent(pid):
         return 0
 
 
-def own_transcript(config, cwd=None, pid=None, parent=_parent):
-    """-> the transcript path of the session this process runs in: the closest ancestor with a Claude session file, else the newest
-    transcript in this folder's project directory. None when neither exists."""
+def own_transcript(config, cwd=None, pid=None, parent=_parent, newest=True):
+    """-> the transcript path of the session this process runs in: the closest ancestor with a Claude session file, else (only when
+    `newest`) the newest transcript in this folder's project directory, which may be another session's. None when neither exists."""
     pid = os.getppid() if pid is None else pid
     for _ in range(12):
         if pid <= 1:
@@ -100,9 +100,11 @@ def own_transcript(config, cwd=None, pid=None, parent=_parent):
             sid = None
         if isinstance(sid, str) and sid:
             path = transcript_for(sid, config)
-            if path:
+            if path or not newest:  # the hook stops at its own session, even before its transcript is written
                 return path
         pid = parent(pid)
+    if not newest:
+        return None
     folder = os.path.join(config, "projects", (cwd or os.getcwd()).replace("/", "-").replace(".", "-"))
     files = glob.glob(os.path.join(folder, "*.jsonl"))
     return max(files, key=os.path.getmtime) if files else None
@@ -157,8 +159,13 @@ def main(argv=None, environ=None, stdin=None, out=None):
         except (ValueError, OSError):
             event = {}
         event = event if isinstance(event, dict) else {}
+        # Only this session's own transcript, never the newest one in the folder: on a new session's first prompt its transcript is not
+        # on disk yet, and that fallback counted another live session (Dec 3 2026: two fresh LIFE-1184 windows stopped at once).
         path = event.get("transcript_path")
-        path = path if isinstance(path, str) and os.path.isfile(path) else own_transcript(config)
+        if not (isinstance(path, str) and os.path.isfile(path)):
+            sid = event.get("session_id")
+            path = transcript_for(sid, config) if isinstance(sid, str) and sid and "/" not in sid else None
+            path = path or own_transcript(config, newest=False)
         name = (
             event.get("hook_event_name")
             if event.get("hook_event_name") in ("UserPromptSubmit", "PostToolUse")
