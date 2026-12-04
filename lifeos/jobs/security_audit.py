@@ -7,9 +7,9 @@ is a public advisory lookup of pinned names and versions). Checks: credential ex
 operations and tenant isolation (synthetic denials through the real gate, zero provider calls), grant health, host
 drift, GitHub controls, backup evidence, privacy enforcement.
 
-A receipt is `.security-receipts.json` in the checkout, {check: {"ok", "as_of", "code"}}, written by the job that owns
-that evidence; it counts only while younger than RECEIPT_MAX_HOURS. Output: one JSON line per check and a summary,
-counts and codes only. The run raises when any check is FAIL."""
+A receipt is made inside this run by a fixed producer (`produce_receipts`) from a source the run already may read; no file
+or other job can hand it one, so none can be unsigned or stale. Its code must be in CODES. Output: one JSON line per check
+and a summary, counts and codes only. The run raises when any check is FAIL."""
 
 import datetime as dt
 import json
@@ -21,8 +21,17 @@ from pathlib import Path
 
 PASS, FAIL, UNVERIFIED = "PASS", "FAIL", "UNVERIFIED"
 ROOT = Path(__file__).resolve().parents[2]
-RECEIPTS_FILE = ".security-receipts.json"
-RECEIPT_MAX_HOURS = 24 * 8  # a weekly run plus a day
+PROTECTED_BRANCH = "main"
+REQUIRED_CHECK = "unit-tests"
+CODES = frozenset(
+    {
+        "BRANCH_PROTECTION_OK",
+        "BRANCH_NOT_PROTECTED",
+        "REQUIRED_CHECK_MISSING",
+        "PROTECTION_DETAIL_HIDDEN",
+        "PROTECTION_UNREADABLE",
+    }
+)
 OSV_URL = "https://api.osv.dev/v1/querybatch"
 OSV_BATCH = 500
 CHECKS = (
@@ -45,12 +54,7 @@ SECRET_SHAPES = {
     "notion_token": re.compile(r"\b(?:ntn_|secret_)[A-Za-z0-9]{30,}"),
     "model_key": re.compile(r"\bsk-(?:ant-)?[A-Za-z0-9_-]{32,}"),
 }
-PRIVATE_SHAPES = {
-    "personal_email": re.compile(r"\b[A-Za-z0-9._%+-]+@(?:gmail|outlook|hotmail|yahoo|icloud)\.com\b", re.I),
-    "notion_url_id": re.compile(r"notion\.(?:so|com)/[^\s\"')]*[0-9a-f]{32}", re.I),
-    "us_phone": re.compile(r"(?<![\d.])\(?\b[2-9]\d{2}\)?[ -]\d{3}-\d{4}\b"),
-}
-SKIP_PARTS = {"__pycache__", ".claude", "node_modules", "tests"}
+SKIP_PARTS = {"__pycache__", ".claude", "node_modules"}
 SKIP_SUFFIX = {".png", ".jpg", ".jpeg", ".gif", ".pdf", ".ico", ".woff", ".woff2", ".lock"}
 
 
@@ -71,61 +75,118 @@ def worst(*parts):
 
 
 def tracked_files(root=ROOT):
-    """Tracked, readable text files (git's own list, so ignored and untracked files are never read)."""
+    """-> [(name, path)] of tracked files and a list of names left out by rule (binary types, caches, the tests folder)."""
     out = subprocess.run(["git", "-C", str(root), "ls-files", "-z"], capture_output=True, check=True).stdout
+    kept, left = [], 0
     for name in out.decode().split("\0"):
         path = root / name
-        if not name or SKIP_PARTS & set(Path(name).parts) or path.suffix in SKIP_SUFFIX or not path.is_file():
+        if not name or not path.is_file():
             continue
-        yield name, path
+        if SKIP_PARTS & set(Path(name).parts) or path.suffix in SKIP_SUFFIX:
+            left += 1
+            continue
+        kept.append((name, path))
+    return kept, left
 
 
-def scan_shapes(shapes, root=ROOT):
-    """-> (files scanned, {shape: files that match}). The tests folder is skipped: its fake tokens are deliberate fixtures. Text is never kept."""
-    scanned, hits = 0, {name: 0 for name in shapes}
-    for name, path in tracked_files(root):
+def read_all(root=ROOT, skip_tests=False):
+    """-> ([(name, text)], unreadable count, excluded count): every tracked file is either read, counted unreadable or counted excluded."""
+    kept, excluded = tracked_files(root)
+    texts, unreadable = [], 0
+    for name, path in kept:
+        if skip_tests and Path(name).parts[0] == "tests":
+            excluded += 1
+            continue
         try:
-            text = path.read_text(errors="strict")
+            texts.append((name, path.read_text(errors="strict")))
         except (UnicodeDecodeError, OSError):
-            continue
-        scanned += 1
-        for shape, pattern in shapes.items():
-            if pattern.search(text):
-                hits[shape] += 1
-    return scanned, hits
-
-
-def load_receipts(root=ROOT):
-    """-> {check: receipt} from the one receipts file, or {} when there is none or it cannot be read."""
-    try:
-        data = json.loads((Path(root) / RECEIPTS_FILE).read_text())
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
+            unreadable += 1
+    return texts, unreadable, excluded
 
 
 def receipt_state(receipts, key, now):
-    """-> (PASS | FAIL | UNVERIFIED, code): a receipt that is missing, malformed or too old is UNVERIFIED."""
+    """-> (PASS | FAIL | UNVERIFIED, code): only a receipt this run produced, with a registered code, counts."""
     item = receipts.get(key)
-    if not isinstance(item, dict) or not isinstance(item.get("ok"), bool):
-        return UNVERIFIED, "NO_RECEIPT"
+    if not isinstance(item, dict) or not isinstance(item.get("ok"), bool) or item.get("code") not in CODES:
+        return UNVERIFIED, "NO_RECEIPT" if item is None else "RECEIPT_INVALID"
+    if item.get("unreadable"):
+        return UNVERIFIED, item["code"]
+    return (PASS, "RECEIPT_OK") if item["ok"] else (FAIL, item["code"])
+
+
+def produce_receipts(environ=os.environ, get=None):
+    """-> {check: receipt} from sources this run already may read: today the branch protection of the default branch
+    through the workflow's own read token. A source that cannot be read gives no receipt, never a pass."""
+    repo, token = environ.get("GITHUB_REPOSITORY"), environ.get("GITHUB_TOKEN")
+    if not repo or not token:
+        return {}
+    get = get or _get_json
     try:
-        stamp = dt.datetime.fromisoformat(str(item.get("as_of")))
-    except ValueError:
-        return UNVERIFIED, "RECEIPT_TIME_UNREADABLE"
-    if stamp.tzinfo is None or (now - stamp) > dt.timedelta(hours=RECEIPT_MAX_HOURS) or stamp > now:
-        return UNVERIFIED, "RECEIPT_STALE"
-    return (PASS, "RECEIPT_OK") if item["ok"] else (FAIL, str(item.get("code") or "RECEIPT_FAILED")[:40])
+        doc = get(f"https://api.github.com/repos/{repo}/branches/{PROTECTED_BRANCH}", token)
+    except (OSError, ValueError):
+        return {"branch_protection": {"ok": False, "code": "PROTECTION_UNREADABLE", "unreadable": True}}
+    if not isinstance(doc, dict) or not isinstance(doc.get("protected"), bool):
+        return {"branch_protection": {"ok": False, "code": "PROTECTION_UNREADABLE", "unreadable": True}}
+    if not doc["protected"]:
+        return {"branch_protection": {"ok": False, "code": "BRANCH_NOT_PROTECTED"}}
+    checks = ((doc.get("protection") or {}).get("required_status_checks") or {}).get("contexts")
+    if not isinstance(checks, list):
+        return {"branch_protection": {"ok": False, "code": "PROTECTION_DETAIL_HIDDEN", "unreadable": True}}
+    if REQUIRED_CHECK not in checks:
+        return {"branch_protection": {"ok": False, "code": "REQUIRED_CHECK_MISSING"}}
+    return {"branch_protection": {"ok": True, "code": "BRANCH_PROTECTION_OK"}}
+
+
+def _get_json(url, token):
+    request = urllib.request.Request(
+        url,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "lifeos-safety",
+        },
+    )
+    with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 - fixed https URL
+        return json.loads(response.read())
+
+
+def gaps(unreadable, excluded):
+    """The coverage counts every scan reports: files it could not read and files it left out by rule."""
+    return {"unreadable_files": unreadable, "excluded_files": excluded}
 
 
 # 1
+def scan_shapes(shapes, texts):
+    """-> {shape: files that match}; the text is never kept."""
+    hits = {name: 0 for name in shapes}
+    for _, text in texts:
+        for shape, pattern in shapes.items():
+            if pattern.search(text):
+                hits[shape] += 1
+    return hits
+
+
+def verdict(found, unreadable, receipt):
+    """FAIL for a finding, else UNVERIFIED for a coverage gap or a missing receipt, else PASS."""
+    return worst(FAIL if found else PASS, UNVERIFIED if unreadable else PASS, receipt)
+
+
 def check_credential_exposure(root, receipts, now):
-    scanned, hits = scan_shapes(SECRET_SHAPES, root)
+    texts, unreadable, excluded = read_all(root, skip_tests=True)
+    hits = scan_shapes(SECRET_SHAPES, texts)
     total = sum(hits.values())
     notion, notion_code = receipt_state(receipts, "notion_credential_scan", now)
-    status = worst(FAIL if total else PASS, notion)
-    code = "SECRET_SHAPE_FOUND" if total else ("OK_REPO_ONLY_" + notion_code if notion != PASS else "OK")
-    return result("credential_exposure", status, code, files_scanned=scanned, matches=total, **hits)
+    status = verdict(total, unreadable, notion)
+    if total:
+        code = "SECRET_SHAPE_FOUND"
+    elif unreadable:
+        code = "COVERAGE_GAP"
+    else:
+        code = "OK" if notion == PASS else "OK_REPO_ONLY_" + notion_code
+    return result(
+        "credential_exposure", status, code, files_scanned=len(texts), matches=total, **gaps(unreadable, excluded), **hits
+    )
 
 
 # 2
@@ -141,9 +202,10 @@ def pinned_packages(root=ROOT):
 
 
 def osv_query(packages, post=None):
-    """-> the number of packages with at least one advisory. `post(url, body)` returns parsed JSON; raises when unreachable."""
+    """-> (packages with an advisory, advisory ids). Every row must be a mapping with a list or nothing in `vulns` and no
+    paging token without vulns; anything else raises, so a malformed row is never read as clean."""
     post = post or _post_json
-    advisories = 0
+    affected = ids = 0
     for start in range(0, len(packages), OSV_BATCH):
         chunk = packages[start : start + OSV_BATCH]
         body = {"queries": [{"package": {"name": n, "ecosystem": "PyPI"}, "version": v} for n, v in chunk]}
@@ -151,8 +213,18 @@ def osv_query(packages, post=None):
         rows = answer.get("results") if isinstance(answer, dict) else None
         if not isinstance(rows, list) or len(rows) != len(chunk):
             raise AuditError("ADVISORY_ANSWER_MALFORMED")
-        advisories += sum(1 for row in rows if isinstance(row, dict) and row.get("vulns"))
-    return advisories
+        for row in rows:
+            vulns = row.get("vulns") if isinstance(row, dict) else AuditError
+            if vulns is AuditError or (vulns is not None and not isinstance(vulns, list)):
+                raise AuditError("ADVISORY_ANSWER_MALFORMED")
+            if vulns and not all(isinstance(v, dict) and isinstance(v.get("id"), str) for v in vulns):
+                raise AuditError("ADVISORY_ANSWER_MALFORMED")
+            if not vulns and row.get("next_page_token"):
+                raise AuditError("ADVISORY_ANSWER_MALFORMED")
+            if vulns:
+                affected += 1
+                ids += len(vulns)
+    return affected, ids
 
 
 def _post_json(url, body):
@@ -166,14 +238,15 @@ def _post_json(url, body):
 def check_dependency_advisories(root, receipts, now, post=None):
     packages = pinned_packages(root)
     if not packages:
-        return result("dependency_advisories", UNVERIFIED, "NO_PINNED_PACKAGES", packages=0)
+        return result("dependency_advisories", UNVERIFIED, "NO_PINNED_PACKAGES", packages_checked=0)
     try:
-        advisories = osv_query(packages, post)
+        affected, ids = osv_query(packages, post)
     except (AuditError, OSError, ValueError):
-        return result("dependency_advisories", UNVERIFIED, "ADVISORY_SOURCE_UNAVAILABLE", packages=len(packages))
-    if advisories:
-        return result("dependency_advisories", FAIL, "ADVISORY_FOUND", packages=len(packages), advisories=advisories)
-    return result("dependency_advisories", PASS, "OK", packages=len(packages), advisories=0)
+        return result("dependency_advisories", UNVERIFIED, "ADVISORY_SOURCE_UNAVAILABLE", packages_checked=len(packages))
+    counts = {"packages_checked": len(packages), "packages_affected": affected, "advisory_ids": ids}
+    if affected:
+        return result("dependency_advisories", FAIL, "ADVISORY_FOUND", **counts)
+    return result("dependency_advisories", PASS, "OK", **counts)
 
 
 # 3, 4, 5: synthetic fixtures through the real authorization gate; the provider is a counter that must stay at zero.
@@ -359,19 +432,38 @@ def check_github_controls(root, receipts, now):
     if findings:
         return result("github_controls", FAIL, "WORKFLOW_PERMISSION_DRIFT", workflows=read, findings=findings)
     state, code = receipt_state(receipts, "branch_protection", now)
-    return result(
-        "github_controls", state, "OK" if state == PASS else "OK_WORKFLOWS_ONLY_" + code, workflows=read, findings=0
-    )
+    return result("github_controls", state, "OK" if state == PASS else "OK_WORKFLOWS_ONLY_" + code, workflows=read, findings=0)
 
 
-# 9
+# 9: the existing public-repository guard (personal email addresses and real Notion ids), over every tracked file
 def check_privacy_enforcement(root, receipts, now):
-    scanned, hits = scan_shapes(PRIVATE_SHAPES, root)
-    total = sum(hits.values())
+    from lifeos.platform import public_repo_guard as guard  # noqa: PLC0415
+
+    texts, unreadable, excluded = read_all(root)
+    allowed = guard.load_allowlist(str(root / "tools" / "public_repo_guard_allow.txt"))
+    kinds = {"personal email": 0, "notion id": 0}
+    for name, text in texts:
+        for _, _, kind, _ in guard.scan_text(name, text, allowed):
+            kinds[kind] += 1
+    total = sum(kinds.values())
     stores, code = receipt_state(receipts, "privacy_stores", now)
-    status = worst(FAIL if total else PASS, stores)
-    label = "PRIVATE_SHAPE_FOUND" if total else ("OK_REPO_ONLY_" + code if stores != PASS else "OK")
-    return result("privacy_enforcement", status, label, files_scanned=scanned, matches=total, **hits)
+    status = verdict(total, unreadable, stores)
+    if total:
+        label = "PRIVATE_SHAPE_FOUND"
+    elif unreadable:
+        label = "COVERAGE_GAP"
+    else:
+        label = "OK" if stores == PASS else "OK_REPO_ONLY_" + code
+    return result(
+        "privacy_enforcement",
+        status,
+        label,
+        files_scanned=len(texts),
+        matches=total,
+        personal_emails=kinds["personal email"],
+        notion_ids=kinds["notion id"],
+        **gaps(unreadable, excluded),
+    )
 
 
 RUNNERS = {
@@ -390,7 +482,7 @@ RUNNERS = {
 def audit(root=ROOT, receipts=None, now=None, **options):
     """-> {"checks": [nine results], "summary": counts, "as_of": ISO time}. A check that crashes is UNVERIFIED with a fixed code."""
     now = now or dt.datetime.now(dt.timezone.utc)
-    receipts = load_receipts() if receipts is None else receipts
+    receipts = produce_receipts() if receipts is None else receipts
     rows = []
     for name in CHECKS:
         try:
