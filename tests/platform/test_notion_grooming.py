@@ -155,6 +155,48 @@ class ChecksTest(unittest.TestCase):
         assert set(fresh) == {pid(1), pid(2)} and m["pages"][pid(1)]["title_key"] == "section"
         assert kinds(g.evaluate(m, NOW)[0]) == [("duplicate_title", 3), ("duplicate_title", 4)]
 
+    def test_standalone_pages_without_a_title_fingerprint_are_read_then_compared(self):
+        titles = {pid(5): "Trip notes", pid(6): "Trip notes"}
+
+        class Reader:
+            reads = []
+
+            def get_page(self, page_id):
+                self.reads.append(page_id)
+                return {"properties": {"Name": {"type": "title", "title": [{"plain_text": titles[page_id]}]}}}
+
+        def untitled(n, **extra):
+            rec = page(n, **extra)
+            del rec["title_key"]
+            return rec
+
+        m = manifest(
+            (5, untitled(5)),
+            (6, untitled(6)),
+            (7, untitled(7, parent=["data_source_id", pid(900)])),  # a database row: titles repeat by design
+            (8, untitled(8, parent=["page_id", pid(60)])),  # under a protected root: never judged
+            (9, untitled(9, trashed=True)),
+        )
+        policy = {"protected": {pid(60): "archive"}}
+        flags, coverage = g.evaluate(m, NOW, policy)
+        assert kinds(flags) == [] and coverage["standalone_pages_not_compared_for_duplicates"] == 2
+        reader = Reader()
+        fresh = g.refresh_duplicate_titles(m, reader, NOW, policy)
+        assert sorted(reader.reads) == [pid(5), pid(6)] and set(fresh) == {pid(5), pid(6)}
+        flags, coverage = g.evaluate(m, NOW, policy)
+        assert kinds(flags) == [("duplicate_title", 5), ("duplicate_title", 6)]
+        assert coverage["standalone_pages_not_compared_for_duplicates"] == 0
+
+    def test_only_same_name_siblings_are_duplicates(self):
+        same = audit.title_key("Graphics")
+        m = manifest(
+            (1, page(1, title_key=same, parent=["page_id", pid(100)])),
+            (2, page(2, title_key=same, parent=["page_id", pid(200)])),  # same name, another project: by design
+            (3, page(3, title_key=same, parent=["page_id", pid(300)])),
+            (4, page(4, title_key=same, parent=["page_id", pid(300)])),  # side by side: a real duplicate
+        )
+        assert kinds(g.evaluate(m, NOW)[0]) == [("duplicate_title", 3), ("duplicate_title", 4)]
+
     def test_a_page_inside_a_block_inherits_protection_through_its_page(self):
         class Blocks:
             reads = 0
