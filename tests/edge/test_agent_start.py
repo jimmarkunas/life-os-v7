@@ -644,6 +644,7 @@ class TokenGuardrails(Base):
             "tools/session_tokens.py --own --line",
             "150 million tokens",
             "One window per ticket",
+            "Chat reads your last text with agent_reply), and only then run 'sh tools/end_session.sh'",
             "Buzz self-check at start: OK fake buzz pilot writable for mac-claude-code",
         ):
             self.assertIn(needed, prompt)
