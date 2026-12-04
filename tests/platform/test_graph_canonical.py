@@ -177,7 +177,11 @@ class FallbackCause(unittest.TestCase):
         out = run("graph_delivered_by", {"ticket": "LIFE-1"}, state(build_from()))
         self.assertEqual((out["reason"], out["cause"]), ("graph_unavailable", "routine_record_not_stored"))
         with self.assertRaises(gt.GraphError) as caught:
-            gt.run("graph_blockers_of", {"ticket": "LIFE-2", "_client": "duet-chat"}, {**state(None), "jira_read": lambda k: {"blocked_by": []}})
+            gt.run(
+                "graph_blockers_of",
+                {"ticket": "LIFE-2", "_client": "duet-chat"},
+                {**state(None), "jira_read": lambda k: {"blocked_by": []}},
+            )
         self.assertNotEqual(caught.exception.reason, "")  # an error, never a fallback answer
 
 
