@@ -774,7 +774,7 @@ class Allowlist(Base):
 
     def test_ssh_and_scp_reach_only_the_oracle_alias_and_every_other_host_stays_unallowed(self):
         # Jim, Nov 30 2026: same Oracle access as OC in VS Code (host alias lifeos-edge-01 from ~/.ssh/config). dontAsk refuses anything not allowed.
-        # Dec 4 2026 (LIFE-1169 reopened): the host may also follow the harmless `-o BatchMode=yes` / `-o ConnectTimeout=N` pairs agents write.
+        # Dec 4 2026 the host may also follow the harmless `-o BatchMode=yes` / `-o ConnectTimeout=N` pairs agents write.
         self.assertEqual(self.run_script("start claude LIFE-9 key-2 orca").returncode, 0)
         allowed, denied = self.terminals()[0]["command"].split("--disallowedTools", 1)
         for rule in (
