@@ -40,6 +40,8 @@ class HttpDriver:
     def __init__(
         self, uri, user, password, read_only=True, opener=urllib.request.urlopen, timeout=60, allow_delete=False
     ):
+        if read_only and allow_delete:
+            raise AuraHttpError("AURA_REJECTED")  # a read-only driver never gains a delete
         self._url = endpoint(uri)
         self._auth = "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
         self._allowed = (READS if read_only else READS | WRITES) | (DELETES if allow_delete else frozenset())

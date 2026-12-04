@@ -34,6 +34,7 @@ def emit(**kv):
 
 
 def write_backup(path, snapshot):
+    """The exact selection to a new file (mode 0600), flushed to disk and read back; raises unless the file holds precisely these rows."""
     flat = {
         "ns": snapshot["ns"],
         "nodes": list(snapshot["nodes"].values()),
@@ -42,6 +43,10 @@ def write_backup(path, snapshot):
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as handle:
         json.dump(flat, handle, sort_keys=True)
+        handle.flush()
+        os.fsync(handle.fileno())
+    if read_backup(path) != snapshot:
+        raise ValueError("backup does not equal the selection")
 
 
 def read_backup(path):
@@ -81,19 +86,17 @@ def main(argv=None, client=None, store=None, now=None, environ=None):
             return 0
         ns = NAMESPACES[args.ns]
         if not args.apply:
-            emit(mode="dry-run", **graph_cleanup.report(graph_cleanup.select(client, ns)))
+            emit(mode="dry-run", **graph_cleanup.report(graph_cleanup.current(client, store, ns)))
             return 0
-        plan = graph_cleanup.select(client, ns)
-        if plan["digest16"] != args.expect:
-            raise gi.Refused("PLAN_CHANGED")
-        write_backup(args.backup, {"ns": ns, "nodes": plan["nodes"], "edges": plan["edges"]})
-        result, _ = graph_cleanup.apply(client, store, ns, args.expect, now())
+        result, _ = graph_cleanup.apply(
+            client, store, ns, args.expect, now(), lambda snapshot: write_backup(args.backup, snapshot)
+        )
         emit(mode="applied", **result)
         return 0
     except gi.Refused as error:
         emit(refused=str(error))
         return 2
-    except (gi.Failed, graph_aura.AuraHttpError, FileExistsError) as error:
+    except (gi.Failed, graph_aura.AuraHttpError) as error:
         emit(failed=str(error) or type(error).__name__)
         return 1
 
