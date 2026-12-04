@@ -507,7 +507,7 @@ class Grants(unittest.TestCase):
         rows = [g for g in access.grants if g.tool in O.OPS]
         holders = ["chatgpt-chat", "claude-chat", "codex", "mac-claude-code", "oracle-claude-code"]
         self.assertEqual(sorted({g.principal for g in rows}), holders)
-        self.assertEqual(len(rows), 7 * len(holders))
+        self.assertEqual(len(rows), 8 * len(holders))
         self.assertEqual(
             sorted({g.principal for g in rows} - set(O.CLIENTS)), []
         )  # every holder is a client the code accepts
@@ -518,6 +518,7 @@ class Grants(unittest.TestCase):
                 ("agent_messages", "orchestrator-read", ("read",)),
                 ("agent_sessions", "orchestrator-read", ("read",)),
                 ("agent_session_status", "orchestrator-read", ("read",)),
+                ("agent_reply", "orchestrator-read", ("read",)),
                 ("agent_dispatch", "orchestrator-dispatch", ("write",)),
                 ("agent_cancel", "orchestrator-dispatch", ("write",)),
                 ("agent_rename", "orchestrator-dispatch", ("write",)),
