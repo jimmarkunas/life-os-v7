@@ -1,11 +1,16 @@
 """(synthetic): the Mac reads a window's answer to one dispatch from its own transcript, Claude or Codex."""
 
+import contextlib
+import io
 import json
 import os
 import tempfile
+import time
 import unittest
+from unittest import mock
 
 from lifeos.edge.agent_start.mac import agent_sessions as S
+from tests.kit import clock
 
 TASK = "New task from Chat for LIFE-9 (dispatch key k-1). Do it.\n\nDispatch text:\nsay hi"
 
@@ -117,6 +122,72 @@ class Claude(Files, unittest.TestCase):
         row = {"agent": "vsc-cc1", "id": "77440", "path": path}
         self.assertEqual(S.reply_lines(row, "k-1"), ["reply_state=replied", "at=Dec 03, 09:12 PM CT", "Hi.", "Bye."])
         self.assertEqual(S.reply_lines(row, "k-9"), ["reply_state=dispatch_not_found"])
+
+
+class Ended(Files, unittest.TestCase):
+    """A window started for a dispatch that ended itself is still read, and one just starting is working."""
+
+    START = user("lifeos-agent=orca-cc2:LIFE-9:k-1 lifeos-surface=orca start")
+
+    def setUp(self):
+        home = tempfile.mkdtemp()
+        self.projects = os.path.join(home, "projects", "repo")
+        os.makedirs(self.projects)
+        self.now = clock.time()
+        for name, value in (("PROJECTS", os.path.dirname(self.projects)), ("STATE", home), ("PROFILES", home)):
+            patcher = mock.patch.object(S, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(S.time, "time", return_value=self.now)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def transcript(self, *entries, age=0):
+        path = os.path.join(self.projects, "s%d.jsonl" % len(os.listdir(self.projects)))
+        with open(path, "w") as f:
+            f.write("\n".join(json.dumps(e) for e in entries) + "\n")
+        os.utime(path, (self.now - age, self.now - age))
+        return path
+
+    def test_the_last_text_before_end_session_is_the_reply_of_a_window_that_exited(self):
+        path = self.write(user(TASK), tool(), result(), said("Done: LIFE-9 merged, nothing left.", stop=None), tool())
+        self.assertEqual(S.reply_of(path, "k-1", gone=True)[:2], ("replied", "Done: LIFE-9 merged, nothing left."))
+        self.assertEqual(S.reply_of(self.write(user(TASK), tool()), "k-1", gone=True)[0], "no_reply_yet")
+
+    def test_an_exited_window_is_found_by_its_start_marker_written_in_the_last_three_days(self):
+        path = self.transcript(self.START, said("Answer.", stop=None), tool())
+        self.assertEqual(S.ended_transcript("orca-cc2", "k-1"), (path, "LIFE-9", "orca"))
+        self.assertIsNone(S.ended_transcript("orca-cc3", "k-1"))
+        self.assertIsNone(S.ended_transcript("orca-cc2", "k-10"))
+        os.utime(path, (self.now - 4 * 86400, self.now - 4 * 86400))
+        self.assertIsNone(S.ended_transcript("orca-cc2", "k-1"))
+
+    def test_reply_reads_the_exited_window_in_a_line_the_oracle_side_parses(self):
+        from lifeos.platform.agent_start import LINE, REPLY_STATE
+
+        self.transcript(self.START, tool(), said("All done.", stop=None), tool())
+        out = io.StringIO()
+        with mock.patch.object(S, "live", return_value=[]), contextlib.redirect_stdout(out):
+            self.assertEqual(S.main(["agent_sessions.py", "reply", "orca-cc2", "k-1"]), 0)
+        lines = out.getvalue().splitlines()
+        self.assertEqual(lines[0], "orca-cc2 LIFE-9 orca k-1 ended - state=finished")
+        self.assertTrue(LINE.match(lines[0]) and REPLY_STATE.match(lines[1]))
+        self.assertEqual((lines[1], lines[3]), ("reply_state=replied", "All done."))
+        none = io.StringIO()
+        with mock.patch.object(S, "live", return_value=[]), contextlib.redirect_stdout(none):
+            S.main(["agent_sessions.py", "reply", "orca-cc2", "k-9"])
+        self.assertEqual(none.getvalue(), "none_live orca-cc2\n")
+
+    def test_a_window_started_for_the_dispatch_moments_ago_is_working_until_its_transcript_exists(self):
+        row = {"agent": "orca-cc2", "key": "k-1", "id": "4242"}
+        now = time.strftime("%a %b %d %H:%M:%S %Y", time.localtime(self.now - 30))
+        old = time.strftime("%a %b %d %H:%M:%S %Y", time.localtime(self.now - 3600))
+        with mock.patch.object(S, "owned_transcript", return_value=None):
+            with mock.patch.object(S, "started_of", return_value=now):
+                self.assertEqual(S.reply_lines(row, "k-1"), ["reply_state=working"])
+                self.assertEqual(S.reply_lines(row, "k-2"), ["transcript_not_found 4242"])
+            with mock.patch.object(S, "started_of", return_value=old):
+                self.assertEqual(S.reply_lines(row, "k-1"), ["transcript_not_found 4242"])
 
 
 class Codex(Files, unittest.TestCase):
