@@ -351,16 +351,30 @@ class Refusals(Base):
         self.assertEqual((done.returncode, self.out(done)), (0, "{}"))
         self.assertEqual(self.out(self.run_script("natives extra")), "refused bad_request")
 
-    def test_cloud_and_codex_outside_orca_are_unsupported_and_start_nothing(self):
+    def test_cloud_and_codex_in_the_claude_app_are_unsupported_and_start_nothing(self):
         for command in (
             "start claude LIFE-1 k cloud",
-            "start codex LIFE-1 k vscode",
             "start codex LIFE-1 k claude-app",
         ):
             done = self.run_script(command)
             self.assertEqual((done.returncode, self.out(done)), (7, "refused surface_unsupported"), command)
         self.assertEqual(self.terminals(), [])
         self.assertFalse((self.home / "opened.log").exists())
+
+    def test_codex_in_vs_code_starts_through_its_own_link_and_ipc_and_answers_waiting_for_jim(self):
+        from lifeos.platform.agent_start import WAITING
+
+        done = self.run_script("start codex LIFE-1 k vscode", text="x" * 3000)
+        answer = self.out(done)
+        self.assertEqual(done.returncode, 0)
+        self.assertTrue(answer.startswith("waiting_for_jim vsc-cx1 vscode VS Code: "), answer)
+        self.assertTrue(WAITING.match(answer), answer)
+        prompt = (self.state / "prompts" / "vsc-cx1-LIFE-1.txt").read_text()
+        self.assertIn("x" * 3000, prompt)  # through Codex's IPC, not a link: the longer dispatch text is kept
+        self.assertIn("Do not run tools/end_session.sh here", prompt)
+        self.assertIn("lifeos-agent=vsc-cx1:LIFE-1:k lifeos-surface=vscode", prompt)
+        (self.home / "app-off").write_text("")
+        self.assertEqual(self.out(self.run_script("start codex LIFE-1 k2 vscode")), "refused app_not_running")
 
 
 class Orca(Base):
