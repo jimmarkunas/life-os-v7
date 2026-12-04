@@ -1,4 +1,5 @@
 name: branches
+run-name: ${{ inputs.maintenance != '' && 'maintenance status' || github.event.pull_request.title || format('branches {0}', github.event_name) }}
 # D244 (LIFE-81, Jim Oct 20 2026): repository hygiene. Two jobs, never both in one run.
 #   archive: a closed pull request from this repository (D244, amended by the LIFE-1071 decision). Tags its head commit in this repository as archive/<branch>-pr<N> (read back),
 #            then deletes the branch only when safe (unchanged since the close, no other open PR, not on the keep-list). Merged: always. Closed unmerged: only while .github/branch-deletes says on.
@@ -6,6 +7,8 @@ name: branches
 #   report:  after the weekly safety check (Mondays, D142; no schedule of its own: the guardrail allows no new scheduler), or on demand. Stale branches on the run summary, and (live) V7's one owned callout
 #            on the Weekly LIFE OS Review page, rewritten in place and read back. Branches with no open PR idle 14+ days are tagged archive/<branch>-nopr, read back and deleted only while .github/branch-deletes says on;
 #            while it says off the run summary lists what it WOULD delete and nothing is written.
+#            The same job also writes the Maintenance Run Status rows and callout once an hour, when the Oracle tick dispatches it with the `maintenance` input (the Oracle timers' last-run receipts, times and results only):
+#            it reuses this job's Notion report token and settings page and adds no credential, permission, schedule or destination; the hygiene step does not run in that case.
 on:
   pull_request:
     types: [closed]
@@ -18,10 +21,14 @@ on:
         description: "report: also write the Repository hygiene callout on the Weekly LIFE OS Review page (unticked = run summary only)"
         type: boolean
         default: false
+      maintenance:
+        description: "maintenance status (sent by the Oracle tick; do not set by hand): the Oracle timers' receipts as bounded JSON; the report job then writes the maintenance rows instead of the hygiene report"
+        type: string
+        default: ""
 permissions:
   contents: read
 concurrency:
-  group: life-os-v7-branches-${{ github.event.pull_request.number || 'report' }}     # one group per merged PR: GitHub keeps only one waiting run per group, so a shared group cancelled archives
+  group: life-os-v7-branches-${{ github.event.pull_request.number || (inputs.maintenance != '' && 'maintenance' || 'report') }}     # one group per merged PR: GitHub keeps only one waiting run per group, so a shared group cancelled archives
   cancel-in-progress: false
 jobs:
   archive:
@@ -96,14 +103,18 @@ jobs:
           token: ${{ secrets.DOPPLER_TOKEN }}
           names: V7_RUNTIME_CONFIG_SOURCE_ID
           bitwarden: '{}'
-      - name: V7 settings page for the Weekly Review page address (LIFE-703; names and counts only; an unreadable page changes nothing)
+      - name: V7 settings page for the Weekly Review page address and the maintenance table and callout (LIFE-703; names and counts only; an unreadable page changes nothing)
         continue-on-error: true
         env:
           V7_RUNTIME_CONFIG_SOURCE_ID: ${{ steps.bws_runtime_config.outputs.V7_RUNTIME_CONFIG_SOURCE_ID }}
           NOTION_JIRA_TOKEN: ${{ steps.bws_report.outputs.NOTION_JIRA_TOKEN }}
           WEEKLY_REVIEW_PAGE_ID: ""
+          LIFEOS_NOTION_MAINTENANCE_RUN_STATUS_SOURCE: ""
+          LIFEOS_NOTION_MAINTENANCE_CALLOUT_BLOCK: ""
+          LIFEOS_NOTION_IDS: ""
         run: python -m lifeos.platform.settings
       - name: Repository hygiene report (stale branches and the idle-branch sweep, a dry run listing what it would delete while .github/branch-deletes is off; run summary, and the Weekly Review callout when live)
+        if: ${{ inputs.maintenance == '' }}
         env:
           V7_RUNTIME_CONFIG_SOURCE_ID: ${{ steps.bws_runtime_config.outputs.V7_RUNTIME_CONFIG_SOURCE_ID }}
           GITHUB_TOKEN: ${{ github.token }}
@@ -111,3 +122,12 @@ jobs:
           NOTION_JIRA_TOKEN: ${{ steps.bws_report.outputs.NOTION_JIRA_TOKEN }}
           LIVE: ${{ github.event_name == 'workflow_run' || inputs.live }}
         run: python -m lifeos.platform.branches report $([ "$LIVE" = "true" ] && echo --live)
+      - name: Maintenance status (receipts from GitHub's run history and the Oracle tick; derived columns only, rows written only when changed; counts and fixed codes in the log)
+        if: ${{ inputs.maintenance != '' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          NOTION_JIRA_TOKEN: ${{ steps.bws_report.outputs.NOTION_JIRA_TOKEN }}
+          LIFEOS_NOTION_MAINTENANCE_RUN_STATUS_SOURCE: ${{ env.LIFEOS_NOTION_MAINTENANCE_RUN_STATUS_SOURCE }}
+          LIFEOS_NOTION_MAINTENANCE_CALLOUT_BLOCK: ${{ env.LIFEOS_NOTION_MAINTENANCE_CALLOUT_BLOCK }}
+          MAINTENANCE_RECEIPTS: ${{ inputs.maintenance }}
+        run: python -m lifeos.platform.maintenance_status
