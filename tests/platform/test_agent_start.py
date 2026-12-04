@@ -70,7 +70,8 @@ class Start(unittest.TestCase):
         ):
             self.assertIn(needed, argv)
         self.assertEqual(argv[argv.index("-i") + 1], "/run/credentials/x/agent_start_key")
-        self.assertEqual(kwargs["input"], b"Please do the test.")
+        self.assertTrue(kwargs["input"].startswith(b"TOOL ORDER"))  # the tier order goes before the task
+        self.assertTrue(kwargs["input"].endswith(b"Please do the test."))
         self.assertNotIn("shell", kwargs)
 
     def test_no_surface_named_sends_none_so_the_mac_applies_the_default(self):
