@@ -629,7 +629,7 @@ class Main(unittest.TestCase):
 
 
 class Maintenance(unittest.TestCase):
-    """LIFE-1212: after each tick the Oracle timers' receipts go to the existing writer, never failing the tick."""
+    """After each tick the Oracle timers' receipts go to the existing writer, never failing the tick."""
 
     NOW = dt.datetime(2026, 12, 4, 18, 0, tzinfo=dt.timezone.utc)
 

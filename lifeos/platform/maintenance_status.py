@@ -17,8 +17,6 @@ import urllib.request
 from lifeos.platform import report_region, scheduled_jobs as sj
 from lifeos.platform.notion_client import NotionError
 
-SOURCE_NAME = "MAINTENANCE_RUN_STATUS_SOURCE"  # the private setting that names the status table (LIFEOS_NOTION_ + name)
-CALLOUT_NAME = "MAINTENANCE_CALLOUT_BLOCK"  # the private setting that names the one owned callout block
 REFRESH_MINUTES = 360
 UNREAD_GRACE_MINUTES = (
     180  # a row whose receipt source is unreadable keeps its last status this long, then reads Not verified
@@ -290,8 +288,8 @@ def main(environ=None, now=None, client=None, api=None):
     """Reads the private settings from the environment, writes the table and callout, prints counts and fixed codes."""
     environ = os.environ if environ is None else environ
     now = now or dt.datetime.now(dt.timezone.utc)
-    source = report_region.clean_id(environ.get("LIFEOS_NOTION_" + SOURCE_NAME) or "")
-    block = report_region.clean_id(environ.get("LIFEOS_NOTION_" + CALLOUT_NAME) or "")
+    source = report_region.clean_id(environ.get("LIFEOS_NOTION_MAINTENANCE_RUN_STATUS_SOURCE") or "")
+    block = report_region.clean_id(environ.get("LIFEOS_NOTION_MAINTENANCE_CALLOUT_BLOCK") or "")
     oracle, receipts = parse_receipts(environ.get("MAINTENANCE_RECEIPTS", ""), now)
     try:
         if client is None:

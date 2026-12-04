@@ -103,6 +103,8 @@ LIFEOS_ACQ_SSH_USER secret Connection detail for the Hostinger job store (read a
 LIFEOS_ACQ_SSH_VIA flag Set to oracle to send the store connection through Oracle
 LIFEOS_GMAIL_GATE flag Set to off to skip the shared Gmail budget and lease (an incident, or unit tests that fake Gmail); never set in production
 LIFEOS_NOTION_IDS secret Mapping of private Notion ids, passed whole to stages that read ids
+LIFEOS_NOTION_MAINTENANCE_CALLOUT_BLOCK input Block id of the one callout the maintenance status writer owns, filled (masked) from the V7 settings page; never in the repo
+LIFEOS_NOTION_MAINTENANCE_RUN_STATUS_SOURCE input Data source id of the Maintenance Run Status table, filled (masked) from the V7 settings page; never in the repo
 LIFEOS_RACE_DB_HOST workflow_only:workflow Host of the throwaway MariaDB service container the mariadb-race workflow races against; the test refuses anything but 127.0.0.1 or localhost (LIFE-903)
 LIFEOS_RACE_DB_NAME workflow_only:workflow Database name of that throwaway container (race_ledger); the test refuses any name not starting race_ (LIFE-903)
 LIFEOS_RACE_DB_PORT workflow_only:workflow Port of that throwaway MariaDB container (LIFE-903)
@@ -114,6 +116,7 @@ LIFEOS_TEST_NOW workflow_only:workflow The test clock date of the second-date un
 LIVE flag:workflow Run switch: write for real instead of a dry run
 MARIADB_ALLOW_EMPTY_ROOT_PASSWORD workflow_only:workflow MariaDB image setting for the throwaway race container: no password because nothing in it is secret (LIFE-903)
 MARIADB_DATABASE workflow_only:workflow MariaDB image setting: creates race_ledger in the throwaway race container (LIFE-903)
+MAINTENANCE_RECEIPTS input The Oracle timers' last-run receipts (times and results only, bounded JSON) the Oracle tick passes to the maintenance status writer
 METER_BIND input LIFE-889: the address the Honcho metering proxy binds (the honcho-net gateway; never public)
 METER_CAP_USD input LIFE-889: the metering proxy's hard spend cap in US dollars per monthly window, 5th 6:00 PM CT to the next 5th 6:00 PM CT (default 25, LIFE-950)
 METER_PORT input LIFE-889: the port the Honcho metering proxy listens on (default 8081)

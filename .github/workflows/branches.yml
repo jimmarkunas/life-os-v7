@@ -1,6 +1,6 @@
 name: branches
 run-name: ${{ inputs.maintenance != '' && 'maintenance status' || github.event.pull_request.title || format('branches {0}', github.event_name) }}
-# LIFE-1212: a third job, `maintenance`, writes the Maintenance Run Status rows and callout once an hour. The Oracle tick dispatches it with the Oracle timers'
+# A third job, `maintenance`, writes the Maintenance Run Status rows and callout once an hour. The Oracle tick dispatches it with the Oracle timers'
 #   last-run receipts (the `maintenance` input: times and results only); it reuses this workflow's Notion report token and the settings page, adds no credential,
 #   permission, schedule or destination, and never runs the other two jobs.
 # D244 (LIFE-81, Jim Oct 20 2026): repository hygiene. Two jobs, never both in one run.
@@ -67,7 +67,7 @@ jobs:
       - name: Bitwarden helper from a saved, fingerprint-checked copy (LIFE-406)
         uses: ./.github/actions/bws-helper
         with:
-          wait_seconds: "200"
+          wait_seconds: "100"
       - id: bws_maintenance
         name: Load the Notion report token from Bitwarden (the name this workflow already loads; masked step output only; the job fails if retrieval fails, no fallback)
         uses: ./.github/actions/bws-load

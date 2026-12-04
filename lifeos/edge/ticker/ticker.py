@@ -122,7 +122,7 @@ def tick(token, opener=urllib.request.urlopen):
     return ("TICK_REFUSED" if status in REFUSED else "TICK_GITHUB_ERROR"), status
 
 
-# LIFE-1212: the hourly maintenance status. After each tick the ticker hands the Oracle timers' last-run receipts (times and
+# The hourly maintenance status. After each tick the ticker hands the Oracle timers' last-run receipts (times and
 # results, no logs, no names but the registry's own) to the existing writer in branches.yml, which already holds the Notion
 # report token. No new credential, timer or destination. Pinned to the Oracle rows of lifeos/platform/scheduled_jobs.json by a test.
 MAINTENANCE_WORKFLOW = "branches.yml"
