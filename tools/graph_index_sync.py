@@ -32,12 +32,12 @@ from lifeos.platform import (  # noqa: E402
     graph_aura,
     graph_index as gi,
     graph_life_live,
-    graph_life_pages,
     graph_notion_sources,
     graph_repo_sources,
     graph_sources,
 )
 from lifeos.platform.notion_client import Client as Notion, NotionError  # noqa: E402
+from lifeos.sources.pipeline import graph_notes  # noqa: E402
 from lifeos.platform.notion_ids import configured_id  # noqa: E402
 
 NAMES = {
@@ -158,7 +158,7 @@ def life_records_live(environ, excluded, now):
     ledger, outreach = (configured_id(n, environ) for n in ("JOB_LEDGER_SOURCE", "RECRUITER_OUTREACH_SOURCE"))
     read = graph_life_live.gateway_read((environ.get("LIFEOS_GATEWAY_KEY") or "").strip())
     pipeline = configured_id("HIRING_PIPELINE_PAGE_ID", environ)  # optional: the opportunity pages' verified recruiters
-    notes = (lambda: graph_life_pages.read_notes(notion, pipeline, excluded)) if pipeline else None
+    notes = (lambda: graph_notes.read_notes(notion, pipeline, excluded)) if pipeline else None
     try:
         return graph_life_live.live_life_records(
             notion.query_data_source, ledger, outreach, read, now.date().isoformat(), now, excluded, notes

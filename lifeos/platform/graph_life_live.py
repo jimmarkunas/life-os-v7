@@ -74,7 +74,7 @@ def live_life_records(query, ledger_source, outreach_source, read, today, now=No
     events = calendar_events(read, now or datetime.now(timezone.utc), excluded) if read is not None else []
     found = (
         notes() if notes is not None else None
-    )  # the opportunity pages' verified recruiters (graph_life_pages), only when the Hiring Pipeline page is configured
+    )  # the opportunity pages' verified recruiters (lifeos/sources/pipeline/graph_notes), only when the Hiring Pipeline page is configured
     excluded.update(life_notes_configured=int(notes is not None))
     return graph_life_sources.life_records(ledger, outreach, events, today, excluded, found)
 

@@ -6,7 +6,7 @@ import unittest
 
 from lifeos.platform import graph_index as gi
 from lifeos.platform import graph_life_live as live
-from lifeos.platform import graph_life_pages as pages
+from lifeos.sources.pipeline import graph_notes as pages
 from lifeos.platform.graph_life_sources import NOTES_REF, key, life_records
 from lifeos.platform.graph_sources import SourceError
 from lifeos.platform.notion_client import NotionError
