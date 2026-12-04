@@ -243,7 +243,8 @@ def codex_transcript(pid):
     """-> the rollout file of the Codex thread that process `pid` is writing, or None. A Codex window holds
     `~/.codex/thread-writer-locks/<thread id>.lock` open while it writes `~/.codex/sessions/YYYY/MM/DD/rollout-<time>-<thread id>.jsonl`,
     so the process's own open files tie the window to its transcript: nothing is guessed from folder or timing. Of several threads it holds,
-    the newest-written one that is not a subagent's, and not one started from here in VS Code (its own window), is the window's own. Read-only: only the first line of each candidate is opened."""
+    the newest-written one that is not a subagent's, not one started from here in VS Code (its own window), and not one seeded by
+    `codex exec` (a probe or seed only opened in that panel), is the window's own. Read-only: only the first line of each candidate is opened."""
     if not str(pid).isdigit():
         return None
     out = run([LSOF, "-a", "-p", str(pid), "-Fn"])
@@ -265,6 +266,8 @@ def codex_transcript(pid):
             try:
                 with open(path, "rb") as f:
                     head = f.readline(65536).decode("utf-8", "replace")
+                if '"source":"exec"' in head:
+                    continue  # seeded by `codex exec` and only opened in VS Code: never the window's own thread
                 found.append(('"subagent"' not in head, os.path.getmtime(path), path))
             except OSError:
                 continue
