@@ -73,6 +73,12 @@ class Claude(Files, unittest.TestCase):
         path = self.write(user(TASK), said("Looking.", stop=None), tool())
         self.assertEqual(S.reply_of(path, "k-1"), ("working", "", None))
 
+    def test_a_task_delivered_but_not_begun_is_working_even_while_the_window_reads_idle(self):
+        path = self.write(said("Earlier."), user(TASK))
+        self.assertEqual(S.reply_of(path, "k-1"), ("working", "", None))
+        with_meta = self.write(said("Earlier."), user(TASK), user("<system-reminder>x</system-reminder>"))
+        self.assertEqual(S.reply_of(with_meta, "k-1")[0], "working")
+
     def test_a_key_that_only_shares_a_prefix_or_only_shows_in_output_is_not_found(self):
         path = self.write(user(TASK.replace("k-1", "k-10")), said("x"), said("the dispatch key k-1 was mentioned"))
         self.assertEqual(S.reply_of(path, "k-1")[0], "dispatch_not_found")
