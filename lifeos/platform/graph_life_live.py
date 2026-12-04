@@ -58,7 +58,7 @@ def calendar_events(read, now, excluded):
     return list(seen.values())
 
 
-def live_life_records(query, ledger_source, outreach_source, read, today, now=None, excluded=None):
+def live_life_records(query, ledger_source, outreach_source, read, today, now=None, excluded=None, notes=None):
     """-> (nodes, edges) for the personal graph. A source with no id (or, for the calendar, no `read`) is left out and counted in `excluded`."""
     excluded = {} if excluded is None else excluded
     excluded.update(
@@ -72,7 +72,11 @@ def live_life_records(query, ledger_source, outreach_source, read, today, now=No
     )
     outreach = query_all(query, outreach_source) if outreach_source else []
     events = calendar_events(read, now or datetime.now(timezone.utc), excluded) if read is not None else []
-    return graph_life_sources.life_records(ledger, outreach, events, today, excluded)
+    found = (
+        notes() if notes is not None else None
+    )  # the opportunity pages' verified recruiters (lifeos/sources/pipeline/graph_notes), only when the Hiring Pipeline page is configured
+    excluded.update(life_notes_configured=int(notes is not None))
+    return graph_life_sources.life_records(ledger, outreach, events, today, excluded, found)
 
 
 def gateway_read(key, url="http://127.0.0.1:8787/mcp", opener=None):
