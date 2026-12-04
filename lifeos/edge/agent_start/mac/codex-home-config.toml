@@ -6,8 +6,10 @@ model_reasoning_effort = "medium"  # Jim, Nov 30 2026: Luna 6.1 on medium
 approval_policy = "never"
 
 [mcp_servers.concord-oracle]
-command = "ssh"
-args = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=2", "opc@lifeos-edge-01", "sudo", "-u", "concord", "env", "HOME=/home/concord", "CONCORD_REPO_ROOT=/home/concord/life-os-v7", "CONCORD_TELEMETRY_DISABLED=1", "DO_NOT_TRACK=1", "CONCORD_AGENT_ID=codex", "/home/concord/.npm-global/bin/concord-mcp"]
+# Codex starts this server itself with the shim first on PATH, so a bare `ssh` would be the guarded wrapper and refuse the keepalive options (LIFE-1175); the wrapper is named
+# directly and adds BatchMode, ConnectTimeout and the keepalive itself. Same host, same user, same identity, same remote command as before.
+command = "__HOME__/.lifeos/bin/lifeos-ssh"
+args = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=2", "opc@lifeos-edge-01", "sudo", "-u", "concord", "env", "HOME=/home/concord", "CONCORD_REPO_ROOT=/home/concord/life-os-v7", "CONCORD_TELEMETRY_DISABLED=1", "DO_NOT_TRACK=1", "CONCORD_AGENT_ID=codex", "/home/concord/.npm-global/bin/concord-mcp"]
 # no human answers a prompt in a started session, so these two servers' tools are pre-approved; nothing else is loaded
 default_tools_approval_mode = "approve"
 enabled_tools = ["start_work", "update_work", "inspect_work", "finish_work", "transfer_work"]

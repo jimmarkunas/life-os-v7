@@ -80,6 +80,42 @@ class Wrapper(unittest.TestCase):
             self.assertEqual(done.returncode, 2, f"{args}: {done.stdout}{done.stderr}")
             self.assertEqual(done.stdout, "", args)
 
+    def test_the_keepalive_options_the_concord_entry_writes_are_accepted_and_the_wrapper_sets_the_keepalive_itself(
+        self,
+    ):
+        lead = (
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ConnectTimeout=10",
+            "-o",
+            "ServerAliveInterval=15",
+            "-o",
+            "ServerAliveCountMax=2",
+        )
+        done = self.run_it("ssh", *lead, "opc@lifeos-edge-01", "sudo", "-u", "concord", "env", "HOME=/h", "concord-mcp")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("ServerAliveInterval=15 -o ServerAliveCountMax=2 opc@lifeos-edge-01 sudo -u concord", done.stdout)
+        for bad in (
+            "ServerAliveInterval=",
+            "ServerAliveInterval=1;id",
+            "ServerAliveCountMax=1000",
+            "ServerAliveInterval=-1",
+        ):
+            done = self.run_it("ssh", "-o", bad, "opc@lifeos-edge-01", "hostname")
+            self.assertEqual((done.returncode, done.stdout), (2, ""), bad)
+
+    def test_the_codex_config_starts_the_concord_server_through_the_wrapper_with_the_five_tools_and_no_bare_ssh(self):
+        text = (MAC / "codex-home-config.toml").read_text()
+        block = text.split("[mcp_servers.concord-oracle]", 1)[1].split("\n[", 1)[0]
+        self.assertIn('command = "__HOME__/.lifeos/bin/lifeos-ssh"', block)
+        self.assertNotIn('command = "ssh"', text)
+        self.assertIn('args = ["ssh", "-o", "BatchMode=yes"', block)
+        self.assertIn('"opc@lifeos-edge-01", "sudo", "-u", "concord"', block)
+        self.assertIn(
+            'enabled_tools = ["start_work", "update_work", "inspect_work", "finish_work", "transfer_work"]', block
+        )
+
     def test_every_other_host_is_refused_and_nothing_runs(self):
         for args in (
             ("ssh", "example.com"),
