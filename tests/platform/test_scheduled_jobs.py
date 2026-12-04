@@ -41,6 +41,7 @@ class Recorded(unittest.TestCase):
                 "domain jobs": sj.ON_TIME,
                 "V3 pages": sj.UNKNOWN,
                 "run cleanup": sj.UNKNOWN,
+                "daily Bitwarden and Doppler parity check": sj.UNKNOWN,
                 "ticker watch": sj.UNKNOWN,
                 "off-site backup": sj.UNKNOWN,
                 "Honcho nightly backup": sj.UNKNOWN,
@@ -116,10 +117,18 @@ class Rules(unittest.TestCase):
         runs = sj.fetch(api)
         self.assertEqual(
             sorted(runs),
-            ["domains.yml", "hourly.yml", "run-cleanup.yml", "safety.yml", "v3-pages.yml", "watchdog.yml"],
+            [
+                "domains.yml",
+                "hourly.yml",
+                "parity.yml",
+                "run-cleanup.yml",
+                "safety.yml",
+                "v3-pages.yml",
+                "watchdog.yml",
+            ],
         )
         self.assertIsNone(runs["safety.yml"])
-        self.assertEqual(len(seen), 6)
+        self.assertEqual(len(seen), 7)
 
     def test_the_daily_check_names_late_jobs_and_says_nothing_when_none_are(self):
         stamp = NOW.strftime("%Y-%m-%dT%H:%M:%SZ")

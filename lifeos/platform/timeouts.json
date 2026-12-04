@@ -396,6 +396,14 @@
    "slowest_seconds": 227,
    "target": 20
   },
+  "parity.yml::parity": {
+   "basis": "new job: one Bitwarden load and one Doppler read, no measured runs yet; three times the Bitwarden helper wait (400 s), the rule for jobs that use it, at the 20-minute limit it is created with",
+   "current": 20,
+   "median_seconds": null,
+   "runs_measured": 0,
+   "slowest_seconds": null,
+   "target": 20
+  },
   "pr-tests.yml::lint": {
    "basis": "new job (LIFE-1100): ruff, mypy and the Node tests, each under 5 s; 5-minute floor; no run measured yet",
    "current": 5,

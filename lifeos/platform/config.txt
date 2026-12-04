@@ -37,6 +37,10 @@ DOMAINS_PHASE input Set from the domains workflow's phase input: tick marks the 
 DOPPLER_CONFIG input Set from the doppler-load action's config input: the Doppler config, prd (LIFE-863)
 DOPPLER_PROJECT input Set from the doppler-load action's project input: the Doppler project, life-os (LIFE-863)
 DOPPLER_TOKEN input Set from the GitHub secret DOPPLER_TOKEN (the one read-only Doppler service token, parity compares only; LIFE-863)
+FAIL_ON_DRIFT input Set by the daily parity workflow: any non-empty value makes the Bitwarden and Doppler compare exit 1 on any difference
+INTERVIEW_ACCEPTANCE_NEGATIVE_JSON workflow_only:workflow Handed to the daily parity compare step as a masked Bitwarden output so its hash can be compared with Doppler; no code reads it there
+TAILSCALE_OAUTH_CLIENT_ID workflow_only:workflow Handed to the daily parity compare step as a masked Bitwarden output so its hash can be compared with Doppler; no code reads it there
+TAILSCALE_OAUTH_CLIENT_SECRET workflow_only:workflow Handed to the daily parity compare step as a masked Bitwarden output so its hash can be compared with Doppler; no code reads it there
 FIT_PROFILE_SYNC workflow_only:workflow Switch for the Fit profile sync job; the V7 settings page can set it, GitHub's value is the fallback
 FOLLOWUP_ACCOUNT_CALENDAR_BYTALOS input Short account label for the Followup calendar source (bytalos), shown in receipts; never an address
 FOLLOWUP_ACCOUNT_CALENDAR_PERSONAL input Short account label for the Followup calendar source (personal), shown in receipts; never an address
