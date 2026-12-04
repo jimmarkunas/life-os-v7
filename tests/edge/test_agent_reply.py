@@ -40,6 +40,18 @@ def tool():
     }
 
 
+def posted(content, name="mcp__concord-oracle__update_work"):
+    return {
+        "type": "assistant",
+        "timestamp": "2026-12-04T03:11:30.000Z",
+        "message": {
+            "role": "assistant",
+            "stop_reason": "tool_use",
+            "content": [{"type": "tool_use", "name": name, "input": {"content": content, "kind": "progress"}}],
+        },
+    }
+
+
 def result():
     return {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "content": "x"}]}}
 
@@ -154,6 +166,33 @@ class Ended(Files, unittest.TestCase):
         self.assertEqual(S.reply_of(path, "k-1", gone=True)[:2], ("replied", "Done: LIFE-9 merged, nothing left."))
         self.assertEqual(S.reply_of(self.write(user(TASK), tool()), "k-1", gone=True)[0], "no_reply_yet")
 
+    def test_with_no_text_the_last_post_to_the_orca_room_is_the_reply(self):
+        path = self.write(user(TASK), tool(), posted("LIFE-9 started."), posted("LIFE-9 done, nothing left."), tool())
+        self.assertEqual(S.reply_of(path, "k-1", gone=True)[:2], ("replied", "LIFE-9 done, nothing left."))
+        with_text = self.write(user(TASK), posted("Room note."), said("Plain answer.", stop=None), tool())
+        self.assertEqual(S.reply_of(with_text, "k-1", gone=True)[:2], ("replied", "Plain answer."))
+        other = self.write(user(TASK), posted("x", name="mcp__atlassian__addOrEditJiraIssueComment"), tool())
+        self.assertEqual(S.reply_of(other, "k-1", gone=True)[0], "no_reply_yet")
+
+    def test_a_task_given_later_to_a_window_that_exited_is_found_too(self):
+        start = user("lifeos-agent=orca-cc2:LIFE-3:k-0 lifeos-surface=orca start")
+        later = user("(task ab) New task from Chat for LIFE-7 (dispatch key k-1). Do it.")
+        path = self.transcript(start, said("Old."), later, posted("LIFE-7 done."), tool())
+        self.assertEqual(S.ended_transcript("orca-cc2", "k-1"), (path, "LIFE-7", "orca"))
+        self.assertIsNone(S.ended_transcript("orca-cc2", "k-2"))
+
+    def test_of_two_live_windows_with_one_name_the_one_holding_the_dispatch_answers(self):
+        held = self.write(user(TASK), said("Mine."))
+        rows = [
+            {"agent": "orca-cc2", "key": "k-0", "id": "1", "path": "/no/such.jsonl"},
+            {"agent": "orca-cc2", "key": "k-1", "id": "2", "path": held},
+        ]
+        out = io.StringIO()
+        with mock.patch.object(S, "live", return_value=rows), mock.patch.object(S, "line", lambda r: "row " + r["id"]):
+            with contextlib.redirect_stdout(out):
+                S.main(["agent_sessions.py", "reply", "orca-cc2", "k-1"])
+        self.assertEqual(out.getvalue().splitlines()[:2], ["row 2", "reply_state=replied"])
+
     def test_an_exited_window_is_found_by_its_start_marker_written_in_the_last_three_days(self):
         path = self.transcript(self.START, said("Answer.", stop=None), tool())
         self.assertEqual(S.ended_transcript("orca-cc2", "k-1"), (path, "LIFE-9", "orca"))
@@ -208,6 +247,16 @@ class Codex(Files, unittest.TestCase):
             codex("event_msg", "task_complete"),
         )
         self.assertEqual(S.reply_of(path, "k-1")[:2], ("replied", "Codex done."))
+
+    def test_a_codex_window_that_only_posted_to_the_room_replies_with_that_post(self):
+        call = codex(
+            "response_item",
+            "function_call",
+            name="mcp__concord-oracle__update_work",
+            arguments='{"content": "Codex posted."}',
+        )
+        path = self.rollout(self.msg("user", TASK), call, codex("event_msg", "task_complete"))
+        self.assertEqual(S.reply_of(path, "k-1")[:2], ("replied", "Codex posted."))
 
     def test_a_codex_turn_not_complete_is_working(self):
         path = self.rollout(
