@@ -232,6 +232,7 @@ def write_week(client, source, environ, friday, kind, now, live, drive_read, exi
     """Make the row for one Friday, or rebuild `existing`; returns a receipt."""
     lanes = collect(client, environ, friday, now, drive_read, opener)
     section = security_section.read(environ, friday, opener)
+    section = security_section.overlay(section, security_section.notion_scan(client, friday))
     queue = sorted(
         wl.decisions(lanes) + security_section.queue_items(section), key=lambda item: wl.GROUPS.index(item[0])
     )

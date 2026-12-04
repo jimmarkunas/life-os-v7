@@ -108,6 +108,50 @@ def read(environ, friday, opener=None, log_opener=None):
     return None
 
 
+NOTION_MAX_CALLS = 300
+NOTION_MAX_SECONDS = 120
+
+
+def notion_scan(client, friday, scan=None):
+    """-> {"pages": n, "findings": n} from a bounded, read-only credential scan of the Notion pages this review's own token
+    can reach and that were edited in the review week, or None when it could not run. Metadata counts only; no page
+    text, title or id is kept. The scan cannot prove the workspace complete, so it can only add a FAIL, never a PASS."""
+    if scan is None:
+        from lifeos.platform.notion_credential_audit import audit_workspace as scan  # noqa: PLC0415
+    since = (friday - timedelta(days=6)).isoformat() + "T00:00:00.000Z"
+    try:
+        report = scan(
+            client,
+            state={"pages": {}, "checkpoint": since},
+            incremental=True,
+            max_calls=NOTION_MAX_CALLS,
+            max_seconds=NOTION_MAX_SECONDS,
+        )
+        found = report.coverage.pages_scanned
+        if "scanner_failed_unverified" in report.coverage.unverified:
+            return None
+        return {"pages": int(found), "findings": len(report.findings)}
+    except Exception:  # noqa: BLE001 - any failure is "could not run", reported UNVERIFIED
+        return None
+
+
+def overlay(section, notion):
+    """The section with the Notion scan folded into the credential row: a finding makes it FAIL; a clean bounded scan
+    adds its counts and leaves the row's own status (UNVERIFIED stays UNVERIFIED: the scan is not a full inventory)."""
+    if section is None or notion is None:
+        return section
+    rows = []
+    for row in section["rows"]:
+        if row["check"] == "credential_exposure":
+            counts = dict(row["counts"], notion_pages_read=notion["pages"], notion_findings=notion["findings"])
+            if notion["findings"]:
+                row = {**row, "status": FAIL, "code": "NOTION_CREDENTIAL_SHAPE_FOUND", "counts": counts}
+            else:
+                row = {**row, "counts": counts}
+        rows.append(row)
+    return {**section, "rows": rows}
+
+
 def queue_items(section):
     """-> [("System Maintenance", text)]: one line per FAIL, and one line naming the UNVERIFIED checks; nothing when the section is None."""
     if section is None:
