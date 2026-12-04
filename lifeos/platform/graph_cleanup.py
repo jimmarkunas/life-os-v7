@@ -1,0 +1,126 @@
+"""The bounded Aura cleanup: remove suppressed routine records from one namespace, or retire the never-served twin, and nothing else.
+
+Selection is computed from the namespace as it is now, never from remembered totals. It takes only SUPPRESSED nodes of the kinds that do not
+belong in that namespace, plus every relationship that touches them, including one whose other end is a retained node. A selected relationship
+that is still active, foreign content in the namespace, or a protected namespace (fixture, pilot) stops the plan before any write. The plan has a
+digest; an apply names that digest, recomputes the plan and refuses when the namespace moved. The deleted rows are returned as a snapshot, and
+`restore` writes them back into the namespace they came from only: it never puts a build record into the personal graph. The delete itself is
+the fixed statements in graph_index (suppressed rows only, relationships first, no DETACH). Counts and 16-character digests leave here, nothing else."""
+
+import hashlib
+import json
+
+from lifeos.platform import graph_index as gi
+
+PROTECTED = (gi.NS_FIXTURE, *gi.PILOT_NAMESPACES)
+SCOPE = {gi.NS_PROD: gi.BUILD_KINDS, gi.NS_BUILD: gi.ROUTINE_KINDS, gi.NS_REBUILD: None}  # None: retire the whole twin
+_LIFE_KINDS = frozenset(("Company", "Role", "Person", "Meeting", "Page", "Goal"))
+
+
+def select(client, ns):
+    """-> the plan for `ns`: the exact nodes and relationships to delete and what stays. Raises Refused before anything is written."""
+    if ns in PROTECTED or ns not in SCOPE:
+        raise gi.Refused("CLEANUP_NAMESPACE_NOT_ALLOWED")
+    nodes, edges, foreign = client.read_namespace(ns)
+    if foreign:
+        raise gi.Refused("NAMESPACE_OCCUPIED")
+    kinds = SCOPE[ns]
+    chosen = {k for k, n in nodes.items() if kinds is None or (n["suppressed"] and n["kind"] in kinds)}
+    gone_edges = {
+        k: e
+        for k, e in edges.items()
+        if e["src"] in chosen or e["dst"] in chosen or (kinds is None)  # every relationship that touches a chosen node
+    }
+    if kinds is not None and any(not e["suppressed"] for e in gone_edges.values()):
+        raise gi.Refused("ACTIVE_INCIDENT_RELATIONSHIP")
+    gone_nodes = {k: nodes[k] for k in sorted(chosen)}
+    kept_nodes = {k: n for k, n in nodes.items() if k not in chosen}
+    kept_edges = {k: e for k, e in edges.items() if k not in gone_edges}
+    selection = json.dumps([sorted(gone_nodes), sorted(map(list, gone_edges))], sort_keys=True)
+    by_kind = {}
+    for n in gone_nodes.values():
+        by_kind[n["kind"]] = by_kind.get(n["kind"], 0) + 1
+    return {
+        "ns": ns,
+        "retire": kinds is None,
+        "nodes": gone_nodes,
+        "edges": dict(sorted(gone_edges.items())),
+        "delete_nodes": len(gone_nodes),
+        "delete_edges": len(gone_edges),
+        "by_kind": dict(sorted(by_kind.items())),
+        "keep_nodes": len(kept_nodes),
+        "keep_edges": len(kept_edges),
+        "keep_active_nodes": sum(1 for n in kept_nodes.values() if not n["suppressed"]),
+        "keep_active_edges": sum(1 for e in kept_edges.values() if not e["suppressed"]),
+        "digest16": hashlib.sha256(selection.encode()).hexdigest()[:16],
+        "membership16": gi.membership_digest(kept_nodes, kept_edges)[:16],
+    }
+
+
+def report(plan):
+    """The plan as counts and digests only: what a dry run prints and what an approval is asked about."""
+    return {k: v for k, v in plan.items() if k not in ("nodes", "edges")}
+
+
+def apply(client, store, ns, expect_digest16, now):
+    """Recompute the plan, refuse unless it is the approved one, delete, read back, publish a new checkpoint. -> (result, snapshot)."""
+    plan = select(client, ns)
+    if plan["digest16"] != expect_digest16:
+        raise gi.Refused("PLAN_CHANGED")
+    snapshot = {"ns": ns, "nodes": plan["nodes"], "edges": plan["edges"]}
+    generation = store.begin(ns, now)
+    try:
+        if plan[
+            "retire"
+        ]:  # retire only ever turns the twin's rows to suppressed first, so the one delete statement stays suppressed-only
+            client.write(
+                ns,
+                {k: {**n, "suppressed": True} for k, n in plan["nodes"].items()},
+                {k: {**e, "suppressed": True} for k, e in plan["edges"].items()},
+            )
+        client.delete(ns, plan["nodes"], plan["edges"])
+        nodes, edges, foreign = client.read_namespace(ns)
+        left = set(nodes) & set(plan["nodes"]) or set(edges) & set(plan["edges"])
+        if foreign or left or len(nodes) != plan["keep_nodes"] or len(edges) != plan["keep_edges"]:
+            raise gi.Failed("CLEANUP_READBACK_MISMATCH")
+        if not plan["retire"] and gi.membership_digest(nodes, edges)[:16] != plan["membership16"]:
+            raise gi.Failed("CLEANUP_TOUCHED_ACTIVE")
+        check, digest = gi.checksum(nodes, edges), gi.membership_digest(nodes, edges)
+        store.publish(ns, generation, len(nodes), len(edges), check, digest, now)
+    except (gi.Failed, gi.Refused):
+        raise
+    except Exception:
+        raise gi.Failed("CLEANUP_FAILED") from None
+    return {**report(plan), "ns": ns, "generation": generation, "checksum16": check[:16]}, snapshot
+
+
+def restore(client, store, snapshot, now):
+    """Write a snapshot back into the namespace it came from, rows still suppressed. Never a build record into the personal graph."""
+    ns = snapshot["ns"]
+    if ns in PROTECTED or ns not in SCOPE:
+        raise gi.Refused("CLEANUP_NAMESPACE_NOT_ALLOWED")
+    kinds = {n["kind"] for n in snapshot["nodes"].values()}
+    if (ns == gi.NS_PROD and kinds & gi.BUILD_KINDS) or (ns != gi.NS_PROD and kinds & _LIFE_KINDS):
+        raise gi.Refused("RESTORE_WOULD_CONTAMINATE")
+    held, _, _ = client.read_namespace(ns)  # a relationship may end at a node that was never deleted
+    nodes, edges = gi.validate_all([*snapshot["nodes"].values(), *held.values()], snapshot["edges"].values())
+    nodes = {k: v for k, v in nodes.items() if k in snapshot["nodes"]}
+    generation = store.begin(ns, now)
+    client.write(
+        ns,
+        {k: {**n, "suppressed": True} for k, n in nodes.items()},
+        {k: {**e, "suppressed": True} for k, e in edges.items()},
+    )
+    after_nodes, after_edges, foreign = client.read_namespace(ns)
+    if foreign:
+        raise gi.Failed("RESTORE_READBACK_MISMATCH")
+    store.publish(
+        ns,
+        generation,
+        len(after_nodes),
+        len(after_edges),
+        gi.checksum(after_nodes, after_edges),
+        gi.membership_digest(after_nodes, after_edges),
+        now,
+    )
+    return {"ns": ns, "restored_nodes": len(nodes), "restored_edges": len(edges), "generation": generation}

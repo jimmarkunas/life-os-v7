@@ -375,7 +375,38 @@ def records():
     return src.real_records(FakeJira(ISSUES), paged([pr(10, "[LIFE-1] x", "closed", True)]))
 
 
+def arch_records():
+    """The ticket, pull request and requirement records above plus one agent, one tool and the edge between them."""
+    nodes, edges, excluded = records()
+    link = {"type": "USES", "src": "Agent:agent-a", "dst": "Tool:tool-a", "ws": "Personal"}
+    link.update(evidence_at="2026-12-01", basis="confirmed", ref="repo:docs/x.md")
+    return [*nodes, {"kind": "Agent", "slug": "agent-a"}, {"kind": "Tool", "slug": "tool-a"}], [*edges, link], excluded
+
+
 class RealLoad(unittest.TestCase):
+    def test_the_recurring_build_load_keeps_architecture_only_and_writes_no_twin(self):
+        client, store = gi.MemoryClient(), gi.MemoryStore()
+        code, out = run_cli(
+            ["--source", "real", "--apply", "--live", "--ns", "build"],
+            client=client,
+            store=store,
+            records=arch_records,
+            environ={"GI3_PROD_LOAD_APPROVED": "1"},
+        )
+        self.assertEqual((code, [o["ns"] for o in out]), (0, [gi.NS_BUILD]))
+        self.assertEqual(sorted(client.nodes), ["Agent:agent-a", "Tool:tool-a"])
+        self.assertEqual(list(client.edges), [("USES", "Agent:agent-a", "Tool:tool-a")])
+        self.assertEqual({ns for ns, _ in store.rows}, {gi.NS_BUILD})
+        self.assertTrue(gi.ROUTINE_KINDS.isdisjoint({n["kind"] for n in client.nodes.values()}))
+
+    def test_no_edge_with_a_routine_end_survives_the_filter(self):
+        nodes, edges, _ = arch_records()
+        kept_nodes, kept_edges = gi.architecture_records(nodes, edges)
+        ids = {gi.node_id(n) for n in kept_nodes}
+        self.assertEqual(ids, {"Agent:agent-a", "Tool:tool-a"})
+        self.assertTrue(all(e["src"] in ids and e["dst"] in ids for e in kept_edges))
+        self.assertEqual(len(kept_edges), 1)
+
     def test_a_preview_prints_counts_only_and_touches_no_store(self):
         code, out = run_cli(["--source", "real", "--preview"], records=records)
         self.assertEqual((code, out[0]["mode"], out[0]["nodes"], out[0]["under_caps"]), (0, "preview", 7, True))
@@ -402,7 +433,7 @@ class RealLoad(unittest.TestCase):
         ):
             self.assertEqual(run_cli(argv, client=client, store=store, records=records)[0], 2, argv)
 
-    def test_the_load_goes_to_the_build_area_then_the_same_records_to_the_never_served_twin_and_a_second_load_changes_nothing(
+    def test_an_on_demand_both_load_writes_the_build_area_then_the_same_records_to_the_never_served_twin_and_a_second_load_changes_nothing(
         self,
     ):
         client, store = gi.MemoryClient(), gi.MemoryStore()
@@ -411,7 +442,7 @@ class RealLoad(unittest.TestCase):
             ["--source", "real", "--apply", "--live", "--ns", "both"],
             client=client,
             store=store,
-            records=records,
+            records=arch_records,
             environ=env,
         )
         self.assertEqual(code, 0)
@@ -421,7 +452,7 @@ class RealLoad(unittest.TestCase):
             ["--source", "real", "--apply", "--live", "--ns", "both"],
             client=client,
             store=store,
-            records=records,
+            records=arch_records,
             environ=env,
         )[1]
         self.assertEqual([(o["written_nodes"], o["written_edges"]) for o in again[:2]], [(0, 0), (0, 0)])
@@ -437,16 +468,16 @@ class RealLoad(unittest.TestCase):
             ["--source", "real", "--apply", "--live", "--ns", "build"],
             client=client,
             store=store,
-            records=records,
+            records=arch_records,
             environ=env,
         )
         before = len(client.nodes)
 
         def fewer():
-            nodes, edges, excluded = records()
+            nodes, edges, excluded = arch_records()
             return (
-                [n for n in nodes if n.get("key") != "LIFE-2"],
-                [e for e in edges if "LIFE-2" not in e["src"] + e["dst"]],
+                [n for n in nodes if n.get("slug") != "agent-a"],
+                [e for e in edges if "agent-a" not in e["src"] + e["dst"]],
                 excluded,
             )
 
@@ -458,9 +489,12 @@ class RealLoad(unittest.TestCase):
             environ=env,
         )
         self.assertEqual(len(client.nodes), before)
-        self.assertTrue(client.nodes["Ticket:LIFE-2"]["suppressed"])
+        self.assertTrue(client.nodes["Agent:agent-a"]["suppressed"])
         code, out = run_cli(
-            ["--source", "real", "--readback", "--live", "--ns", "build"], client=client, store=store, records=records
+            ["--source", "real", "--readback", "--live", "--ns", "build"],
+            client=client,
+            store=store,
+            records=arch_records,
         )
         self.assertEqual((code, out[0]["equals_source"], out[0]["served"], out[0]["foreign"]), (0, True, True, 0))
 
@@ -586,7 +620,7 @@ class IncrementalGithubReads(unittest.TestCase):
 
 
 class OptionalGithubToken(unittest.TestCase):
-    """The loader's optional read token: used when Bitwarden has it, absent (not an error) when it does not, never printed."""
+    """An optional secret: returned when Bitwarden has it, absent (not an error) when it does not, never printed."""
 
     def secrets(self, present):
         import subprocess
@@ -594,16 +628,14 @@ class OptionalGithubToken(unittest.TestCase):
         from unittest import mock
 
         rows = [{"key": "a", "value": "1"}, {"key": "b", "value": "2"}] + (
-            [{"key": "lifeos/edge/GITHUB_READ_TOKEN", "value": "tok-123"}] if present else []
+            [{"key": "x/y", "value": "tok-123"}] if present else []
         )
         with tempfile.NamedTemporaryFile("w", suffix=".env") as env:
             env.write("export BWS_ACCESS_TOKEN='machine'\n")
             env.flush()
             done = subprocess.CompletedProcess([], 0, stdout=json.dumps(rows), stderr="")
             with mock.patch.object(sync.subprocess, "run", return_value=done):
-                return sync.load_secrets(
-                    {"x": "a", "y": "b"}, env.name, optional={"github_token": sync.GITHUB_TOKEN_NAME}
-                )
+                return sync.load_secrets({"x": "a", "y": "b"}, env.name, optional={"github_token": "x/y"})
 
     def test_the_token_is_returned_when_present_and_simply_absent_when_missing(self):
         self.assertEqual(self.secrets(True), {"x": "1", "y": "2", "github_token": "tok-123"})

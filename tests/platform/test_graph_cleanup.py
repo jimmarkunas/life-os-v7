@@ -1,0 +1,386 @@
+"""The bounded cleanup removes exactly the suppressed routine rows and the relationships that touch them, and nothing else. Fabricated records only."""
+
+from datetime import datetime, timedelta
+import importlib.util
+import io
+import json
+from contextlib import redirect_stdout
+from pathlib import Path
+import os
+import tempfile
+import unittest
+
+from lifeos.platform import graph_aura, graph_cleanup as gc, graph_index as gi
+
+_spec = importlib.util.spec_from_file_location(
+    "graph_index_clean", Path(__file__).resolve().parents[2] / "tools" / "graph_index_clean.py"
+)
+clean = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(clean)
+
+T0 = datetime(2026, 12, 4, 12, 0, 0)
+PROV = {"ws": "Personal", "evidence_at": "2026-12-01", "basis": "confirmed", "ref": "repo:docs/x.md"}
+
+
+class Spaces:
+    """A memory client with one namespace per name, so a test can see that one namespace never touches another."""
+
+    def __init__(self):
+        self.ns = {}
+
+    def space(self, ns):
+        return self.ns.setdefault(ns, gi.MemoryClient())
+
+    def read_namespace(self, ns):
+        return self.space(ns).read_namespace(ns)
+
+    def write(self, ns, nodes, edges):
+        self.space(ns).write(ns, nodes, edges)
+
+    def delete(self, ns, nodes, edges):
+        self.space(ns).delete(ns, nodes, edges)
+
+
+def node(kind, ident, sup=False, **more):
+    key = {
+        "Ticket": "key",
+        "Requirement": "id",
+        "Agent": "slug",
+        "Tool": "slug",
+        "Decision": "dec",
+        "Company": "co",
+        "Workspace": "slug",
+    }[kind]
+    extra = {"Ticket": {"status": "Done"}, "Requirement": {"status": "approved"}}.get(kind, {})
+    return {"kind": kind, key: ident, **extra, **more, "suppressed": sup}
+
+
+def edge(etype, src, dst, sup=False):
+    extra = PROV if etype in gi.PROVENANCE_TYPES else {}
+    return {"type": etype, "src": src, "dst": dst, **extra, "suppressed": sup}
+
+
+def put(spaces, ns, nodes, edges):
+    spaces.write(ns, {gi.node_id(n): n for n in nodes}, {gi.edge_key(e): e for e in edges})
+
+
+def personal(spaces):
+    """gi3-prod-v1 after the Nov 30 clearing: active personal records, suppressed build records, an edge from a retained decision to a suppressed requirement."""
+    put(
+        spaces,
+        gi.NS_PROD,
+        [
+            node("Company", "a" * 16),
+            node("Decision", "DEC-1"),
+            node("Workspace", "personal"),
+            node("Ticket", "LIFE-1", True),
+            node("Ticket", "LIFE-2", True),
+            node("Requirement", "REQ-1", True),
+            node("Agent", "agent-a", True),
+        ],
+        [
+            edge("BLOCKS", "Ticket:LIFE-2", "Ticket:LIFE-1", True),
+            edge("IMPLEMENTS", "Ticket:LIFE-1", "Requirement:REQ-1", True),
+            edge("AFFECTS", "Decision:DEC-1", "Requirement:REQ-1", True),  # the other end is retained
+            edge("OWNS", "Workspace:personal", "Decision:DEC-1"),
+            edge("OWNS", "Workspace:personal", "Agent:agent-a", True),
+        ],
+    )
+
+
+def build(spaces):
+    put(
+        spaces,
+        gi.NS_BUILD,
+        [node("Agent", "agent-a"), node("Tool", "tool-a"), node("Ticket", "LIFE-9", True)],
+        [edge("USES", "Agent:agent-a", "Tool:tool-a")],
+    )
+
+
+class Selection(unittest.TestCase):
+    def test_it_selects_suppressed_build_kinds_and_every_relationship_that_touches_them_and_keeps_the_rest(self):
+        spaces = Spaces()
+        personal(spaces)
+        plan = gc.select(spaces, gi.NS_PROD)
+        self.assertEqual(
+            sorted(plan["nodes"]), ["Agent:agent-a", "Requirement:REQ-1", "Ticket:LIFE-1", "Ticket:LIFE-2"]
+        )
+        self.assertEqual(len(plan["edges"]), 4)  # includes the one whose other end, the decision, stays
+        self.assertIn(("AFFECTS", "Decision:DEC-1", "Requirement:REQ-1"), plan["edges"])
+        self.assertEqual(
+            (plan["keep_nodes"], plan["keep_edges"], plan["keep_active_nodes"], plan["keep_active_edges"]), (3, 1, 3, 1)
+        )
+
+    def test_an_active_relationship_to_a_selected_node_stops_the_plan(self):
+        spaces = Spaces()
+        personal(spaces)
+        put(spaces, gi.NS_PROD, [], [edge("OWNS", "Workspace:personal", "Agent:agent-a")])  # active again
+        with self.assertRaisesRegex(gi.Refused, "ACTIVE_INCIDENT_RELATIONSHIP"):
+            gc.select(spaces, gi.NS_PROD)
+
+    def test_an_active_node_of_a_build_kind_is_never_selected(self):
+        spaces = Spaces()
+        personal(spaces)
+        put(spaces, gi.NS_PROD, [node("Ticket", "LIFE-3", False)], [])
+        self.assertNotIn("Ticket:LIFE-3", gc.select(spaces, gi.NS_PROD)["nodes"])
+
+    def test_the_fixture_the_pilot_and_unlisted_namespaces_are_refused_and_foreign_content_stops_it(self):
+        spaces = Spaces()
+        for ns in (gi.NS_FIXTURE, *gi.PILOT_NAMESPACES, "other-v1"):
+            with self.assertRaisesRegex(gi.Refused, "CLEANUP_NAMESPACE_NOT_ALLOWED"):
+                gc.select(spaces, ns)
+
+        class Foreign(Spaces):
+            def read_namespace(self, ns):
+                return {}, {}, 1
+
+        with self.assertRaisesRegex(gi.Refused, "NAMESPACE_OCCUPIED"):
+            gc.select(Foreign(), gi.NS_PROD)
+
+    def test_the_report_holds_counts_and_digests_only(self):
+        spaces = Spaces()
+        personal(spaces)
+        text = str(gc.report(gc.select(spaces, gi.NS_PROD)))
+        self.assertNotIn("LIFE-", text)
+        self.assertNotIn("REQ-", text)
+
+
+class Apply(unittest.TestCase):
+    def run_apply(self, spaces, store, ns=gi.NS_PROD, at=T0):
+        plan = gc.select(spaces, ns)
+        return gc.apply(spaces, store, ns, plan["digest16"], at)
+
+    def test_the_cleanup_removes_exactly_the_plan_keeps_active_membership_and_republishes_a_serving_checkpoint(self):
+        spaces, store = Spaces(), gi.MemoryStore()
+        personal(spaces)
+        build(spaces)
+        nodes, edges, _ = spaces.read_namespace(gi.NS_PROD)
+        active_before = gi.membership_digest(nodes, edges)
+        build_before = gi.checksum(*spaces.read_namespace(gi.NS_BUILD)[:2])
+        result, snapshot = self.run_apply(spaces, store)
+        after_nodes, after_edges, foreign = spaces.read_namespace(gi.NS_PROD)
+        self.assertEqual((result["delete_nodes"], result["delete_edges"], foreign), (4, 4, 0))
+        self.assertEqual(sorted(after_nodes), ["Company:" + "a" * 16, "Decision:DEC-1", "Workspace:personal"])
+        self.assertEqual(gi.membership_digest(after_nodes, after_edges), active_before)  # nothing a reader serves moved
+        self.assertEqual(
+            gi.checksum(*spaces.read_namespace(gi.NS_BUILD)[:2]), build_before
+        )  # the other namespace is untouched
+        served, _ = gi.serve(
+            spaces, store, gi.NS_PROD, T0 + timedelta(hours=1)
+        )  # the new checkpoint matches what is stored
+        self.assertEqual(len(served), 3)
+        self.assertEqual(set(snapshot), {"ns", "nodes", "edges"})
+
+    def test_an_apply_for_a_plan_that_has_since_changed_is_refused_and_writes_nothing(self):
+        spaces, store = Spaces(), gi.MemoryStore()
+        personal(spaces)
+        plan = gc.select(spaces, gi.NS_PROD)
+        put(spaces, gi.NS_PROD, [node("Ticket", "LIFE-7", True)], [])  # the namespace moved after approval
+        with self.assertRaisesRegex(gi.Refused, "PLAN_CHANGED"):
+            gc.apply(spaces, store, gi.NS_PROD, plan["digest16"], T0)
+        self.assertEqual(store.rows, {})
+        self.assertIn("Ticket:LIFE-7", spaces.read_namespace(gi.NS_PROD)[0])
+
+    def test_a_wrong_digest_is_refused(self):
+        spaces = Spaces()
+        personal(spaces)
+        with self.assertRaisesRegex(gi.Refused, "PLAN_CHANGED"):
+            gc.apply(spaces, gi.MemoryStore(), gi.NS_PROD, "0" * 16, T0)
+
+    def test_a_build_namespace_cleanup_removes_only_its_suppressed_routine_rows(self):
+        spaces, store = Spaces(), gi.MemoryStore()
+        personal(spaces)
+        build(spaces)
+        result, _ = self.run_apply(spaces, store, gi.NS_BUILD)
+        self.assertEqual((result["delete_nodes"], result["delete_edges"]), (1, 0))
+        self.assertEqual(sorted(spaces.read_namespace(gi.NS_BUILD)[0]), ["Agent:agent-a", "Tool:tool-a"])
+        self.assertEqual(len(spaces.read_namespace(gi.NS_PROD)[0]), 7)  # the personal namespace is untouched
+
+    def test_retiring_the_twin_empties_only_the_twin(self):
+        spaces, store = Spaces(), gi.MemoryStore()
+        personal(spaces)
+        build(spaces)
+        put(
+            spaces,
+            gi.NS_REBUILD,
+            [node("Agent", "agent-a"), node("Tool", "tool-a")],
+            [edge("USES", "Agent:agent-a", "Tool:tool-a")],
+        )
+        before = (
+            gi.checksum(*spaces.read_namespace(gi.NS_BUILD)[:2]),
+            gi.checksum(*spaces.read_namespace(gi.NS_PROD)[:2]),
+        )
+        result, snapshot = self.run_apply(spaces, store, gi.NS_REBUILD)
+        self.assertEqual((result["delete_nodes"], result["delete_edges"], result["keep_nodes"]), (2, 1, 0))
+        self.assertEqual(spaces.read_namespace(gi.NS_REBUILD)[:2], ({}, {}))
+        self.assertEqual(
+            (gi.checksum(*spaces.read_namespace(gi.NS_BUILD)[:2]), gi.checksum(*spaces.read_namespace(gi.NS_PROD)[:2])),
+            before,
+        )
+        gc.restore(spaces, store, snapshot, T0 + timedelta(hours=1))  # the twin's rows come back, suppressed
+        restored = spaces.read_namespace(gi.NS_REBUILD)[0]
+        self.assertEqual((len(restored), all(n["suppressed"] for n in restored.values())), (2, True))
+
+
+class Recovery(unittest.TestCase):
+    def test_a_restore_never_puts_a_build_record_into_the_personal_namespace(self):
+        spaces, store = Spaces(), gi.MemoryStore()
+        personal(spaces)
+        _, snapshot = gc.apply(spaces, store, gi.NS_PROD, gc.select(spaces, gi.NS_PROD)["digest16"], T0)
+        with self.assertRaisesRegex(gi.Refused, "RESTORE_WOULD_CONTAMINATE"):
+            gc.restore(spaces, store, snapshot, T0 + timedelta(hours=1))
+        self.assertEqual(len(spaces.read_namespace(gi.NS_PROD)[0]), 3)
+
+    def test_a_snapshot_cannot_be_restored_into_a_protected_namespace_or_carry_personal_kinds_into_build(self):
+        spaces, store = Spaces(), gi.MemoryStore()
+        with self.assertRaisesRegex(gi.Refused, "CLEANUP_NAMESPACE_NOT_ALLOWED"):
+            gc.restore(spaces, store, {"ns": gi.NS_FIXTURE, "nodes": {}, "edges": {}}, T0)
+        company = node("Company", "b" * 16)
+        with self.assertRaisesRegex(gi.Refused, "RESTORE_WOULD_CONTAMINATE"):
+            gc.restore(spaces, store, {"ns": gi.NS_BUILD, "nodes": {gi.node_id(company): company}, "edges": {}}, T0)
+
+    def test_a_build_snapshot_restores_into_build_still_suppressed(self):
+        spaces, store = Spaces(), gi.MemoryStore()
+        build(spaces)
+        _, snapshot = gc.apply(spaces, store, gi.NS_BUILD, gc.select(spaces, gi.NS_BUILD)["digest16"], T0)
+        gc.restore(spaces, store, snapshot, T0 + timedelta(hours=1))
+        self.assertTrue(spaces.read_namespace(gi.NS_BUILD)[0]["Ticket:LIFE-9"]["suppressed"])
+
+
+class LiveStatements(unittest.TestCase):
+    URI = "neo4j+s://abc123.databases.neo4j.io"
+
+    def driver(self, **kw):
+        sent = []
+
+        def opener(request, timeout):
+
+            sent.append(json.loads(request.data)["statement"])
+            return io.BytesIO(json.dumps({"data": {"fields": [], "values": []}}).encode())
+
+        return graph_aura.HttpDriver(self.URI, "u", "p", opener=opener, **kw), sent
+
+    def test_every_delete_statement_matches_suppressed_rows_in_one_namespace_and_never_detaches(self):
+        for text in (*gi.NODE_DELETE.values(), *gi.EDGE_DELETE.values()):
+            self.assertIn("suppressed:true", text)
+            self.assertIn("ns:$ns", text)
+            self.assertNotIn("DETACH", text)
+            self.assertTrue(text.rstrip().endswith(("DELETE n", "DELETE r")))
+
+    def test_only_a_driver_built_for_the_cleanup_may_send_a_delete(self):
+        text = gi.NODE_DELETE["Ticket"]
+        for kw in ({"read_only": True}, {"read_only": False}):
+            driver, sent = self.driver(**kw)
+            with self.assertRaisesRegex(graph_aura.AuraHttpError, "AURA_STATEMENT_REFUSED"):
+                driver.session().run(text, ns="x", rows=[])
+            self.assertEqual(sent, [])
+        driver, sent = self.driver(read_only=False, allow_delete=True)
+        driver.session().run(text, ns="x", rows=[])
+        self.assertEqual(sent, [text])
+
+    def test_the_live_client_deletes_relationships_before_nodes_in_the_named_namespace(self):
+        calls = []
+
+        class Driver:
+            def session(self, database=None, default_access_mode=None):
+                class S:
+                    def __enter__(s):
+                        return s
+
+                    def __exit__(s, *a):
+                        return False
+
+                    def run(s, text, **params):
+                        calls.append((text, params["ns"]))
+                        return type("R", (), {"data": staticmethod(lambda: [])})()
+
+                return S()
+
+        nodes = {
+            k: n
+            for k, n in (
+                (gi.node_id(x), x) for x in (node("Ticket", "LIFE-1", True), node("Requirement", "REQ-1", True))
+            )
+        }
+        edges = {
+            ("IMPLEMENTS", "Ticket:LIFE-1", "Requirement:REQ-1"): edge(
+                "IMPLEMENTS", "Ticket:LIFE-1", "Requirement:REQ-1", True
+            )
+        }
+        gi.AuraClient(Driver()).delete(gi.NS_PROD, nodes, edges)
+        kinds = ["edge" if "-[r:" in text else "node" for text, _ in calls]
+        self.assertEqual((kinds[0], set(kinds[1:]), {ns for _, ns in calls}), ("edge", {"node"}, {gi.NS_PROD}))
+        with self.assertRaisesRegex(gi.Refused, "NAMESPACE_NOT_ALLOWED"):
+            gi.AuraClient(Driver()).delete("other-v1", nodes, edges)
+
+
+def run_cli(argv, client, store, environ=None):
+    buffer = io.StringIO()
+    with redirect_stdout(buffer):
+        code = clean.main(argv, client=client, store=store, now=lambda: T0, environ=environ or {})
+    return code, [json.loads(line) for line in buffer.getvalue().splitlines() if line]
+
+
+class Cli(unittest.TestCase):
+    def test_a_dry_run_writes_nothing_and_prints_counts_and_the_digest_to_approve(self):
+        spaces, store = Spaces(), gi.MemoryStore()
+        personal(spaces)
+        before = spaces.read_namespace(gi.NS_PROD)
+        code, out = run_cli(["--ns", "prod"], spaces, store)
+        self.assertEqual((code, out[0]["mode"], out[0]["delete_nodes"], len(out[0]["digest16"])), (0, "dry-run", 4, 16))
+        self.assertEqual((spaces.read_namespace(gi.NS_PROD), store.rows), (before, {}))
+        self.assertNotIn("LIFE-", json.dumps(out))
+
+    def test_an_apply_needs_the_digest_a_backup_path_and_the_run_scoped_approval(self):
+        spaces, store = Spaces(), gi.MemoryStore()
+        personal(spaces)
+        digest = gc.select(spaces, gi.NS_PROD)["digest16"]
+        with tempfile.TemporaryDirectory() as folder:
+            backup = os.path.join(folder, "b.json")
+            for argv, env, why in (
+                (["--ns", "prod", "--apply"], {"GI3_CLEANUP_APPROVED": "1"}, "APPLY_NEEDS_EXPECT_AND_BACKUP"),
+                (["--ns", "prod", "--apply", "--expect", digest, "--backup", backup], {}, "CLEANUP_NOT_APPROVED"),
+                (
+                    ["--ns", "prod", "--apply", "--expect", digest, "--backup", backup],
+                    {"GI3_CLEANUP_APPROVED": "yes"},
+                    "CLEANUP_NOT_APPROVED",
+                ),
+                (
+                    ["--ns", "prod", "--apply", "--expect", "0" * 16, "--backup", backup],
+                    {"GI3_CLEANUP_APPROVED": "1"},
+                    "PLAN_CHANGED",
+                ),
+            ):
+                code, out = run_cli(argv, spaces, store, env)
+                self.assertEqual(code, 2, argv)
+                if why:
+                    self.assertEqual(out, [{"refused": why}])
+            self.assertEqual(
+                (len(spaces.read_namespace(gi.NS_PROD)[0]), store.rows, os.path.exists(backup)), (7, {}, False)
+            )
+
+    def test_an_approved_apply_backs_up_then_deletes_and_a_build_namespace_backup_restores(self):
+        spaces, store = Spaces(), gi.MemoryStore()
+        personal(spaces)
+        build(spaces)
+        env = {"GI3_CLEANUP_APPROVED": "1"}
+        with tempfile.TemporaryDirectory() as folder:
+            backup = os.path.join(folder, "build.json")
+            digest = gc.select(spaces, gi.NS_BUILD)["digest16"]
+            code, out = run_cli(
+                ["--ns", "build", "--apply", "--expect", digest, "--backup", backup], spaces, store, env
+            )
+            self.assertEqual((code, out[0]["mode"], out[0]["delete_nodes"]), (0, "applied", 1))
+            self.assertEqual(oct(os.stat(backup).st_mode & 0o777), "0o600")
+            code, out = run_cli(["--restore", backup], spaces, store, env)
+            self.assertEqual((code, out[0]["restored_nodes"]), (0, 1))
+            self.assertEqual(run_cli(["--restore", backup, "--ns", "build"], spaces, store, env)[0], 2)
+            prod_backup = os.path.join(folder, "prod.json")
+            digest = gc.select(spaces, gi.NS_PROD)["digest16"]
+            run_cli(["--ns", "prod", "--apply", "--expect", digest, "--backup", prod_backup], spaces, store, env)
+            code, out = run_cli(["--restore", prod_backup], spaces, store, env)
+            self.assertEqual((code, out), (2, [{"refused": "RESTORE_WOULD_CONTAMINATE"}]))
+
+
+if __name__ == "__main__":
+    unittest.main()
