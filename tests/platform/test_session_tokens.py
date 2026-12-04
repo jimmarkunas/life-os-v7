@@ -105,6 +105,47 @@ class Hook(unittest.TestCase):
             S.main(["--hook"], stdin=io.StringIO("not json"), environ={"CLAUDE_CONFIG_DIR": "/nonexistent"}, out=out), 0
         )
 
+    def test_a_new_session_without_its_transcript_never_counts_another_sessions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = pathlib.Path(tmp)
+            folder = config / "projects" / os.getcwd().replace("/", "-").replace(".", "-")
+            folder.mkdir(parents=True)
+            (folder / "other-live-session.jsonl").write_text(row(r=167_839_056) + "\n")
+            payload = json.dumps(
+                {
+                    "transcript_path": str(folder / "new-session.jsonl"),
+                    "session_id": "new-session",
+                    "hook_event_name": "UserPromptSubmit",
+                }
+            )
+            out = io.StringIO()
+            self.assertEqual(
+                S.main(["--hook"], environ={"CLAUDE_CONFIG_DIR": str(config)}, stdin=io.StringIO(payload), out=out), 0
+            )
+            self.assertEqual(out.getvalue(), "")
+            self.assertIsNone(S.own_transcript(str(config), pid=1, newest=False))
+            # its own session file exists but its transcript does not yet: stop there, never climb to an older session above it
+            (config / "sessions").mkdir()
+            (config / "sessions" / "500.json").write_text(json.dumps({"sessionId": "new-session"}))
+            (config / "sessions" / "400.json").write_text(json.dumps({"sessionId": "other-live-session"}))
+            climb = {600: 500, 500: 400}.get
+            self.assertIsNone(S.own_transcript(str(config), pid=600, parent=lambda p: climb(p, 0), newest=False))
+
+    def test_the_hook_finds_its_own_transcript_by_session_id(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = pathlib.Path(tmp)
+            (config / "projects" / "p").mkdir(parents=True)
+            own = config / "projects" / "p" / ("sid-%d.jsonl" % os.getpid())
+            own.write_text(row(r=150_000_001) + "\n")
+            stamp = pathlib.Path(S.tempfile.gettempdir()) / ("lifeos-token-guard-" + own.name)
+            self.addCleanup(lambda: stamp.exists() and stamp.unlink())
+            payload = json.dumps({"session_id": own.stem, "hook_event_name": "PostToolUse"})
+            out = io.StringIO()
+            self.assertEqual(
+                S.main(["--hook"], environ={"CLAUDE_CONFIG_DIR": str(config)}, stdin=io.StringIO(payload), out=out), 0
+            )
+            self.assertIn("150,000,001", out.getvalue())
+
     def test_a_second_call_within_30_seconds_does_not_count_again(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = pathlib.Path(tmp) / ("throttle-%d.jsonl" % os.getpid())

@@ -1,0 +1,130 @@
+name: notion-block-batch
+# The governed block-native split (tools/notion_block_batch.py) for ONE Notion page, started by hand (Jim, Dec 3 2026, LIFE-1199: "Yes, add it").
+# plan (the default) reads and writes nothing; apply stages the child pages; apply-remove moves the text out and proves the rebuild,
+# restoring the page if the proof fails. An apply must quote the revision and SHA-256 a plan reported, so a page that changed is refused.
+# The page id is read from the event file and masked before anything prints, and every Notion id in the result is printed as <id>:
+# this public log holds states, counts and hashes only. One credential: the existing governed-writer Notion token.
+on:
+  workflow_dispatch:
+    inputs:
+      page_id:
+        description: "The one page to split (masked in the log)"
+        required: true
+        type: string
+      mode:
+        description: "plan = dry run (writes nothing); apply = stage the child pages; apply-remove = move the text out and prove the rebuild; unwrap = open a one-toggle page (dry run unless confirm is APPLY); mark-logical = mark a split section logical in its parent (needs parent_id; dry run unless confirm is APPLY); reorganize = split a reconstructed master's kept text further and rebuild its manifest (cuts, drop, prefix; dry run unless confirm is APPLY)"
+        type: choice
+        options: [plan, apply, apply-remove, unwrap, mark-logical, reorganize]
+        default: plan
+      expect_revision:
+        description: "For apply: the revision the plan reported"
+        type: string
+        default: ""
+      expect_sha256:
+        description: "For apply: the SHA-256 the plan reported"
+        type: string
+        default: ""
+      parent_id:
+        description: "For mark-logical: the reconstructed master the section belongs to (masked in the log)"
+        type: string
+        default: ""
+      confirm:
+        description: "For unwrap and mark-logical: type APPLY to write (anything else is a dry run)"
+        type: string
+        default: ""
+      cuts:
+        description: "For reorganize: line numbers of a long paragraph where a new reading starts, comma-separated"
+        type: string
+        default: ""
+      drop:
+        description: "For reorganize: first,last line of an exact duplicate span inside that paragraph to drop"
+        type: string
+        default: ""
+      prefix:
+        description: "For reorganize: title of the new sections (NN — prefix)"
+        type: string
+        default: "Part"
+      max_chars:
+        description: "Largest child page in characters (Jim's bands: under 10k preferred)"
+        type: string
+        default: "10000"
+permissions:
+  contents: read
+concurrency:
+  group: life-os-v7-notion-block-batch            # one split at a time; a waiting run is never cancelled
+  cancel-in-progress: false
+jobs:
+  batch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout the exact commit (own fetch, token never stored)
+        run: |
+          auth=$(printf 'x-access-token:%s' '${{ github.token }}' | base64 | tr -d '\n'); echo "::add-mask::$auth"
+          git init -q . && git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          for try in 1 2 3; do git -c "http.extraheader=AUTHORIZATION: basic $auth" fetch -q --no-tags --depth=1 origin "$GITHUB_SHA" && break; [ "$try" = 3 ] && exit 1; sleep $((try * 5)); done
+          git checkout -q --detach FETCH_HEAD
+      - name: Mask the page id before anything can print it (read from the event file, never from an expression)
+        run: |
+          python3 - <<'PY'
+          import json, os
+          inputs = json.load(open(os.environ["GITHUB_EVENT_PATH"])).get("inputs") or {}
+          for name in ("page_id", "parent_id"):
+              page = str(inputs.get(name) or "").strip()
+              for form in {page, page.replace("-", "")}:
+                  if form:
+                      print("::add-mask::" + form)
+          PY
+      - uses: ./.github/actions/python
+      - name: Bitwarden helper from a saved, fingerprint-checked copy (LIFE-406; downloads, with a long retry, only when no saved copy exists)
+        uses: ./.github/actions/bws-helper
+        with:
+          wait_seconds: "200"
+      - id: bws_batch
+        name: The governed-writer Notion token from Bitwarden (exactly this one; masked step output only, nothing exported job-wide)
+        uses: ./.github/actions/bws-load
+        with:
+          access_token: ${{ secrets.LIFEOS_BWS_RUNTIME_TOKEN }}
+          set_env: false
+          secrets: |
+            53dc3d04-dbb2-45fe-8185-b4db015eedcb > NOTION_API_TOKEN
+      - id: doppler_bws
+        if: ${{ steps.bws_batch.outcome == 'success' }}
+        continue-on-error: true       # LIFE-981: a Doppler problem is a fixed code in the log and never fails the job; the Bitwarden value above is the one this job uses
+        name: Doppler parity compare (LIFE-981; the same 1 name read from Doppler and compared with Bitwarden's value by hash; counts and a fixed code only; production keeps Bitwarden)
+        uses: ./.github/actions/doppler-load
+        with:
+          token: ${{ secrets.DOPPLER_TOKEN }}
+          names: NOTION_API_TOKEN
+          bitwarden: '{}'
+      - id: bws_settings
+        continue-on-error: true
+        name: Notion token from Bitwarden for the V7 settings page (the Full Width template id lives there)
+        uses: ./.github/actions/bws-load
+        with:
+          access_token: ${{ secrets.LIFEOS_BWS_RUNTIME_TOKEN }}
+          set_env: false
+          secrets: |
+            53f47cb9-f6bb-4cde-87f4-b4db015ef928 > NOTION_JIRA_TOKEN
+            0053654c-d504-4453-87f7-b5080113d136 > V7_RUNTIME_CONFIG_SOURCE_ID
+      - id: doppler_bws_settings
+        if: ${{ steps.bws_settings.outcome == 'success' }}
+        continue-on-error: true       # LIFE-981: a Doppler problem is a fixed code in the log and never fails the job; the Bitwarden values above are the ones this job uses
+        name: Doppler parity compare (LIFE-981; the same 2 names read from Doppler and compared with Bitwarden's value by hash; counts and a fixed code only; production keeps Bitwarden)
+        uses: ./.github/actions/doppler-load
+        with:
+          token: ${{ secrets.DOPPLER_TOKEN }}
+          names: NOTION_JIRA_TOKEN,V7_RUNTIME_CONFIG_SOURCE_ID
+          bitwarden: '{}'
+      - name: Full Width template id from the V7 settings page (masked; names and counts only; read only)
+        continue-on-error: true
+        env:
+          NOTION_JIRA_TOKEN: ${{ steps.bws_settings.outputs.NOTION_JIRA_TOKEN }}
+          V7_RUNTIME_CONFIG_SOURCE_ID: ${{ steps.bws_settings.outputs.V7_RUNTIME_CONFIG_SOURCE_ID }}
+          LIFEOS_NOTION_FULL_WIDTH_TEMPLATE: ""
+          LIFEOS_SETTINGS_READ_ONLY: "true"
+        run: python -m lifeos.platform.settings
+      - name: Block batch for the one page (states, counts and hashes only; ids printed as <id>)
+        env:
+          NOTION_API_TOKEN: ${{ steps.bws_batch.outputs.NOTION_API_TOKEN }}
+        run: python tools/notion_block_batch_dispatch.py
