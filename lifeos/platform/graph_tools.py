@@ -277,7 +277,8 @@ def run(op, args, state):
             **out["result"]["data"],
             "provenance": out["result"]["provenance"],
             "fallback": True,
-            "reason": out["reason"],
+            "reason": out["reason"],  # frozen: always `graph_unavailable`; `cause` below says which of the cases it was
+            "cause": _cause(op, start, why),
         }
     if why.get("canonical") in ("not_found", "unavailable"):  # the sources answered or failed: say which, never "empty"
         raise GraphError("source_unavailable" if why["canonical"] == "unavailable" else "not_found")
@@ -286,6 +287,22 @@ def run(op, args, state):
     if why.get("reason") in ("invalid_argument", "not_found"):
         raise GraphError(why["reason"])
     raise GraphError(why.get("reason", "source_unavailable"))
+
+
+def _cause(op, start, why):
+    """Why the graph did not answer a question the canonical sources then answered (an additive field next to the frozen `reason`).
+    The graph's own refusal decides first: `graph_stale` (checkpoint too old) or `graph_not_served` (no readable published checkpoint, or no client)
+    mean the graph really could not be read. When the graph was read and simply holds no such record, the cause is
+    `routine_record_not_stored` for a ticket, pull request, proof or requirement (Jira and GitHub own them; the fallback is the normal route and
+    says nothing about the graph's health) and `entity_not_in_graph` for anything else."""
+    refusal = why.get("reason")
+    if refusal == "stale_source":
+        return "graph_stale"
+    if refusal == "source_unavailable" or refusal is None:
+        return "graph_not_served"
+    if op in RECORD_OPS or start.split(":", 1)[0] in graph_index.ROUTINE_KINDS:
+        return "routine_record_not_stored"
+    return "entity_not_in_graph"
 
 
 SOURCE_TOOL = {
