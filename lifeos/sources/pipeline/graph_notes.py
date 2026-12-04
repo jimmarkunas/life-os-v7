@@ -4,7 +4,7 @@ Only explicit, structured evidence is read from a page, never its text: the mach
 (`v7-render:1;job=<key>`), and the Person column of the page's own "Recruiters & Coordinators" table, which the opportunity page renders only for people
 verified for that exact job. A page that is not machine-owned, has no marker, or whose table says "No verified recruiters or coordinators" yields nothing.
 Everything under the "Jim's Notes" heading is protected and never opened, toggles are not entered, and no email, link, title, interview row or free text is read
-or returned: this module hands back opaque job keys and the verified names only, which `graph_life_sources` turns into hashed keys. Read-only Notion token."""
+or returned: this module hands back opaque job keys and the verified names only, which `lifeos.platform.graph_life_sources` turns into hashed keys. Read-only Notion token."""
 
 import re
 
