@@ -308,6 +308,29 @@ class VscodeStart(unittest.TestCase):
             json.dump({"agent": "vsc-cx2", "ticket": "LIFE-9", "key": "k-7", "thread": THREAD, "started": 1.0}, f)
         self.assertEqual(self.mod.codex_transcript("75143"), mine)  # that thread is vsc-cx2's own window
 
+    def test_a_thread_seeded_by_codex_exec_and_opened_in_the_panel_is_never_the_window_jim_started(self):
+        own = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff"
+        mine = os.path.join(os.path.dirname(self.rollout), f"rollout-2026-12-02T14-40-00-{own}.jsonl")
+        with open(mine, "w") as f:
+            f.write(
+                json.dumps(
+                    {"type": "session_meta", "payload": {"id": own, "originator": "codex_vscode", "source": "vscode"}}
+                )
+                + "\n"
+            )
+        os.utime(mine, (1, 1))  # Jim's own thread, last written long before the probe
+        with open(self.rollout, "w") as f:
+            f.write(
+                json.dumps(
+                    {"type": "session_meta", "payload": {"id": THREAD, "originator": "codex_exec", "source": "exec"}},
+                    separators=(",", ":"),
+                )
+                + "\n"
+            )
+        locks = "".join(f"echo n/x/.codex/thread-writer-locks/{t}.lock\n" for t in (THREAD, own))
+        self.mod.LSOF = self.script("lsof", locks)
+        self.assertEqual(self.mod.codex_transcript("75143"), mine)  # no record of it here, still not the window's own
+
     def test_a_seed_that_makes_no_thread_is_refused_and_nothing_is_opened(self):
         self.mod.CODEX_BIN = self.script("codex", "echo not json\n")
         self.assertEqual(
