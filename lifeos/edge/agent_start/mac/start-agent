@@ -5,6 +5,7 @@
 #         window only, and a name that is not live is refused, never started.
 #   list                          one line per live session: agent ticket surface key id started
 #   status <name>                 that session's line, then its last 20 lines of output
+#   reply <name> <key> [id]       that session's line, then its answer to the dispatch with that key (reply_state=..., at=<CT>, the text); read-only
 #   cancel <name>                 stop it on its own surface; `cancelled <name> <surface> <id> gone` only when it is truly gone
 #   rename <name> <new> [window id]   rename a live window in the registry (works whatever the window's screen state), then tell the window in one line;
 #                                 `renamed <name> <new> <surface> <id> <notified|unconfirmed|not_delivered|unchanged>`, or `refused <bad_pattern|unknown_agent|ambiguous_window|name_taken|sessions_unreadable|rename_failed>`
@@ -67,6 +68,12 @@ case "$verb" in
     { [ "$#" -eq 2 ] || { [ "$#" -eq 3 ] && case "$3" in *[!0-9]*|'') false ;; *) [ "${#3}" -le 8 ] ;; esac; }; } || { say "refused bad_request"; exit 2; }
     name_ok "$2" || { say "refused unknown_agent"; exit 2; }
     sessions "$verb" "$2" ${3:+"$3"}; exit $? ;;
+  reply)  # reply <name> <dispatch key> [window id]: that window's answer to that dispatch, read from its own transcript; read-only, like status
+    { [ "$#" -eq 3 ] || { [ "$#" -eq 4 ] && case "$4" in *[!0-9]*|'') false ;; *) [ "${#4}" -le 8 ] ;; esac; }; } || { say "refused bad_request"; exit 2; }
+    name_ok "$2" || { say "refused unknown_agent"; exit 2; }
+    case "$3" in *[!A-Za-z0-9_.:@-]*|'') say "refused bad_key"; exit 2 ;; esac
+    [ "${#3}" -le 128 ] || { say "refused bad_key"; exit 2; }
+    sessions reply "$2" "$3" ${4:+"$4"}; exit $? ;;
   start) ;;
   *) say "refused bad_request"; exit 2 ;;
 esac
