@@ -1,18 +1,13 @@
-"""Bitwarden and Doppler parity (LIFE-863 trial, LIFE-1220): read the same secret names from Doppler and compare each by
-hash with the value Bitwarden loaded.
+"""Bitwarden and Doppler parity: compare each secret name by hash with the value Bitwarden loaded, never printing one.
 
     python -m lifeos.platform.doppler_compare
         env: DOPPLER_TOKEN, DOPPLER_PROJECT, DOPPLER_CONFIG, COMPARE_NAMES (comma list), BITWARDEN (JSON name -> value;
-        a name not in it is read from the job environment, where a set_env loader exports its values), FAIL_ON_DRIFT
-        (any non-empty value: exit 1 unless every name matched)
+        a name not in it is read from the job environment), FAIL_ON_DRIFT (non-empty: exit 1 unless every name matched)
 
-Bitwarden stays the source of every value; this only compares, by SHA-256 in memory, and never prints a value. A name
-Bitwarden did not put in the environment (a set_env false loader keeps values as masked step outputs) is `not_loaded`,
-never a false `missing_in_bitwarden`. Doppler names outside COMPARE_NAMES are listed as `extra_in_doppler` (information
-only). Output: one `doppler-compare: {...}` line (counts, NAMES, a fixed code, Doppler read time) plus step outputs
-`code`, `matched`, `total`, `doppler_ms`. Codes: match, mismatch, missing_in_doppler, missing_in_bitwarden, not_loaded,
-doppler_unauthorized, doppler_unreachable, doppler_bad_reply, bad_input. A problem is a code and exit 0, except with
-FAIL_ON_DRIFT, which exits 1 on any code but match.
+A name Bitwarden did not load is `not_loaded`, never a false `missing_in_bitwarden`; Doppler names outside COMPARE_NAMES
+are `extra_in_doppler` (information only). Output: one `doppler-compare: {...}` line (counts, NAMES, a code, read time)
+and step outputs `code`, `matched`, `total`, `doppler_ms`. Codes: match, mismatch, missing_in_doppler,
+missing_in_bitwarden, not_loaded, doppler_unauthorized, doppler_unreachable, doppler_bad_reply, bad_input.
 """
 
 import hashlib

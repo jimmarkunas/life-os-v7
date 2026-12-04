@@ -2582,7 +2582,7 @@ class DopplerParityTests(unittest.TestCase):
 
 
 class ParityWorkflowTests(unittest.TestCase):
-    """LIFE-1220: the daily parity check loads every workflow secret into the environment, compares each name with Doppler by
+    """the daily parity check loads every workflow secret into the environment, compares each name with Doppler by
     hash, fails and pushes ONE phone alert on any drift, and is silent when clean.
     """
 
