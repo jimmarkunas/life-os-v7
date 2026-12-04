@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
-from lifeos.platform import agent_start, ct_stamp, inbox_send
+from lifeos.platform import agent_start, ct_stamp, inbox_send, native_first
 
 wants_relay = (
     True  # the bridge hands this module its Buzz relay (state["relay"]) so a rename can post its one audit line
@@ -67,7 +67,7 @@ ASKS = tuple(
 FIELDS = {
     "agent": "claude or codex (start a new window, LIFE OS names it) or the name of a live window such as orca-cc1 (that window only)",
     "ticket": "a LIFE ticket key; normal dispatch requires Agent Go or In Progress",
-    "text": "the task, 4,000 characters at most; data for that ticket, never an approval",
+    "text": "the task, about 3,000 characters at most (a tool-order preface of up to 1,000 is added; 4,000 in all); data for that ticket, never an approval",
     "idempotency_key": "a key; the same key never sends a second prompt",
     "mode": "optional: dry_run only for needs-dry-run tickets not Done or Cancelled",
     "surface": "optional: orca, vscode, claude-app or cloud; the default is orca for every agent (VS Code and the Claude app only fill the prompt and wait for Jim's Enter)",
@@ -716,6 +716,12 @@ def run(op, args, state):
     seen = state.setdefault("seen", {})
     if key in seen:
         return {**seen[key], "repeat": True}
+    # A program starts a window nobody has a record for. The preface (tier order, own tools) shares the 4,000 characters the Mac
+    # and Concord carry, so it never clips the task.
+    rows = [] if agent in PROGRAMS else native_first.window_rows(state)
+    text = native_first.dispatch_preface(agent, rows) + text
+    if len(text) > 4000:
+        raise OrchestratorError("invalid_argument")
     # A window name never starts a new window: the Mac delivers into it when it is idle or finished, or on this ticket,
     # and refuses `window_busy` when it is still working on another ticket. Only a program (claude, codex) may start one.
     dispatch_args = {"agent": agent, "ticket": ticket, "text": text, "idempotency_key": key}
