@@ -11,8 +11,9 @@ standard library only; the options only point at other places in tests):
   reply <name> <key> [id]   that session's line, then its answer to the dispatch with that key, read from its own transcript (Claude or Codex): the
                             line `reply_state=<replied|working|no_reply_yet|dispatch_not_found>`, and after `replied` the line `at=<CT>` and the reply text;
                             a transcript that cannot be found: `transcript_not_found <id>` (a window started for that dispatch in the last 5 minutes:
-                            `reply_state=working`). A window started for it that has exited (its own end_session) is read from its transcript of the
-                            last 3 days, its line has id `ended` and `state=finished`. Read-only, like status
+                            `reply_state=working`). Of several live windows with that name, the one holding the dispatch answers. A window started from
+                            here under that name that held it and has exited (its own end_session) is read from its transcript of the last 3 days,
+                            its line has id `ended` and `state=finished`. Read-only, like status
   cancel <name> [id]        stop it (or the window with that id) on its own surface, rescan, say `cancelled ... gone` only when it is truly gone
   link <vscode|claude-app> <prompt-file> <folder>   the deep link that opens the session with the prompt filled in
   deliver <name> <text-file> [ticket]  give a new task to the named window (for that ticket (or a window Jim started himself; never a
@@ -1090,9 +1091,25 @@ def dispatch_mark(key):
     )
 
 
+ROOM_POST = re.compile(r"(?:^|[_.])(?:update_work|finish_work)$")
+
+
+def room_post(name, args):
+    """-> the text a window posted to the Orca room with a Concord update_work or finish_work call (its `content`, else `summary`), or None."""
+    if not ROOM_POST.search(str(name or "")):
+        return None
+    if isinstance(args, str):
+        try:
+            args = json.loads(args)
+        except ValueError:
+            return None
+    said = (args.get("content") or args.get("summary")) if isinstance(args, dict) else None
+    return said.strip() if isinstance(said, str) and said.strip() else None
+
+
 def reply_entries(path):
-    """-> the transcript as (role, kind, text, time) in order: role user or assistant, kind text, tool, end, prompt_meta or summary; or None when it
-    cannot be read.
+    """-> the transcript as (role, kind, text, time) in order: role user or assistant, kind text, tool, posted (what a tool call posted to the Orca
+    room, right after that tool), end, prompt_meta or summary; or None when it cannot be read.
     A Claude transcript and a Codex rollout give the same shape. Tool results, reasoning and developer messages are left out."""
     try:
         with open(path, "rb") as f:
@@ -1125,6 +1142,9 @@ def reply_entries(path):
                         out.append((item["role"], "prompt_meta" if meta else "text", body, stamp))
             elif item.get("type") in ("function_call", "custom_tool_call", "local_shell_call"):
                 out.append(("assistant", "tool", "", stamp))
+                posted = room_post(item.get("name"), item.get("arguments"))
+                if posted:
+                    out.append(("assistant", "posted", posted, stamp))
             continue
         if doc.get("type") not in ("user", "assistant"):
             continue
@@ -1147,6 +1167,9 @@ def reply_entries(path):
                 out.append((role, kind, body, stamp))
             elif part.get("type") == "tool_use":
                 out.append(("assistant", "tool", "", stamp))
+                posted = room_post(part.get("name"), part.get("input"))
+                if posted:
+                    out.append(("assistant", "posted", posted, stamp))
         if role == "assistant" and message.get("stop_reason") == "end_turn":
             out.append(("assistant", "end", "", stamp))
     return out
@@ -1155,7 +1178,7 @@ def reply_entries(path):
 def reply_of(path, key, gone=False):
     """-> (state, text, UTC time) of a window's answer to one dispatch, read from its own transcript: the turn that starts at the last user message
     carrying that dispatch key and runs to the next prompt Jim or Chat gave it, or to the end. `replied`: the turn ended with text (its last text: the
-    text after the turn's last tool call, else the text before the tool calls it ended on, such as end_session); `no_reply_yet`: it ended with none, or
+    text after the turn's last tool call, else the text before the tool calls it ended on, such as end_session; with no text at all, what it last posted to the Orca room); `no_reply_yet`: it ended with none, or
     its state cannot be read; `working`: it has not ended, or not begun (never the text so far); `dispatch_not_found`: no user message in the
     transcript carries the key; `transcript_not_found`: it cannot be read. `gone`: the window has exited, so its turn is over wherever it
     stopped."""
@@ -1194,6 +1217,8 @@ def reply_of(path, key, gone=False):
             final.insert(0, entry)
         elif entry[1] == "tool" and final:
             break
+    if not final:  # no text at all: what it posted to the Orca room last, the completion every started window must post
+        final = [e for e in turn if e[1] == "posted"][-1:]
     if not final:
         return "no_reply_yet", "", None
     text = "\n".join(e[2].strip() for e in final if e[2].strip())
@@ -1222,12 +1247,12 @@ ENDED_DAYS = 3  # how far back the transcript of an exited window is looked for,
 
 
 def ended_transcript(agent, key):
-    """-> (path, ticket, surface) of the newest transcript, written in the last 3 days, of a window started for this dispatch (its first prompt carries
-    `lifeos-agent=<agent>:<ticket>:<key>`) whose process has exited, such as after its own end_session; None when there is none. Claude
-    transcripts (~/.claude and each Orca profile) and the Codex rollouts of windows started from here. Read-only: only the head of each file is read."""
-    mark = re.compile(
-        r"lifeos-agent=" + re.escape(agent) + r":(LIFE-[0-9]{1,6}):" + re.escape(key) + r"(?![A-Za-z0-9_.:@-])"
-    )
+    """-> (path, ticket, surface) of the newest transcript, written in the last 3 days, of a window started from here under that name (its first prompt
+    carries `lifeos-agent=<agent>:<ticket>:<key>`) that holds this dispatch, as its start key or as a task given to it later, and whose process has
+    exited, such as after its own end_session; None when there is none. Claude transcripts (~/.claude and each Orca profile) and the Codex rollouts of
+    windows started from here. Read-only: the head of each file, and the last 8 MB of one started under that name."""
+    mark = re.compile(r"lifeos-agent=" + re.escape(agent) + r":(LIFE-[0-9]{1,6}):([A-Za-z0-9_.:@-]{1,128})")
+    given = re.compile(r"for (LIFE-[0-9]{1,6}) \(dispatch key " + re.escape(key) + r"\)")
     since, found = time.time() - ENDED_DAYS * 86400, []
     claude = [os.path.join(PROJECTS, "*", "*.jsonl")] + [
         os.path.join(h, "projects", "*", "*.jsonl") for h in profile_homes()
@@ -1244,8 +1269,20 @@ def ended_transcript(agent, key):
             except OSError:
                 continue
             got, surface = mark.search(head), SURFACE.search(head)
-            if got:
-                found.append((written, path, got.group(1), surface.group(1) if surface else "other"))
+            if not got:
+                continue
+            ticket = got.group(1) if got.group(2) == key else None
+            if ticket is None:  # a task given to that window after it started: the dispatch key in its transcript
+                try:
+                    with open(path, "rb") as f:
+                        f.seek(0, os.SEEK_END)
+                        f.seek(max(0, f.tell() - REPLY_READ))
+                        later = given.findall(f.read().decode("utf-8", "replace"))
+                except OSError:
+                    continue
+                ticket = later[-1] if later else None
+            if ticket:
+                found.append((written, path, ticket, surface.group(1) if surface else "other"))
     return max(found)[1:] if found else None
 
 
@@ -1519,20 +1556,31 @@ def main(argv):
         and (len(argv) == 4 or argv[4].isdigit())
     ):
         rows = [r for r in live(arg) if len(argv) == 4 or r["id"] == argv[4]]
-        said = reply_lines(rows[0], argv[3]) if rows else None
-        if said == ["reply_state=dispatch_not_found"] or not rows:
-            # no live window of that name holds this dispatch: the window started for it may have exited after its answer
-            ended = ended_transcript(arg, argv[3]) if len(argv) == 4 else None
-            if ended:
-                path, ticket, surface = ended
-                print(" ".join((arg, ticket, surface, argv[3], "ended", "-")) + " state=finished")
-                print("\n".join(reply_lines({"id": "ended", "path": path}, argv[3], gone=True)))
-                return 0
+        answers = [(r, reply_lines(r, argv[3])) for r in rows]
+        held = next(  # of several live windows with that name, the one that holds this dispatch
+            (
+                (r, a)
+                for r, a in answers
+                if a != ["reply_state=dispatch_not_found"] and not a[0].startswith("transcript_not_found ")
+            ),
+            None,
+        )
+        if held:
+            print(line(held[0]))
+            print("\n".join(held[1]))
+            return 0
+        # no live window of that name holds this dispatch: the window that had it may have exited after its answer
+        ended = ended_transcript(arg, argv[3]) if len(argv) == 4 else None
+        if ended:
+            path, ticket, surface = ended
+            print(" ".join((arg, ticket, surface, argv[3], "ended", "-")) + " state=finished")
+            print("\n".join(reply_lines({"id": "ended", "path": path}, argv[3], gone=True)))
+            return 0
         if not rows:
             print("none_live " + arg)
             return 0
-        print(line(rows[0]))
-        print("\n".join(said))
+        print(line(answers[0][0]))
+        print("\n".join(answers[0][1]))
         return 0
     if (
         verb == "deliver"
