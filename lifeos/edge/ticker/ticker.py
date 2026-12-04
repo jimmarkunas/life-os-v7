@@ -122,6 +122,75 @@ def tick(token, opener=urllib.request.urlopen):
     return ("TICK_REFUSED" if status in REFUSED else "TICK_GITHUB_ERROR"), status
 
 
+# LIFE-1212: the hourly maintenance status. After each tick the ticker hands the Oracle timers' last-run receipts (times and
+# results, no logs, no names but the registry's own) to the existing writer in branches.yml, which already holds the Notion
+# report token. No new credential, timer or destination. Pinned to the Oracle rows of lifeos/platform/scheduled_jobs.json by a test.
+MAINTENANCE_WORKFLOW = "branches.yml"
+MAINTENANCE_UNITS = (
+    "lifeos-buzz-selfhost-health.timer",
+    "lifeos-close-release.timer",
+    "lifeos-graph-refresh.timer",
+    "lifeos-honcho-backup.timer",
+    "lifeos-honcho-token-renew.timer",
+    "lifeos-notion-grooming.timer",
+    "lifeos-offsite-backup.timer",
+    "lifeos-ticker-watch.timer",
+)
+MAINTENANCE_PROPS = ("Result", "ExecMainStatus", "ExecMainExitTimestamp", "ActiveState", "NextElapseUSecRealtime")
+
+
+def maintenance_receipts(run=subprocess.run, now=None):
+    """-> the bounded JSON the writer reads: {"at": UTC time, "units": {timer: {property: text}}}; an unreadable unit is left out."""
+    import datetime as dt  # noqa: PLC0415
+
+    now = now or dt.datetime.now(dt.timezone.utc)
+    units = {}
+    for timer in MAINTENANCE_UNITS:
+        name = timer[: -len(".timer")]
+        try:
+            texts = [
+                run(
+                    ["systemctl", "show", f"{name}.{kind}", *[a for p in props for a in ("-p", p)]],
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    check=True,
+                ).stdout
+                for kind, props in (
+                    ("service", MAINTENANCE_PROPS[:4]),
+                    ("timer", MAINTENANCE_PROPS[4:]),
+                )
+            ]
+        except Exception:  # noqa: BLE001
+            continue
+        found = dict(line.split("=", 1) for line in "\n".join(texts).splitlines() if "=" in line)
+        if found:
+            units[timer] = {k: v[:64] for k, v in found.items() if k in MAINTENANCE_PROPS}
+    return json.dumps({"at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "units": units}, separators=(",", ":"), sort_keys=True)
+
+
+def maintenance(token, opener=urllib.request.urlopen, run=subprocess.run, now=None):
+    """Dispatch the maintenance status writer with the Oracle receipts; never raises and never fails the tick."""
+    try:
+        receipts = maintenance_receipts(run, now)
+    except Exception:  # noqa: BLE001
+        return "MAINTENANCE_UNREADABLE", None
+    status, _ = _status(
+        _request(
+            f"repos/{REPO}/actions/workflows/{MAINTENANCE_WORKFLOW}/dispatches",
+            token,
+            "POST",
+            {"ref": "main", "inputs": {"maintenance": receipts}},
+        ),
+        opener,
+    )
+    if status is None:
+        return "MAINTENANCE_NETWORK", None
+    if status == 204:
+        return "MAINTENANCE_DISPATCHED", status
+    return ("MAINTENANCE_REFUSED" if status in REFUSED else "MAINTENANCE_GITHUB_ERROR"), status
+
+
 def variables(store):
     """-> ({name: value}, 200) or (None, None). The three alert switches come from Bitwarden through `store`; failure
     never exposes a value.
@@ -471,7 +540,7 @@ def watch(token, topic, opener=urllib.request.urlopen, run=None, environ=None, d
     return "WATCH_DONE", None
 
 
-def main(argv=None, opener=urllib.request.urlopen, run=None, environ=None):
+def main(argv=None, opener=urllib.request.urlopen, run=None, environ=None, receipt_run=subprocess.run):
     argv = sys.argv[1:] if argv is None else argv
     command = argv[0] if argv else ""
     if command not in ("tick", "watch", "dry"):
@@ -481,7 +550,7 @@ def main(argv=None, opener=urllib.request.urlopen, run=None, environ=None):
     token, topic = credential("github", environ), credential("ntfy", environ)
     # switches live in Bitwarden only: no credential, no watch or dry
     bws = credential("bwsalerts", environ)
-    store = None
+    store, extra = None, {}
     if bws:
         from lifeos.platform import alert_store  # noqa: PLC0415
 
@@ -490,6 +559,7 @@ def main(argv=None, opener=urllib.request.urlopen, run=None, environ=None):
         code, status = "TICKER_NO_CREDENTIAL", None
     elif command == "tick":
         code, status = tick(token, opener)
+        extra = {"maintenance": maintenance(token, opener, receipt_run)[0]}
     elif command == "watch":
         code, status = watch(
             token,
@@ -503,7 +573,7 @@ def main(argv=None, opener=urllib.request.urlopen, run=None, environ=None):
     else:
         found, status = variables(store)
         code = "TICKER_DRY_OK" if found is not None else "TICKER_VARIABLES_UNREADABLE"
-    print(json.dumps({"ticker": command, "code": code, "status": status}))
+    print(json.dumps({"ticker": command, "code": code, "status": status, **extra}))
     return 0 if code in OK else 1
 
 
