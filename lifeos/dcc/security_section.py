@@ -5,14 +5,13 @@ This reads that job's log through GitHub with the review's own read token, valid
 rows, or None when the run, the log or any row is missing or malformed: a section it cannot prove is shown UNVERIFIED,
 never green. Nothing is written to a store; the page is the only copy."""
 
-import json
 import re
 import urllib.request
 from datetime import timedelta
 from urllib.error import HTTPError
 from urllib.parse import quote
 
-from lifeos.platform import branches
+from lifeos.platform import branches, security_checks
 from lifeos.platform.security_checks import CHECKS, FAIL, PASS, UNVERIFIED
 
 API = "https://api.github.com"
@@ -50,14 +49,8 @@ def parse(text):
     """-> {"rows": [nine rows in check order], "as_of": str} from a job log, or None unless it holds exactly one valid row per check."""
     rows, as_of = {}, None
     for line in text.splitlines():
-        start = line.find("{")
-        if start < 0:
-            continue
-        try:
-            doc = json.loads(line[start:])
-        except ValueError:
-            continue
-        if not isinstance(doc, dict):
+        doc = security_checks.decode(line)
+        if doc is None:
             continue
         if "check" in doc:
             counts = doc.get("counts")
