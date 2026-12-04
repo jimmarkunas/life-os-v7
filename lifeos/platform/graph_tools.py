@@ -15,6 +15,7 @@ import sys
 from lifeos.platform import (
     ct_stamp,
     graph_aura,
+    graph_canonical,
     graph_index,
     graph_life_key,
     jira_ticket,
@@ -172,7 +173,12 @@ def untraced_work(nodes, edges):
 
     active = sorted(n for n, node in nodes.items() if node.get("kind") == "Ticket" and node.get("status") in ACTIVE)
     loose = [n for n in active if not covered(n)]
-    return {"active": len(active), "untraced": [_key(n) for n in loose[:UNTRACED_MAX]], "untraced_count": len(loose)}
+    return {
+        "tickets": sum(1 for node in nodes.values() if node.get("kind") == "Ticket"),
+        "active": len(active),
+        "untraced": [_key(n) for n in loose[:UNTRACED_MAX]],
+        "untraced_count": len(loose),
+    }
 
 
 def answer(op, start, nodes, edges):
@@ -255,9 +261,14 @@ def run(op, args, state):
     def authorize(store, phase):
         """The gate already authorized the graph operation. The canonical fallback is allowed only while the same caller
         also holds a live grant for the Jira lookup, checked again on every call."""
-        return store == memory_router.GRAPH or _canonical_allowed(args, state)
+        if store == memory_router.GRAPH:
+            return True
+        tools = (
+            ("jira_ticket", "source_read") if _routine(op, start) else ("jira_ticket",)
+        )  # the record read also reads Notion and GitHub
+        return all(_canonical_allowed(args, state, tool) for tool in tools)
 
-    providers = {"graph": graph, "honcho": lambda _q: None, "canonical": _canonical(op, start, state)}
+    providers = {"graph": graph, "honcho": lambda _q: None, "canonical": _canonical(op, start, state, why)}
     out = memory_router.answer("", providers, authorize, chosen=memory_router.GRAPH)
     if out["ok"]:
         if "fallback" not in out:
@@ -268,6 +279,10 @@ def run(op, args, state):
             "fallback": True,
             "reason": out["reason"],
         }
+    if why.get("canonical") in ("not_found", "unavailable"):  # the sources answered or failed: say which, never "empty"
+        raise GraphError("source_unavailable" if why["canonical"] == "unavailable" else "not_found")
+    if out.get("status") == "denied" and _routine(op, start):
+        raise GraphError("access_denied")
     if why.get("reason") in ("invalid_argument", "not_found"):
         raise GraphError(why["reason"])
     raise GraphError(why.get("reason", "source_unavailable"))
@@ -292,10 +307,25 @@ def _asked(source, args, state, now):
     try:
         if source == "graph":
             entity = args.get("entity")
+            canonical = (
+                False  # True when the facts were read from Jira, GitHub and Notion just now, not from the derived graph
+            )
             if not (state.get("switch") or enabled)():
                 return None
             if args.get("check") == "untraced_work":
-                data = _served("graph_untraced_work", "Workspace:personal", state)
+                if state.get("canonical_records"):  # tickets are not in the graph: read them now
+                    nodes, edges, read = _records(state, {}) or (None, None, None)
+                    if nodes is None:
+                        return None
+                    data = {
+                        **untraced_work(nodes, edges),
+                        "provenance": {"source": "jira+github+notion", "fetched_at": ct_stamp.stamp(read)},
+                    }
+                    canonical = True
+                else:
+                    data = _served("graph_untraced_work", "Workspace:personal", state)
+                    if not data["tickets"]:
+                        return None  # a graph with no tickets cannot say which are untraced: unknown, not "0 of 0"
                 facts = [
                     {"subject": f"no requirement evidence {key}", "value": "no IMPLEMENTS link in the graph"}
                     for key in data["untraced"]
@@ -303,10 +333,23 @@ def _asked(source, args, state, now):
                 facts.append(
                     {"subject": "untraced active tickets", "value": f"{data['untraced_count']} of {data['active']}"}
                 )
-                return {"facts": facts, **_cite(data)}
+                return {"facts": facts, **_cite(data), **({"as_source": "jira"} if canonical else {})}
             if not entity:
                 return None
-            data = _served("graph_related", _start("graph_related", {"entity": entity}), state)
+            start = _start("graph_related", {"entity": entity})
+            if _routine("graph_related", start) and state.get(
+                "canonical_records"
+            ):  # a ticket or requirement: the sources that own it
+                nodes, edges, read = _records(state, {}) or (None, None, None)
+                if nodes is None or start not in nodes:
+                    return None
+                data = {
+                    **answer("graph_related", start, nodes, edges),
+                    "provenance": {"source": "jira+github+notion", "fetched_at": ct_stamp.stamp(read)},
+                }
+                canonical = True
+            else:
+                data = _served("graph_related", start, state)
             facts = [
                 {
                     "subject": f"{k['type']} {k['direction']} {k['node']}",
@@ -316,7 +359,7 @@ def _asked(source, args, state, now):
             ]
             if "status" in data:
                 facts.append({"subject": f"status {entity}", "value": data["status"]})
-            return {"facts": facts, **_cite(data)}
+            return {"facts": facts, **_cite(data), **({"as_source": "jira"} if canonical else {})}
         if source == "honcho":
             got = state["honcho"](
                 {"workspace": "Personal", "query": args["question"][:300], "top_k": 3, "_client": args.get("_client")}
@@ -485,9 +528,16 @@ def ask_sources(args, state):
     targets = {"graph": "entity", "notion": "notion_page", "github": "github_path", "jira": "ticket"}
     order = [s for s in planned if s == "honcho" or args.get(targets[s]) or (s == "graph" and args.get("check"))]
     providers = {s: (lambda _q, s=s: _asked(s, args, state, now)) for s in order}
-    out = memory_router.reason(
-        question, providers, lambda source, _phase: _canonical_allowed(args, state, SOURCE_TOOL[source]), sources=order
-    )
+    on_demand = _graph_reads_canonical(args, state)
+
+    def authorized(source, _phase):
+        if not _canonical_allowed(args, state, SOURCE_TOOL[source]):
+            return False
+        return (
+            source != "graph" or not on_demand or _canonical_routes_allowed(args, state)
+        )  # before any read or cache, and again after
+
+    out = memory_router.reason(question, providers, authorized, sources=order)
     missing = {
         s: "no_target" for s in planned if s not in order
     }  # a canonical source can only be read by naming its target
@@ -500,8 +550,76 @@ def ask_sources(args, state):
 CANONICAL_READS = 40  # a dependency chain longer than this is not rebuilt from Jira; the answer is then DEGRADED
 
 
-def _canonical(op, start, state):
-    """The Jira provider for the two dependency questions, or a provider that answers nothing."""
+RECORD_OPS = ("graph_delivered_by", "graph_tickets_for_requirement", "graph_requirements_for_ticket")
+
+
+def _routine(op, start):
+    """True for a question about a ticket, pull request or requirement, which the graph no longer stores."""
+    return op in RECORD_OPS or (op == "graph_related" and start.split(":", 1)[0] in graph_index.ROUTINE_KINDS)
+
+
+CANONICAL_TOOLS = (
+    "jira_ticket",
+    "source_read",
+)  # the on-demand record read uses Jira, Notion and GitHub: the caller needs both grants, live
+
+
+def _canonical_routes_allowed(args, state):
+    """The one predicate for every route that reads the sources for ticket, pull request and requirement questions."""
+    return all(_canonical_allowed(args, state, tool) for tool in CANONICAL_TOOLS)
+
+
+def _graph_reads_canonical(args, state):
+    """True when the graph source of this ask_sources question is answered by the on-demand record read."""
+    if not state.get("canonical_records"):
+        return False
+    if args.get("check") == "untraced_work":
+        return True
+    try:
+        return _routine("graph_related", _start("graph_related", {"entity": args.get("entity")}))
+    except GraphError:
+        return False
+
+
+def _records(state, why):
+    """-> (nodes, edges, read time) from the on-demand canonical read, or None with why['canonical'] = 'unavailable'."""
+    build = state.get("canonical_records")
+    try:
+        if build is None:
+            raise GraphError("source_unavailable")
+        return build()
+    except Exception:  # noqa: BLE001  an incomplete or failed read is never an empty answer
+        why["canonical"] = "unavailable"
+        return None
+
+
+def _canonical_records(op, start, state, why):
+    def provider(_question):
+        got = _records(state, why)
+        if got is None:
+            return None
+        nodes, edges, read = got
+        if start not in nodes:
+            why["canonical"] = "not_found"  # the sources were read and the key is not there
+            return None
+        return {
+            "data": answer(op, start, nodes, edges),
+            "freshness": "fresh",
+            "provenance": {
+                "source": "jira+github+notion",
+                "key": start.split(":", 1)[1],
+                "fetched_at": ct_stamp.stamp(read),
+            },
+        }
+
+    return provider
+
+
+def _canonical(op, start, state, why=None):
+    """The canonical provider: Jira for the two dependency questions, the on-demand record read for the ticket, pull request and requirement questions, else nothing."""
+    why = {} if why is None else why
+    if _routine(op, start):
+        return _canonical_records(op, start, state, why)
     read = state.get("jira_read")
     key = start.split(":", 1)[1]
     if read is None or op not in ("graph_blockers_of", "graph_dependency_chain"):
@@ -616,6 +734,7 @@ def wire(environ, state):
     jira = {}
     jira_ticket.wire(environ, jira)
     state["jira_read"] = jira.get("read")
+    state["canonical_records"] = graph_canonical.wire(environ)
     lookup = {"fetchers": {}}
     source_lookup.wire(environ, lookup)
     state["lookup"] = lambda target: source_lookup.read_source(target, lookup["fetchers"], datetime.now(timezone.utc))
