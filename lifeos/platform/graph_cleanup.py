@@ -7,6 +7,7 @@ digest; an apply names that digest, recomputes the plan and refuses when the nam
 `restore` writes them back into the namespace they came from only: it never puts a build record into the personal graph. The delete itself is
 the fixed statements in graph_index (suppressed rows only, relationships first, no DETACH). Counts and 16-character digests leave here, nothing else."""
 
+from datetime import timedelta
 import hashlib
 import json
 
@@ -80,6 +81,33 @@ def _publish_state(client, store, ns, generation, now):
     return nodes, edges, check, digest
 
 
+def _proven(client, ns, base):
+    """True when the newest published checkpoint still equals what is stored: the proof a loader wrote, which a cleanup may build on."""
+    if not base or base["status"] != "published":
+        return False
+    nodes, edges, foreign = client.read_namespace(ns)
+    return (
+        not foreign
+        and gi.checksum(nodes, edges) == base["checksum"]
+        and gi.membership_digest(nodes, edges) == base["membership_digest"]
+    )
+
+
+def _keep_proof(client, store, ns, generation, base):
+    """After a refusal that changed nothing: carry the previous proof forward with its own publish time, so a graph that was served stays served and
+    one that was stale, building, mismatched or foreign stays unserved. Never a fresh certificate for a state a loader did not prove."""
+    if _proven(client, ns, base):
+        store.publish(
+            ns,
+            generation,
+            base["nodes"],
+            base["edges"],
+            base["checksum"],
+            base["membership_digest"],
+            base["published_at"],
+        )
+
+
 def apply(client, store, ns, expect_digest16, now, backup):
     """Take the checkpoint gate (a loader running now is refused, and a loader that starts after is refused), recompute the plan under it, refuse
     unless it is exactly the approved one, make `backup(snapshot)` durable and verified, delete, read back and publish. -> (result, snapshot).
@@ -88,13 +116,25 @@ def apply(client, store, ns, expect_digest16, now, backup):
     base = store.latest(ns)
     generation = store.begin(ns, now)  # the one writer gate the loader uses
     try:
-        plan = select(client, ns, base["generation"] if base else 0)
+        if not _proven(client, ns, base) or now - base["published_at"] > timedelta(hours=gi.FRESH_HOURS):
+            raise gi.Refused(
+                "CHECKPOINT_NOT_VERIFIED"
+            )  # a cleanup never certifies a graph its loader did not prove, and lately
+        plan = select(client, ns, base["generation"])
         if plan["digest16"] != expect_digest16:
             raise gi.Refused("PLAN_CHANGED")
-        snapshot = {"ns": ns, "nodes": plan["nodes"], "edges": plan["edges"]}
+        snapshot = {
+            "ns": ns,
+            "nodes": plan["nodes"],
+            "edges": plan["edges"],
+            "proof": {
+                "checksum": base["checksum"],
+                "membership_digest": base["membership_digest"],
+            },  # what a restore must reach to be certified
+        }
         backup(snapshot)  # raises unless the file holds exactly this selection
     except (gi.Refused, gi.Failed, OSError, ValueError) as error:
-        _publish_state(client, store, ns, generation, now)  # nothing was changed: serve as before
+        _keep_proof(client, store, ns, generation, base)  # nothing was changed
         if isinstance(error, (OSError, ValueError)):
             raise gi.Failed("BACKUP_NOT_DURABLE") from None
         raise
@@ -131,6 +171,7 @@ def restore(client, store, snapshot, now):
     kinds = {n["kind"] for n in snapshot["nodes"].values()}
     if (ns == gi.NS_PROD and kinds & gi.BUILD_KINDS) or (ns != gi.NS_PROD and kinds & _LIFE_KINDS):
         raise gi.Refused("RESTORE_WOULD_CONTAMINATE")
+    base = store.latest(ns)
     generation = store.begin(ns, now)
     try:
         held, held_edges, foreign = client.read_namespace(ns)  # a relationship may end at a node that was never deleted
@@ -147,7 +188,7 @@ def restore(client, store, snapshot, now):
         nodes = {k: v for k, v in nodes.items() if k not in held}
         edges = {k: v for k, v in edges.items() if k not in held_edges}
     except (gi.Refused, gi.Failed):
-        _publish_state(client, store, ns, generation, now)
+        _keep_proof(client, store, ns, generation, base)
         raise
     client.write(
         ns,
@@ -159,5 +200,20 @@ def restore(client, store, snapshot, now):
         set(nodes) <= set(after_nodes) and set(edges) <= set(after_edges)
     ):  # only what was missing was written
         raise gi.Failed("RESTORE_READBACK_MISMATCH")
-    _publish_state(client, store, ns, generation, now)
-    return {"ns": ns, "restored_nodes": len(nodes), "restored_edges": len(edges), "generation": generation}
+    proof = snapshot.get("proof") or {}
+    certified = (
+        not foreign
+        and gi.checksum(after_nodes, after_edges) == proof.get("checksum")
+        and gi.membership_digest(after_nodes, after_edges) == proof.get("membership_digest")
+    )
+    if (
+        certified
+    ):  # only a state equal to the one a loader proved before the cleanup is served again; anything else stays unserved
+        _publish_state(client, store, ns, generation, now)
+    return {
+        "ns": ns,
+        "restored_nodes": len(nodes),
+        "restored_edges": len(edges),
+        "generation": generation,
+        "certified": certified,
+    }
