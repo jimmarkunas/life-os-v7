@@ -171,6 +171,20 @@ class Ended(Files, unittest.TestCase):
         self.assertEqual(S.reply_of(path, "k-1", gone=True)[:2], ("replied", "LIFE-9 done, nothing left."))
         with_text = self.write(user(TASK), posted("Room note."), said("Plain answer.", stop=None), tool())
         self.assertEqual(S.reply_of(with_text, "k-1", gone=True)[:2], ("replied", "Plain answer."))
+        narrated = self.write(
+            user(TASK), said("Posting it now.", stop=None), posted("Final.", name="x__finish_work"), tool()
+        )
+        self.assertEqual(S.reply_of(narrated, "k-1", gone=True)[:2], ("replied", "Final."))
+        finish = {
+            "type": "assistant",
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "name": "mcp__c__finish_work", "input": {"what_changed": "Closed."}}],
+            },
+        }
+        self.assertEqual(
+            S.reply_of(self.write(user(TASK), finish, tool()), "k-1", gone=True)[:2], ("replied", "Closed.")
+        )
         other = self.write(user(TASK), posted("x", name="mcp__atlassian__addOrEditJiraIssueComment"), tool())
         self.assertEqual(S.reply_of(other, "k-1", gone=True)[0], "no_reply_yet")
 
