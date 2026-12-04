@@ -332,7 +332,7 @@ class Writer(unittest.TestCase):
 
 
 class Activation(unittest.TestCase):
-    """LIFE-1212: the entry point, the Oracle receipt input, the kept last receipt, the callout, the two mapped run paths."""
+    """The entry point, the Oracle receipt input, the kept last receipt, the callout, the two mapped run paths."""
 
     def test_an_unread_source_keeps_the_last_valid_receipt_then_reads_not_verified_with_its_age_kept(self):
         table = Table(SEEDED)
