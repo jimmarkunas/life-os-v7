@@ -1,0 +1,63 @@
+name: parity
+# LIFE-1220 (Jim, Dec 4 2026: "There needs to always be parity between Bitwarden and Doppler, use both"): the daily check that the
+# two secrets stores hold the same names with the same values. Read-only; hashes in memory, never a value in a log; counts and
+# secret NAMES only. It loads every secret the GitHub Actions Bitwarden project holds for workflows (the `parity` set), reads
+# the same names from Doppler and compares by SHA-256. Any drift (mismatch, a name missing in either store, Doppler unreachable
+# or unauthorized) pushes ONE phone alert and fails the run; a clean run is silent. Names that exist only in Doppler are
+# listed as information. Its own concurrency group: it never blocks or replaces an hourly tick.
+on:
+  schedule:
+    - cron: "23 13 * * *"           # daily, 7:23 AM Chicago (CST) / 8:23 AM (CDT)
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: life-os-v7-parity
+  cancel-in-progress: false
+jobs:
+  parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the exact commit (own fetch, token never stored)
+        run: |
+          auth=$(printf 'x-access-token:%s' '${{ github.token }}' | base64 | tr -d '\n'); echo "::add-mask::$auth"
+          git init -q . && git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          for try in 1 2 3; do git -c "http.extraheader=AUTHORIZATION: basic $auth" fetch -q --no-tags --depth=1 origin "$GITHUB_SHA" && break; [ "$try" = 3 ] && exit 1; sleep $((try * 5)); done
+          git checkout -q --detach FETCH_HEAD
+      - uses: ./.github/actions/python
+      - name: Bitwarden helper from a saved, fingerprint-checked copy (LIFE-406; downloads, with a long retry, only when no saved copy exists)
+        uses: ./.github/actions/bws-helper
+        with:
+          wait_seconds: "400"
+      - id: bws_parity
+        name: Load every workflow secret from Bitwarden into the job environment (the parity set; the job fails if retrieval fails, no fallback)
+        uses: ./.github/actions/bws-load
+        with:
+          access_token: ${{ secrets.LIFEOS_BWS_RUNTIME_TOKEN }}
+          set: parity
+      - name: Plain switches from Bitwarden (LIFE-704; the alert mute switches, read WITHOUT masking, validated)
+        uses: ./.github/actions/bws-plain
+        with:
+          access_token: ${{ secrets.LIFEOS_BWS_RUNTIME_TOKEN }}
+          names: ALERTS_ENABLED,ALERTS_MUTED_UNTIL,ALERT_SETTINGS
+      - id: compare
+        continue-on-error: true
+        name: Compare every name with Doppler by hash (counts and names only; exits 1 on any drift)
+        env:
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
+          DOPPLER_PROJECT: life-os
+          DOPPLER_CONFIG: prd
+          BITWARDEN: "{}"
+          FAIL_ON_DRIFT: "1"
+        run: |
+          COMPARE_NAMES=$(awk -v k="parity: |" '$0==k{f=1;next} f&&/^  /{sub(/^  /,"");print;next} f{exit}' .github/actions/bws-load/sets.yml | sed -n 's/^.*> *//p' | paste -sd, -)
+          export COMPARE_NAMES
+          python -m lifeos.platform.doppler_compare
+      - name: Phone alert
+        if: ${{ steps.compare.outcome == 'failure' }}
+        run: |
+          python3 -m lifeos.platform.alerts push --key store_parity --title "Bitwarden and Doppler differ" --body "The daily parity check found a difference between the two secrets stores (names only in the run log). Open the parity run in Actions."
+      - name: Fail the run when the stores differ
+        if: ${{ steps.compare.outcome == 'failure' }}
+        run: exit 1

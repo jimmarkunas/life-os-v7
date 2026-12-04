@@ -120,7 +120,15 @@ class CommandLineCopies(unittest.TestCase):
     as `push` does.
     """
 
-    WORKFLOW_KEYS = ("run_failed", "domain_jobs_failed", "purge_done", "purge_failed", "safety_failed", "test_push")
+    WORKFLOW_KEYS = (
+        "run_failed",
+        "domain_jobs_failed",
+        "purge_done",
+        "purge_failed",
+        "safety_failed",
+        "store_parity",
+        "test_push",
+    )
 
     def run_main(self, *argv, settings=None):
         import contextlib, io
