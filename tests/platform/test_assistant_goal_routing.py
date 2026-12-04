@@ -31,7 +31,7 @@ class GoalRouting(unittest.TestCase):
     def test_paste_block_is_stable_and_points_at_rules_and_bootstrap(self):
         doc = (Path(__file__).parents[2] / "docs/platform/assistant-instructions.md").read_text(encoding="utf-8")
         block = re.search(r"## Shared block.*?```text\n(.*?)```", doc, re.S).group(1)
-        for part in ("lifeos-buzz", "Agent Bootstrap", '"unknown"', "— Claude, — ChatGPT, — Muse or — Duet"):
+        for part in ("lifeos-buzz", "LIFE OS — Agent Bootstrap", '"unknown"', "— Claude, — ChatGPT, — Muse or — Duet"):
             self.assertIn(part, block)
         self.assertLess(len(block.encode()), 1000)
         self.assertIsNone(re.search(r"[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-|notion\.so", doc))
