@@ -159,6 +159,40 @@ def decide(op, args, record):
     }
 
 
+def dispatch_preface(agent, rows):
+    """-> the native-first block put before a dispatched task: the three-tier order (AGENTS.md, Tool order) and the agent's own tools by category.
+
+    Built from the window's record (`rows`, as window_rows gives them). A program name (claude, codex) starts a window nobody has a
+    record for, and a window with no record reads `unknown`: both are told to report what they hold (`sh tools/agent_name.sh --native`)
+    before starting. A category `native_denied` or `none` is named as served by the gateway fallback.
+    """
+    record = record_for(agent, None, rows)
+    own, fallback, unknown = [], [], []
+    for category in CATEGORIES:
+        state = record[category]["state"]
+        if state == "native":
+            own.append(f"{category}: {NATIVE_TOOLS[category]}")
+        elif state == UNKNOWN:
+            unknown.append(category)
+        else:
+            fallback.append(f"{category} ({state})")
+    lines = [
+        "TOOL ORDER (AGENTS.md, Tool order): 1) your own built-in tools, 2) tools installed in your environment, 3) the shared gateway last."
+        " Gateway `extra` operations (memory, graph, ask_sources, agent dispatch/status, Agent Inbox, notion_block_parent) have no native twin: call them directly."
+    ]
+    if own:
+        lines.append("Your tier 1/2 tools, from the capability record: " + "; ".join(own) + ". Use them first.")
+    if fallback:
+        lines.append("Served by the gateway fallback: " + ", ".join(fallback) + ".")
+    if unknown:
+        lines.append(
+            "Unknown, so report before starting what you hold natively ("
+            + ", ".join(unknown)
+            + "): sh tools/agent_name.sh --native ..."
+        )
+    return "\n".join(lines) + "\n\n"
+
+
 def window_rows(orch):
     """The windows' own records from the Mac each time; nothing reachable reads as unknown (the gateway then serves the call)."""
     try:
