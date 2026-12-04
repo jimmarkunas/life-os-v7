@@ -2,7 +2,7 @@
 
 `lifeos/platform/notion_grooming.py` turns the credential scanner's metadata-only manifest into exceptions for Jim. It is deterministic and uses no LLM. It is read-only on Notion. Its only write is one Agent Inbox item per Central date (key `notion-grooming-<date>`, from `notion-grooming`), sent through `inbox_send.deliver`, the send_to_jim path, with no new token.
 
-**Status:** built and dry-run on Oracle. There is no schedule: LIFE-1194 decides that, and until then Jim starts every run.
+**Status:** live on Oracle. One systemd timer runs it daily at 9:23 PM CT (Production Contract, "Notion grooming scan"; Jim, Dec 4 2026). Package and installer: `lifeos/edge/notion_grooming/`.
 
 ## What it flags (most serious first)
 
