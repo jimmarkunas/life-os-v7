@@ -667,6 +667,13 @@ class Maintenance(unittest.TestCase):
         self.assertEqual(body["ref"], "main")
         self.assertNotIn("lifeos-close-release.timer", json.loads(body["inputs"]["maintenance"])["units"])
 
+    def test_the_receipts_command_prints_the_json_and_sends_nothing(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            rc = ticker.main(["receipts"], FakeGitHub({}), None, {}, self.systemctl)
+        self.assertEqual(rc, 0)
+        self.assertEqual(set(json.loads(out.getvalue())["units"]), set(ticker.MAINTENANCE_UNITS))
+
     def test_a_refused_or_unreachable_dispatch_is_a_code_and_the_tick_still_succeeds(self):
         self.assertEqual(
             ticker.maintenance(TOKEN, FakeGitHub({"dispatches": 422}), self.systemctl)[0], "MAINTENANCE_REFUSED"
