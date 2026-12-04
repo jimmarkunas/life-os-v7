@@ -5,6 +5,7 @@ from datetime import date
 from lifeos.dcc import security_section as sec
 from lifeos.dcc import weekly_review as wr
 from lifeos.jobs.security_audit import CHECKS
+from lifeos.platform import security_checks
 
 STATUS = {"credential_exposure": "UNVERIFIED", "dependency_advisories": "FAIL", "agent_operations": "PASS"}
 
@@ -21,9 +22,12 @@ def row(name, status=None, code="OK", counts=None):
 def log(rows=None, summary=True, noise=True):
     rows = rows if rows is not None else [row(n) for n in CHECKS]
     lines = ["2026-12-07T14:20:01.1234567Z ##[group]Run python -m lifeos.run safety-security-audit" if noise else ""]
-    lines += ["2026-12-07T14:20:02.0000000Z " + json.dumps(r, sort_keys=True) for r in rows]
+    lines += ["2026-12-07T14:20:02.0000000Z " + security_checks.encode(r) for r in rows]
     if summary:
-        lines.append('2026-12-07T14:20:03.0000000Z {"as_of": "2026-12-07T14:20:00+00:00", "summary": {"FAIL": 1}}')
+        lines.append(
+            "2026-12-07T14:20:03.0000000Z "
+            + security_checks.encode({"as_of": "2026-12-07T14:20:00+00:00", "summary": {"FAIL": 1}})
+        )
     return "\n".join(lines)
 
 
