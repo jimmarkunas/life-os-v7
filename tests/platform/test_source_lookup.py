@@ -172,8 +172,6 @@ class GitHubFailureClasses(unittest.TestCase):
     TOKEN = "secret-read-token"
 
     def reader(self, script):
-        import base64
-
         calls, lines = [], []
 
         class Reply:
@@ -196,15 +194,18 @@ class GitHubFailureClasses(unittest.TestCase):
                 raise step
             return Reply(step)
 
-        def ok(url):
-            if "/commits/main" in url:
-                return {"sha": SHA}
-            if "/commits?" in url:
-                return [{"sha": LAST, "commit": {"committer": {"date": "2026-11-20T12:00:00Z"}}}]
-            return {"type": "file", "encoding": "base64", "sha": BLOB, "content": base64.b64encode(b"hello").decode()}
-
         fetch = S.github_fetch(opener, token=self.TOKEN, sleep=lambda _s: None, log=lines.append)
-        return fetch, calls, lines, ok
+        return fetch, calls, lines
+
+    @staticmethod
+    def ok_body(url):
+        import base64
+
+        if "/commits/main" in url:
+            return {"sha": SHA}
+        if "/commits?" in url:
+            return [{"sha": LAST, "commit": {"committer": {"date": "2026-11-20T12:00:00Z"}}}]
+        return {"type": "file", "encoding": "base64", "sha": BLOB, "content": base64.b64encode(b"hello").decode()}
 
     @staticmethod
     def http(code, **headers):
@@ -218,17 +219,25 @@ class GitHubFailureClasses(unittest.TestCase):
             TimeoutError(),
             urllib.error.URLError("down"),
         ):
-            state = {}
-            fetch, calls, lines, ok = self.reader(
-                lambda n, url: first if not state.setdefault("done", False) and not state.update(done=True) else ok(url)
-            )  # noqa: B023
-            got = fetch("docs/x.md", "main")
-            self.assertEqual((got["commit"], got["blob"], got["text"]), (SHA, BLOB, "hello"))
-            self.assertEqual(len(lines), 1)
-            self.assertIn("retry=yes", lines[0])
+            self.assert_retried_then_ok(first)
+
+    def assert_retried_then_ok(self, first):
+        failed = []
+
+        def script(_n, url):
+            if not failed:
+                failed.append(url)
+                return first
+            return self.ok_body(url)
+
+        fetch, calls, lines = self.reader(script)
+        got = fetch("docs/x.md", "main")
+        self.assertEqual((got["commit"], got["blob"], got["text"]), (SHA, BLOB, "hello"))
+        self.assertEqual(len(lines), 1)
+        self.assertIn("retry=yes", lines[0])
 
     def test_a_failure_that_persists_is_source_unavailable_after_exactly_one_retry_and_logs_two_class_only_lines(self):
-        fetch, calls, lines, _ = self.reader(lambda n, url: self.http(503))
+        fetch, calls, lines = self.reader(lambda n, url: self.http(503))
         with self.assertRaises(S.LookupError_) as raised:
             fetch("docs/x.md", "main")
         self.assertEqual(raised.exception.reason, "source_unavailable")
@@ -247,14 +256,14 @@ class GitHubFailureClasses(unittest.TestCase):
             (self.http(403), "source_unavailable"),
             (self.http(401), "source_unavailable"),
         ):
-            fetch, calls, lines, _ = self.reader(lambda n, url: error)  # noqa: B023
+            fetch, calls, lines = self.reader(lambda _n, _url, e=error: e)
             with self.assertRaises(S.LookupError_) as raised:
                 fetch("docs/x.md", "main")
             self.assertEqual((raised.exception.reason, len(calls), len(lines)), (reason, 1, 1))
             self.assertIn("retry=no", lines[0])
 
     def test_the_log_never_carries_the_token_a_url_a_path_or_a_header(self):
-        fetch, calls, lines, _ = self.reader(lambda n, url: self.http(500, **{"Authorization": self.TOKEN}))
+        fetch, calls, lines = self.reader(lambda n, url: self.http(500, **{"Authorization": self.TOKEN}))
         with self.assertRaises(S.LookupError_):
             fetch("docs/secret-name.md", "main")
         text = " ".join(lines)
