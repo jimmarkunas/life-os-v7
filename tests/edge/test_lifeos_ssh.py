@@ -48,6 +48,38 @@ class Wrapper(unittest.TestCase):
         )  # a dash word in the remote command is fine
         self.assertIn("BatchMode=yes", self.run_it("ssh", "lifeos-edge-01", "id").stdout)
 
+    def test_the_two_harmless_leading_options_agents_write_are_accepted_and_nothing_else(self):
+        # Dec 4 2026 (LIFE-1169 reopened): `ssh -o BatchMode=yes -o ConnectTimeout=10 opc@lifeos-edge-01 hostname` was refused in a dispatched window
+        for lead in (
+            ("-o", "BatchMode=yes"),
+            ("-o", "ConnectTimeout=5"),
+            ("-o", "BatchMode=yes", "-o", "ConnectTimeout=10"),
+            ("-oBatchMode=yes",),
+        ):
+            for host in ("lifeos-edge-01", "opc@lifeos-edge-01"):
+                done = self.run_it("ssh", *lead, host, "hostname")
+                self.assertEqual(done.returncode, 0, f"{lead}: {done.stderr}")
+                self.assertIn(f"{host} hostname", done.stdout)
+        up = self.run_it("scp", "-o", "BatchMode=yes", "a.tgz", "opc@lifeos-edge-01:/tmp")
+        self.assertEqual(up.returncode, 0, up.stderr)
+        for args in (
+            ("ssh", "-o", "ProxyCommand=x", "lifeos-edge-01", "id"),
+            ("ssh", "-o", "BatchMode=yes", "-o", "ProxyCommand=x", "lifeos-edge-01"),
+            ("ssh", "-o", "LocalCommand=x", "lifeos-edge-01"),
+            ("ssh", "-o", "ConnectTimeout=10; id", "lifeos-edge-01"),
+            ("ssh", "-o", "ConnectTimeout=", "lifeos-edge-01"),
+            ("ssh", "-o", "BatchMode=yes", "example.com", "id"),
+            ("ssh", "-o", "BatchMode=yes", "lifeos-edge-01", "-o", "ProxyCommand=x"),
+            ("ssh", "-o", "BatchMode=yes"),
+            ("ssh", "-o"),
+            ("ssh", "-oProxyCommand=x", "lifeos-edge-01"),
+            ("scp", "-o", "ProxyCommand=x", "a", "lifeos-edge-01:/b"),
+            ("scp", "-o", "BatchMode=yes", "a", "example.com:/b"),
+        ):
+            done = self.run_it(*args)
+            self.assertEqual(done.returncode, 2, f"{args}: {done.stdout}{done.stderr}")
+            self.assertEqual(done.stdout, "", args)
+
     def test_every_other_host_is_refused_and_nothing_runs(self):
         for args in (
             ("ssh", "example.com"),
@@ -58,6 +90,10 @@ class Wrapper(unittest.TestCase):
             ("ssh", "lifeos-edge-01", "-o", "ProxyCommand=x"),
             ("ssh", "lifeos-edge-01", "-oProxyCommand=x", "id"),
             ("ssh", "opc@lifeos-edge-01", "-J", "evil"),
+            ("ssh", "-o", "BatchMode=yes", "opc@lifeos-edge-01", "-o", "ProxyCommand=x"),
+            ("ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "lifeos-edge-01", "-J", "evil"),
+            ("ssh", "-o", "ProxyCommand=x", "opc@lifeos-edge-01", "hostname"),
+            ("ssh", "-o", "BatchMode=yes", "example.com", "hostname"),
             ("scp", "a", "example.com:/b"),
             ("scp", "example.com:/b", "a"),
             ("scp", "a", "lifeos-edge-01:/b", "example.com:/c"),
@@ -102,6 +138,8 @@ class Rules(unittest.TestCase):
     def test_only_the_two_aliases_and_the_wrapper_are_allowed_outside_the_sandbox(self):
         self.assertTrue(self.check("ssh", "lifeos-edge-01", "hostname"))
         self.assertTrue(self.check("ssh", "opc@lifeos-edge-01", "hostname"))
+        self.assertTrue(self.check("ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "opc@lifeos-edge-01", "hostname"))
+        self.assertTrue(self.check("ssh", "-o", "ConnectTimeout=5", "lifeos-edge-01", "hostname"))
         self.assertTrue(self.check("/Users/x/.lifeos/bin/lifeos-ssh", "scp", "a", "lifeos-edge-01:/b"))
         for command in (
             ("ssh", "example.com"),
@@ -121,10 +159,10 @@ class Rules(unittest.TestCase):
     def test_the_rules_file_names_no_other_host_and_no_wide_prefix(self):
         text = RULES.read_text()
         rules = [line for line in text.splitlines() if line.startswith("prefix_rule")]
-        self.assertEqual(len(rules), 5)
-        for line in rules[:3]:
+        self.assertEqual(len(rules), 9)
+        for line in rules[:3] + rules[5:7]:
             self.assertIn('decision = "allow"', line)
-        for line in rules[3:]:
+        for line in rules[3:5] + rules[7:]:
             self.assertIn('decision = "forbidden"', line)
         for bad in ("danger-full-access", "sudo", "curl", '["ssh"]', '["scp"'):
             self.assertNotIn(bad, text)
