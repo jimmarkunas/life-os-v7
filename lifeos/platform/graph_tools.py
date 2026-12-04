@@ -307,6 +307,9 @@ def _asked(source, args, state, now):
     try:
         if source == "graph":
             entity = args.get("entity")
+            canonical = (
+                False  # True when the facts were read from Jira, GitHub and Notion just now, not from the derived graph
+            )
             if not (state.get("switch") or enabled)():
                 return None
             if args.get("check") == "untraced_work":
@@ -318,6 +321,7 @@ def _asked(source, args, state, now):
                         **untraced_work(nodes, edges),
                         "provenance": {"source": "jira+github+notion", "fetched_at": ct_stamp.stamp(read)},
                     }
+                    canonical = True
                 else:
                     data = _served("graph_untraced_work", "Workspace:personal", state)
                     if not data["tickets"]:
@@ -329,7 +333,7 @@ def _asked(source, args, state, now):
                 facts.append(
                     {"subject": "untraced active tickets", "value": f"{data['untraced_count']} of {data['active']}"}
                 )
-                return {"facts": facts, **_cite(data)}
+                return {"facts": facts, **_cite(data), **({"as_source": "jira"} if canonical else {})}
             if not entity:
                 return None
             start = _start("graph_related", {"entity": entity})
@@ -343,6 +347,7 @@ def _asked(source, args, state, now):
                     **answer("graph_related", start, nodes, edges),
                     "provenance": {"source": "jira+github+notion", "fetched_at": ct_stamp.stamp(read)},
                 }
+                canonical = True
             else:
                 data = _served("graph_related", start, state)
             facts = [
@@ -354,7 +359,7 @@ def _asked(source, args, state, now):
             ]
             if "status" in data:
                 facts.append({"subject": f"status {entity}", "value": data["status"]})
-            return {"facts": facts, **_cite(data)}
+            return {"facts": facts, **_cite(data), **({"as_source": "jira"} if canonical else {})}
         if source == "honcho":
             got = state["honcho"](
                 {"workspace": "Personal", "query": args["question"][:300], "top_k": 3, "_client": args.get("_client")}
@@ -523,9 +528,16 @@ def ask_sources(args, state):
     targets = {"graph": "entity", "notion": "notion_page", "github": "github_path", "jira": "ticket"}
     order = [s for s in planned if s == "honcho" or args.get(targets[s]) or (s == "graph" and args.get("check"))]
     providers = {s: (lambda _q, s=s: _asked(s, args, state, now)) for s in order}
-    out = memory_router.reason(
-        question, providers, lambda source, _phase: _canonical_allowed(args, state, SOURCE_TOOL[source]), sources=order
-    )
+    on_demand = _graph_reads_canonical(args, state)
+
+    def authorized(source, _phase):
+        if not _canonical_allowed(args, state, SOURCE_TOOL[source]):
+            return False
+        return (
+            source != "graph" or not on_demand or _canonical_routes_allowed(args, state)
+        )  # before any read or cache, and again after
+
+    out = memory_router.reason(question, providers, authorized, sources=order)
     missing = {
         s: "no_target" for s in planned if s not in order
     }  # a canonical source can only be read by naming its target
@@ -544,6 +556,29 @@ RECORD_OPS = ("graph_delivered_by", "graph_tickets_for_requirement", "graph_requ
 def _routine(op, start):
     """True for a question about a ticket, pull request or requirement, which the graph no longer stores."""
     return op in RECORD_OPS or (op == "graph_related" and start.split(":", 1)[0] in graph_index.ROUTINE_KINDS)
+
+
+CANONICAL_TOOLS = (
+    "jira_ticket",
+    "source_read",
+)  # the on-demand record read uses Jira, Notion and GitHub: the caller needs both grants, live
+
+
+def _canonical_routes_allowed(args, state):
+    """The one predicate for every route that reads the sources for ticket, pull request and requirement questions."""
+    return all(_canonical_allowed(args, state, tool) for tool in CANONICAL_TOOLS)
+
+
+def _graph_reads_canonical(args, state):
+    """True when the graph source of this ask_sources question is answered by the on-demand record read."""
+    if not state.get("canonical_records"):
+        return False
+    if args.get("check") == "untraced_work":
+        return True
+    try:
+        return _routine("graph_related", _start("graph_related", {"entity": args.get("entity")}))
+    except GraphError:
+        return False
 
 
 def _records(state, why):

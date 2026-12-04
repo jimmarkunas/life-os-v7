@@ -41,6 +41,16 @@ class Spaces:
         self.space(ns).delete(ns, nodes, edges)
 
 
+def prove(spaces, store, at=T0):
+    """What a loader does at the end of a run: publish the checkpoint that proves each namespace as it is."""
+    for ns in list(spaces.ns):
+        generation = store.begin(ns, at)
+        nodes, edges, _ = spaces.read_namespace(ns)
+        store.publish(
+            ns, generation, len(nodes), len(edges), gi.checksum(nodes, edges), gi.membership_digest(nodes, edges), at
+        )
+
+
 KEEP = lambda snapshot: None  # noqa: E731  a backup that stores nothing, for tests that are not about the backup
 
 
@@ -160,6 +170,7 @@ class Apply(unittest.TestCase):
         nodes, edges, _ = spaces.read_namespace(gi.NS_PROD)
         active_before = gi.membership_digest(nodes, edges)
         build_before = gi.checksum(*spaces.read_namespace(gi.NS_BUILD)[:2])
+        prove(spaces, store)
         result, snapshot = self.run_apply(spaces, store)
         after_nodes, after_edges, foreign = spaces.read_namespace(gi.NS_PROD)
         self.assertEqual((result["delete_nodes"], result["delete_edges"], foreign), (4, 4, 0))
@@ -172,30 +183,34 @@ class Apply(unittest.TestCase):
             spaces, store, gi.NS_PROD, T0 + timedelta(hours=1)
         )  # the new checkpoint matches what is stored
         self.assertEqual(len(served), 3)
-        self.assertEqual(set(snapshot), {"ns", "nodes", "edges"})
+        self.assertEqual(set(snapshot), {"ns", "nodes", "edges", "proof"})
 
     def test_an_apply_for_a_plan_that_has_since_changed_is_refused_and_writes_nothing(self):
         spaces, store = Spaces(), gi.MemoryStore()
         personal(spaces)
-        plan = gc.select(spaces, gi.NS_PROD)
-        put(spaces, gi.NS_PROD, [node("Ticket", "LIFE-7", True)], [])  # the namespace moved after approval
+        prove(spaces, store)
+        plan = gc.current(spaces, store, gi.NS_PROD)
+        put(spaces, gi.NS_PROD, [node("Ticket", "LIFE-7", True)], [])  # a loader moved the namespace after approval
+        prove(spaces, store, T0 + timedelta(minutes=1))
         with self.assertRaisesRegex(gi.Refused, "PLAN_CHANGED"):
-            gc.apply(spaces, store, gi.NS_PROD, plan["digest16"], T0, KEEP)
-        self.assertEqual(
-            store.latest(gi.NS_PROD)["status"], "published"
-        )  # the unchanged state is published again, so it still serves
+            gc.apply(spaces, store, gi.NS_PROD, plan["digest16"], T0 + timedelta(minutes=2), KEEP)
         self.assertIn("Ticket:LIFE-7", spaces.read_namespace(gi.NS_PROD)[0])
+        self.assertEqual(
+            len(gi.serve(spaces, store, gi.NS_PROD, T0 + timedelta(minutes=3))[0]), 3
+        )  # the loader's own proof still serves
 
     def test_a_wrong_digest_is_refused(self):
-        spaces = Spaces()
+        spaces, store = Spaces(), gi.MemoryStore()
         personal(spaces)
+        prove(spaces, store)
         with self.assertRaisesRegex(gi.Refused, "PLAN_CHANGED"):
-            gc.apply(spaces, gi.MemoryStore(), gi.NS_PROD, "0" * 16, T0, KEEP)
+            gc.apply(spaces, store, gi.NS_PROD, "0" * 16, T0, KEEP)
 
     def test_a_build_namespace_cleanup_removes_only_its_suppressed_routine_rows(self):
         spaces, store = Spaces(), gi.MemoryStore()
         personal(spaces)
         build(spaces)
+        prove(spaces, store)
         result, _ = self.run_apply(spaces, store, gi.NS_BUILD)
         self.assertEqual((result["delete_nodes"], result["delete_edges"]), (1, 0))
         self.assertEqual(sorted(spaces.read_namespace(gi.NS_BUILD)[0]), ["Agent:agent-a", "Tool:tool-a"])
@@ -215,6 +230,7 @@ class Apply(unittest.TestCase):
             gi.checksum(*spaces.read_namespace(gi.NS_BUILD)[:2]),
             gi.checksum(*spaces.read_namespace(gi.NS_PROD)[:2]),
         )
+        prove(spaces, store)
         result, snapshot = self.run_apply(spaces, store, gi.NS_REBUILD)
         self.assertEqual((result["delete_nodes"], result["delete_edges"], result["keep_nodes"]), (2, 1, 0))
         self.assertEqual(spaces.read_namespace(gi.NS_REBUILD)[:2], ({}, {}))
@@ -231,6 +247,7 @@ class Recovery(unittest.TestCase):
     def test_a_restore_never_puts_a_build_record_into_the_personal_namespace(self):
         spaces, store = Spaces(), gi.MemoryStore()
         personal(spaces)
+        prove(spaces, store)
         _, snapshot = gc.apply(spaces, store, gi.NS_PROD, gc.current(spaces, store, gi.NS_PROD)["digest16"], T0, KEEP)
         with self.assertRaisesRegex(gi.Refused, "RESTORE_WOULD_CONTAMINATE"):
             gc.restore(spaces, store, snapshot, T0 + timedelta(hours=1))
@@ -239,6 +256,7 @@ class Recovery(unittest.TestCase):
     def test_a_snapshot_cannot_be_restored_into_a_protected_namespace_or_carry_personal_kinds_into_build(self):
         spaces, store = Spaces(), gi.MemoryStore()
         with self.assertRaisesRegex(gi.Refused, "CLEANUP_NAMESPACE_NOT_ALLOWED"):
+            prove(spaces, store)
             gc.restore(spaces, store, {"ns": gi.NS_FIXTURE, "nodes": {}, "edges": {}}, T0)
         company = node("Company", "b" * 16)
         with self.assertRaisesRegex(gi.Refused, "RESTORE_WOULD_CONTAMINATE"):
@@ -247,6 +265,7 @@ class Recovery(unittest.TestCase):
     def test_a_build_snapshot_restores_into_build_still_suppressed(self):
         spaces, store = Spaces(), gi.MemoryStore()
         build(spaces)
+        prove(spaces, store)
         _, snapshot = gc.apply(spaces, store, gi.NS_BUILD, gc.current(spaces, store, gi.NS_BUILD)["digest16"], T0, KEEP)
         gc.restore(spaces, store, snapshot, T0 + timedelta(hours=1))
         self.assertTrue(spaces.read_namespace(gi.NS_BUILD)[0]["Ticket:LIFE-9"]["suppressed"])
@@ -254,15 +273,13 @@ class Recovery(unittest.TestCase):
 
 class Safety(unittest.TestCase):
     def test_the_approval_binds_the_exact_rows_so_the_same_keys_with_changed_evidence_is_a_different_plan(self):
-        spaces, store = Spaces(), gi.MemoryStore()
+        spaces = Spaces()
         personal(spaces)
-        digest = gc.current(spaces, store, gi.NS_PROD)["digest16"]
+        before = gc.select(spaces, gi.NS_PROD)["digest16"]
         changed = edge("IMPLEMENTS", "Ticket:LIFE-1", "Requirement:REQ-1", True)
         changed["evidence_at"] = "2026-12-03"
         put(spaces, gi.NS_PROD, [], [changed])
-        with self.assertRaisesRegex(gi.Refused, "PLAN_CHANGED"):
-            gc.apply(spaces, store, gi.NS_PROD, digest, T0, KEEP)
-        self.assertEqual(len(spaces.read_namespace(gi.NS_PROD)[0]), 7)
+        self.assertNotEqual(gc.select(spaces, gi.NS_PROD)["digest16"], before)
 
     def test_the_cleanup_holds_the_writer_gate_so_a_loader_cannot_start_and_a_running_loader_stops_it(self):
         spaces, store = Spaces(), gi.MemoryStore()
@@ -275,6 +292,7 @@ class Safety(unittest.TestCase):
             except gi.Failed as error:
                 seen.append(str(error))
 
+        prove(spaces, store)
         gc.apply(spaces, store, gi.NS_PROD, gc.current(spaces, store, gi.NS_PROD)["digest16"], T0, backup)
         self.assertEqual(seen, ["CHECKPOINT_BUSY"])
         digest = gc.current(spaces, store, gi.NS_PROD)["digest16"]
@@ -286,6 +304,7 @@ class Safety(unittest.TestCase):
         spaces, store = Spaces(), gi.MemoryStore()
         personal(spaces)
         gi.apply(spaces, store, gi.NS_BUILD, [], [], T0)  # a served namespace to compare with
+        prove(spaces, store)
         digest = gc.current(spaces, store, gi.NS_PROD)["digest16"]
 
         def broken(snapshot):
@@ -309,6 +328,7 @@ class Safety(unittest.TestCase):
             raise gi.Failed("AURA_UNREACHABLE")
 
         space.delete = half
+        prove(spaces, store)
         digest = gc.current(spaces, store, gi.NS_BUILD)["digest16"]
         with self.assertRaises(gi.Failed):
             gc.apply(spaces, store, gi.NS_BUILD, digest, T0, lambda snapshot: saved.update(snapshot))
@@ -324,6 +344,7 @@ class Safety(unittest.TestCase):
         spaces, store = Spaces(), gi.MemoryStore()
         build(spaces)
         saved = {}
+        prove(spaces, store)
         gc.apply(
             spaces,
             store,
@@ -336,11 +357,129 @@ class Safety(unittest.TestCase):
         with self.assertRaisesRegex(gi.Refused, "RESTORE_WOULD_OVERWRITE"):
             gc.restore(spaces, store, saved, T0 + timedelta(hours=1))
         self.assertFalse(spaces.read_namespace(gi.NS_BUILD)[0]["Ticket:LIFE-9"]["suppressed"])
-        self.assertEqual(store.latest(gi.NS_BUILD)["status"], "published")
+        self.assertEqual(store.latest(gi.NS_BUILD)["status"], "building")  # the state no loader proved is not certified
 
     def test_a_read_only_driver_can_never_be_given_the_delete(self):
         with self.assertRaisesRegex(graph_aura.AuraHttpError, "AURA_REJECTED"):
             graph_aura.HttpDriver(LiveStatements.URI, "u", "p", read_only=True, allow_delete=True)
+
+
+class NoFalseProof(unittest.TestCase):
+    """A refused cleanup, or a recovery, never leaves a graph certified fresh that its loader did not prove."""
+
+    def setUp(self):
+        self.spaces, self.store = Spaces(), gi.MemoryStore()
+        personal(self.spaces)
+        prove(self.spaces, self.store)
+        self.digest = gc.current(self.spaces, self.store, gi.NS_PROD)["digest16"]
+
+    def served(self, at):
+        return gi.serve(self.spaces, self.store, gi.NS_PROD, at)
+
+    def test_a_refusal_keeps_the_previous_proof_and_its_own_publish_time(self):
+        before = self.store.latest(gi.NS_PROD)
+        with self.assertRaisesRegex(gi.Refused, "PLAN_CHANGED"):
+            gc.apply(self.spaces, self.store, gi.NS_PROD, "0" * 16, T0 + timedelta(hours=1), KEEP)
+        after = self.store.latest(gi.NS_PROD)
+        self.assertEqual(
+            (after["status"], after["checksum"], after["published_at"]),
+            ("published", before["checksum"], before["published_at"]),
+        )
+        self.assertEqual(len(self.served(T0 + timedelta(hours=2))[0]), 3)
+        with self.assertRaisesRegex(gi.Unserved, "CHECKPOINT_STALE"):
+            self.served(T0 + timedelta(hours=30))  # the refusal did not make an old proof fresh
+
+    def test_a_stale_proof_is_neither_built_on_nor_refreshed(self):
+        later = T0 + timedelta(hours=30)
+        with self.assertRaisesRegex(gi.Refused, "CHECKPOINT_NOT_VERIFIED"):
+            gc.apply(self.spaces, self.store, gi.NS_PROD, self.digest, later, KEEP)
+        with self.assertRaisesRegex(gi.Unserved, "CHECKPOINT_STALE"):
+            self.served(later + timedelta(minutes=1))
+        self.assertEqual(len(self.spaces.read_namespace(gi.NS_PROD)[0]), 7)
+
+    def test_a_namespace_that_differs_from_its_proof_is_refused_and_stays_unserved(self):
+        put(self.spaces, gi.NS_PROD, [node("Ticket", "LIFE-5", True)], [])  # changed without a loader
+        with self.assertRaisesRegex(gi.Refused, "CHECKPOINT_NOT_VERIFIED"):
+            gc.apply(self.spaces, self.store, gi.NS_PROD, self.digest, T0 + timedelta(hours=1), KEEP)
+        with self.assertRaisesRegex(gi.Unserved, "CHECKPOINT_BUILDING"):
+            self.served(T0 + timedelta(hours=1, minutes=1))
+        self.assertEqual(len(self.spaces.read_namespace(gi.NS_PROD)[0]), 8)
+
+    def test_a_building_proof_and_foreign_content_are_never_certified(self):
+        self.store.begin(gi.NS_PROD, T0 + timedelta(hours=1))  # a loader that did not finish
+        with self.assertRaisesRegex(gi.Failed, "CHECKPOINT_BUSY"):
+            gc.apply(self.spaces, self.store, gi.NS_PROD, self.digest, T0 + timedelta(hours=1, minutes=1), KEEP)
+        stale_building = T0 + timedelta(hours=1, minutes=30)
+        with self.assertRaisesRegex(gi.Refused, "CHECKPOINT_NOT_VERIFIED"):
+            gc.apply(self.spaces, self.store, gi.NS_PROD, self.digest, stale_building, KEEP)
+        self.assertNotEqual(self.store.latest(gi.NS_PROD)["status"], "published")
+
+        class Foreign(Spaces):
+            def read_namespace(self, ns):
+                nodes, edges, _ = super().read_namespace(ns)
+                return nodes, edges, 1
+
+        foreign = Foreign()
+        foreign.ns = self.spaces.ns
+        fresh_store = gi.MemoryStore()
+        prove(self.spaces, fresh_store)
+        with self.assertRaisesRegex(gi.Refused, "CHECKPOINT_NOT_VERIFIED"):
+            gc.apply(foreign, fresh_store, gi.NS_PROD, self.digest, T0 + timedelta(minutes=5), KEEP)
+
+    def test_a_failed_cleanup_recovers_only_to_the_state_its_loader_proved(self):
+        space = self.spaces.space(gi.NS_PROD)
+        real = space.delete
+
+        def half(ns, nodes, edges):
+            real(ns, dict(list(nodes.items())[:1]), {})
+            raise gi.Failed("AURA_UNREACHABLE")
+
+        space.delete = half
+        saved = {}
+        with self.assertRaises(gi.Failed):
+            gc.apply(
+                self.spaces, self.store, gi.NS_PROD, self.digest, T0 + timedelta(hours=1), lambda s: saved.update(s)
+            )
+        with self.assertRaisesRegex(gi.Unserved, "CHECKPOINT_BUILDING"):
+            self.served(T0 + timedelta(hours=1, minutes=1))
+        # the personal namespace never takes a build row back; its loader's next run proves the state that is left
+        with self.assertRaisesRegex(gi.Refused, "RESTORE_WOULD_CONTAMINATE"):
+            gc.restore(self.spaces, self.store, saved, T0 + timedelta(hours=2))
+        space.delete = real
+        desired = [n for n in self.spaces.read_namespace(gi.NS_PROD)[0].values() if n["kind"] not in gi.BUILD_KINDS]
+        edges = [e for e in self.spaces.read_namespace(gi.NS_PROD)[1].values() if not e["suppressed"]]
+        gi.apply(self.spaces, self.store, gi.NS_PROD, desired, edges, T0 + timedelta(hours=3))
+        self.assertEqual(len(self.served(T0 + timedelta(hours=3, minutes=1))[0]), 3)
+
+    def test_a_restore_is_certified_only_when_it_reaches_the_proven_state(self):
+        spaces, store = Spaces(), gi.MemoryStore()
+        build(spaces)
+        prove(spaces, store)
+        saved = {}
+        gc.apply(
+            spaces,
+            store,
+            gi.NS_BUILD,
+            gc.current(spaces, store, gi.NS_BUILD)["digest16"],
+            T0,
+            lambda s: saved.update(s),
+        )
+        exact = gc.restore(spaces, store, saved, T0 + timedelta(hours=1))
+        self.assertTrue(exact["certified"])
+        self.assertEqual(len(gi.serve(spaces, store, gi.NS_BUILD, T0 + timedelta(hours=1, minutes=1))[0]), 2)
+        gc.apply(
+            spaces,
+            store,
+            gi.NS_BUILD,
+            gc.current(spaces, store, gi.NS_BUILD)["digest16"],
+            T0 + timedelta(hours=2),
+            KEEP,
+        )
+        put(spaces, gi.NS_BUILD, [node("Agent", "agent-b")], [])  # something else changed meanwhile
+        other = gc.restore(spaces, store, saved, T0 + timedelta(hours=3))
+        self.assertFalse(other["certified"])
+        with self.assertRaisesRegex(gi.Unserved, "CHECKPOINT_BUILDING"):
+            gi.serve(spaces, store, gi.NS_BUILD, T0 + timedelta(hours=3, minutes=1))
 
 
 class LiveStatements(unittest.TestCase):
@@ -422,14 +561,18 @@ class Cli(unittest.TestCase):
         spaces, store = Spaces(), gi.MemoryStore()
         personal(spaces)
         before = spaces.read_namespace(gi.NS_PROD)
+        prove(spaces, store)
         code, out = run_cli(["--ns", "prod"], spaces, store)
         self.assertEqual((code, out[0]["mode"], out[0]["delete_nodes"], len(out[0]["digest16"])), (0, "dry-run", 4, 16))
-        self.assertEqual((spaces.read_namespace(gi.NS_PROD), store.rows), (before, {}))
+        self.assertEqual(
+            (spaces.read_namespace(gi.NS_PROD), len(store.rows)), (before, 1)
+        )  # only the loader's own checkpoint
         self.assertNotIn("LIFE-", json.dumps(out))
 
     def test_an_apply_needs_the_digest_a_backup_path_and_the_run_scoped_approval(self):
         spaces, store = Spaces(), gi.MemoryStore()
         personal(spaces)
+        prove(spaces, store)
         digest = gc.current(spaces, store, gi.NS_PROD)["digest16"]
         with tempfile.TemporaryDirectory() as folder:
             backup = os.path.join(folder, "b.json")
@@ -460,6 +603,7 @@ class Cli(unittest.TestCase):
         env = {"GI3_CLEANUP_APPROVED": "1"}
         with tempfile.TemporaryDirectory() as folder:
             backup = os.path.join(folder, "build.json")
+            prove(spaces, store)
             digest = gc.current(spaces, store, gi.NS_BUILD)["digest16"]
             code, out = run_cli(
                 ["--ns", "build", "--apply", "--expect", digest, "--backup", backup], spaces, store, env

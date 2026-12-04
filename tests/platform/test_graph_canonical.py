@@ -2,11 +2,14 @@
 under the caller's own grants, and say unavailable or denied instead of empty. Fabricated sources only."""
 
 from datetime import datetime, timedelta
+import json
+from pathlib import Path
 import unittest
 
 from lifeos.platform import graph_canonical as canon, graph_index as gi, graph_tools as gt, mcp_access
 from tests.platform.test_graph_real import ISSUES, FakeJira, issue, page, pr
 
+ROOT = Path(__file__).resolve().parents[2]
 T0 = datetime(2026, 12, 4, 12, 0, 0)
 GOOD = "mac-claude-code"
 
@@ -149,6 +152,82 @@ class Answers(unittest.TestCase):
             {**state(None), "jira_read": lambda k: {"status": "x", "blocked_by": ["LIFE-1"]}},
         )
         self.assertEqual(out["blockers"], [{"key": "LIFE-1"}])
+
+
+def access_without(drop, how):
+    """The real grant file with one of mac-claude-code's grants revoked or taken away."""
+    doc = json.loads((ROOT / "lifeos/platform/mcp_access.json").read_text())
+    kept = []
+    for grant in doc["grants"]:
+        if grant["principal"] == GOOD and grant["tool"] == drop:
+            if how == "revoked":
+                grant["revoked"] = True
+            else:
+                continue
+        kept.append(grant)
+    doc["grants"] = kept
+    return mcp_access.load(json.dumps(doc), (ROOT / "lifeos/platform/capability_catalog.json").read_text())
+
+
+class AskSourcesGrants(unittest.TestCase):
+    """Both ask_sources paths that read the sources need jira_ticket AND source_read, live, before any read or cache and again after."""
+
+    PATHS = (
+        {"question": "Which active work has no requirement behind it?", "check": "untraced_work"},
+        {"question": "Which pull requests and requirements relate to LIFE-1?", "entity": "LIFE-1"},
+    )
+
+    def setUp(self):
+        self.calls = 0
+        real = build_from()
+
+        def counted():
+            self.calls += 1
+            return real()
+
+        self.build = counted
+
+    def ask(self, path, st):
+        st.update(
+            honcho=lambda r: {"items": []}, lookup=None
+        )  # the same dict, so a test can change it while the read runs
+        return gt.run("ask_sources", {**path, "_client": GOOD}, st)
+
+    def test_each_missing_or_revoked_grant_gives_no_facts_and_no_read_even_with_a_warm_cache(self):
+        for path in self.PATHS:
+            warm = self.ask(path, state(self.build))
+            self.assertTrue(warm["facts"], path)
+            self.assertEqual({f["source"] for f in warm["facts"]} & {"graph"}, set())
+            for tool in ("jira_ticket", "source_read"):
+                for how in ("revoked", "missing"):
+                    before = self.calls
+                    out = self.ask(path, {**state(self.build), "access": access_without(tool, how)})
+                    self.assertEqual((out["facts"], out["status"]), ([], "denied"), (path, tool, how))
+                    self.assertEqual(out["skipped"]["graph"], "denied")
+                    self.assertEqual(self.calls, before, (path, tool, how))  # the cache was not even asked
+
+    def test_a_grant_revoked_while_the_read_runs_gives_no_facts(self):
+        for path in self.PATHS:
+            st = state(self.build)
+            revoked = access_without("source_read", "revoked")
+
+            def during(st=st, revoked=revoked):
+                st["access"] = revoked
+                return build_from()()
+
+            st["canonical_records"] = during
+            out = self.ask(path, st)
+            self.assertEqual((out["facts"], out["status"]), ([], "denied"), path)
+
+    def test_the_facts_read_from_the_sources_are_labelled_canonical_not_derived(self):
+        out = self.ask(self.PATHS[1], state(self.build))
+        self.assertTrue(out["facts"])
+        self.assertEqual({(f["source"], f["authority"]) for f in out["facts"]}, {("jira", "canonical")})
+
+    def test_a_graph_answer_that_is_not_an_on_demand_read_stays_derived(self):
+        out = self.ask({**self.PATHS[1], "entity": "Tool:tool-a"}, state(self.build))
+        self.assertEqual({(f["source"], f["authority"]) for f in out["facts"]}, {("graph", "derived")})
+        self.assertEqual(self.calls, 0)  # no read of the sources was needed or made
 
 
 if __name__ == "__main__":

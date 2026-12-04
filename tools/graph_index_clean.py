@@ -39,6 +39,7 @@ def write_backup(path, snapshot):
         "ns": snapshot["ns"],
         "nodes": list(snapshot["nodes"].values()),
         "edges": list(snapshot["edges"].values()),
+        "proof": snapshot["proof"],
     }
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as handle:
@@ -52,7 +53,7 @@ def write_backup(path, snapshot):
 def read_backup(path):
     flat = json.loads(pathlib.Path(path).read_text())
     nodes, edges = {gi.node_id(n): n for n in flat["nodes"]}, {gi.edge_key(e): e for e in flat["edges"]}
-    return {"ns": flat["ns"], "nodes": nodes, "edges": edges}
+    return {"ns": flat["ns"], "nodes": nodes, "edges": edges, "proof": flat.get("proof")}
 
 
 def main(argv=None, client=None, store=None, now=None, environ=None):
