@@ -1095,7 +1095,8 @@ ROOM_POST = re.compile(r"(?:^|[_.])(?:update_work|finish_work)$")
 
 
 def room_post(name, args):
-    """-> the text a window posted to the Orca room with a Concord update_work or finish_work call (its `content`, else `summary`), or None."""
+    """-> the text a window posted to the Orca room with a Concord update_work or finish_work call (its `content`, `summary` or `what_changed`),
+    or None."""
     if not ROOM_POST.search(str(name or "")):
         return None
     if isinstance(args, str):
@@ -1103,7 +1104,7 @@ def room_post(name, args):
             args = json.loads(args)
         except ValueError:
             return None
-    said = (args.get("content") or args.get("summary")) if isinstance(args, dict) else None
+    said = (args.get("content") or args.get("summary") or args.get("what_changed")) if isinstance(args, dict) else None
     return said.strip() if isinstance(said, str) and said.strip() else None
 
 
@@ -1178,7 +1179,7 @@ def reply_entries(path):
 def reply_of(path, key, gone=False):
     """-> (state, text, UTC time) of a window's answer to one dispatch, read from its own transcript: the turn that starts at the last user message
     carrying that dispatch key and runs to the next prompt Jim or Chat gave it, or to the end. `replied`: the turn ended with text (its last text: the
-    text after the turn's last tool call, else the text before the tool calls it ended on, such as end_session; with no text at all, what it last posted to the Orca room); `no_reply_yet`: it ended with none, or
+    text after the turn's last tool call, else the text before the tool calls it ended on, such as end_session; what it last posted to the Orca room instead when that came later); `no_reply_yet`: it ended with none, or
     its state cannot be read; `working`: it has not ended, or not begun (never the text so far); `dispatch_not_found`: no user message in the
     transcript carries the key; `transcript_not_found`: it cannot be read. `gone`: the window has exited, so its turn is over wherever it
     stopped."""
@@ -1211,14 +1212,15 @@ def reply_of(path, key, gone=False):
             return "working", "", None
         if state != "idle":
             return "no_reply_yet", "", None
-    final = []  # the turn's last run of text: after its last tool call, else before the tool calls it ended on
+    final = []  # the turn's last word: its last run of text, or what it last posted to the Orca room when that came later
     for entry in reversed(turn):
         if entry[0] == "assistant" and entry[1] == "text":
             final.insert(0, entry)
+        elif entry[1] == "posted" and not final:
+            final = [entry]
+            break
         elif entry[1] == "tool" and final:
             break
-    if not final:  # no text at all: what it posted to the Orca room last, the completion every started window must post
-        final = [e for e in turn if e[1] == "posted"][-1:]
     if not final:
         return "no_reply_yet", "", None
     text = "\n".join(e[2].strip() for e in final if e[2].strip())
