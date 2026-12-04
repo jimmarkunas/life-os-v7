@@ -228,12 +228,13 @@ class Run(unittest.TestCase):
 
     def test_receipts_come_from_one_file_and_a_bad_file_is_no_receipts(self):
         with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "r.json"
+            path = Path(folder) / audit.RECEIPTS_FILE
             path.write_text(json.dumps({"host_drift": receipt()}))
-            self.assertIn("host_drift", audit.load_receipts({"LIFEOS_SECURITY_RECEIPTS": str(path)}))
+            self.assertIn("host_drift", audit.load_receipts(folder))
             path.write_text("not json")
-            self.assertEqual(audit.load_receipts({"LIFEOS_SECURITY_RECEIPTS": str(path)}), {})
-        self.assertEqual(audit.load_receipts({}), {})
+            self.assertEqual(audit.load_receipts(folder), {})
+            path.unlink()
+            self.assertEqual(audit.load_receipts(folder), {})
 
 
 class Workflow(unittest.TestCase):
