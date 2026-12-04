@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""The daily Notion grooming scan on Oracle (Production Contract, "Notion grooming scan"; Jim, Dec 4 2026: "Daily 9:23 PM CT").
+
+A zero-LLM, read-only script: it scans the pages edited since the last run and writes at most one Agent Inbox item a day, nothing on a
+clean day. It loads, by name and in memory only, the four Notion scan tokens and the existing Agent Inbox writer (NOTION_READONLY_TOKEN,
+whose integration can write the Agent Inbox and nothing else) from the Bitwarden project the service user already reads. It creates no
+credential and prints no value: only the run summary, without page titles. Exit 0 on success; any other exit makes systemd run the failure
+unit, which leaves one Agent Inbox alert."""
+
+import json
+import os
+import subprocess
+import sys
+
+RELEASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+STATE = os.environ.get("NOTION_GROOMING_DIR", "/var/lib/lifeos-notion-grooming")
+POLICY = os.environ.get("NOTION_GROOMING_POLICY_FILE", "/etc/lifeos-notion-grooming/policy.json")
+BWS_ENV = os.environ.get("NOTION_GROOMING_BWS_ENV", "/home/ubuntu/.config/bws/openclaw.env")
+SCAN = {f"NOTION_SCAN_TOKEN_{n}": f"lifeos/edge/NOTION_SCAN_TOKEN_{n}" for n in range(1, 5)}
+WRITER = ("lifeos/edge/NOTION_READONLY_TOKEN", "NOTION_READONLY_TOKEN")
+
+
+def tokens(secrets: dict) -> dict:
+    """Bitwarden name -> value pairs in; the environment the scan needs out: the scan tokens found, and the Inbox writer as
+    NOTION_API_TOKEN (the name notion_grooming reads). Nothing else is passed on."""
+    out = {env: secrets[name] for env, name in SCAN.items() if secrets.get(name)}
+    writer = next((secrets[name] for name in WRITER if secrets.get(name)), None)
+    if writer:
+        out["NOTION_API_TOKEN"] = writer
+    return out
+
+
+def vault() -> dict:
+    token = ""
+    for line in open(BWS_ENV):
+        line = line.strip().removeprefix("export ")
+        if line.startswith("BWS_ACCESS_TOKEN="):
+            token = line.split("=", 1)[1].strip().strip("'\"")
+    done = subprocess.run(
+        ["bws", "secret", "list", "-o", "json"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env={"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": "/tmp", "BWS_ACCESS_TOKEN": token},
+    )
+    if done.returncode:
+        sys.exit("bws_list_failed")
+    return {row["key"]: row.get("value") for row in json.loads(done.stdout)}
+
+
+def main() -> int:
+    found = tokens(vault())
+    if not any(name.startswith("NOTION_SCAN_TOKEN_") for name in found):
+        print("scan_tokens_missing")
+        return 2
+    if "NOTION_API_TOKEN" not in found:
+        print("inbox_writer_missing")
+        return 2
+    env = {
+        "PATH": "/usr/local/bin:/usr/bin:/bin",
+        "HOME": STATE,
+        **found,
+        "NOTION_AUDIT_STATE": os.path.join(STATE, "state.json"),
+        "NOTION_AUDIT_MANIFEST": os.path.join(STATE, "manifest.json"),
+        "NOTION_GROOMING_STATE": os.path.join(STATE, "grooming-state.json"),
+        "NOTION_GROOMING_POLICY": POLICY,
+    }
+    code = "import sys; sys.path.insert(0, sys.argv[1]); from lifeos.platform import notion_grooming as g; sys.exit(g.main(['--live']))"
+    run = subprocess.run(
+        [sys.executable, "-I", "-c", code, RELEASE], env=env, cwd=STATE, capture_output=True, text=True
+    )
+    try:
+        summary = json.loads(run.stdout or "{}")
+    except ValueError:
+        summary = {}
+    summary.pop("preview", None)  # holds page titles; never logged
+    print(json.dumps(summary, sort_keys=True))
+    if run.returncode:
+        print("exit", run.returncode, (run.stderr.strip().splitlines() or [""])[-1][:200])
+    return run.returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main())

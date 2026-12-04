@@ -104,6 +104,10 @@ One systemd timer on `lifeos-edge-01`, `lifeos-graph-refresh.timer`, runs every 
 
 A deterministic script that uses no LLM is not an agent run, so the Development Policy rule "Jim starts every agent run" does not cover it. It may run on a schedule only when Jim approves that one schedule in this contract: what runs, where, when, and what it may write. Such a script reads only. Its one write is Agent Inbox items for Jim. It never deletes, renames, moves or edits anything, never changes a permission, never sends anything outside LIFE OS, and never starts or wakes an agent. A schedule may be a V7 GitHub Actions trigger or an Oracle systemd timer, as for the graph index refresh above. A script that would change content needs its own explicit approval. This section adds no schedule; the Notion grooming scan (LIFE-1162) gets one only when Jim approves its time here.
 
+### Notion grooming scan (Oracle timer; Jim, December 4, 2026: "Daily 9:23 PM CT")
+
+One systemd timer on `lifeos-edge-01`, `lifeos-notion-grooming.timer`, runs once a day at 9:23 PM Central (`lifeos/edge/notion_grooming/`). It is a zero-LLM read-only script under "Zero-LLM read-only scripts" above: it reads the Notion pages edited since the last run and writes at most one Agent Inbox item a day (key `notion-grooming-<date>`), nothing on a clean day, and it changes no Notion page. It reads the four Notion scan tokens and the existing Agent Inbox writer (`NOTION_READONLY_TOKEN`) by name from the Bitwarden project the service user already reads (Jim: "Yes, load it"); it creates no credential. A failed run leaves one Agent Inbox alert through send_to_jim (`honcho-alerts`). Jim chose no separate week-long trial ticket. Off switch: `install-notion-grooming.sh disable`.
+
 ### Continuity v2 — DORMANT (NO PRODUCER)
 
 Canonical state remains `data/run-continuity-current.json` (schema version `2`), validated by `scripts/run_continuity_gate.py`, and the lane set and recovery classes are fixed by that validator's `LANE_SPECS`; they may not be reclassified ad hoc.
