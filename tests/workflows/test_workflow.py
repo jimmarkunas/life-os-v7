@@ -34,7 +34,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("|| 'all'", yaml.safe_load((root / "safety.yml").read_text())["jobs"]["safety"]["env"]["STAGE"])
         self.assertEqual(
             data[True]["workflow_dispatch"]["inputs"]["stage"]["options"],
-            ["all", "sql-smoke", "fit-golden", "fit-capture"],
+            ["all", "sql-smoke", "fit-golden", "security-audit", "fit-capture"],
         )
 
     def test_hourly_workflow_is_valid_yaml_with_dispatch_inputs(self):
