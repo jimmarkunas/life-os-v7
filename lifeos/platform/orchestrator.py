@@ -103,6 +103,21 @@ OPS = {
         "One agent's live session on Jim's Mac (optional window: the id agent_sessions shows): its line and its last 20 lines of output; read-only.",
         {"agent": ("str", True), "window": ("str", False)},
     ),
+    "agent_reply": (
+        "The answer one live window gave to one task you sent it with agent_dispatch: agent is the window name (vsc-cc1), dispatch_key the idempotency_key "
+        "of that dispatch, window optional (the id agent_sessions shows), wait_seconds optional 0 to 60 (default 0) to wait while it is still working. "
+        "Read from that window's own transcript on Jim's Mac, the turn after the message that carried that key, never just its latest lines. "
+        "state is one of: replied (text is its answer, at is when, CT), working (it has not finished: ask again, never stale text), no_reply_yet "
+        "(it finished that turn without text, or its state cannot be read) or refused with reason (dispatch_not_found: no message in its transcript "
+        "carries that key; window_gone: no live window has that name; transcript_not_found; output_has_secret). Read-only: nothing is typed into "
+        "the window; to answer it, send agent_dispatch again on the same ticket.",
+        {
+            "agent": ("str", True),
+            "dispatch_key": ("str", True),
+            "window": ("str", False),
+            "wait_seconds": ("int", False),
+        },
+    ),
     "agent_rename": (
         "Rename one live window in the registry (the one entry agent_sessions, agent_status and sh tools/agent_name.sh read): agent is its current name (app-cc5), new_name the name it takes (app-cc2; same program, the place its surface runs in). Refused: name_taken (a live window holds it; the holder is named), bad_pattern, unknown_agent, ambiguous_window (several hold the name: pass window, the id agent_sessions shows). Works on a window whose screen cannot be read. The window gets one line to sign as the new name; one progress post on the pilot channel records old, new and who asked. The same idempotency_key never renames twice.",
         {
@@ -121,6 +136,7 @@ NEEDS = {
     "agent_messages": "read",
     "agent_sessions": "read",
     "agent_session_status": "read",
+    "agent_reply": "read",
     "agent_cancel": "write",
     "agent_rename": "write",
 }
@@ -611,6 +627,56 @@ def _session_ops(op, args, state):
     return out
 
 
+REPLY_WAIT_MAX, REPLY_POLL = 60, 5
+REPLY_REFUSED = {
+    "dispatch_not_found": "dispatch_not_found",
+    "transcript_not_found": "transcript_not_found",
+    "none_live": "window_gone",
+}
+
+
+def _reply(args, state):
+    """agent_reply: one window's answer to one dispatch, asked of the Mac (agent_sessions.py `reply`), again every few seconds while it is still
+    working and wait_seconds allows. The same answer shape for every chat: replied, working, no_reply_yet or refused with a reason word."""
+    mac = _need_mac(state)
+    agent, key, window, wait = (
+        args.get("agent"),
+        args.get("dispatch_key"),
+        args.get("window"),
+        args.get("wait_seconds", 0),
+    )
+    if (
+        not (isinstance(agent, str) and NAME.match(agent))
+        or not (isinstance(key, str) and IDEM.match(key))
+        or not _window_ok(window)
+    ):
+        raise OrchestratorError("invalid_argument")
+    if isinstance(wait, bool) or not isinstance(wait, int) or not 0 <= wait <= REPLY_WAIT_MAX:
+        raise OrchestratorError("invalid_argument")
+    clock, sleep = state.get("clock") or time.monotonic, state.get("sleep") or time.sleep
+    deadline = clock() + wait
+    while True:
+        out = mac.reply(agent, key, window) if window else mac.reply(agent, key)
+        if "error" in out:
+            raise OrchestratorError(out["error"] if re.match(r"^[a-z_]{3,40}$", str(out["error"])) else "mac_failed")
+        if out.get("state") not in ("working", "no_reply_yet") or clock() + REPLY_POLL > deadline:
+            break
+        sleep(REPLY_POLL)
+    said = str(out.get("state") or "")
+    answer = {"agent": agent, "dispatch_key": key}
+    if out.get("id"):
+        answer["window"] = out["id"]
+    if said in REPLY_REFUSED:
+        return {**answer, "state": "refused", "reason": REPLY_REFUSED[said]}
+    if said == "replied":
+        if SECRET.search(str(out.get("text") or "")):
+            return {**answer, "state": "refused", "reason": "output_has_secret"}  # no part of it, as for status lines
+        return {**answer, "state": "replied", "text": str(out.get("text") or ""), "at": out.get("at") or "-"}
+    if said in ("working", "no_reply_yet"):
+        return {**answer, "state": said}
+    raise OrchestratorError("mac_failed")
+
+
 def run(op, args, state):
     client = _client_of(args)
     if client is None:
@@ -624,6 +690,8 @@ def run(op, args, state):
         return _data(wire("agent_messages", client, extra))
     if op == "agent_rename":
         return _rename(args, state)
+    if op == "agent_reply":
+        return _reply(args, state)
     if op in ("agent_sessions", "agent_session_status", "agent_cancel"):
         return _session_ops(op, args, state)
     if op != "agent_dispatch":

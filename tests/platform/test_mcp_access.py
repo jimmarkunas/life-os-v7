@@ -50,7 +50,7 @@ def reason(replies):
     return json.loads(replies[0]["result"]["content"][0]["text"]).get("reason")
 
 
-ORCH_READS = ("agent_status", "agent_messages", "agent_sessions", "agent_session_status")
+ORCH_READS = ("agent_status", "agent_messages", "agent_sessions", "agent_session_status", "agent_reply")
 
 
 class Identity(unittest.TestCase):
@@ -329,6 +329,7 @@ ORCHESTRATOR_TOOLS = (
     "agent_messages",
     "agent_sessions",
     "agent_session_status",
+    "agent_reply",
     "agent_cancel",
     "agent_rename",
 )
@@ -425,6 +426,7 @@ class SeededGrants(unittest.TestCase):
                     "agent_messages",
                     "agent_native",
                     "agent_rename",
+                    "agent_reply",
                     "agent_session_status",
                     "agent_sessions",
                     "agent_status",
