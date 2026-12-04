@@ -144,5 +144,57 @@ class Page(unittest.TestCase):
         self.assertEqual(len(blocks) - len(plain), 10)
 
 
+class NotionOverlay(unittest.TestCase):
+    class Cov:
+        def __init__(self, pages, unverified=()):
+            self.pages_scanned, self.unverified = pages, list(unverified)
+
+    class Report:
+        def __init__(self, pages, findings, unverified=()):
+            self.coverage, self.findings = NotionOverlay.Cov(pages, unverified), [object()] * findings
+
+    def section(self):
+        return sec.parse(log())
+
+    def test_a_bounded_scan_asks_only_for_the_review_week_and_keeps_counts_only(self):
+        seen = {}
+
+        def scan(client, **kw):
+            seen.update(kw)
+            return self.Report(7, 0)
+
+        self.assertEqual(sec.notion_scan(object(), date(2026, 12, 11), scan), {"pages": 7, "findings": 0})
+        self.assertTrue(seen["incremental"] and seen["max_calls"] > 0 and seen["max_seconds"] > 0)
+        self.assertTrue(seen["state"]["checkpoint"].startswith("2026-12-05"))
+
+    def test_a_scan_that_failed_or_raised_is_none(self):
+        self.assertIsNone(
+            sec.notion_scan(
+                object(), date(2026, 12, 11), lambda c, **k: self.Report(0, 0, ["scanner_failed_unverified"])
+            )
+        )
+
+        def boom(c, **k):
+            raise OSError("x")
+
+        self.assertIsNone(sec.notion_scan(object(), date(2026, 12, 11), boom))
+
+    def test_a_finding_is_a_fail_and_a_clean_scan_never_turns_unverified_into_pass(self):
+        base = self.section()
+        row = lambda s: next(r for r in s["rows"] if r["check"] == "credential_exposure")  # noqa: E731
+        failed = row(sec.overlay(base, {"pages": 5, "findings": 2}))
+        self.assertEqual((failed["status"], failed["code"]), ("FAIL", "NOTION_CREDENTIAL_SHAPE_FOUND"))
+        self.assertEqual(failed["counts"]["notion_findings"], 2)
+        clean = row(sec.overlay(base, {"pages": 5, "findings": 0}))
+        self.assertEqual(clean["status"], row(base)["status"])
+        self.assertEqual(clean["counts"]["notion_pages_read"], 5)
+        self.assertEqual(len(sec.overlay(base, {"pages": 1, "findings": 0})["rows"]), 9)
+
+    def test_no_section_or_no_scan_changes_nothing(self):
+        base = self.section()
+        self.assertIs(sec.overlay(base, None), base)
+        self.assertIsNone(sec.overlay(None, {"pages": 1, "findings": 1}))
+
+
 if __name__ == "__main__":
     unittest.main()
