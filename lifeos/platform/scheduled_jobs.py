@@ -35,9 +35,33 @@ def slot(now, weekday, hhmm):
     return found if found <= now else found - dt.timedelta(days=7)
 
 
+def ct_slot(now, weekday, hhmm):
+    """The latest weekly Central-time slot at or before `now` (weekday: Monday 0), as UTC; DST-correct."""
+    hour, minute = map(int, hhmm.split(":"))
+    here = now.astimezone(CT)
+    day = here.date() - dt.timedelta(days=(here.weekday() - weekday) % 7)
+    found = dt.datetime(day.year, day.month, day.day, hour, minute, tzinfo=CT)
+    if found > here:
+        day -= dt.timedelta(days=7)
+        found = dt.datetime(day.year, day.month, day.day, hour, minute, tzinfo=CT)
+    return found.astimezone(dt.timezone.utc)
+
+
+def due_slot(job, now):
+    """The latest weekly slot of a job: a Central-time slot when the job names one (`ct`), else its fixed UTC slot."""
+    if job.get("ct"):
+        return ct_slot(now, job["ct"]["weekday"], job["ct"]["time"])
+    return slot(now, job["weekday"], job["utc"])
+
+
+def _source(job):
+    """The key of a workload's run list: its workflow file, or `file#job` when one job of a shared workflow is the workload."""
+    return f"{job['source']}#{job['run_job']}" if job.get("run_job") else job.get("source")
+
+
 def state(job, runs, now):
     """-> (state, last run or None). `runs` maps a workflow file to its run list, or None when unreadable."""
-    rule, source = job["rule"], job.get("source")
+    rule, source = job["rule"], _source(job)
     if rule == "unknown" or runs.get(source) is None or runs.get(job.get("after", source)) is None:
         return UNKNOWN, None
     found = [r for r in runs[source] if all(r.get(k) == v for k, v in job.get("match", {}).items())]
@@ -47,7 +71,7 @@ def state(job, runs, now):
         age = minutes(last) if last else None
         return (MISSING if age is None or age > job["missing"] else LATE if age > job["late"] else ON_TIME), last
     if rule == "weekly":
-        due = slot(now, job["weekday"], job["utc"])
+        due = due_slot(job, now)
         age = minutes(due)
         return (
             ON_TIME
@@ -105,15 +129,70 @@ def render(rows):
     return "\n".join(lines)
 
 
-def fetch(api, jobs=None):
-    """-> {workflow file: run list, or None when unreadable}."""
+def fetch(api, jobs=None, now=None):
+    """-> {workflow file: run list, or None when unreadable}; a job of a shared workflow is read under `file#job`."""
     runs = {}
     for name in {j[k] for j in jobs or load()["jobs"] for k in ("source", "after") if j.get(k)}:
         try:
             runs[name] = api(f"actions/workflows/{name}/runs?per_page=60")["workflow_runs"]
         except Exception:  # noqa: BLE001
             runs[name] = None
+    for job in jobs or ():
+        if job.get("run_job"):
+            runs[_source(job)] = job_runs(api, job, now or dt.datetime.now(dt.timezone.utc))
     return runs
+
+
+CONCLUSIVE = ("success", "failure", "timed_out", "cancelled")
+JOB_RUN_CALLS = 6  # the most job reads one workload may cost per refresh
+
+
+def job_runs(api, job, now):
+    """-> the completed attempts of ONE job inside a shared workflow, as run-shaped records, or None when unreadable.
+    The weekly slot's window and the one before are read; the earliest runs in a window are asked for the job's own
+    conclusion (a skipped job is not an attempt)."""
+    out, calls = [], 0
+    due = due_slot(job, now)
+    for start in (due, due_slot(job, due - dt.timedelta(hours=1))):
+        end = start + dt.timedelta(hours=30)
+        window = f"{start.astimezone(dt.timezone.utc):%Y-%m-%dT%H:%M:%SZ}..{end.astimezone(dt.timezone.utc):%Y-%m-%dT%H:%M:%SZ}"
+        try:
+            listing = api(
+                f"actions/workflows/{job['source']}/runs?event=workflow_run&status=completed&per_page=40&created={window}"
+            )["workflow_runs"]
+        except Exception:  # noqa: BLE001
+            return None
+        for run in sorted(listing, key=lambda r: r["created_at"])[:4]:
+            if calls >= JOB_RUN_CALLS:
+                break
+            calls += 1
+            try:
+                found = api(f"actions/runs/{run['id']}/jobs?per_page=100")["jobs"]
+            except Exception:  # noqa: BLE001
+                return None
+            mine = [
+                j
+                for j in found
+                if str(j.get("name", "")).startswith(job["run_job"]) and j.get("conclusion") in CONCLUSIVE
+            ]
+            if mine:
+                j = max(mine, key=lambda x: x.get("completed_at") or "")
+                out.append(
+                    {
+                        "id": run["id"],
+                        "event": "workflow_run",
+                        "status": "completed",
+                        "conclusion": j["conclusion"],
+                        "created_at": j.get("started_at") or run["created_at"],
+                        "updated_at": j.get("completed_at") or run["updated_at"],
+                        "display_title": run.get("display_title"),
+                        "html_url": j.get("html_url") or run.get("html_url"),
+                    }
+                )
+                break
+        if out and out[-1]["conclusion"] == "success":
+            break  # the current window already has a good run; the older one adds nothing
+    return out
 
 
 # ---- maintenance status: the evidence behind one row per workload ------------------------------------------------
@@ -141,14 +220,16 @@ def all_jobs():
 
 def github_attempts(runs, job):
     """-> attempts of one workload from its workflow's run list (None when that list was unreadable)."""
-    if runs.get(job.get("source")) is None:
+    if runs.get(_source(job)) is None:
         return None
     out = []
-    for r in runs[job["source"]]:
+    for r in runs[_source(job)]:
         if r.get("event") in ("push", "pull_request", "pull_request_target"):
             continue  # a code change that ran the workflow's checks is not an execution of the job
         if any(r.get(k) != v for k, v in job.get("match", {}).items()):
             continue
+        if any(r.get(k) == v for k, v in job.get("exclude", {}).items()):
+            continue  # another job of the same workflow (the maintenance status writer is not branch hygiene)
         status, conclusion = r.get("status"), r.get("conclusion")
         if status != "completed":
             outcome = "running"
@@ -257,6 +338,8 @@ def derive(job, attempts, now, cadence=None, next_expected=None):
         "next_expected": next_expected,
         "evidence": None,
         "result": "",
+        "unread": attempts is None
+        and not job.get("on_demand"),  # no receipt could be read: the writer keeps the last valid one
     }
     if job.get("on_demand") and not attempts:
         row["run_status"], row["result"] = NOT_DUE_STATUS, "On demand; no scheduled run expected."
@@ -341,7 +424,7 @@ def status_rows(now, runs, oracle=None, mac=None):
             if job.get("cron"):
                 nxt = cron_next(job["cron"], now)
             elif job["rule"] == "weekly":
-                nxt = slot(now, job["weekday"], job["utc"]) + dt.timedelta(days=7)
+                nxt = due_slot(job, due_slot(job, now) + dt.timedelta(days=8))
         elif host == "oracle":
             props = oracle.get(job["unit"])
             attempts, cadence = systemd_attempts(props, job), None

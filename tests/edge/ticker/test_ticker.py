@@ -628,6 +628,64 @@ class Main(unittest.TestCase):
         self.assertEqual(sorted(c for c in printed if c not in codes.CODES and c not in codes.NOT_CODES), [])
 
 
+class Maintenance(unittest.TestCase):
+    """LIFE-1212: after each tick the Oracle timers' receipts go to the existing writer, never failing the tick."""
+
+    NOW = dt.datetime(2026, 12, 4, 18, 0, tzinfo=dt.timezone.utc)
+
+    @staticmethod
+    def systemctl(args, **kwargs):
+        text = (
+            "Result=success\nExecMainStatus=0\nExecMainExitTimestamp=Fri 2026-12-04 08:38:25 UTC\nActiveState=inactive\n"
+            if args[2].endswith(".service")
+            else "NextElapseUSecRealtime=Sat 2026-12-05 08:37:40 UTC\n"
+        )
+        return subprocess.CompletedProcess(args, 0, stdout=text)
+
+    def test_the_receipts_are_the_registry_oracle_timers_bounded_and_carry_no_log_text(self):
+        from lifeos.platform import scheduled_jobs as sj  # noqa: PLC0415
+
+        doc = json.loads(ticker.maintenance_receipts(self.systemctl, self.NOW))
+        self.assertEqual(doc["at"], "2026-12-04T18:00:00Z")
+        registry = {j["unit"] for j in sj.all_jobs() if j["host"] == "oracle" and not j.get("source")}
+        self.assertEqual(set(doc["units"]), set(ticker.MAINTENANCE_UNITS))
+        self.assertEqual(set(ticker.MAINTENANCE_UNITS), registry)
+        self.assertLess(len(json.dumps(doc)), 4000)
+        for props in doc["units"].values():
+            self.assertLessEqual(set(props), set(ticker.MAINTENANCE_PROPS))
+
+    def test_an_unreadable_unit_is_left_out_and_the_dispatch_goes_to_branches_with_the_input(self):
+        def run(args, **kwargs):
+            if "lifeos-close-release.service" in args:
+                raise OSError("down")
+            return self.systemctl(args)
+
+        github = FakeGitHub({"branches.yml/dispatches": 204})
+        code, status = ticker.maintenance(TOKEN, github, run, self.NOW)
+        self.assertEqual((code, status), ("MAINTENANCE_DISPATCHED", 204))
+        body = json.loads(github.requests[0].data)
+        self.assertEqual(body["ref"], "main")
+        self.assertNotIn("lifeos-close-release.timer", json.loads(body["inputs"]["maintenance"])["units"])
+
+    def test_a_refused_or_unreachable_dispatch_is_a_code_and_the_tick_still_succeeds(self):
+        self.assertEqual(
+            ticker.maintenance(TOKEN, FakeGitHub({"dispatches": 422}), self.systemctl)[0], "MAINTENANCE_REFUSED"
+        )
+        self.assertEqual(
+            ticker.maintenance(TOKEN, FakeGitHub({"dispatches": OSError("x")}), self.systemctl)[0],
+            "MAINTENANCE_NETWORK",
+        )
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        Path(folder, "github").write_text(TOKEN)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            rc = ticker.main(
+                ["tick"], FakeGitHub({"dispatches": 204}), None, {"CREDENTIALS_DIRECTORY": folder}, self.systemctl
+            )
+        self.assertEqual((rc, json.loads(out.getvalue())["maintenance"]), (0, "MAINTENANCE_DISPATCHED"))
+
+
 def unit(name):
     parser = configparser.ConfigParser(strict=False, interpolation=None)
     parser.optionxform = str

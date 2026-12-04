@@ -122,9 +122,8 @@ class Status(unittest.TestCase):
     def test_no_receipt_is_stale_only_when_the_schedule_says_it_is_missing(self):
         self.assertEqual(derive("watchdog", [], sj.MISSING)["run_status"], sj.STALE)
         self.assertEqual(derive("watchdog", [], sj.NOT_DUE)["run_status"], sj.NOT_DUE_STATUS)
-        self.assertEqual(
-            derive("weekly-review", [], sj.MISSING)["run_status"], sj.NOT_VERIFIED
-        )  # the run path is not fully mapped
+        # the weekly review's run path is mapped now (its own job in the domains run), so a missing run is Stale
+        self.assertEqual(derive("weekly-review", [], sj.MISSING)["run_status"], sj.STALE)
 
     def test_an_old_receipt_past_the_age_limit_is_stale(self):
         row = derive("offsite-backup", [self.at(1560 + 5)])
@@ -330,6 +329,121 @@ class Writer(unittest.TestCase):
         total = sum(int(part.split()[0]) for part in out["summary"].split(": ")[1].split(" (")[0].split(", "))
         self.assertEqual((total, len(out["rows"])), (20, 20))
         self.assertIn("as of Dec 4, 12:00 PM CT", out["summary"])
+
+
+class Activation(unittest.TestCase):
+    """LIFE-1212: the entry point, the Oracle receipt input, the kept last receipt, the callout, the two mapped run paths."""
+
+    def test_an_unread_source_keeps_the_last_valid_receipt_then_reads_not_verified_with_its_age_kept(self):
+        table = Table(SEEDED)
+        ms.run(table, "src", NOW, history())
+        stored = table.pages["p-mac-backup"]["properties"]
+        stored["Run status"] = {"select": {"name": "Success"}}
+        stored["Last verified run"] = {"date": {"start": "2026-11-29T05:00:00.000Z"}}
+        stored["Last checked"] = {"date": {"start": ms._iso(NOW)}}
+        calls = len(table.writes)
+        soon = ms.run(
+            table, "src", NOW + dt.timedelta(minutes=60), history()
+        )  # mac receipts still unread, inside grace
+        self.assertNotIn("mac-backup", soon["applied"]["written"])
+        self.assertEqual(len(table.writes), calls)
+        later = ms.run(table, "src", NOW + dt.timedelta(minutes=200), history())
+        self.assertIn("mac-backup", later["applied"]["written"])
+        self.assertEqual(stored["Run status"]["select"]["name"], "Not verified")
+        self.assertEqual(stored["Last verified run"]["date"]["start"], "2026-11-29T05:00:00.000Z")
+
+    def test_oracle_receipts_are_bounded_redacted_and_stale_ones_are_not_trusted(self):
+        good = '{"at":"2026-12-04T17:50:00Z","units":{"lifeos-offsite-backup.timer":{"Result":"success","Other":"x","ExecMainStatus":"0"},"evil.timer":{"Result":"success"}}}'
+        got, code = ms.parse_receipts(good, NOW)
+        self.assertEqual(
+            (code, got), ("RECEIPTS_OK", {"lifeos-offsite-backup.timer": {"Result": "success", "ExecMainStatus": "0"}})
+        )
+        self.assertEqual(ms.parse_receipts(good.replace("17:50", "10:00"), NOW)[1], "RECEIPTS_STALE")
+        self.assertEqual(ms.parse_receipts("{", NOW)[1], "RECEIPTS_UNREADABLE")
+        self.assertEqual(ms.parse_receipts("x" * 20000, NOW)[1], "RECEIPTS_TOO_LARGE")
+        self.assertEqual(ms.parse_receipts("", NOW), ({}, "RECEIPTS_NONE"))
+
+    def test_the_callout_is_written_in_place_once_read_back_and_left_alone_when_it_already_says_the_same(self):
+        class Blocks:
+            def __init__(self, text):
+                self.text, self.patches = text, 0
+
+            def call(self, method, path, body=None):
+                if method == "PATCH":
+                    self.patches += 1
+                    self.text = body["callout"]["rich_text"][0]["text"]["content"]
+                return {"type": "callout", "callout": {"rich_text": [{"plain_text": self.text}]}}
+
+        block = Blocks("old")
+        self.assertEqual(ms.write_callout(block, "b1", "20 workloads"), "CALLOUT_WRITTEN")
+        self.assertEqual(ms.write_callout(block, "b1", "20 workloads"), "CALLOUT_UNCHANGED")
+        self.assertEqual(block.patches, 1)
+        self.assertEqual(ms.write_callout(block, "", "x"), "CALLOUT_NOT_CONFIGURED")
+
+    def test_the_callout_counts_come_from_the_table_after_the_write_and_do_not_move_when_nothing_changed(self):
+        table = Table(SEEDED)
+        first = ms.run(table, "src", NOW, history())
+        again = ms.run(table, "src", NOW + dt.timedelta(minutes=60), history())
+        self.assertEqual(first["summary"], again["summary"])  # same rows, same checked time: no hourly rewrite
+
+    def test_the_weekly_review_is_read_from_its_own_job_and_a_skipped_job_is_not_an_attempt(self):
+        job = JOBS["weekly-review"]
+        friday_cst = dt.datetime(2026, 12, 5, 12, 0, tzinfo=UTC)
+        seen = []
+
+        def api(path):
+            seen.append(path)
+            if "/jobs" in path:
+                return {"jobs": [{"name": "weekly_review / x", "conclusion": "skipped"}]} if "/runs/1/" in path else {
+                    "jobs": [
+                        {"name": "gate", "conclusion": "success"},
+                        {"name": "weekly_review / x", "conclusion": "success", "started_at": "2026-12-05T04:10:00Z",
+                         "completed_at": "2026-12-05T04:12:00Z", "html_url": "https://example.test/j"},
+                    ]
+                }  # fmt: skip
+            return {"workflow_runs": [
+                {"id": 1, "created_at": "2026-12-05T04:05:00Z", "updated_at": "2026-12-05T04:06:00Z"},
+                {"id": 2, "created_at": "2026-12-05T04:06:00Z", "updated_at": "2026-12-05T04:07:00Z"},
+            ]}  # fmt: skip
+
+        runs = sj.job_runs(api, job, friday_cst)
+        self.assertEqual([r["conclusion"] for r in runs], ["success"])
+        self.assertLessEqual(len(seen), 4)
+        attempts = sj.github_attempts({"domains.yml#weekly_review": runs}, job)
+        self.assertEqual(
+            (attempts[0]["outcome"], attempts[0]["mode"], attempts[0]["event"]), ("success", "Live", "schedule")
+        )
+        self.assertIsNone(sj.job_runs(lambda p: (_ for _ in ()).throw(OSError("down")), job, friday_cst))
+
+    def test_the_friday_slot_follows_central_time_across_the_clock_change(self):
+        job = JOBS["weekly-review"]
+        winter = sj.due_slot(job, dt.datetime(2026, 12, 5, 12, 0, tzinfo=UTC))
+        summer = sj.due_slot(job, dt.datetime(2027, 6, 5, 12, 0, tzinfo=UTC))
+        self.assertEqual(winter, dt.datetime(2026, 12, 5, 4, 0, tzinfo=UTC))  # Friday 10 PM CST
+        self.assertEqual(summer, dt.datetime(2027, 6, 5, 3, 0, tzinfo=UTC))  # Friday 10 PM CDT
+
+    def test_a_maintenance_status_run_of_branches_is_not_a_branch_hygiene_attempt(self):
+        job = JOBS["github-branch-hygiene"]
+        mine = run(5, event="workflow_dispatch", display_title="maintenance status")
+        after_safety = run(9, event="workflow_run", display_title="Weekly safety")
+        got = sj.github_attempts({"branches.yml": [mine, after_safety]}, job)
+        self.assertEqual([(a["event"], a["mode"]) for a in got], [("schedule", "Live")])
+
+    def test_main_writes_the_table_from_github_and_oracle_receipts_and_reports_counts_only(self):
+        table = Table(SEEDED)
+
+        def api(path):
+            if "/jobs" in path:
+                return {"jobs": []}
+            return {"workflow_runs": [run(10)]}
+
+        env = {
+            "LIFEOS_NOTION_MAINTENANCE_RUN_STATUS_SOURCE": "src",
+            "MAINTENANCE_RECEIPTS": '{"at":"2026-12-04T17:55:00Z","units":{"lifeos-offsite-backup.timer":{"Result":"success","ExecMainStatus":"0","ExecMainExitTimestamp":"Fri 2026-12-04 08:38:25 UTC","ActiveState":"inactive"}}}',
+        }
+        self.assertEqual(ms.main(env, NOW, table, api), 0)
+        self.assertEqual(table.pages["p-offsite-backup"]["properties"]["Run status"]["select"]["name"], "Success")
+        self.assertEqual(ms.main({"MAINTENANCE_RECEIPTS": ""}, NOW, Table(SEEDED), api), 1)  # table not configured
 
 
 if __name__ == "__main__":

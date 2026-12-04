@@ -9,12 +9,20 @@ destination is the private setting MAINTENANCE_RUN_STATUS_SOURCE.
 """
 
 import datetime as dt
+import json
+import os
+import sys
+import urllib.request
 
-from lifeos.platform import scheduled_jobs as sj
+from lifeos.platform import report_region, scheduled_jobs as sj
 from lifeos.platform.notion_client import NotionError
 
-SOURCE_NAME = "MAINTENANCE_RUN_STATUS_SOURCE"  # the private setting that names the status table
+SOURCE_NAME = "MAINTENANCE_RUN_STATUS_SOURCE"  # the private setting that names the status table (LIFEOS_NOTION_ + name)
+CALLOUT_NAME = "MAINTENANCE_CALLOUT_BLOCK"  # the private setting that names the one owned callout block
 REFRESH_MINUTES = 360
+UNREAD_GRACE_MINUTES = (
+    180  # a row whose receipt source is unreadable keeps its last status this long, then reads Not verified
+)
 
 
 class StatusError(Exception):
@@ -82,12 +90,29 @@ def _same_instant(a, b):
         return a == b
 
 
+def _checked_at(text):
+    try:
+        when = dt.datetime.fromisoformat((text or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return when if when.tzinfo else when.replace(tzinfo=dt.timezone.utc)
+
+
+def _age_minutes(text, now):
+    when = _checked_at(text)
+    return (now - when).total_seconds() / 60 if when else float("inf")
+
+
+def _same_ct_day(text, now):
+    return bool(text) and text[:10] == now.astimezone(sj.CT).strftime("%Y-%m-%d")
+
+
 def plan(rows, pages, now):
     """-> {"writes": [(page id, properties, key)], "unchanged": [key], "problems": {key: code}}."""
     by_key = {}
     for page in pages:
         by_key.setdefault(page["key"], []).append(page)
-    out = {"writes": [], "unchanged": [], "problems": {}}
+    out = {"writes": [], "unchanged": [], "problems": {}, "effective": {}, "checked": {}}
     for row in rows:
         found = by_key.get(row["key"], [])
         if len(found) != 1:
@@ -102,6 +127,20 @@ def plan(rows, pages, now):
             "mode": row["mode"],
             "evidence": row["evidence"] or page["evidence"],  # never blank an existing link
         }
+        if row.get("unread") and page["status"]:
+            # No receipt could be read this time (source down, or not supplied): keep the last valid receipt and its age,
+            # and say so once the stored check is old enough that "unverified" is the honest answer.
+            if page["checked"] and _age_minutes(page["checked"], now) < UNREAD_GRACE_MINUTES:
+                out["unchanged"].append(row["key"])
+                out["effective"][row["key"]] = page["status"]
+                continue
+            want.update(
+                status=sj.NOT_VERIFIED,
+                verified=page["verified"],
+                next=page["next"] or want["next"],
+                result="Receipt source unreadable; last valid receipt kept, not verified.",
+                mode=page["mode"] or want["mode"],
+            )
         same = (
             page["status"] == want["status"]
             and _same_instant(page["verified"], want["verified"])
@@ -110,19 +149,14 @@ def plan(rows, pages, now):
             and page["mode"] == want["mode"]
             and page["evidence"] == want["evidence"]
         )
-        fresh = False
-        if page["checked"]:
-            try:
-                last = dt.datetime.fromisoformat(page["checked"].replace("Z", "+00:00"))
-                last = last if last.tzinfo else last.replace(tzinfo=dt.timezone.utc)
-                fresh = (now - last).total_seconds() < REFRESH_MINUTES * 60 and page["checked"][:10] == now.astimezone(
-                    sj.CT
-                ).strftime("%Y-%m-%d")
-            except ValueError:
-                fresh = False
+        fresh = _age_minutes(page["checked"], now) < REFRESH_MINUTES and _same_ct_day(page["checked"], now)
         if same and fresh:
             out["unchanged"].append(row["key"])
+            out["effective"][row["key"]] = want["status"]
+            out["checked"][row["key"]] = page["checked"]
             continue
+        out["effective"][row["key"]] = want["status"]
+        out["checked"][row["key"]] = _iso(now)
         props = {
             "Run status": {"select": {"name": want["status"]}},
             "Result": {"rich_text": [{"type": "text", "text": {"content": want["result"][:1900]}}]},
@@ -156,9 +190,140 @@ def apply(client, planned):
     return result
 
 
-def run(client, source, now, runs, oracle=None, mac=None):
-    """The whole job: derive rows from receipts, plan against the table, write only what changed."""
+def table_summary(planned, pages, done, now):
+    """The callout line, from the statuses the table now holds (what was written, else what it already had)."""
+    held = {p["key"]: p["status"] for p in pages if p["status"]}
+    states = {**planned["effective"]}
+    for key in done["failed"]:
+        states[key] = held.get(key, sj.NOT_VERIFIED)  # a failed write left the old value
+    stamps = [_checked_at(v) for k, v in planned["checked"].items() if k not in done["failed"]]
+    as_of = max((s for s in stamps if s), default=now)
+    return sj.summary([{"run_status": s} for s in states.values()], as_of)
+
+
+def callout_text(client, block_id):
+    block = client.call("GET", f"/blocks/{block_id}")
+    if block.get("type") != "callout":
+        return None
+    return "".join(t.get("plain_text", "") for t in block["callout"].get("rich_text", []))
+
+
+def write_callout(client, block_id, text):
+    """Rewrite the one owned callout's text in place and read it back. -> a fixed code."""
+    if not block_id:
+        return "CALLOUT_NOT_CONFIGURED"
+    try:
+        current = callout_text(client, block_id)
+        if current is None:
+            return "CALLOUT_NOT_A_CALLOUT"
+        if current == text:
+            return "CALLOUT_UNCHANGED"
+        client.call(
+            "PATCH", f"/blocks/{block_id}", {"callout": {"rich_text": [{"type": "text", "text": {"content": text}}]}}
+        )
+        return "CALLOUT_WRITTEN" if callout_text(client, block_id) == text else "CALLOUT_READBACK_MISMATCH"
+    except NotionError:
+        return "CALLOUT_WRITE_FAILED"
+
+
+def run(client, source, now, runs, oracle=None, mac=None, callout=None):
+    """The whole job: derive rows from receipts, plan against the table, write only what changed, then the callout."""
     rows = sj.status_rows(now, runs, oracle, mac)
-    planned = plan(rows, read_rows(client, source), now)
+    pages = read_rows(client, source)
+    planned = plan(rows, pages, now)
     done = apply(client, planned)
-    return {"rows": rows, "plan": planned, "applied": done, "summary": sj.summary(rows, now)}
+    summary = table_summary(planned, pages, done, now)
+    out = {"rows": rows, "plan": planned, "applied": done, "summary": summary}
+    if callout is not None:
+        out["callout"] = write_callout(client, callout, summary)
+    return out
+
+
+# ---- the entry point: one hourly run from the Oracle tick's dispatch of branches.yml ------------------------------------
+RECEIPT_KEYS = ("Result", "ExecMainStatus", "ExecMainExitTimestamp", "ActiveState", "NextElapseUSecRealtime")
+RECEIPT_MAX_CHARS = 16000
+RECEIPT_MAX_AGE_MINUTES = 180
+
+
+def parse_receipts(text, now, jobs=None):
+    """-> ({unit: systemctl properties}, code). The input is the Oracle tick's bounded, redacted receipt JSON
+    ({"at": ISO time, "units": {unit: {property: text}}}): only registry units, only the five properties, short text.
+    Anything else, or a stale `at`, leaves the Oracle rows unread (never green)."""
+    if not (text or "").strip():
+        return {}, "RECEIPTS_NONE"
+    if len(text) > RECEIPT_MAX_CHARS:
+        return {}, "RECEIPTS_TOO_LARGE"
+    try:
+        doc = json.loads(text)
+        at = _checked_at(doc["at"])
+        units = doc["units"]
+    except (ValueError, KeyError, TypeError):
+        return {}, "RECEIPTS_UNREADABLE"
+    if at is None or abs((now - at).total_seconds()) > RECEIPT_MAX_AGE_MINUTES * 60 or not isinstance(units, dict):
+        return {}, "RECEIPTS_STALE"
+    known = {j["unit"] for j in jobs or sj.all_jobs() if j.get("unit", "").endswith(".timer")}
+    out = {}
+    for unit, props in units.items():
+        if unit in known and isinstance(props, dict):
+            clean = {k: str(v)[:64] for k, v in props.items() if k in RECEIPT_KEYS and isinstance(v, (str, int))}
+            if clean:
+                out[unit] = clean
+    return out, "RECEIPTS_OK"
+
+
+def github_api(repo, token):
+    def api(path):
+        request = urllib.request.Request(
+            f"https://api.github.com/repos/{repo}/{path}",
+            headers={
+                "Accept": "application/vnd.github+json",
+                **({"Authorization": f"Bearer {token}"} if token else {}),
+            },
+        )
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return json.loads(response.read())
+
+    return api
+
+
+def main(environ=None, now=None, client=None, api=None):
+    """Reads the private settings from the environment, writes the table and callout, prints counts and fixed codes."""
+    environ = os.environ if environ is None else environ
+    now = now or dt.datetime.now(dt.timezone.utc)
+    source = report_region.clean_id(environ.get("LIFEOS_NOTION_" + SOURCE_NAME) or "")
+    block = report_region.clean_id(environ.get("LIFEOS_NOTION_" + CALLOUT_NAME) or "")
+    oracle, receipts = parse_receipts(environ.get("MAINTENANCE_RECEIPTS", ""), now)
+    try:
+        if client is None:
+            from lifeos.platform import branches  # noqa: PLC0415 - the existing Notion report writer's client
+
+            client = branches.writer(environ)
+        api = api or github_api(environ.get("GITHUB_REPOSITORY", ""), environ.get("GITHUB_TOKEN"))
+        runs = sj.fetch(api, sj.all_jobs(), now)
+        out = run(client, source, now, runs, oracle, None, block)
+    except StatusError as error:
+        print(f"maintenance-status: {error}")
+        return 1
+    failed = out["applied"]["failed"]
+    problems = out["plan"]["problems"]
+    counts = {
+        "rows": len(out["rows"]),
+        "written": len(out["applied"]["written"]),
+        "unchanged": len(out["plan"]["unchanged"]),
+        "failed": len(failed),
+        "problems": len(problems),
+        "receipts": receipts,
+        "oracle_units": len(oracle),
+        "callout": out.get("callout"),
+    }
+    print("maintenance-status: " + json.dumps(counts, sort_keys=True))
+    path = environ.get("GITHUB_STEP_SUMMARY")
+    if path:
+        with open(path, "a") as f:
+            f.write(f"## Maintenance status\n\n- {out['summary']}\n- {json.dumps(counts, sort_keys=True)}\n")
+    bad = failed or problems or out.get("callout") in ("CALLOUT_READBACK_MISMATCH", "CALLOUT_WRITE_FAILED")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
