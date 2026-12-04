@@ -388,6 +388,22 @@ def _live_and_readable(agent, ticket, state):
     return any(r.get("agent") == agent and r.get("ticket") == ticket and r.get("screen") != "unreadable" for r in rows)
 
 
+def _after_timeout(ticket, key, state):
+    """The Mac did not answer the start in time, but the window may have opened anyway: ask its live list once for a window on that ticket
+    with that dispatch key -> a `started` answer for it, else `unconfirmed`; never "nothing is running" without asking."""
+    mac = state.get("mac")
+    try:
+        rows = (mac.sessions().get("sessions") or []) if mac is not None else []
+    except Exception:  # noqa: BLE001 - a start that cannot be confirmed is said so
+        rows = []
+    row = next((r for r in rows if r.get("key") == key and r.get("ticket") == ticket), None)
+    return (
+        {"state": "started", "surface": row.get("surface"), "agent": row.get("agent")}
+        if row
+        else {"state": "unconfirmed"}
+    )
+
+
 def _line(state, ticket, text):
     """One line on the ticket for a start, an attended wait or a cancel -> "posted" | "unavailable". Best effort, never raises."""
     note = state.get("note")
@@ -728,7 +744,14 @@ def run(op, args, state):
             if freed := _sweep(args, state):
                 out["swept"] = freed
             began = _begin(agent, ticket, text, key, args.get("surface"), state, args.get("window"))
-            if began and began["state"] == "started":
+            if began and began["state"] == "failed" and began.get("reason") == "ssh_timeout":
+                began = _after_timeout(ticket, key, state)
+            if began and began["state"] == "unconfirmed":
+                out["start_unconfirmed"] = out["window"] = agent
+                out["ticket_line"] = _line(
+                    state, ticket, f"Start of {agent} not confirmed (the Mac did not answer in time), dispatch {key}."
+                )
+            elif began and began["state"] == "started":
                 out["started"] = True
                 out["surface"] = began["surface"]
                 named = began.get("agent") or agent
