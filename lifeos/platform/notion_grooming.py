@@ -148,7 +148,7 @@ def evaluate(
         _id(k): set(v) for k, v in ((policy or {}).get("accepted") or {}).items() if isinstance(v, dict)
     }  # page -> checks Jim reviewed and accepted (recorded with his reason in the policy file)
     flags: list[Flag] = []
-    titles: dict[str, list[str]] = {}
+    titles: dict[tuple[str, str], list[str]] = {}
     without_title_key = standalone_without_title_key = held = sections = creative_pages = 0
     for pid, rec in live.items():
         categories = sorted({c for _, c in rec.get("findings") or []})
@@ -188,7 +188,9 @@ def evaluate(
         elif rec["title_key"] == "section" or rec["title_key"] in SECTION_KEYS:
             sections += 1
         elif rec["title_key"] != "withheld":
-            titles.setdefault(rec["title_key"], []).append(pid)
+            # Jim, Dec 4 2026: "Same parent only". A name reused under another parent (a "Graphics" folder in each
+            # project, one receipt category per tax year) is by design; only same-name siblings are duplicates.
+            titles.setdefault((parents.get(pid, ""), rec["title_key"]), []).append(pid)
         if freshness:
             limit = next((freshness[a] for a in [pid, *_ancestors(pid, parents)] if a in freshness), None)
             age = _days(rec.get("edited", ""), now)
