@@ -1822,6 +1822,17 @@ MANUAL_UNREAD = {  # what the old finish job loaded that no stage of the manual 
     "manual_reports": _GMAIL | {"IMESSAGE_ALERTS_HOST", "NTFY_TOPIC"},
     "manual_maintenance": _GMAIL | {"IMESSAGE_ALERTS_HOST", "OPEN_JOBS_CONTACT"},
 }
+PARITY_NAMES = set(
+    re.findall(
+        r"> (\w+)$",
+        re.search(
+            r"^parity: \|\n((?:  .*\n)+)",
+            (pathlib.Path(__file__).resolve().parents[2] / ".github/actions/bws-load/sets.yml").read_text(),
+            re.M,
+        ).group(1),
+        re.M,
+    )
+)  # the daily parity check loads the union of every other set
 LOADED = {
     "branches": {"report": {"NOTION_JIRA_TOKEN"}},
     "agenda": {"agenda": DB | {"NOTION_JIRA_TOKEN"}},
@@ -1880,6 +1891,7 @@ LOADED = {
         }
     },
     "watchdog": {"watch": {"NTFY_TOPIC"}},
+    "parity": {"parity": PARITY_NAMES},
     "safety": {"safety": DB | {"FIT_PROFILE_EXTRA_JSON", "FIT_PROFILE_JSON", "NTFY_TOPIC"}},
     "amazon": {
         "amazon": {
@@ -2494,6 +2506,9 @@ class ConcurrencyHasNoSwitch(unittest.TestCase):
 LEAN = ("v3-pages", "domains", "hourly")
 
 
+PARITY = "parity"
+
+
 class DopplerParityTests(unittest.TestCase):
     """every job that loads Bitwarden secrets also compares the same names with Doppler, side by side."""
 
@@ -2532,7 +2547,7 @@ class DopplerParityTests(unittest.TestCase):
         return out
 
     def test_every_secret_loading_job_compares_the_same_names_side_by_side(self):
-        found = self.loaders_with_compare()
+        found = [f for f in self.loaders_with_compare() if f[0] != PARITY]  # parity runs its own full compare (below)
         self.assertGreaterEqual(len(found), 55)
         for name, job, loader, compare in found:
             self.assertIsNotNone(compare, (name, job, loader["id"]))
@@ -2567,7 +2582,7 @@ class DopplerParityTests(unittest.TestCase):
                 for s in (body.get("steps") or [])
                 if is_parity(s) or (s.get("with") or {}).get("doppler_compare")
             )
-            self.assertEqual(len(token_uses), compares, name)
+            self.assertEqual(len(token_uses), compares + (1 if name == PARITY else 0), name)
 
     def test_the_action_only_reports_a_code_and_counts(self):
         import yaml as _yaml
@@ -2576,3 +2591,61 @@ class DopplerParityTests(unittest.TestCase):
             pathlib.Path(__file__).resolve().parents[2].joinpath(".github/actions/doppler-load/action.yml").read_text()
         )
         self.assertEqual(set(action["outputs"]), {"code", "matched", "total", "doppler_ms"})
+
+
+class ParityWorkflowTests(unittest.TestCase):
+    """the daily parity check loads every workflow secret as masked outputs, hands them to the compare step, compares each name with Doppler by
+    hash, fails and pushes ONE phone alert on any drift, and is silent when clean.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            import yaml as _yaml
+        except ImportError:
+            raise unittest.SkipTest("pyyaml unavailable") from None
+        root = pathlib.Path(__file__).resolve().parents[2]
+        cls.doc = _yaml.safe_load((root / ".github/workflows/parity.yml").read_text())
+        cls.sets = _yaml.safe_load((root / ".github/actions/bws-load/sets.yml").read_text())
+        cls.steps = cls.doc["jobs"]["parity"]["steps"]
+
+    def test_it_runs_daily_and_on_demand_with_read_only_permissions(self):
+        on = self.doc.get("on", self.doc.get(True))
+        self.assertEqual(len(on["schedule"]), 1)
+        self.assertIn("workflow_dispatch", on)
+        self.assertEqual(self.doc["permissions"], {"contents": "read"})
+
+    def test_the_parity_set_is_exactly_the_union_of_every_other_set(self):
+        import re
+
+        def lines(text):
+            return {x.strip() for x in text.splitlines() if ">" in x}
+
+        union = set().union(*(lines(v) for k, v in self.sets.items() if k != "parity"))
+        self.assertEqual(lines(self.sets["parity"]), union)
+        names = [x.split(">")[1].strip() for x in lines(self.sets["parity"])]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertTrue(all(re.fullmatch(r"[A-Z0-9_]+", n) for n in names))
+
+    def test_it_loads_into_the_environment_and_compares_with_a_failing_drift_step_then_alerts_once(self):
+        loader = next(s for s in self.steps if s.get("id") == "bws_parity")
+        self.assertEqual(loader["uses"], "./.github/actions/bws-load")
+        self.assertEqual(loader["with"]["set"], "parity")
+        self.assertIs(loader["with"]["set_env"], False)  # nothing is exported job-wide
+        self.assertNotIn("doppler_compare", loader["with"])
+        compare = next(s for s in self.steps if s.get("id") == "compare")
+        self.assertTrue(compare.get("continue-on-error"))
+        self.assertEqual(compare["env"]["FAIL_ON_DRIFT"], "1")
+        self.assertEqual(compare["env"]["DOPPLER_TOKEN"], "${{ secrets.DOPPLER_TOKEN }}")
+        self.assertEqual(compare["env"]["BITWARDEN"], "{}")
+        self.assertIn("python -m lifeos.platform.doppler_compare", compare["run"])
+        alert = next(s for s in self.steps if s.get("name") == "Phone alert")
+        self.assertEqual(alert["if"], "${{ steps.compare.outcome == 'failure' }}")
+        self.assertIn("--key store_parity", alert["run"])
+        self.assertEqual(sum("alerts push" in str(s.get("run")) for s in self.steps), 1)
+        last = self.steps[-1]
+        self.assertEqual((last["if"], last["run"]), ("${{ steps.compare.outcome == 'failure' }}", "exit 1"))
+        text = (pathlib.Path(__file__).resolve().parents[2] / ".github/workflows/parity.yml").read_text()
+        self.assertEqual(
+            sorted(set(re.findall(r"secrets\.(\w+)", text))), ["DOPPLER_TOKEN", "LIFEOS_BWS_RUNTIME_TOKEN"]
+        )
