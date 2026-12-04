@@ -1153,7 +1153,7 @@ def reply_entries(path):
 def reply_of(path, key):
     """-> (state, text, UTC time) of a window's answer to one dispatch, read from its own transcript: the turn that starts at the last user message
     carrying that dispatch key and runs to the next prompt Jim or Chat gave it, or to the end. `replied`: the turn ended with text (the text after the
-    turn's last tool call, else all of its text); `no_reply_yet`: it ended with none, or its state cannot be read; `working`: it has not ended (never
+    turn's last tool call, else all of its text); `no_reply_yet`: it ended with none, or its state cannot be read; `working`: it has not ended, or not begun (never
     the text so far); `dispatch_not_found`: no user message in the transcript carries the key; `transcript_not_found`: it cannot be read."""
     entries = reply_entries(path)
     if entries is None:
@@ -1176,6 +1176,8 @@ def reply_of(path, key):
         turn.append(entry)
     if not ended:
         ended = bool(turn) and turn[-1][1] == "end"
+    if not ended and not any(e[0] == "assistant" for e in turn):
+        return "working", "", None  # delivered, its turn not begun yet: the window reads idle for a moment
     if not ended:
         state = codex_state(path) if is_rollout(path) else transcript_state(path)
         if state == "working":
