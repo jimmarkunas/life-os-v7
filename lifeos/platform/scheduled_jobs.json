@@ -11,6 +11,7 @@
   {"job": "Honcho token renewal", "host": "oracle", "schedule": "daily 3:45 AM Central", "rule": "unknown", "unit": "lifeos-honcho-token-renew.timer"},
   {"job": "Close release", "host": "oracle", "schedule": "every 15 minutes (5 minutes after boot, then 15 minutes after each run, up to 60 seconds late)", "rule": "unknown", "unit": "lifeos-close-release.timer"},
   {"job": "Graph index refresh", "host": "oracle", "schedule": "every four hours at :42 Central (1, 5, 9 AM, 1, 5, 9 PM), additive reload of the graph index", "rule": "unknown", "unit": "lifeos-graph-refresh.timer"},
+  {"job": "Notion grooming scan", "host": "oracle", "schedule": "daily 9:23 PM Central, read-only, at most one Agent Inbox item a day", "rule": "unknown", "unit": "lifeos-notion-grooming.timer"},
   {"job": "Mac backup", "host": "mac", "schedule": "Sundays 11:00 PM Mac time (launchd calendar interval)", "rule": "unknown", "unit": "com.lifeos.mac-backup"},
   {"job": "iMessage attention", "host": "mac", "schedule": "no clock (starts on demand)", "rule": "unknown", "unit": "ai.lifeos.imessage-attention"},
   {"job": "iMessage relay", "host": "mac", "schedule": "no clock (starts on demand)", "rule": "unknown", "unit": "ai.lifeos.imessage-relay"},
