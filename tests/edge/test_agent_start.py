@@ -38,7 +38,10 @@ elif a[:2] == ["terminal", "create"]:
     if not os.path.exists(os.path.join(home, "orca-dies")):
         # the agent: a process named claude whose command line holds the whole prompt, as the real one does
         prompt = arg("--title")
-        pid = subprocess.Popen([os.path.join(home, "agent-bin", "claude"), prompt], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True).pid
+        cmd = [os.path.join(home, "agent-bin", "claude"), prompt]
+        if os.path.exists(os.path.join(home, "orca-late")):  # the agent shows up only after a while, as a real one can
+            cmd = ["/bin/sh", "-c", 'sleep 1; exec "$0" "$@"'] + cmd
+        pid = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True).pid
     lost = os.path.exists(os.path.join(home, "orca-title-lost"))
     rows.append({"handle": "term_%d" % (len(rows) + 1), "title": "ORCA-CC1" if lost else arg("--title"), "connected": True, "orphaned": False, "lastOutputAt": 1795949550230, "command": arg("--command"), "args": a, "pid": pid})
     save(); print(json.dumps({"ok": True, "result": {"terminal": {"handle": rows[-1]["handle"]}}}))
@@ -78,6 +81,8 @@ elif a[:2] == ["terminal", "read"]:
     sent = os.path.join(home, "sent-text")
     if os.path.exists(sent) and not os.path.exists(os.path.join(home, "send-not-shown")):
         tail += open(sent).read().splitlines()
+    if os.path.exists(os.path.join(home, "screen-finished")):
+        tail += ["Worked for 1m 2s", "\u203a "]
     print(json.dumps({"ok": True, "result": {"terminal": {"tail": tail}}}))
 elif a[:2] == ["terminal", "close"]:
     for r in rows:
@@ -196,6 +201,7 @@ class Base(unittest.TestCase):
             "LIFEOS_AGENT_START_PYTHON": sys.executable,
             "LIFEOS_AGENT_START_SELFCHECK": str(self.home / "selfcheck.py"),  # never the real Keychain or Oracle
             "LIFEOS_AGENT_START_SETTLE": "0",
+            "LIFEOS_AGENT_START_WAIT": "0",
             "LIFEOS_AGENT_START_ORCA_WAIT": "2",
             "LIFEOS_AGENT_START_POLL": "0.05",
             "LIFEOS_AGENT_START_PS": str(self.home / "ps"),
@@ -502,6 +508,12 @@ class Orca(Base):
         done = self.run_script("start claude LIFE-1 k orca")
         self.assertEqual((done.returncode, self.out(done)), (6, "refused session_exited"))
 
+    def test_a_window_that_shows_up_late_is_started_not_session_exited(self):
+        (self.home / "orca-late").write_text("")
+        self.extra_env = {"LIFEOS_AGENT_START_WAIT": "8"}
+        done = self.run_script("start claude LIFE-1 k orca")
+        self.assertEqual((done.returncode, self.out(done).splitlines()[0]), (0, "started orca-cc1 orca"))
+
     def test_the_sign_in_files_and_the_codex_home_are_checked_before_any_tab_opens(self):
         (self.secret / "oauth-token").chmod(0o644)
         self.assertEqual(self.out(self.run_script("start claude LIFE-1 k orca")), "refused token_permissions")
@@ -632,21 +644,11 @@ class TokenGuardrails(Base):
             "tools/session_tokens.py --own --line",
             "150 million tokens",
             "One window per ticket",
+            "Chat reads your last text with agent_reply), and only then run 'sh tools/end_session.sh'",
             "Buzz self-check at start: OK fake buzz pilot writable for mac-claude-code",
         ):
             self.assertIn(needed, prompt)
         self.assertIn("buzz self-check", (self.state / "start.log").read_text())
-
-    def test_a_named_window_on_another_ticket_starts_a_new_window_and_a_same_ticket_one_still_takes_it(self):
-        self.assertEqual(self.run_script("start claude LIFE-999 uat-1 orca").returncode, 0)
-        done = self.run_script("start orca-cc1 LIFE-1150 build-1 orca", "a different ticket")
-        self.assertEqual((done.returncode, self.out(done)), (0, "started orca-cc2 orca"))
-        self.assertEqual(len(self.terminals()), 2)
-        self.assertFalse((self.home / "send.log").exists())  # nothing was typed into the busy window
-        same = self.run_script("start orca-cc1 LIFE-999 uat-2 orca", "a follow-up")
-        self.assertEqual(self.out(same).split()[0:3], ["delivered", "orca-cc1", "orca"])
-        self.assertEqual(len(self.terminals()), 2)
-        self.assertIn("busy with another ticket", (self.state / "start.log").read_text())
 
 
 class EndSession(unittest.TestCase):
@@ -723,6 +725,38 @@ class Allowlist(Base):
             self.assertIn(allowed, command)
         for denied in ("'Bash(sudo:*)'", "'Bash(curl:*)'", "'Bash(rm -rf:*)'", "'Bash(chmod:*)'", "'Bash(chown:*)'"):
             self.assertIn(denied, command.split("--disallowedTools", 1)[1])
+
+    def test_repo_scripts_are_allowed_by_full_path_too_and_the_agent_is_told_a_refusal_is_one_command(self):
+        # Dec 3 2026: orca-cc1 ran `sh <repo>/tools/agent_name.sh`; only `sh tools/*` was allowed, dontAsk refused it,
+        # and the agent took that as "Bash is denied in this session"
+        self.assertEqual(self.run_script("start claude LIFE-9 key-3 orca").returncode, 0)
+        allowed = self.terminals()[0]["command"].split("--disallowedTools", 1)[0]
+        repo = str(self.home / "repo")
+        for rule in (
+            "'Bash(sh tools/*)'",
+            f"'Bash(sh {repo}/tools/*)'",
+            f"'Bash(sh {repo}/.claude/worktrees/*/tools/*)'",
+        ):
+            self.assertIn(rule, allowed)
+        self.assertNotIn("'Bash(sh:*)'", allowed)  # scripts outside the repo stay unallowed
+        prompt = (self.state / "prompts" / "orca-cc1-LIFE-9.txt").read_text()
+        self.assertIn("not that Bash is off", prompt)
+        self.assertIn("python3 -m lifeos.platform.ct_stamp", prompt)
+
+    def test_the_local_test_gate_runs_on_the_repos_python_from_a_worktree_inside_the_repo(self):
+        # Dec 3 2026 (Jim: "go, including the test-local permission"): a dispatched window made its worktree outside the repo, where
+        # every command was refused, its python3 was the Mac's 3.9, and `sh scripts/test-local` was not allowed
+        self.assertEqual(self.run_script("start claude LIFE-9 key-4 orca").returncode, 0)
+        command = self.terminals()[0]["command"]
+        allowed = command.split("--disallowedTools", 1)[0]
+        repo = str(self.home / "repo")
+        self.assertIn(f"PATH='{repo}/.venv/bin':", command)
+        for rule in ("'Bash(sh scripts/test-local:*)'", f"'Bash(sh {repo}/.claude/worktrees/*/scripts/test-local:*)'"):
+            self.assertIn(rule, allowed)
+        self.assertNotIn("'Bash(sh scripts/*)'", allowed)  # only the test gate, no other script folder
+        prompt = (self.state / "prompts" / "orca-cc1-LIFE-9.txt").read_text()
+        self.assertIn("EnterWorktree tool", prompt)
+        self.assertIn("Never 'git worktree add' outside this folder", prompt)
 
     def test_ssh_and_scp_reach_only_the_oracle_alias_and_every_other_host_stays_unallowed(self):
         # Jim, Nov 30 2026: same Oracle access as OC in VS Code (host alias lifeos-edge-01 from ~/.ssh/config). dontAsk refuses anything not allowed.

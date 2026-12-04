@@ -139,3 +139,28 @@ class Trailer(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PrivateCodes(unittest.TestCase):
+    def test_a_private_code_in_the_description_or_a_commit_fails_and_is_never_printed(self):
+        import hashlib
+
+        code = "QX4" + "7-LM2" + "8-ZP90"
+        hashes = {hashlib.sha256(code.upper().encode()).hexdigest()}
+        event = {
+            "pull_request": {
+                "number": 7,
+                "body": "key " + code.lower() + "\nAgent: ORCA-CC1" + RECEIPT,
+                "created_at": "2026-12-01T00:00:00Z",
+            }
+        }
+        out = io.StringIO()
+        code_out = check.run(
+            "pull_request", event, "o/r", "", fetch=lambda *_: [("c" * 40, OK + "\n" + code)], out=out, hashes=hashes
+        )
+        self.assertEqual(code_out, 1)
+        self.assertIn("description, commit ccccccc", out.getvalue())
+        self.assertNotIn(code.lower(), out.getvalue().lower())
+
+    def test_the_shipped_fingerprints_load(self):
+        self.assertTrue(check.private_hashes())

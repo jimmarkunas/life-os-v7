@@ -83,6 +83,7 @@ The job timeouts in `.github/workflows` change in one separate workflow pull req
 | `manual-job.yml` | `manual` | 15 | 15 | 4 | 47 | 71 | kept: only 4 measured runs (fewer than 10), slowest 71 s |
 | `mariadb-race.yml` | `race` | 10 | 10 | 0 | - | - | new job (LIFE-903): a MariaDB container start (about 30 s), pip install and a 10 s race; 10-minute guard, no run measured yet |
 | `network.yml` | `network` | 30 | 30 | 100 | 539 | 1818 | slowest run 1818 s reached 90% of the current limit: keeps 30 min and is listed for Jim (the job is at its limit) |
+| `notion-block-batch.yml` | `batch` | 20 | 20 | 0 | - | - | new job (LIFE-1199): one governed page split by hand; the slowest steps are the Bitwarden helper (200 s wait) and a 25-part copy and proof; no run measured yet |
 | `outlook.yml` | `outlook` | 20 | 20 | 20 | 11 | 227 | twice the slowest run (227 s) rounds to 20 min, not below the current 20: unchanged |
 | `pr-tests.yml` | `lint` | 5 | 5 | 0 | - | - | new job (LIFE-1100): ruff, mypy and the Node tests, each under 5 s; 5-minute floor; no run measured yet |
 | `pr-tests.yml` | `pick` | 5 | 5 | 0 | - | - | new job (LIFE-1100): chooses the tests and runs a small selection; 5-minute floor; no run measured yet |

@@ -80,7 +80,7 @@ OPS = {
         {},
     ),
     "agent_dispatch": (
-        "Send one task to one agent through Concord: a program (claude or codex) starts a new window that LIFE OS names (the lowest free orca-cc1, orca-cc2 and so on), a window name (orca-cc1) gives the task to that window only and is refused, never started, when it is not live. Normal mode requires a released ticket; dry_run requires needs-dry-run and a status other than Done or Cancelled. If the agent is offline its session is started on Jim's Mac in a window he can see (never headless); an attended surface answers waiting_for_jim. Never approves anything.",
+        "Send one task to one agent through Concord: a program (claude or codex) starts a new window that LIFE OS names (the lowest free orca-cc1, orca-cc2 and so on), a window name (orca-cc1) gives the task to that window only and is refused, never started, when it is not live. Normal mode requires a released ticket; dry_run requires needs-dry-run and a status other than Done or Cancelled. If the agent is offline its session is started on Jim's Mac in a window he can see (never headless); an attended surface answers waiting_for_jim. Never approves anything. Tell Jim the answer's `say` sentence word for word: an Orca start opens a terminal tab, never a chat, and proves only that the tab opened; the agent is working only once its own 'Started by orchestrator' comment is on the ticket.",
         {
             **{k: ("str", True) for k in ("agent", "ticket", "text", "idempotency_key")},
             "mode": ("str", False),
@@ -103,6 +103,21 @@ OPS = {
         "One agent's live session on Jim's Mac (optional window: the id agent_sessions shows): its line and its last 20 lines of output; read-only.",
         {"agent": ("str", True), "window": ("str", False)},
     ),
+    "agent_reply": (
+        "The answer one live window gave to one task you sent it with agent_dispatch: agent is the window name (vsc-cc1), dispatch_key the idempotency_key "
+        "of that dispatch, window optional (the id agent_sessions shows), wait_seconds optional 0 to 60 (default 0) to wait while it is still working. "
+        "Read from that window's own transcript on Jim's Mac, the turn after the message that carried that key, never just its latest lines. "
+        "state is one of: replied (text is its answer, at is when, CT), working (it has not finished: ask again, never stale text), no_reply_yet "
+        "(it finished that turn without text, or its state cannot be read) or refused with reason (dispatch_not_found: no message in its transcript "
+        "carries that key; window_gone: no live window has that name; transcript_not_found; output_has_secret). Read-only: nothing is typed into "
+        "the window; to answer it, send agent_dispatch again on the same ticket.",
+        {
+            "agent": ("str", True),
+            "dispatch_key": ("str", True),
+            "window": ("str", False),
+            "wait_seconds": ("int", False),
+        },
+    ),
     "agent_rename": (
         "Rename one live window in the registry (the one entry agent_sessions, agent_status and sh tools/agent_name.sh read): agent is its current name (app-cc5), new_name the name it takes (app-cc2; same program, the place its surface runs in). Refused: name_taken (a live window holds it; the holder is named), bad_pattern, unknown_agent, ambiguous_window (several hold the name: pass window, the id agent_sessions shows). Works on a window whose screen cannot be read. The window gets one line to sign as the new name; one progress post on the pilot channel records old, new and who asked. The same idempotency_key never renames twice.",
         {
@@ -121,6 +136,7 @@ NEEDS = {
     "agent_messages": "read",
     "agent_sessions": "read",
     "agent_session_status": "read",
+    "agent_reply": "read",
     "agent_cancel": "write",
     "agent_rename": "write",
 }
@@ -372,27 +388,20 @@ def _live_and_readable(agent, ticket, state):
     return any(r.get("agent") == agent and r.get("ticket") == ticket and r.get("screen") != "unreadable" for r in rows)
 
 
-PLACE_SURFACE = {"orca": "orca", "vsc": "vscode", "app": "claude-app"}
-
-
-def _busy_window(agent, ticket, window, state):
-    """-> the surface a fresh window should use when the named window is live but carries a different ticket (one window per
-    ticket), else None. A window for this ticket, or one Jim started himself (ticket `-`), keeps taking the task. Best effort: an unreadable
-    Mac list leaves the old route."""
+def _after_timeout(ticket, key, state):
+    """The Mac did not answer the start in time, but the window may have opened anyway: ask its live list once for a window on that ticket
+    with that dispatch key -> a `started` answer for it, else `unconfirmed`; never "nothing is running" without asking."""
     mac = state.get("mac")
-    if mac is None or agent in PROGRAMS or not NAME.match(agent):
-        return None
     try:
-        rows = [
-            r
-            for r in (mac.sessions().get("sessions") or [])
-            if r.get("agent") == agent and (window is None or r.get("id") == window)
-        ]
-    except Exception:  # noqa: BLE001 - the old route decides
-        return None
-    if not rows or any(r.get("ticket") in (ticket, "-") for r in rows):
-        return None
-    return PLACE_SURFACE.get(agent.split("-")[0])
+        rows = (mac.sessions().get("sessions") or []) if mac is not None else []
+    except Exception:  # noqa: BLE001 - a start that cannot be confirmed is said so
+        rows = []
+    row = next((r for r in rows if r.get("key") == key and r.get("ticket") == ticket), None)
+    return (
+        {"state": "started", "surface": row.get("surface"), "agent": row.get("agent")}
+        if row
+        else {"state": "unconfirmed"}
+    )
 
 
 def _line(state, ticket, text):
@@ -634,6 +643,56 @@ def _session_ops(op, args, state):
     return out
 
 
+REPLY_WAIT_MAX, REPLY_POLL = 60, 5
+REPLY_REFUSED = {
+    "dispatch_not_found": "dispatch_not_found",
+    "transcript_not_found": "transcript_not_found",
+    "none_live": "window_gone",
+}
+
+
+def _reply(args, state):
+    """agent_reply: one window's answer to one dispatch, asked of the Mac (agent_sessions.py `reply`), again every few seconds while it is still
+    working and wait_seconds allows. The same answer shape for every chat: replied, working, no_reply_yet or refused with a reason word."""
+    mac = _need_mac(state)
+    agent, key, window, wait = (
+        args.get("agent"),
+        args.get("dispatch_key"),
+        args.get("window"),
+        args.get("wait_seconds", 0),
+    )
+    if (
+        not (isinstance(agent, str) and NAME.match(agent))
+        or not (isinstance(key, str) and IDEM.match(key))
+        or not _window_ok(window)
+    ):
+        raise OrchestratorError("invalid_argument")
+    if isinstance(wait, bool) or not isinstance(wait, int) or not 0 <= wait <= REPLY_WAIT_MAX:
+        raise OrchestratorError("invalid_argument")
+    clock, sleep = state.get("clock") or time.monotonic, state.get("sleep") or time.sleep
+    deadline = clock() + wait
+    while True:
+        out = mac.reply(agent, key, window) if window else mac.reply(agent, key)
+        if "error" in out:
+            raise OrchestratorError(out["error"] if re.match(r"^[a-z_]{3,40}$", str(out["error"])) else "mac_failed")
+        if out.get("state") not in ("working", "no_reply_yet") or clock() + REPLY_POLL > deadline:
+            break
+        sleep(REPLY_POLL)
+    said = str(out.get("state") or "")
+    answer = {"agent": agent, "dispatch_key": key}
+    if out.get("id"):
+        answer["window"] = out["id"]
+    if said in REPLY_REFUSED:
+        return {**answer, "state": "refused", "reason": REPLY_REFUSED[said]}
+    if said == "replied":
+        if SECRET.search(str(out.get("text") or "")):
+            return {**answer, "state": "refused", "reason": "output_has_secret"}  # no part of it, as for status lines
+        return {**answer, "state": "replied", "text": str(out.get("text") or ""), "at": out.get("at") or "-"}
+    if said in ("working", "no_reply_yet"):
+        return {**answer, "state": said}
+    raise OrchestratorError("mac_failed")
+
+
 def run(op, args, state):
     client = _client_of(args)
     if client is None:
@@ -647,6 +706,8 @@ def run(op, args, state):
         return _data(wire("agent_messages", client, extra))
     if op == "agent_rename":
         return _rename(args, state)
+    if op == "agent_reply":
+        return _reply(args, state)
     if op in ("agent_sessions", "agent_session_status", "agent_cancel"):
         return _session_ops(op, args, state)
     if op != "agent_dispatch":
@@ -655,10 +716,8 @@ def run(op, args, state):
     seen = state.setdefault("seen", {})
     if key in seen:
         return {**seen[key], "repeat": True}
-    busy = _busy_window(agent, ticket, args.get("window"), state)
-    if busy:  # one window per ticket: a window with another ticket never takes this one; a fresh window starts instead
-        busy_name, agent = agent, "codex" if "-cx" in agent else "claude"
-        args = {**args, "surface": args.get("surface") or busy, "window": None}
+    # A window name never starts a new window: the Mac delivers into it when it is idle or finished, or on this ticket,
+    # and refuses `window_busy` when it is still working on another ticket. Only a program (claude, codex) may start one.
     dispatch_args = {"agent": agent, "ticket": ticket, "text": text, "idempotency_key": key}
     if mode != "normal":
         dispatch_args["mode"] = mode
@@ -673,8 +732,6 @@ def run(op, args, state):
         reply = {"ok": True, "data": {"state": "not_delivered", "reason": "agent_offline"}}
     data = _data(reply)
     out = {"agent": agent, "ticket": ticket, "state": data.get("state", "unknown")}
-    if busy:
-        out["busy_window"] = busy_name
     if concord_failed:
         out["concord_failed"] = concord_failed
     if data.get("delivered") is True:
@@ -687,13 +744,25 @@ def run(op, args, state):
             if freed := _sweep(args, state):
                 out["swept"] = freed
             began = _begin(agent, ticket, text, key, args.get("surface"), state, args.get("window"))
-            if began and began["state"] == "started":
+            if began and began["state"] == "failed" and began.get("reason") == "ssh_timeout":
+                began = _after_timeout(ticket, key, state)
+            if began and began["state"] == "unconfirmed":
+                out["start_unconfirmed"] = out["window"] = agent
+                out["ticket_line"] = _line(
+                    state, ticket, f"Start of {agent} not confirmed (the Mac did not answer in time), dispatch {key}."
+                )
+            elif began and began["state"] == "started":
                 out["started"] = True
                 out["surface"] = began["surface"]
                 named = began.get("agent") or agent
                 out["window"] = named
                 if _live_and_readable(named, ticket, state):
-                    out["ticket_line"] = _line(state, ticket, f"Started {named} on {began['surface']}, dispatch {key}.")
+                    out["ticket_line"] = _line(
+                        state,
+                        ticket,
+                        f"Opened {_where(began['surface'])} for {named}, dispatch {key}. Not yet confirmed working: "
+                        f"that window's own 'Started by orchestrator' comment is the proof.",
+                    )
                 else:  # the Mac said started, but the live list does not show a readable window: never `started` without it (one ask, no retry)
                     out["start_unconfirmed"] = named
                     out["ticket_line"] = _line(
@@ -746,7 +815,50 @@ def run(op, args, state):
 
 
 def _one_state(out):
-    """One truthful answer: state is started, waiting_for_jim or failed (with reason), never a mix such as delivered
+    """One truthful answer, the same for every caller (Claude chat, ChatGPT, a coding agent): `answer` is exactly one of `delivered` (the task is in
+    a window that already existed and its screen or transcript shows it), `started_new_window` (only when a program was asked for, never a window
+    name; `waiting_for_jim` says when that window still needs Jim's Enter) or `refused <reason>`. `state` stays as before."""
+    out = _state_of(out)
+    if out["state"] == "failed":
+        out["answer"] = "refused " + out["reason"]
+    elif out.get("delivered_to_live_session") or (out.get("delivered") is True and not out.get("started")):
+        out["answer"] = "delivered"
+    elif out["state"] == "start_unconfirmed":
+        out["answer"] = "refused start_unconfirmed"
+    else:
+        out["answer"] = "started_new_window"
+    out["say"] = _say(out)
+    return out
+
+
+def _where(surface):
+    """-> what a start really opens on that surface: Orca gets a terminal tab, never a chat (a chat start loses the permission and ssh guards)."""
+    return {
+        "orca": "an Orca terminal tab (not a chat)",
+        "vscode": "a VS Code Claude tab",
+        "claude-app": "a Claude app session",
+    }.get(str(surface), "a window on " + str(surface))
+
+
+def _say(out):
+    """-> the one sentence every caller repeats to Jim, word for word: what happened, never more (Dec 3 2026: ChatGPT reported 'started an
+    Orca chat' three times for terminal tabs that stopped within minutes)."""
+    who = str(out.get("window") or out.get("agent") or "the agent").upper()
+    ticket = out.get("ticket") or "the ticket"
+    if out["answer"].startswith("refused"):
+        return f"Not started: {out['answer'][len('refused ') :]}. Nothing is running for {ticket}."
+    if out["answer"] == "delivered":
+        return f"Delivered to {who}'s existing window for {ticket}. Working once it replies on the ticket."
+    if out.get("waiting_for_jim"):
+        return f"Opened {_where(out.get('surface'))} for {who} with the prompt filled in. It starts only when Jim presses Enter."
+    return (
+        f"Opened {_where(out.get('surface'))} for {who} on {ticket}. Not yet confirmed working: the proof is {who}'s own Jira "
+        f"comment starting 'Started by orchestrator'."
+    )
+
+
+def _state_of(out):
+    """state is started, waiting_for_jim or failed (with reason), never a mix such as delivered
     with not_delivered. The detail keys stay; the contradicting ones go."""
     seen_on_window = out.get("delivered_to_live_session") and out.get("confirmed")
     if out.get("start_unconfirmed"):

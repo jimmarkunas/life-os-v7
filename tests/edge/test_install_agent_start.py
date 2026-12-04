@@ -61,7 +61,11 @@ class Install(unittest.TestCase):
         for name in (".zshenv", ".zprofile", ".zlogin", ".zshrc"):
             text = (home / "zdot" / name).read_text()
             self.assertIn(f'. "$HOME/{name}"', text)
-            self.assertIn(f'PATH="{self.tmp}/.lifeos/agent-start/codex-home/shim:$PATH"', text)
+            # the shim first, then the repo's Python 3.12 (Dec 3 2026: the Mac's python3 is 3.9)
+            self.assertIn(
+                f'PATH="{self.tmp}/.lifeos/agent-start/codex-home/shim:{self.tmp}/Developer/LIFEOS/life-os-v7/.venv/bin:$PATH"',
+                text,
+            )
         self.assertEqual(self.run_it("--rollback").returncode, 0)
         self.assertFalse((home / "zdot/.zprofile").exists())
         self.assertFalse((self.bin / "lifeos-ssh").exists())

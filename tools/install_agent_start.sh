@@ -51,9 +51,10 @@ if [ -d "$HOME/.lifeos/agent-start/codex-home" ]; then
   # LIFE-1172: rule prefixes cannot see an attached option (ssh lifeos-edge-01 -oProxyCommand=x), so a dispatched Codex window finds `ssh` first on PATH as a shim that only calls the wrapper
   mkdir -p "$HOME/.lifeos/agent-start/codex-home/shim"
   # Codex runs each command in `zsh -lc`, and the login shell's path_helper moves the shim behind /usr/bin: a ZDOTDIR whose startup files load Jim's own and then put the shim first again keeps it first
+  # (Dec 3 2026) the repo's Python 3.12 right after it: the Mac's own python3 is 3.9 and cannot import this repo
   mkdir -p "$HOME/.lifeos/agent-start/codex-home/zdot"
   for zf in .zshenv .zprofile .zlogin .zshrc; do
-    printf '[ -r "$HOME/%s" ] && . "$HOME/%s"\nPATH="%s/.lifeos/agent-start/codex-home/shim:$PATH"; export PATH\n' "$zf" "$zf" "$HOME" > "$HOME/.lifeos/agent-start/codex-home/zdot/$zf"
+    printf '[ -r "$HOME/%s" ] && . "$HOME/%s"\nPATH="%s/.lifeos/agent-start/codex-home/shim:%s/Developer/LIFEOS/life-os-v7/.venv/bin:$PATH"; export PATH\n' "$zf" "$zf" "$HOME" "$HOME" > "$HOME/.lifeos/agent-start/codex-home/zdot/$zf"
   done
   printf '#!/bin/sh\nexec "%s/lifeos-ssh" ssh "$@"\n' "$BIN" > "$HOME/.lifeos/agent-start/codex-home/shim/ssh" && chmod 755 "$HOME/.lifeos/agent-start/codex-home/shim/ssh"
   echo "installed lifeos-ssh.rules $(shasum -a 256 "$RULES_DIR/lifeos-ssh.rules" 2>/dev/null | cut -c1-12 || sha256sum "$RULES_DIR/lifeos-ssh.rules" | cut -c1-12)"
