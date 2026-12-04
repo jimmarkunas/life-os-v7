@@ -77,6 +77,8 @@
   "OUTLOOK_UNAVAILABLE_THIS_JOB": ["outlook", "degraded", false, "This mailbox already failed with a server error or no answer earlier in this job, so the call was skipped.", "None; retried next run."],
   "BAD_JSON": ["platform", "bug", false, "A provider reply was not JSON.", "Retried."],
   "BAD_RESPONSE": ["platform", "bug", false, "A provider reply was not the expected shape.", "Retried."],
+  "MAINTENANCE_NOT_CONFIGURED": ["maintenance-status", "blocked", false, "The Maintenance Run Status data source is not set, so no status row can be read or written.", "Add the LIFEOS_NOTION_MAINTENANCE_RUN_STATUS_SOURCE setting row."],
+  "MAINTENANCE_READ_FAILED": ["maintenance-status", "retry", true, "The Maintenance Run Status rows could not be read, so nothing was written.", "Retry at the next run; check the Notion connection if it repeats."],
   "CONNECTIONS_NOT_CONFIGURED": ["oracle-card", "blocked", false, "The System health data source is not set, so the Connections row cannot be read.", "Add the LIFEOS_NOTION_SYSTEM_HEALTH_SOURCE setting row."],
   "CONNECTIONS_LISTING_INCOMPLETE": ["oracle-card", "degraded", false, "The System health database listing could not be proven complete.", "Retried next tick."],
   "CONNECTIONS_WRITE_FAILED": ["oracle-card", "degraded", false, "The System health rows could not be refreshed.", "Retried next tick."],
