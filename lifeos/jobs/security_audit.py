@@ -185,7 +185,13 @@ def check_credential_exposure(root, receipts, now):
     else:
         code = "OK" if notion == PASS else "OK_REPO_ONLY_" + notion_code
     return result(
-        "credential_exposure", status, code, files_scanned=len(texts), matches=total, **gaps(unreadable, excluded), **hits
+        "credential_exposure",
+        status,
+        code,
+        files_scanned=len(texts),
+        matches=total,
+        **gaps(unreadable, excluded),
+        **hits,
     )
 
 
@@ -242,7 +248,9 @@ def check_dependency_advisories(root, receipts, now, post=None):
     try:
         affected, ids = osv_query(packages, post)
     except (AuditError, OSError, ValueError):
-        return result("dependency_advisories", UNVERIFIED, "ADVISORY_SOURCE_UNAVAILABLE", packages_checked=len(packages))
+        return result(
+            "dependency_advisories", UNVERIFIED, "ADVISORY_SOURCE_UNAVAILABLE", packages_checked=len(packages)
+        )
     counts = {"packages_checked": len(packages), "packages_affected": affected, "advisory_ids": ids}
     if affected:
         return result("dependency_advisories", FAIL, "ADVISORY_FOUND", **counts)
@@ -432,7 +440,9 @@ def check_github_controls(root, receipts, now):
     if findings:
         return result("github_controls", FAIL, "WORKFLOW_PERMISSION_DRIFT", workflows=read, findings=findings)
     state, code = receipt_state(receipts, "branch_protection", now)
-    return result("github_controls", state, "OK" if state == PASS else "OK_WORKFLOWS_ONLY_" + code, workflows=read, findings=0)
+    return result(
+        "github_controls", state, "OK" if state == PASS else "OK_WORKFLOWS_ONLY_" + code, workflows=read, findings=0
+    )
 
 
 # 9: the existing public-repository guard (personal email addresses and real Notion ids), over every tracked file

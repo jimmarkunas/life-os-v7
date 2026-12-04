@@ -68,7 +68,9 @@ def parse(text):
                 or not isinstance(doc.get("code"), str)
                 or not CODE.fullmatch(doc["code"])
                 or not isinstance(counts, dict)
-                or not all(COUNT_KEY.fullmatch(k) and isinstance(v, int) and not isinstance(v, bool) for k, v in counts.items())
+                or not all(
+                    COUNT_KEY.fullmatch(k) and isinstance(v, int) and not isinstance(v, bool) for k, v in counts.items()
+                )
             ):
                 return None
             rows[doc["check"]] = {"check": doc["check"], "status": doc["status"], "code": doc["code"], "counts": counts}
@@ -95,7 +97,9 @@ def read(environ, friday, opener=None, log_opener=None):
         for run in (runs or {}).get("workflow_runs", []):
             if run.get("conclusion") not in ("success", "failure"):
                 continue
-            jobs = (branches.gh(f"/repos/{repo}/actions/runs/{run['id']}/jobs?per_page=10", token, **extra) or {}).get("jobs", [])
+            jobs = (branches.gh(f"/repos/{repo}/actions/runs/{run['id']}/jobs?per_page=10", token, **extra) or {}).get(
+                "jobs", []
+            )
             for job in jobs:
                 if job.get("name") == "safety":
                     return parse(_log(environ, job["id"], log_opener))
@@ -107,9 +111,13 @@ def read(environ, friday, opener=None, log_opener=None):
 def queue_items(section):
     """-> [("System Maintenance", text)]: one line per FAIL, and one line naming the UNVERIFIED checks; nothing when the section is None."""
     if section is None:
-        return [("System Maintenance", "Security audit: the Monday run could not be read; every category is UNVERIFIED.")]
+        return [
+            ("System Maintenance", "Security audit: the Monday run could not be read; every category is UNVERIFIED.")
+        ]
     items = [
-        ("System Maintenance", f"Security audit {r['check']}: FAIL ({r['code']})") for r in section["rows"] if r["status"] == FAIL
+        ("System Maintenance", f"Security audit {r['check']}: FAIL ({r['code']})")
+        for r in section["rows"]
+        if r["status"] == FAIL
     ]
     unverified = [r["check"] for r in section["rows"] if r["status"] == UNVERIFIED]
     if unverified:

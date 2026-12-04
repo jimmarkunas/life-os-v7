@@ -10,7 +10,12 @@ STATUS = {"credential_exposure": "UNVERIFIED", "dependency_advisories": "FAIL", 
 
 
 def row(name, status=None, code="OK", counts=None):
-    return {"check": name, "status": status or STATUS.get(name, "UNVERIFIED"), "code": code, "counts": counts or {"files_scanned": 3}}
+    return {
+        "check": name,
+        "status": status or STATUS.get(name, "UNVERIFIED"),
+        "code": code,
+        "counts": counts or {"files_scanned": 3},
+    }
 
 
 def log(rows=None, summary=True, noise=True):
@@ -35,7 +40,9 @@ class Parse(unittest.TestCase):
         self.assertIsNone(sec.parse(log(full, summary=False)))
         self.assertIsNone(sec.parse(log([dict(r, status="GREEN") if i == 0 else r for i, r in enumerate(full)])))
         self.assertIsNone(sec.parse(log([dict(r, code="free text") if i == 0 else r for i, r in enumerate(full)])))
-        self.assertIsNone(sec.parse(log([dict(r, counts={"x": "s3cret"}) if i == 0 else r for i, r in enumerate(full)])))
+        self.assertIsNone(
+            sec.parse(log([dict(r, counts={"x": "s3cret"}) if i == 0 else r for i, r in enumerate(full)]))
+        )
         self.assertIsNone(sec.parse(log([dict(r, check="made_up") if i == 0 else r for i, r in enumerate(full)])))
         self.assertIsNone(sec.parse(""))
 
@@ -92,7 +99,12 @@ class Read(unittest.TestCase):
 
     def test_the_newest_finished_run_of_the_week_is_read_and_a_cancelled_one_is_skipped(self):
         runs = [{"id": 5, "conclusion": "cancelled"}, {"id": 4, "conclusion": "failure"}]
-        out = sec.read(self.ENV, date(2026, 12, 11), opener=self.opener(runs), log_opener=lambda r, timeout=0: self.Reply(log().encode()))
+        out = sec.read(
+            self.ENV,
+            date(2026, 12, 11),
+            opener=self.opener(runs),
+            log_opener=lambda r, timeout=0: self.Reply(log().encode()),
+        )
         self.assertEqual(len(out["rows"]), 9)
 
     def test_no_run_no_token_or_a_bad_log_is_none(self):
@@ -100,7 +112,11 @@ class Read(unittest.TestCase):
         self.assertIsNone(sec.read(self.ENV, date(2026, 12, 11), opener=self.opener([]), log_opener=log_ok))
         self.assertIsNone(sec.read({}, date(2026, 12, 11)))
         bad = lambda r, timeout=0: self.Reply(b"nothing")  # noqa: E731
-        self.assertIsNone(sec.read(self.ENV, date(2026, 12, 11), opener=self.opener([{"id": 4, "conclusion": "success"}]), log_opener=bad))
+        self.assertIsNone(
+            sec.read(
+                self.ENV, date(2026, 12, 11), opener=self.opener([{"id": 4, "conclusion": "success"}]), log_opener=bad
+            )
+        )
 
     def test_a_github_failure_is_none_not_a_crash(self):
         def down(request, timeout=0):
