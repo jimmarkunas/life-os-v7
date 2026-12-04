@@ -52,14 +52,6 @@
    "slowest_seconds": 24,
    "target": 5
   },
-  "branches.yml::maintenance": {
-   "basis": "not measured: new job; the 5-minute floor",
-   "current": 5,
-   "median_seconds": null,
-   "runs_measured": 0,
-   "slowest_seconds": null,
-   "target": 5
-  },
   "branches.yml::report": {
    "basis": "not measured: no completed run in the last 100; keeps its current value",
    "current": 10,
