@@ -25,6 +25,11 @@ standard library only; the options only point at other places in tests):
   tidy                      close the Orca tab of every window started from here whose agent has ended (its own end_session or exit), then one line
                             per closed tab (`orca_tab closed <handle> <name> <ticket>`) and per tab nobody here knows (`orca_tab unknown <handle> <age> <title>`),
                             which is never closed from here. `list` runs it first
+  vscode-start <vsc-cxN> <ticket> <key> <prompt-file> <folder>   start a Codex window in VS Code for that dispatch: a short read-only seed
+                            turn makes the thread (its first prompt carries the start marker), the Codex extension's own link opens it in VS Code, and
+                            the start prompt goes to it through Codex's IPC once a VS Code window has it open (up to 5 minutes); answers
+                            `delivered <name> vscode <id> codex_ipc confirmed|unconfirmed` or `refused <reason>`. Such a thread is listed as its own
+                            window, with an 8-digit id made from its thread id, while a VS Code window has it open; it is never cancelled from here
   reusable <orca> <cc|cx>   the name and id of a live window started from here at that place and program that is idle or finished, or nothing
   whoami <pid,pid,...>      the agent name of the session that owns the closest of these process ids (a session asks with its own ancestors), or nothing
   next <orca|app|vsc> <cc|cx>   the lowest free name at that place and program, for example `orca-cc2` (nothing is free past 99)
@@ -430,6 +435,7 @@ def sessions():
     a, b = orca_rows(), claude_rows()
     seen = {r["id"] for r in a or []}
     rows = (a or []) + [r for r in b or [] if not (r["surface"] == "orca" and r["id"] in seen)]
+    rows += vscode_threads()  # Codex threads started from here in VS Code, each its own window
     for pid, (agent, surface, renamed) in registered().items():
         row = next((r for r in rows if r["id"] == pid), None)
         if row is None:
@@ -741,6 +747,60 @@ def ipc_reply(sock, request, seconds):
     return None
 
 
+def ipc_request(sock, method, version, params, seconds, target=None):
+    """-> the response to one request on an open, initialized Codex IPC connection (None when none came in time). `target`: the client id of
+    the window that owns the thread, as the extension itself addresses a thread's owner."""
+    ask = str(uuid.uuid4())
+    doc = {"type": "request", "requestId": ask, "method": method, "version": version, "params": params}
+    if method.startswith("thread-follower-"):
+        doc["timeoutMs"] = 20000
+    if target:
+        doc["targetClientId"] = target
+    sock.sendall(ipc_frame(doc))
+    return ipc_reply(sock, ask, seconds)
+
+
+def ipc_open(path):
+    """-> a connected, initialized socket to Codex's IPC router, or None."""
+    sock = socket.socket(socket.AF_UNIX)
+    try:
+        sock.settimeout(5)
+        sock.connect(path)
+        hello = ipc_request(sock, "initialize", 0, {"clientType": "lifeos-dispatch"}, 5)
+        if (hello or {}).get("resultType") == "success":
+            return sock
+    except OSError:
+        pass
+    sock.close()
+    return None
+
+
+def thread_owner(sock, thread):
+    """-> the client id of the VS Code window that has this Codex thread open (Codex's own `thread-owner-discovery`), or None. Read-only."""
+    found = ipc_request(sock, "thread-owner-discovery", 1, {"hostId": "local", "conversationId": thread}, 8) or {}
+    return found.get("handledByClientId") if found.get("resultType") == "success" else None
+
+
+def start_turn_params(thread, text):
+    return {
+        "conversationId": thread,
+        "turnStart": {
+            "request": {
+                "threadId": thread,
+                "clientUserMessageId": str(uuid.uuid4()),
+                "input": [{"type": "text", "text": text, "text_elements": []}],
+            },
+            # the thread keeps its own model, approvals and sandbox: nothing about them is sent
+            "context": {
+                "useAppServerPermissionDefault": True,
+                "inheritThreadSettings": True,
+                "attachments": [],
+                "commentAttachments": [],
+            },
+        },
+    }
+
+
 def codex_ipc():
     """-> the path of Codex's own IPC socket (the VS Code extension's router, `~/.codex/ipc/ipc.sock`) when it is a socket this user owns, or None."""
     path = os.path.join(CODEX, "ipc", "ipc.sock")
@@ -779,59 +839,180 @@ def deliver_codex(agent, row, text, nonce):
     if path is None:  # no Codex window that could own the thread is running its router
         return f"refused window_not_promptable {where}", 11
     thread = found.group(1)
-    ask = str(uuid.uuid4())
-    turn = {
-        "type": "request",
-        "requestId": ask,
-        "method": "thread-follower-start-turn",
-        "version": 2,
-        "timeoutMs": 20000,
-        "params": {
-            "conversationId": thread,
-            "turnStart": {
-                "request": {
-                    "threadId": thread,
-                    "clientUserMessageId": str(uuid.uuid4()),
-                    "input": [{"type": "text", "text": text, "text_elements": []}],
-                },
-                # the thread keeps its own model, approvals and sandbox: nothing about them is sent
-                "context": {
-                    "useAppServerPermissionDefault": True,
-                    "inheritThreadSettings": True,
-                    "attachments": [],
-                    "commentAttachments": [],
-                },
-            },
-        },
-    }
+    sock = ipc_open(path)
+    if sock is None:
+        return f"refused deliver_failed {where}", 12
     try:
-        with socket.socket(socket.AF_UNIX) as s:
-            s.settimeout(5)
-            s.connect(path)
-            hello = str(uuid.uuid4())
-            s.sendall(
-                ipc_frame(
-                    {
-                        "type": "request",
-                        "requestId": hello,
-                        "method": "initialize",
-                        "version": 0,
-                        "params": {"clientType": "lifeos-dispatch"},
-                    }
-                )
+        with sock:
+            owner = thread_owner(sock, thread)  # addressed to the window that has it open, as the extension does
+            answer = (
+                ipc_request(sock, "thread-follower-start-turn", 2, start_turn_params(thread, text), 25, owner) or {}
             )
-            if (ipc_reply(s, hello, 5) or {}).get("resultType") != "success":
-                return f"refused deliver_failed {where}", 12
-            s.sendall(ipc_frame(turn))
-            answer = ipc_reply(s, ask, 25) or {}
     except OSError:
         return f"refused deliver_failed {where}", 12
     if answer.get("resultType") != "success":
+        # the router's answer can be lost while the turn still starts (Dec 4 2026: a timeout, and the turn ran): the thread's own rollout decides
+        if owner and rollout_shows(row["path"], nonce):
+            return f"delivered {agent} {row['surface']} {row['id']} codex_ipc confirmed", 0
         # no Codex window has this thread open (closed, or moved to another app): nothing to hand it to
-        reason = "thread_not_open" if answer.get("error") == "no-client-found" else "deliver_failed"
+        reason = "thread_not_open" if answer.get("error") == "no-client-found" or not owner else "deliver_failed"
         return f"refused {reason} {where}", 12
     seen = "confirmed" if rollout_shows(row["path"], nonce) else "unconfirmed"
     return f"delivered {agent} {row['surface']} {row['id']} codex_ipc {seen}", 0
+
+
+VSCODE_THREADS = "vscode-codex"  # under STATE: one record per Codex thread started from here in VS Code (name, ticket, key, thread id, time)
+CODEX_BIN = os.path.join(HOME, ".local", "bin", "codex")
+OPEN = "/usr/bin/open"
+SEED_WAIT = 120  # seconds the short seed turn may take
+OWN_WAIT = 300  # seconds VS Code may take to open the thread (a VS Code window on another desktop opens it late)
+UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+
+def thread_number(thread):
+    """The id a Codex thread started here in VS Code is listed with: 8 digits starting with 9, made from its thread id, never a process id (one
+    VS Code window runs one Codex process for all of its threads)."""
+    return "9" + str(int(thread.replace("-", ""), 16) % 10**7).zfill(7)
+
+
+def thread_records():
+    """-> the records of the Codex threads started from here in VS Code."""
+    folder, out = os.path.join(STATE, VSCODE_THREADS), []
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError:
+        return out
+    for name in names:
+        try:
+            with open(os.path.join(folder, name), "rb") as f:
+                rec = json.loads(f.read(4096).decode("utf-8", "replace"))
+        except (OSError, ValueError):
+            continue
+        if (
+            isinstance(rec, dict)
+            and UUID.match(str(rec.get("thread") or ""))
+            and valid_name(str(rec.get("agent") or ""))
+            and re.fullmatch(r"LIFE-[0-9]{1,6}", str(rec.get("ticket") or ""))
+            and re.fullmatch(r"[A-Za-z0-9_.:@-]{1,128}", str(rec.get("key") or ""))
+        ):
+            out.append(rec)
+    return out
+
+
+def codex_rollout(thread):
+    """-> the rollout of a thread in Jim's own Codex home (the one VS Code shows), or None."""
+    found = glob.glob(os.path.join(CODEX, "sessions", "*", "*", "*", "rollout-*-" + thread + ".jsonl"))
+    return found[0] if found else None
+
+
+def vscode_threads():
+    """-> rows of the Codex threads started from here in VS Code that a VS Code window has open now (asked of Codex's own owner discovery), and
+    of those started in the last 5 minutes, which VS Code may not have opened yet. Each is its own window `vsc-cx<N>`."""
+    records = thread_records()
+    if not records:
+        return []
+    path = codex_ipc()
+    sock = ipc_open(path) if path else None
+    rows = []
+    try:
+        for rec in records:
+            began = float(rec.get("started") or 0)
+            young = 0 <= time.time() - began <= STARTING
+            if not young and (sock is None or thread_owner(sock, rec["thread"]) is None):
+                continue
+            rows.append(
+                {
+                    "agent": rec["agent"],
+                    "ticket": rec["ticket"],
+                    "key": rec["key"],
+                    "surface": "vscode",
+                    "id": thread_number(rec["thread"]),
+                    "started": when(began * 1000),
+                    "path": codex_rollout(rec["thread"]),
+                    "thread": rec["thread"],
+                }
+            )
+    except OSError:
+        pass
+    finally:
+        if sock is not None:
+            sock.close()
+    return rows
+
+
+def vscode_start(agent, ticket, key, prompt_file, folder):
+    """Start a Codex window in VS Code for one dispatch -> (answer, exit code). One short read-only seed turn (`codex exec`) makes a new thread in
+    Jim's own Codex home whose first prompt carries the start marker; VS Code opens it through the Codex extension's own link
+    (`vscode://openai.chatgpt/local/<thread>`); once a VS Code window has it open, the start prompt goes to that window as a turn through Codex's
+    IPC, as delivery does, and the one-time tag in the thread's rollout confirms it. No keys are typed and no credential is new."""
+    try:
+        with open(prompt_file, "rb") as f:
+            prompt = f.read().decode("utf-8", "replace")
+    except OSError:
+        return "refused bad_request", 2
+    marker = f"lifeos-agent={agent}:{ticket}:{key} lifeos-surface=vscode"
+    seed = (
+        f"{marker}\nThis Codex thread was opened by the LIFE OS orchestrator as {agent.upper()} for {ticket}; its task comes as the next"
+        " message. Reply with the single word: ready"
+    )
+    try:
+        done = subprocess.run(
+            [CODEX_BIN, "exec", "--json", "--sandbox", "read-only", seed],
+            cwd=folder,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=SEED_WAIT,
+            check=False,
+        )
+        out = done.stdout.decode("utf-8", "replace")
+    except (OSError, subprocess.TimeoutExpired):
+        out = ""
+    thread = None
+    for entry in out.splitlines():
+        try:
+            doc = json.loads(entry)
+        except ValueError:
+            continue
+        if (
+            isinstance(doc, dict)
+            and doc.get("type") == "thread.started"
+            and UUID.match(str(doc.get("thread_id") or ""))
+        ):
+            thread = doc["thread_id"]
+            break
+    if thread is None:
+        return f"refused seed_failed {agent}", 7
+    where = f"{agent} vscode {thread_number(thread)}"
+    try:
+        os.makedirs(os.path.join(STATE, VSCODE_THREADS), exist_ok=True)
+        with open(os.path.join(STATE, VSCODE_THREADS, thread + ".json"), "w") as f:
+            json.dump({"agent": agent, "ticket": ticket, "key": key, "thread": thread, "started": time.time()}, f)
+    except OSError:
+        return "refused no_state", 2
+    if run([OPEN, "vscode://openai.chatgpt/local/" + thread]) is None:
+        return f"refused no_gui_session {where}", 7
+    path = codex_ipc()
+    sock = ipc_open(path) if path else None
+    if sock is None:
+        return f"refused window_not_promptable {where}", 11
+    nonce = uuid.uuid4().hex[:10]
+    try:
+        with sock:
+            end, owner = time.time() + OWN_WAIT, None
+            while owner is None and time.time() < end:
+                owner = thread_owner(sock, thread)
+                if owner is None:
+                    time.sleep(POLL * 3)
+            if owner is None:
+                return f"refused thread_not_open {where}", 12
+            ipc_request(
+                sock, "thread-follower-start-turn", 2, start_turn_params(thread, f"(task {nonce}) {prompt}"), 25, owner
+            )
+    except OSError:
+        pass  # the router's answer can be lost while the turn still starts: the rollout decides
+    rollout = codex_rollout(thread)
+    seen = "confirmed" if rollout and rollout_shows(rollout, nonce, tries=30) else "unconfirmed"
+    return f"delivered {where} codex_ipc {seen}", 0
 
 
 def deliver_row(agent, row, text, nonce):
@@ -1346,6 +1527,10 @@ def cancel(agent, pid=None):
     if not started_here:  # a window Jim started himself is closed by Jim in its app, never from here
         return f"refused registered_window {agent} {rows[0]['surface']} {rows[0]['id']}", 8
     mine = started_here[0]
+    if mine.get(
+        "thread"
+    ):  # a Codex thread in VS Code shares its window's process with the other threads there: Jim closes its tab himself
+        return f"refused registered_window {agent} {mine['surface']} {mine['id']}", 8
     stop(mine)
     time.sleep(0.3)
     after = [r for r in live(agent) if r["id"] == mine["id"]]
@@ -1479,7 +1664,22 @@ def link(kind, prompt_file, folder):
 
 
 def main(argv):
-    global ORCA, CLAUDE, PROJECTS, VIA, PS, REGISTRY, SESSIONS, POLL, HANDLES, PROFILES, CODEX, LSOF, STATE
+    global \
+        ORCA, \
+        CLAUDE, \
+        PROJECTS, \
+        VIA, \
+        PS, \
+        REGISTRY, \
+        SESSIONS, \
+        POLL, \
+        HANDLES, \
+        PROFILES, \
+        CODEX, \
+        LSOF, \
+        STATE, \
+        CODEX_BIN, \
+        OPEN
     argv = list(argv)
     while len(argv) > 2 and argv[1] in (
         "--home",
@@ -1490,6 +1690,8 @@ def main(argv):
         "--ps",
         "--poll",
         "--lsof",
+        "--codex-bin",
+        "--open",
     ):
         name, value = argv[1], argv[2]
         del argv[1:3]
@@ -1504,6 +1706,10 @@ def main(argv):
             CODEX = os.path.join(value, ".codex")
         elif name == "--lsof":
             LSOF = value
+        elif name == "--codex-bin":
+            CODEX_BIN = value
+        elif name == "--open":
+            OPEN = value
         elif name == "--orca":
             ORCA = value
         elif name == "--via":
@@ -1584,6 +1790,17 @@ def main(argv):
         print(line(answers[0][0]))
         print("\n".join(answers[0][1]))
         return 0
+    if (
+        verb == "vscode-start"
+        and valid_name(arg)
+        and arg.startswith("vsc-cx")
+        and len(argv) == 7
+        and re.fullmatch(r"LIFE-[0-9]{1,6}", argv[3])
+        and re.fullmatch(r"[A-Za-z0-9_.:@-]{1,128}", argv[4])
+    ):
+        answer, code = vscode_start(arg, argv[3], argv[4], argv[5], argv[6])
+        print(answer)
+        return code
     if (
         verb == "deliver"
         and valid_name(arg)
