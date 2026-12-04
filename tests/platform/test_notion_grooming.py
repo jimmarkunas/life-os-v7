@@ -187,6 +187,16 @@ class ChecksTest(unittest.TestCase):
         assert kinds(flags) == [("duplicate_title", 5), ("duplicate_title", 6)]
         assert coverage["standalone_pages_not_compared_for_duplicates"] == 0
 
+    def test_only_same_name_siblings_are_duplicates(self):
+        same = audit.title_key("Graphics")
+        m = manifest(
+            (1, page(1, title_key=same, parent=["page_id", pid(100)])),
+            (2, page(2, title_key=same, parent=["page_id", pid(200)])),  # same name, another project: by design
+            (3, page(3, title_key=same, parent=["page_id", pid(300)])),
+            (4, page(4, title_key=same, parent=["page_id", pid(300)])),  # side by side: a real duplicate
+        )
+        assert kinds(g.evaluate(m, NOW)[0]) == [("duplicate_title", 3), ("duplicate_title", 4)]
+
     def test_a_page_inside_a_block_inherits_protection_through_its_page(self):
         class Blocks:
             reads = 0
