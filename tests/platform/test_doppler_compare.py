@@ -94,7 +94,7 @@ class Compare(unittest.TestCase):
         self.assertEqual(result["code"], "missing_in_doppler")  # an empty value is not a match
 
     def test_a_name_bitwarden_did_not_load_is_not_loaded_never_a_false_missing(self):
-        """LIFE-1220: the loaders passed an empty object, so every live line read missing_in_bitwarden; a name that is in
+        """the loaders passed an empty object, so every live line read missing_in_bitwarden; a name that is in
         neither the input nor the job environment is now `not_loaded`.
         """
         _, result, _ = run(dict(BW), bitwarden={})
