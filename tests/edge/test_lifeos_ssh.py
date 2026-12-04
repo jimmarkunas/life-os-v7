@@ -49,7 +49,7 @@ class Wrapper(unittest.TestCase):
         self.assertIn("BatchMode=yes", self.run_it("ssh", "lifeos-edge-01", "id").stdout)
 
     def test_the_two_harmless_leading_options_agents_write_are_accepted_and_nothing_else(self):
-        # Dec 4 2026 (LIFE-1169 reopened): `ssh -o BatchMode=yes -o ConnectTimeout=10 opc@lifeos-edge-01 hostname` was refused in a dispatched window
+        # Dec 4 2026 `ssh -o BatchMode=yes -o ConnectTimeout=10 opc@lifeos-edge-01 hostname` was refused in a dispatched window
         for lead in (
             ("-o", "BatchMode=yes"),
             ("-o", "ConnectTimeout=5"),
