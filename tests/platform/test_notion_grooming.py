@@ -28,6 +28,7 @@ def page(n, chars=100, **extra):
         "created": "2025-01-01T00:00:00.000Z",
         "blocks": 3,
         "chars": chars,
+        "chars_v": audit.CHARS_VERSION,
         "depth": 1,
         "trashed": False,
         "archived": False,
@@ -100,6 +101,129 @@ class ChecksTest(unittest.TestCase):
         flags, coverage = g.evaluate(manifest((1, rec)), NOW)
         assert flags == [] and coverage["pages_without_title_fingerprint"] == 1
 
+    def test_numbered_section_pages_are_not_duplicate_titles(self):
+        for name in ("01 — Section", "02 — Transcript section", "R1 section 01", "R1 section 01 — intact original"):
+            assert audit.title_key(name) == "section", name
+        assert audit.title_key("Section notes") not in ("section", "")
+        old = audit.title_digest("01 — section01 — section")  # saved when titles were read twice over
+        m = manifest(
+            (1, page(1, title_key="section", parent=["page_id", pid(70)])),
+            (2, page(2, title_key="section", parent=["page_id", pid(71)])),
+            (3, page(3, title_key=old, parent=["page_id", pid(72)])),
+            (4, page(4, title_key=old, parent=["page_id", pid(73)])),
+            (5, page(5, title_key="real")),
+            (6, page(6, title_key="real")),
+        )
+        flags, coverage = g.evaluate(m, NOW)
+        assert kinds(flags) == [("duplicate_title", 5), ("duplicate_title", 6)]
+        assert coverage["numbered_section_pages_not_compared"] == 4
+
+    def test_split_piece_names_are_not_duplicate_titles(self):
+        for name in (
+            "03 — Requirement section",
+            "01 — Interview transcript — paragraphs 1–103",
+            "02 — Rules — source sections 20–37",
+            "01 — Archived jobs backlog · rows 1–31",
+            "Continuation 02",
+            "Section 04 — Prayers V — Part 01",
+            "Organization receipt",
+            "Supporting reference — continued",
+        ):
+            assert audit.title_key(name) == "section", name
+        for name in ("Life", "Employment", "Psalm 43", "01 — Candidate market identity", "Interview notes"):
+            assert audit.title_key(name) not in ("section", ""), name
+
+    def test_stale_duplicate_candidates_are_re_read_once(self):
+        titles = {pid(1): "Continuation 02", pid(2): "Continuation 02", pid(3): "Weekly plan", pid(4): "Weekly plan"}
+
+        class Reader:
+            reads = []
+
+            def get_page(self, page_id):
+                self.reads.append(page_id)
+                return {"properties": {"Name": {"type": "title", "title": [{"plain_text": titles[page_id]}]}}}
+
+        m = manifest(
+            (1, page(1, title_key="old1")),
+            (2, page(2, title_key="old1")),
+            (3, page(3, title_key=audit.title_key("Weekly plan"), title_v=audit.TITLE_VERSION)),
+            (4, page(4, title_key=audit.title_key("Weekly plan"), title_v=audit.TITLE_VERSION)),
+        )
+        reader = Reader()
+        fresh = g.refresh_duplicate_titles(m, reader, NOW)
+        assert sorted(reader.reads) == [pid(1), pid(2)]  # current fingerprints are not read again
+        assert set(fresh) == {pid(1), pid(2)} and m["pages"][pid(1)]["title_key"] == "section"
+        assert kinds(g.evaluate(m, NOW)[0]) == [("duplicate_title", 3), ("duplicate_title", 4)]
+
+    def test_a_page_inside_a_block_inherits_protection_through_its_page(self):
+        class Blocks:
+            reads = 0
+
+            def call(self, method, path, body=None):
+                self.reads += 1
+                return {
+                    f"/blocks/{pid(80)}": {"parent": {"type": "block_id", "block_id": pid(81)}},
+                    f"/blocks/{pid(81)}": {"parent": {"type": "page_id", "page_id": pid(70)}},
+                }[path]
+
+        m = manifest(
+            (70, page(70, parent=["page_id", pid(60)])),
+            (1, page(1, chars=150_000, parent=["block_id", pid(80)])),
+            (2, page(2, chars=150_000, parent=["block_id", pid(80)])),
+        )
+        assert (
+            len([f for f in g.evaluate(m, NOW, {"protected": {pid(60): "archive"}})[0] if f.check == "size_critical"])
+            == 2
+        )
+        reader = Blocks()
+        found = g.resolve_block_parents(m, reader)
+        assert found == {pid(1): pid(70), pid(2): pid(70)} and reader.reads == 2  # the second page reuses the walk
+        flags, coverage = g.evaluate(m, NOW, {"protected": {pid(60): "archive"}})
+        assert flags == [] and coverage["protected_pages_skipped"] == 3
+        assert g.resolve_block_parents(m, reader) == {}  # resolved once
+
+    def test_creative_chapters_are_never_size_flagged_but_still_checked_for_credentials(self):
+        m = manifest(
+            (90, page(90, parent=["workspace", ""])),
+            (1, page(1, chars=60_000, parent=["page_id", pid(90)])),
+            (2, page(2, chars=60_000, parent=["page_id", pid(1)], findings=[["blocks[0].paragraph", "password"]])),
+            (3, page(3, chars=60_000)),
+        )
+        flags, coverage = g.evaluate(m, NOW, {"creative": {pid(90): "Writing"}})
+        assert kinds(flags) == [("credential", 2), ("size_remediation", 3)]
+        assert coverage["creative_pages_not_size_checked"] == 3
+
+    def test_review_band_is_counted_but_not_queued(self):
+        m = manifest((1, page(1, chars=25_000)), (2, page(2, chars=40_000)))
+        code, out = g.run(m, [], False, {}, now=NOW)
+        assert code == 0 and out["rows_today"] == 1 and out["flags_open"] == 1
+        assert out["by_check"] == {"size_review": 1, "size_remediation": 1}
+        assert out["counted_not_queued"] == {"size_review": 1}
+
+    def test_job_board_ids_and_notion_file_links_are_not_tokens(self):
+        assert audit.scan_text("Apply: https://job-boards.greenhouse.io/acme/jobs?for=acme&token=7712345", "url") == []
+        signed = (
+            "https://prod-files-secure.s3.us-west-2.amazonaws.com/a/b.png?X-Amz-Expires=3600&X-Amz-Security-Token="
+            + "Q" * 40
+        )
+        assert audit.scan_text(signed, "embed") == []
+        assert [d.category for d in audit.scan_text("token=" + "Zx9" * 10, "p")] == [
+            "token"
+        ]  # a real value still counts
+        assert audit.scan_text("https://example.com/?token=" + "Zx9" * 10, "url") != []
+
+    def test_accepted_checks_are_skipped_per_page_and_counted(self):
+        m = manifest((1, page(1, chars=40_000, findings=[["blocks[0].embed", "token"]])), (2, page(2, chars=40_000)))
+        policy = {"accepted": {pid(1): {"credential": "Notion file link", "size_remediation": "saved article"}}}
+        flags, coverage = g.evaluate(m, NOW, policy)
+        assert kinds(flags) == [("size_remediation", 2)] and coverage["accepted_flags_skipped"] == 2
+
+    def test_page_title_reads_each_piece_once(self):
+        piece = {"type": "text", "plain_text": "Weekly plan", "text": {"content": "Weekly plan"}}
+        assert audit.page_title({"properties": {"Name": {"type": "title", "title": [piece]}}}) == "Weekly plan"
+        assert audit.page_title({"title": [{"text": {"content": "Db"}}]}) == "Db"
+        assert audit.page_title({"properties": {}}) == "[title unavailable]"
+
 
 class Inbox:
     """A fake Agent Inbox data source: one row per key, as agent_inbox.send keeps it."""
@@ -161,7 +285,7 @@ class InboxRunTest(unittest.TestCase):
         inbox = Inbox()
         deliver_spy(self, inbox)
         env = {"NOTION_GROOMING_STATE": str(tmp_path / "groom.json")}
-        m = manifest(*[(n, page(n, chars=25_000)) for n in range(1, 46)])
+        m = manifest(*[(n, page(n, chars=40_000)) for n in range(1, 46)])
         _, day1 = g.run(m, [], True, env, now=NOW, writer=inbox)
         _, day2 = g.run(m, [], True, env, now=NOW.replace(day=4), writer=inbox)
         assert (day1["rows_today"], day1["waiting"], day2["rows_today"], day2["waiting"]) == (29, 16, 16, 0)
@@ -245,18 +369,25 @@ class InboxRunTest(unittest.TestCase):
 class Workspace:
     """A fake Notion: search honours the newest-first sort, row queries honour the edited-since filter."""
 
-    def __init__(self, pages):
-        self.pages, self.calls, self.block_reads, self.searches = pages, 0, [], []
+    def __init__(self, pages, trash=None):
+        self.pages, self.trash, self.calls, self.block_reads, self.searches = pages, trash or {}, 0, [], []
 
     def call(self, method, path, body=None):
         self.calls += 1
         if path == "/search":
             self.searches.append(body)
-            if body["filter"]["value"] != "page" or body["filter"].get("in_trash"):
+            if body["filter"]["value"] != "page":
                 return {"results": [], "has_more": False, "next_cursor": None}
+            trashed = bool(body["filter"].get("in_trash"))
             found = [
-                {"id": i, "last_edited_time": t, "properties": {}, "parent": {"type": "page_id", "page_id": pid(999)}}
-                for i, t in self.pages.items()
+                {
+                    "id": i,
+                    "last_edited_time": t,
+                    "properties": {},
+                    "in_trash": trashed,
+                    "parent": {"type": "page_id", "page_id": pid(999)},
+                }
+                for i, t in (self.trash if trashed else self.pages).items()
             ]
             if body.get("sort"):
                 found.sort(key=lambda p: p["last_edited_time"], reverse=True)
@@ -272,7 +403,14 @@ class Workspace:
 
 class IncrementalScanTest(unittest.TestCase):
     def test_incremental_scan_reads_only_edits_since_the_checkpoint_and_keeps_the_rest(self):
-        old = {"edited": "2026-11-30T00:00:00.000Z", "ok": True, "findings": [], "children": [pid(9)], "chars": 50_000}
+        old = {
+            "edited": "2026-11-30T00:00:00.000Z",
+            "ok": True,
+            "findings": [],
+            "children": [pid(9)],
+            "chars": 50_000,
+            "chars_v": audit.CHARS_VERSION,
+        }
         state = {"pages": {pid(1): dict(old), pid(2): dict(old)}, "checkpoint": "2026-12-01T00:00:00.000Z"}
         notion = Workspace(
             {pid(1): "2026-11-30T00:00:00.000Z", pid(2): "2026-12-02T00:00:00.000Z", pid(3): "2026-12-02T01:00:00.000Z"}
@@ -283,6 +421,114 @@ class IncrementalScanTest(unittest.TestCase):
         assert set(report.manifest["pages"]) == {pid(1), pid(2), pid(3)}
         assert report.manifest["pages"][pid(1)]["chars"] == 50_000 and report.manifest["pages"][pid(2)]["chars"] == 0
         assert state["checkpoint"] > "2026-12-03" and set(state["pages"]) == {pid(1), pid(2), pid(3)}
+
+    def test_a_page_trashed_since_the_checkpoint_is_seen_though_its_edit_time_is_old(self):
+        old = {"edited": "2026-11-30T00:00:00.000Z", "ok": True, "findings": [], "children": [], "chars": 10}
+        state = {"pages": {pid(1): dict(old), pid(2): dict(old)}, "checkpoint": "2026-12-01T00:00:00.000Z"}
+        notion = Workspace({pid(1): "2026-11-30T00:00:00.000Z"}, trash={pid(2): "2026-11-30T00:00:00.000Z"})
+        report = audit.audit_workspace(notion, state=state, incremental=True)
+        assert [
+            b.get("sort") for b in notion.searches if b["filter"].get("in_trash") and b["filter"]["value"] == "page"
+        ] == [None]
+        assert report.manifest["pages"][pid(2)]["trashed"] is True and not report.manifest["pages"][pid(1)].get(
+            "trashed"
+        )
+        assert notion.block_reads == []  # a trashed page is listed, never read
+
+    def test_a_trashed_data_source_is_listed_but_its_rows_are_not_queried(self):
+        source = {
+            "object": "data_source",
+            "id": pid(40),
+            "in_trash": True,
+            "title": [],
+            "parent": {"type": "database_id", "database_id": pid(41)},
+        }
+
+        class Trashy(Workspace):
+            def call(self, method, path, body=None):
+                if path == "/search" and body["filter"]["value"] == "data_source" and body["filter"].get("in_trash"):
+                    self.calls += 1
+                    return {"results": [source], "has_more": False, "next_cursor": None}
+                return super().call(method, path, body)
+
+            call_once = call
+
+            def query_data_source(self, source_id, body):
+                raise AssertionError("a trashed source is never queried")
+
+        state = {"pages": {}, "checkpoint": "2026-12-01T00:00:00.000Z"}
+        report = audit.audit_workspace(Trashy({}), state=state, incremental=True)
+        assert report.manifest["gaps"] == [] and report.manifest["data_sources"][pid(40)]["trashed"] is True
+
+    def test_a_page_that_failed_last_time_is_read_again_though_not_edited(self):
+        old = {"edited": "2026-11-30T00:00:00.000Z", "ok": False, "findings": [], "children": [], "chars": 0}
+        state = {
+            "pages": {pid(1): dict(old), pid(2): {**old, "trashed": True}},
+            "checkpoint": "2026-12-01T00:00:00.000Z",
+        }
+
+        class Retry(Workspace):
+            def get_page(self, page_id):
+                return {
+                    "id": page_id,
+                    "last_edited_time": old["edited"],
+                    "properties": {},
+                    "parent": {"type": "workspace"},
+                }
+
+        notion = Retry({})
+        report = audit.audit_workspace(notion, state=state, incremental=True)
+        assert report.manifest["pages"][pid(1)]["ok"] is True and len(notion.block_reads) == 1  # the trashed one is not
+        assert state["pages"][pid(1)]["ok"] is True
+
+    def test_a_data_source_search_skips_keeps_its_record_so_its_rows_stay_protected(self):
+        kept = {"parent": ["database_id", pid(50)], "rows": 3, "ok": True}
+        row = {**page(1, chars=150_000), "parent": ["data_source_id", pid(51)]}
+        state = {"pages": {pid(1): row}, "data_sources": {pid(51): kept}, "checkpoint": "2026-12-01T00:00:00.000Z"}
+        report = audit.audit_workspace(Workspace({}), state=state, incremental=True)
+        assert report.manifest["data_sources"][pid(51)] == kept and state["data_sources"][pid(51)] == kept
+        flags, coverage = g.evaluate(report.manifest, NOW, {"protected": {pid(50): "ledger"}})
+        assert flags == [] and coverage["protected_pages_skipped"] == 1
+
+    def test_characters_are_counted_once_and_old_counts_are_halved(self):
+        piece = {"type": "text", "text": {"content": "Hello world", "link": {"url": "https://x.example/a"}}}
+        block = {"type": "paragraph", "paragraph": {"rich_text": [{**piece, "plain_text": "Hello world"}]}}
+        assert audit.char_count(block, "blocks") == 11
+        old = page(1, chars=50_000)
+        old.pop("chars_v")
+        flags, _ = g.evaluate(manifest((1, old)), NOW)
+        assert [f.check for f in flags] == ["size_review"]  # 25k once halved, not 50k
+
+    def test_a_split_pages_manifest_is_not_content(self):
+        text = '{"schema": "reconstruction/v1", "segments": []}' + " " * 5000
+        manifest = {
+            "type": "code",
+            "code": {"rich_text": [{"plain_text": text, "text": {"content": text}}], "language": "json"},
+        }
+        sample = {"type": "code", "code": {"rich_text": [{"plain_text": "x = 1", "text": {"content": "x = 1"}}]}}
+        assert audit.char_count(manifest, "blocks") == 0 and audit.char_count(sample, "blocks") == 5
+        assert audit.remeasure({"chars_v": 2, "chars": 25_000}) and not audit.remeasure({"chars_v": 2, "chars": 9_000})
+
+    def test_a_large_page_counted_the_old_way_is_read_again_once(self):
+        old = {"edited": "2026-11-30T00:00:00.000Z", "ok": True, "findings": [], "children": []}
+        state = {
+            "pages": {pid(1): {**old, "chars": 80_000}, pid(2): {**old, "chars": 9_000}},
+            "checkpoint": "2026-12-01T00:00:00.000Z",
+        }
+
+        class Again(Workspace):
+            def get_page(self, page_id):
+                return {
+                    "id": page_id,
+                    "last_edited_time": old["edited"],
+                    "properties": {},
+                    "parent": {"type": "workspace"},
+                }
+
+        notion = Again({})
+        report = audit.audit_workspace(notion, state=state, incremental=True)
+        assert len(notion.block_reads) == 1 and report.manifest["pages"][pid(1)]["chars_v"] == audit.CHARS_VERSION
+        assert "chars_v" not in report.manifest["pages"][pid(2)]  # small: kept, and halved when judged
 
     def test_first_incremental_run_starts_from_the_newest_saved_edit(self):
         state = {

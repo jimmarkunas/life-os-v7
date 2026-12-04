@@ -1,7 +1,7 @@
 """See, start and cancel coding agents on Jim's Mac with ONE fixed ssh call each (stdlib only).
 
 The gateway holds one restricted key; the Mac's `authorized_keys` line forces the command `start-agent`, so the key can run nothing else. The
-words sent here are the whole request (`start <agent> <ticket> <key> [surface]`, `list`, `status <agent>`, `cancel <agent>`); the dispatch text
+words sent here are the whole request (`start <agent> <ticket> <key> [surface]`, `list`, `status <agent>`, `reply <agent> <key>`, `cancel <agent>`); the dispatch text
 travels on stdin as untrusted data. The host key is pinned in a known-hosts file, never learned. Every agent runs in a window Jim can see (Orca,
 VS Code or the Claude app); what is running is asked of the Mac each time, and nothing here retries, schedules, polls or records liveness.
 Every answer is a fixed word."""
@@ -50,6 +50,8 @@ RENAME_REFUSED = ("bad_pattern", "unknown_agent", "ambiguous_window", "sessions_
 TAB = re.compile(
     r"^orca_tab (closed|unknown) (term_[A-Za-z0-9-]{1,80}) ([A-Za-z0-9_.:@-]{1,40}) ([A-Za-z0-9_.:@-]{1,40})$"
 )
+REPLY_STATE = re.compile(r"^reply_state=(replied|working|no_reply_yet|dispatch_not_found)$")
+REPLY_MAX = 6100  # the Mac cuts a reply at 6,000 characters and says so
 STARTED = re.compile(r"^started ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) orca$")
 
 
@@ -223,6 +225,36 @@ def make(environ, run=subprocess.run):
                     "recent": [x[:300] for x in lines[2:22]],
                 }
             return {"state": "live", **row, "recent": [x[:300] for x in lines[1:21]]}
+
+        @staticmethod
+        def reply(agent, key, window=None):
+            """-> {"state": replied | working | no_reply_yet | dispatch_not_found | transcript_not_found | none_live, ...}: that window's answer
+            to the dispatch with that key, read on the Mac from the window's own transcript; {"error": ...} when the Mac cannot be asked."""
+            if (
+                not (isinstance(agent, str) and NAME.match(agent))
+                or not (isinstance(key, str) and KEY.match(key))
+                or (window is not None and not (str(window).isdigit() and len(str(window)) <= 8))
+            ):
+                return {"error": "invalid_argument"}
+            code, out = call(["reply", agent, key] + ([str(window)] if window else []))
+            if code != 0:
+                return {"error": "ssh_failed" if code is not None else out}
+            lines = out.splitlines()
+            if not lines or lines[0].startswith("none_live"):
+                return {"state": "none_live", "agent": agent}
+            found = LINE.match(lines[0])
+            if not found or len(lines) < 2:
+                return {"error": "bad_reply"}
+            row = _row(found)
+            if lines[1].startswith("transcript_not_found "):
+                return {"state": "transcript_not_found", **row}
+            said = REPLY_STATE.match(lines[1])
+            if not said:
+                return {"error": "bad_reply"}
+            if said.group(1) != "replied":
+                return {"state": said.group(1), **row}
+            at = lines[2][3:43] if len(lines) > 2 and lines[2].startswith("at=") else "-"
+            return {"state": "replied", **row, "at": at, "text": "\n".join(lines[3:])[:REPLY_MAX]}
 
         @staticmethod
         def cancel(agent, window=None):

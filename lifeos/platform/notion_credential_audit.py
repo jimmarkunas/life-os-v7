@@ -31,6 +31,7 @@ _ASSIGNMENT = re.compile(
     r"(?i)\b(password|passwd|passphrase|api[_-]?key|client[_-]?secret|access[_-]?token|refresh[_-]?token|secret|token)"
     r"\b\s*[:=]\s*(?:\"([^\"\n]+)\"|'([^'\n]+)'|([^\s,;]+))"
 )
+_SIGNED_URL = re.compile(r"https?://[^\s]*[?&]X-Amz-Expires=[^\s]*", re.I)
 _PRIVATE_KEY = re.compile(r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----")
 _URL_CREDENTIALS = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s/@:]+:[^\s/@]+@[^\s/]+")
 _TOKEN_PATTERNS = (
@@ -161,6 +162,8 @@ class _Audit:
     ) -> None:
         self.client = client
         self.old = (state or {}).get("pages", {}) if isinstance((state or {}).get("pages", {}), dict) else {}
+        sources = (state or {}).get("data_sources")
+        self.old_sources = sources if isinstance(sources, dict) else {}
         # since: read only what was edited after this time (search newest first, rows filtered); "" reads everything
         self.since, self.max_calls, self.max_seconds = since, max_calls, max_seconds
         self.new: dict[str, dict] = {}
@@ -359,7 +362,13 @@ class _Audit:
 
         edited = page.get("last_edited_time") if isinstance(page.get("last_edited_time"), str) else ""
         before = self.old.get(page_id)
-        if edited and isinstance(before, dict) and before.get("edited") == edited and before.get("ok") is True:
+        if (
+            edited
+            and isinstance(before, dict)
+            and before.get("edited") == edited
+            and before.get("ok") is True
+            and not remeasure(before)
+        ):
             self._count("pages_scanned")
             self._count("pages_unchanged")
             for location, category in before.get("findings", []):
@@ -372,7 +381,7 @@ class _Audit:
             return
         self.local.found, self.local.children, self.local.ok, self.local.links = [], [], True, []
         self.local.blocks, self.local.chars, self.local.depth = 0, 0, 0
-        self.local.chars = sum(len(text) for _, text in _iter_text_fields(page.get("properties", {}), "properties"))
+        self.local.chars = char_count(page.get("properties", {}), "properties")
         self._count("pages_scanned")
         if page.get("is_archived"):
             self._count("archived_pages_seen")
@@ -397,10 +406,12 @@ class _Audit:
                     "created": str(page.get("created_time") or "")[:30],
                     "blocks": self.local.blocks,
                     "chars": self.local.chars,
+                    "chars_v": CHARS_VERSION,
                     "depth": self.local.depth,
                     "trashed": bool(page.get("in_trash")),
                     "archived": bool(page.get("is_archived")),
                     "title_key": title_key(title),
+                    "title_v": TITLE_VERSION,
                     "links": sorted(set(self.local.links) - {page_id.replace("-", "").lower()}),
                 }
         if not self.local.ok:
@@ -441,7 +452,7 @@ class _Audit:
                     self._count("blocks_scanned")
                     if getattr(self.local, "blocks", None) is not None:
                         self.local.blocks += 1
-                        self.local.chars += sum(len(text) for _, text in _iter_text_fields(block, "blocks"))
+                        self.local.chars += char_count(block, "blocks")
                         self.local.depth = max(self.local.depth, depth)
                     block_type = block.get("type")
                     if block_type in _ATTACHMENT_TYPES:
@@ -495,6 +506,10 @@ class _Audit:
         self._count("data_sources_scanned")
         source_title = "".join(text for _, text in _iter_text_fields(source.get("title", []), "title"))
         self._scan_fields(source_id, source_title, "", source, "schema")
+        if source.get("in_trash") or source.get("is_archived"):  # Notion refuses a trashed source's rows: listed only
+            with self.lock:
+                self.sources[source_id] = {"parent": self._parent(source), "rows": 0, "ok": True, "trashed": True}
+            return
 
         def fetch(cursor):
             body: dict[str, Any] = {"page_size": limits.NOTION_PAGE_SIZE}
@@ -528,7 +543,9 @@ class _Audit:
         }
         if in_trash:
             body["filter"]["in_trash"] = True
-        newest_first = bool(self.since) and kind == "page"  # every data source is still listed; its rows are filtered
+        # every data source is still listed (its rows are filtered), and so is all of the trash: trashing a page leaves
+        # its last-edited time alone, so a trash list cut at the checkpoint would miss pages trashed since the last run
+        newest_first = bool(self.since) and kind == "page" and not in_trash
         if newest_first:
             body["sort"] = {"direction": "descending", "timestamp": "last_edited_time"}
 
@@ -578,6 +595,11 @@ class _Audit:
         for kind in ("page", "data_source"):
             for in_trash in (False, True):
                 self._search(kind, in_trash)
+        if self.since:  # a page that could not be read last time is tried again, edited or not
+            for page_id, before in list(self.old.items()):
+                if isinstance(before, dict) and (before.get("ok") is False or remeasure(before)):
+                    if not before.get("trashed") and not before.get("archived"):
+                        self._scan_page({"id": page_id})  # failed last time, or a large page counted the old way
         self._wait()
         self.pool.shutdown(wait=True)
         self.finished.set()
@@ -592,6 +614,9 @@ class _Audit:
         self.coverage.unverified = sorted(set(self.coverage.unverified))
         if self.since:  # pages not edited since the checkpoint keep their last record
             self.new = {**{k: v for k, v in self.old.items() if k not in self.new}, **self.new}
+            # search does not list every data source every time; one it skips keeps its record, so its rows keep
+            # their parent (and with it any protection)
+            self.sources = {**{k: v for k, v in self.old_sources.items() if k not in self.sources}, **self.sources}
         manifest = {
             "pages": self.new,
             "data_sources": self.sources,
@@ -642,6 +667,7 @@ def audit_workspace(
         report = audit.run(seed_pages, seed_data_sources)
         if state is not None and not set(INCOMPLETE) & set(report.coverage.unverified):
             state["pages"] = audit.new
+            state["data_sources"] = audit.sources
             state["checkpoint"] = started
         return report
     except Exception:
@@ -710,27 +736,113 @@ def main(client: Any | None = None, stdout=None) -> int:
 _ID = re.compile(r"[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}")
 
 
+def _title_text(items: Any) -> str | None:
+    """A rich-text title read once per piece (plain_text, else text.content); Notion sends both, so reading every text
+    field would print each title twice."""
+    if not isinstance(items, list):
+        return None
+    pieces = []
+    for item in items:
+        if isinstance(item, dict):
+            text = item.get("plain_text")
+            if not isinstance(text, str):
+                text = (item.get("text") or {}).get("content") if isinstance(item.get("text"), dict) else None
+            if isinstance(text, str):
+                pieces.append(text)
+    return "".join(pieces) if pieces else None
+
+
+# Characters are counted once per piece of text. Notion sends each rich-text piece twice (plain_text and text.content,
+# plus the link URL), and counts before version 2 added them all up, about doubling every size.
+CHARS_VERSION = 3  # 2: each piece once; 3: a split page's manifest is not content
+REMEASURE_ABOVE = 36_000  # an old (doubled) count above this may hide a page over 20k: it is read again once
+REMEASURE_V2_ABOVE = 20_000  # a version-2 count above this may include a manifest: it is read again once
+
+
+def char_count(value: Any, location: str) -> int:
+    if _is_manifest(value):
+        return 0  # a split page's reconstruction manifest is bookkeeping, not the page's content
+    return sum(len(text) for where, text in _iter_text_fields(value, location) if not _duplicate_text(where))
+
+
+def _is_manifest(value: Any) -> bool:
+    if not isinstance(value, dict) or value.get("type") != "code":
+        return False
+    pieces = (value.get("code") or {}).get("rich_text") or []
+    return '"reconstruction/v1"' in "".join(str(p.get("plain_text") or "") for p in pieces if isinstance(p, dict))
+
+
+def _duplicate_text(where: str) -> bool:
+    return where.endswith(".text.content") or ".text.field[" in where
+
+
+def remeasure(record: dict) -> bool:
+    version, chars = record.get("chars_v"), int(record.get("chars") or 0)
+    if version == CHARS_VERSION:
+        return False
+    return chars > (REMEASURE_V2_ABOVE if version == 2 else REMEASURE_ABOVE)
+
+
+def chars_of(record: dict) -> int:
+    """A record's size; an old count, read before characters were counted once, is halved."""
+    chars = int(record.get("chars") or 0)
+    return chars if record.get("chars_v") in (2, CHARS_VERSION) else chars // 2
+
+
 def page_title(page: dict[str, Any]) -> str:
     properties = page.get("properties")
     if isinstance(properties, dict):
         for prop in properties.values():
             if isinstance(prop, dict) and prop.get("type") == "title":
-                pieces = [text for _, text in _iter_text_fields(prop, "title")]
-                if pieces:
-                    return "".join(pieces)
-    pieces = [text for _, text in _iter_text_fields(page.get("title"), "title")]
-    return "".join(pieces) if pieces else "[title unavailable]"
+                text = _title_text(prop.get("title"))
+                if text is not None:
+                    return text
+    text = _title_text(page.get("title"))
+    return text if text is not None else "[title unavailable]"
+
+
+# The child pages a long page is split into, and the fixed pages a split leaves beside them ("01 — Section",
+# "01 — Interview transcript — paragraphs 1–103", "R1 section 01", "Continuation 02", "Organization receipt"): the
+# same names repeat under every split page by design, so they are never duplicate titles.
+_D = "[—–·-]"
+SECTION_TITLE = re.compile(
+    rf"(?:\d{{1,3}} {_D} (?:[a-z]+ ){{0,3}}section"
+    rf"|\d{{1,3}} {_D} .+ {_D} (?:paragraphs|source sections|rows|part) \d.*"
+    r"|r\d{1,2} section \d{1,3}|section \d{1,3}|continuation \d{1,3}|part \d{1,3}(?: of \d{1,3})?)"
+    rf"(?: {_D} .*)?"
+)
+SPLIT_PAGE_NAMES = frozenset(
+    {
+        "organization receipt",
+        "supporting reference — continued",
+        "supporting interview reference",
+        "supporting text — original attachments retained",
+        "original illustrations — preservation gallery",
+        "archived report deltas and supporting text",
+    }
+)
+TITLE_VERSION = 2  # titles read once per piece; records without it were fingerprinted from a doubled title
+
+
+def title_words(title: str) -> str:
+    return " ".join(str(title or "").split()).casefold()
+
+
+def title_digest(words: str) -> str:
+    return hashlib.sha256(words.encode()).hexdigest()[:16]
 
 
 def title_key(title: str) -> str:
     """A short fingerprint of a page title, so duplicate titles can be found without keeping any title text: "" for a
-    missing title, "withheld" when the title itself looks like a credential."""
-    words = " ".join(str(title or "").split()).casefold()
+    missing title, "withheld" when the title itself looks like a credential, "section" for a numbered section page."""
+    words = title_words(title)
     if not words or words == "[title unavailable]":
         return ""
     if scan_text(words, "title"):
         return "withheld"
-    return hashlib.sha256(words.encode()).hexdigest()[:16]
+    if SECTION_TITLE.fullmatch(words) or words in SPLIT_PAGE_NAMES:
+        return "section"
+    return title_digest(words)
 
 
 def page_links(value: Any) -> list[str]:
@@ -764,10 +876,13 @@ def scan_text(text: str, location: str) -> list[Detection]:
         return []
 
     found: set[str] = set()
+    text = _SIGNED_URL.sub(" ", text)  # Notion's own expiring file links carry X-Amz-Security-Token, never a secret
     for match in _ASSIGNMENT.finditer(text):
         value = next((part for part in match.groups()[1:] if part is not None), "")
         if _placeholder(value):
             continue
+        if value.isdigit() and text[max(0, match.start() - 1) : match.start()] in ("?", "&"):
+            continue  # a numeric query value such as a job board's ?token=<job id>
         key = match.group(1).lower().replace("-", "_")
         if key in {"password", "passwd", "passphrase"}:
             found.add("password")

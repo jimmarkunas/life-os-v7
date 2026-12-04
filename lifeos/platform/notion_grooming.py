@@ -58,6 +58,25 @@ NOT_CHECKED = {
     "attachments": "attachment content is never downloaded",
 }
 FAIL_CLOSED = audit.INCOMPLETE
+NOT_QUEUED = ("size_review",)  # counted every run, never put in the daily item (policy "not_queued" overrides)
+REFRESH_MAX = 1000
+BLOCK_READS_MAX = 2000  # block reads per run to find the page a block-nested page sits in  # title re-reads per run for duplicate candidates saved before titles were read once
+
+
+def _section_keys() -> frozenset[str]:
+    """Fingerprints of numbered section titles, so records saved before section pages were marked are recognised too.
+    Titles were once read twice over ("01 — Section01 — Section"), so the doubled form is included."""
+    names = []
+    for n in range(200):
+        for num in {f"{n:02d}", str(n)}:
+            for dash in "—–-":
+                names += [f"{num} {dash} section", f"{num} {dash} transcript section"]
+            names += [f"r{r} section {num}" for r in range(1, 10)]
+    names += [f"{name} — intact original" for name in names if name.startswith("r")]
+    return frozenset(audit.title_digest(w) for name in names for w in (name, name + name))
+
+
+SECTION_KEYS = _section_keys()
 MAX_CALLS, MAX_SECONDS = 20_000, 1_200  # a daily run that would pass either stops and writes nothing
 
 
@@ -110,15 +129,21 @@ def evaluate(manifest: dict, now: datetime, policy: dict | None = None) -> tuple
     pages = {_id(k): v for k, v in manifest["pages"].items() if isinstance(v, dict)}
     live = {k: v for k, v in pages.items() if not v.get("trashed") and not v.get("archived")}
     gone = {k for k, v in pages.items() if v.get("trashed") or v.get("archived")}
-    parents = {k: _id((v.get("parent") or ["", ""])[1]) for k, v in pages.items()}
+    parents = {k: _id(v.get("parent_page") or (v.get("parent") or ["", ""])[1]) for k, v in pages.items()}
     for source_id, source in (manifest.get("data_sources") or {}).items():  # a row's parent is its data source
         if isinstance(source, dict):
             parents.setdefault(_id(source_id), _id((source.get("parent") or ["", ""])[1]))
     freshness = {_id(k): int(v) for k, v in ((policy or {}).get("freshness") or {}).items()}
     protected = {_id(k) for k in ((policy or {}).get("protected") or {})}
+    # Creative writing (Jim, Dec 3 2026): a chapter is the smallest unit and is never split further, so pages under a
+    # creative root are not size-checked; every other check still applies.
+    creative = {_id(k) for k in ((policy or {}).get("creative") or {})}
+    accepted = {
+        _id(k): set(v) for k, v in ((policy or {}).get("accepted") or {}).items() if isinstance(v, dict)
+    }  # page -> checks Jim reviewed and accepted (recorded with his reason in the policy file)
     flags: list[Flag] = []
     titles: dict[str, list[str]] = {}
-    without_title_key = held = 0
+    without_title_key = held = sections = creative_pages = 0
     for pid, rec in live.items():
         categories = sorted({c for _, c in rec.get("findings") or []})
         if categories:  # credential holds show on every page, protected or not
@@ -128,11 +153,14 @@ def evaluate(manifest: dict, now: datetime, policy: dict | None = None) -> tuple
             continue
         if rec.get("ok") is False:
             flags.append(Flag(pid, "read_incomplete", "page body"))
-        chars = int(rec.get("chars") or 0)
-        for limit, check in SIZE_BANDS:
-            if chars > limit:
-                flags.append(Flag(pid, check, f"{chars:,}"))
-                break
+        chars = audit.chars_of(rec)
+        if creative and creative & {pid, *_ancestors(pid, parents)}:
+            creative_pages += 1
+        else:
+            for limit, check in SIZE_BANDS:
+                if chars > limit:
+                    flags.append(Flag(pid, check, f"{chars:,}"))
+                    break
         broken = [link for link in rec.get("links") or [] if _id(link) in gone]
         if broken:
             flags.append(Flag(pid, "broken_link", str(len(broken))))
@@ -147,6 +175,8 @@ def evaluate(manifest: dict, now: datetime, policy: dict | None = None) -> tuple
             pass
         elif rec["title_key"] == "":
             flags.append(Flag(pid, "untitled", ""))
+        elif rec["title_key"] == "section" or rec["title_key"] in SECTION_KEYS:
+            sections += 1
         elif rec["title_key"] != "withheld":
             titles.setdefault(rec["title_key"], []).append(pid)
         if freshness:
@@ -160,6 +190,8 @@ def evaluate(manifest: dict, now: datetime, policy: dict | None = None) -> tuple
     for kind, ident in manifest.get("gaps") or []:
         if kind == "data_source_rows_incomplete":
             flags.append(Flag(_id(ident), "read_incomplete", "database rows"))
+    kept = [f for f in flags if f.check not in accepted.get(_id(f.page), ())]
+    skipped, flags = len(flags) - len(kept), kept
     order = list(CHECKS)
     flags.sort(key=lambda f: (order.index(f.check), f.page))
     coverage = {
@@ -172,6 +204,9 @@ def evaluate(manifest: dict, now: datetime, policy: dict | None = None) -> tuple
         "stale_check": "on" if freshness else "off: no freshness policy set",
         "not_checked": NOT_CHECKED,
         "protected_pages_skipped": held,
+        "creative_pages_not_size_checked": creative_pages,
+        "accepted_flags_skipped": skipped,
+        "numbered_section_pages_not_compared": sections,
         "llm_tokens": 0,
     }
     return flags, coverage
@@ -249,6 +284,63 @@ def inbox_client(env) -> Client:
     )
 
 
+def refresh_duplicate_titles(manifest: dict, reader: Any, now: datetime, policy: dict | None = None) -> dict[str, dict]:
+    """Re-read the titles of duplicate-title candidates fingerprinted before titles were read once, so a split-piece
+    name is recognised and a doubled title no longer hides or fakes a duplicate. -> {page id: new title fields}."""
+    flags, _ = evaluate(manifest, now, policy)
+    pages = {_id(k): k for k in manifest.get("pages") or {}}
+    stale = []
+    for f in flags:
+        key = pages.get(_id(f.page))
+        rec = manifest["pages"].get(key) if key else None
+        if f.check == "duplicate_title" and isinstance(rec, dict) and rec.get("title_v") != audit.TITLE_VERSION:
+            stale.append(key)
+    fresh: dict[str, dict] = {}
+    for key in stale[:REFRESH_MAX]:
+        try:
+            page = reader.get_page(key)
+        except Exception:
+            continue  # unread: the page stays flagged as it was
+        if isinstance(page, dict):
+            fields = {"title_key": audit.title_key(audit.page_title(page)), "title_v": audit.TITLE_VERSION}
+            manifest["pages"][key].update(fields)
+            fresh[key] = fields
+    return fresh
+
+
+def resolve_block_parents(manifest: dict, reader: Any) -> dict[str, str]:
+    """A page inside a toggle, column or callout has a block for a parent, which breaks the chain to its page (and to
+    any protection above it). Walk each such block up to its page once and keep it as parent_page."""
+    found: dict[str, str] = {}
+    memo: dict[str, str] = {}
+    reads = 0
+    for key, rec in (manifest.get("pages") or {}).items():
+        parent = rec.get("parent") if isinstance(rec, dict) else None
+        if not parent or parent[0] != "block_id" or "parent_page" in rec:
+            continue
+        block, chain, page = parent[1], [], None
+        while reads < BLOCK_READS_MAX and len(chain) < 20:
+            if block in memo:
+                page = memo[block]
+                break
+            try:
+                above = (reader.call("GET", f"/blocks/{block}") or {}).get("parent") or {}
+            except Exception:
+                break  # unread: tried again next run
+            reads += 1
+            chain.append(block)
+            if above.get("type") == "block_id":
+                block = above.get("block_id") or ""
+                continue
+            page = above.get("page_id") or above.get("database_id") or above.get("data_source_id") or ""
+            break
+        if page is None:
+            continue
+        memo.update({b: page for b in chain})
+        rec["parent_page"] = found[key] = page
+    return found
+
+
 def run(
     manifest: dict,
     coverage_reasons: list[str],
@@ -267,7 +359,9 @@ def run(
     if blocked:
         return 2, {"written": "refused", "reason": "scan_incomplete", "unverified": blocked, "scan": scan or {}}
     policy = load((env.get("NOTION_GROOMING_POLICY") or "").strip()) if env.get("NOTION_GROOMING_POLICY") else {}
-    flags, coverage = evaluate(manifest, now, policy)
+    every, coverage = evaluate(manifest, now, policy)
+    quiet = set((policy or {}).get("not_queued", NOT_QUEUED))
+    flags = [f for f in every if f.check not in quiet]
     state_path = (env.get("NOTION_GROOMING_STATE") or "").strip()
     state = load(state_path) if state_path else {}
     today = now.astimezone(CT).strftime("%Y-%m-%d")
@@ -276,11 +370,12 @@ def run(
     shown = state.get("shown") if isinstance(state.get("shown"), dict) else {}
     already = sum(1 for p in shown if p in open_prints)
     counts: dict[str, int] = {}
-    for f in flags:
+    for f in every:
         counts[f.check] = counts.get(f.check, 0) + 1
     summary = {
         "flags_open": len(flags),
         "by_check": counts,
+        "counted_not_queued": {c: n for c, n in counts.items() if c in quiet},
         "rows_today": len(rows),
         "already_shown": already,
         "waiting": more,
@@ -358,13 +453,26 @@ def main(argv=None, environ=None, stdout=None) -> int:
                 max_calls=int(env.get("NOTION_GROOMING_MAX_CALLS") or MAX_CALLS),
                 max_seconds=float(env.get("NOTION_GROOMING_MAX_SECONDS") or MAX_SECONDS),
             )
-            audit.save_state(state_path, state)  # unchanged unless the scan was complete
             manifest, reasons = report.manifest, list(report.coverage.unverified)
+            fresh: dict[str, dict] = {}
+            if not [r for r in reasons if r in FAIL_CLOSED]:
+                policy_path = (env.get("NOTION_GROOMING_POLICY") or "").strip()
+                fresh = refresh_duplicate_titles(
+                    manifest, reader, datetime.now(timezone.utc), load(policy_path) if policy_path else {}
+                )
+                for key, page in resolve_block_parents(manifest, reader).items():
+                    fresh.setdefault(key, {})["parent_page"] = page
+                for key, fields in fresh.items():
+                    if isinstance((state.get("pages") or {}).get(key), dict):
+                        state["pages"][key].update(fields)
+            audit.save_state(state_path, state)  # unchanged unless the scan was complete
             scan = {
                 "since": since or "everything",
                 "notion_calls": report.coverage.api_calls,
                 "seconds": report.coverage.elapsed_seconds,
                 "pages_read": report.coverage.pages_scanned - report.coverage.pages_unchanged,
+                "titles_refreshed": sum(1 for f in fresh.values() if "title_key" in f),
+                "block_parents_resolved": sum(1 for f in fresh.values() if "parent_page" in f),
             }
             manifest_path = (env.get("NOTION_AUDIT_MANIFEST") or "").strip()
             if manifest_path and manifest:

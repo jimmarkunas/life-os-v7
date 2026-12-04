@@ -8,6 +8,9 @@ standard library only; the options only point at other places in tests):
                             `last_line_at=<CT>` line; a transcript that cannot be found: the one line `transcript_not_found <id>`). Every line of `list` and
                             `status` ends with `state=<working|idle|finished|unknown|unreadable>`, read from the session's own screen or transcript, never
                             guessed, and `last=<CT>` after it when the window is read from its transcript
+  reply <name> <key> [id]   that session's line, then its answer to the dispatch with that key, read from its own transcript (Claude or Codex): the
+                            line `reply_state=<replied|working|no_reply_yet|dispatch_not_found>`, and after `replied` the line `at=<CT>` and the reply text;
+                            a transcript that cannot be found: `transcript_not_found <id>`. Read-only, like status
   cancel <name> [id]        stop it (or the window with that id) on its own surface, rescan, say `cancelled ... gone` only when it is truly gone
   link <vscode|claude-app> <prompt-file> <folder>   the deep link that opens the session with the prompt filled in
   deliver <name> <text-file> [ticket]  give a new task to the named window (for that ticket (or a window Jim started himself; never a
@@ -238,8 +241,16 @@ def codex_transcript(pid):
     out = run([LSOF, "-a", "-p", str(pid), "-Fn"])
     ids = {m.group(1) for x in (out or "").splitlines() if x.startswith("n") for m in [CODEX_LOCK.search(x)] if m}
     found = []
+    homes = (
+        CODEX,
+        os.path.join(STATE, "codex-home"),
+    )  # Jim's own Codex home, and the one a window started from here in Orca uses
     for thread in ids:
-        for path in glob.glob(os.path.join(CODEX, "sessions", "*", "*", "*", "rollout-*-" + thread + ".jsonl")):
+        for path in (
+            p
+            for h in homes
+            for p in glob.glob(os.path.join(h, "sessions", "*", "*", "*", "rollout-*-" + thread + ".jsonl"))
+        ):
             try:
                 with open(path, "rb") as f:
                     head = f.readline(65536).decode("utf-8", "replace")
@@ -1036,6 +1047,165 @@ def tail_of(row):
     return ["last_line_at=" + (when_iso(got[1]) or "-")] + got[0]
 
 
+REPLY_READ = (
+    8388608  # the last 8 MB of a transcript are searched for the dispatch; an older one is `dispatch_not_found`
+)
+COMPACTED = "This session is being continued from a previous conversation"
+REPLY_MAX = 6000  # characters of a reply returned; a longer one is cut at the end and says so
+
+
+def owned_transcript(row):
+    """-> the transcript of a live window: the one its row names, else the one its process writes (a Claude session's own registry, an Orca profile's
+    too, or a Codex rollout), else None. Read-only."""
+    if row.get("path"):
+        return row["path"]
+    pid = str(row.get("id") or "")
+    found = session_transcript(pid) or codex_transcript(pid)
+    if found or not pid.isdigit():
+        return found
+    for home in profile_homes():  # an Orca window keeps its session registry and transcripts in its profile's home
+        try:
+            with open(os.path.join(home, "sessions", pid + ".json"), "rb") as f:
+                sid = str(json.loads(f.read(65536).decode("utf-8", "replace")).get("sessionId") or "")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if re.fullmatch(r"[0-9a-fA-F-]{8,64}", sid):
+            for path in glob.glob(os.path.join(home, "projects", "*", sid + ".jsonl")):
+                if os.path.isfile(path):
+                    return path
+    return None
+
+
+def is_rollout(path):
+    """True for a Codex rollout wherever it is kept: Jim's own Codex home, or the one a window started from here uses (~/.lifeos/agent-start/codex-home)."""
+    return bool(path) and os.path.basename(str(path)).startswith("rollout-") and str(path).endswith(".jsonl")
+
+
+def dispatch_mark(key):
+    """The dispatch key as a task carries it: `(dispatch key <key>)` in a task given to a live window, or the marker of a window started for it."""
+    return re.compile(
+        r"(?:dispatch key |lifeos-agent=" + NAME + r":LIFE-[0-9]{1,6}:)" + re.escape(key) + r"(?![A-Za-z0-9_.:@-])"
+    )
+
+
+def reply_entries(path):
+    """-> the transcript as (role, kind, text, time) in order: role user or assistant, kind text, tool, end, prompt_meta or summary; or None when it
+    cannot be read.
+    A Claude transcript and a Codex rollout give the same shape. Tool results, reasoning and developer messages are left out."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - REPLY_READ))
+            raw = f.read().decode("utf-8", "replace").splitlines()
+    except (OSError, TypeError):
+        return None
+    rollout = is_rollout(path)
+    out = []
+    for entry in raw:
+        try:
+            doc = json.loads(entry)
+        except ValueError:
+            continue
+        if not isinstance(doc, dict):
+            continue
+        stamp = doc.get("timestamp")
+        if rollout:
+            item = doc.get("payload") if isinstance(doc.get("payload"), dict) else {}
+            if doc.get("type") == "event_msg" and item.get("type") in ("task_complete", "turn_aborted"):
+                out.append(("assistant", "end", "", stamp))
+            if doc.get("type") != "response_item":
+                continue
+            if item.get("type") == "message" and item.get("role") in ("user", "assistant"):
+                for part in item.get("content") if isinstance(item.get("content"), list) else []:
+                    body = str(part.get("text") or "") if isinstance(part, dict) else ""
+                    if body and part.get("type") in ("input_text", "output_text"):
+                        meta = item["role"] == "user" and body.lstrip().startswith("<")
+                        out.append((item["role"], "prompt_meta" if meta else "text", body, stamp))
+            elif item.get("type") in ("function_call", "custom_tool_call", "local_shell_call"):
+                out.append(("assistant", "tool", "", stamp))
+            continue
+        if doc.get("type") not in ("user", "assistant"):
+            continue
+        message = doc.get("message") if isinstance(doc.get("message"), dict) else {}
+        role, content = message.get("role"), message.get("content")
+        if role not in ("user", "assistant"):
+            continue
+        parts = content if isinstance(content, list) else [{"type": "text", "text": content}]
+        for part in parts:
+            if not isinstance(part, dict):
+                continue
+            if part.get("type") == "text" and part.get("text"):
+                body = str(part["text"])
+                if role == "user" and (doc.get("isCompactSummary") or body.lstrip().startswith(COMPACTED)):
+                    kind = "summary"  # what a compacted session writes back in: it quotes old prompts, so it is neither a prompt nor a dispatch
+                elif role == "user" and (doc.get("isMeta") or body.lstrip().startswith("<")):
+                    kind = "prompt_meta"  # a system note or a wrapped message
+                else:
+                    kind = "text"
+                out.append((role, kind, body, stamp))
+            elif part.get("type") == "tool_use":
+                out.append(("assistant", "tool", "", stamp))
+        if role == "assistant" and message.get("stop_reason") == "end_turn":
+            out.append(("assistant", "end", "", stamp))
+    return out
+
+
+def reply_of(path, key):
+    """-> (state, text, UTC time) of a window's answer to one dispatch, read from its own transcript: the turn that starts at the last user message
+    carrying that dispatch key and runs to the next prompt Jim or Chat gave it, or to the end. `replied`: the turn ended with text (the text after the
+    turn's last tool call, else all of its text); `no_reply_yet`: it ended with none, or its state cannot be read; `working`: it has not ended (never
+    the text so far); `dispatch_not_found`: no user message in the transcript carries the key; `transcript_not_found`: it cannot be read."""
+    entries = reply_entries(path)
+    if entries is None:
+        return "transcript_not_found", "", None
+    mark = dispatch_mark(key)
+    start = max(
+        (i for i, e in enumerate(entries) if e[0] == "user" and e[1] != "summary" and mark.search(e[2])), default=None
+    )
+    if start is None:
+        return "dispatch_not_found", "", None
+    turn, ended = [], False
+    for entry in entries[start + 1 :]:
+        if entry[0] == "user" and (
+            entry[1] == "text"
+            or (entry[1] == "prompt_meta" and ("dispatch key " in entry[2] or "lifeos-agent=" in entry[2]))
+        ):
+            # the next real prompt, or the next dispatch however it arrived: the turn for this dispatch is over
+            ended = True
+            break
+        turn.append(entry)
+    if not ended:
+        ended = bool(turn) and turn[-1][1] == "end"
+    if not ended:
+        state = codex_state(path) if is_rollout(path) else transcript_state(path)
+        if state == "working":
+            return "working", "", None
+        if state != "idle":
+            return "no_reply_yet", "", None
+    said = [e for e in turn if e[0] == "assistant" and e[1] == "text"]
+    last_tool = max((i for i, e in enumerate(turn) if e[1] == "tool"), default=-1)
+    final = [e for e in turn[last_tool + 1 :] if e[0] == "assistant" and e[1] == "text"] or said
+    if not final:
+        return "no_reply_yet", "", None
+    text = "\n".join(e[2].strip() for e in final if e[2].strip())
+    if len(text) > REPLY_MAX:
+        text = text[:REPLY_MAX] + "\n[cut: the reply is longer]"
+    return "replied", text, final[-1][3]
+
+
+def reply_lines(row, key):
+    """-> the lines `reply` prints after the session's line: `reply_state=<state>`, plus `at=<CT or ->` and the reply text when it replied."""
+    path = owned_transcript(row)
+    if not path:
+        return ["transcript_not_found " + str(row["id"])]
+    state, text, stamp = reply_of(path, key)
+    if state == "transcript_not_found":
+        return ["transcript_not_found " + str(row["id"])]
+    if state != "replied":
+        return ["reply_state=" + state]
+    return ["reply_state=replied", "at=" + (when_iso(stamp) or "-")] + text.splitlines()
+
+
 def kill(pid):
     try:
         pid = int(pid)
@@ -1281,6 +1451,20 @@ def main(argv):
             return 0
         print(line(rows[0]))
         print("\n".join(tail_of(rows[0])))
+        return 0
+    if (
+        verb == "reply"
+        and valid_name(arg)
+        and len(argv) in (4, 5)
+        and re.fullmatch(r"[A-Za-z0-9_.:@-]{1,128}", argv[3])
+        and (len(argv) == 4 or argv[4].isdigit())
+    ):
+        rows = [r for r in live(arg) if len(argv) == 4 or r["id"] == argv[4]]
+        if not rows:
+            print("none_live " + arg)
+            return 0
+        print(line(rows[0]))
+        print("\n".join(reply_lines(rows[0], argv[3])))
         return 0
     if (
         verb == "deliver"

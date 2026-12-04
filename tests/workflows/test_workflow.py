@@ -1125,6 +1125,7 @@ SETTINGS_JOBS = {
     "hermes-stage": {"hermes"},
     "manual-job": {"manual"},
     "profile-sync": {"settings", "sync"},
+    "notion-block-batch": {"batch"},
     "recruiters": {"recruiters"},
     "interview-proof": {"proof"},
     "readiness-live": {"readiness"},
@@ -1844,6 +1845,7 @@ LOADED = {
     "v3-pages": {"v3pages": {"JIRA_API_TOKEN", "JIRA_EMAIL", "NOTION_JIRA_TOKEN"}},
     "outlook": {"outlook": DB | {"OUTLOOK_CLIENT_ID"}},
     "profile-sync": {"sync": DB | {"NOTION_FIT_SYNC_TOKEN"}},
+    "notion-block-batch": {"batch": {"NOTION_API_TOKEN"}},
     "granola-auto": {
         "auto": DB - {"LIFEOS_ACQ_SSH_PORT"}
         | {
