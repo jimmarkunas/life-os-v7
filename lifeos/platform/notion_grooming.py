@@ -60,6 +60,9 @@ NOT_CHECKED = {
 FAIL_CLOSED = audit.INCOMPLETE
 NOT_QUEUED = ("size_review",)  # counted every run, never put in the daily item (policy "not_queued" overrides)
 REFRESH_MAX = 1000
+# Standalone pages saved before titles were fingerprinted are never compared for duplicates until a scan re-reads them;
+# each run reads up to this many of their titles (page metadata only), so the backlog drains over a few runs.
+BACKFILL_MAX = 2000
 BLOCK_READS_MAX = 2000  # block reads per run to find the page a block-nested page sits in  # title re-reads per run for duplicate candidates saved before titles were read once
 
 
@@ -122,8 +125,11 @@ def _ancestors(pid: str, parents: dict[str, str]) -> list[str]:
     return out
 
 
-def evaluate(manifest: dict, now: datetime, policy: dict | None = None) -> tuple[list[Flag], dict]:
-    """-> (flags, coverage) from a manifest. Pure: no Notion calls, no text."""
+def evaluate(
+    manifest: dict, now: datetime, policy: dict | None = None, missing_titles: list[str] | None = None
+) -> tuple[list[Flag], dict]:
+    """-> (flags, coverage) from a manifest. Pure: no Notion calls, no text. When `missing_titles` is a list, the ids
+    of checked standalone pages that have no title fingerprint are appended to it."""
     if not isinstance(manifest, dict) or not isinstance(manifest.get("pages"), dict):
         raise GroomingError("manifest_invalid")
     pages = {_id(k): v for k, v in manifest["pages"].items() if isinstance(v, dict)}
@@ -143,7 +149,7 @@ def evaluate(manifest: dict, now: datetime, policy: dict | None = None) -> tuple
     }  # page -> checks Jim reviewed and accepted (recorded with his reason in the policy file)
     flags: list[Flag] = []
     titles: dict[str, list[str]] = {}
-    without_title_key = held = sections = creative_pages = 0
+    without_title_key = standalone_without_title_key = held = sections = creative_pages = 0
     for pid, rec in live.items():
         categories = sorted({c for _, c in rec.get("findings") or []})
         if categories:  # credential holds show on every page, protected or not
@@ -171,6 +177,10 @@ def evaluate(manifest: dict, now: datetime, policy: dict | None = None) -> tuple
         )  # database rows repeat titles by design
         if "title_key" not in rec:
             without_title_key += 1
+            if standalone:
+                standalone_without_title_key += 1
+                if missing_titles is not None:
+                    missing_titles.append(pid)
         elif not standalone:
             pass
         elif rec["title_key"] == "":
@@ -201,6 +211,7 @@ def evaluate(manifest: dict, now: datetime, policy: dict | None = None) -> tuple
         "data_sources": len(manifest.get("data_sources") or {}),
         "read_gaps": len(manifest.get("gaps") or []),
         "pages_without_title_fingerprint": without_title_key,
+        "standalone_pages_not_compared_for_duplicates": standalone_without_title_key,
         "stale_check": "on" if freshness else "off: no freshness policy set",
         "not_checked": NOT_CHECKED,
         "protected_pages_skipped": held,
@@ -286,8 +297,10 @@ def inbox_client(env) -> Client:
 
 def refresh_duplicate_titles(manifest: dict, reader: Any, now: datetime, policy: dict | None = None) -> dict[str, dict]:
     """Re-read the titles of duplicate-title candidates fingerprinted before titles were read once, so a split-piece
-    name is recognised and a doubled title no longer hides or fakes a duplicate. -> {page id: new title fields}."""
-    flags, _ = evaluate(manifest, now, policy)
+    name is recognised and a doubled title no longer hides or fakes a duplicate; then read the titles of standalone
+    pages that have none yet, so every page is compared. -> {page id: new title fields}."""
+    missing: list[str] = []
+    flags, _ = evaluate(manifest, now, policy, missing_titles=missing)
     pages = {_id(k): k for k in manifest.get("pages") or {}}
     stale = []
     for f in flags:
@@ -295,8 +308,9 @@ def refresh_duplicate_titles(manifest: dict, reader: Any, now: datetime, policy:
         rec = manifest["pages"].get(key) if key else None
         if f.check == "duplicate_title" and isinstance(rec, dict) and rec.get("title_v") != audit.TITLE_VERSION:
             stale.append(key)
+    unread = [pages[pid] for pid in missing if pid in pages]
     fresh: dict[str, dict] = {}
-    for key in stale[:REFRESH_MAX]:
+    for key in stale[:REFRESH_MAX] + unread[:BACKFILL_MAX]:
         try:
             page = reader.get_page(key)
         except Exception:
