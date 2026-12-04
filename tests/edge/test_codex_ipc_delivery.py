@@ -294,6 +294,20 @@ class VscodeStart(unittest.TestCase):
             json.dump({**doc, "started": 1.0}, f)  # long ago, and no VS Code window has it open
         self.assertEqual(self.mod.vscode_threads(), [])
 
+    def test_the_vs_code_window_jim_started_never_reads_a_thread_started_here(self):
+        other = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff"
+        mine = os.path.join(os.path.dirname(self.rollout), f"rollout-2026-12-04T09-00-00-{other}.jsonl")
+        with open(mine, "w") as f:
+            f.write("{}\n")
+        os.utime(mine, (1, 1))  # written long before the thread started here
+        locks = "".join(f"echo n/x/.codex/thread-writer-locks/{t}.lock\n" for t in (THREAD, other))
+        self.mod.LSOF = self.script("lsof", locks)
+        self.assertEqual(self.mod.codex_transcript("75143"), self.rollout)  # the newest-written thread of the process
+        os.makedirs(os.path.join(self.mod.STATE, "vscode-codex"))
+        with open(os.path.join(self.mod.STATE, "vscode-codex", THREAD + ".json"), "w") as f:
+            json.dump({"agent": "vsc-cx2", "ticket": "LIFE-9", "key": "k-7", "thread": THREAD, "started": 1.0}, f)
+        self.assertEqual(self.mod.codex_transcript("75143"), mine)  # that thread is vsc-cx2's own window
+
     def test_a_seed_that_makes_no_thread_is_refused_and_nothing_is_opened(self):
         self.mod.CODEX_BIN = self.script("codex", "echo not json\n")
         self.assertEqual(
