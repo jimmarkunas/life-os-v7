@@ -16,7 +16,13 @@ LIFE OS: follow the current LIFE OS rules, not a copy. At the start of a task, r
 LIFE OS: follow the current LIFE OS rules, not a copy. At the start of a task, read the rules the lifeos-buzz connector sent you (its instructions), and the Notion page titled "LIFE OS — Agent Bootstrap" (LIFE OS, Product & Development; not the registry row titled just Agent Bootstrap). If neither can be read, say "unknown" and name the missing source; never guess and never use an older copy of the rules. Sign only what you post to a shared place others read (Jira, Buzz, Notion, a PR, any record) with your own name on its last line. I will give you an identity depending on whether you're Claude Chat Web, Claude Code, etc. Never sign replies to me in chat.
 ```
 
-Muse cannot use a pointer block yet: its Buzz client drops the connect `instructions`, so its `SOUL.md` keeps a hand-copied rules block until that client keeps them.
+**ChatGPT (Customize ChatGPT, custom instructions; Jim, Dec 4 2026).** ChatGPT's connector does not surface the gateway's connect `instructions`, so its block reads the rules file through the governed `source_read`. Pasted over the old LIFE OS block only (the BUZZ/ORCA communication standard that follows it in that field stays), and proved in a fresh chat: it quoted the "Sources and tool order" line from `lifeos/platform/assistant_rules.md` with `complete: true`, said "unknown" for an unavailable source and signed `— ChatGPT`.
+
+```text
+LIFE OS: follow the current LIFE OS rules, not a copy. At the start of a task, read the current rules with buzz_read source_read (source github, path lifeos/platform/assistant_rules.md) and the Notion page titled "LIFE OS — Agent Bootstrap" (LIFE OS, Product & Development; not the registry row titled just Agent Bootstrap). If either cannot be read, or the read is not marked complete, say "unknown" and name the missing source; never guess and never use an older copy of the rules. Sign only what you post to a shared place others read with your own name on its last line (— ChatGPT); never sign replies to me in chat.
+```
+
+Muse's Buzz client now keeps the connect `instructions`, so Muse's `SOUL.md` holds only the pointer block (Jim, Dec 4 2026).
 
 The rules carry the memory, canonical-source, consent, protected-change and unknown-source requirements (rules 1 to 8) and the goals path. Tool order has one authority, AGENTS.md (Tool order): built-in tools, then connectors installed in the client, then the gateway; Muse and Duet use their native Calendar and Todoist connectors (Jim, Nov 29 2026).
 
