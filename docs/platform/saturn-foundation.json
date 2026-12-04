@@ -1,0 +1,29 @@
+{
+  "schema": "saturn-foundation/1",
+  "note": "Reference only (LIFE-1189). No doctrine text, digest, revision or Notion id lives here; the doctrine stays canonical in Notion and is read through the existing logical reader at its current revision.",
+  "doctrine": {
+    "name": "saturn:doctrine",
+    "id_name": "SATURN_OS_DOCTRINE",
+    "version": "1.0",
+    "read": {
+      "view": "logical",
+      "accept_when": {
+        "complete": true,
+        "content_sha256_matches_returned_content": true,
+        "freshness": "fresh",
+        "revision_present": true
+      },
+      "never_require": ["reconstruction.matches_original", "reconstruction.original_sha256"],
+      "migration_proof": "kept apart as history; informational, never a gate on a current read",
+      "otherwise": "DEGRADED"
+    }
+  },
+  "principles": ["SAT-P01", "SAT-P02", "SAT-P03", "SAT-P04", "SAT-P05", "SAT-P06", "SAT-P07", "SAT-P08", "SAT-P09", "SAT-P10", "SAT-P11", "SAT-P12", "SAT-P13", "SAT-P14", "SAT-P15", "SAT-P16", "SAT-P17"],
+  "walled": ["saturn:walled/sat-p15", "saturn:walled/framework-layer"],
+  "out_of_scope": ["notion:saturn_protocol"],
+  "scenarios": {
+    "AS-01": "propose", "AS-02": "propose", "AS-03": "propose", "AS-04": "propose", "AS-05": "read",
+    "AS-06": "read", "AS-07": "read", "AS-08": "read", "AS-09": "read", "AS-10": "read",
+    "AS-11": "read", "AS-12": "read", "AS-13": "propose", "AS-14": "read"
+  }
+}
