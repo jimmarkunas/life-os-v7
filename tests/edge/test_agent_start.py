@@ -774,16 +774,32 @@ class Allowlist(Base):
 
     def test_ssh_and_scp_reach_only_the_oracle_alias_and_every_other_host_stays_unallowed(self):
         # Jim, Nov 30 2026: same Oracle access as OC in VS Code (host alias lifeos-edge-01 from ~/.ssh/config). dontAsk refuses anything not allowed.
+        # Dec 4 2026 the host may also follow the harmless `-o BatchMode=yes` / `-o ConnectTimeout=N` pairs agents write.
         self.assertEqual(self.run_script("start claude LIFE-9 key-2 orca").returncode, 0)
         allowed, denied = self.terminals()[0]["command"].split("--disallowedTools", 1)
         for rule in (
             "'Bash(ssh lifeos-edge-01:*)'",
             "'Bash(ssh opc@lifeos-edge-01:*)'",
-            "'Bash(scp * opc@lifeos-edge-01:*)'",
+            "'Bash(scp lifeos-edge-01:*)'",
+            "'Bash(scp opc@lifeos-edge-01:*)'",
+            "'Bash(ssh -o BatchMode=yes opc@lifeos-edge-01:*)'",
+            "'Bash(ssh -o BatchMode=yes -o ConnectTimeout=10 opc@lifeos-edge-01:*)'",
+            "'Bash(ssh -o ConnectTimeout=10 -o BatchMode=yes lifeos-edge-01:*)'",
         ):
             self.assertIn(rule, allowed)
+        self.assertRegex(allowed, r"'Bash\(/[^ ']*/lifeos-ssh:\*\)'")  # the guarded wrapper, by absolute path
         self.assertNotIn("Bash(ssh:*)", allowed + denied)
         self.assertNotIn("Bash(scp:*)", allowed + denied)
-        self.assertNotIn(
-            "Bash(ssh *", allowed.replace("Bash(ssh lifeos-edge-01", "").replace("Bash(ssh opc@lifeos-edge-01", "")
-        )
+        rules = [r for r in allowed.split("'") if r.startswith(("Bash(ssh", "Bash(scp"))]
+        self.assertTrue(rules)
+        for rule in rules:  # every ssh/scp rule is a literal prefix naming one of the two aliases: no wildcard that could also match `-o ProxyCommand=x`
+            body = rule[len("Bash(") : -len(":*)")]
+            self.assertNotIn("*", body, rule)
+            self.assertTrue(body.endswith(("lifeos-edge-01", "opc@lifeos-edge-01")), rule)
+            for option in body.split(" -o ")[1:]:
+                self.assertRegex(option.split(" ")[0], r"^(BatchMode=yes|ConnectTimeout=(5|10|15|30))$", rule)
+        self.assertNotIn("Bash(scp *", allowed)  # the old `scp * host:*` rules never matched
+        for rule in ("'Bash(ssh *ProxyCommand*)'", "'Bash(ssh *LocalCommand*)'", "'Bash(ssh *ProxyJump*)'"):
+            self.assertIn(rule, denied)
+        prompt = (self.state / "prompts" / "orca-cc1-LIFE-9.txt").read_text()
+        self.assertIn("ssh opc@lifeos-edge-01 <command>", prompt)
