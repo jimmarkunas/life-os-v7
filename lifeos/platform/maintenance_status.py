@@ -131,6 +131,7 @@ def plan(rows, pages, now):
             if page["checked"] and _age_minutes(page["checked"], now) < UNREAD_GRACE_MINUTES:
                 out["unchanged"].append(row["key"])
                 out["effective"][row["key"]] = page["status"]
+                out["checked"][row["key"]] = page["checked"]
                 continue
             want.update(
                 status=sj.NOT_VERIFIED,
