@@ -94,6 +94,20 @@ class Start(unittest.TestCase):
         self.assertEqual(st["notes_posted"][0][0], "LIFE-987")
         self.assertIn("waiting_for_jim", st["notes_posted"][0][1])
 
+    def test_a_codex_start_in_vs_code_says_it_opens_a_thread_with_no_enter_to_press(self):
+        ssh = Ssh(
+            {
+                "start": (
+                    0,
+                    "waiting_for_jim vsc-cx2 vscode VS Code: bring VS Code to the front if the Codex thread has not opened in its panel",
+                )
+            }
+        )
+        out = dispatch(wired(ssh), agent="codex", surface="vscode")
+        self.assertEqual(out["window"], "vsc-cx2")
+        self.assertIn("Codex thread in VS Code for VSC-CX2", out["say"])
+        self.assertNotIn("presses Enter", out["say"])
+
     def test_a_live_session_is_refused_and_no_inbox_item_is_made(self):
         st = wired(Ssh({"start": (3, "refused session_live")}))
         out = dispatch(st)

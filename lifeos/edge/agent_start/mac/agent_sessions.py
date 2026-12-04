@@ -243,7 +243,7 @@ def codex_transcript(pid):
     """-> the rollout file of the Codex thread that process `pid` is writing, or None. A Codex window holds
     `~/.codex/thread-writer-locks/<thread id>.lock` open while it writes `~/.codex/sessions/YYYY/MM/DD/rollout-<time>-<thread id>.jsonl`,
     so the process's own open files tie the window to its transcript: nothing is guessed from folder or timing. Of several threads it holds,
-    the newest-written one that is not a subagent's is the window's own. Read-only: only the first line of each candidate is opened."""
+    the newest-written one that is not a subagent's, and not one started from here in VS Code (its own window), is the window's own. Read-only: only the first line of each candidate is opened."""
     if not str(pid).isdigit():
         return None
     out = run([LSOF, "-a", "-p", str(pid), "-Fn"])
@@ -253,6 +253,9 @@ def codex_transcript(pid):
         CODEX,
         os.path.join(STATE, "codex-home"),
     )  # Jim's own Codex home, and the one a window started from here in Orca uses
+    ids -= {
+        str(r.get("thread")) for r in thread_records()
+    }  # a thread started from here in VS Code is its own window, never this one
     for thread in ids:
         for path in (
             p
