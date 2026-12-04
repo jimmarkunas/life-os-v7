@@ -12,8 +12,8 @@ from datetime import timedelta
 from urllib.error import HTTPError
 from urllib.parse import quote
 
-from lifeos.jobs.security_audit import CHECKS, FAIL, PASS, UNVERIFIED
 from lifeos.platform import branches
+from lifeos.platform.security_checks import CHECKS, FAIL, PASS, UNVERIFIED
 
 API = "https://api.github.com"
 WORKFLOW = "safety.yml"

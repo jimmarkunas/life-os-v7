@@ -112,5 +112,12 @@
   "RECEIPT_STALE": ["safety", "state", false, "The receipt is older than 8 days or dated in the future.", "The check is UNVERIFIED until a fresh receipt exists."],
   "RECEIPT_TIME_UNREADABLE": ["safety", "state", false, "The receipt time could not be read.", "The check is UNVERIFIED."],
   "SECRET_SHAPE_FOUND": ["safety", "terminal", false, "A tracked file has a secret-shaped value.", "Remove it and rotate through its owner; the report holds counts only."],
-  "WORKFLOW_PERMISSION_DRIFT": ["safety", "terminal", false, "A workflow lacks a permissions block, grants write-all or uses pull_request_target.", "Fix the workflow in a normal change."]
+  "WORKFLOW_PERMISSION_DRIFT": ["safety", "terminal", false, "A workflow lacks a permissions block, grants write-all or uses pull_request_target.", "Fix the workflow in a normal change."],
+  "BRANCH_NOT_PROTECTED": ["safety", "terminal", false, "The default branch is not protected.", "Treat as a security defect; the owner decides."],
+  "BRANCH_PROTECTION_OK": ["safety", "ok", false, "The default branch is protected and requires the unit-tests check.", "None."],
+  "COVERAGE_GAP": ["safety", "state", false, "A scan could not read some tracked files, so the check cannot say PASS.", "Find the unreadable files."],
+  "PROTECTION_DETAIL_HIDDEN": ["safety", "state", false, "GitHub did not show the required checks to the run token.", "The check is UNVERIFIED; no admin token is created."],
+  "PROTECTION_UNREADABLE": ["safety", "state", false, "The branch protection read failed or came back malformed.", "The check is UNVERIFIED."],
+  "RECEIPT_INVALID": ["safety", "state", false, "A receipt was not in the fixed shape with a registered code.", "The check is UNVERIFIED."],
+  "REQUIRED_CHECK_MISSING": ["safety", "terminal", false, "The default branch no longer requires the unit-tests check.", "Treat as a security defect; the owner decides."]
 }
