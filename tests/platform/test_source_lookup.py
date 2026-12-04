@@ -166,6 +166,103 @@ class LiveGitHubReader(unittest.TestCase):
             self.assertEqual(raised.exception.reason, reason)
 
 
+class GitHubFailureClasses(unittest.TestCase):
+    """A transient GitHub failure is tried once more and a persistent one stays source_unavailable; every failed attempt logs only a fixed class, never a secret."""
+
+    TOKEN = "secret-read-token"
+
+    def reader(self, script):
+        import base64
+
+        calls, lines = [], []
+
+        class Reply:
+            def __init__(self, body):
+                self.body = body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                return json.dumps(self.body).encode()
+
+        def opener(request, timeout):
+            calls.append(request.full_url)
+            step = script(len(calls), request.full_url)
+            if isinstance(step, Exception):
+                raise step
+            return Reply(step)
+
+        def ok(url):
+            if "/commits/main" in url:
+                return {"sha": SHA}
+            if "/commits?" in url:
+                return [{"sha": LAST, "commit": {"committer": {"date": "2026-11-20T12:00:00Z"}}}]
+            return {"type": "file", "encoding": "base64", "sha": BLOB, "content": base64.b64encode(b"hello").decode()}
+
+        fetch = S.github_fetch(opener, token=self.TOKEN, sleep=lambda _s: None, log=lines.append)
+        return fetch, calls, lines, ok
+
+    @staticmethod
+    def http(code, **headers):
+        return urllib.error.HTTPError("https://api.github.com/x", code, "x", headers, None)
+
+    def test_a_transient_failure_is_retried_once_and_the_read_still_succeeds_with_the_same_revision(self):
+        for first in (
+            self.http(502),
+            self.http(429),
+            self.http(403, **{"Retry-After": "1"}),
+            TimeoutError(),
+            urllib.error.URLError("down"),
+        ):
+            state = {}
+            fetch, calls, lines, ok = self.reader(
+                lambda n, url: first if not state.setdefault("done", False) and not state.update(done=True) else ok(url)
+            )  # noqa: B023
+            got = fetch("docs/x.md", "main")
+            self.assertEqual((got["commit"], got["blob"], got["text"]), (SHA, BLOB, "hello"))
+            self.assertEqual(len(lines), 1)
+            self.assertIn("retry=yes", lines[0])
+
+    def test_a_failure_that_persists_is_source_unavailable_after_exactly_one_retry_and_logs_two_class_only_lines(self):
+        fetch, calls, lines, _ = self.reader(lambda n, url: self.http(503))
+        with self.assertRaises(S.LookupError_) as raised:
+            fetch("docs/x.md", "main")
+        self.assertEqual(raised.exception.reason, "source_unavailable")
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(
+            lines,
+            [
+                "github_read_failed class=http_503 attempt=1 retry=yes",
+                "github_read_failed class=http_503 attempt=2 retry=no",
+            ],
+        )
+
+    def test_a_missing_file_a_plain_403_and_a_bad_request_are_never_retried(self):
+        for error, reason in (
+            (self.http(404), "unknown_source"),
+            (self.http(403), "source_unavailable"),
+            (self.http(401), "source_unavailable"),
+        ):
+            fetch, calls, lines, _ = self.reader(lambda n, url: error)  # noqa: B023
+            with self.assertRaises(S.LookupError_) as raised:
+                fetch("docs/x.md", "main")
+            self.assertEqual((raised.exception.reason, len(calls), len(lines)), (reason, 1, 1))
+            self.assertIn("retry=no", lines[0])
+
+    def test_the_log_never_carries_the_token_a_url_a_path_or_a_header(self):
+        fetch, calls, lines, _ = self.reader(lambda n, url: self.http(500, **{"Authorization": self.TOKEN}))
+        with self.assertRaises(S.LookupError_):
+            fetch("docs/secret-name.md", "main")
+        text = " ".join(lines)
+        for private in (self.TOKEN, "secret-name", "api.github.com", "Authorization", "http"[:0] + "https"):
+            self.assertNotIn(private, text)
+        self.assertTrue(all(line.startswith("github_read_failed class=") for line in lines))
+
+
 class FakeNotion:
     """A Notion client that records every call and serves one page, its blocks and a two-row directory."""
 
