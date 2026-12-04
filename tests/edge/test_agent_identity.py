@@ -292,6 +292,27 @@ class NameScript(Base):
         )
         self.assertRegex(done.stdout.decode().strip(), r"^registered vsc-cx1 [0-9]+$")
 
+    def test_a_codex_window_is_told_by_its_thread_id_without_life_os_program_and_an_explicit_program_wins(self):
+        fake = self.home / "agent-bin3"
+        fake.mkdir()
+        wrapper = fake / "claude"
+        wrapper.write_text(f'#!/bin/sh\n/bin/sh "{NAME_SH}" --register\n')
+        wrapper.chmod(0o755)
+        base = {
+            "PATH": "/usr/bin:/bin",
+            "HOME": str(self.home),
+            "LIFEOS_AGENT_PYTHON": sys.executable,
+            "LIFEOS_AGENT_HELPER": str(MAC / "agent_sessions.py"),
+            "ORCA_AGENT_SESSION_ID": "chat-1",
+            "CODEX_THREAD_ID": "thread-1",
+        }
+        done = subprocess.run([str(wrapper)], env=base, capture_output=True, timeout=30, check=False)
+        self.assertRegex(done.stdout.decode().strip(), r"^registered orca-cx[0-9]+ [0-9]+$")
+        done = subprocess.run(
+            [str(wrapper)], env={**base, "LIFEOS_PROGRAM": "cc"}, capture_output=True, timeout=30, check=False
+        )
+        self.assertRegex(done.stdout.decode().strip(), r"^registered orca-cc[0-9]+ [0-9]+$")
+
 
 if __name__ == "__main__":
     unittest.main()
