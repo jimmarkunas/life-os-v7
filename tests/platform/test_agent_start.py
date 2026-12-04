@@ -155,6 +155,21 @@ class Start(unittest.TestCase):
         self.assertNotIn("start_item", out)
         self.assertIn("live session", st["notes_posted"][0][1])
 
+    def test_a_turn_codex_handed_to_the_thread_owner_is_delivered_before_the_thread_writes_it(self):
+        st = wired(Ssh({"start": (0, "delivered vsc-cx1 vscode 75143 codex_ipc unconfirmed")}))
+        out = dispatch(st, agent="vsc-cx1")
+        self.assertEqual(
+            (out["state"], out["answer"], out["delivered"], out["confirmed"]), ("started", "delivered", True, False)
+        )
+        self.assertNotIn("Nothing is running", out["say"])
+        self.assertIn("not yet seen there", st["notes_posted"][0][1])
+        socket = dispatch(
+            wired(Ssh({"start": (0, "delivered app-cc2 claude-app 4242 socket unconfirmed")})), idempotency_key="idem-2"
+        )
+        self.assertEqual(
+            (socket["state"], socket["reason"]), ("failed", "not_seen_on_window")
+        )  # a socket answers nothing
+
     def test_when_concord_cannot_take_the_task_over_the_live_session_on_the_mac_decides(self):
         for reason in ("child_start_failed", "handoff_unavailable", "handoff_offer_failed", "agent_ambiguous"):
             st = wired(Ssh({"start": (0, "delivered app-cc2 orca 4242 orca confirmed")}))
