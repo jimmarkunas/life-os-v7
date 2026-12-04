@@ -128,7 +128,7 @@ def outreach_records(rows, today, graph, excluded, known, people):
 
 
 def notes_records(notes, today, graph, excluded, by_job, people):
-    """Verified recruiters and coordinators from the opportunity pages (`graph_life_pages`): each is tied to its role and company by the page's explicit Stable Job Key,
+    """Verified recruiters and coordinators from the opportunity pages (`lifeos/sources/pipeline/graph_notes`): each is tied to its role and company by the page's explicit Stable Job Key,
     never by a name mention. A job key that matches no Ledger row or more than one is left out and counted; a placeholder or too-short name is not a person; a link that
     Recruiter Outreach already holds is kept as it is (the same hashed person key, one edge)."""
     for note in notes:
