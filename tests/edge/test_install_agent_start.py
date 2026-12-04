@@ -71,6 +71,24 @@ class Install(unittest.TestCase):
         self.assertFalse((self.bin / "lifeos-ssh").exists())
         self.assertFalse((self.tmp / ".lifeos/agent-start/codex-home/rules/lifeos-ssh.rules").exists())
 
+    def test_the_started_codex_window_config_is_installed_with_home_filled_in_mode_600_and_rolled_back(self):
+        home = self.tmp / ".lifeos/agent-start/codex-home"
+        home.mkdir(parents=True)
+        (home / "config.toml").write_text("old config\n")
+        done = self.run_it()
+        self.assertIn("installed config.toml", done.stdout)
+        cfg = home / "config.toml"
+        text = cfg.read_text()
+        self.assertEqual(oct(cfg.stat().st_mode & 0o777), "0o600")
+        self.assertNotIn("__HOME__", text)
+        self.assertNotIn("__REPO__", text)
+        self.assertIn(
+            f'command = "{self.tmp}/.lifeos/bin/lifeos-ssh"', text
+        )  # the Concord entry goes through the guarded wrapper
+        self.assertEqual((home / "config.toml.rollback").read_text(), "old config\n")
+        self.run_it("--rollback")
+        self.assertEqual(cfg.read_text(), "old config\n")
+
     def test_rollback_restores_the_previous_copies_and_removes_the_new_guard_settings(self):
         self.run_it()
         done = self.run_it("--rollback")
