@@ -54,23 +54,34 @@ class Checks(unittest.TestCase):
 
     def test_a_clean_repo_with_a_valid_notion_receipt_passes_and_an_invalid_or_failed_one_does_not(self):
         files = {"a.py": "X = 1\n"}
-        self.assertEqual(self.run_check("credential_exposure", files, {"notion_credential_scan": receipt()})["status"], audit.PASS)
-        invalid = self.run_check("credential_exposure", files, {"notion_credential_scan": receipt(code="ANY TEXT AT ALL")})
+        self.assertEqual(
+            self.run_check("credential_exposure", files, {"notion_credential_scan": receipt()})["status"], audit.PASS
+        )
+        invalid = self.run_check(
+            "credential_exposure", files, {"notion_credential_scan": receipt(code="ANY TEXT AT ALL")}
+        )
         self.assertEqual((invalid["status"], invalid["code"]), (audit.UNVERIFIED, "OK_REPO_ONLY_RECEIPT_INVALID"))
         for bad in ({"ok": "yes", "code": "BRANCH_PROTECTION_OK"}, {"code": "BRANCH_PROTECTION_OK"}, "PASS", None):
-            self.assertEqual(self.run_check("credential_exposure", files, {"notion_credential_scan": bad})["status"], audit.UNVERIFIED)
+            self.assertEqual(
+                self.run_check("credential_exposure", files, {"notion_credential_scan": bad})["status"],
+                audit.UNVERIFIED,
+            )
         failed = self.run_check("credential_exposure", files, {"notion_credential_scan": receipt(ok=False)})
         self.assertEqual(failed["status"], audit.FAIL)
 
     def test_an_unreadable_file_is_a_coverage_gap_and_never_a_pass(self):
-        out = self.run_check("credential_exposure", {"a.py": "X = 1\n", "b.txt": ""}, {"notion_credential_scan": receipt()})
+        out = self.run_check(
+            "credential_exposure", {"a.py": "X = 1\n", "b.txt": ""}, {"notion_credential_scan": receipt()}
+        )
         self.assertEqual(out["status"], audit.PASS)
         folder, root = repo({"a.py": "X = 1\n"})
         self.addCleanup(folder.cleanup)
         (root / "bad.txt").write_bytes(b"\xff\xfe\x00\x80")
         subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
         gap = audit.RUNNERS["credential_exposure"](root, {"notion_credential_scan": receipt()}, NOW)
-        self.assertEqual((gap["status"], gap["code"], gap["counts"]["unreadable_files"]), (audit.UNVERIFIED, "COVERAGE_GAP", 1))
+        self.assertEqual(
+            (gap["status"], gap["code"], gap["counts"]["unreadable_files"]), (audit.UNVERIFIED, "COVERAGE_GAP", 1)
+        )
         privacy = audit.RUNNERS["privacy_enforcement"](root, {"privacy_stores": receipt()}, NOW)
         self.assertEqual((privacy["status"], privacy["counts"]["unreadable_files"]), (audit.UNVERIFIED, 1))
 
@@ -91,7 +102,9 @@ class Checks(unittest.TestCase):
         ok = self.run_check("privacy_enforcement", {"a.md": "write to a@example.com\n"}, {"privacy_stores": receipt()})
         self.assertEqual(ok["status"], audit.PASS)
         notion_id = "9f8e7d6c5b4a" + "39281706f5e4d3c2b1a0"  # split so this file holds no id
-        found = self.run_check("privacy_enforcement", {"tests/t.md": f"page {notion_id}\n"}, {"privacy_stores": receipt()})
+        found = self.run_check(
+            "privacy_enforcement", {"tests/t.md": f"page {notion_id}\n"}, {"privacy_stores": receipt()}
+        )
         self.assertEqual((found["status"], found["counts"]["notion_ids"]), (audit.FAIL, 1))
 
     def test_privacy_stays_unverified_until_the_stores_receipt_exists(self):
@@ -113,7 +126,15 @@ class Checks(unittest.TestCase):
 
     def test_every_malformed_row_is_unverified_never_a_clean_pass(self):
         files = {"requirements-x.lock": "foo==1.0\n"}
-        for row in ("oops", None, 5, {"vulns": "x"}, {"vulns": ["x"]}, {"vulns": [{"no_id": 1}]}, {"next_page_token": "t"}):
+        for row in (
+            "oops",
+            None,
+            5,
+            {"vulns": "x"},
+            {"vulns": ["x"]},
+            {"vulns": [{"no_id": 1}]},
+            {"next_page_token": "t"},
+        ):
             out = self.run_check("dependency_advisories", files, post=lambda url, body, row=row: {"results": [row]})
             self.assertEqual((out["status"], out["code"]), (audit.UNVERIFIED, "ADVISORY_SOURCE_UNAVAILABLE"), row)
 
@@ -174,7 +195,9 @@ class Checks(unittest.TestCase):
             self.assertEqual(self.run_check(name, plain)["status"], audit.UNVERIFIED, name)
             self.assertEqual(self.run_check(name, plain, {name: receipt()})["status"], audit.PASS, name)
             self.assertEqual(self.run_check(name, plain, {name: receipt(ok=False)})["status"], audit.FAIL, name)
-            self.assertEqual(self.run_check(name, plain, {name: receipt(code="free text here")})["status"], audit.UNVERIFIED, name)
+            self.assertEqual(
+                self.run_check(name, plain, {name: receipt(code="free text here")})["status"], audit.UNVERIFIED, name
+            )
             unread = receipt(ok=False, code="PROTECTION_UNREADABLE", unreadable=True)
             self.assertEqual(self.run_check(name, plain, {name: unread})["status"], audit.UNVERIFIED, name)
 
@@ -247,7 +270,10 @@ class Run(unittest.TestCase):
         cases = (
             (good, ("branch_protection", True, "BRANCH_PROTECTION_OK")),
             ({"protected": False}, ("branch_protection", False, "BRANCH_NOT_PROTECTED")),
-            ({"protected": True, "protection": {"required_status_checks": {"contexts": ["other"]}}}, ("branch_protection", False, "REQUIRED_CHECK_MISSING")),
+            (
+                {"protected": True, "protection": {"required_status_checks": {"contexts": ["other"]}}},
+                ("branch_protection", False, "REQUIRED_CHECK_MISSING"),
+            ),
             ({"protected": True}, ("branch_protection", False, "PROTECTION_DETAIL_HIDDEN")),
             ({"protected": "yes"}, ("branch_protection", False, "PROTECTION_UNREADABLE")),
             ("junk", ("branch_protection", False, "PROTECTION_UNREADABLE")),
@@ -263,7 +289,11 @@ class Run(unittest.TestCase):
         self.assertEqual(audit.produce_receipts(env, get=down)["branch_protection"]["code"], "PROTECTION_UNREADABLE")
         # a hidden or unreadable detail is UNVERIFIED, a real violation is FAIL, only a confirmed good read is PASS
         files = {".github/workflows/a.yml": "name: a\non: push\npermissions:\n  contents: read\njobs: {}\n"}
-        for doc, want in ((good, audit.PASS), ({"protected": True}, audit.UNVERIFIED), ({"protected": False}, audit.FAIL)):
+        for doc, want in (
+            (good, audit.PASS),
+            ({"protected": True}, audit.UNVERIFIED),
+            ({"protected": False}, audit.FAIL),
+        ):
             rec = audit.produce_receipts(env, get=lambda url, token, doc=doc: doc)
             self.assertEqual(self.run_github(files, rec), want)
 
