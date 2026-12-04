@@ -23,6 +23,7 @@ if [ "${1:-}" = --rollback ]; then
     if [ -f "$BIN/$f.rollback" ]; then cp -p "$BIN/$f.rollback" "$BIN/$f"; echo "rolled_back $f"
     else rm -f "$BIN/$f"; echo "removed $f"; fi
   done
+  CFG="$HOME/.lifeos/agent-start/codex-home/config.toml"; if [ -f "$CFG.rollback" ]; then cp -p "$CFG.rollback" "$CFG"; echo "rolled_back config.toml"; fi
   rm -f "$HOME/.lifeos/agent-start/codex-home/shim/ssh"; rm -f "$HOME"/.lifeos/agent-start/codex-home/zdot/.z*; { rmdir "$HOME/.lifeos/agent-start/codex-home/zdot" 2>/dev/null || true; }; rm -f "$RULES_DIR/lifeos-ssh.rules" && echo "removed lifeos-ssh.rules"
   exit 0
 fi
@@ -57,6 +58,11 @@ if [ -d "$HOME/.lifeos/agent-start/codex-home" ]; then
     printf '[ -r "$HOME/%s" ] && . "$HOME/%s"\nPATH="%s/.lifeos/agent-start/codex-home/shim:%s/Developer/LIFEOS/life-os-v7/.venv/bin:$PATH"; export PATH\n' "$zf" "$zf" "$HOME" "$HOME" > "$HOME/.lifeos/agent-start/codex-home/zdot/$zf"
   done
   printf '#!/bin/sh\nexec "%s/lifeos-ssh" ssh "$@"\n' "$BIN" > "$HOME/.lifeos/agent-start/codex-home/shim/ssh" && chmod 755 "$HOME/.lifeos/agent-start/codex-home/shim/ssh"
+  # LIFE-1175: the started Codex window's own config (the Concord MCP entry goes through the wrapper); the template with the home and repo filled in, mode 600, previous copy kept
+  CFG="$HOME/.lifeos/agent-start/codex-home/config.toml"
+  [ -f "$CFG" ] && cp -p "$CFG" "$CFG.rollback"
+  sed -e "s#__HOME__#$HOME#g" -e "s#__REPO__#$HOME/Developer/LIFEOS/life-os-v7#g" "$SRC/codex-home-config.toml" > "$CFG.new" && chmod 600 "$CFG.new" && mv -f "$CFG.new" "$CFG"
+  echo "installed config.toml $(shasum -a 256 "$CFG" 2>/dev/null | cut -c1-12 || sha256sum "$CFG" | cut -c1-12)"
   echo "installed lifeos-ssh.rules $(shasum -a 256 "$RULES_DIR/lifeos-ssh.rules" 2>/dev/null | cut -c1-12 || sha256sum "$RULES_DIR/lifeos-ssh.rules" | cut -c1-12)"
 fi
 SSH_ORIGINAL_COMMAND=list "$BIN/start-agent" 2>&1 || true  # start-agent reads its verb from the ssh forced command, not from argv
