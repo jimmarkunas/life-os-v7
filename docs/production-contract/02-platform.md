@@ -100,6 +100,10 @@ Jim's rule (November 29, 2026, LIFE-999): no agent runs where he cannot see it a
 
 One systemd timer on `lifeos-edge-01`, `lifeos-graph-refresh.timer`, runs every four hours at :42 Central (1, 5, 9 AM, 1, 5, 9 PM) and reloads the derived graph index (`docs/platform/graph-index-ontology.md`) from its sources: Jira ticket ids and links, the repository's pull requests, and the Product Requirements database (numbers and status words only). It is additive, never deletes (a record that leaves the source is suppressed), and publishes a new checkpoint row each run, so a reader's 24-hour freshness bound does not run out while at least one refresh in six succeeds. It runs on Oracle because the checkpoint database accepts only Oracle's address. The third failure in a row (12 hours) leaves one Agent Inbox row; the next success updates it. It writes no schedule of its own beyond this timer and changes no grant.
 
+### Zero-LLM read-only scripts (Jim, December 4, 2026: "B"; LIFE-1194)
+
+A deterministic script that uses no LLM is not an agent run, so the Development Policy rule "Jim starts every agent run" does not cover it. It may run on a schedule only when Jim approves that one schedule in this contract: what runs, where, when, and what it may write. Such a script reads only. Its one write is Agent Inbox items for Jim. It never deletes, renames, moves or edits anything, never changes a permission, never sends anything outside LIFE OS, and never starts or wakes an agent. A schedule may be a V7 GitHub Actions trigger or an Oracle systemd timer, as for the graph index refresh above. A script that would change content needs its own explicit approval. This section adds no schedule; the Notion grooming scan (LIFE-1162) gets one only when Jim approves its time here.
+
 ### Continuity v2 — DORMANT (NO PRODUCER)
 
 Canonical state remains `data/run-continuity-current.json` (schema version `2`), validated by `scripts/run_continuity_gate.py`, and the lane set and recovery classes are fixed by that validator's `LANE_SPECS`; they may not be reclassified ad hoc.
