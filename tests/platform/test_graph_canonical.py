@@ -154,6 +154,33 @@ class Answers(unittest.TestCase):
         self.assertEqual(out["blockers"], [{"key": "LIFE-1"}])
 
 
+class FallbackCause(unittest.TestCase):
+    """A fallback keeps its frozen `reason` and says in `cause` whether the graph was healthy and simply does not hold tickets, or could not be read."""
+
+    def blockers(self, **over):
+        st = {**state(None), "jira_read": lambda k: {"status": "x", "blocked_by": ["LIFE-1"]}, **over}
+        return gt.run("graph_blockers_of", {"ticket": "LIFE-2", "_client": GOOD}, st)
+
+    def test_a_healthy_graph_that_holds_no_ticket_falls_back_by_design_and_says_so(self):
+        out = self.blockers()
+        self.assertEqual((out["fallback"], out["reason"]), (True, "graph_unavailable"))  # the frozen field is unchanged
+        self.assertEqual(out["cause"], "routine_record_not_stored")
+        self.assertEqual(out["blockers"], [{"key": "LIFE-1"}])  # the canonical answer is the same
+
+    def test_a_graph_that_cannot_be_read_or_is_stale_says_so_not_by_design(self):
+        self.assertEqual(self.blockers(client=None)["cause"], "graph_not_served")
+        self.assertEqual(self.blockers(now=lambda: T0 + timedelta(days=3))["cause"], "graph_stale")
+        for out in (self.blockers(client=None), self.blockers(now=lambda: T0 + timedelta(days=3))):
+            self.assertEqual((out["fallback"], out["reason"]), (True, "graph_unavailable"))
+
+    def test_the_record_questions_name_the_same_design_cause_and_a_denied_caller_still_gets_nothing(self):
+        out = run("graph_delivered_by", {"ticket": "LIFE-1"}, state(build_from()))
+        self.assertEqual((out["reason"], out["cause"]), ("graph_unavailable", "routine_record_not_stored"))
+        with self.assertRaises(gt.GraphError) as caught:
+            gt.run("graph_blockers_of", {"ticket": "LIFE-2", "_client": "duet-chat"}, {**state(None), "jira_read": lambda k: {"blocked_by": []}})
+        self.assertNotEqual(caught.exception.reason, "")  # an error, never a fallback answer
+
+
 def access_without(drop, how):
     """The real grant file with one of mac-claude-code's grants revoked or taken away."""
     doc = json.loads((ROOT / "lifeos/platform/mcp_access.json").read_text())
