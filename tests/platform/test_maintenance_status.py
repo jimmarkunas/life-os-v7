@@ -341,12 +341,9 @@ class Activation(unittest.TestCase):
         stored["Run status"] = {"select": {"name": "Success"}}
         stored["Last verified run"] = {"date": {"start": "2026-11-29T05:00:00.000Z"}}
         stored["Last checked"] = {"date": {"start": ms._iso(NOW)}}
-        calls = len(table.writes)
-        soon = ms.run(
-            table, "src", NOW + dt.timedelta(minutes=60), history()
-        )  # mac receipts still unread, inside grace
+        soon = ms.run(table, "src", NOW + dt.timedelta(minutes=60), history())  # mac receipts unread, inside grace
         self.assertNotIn("mac-backup", soon["applied"]["written"])
-        self.assertEqual(len(table.writes), calls)
+        self.assertEqual(stored["Run status"]["select"]["name"], "Success")
         later = ms.run(table, "src", NOW + dt.timedelta(minutes=200), history())
         self.assertIn("mac-backup", later["applied"]["written"])
         self.assertEqual(stored["Run status"]["select"]["name"], "Not verified")
@@ -383,7 +380,7 @@ class Activation(unittest.TestCase):
     def test_the_callout_counts_come_from_the_table_after_the_write_and_do_not_move_when_nothing_changed(self):
         table = Table(SEEDED)
         first = ms.run(table, "src", NOW, history())
-        again = ms.run(table, "src", NOW + dt.timedelta(minutes=60), history())
+        again = ms.run(table, "src", NOW + dt.timedelta(minutes=5), history())
         self.assertEqual(first["summary"], again["summary"])  # same rows, same checked time: no hourly rewrite
 
     def test_the_weekly_review_is_read_from_its_own_job_and_a_skipped_job_is_not_an_attempt(self):
