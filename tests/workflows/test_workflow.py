@@ -1822,6 +1822,17 @@ MANUAL_UNREAD = {  # what the old finish job loaded that no stage of the manual 
     "manual_reports": _GMAIL | {"IMESSAGE_ALERTS_HOST", "NTFY_TOPIC"},
     "manual_maintenance": _GMAIL | {"IMESSAGE_ALERTS_HOST", "OPEN_JOBS_CONTACT"},
 }
+PARITY_NAMES = set(
+    re.findall(
+        r"> (\w+)$",
+        re.search(
+            r"^parity: \|\n((?:  .*\n)+)",
+            (pathlib.Path(__file__).resolve().parents[2] / ".github/actions/bws-load/sets.yml").read_text(),
+            re.M,
+        ).group(1),
+        re.M,
+    )
+)  # the daily parity check loads the union of every other set
 LOADED = {
     "branches": {"report": {"NOTION_JIRA_TOKEN"}},
     "agenda": {"agenda": DB | {"NOTION_JIRA_TOKEN"}},
@@ -1880,6 +1891,7 @@ LOADED = {
         }
     },
     "watchdog": {"watch": {"NTFY_TOPIC"}},
+    "parity": {"parity": PARITY_NAMES},
     "safety": {"safety": DB | {"FIT_PROFILE_EXTRA_JSON", "FIT_PROFILE_JSON", "NTFY_TOPIC"}},
     "amazon": {
         "amazon": {
@@ -2582,7 +2594,7 @@ class DopplerParityTests(unittest.TestCase):
 
 
 class ParityWorkflowTests(unittest.TestCase):
-    """the daily parity check loads every workflow secret into the environment, compares each name with Doppler by
+    """the daily parity check loads every workflow secret as masked outputs, hands them to the compare step, compares each name with Doppler by
     hash, fails and pushes ONE phone alert on any drift, and is silent when clean.
     """
 
@@ -2619,7 +2631,7 @@ class ParityWorkflowTests(unittest.TestCase):
         loader = next(s for s in self.steps if s.get("id") == "bws_parity")
         self.assertEqual(loader["uses"], "./.github/actions/bws-load")
         self.assertEqual(loader["with"]["set"], "parity")
-        self.assertNotIn("set_env", loader["with"])  # the default: values land in the job environment
+        self.assertIs(loader["with"]["set_env"], False)  # nothing is exported job-wide
         self.assertNotIn("doppler_compare", loader["with"])
         compare = next(s for s in self.steps if s.get("id") == "compare")
         self.assertTrue(compare.get("continue-on-error"))
