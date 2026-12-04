@@ -19,7 +19,8 @@ import subprocess
 import urllib.request
 from pathlib import Path
 
-PASS, FAIL, UNVERIFIED = "PASS", "FAIL", "UNVERIFIED"
+from lifeos.platform.security_checks import CHECKS, FAIL, PASS, UNVERIFIED
+
 ROOT = Path(__file__).resolve().parents[2]
 PROTECTED_BRANCH = "main"
 REQUIRED_CHECK = "unit-tests"
@@ -34,17 +35,6 @@ CODES = frozenset(
 )
 OSV_URL = "https://api.osv.dev/v1/querybatch"
 OSV_BATCH = 500
-CHECKS = (
-    "credential_exposure",
-    "dependency_advisories",
-    "agent_operations",
-    "tenant_isolation",
-    "grant_health",
-    "host_drift",
-    "github_controls",
-    "backup_evidence",
-    "privacy_enforcement",
-)
 # Shapes only; a match is counted, its text never printed. The fixed prefixes are split so this file never matches itself.
 SECRET_SHAPES = {
     "private_key": re.compile("-----BEGIN [A-Z ]*PRIV" + "ATE KEY-----"),
