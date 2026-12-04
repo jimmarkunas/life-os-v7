@@ -97,7 +97,7 @@ def live_parts(read_only=False, allow_delete=False):
 
 
 def real_records_live(environ):
-    """The architecture records: the two Notion registries (when their data-source ids are configured) and this repository's files.
+    """The architecture records: the two Notion registries (both required; one missing is SOURCE_INCOMPLETE) and this repository's files.
     Jira tickets, pull requests, proofs and requirements are not replicated here; Jira and GitHub answer those questions directly."""
     secrets = load_secrets(SOURCE_NAMES)
     notion = Notion(
@@ -107,20 +107,20 @@ def real_records_live(environ):
     )
     excluded = {}
     today = utc_now().date().isoformat()
-    nodes, edges = [], []
-    # the two Notion registries, when their data-source ids are configured: a load without them would suppress what an earlier load held
+    # both Notion registries are required: a load without either would suppress the agents and tools an earlier load held
     directory, registry = (configured_id(n, environ) for n in ("AGENT_DIRECTORY_SOURCE", "SOFTWARE_REGISTRY_SOURCE"))
     excluded["notion_registries_configured"] = int(bool(directory)) + int(bool(registry))
-    if directory and registry:
-        try:
-            nodes, edges = graph_notion_sources.notion_records(
-                graph_sources.requirement_rows(notion.query_data_source, directory),
-                graph_sources.requirement_rows(notion.query_data_source, registry),
-                today,
-                excluded,
-            )
-        except NotionError:
-            raise graph_sources.SourceError("SOURCE_INCOMPLETE") from None
+    if not (directory and registry):
+        raise graph_sources.SourceError("SOURCE_INCOMPLETE")
+    try:
+        nodes, edges = graph_notion_sources.notion_records(
+            graph_sources.requirement_rows(notion.query_data_source, directory),
+            graph_sources.requirement_rows(notion.query_data_source, registry),
+            today,
+            excluded,
+        )
+    except NotionError:
+        raise graph_sources.SourceError("SOURCE_INCOMPLETE") from None
     repo_nodes, repo_edges = graph_repo_sources.repo_records(ROOT, today, excluded)
     return (
         [*nodes, *repo_nodes],
@@ -245,11 +245,15 @@ def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=
                 done.append(result)
                 out(mode="live" if args.live else "memory", **result)
         if len(spaces) == 2:
+            build_run, twin_run = done[0], done[1]
             out(
                 mode="rebuild-proof",
-                rebuild_equals_build=done[0]["checksum16"] == done[1]["checksum16"]
-                and done[0]["nodes"] == done[1]["nodes"],
-            )
+                active_parity=build_run["membership16"] == twin_run["membership16"]
+                and build_run["active_nodes"] == twin_run["active_nodes"]
+                and build_run["active_edges"] == twin_run["active_edges"],
+                physical_nodes_differ=build_run["nodes"] - twin_run["nodes"],
+                physical_edges_differ=build_run["edges"] - twin_run["edges"],
+            )  # the proof is the active records this run wrote (provenance included); suppressed history is reported, never part of the pass
         return 0
     except gi.Refused as error:
         out(refused=str(error))

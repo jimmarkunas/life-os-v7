@@ -17,8 +17,9 @@ SCOPE = {gi.NS_PROD: gi.BUILD_KINDS, gi.NS_BUILD: gi.ROUTINE_KINDS, gi.NS_REBUIL
 _LIFE_KINDS = frozenset(("Company", "Role", "Person", "Meeting", "Page", "Goal"))
 
 
-def select(client, ns):
-    """-> the plan for `ns`: the exact nodes and relationships to delete and what stays. Raises Refused before anything is written."""
+def select(client, ns, base_generation=0):
+    """-> the plan for `ns`: the exact rows to delete and what stays. Raises Refused before anything is written.
+    `base_generation` is the checkpoint generation the plan is made against; the digest covers it, the namespace and every selected row in full."""
     if ns in PROTECTED or ns not in SCOPE:
         raise gi.Refused("CLEANUP_NAMESPACE_NOT_ALLOWED")
     nodes, edges, foreign = client.read_namespace(ns)
@@ -36,15 +37,19 @@ def select(client, ns):
     gone_nodes = {k: nodes[k] for k in sorted(chosen)}
     kept_nodes = {k: n for k, n in nodes.items() if k not in chosen}
     kept_edges = {k: e for k, e in edges.items() if k not in gone_edges}
-    selection = json.dumps([sorted(gone_nodes), sorted(map(list, gone_edges))], sort_keys=True)
+    gone_edges = dict(sorted(gone_edges.items()))
+    selection = json.dumps(
+        [ns, base_generation, list(gone_nodes.values()), [gone_edges[k] for k in gone_edges]], sort_keys=True
+    )  # full rows, so the same keys with changed evidence are a different plan
     by_kind = {}
     for n in gone_nodes.values():
         by_kind[n["kind"]] = by_kind.get(n["kind"], 0) + 1
     return {
         "ns": ns,
         "retire": kinds is None,
+        "base_generation": base_generation,
         "nodes": gone_nodes,
-        "edges": dict(sorted(gone_edges.items())),
+        "edges": gone_edges,
         "delete_nodes": len(gone_nodes),
         "delete_edges": len(gone_edges),
         "by_kind": dict(sorted(by_kind.items())),
@@ -57,18 +62,42 @@ def select(client, ns):
     }
 
 
+def current(client, store, ns):
+    """-> the plan against the newest checkpoint, for a dry run."""
+    row = store.latest(ns)
+    return select(client, ns, row["generation"] if row else 0)
+
+
 def report(plan):
     """The plan as counts and digests only: what a dry run prints and what an approval is asked about."""
     return {k: v for k, v in plan.items() if k not in ("nodes", "edges")}
 
 
-def apply(client, store, ns, expect_digest16, now):
-    """Recompute the plan, refuse unless it is the approved one, delete, read back, publish a new checkpoint. -> (result, snapshot)."""
-    plan = select(client, ns)
-    if plan["digest16"] != expect_digest16:
-        raise gi.Refused("PLAN_CHANGED")
-    snapshot = {"ns": ns, "nodes": plan["nodes"], "edges": plan["edges"]}
-    generation = store.begin(ns, now)
+def _publish_state(client, store, ns, generation, now):
+    nodes, edges, _ = client.read_namespace(ns)
+    check, digest = gi.checksum(nodes, edges), gi.membership_digest(nodes, edges)
+    store.publish(ns, generation, len(nodes), len(edges), check, digest, now)
+    return nodes, edges, check, digest
+
+
+def apply(client, store, ns, expect_digest16, now, backup):
+    """Take the checkpoint gate (a loader running now is refused, and a loader that starts after is refused), recompute the plan under it, refuse
+    unless it is exactly the approved one, make `backup(snapshot)` durable and verified, delete, read back and publish. -> (result, snapshot).
+    A refusal before the first delete publishes the unchanged state again; a failure after it leaves the checkpoint `building` (unserved)
+    and the backup holds the exact rows."""
+    base = store.latest(ns)
+    generation = store.begin(ns, now)  # the one writer gate the loader uses
+    try:
+        plan = select(client, ns, base["generation"] if base else 0)
+        if plan["digest16"] != expect_digest16:
+            raise gi.Refused("PLAN_CHANGED")
+        snapshot = {"ns": ns, "nodes": plan["nodes"], "edges": plan["edges"]}
+        backup(snapshot)  # raises unless the file holds exactly this selection
+    except (gi.Refused, gi.Failed, OSError, ValueError) as error:
+        _publish_state(client, store, ns, generation, now)  # nothing was changed: serve as before
+        if isinstance(error, (OSError, ValueError)):
+            raise gi.Failed("BACKUP_NOT_DURABLE") from None
+        raise
     try:
         if plan[
             "retire"
@@ -85,42 +114,50 @@ def apply(client, store, ns, expect_digest16, now):
             raise gi.Failed("CLEANUP_READBACK_MISMATCH")
         if not plan["retire"] and gi.membership_digest(nodes, edges)[:16] != plan["membership16"]:
             raise gi.Failed("CLEANUP_TOUCHED_ACTIVE")
-        check, digest = gi.checksum(nodes, edges), gi.membership_digest(nodes, edges)
-        store.publish(ns, generation, len(nodes), len(edges), check, digest, now)
+        _, _, check, _ = _publish_state(client, store, ns, generation, now)
     except (gi.Failed, gi.Refused):
-        raise
+        raise  # the checkpoint stays building: unserved, never half-served
     except Exception:
         raise gi.Failed("CLEANUP_FAILED") from None
     return {**report(plan), "ns": ns, "generation": generation, "checksum16": check[:16]}, snapshot
 
 
 def restore(client, store, snapshot, now):
-    """Write a snapshot back into the namespace it came from, rows still suppressed. Never a build record into the personal graph."""
+    """Write a snapshot back into the namespace it came from, rows still suppressed, under the checkpoint gate. Never a build record into the
+    personal graph, and never over a row that exists now (an active or retained row is current, the snapshot is not)."""
     ns = snapshot["ns"]
     if ns in PROTECTED or ns not in SCOPE:
         raise gi.Refused("CLEANUP_NAMESPACE_NOT_ALLOWED")
     kinds = {n["kind"] for n in snapshot["nodes"].values()}
     if (ns == gi.NS_PROD and kinds & gi.BUILD_KINDS) or (ns != gi.NS_PROD and kinds & _LIFE_KINDS):
         raise gi.Refused("RESTORE_WOULD_CONTAMINATE")
-    held, _, _ = client.read_namespace(ns)  # a relationship may end at a node that was never deleted
-    nodes, edges = gi.validate_all([*snapshot["nodes"].values(), *held.values()], snapshot["edges"].values())
-    nodes = {k: v for k, v in nodes.items() if k in snapshot["nodes"]}
     generation = store.begin(ns, now)
+    try:
+        held, held_edges, foreign = client.read_namespace(ns)  # a relationship may end at a node that was never deleted
+        if foreign:
+            raise gi.Refused("NAMESPACE_OCCUPIED")
+        nodes, edges = gi.validate_all([*held.values(), *snapshot["nodes"].values()], snapshot["edges"].values())
+        nodes = {k: v for k, v in nodes.items() if k in snapshot["nodes"]}
+        if any(held[k] != nodes[k] for k in set(nodes) & set(held)) or any(
+            held_edges[k] != edges[k] for k in set(edges) & set(held_edges)
+        ):
+            raise gi.Refused(
+                "RESTORE_WOULD_OVERWRITE"
+            )  # a row that is identical is already back; a different one is current and stays
+        nodes = {k: v for k, v in nodes.items() if k not in held}
+        edges = {k: v for k, v in edges.items() if k not in held_edges}
+    except (gi.Refused, gi.Failed):
+        _publish_state(client, store, ns, generation, now)
+        raise
     client.write(
         ns,
         {k: {**n, "suppressed": True} for k, n in nodes.items()},
         {k: {**e, "suppressed": True} for k, e in edges.items()},
     )
     after_nodes, after_edges, foreign = client.read_namespace(ns)
-    if foreign:
+    if foreign or not (
+        set(nodes) <= set(after_nodes) and set(edges) <= set(after_edges)
+    ):  # only what was missing was written
         raise gi.Failed("RESTORE_READBACK_MISMATCH")
-    store.publish(
-        ns,
-        generation,
-        len(after_nodes),
-        len(after_edges),
-        gi.checksum(after_nodes, after_edges),
-        gi.membership_digest(after_nodes, after_edges),
-        now,
-    )
+    _publish_state(client, store, ns, generation, now)
     return {"ns": ns, "restored_nodes": len(nodes), "restored_edges": len(edges), "generation": generation}
