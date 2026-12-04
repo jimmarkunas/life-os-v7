@@ -82,6 +82,8 @@ jobs:
         continue-on-error: true
         name: Security & System Health audit (nine read-only checks; FAIL fails the run, UNVERIFIED never passes silently)
         if: ${{ env.STAGE == 'all' || env.STAGE == 'security-audit' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}   # the run's own read token: branch-protection read only; nothing is written
         run: python -m lifeos.run safety-security-audit
       - id: capture
         name: Fit capture (manual; prints a set to save)
