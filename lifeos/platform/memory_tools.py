@@ -215,8 +215,8 @@ def capabilities(reply, msg, who, access, memory_ops):
 
 
 def audit_record(msg, reply, who):
-    """The counts-only audit line for `tools/list` (how many tools, whether memory tools are among them) and for a
-    memory operation sent through the retired alias; None for anything else. Never any text from the request."""
+    """The counts-only audit line for `tools/list` (how many tools, whether memory tools are among them), for `initialize`
+    (capability names asked and answered, no values) and for a memory operation sent through the retired alias; None for anything else. Never any text from the request."""
     base = {"client": who.get("client"), "sub": who.get("sub")}
     if msg.get("method") == "tools/list" and isinstance((reply or {}).get("result"), dict):
         names = {t.get("name") for t in reply["result"].get("tools", [])}
@@ -225,6 +225,24 @@ def audit_record(msg, reply, who):
             "tool": "tools/list",
             "tools": len(names),
             "memory_tools": bool(names & set(tool_entries())),
+            "outcome": "ok",
+        }
+    if msg.get("method") == "initialize" and isinstance((reply or {}).get("result"), dict):
+        # what the client asked for and what it was told, as names only (shows whether it was told events are supported)
+        p = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+        asked = p.get("capabilities") if isinstance(p.get("capabilities"), dict) else {}
+        info = p.get("clientInfo") if isinstance(p.get("clientInfo"), dict) else {}
+        res = reply["result"]
+        told = res.get("capabilities") if isinstance(res.get("capabilities"), dict) else {}
+        return {
+            **base,
+            "tool": "initialize",
+            "asked_version": str(p.get("protocolVersion"))[:20],
+            "answered_version": str(res.get("protocolVersion"))[:20],
+            "client_name": str(info.get("name"))[:40],
+            "client_capabilities": sorted(str(k)[:30] for k in asked)[:12],
+            "server_capabilities": sorted(str(k)[:30] for k in told)[:12],
+            "events_offered": "events" in told,
             "outcome": "ok",
         }
     if reply and "use_memory_tool" in json.dumps(reply.get("result") or {}):
