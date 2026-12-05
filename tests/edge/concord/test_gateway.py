@@ -99,6 +99,46 @@ def go(raw, **tools):
     return G.answer(raw, popen=FakeConcord)
 
 
+class StatusClaims(unittest.TestCase):
+    """A row's claim is what Concord's own active list says that agent id holds; no list is no evidence, never an empty claim."""
+
+    @staticmethod
+    def rows(workspace):
+        reply = go(request("agent_status"), inspect_work=lambda a: workspace)
+        return {r["id"]: r for r in reply["data"]["agents"] if r["id"]}
+
+    def test_an_id_row_carries_the_tasks_it_holds_and_an_empty_claim_only_when_the_list_says_it_holds_none(self):
+        workspace = {
+            "agents": [
+                {"agentId": "claude-code:aaaa1111", "status": "live/idle"},
+                {"agentId": "claude-code:bbbb2222", "status": "live/idle"},
+                {"agentId": "codex", "status": "live/idle"},
+            ],
+            "active": [
+                {"taskId": "LIFE-2", "agentId": "codex"},
+                {"taskId": "LIFE-1", "agentId": "codex"},
+                {"taskId": "LIFE-9", "agentId": "claude-code:bbbb2222"},
+            ],
+        }
+        rows = self.rows(workspace)
+        self.assertEqual(rows["codex"]["claim"], "LIFE-1, LIFE-2")  # the shared generic id is no longer shown as free
+        self.assertEqual(rows["claude-code:bbbb2222"]["claim"], "LIFE-9")
+        self.assertEqual(rows["claude-code:aaaa1111"]["claim"], "")  # a complete list that holds nothing for it
+
+    def test_without_an_active_list_an_id_row_has_no_claim_field_at_all(self):
+        rows = self.rows({"agents": [{"agentId": "claude-code:aaaa1111", "status": "live/idle"}]})
+        self.assertNotIn("claim", rows["claude-code:aaaa1111"])
+        rows = self.rows({"agents": [{"agentId": "claude-code:aaaa1111", "status": "live/idle"}], "active": "none"})
+        self.assertNotIn("claim", rows["claude-code:aaaa1111"])
+
+    def test_a_named_row_takes_its_claim_from_the_same_list(self):
+        workspace = {
+            "agents": [{"agentId": "orca-cc1", "status": "live/active", "task": "old text"}],
+            "active": [{"taskId": "LIFE-5", "agentId": "orca-cc1"}],
+        }
+        self.assertEqual(self.rows(workspace)["orca-cc1"]["claim"], "LIFE-5")
+
+
 class Frames(unittest.TestCase):
     def test_every_malformed_request_is_refused_before_concord_starts(self):
         FakeConcord.last = None
