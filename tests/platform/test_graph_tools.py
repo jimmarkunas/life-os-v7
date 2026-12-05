@@ -268,7 +268,9 @@ class Activation(unittest.TestCase):
         self.clients = {c["id"]: c for c in self.access.clients}
 
     def test_exactly_the_nine_clients_hold_the_six_personal_read_grants_for_at_most_ninety_days(self):
-        grants = [g for g in self.access.grants if g.tool in OPS]
+        grants = [
+            g for g in self.access.grants if g.tool in OPS and g.principal != "council-auditor"
+        ]  # the Council Auditor is pinned by its own test
         self.assertEqual(sorted({g.principal for g in grants}), sorted(NINE))
         self.assertEqual(len(grants), 63)
         self.assertEqual(self.access.purpose["graph_blockers_of"], "graph-read")
@@ -312,7 +314,9 @@ class Activation(unittest.TestCase):
                 )
                 self.assertFalse(late[0].executed, (name, op, "expired"))
         for name, client in self.clients.items():
-            if name in NINE:
+            if (
+                name in NINE or name == "council-auditor"
+            ):  # the Council Auditor: three graph reads, pinned in test_mcp_access
                 continue
             for op in OPS:
                 self.assertFalse(gate(self.access, client, "personal", op)[0].executed, (name, op))
@@ -337,7 +341,7 @@ class Activation(unittest.TestCase):
             self.assertEqual(mcp_access.identify(self.access, "http", row["facts"])["id"], name)
         self.assertEqual(
             sorted(c["id"] for c in self.access.clients if c["id"] not in NINE),
-            ["claude-code-mac", "graph-refresh", "honcho-alerts", "jira-capture"],
+            ["claude-code-mac", "council-auditor", "graph-refresh", "honcho-alerts", "jira-capture"],
         )
 
 
