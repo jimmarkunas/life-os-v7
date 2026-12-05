@@ -326,15 +326,8 @@ def handler(relays, auth, base, origins=(), audit=_audit, access=None, receipts=
             if not isinstance(msg, dict):
                 return self._send(400, {"error": "bad request"})
             if memory_tools and (moved := memory_tools.retired(msg, MEMORY_OPS, self)):  # the memory alias is retired
-                audit(memory_tools.audit_record(msg, moved, who))
-                return self._send(200, moved)
-            if window_assertion and who.get("facts", {}).get("credential") and msg.get("method") == "tools/call":  # a signed window claim (SI-04): stripped always, kept only when the signature, time and nonce hold
-                msg, claimed = window_assertion.take(msg)
-                if claimed is not None:
-                    try:
-                        window_assertion.check(claimed, self.headers.get("Authorization", "")[len("Bearer "):], who["facts"]["credential"], msg)
-                    except window_assertion.Refused as refusal:
-                        audit({"client": who["client"], "identity": None, "sub": who["sub"], "tool": None, "community": None, "outcome": "window_assertion_refused", "reason": str(refusal)})
+                audit(memory_tools.audit_record(msg, moved, who)); return self._send(200, moved)
+            msg = window_assertion.intake(msg, self.headers.get("Authorization", ""), who, audit) if window_assertion and who.get("facts", {}).get("credential") and msg.get("method") == "tools/call" else msg  # a signed window claim (SI-04): stripped always, kept only when it checks out
             msg = memory_tools.as_buzz_read(msg, MEMORY_OPS) if memory_tools else msg
             params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
             spec = {**TOOLS, **FROZEN}.get(params.get("name")) if msg.get("method") == "tools/call" and isinstance(params.get("name"), str) else None

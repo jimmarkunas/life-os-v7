@@ -127,6 +127,28 @@ def check(assertion, token, credential, message, now=None):
     return assertion["pid"], assertion["start"]
 
 
+def intake(message, authorization, who, audit):
+    """The gateway's one call per credentialed tools/call: strip the claim, check it with the bearer token, remember it or audit the fixed refusal word. Never raises,
+    never changes the request but to remove the field. -> the message to process."""
+    message, claimed = take(message)
+    if claimed is not None:
+        try:
+            check(claimed, authorization[len("Bearer ") :], who["facts"]["credential"], message)
+        except Refused as refusal:
+            audit(
+                {
+                    "client": who["client"],
+                    "identity": None,
+                    "sub": who["sub"],
+                    "tool": None,
+                    "community": None,
+                    "outcome": "window_assertion_refused",
+                    "reason": str(refusal),
+                }
+            )
+    return message
+
+
 def claims_for(credential, now=None):
     """-> the recent signed claims of one credential, newest first, at most ATTEST_MAX: [(pid, start)]."""
     now = clock() if now is None else now
