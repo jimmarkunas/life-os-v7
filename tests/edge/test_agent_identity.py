@@ -656,14 +656,16 @@ class Attest(Base):
         (self.home / ".claude" / "sessions" / f"{window.pid}.json").write_text("{not json")
         self.assertEqual(self.concord_of(proxy), "-")
 
-    def test_two_windows_get_two_different_ids_and_the_clients_environment_must_agree_when_it_names_a_session(self):
+    def test_two_windows_get_two_different_ids(self):
         first, proxy_one = self.stdio_window()
         second, proxy_two = self.stdio_window()
         one = self.claude_record(first.pid, session="11111111-1111-1111-1111-111111111111")
         two = self.claude_record(second.pid, session="22222222-2222-2222-2222-222222222222")
         self.assertEqual((self.concord_of(proxy_one), self.concord_of(proxy_two)), (one, two))
         self.assertNotEqual(one, two)
-        # a client whose own environment names another session than its window's record is trusted for neither
+
+    @unittest.skipUnless(sys.platform == "darwin", "the Mac helper reads a process environment with macOS ps -E")
+    def test_a_clients_environment_that_names_another_session_is_trusted_for_neither(self):
         liar, proxy = self.spawn_window(CLAUDE_CODE_SESSION_ID="99999999-9999-9999-9999-999999999999")
         self.claude_record(liar.pid, session="33333333-3333-3333-3333-333333333333")
         self.assertEqual(self.concord_of(proxy), "-")
