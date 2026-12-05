@@ -44,6 +44,7 @@ A window is named `<place>-<program><N>` (orca, app or vsc; cc or cx; N 1 to 99,
 transcript, which also holds `lifeos-surface=<surface>`). Answers are fixed words; no session text is ever turned into a command."""
 
 import datetime
+import fcntl
 import hashlib
 import glob
 import json
@@ -71,10 +72,23 @@ NAME_RE = re.compile(r"^(orca|app|vsc)-(cc|cx)([0-9]{1,2})$")
 MARKER = re.compile(r"lifeos-agent=(" + NAME + r"):(LIFE-[0-9]{1,6}):([A-Za-z0-9_.:@-]{1,128})")
 
 
+# Jim's binding slot correction (LIFE-1232, Dec 5 2026): VS Code and the Claude app have fixed, reusable slots, not ever-increasing numbers. Orca keeps its
+# own dynamic numbering. A name outside these is never a live routing target (it stays readable as audit history only).
+FIXED_SLOTS = {("vsc", "cc"): (1,), ("vsc", "cx"): (1,), ("app", "cc"): (1, 2), ("app", "cx"): ()}
+
+
+def slots_of(place, prog):
+    """-> the numbers a new window at this place and program may take, in the order they are given out."""
+    return tuple(range(1, 100)) if place == "orca" else FIXED_SLOTS.get((place, prog), ())
+
+
 def valid_name(name):
-    """True for a window name `<place>-<program><N>` with N from 1 to 99 and no leading zero."""
+    """True for a window name `<place>-<program><N>` that is a permitted slot: N from 1 to 99 and no leading zero for Orca, only the fixed slots
+    (vsc-cc1, vsc-cx1, app-cc1, app-cc2) for VS Code and the Claude app."""
     found = NAME_RE.match(name or "")
-    return bool(found) and 1 <= int(found.group(3)) <= 99 and not found.group(3).startswith("0")
+    if not found or found.group(3).startswith("0"):
+        return False
+    return int(found.group(3)) in slots_of(found.group(1), found.group(2))
 
 
 SURFACE = re.compile(r"lifeos-surface=(orca|vscode|claude-app)")
@@ -1045,7 +1059,9 @@ def deliver(agent, path, ticket=None, pid=None):
     window Jim started himself (ticket `-`) takes it, and so does a window on another ticket that is idle or finished (Jim, Dec 2 2026:
     a finished window is promptable). One still working on another ticket is refused `window_busy`, never typed into (Jim, Nov 30 2026: a window
     busy with another ticket must not swallow new work), and nothing new is started beside it."""
-    rows = [r for r in sessions()[0] if r["agent"] == agent]
+    if not valid_name(agent):  # a name outside the permitted slots is history, never a routing target
+        return f"refused wrong_slot {agent}", 11
+    rows = [r for r in sessions()[0] if r["agent"] == agent and holds_slot(r)]
     if (
         pid is not None
     ):  # Jim, Nov 30 2026: with several windows of one agent, the task goes to the one window named, never the first listed
@@ -1215,15 +1231,64 @@ def whoami(pids, thread=""):
     return ""
 
 
+def slot_lock():
+    """An exclusive lock on the slot table, held while a name is chosen and written, so two windows asking at once never get the same slot."""
+    os.makedirs(STATE, mode=0o700, exist_ok=True)
+    handle = open(os.path.join(STATE, "slots.lock"), "a")
+    fcntl.flock(handle, fcntl.LOCK_EX)
+    return handle
+
+
+def holds_slot(row):
+    """Does this live row hold its name? A registered Codex process that hosts several threads (the VS Code app-server) names no thread, so it holds none."""
+    if row.get("thread") or not row.get("registered") or not re.search(r"-cx[0-9]+$", row["agent"]):
+        return True
+    return not shared_codex_host(row, int(row["id"]))
+
+
 def next_name(place, prog):
-    """-> the lowest free name at this place and program among the live windows (agent_sessions is the one source), or None past 99."""
+    """-> the first permitted slot at this place and program that no live window holds (agent_sessions is the one source), or None when all are held.
+    A slot whose window is gone (its process ended, its thread closed) is free again, so a replacement chat takes the same name."""
     used = set()
     for row in sessions()[0]:
         found = NAME_RE.match(row["agent"])
-        if found and found.group(1) == place and found.group(2) == prog:
+        if found and found.group(1) == place and found.group(2) == prog and holds_slot(row):
             used.add(int(found.group(3)))
-    free = next((n for n in range(1, 100) if n not in used), None)
+    if (place, prog) == (
+        "vsc",
+        "cx",
+    ) and not ipc_answers():  # no proof any thread is closed: every recorded thread keeps its slot
+        used |= {int(NAME_RE.match(r["agent"]).group(3)) for r in thread_records()}
+    free = next((n for n in slots_of(place, prog) if n not in used), None)
     return None if free is None else f"{place}-{prog}{free}"
+
+
+def ipc_answers():
+    """Can Codex's own owner discovery be asked right now? Without it a closed thread cannot be told from an open one."""
+    path = codex_ipc()
+    sock = ipc_open(path) if path else None
+    if sock is None:
+        return False
+    sock.close()
+    return True
+
+
+def retire_stale_threads():
+    """Move the records of Codex threads that are no longer open (and not just started) out of the live set, to `retired/` beside them: the name is
+    free for the next chat, and the old record stays as audit evidence. A thread with no record keeps no name, and a retired one is never read again."""
+    if not ipc_answers():  # no proof of death: retire nothing
+        return
+    live = {r["thread"] for r in vscode_threads()}
+    folder = os.path.join(STATE, VSCODE_THREADS)
+    gone = os.path.join(folder, "retired")
+    for rec in thread_records():
+        if rec["thread"] in live:
+            continue
+        try:
+            os.makedirs(gone, mode=0o700, exist_ok=True)
+            os.replace(os.path.join(folder, rec["thread"] + ".json"), os.path.join(gone, rec["thread"] + ".json"))
+        except OSError:
+            pass
 
 
 def register_thread(place, prog, pid, thread, surface):
@@ -1236,14 +1301,16 @@ def register_thread(place, prog, pid, thread, surface):
     named = thread_agent(thread, [pid])
     if named:
         return f"registered {named} {thread_number(thread)}", 0
-    agent = next_name(place, prog)
-    if agent is None:
-        return "refused no_free_name", 2
-    folder = os.path.join(STATE, VSCODE_THREADS)
-    os.makedirs(folder, mode=0o700, exist_ok=True)
-    rec = {"agent": agent, "ticket": "-", "key": "registered", "thread": thread, "started": time.time()}
-    with open(os.path.join(folder, thread + ".json"), "w") as f:
-        f.write(json.dumps(rec))
+    with slot_lock():
+        retire_stale_threads()
+        agent = next_name(place, prog)
+        if agent is None:
+            return "refused no_free_name", 2
+        folder = os.path.join(STATE, VSCODE_THREADS)
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        rec = {"agent": agent, "ticket": "-", "key": "registered", "thread": thread, "started": time.time()}
+        with open(os.path.join(folder, thread + ".json"), "w") as f:
+            f.write(json.dumps(rec))
     return f"registered {agent} {thread_number(thread)}", 0
 
 
@@ -1262,12 +1329,13 @@ def register(place, prog, pids, surface, thread=""):
         mine is not None
     ):  # a window started from here already has its name (its marker): asking for one changes nothing and it stays stoppable
         return f"registered {mine['agent']} {pid}", 0
-    agent = next_name(place, prog)
-    if agent is None:
-        return "refused no_free_name", 2
-    os.makedirs(REGISTRY, mode=0o700, exist_ok=True)
-    with open(os.path.join(REGISTRY, pid), "w") as f:
-        f.write(f"{agent}\n{began}\n{surface}\n")
+    with slot_lock():
+        agent = next_name(place, prog)
+        if agent is None:
+            return "refused no_free_name", 2
+        os.makedirs(REGISTRY, mode=0o700, exist_ok=True)
+        with open(os.path.join(REGISTRY, pid), "w") as f:
+            f.write(f"{agent}\n{began}\n{surface}\n")
     return f"registered {agent} {pid}", 0
 
 
@@ -1331,7 +1399,7 @@ def rename(old, new, pid=None):
 
 def live(agent):
     rows, _ = sessions()
-    return [r for r in rows if r["agent"] == agent]
+    return [r for r in rows if r["agent"] == agent and holds_slot(r)]
 
 
 def when_iso(iso):
