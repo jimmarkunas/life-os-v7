@@ -10,6 +10,7 @@ data. Stdlib only."""
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -139,8 +140,29 @@ MAINTENANCE_UNITS = (
 MAINTENANCE_PROPS = ("Result", "ExecMainStatus", "ExecMainExitTimestamp", "ActiveState", "NextElapseUSecRealtime")
 
 
-def maintenance_receipts(run=subprocess.run, now=None):
-    """-> the bounded JSON the writer reads: {"at": UTC time, "units": {timer: {property: text}}}; an unreadable unit is left out."""
+# The Mac backup receipt. The Mac pushes its weekly archive to this Oracle inbox, so the newest archive's
+# time is the Mac job's receipt: the writer in GitHub Actions cannot read the Mac. Names and times only, never contents.
+MAC_BACKUP_UNIT = "com.lifeos.mac-backup"
+MAC_INBOX = "/srv/mac-inbox/in"
+MAC_ARCHIVE = re.compile(r"^mac-\d{8}-\d{4}\.tar\.gz\.gpg$")
+
+
+def mac_backup_receipt(inbox=MAC_INBOX):
+    """-> {MAC_BACKUP_UNIT: {"when": UTC time of the newest archive}}, or {} when the inbox has none or cannot be read."""
+    import datetime as dt  # noqa: PLC0415
+
+    try:
+        names = sorted(n for n in os.listdir(inbox) if MAC_ARCHIVE.match(n))
+        if not names:
+            return {}
+        when = dt.datetime.fromtimestamp(os.stat(os.path.join(inbox, names[-1])).st_mtime, dt.timezone.utc)
+    except OSError:
+        return {}
+    return {MAC_BACKUP_UNIT: {"when": when.strftime("%Y-%m-%dT%H:%M:%SZ")}}
+
+
+def maintenance_receipts(run=subprocess.run, now=None, inbox=MAC_INBOX):
+    """-> the bounded JSON the writer reads: {"at": UTC time, "units": {timer: {property: text}}, "mac": {unit: {"when": time}}}; an unreadable unit is left out."""
     import datetime as dt  # noqa: PLC0415
 
     now = now or dt.datetime.now(dt.timezone.utc)
@@ -166,7 +188,8 @@ def maintenance_receipts(run=subprocess.run, now=None):
         found = dict(line.split("=", 1) for line in "\n".join(texts).splitlines() if "=" in line)
         if found:
             units[timer] = {k: v[:64] for k, v in found.items() if k in MAINTENANCE_PROPS}
-    return json.dumps({"at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "units": units}, separators=(",", ":"), sort_keys=True)
+    doc = {"at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "units": units, "mac": mac_backup_receipt(inbox)}
+    return json.dumps(doc, separators=(",", ":"), sort_keys=True)
 
 
 SNAPSHOT_NAME = "receipts.json"
