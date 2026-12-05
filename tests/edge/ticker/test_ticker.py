@@ -692,6 +692,47 @@ class Maintenance(unittest.TestCase):
             )
         self.assertEqual((rc, json.loads(out.getvalue())["maintenance"]), (0, "MAINTENANCE_DISPATCHED"))
 
+    def folder(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        return folder
+
+    @staticmethod
+    def blind(args, **kwargs):
+        raise OSError("Transport endpoint is not connected")  # what systemctl does inside the DynamicUser sandbox
+
+    def test_the_root_pre_step_saves_a_snapshot_the_blind_sandboxed_tick_then_sends(self):
+        env = {"RUNTIME_DIRECTORY": self.folder()}
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(ticker.main(["snapshot"], FakeGitHub({}), None, env, self.systemctl), 0)
+        self.assertEqual(json.loads(out.getvalue())["code"], "SNAPSHOT_WRITTEN")
+        now = self.NOW
+        github = FakeGitHub({"branches.yml/dispatches": 204})
+        ticker.write_snapshot(self.systemctl, env, now)
+        self.assertEqual(ticker.maintenance(TOKEN, github, self.blind, now, env)[0], "MAINTENANCE_DISPATCHED")
+        sent = json.loads(json.loads(github.requests[0].data)["inputs"]["maintenance"])
+        self.assertEqual(set(sent["units"]), set(ticker.MAINTENANCE_UNITS))
+
+    def test_without_a_fresh_snapshot_the_tick_reads_for_itself_and_a_blind_snapshot_is_never_written(self):
+        env = {"RUNTIME_DIRECTORY": self.folder()}
+        self.assertEqual(ticker.write_snapshot(self.blind, env, self.NOW), "SNAPSHOT_EMPTY")
+        self.assertIsNone(ticker.read_snapshot(env, self.NOW))
+        ticker.write_snapshot(self.systemctl, env, self.NOW)
+        self.assertIsNotNone(ticker.read_snapshot(env, self.NOW))
+        later = self.NOW + dt.timedelta(minutes=11)
+        self.assertIsNone(ticker.read_snapshot(env, later))  # stale: not trusted
+        github = FakeGitHub({"branches.yml/dispatches": 204})
+        ticker.maintenance(TOKEN, github, self.systemctl, later, env)
+        sent = json.loads(json.loads(github.requests[0].data)["inputs"]["maintenance"])
+        self.assertEqual(sent["at"], "2026-12-04T18:11:00Z")
+        self.assertEqual(ticker.write_snapshot(self.systemctl, {}, self.NOW), "SNAPSHOT_NO_FOLDER")
+
+    def test_the_tick_unit_runs_the_snapshot_as_root_outside_its_sandbox(self):
+        text = (ORACLE / "lifeos-ticker-tick.service").read_text()
+        self.assertIn("ExecStartPre=+/usr/bin/python3 -I /opt/lifeos-ticker/ticker.py snapshot", text)
+        self.assertIn("RuntimeDirectory=lifeos-ticker-tick", text)
+
 
 def unit(name):
     parser = configparser.ConfigParser(strict=False, interpolation=None)
