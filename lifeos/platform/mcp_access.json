@@ -5630,6 +5630,20 @@
    "revoked": false
   },
   {
+   "id": "g-graph-refresh-personal-granola_search",
+   "principal": "graph-refresh",
+   "tenant": "personal",
+   "account": "granola-read",
+   "tool": "granola_search",
+   "purpose": "granola-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "gran-helper-socket",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
    "id": "g-hermes-librarian-personal-notion_write",
    "principal": "hermes-librarian",
    "tenant": "personal",
