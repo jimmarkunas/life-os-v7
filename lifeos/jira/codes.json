@@ -132,6 +132,13 @@
     "The parent, Component or Fix Version fill could not write any ticket it found (a Jira write failed).",
     "None; retried next hour."
   ],
+  "JIRA_RELEASE_MISSING": [
+    "jira",
+    "bug",
+    false,
+    "A LIFE component has no '<component> 1.0.0' version, so its tickets cannot get a Fix Version; the stage log names the component.",
+    "Create the version in Jira; the next hourly run clears it."
+  ],
   "JIRA_FINAL_VERIFY_FAILED": [
     "jira",
     "degraded",
