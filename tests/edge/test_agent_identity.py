@@ -936,6 +936,37 @@ class Attest(Base):
         )
         self.assertEqual(ask("register", "vsc", "cx", "vscode", f"1,{pid}"), (2, "refused shared_codex_host"))
 
+    def test_a_legacy_host_entry_and_a_replacement_thread_never_list_one_slot_twice(self):
+        window, ask = self.shared_host([self.THREAD, self.THREAD3])
+        self.assertEqual(ask("list")[1].count("vsc-cx1"), 1)  # the host row alone
+        self.record_thread(self.THREAD3, "vsc-cx1")  # the replacement thread takes the same slot
+        # the helper lists thread rows only while Codex's own owner discovery or a young record says the thread is open
+        code, text = ask("list")
+        rows = [line for line in text.splitlines() if line.startswith("vsc-cx1")]
+        self.assertLessEqual(len(rows), 1, text)
+        self.assertIsNone(window.poll(), "the shared host process is never stopped")
+
+    def test_a_note_of_the_task_a_window_was_last_handed_replaces_its_first_dispatch_only_while_it_is_the_same_window(
+        self,
+    ):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("agent_sessions_attr", HELPER)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod.STATE = str(self.home / "state")
+        stamps = {"64582": "Sat Dec 5 13:00:00 2026"}
+        mod.started_of = lambda pid: stamps.get(str(pid))
+        row = {"id": "64582", "agent": "orca-cx1", "ticket": "LIFE-1176", "key": "first"}
+        mod.note_attribution(row, "LIFE-1140", "second")
+        rows = [dict(row)]
+        mod.overlay_attribution(rows)
+        self.assertEqual((rows[0]["ticket"], rows[0]["key"]), ("LIFE-1140", "second"))
+        stamps["64582"] = "Sat Dec 5 15:00:00 2026"  # the pid is reused by another process: the note is ignored
+        rows = [dict(row)]
+        mod.overlay_attribution(rows)
+        self.assertEqual((rows[0]["ticket"], rows[0]["key"]), ("LIFE-1176", "first"))
+
     def test_a_single_thread_codex_process_is_named_as_before(self):
         window, ask = self.shared_host([self.THREAD])
         self.assertEqual(ask("whoami", str(window.pid), self.THREAD), (0, "vsc-cx1"))
