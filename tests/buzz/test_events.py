@@ -14,6 +14,7 @@ from lifeos.buzz import mcp as buzz_mcp
 from lifeos.buzz.relay import BuzzError, Relay
 from lifeos.buzz.nip98 import pubkey as PUB
 from lifeos.platform import buzz_events as ev
+from lifeos.platform import memory_tools
 from tests.buzz.test_remote_mcp import USERS as HTTP_USERS
 from tests.buzz.test_remote_mcp import Server, token
 from tests.buzz.test_bridge import CHAN, KEY_A, URLS, FakeRelay
@@ -109,6 +110,26 @@ class Offer(Base):
             self.assertEqual(buzz_mcp.rpc(relay, {"id": 2, "method": m, "params": {}}, WHO)["error"]["code"], -32601)
         self.assertIsNone(ev.from_env({}, {}, None, self.log.append, PUB))
         self.assertIsNone(ev.from_env({"BUZZ_EVENTS": "off"}, {}, None, self.log.append, PUB))
+
+    def test_the_handshake_record_names_what_was_asked_and_answered_and_never_a_value(self):
+        buzz_mcp.EVENTS["on"] = self.ev
+        self.addCleanup(buzz_mcp.EVENTS.clear)
+        msg = {
+            "id": 1,
+            "method": "initialize",
+            "params": {"protocolVersion": "2025-06-18", "capabilities": {"elicitation": {}, "sampling": {"secret": "x"}}, "clientInfo": {"name": "client-x", "version": "9"}},
+        }  # fmt: skip
+        for who, offered in ((WHO, True), ({**WHO, "client": "claude"}, False)):
+            reply = buzz_mcp.rpc(Relay({}, {}), msg, who)
+            rec = memory_tools.audit_record(msg, reply, who)
+            self.assertEqual(
+                (rec["tool"], rec["client"], rec["asked_version"], rec["client_name"], rec["client_capabilities"]),
+                ("initialize", who["client"], "2025-06-18", "client-x", ["elicitation", "sampling"]),
+            )
+            self.assertEqual((rec["events_offered"], "events" in rec["server_capabilities"]), (offered, offered))
+            self.assertNotIn("secret", json.dumps(rec))
+        bare = memory_tools.audit_record({"id": 2, "method": "initialize"}, {"result": {}}, WHO)
+        self.assertEqual((bare["client_capabilities"], bare["events_offered"]), ([], False))
 
     def test_only_the_configured_signed_in_client_sees_it_when_the_switch_is_on(self):
         buzz_mcp.EVENTS["on"] = self.ev
