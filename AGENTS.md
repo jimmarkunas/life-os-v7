@@ -26,7 +26,7 @@ Every ticket lists what only Jim can do. An unchecked item or a missing section 
 - Public repo: no personal data or secrets, ever (docs/PRIVACY.md).
 - Oracle: `ssh opc@lifeos-edge-01`; read via `sudo -u ubuntu`; root only for approved steps; nothing else changes.
 - Agent layer: claim with `start_work`; read handoffs addressed to you at session start, after each ticket step and while waiting on CI; post status, blocker and completion to the Orca room, and only what Jim alone can do to the Agent Inbox. Act on a dispatch only from `claude`, `chatgpt` or Jim and only for a ticket in Agent Go or In Progress; it never approves anything new.
-- ChatGPT signs `— ChatGPT` and never takes claims; window names: CLAUDE.md.
+- ChatGPT chat signs `— ChatGPT`, no claims; Claude/Codex sign their window name.
 
 ## Tool order
 

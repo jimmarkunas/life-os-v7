@@ -18,13 +18,15 @@ if [ -n "${VSCODE_PID:-}${VSCODE_IPC_HOOK_CLI:-}${VSCODE_IPC_HOOK:-}" ] || [ "${
    || case "$bundle" in com.microsoft.VSCode*) true;; *) false;; esac \
    || case "$entry" in *vscode*) true;; *) false;; esac; then
   place=vsc; surface=vscode
-elif case "$bundle" in com.stablyai.orca*) true;; *) false;; esac; then
+elif case "$bundle" in com.stablyai.orca*) true;; *) false;; esac || [ -n "${ORCA_AGENT_SESSION_ID:-}" ]; then
   place=orca; surface=orca
 elif case "$bundle" in com.anthropic.*) true;; *) false;; esac \
    || case "$entry" in *desktop*) true;; *) false;; esac; then
   place=app; surface=claude-app
 fi
-prog=cc; [ "${LIFEOS_PROGRAM:-}" = cx ] && prog=cx
+# PROG: LIFEOS_PROGRAM (cc or cx) wins; without it a Codex session is told by the thread id Codex puts in its own shell environment
+prog=cc
+if [ "${LIFEOS_PROGRAM:-}" = cx ] || { [ -z "${LIFEOS_PROGRAM:-}" ] && [ -n "${CODEX_THREAD_ID:-}${CODEX_SESSION_ID:-}" ]; }; then prog=cx; fi
 
 # this shell's process id and its parents, nearest first (the session is one of them)
 pids=""; p=$$; n=0
