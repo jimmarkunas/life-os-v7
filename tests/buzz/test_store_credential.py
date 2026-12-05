@@ -90,6 +90,22 @@ class StoreCredential(unittest.TestCase):
         self.assertEqual(again.stdout.strip(), "google_rw_personal_refresh exists")
         self.assertEqual(len(self.created_values()), 1)  # never overwritten
 
+    def test_the_council_auditor_bearer_is_imported_from_stdin_once_and_never_printed_and_a_wrong_shape_stores_nothing(
+        self,
+    ):
+        token = "lm1.council-auditor." + "a" * 43
+        for bad in ("lm1.codex." + "a" * 43, "lm1.council-auditor.short", "not a token", token + "x"):
+            done = self.run_script("import", "council-auditor", stdin_text=bad)
+            self.assertEqual(done.stdout.strip(), "council-auditor failed", bad)
+        self.assertEqual(self.created_values(), {})
+        done = self.run_script("import", "council-auditor", stdin_text=token + "\n")
+        self.assertRegex(done.stdout.strip(), r"^council-auditor [0-9a-f-]{36} ok$")
+        self.assertEqual(self.created_values(), {"lifeos/edge/LIFEOS_MCP_COUNCIL_AUDITOR": token})
+        self.assertNotIn(token, done.stdout + done.stderr)
+        again = self.run_script("import", "council-auditor", stdin_text=token)
+        self.assertEqual(again.stdout.strip(), "council-auditor exists")
+        self.assertEqual(len(self.created_values()), 1)
+
     def test_an_import_refuses_an_unlisted_name_and_a_wrong_shape_and_stores_nothing(self):
         good = json.dumps({"client_id": "a", "client_secret": "b", "refresh_token": "c"})
         for args, text in (
