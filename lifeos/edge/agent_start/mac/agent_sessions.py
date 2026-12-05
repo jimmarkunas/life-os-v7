@@ -1090,7 +1090,7 @@ def concord_id(window_pid, proxy_pid):
         record = json.load(open(os.path.join(SESSIONS, f"{window_pid}.json")))
         began = started_of(window_pid)
         session = str(record.get("sessionId") or "")
-        stamp = datetime.datetime.strptime(began, "%a %b %d %H:%M:%S %Y").timestamp() if began else None
+        stamp = datetime.datetime.strptime(began, "%a %b %d %X %Y").timestamp() if began else None
         ok = (
             str(record.get("pid")) == str(window_pid)
             and SESSION_UUID.match(session)
