@@ -81,8 +81,9 @@ def _same_instant(a, b):
     if not a or not b:
         return a == b
     try:
-        return dt.datetime.fromisoformat(a.replace("Z", "+00:00")) == dt.datetime.fromisoformat(
-            b.replace("Z", "+00:00")
+        # Notion keeps a date-time to the minute, so compare to the minute or every dated row looks changed on each run.
+        return dt.datetime.fromisoformat(a.replace("Z", "+00:00")).replace(second=0, microsecond=0) == (
+            dt.datetime.fromisoformat(b.replace("Z", "+00:00")).replace(second=0, microsecond=0)
         )
     except ValueError:
         return a == b
