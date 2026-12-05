@@ -28,6 +28,7 @@ RELEASED = {
     "done",
 }  # already released by the owner: scope is held at release, not at start of work
 LIVE = re.compile(r"\b(live|production|first-live)\b", re.I)
+NOT_LIVE = re.compile(r"\b(?:not|never|no)\s+(?:yet\s+|in\s+|on\s+|a\s+|the\s+)*(?:live|production|first-live)\b", re.I)
 DEFAULT_PROOF = "local proof as in the PR"
 POLICY_FROM = 1102  # ticket numbers from here on are held to these gates even when they omit the section
 NO_SECTION_OK = {"research", "verdict", "uat"}
@@ -139,7 +140,9 @@ def closure_reason(fields, proof, key=None):
     text = (proof or "").strip()
     if not text or text == DEFAULT_PROOF:
         return "no_live_proof"
-    if not LIVE.search(text):
+    if not LIVE.search(
+        NOT_LIVE.sub(" ", text)
+    ):  # "NOT live" and "not in production yet" say the opposite of live proof
         return "synthetic_proof_only"
     if not re.search(r"\d", text):
         return "keyword_only_proof"
