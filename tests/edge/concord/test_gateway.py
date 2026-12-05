@@ -131,6 +131,21 @@ class StatusClaims(unittest.TestCase):
         rows = self.rows({"agents": [{"agentId": "claude-code:aaaa1111", "status": "live/idle"}], "active": "none"})
         self.assertNotIn("claim", rows["claude-code:aaaa1111"])
 
+    def test_a_damaged_active_list_gives_no_claim_to_any_row_never_an_empty_one(self):
+        agents = [
+            {"agentId": "orca-cc1", "status": "live/active"},
+            {"agentId": "claude-code:aaaa1111", "status": "live/idle"},
+        ]
+        for label, active in (
+            ("entry not a task", [{"taskId": "LIFE-1", "agentId": "orca-cc1"}, "oops"]),
+            ("no task id", [{"agentId": "orca-cc1"}]),
+            ("no agent id", [{"taskId": "LIFE-1"}]),
+            ("empty ids", [{"taskId": "", "agentId": "orca-cc1"}]),
+            ("agent id not text", [{"taskId": "LIFE-1", "agentId": 7}]),
+        ):
+            rows = self.rows({"agents": agents, "active": active})
+            self.assertTrue(rows and all("claim" not in r for r in rows.values()), label)
+
     def test_a_named_row_takes_its_claim_from_the_same_list(self):
         workspace = {
             "agents": [{"agentId": "orca-cc1", "status": "live/active", "task": "old text"}],
@@ -221,8 +236,12 @@ class Status(unittest.TestCase):
         rows = {r["agent"]: r for r in reply["data"]["agents"] if r["agent"]}
         self.assertEqual(list(rows), ["app-cc1", "app-cc2", "orca-cc1"])  # only names Concord found; none is invented
         self.assertEqual(
-            (rows["orca-cc1"]["online"], rows["orca-cc1"]["id"], rows["orca-cc1"]["claim"]),
-            (True, "orca-cc1", "LIFE-900 build"),
+            (rows["orca-cc1"]["online"], rows["orca-cc1"]["id"], "claim" in rows["orca-cc1"]),
+            (
+                True,
+                "orca-cc1",
+                False,
+            ),  # this workspace gave no active list, so no row carries a claim (presence text is no claim evidence)
         )
         self.assertEqual((rows["app-cc1"]["online"], rows["app-cc2"]["online"]), (False, True))
         self.assertNotIn("orca-cx1", rows)

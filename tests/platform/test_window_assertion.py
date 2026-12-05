@@ -161,6 +161,30 @@ class MacConfirmation(unittest.TestCase):
         (found, _), _ = self.windows({4242: a, 4343: b})
         self.assertEqual(sorted(found), [("vsc-cc2", "63086"), ("vsc-cc3", "61803")])
 
+    def test_one_concord_id_claimed_by_two_windows_is_ambiguous_for_both(self):
+        a = {
+            "agent": "vsc-cc3",
+            "id": "61803",
+            "surface": "vscode",
+            "window_start": "w1",
+            "concord": "claude-code:1fa45d5b",
+        }
+        b = {
+            "agent": "vsc-cc2",
+            "id": "63086",
+            "surface": "vscode",
+            "window_start": "w2",
+            "concord": "claude-code:1fa45d5b",
+        }
+        (found, _), _ = self.windows({4242: a, 4343: b})
+        self.assertEqual({v["concord"] for v in found.values()}, {"ambiguous"})
+        c = {**b, "concord": "claude-code:2bb2bb22"}
+        (found, _), _ = self.windows({4242: a, 4343: c})
+        self.assertEqual(
+            {k[0]: v["concord"] for k, v in found.items()},
+            {"vsc-cc3": "claude-code:1fa45d5b", "vsc-cc2": "claude-code:2bb2bb22"},
+        )
+
     def test_a_window_id_seen_with_two_start_times_is_ambiguous_and_dropped(self):
         a = {"agent": "vsc-cc3", "id": "61803", "surface": "vscode", "window_start": "w1"}
         (found, _), _ = self.windows({4242: a, 4343: {**a, "window_start": "w9"}})

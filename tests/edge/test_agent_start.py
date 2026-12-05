@@ -145,7 +145,7 @@ class Base(unittest.TestCase):
         # the process table as the helper sees it: only this test's fake agents, never a real agent running on the machine
         self.make(
             "ps",
-            '#!/bin/sh\n[ "$1" = "-o" ] && exec /bin/ps "$@"\n/bin/ps -axo pid=,command= | grep -F "$FAKE_HOME/agent-bin/claude"\ntrue\n',
+            '#!/bin/sh\n[ "$1" = "-o" ] || [ "$1" = "-E" ] && exec /bin/ps "$@"\n/bin/ps -axo pid=,command= | grep -F "$FAKE_HOME/agent-bin/claude"\ntrue\n',
         )
         self.make(
             "agent-bin/claude", "#!/bin/sh\nwhile :; do sleep 1; done\n"
