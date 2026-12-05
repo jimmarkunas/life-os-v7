@@ -282,7 +282,9 @@ class Writer(unittest.TestCase):
             runs = history()
             for attempts in runs.values():
                 for a in attempts:
-                    a["created_at"] = a["updated_at"] = (NOW - dt.timedelta(minutes=10) + dt.timedelta(seconds=37)).isoformat()
+                    a["created_at"] = a["updated_at"] = (
+                        NOW - dt.timedelta(minutes=10) + dt.timedelta(seconds=37)
+                    ).isoformat()
             return runs
 
         ms.run(table, "src", NOW, with_seconds())
