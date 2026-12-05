@@ -920,7 +920,6 @@ class EligibleOwner(unittest.TestCase):
         )
 
     def test_an_unverified_session_is_unknown_with_the_macs_reason_and_is_never_eligible(self):
-        self.sign_in()
         for word in (
             "proxy_reused",
             "credential_mismatch",
@@ -929,6 +928,8 @@ class EligibleOwner(unittest.TestCase):
             "proxy_gone",
             "attest_unavailable",
         ):
+            window_assertion.forget_all()
+            self.sign_in()  # a gone or reused client is forgotten once the Mac says so, so each word needs its own signed call
             out = self.ask(
                 caller="claude", claims=lambda a: {"agents": [self.window_row()]}, attest=self.mac({4242: word})
             )
@@ -942,6 +943,8 @@ class EligibleOwner(unittest.TestCase):
             def down(cred, pid, start):
                 raise OSError("down")
 
+        window_assertion.forget_all()
+        self.sign_in()
         out = self.ask(caller="claude", claims=lambda a: {"agents": [self.window_row()]}, attest=down)
         self.assertEqual((out["route"], out["targets"]), ([], []))
 
