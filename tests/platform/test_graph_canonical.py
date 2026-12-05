@@ -119,7 +119,7 @@ class Answers(unittest.TestCase):
                 run("graph_delivered_by", {"ticket": "LIFE-1"}, state(build))
             self.assertEqual(caught.exception.reason, "source_unavailable")
 
-    def test_a_caller_without_the_source_read_grant_is_denied_and_nothing_is_read(self):
+    def test_a_caller_without_the_jira_ticket_grant_is_denied_and_nothing_is_read(self):
         jira = Counting(ISSUES)
         Counting.reads = 0
         with self.assertRaises(gt.GraphError) as caught:
@@ -201,7 +201,7 @@ def access_without(drop, how):
 
 
 class AskSourcesGrants(unittest.TestCase):
-    """Both ask_sources paths that read the sources need jira_ticket AND source_read, live, before any read or cache and again after."""
+    """Both ask_sources paths that read the sources need the jira_ticket grant, live, before any read or cache and again after."""
 
     PATHS = (
         {"question": "Which active work has no requirement behind it?", "check": "untraced_work"},
@@ -229,7 +229,7 @@ class AskSourcesGrants(unittest.TestCase):
             warm = self.ask(path, state(self.build))
             self.assertTrue(warm["facts"], path)
             self.assertEqual({f["source"] for f in warm["facts"]} & {"graph"}, set())
-            for tool in ("jira_ticket", "source_read"):
+            for tool in ("jira_ticket",):
                 for how in ("revoked", "missing"):
                     before = self.calls
                     out = self.ask(path, {**state(self.build), "access": access_without(tool, how)})
@@ -237,10 +237,22 @@ class AskSourcesGrants(unittest.TestCase):
                     self.assertEqual(out["skipped"]["graph"], "denied")
                     self.assertEqual(self.calls, before, (path, tool, how))  # the cache was not even asked
 
+    def test_a_caller_without_source_read_still_gets_ticket_and_requirement_answers(self):
+        for path in self.PATHS:
+            out = self.ask(path, {**state(self.build), "access": access_without("source_read", "missing")})
+            self.assertTrue(out["facts"], path)
+            self.assertEqual({f["source"] for f in out["facts"]}, {"jira"}, path)
+        got = run(
+            "graph_delivered_by",
+            {"ticket": "LIFE-1"},
+            {**state(build_from()), "access": access_without("source_read", "missing")},
+        )
+        self.assertEqual(got["pull_requests"], [{"key": "jimmarkunas/life-os-v7#10", "state": "merged"}])
+
     def test_a_grant_revoked_while_the_read_runs_gives_no_facts(self):
         for path in self.PATHS:
             st = state(self.build)
-            revoked = access_without("source_read", "revoked")
+            revoked = access_without("jira_ticket", "revoked")
 
             def during(st=st, revoked=revoked):
                 st["access"] = revoked
