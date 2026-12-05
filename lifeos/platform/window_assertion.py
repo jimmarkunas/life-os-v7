@@ -22,7 +22,7 @@ import time
 VERSION = 1
 SKEW_SECONDS = 60  # a signed request older (or newer) than this is stale
 NONCE_SECONDS = 180  # a nonce is remembered longer than the skew, so a replay inside the window is always seen
-CLAIM_SECONDS = 600  # a claim older than this is ignored
+CLAIM_SECONDS = 86400  # a claim older than this is ignored; the Mac still confirms the same process is alive on every answer, so an idle live window stays known
 NONCE_MAX, CLAIM_MAX, ATTEST_MAX = 4096, 200, 20
 CRED = re.compile(r"^[a-z][a-z0-9-]{2,40}$")
 START = re.compile(r"^[A-Za-z0-9:_]{10,40}$")
@@ -159,6 +159,12 @@ def claims_for(credential, now=None):
     return found[:ATTEST_MAX]
 
 
+def forget(credential, pid, start):
+    """Drop one remembered claim (the Mac says that process is gone or was reused), so a dead client is asked about once and never again."""
+    with _LOCK:
+        _CLAIMS.pop((credential, pid, start), None)
+
+
 def forget_all():
     """Tests only."""
     with _LOCK:
@@ -177,11 +183,14 @@ def verified_windows(credential, attest, now=None):
         except Exception:  # noqa: BLE001  an unreachable Mac is unknown, never a guess
             answer = {"refused": "attest_unavailable"}
         if not isinstance(answer, dict) or "agent" not in answer:
-            refused.add(
+            word = (
                 str((answer or {}).get("refused", "attest_unavailable"))
                 if isinstance(answer, dict)
                 else "attest_unavailable"
             )
+            refused.add(word)
+            if word in ("proxy_gone", "proxy_reused"):
+                forget(credential, pid, start)
             continue
         key = (answer["agent"], answer["id"])
         same = {"window_start": answer["window_start"], "concord": answer.get("concord", "-")}
