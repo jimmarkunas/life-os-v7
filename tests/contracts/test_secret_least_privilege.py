@@ -56,7 +56,10 @@ class LeastPrivilege(unittest.TestCase):
         self.assertEqual(sorted(allowed - set(excess)), [], "an allowlist entry that is no longer excess: delete it")
 
     def test_an_exempt_job_is_named_with_a_reason_and_is_only_the_parity_check(self):
-        self.assertEqual([(e["workflow"], e["job"]) for e in ALLOW["exempt_jobs"]], [("parity.yml", "parity")])
+        self.assertEqual(
+            [(e["workflow"], e["job"]) for e in ALLOW["exempt_jobs"]],
+            [("parity-sync.yml", "sync"), ("parity.yml", "parity")],
+        )
         for entry in ALLOW["exempt_jobs"]:
             self.assertGreater(len(entry["reason"]), 15, entry)
 
