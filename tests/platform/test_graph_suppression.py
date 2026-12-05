@@ -37,7 +37,7 @@ def without(nodes, edges, *drop):
 
 
 class Transitive(unittest.TestCase):
-    """LIFE-9004 blocks 9002 blocks 9001; 9001 implements REQ-9001 and is delivered by PR 9101; 9002 is delivered by PR 9102."""
+    """Ticket d blocks b blocks a; a implements the first requirement and is delivered by the first pull request; b by the second."""
 
     def setUp(self):
         self.nodes, self.edges = gi.fixture()
