@@ -50,7 +50,9 @@ def audit_one(jira, issue, live):
     mark = f"{MARK} {key} Done at {moved}"
     if any(mark in t for t in texts):
         return "already_audited", None
-    reasons = [scope_gate.closure_reason(fields, t, key) for t in texts[:10]] or [scope_gate.closure_reason(fields, "", key)]
+    reasons = [scope_gate.closure_reason(fields, t, key) for t in texts[:10]] or [
+        scope_gate.closure_reason(fields, "", key)
+    ]
     if None in reasons:  # exempt, not held, or some recent comment is acceptable proof
         return "clean", None
     reason = next((r for r in reasons if r != "no_live_proof"), "no_live_proof")
