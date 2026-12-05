@@ -8,7 +8,7 @@ or returned: this module hands back opaque job keys and the verified names only,
 
 import re
 
-from lifeos.interview import notion as inotion
+from lifeos.interview import create as icreate, notion as inotion
 from lifeos.interview.models import Ownership
 from lifeos.platform.graph_sources import SourceError
 from lifeos.platform.notion_client import NotionError
@@ -46,11 +46,33 @@ def _people(client, blocks, budget, depth=0):
     return None
 
 
+DAY = re.compile(r"^(20[0-9]{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01]))")
+
+
+def _rounds(client, page_id, excluded):
+    """-> [{"day": the round's date, "page": its accepted Full Transcript page id}] for the dated rounds of one opportunity page. Only the page's own structured state
+    counts: a round with no transcript, an unverified one or an ambiguous one yields nothing. An incomplete scan is SOURCE_INCOMPLETE."""
+    scan = inotion.child_scan(client, page_id)
+    if not scan.complete:
+        raise SourceError("SOURCE_INCOMPLETE")
+    found = []
+    for child in scan.items:
+        day = DAY.match(child.interview_date or "")
+        if not day:
+            continue
+        state, page = icreate.transcript_state(client, child.page_id)
+        if state == "accepted" and page:
+            found.append({"day": day.group(1), "page": page})
+        elif state == "ambiguous":
+            excluded["notes_rounds_ambiguous"] += 1
+    return found
+
+
 def read_notes(client, root_id, excluded=None):
-    """-> [{"job": Stable Job Key, "people": [names]}] for every machine-owned opportunity page under the Hiring Pipeline page `root_id` that names its Job Ledger
+    """-> [{"job": Stable Job Key, "people": [names], "rounds": [{"day", "page"}]}] for every machine-owned opportunity page under the Hiring Pipeline page `root_id` that names its Job Ledger
     row. An unreadable or incomplete scan is SOURCE_INCOMPLETE, so nothing partial is loaded. `excluded` receives counts."""
     excluded = {} if excluded is None else excluded
-    excluded.update(notes_pages_skipped=0)
+    excluded.update(notes_pages_skipped=0, notes_rounds_ambiguous=0)
     try:
         scan = inotion.parent_scan(client, root_id)
         if not scan.complete:
@@ -67,7 +89,13 @@ def read_notes(client, root_id, excluded=None):
                 continue
             budget = [CALLS]
             names = _people(client, inotion.children(client, parent.page_id, budget), budget) or []
-            out.append({"job": found.group(1), "people": [n for n in names if n]})
+            out.append(
+                {
+                    "job": found.group(1),
+                    "people": [n for n in names if n],
+                    "rounds": _rounds(client, parent.page_id, excluded),
+                }
+            )
         return out
     except (NotionError, KeyError, TypeError, ValueError, AttributeError):
         raise SourceError("SOURCE_INCOMPLETE") from None
