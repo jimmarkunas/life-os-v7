@@ -71,6 +71,22 @@ class Install(unittest.TestCase):
         self.assertFalse((self.bin / "lifeos-ssh").exists())
         self.assertFalse((self.tmp / ".lifeos/agent-start/codex-home/rules/lifeos-ssh.rules").exists())
 
+    def test_installs_the_git_wrapper_and_its_own_rules_file_and_rollback_removes_only_those(self):
+        home = self.tmp / ".lifeos/agent-start/codex-home"
+        home.mkdir(parents=True)
+        done = self.run_it()
+        self.assertIn("installed lifeos-git ", done.stdout)
+        self.assertIn("installed lifeos-git.rules", done.stdout)
+        self.assertEqual((self.bin / "lifeos-git").read_text(), (SRC / "lifeos-git").read_text())
+        self.assertTrue(os.access(self.bin / "lifeos-git", os.X_OK))
+        rules = (home / "rules/lifeos-git.rules").read_text()
+        self.assertIn(f'"{self.tmp}/.lifeos/bin/lifeos-git", "commit"', rules)
+        self.assertNotIn("__HOME__", rules)
+        self.assertTrue((home / "rules/lifeos-ssh.rules").exists())  # the ssh rules are a different file
+        self.assertEqual(self.run_it("--rollback").returncode, 0)
+        self.assertFalse((self.bin / "lifeos-git").exists())
+        self.assertFalse((home / "rules/lifeos-git.rules").exists())
+
     def test_the_started_codex_window_config_is_installed_with_home_filled_in_mode_600_and_rolled_back(self):
         home = self.tmp / ".lifeos/agent-start/codex-home"
         home.mkdir(parents=True)
