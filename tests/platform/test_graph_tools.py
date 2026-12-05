@@ -557,7 +557,7 @@ class EligibleOwner(unittest.TestCase):
         out = self.ask()
         grants = {c["agent"]: c["grant"] for c in out["candidates"]}
         self.assertEqual(grants, {"codex": "live", "ghost-agent": "none", "mac-claude-code": "live"})
-        self.assertEqual(out["eligible"], ["codex", "mac-claude-code"])
+        self.assertEqual((out["eligible"], out["route"]), ([], []))  # a live grant alone is a candidate, never eligible
         self.assertEqual(
             (out["status"], out["claims"], out["skipped"]), ("DEGRADED", "unknown", {"claims": "unknown"})
         )  # the caller holds agent_status (Dec 2 2026), so claims are asked for; none are wired here
@@ -583,7 +583,10 @@ class EligibleOwner(unittest.TestCase):
             if grant["principal"] == "codex" and grant["tool"] == "memory_recall":
                 grant["revoked"] = True
         access = mcp_access.load(json.dumps(doc), (ROOT / "lifeos/platform/capability_catalog.json").read_text())
-        out = self.ask(access=access)
+        free = {
+            "agents": [{"agent": a, "claim": "", "online": True} for a in ("codex", "mac-claude-code", "ghost-agent")]
+        }
+        out = self.ask(access=access, claims=lambda a: free)
         self.assertEqual(out["eligible"], ["mac-claude-code"])
         self.assertEqual({c["agent"]: c["grant"] for c in out["candidates"]}["codex"], "none")
 
@@ -601,6 +604,63 @@ class EligibleOwner(unittest.TestCase):
             (out["eligible"], out["route"], out["status"], out["claims"]),
             (["mac-claude-code"], ["mac-claude-code"], "OK", "checked"),
         )
+
+    def rows(self, **by):
+        return {"agents": [{"agent": a, **v} for a, v in by.items()]}
+
+    def test_only_a_live_grant_with_an_online_unclaimed_status_row_is_eligible_and_routed(self):
+        free = {"claim": "", "online": True}
+        cases = {
+            "free": ({"codex": free, "mac-claude-code": free}, ["codex", "mac-claude-code"], "OK"),
+            "busy": ({"codex": {**free, "claim": "x"}, "mac-claude-code": free}, ["mac-claude-code"], "OK"),
+            "offline": ({"codex": {**free, "online": False}, "mac-claude-code": free}, ["mac-claude-code"], "OK"),
+            "online not stated": ({"codex": {"claim": ""}, "mac-claude-code": free}, ["mac-claude-code"], "OK"),
+            "everyone busy": (
+                {"codex": {**free, "claim": "x"}, "mac-claude-code": {**free, "claim": "y"}},
+                [],
+                "UNKNOWN",
+            ),
+        }
+        for name, (rows, eligible, status) in cases.items():
+            out = self.ask(caller="claude", claims=lambda a, r=rows: self.rows(**r))
+            self.assertEqual((out["eligible"], out["route"], out["status"]), (eligible, eligible, status), name)
+
+    def test_a_missing_or_ambiguous_status_row_is_unknown_with_a_reason_never_eligible_never_ok(self):
+        free = {"claim": "", "online": True}
+        out = self.ask(caller="claude", claims=lambda a: self.rows(**{"mac-claude-code": free}))  # codex has no row
+        claims = {c["agent"]: (c["claim"], c.get("reason")) for c in out["candidates"]}
+        self.assertEqual(claims["codex"], ("unknown", "no_status_row_for_principal"))
+        self.assertEqual(
+            (out["eligible"], out["status"], out["skipped"]),
+            (["mac-claude-code"], "DEGRADED", {"claims": "no_status_row_for_principal"}),
+        )
+        twice = {
+            "agents": [{"agent": "codex", **free}, {"agent": "codex", **free}, {"agent": "mac-claude-code", **free}]
+        }
+        out = self.ask(caller="claude", claims=lambda a: twice)
+        self.assertEqual({c["agent"]: c["claim"] for c in out["candidates"]}["codex"], "ambiguous")
+        self.assertNotIn("codex", out["eligible"] + out["route"])
+
+    def test_window_names_are_never_matched_to_principals_by_similarity(self):
+        # the live status lists windows by their own names; a principal with only window rows is unknown, so nothing is routed
+        windows = self.rows(**{"vsc-cc3": {"claim": "", "online": True}, "orca-cc1": {"claim": "", "online": True}})
+        out = self.ask(caller="claude", claims=lambda a: windows)
+        self.assertEqual((out["eligible"], out["route"], out["status"]), ([], [], "DEGRADED"))
+        self.assertEqual({c["claim"] for c in out["candidates"] if c["grant"] == "live"}, {"unknown"})
+
+    def test_a_denied_or_unreadable_claim_source_routes_nothing(self):
+        raw = json.loads(mcp_access.FILE.read_text())
+        raw["grants"] = [g for g in raw["grants"] if (g["principal"], g["tool"]) != ("mac-claude-code", "agent_status")]
+        out = self.ask(access=mcp_access.load(json.dumps(raw)))
+        self.assertEqual((out["eligible"], out["route"], out["status"], out["claims"]), ([], [], "DEGRADED", "denied"))
+
+    def test_graph_relevance_is_not_a_grant_even_with_a_free_status_row(self):
+        free = {"claim": "", "online": True}
+        out = self.ask(
+            caller="claude", claims=lambda a: self.rows(**{"ghost-agent": free, "codex": free, "mac-claude-code": free})
+        )
+        self.assertEqual({c["agent"]: c["grant"] for c in out["candidates"]}["ghost-agent"], "none")
+        self.assertNotIn("ghost-agent", out["eligible"] + out["route"])
 
     def test_an_unreadable_claim_source_is_unknown_never_free_and_bad_input_or_no_grant_is_refused(self):
         def down(_a):
