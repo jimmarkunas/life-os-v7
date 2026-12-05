@@ -264,10 +264,7 @@ def run(op, args, state):
         also holds a live grant for the Jira lookup, checked again on every call."""
         if store == memory_router.GRAPH:
             return True
-        tools = (
-            ("jira_ticket", "source_read") if _routine(op, start) else ("jira_ticket",)
-        )  # the record read also reads Notion and GitHub
-        return all(_canonical_allowed(args, state, tool) for tool in tools)
+        return _canonical_allowed(args, state, "jira_ticket")
 
     providers = {"graph": graph, "honcho": lambda _q: None, "canonical": _canonical(op, start, state, why)}
     out = memory_router.answer("", providers, authorize, chosen=memory_router.GRAPH)
@@ -675,8 +672,7 @@ def _routine(op, start):
 
 CANONICAL_TOOLS = (
     "jira_ticket",
-    "source_read",
-)  # the on-demand record read uses Jira, Notion and GitHub: the caller needs both grants, live
+)  # the on-demand record read answers with keys, statuses and links only: the Jira grant, live, is the one it needs
 
 
 def _canonical_routes_allowed(args, state):
