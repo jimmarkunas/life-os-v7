@@ -12,6 +12,17 @@ from tests import shard, splitsel
 WEIGHTS = {"tests.a.test_big": 30.0, "tests.a.test_mid": 9.0, "tests.a.test_small": 0.5, "tests.b": 4.0}
 
 
+class JobPlan(unittest.TestCase):
+    def test_a_full_pick_gives_every_job_its_shards(self):
+        for job in range(1, 9):
+            self.assertEqual(splitsel.job_plan(["FULL"], WEIGHTS, job), (True, ""))
+
+    def test_a_selection_gives_work_only_to_the_planned_jobs(self):
+        self.assertEqual(splitsel.job_plan(["tests.a.test_mid"], WEIGHTS, 1), (True, "tests.a.test_mid"))
+        for job in range(2, 9):
+            self.assertEqual(splitsel.job_plan(["tests.a.test_mid"], WEIGHTS, job), (False, ""))
+
+
 class Plan(unittest.TestCase):
     def test_a_full_pick_is_eight_jobs_of_shards_and_no_groups(self):
         self.assertEqual(splitsel.plan(["FULL"], WEIGHTS), (list(range(1, 9)), []))

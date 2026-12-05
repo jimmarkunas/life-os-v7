@@ -29,7 +29,7 @@ class KeptOnPurpose(unittest.TestCase):
         self.assertTrue(any("tests.testindex check --max-age-days 1" in r for r in runs))
         self.assertIn("python -m tests.testindex build", runs)
         save = next(s for s in steps if str(s.get("uses", "")).startswith("actions/cache/save@"))
-        pick = yaml.safe_load(PR_TESTS.read_text())["jobs"]["pick"]["steps"]
+        pick = yaml.safe_load(PR_TESTS.read_text())["jobs"]["tests"]["steps"]
         restore = next(s for s in pick if "cache/restore@" in str(s.get("uses", "")))
         self.assertEqual(save["with"]["key"], restore["with"]["key"])  # what it saves is what a pull request restores
         self.assertEqual(save["uses"].split("@")[1], restore["uses"].split("@")[1])  # the same pinned action commit
