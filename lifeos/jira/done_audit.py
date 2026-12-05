@@ -1,4 +1,4 @@
-"""LIFE-1140 gate 4 on every path: a ticket moved to Done outside `closeout` (Jira screen, plain REST, automation) is held to the same closure check afterwards.
+"""Scope gate 4 on every closure path: a ticket moved to Done outside `closeout` (Jira screen, plain REST, automation) is held to the same closure check afterwards.
 
 Jira cannot refuse the move with our code (that needs a workflow validator or a Forge app), so this is detect-and-reopen: each hour it finds every
 ticket whose status changed to Done in the last few hours, runs `scope_gate.closure_reason` on the newest comment that is acceptable proof (the
