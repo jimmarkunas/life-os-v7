@@ -190,7 +190,7 @@ def rpc(relay, msg, who=None):
         return None
     if method == "initialize":
         want = (msg.get("params") or {}).get("protocolVersion") if isinstance(msg.get("params"), dict) else None
-        res = {"protocolVersion": want if want in VERSIONS else PROTOCOL, "capabilities": {"tools": {}, **(buzz_events.capabilities(EVENTS.get("on"), who) if buzz_events else {})}, "serverInfo": {"name": "life-os-buzz-bridge", "version": "0.2.0"}, **({"instructions": memory_tools.rules_text()} if memory_tools and memory_tools.rules_text() else {})}
+        res = {"protocolVersion": buzz_events.version(EVENTS.get("on"), who, want, VERSIONS, PROTOCOL) if buzz_events else (want if want in VERSIONS else PROTOCOL), "capabilities": {"tools": {}, **(buzz_events.capabilities(EVENTS.get("on"), who) if buzz_events else {})}, "serverInfo": {"name": "life-os-buzz-bridge", "version": "0.2.0"}, **({"instructions": memory_tools.rules_text()} if memory_tools and memory_tools.rules_text() else {})}
     elif method == "ping":
         res = {}
     elif method == "tools/list":
