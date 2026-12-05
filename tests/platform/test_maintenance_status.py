@@ -225,7 +225,11 @@ class Table:
             elif name == "Result":
                 stored[name] = {"rich_text": [{"plain_text": value["rich_text"][0]["text"]["content"]}]}
             elif name in ("Last checked", "Last verified run", "Next expected"):
-                stored[name] = {"date": value["date"]}
+                start = (value["date"] or {}).get("start")
+                # Notion keeps a date-time to the minute: drop the seconds as the real table does.
+                stored[name] = {
+                    "date": {"start": start[:17] + "00.000Z"} if start and len(start) > 16 else value["date"]
+                }
             elif name in ("Execution mode",):
                 stored[name] = {"select": value["select"]}
             elif name == "Evidence":
@@ -270,6 +274,23 @@ class Writer(unittest.TestCase):
         runs["watchdog.yml"] = [run(1, "failure")]
         third = ms.run(table, "src", NOW + dt.timedelta(minutes=6), runs)
         self.assertEqual(third["applied"]["written"], ["watchdog"])
+
+    def test_a_repeat_run_at_a_time_with_seconds_still_writes_nothing_because_notion_keeps_minutes(self):
+        table = Table(SEEDED)
+
+        def with_seconds():
+            runs = history()
+            for attempts in runs.values():
+                for a in attempts:
+                    a["created_at"] = a["updated_at"] = (
+                        NOW - dt.timedelta(minutes=10) + dt.timedelta(seconds=37)
+                    ).isoformat()
+            return runs
+
+        ms.run(table, "src", NOW, with_seconds())
+        calls = len(table.writes)
+        again = ms.run(table, "src", NOW + dt.timedelta(minutes=5), with_seconds())
+        self.assertEqual((again["applied"]["written"], len(table.writes)), ([], calls))
 
     def test_last_checked_alone_refreshes_after_six_hours(self):
         table = Table(SEEDED)
