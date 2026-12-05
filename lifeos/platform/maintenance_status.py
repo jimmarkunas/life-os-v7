@@ -272,6 +272,28 @@ def parse_receipts(text, now, jobs=None):
     return out, "RECEIPTS_OK"
 
 
+def parse_mac_receipts(text, now, jobs=None):
+    """-> {unit: {"exit": 0, "when": time}} for the Mac jobs the Oracle tick vouches for: the newest archive in
+    the Oracle backup inbox is the Mac backup's receipt. Same freshness rule as parse_receipts; anything else is left out."""
+    if not (text or "").strip() or len(text) > RECEIPT_MAX_CHARS:
+        return {}
+    try:
+        doc = json.loads(text)
+        at = _checked_at(doc["at"])
+        mac = doc.get("mac") or {}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return {}
+    if at is None or abs((now - at).total_seconds()) > RECEIPT_MAX_AGE_MINUTES * 60 or not isinstance(mac, dict):
+        return {}
+    known = {j["unit"] for j in jobs or sj.all_jobs() if j.get("host") == "mac" and j.get("local") and j.get("unit")}
+    out = {}
+    for unit, props in mac.items():
+        when = _checked_at(props.get("when")) if unit in known and isinstance(props, dict) else None
+        if when is not None and when <= now:
+            out[unit] = {"exit": 0, "when": when}
+    return out
+
+
 def github_api(repo, token):
     def api(path):
         request = urllib.request.Request(
@@ -294,6 +316,7 @@ def main(environ=None, now=None, client=None, api=None):
     source = report_region.clean_id(environ.get("LIFEOS_NOTION_MAINTENANCE_RUN_STATUS_SOURCE") or "")
     block = report_region.clean_id(environ.get("LIFEOS_NOTION_MAINTENANCE_CALLOUT_BLOCK") or "")
     oracle, receipts = parse_receipts(environ.get("MAINTENANCE_RECEIPTS", ""), now)
+    mac = parse_mac_receipts(environ.get("MAINTENANCE_RECEIPTS", ""), now)
     try:
         if client is None:
             from lifeos.platform import branches  # noqa: PLC0415 - the existing Notion report writer's client
@@ -301,7 +324,7 @@ def main(environ=None, now=None, client=None, api=None):
             client = branches.writer(environ)
         api = api or github_api(environ.get("GITHUB_REPOSITORY", ""), environ.get("GITHUB_TOKEN"))
         runs = sj.fetch(api, sj.all_jobs(), now)
-        out = run(client, source, now, runs, oracle, None, block)
+        out = run(client, source, now, runs, oracle, mac, block)
     except StatusError as error:
         print(f"maintenance-status: {error}")
         return 1
@@ -315,6 +338,7 @@ def main(environ=None, now=None, client=None, api=None):
         "problems": len(problems),
         "receipts": receipts,
         "oracle_units": len(oracle),
+        "mac_units": len(mac),
         "callout": out.get("callout"),
     }
     print("maintenance-status: " + json.dumps(counts, sort_keys=True))
