@@ -573,7 +573,61 @@ class Attest(Base):
         window, proxy = self.stdio_window()
         code, line = self.attest("mac-claude-code", proxy, self.start_of(proxy))
         self.assertEqual(code, 0, line)
-        self.assertEqual(line, f"attested app-cc1 {window.pid} claude-app {self.start_of(window.pid)}")
+        self.assertEqual(
+            line, f"attested app-cc1 {window.pid} claude-app {self.start_of(window.pid)} -"
+        )  # no Concord id recorded
+
+    def test_a_window_records_its_concord_id_once_and_the_attestation_carries_it(self):
+        window, proxy = self.stdio_window()
+        pids = f"1,{window.pid}"
+        done = self.helper("concord", pids, "claude-code:1fa45d5b")
+        self.assertEqual(
+            (done.returncode, done.stdout.decode().strip()), (0, f"concord app-cc1 {window.pid} claude-code:1fa45d5b")
+        )
+        self.assertTrue(
+            self.attest("mac-claude-code", proxy, self.start_of(proxy))[1].endswith(" claude-code:1fa45d5b")
+        )
+        # the entry still holds its name and survives a native-tools record
+        self.assertEqual(self.helper("native", pids, "notion=native").returncode, 0)
+        self.assertTrue(
+            self.attest("mac-claude-code", proxy, self.start_of(proxy))[1].endswith(" claude-code:1fa45d5b")
+        )
+        self.assertEqual(self.helper("whoami", str(window.pid)).stdout.decode().strip(), "app-cc1")
+        self.assertEqual(
+            self.helper("natives").stdout.decode().count("notion"), 1
+        )  # the Concord line is not read as a native line
+
+    def test_a_malformed_generic_or_already_taken_concord_id_is_refused(self):
+        first, _ = self.stdio_window()
+        second, proxy_two = self.stdio_window()
+        self.assertEqual(self.helper("concord", str(first.pid), "claude-code:1fa45d5b").returncode, 0)
+        for bad in (
+            "codex",
+            "claude-code:XYZ",
+            "claude-code:1fa45d5",
+            "orchestrator-claude",
+            "claude-code:1fa45d5b;ls",
+        ):
+            done = self.helper("concord", str(second.pid), bad)
+            self.assertEqual(done.returncode, 2, bad)
+        taken = self.helper("concord", str(second.pid), "claude-code:1fa45d5b")
+        self.assertEqual(
+            (taken.returncode, taken.stdout.decode().strip()), (13, "refused concord_taken claude-code:1fa45d5b")
+        )
+        self.assertTrue(self.attest("mac-claude-code", proxy_two, self.start_of(proxy_two))[1].endswith(" -"))
+        stranger = self.helper("concord", "1", "claude-code:aaaaaaaa")  # a process that is under no registered window
+        self.assertEqual(stranger.returncode, 11)
+
+    def test_two_windows_that_somehow_hold_the_same_id_are_both_ambiguous(self):
+        first, proxy_one = self.stdio_window()
+        second, proxy_two = self.stdio_window()
+        self.helper("concord", str(first.pid), "claude-code:1fa45d5b")
+        registry = self.home / ".lifeos" / "agent-start" / "registered"
+        entry = (registry / str(first.pid)).read_text().split("concord ")[1].split("\n")[0]
+        with open(registry / str(second.pid), "a") as f:
+            f.write("concord " + entry + "\n")
+        for proxy in (proxy_one, proxy_two):
+            self.assertTrue(self.attest("mac-claude-code", proxy, self.start_of(proxy))[1].endswith(" ambiguous"))
 
     def test_two_windows_sharing_one_credential_are_told_apart_by_their_own_clients(self):
         first, proxy_one = self.stdio_window()

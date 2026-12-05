@@ -36,6 +36,7 @@ standard library only; the options only point at other places in tests):
   register <orca|app|vsc> <cc|cx> <surface> <pid,pid,...>   a session Jim started himself asks for its name: it takes the lowest free one at its place and is then listed (key `registered`) but never cancelled from here
   attest <credential> <pid> <start>   read-only: is process <pid> (started <start>, ps lstart with underscores) a stdio client of <credential>, and which registered window
                             is its closest ancestor? `attested <name> <id> <surface> <window start>` or `refused <reason>`; the Mac asks its own process table, nothing the caller says is trusted
+  concord <pids> <agent id>   a window records the Concord agent id it works under (`claude-code:<8 hex>`; one window per id), in its own registry entry
   natives                   one json line {name: {category: {state, confirmed}}} of what each live window says it can do with its own tools
   native <pid,pid,...> <cat=state,...>   a window records its own native tools (notion, jira, github, google, todoist, buzz = native | native_denied | none) in its registry entry, with the time confirmed
   rename <old> <new> [id]   change the name of a live window in the registry (the one entry the other verbs and tools/agent_name.sh read), then tell the window in one line
@@ -386,14 +387,82 @@ def native_lines(path):
     return list(found.values())
 
 
+CONCORD_ID = re.compile(
+    r"^(?:claude-code|codex):[0-9a-f]{8}$"
+)  # a per-session Concord agent id; the shared generic `codex` id is never accepted
+CONCORD_LINE = re.compile(r"^concord ((?:claude-code|codex):[0-9a-f]{8}) ([0-9T:Z-]{20})$")
+
+
+def concord_line(path):
+    """-> the registry entry's `concord <agent id> <time>` line (the last one), or None."""
+    try:
+        text = open(path).read().split("\n")[3:40]
+    except OSError:
+        return None
+    found = [e for e in text if CONCORD_LINE.match(e)]
+    return found[-1] if found else None
+
+
+def concord_of(pid):
+    """-> the Concord agent id this live registered window recorded, or "" when it recorded none."""
+    line = concord_line(os.path.join(REGISTRY, str(pid)))
+    return CONCORD_LINE.match(line).group(1) if line else ""
+
+
+def concord_holders(agent_id):
+    """-> the live registered windows (pids) that recorded this Concord agent id: registered() forgets an entry whose process is gone."""
+    return sorted(pid for pid in registered() if concord_of(pid) == agent_id)
+
+
 def natives():
     """-> {agent: {category: {"state", "confirmed"}}} from the registry entries of the windows still alive."""
     out = {}
     for pid, (agent, _surface, _renamed) in registered().items():
         for entry in native_lines(os.path.join(REGISTRY, pid)):
+            if not entry.startswith("native "):
+                continue
             _, category, state, when_ = entry.split(" ")
             out.setdefault(agent, {})[category] = {"state": state, "confirmed": when_}
     return out
+
+
+def set_concord(pids, agent_id):
+    """-> (answer, code): the closest live window among these process ids records the Concord agent id it works under. One window per id: an id another live
+    window already recorded is refused. The entry keeps its name, start time, surface, `renamed` mark and native lines. The id is the window's own statement;
+    what makes it usable is that the window is the one the Mac found by walking real parents, and that Concord's own list must also show the id."""
+    if not CONCORD_ID.match(agent_id or ""):
+        return "refused bad_request", 2
+    rows, _ = sessions()
+    row = next((r for p in pids for r in rows if r["id"] == p and valid_name(r["agent"])), None)
+    if row is None:
+        return "refused unknown_agent", 11
+    other = [p for p in concord_holders(agent_id) if p != row["id"]]
+    if other:
+        return f"refused concord_taken {agent_id}", 13
+    began = started_of(row["id"])
+    if not began:
+        return f"refused concord_failed {row['agent']}", 15
+    path = os.path.join(REGISTRY, row["id"])
+    try:
+        lines = open(path).read().split("\n")[:20]
+    except OSError:
+        lines = []
+    renamed = "renamed" in lines[3:]
+    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    surface = row["surface"] if row["surface"] in SURFACES else "other"
+    try:
+        os.makedirs(REGISTRY, mode=0o700, exist_ok=True)
+        with open(path + ".tmp", "w") as f:
+            f.write(
+                f"{row['agent']}\n{began}\n{surface}\n"
+                + ("renamed\n" if renamed else "")
+                + "".join(e + "\n" for e in native_lines(path))
+                + f"concord {agent_id} {now}\n"
+            )
+        os.replace(path + ".tmp", path)
+    except OSError:
+        return f"refused concord_failed {row['agent']}", 15
+    return f"concord {row['agent']} {row['id']} {agent_id}", 0
 
 
 def set_native(pids, pairs):
@@ -423,6 +492,7 @@ def set_native(pids, pairs):
     for category, state in wanted.items():
         kept[category] = f"native {category} {state} {now}"
     surface = row["surface"] if row["surface"] in SURFACES else "other"
+    bound = concord_line(path)
     try:
         os.makedirs(REGISTRY, mode=0o700, exist_ok=True)
         with open(path + ".tmp", "w") as f:
@@ -430,6 +500,7 @@ def set_native(pids, pairs):
                 f"{row['agent']}\n{began}\n{surface}\n"
                 + ("renamed\n" if renamed else "")
                 + "".join(e + "\n" for e in kept.values())
+                + (bound + "\n" if bound else "")
             )
         os.replace(path + ".tmp", path)
     except OSError:
@@ -1108,7 +1179,13 @@ def attest(credential, proxy, start):
             window_start = (started_of(hop) or "").replace(" ", "_")
             if not window_start:
                 return "refused no_window", 11
-            return f"attested {found[0]['agent']} {found[0]['id']} {found[0]['surface']} {window_start}", 0
+            bound = concord_of(found[0]["id"])
+            twin = bool(bound) and len(concord_holders(bound)) > 1
+            return (
+                f"attested {found[0]['agent']} {found[0]['id']} {found[0]['surface']} {window_start} "
+                + ("ambiguous" if twin else bound or "-"),
+                0,
+            )
     return "refused no_window", 11
 
 
@@ -1194,6 +1271,7 @@ def rename(old, new, pid=None):
                 f"{new}\n{began}\n{surface}\n"
                 + ("" if row.get("registered") else "renamed\n")
                 + "".join(l + "\n" for l in native_lines(path))
+                + (concord_line(path) + "\n" if concord_line(path) else "")
             )
         os.replace(path + ".tmp", path)
     except OSError:
@@ -1896,6 +1974,10 @@ def main(argv):
     if verb == "natives":
         print(json.dumps(natives(), separators=(",", ":")))
         return 0
+    if verb == "concord" and pids and len(argv) == 4:
+        answer, code = set_concord(pids, argv[3])
+        print(answer)
+        return code
     if verb == "native" and pids and len(argv) == 4:
         answer, code = set_native(pids, argv[3])
         print(answer)

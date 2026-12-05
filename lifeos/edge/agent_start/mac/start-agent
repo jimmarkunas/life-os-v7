@@ -58,6 +58,10 @@ verb="${1:-}"
 name_ok() { case "${1:-}" in orca-c[cx][1-9]|orca-c[cx][1-9][0-9]|app-c[cx][1-9]|app-c[cx][1-9][0-9]|vsc-c[cx][1-9]|vsc-c[cx][1-9][0-9]) return 0 ;; *) return 1 ;; esac; }
 case "$verb" in
   list) [ "$#" -eq 1 ] || { say "refused bad_request"; exit 2; }; sessions list; exit $? ;;
+  concord)  # concord <pid,pid,...> <agent id>: the window records its Concord agent id in its own registry entry (see agent_sessions.py concord)
+    [ "$#" -eq 3 ] || { say "refused bad_request"; exit 2; }
+    case "$2" in ''|*[!0-9,]*) say "refused bad_request"; exit 2 ;; esac
+    sessions concord "$2" "$3"; exit $? ;;
   attest)  # attest <credential> <pid> <start>: read-only, the Mac's own process table answers (see agent_sessions.py attest)
     [ "$#" -eq 4 ] || { say "refused bad_request"; exit 2; }
     case "$2" in ''|*[!a-z0-9-]*) say "refused bad_request"; exit 2 ;; esac

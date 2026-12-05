@@ -333,12 +333,34 @@ def task_event(mcp, ticket):
     }
 
 
+def _held(workspace):
+    """-> {agent id: [task ids]} from the workspace's `active` list, or None when Concord did not give one (no list is no evidence, never "nothing held")."""
+    active = workspace.get("active") if isinstance(workspace, dict) else None
+    if not isinstance(active, list):
+        return None
+    held = {}
+    for task in active:
+        if isinstance(task, dict) and isinstance(task.get("agentId"), str) and isinstance(task.get("taskId"), str):
+            held.setdefault(task["agentId"], []).append(task["taskId"])
+    return held
+
+
+def _claim_text(held, ident, fallback):
+    """The claim of one agent: its active task ids from Concord's own list (empty text when the list is complete and holds none for it); without the list,
+    the old best guess for a named row and no claim field at all for an id row."""
+    if held is not None and ident:
+        return _clip(", ".join(sorted(held.get(ident, []))), 160)
+    return fallback
+
+
 def status(mcp, args=None):
-    """-> {"agents": [...]}: every window name Concord knows (offline when absent), then others by id. With `ticket`, also `task`: its last recorded event."""
+    """-> {"agents": [...]}: every window name Concord knows (offline when absent), then others by id. With `ticket`, also `task`: its last recorded event.
+    A row's `claim` is the task ids that agent id holds in Concord's active list; a row for which Concord gave no list carries no `claim` field."""
     if args and args.get("ticket"):
         return {**status(mcp), "task": task_event(mcp, args["ticket"])}
     workspace = mcp.call("inspect_work", {})
     rows = _people(workspace)
+    held = _held(workspace)
     out, seen = [], set()
     for name in sorted({_name_of(r) for r in rows if _name_of(r)}):
         mine = [r for r in rows if _name_of(r) == name]
@@ -348,20 +370,27 @@ def status(mcp, args=None):
             seen.add(id(row))
         claim = _find(row, ("task", "claim", "taskTitle", "currentTask", "title")) if row else None
         last = _find(row, ("lastMessage", "last_message", "lastSeen", "lastSeenAt", "updatedAt")) if row else None
+        ident = _ident(row) if row else ""
         out.append(
             {
                 "agent": name,
-                "id": _clip(_ident(row), 80) if row else "",
+                "id": _clip(ident, 80),
                 "online": bool(live),
-                "claim": _clip(claim if isinstance(claim, str) else json.dumps(claim) if claim else "", 160),
+                "claim": _claim_text(
+                    held, ident, _clip(claim if isinstance(claim, str) else json.dumps(claim) if claim else "", 160)
+                ),
                 "last": _clip(last if isinstance(last, str) else "", 80),
             }
         )
-    others = [
-        {"agent": "", "id": _clip(_ident(r), 80), "online": _online(r), "claim": "", "last": ""}
-        for r in rows
-        if id(r) not in seen and _ident(r) and not _ident(r).startswith("orchestrator-")
-    ][:20]
+    others = []
+    for r in rows:
+        ident = _ident(r)
+        if id(r) in seen or not ident or ident.startswith("orchestrator-") or len(others) >= 20:
+            continue
+        row = {"agent": "", "id": _clip(ident, 80), "online": _online(r), "last": ""}
+        if held is not None:
+            row["claim"] = _claim_text(held, ident, "")
+        others.append(row)
     return {"agents": out + others}
 
 

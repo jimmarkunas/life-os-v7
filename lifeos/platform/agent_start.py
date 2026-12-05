@@ -202,8 +202,23 @@ def make(environ, run=subprocess.run):
             if code is None:
                 return {"refused": out if re.fullmatch(r"[a-z_]{3,30}", str(out)) else "ssh_failed"}
             first = (out.splitlines() or [""])[0].split()
-            if code == 0 and len(first) == 5 and first[0] == "attested" and NAME.match(first[1]) and first[2].isdigit():
-                return {"agent": first[1], "id": first[2], "surface": first[3], "window_start": first[4]}
+            if (
+                code == 0
+                and len(first) in (5, 6)
+                and first[0] == "attested"
+                and NAME.match(first[1])
+                and first[2].isdigit()
+            ):
+                bound = first[5] if len(first) == 6 else "-"  # an older Mac says nothing: no recorded Concord id
+                if not re.fullmatch(r"-|ambiguous|(?:claude-code|codex):[0-9a-f]{8}", bound):
+                    bound = "-"
+                return {
+                    "agent": first[1],
+                    "id": first[2],
+                    "surface": first[3],
+                    "window_start": first[4],
+                    "concord": bound,
+                }
             word = first[1] if len(first) >= 2 and first[0] == "refused" else "ssh_failed"
             return {"refused": word if re.fullmatch(r"[a-z_]{3,30}", word) else "bad_reply"}
 

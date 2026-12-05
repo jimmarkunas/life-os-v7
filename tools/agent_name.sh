@@ -43,6 +43,15 @@ if [ "${1:-}" = "--register" ]; then
   exit $?
 fi
 
+if [ "${1:-}" = "--concord" ]; then
+  # Record the Concord agent id this window works under (the one `start_work` was given, `claude-code:<8 hex>`): sh tools/agent_name.sh --concord claude-code:1fa45d5b
+  # The Mac records it in this window's own registry entry (one window per id); the generic `codex` id is refused.
+  [ -n "${2:-}" ] || { echo "usage: sh tools/agent_name.sh --concord claude-code:1fa45d5b" >&2; exit 2; }
+  [ -f "$helper" ] || { echo "no helper at $helper: this machine does not list sessions" >&2; exit 3; }
+  "$python" -I "$helper" concord "$pids" "$2"
+  exit $?
+fi
+
 if [ "${1:-}" = "--native" ]; then
   # Record what this window can do with its own installed tools: sh tools/agent_name.sh --native notion=native,jira=native,github=none (native | native_denied | none per category: notion jira github google todoist buzz). Run again when a native call is refused.
   [ -n "${2:-}" ] || { echo "usage: sh tools/agent_name.sh --native notion=native,jira=native" >&2; exit 2; }
