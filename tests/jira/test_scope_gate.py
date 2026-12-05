@@ -75,6 +75,23 @@ class Closure(unittest.TestCase):
         self.assertEqual(scope_gate.closure_reason(f, "synthetic fixture passed"), "synthetic_proof_only")
         self.assertIsNone(scope_gate.closure_reason(f, "first-live receipt on the Claude app, Nov 30 4:10 AM CT"))
 
+    def test_a_proof_that_says_it_is_not_live_is_not_live_proof_but_a_real_live_line_still_is(self):
+        f = fields(COMPLETE)
+        for text in (
+            "Code merged; NOT live, 12 tests pass",
+            "not in production yet, 3 runs pending",
+            "Never live: 24 synthetic runs",
+            "not yet live, 5 checks green",
+        ):
+            self.assertEqual(scope_gate.closure_reason(f, text), "synthetic_proof_only", text)
+        for text in (
+            "first live run Dec 4 6:00 AM CT, 12 of 12 stages OK",
+            "Live since Dec 4: 24 runs, 0 failures",
+            "Not live on the old path, but live on the new one: 3 of 3 runs OK",
+            "no failures in production, 24 runs",
+        ):
+            self.assertIsNone(scope_gate.closure_reason(f, text), text)
+
     def test_research_and_old_tickets_close_as_before(self):
         self.assertIsNone(scope_gate.closure_reason(fields(COMPLETE, ("research",)), None))
         self.assertIsNone(scope_gate.closure_reason(fields("## Outcome\n\nx\n"), None))
