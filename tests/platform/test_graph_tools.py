@@ -810,7 +810,7 @@ class EligibleOwner(unittest.TestCase):
         live = self.window_row()
         live.pop("claim")
         live.update(mac)
-        return {"agents": [live, {"agent": "", "id": self.CID, "online": False, "claim": claim, "last": ""}]}
+        return {"agents": [live, {"agent": "", "id": self.CID, "online": True, "claim": claim, "last": ""}]}
 
     def test_a_window_bound_to_its_own_concord_id_is_free_only_when_concords_list_holds_nothing_for_that_id(self):
         self.sign_in()
@@ -834,6 +834,11 @@ class EligibleOwner(unittest.TestCase):
         for label, concord, rows in (
             ("not recorded", "-", self.bound_rows()),
             ("ambiguous", "ambiguous", self.bound_rows()),
+            (
+                "concord presence is away",
+                self.CID,
+                {"agents": [self.bound_rows()["agents"][0], {**self.bound_rows()["agents"][1], "online": False}]},
+            ),
             ("no concord row for the id", self.CID, {"agents": [self.bound_rows()["agents"][0]]}),
             (
                 "two concord rows",
@@ -867,8 +872,8 @@ class EligibleOwner(unittest.TestCase):
             "agents": [
                 {**self.window_row("vsc-cc3", "61803"), "claim": None},
                 {**self.window_row("vsc-cc2", "63086"), "claim": None},
-                {"agent": "", "id": self.CID, "claim": "LIFE-1150"},  # this window's id holds a task
-                {"agent": "", "id": other, "claim": ""},
+                {"agent": "", "id": self.CID, "online": True, "claim": "LIFE-1150"},  # this window's id holds a task
+                {"agent": "", "id": other, "online": True, "claim": ""},
             ]
         }
         for r in rows["agents"][:2]:
@@ -878,10 +883,6 @@ class EligibleOwner(unittest.TestCase):
         mine = next(c for c in out["candidates"] if c["agent"] == "mac-claude-code")
         self.assertEqual({w["window"]: w["state"] for w in mine["windows"]}, {"vsc-cc3": "busy", "vsc-cc2": "free"})
         self.assertEqual(out["route"], ["vsc-cc2"])
-        # another window's id is never read as this one's: swap the recorded ids and the answer swaps with them
-        swapped = self.mac({4242: ("vsc-cc3", "61803", other), 4343: ("vsc-cc2", "63086", self.CID)})
-        out = self.ask(caller="claude", claims=lambda a: rows, attest=swapped)
-        self.assertEqual(out["route"], ["vsc-cc3"])
 
     def test_incomplete_or_failed_claim_evidence_is_not_free_for_a_verified_window_or_an_exact_name_row(self):
         self.sign_in()

@@ -189,4 +189,13 @@ def verified_windows(credential, attest, now=None):
             found[key]["ambiguous"] = True
             continue
         found.setdefault(key, {"surface": answer["surface"], **same})
+    # one Concord id for two different windows is never trusted for either
+    taken = {}
+    for key, info in found.items():
+        if info["concord"] not in ("-", ""):
+            taken.setdefault(info["concord"], []).append(key)
+    for keys in taken.values():
+        if len(keys) > 1:
+            for key in keys:
+                found[key]["concord"] = "ambiguous"
     return {k: v for k, v in found.items() if not v.get("ambiguous")}, sorted(refused)
