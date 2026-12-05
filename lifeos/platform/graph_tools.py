@@ -21,6 +21,7 @@ from lifeos.platform import (
     jira_ticket,
     memory_router,
     source_lookup,
+    window_assertion,
 )
 
 SWITCH = Path(__file__).with_name("graph_switch.json")
@@ -473,16 +474,44 @@ def resolve_owner(args, state, now):
             claim_note = "checked"
         except Exception:  # noqa: BLE001  an unreadable claim source is unknown, never free
             claim_note = "unknown"
-    out = []
+    out, targets = [], []
     for agent in agents:
         live = _grant_live(access, agent, tool, stamp)
         claim, why = _availability(claim_note, claims.get(agent))
+        windows, refused = [], []
+        if live and state.get("attest") is not None:
+            seen, refused = window_assertion.verified_windows(agent, state["attest"])
+            for (name, ident), info in sorted(seen.items()):
+                windows.append(
+                    {
+                        "window": name,
+                        "id": ident,
+                        "surface": info["surface"],
+                        "state": _window_state(claim_note, claims.get(name), ident),
+                    }
+                )
+        if windows:
+            free = [w for w in windows if w["state"] == "free"]
+            claim, why = (
+                ("free", "verified_window")
+                if free
+                else ("claimed", None)
+                if any(w["state"] == "busy" for w in windows)
+                else ("offline", None)
+                if all(w["state"] == "offline" for w in windows)
+                else ("unknown", "window_state_unknown")
+            )
+            targets += [{"agent": agent, "window": w["window"], "id": w["id"]} for w in free]
+        elif live and refused and claim == "unknown":
+            why = "session_unverified:" + refused[0]
         row = {"agent": agent, "graph": evidence[agent], "grant": "live" if live else "none", "claim": claim}
-        out.append({**row, **({"reason": why} if why else {})})
-    # Eligible means a live grant AND a positive finding: the agent's own status row, found by its exact name, online and holding no claim. A claim that is
-    # unknown, denied, missing, ambiguous, offline or held never makes an agent eligible, and so never routable.
+        out.append({**row, **({"reason": why} if why else {}), **({"windows": windows} if windows else {})})
+    # Eligible means a live grant AND a positive finding: the agent's own status row, found by its exact name, online and holding no claim, or a window the Mac itself
+    # confirmed for this credential (a signed claim, then the Mac's own process table) that is online, idle and holds no claim. A claim that is unknown, denied,
+    # missing, ambiguous, offline or held never makes an agent eligible, and so never routable.
     eligible = [c["agent"] for c in out if c["grant"] == "live" and c["claim"] == "free"]
-    route = sorted(eligible)
+    by_principal = {t["agent"] for t in targets}
+    route = sorted({t["window"] for t in targets} | {a for a in eligible if a not in by_principal})
     unresolved = {c["claim"] for c in out if c["grant"] == "live" and c["claim"] in ("unknown", "denied", "ambiguous")}
     reasons = sorted({c["reason"] for c in out if c["grant"] == "live" and c.get("reason")})
     status = "DEGRADED" if unresolved else "OK" if eligible else "UNKNOWN"
@@ -496,12 +525,29 @@ def resolve_owner(args, state, now):
         "tool": entity,
         "candidates": out,
         "eligible": eligible,
+        "targets": targets,
         "route": route,
         "claims": claim_note,
         "skipped": skipped,
         "plan": ["graph", "grants", "claims"],
         "fetched_at": ct_stamp.stamp(now),
     }
+
+
+def _window_state(claim_note, rows, ident):
+    """-> free | busy | offline | unknown for one Mac-confirmed window, read from its exact status row (name and window id both); `free` needs an online, idle window
+    with no claim and no ticket. Several or no matching rows, or no readable status, is unknown."""
+    if claim_note != "checked":
+        return "unknown"
+    mine = [r for r in rows or [] if str(r.get("window")) == str(ident)]
+    if len(mine) != 1:
+        return "unknown"
+    row = mine[0]
+    if row.get("online") is not True:
+        return "offline"
+    if row.get("claim") or row.get("ticket") not in ("-", None, "") or row.get("state") != "idle":
+        return "busy"
+    return "free"
 
 
 def _availability(claim_note, rows):

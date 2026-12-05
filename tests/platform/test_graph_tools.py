@@ -10,7 +10,7 @@ import sys
 import tempfile
 import unittest
 
-from lifeos.platform import graph_index as gi, graph_tools as gt, mcp_access
+from lifeos.platform import graph_index as gi, graph_tools as gt, mcp_access, window_assertion
 from tests.platform.mcp_access_fixture import CATALOG, DOC
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -526,6 +526,10 @@ class EligibleOwner(unittest.TestCase):
     """check=eligible_owner: the graph finds candidates, the live grant file decides who may be routed, Concord's claims say who is free."""
 
     def setUp(self):
+        window_assertion.forget_all()
+        clock = window_assertion.clock
+        window_assertion.clock = lambda: 1_800_000_000
+        self.addCleanup(setattr, window_assertion, "clock", clock)
         prov = {
             "ws": "Personal",
             "evidence_at": "2026-11-30",
@@ -542,8 +546,13 @@ class EligibleOwner(unittest.TestCase):
         self.client, self.store = Counting(), gi.MemoryStore()
         gi.apply(self.client, self.store, gt.NS_BUILD, nodes, edges, T0)
 
-    def ask(self, caller="mac-claude-code", access=None, claims=None, **over):
-        st = {**state(self.client, self.store), "access": access or mcp_access.load(), "claims": claims}
+    def ask(self, caller="mac-claude-code", access=None, claims=None, attest=None, **over):
+        st = {
+            **state(self.client, self.store),
+            "access": access or mcp_access.load(),
+            "claims": claims,
+            "attest": attest,
+        }
         args = {
             "question": "Who can be routed memory recall?",
             "check": "eligible_owner",
@@ -661,6 +670,130 @@ class EligibleOwner(unittest.TestCase):
         )
         self.assertEqual({c["agent"]: c["grant"] for c in out["candidates"]}["ghost-agent"], "none")
         self.assertNotIn("ghost-agent", out["eligible"] + out["route"])
+
+    # --- a window the Mac itself confirmed for the caller's credential (a signed claim, then the Mac's own process table) ---
+
+    def sign_in(self, cred="mac-claude-code", pid=4242, n=1):
+        token = f"lm1.{cred}." + "A" * 43
+        message = {"jsonrpc": "2.0", "id": n, "method": "tools/call", "params": {"name": "buzz_read"}}
+        claim = window_assertion.sign(
+            token, cred, pid, "Fri_Dec_4_20:58:10_2026", 1_800_000_000, f"{pid + n:032x}", message
+        )
+        window_assertion.check(claim, token, cred, message)
+
+    def mac(self, by_pid):
+        """a fake Mac: {pid: window name and id}, or {pid: a refusal word}"""
+
+        def attest(cred, pid, start):
+            got = by_pid.get(pid, "no_window")
+            if isinstance(got, str):
+                return {"refused": got}
+            return {"agent": got[0], "id": got[1], "surface": "vscode", "window_start": "Fri_Dec_4_20:00:00_2026"}
+
+        return attest
+
+    def window_row(self, name="vsc-cc3", ident="61803", **over):
+        return {"agent": name, "window": ident, "online": True, "ticket": "-", "state": "idle", "claim": "", **over}
+
+    def test_a_verified_idle_window_with_no_claim_is_the_only_target_and_nothing_is_dispatched(self):
+        self.sign_in()
+        rows = {"agents": [self.window_row(), self.window_row("vsc-cc2", "63086", state="working")]}
+        out = self.ask(caller="claude", claims=lambda a: rows, attest=self.mac({4242: ("vsc-cc3", "61803")}))
+        self.assertEqual(out["targets"], [{"agent": "mac-claude-code", "window": "vsc-cc3", "id": "61803"}])
+        self.assertEqual((out["eligible"], out["route"]), (["mac-claude-code"], ["vsc-cc3"]))
+        mine = next(c for c in out["candidates"] if c["agent"] == "mac-claude-code")
+        self.assertEqual((mine["claim"], mine["windows"][0]["state"]), ("free", "free"))
+        self.assertNotIn("dispatch", json.dumps(out))  # the resolver reads; it never sends
+
+    def test_a_shared_principal_counts_only_its_separately_verified_windows_and_never_another_windows_claim(self):
+        self.sign_in(pid=4242)
+        self.sign_in(pid=4343, n=2)
+        rows = {
+            "agents": [
+                self.window_row("vsc-cc3", "61803", ticket="LIFE-9", state="working"),
+                self.window_row("vsc-cc2", "63086"),
+                self.window_row("vsc-cc1", "77440"),  # idle, but nobody verified it
+            ]
+        }
+        attest = self.mac({4242: ("vsc-cc3", "61803"), 4343: ("vsc-cc2", "63086")})
+        out = self.ask(caller="claude", claims=lambda a: rows, attest=attest)
+        mine = next(c for c in out["candidates"] if c["agent"] == "mac-claude-code")
+        self.assertEqual({w["window"]: w["state"] for w in mine["windows"]}, {"vsc-cc3": "busy", "vsc-cc2": "free"})
+        self.assertEqual(
+            out["route"], ["vsc-cc2"]
+        )  # the busy window's claim is not the free window's, and vsc-cc1 is unverified
+
+    def test_busy_offline_missing_or_ambiguous_windows_are_never_free(self):
+        self.sign_in()
+        attest = self.mac({4242: ("vsc-cc3", "61803")})
+        cases = {
+            "claimed": ([self.window_row(claim="LIFE-9 build")], "claimed"),
+            "ticket": ([self.window_row(ticket="LIFE-9")], "claimed"),
+            "working": ([self.window_row(state="working")], "claimed"),
+            "offline": ([self.window_row(online=False)], "offline"),
+            "no row": ([], "unknown"),
+            "wrong id": (
+                [self.window_row(ident="99999")],
+                "unknown",
+            ),  # a spoofed or reused name with another window id
+            "two rows": ([self.window_row(), self.window_row()], "unknown"),
+        }
+        for name, (agents, claim) in cases.items():
+            out = self.ask(caller="claude", claims=lambda a, r={"agents": agents}: r, attest=attest)
+            mine = next(c for c in out["candidates"] if c["agent"] == "mac-claude-code")
+            self.assertEqual((mine["claim"], out["route"], out["targets"]), (claim, [], []), name)
+
+    def test_an_unverified_session_is_unknown_with_the_macs_reason_and_is_never_eligible(self):
+        self.sign_in()
+        for word in (
+            "proxy_reused",
+            "credential_mismatch",
+            "no_window",
+            "ambiguous_window",
+            "proxy_gone",
+            "attest_unavailable",
+        ):
+            out = self.ask(
+                caller="claude", claims=lambda a: {"agents": [self.window_row()]}, attest=self.mac({4242: word})
+            )
+            mine = next(c for c in out["candidates"] if c["agent"] == "mac-claude-code")
+            self.assertEqual(
+                (mine["claim"], mine["reason"], out["route"], out["status"]),
+                ("unknown", "session_unverified:" + word, [], "DEGRADED"),
+                word,
+            )
+
+            def down(cred, pid, start):
+                raise OSError("down")
+
+        out = self.ask(caller="claude", claims=lambda a: {"agents": [self.window_row()]}, attest=down)
+        self.assertEqual((out["route"], out["targets"]), ([], []))
+
+    def test_a_window_verified_for_one_principal_never_counts_for_another_and_a_revoked_grant_removes_it(self):
+        self.sign_in("mac-claude-code")
+        rows = {"agents": [self.window_row()]}
+        attest = self.mac({4242: ("vsc-cc3", "61803")})
+        out = self.ask(caller="claude", claims=lambda a: rows, attest=attest)
+        codex = next(c for c in out["candidates"] if c["agent"] == "codex")
+        self.assertNotIn("windows", codex)  # no signed claim of its own
+        self.assertEqual({t["agent"] for t in out["targets"]}, {"mac-claude-code"})
+        doc = json.loads(mcp_access.FILE.read_text())
+        for grant in doc["grants"]:
+            if grant["principal"] == "mac-claude-code" and grant["tool"] == "memory_recall":
+                grant["revoked"] = True
+        access = mcp_access.load(json.dumps(doc), (ROOT / "lifeos/platform/capability_catalog.json").read_text())
+        out = self.ask(caller="claude", access=access, claims=lambda a: rows, attest=attest)
+        self.assertEqual((out["targets"], "mac-claude-code" in out["route"]), ([], False))
+
+    def test_without_the_attest_path_or_a_claim_source_nothing_is_a_target_and_the_workspace_stays_personal(self):
+        self.sign_in()
+        rows = {"agents": [self.window_row()]}
+        out = self.ask(caller="claude", claims=lambda a: rows)  # an older gateway wiring: no attest
+        self.assertEqual((out["targets"], out["route"]), ([], []))
+        out = self.ask(caller="claude", attest=self.mac({4242: ("vsc-cc3", "61803")}))  # no readable claims
+        self.assertEqual((out["targets"], out["route"], out["claims"]), ([], [], "unknown"))
+        with self.assertRaises(gt.GraphError):
+            self.ask(caller="claude", workspace="Bytalos", claims=lambda a: rows)
 
     def test_an_unreadable_claim_source_is_unknown_never_free_and_bad_input_or_no_grant_is_refused(self):
         def down(_a):

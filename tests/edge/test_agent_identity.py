@@ -516,3 +516,119 @@ class SelfStartedTranscript(Base):
         got = self.out(self.run_script("status vsc-cc1")).splitlines()
         self.assertEqual((len(got) - 2, got[2], got[-1]), (20, "line 5", "line 24"))
         self.assertEqual(got[1], "last_line_at=Dec 01, 03:24 PM CT")
+
+
+class Proc:
+    """a process we did not start with Popen (a window's own child), killed at the end if it is still there"""
+
+    def __init__(self, pid):
+        self.pid = pid
+
+    def kill(self):
+        try:
+            os.kill(self.pid, 9)
+        except OSError:
+            pass
+
+
+class Attest(Base):
+    """The Mac decides which window a stdio client belongs to from its own process table: the client must still be the same process, its command line must name
+    the credential, and the window is the closest registered ancestor found by real parents (never a list the caller supplies)."""
+
+    def setUp(self):
+        super().setUp()
+        (self.home / "win").mkdir()
+        self.make("win/proxy", "#!/bin/sh\nwhile :; do sleep 1; done\n")
+        self.make(
+            "win/claude",
+            '#!/bin/sh\n"$FAKE_HOME/win/proxy" --credential "$CRED" &\necho $! > "$FAKE_HOME/proxy.pid"\nwhile :; do sleep 1; done\n',
+        )
+
+    def stdio_window(self, cred="mac-claude-code", register=True):
+        env = {**os.environ, "FAKE_HOME": str(self.home), "CRED": cred}
+        window = subprocess.Popen(
+            [str(self.home / "win" / "claude")], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, env=env
+        )
+        self.spawned.append(window)
+        for _ in range(100):
+            if (self.home / "proxy.pid").exists() and (self.home / "proxy.pid").read_text().strip():
+                break
+            time.sleep(0.05)
+        proxy = int((self.home / "proxy.pid").read_text())
+        (self.home / "proxy.pid").unlink()
+        self.spawned.append(Proc(proxy))
+        if register:
+            self.assertEqual(self.helper("register", "app", "cc", "claude-app", str(window.pid)).returncode, 0)
+        return window, proxy
+
+    def start_of(self, pid):
+        out = subprocess.run(["/bin/ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True).stdout
+        return "_".join(out.split())
+
+    def attest(self, cred, pid, start):
+        done = self.helper("attest", cred, str(pid), start)
+        return done.returncode, done.stdout.decode().strip()
+
+    def test_a_client_under_a_registered_window_is_attested_to_exactly_that_window(self):
+        window, proxy = self.stdio_window()
+        code, line = self.attest("mac-claude-code", proxy, self.start_of(proxy))
+        self.assertEqual(code, 0, line)
+        self.assertEqual(line, f"attested app-cc1 {window.pid} claude-app {self.start_of(window.pid)}")
+
+    def test_two_windows_sharing_one_credential_are_told_apart_by_their_own_clients(self):
+        first, proxy_one = self.stdio_window()
+        second, proxy_two = self.stdio_window()
+        one = self.attest("mac-claude-code", proxy_one, self.start_of(proxy_one))[1]
+        two = self.attest("mac-claude-code", proxy_two, self.start_of(proxy_two))[1]
+        self.assertEqual((one.split()[2], two.split()[2]), (str(first.pid), str(second.pid)))
+        self.assertNotEqual(one.split()[1], two.split()[1])
+
+    def test_a_wrong_credential_a_reused_pid_a_gone_process_and_a_stranger_are_refused(self):
+        window, proxy = self.stdio_window()
+        start = self.start_of(proxy)
+        self.assertEqual(self.attest("codex", proxy, start), (14, "refused credential_mismatch"))
+        self.assertEqual(self.attest("mac-claude-code", proxy, "Mon_Jan_1_00:00:00_2001"), (13, "refused proxy_reused"))
+        os.kill(proxy, 9)
+        time.sleep(0.3)
+        self.assertEqual(self.attest("mac-claude-code", proxy, start), (12, "refused proxy_gone"))
+        # a client that runs under no registered window (never registered, or started by something else)
+        loose, loose_proxy = self.stdio_window(register=False)
+        self.assertEqual(
+            self.attest("mac-claude-code", loose_proxy, self.start_of(loose_proxy)), (11, "refused no_window")
+        )
+        stranger = subprocess.Popen(
+            [str(self.home / "win" / "proxy"), "--credential", "mac-claude-code"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        self.spawned.append(stranger)
+        self.assertEqual(
+            self.attest("mac-claude-code", stranger.pid, self.start_of(stranger.pid)), (11, "refused no_window")
+        )
+
+    def test_bad_input_is_refused_and_a_caller_supplied_ancestor_list_is_not_a_thing(self):
+        _window, proxy = self.stdio_window()
+        start = self.start_of(proxy)
+        for args in (
+            ("Mac", str(proxy), start),
+            ("mac-claude-code", "x", start),
+            ("mac-claude-code", str(proxy), "a b"),
+            ("mac-claude-code", str(proxy)),
+        ):
+            self.assertEqual(self.helper("attest", *args).returncode != 0, True, args)
+
+    def test_the_forced_command_routes_attest_only_with_exact_arguments(self):
+        window, proxy = self.stdio_window()
+        good = self.run_script(f"attest mac-claude-code {proxy} {self.start_of(proxy)}")
+        self.assertEqual((good.returncode, self.out(good).split()[:2]), (0, ["attested", "app-cc1"]))
+        for command in (
+            "attest",
+            f"attest mac-claude-code {proxy}",
+            f"attest MAC {proxy} Fri_Dec_4_20:58:10_2026",
+            f"attest mac-claude-code x Fri_Dec_4_20:58:10_2026",
+            f"attest mac-claude-code {proxy} Fri;Dec;4;20:58:10;2026",
+            f"attest mac-claude-code {proxy} Fri_Dec_4_20:58:10_2026 extra",
+        ):
+            bad = self.run_script(command)
+            self.assertEqual((bad.returncode, self.out(bad)), (2, "refused bad_request"), command)
