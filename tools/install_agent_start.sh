@@ -1,5 +1,6 @@
 #!/bin/sh
 # LIFE-1175 adds buzz_selfcheck.py (the one-line Buzz pilot check a start prints).
+# LIFE-1150 (SI-04) adds the Mac stdio client (tools/lifeos_mcp_stdio.py -> lifeos_mcp_stdio.py), kept as .rollback only when it differs from what is installed, so a rerun never replaces the original baseline.
 # LIFE-1172 adds the lifeos-ssh wrapper and its Codex rules file (lifeos-ssh.rules, written only when the Codex home exists).
 # Installs the agent-start Mac scripts from THIS checkout into ~/.lifeos/bin, the one install path a dispatched agent may run
 # (Jim, Nov 30 2026: "Allow agent-start install"). Only these three files, only from main, each previous copy kept as <file>.rollback.
@@ -23,6 +24,7 @@ if [ "${1:-}" = --rollback ]; then
     if [ -f "$BIN/$f.rollback" ]; then cp -p "$BIN/$f.rollback" "$BIN/$f"; echo "rolled_back $f"
     else rm -f "$BIN/$f"; echo "removed $f"; fi
   done
+  if [ -f "$BIN/lifeos_mcp_stdio.py.rollback" ]; then cp -p "$BIN/lifeos_mcp_stdio.py.rollback" "$BIN/lifeos_mcp_stdio.py"; echo "rolled_back lifeos_mcp_stdio.py"; fi  # the client is never removed: the Buzz server of every window runs it
   CFG="$HOME/.lifeos/agent-start/codex-home/config.toml"; if [ -f "$CFG.rollback" ]; then cp -p "$CFG.rollback" "$CFG"; echo "rolled_back config.toml"; fi
   rm -f "$HOME/.lifeos/agent-start/codex-home/shim/ssh"; rm -f "$HOME"/.lifeos/agent-start/codex-home/zdot/.z*; { rmdir "$HOME/.lifeos/agent-start/codex-home/zdot" 2>/dev/null || true; }; rm -f "$RULES_DIR/lifeos-ssh.rules" && echo "removed lifeos-ssh.rules"
   exit 0
@@ -36,6 +38,8 @@ if [ -z "${LIFEOS_INSTALL_SKIP_GIT_CHECK:-}" ]; then  # tests point at a fake ch
     [ "$(git -C "$ROOT" rev-parse "HEAD:lifeos/edge/agent_start/mac/$f")" = "$(git -C "$ROOT" rev-parse "origin/main:lifeos/edge/agent_start/mac/$f")" ] \
       || { echo "install_agent_start: refused not_main ($f differs from origin/main; check out main first)"; exit 3; }
   done
+  [ -z "$(git -C "$ROOT" status --porcelain -- tools/lifeos_mcp_stdio.py)" ] && [ "$(git -C "$ROOT" rev-parse HEAD:tools/lifeos_mcp_stdio.py)" = "$(git -C "$ROOT" rev-parse origin/main:tools/lifeos_mcp_stdio.py)" ] \
+    || { echo "install_agent_start: refused not_main (tools/lifeos_mcp_stdio.py differs from origin/main; check out main first)"; exit 3; }
 fi
 
 for f in $FILES; do
@@ -46,6 +50,11 @@ for f in $FILES; do
   cp "$SRC/$f" "$tmp" && chmod 700 "$tmp" && mv -f "$tmp" "$BIN/$f"
   echo "installed $f $(shasum -a 256 "$BIN/$f" 2>/dev/null | cut -c1-12 || sha256sum "$BIN/$f" | cut -c1-12)"
 done
+STDIO_SRC="$ROOT/tools/lifeos_mcp_stdio.py"; STDIO="$BIN/lifeos_mcp_stdio.py"
+[ -f "$STDIO_SRC" ] || { echo "install_agent_start: refused no_stdio_source"; exit 3; }
+if [ -f "$STDIO" ] && ! cmp -s "$STDIO_SRC" "$STDIO"; then cp -p "$STDIO" "$STDIO.rollback"; fi  # an identical copy (put there by hand, or by an earlier run) keeps its existing baseline
+cp "$STDIO_SRC" "$BIN/.lifeos_mcp_stdio.py.new" && chmod 755 "$BIN/.lifeos_mcp_stdio.py.new" && mv -f "$BIN/.lifeos_mcp_stdio.py.new" "$STDIO"
+echo "installed lifeos_mcp_stdio.py $(shasum -a 256 "$STDIO" 2>/dev/null | cut -c1-12 || sha256sum "$STDIO" | cut -c1-12)"
 if [ -d "$HOME/.lifeos/agent-start/codex-home" ]; then
   mkdir -p "$RULES_DIR"
   sed "s#__HOME__#$HOME#g" "$SRC/lifeos-ssh.rules.tmpl" > "$RULES_DIR/.lifeos-ssh.rules.new" && mv -f "$RULES_DIR/.lifeos-ssh.rules.new" "$RULES_DIR/lifeos-ssh.rules"
