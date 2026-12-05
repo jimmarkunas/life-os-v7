@@ -833,6 +833,28 @@ class EligibleOwner(unittest.TestCase):
             out = self.ask(caller="claude", claims=lambda a, r=rows: r, attest=attest)
             self.assertEqual((out["route"], out["targets"]), ([], []), label)
 
+    def test_an_idle_window_whose_concord_presence_expired_is_judged_by_the_registry_and_the_complete_active_list(self):
+        self.sign_in()
+        attest = self.mac({4242: ("vsc-cc3", "61803", self.CID)})
+        live = self.bound_rows()["agents"][0]
+        for label, registered, mac, want in (
+            ("registered, holds nothing", [{"id": self.CID, "claim": ""}], {}, ("free", ["vsc-cc3"])),
+            ("registered, holds a task", [{"id": self.CID, "claim": "LIFE-9"}], {}, ("claimed", [])),
+            (
+                "registered but the Mac says working",
+                [{"id": self.CID, "claim": ""}],
+                {"state": "working"},
+                ("claimed", []),
+            ),
+            ("no active list, so no claim text", [{"id": self.CID}], {}, ("unknown", [])),
+            ("never registered", [{"id": "codex:other", "claim": ""}], {}, ("unknown", [])),
+            ("registered twice", [{"id": self.CID, "claim": ""}] * 2, {}, ("unknown", [])),
+        ):
+            rows = {"agents": [{**live, **mac}], "registered": registered}
+            out = self.ask(caller="claude", claims=lambda a, r=rows: r, attest=attest)
+            mine = next(c for c in out["candidates"] if c["agent"] == "mac-claude-code")
+            self.assertEqual((mine["claim"], out["route"]), want, label)
+
     def test_the_concord_binding_is_never_guessed_missing_or_duplicate_ids_give_no_evidence(self):
         self.sign_in()
         for label, concord, rows in (
