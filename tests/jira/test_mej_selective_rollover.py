@@ -315,14 +315,24 @@ class BacklogFailures(unittest.TestCase):
     def test_a_partial_result_is_retried_once_then_refuses_close(self):
         client = fresh(drop={"MEJ-3"})
         slept = self.refuses(client, "JIRA_MEJ_BACKLOG_PARTIAL")
-        self.assertEqual(slept, [15])  # exactly one bounded re-plan
+        self.assertEqual(
+            slept, [5, 10, 20, 15, 5, 10, 20]
+        )  # the readback is repeated, then exactly one bounded re-plan
         self.assertEqual(client.log.count("backlog"), 2)
 
-    def test_one_bounded_consistency_retry_recovers_a_lagging_readback(self):
+    def test_a_readback_that_lags_one_read_is_recovered_by_the_next_without_a_replan(self):
         client = fresh(backlog_lag=1)
         slept = []
         out = run(client, True, at(5, 6), config(["MEJ-1"], ["MEJ-5"]), sleep=slept.append)
-        self.assertEqual(slept, [15])
+        self.assertEqual(slept, [5])
+        self.assertEqual(out["closed"], 1)
+        self.assertEqual(client.log.count("backlog"), 1)  # moved once
+
+    def test_a_readback_that_lags_past_the_readback_waits_is_recovered_by_one_bounded_replan(self):
+        client = fresh(backlog_lag=4)
+        slept = []
+        out = run(client, True, at(5, 6), config(["MEJ-1"], ["MEJ-5"]), sleep=slept.append)
+        self.assertEqual(slept, [5, 10, 20, 15])
         self.assertEqual(out["closed"], 1)
         self.assertEqual(
             sorted(client.members[client.next_id]), ["MEJ-1", "MEJ-2"]
