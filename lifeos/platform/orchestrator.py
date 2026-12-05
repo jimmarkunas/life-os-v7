@@ -413,15 +413,35 @@ def _line(state, ticket, text):
         return "unavailable"
 
 
-def _release_claim(args, ticket, state):
-    """After a cancel that is confirmed gone: free the agent's Concord claim on that ticket -> "released" | "no_claim" | "not_permitted" | "unavailable".
-    Best effort; Concord decides who may release, and a refusal is reported, never forced."""
+RELEASE_STATES = (
+    "released",
+    "no_claim",
+    "not_permitted",
+    "holder_mismatch",
+    "version_changed",
+    "not_archived",
+    "ownerless",
+    "pending_handoff",
+)
+
+
+def _release_claim(args, ticket, state, holder="-"):
+    """After a cancel that is confirmed gone: free the Concord claim of THAT session only -> one of RELEASE_STATES, or "unavailable" (also when the Mac could
+    not prove the cancelled session's own Concord id). The gateway is given the session's id and the claim's current version and decides; a refusal is
+    reported with its exact reason, never forced."""
     client = _client_of(args)
+    if not re.fullmatch(r"(?:claude-code|codex):[0-9a-f]{8}", holder or ""):
+        return "unavailable"
     try:
-        data = _data((state.get("gateway") or gateway)("agent_release", client, {"ticket": ticket}))
+        gate = state.get("gateway") or gateway
+        task = _data(gate("agent_status", client, {"ticket": ticket})).get("task") or {}
+        version = task.get("version")
+        if type(version) is not int or version < 1:
+            return "no_claim" if not task.get("holder") else "unavailable"
+        data = _data(gate("agent_release", client, {"ticket": ticket, "holder": holder, "expected_version": version}))
     except OrchestratorError:
         return "unavailable"
-    return data.get("state") if data.get("state") in ("released", "no_claim", "not_permitted") else "unavailable"
+    return data.get("state") if data.get("state") in RELEASE_STATES else "unavailable"
 
 
 def _sweep(args, state):
@@ -629,7 +649,7 @@ def _session_ops(op, args, state):
             )
             out = mac.cancel(agent, window) if window else mac.cancel(agent)
             if before and out.get("state") == "cancelled":
-                out["claim"] = _release_claim(args, before["ticket"], state)
+                out["claim"] = _release_claim(args, before["ticket"], state, out.get("holder", "-"))
             if out.get("state") == "cancelled" and (freed := _sweep(args, state)):
                 out["swept"] = freed
             if before and out.get("state") in ("cancelled", "cancel_failed"):
