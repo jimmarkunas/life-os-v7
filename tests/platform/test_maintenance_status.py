@@ -243,6 +243,16 @@ def history():
     return {j["source"]: [run(10)] for j in sj.all_jobs() if j.get("source")}
 
 
+def history_at(now):
+    """Receipts ten minutes before `now`, whatever `now` is."""
+    when = (now - dt.timedelta(minutes=10)).isoformat()
+    runs = history()
+    for attempts in runs.values():
+        for a in attempts:
+            a["created_at"] = a["updated_at"] = when
+    return runs
+
+
 class Writer(unittest.TestCase):
     def test_only_derived_columns_are_written_never_a_body_a_title_or_a_stable_column(self):
         table = Table(SEEDED)
@@ -290,6 +300,14 @@ class Writer(unittest.TestCase):
         ms.run(table, "src", NOW, with_seconds())
         calls = len(table.writes)
         again = ms.run(table, "src", NOW + dt.timedelta(minutes=5), with_seconds())
+        self.assertEqual((again["applied"]["written"], len(table.writes)), ([], calls))
+
+    def test_a_repeat_run_after_6_pm_central_still_writes_nothing_though_the_utc_date_has_turned(self):
+        late = dt.datetime(2026, 12, 5, 4, 11, tzinfo=UTC)  # 10:11 PM CT on Dec 4, already Dec 5 in UTC
+        table = Table(SEEDED)
+        ms.run(table, "src", late, history_at(late))
+        calls = len(table.writes)
+        again = ms.run(table, "src", late + dt.timedelta(minutes=5), history_at(late))
         self.assertEqual((again["applied"]["written"], len(table.writes)), ([], calls))
 
     def test_last_checked_alone_refreshes_after_six_hours(self):

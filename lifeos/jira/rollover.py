@@ -244,7 +244,13 @@ def _selective_partition(client, sprint_id, raw, target_id, selective):
     }
 
 
-def _place_in_backlog(client, board_id, p, target_id):
+READBACK_WAITS = (5, 10, 20)  # seconds between rereads of a backlog that has not shown every moved issue yet
+
+
+def _place_in_backlog(client, board_id, p, target_id, sleep=time.sleep):
+    """Move the excluded issues to the backlog and read it back. Jira's backlog listing can lag a move by more than
+    one retry, so the readback is repeated at a few growing intervals before the move counts as partial; a short
+    readback prints its counts (never keys) so the failure is explained by the log."""
     selective, keys = p["selective"], p["backlog"]
     backlog = selective["backlog"]
     try:
@@ -252,7 +258,14 @@ def _place_in_backlog(client, board_id, p, target_id):
     except Exception as error:  # noqa: BLE001
         raise JiraError("JIRA_MEJ_BACKLOG_FAILED") from error
     held = _backlog_keys(backlog, board_id)
-    if any(key not in held for key in keys):
+    for wait in READBACK_WAITS:
+        if all(key in held for key in keys):
+            break
+        sleep(wait)
+        held = _backlog_keys(backlog, board_id)
+    short = len([key for key in keys if key not in held])
+    if short:
+        print(f"jira-rollover: backlog readback short: moved {len(keys)}, found {len(keys) - short}, missing {short}")
         raise JiraError("JIRA_MEJ_BACKLOG_PARTIAL")
     carried = _members(client, target_id)
     if any(key in held for key in p["unfinished"] + p["already"]) or any(key in carried for key in keys):
@@ -336,7 +349,7 @@ def _execute_automation(client, project, board_id, p, now, sleep, keys, automati
     if any(key not in have for key in p["already"]):
         raise JiraError("JIRA_CARRY_VERIFY_FAILED")
     if p["backlog"]:
-        _place_in_backlog(client, board_id, p, target_id)
+        _place_in_backlog(client, board_id, p, target_id, sleep)
     for root, latest, fields in recurrence.jobs(
         client.sprint_issues(p["sprint_id"], "labels = recurring", recurrence.SERIES_FIELDS)
         + client.sprint_issues(target_id, "labels = recurring", recurrence.SERIES_FIELDS),
@@ -470,7 +483,7 @@ def execute(client, project, board_id, p, now, sleep=time.sleep, keys=(), select
         if any(key not in have for key in p["already"]):
             raise JiraError("JIRA_CARRY_VERIFY_FAILED")
         if p["backlog"]:
-            _place_in_backlog(client, board_id, p, target_id)
+            _place_in_backlog(client, board_id, p, target_id, sleep)
         _closable(client, p["sprint_id"], p)
     client.set_sprint_state(p["sprint_id"], "closed")
     _state(client, p["sprint_id"], "closed", "JIRA_CLOSE_VERIFY_FAILED")
