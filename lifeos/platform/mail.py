@@ -53,27 +53,19 @@ def _old_enough(record, now, fresh_hours):
         return False
 
 
-def _still_filed(gmail, kept, reuse, workers, timing):
-    """-> the held ids whose folder (Inbox or Spam) is unchanged, by a minimal read of each one's labels. An error or
-    an odd answer leaves the id out, so it is read in full exactly as without this check."""
+def _still_filed(gmail, kept, reuse, query_tail, limit, timing):
+    """-> the held ids whose folder (Inbox or Spam) is unchanged, from one more listing of the Spam folder in the same
+    window: a held id in it is Spam, any other is Inbox. That is a few list calls, not one read per message (596 label
+    reads were paced to about 500 s by the quota gate). If the listing fails, nothing is trusted and every held message
+    is read in full exactly as without this check."""
     began = time.monotonic()
-
-    def check(message_id):
-        try:
-            labels = gmail.message_labels(message_id)
-        except GmailError:
-            return message_id, False
-        return message_id, ("JUNK" if "SPAM" in labels else "INBOX") == reuse[message_id].get("folder")
-
-    ids = sorted(kept)
-    if workers > 1 and len(ids) > 1:
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            answers = list(pool.map(check, ids))
-    else:
-        answers = [check(message_id) for message_id in ids]
-    same = {message_id for message_id, unchanged in answers if unchanged}
+    try:
+        spam = set(gmail.list_ids_complete("in:spam " + query_tail, limit, include_spam=True))
+    except GmailError:
+        spam = None
+    same = set() if spam is None else {i for i in kept if ("JUNK" if i in spam else "INBOX") == reuse[i].get("folder")}
     if timing is not None:
-        timing["verified"], timing["moved"] = len(ids), len(ids) - len(same)
+        timing["verified"], timing["moved"] = len(kept), len(kept) - len(same)
         timing["verify_s"] = round(time.monotonic() - began, 1)
     return same
 
@@ -94,9 +86,10 @@ def gmail_records(
     verify=False,
 ):
     """Gmail Inbox and Spam, last `days` days (default WINDOW_DAYS), optionally only messages matching Gmail search
-    `terms`. With `verify`, a held record is reused only after a minimal read of its labels shows the same folder: a
-    third of a full read's quota price, and any doubt reads the message in full."""
-    query = f"{{in:inbox in:spam}} newer_than:{days}d" + (f" {terms}" if terms else "")
+    `terms`. With `verify`, a held record is reused only when one listing of the Spam folder shows it in the same folder
+    as before; any doubt reads the message in full."""
+    query_tail = f"newer_than:{days}d" + (f" {terms}" if terms else "")
+    query = "{in:inbox in:spam} " + query_tail
     began = time.monotonic()
     with fixed(GmailError, MailError, "MAIL_GMAIL_LISTING_INCOMPLETE"):
         ids = gmail.list_ids_complete(query, limit, include_spam=True)
@@ -112,7 +105,7 @@ def gmail_records(
     listed_ids = ids
     kept = {i for i in ids if reuse and i in reuse and _old_enough(reuse[i], now, fresh_hours)}
     if verify and kept:
-        kept = _still_filed(gmail, kept, reuse, workers, timing)
+        kept = _still_filed(gmail, kept, reuse, query_tail, limit, timing)
     ids = [i for i in ids if i not in kept]
     read_began = time.monotonic()
 

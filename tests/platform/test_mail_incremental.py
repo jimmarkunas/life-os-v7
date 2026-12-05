@@ -22,15 +22,15 @@ class Gmail:
         self.listing, self.received, self.bad, self.reads, self.retries = list(listing), received, set(bad), [], 0
 
     def list_ids_complete(self, query, limit, include_spam=False):
+        self.queries = getattr(self, "queries", []) + [query]
+        if query.startswith("in:spam"):
+            if getattr(self, "spam_down", False):
+                raise GmailError("GMAIL_LISTING_INCOMPLETE")
+            return [i for i in self.listing if i in getattr(self, "moved", ())]
         return list(self.listing)
 
     def message_labels(self, message_id):
-        self.checked = getattr(self, "checked", []) + [message_id]
-        if message_id in getattr(self, "moved", ()):
-            return ["SPAM"]
-        if message_id in getattr(self, "label_bad", ()):
-            raise GmailError("GMAIL_LABEL_READBACK_INCOMPLETE")
-        return ["INBOX"]
+        raise AssertionError("a verify pass reads no per-message labels")
 
     def mail_record(self, message_id):
         self.reads.append(message_id)
@@ -94,25 +94,33 @@ class Verified(unittest.TestCase):
     def held(self):
         return {r["id"]: r for r in mail.gmail_records(Gmail(["old1", "old2", "old3"], RECEIVED), NOW)[0]}
 
-    def test_an_unchanged_folder_costs_one_minimal_read_and_no_full_read(self):
+    def test_an_unchanged_folder_costs_one_spam_listing_and_no_read(self):
         gmail, timing = Gmail(["old1", "old2", "old3"], RECEIVED), {}
         got, _ = mail.gmail_records(gmail, NOW, reuse=self.held(), verify=True, workers=4, timing=timing)
-        self.assertEqual((gmail.reads, sorted(gmail.checked)), ([], ["old1", "old2", "old3"]))
+        self.assertEqual(gmail.reads, [])
+        self.assertEqual(len(gmail.queries), 2)  # the window, then Spam alone: not one call per held message
+        self.assertTrue(gmail.queries[1].startswith("in:spam newer_than:14d"))
         self.assertEqual((timing["verified"], timing["moved"], timing["reused"], timing["read"]), (3, 0, 3, 0))
         self.assertEqual(got, mail.gmail_records(Gmail(["old1", "old2", "old3"], RECEIVED), NOW)[0])
 
-    def test_a_message_that_moved_to_spam_or_could_not_be_checked_is_read_in_full(self):
+    def test_a_message_that_moved_to_spam_is_read_in_full(self):
         gmail, timing = Gmail(["old1", "old2", "old3"], RECEIVED), {}
-        gmail.moved, gmail.label_bad = {"old1"}, {"old3"}
-        got, _ = mail.gmail_records(gmail, NOW, reuse=self.held(), verify=True, timing=timing)
-        self.assertEqual(sorted(gmail.reads), ["old1", "old3"])  # old2 is reused
-        self.assertEqual((timing["verified"], timing["moved"], timing["reused"]), (3, 2, 1))
-        self.assertEqual({r["id"]: r["folder"] for r in got}["old1"], "INBOX")  # the fake's full read says INBOX
+        gmail.moved = {"old1"}
+        mail.gmail_records(gmail, NOW, reuse=self.held(), verify=True, timing=timing)
+        self.assertEqual(gmail.reads, ["old1"])  # old2 and old3 are reused
+        self.assertEqual((timing["verified"], timing["moved"], timing["reused"]), (3, 1, 2))
 
-    def test_without_verify_no_labels_are_read(self):
+    def test_a_failed_spam_listing_reads_every_held_message_in_full(self):
+        gmail, timing = Gmail(["old1", "old2"], RECEIVED), {}
+        gmail.spam_down = True
+        mail.gmail_records(gmail, NOW, reuse=self.held(), verify=True, timing=timing)
+        self.assertEqual(sorted(gmail.reads), ["old1", "old2"])
+        self.assertEqual((timing["moved"], timing["reused"]), (2, 0))
+
+    def test_without_verify_no_spam_listing_is_made(self):
         gmail = Gmail(["old1", "old2"], RECEIVED)
         mail.gmail_records(gmail, NOW, reuse=self.held())
-        self.assertFalse(hasattr(gmail, "checked"))
+        self.assertEqual(len(gmail.queries), 1)
 
 
 class Db:
