@@ -347,7 +347,7 @@ def handler(relays, auth, base, origins=(), audit=_audit, access=None, receipts=
                 reply = (governed(who, params["name"], args, msg, lambda: rpc(relay, msg, who), receipts, access) if spec else rpc(relay, msg, who)) if "method" in msg else None
             reply = memory_tools.listed(reply, msg, who, access, GATE_TOOL, MEMORY_OPS) if memory_tools and reply else reply
             reply = memory_tools.capabilities(reply, msg, who, access, MEMORY_OPS) if memory_tools and reply else reply
-            if memory_tools and reply and msg.get("method") == "tools/list":
+            if memory_tools and reply and msg.get("method") in ("tools/list", "initialize"):
                 audit(memory_tools.audit_record(msg, reply, who))
             if spec and reply:
                 inner = json.loads(reply["result"]["content"][0]["text"])
