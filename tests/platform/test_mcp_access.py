@@ -956,7 +956,7 @@ class SeededGrants(unittest.TestCase):
     def test_the_graph_refresh_job_holds_one_personal_granola_search_read_and_no_granola_read_write_or_other_tenant(
         self,
     ):
-        """LIFE-1159 (Jim, Dec 5 2026: "I approve"): the existing graph-refresh principal reads the personal calendar and now also searches Granola (meeting id, start, title, count) so a calendar Meeting can point at its Granola record; it cannot read a meeting's text, write, dispatch or touch another tenant"""
+        """(Jim, Dec 5 2026: "I approve") the existing graph-refresh principal reads the personal calendar and now also searches Granola (meeting id, start, title, count) so a calendar Meeting can point at its Granola record; it cannot read a meeting's text, write, dispatch or touch another tenant"""
         access = M.load()
         mine = [g for g in access.grants if g.principal == "graph-refresh"]
         self.assertEqual(
