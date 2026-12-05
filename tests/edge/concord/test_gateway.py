@@ -584,6 +584,81 @@ class Release(unittest.TestCase):
             self.assertEqual(calls, [])
 
 
+class Recover(unittest.TestCase):
+    """The documented owner-matched supervisor recovery: one archived claim, one registered receiver, exact version, nothing else."""
+
+    def tools(
+        self, holder="codex", version=7, liveness="archived", human="Jim", pending=None, registered=True, calls=None
+    ):
+        def inspect(a):
+            if a.get("task_id"):
+                return {
+                    "task": {"taskId": a["task_id"], "agentId": holder, "owner": human, "version": version},
+                    "owner_liveness": liveness,
+                    "pending_handoff": pending,
+                }
+            if a.get("agent_id") and not registered:
+                return "ERROR"
+            return WORKSPACE
+
+        return {
+            "inspect_work": inspect,
+            "start_work": lambda a: {"ok": True},
+            "transfer_work": lambda a: (calls.append(a) if calls is not None else None) or {"ok": True},
+        }
+
+    def ask(self, **kw):
+        args = {"ticket": "LIFE-1184", "to_agent": "codex:13d8ab3e", "expected_version": 7}
+        args.update({k: v for k, v in kw.items() if k in args})
+        return go(request("agent_recover", **args), **self.tools(**{k: v for k, v in kw.items() if k not in args}))
+
+    def test_an_archived_jim_owned_claim_at_the_exact_version_is_reassigned_once_to_the_registered_receiver(self):
+        calls = []
+        reply = self.ask(calls=calls)
+        self.assertEqual(
+            reply,
+            {"ok": True, "data": {"state": "reassigned", "ticket": "LIFE-1184", "to": "codex:13d8ab3e", "version": 8}},
+        )
+        self.assertEqual(
+            [(c["action"], c["to_agent_id"], c["expected_version"], c["force"]) for c in calls],
+            [("reassign", "codex:13d8ab3e", 7, True)],
+        )
+
+    def test_each_failed_guard_says_one_fixed_state_and_changes_nothing(self):
+        for kw, state in (
+            ({"version": 8}, "version_changed"),
+            ({"liveness": "live"}, "not_archived"),
+            ({"liveness": "away"}, "not_archived"),
+            ({"liveness": "idle"}, "not_archived"),
+            ({"human": None}, "ownerless"),
+            ({"human": "Someone"}, "ownerless"),
+            ({"pending": {"id": "h1"}}, "pending_handoff"),
+            ({"holder": "codex:13d8ab3e"}, "already_held"),
+            ({"holder": ""}, "no_claim"),
+        ):
+            calls = []
+            reply = self.ask(calls=calls, **kw)
+            self.assertEqual(reply["data"]["state"], state, kw)
+            self.assertEqual(calls, [], kw)
+
+    def test_a_receiver_that_is_not_registered_is_refused_before_anything_is_forced(self):
+        calls = []
+        reply = self.ask(registered=False, calls=calls)
+        self.assertEqual(reply["data"]["state"], "receiver_not_registered")
+        self.assertEqual(calls, [])
+
+    def test_a_bad_request_is_refused_and_a_name_that_is_not_a_window_or_session_id_is_never_a_receiver(self):
+        for bad in (
+            {},
+            {"ticket": "LIFE-1184", "to_agent": "codex", "expected_version": 7},
+            {"ticket": "LIFE-1184", "to_agent": "codex:13d8ab3e", "expected_version": "7"},
+            {"ticket": "LIFE-1184", "to_agent": "codex:13d8ab3e", "expected_version": True},
+            {"ticket": "LIFE-1184; ls", "to_agent": "codex:13d8ab3e", "expected_version": 7},
+            {"ticket": "LIFE-1184", "to_agent": "codex:13d8ab3e", "expected_version": 7, "force": True},
+        ):
+            self.assertEqual(go(request("agent_recover", **bad)), {"ok": False, "reason": "bad_request"}, bad)
+
+
 class Sweep(unittest.TestCase):
     """Freeing the claims of sessions that are gone: only archived claims on tasks Jim owns, a few per call, never an ownerless one."""
 

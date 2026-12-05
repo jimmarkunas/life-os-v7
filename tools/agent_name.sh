@@ -62,7 +62,7 @@ if [ "${1:-}" = "--native" ]; then
 fi
 
 name=UNKNOWN
-# Orca numbers are dynamic; VS Code and the Claude app have four fixed, reusable slots (Jim, Dec 5 2026, LIFE-1232). Any other name is history, never a live name.
+# Orca numbers are dynamic; VS Code and the Claude app have four fixed, reusable slots (Jim, Dec 5 2026). Any other name is history, never a live name.
 valid() { case "$1" in ORCA-C[CX][1-9]|ORCA-C[CX][1-9][0-9]|APP-CC1|APP-CC2|VSC-CC1|VSC-CX1) return 0 ;; *) return 1 ;; esac; }
 env_name=$(printf '%s' "${LIFEOS_AGENT:-}" | tr 'a-z' 'A-Z')
 if valid "$env_name"; then name="$env_name"; fi
