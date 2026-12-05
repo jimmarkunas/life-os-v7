@@ -615,6 +615,7 @@ class Credentials(Server):
         "jira-capture": "H" * 43,
         "codex": "I" * 43,
         "graph-refresh": "J" * 43,
+        "council-auditor": "K" * 43,
     }
 
     def access(self, edit=None, no_identity=False, cat_edit=None):
@@ -653,7 +654,16 @@ class Credentials(Server):
         for cid in (
             c
             for c in self.SECRETS
-            if c not in ("openclaw", "hermes-librarian", "honcho-alerts", "muse", "jira-capture", "graph-refresh")
+            if c
+            not in (
+                "openclaw",
+                "hermes-librarian",
+                "honcho-alerts",
+                "muse",
+                "jira-capture",
+                "graph-refresh",
+                "council-auditor",
+            )
         ):
             status, out = self.rpc(self.tok(cid), "tools/list")
             names = {t["name"] for t in out["result"]["tools"]}
@@ -677,6 +687,52 @@ class Credentials(Server):
                 allow["principal_fp"], __import__("lifeos.platform.authorization_gate", fromlist=["x"]).fingerprint(cid)
             )
         self.assertNotIn("mac-claude-code", json.dumps(self.receipts))  # fingerprints only
+
+    def test_a_signed_window_claim_is_checked_with_the_credential_stripped_and_never_changes_the_answer(self):
+        from lifeos.platform import window_assertion as wa
+
+        wa.forget_all()
+        now = 1_800_000_000
+        clock = wa.clock
+        wa.clock = lambda: now
+        self.addCleanup(setattr, wa, "clock", clock)
+        self.start(access=self.access())
+        token = self.tok()
+
+        def call(nonce, ts=now, key=token, extra=None, sign_for="mac-claude-code"):
+            body = {
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": "tools/call",
+                "params": {"name": "buzz_capabilities", "arguments": {}},
+            }
+            claim = wa.sign(key, sign_for, 4242, "Fri_Dec_4_20_58_10_2026", ts, nonce, body)
+            sent = json.loads(json.dumps(body))
+            sent["params"]["_meta"] = {wa.KEY: {**claim, **(extra or {})}}
+            status, raw, _ = self.req("POST", "/mcp", sent, token)
+            return status, json.loads(raw)["result"]
+
+        plain = self.tool(token, "buzz_capabilities")
+        status, good = call("a" * 32)
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            json.loads(good["content"][0]["text"])["ok"], plain[1]["ok"]
+        )  # the same answer as without a claim
+        self.assertEqual(wa.claims_for("mac-claude-code"), [(4242, "Fri_Dec_4_20_58_10_2026")])
+        before = len(self.audit)
+        for label, got in (
+            ("replay", call("a" * 32)),
+            ("stale", call("b" * 32, ts=now - 600)),
+            ("another key", call("c" * 32, key=self.tok("codex"), sign_for="mac-claude-code")),
+            ("bad shape", call("d" * 32, extra={"pid": "4242"})),
+        ):
+            self.assertEqual(got[0], 200, label)  # the request itself is never refused for a bad claim
+        reasons = [a["reason"] for a in self.audit[before:] if a.get("outcome") == "window_assertion_refused"]
+        self.assertEqual(sorted(reasons), ["bad_shape", "bad_signature", "replayed", "stale"])
+        self.assertEqual(
+            wa.claims_for("mac-claude-code"), [(4242, "Fri_Dec_4_20_58_10_2026")]
+        )  # only the good one was kept
+        wa.forget_all()
 
     def test_a_call_outside_the_clients_grants_is_refused_no_grant_before_the_relay(self):
         self.start(
@@ -1230,7 +1286,9 @@ class Credentials(Server):
             buzz_mcp.LOOKUP, {"fetchers": {"github": github}, "rows": lambda: F.rows(), "now": lambda: now}
         ):
             for cid in (
-                c for c in self.SECRETS if c not in ("honcho-alerts", "muse", "jira-capture", "codex", "graph-refresh")
+                c
+                for c in self.SECRETS
+                if c not in ("honcho-alerts", "muse", "jira-capture", "codex", "graph-refresh", "council-auditor")
             ):
                 comm = "pilot" if cid == "openclaw" else "life-os"  # openclaw's only community
                 status, out = self.tool(

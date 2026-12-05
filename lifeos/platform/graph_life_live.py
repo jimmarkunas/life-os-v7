@@ -58,21 +58,99 @@ def calendar_events(read, now, excluded):
     return list(seen.values())
 
 
-def live_life_records(query, ledger_source, outreach_source, read, today, now=None, excluded=None):
+def round_day_events(read, days, excluded):
+    """Personal-calendar events on exactly the given local days (the dated rounds that hold an accepted transcript), two UTC days read per local day and only events that start on that
+    local day kept, so a Meeting for an old round is reachable without widening the window. One bounded read per day."""
+    out = []
+    for day in days:
+        low = datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        for part in range(2):
+            start = low + timedelta(days=part)
+            reply = read(
+                "calendar_events",
+                {
+                    "account": "personal",
+                    "time_min": start.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "time_max": (start + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "limit": PER_DAY,
+                },
+            )
+            data = reply.get("data") if isinstance(reply, dict) else None
+            found = data.get("results") if isinstance(data, dict) else None
+            if not isinstance(found, list):
+                raise SourceError("SOURCE_INCOMPLETE")
+            excluded["calendar_days_truncated"] += int(bool(data.get("has_more")))
+            out.extend(e for e in found if isinstance(e, dict) and str(e.get("start") or "")[:10] == day)
+    return out
+
+
+def granola_on_days(read, days, excluded):
+    """-> the Granola meetings (id, start, title) of exactly those days, one `granola_search` per day. Granola is optional: a refusal or any other answer than a meeting list leaves it
+    out and is counted, so the load never fails because the gateway key has no Granola grant; nothing else is read from it (no attendee, note or transcript)."""
+    out = []
+    for day in days:
+        try:
+            reply = read("granola_search", {"from_date": day, "to_date": day, "limit": 25})
+        except SourceError:
+            excluded["life_granola_unavailable"] += 1
+            continue
+        data = reply.get("data") if isinstance(reply, dict) else None
+        found = data.get("meetings") if isinstance(data, dict) else None
+        if not isinstance(found, list):
+            excluded["life_granola_unavailable"] += 1
+            continue
+        out.extend({k: m.get(k) for k in ("id", "start", "title")} for m in found if isinstance(m, dict))
+    return out
+
+
+def live_life_records(
+    query, ledger_source, outreach_source, read, today, now=None, excluded=None, notes=None, rounds=None
+):
     """-> (nodes, edges) for the personal graph. A source with no id (or, for the calendar, no `read`) is left out and counted in `excluded`."""
     excluded = {} if excluded is None else excluded
     excluded.update(
         life_ledger_configured=int(bool(ledger_source)), life_outreach_configured=int(bool(outreach_source))
     )
-    excluded.update(life_calendar_configured=int(read is not None), calendar_days_truncated=0)
+    excluded.update(
+        life_calendar_configured=int(read is not None), calendar_days_truncated=0, life_granola_unavailable=0
+    )
     ledger = (
         query_all(query, ledger_source, {"filter": {"property": "Stage", "select": {"is_not_empty": True}}})
         if ledger_source
         else []
     )
     outreach = query_all(query, outreach_source) if outreach_source else []
-    events = calendar_events(read, now or datetime.now(timezone.utc), excluded) if read is not None else []
-    return graph_life_sources.life_records(ledger, outreach, events, today, excluded)
+    found = (
+        notes() if notes is not None else None
+    )  # the opportunity pages' verified recruiters and accepted-transcript rounds (lifeos/sources/pipeline/graph_notes), only when the Hiring Pipeline page is configured
+    excluded.update(life_notes_configured=int(notes is not None))
+    if rounds is not None and ledger:  # the Job Ledger rows' own interview rounds with an accepted transcript page
+        found = (found or []) + rounds(ledger)
+    now = now or datetime.now(timezone.utc)
+    events = calendar_events(read, now, excluded) if read is not None else []
+    granola, old = [], []
+    if read is not None and found:
+        days = sorted(
+            {
+                r["day"]
+                for n in found
+                for r in n.get("rounds") or []
+                if isinstance(r, dict) and isinstance(r.get("day"), str)
+            }
+        )
+        first, last = (
+            (now - timedelta(days=DAYS_BACK)).date().isoformat(),
+            (now + timedelta(days=DAYS_AHEAD)).date().isoformat(),
+        )
+        old = [d for d in days if not first <= d < last]  # a round inside the window is already read
+        seen = {e["id"] for e in events if isinstance(e, dict)}
+        for event in round_day_events(read, old, excluded):
+            if event.get("id") not in seen:
+                seen.add(event.get("id"))
+                events.append(event)
+        granola = granola_on_days(read, days, excluded)
+    excluded.update(life_round_days_outside_window=len(old))
+    return graph_life_sources.life_records(ledger, outreach, events, today, excluded, found, granola)
 
 
 def gateway_read(key, url="http://127.0.0.1:8787/mcp", opener=None):

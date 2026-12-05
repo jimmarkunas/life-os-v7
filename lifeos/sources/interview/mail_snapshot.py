@@ -131,7 +131,7 @@ def load(connect, tick_started, now, days):
         return {"why": "corrupt"}
 
 
-FULL_EVERY_HOURS = 6  # at hours 0, 6, 12 and 18 Central the whole window is read, so a message whose folder changed is corrected within six hours
+FULL_EVERY_HOURS = 6  # at hours 0, 6, 12 and 18 Central every held message's folder is checked again against one listing of the Spam folder, so a message that moved folders is corrected within six hours for a few list calls
 REUSE_MAX_AGE = timedelta(hours=3)  # an earlier complete read older than this is not trusted as a checkpoint
 
 
@@ -186,14 +186,11 @@ def stage(limit, live, environ=os.environ, now=None, connect=None, read=None):
 
     now = (now or datetime.now(evidence.TZ)).astimezone(evidence.TZ)
     days, seconds, detail = evidence.window(environ, live), {}, {}
-    reuse = (
-        previous(connect or store.connect, now.astimezone(UTC), days)
-        if live and read is None and now.hour % FULL_EVERY_HOURS
-        else {}
-    )
+    reuse = previous(connect or store.connect, now.astimezone(UTC), days) if live and read is None else {}
+    verify = {"verify": True} if reuse and not now.hour % FULL_EVERY_HOURS else {}
     try:
         records, down = (
-            (read or evidence.read_mail)(environ, now, None, None, days, seconds, detail, reuse=reuse)
+            (read or evidence.read_mail)(environ, now, None, None, days, seconds, detail, reuse=reuse, **verify)
             if reuse
             else (read or evidence.read_mail)(environ, now, None, None, days, seconds, detail)
         )

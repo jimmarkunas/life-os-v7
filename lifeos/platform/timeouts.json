@@ -396,16 +396,24 @@
    "slowest_seconds": 227,
    "target": 20
   },
-  "pr-tests.yml::lint": {
-   "basis": "new job (LIFE-1100): ruff, mypy and the Node tests, each under 5 s; 5-minute floor; no run measured yet",
-   "current": 5,
+  "parity-sync.yml::sync": {
+   "basis": "new manual job: one Bitwarden load, one Doppler read, one write and one read-back, no measured runs yet; three times the Bitwarden helper wait (400 s), the rule for jobs that use it, at the 20-minute limit it is created with",
+   "current": 20,
    "median_seconds": null,
    "runs_measured": 0,
    "slowest_seconds": null,
-   "target": 5
+   "target": 20
   },
-  "pr-tests.yml::pick": {
-   "basis": "new job (LIFE-1100): chooses the tests and runs a small selection; 5-minute floor; no run measured yet",
+  "parity.yml::parity": {
+   "basis": "new job: one Bitwarden load and one Doppler read, no measured runs yet; three times the Bitwarden helper wait (400 s), the rule for jobs that use it, at the 20-minute limit it is created with",
+   "current": 20,
+   "median_seconds": null,
+   "runs_measured": 0,
+   "slowest_seconds": null,
+   "target": 20
+  },
+  "pr-tests.yml::lint": {
+   "basis": "new job (LIFE-1100): ruff, mypy and the Node tests, each under 5 s; 5-minute floor; no run measured yet",
    "current": 5,
    "median_seconds": null,
    "runs_measured": 0,
@@ -429,7 +437,7 @@
    "target": 5
   },
   "pr-tests.yml::unit-tests": {
-   "basis": "verdict job since LIFE-1100 (needs pick, tests, lint; 60 s time gate); 5-minute floor; the measured columns are the old single job",
+   "basis": "verdict job since LIFE-1100 (needs tests, lint; 60 s time gate); 5-minute floor; the measured columns are the old single job",
    "current": 5,
    "median_seconds": 105,
    "runs_measured": 99,

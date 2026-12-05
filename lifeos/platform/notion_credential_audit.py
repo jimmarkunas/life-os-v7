@@ -754,12 +754,22 @@ def _title_text(items: Any) -> str | None:
 
 # Characters are counted once per piece of text. Notion sends each rich-text piece twice (plain_text and text.content,
 # plus the link URL), and counts before version 2 added them all up, about doubling every size.
-CHARS_VERSION = 2
-REMEASURE_ABOVE = 36_000  # an old count above this may hide a page over 20k: it is read again once
+CHARS_VERSION = 3  # 2: each piece once; 3: a split page's manifest is not content
+REMEASURE_ABOVE = 36_000  # an old (doubled) count above this may hide a page over 20k: it is read again once
+REMEASURE_V2_ABOVE = 20_000  # a version-2 count above this may include a manifest: it is read again once
 
 
 def char_count(value: Any, location: str) -> int:
+    if _is_manifest(value):
+        return 0  # a split page's reconstruction manifest is bookkeeping, not the page's content
     return sum(len(text) for where, text in _iter_text_fields(value, location) if not _duplicate_text(where))
+
+
+def _is_manifest(value: Any) -> bool:
+    if not isinstance(value, dict) or value.get("type") != "code":
+        return False
+    pieces = (value.get("code") or {}).get("rich_text") or []
+    return '"reconstruction/v1"' in "".join(str(p.get("plain_text") or "") for p in pieces if isinstance(p, dict))
 
 
 def _duplicate_text(where: str) -> bool:
@@ -767,13 +777,16 @@ def _duplicate_text(where: str) -> bool:
 
 
 def remeasure(record: dict) -> bool:
-    return record.get("chars_v") != CHARS_VERSION and int(record.get("chars") or 0) > REMEASURE_ABOVE
+    version, chars = record.get("chars_v"), int(record.get("chars") or 0)
+    if version == CHARS_VERSION:
+        return False
+    return chars > (REMEASURE_V2_ABOVE if version == 2 else REMEASURE_ABOVE)
 
 
 def chars_of(record: dict) -> int:
     """A record's size; an old count, read before characters were counted once, is halved."""
     chars = int(record.get("chars") or 0)
-    return chars if record.get("chars_v") == CHARS_VERSION else chars // 2
+    return chars if record.get("chars_v") in (2, CHARS_VERSION) else chars // 2
 
 
 def page_title(page: dict[str, Any]) -> str:

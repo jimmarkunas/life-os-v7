@@ -15,11 +15,13 @@ import sys
 from lifeos.platform import (
     ct_stamp,
     graph_aura,
+    graph_canonical,
     graph_index,
     graph_life_key,
     jira_ticket,
     memory_router,
     source_lookup,
+    window_assertion,
 )
 
 SWITCH = Path(__file__).with_name("graph_switch.json")
@@ -172,7 +174,12 @@ def untraced_work(nodes, edges):
 
     active = sorted(n for n, node in nodes.items() if node.get("kind") == "Ticket" and node.get("status") in ACTIVE)
     loose = [n for n in active if not covered(n)]
-    return {"active": len(active), "untraced": [_key(n) for n in loose[:UNTRACED_MAX]], "untraced_count": len(loose)}
+    return {
+        "tickets": sum(1 for node in nodes.values() if node.get("kind") == "Ticket"),
+        "active": len(active),
+        "untraced": [_key(n) for n in loose[:UNTRACED_MAX]],
+        "untraced_count": len(loose),
+    }
 
 
 def answer(op, start, nodes, edges):
@@ -255,9 +262,11 @@ def run(op, args, state):
     def authorize(store, phase):
         """The gate already authorized the graph operation. The canonical fallback is allowed only while the same caller
         also holds a live grant for the Jira lookup, checked again on every call."""
-        return store == memory_router.GRAPH or _canonical_allowed(args, state)
+        if store == memory_router.GRAPH:
+            return True
+        return _canonical_allowed(args, state, "jira_ticket")
 
-    providers = {"graph": graph, "honcho": lambda _q: None, "canonical": _canonical(op, start, state)}
+    providers = {"graph": graph, "honcho": lambda _q: None, "canonical": _canonical(op, start, state, why)}
     out = memory_router.answer("", providers, authorize, chosen=memory_router.GRAPH)
     if out["ok"]:
         if "fallback" not in out:
@@ -266,11 +275,32 @@ def run(op, args, state):
             **out["result"]["data"],
             "provenance": out["result"]["provenance"],
             "fallback": True,
-            "reason": out["reason"],
+            "reason": out["reason"],  # frozen: always `graph_unavailable`; `cause` below says which of the cases it was
+            "cause": _cause(op, start, why),
         }
+    if why.get("canonical") in ("not_found", "unavailable"):  # the sources answered or failed: say which, never "empty"
+        raise GraphError("source_unavailable" if why["canonical"] == "unavailable" else "not_found")
+    if out.get("status") == "denied" and _routine(op, start):
+        raise GraphError("access_denied")
     if why.get("reason") in ("invalid_argument", "not_found"):
         raise GraphError(why["reason"])
     raise GraphError(why.get("reason", "source_unavailable"))
+
+
+def _cause(op, start, why):
+    """Why the graph did not answer a question the canonical sources then answered (an additive field next to the frozen `reason`).
+    The graph's own refusal decides first: `graph_stale` (checkpoint too old) or `graph_not_served` (no readable published checkpoint, or no client)
+    mean the graph really could not be read. When the graph was read and simply holds no such record, the cause is
+    `routine_record_not_stored` for a ticket, pull request, proof or requirement (Jira and GitHub own them; the fallback is the normal route and
+    says nothing about the graph's health) and `entity_not_in_graph` for anything else."""
+    refusal = why.get("reason")
+    if refusal == "stale_source":
+        return "graph_stale"
+    if refusal == "source_unavailable" or refusal is None:
+        return "graph_not_served"
+    if op in RECORD_OPS or start.split(":", 1)[0] in graph_index.ROUTINE_KINDS:
+        return "routine_record_not_stored"
+    return "entity_not_in_graph"
 
 
 SOURCE_TOOL = {
@@ -292,10 +322,25 @@ def _asked(source, args, state, now):
     try:
         if source == "graph":
             entity = args.get("entity")
+            canonical = (
+                False  # True when the facts were read from Jira, GitHub and Notion just now, not from the derived graph
+            )
             if not (state.get("switch") or enabled)():
                 return None
             if args.get("check") == "untraced_work":
-                data = _served("graph_untraced_work", "Workspace:personal", state)
+                if state.get("canonical_records"):  # tickets are not in the graph: read them now
+                    nodes, edges, read = _records(state, {}) or (None, None, None)
+                    if nodes is None:
+                        return None
+                    data = {
+                        **untraced_work(nodes, edges),
+                        "provenance": {"source": "jira+github+notion", "fetched_at": ct_stamp.stamp(read)},
+                    }
+                    canonical = True
+                else:
+                    data = _served("graph_untraced_work", "Workspace:personal", state)
+                    if not data["tickets"]:
+                        return None  # a graph with no tickets cannot say which are untraced: unknown, not "0 of 0"
                 facts = [
                     {"subject": f"no requirement evidence {key}", "value": "no IMPLEMENTS link in the graph"}
                     for key in data["untraced"]
@@ -303,10 +348,23 @@ def _asked(source, args, state, now):
                 facts.append(
                     {"subject": "untraced active tickets", "value": f"{data['untraced_count']} of {data['active']}"}
                 )
-                return {"facts": facts, **_cite(data)}
+                return {"facts": facts, **_cite(data), **({"as_source": "jira"} if canonical else {})}
             if not entity:
                 return None
-            data = _served("graph_related", _start("graph_related", {"entity": entity}), state)
+            start = _start("graph_related", {"entity": entity})
+            if _routine("graph_related", start) and state.get(
+                "canonical_records"
+            ):  # a ticket or requirement: the sources that own it
+                nodes, edges, read = _records(state, {}) or (None, None, None)
+                if nodes is None or start not in nodes:
+                    return None
+                data = {
+                    **answer("graph_related", start, nodes, edges),
+                    "provenance": {"source": "jira+github+notion", "fetched_at": ct_stamp.stamp(read)},
+                }
+                canonical = True
+            else:
+                data = _served("graph_related", start, state)
             facts = [
                 {
                     "subject": f"{k['type']} {k['direction']} {k['node']}",
@@ -316,7 +374,7 @@ def _asked(source, args, state, now):
             ]
             if "status" in data:
                 facts.append({"subject": f"status {entity}", "value": data["status"]})
-            return {"facts": facts, **_cite(data)}
+            return {"facts": facts, **_cite(data), **({"as_source": "jira"} if canonical else {})}
         if source == "honcho":
             got = state["honcho"](
                 {"workspace": "Personal", "query": args["question"][:300], "top_k": 3, "_client": args.get("_client")}
@@ -367,7 +425,7 @@ def _grant_live(access, agent, tool, now):
 def resolve_owner(args, state, now):
     """Who may be routed a tool: the agents the graph says use it, each re-checked against the live grant file, then against Concord's claims.
     Graph relevance finds candidates and never grants; a claim is read only when the caller holds the orchestrator's own `agent_status` grant,
-    otherwise it is reported `denied`, and with no claim source `unknown`. An agent is `eligible` only with a live grant and no claim on it."""
+    otherwise it is reported `denied`, and with no claim source `unknown`. An agent is `eligible` only with a live grant and a positive finding that it is online and holds no claim; anything unknown never is."""
     entity = args.get("entity")
     if not isinstance(entity, str) or not entity.startswith("Tool:"):
         raise GraphError("invalid_argument")
@@ -399,44 +457,141 @@ def resolve_owner(args, state, now):
 
     access = state.get("access") or mcp_access.load()
     stamp = now if now.tzinfo else now.replace(tzinfo=timezone.utc)
-    claims, claim_note = {}, "unknown"
+    claims, claim_note, all_rows, registered = {}, "unknown", [], []
     if not _canonical_allowed(args, state, "agent_status"):
         claim_note = "denied"
     elif state.get("claims") is None:
         claim_note = "unknown"
     else:
         try:
-            rows = state["claims"](args).get("agents") or []
-            claims = {r["agent"]: r for r in rows if isinstance(r, dict) and r.get("agent")}
+            listing = state["claims"](args)
+            rows = listing.get("agents") or []
+            all_rows = [r for r in rows if isinstance(r, dict)]
+            registered = [r for r in listing.get("registered") or [] if isinstance(r, dict)]
+            for r in rows:
+                if isinstance(r, dict) and r.get("agent"):
+                    claims.setdefault(r["agent"], []).append(r)
             claim_note = "checked"
         except Exception:  # noqa: BLE001  an unreadable claim source is unknown, never free
             claim_note = "unknown"
-    out = []
+    out, targets = [], []
     for agent in agents:
         live = _grant_live(access, agent, tool, stamp)
-        row = claims.get(agent)
-        claim = (
-            ("claimed" if row and row.get("claim") else "free")
-            if claim_note == "checked" and row
-            else claim_note
-            if claim_note != "checked"
-            else "unknown"
-        )
-        out.append({"agent": agent, "graph": evidence[agent], "grant": "live" if live else "none", "claim": claim})
-    eligible = [c["agent"] for c in out if c["grant"] == "live" and c["claim"] != "claimed"]
-    route = sorted(eligible, key=lambda a: (next(c["claim"] for c in out if c["agent"] == a) != "free", a))
-    status = "OK" if eligible and claim_note == "checked" else "DEGRADED" if eligible else "UNKNOWN"
+        claim, why = _availability(claim_note, claims.get(agent))
+        windows, refused = [], []
+        if live and state.get("attest") is not None:
+            seen, refused = window_assertion.verified_windows(agent, state["attest"])
+            for (name, ident), info in sorted(seen.items()):
+                windows.append(
+                    {
+                        "window": name,
+                        "id": ident,
+                        "surface": info["surface"],
+                        "state": _window_state(claim_note, all_rows, name, ident, info.get("concord", "-"), registered),
+                    }
+                )
+        if windows:
+            free = [w for w in windows if w["state"] == "free"]
+            claim, why = (
+                ("free", "verified_window")
+                if free
+                else ("claimed", None)
+                if any(w["state"] == "busy" for w in windows)
+                else ("offline", None)
+                if all(w["state"] == "offline" for w in windows)
+                else (
+                    "unknown",
+                    "no_claim_evidence"
+                    if any(w["state"] == "no_claim_evidence" for w in windows)
+                    else "window_state_unknown",
+                )
+            )
+            targets += [{"agent": agent, "window": w["window"], "id": w["id"]} for w in free]
+        elif live and refused and claim == "unknown":
+            why = "session_unverified:" + refused[0]
+        row = {"agent": agent, "graph": evidence[agent], "grant": "live" if live else "none", "claim": claim}
+        out.append({**row, **({"reason": why} if why else {}), **({"windows": windows} if windows else {})})
+    # Eligible means a live grant AND a positive finding: the agent's own status row, found by its exact name, online and holding no claim, or a window the Mac itself
+    # confirmed for this credential (a signed claim, then the Mac's own process table) that is online, idle and holds no claim. A claim that is unknown, denied,
+    # missing, ambiguous, offline or held never makes an agent eligible, and so never routable.
+    eligible = [c["agent"] for c in out if c["grant"] == "live" and c["claim"] == "free"]
+    by_principal = {t["agent"] for t in targets}
+    route = sorted({t["window"] for t in targets} | {a for a in eligible if a not in by_principal})
+    unresolved = {c["claim"] for c in out if c["grant"] == "live" and c["claim"] in ("unknown", "denied", "ambiguous")}
+    reasons = sorted({c["reason"] for c in out if c["grant"] == "live" and c.get("reason")})
+    status = "DEGRADED" if unresolved else "OK" if eligible else "UNKNOWN"
+    skipped = (
+        {}
+        if not unresolved
+        else {"claims": claim_note if claim_note != "checked" else (reasons[0] if reasons else "unknown")}
+    )
     return {
         "status": status,
         "tool": entity,
         "candidates": out,
         "eligible": eligible,
+        "targets": targets,
         "route": route,
         "claims": claim_note,
-        "skipped": {} if claim_note == "checked" else {"claims": claim_note},
+        "skipped": skipped,
         "plan": ["graph", "grants", "claims"],
         "fetched_at": ct_stamp.stamp(now),
     }
+
+
+def _window_state(claim_note, all_rows, name, ident, concord="-", registered=()):
+    """-> free | busy | offline | no_claim_evidence | unknown for one Mac-confirmed window. The Mac's live row (name and window id both, exactly one) gives online, idle
+    and ticket. The claim evidence is Concord's own `claim` text, found one of two ways and never inferred: the live row already carries it (Concord lists this
+    window under its window name), or the window recorded a per-session Concord agent id (`concord`) and exactly one Concord row has that id, is online (fresh presence) and has a text `claim`.
+    A window with no recorded id, a duplicate id, no such Concord row or a non-text claim is `no_claim_evidence` (the id may instead be found once in Concord's registry of known ids when its presence has expired); `free` needs that claim to be empty text, plus
+    online, idle and no ticket. Several or no matching live rows, or no readable status, is unknown."""
+    if claim_note != "checked":
+        return "unknown"
+    mine = [r for r in all_rows if r.get("agent") == name and str(r.get("window")) == str(ident)]
+    if len(mine) != 1:
+        return "unknown"
+    row = mine[0]
+    if row.get("online") is not True:
+        return "offline"
+    claim = row.get("claim")
+    if not isinstance(claim, str) and concord not in ("-", "", "ambiguous"):
+        bound = [r for r in all_rows if r.get("id") == concord and r.get("window") is None]
+        known = [r for r in registered if r.get("id") == concord]
+        if len(bound) == 1 and bound[0].get("online") is True:
+            claim = bound[0].get("claim")
+        elif len(bound) <= 1 and len(known) == 1:
+            # Concord's presence rows expire while a window idles; its registry of agent ids does not. The id is the Mac's own derivation, the registry has it exactly
+            # once, and the claim is still Concord's complete active list (empty text only when that list holds nothing for the id): the same exclusive-claim evidence.
+            claim = known[0].get("claim")
+    if not isinstance(claim, str):
+        return "no_claim_evidence"  # a Mac-only status row has no `claim` field at all: that is missing evidence, never "no claim"
+    ticket = row.get("ticket")
+    # Concord's own empty claim is the exclusive-claim evidence. A window Jim started (no ticket) is free when idle; a window the orchestrator started for a ticket
+    # is free only when it is `finished` (the same state the start path reuses): idle with a ticket may still be mid-ticket.
+    free_state = row.get("state") == ("idle" if ticket in ("-", None, "") else "finished")
+    if claim or not free_state:
+        return "busy"
+    return "free"
+
+
+def _availability(claim_note, rows):
+    """-> (claim word, reason or None) for one candidate. `free` only from exactly one status row of that exact name that is online and holds no claim.
+    The candidate names are access principals and the status rows name windows and Concord agents; no mapping between them is recorded anywhere, so a
+    candidate is never matched by similarity: no row of that name is `unknown` (`no_status_row_for_principal`), several rows `ambiguous`."""
+    if claim_note != "checked":
+        return claim_note, None
+    if not rows:
+        return "unknown", "no_status_row_for_principal"
+    if len(rows) > 1:
+        return "ambiguous", "several_status_rows"
+    row = rows[0]
+    if not isinstance(row.get("claim"), str):
+        return "unknown", "no_claim_evidence"  # the row does not carry a claim field: not evidence of no claim
+    if row["claim"]:
+        return "claimed", None
+    if row.get("online") is not True:
+        return "offline", None
+    return "free", None
 
 
 def ask_sources(args, state):
@@ -485,9 +640,16 @@ def ask_sources(args, state):
     targets = {"graph": "entity", "notion": "notion_page", "github": "github_path", "jira": "ticket"}
     order = [s for s in planned if s == "honcho" or args.get(targets[s]) or (s == "graph" and args.get("check"))]
     providers = {s: (lambda _q, s=s: _asked(s, args, state, now)) for s in order}
-    out = memory_router.reason(
-        question, providers, lambda source, _phase: _canonical_allowed(args, state, SOURCE_TOOL[source]), sources=order
-    )
+    on_demand = _graph_reads_canonical(args, state)
+
+    def authorized(source, _phase):
+        if not _canonical_allowed(args, state, SOURCE_TOOL[source]):
+            return False
+        return (
+            source != "graph" or not on_demand or _canonical_routes_allowed(args, state)
+        )  # before any read or cache, and again after
+
+    out = memory_router.reason(question, providers, authorized, sources=order)
     missing = {
         s: "no_target" for s in planned if s not in order
     }  # a canonical source can only be read by naming its target
@@ -500,8 +662,75 @@ def ask_sources(args, state):
 CANONICAL_READS = 40  # a dependency chain longer than this is not rebuilt from Jira; the answer is then DEGRADED
 
 
-def _canonical(op, start, state):
-    """The Jira provider for the two dependency questions, or a provider that answers nothing."""
+RECORD_OPS = ("graph_delivered_by", "graph_tickets_for_requirement", "graph_requirements_for_ticket")
+
+
+def _routine(op, start):
+    """True for a question about a ticket, pull request or requirement, which the graph no longer stores."""
+    return op in RECORD_OPS or (op == "graph_related" and start.split(":", 1)[0] in graph_index.ROUTINE_KINDS)
+
+
+CANONICAL_TOOLS = (
+    "jira_ticket",
+)  # the on-demand record read answers with keys, statuses and links only: the Jira grant, live, is the one it needs
+
+
+def _canonical_routes_allowed(args, state):
+    """The one predicate for every route that reads the sources for ticket, pull request and requirement questions."""
+    return all(_canonical_allowed(args, state, tool) for tool in CANONICAL_TOOLS)
+
+
+def _graph_reads_canonical(args, state):
+    """True when the graph source of this ask_sources question is answered by the on-demand record read."""
+    if not state.get("canonical_records"):
+        return False
+    if args.get("check") == "untraced_work":
+        return True
+    try:
+        return _routine("graph_related", _start("graph_related", {"entity": args.get("entity")}))
+    except GraphError:
+        return False
+
+
+def _records(state, why):
+    """-> (nodes, edges, read time) from the on-demand canonical read, or None with why['canonical'] = 'unavailable'."""
+    build = state.get("canonical_records")
+    try:
+        if build is None:
+            raise GraphError("source_unavailable")
+        return build()
+    except Exception:  # noqa: BLE001  an incomplete or failed read is never an empty answer
+        why["canonical"] = "unavailable"
+        return None
+
+
+def _canonical_records(op, start, state, why):
+    def provider(_question):
+        got = _records(state, why)
+        if got is None:
+            return None
+        nodes, edges, read = got
+        if start not in nodes:
+            why["canonical"] = "not_found"  # the sources were read and the key is not there
+            return None
+        return {
+            "data": answer(op, start, nodes, edges),
+            "freshness": "fresh",
+            "provenance": {
+                "source": "jira+github+notion",
+                "key": start.split(":", 1)[1],
+                "fetched_at": ct_stamp.stamp(read),
+            },
+        }
+
+    return provider
+
+
+def _canonical(op, start, state, why=None):
+    """The canonical provider: Jira for the two dependency questions, the on-demand record read for the ticket, pull request and requirement questions, else nothing."""
+    why = {} if why is None else why
+    if _routine(op, start):
+        return _canonical_records(op, start, state, why)
     read = state.get("jira_read")
     key = start.split(":", 1)[1]
     if read is None or op not in ("graph_blockers_of", "graph_dependency_chain"):
@@ -616,6 +845,7 @@ def wire(environ, state):
     jira = {}
     jira_ticket.wire(environ, jira)
     state["jira_read"] = jira.get("read")
+    state["canonical_records"] = graph_canonical.wire(environ)
     lookup = {"fetchers": {}}
     source_lookup.wire(environ, lookup)
     state["lookup"] = lambda target: source_lookup.read_source(target, lookup["fetchers"], datetime.now(timezone.utc))

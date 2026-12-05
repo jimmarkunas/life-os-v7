@@ -103,6 +103,7 @@ class Gate:
         self._renewed = float("-inf")  # monotonic time of the last successful take of the lease
         self._held_since = float("-inf")  # monotonic time this unbroken hold of the lease began
         self._open_until = float("-inf")  # after giving up a wait, go ahead without the lease until then
+        self._waited_total = 0.0  # seconds this process has spent waiting for the lease, over every wait
         self._lease_lock = threading.Lock()  # one thread at a time asks for, waits for or gives up the lease
         self._ready = False  # the table exists
         self._off = False  # the store is unusable for this process: go ahead without a lease
@@ -120,7 +121,10 @@ class Gate:
 
         A holder that has had it for `GMAIL_LEASE_HOLD_MAX_SECONDS` without a break lets go and rests, so a process
         waiting behind a busy holder is served in turn instead of waiting out the cap. A caller that gave up waiting
-        goes ahead without the lease for `GMAIL_LEASE_OPEN_SECONDS`, so its later calls do not each wait the cap again."""
+        goes ahead without the lease for `GMAIL_LEASE_OPEN_SECONDS`, so its later calls do not each wait the cap again. One
+        process never waits more than `GMAIL_LEASE_WAIT_TOTAL_SECONDS` in all: past that it goes ahead without the
+        lease for the rest of its life, so waiting never eats a stage's time budget (a 120 s wait inside a 180 s stage
+        timed out two hourly finalize runs)."""
         now = time.monotonic()
         if not self._store() or now < self._open_until:
             return
@@ -132,6 +136,7 @@ class Gate:
         elif now - self._renewed < limits.GMAIL_LEASE_RENEW_SECONDS:
             return
         waited = 0.0
+        allowed = min(limits.GMAIL_LEASE_WAIT_MAX_SECONDS, limits.GMAIL_LEASE_WAIT_TOTAL_SECONDS - self._waited_total)
         try:
             from lifeos.platform import db  # noqa: PLC0415
 
@@ -156,15 +161,19 @@ class Gate:
                             atexit.register(self.release)
                             self._exit_hooked = True
                         break
-                    if waited >= limits.GMAIL_LEASE_WAIT_MAX_SECONDS:
+                    if waited >= allowed:
                         api_counts.add("gmail_lease_open", 1)
-                        self._open_until = time.monotonic() + limits.GMAIL_LEASE_OPEN_SECONDS
+                        spent = self._waited_total + waited >= limits.GMAIL_LEASE_WAIT_TOTAL_SECONDS
+                        # a process that has used up its whole waiting allowance never waits again: a stage's time
+                        # budget is never spent queueing for the lease
+                        self._open_until = float("inf") if spent else time.monotonic() + limits.GMAIL_LEASE_OPEN_SECONDS
                         break
                     time.sleep(limits.GMAIL_LEASE_POLL_SECONDS)
                     waited += limits.GMAIL_LEASE_POLL_SECONDS
         except Exception:  # noqa: BLE001
             self._off = True
             api_counts.add("gmail_lease_open", 1)
+        self._waited_total += waited
         if waited:
             api_counts.add("gmail_lease_wait_s", round(waited))
 

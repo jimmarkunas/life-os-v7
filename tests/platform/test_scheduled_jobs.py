@@ -41,6 +41,7 @@ class Recorded(unittest.TestCase):
                 "domain jobs": sj.ON_TIME,
                 "V3 pages": sj.UNKNOWN,
                 "run cleanup": sj.UNKNOWN,
+                "daily Bitwarden and Doppler parity check": sj.UNKNOWN,
                 "ticker watch": sj.UNKNOWN,
                 "off-site backup": sj.UNKNOWN,
                 "Honcho nightly backup": sj.UNKNOWN,
@@ -48,6 +49,8 @@ class Recorded(unittest.TestCase):
                 "Close release": sj.UNKNOWN,
                 "Mac backup": sj.UNKNOWN,
                 "Graph index refresh": sj.UNKNOWN,
+                "Notion grooming scan": sj.UNKNOWN,
+                "Honcho and AuraDB grooming report": sj.UNKNOWN,
                 "iMessage attention": sj.UNKNOWN,
                 "iMessage relay": sj.UNKNOWN,
                 "private Buzz pilot health": sj.UNKNOWN,
@@ -115,10 +118,18 @@ class Rules(unittest.TestCase):
         runs = sj.fetch(api)
         self.assertEqual(
             sorted(runs),
-            ["domains.yml", "hourly.yml", "run-cleanup.yml", "safety.yml", "v3-pages.yml", "watchdog.yml"],
+            [
+                "domains.yml",
+                "hourly.yml",
+                "parity.yml",
+                "run-cleanup.yml",
+                "safety.yml",
+                "v3-pages.yml",
+                "watchdog.yml",
+            ],
         )
         self.assertIsNone(runs["safety.yml"])
-        self.assertEqual(len(seen), 6)
+        self.assertEqual(len(seen), 7)
 
     def test_the_daily_check_names_late_jobs_and_says_nothing_when_none_are(self):
         stamp = NOW.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -134,7 +145,7 @@ class Coverage(unittest.TestCase):
     """A job that starts on a clock and has no row fails here."""
 
     def test_every_scheduled_workflow_and_every_timer_or_launchd_unit_has_a_row(self):
-        jobs = sj.load()["jobs"]
+        jobs = sj.all_jobs()
         sources = {j.get("source") for j in jobs}
         for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
             if re.search(r"^\s+schedule:", path.read_text(), re.M):
@@ -154,7 +165,7 @@ class Coverage(unittest.TestCase):
             "after": ("source", "after", "late"),
             "unknown": ("unit",),
         }
-        for job in sj.load()["jobs"]:
+        for job in sj.all_jobs():
             self.assertIn(job["rule"], need, job["job"])
             self.assertTrue(set(need[job["rule"]]) <= set(job), job["job"])
             self.assertTrue(set(job["host"].replace(" ", "").split(",")) <= {"github", "oracle", "mac"}, job["job"])

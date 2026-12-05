@@ -11,6 +11,7 @@ outputs:
   BUZZ_STAGE_KEY: {value: "${{ steps.first.outputs.BUZZ_STAGE_KEY || steps.retry.outputs.BUZZ_STAGE_KEY }}"}
   BUZZ_URL_LIFE_OS: {value: "${{ steps.first.outputs.BUZZ_URL_LIFE_OS || steps.retry.outputs.BUZZ_URL_LIFE_OS }}"}
   DCC_CARD_BLOCK_ID: {value: "${{ steps.first.outputs.DCC_CARD_BLOCK_ID || steps.retry.outputs.DCC_CARD_BLOCK_ID }}"}
+  DOPPLER_WRITE_TOKEN: {value: "${{ steps.first.outputs.DOPPLER_WRITE_TOKEN || steps.retry.outputs.DOPPLER_WRITE_TOKEN }}"}
   FIT_PROFILE_EXTRA_JSON: {value: "${{ steps.first.outputs.FIT_PROFILE_EXTRA_JSON || steps.retry.outputs.FIT_PROFILE_EXTRA_JSON }}"}
   FIT_PROFILE_JSON: {value: "${{ steps.first.outputs.FIT_PROFILE_JSON || steps.retry.outputs.FIT_PROFILE_JSON }}"}
   FOLLOWUP_GMAIL_BYTALOS_READONLY_REFRESH: {value: "${{ steps.first.outputs.FOLLOWUP_GMAIL_BYTALOS_READONLY_REFRESH || steps.retry.outputs.FOLLOWUP_GMAIL_BYTALOS_READONLY_REFRESH }}"}

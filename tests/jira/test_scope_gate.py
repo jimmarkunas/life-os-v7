@@ -75,6 +75,23 @@ class Closure(unittest.TestCase):
         self.assertEqual(scope_gate.closure_reason(f, "synthetic fixture passed"), "synthetic_proof_only")
         self.assertIsNone(scope_gate.closure_reason(f, "first-live receipt on the Claude app, Nov 30 4:10 AM CT"))
 
+    def test_a_proof_that_says_it_is_not_live_is_not_live_proof_but_a_real_live_line_still_is(self):
+        f = fields(COMPLETE)
+        for text in (
+            "Code merged; NOT live, 12 tests pass",
+            "not in production yet, 3 runs pending",
+            "Never live: 24 synthetic runs",
+            "not yet live, 5 checks green",
+        ):
+            self.assertEqual(scope_gate.closure_reason(f, text), "synthetic_proof_only", text)
+        for text in (
+            "first live run Dec 4 6:00 AM CT, 12 of 12 stages OK",
+            "Live since Dec 4: 24 runs, 0 failures",
+            "Not live on the old path, but live on the new one: 3 of 3 runs OK",
+            "no failures in production, 24 runs",
+        ):
+            self.assertIsNone(scope_gate.closure_reason(f, text), text)
+
     def test_research_and_old_tickets_close_as_before(self):
         self.assertIsNone(scope_gate.closure_reason(fields(COMPLETE, ("research",)), None))
         self.assertIsNone(scope_gate.closure_reason(fields("## Outcome\n\nx\n"), None))
@@ -134,6 +151,82 @@ class EpicGaps(unittest.TestCase):
         out = io.StringIO()
         self.assertEqual(scope_gate.main(["epic", "LIFE-848", "--require", "Q08"], jira=Jira(), out=out), 1)
         self.assertIn("LIFE-2: not_done", out.getvalue())
+
+
+class EpicCloseout(unittest.TestCase):
+    """Gate 4 for an Epic: `closeout` itself reads the children and the Epic's own requirement ids, so nobody has to remember to run the epic command."""
+
+    LIVE_RECEIPT = "[receipt] Dec 5 2026, 1:00 AM CT: live run, first-live 4 of 4"
+
+    def fake(self, child_status="Done", receipt=LIVE_RECEIPT, child_text=COMPLETE, epic_labels=("ready",)):
+        test = self
+
+        class Jira:
+            writes = []
+
+            def get(self, path, params=None):
+                if path == "/rest/api/3/search/jql":
+                    fields = {"status": {"name": child_status}, "labels": ["ready"], "description": child_text}
+                    return {"issues": [{"key": "LIFE-11", "fields": fields}], "isLast": True}
+                if path.endswith("/comment"):
+                    return {"comments": [{"body": receipt}] if receipt and "LIFE-11" in path else []}
+                return {
+                    "fields": {
+                        "description": COMPLETE,
+                        "labels": list(epic_labels),
+                        "status": {"name": "In Progress"},
+                        "issuetype": {"name": "Epic"},
+                    }
+                }
+
+            def post(self, *a, **k):
+                self.writes.append(a)
+                return {}
+
+        test.assertEqual(Jira.writes, [])
+        return Jira()
+
+    def close(self, jira):
+        out = io.StringIO()
+        proof = "LIFE-10=live run, first-live Dec 5 2026, 4 of 4"
+        code = closeout.main(
+            ["LIFE-10", "--pr", "9", "--sha", "a" * 40, "--run", "5", "--proof", proof], jira=jira, out=out
+        )
+        return code, out.getvalue()
+
+    def test_an_epic_with_a_child_not_done_is_refused_and_nothing_is_written(self):
+        jira = self.fake(child_status="To Do")
+        code, out = self.close(jira)
+        self.assertEqual((code, jira.writes), (1, []))
+        self.assertIn("LIFE-10 refused: epic_open: LIFE-11: not_done", out)
+
+    def test_a_child_done_on_a_synthetic_receipt_does_not_count_as_delivery(self):
+        jira = self.fake(receipt="[receipt] Dec 5 2026: ran the suite, all green")
+        code, out = self.close(jira)
+        self.assertEqual(code, 1)
+        self.assertIn("LIFE-11: synthetic_proof_only", out)
+
+    def test_a_child_with_no_receipt_at_all_does_not_count_as_delivery(self):
+        code, out = self.close(self.fake(receipt=""))
+        self.assertEqual(code, 1)
+        self.assertIn("LIFE-11: no_live_proof", out)
+
+    def test_a_requirement_no_child_names_keeps_the_epic_open(self):
+        code, out = self.close(self.fake(child_text=SLICE))
+        self.assertEqual(code, 1)
+        self.assertIn("BM-06: requirement_unmapped", out)
+        self.assertIn("Q08: requirement_unmapped", out)
+
+    def test_every_requirement_delivered_on_live_proof_lets_the_epic_close(self):
+        jira = self.fake()
+        code, out = self.close(jira)
+        self.assertEqual((code, jira.writes), (0, []))
+        self.assertIn("LIFE-10 dry_run", out)
+
+    def test_a_research_epic_closes_as_before(self):
+        code, out = self.close(self.fake(child_status="To Do", epic_labels=("research",)))
+        self.assertEqual(code, 0)
+        self.assertNotIn("refused", out)
 
 
 LIFE_1161 = (  # the ticket as written: no requirements section, a dry run that proved only that the API answered

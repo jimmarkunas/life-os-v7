@@ -628,6 +628,130 @@ class Main(unittest.TestCase):
         self.assertEqual(sorted(c for c in printed if c not in codes.CODES and c not in codes.NOT_CODES), [])
 
 
+class Maintenance(unittest.TestCase):
+    """After each tick the Oracle timers' receipts go to the existing writer, never failing the tick."""
+
+    NOW = dt.datetime(2026, 12, 4, 18, 0, tzinfo=dt.timezone.utc)
+
+    @staticmethod
+    def systemctl(args, **kwargs):
+        text = (
+            "Result=success\nExecMainStatus=0\nExecMainExitTimestamp=Fri 2026-12-04 08:38:25 UTC\nActiveState=inactive\n"
+            if args[2].endswith(".service")
+            else "NextElapseUSecRealtime=Sat 2026-12-05 08:37:40 UTC\n"
+        )
+        return subprocess.CompletedProcess(args, 0, stdout=text)
+
+    def test_the_receipts_are_the_registry_oracle_timers_bounded_and_carry_no_log_text(self):
+        from lifeos.platform import scheduled_jobs as sj  # noqa: PLC0415
+
+        doc = json.loads(ticker.maintenance_receipts(self.systemctl, self.NOW))
+        self.assertEqual(doc["at"], "2026-12-04T18:00:00Z")
+        registry = {j["unit"] for j in sj.all_jobs() if j["host"] == "oracle" and not j.get("source")}
+        self.assertEqual(set(doc["units"]), set(ticker.MAINTENANCE_UNITS))
+        self.assertEqual(set(ticker.MAINTENANCE_UNITS), registry)
+        self.assertLess(len(json.dumps(doc)), 4000)
+        for props in doc["units"].values():
+            self.assertLessEqual(set(props), set(ticker.MAINTENANCE_PROPS))
+
+    def test_the_mac_backup_receipt_is_the_newest_archive_time_in_the_inbox_and_nothing_else(self):
+        import os  # noqa: PLC0415
+
+        with tempfile.TemporaryDirectory() as inbox:
+            self.assertEqual(ticker.mac_backup_receipt(inbox), {})  # empty inbox: no receipt
+            for name, when in (
+                ("mac-20261122-2300.tar.gz.gpg", 1795000000),
+                ("mac-20261205-1209.tar.gz.gpg", 1796500000),
+                ("notes.txt", 1797000000),  # not an archive name: ignored
+            ):
+                Path(inbox, name).write_text("x")
+                os.utime(Path(inbox, name), (when, when))
+            got = ticker.mac_backup_receipt(inbox)
+            doc = json.loads(ticker.maintenance_receipts(self.systemctl, self.NOW, inbox))
+        self.assertEqual(got, {"com.lifeos.mac-backup": {"when": "2026-12-05T19:46:40Z"}})
+        self.assertEqual(doc["mac"], got)
+        self.assertEqual(ticker.mac_backup_receipt("/no/such/inbox"), {})  # unreadable: left out, never raises
+
+    def test_an_unreadable_unit_is_left_out_and_the_dispatch_goes_to_branches_with_the_input(self):
+        def run(args, **kwargs):
+            if "lifeos-close-release.service" in args:
+                raise OSError("down")
+            return self.systemctl(args)
+
+        github = FakeGitHub({"branches.yml/dispatches": 204})
+        code, status = ticker.maintenance(TOKEN, github, run, self.NOW)
+        self.assertEqual((code, status), ("MAINTENANCE_DISPATCHED", 204))
+        body = json.loads(github.requests[0].data)
+        self.assertEqual(body["ref"], "main")
+        self.assertNotIn("lifeos-close-release.timer", json.loads(body["inputs"]["maintenance"])["units"])
+
+    def test_the_receipts_command_prints_the_json_and_sends_nothing(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            rc = ticker.main(["receipts"], FakeGitHub({}), None, {}, self.systemctl)
+        self.assertEqual(rc, 0)
+        self.assertEqual(set(json.loads(out.getvalue())["units"]), set(ticker.MAINTENANCE_UNITS))
+
+    def test_a_refused_or_unreachable_dispatch_is_a_code_and_the_tick_still_succeeds(self):
+        self.assertEqual(
+            ticker.maintenance(TOKEN, FakeGitHub({"dispatches": 422}), self.systemctl)[0], "MAINTENANCE_REFUSED"
+        )
+        self.assertEqual(
+            ticker.maintenance(TOKEN, FakeGitHub({"dispatches": OSError("x")}), self.systemctl)[0],
+            "MAINTENANCE_NETWORK",
+        )
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        Path(folder, "github").write_text(TOKEN)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            rc = ticker.main(
+                ["tick"], FakeGitHub({"dispatches": 204}), None, {"CREDENTIALS_DIRECTORY": folder}, self.systemctl
+            )
+        self.assertEqual((rc, json.loads(out.getvalue())["maintenance"]), (0, "MAINTENANCE_DISPATCHED"))
+
+    def folder(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        return folder
+
+    @staticmethod
+    def blind(args, **kwargs):
+        raise OSError("Transport endpoint is not connected")  # what systemctl does inside the DynamicUser sandbox
+
+    def test_the_root_pre_step_saves_a_snapshot_the_blind_sandboxed_tick_then_sends(self):
+        env = {"RUNTIME_DIRECTORY": self.folder()}
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(ticker.main(["snapshot"], FakeGitHub({}), None, env, self.systemctl), 0)
+        self.assertEqual(json.loads(out.getvalue())["code"], "SNAPSHOT_WRITTEN")
+        now = self.NOW
+        github = FakeGitHub({"branches.yml/dispatches": 204})
+        ticker.write_snapshot(self.systemctl, env, now)
+        self.assertEqual(ticker.maintenance(TOKEN, github, self.blind, now, env)[0], "MAINTENANCE_DISPATCHED")
+        sent = json.loads(json.loads(github.requests[0].data)["inputs"]["maintenance"])
+        self.assertEqual(set(sent["units"]), set(ticker.MAINTENANCE_UNITS))
+
+    def test_without_a_fresh_snapshot_the_tick_reads_for_itself_and_a_blind_snapshot_is_never_written(self):
+        env = {"RUNTIME_DIRECTORY": self.folder()}
+        self.assertEqual(ticker.write_snapshot(self.blind, env, self.NOW), "SNAPSHOT_EMPTY")
+        self.assertIsNone(ticker.read_snapshot(env, self.NOW))
+        ticker.write_snapshot(self.systemctl, env, self.NOW)
+        self.assertIsNotNone(ticker.read_snapshot(env, self.NOW))
+        later = self.NOW + dt.timedelta(minutes=11)
+        self.assertIsNone(ticker.read_snapshot(env, later))  # stale: not trusted
+        github = FakeGitHub({"branches.yml/dispatches": 204})
+        ticker.maintenance(TOKEN, github, self.systemctl, later, env)
+        sent = json.loads(json.loads(github.requests[0].data)["inputs"]["maintenance"])
+        self.assertEqual(sent["at"], "2026-12-04T18:11:00Z")
+        self.assertEqual(ticker.write_snapshot(self.systemctl, {}, self.NOW), "SNAPSHOT_NO_FOLDER")
+
+    def test_the_tick_unit_runs_the_snapshot_as_root_outside_its_sandbox(self):
+        text = (ORACLE / "lifeos-ticker-tick.service").read_text()
+        self.assertIn("ExecStartPre=+/usr/bin/python3 -I /opt/lifeos-ticker/ticker.py snapshot", text)
+        self.assertIn("RuntimeDirectory=lifeos-ticker-tick", text)
+
+
 def unit(name):
     parser = configparser.ConfigParser(strict=False, interpolation=None)
     parser.optionxform = str
