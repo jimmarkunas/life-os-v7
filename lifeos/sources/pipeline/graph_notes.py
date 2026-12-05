@@ -10,6 +10,8 @@ import re
 
 from lifeos.interview import create as icreate, notion as inotion
 from lifeos.interview.models import Ownership
+from lifeos.platform.graph_life_sources import STAGES
+from lifeos.platform.graph_notion_sources import _props, _select, _text
 from lifeos.platform.graph_sources import SourceError
 from lifeos.platform.notion_client import NotionError
 
@@ -66,6 +68,26 @@ def _rounds(client, page_id, excluded):
         elif state == "ambiguous":
             excluded["notes_rounds_ambiguous"] += 1
     return found
+
+
+def ledger_rounds(client, rows, excluded=None):
+    """-> [{"job": Stable Job Key, "people": [], "rounds": [{"day", "page"}]}] for the Job Ledger rows (the pages the interview rounds hang under) that carry a Stable Job Key and a
+    valid Stage, from the same rows the graph already holds. A row with no accepted transcript round yields nothing. An incomplete scan is SOURCE_INCOMPLETE."""
+    excluded = {} if excluded is None else excluded
+    excluded.setdefault("notes_rounds_ambiguous", 0)
+    out = []
+    try:
+        for page in rows:
+            props = _props(page)
+            stable = _text((props or {}).get("Stable Job Key")).strip()
+            if props is None or not stable or _select(props.get("Stage")) not in STAGES or not page.get("id"):
+                continue
+            rounds = _rounds(client, page["id"], excluded)
+            if rounds:
+                out.append({"job": stable, "people": [], "rounds": rounds})
+        return out
+    except (NotionError, KeyError, TypeError, ValueError, AttributeError):
+        raise SourceError("SOURCE_INCOMPLETE") from None
 
 
 def read_notes(client, root_id, excluded=None):

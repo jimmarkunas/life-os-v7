@@ -163,6 +163,36 @@ class Rounds(unittest.TestCase):
         self.assertEqual(str(caught.exception), "SOURCE_INCOMPLETE")
 
 
+class LedgerRounds(unittest.TestCase):
+    """The rounds hang under the Job Ledger row's own page: a row with a Stable Job Key and a valid Stage is scanned, the rest are not."""
+
+    def test_only_a_ledger_row_with_a_job_key_and_a_stage_is_scanned_and_only_accepted_transcripts_count(self):
+        keyless = ledger_row("row-2", "Globex", "VP", "")
+        staged = ledger_row("row-3", "Initech", "CTO", "KEY3")
+        staged["properties"]["Stage"] = {"select": None}
+        rows = [ledger_row("row-1", "Acme Robotics", "Director of Product", "KEY1"), keyless, staged]
+        scanned = []
+
+        def scan(client, page_id):
+            scanned.append(page_id)
+            return SimpleNamespace(complete=True, items=(SimpleNamespace(page_id="r1", interview_date="2026-10-13"),))
+
+        excluded = {}
+        with (
+            mock.patch.object(pages.inotion, "child_scan", side_effect=scan),
+            mock.patch.object(pages.icreate, "transcript_state", return_value=("accepted", "t1")),
+        ):
+            out = pages.ledger_rounds(object(), rows, excluded)
+        self.assertEqual(scanned, ["row-1"])
+        self.assertEqual(out, [{"job": "KEY1", "people": [], "rounds": [{"day": "2026-10-13", "page": "t1"}]}])
+
+    def test_an_incomplete_scan_of_a_ledger_row_is_source_incomplete(self):
+        rows = [ledger_row("row-1", "Acme Robotics", "Director of Product", "KEY1")]
+        with mock.patch.object(pages.inotion, "child_scan", return_value=SimpleNamespace(complete=False, items=())):
+            with self.assertRaises(SourceError):
+                pages.ledger_rounds(object(), rows)
+
+
 class Graph(unittest.TestCase):
     LEDGER = [
         ledger_row("row-1", "Acme Robotics", "Director of Product", "KEY1"),
