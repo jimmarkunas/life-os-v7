@@ -674,6 +674,102 @@ class Attest(Base):
             self.claude_record(honest.pid, session="44444444-4444-4444-4444-444444444444"), self.concord_of(proxy)
         )
 
+    # --- a Codex window started in Orca: its identity is the one thread its own process holds a writer lock for ---
+
+    THREAD = "aaaaaaaa-0000-4000-8000-000000000001"
+
+    def codex_attest(self, proxy, locks):
+        """attest with a fake lsof that reports these writer locks as held by the window process"""
+        body = "#!/bin/sh\necho p1\n" + "".join(
+            f'echo "n{self.home}/.codex/thread-writer-locks/{t}.lock"\n' for t in locks
+        )
+        self.make("lsof", body)
+        done = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                str(MAC / "agent_sessions.py"),
+                "--home",
+                str(self.home),
+                "--ps",
+                str(self.home / "ps"),
+                "--lsof",
+                str(self.home / "lsof"),
+                "attest",
+                "codex",
+                str(proxy),
+                self.start_of(proxy),
+            ],
+            capture_output=True,
+            timeout=30,
+            check=False,
+            env={**os.environ, "FAKE_HOME": str(self.home)},
+        )
+        return done.returncode, done.stdout.decode().strip()
+
+    def codex_window(self):
+        env = {
+            **{k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"},
+            "FAKE_HOME": str(self.home),
+            "CRED": "codex",
+        }
+        window = subprocess.Popen(
+            [str(self.home / "win" / "claude")],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env=env,
+        )
+        self.spawned.append(window)
+        for _ in range(100):
+            if (self.home / "proxy.pid").exists() and (self.home / "proxy.pid").read_text().strip():
+                break
+            time.sleep(0.05)
+        proxy = int((self.home / "proxy.pid").read_text())
+        (self.home / "proxy.pid").unlink()
+        self.spawned.append(Proc(proxy))
+        self.assertEqual(self.helper("register", "app", "cx", "claude-app", str(window.pid)).returncode, 0)
+        return window, proxy
+
+    def test_a_codex_window_holding_exactly_one_thread_lock_derives_that_threads_concord_id(self):
+        window, proxy = self.codex_window()
+        want = "codex:" + hashlib.sha256(self.THREAD.encode()).hexdigest()[:8]
+        code, line = self.codex_attest(proxy, [self.THREAD])
+        self.assertEqual((code, line.split()[0], line.split()[1], line.split()[-1]), (0, "attested", "app-cx1", want))
+        # the id the window is told to claim with (agent_name.sh) is the same rule on the same thread id
+        name_sh = pathlib.Path(__file__).resolve().parents[2] / "tools" / "agent_name.sh"
+        said = subprocess.run(
+            ["sh", str(name_sh), "--concord-id"],
+            capture_output=True,
+            text=True,
+            env={"PATH": os.environ["PATH"], "CODEX_THREAD_ID": self.THREAD},
+        )
+        self.assertEqual(said.stdout.strip(), want)
+
+    def test_a_codex_process_with_no_lock_or_with_several_threads_derives_nothing_and_never_names_one_of_them(self):
+        window, proxy = self.codex_window()
+        code, line = self.codex_attest(proxy, [])
+        self.assertEqual((code, line.split()[-1]), (0, "-"))  # attested, but no identity to derive
+        other = "aaaaaaaa-0000-4000-8000-000000000002"
+        code, line = self.codex_attest(proxy, [self.THREAD, other])
+        self.assertEqual(
+            (code, line), (15, "refused ambiguous_window")
+        )  # a shared host (the VS Code app-server) is never one thread's client
+
+    def test_the_concord_id_command_needs_a_runtime_session_id_and_never_a_typed_one(self):
+        name_sh = pathlib.Path(__file__).resolve().parents[2] / "tools" / "agent_name.sh"
+        none = subprocess.run(
+            ["sh", str(name_sh), "--concord-id"], capture_output=True, text=True, env={"PATH": os.environ["PATH"]}
+        )
+        self.assertEqual((none.returncode, none.stdout), (2, ""))
+        typed = subprocess.run(
+            ["sh", str(name_sh), "--concord-id", "codex:12345678"],
+            capture_output=True,
+            text=True,
+            env={"PATH": os.environ["PATH"], "CODEX_THREAD_ID": self.THREAD},
+        )
+        self.assertNotIn("12345678", typed.stdout)  # an argument is ignored: the id comes from the environment
+
     def test_two_windows_sharing_one_credential_are_told_apart_by_their_own_clients(self):
         first, proxy_one = self.stdio_window()
         second, proxy_two = self.stdio_window()

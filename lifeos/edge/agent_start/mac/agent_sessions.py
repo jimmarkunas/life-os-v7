@@ -1081,11 +1081,28 @@ def _parent(pid):
 SESSION_UUID = re.compile(r"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
 
 
-def concord_id(window_pid, proxy_pid):
+def codex_thread_ids(pid):
+    """-> the Codex thread ids process `pid` holds a writer lock open for (Codex's own `thread-writer-locks/<thread id>.lock`), read from the process's own open files."""
+    out = run([LSOF, "-a", "-p", str(pid), "-Fn"])
+    return {m.group(1) for x in (out or "").splitlines() if x.startswith("n") for m in [CODEX_LOCK.search(x)] if m}
+
+
+def codex_concord_id(window_pid):
+    """-> `codex:` plus the first 8 hex of the SHA-256 of the one thread this Codex process holds a writer lock for (the rule Concord's client applies to a
+    Codex session id), or "-" when it holds none or several: a process hosting several threads (the VS Code app-server) is never one thread's identity."""
+    ids = codex_thread_ids(window_pid)
+    if len(ids) != 1:
+        return "-"
+    return "codex:" + hashlib.sha256(next(iter(ids)).encode()).hexdigest()[:8]
+
+
+def concord_id(window_pid, proxy_pid, agent=""):
     """-> the Concord agent id of one Claude Code window, derived and never recorded: `claude-code:` plus the first 8 hex of the SHA-256 of the window's own
     session id (the rule Concord's own client applies to CLAUDE_CODE_SESSION_ID). The session id is read from Claude Code's own record of that process
     (`~/.claude/sessions/<pid>.json`, which must name this pid, be a live interactive session started when the process started) and, when the stdio client's
     environment shows one, the two must agree. -> "-" for anything else (a missing, stale or odd record, a disagreement, and every Codex surface)."""
+    if re.search(r"-cx[0-9]+$", agent or ""):
+        return codex_concord_id(window_pid)
     try:
         record = json.load(open(os.path.join(SESSIONS, f"{window_pid}.json")))
         began = started_of(window_pid)
@@ -1144,7 +1161,12 @@ def attest(credential, proxy, start):
             window_start = (started_of(hop) or "").replace(" ", "_")
             if not window_start:
                 return "refused no_window", 11
-            bound = concord_id(found[0]["id"], proxy)
+            if re.search(r"-cx[0-9]+$", found[0]["agent"]) and len(codex_thread_ids(found[0]["id"])) > 1:
+                return (
+                    "refused ambiguous_window",
+                    15,
+                )  # one process hosting several Codex threads cannot say which thread a client belongs to
+            bound = concord_id(found[0]["id"], proxy, found[0]["agent"])
             return f"attested {found[0]['agent']} {found[0]['id']} {found[0]['surface']} {window_start} {bound}", 0
     return "refused no_window", 11
 
