@@ -50,6 +50,7 @@ class Recorded(unittest.TestCase):
                 "Mac backup": sj.UNKNOWN,
                 "Graph index refresh": sj.UNKNOWN,
                 "Notion grooming scan": sj.UNKNOWN,
+                "Honcho and AuraDB grooming report": sj.UNKNOWN,
                 "iMessage attention": sj.UNKNOWN,
                 "iMessage relay": sj.UNKNOWN,
                 "private Buzz pilot health": sj.UNKNOWN,
