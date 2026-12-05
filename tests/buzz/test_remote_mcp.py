@@ -615,6 +615,7 @@ class Credentials(Server):
         "jira-capture": "H" * 43,
         "codex": "I" * 43,
         "graph-refresh": "J" * 43,
+        "council-auditor": "K" * 43,
     }
 
     def access(self, edit=None, no_identity=False, cat_edit=None):
@@ -653,7 +654,16 @@ class Credentials(Server):
         for cid in (
             c
             for c in self.SECRETS
-            if c not in ("openclaw", "hermes-librarian", "honcho-alerts", "muse", "jira-capture", "graph-refresh")
+            if c
+            not in (
+                "openclaw",
+                "hermes-librarian",
+                "honcho-alerts",
+                "muse",
+                "jira-capture",
+                "graph-refresh",
+                "council-auditor",
+            )
         ):
             status, out = self.rpc(self.tok(cid), "tools/list")
             names = {t["name"] for t in out["result"]["tools"]}
@@ -1276,7 +1286,9 @@ class Credentials(Server):
             buzz_mcp.LOOKUP, {"fetchers": {"github": github}, "rows": lambda: F.rows(), "now": lambda: now}
         ):
             for cid in (
-                c for c in self.SECRETS if c not in ("honcho-alerts", "muse", "jira-capture", "codex", "graph-refresh")
+                c
+                for c in self.SECRETS
+                if c not in ("honcho-alerts", "muse", "jira-capture", "codex", "graph-refresh", "council-auditor")
             ):
                 comm = "pilot" if cid == "openclaw" else "life-os"  # openclaw's only community
                 status, out = self.tool(

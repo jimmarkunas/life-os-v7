@@ -655,6 +655,64 @@ class SeededGrants(unittest.TestCase):
         for principal in granted:
             self.assertEqual(raw["policy"]["agents"][keys[principal]].get("todoist"), "write", principal)
 
+    def test_the_council_auditor_holds_eight_personal_read_grants_and_no_write_dispatch_or_capture(self):
+        """(Jim, Dec 5 2026): the Buzz Auditor has its own principal, read only, Personal only, expiring Feb 25 2027; no write, no dispatch, no memory capture, no Notion search or source read."""
+        access = M.load()
+        mine = [g for g in access.grants if g.principal == "council-auditor"]
+        self.assertEqual(
+            {(g.tenant, g.tool, g.actions) for g in mine},
+            {
+                ("personal", tool, ("read",))
+                for tool in (
+                    "buzz_capabilities",
+                    "memory_recall",
+                    "ask_sources",
+                    "graph_dependency_chain",
+                    "graph_related",
+                    "graph_requirements_for_ticket",
+                    "jira_ticket",
+                    "jira_open_work",
+                )
+            },
+        )
+        self.assertEqual({(g.expires.date().isoformat(), g.revoked) for g in mine}, {("2027-02-25", False)})
+        client = next(c for c in access.clients if c["id"] == "council-auditor")
+        self.assertEqual(M.identify(access, "http", {"credential": "council-auditor"})["id"], "council-auditor")
+        for tool, action in (
+            ("agent_dispatch", "write"),
+            ("agent_cancel", "write"),
+            ("memory_store", "write"),
+            ("todoist_task_create", "write"),
+            ("source_read", "read"),
+            ("graph_dependency_chain", "write"),
+        ):
+            out = M.call(
+                access,
+                client,
+                "personal",
+                tool,
+                action,
+                "buzz",
+                "buzz",
+                lambda: "ran",
+                lambda r: None,
+                datetime(2026, 12, 6, tzinfo=timezone.utc),
+            )
+            self.assertFalse(out.executed, (tool, action))
+        out = M.call(
+            access,
+            client,
+            "bytalos",
+            "memory_recall",
+            "read",
+            "buzz",
+            "buzz",
+            lambda: "ran",
+            lambda r: None,
+            datetime(2026, 12, 6, tzinfo=timezone.utc),
+        )
+        self.assertFalse(out.executed)
+
     def test_codex_holds_personal_recall_discovery_todoist_and_the_agent_tools_only_expiring_within_ninety_days(self):
         """Jim, Nov 27 2026: verified Codex, Personal recall only, up to 90 days; no store, ask, publish or Bytalos. Nov 28 2026: the nine Todoist operations added. Dec 2 2026: the seven agent tools."""
         access = M.load()
@@ -677,8 +735,10 @@ class SeededGrants(unittest.TestCase):
         """all governed agents share real non-sensitive Personal memory"""
         access = M.load()
         mine = [
-            g for g in access.grants if g.purpose == "personal-memory" and g.principal not in ("jira-capture", "codex")
-        ]  # the capture client and Codex (recall only, 90 days) are pinned by their own tests
+            g
+            for g in access.grants
+            if g.purpose == "personal-memory" and g.principal not in ("jira-capture", "codex", "council-auditor")
+        ]  # the capture client, Codex (recall only, 90 days) and the Council Auditor are pinned by their own tests
         self.assertEqual({(g.principal, g.tool) for g in mine}, {(p, t) for p in MEMORY_CLIENTS for t in MEMORY_TOOLS})
         self.assertEqual(len(mine), 40)
         self.assertEqual(
@@ -717,7 +777,7 @@ class SeededGrants(unittest.TestCase):
         rows = {
             (c["principal"], c["tool"])
             for c in CATALOG["capabilities"]
-            if c["tool"].startswith("memory_") and c["principal"] not in ("jira-capture", "codex")
+            if c["tool"].startswith("memory_") and c["principal"] not in ("jira-capture", "codex", "council-auditor")
         }
         self.assertEqual(rows, {(p, t) for p in MEMORY_CLIENTS for t in MEMORY_TOOLS})
         synthetic = {
@@ -725,7 +785,7 @@ class SeededGrants(unittest.TestCase):
             for c in CATALOG["capabilities"]
             if c["tool"].startswith("memory_")
             and c["status"] == "synthetic"
-            and c["principal"] not in ("jira-capture", "codex")
+            and c["principal"] not in ("jira-capture", "codex", "council-auditor")
         }
         self.assertEqual(
             synthetic,

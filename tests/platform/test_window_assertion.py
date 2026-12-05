@@ -200,6 +200,26 @@ class MacConfirmation(unittest.TestCase):
         found, refused = wa.verified_windows("mac-claude-code", down, NOW)
         self.assertEqual((found, refused), ({}, ["attest_unavailable"]))
 
+    def test_an_idle_live_window_stays_known_for_hours_and_a_dead_one_is_asked_about_once(self):
+        later = NOW + 3 * 3600  # long past the old ten-minute limit: the Mac still confirms the same process is alive
+        a = {"agent": "vsc-cc3", "id": "61803", "surface": "vscode", "window_start": "w1"}
+        asked = []
+
+        def attest(cred, pid, start):
+            asked.append(pid)
+            return a if pid == 4242 else {"refused": "proxy_gone"}
+
+        found, refused = wa.verified_windows("mac-claude-code", attest, later)
+        self.assertEqual((list(found), refused), ([("vsc-cc3", "61803")], ["proxy_gone"]))
+        asked.clear()
+        found, refused = wa.verified_windows("mac-claude-code", attest, later)
+        self.assertEqual(
+            (asked, list(found), refused), ([4242], [("vsc-cc3", "61803")], [])
+        )  # the dead client is forgotten
+        self.assertEqual(
+            wa.claims_for("mac-claude-code", NOW + wa.CLAIM_SECONDS + 1), []
+        )  # and nothing lives past a day
+
     def test_another_credentials_claims_are_never_sent_to_the_mac_for_this_one(self):
         wa.check(signed(token=OTHER, cred="codex", pid=9999, nonce="e" * 32), OTHER, "codex", CALL, NOW)
         _, calls = self.windows({4242: {"refused": "x"}, 4343: {"refused": "x"}})
