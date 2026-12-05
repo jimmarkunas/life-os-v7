@@ -140,6 +140,7 @@ Every call that leaves the process carries an explicit timeout. `tests/contracts
 | `lifeos/imessage/openclaw_imessage.py` | `create_connection` | `TIMEOUT` |
 | `lifeos/imessage/stage.py` | `create_connection` | `15` |
 | `lifeos/oraclecloud/card.py` | `create_connection` | `WAIT` |
+| `lifeos/platform/buzz_events.py` | `create_connection` | `self.timeout` |
 | `lifeos/platform/db.py` | `subprocess.run(net)` | `30 if jump else 20` |
 | `lifeos/platform/gate.py` | `urlopen` | `30` |
 | `lifeos/platform/gcal.py` | `urlopen` | `self._timeout` |

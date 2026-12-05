@@ -98,13 +98,13 @@ try:
 except ImportError:
     call_limit = google_read = google_write = granola_read = graph_tools = inbox_send = jira_ticket = mcp_access = native_first = notion_write = orchestrator = pilot_community = source_lookup = todoist_governed = todoist_guard = window_assertion = None
 try:
-    from lifeos.platform import memory_honcho, memory_monitor, memory_tools
+    from lifeos.platform import buzz_events, memory_honcho, memory_monitor, memory_tools
     memory_honcho.register(READ, _lift, MEMORY)
     ROUTES.update({op: memory_honcho.route for op in memory_honcho.OPS})
 except ImportError:
-    memory_honcho = memory_monitor = memory_tools = None
+    buzz_events = memory_honcho = memory_monitor = memory_tools = None
 NEEDS_COMMUNITY = set(READ) - {"list_communities", *ROUTES}
-RETRYABLE = ("relay_error", "relay_unreachable", "precheck_unavailable")
+RETRYABLE, EVENTS = ("relay_error", "relay_unreachable", "precheck_unavailable"), {}  # EVENTS["on"]: MCP Events, set by main() only when BUZZ_EVENTS=on and valid
 ERRORS = {"unsupported": ["unknown_operation", "unknown_tool", "page_boundary_unsupported"], "unauthorized": ["insufficient_scope", "community_not_authorized", "recipient_not_authorized", "recipient_not_channel_member", "write_disabled", "client_identity_not_configured", "access_denied", "governance_unavailable"],
           "disabled": ["operation_disabled", "write_disabled", "recipient_not_authorized"], "degraded": list(RETRYABLE) + ["delivery_unknown", "relay_refused", "relay_bad_response"],
           "caller": ["invalid_argument", "invalid_cursor", "expired_cursor", "idempotency_conflict", "reply_target_not_found", "not_found", "community_required", "unknown_source", "stale_source", "source_unavailable", "output_has_secret", "bad_request", "directory_unavailable", "unknown_agent", "name_taken", "bad_pattern", "ambiguous_window", "ambiguous_alias", "broadcast_refused", "workspace_not_granted", "cross_space_denied"]}
@@ -190,7 +190,7 @@ def rpc(relay, msg, who=None):
         return None
     if method == "initialize":
         want = (msg.get("params") or {}).get("protocolVersion") if isinstance(msg.get("params"), dict) else None
-        res = {"protocolVersion": want if want in VERSIONS else PROTOCOL, "capabilities": {"tools": {}}, "serverInfo": {"name": "life-os-buzz-bridge", "version": "0.2.0"}, **({"instructions": memory_tools.rules_text()} if memory_tools and memory_tools.rules_text() else {})}
+        res = {"protocolVersion": want if want in VERSIONS else PROTOCOL, "capabilities": {"tools": {}, **(buzz_events.capabilities(EVENTS.get("on"), who) if buzz_events else {})}, "serverInfo": {"name": "life-os-buzz-bridge", "version": "0.2.0"}, **({"instructions": memory_tools.rules_text()} if memory_tools and memory_tools.rules_text() else {})}
     elif method == "ping":
         res = {}
     elif method == "tools/list":
@@ -210,7 +210,7 @@ def rpc(relay, msg, who=None):
             text, err = json.dumps({"error": "response_too_large"}), True
         res = {"content": [{"type": "text", "text": text}], "isError": err}
     else:
-        return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": "method not found"}}
+        return (buzz_events and buzz_events.answer(EVENTS.get("on"), msg, who)) or {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": "method not found"}}
     return {"jsonrpc": "2.0", "id": mid, "result": res}
 
 
@@ -427,7 +427,7 @@ def credentials(env):
 def main():
     try:
         relays, auth, base, origins = from_env(credentials(os.environ))
-        pilot_community and pilot_community.wire(credentials(os.environ), relays, nip98.secret_from)
+        pilot_community and pilot_community.wire(credentials(os.environ), relays, nip98.secret_from); EVENTS["on"] = buzz_events and buzz_events.from_env(credentials(os.environ), relays, auth, _audit, nip98.pubkey)
     except (ValueError, OSError) as e:
         sys.exit(f"config error: {e}")
     if google_read and source_lookup and inbox_send:
