@@ -563,7 +563,11 @@ def _window_state(claim_note, all_rows, name, ident, concord="-"):
             claim = bound[0].get("claim")
     if not isinstance(claim, str):
         return "no_claim_evidence"  # a Mac-only status row has no `claim` field at all: that is missing evidence, never "no claim"
-    if claim or row.get("ticket") not in ("-", None, "") or row.get("state") != "idle":
+    ticket = row.get("ticket")
+    # Concord's own empty claim is the exclusive-claim evidence. A window Jim started (no ticket) is free when idle; a window the orchestrator started for a ticket
+    # is free only when it is `finished` (the same state the start path reuses): idle with a ticket may still be mid-ticket.
+    free_state = row.get("state") == ("idle" if ticket in ("-", None, "") else "finished")
+    if claim or not free_state:
         return "busy"
     return "free"
 
