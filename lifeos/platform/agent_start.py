@@ -186,6 +186,28 @@ def make(environ, run=subprocess.run):
             return {"sessions": rows, "partial": code == 10, "orca_tabs": tabs}
 
         @staticmethod
+        def attest(credential, pid, start):
+            """-> {"agent", "id", "surface", "window_start"} when the Mac's own process table and registry say this stdio client (that pid, started at `start`,
+            holding exactly this credential name) belongs to one registered window, else {"refused": <fixed word>}. Read-only; the Mac decides, never the caller."""
+            if not (
+                isinstance(credential, str)
+                and re.fullmatch(r"[a-z][a-z0-9-]{2,40}", credential)
+                and isinstance(pid, int)
+                and 1 < pid < 10**9
+                and isinstance(start, str)
+                and re.fullmatch(r"[A-Za-z0-9:_]{10,40}", start)
+            ):
+                return {"refused": "bad_request"}
+            code, out = call(["attest", credential, str(pid), start])
+            if code is None:
+                return {"refused": out if re.fullmatch(r"[a-z_]{3,30}", str(out)) else "ssh_failed"}
+            first = (out.splitlines() or [""])[0].split()
+            if code == 0 and len(first) == 5 and first[0] == "attested" and NAME.match(first[1]) and first[2].isdigit():
+                return {"agent": first[1], "id": first[2], "surface": first[3], "window_start": first[4]}
+            word = first[1] if len(first) >= 2 and first[0] == "refused" else "ssh_failed"
+            return {"refused": word if re.fullmatch(r"[a-z_]{3,30}", word) else "bad_reply"}
+
+        @staticmethod
         def natives():
             """-> {agent: {category: {state, confirmed}}} of what each live window recorded about its own tools ), or {} when the Mac cannot say."""
             code, out = call(["natives"])

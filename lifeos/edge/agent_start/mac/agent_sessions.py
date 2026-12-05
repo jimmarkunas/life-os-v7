@@ -34,6 +34,8 @@ standard library only; the options only point at other places in tests):
   whoami <pid,pid,...>      the agent name of the session that owns the closest of these process ids (a session asks with its own ancestors), or nothing
   next <orca|app|vsc> <cc|cx>   the lowest free name at that place and program, for example `orca-cc2` (nothing is free past 99)
   register <orca|app|vsc> <cc|cx> <surface> <pid,pid,...>   a session Jim started himself asks for its name: it takes the lowest free one at its place and is then listed (key `registered`) but never cancelled from here
+  attest <credential> <pid> <start>   read-only: is process <pid> (started <start>, ps lstart with underscores) a stdio client of <credential>, and which registered window
+                            is its closest ancestor? `attested <name> <id> <surface> <window start>` or `refused <reason>`; the Mac asks its own process table, nothing the caller says is trusted
   natives                   one json line {name: {category: {state, confirmed}}} of what each live window says it can do with its own tools
   native <pid,pid,...> <cat=state,...>   a window records its own native tools (notion, jira, github, google, todoist, buzz = native | native_denied | none) in its registry entry, with the time confirmed
   rename <old> <new> [id]   change the name of a live window in the registry (the one entry the other verbs and tools/agent_name.sh read), then tell the window in one line
@@ -1064,6 +1066,52 @@ def program_is_claude(pid, program="claude"):
     return bool(out) and any(os.path.basename(w) == program for w in out.split()[:3])
 
 
+ATTEST_CRED = re.compile(r"[a-z][a-z0-9-]{2,40}")
+ATTEST_START = re.compile(r"[A-Za-z0-9:_]{10,40}")
+
+
+def _parent(pid):
+    out = (run([PS, "-o", "ppid=", "-p", str(pid)]) or "").strip()
+    return out if out.isdigit() else ""
+
+
+def attest(credential, proxy, start):
+    """-> (answer, code): the registered window that owns this stdio client, read from the Mac's own process table and registry. Nothing is taken on trust:
+    the process must still be the one started at `start` (a reused pid is refused), its own command line must name `credential`, and the window is the closest
+    ancestor the registry lists, found by walking real parents (a caller's list of ancestors is never used). One window or a refusal; never a guess."""
+    if not (
+        ATTEST_CRED.fullmatch(credential or "") and (proxy or "").isdigit() and ATTEST_START.fullmatch(start or "")
+    ):
+        return "refused bad_request", 2
+    began = started_of(proxy)
+    if not began:
+        return "refused proxy_gone", 12
+    if began.replace(" ", "_") != start:
+        return "refused proxy_reused", 13
+    words = (run([PS, "-o", "command=", "-p", proxy]) or "").split()
+    named = [words[i + 1] for i, w in enumerate(words[:-1]) if w == "--credential"] + [
+        w.split("=", 1)[1] for w in words if w.startswith("--credential=")
+    ]
+    if named != [credential]:
+        return "refused credential_mismatch", 14
+    rows, _ = sessions()
+    hop, seen = proxy, set()
+    for _ in range(25):
+        hop = _parent(hop)
+        if not hop or hop in seen or hop in ("0", "1"):
+            break
+        seen.add(hop)
+        found = [r for r in rows if r["id"] == hop and valid_name(r["agent"])]
+        if len(found) > 1:
+            return "refused ambiguous_window", 15
+        if found:
+            window_start = (started_of(hop) or "").replace(" ", "_")
+            if not window_start:
+                return "refused no_window", 11
+            return f"attested {found[0]['agent']} {found[0]['id']} {found[0]['surface']} {window_start}", 0
+    return "refused no_window", 11
+
+
 def whoami(pids):
     """The agent name of the session that owns the closest of these process ids."""
     rows, _ = sessions()
@@ -1820,6 +1868,10 @@ def main(argv):
             argv[4] if len(argv) >= 5 and argv[4] != "-" else None
         )  # `-`: the window named, whatever ticket it is on
         answer, code = deliver(arg, argv[3], ticket, argv[5] if len(argv) == 6 else None)
+        print(answer)
+        return code
+    if verb == "attest" and len(argv) == 5:
+        answer, code = attest(arg, argv[3], argv[4])
         print(answer)
         return code
     pids = [p for p in arg.split(",") if p.isdigit()]
