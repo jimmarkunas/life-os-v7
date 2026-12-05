@@ -100,3 +100,4 @@ e14ec4d6ebdb1885b8d7a5c6f1e8baca91e25406bceba8a0000f6a225d9b03c0 | Bitwarden sec
 d39bbe01d523433b5b06696ca94612854c9163666b7df87f6d06e2dfab20e3b0 | Bitwarden secret id, not a Notion id (by design) (in lifeos/platform/todoist_refresh.py)
 931e0fac1f94f863c0f36d500e6c484b4e351345efeba868a5bc282b724aa7cf | Bitwarden secret id, not a Notion id (by design) (in lifeos/platform/todoist_refresh.py)
 cc9f633bb801c50ea187ff7aabe0d7721f72d297aea6d5e1d024c165d4f2d4c6 | Bitwarden secret id, not a Notion id (by design) (in lifeos/platform/todoist_refresh.py)
+8a37e8a5d7d31419db00b40605e2beae13bf8c940daa99f93dcf5190d3d3eb2d | Bitwarden secret id, not a Notion id (by design) (in .github/actions/bws-load/sets.yml)
