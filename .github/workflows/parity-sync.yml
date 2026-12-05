@@ -39,6 +39,11 @@ jobs:
           access_token: ${{ secrets.LIFEOS_BWS_RUNTIME_TOKEN }}
           set: parity_sync
           set_env: false
+      - name: Plain switches from Bitwarden (LIFE-704; the alert mute switches, read WITHOUT masking, validated)
+        uses: ./.github/actions/bws-plain
+        with:
+          access_token: ${{ secrets.LIFEOS_BWS_RUNTIME_TOKEN }}
+          names: ALERTS_ENABLED,ALERTS_MUTED_UNTIL,ALERT_SETTINGS
       - name: Copy the named secrets to Doppler and read them back by hash (names and counts only)
         env:
           DOPPLER_PROJECT: life-os
