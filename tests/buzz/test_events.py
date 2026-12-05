@@ -337,6 +337,60 @@ class Wake(Base):
         self.assertEqual(self.wakes(), [])
         self.assertEqual(self.ev.store.data["subs"], {})
 
+    def both(self, other, pk2):
+        self.ev.channels = self.ev.channels | {("bytalos", other)}
+        self.ev.pubkeys = {**self.ev.pubkeys, ("chatgpt", "bytalos"): pk2}
+
+    def two_communities(self):
+        """A subscriber allowed in two communities, each with its own identity and channel."""
+        other, pk2 = "99999999-2222-3333-4444-555555555555", "cd" * 32
+        self.build(users={"user-chatgpt": ("chatgpt", frozenset({"pilot", "bytalos"}))})
+        self.both(other, pk2)
+        self.sub({**SUB}, who={**WHO, "communities": ("pilot", "bytalos")})
+        self.net.calls.clear()
+        return {**EVENT, "id": "b1", "community": "bytalos", "channel": other, "recipient": pk2}
+
+    def test_losing_one_community_stops_its_wakes_and_keeps_the_rest(self):
+        away = self.two_communities()
+        self.ev.users = {"user-chatgpt": ("chatgpt", frozenset({"pilot"}))}
+        self.ev.emit(away)
+        self.assertEqual(self.wakes(), [])
+        (stored,) = self.ev.store.data["subs"].values()
+        self.assertEqual(stored["communities"], ["pilot"])  # cut back, not kept
+        self.ev.emit(EVENT)  # the community still allowed wakes as before
+        self.assertEqual(len(self.wakes()), 1)
+        self.build(users=self.ev.users)  # and the cut survives a restart
+        self.both(away["channel"], away["recipient"])
+        self.ev.emit({**away, "id": "b2"})
+        self.assertEqual(len(self.wakes()), 1)
+
+    def test_a_community_lost_between_retries_stops_the_retries(self):
+        away = self.two_communities()
+        self.net.script = [500, 500, 200]
+
+        def revoke(seconds):
+            self.slept.append(seconds)
+            self.ev.users = {"user-chatgpt": ("chatgpt", frozenset({"pilot"}))}
+
+        self.ev.sleep = revoke
+        self.ev.emit(away)
+        self.assertEqual((len(self.wakes()), self.slept), (1, [ev.RETRY_WAITS[0]]))
+        self.assertEqual((self.log[-1]["outcome"], self.log[-1]["reason"]), ("dropped", "subscription_gone"))
+        self.net.script = []
+        self.ev.emit({**EVENT, "id": "p1"})
+        self.assertEqual(len(self.wakes()), 2)  # the other community is untouched
+
+    def test_losing_every_community_or_the_principal_removes_the_subscription(self):
+        away = self.two_communities()
+        self.ev.users = {"user-chatgpt": ("chatgpt", frozenset({"elsewhere"}))}
+        self.ev.emit(away)
+        self.assertEqual((self.wakes(), self.ev.store.data["subs"]), ([], {}))
+        away = {**self.two_communities(), "id": "b7"}
+        self.net.script = [500, 200]
+        self.ev.sleep = lambda s: setattr(self.ev, "users", {})
+        self.ev.emit(away)
+        self.assertEqual((len(self.wakes()), self.ev.store.data["subs"]), (1, {}))
+
     def test_transient_failures_retry_a_bounded_number_of_times_then_stop(self):
         self.net.script = [500, 503, 429, 502, 200]
         self.ev.emit(EVENT)

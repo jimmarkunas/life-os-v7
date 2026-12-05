@@ -381,17 +381,21 @@ class Events:
             self.spawn(lambda sid=sid: self._wake(sid, name, e))
 
     def _purge(self, now):
-        """Expired subscriptions, and those whose principal left the allowlist, changed label or lost the client: removed (revocation). Call under the lock."""
+        """Revocation, checked against the live allowlist: expired, off the allowlist, changed label or lost client are removed; a partly removed community set is cut back to what is still allowed, and a subscription left with none is removed. Call under the lock."""
         subs, changed = self.store.data["subs"], False
-        for sid in [
-            i
-            for i, s in subs.items()
-            if s["expires"] <= now
-            or s["label"] not in self.clients
-            or (self.users.get(s["principal"]) or (None,))[0] != s["label"]
-        ]:
-            del subs[sid]
-            changed = True
+        for sid, s in list(subs.items()):
+            user = self.users.get(s["principal"])
+            if s["expires"] <= now or s["label"] not in self.clients or not user or user[0] != s["label"]:
+                del subs[sid]
+                changed = True
+                continue
+            kept = sorted(set(s["communities"]) & set(user[1]))
+            if not kept:
+                del subs[sid]
+                changed = True
+            elif kept != s["communities"]:
+                s["communities"] = kept
+                changed = True
         return changed and self.store.save()
 
     def _wake(self, sid, name, e):
@@ -413,7 +417,9 @@ class Events:
         ).encode()
         for attempt in range(len(RETRY_WAITS) + 1):
             with self.store.lock:
+                self._purge(self.clock())
                 s = self.store.data["subs"].get(sid)
+                s = s if s and e["community"] in s["communities"] else None
                 keys = (
                     [
                         k
