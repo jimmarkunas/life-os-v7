@@ -90,7 +90,7 @@ def parse_request(raw):
         "agent_status": {"ticket"},
         "agent_dispatch": {"agent", "ticket", "text", "idempotency_key", "mode"},
         "agent_messages": {"limit", "cursor"},
-        "agent_release": {"ticket"},
+        "agent_release": {"ticket", "holder", "expected_version"},
         "agent_sweep": {"apply"},
         "agent_recover": {"ticket", "to_agent", "expected_version"},
     }[op]
@@ -112,12 +112,12 @@ def parse_request(raw):
     if op == "agent_sweep" and type(args.get("apply", False)) is not bool:
         raise Refuse("bad_request")
     if op == "agent_release":
-        ticket = args.get("ticket")
+        ticket, holder, version = args.get("ticket"), args.get("holder"), args.get("expected_version")
         if (
-            not isinstance(ticket, str)
-            or not (5 <= len(ticket) <= 11)
-            or not ticket.startswith("LIFE-")
-            or not ticket[5:].isdigit()
+            not (isinstance(ticket, str) and re.fullmatch(r"LIFE-[0-9]{1,6}", ticket))
+            or not (isinstance(holder, str) and RECEIVER.match(holder) and holder not in GENERIC_IDS)
+            or type(version) is not int
+            or not 1 <= version <= 1000000
         ):
             raise Refuse("bad_request")
     if op == "agent_recover":
@@ -568,15 +568,33 @@ def _register(mcp):
 
 
 def release(mcp, args):
-    """-> {"state": "released" | "no_claim" | "not_permitted", "ticket"}: free the claim a cancelled agent can no longer free itself. Concord's release
-    works only for the claim's holder, so a supervisor (an agent with the task's human owner) force-reassigns the task to itself, accepts it and
-    releases it; anything Concord refuses is `not_permitted`, said plainly."""
-    ticket = args["ticket"]
-    task = _inspect_task(mcp, ticket)
-    owner = _task_owner(task)
-    version = _version(task)
-    if not task or not owner or owner == mcp.agent_id or not version:
+    """-> {"state", "ticket"}: free the claim of ONE cancelled session that can no longer free it itself. The caller names the session's Concord id
+    (`holder`) and the claim's version (`expected_version`); everything is checked against what Concord says right now, and anything else changes nothing
+    and answers a fixed state: `no_claim`, `holder_mismatch` (a different, unknown or newer holder: the claim is not the cancelled session's),
+    `version_changed` (with the current version), `ownerless`, `not_archived` (its session is not confirmed ended: live, idle and away all refuse),
+    `pending_handoff`, `not_permitted`. Only then does a supervisor (an agent with the task's human owner) force-reassign the claim to itself,
+    accept it and release it, each step on the version it just read; `released` is the one success."""
+    ticket, holder, expected = args["ticket"], args["holder"], args["expected_version"]
+    detail = None
+    try:
+        detail = mcp.call("inspect_work", {"task_id": ticket})
+    except Refuse as error:
+        if error.reason != "concord_refused":
+            raise
+    task = _task(detail) if detail else {}
+    current, version = _task_owner(task), _version(task)
+    if not task or not current or not version or current == mcp.agent_id:
         return {"state": "no_claim", "ticket": ticket}
+    if current != holder:
+        return {"state": "holder_mismatch", "ticket": ticket}
+    if version != expected:
+        return {"state": "version_changed", "ticket": ticket, "version": version}
+    if task.get("owner") != HUMAN_OWNER:
+        return {"state": "ownerless", "ticket": ticket}
+    if _find(detail, ("owner_liveness",)) != "archived":
+        return {"state": "not_archived", "ticket": ticket}
+    if _find(detail, ("pending_handoff",)):
+        return {"state": "pending_handoff", "ticket": ticket}
     _register(mcp)
     reason = "The agent's session was cancelled from the orchestrator; its claim is released."
     try:
@@ -586,7 +604,9 @@ def release(mcp, args):
             ("release", {}),
         ):
             task = _inspect_task(mcp, ticket)
-            if not _version(task):
+            if not _version(task) or (
+                action == "reassign" and (_task_owner(task) != holder or _version(task) != expected)
+            ):
                 return {"state": "not_permitted", "ticket": ticket}
             mcp.call(
                 "transfer_work",
@@ -677,7 +697,10 @@ def sweep(mcp, args):
         elif not apply:
             out["would_release"].append(task_id)
         elif len(out["released"]) < SWEEP_MAX:
-            result = release(mcp, {"ticket": task_id})["state"]
+            task = _task(detail)
+            result = release(
+                mcp, {"ticket": task_id, "holder": _task_owner(task), "expected_version": _version(task) or 0}
+            )["state"]
             (out["released"] if result == "released" else out["not_permitted"]).append(task_id)
     return out
 

@@ -485,6 +485,9 @@ def sessions():
             row.update(agent=agent, key="registered", registered=True, marker_key=row["key"])
             if not row.get("path"):
                 row["path"] = session_transcript(pid) or codex_transcript(pid)
+    named = {r["agent"] for r in rows if r.get("thread")}
+    rows = [r for r in rows if not duplicate_host(r, named)]
+    overlay_attribution(rows)
     return rows, a is None or b is None
 
 
@@ -895,6 +898,57 @@ OWN_WAIT = 300  # seconds VS Code may take to open the thread (a VS Code window 
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
+def duplicate_host(row, named):
+    """Is this row the registry entry of a shared Codex host (the VS Code app-server) whose name a thread of its own now holds? The host names no thread,
+    so it is never a second window of that slot: it is hidden from the list (never stopped, never touched)."""
+    return bool(
+        row.get("registered")
+        and not row.get("thread")
+        and row["agent"] in named
+        and shared_codex_host(row, int(row["id"]))
+    )
+
+
+ATTRIBUTION = "attribution"
+DISPATCH_KEY = re.compile(r"\(dispatch key ([A-Za-z0-9_.:@-]{1,128})\)")
+
+
+def stamp_of(row):
+    """What makes this row the same window later: its thread, else its process start time."""
+    return row.get("thread") or started_of(row["id"]) or ""
+
+
+def note_attribution(row, ticket, key):
+    """A task handed to a live window changes what that window is on: remember it beside the registry, bound to the window's own stamp, so a reused
+    window never keeps listing its first dispatch."""
+    folder = os.path.join(STATE, ATTRIBUTION)
+    try:
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        with open(os.path.join(folder, str(row["id"]) + ".json"), "w") as f:
+            f.write(json.dumps({"ticket": ticket, "key": key, "stamp": stamp_of(row)}))
+    except OSError:
+        pass
+
+
+def overlay_attribution(rows):
+    """Show each reused window on the ticket and key of the task it was last handed, only while the note still matches that very window (its thread or
+    its process start time); a note of a window that is gone is ignored."""
+    for r in rows:
+        try:
+            with open(os.path.join(STATE, ATTRIBUTION, str(r["id"]) + ".json")) as f:
+                note = json.loads(f.read(1024))
+        except (OSError, ValueError):
+            continue
+        if (
+            isinstance(note, dict)
+            and note.get("stamp")
+            and note["stamp"] == stamp_of(r)
+            and re.fullmatch(r"LIFE-[0-9]{1,6}", str(note.get("ticket")))
+            and re.fullmatch(r"[A-Za-z0-9_.:@-]{1,128}", str(note.get("key")))
+        ):
+            r["ticket"], r["key"] = note["ticket"], note["key"]
+
+
 def thread_number(thread):
     """The id a Codex thread started here in VS Code is listed with: 8 digits starting with 9, made from its thread id, never a process id (one
     VS Code window runs one Codex process for all of its threads)."""
@@ -1077,7 +1131,12 @@ def deliver(agent, path, ticket=None, pid=None):
     nonce = uuid.uuid4().hex[:10]
     text = f"(task {nonce}) {body}"
     orca = next((r for r in takers if r["surface"] == "orca" and r.get("handle") and not r.get("registered")), None)
-    return deliver_row(agent, orca or takers[0], text, nonce)
+    target = orca or takers[0]
+    answer, code = deliver_row(agent, target, text, nonce)
+    found = DISPATCH_KEY.search(body)
+    if code == 0 and ticket and found:
+        note_attribution(target, ticket, found.group(1))
+    return answer, code
 
 
 def program_is_claude(pid, program="claude"):
@@ -1291,6 +1350,27 @@ def retire_stale_threads():
             pass
 
 
+def retire_duplicate_hosts():
+    """Move the registry entry of a shared Codex host out of the live set (to `registered-retired/`, kept as evidence) when a thread record holds the same
+    name and Codex's own owner discovery says that thread is open now. Only the label goes: the host process is never stopped. No answer from Codex, no move."""
+    path = codex_ipc()
+    sock = ipc_open(path) if path else None
+    if sock is None:
+        return
+    try:
+        owned = {r["agent"] for r in thread_records() if thread_owner(sock, r["thread"]) is not None}
+    finally:
+        sock.close()
+    for pid, (agent, _surface, _renamed) in registered().items():
+        if agent in owned and shared_codex_host({"agent": agent}, pid):
+            gone = os.path.join(os.path.dirname(REGISTRY.rstrip("/")), "registered-retired")
+            try:
+                os.makedirs(gone, mode=0o700, exist_ok=True)
+                os.replace(os.path.join(REGISTRY, pid), os.path.join(gone, pid))
+            except OSError:
+                pass
+
+
 def register_thread(place, prog, pid, thread, surface):
     """-> (answer, code): a Codex thread on a process that hosts several threads (the VS Code app-server) asks for its name. The name is bound to the thread's
     own id (`CODEX_THREAD_ID`), which must be one this process holds a writer lock for, and is kept in the thread's own record, never in the host process's
@@ -1303,6 +1383,7 @@ def register_thread(place, prog, pid, thread, surface):
         return f"registered {named} {thread_number(thread)}", 0
     with slot_lock():
         retire_stale_threads()
+        retire_duplicate_hosts()
         agent = next_name(place, prog)
         if agent is None:
             return "refused no_free_name", 2
