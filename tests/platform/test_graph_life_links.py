@@ -136,6 +136,15 @@ class Reads(unittest.TestCase):
         self.assertEqual(len({d for _, d, b in links(edges) if b == "confirmed"}), 2)
         self.assertEqual((excluded["life_round_days_outside_window"], excluded["life_granola_unavailable"]), (1, 0))
 
+    def test_the_ledger_rows_own_rounds_link_the_meeting_without_the_hiring_pipeline_page(self):
+        calls, excluded = [], {}
+        rows = lambda source, body: {"results": LEDGER if source == "l" else [], "has_more": False}  # noqa: E731
+        nodes, edges = live.live_life_records(
+            rows, "l", "", self.reader(True, calls), TODAY, NOW, excluded, None, lambda ledger: NOTES
+        )
+        self.assertEqual(len({d for _, d, b in links(edges) if b == "confirmed"}), 2)
+        self.assertEqual(len([n for n in nodes if n["kind"] == "Meeting"]), 1)
+
     def test_a_gateway_with_no_granola_grant_still_links_the_transcript_and_is_counted(self):
         _, edges, excluded, _ = self.load(granola=False)
         self.assertEqual(
