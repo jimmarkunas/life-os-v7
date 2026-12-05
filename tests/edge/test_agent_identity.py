@@ -1,6 +1,7 @@
 """(synthetic): a session knows its exact name (a start's marker or its own registration beats the app guess), a window Jim started himself is listed by
 its real name but never stopped from here, and a start is refused while a registered window holds the name. Same fakes as test_agent_start."""
 
+import hashlib
 import json
 import os
 import pathlib
@@ -538,14 +539,20 @@ class Attest(Base):
     def setUp(self):
         super().setUp()
         (self.home / "win").mkdir()
-        self.make("win/proxy", "#!/bin/sh\nwhile :; do sleep 1; done\n")
+        self.make(
+            "win/proxy", f"#!{sys.executable}\nimport time\ntime.sleep(3600)\n"
+        )  # not /bin/sh: macOS hides the environment of its own binaries
         self.make(
             "win/claude",
             '#!/bin/sh\n"$FAKE_HOME/win/proxy" --credential "$CRED" &\necho $! > "$FAKE_HOME/proxy.pid"\nwhile :; do sleep 1; done\n',
         )
 
     def stdio_window(self, cred="mac-claude-code", register=True):
-        env = {**os.environ, "FAKE_HOME": str(self.home), "CRED": cred}
+        env = {
+            **{k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"},
+            "FAKE_HOME": str(self.home),
+            "CRED": cred,
+        }
         window = subprocess.Popen(
             [str(self.home / "win" / "claude")], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, env=env
         )
@@ -577,57 +584,95 @@ class Attest(Base):
             line, f"attested app-cc1 {window.pid} claude-app {self.start_of(window.pid)} -"
         )  # no Concord id recorded
 
-    def test_a_window_records_its_concord_id_once_and_the_attestation_carries_it(self):
+    def claude_record(self, window_pid, session="55555555-5555-5555-5555-555555555555", **over):
+        """Claude Code's own record of a window process, as `~/.claude/sessions/<pid>.json`"""
+        import datetime
+
+        began = subprocess.run(
+            ["/bin/ps", "-o", "lstart=", "-p", str(window_pid)], capture_output=True, text=True
+        ).stdout.split()
+        stamp = datetime.datetime.strptime(" ".join(began), "%a %b %d %H:%M:%S %Y").timestamp()
+        record = {
+            "pid": window_pid,
+            "sessionId": session,
+            "kind": "interactive",
+            "startedAt": int(stamp * 1000),
+            **over,
+        }
+        folder = self.home / ".claude" / "sessions"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{window_pid}.json").write_text(json.dumps(record))
+        return "claude-code:" + hashlib.sha256(session.encode()).hexdigest()[:8]
+
+    def concord_of(self, proxy):
+        return self.attest("mac-claude-code", proxy, self.start_of(proxy))[1].split()[-1]
+
+    def spawn_window(self, **env_over):
+        env = {
+            **{k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"},
+            "FAKE_HOME": str(self.home),
+            "CRED": "mac-claude-code",
+            **env_over,
+        }
+        window = subprocess.Popen(
+            [str(self.home / "win" / "claude")],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env=env,
+        )
+        self.spawned.append(window)
+        for _ in range(100):
+            if (self.home / "proxy.pid").exists() and (self.home / "proxy.pid").read_text().strip():
+                break
+            time.sleep(0.05)
+        proxy = int((self.home / "proxy.pid").read_text())
+        (self.home / "proxy.pid").unlink()
+        self.spawned.append(Proc(proxy))
+        self.assertEqual(self.helper("register", "app", "cc", "claude-app", str(window.pid)).returncode, 0)
+        return window, proxy
+
+    def test_the_concord_id_is_derived_from_claude_codes_own_session_record_never_recorded_by_the_window(self):
         window, proxy = self.stdio_window()
-        pids = f"1,{window.pid}"
-        done = self.helper("concord", pids, "claude-code:1fa45d5b")
-        self.assertEqual(
-            (done.returncode, done.stdout.decode().strip()), (0, f"concord app-cc1 {window.pid} claude-code:1fa45d5b")
-        )
-        self.assertTrue(
-            self.attest("mac-claude-code", proxy, self.start_of(proxy))[1].endswith(" claude-code:1fa45d5b")
-        )
-        # the entry still holds its name and survives a native-tools record
-        self.assertEqual(self.helper("native", pids, "notion=native").returncode, 0)
-        self.assertTrue(
-            self.attest("mac-claude-code", proxy, self.start_of(proxy))[1].endswith(" claude-code:1fa45d5b")
-        )
+        self.assertEqual(self.concord_of(proxy), "-")  # no record of that process: nothing is derived
+        want = self.claude_record(window.pid)
+        self.assertRegex(want, r"^claude-code:[0-9a-f]{8}$")
+        self.assertEqual(self.concord_of(proxy), want)
+        self.assertNotEqual(
+            self.helper("concord", str(window.pid), want).returncode, 0
+        )  # the old self-recording verb is gone
         self.assertEqual(self.helper("whoami", str(window.pid)).stdout.decode().strip(), "app-cc1")
-        self.assertEqual(
-            self.helper("natives").stdout.decode().count("notion"), 1
-        )  # the Concord line is not read as a native line
 
-    def test_a_malformed_generic_or_already_taken_concord_id_is_refused(self):
-        first, _ = self.stdio_window()
-        second, proxy_two = self.stdio_window()
-        self.assertEqual(self.helper("concord", str(first.pid), "claude-code:1fa45d5b").returncode, 0)
-        for bad in (
-            "codex",
-            "claude-code:XYZ",
-            "claude-code:1fa45d5",
-            "orchestrator-claude",
-            "claude-code:1fa45d5b;ls",
+    def test_a_stale_wrong_pid_or_odd_session_record_derives_nothing(self):
+        window, proxy = self.stdio_window()
+        for label, over in (
+            ("another pid", {"pid": window.pid + 1}),
+            ("started long ago", {"startedAt": 1_000_000_000_000}),
+            ("not a session id", {"sessionId": "x" * 36}),
+            ("no start time", {"startedAt": "now"}),
         ):
-            done = self.helper("concord", str(second.pid), bad)
-            self.assertEqual(done.returncode, 2, bad)
-        taken = self.helper("concord", str(second.pid), "claude-code:1fa45d5b")
-        self.assertEqual(
-            (taken.returncode, taken.stdout.decode().strip()), (13, "refused concord_taken claude-code:1fa45d5b")
-        )
-        self.assertTrue(self.attest("mac-claude-code", proxy_two, self.start_of(proxy_two))[1].endswith(" -"))
-        stranger = self.helper("concord", "1", "claude-code:aaaaaaaa")  # a process that is under no registered window
-        self.assertEqual(stranger.returncode, 11)
+            self.claude_record(window.pid, **over)
+            self.assertEqual(self.concord_of(proxy), "-", label)
+        (self.home / ".claude" / "sessions" / f"{window.pid}.json").write_text("{not json")
+        self.assertEqual(self.concord_of(proxy), "-")
 
-    def test_two_windows_that_somehow_hold_the_same_id_are_both_ambiguous(self):
+    def test_two_windows_get_two_different_ids(self):
         first, proxy_one = self.stdio_window()
         second, proxy_two = self.stdio_window()
-        self.helper("concord", str(first.pid), "claude-code:1fa45d5b")
-        registry = self.home / ".lifeos" / "agent-start" / "registered"
-        entry = (registry / str(first.pid)).read_text().split("concord ")[1].split("\n")[0]
-        with open(registry / str(second.pid), "a") as f:
-            f.write("concord " + entry + "\n")
-        for proxy in (proxy_one, proxy_two):
-            self.assertTrue(self.attest("mac-claude-code", proxy, self.start_of(proxy))[1].endswith(" ambiguous"))
+        one = self.claude_record(first.pid, session="11111111-1111-1111-1111-111111111111")
+        two = self.claude_record(second.pid, session="22222222-2222-2222-2222-222222222222")
+        self.assertEqual((self.concord_of(proxy_one), self.concord_of(proxy_two)), (one, two))
+        self.assertNotEqual(one, two)
+
+    @unittest.skipUnless(sys.platform == "darwin", "the Mac helper reads a process environment with macOS ps -E")
+    def test_a_clients_environment_that_names_another_session_is_trusted_for_neither(self):
+        liar, proxy = self.spawn_window(CLAUDE_CODE_SESSION_ID="99999999-9999-9999-9999-999999999999")
+        self.claude_record(liar.pid, session="33333333-3333-3333-3333-333333333333")
+        self.assertEqual(self.concord_of(proxy), "-")
+        honest, proxy = self.spawn_window(CLAUDE_CODE_SESSION_ID="44444444-4444-4444-4444-444444444444")
+        self.assertEqual(
+            self.claude_record(honest.pid, session="44444444-4444-4444-4444-444444444444"), self.concord_of(proxy)
+        )
 
     def test_two_windows_sharing_one_credential_are_told_apart_by_their_own_clients(self):
         first, proxy_one = self.stdio_window()

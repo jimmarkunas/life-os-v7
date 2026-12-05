@@ -543,7 +543,7 @@ def resolve_owner(args, state, now):
 def _window_state(claim_note, all_rows, name, ident, concord="-"):
     """-> free | busy | offline | no_claim_evidence | unknown for one Mac-confirmed window. The Mac's live row (name and window id both, exactly one) gives online, idle
     and ticket. The claim evidence is Concord's own `claim` text, found one of two ways and never inferred: the live row already carries it (Concord lists this
-    window under its window name), or the window recorded a per-session Concord agent id (`concord`) and exactly one Concord row has that id and a text `claim`.
+    window under its window name), or the window recorded a per-session Concord agent id (`concord`) and exactly one Concord row has that id, is online (fresh presence) and has a text `claim`.
     A window with no recorded id, a duplicate id, no such Concord row or a non-text claim is `no_claim_evidence`; `free` needs that claim to be empty text, plus
     online, idle and no ticket. Several or no matching live rows, or no readable status, is unknown."""
     if claim_note != "checked":
@@ -557,7 +557,9 @@ def _window_state(claim_note, all_rows, name, ident, concord="-"):
     claim = row.get("claim")
     if not isinstance(claim, str) and concord not in ("-", "", "ambiguous"):
         bound = [r for r in all_rows if r.get("id") == concord and r.get("window") is None]
-        if len(bound) == 1:
+        if (
+            len(bound) == 1 and bound[0].get("online") is True
+        ):  # a Concord session that is away has no fresh presence: its list is not evidence
             claim = bound[0].get("claim")
     if not isinstance(claim, str):
         return "no_claim_evidence"  # a Mac-only status row has no `claim` field at all: that is missing evidence, never "no claim"
