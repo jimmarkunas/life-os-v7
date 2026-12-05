@@ -4,9 +4,8 @@ Pure checks on ticket text and Jira fields; no network, no store, no workflow. A
 (older tickets are not migrated) is held to four gates: scoping and release (`scope_reason`, called by `release.gate`: it
 names requirement ids, says `Delivers: complete` or `slice`, and a slice names what remains or cites an owner disposition),
 implementation (the regression tests), and closure (`closure_reason` in closeout needs live proof; `epic_gaps` and the
-`epic` command list what keeps a parent open). Done by the Jira screen or plain API is not stopped by this code: a ticket is
-caught by the hourly Done audit (`done_audit.py`), and an Epic with an open child is sent back to In Progress by a Jira
-automation flow (Jira admin, Global automation; docs/policy/integrated-delivery.md). Details are in that chapter."""
+`epic` command list what keeps a parent open). Done by the Jira screen or plain API is not stopped here: that needs a Jira
+workflow validator, an owner-only step. Details: docs/policy/integrated-delivery.md."""
 
 import argparse
 import re
