@@ -103,7 +103,8 @@ def _age_minutes(text, now):
 
 
 def _same_ct_day(text, now):
-    return bool(text) and text[:10] == now.astimezone(sj.CT).strftime("%Y-%m-%d")
+    when = _checked_at(text)  # the stored time is UTC: read it in Central Time before comparing days
+    return bool(when) and when.astimezone(sj.CT).strftime("%Y-%m-%d") == now.astimezone(sj.CT).strftime("%Y-%m-%d")
 
 
 def plan(rows, pages, now):
