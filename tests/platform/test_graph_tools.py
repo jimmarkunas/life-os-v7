@@ -884,6 +884,19 @@ class EligibleOwner(unittest.TestCase):
         self.assertEqual({w["window"]: w["state"] for w in mine["windows"]}, {"vsc-cc3": "busy", "vsc-cc2": "free"})
         self.assertEqual(out["route"], ["vsc-cc2"])
 
+    def test_a_window_started_for_a_ticket_is_free_only_when_finished_and_its_concord_claim_is_empty(self):
+        self.sign_in()
+        attest = self.mac({4242: ("vsc-cc3", "61803", self.CID)})
+        for label, mac, claim, want in (
+            ("finished and no claim", {"ticket": "LIFE-9", "state": "finished"}, "", ["vsc-cc3"]),
+            ("finished but Concord holds a task", {"ticket": "LIFE-9", "state": "finished"}, "LIFE-9", []),
+            ("idle with a ticket may be mid-ticket", {"ticket": "LIFE-9", "state": "idle"}, "", []),
+            ("still working", {"ticket": "LIFE-9", "state": "working"}, "", []),
+            ("a ticketless window must be idle, not finished", {"ticket": "-", "state": "finished"}, "", []),
+        ):
+            out = self.ask(caller="claude", claims=lambda a, r=self.bound_rows(claim=claim, **mac): r, attest=attest)
+            self.assertEqual(out["route"], want, label)
+
     def test_incomplete_or_failed_claim_evidence_is_not_free_for_a_verified_window_or_an_exact_name_row(self):
         self.sign_in()
         attest = self.mac({4242: ("vsc-cc3", "61803")})
