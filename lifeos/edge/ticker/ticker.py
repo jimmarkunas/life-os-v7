@@ -131,6 +131,7 @@ MAINTENANCE_UNITS = (
     "lifeos-buzz-selfhost-health.timer",
     "lifeos-close-release.timer",
     "lifeos-graph-refresh.timer",
+    "lifeos-grooming-report.timer",
     "lifeos-honcho-backup.timer",
     "lifeos-honcho-token-renew.timer",
     "lifeos-notion-grooming.timer",

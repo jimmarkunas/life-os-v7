@@ -466,6 +466,21 @@ class AuraClient:
             edges[edge_key(edge)] = edge
         return nodes, edges, foreign
 
+    def duplicate_counts(self, ns):
+        """-> (node rows, distinct node ids, relationship rows, distinct relationship keys) for the weekly report: the same two read
+        statements as read_namespace, so a repeated key shows here though read_namespace folds it into one."""
+        if ns not in ALLOWED_NS:
+            raise Refused("NAMESPACE_NOT_ALLOWED")
+        node_ids = [
+            node_id(n) for n in (_node_from_row(r["labels"], r["p"]) for r in self._run(READ_NODES, "READ", ns=ns)) if n
+        ]
+        edge_keys = []
+        for row in self._run(READ_EDGES, "READ", ns=ns):
+            a, b = _node_from_row(row["al"], row["ap"]), _node_from_row(row["bl"], row["bp"])
+            if a is not None and b is not None and row["rp"].get("ns") == ns:
+                edge_keys.append((row["t"], node_id(a), node_id(b)))
+        return len(node_ids), len(set(node_ids)), len(edge_keys), len(set(edge_keys))
+
     def write(self, ns, node_rows, edge_rows):
         if ns not in ALLOWED_NS:
             raise Refused("NAMESPACE_NOT_ALLOWED")
