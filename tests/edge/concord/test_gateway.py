@@ -125,6 +125,22 @@ class StatusClaims(unittest.TestCase):
         self.assertEqual(rows["claude-code:bbbb2222"]["claim"], "LIFE-9")
         self.assertEqual(rows["claude-code:aaaa1111"]["claim"], "")  # a complete list that holds nothing for it
 
+    def test_an_id_whose_presence_expired_is_still_registered_with_its_claim_from_the_complete_list(self):
+        workspace = {
+            "presence": [],
+            "communications": [{"agentId": "codex:a09bd246"}, {"agentId": "codex:b1b1b1b1"}, {"nope": 1}],
+            "active": [{"taskId": "LIFE-9", "agentId": "codex:b1b1b1b1"}],
+        }
+        reply = go(request("agent_status"), inspect_work=lambda a: workspace)
+        self.assertEqual(
+            reply["data"]["registered"],
+            [{"id": "codex:a09bd246", "claim": ""}, {"id": "codex:b1b1b1b1", "claim": "LIFE-9"}],
+        )
+        broken = go(request("agent_status"), inspect_work=lambda a: {**workspace, "active": "none"})
+        self.assertEqual(
+            broken["data"]["registered"], [{"id": "codex:a09bd246"}, {"id": "codex:b1b1b1b1"}]
+        )  # no list, no claim
+
     def test_without_an_active_list_an_id_row_has_no_claim_field_at_all(self):
         rows = self.rows({"agents": [{"agentId": "claude-code:aaaa1111", "status": "live/idle"}]})
         self.assertNotIn("claim", rows["claude-code:aaaa1111"])
