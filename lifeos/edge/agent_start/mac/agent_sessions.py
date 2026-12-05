@@ -904,7 +904,7 @@ def thread_records():
             isinstance(rec, dict)
             and UUID.match(str(rec.get("thread") or ""))
             and valid_name(str(rec.get("agent") or ""))
-            and re.fullmatch(r"LIFE-[0-9]{1,6}", str(rec.get("ticket") or ""))
+            and re.fullmatch(r"LIFE-[0-9]{1,6}|-", str(rec.get("ticket") or ""))
             and re.fullmatch(r"[A-Za-z0-9_.:@-]{1,128}", str(rec.get("key") or ""))
         ):
             out.append(rec)
@@ -1184,13 +1184,34 @@ def concord_id_of_env():
     return "refused no_session_id", 2
 
 
-def whoami(pids):
-    """The agent name of the session that owns the closest of these process ids."""
+def thread_agent(thread, pids):
+    """-> the window name of the Codex thread `thread` (its own `CODEX_THREAD_ID`), or "". Two things must agree: a record this helper wrote for exactly
+    that thread id, and a process among `pids` (the asker's own ancestors) that holds that thread's writer lock open (Codex's own evidence)."""
+    if not UUID.match(thread or ""):
+        return ""
+    rec = next((r for r in thread_records() if r["thread"] == thread), None)
+    if rec is None or not any(thread in codex_thread_ids(p) for p in pids):
+        return ""
+    return rec["agent"]
+
+
+def shared_codex_host(row, pid):
+    """Is this registered row a Codex process hosting several threads (the VS Code app-server)? Its name is then no one thread's name."""
+    return bool(re.search(r"-cx[0-9]+$", row["agent"])) and len(codex_thread_ids(pid)) > 1
+
+
+def whoami(pids, thread=""):
+    """The agent name of the session that owns the closest of these process ids. A Codex thread (its `CODEX_THREAD_ID` given) is named by its own thread
+    record first. A process that hosts several Codex threads names none of them: a thread with no record of its own gets "" (never the host's name, which
+    belongs to the whole VS Code app-server and would make every thread on it the same window)."""
+    named = thread_agent(thread, pids)
+    if named:
+        return named
     rows, _ = sessions()
     for pid in pids:
         row = next((r for r in rows if r["id"] == pid), None)
         if row:
-            return row["agent"]
+            return "" if shared_codex_host(row, pid) else row["agent"]
     return ""
 
 
@@ -1205,7 +1226,28 @@ def next_name(place, prog):
     return None if free is None else f"{place}-{prog}{free}"
 
 
-def register(place, prog, pids, surface):
+def register_thread(place, prog, pid, thread, surface):
+    """-> (answer, code): a Codex thread on a process that hosts several threads (the VS Code app-server) asks for its name. The name is bound to the thread's
+    own id (`CODEX_THREAD_ID`), which must be one this process holds a writer lock for, and is kept in the thread's own record, never in the host process's
+    registry entry: one name per thread, the same name again on a repeat, and the host's name is never given to a thread. Refused `shared_codex_host`
+    when the thread id is missing or is not held by this process."""
+    if not UUID.match(thread or "") or thread not in codex_thread_ids(pid):
+        return "refused shared_codex_host", 2
+    named = thread_agent(thread, [pid])
+    if named:
+        return f"registered {named} {thread_number(thread)}", 0
+    agent = next_name(place, prog)
+    if agent is None:
+        return "refused no_free_name", 2
+    folder = os.path.join(STATE, VSCODE_THREADS)
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    rec = {"agent": agent, "ticket": "-", "key": "registered", "thread": thread, "started": time.time()}
+    with open(os.path.join(folder, thread + ".json"), "w") as f:
+        f.write(json.dumps(rec))
+    return f"registered {agent} {thread_number(thread)}", 0
+
+
+def register(place, prog, pids, surface, thread=""):
     """-> (answer, code): a session Jim started himself asks for its name: the closest claude process among these ids takes the lowest free name at
     its place, so Chat lists it by that name (never a number picked by hand)."""
     names = ("codex", "claude") if prog == "cx" else ("claude",)  # a Codex window registers like a Claude one
@@ -1213,6 +1255,8 @@ def register(place, prog, pids, surface):
     began = started_of(pid) if pid else None
     if not began:
         return f"refused no_{names[0]}_process", 2
+    if prog == "cx" and len(codex_thread_ids(pid)) > 1:
+        return register_thread(place, prog, pid, thread, surface)
     mine = next((r for r in sessions()[0] if r["id"] == pid and valid_name(r["agent"])), None)
     if (
         mine is not None
@@ -1951,8 +1995,8 @@ def main(argv):
         print(answer)
         return code
     pids = [p for p in arg.split(",") if p.isdigit()]
-    if verb == "whoami" and pids:
-        print(whoami(pids))
+    if verb == "whoami" and pids and len(argv) in (3, 4):
+        print(whoami(pids, argv[3] if len(argv) == 4 else ""))
         return 0
     if verb == "next" and arg in PLACES and len(argv) == 4 and argv[3] in PROGS:
         name = next_name(arg, argv[3])
@@ -1961,12 +2005,12 @@ def main(argv):
     if (
         verb == "register"
         and arg in PLACES
-        and len(argv) == 6
+        and len(argv) in (6, 7)
         and argv[3] in PROGS
         and argv[4] in SURFACES
         and all(p.isdigit() for p in argv[5].split(","))
     ):
-        answer, code = register(arg, argv[3], argv[5].split(","), argv[4])
+        answer, code = register(arg, argv[3], argv[5].split(","), argv[4], argv[6] if len(argv) == 7 else "")
         print(answer)
         return code
     if verb == "natives":
