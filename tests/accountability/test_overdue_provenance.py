@@ -43,10 +43,10 @@ class Overdue(unittest.TestCase):
             [(r["key"], r["sprint"]) for r in got["overdue_scheduled"]], [("MEJ-234", "MEJ W50 2026")]
         )  # R4.1
         text = "\n".join(weekview.plain(weekview.spec(got, TODAY, "https://example.invalid", "MEJ", NOW)))
-        self.assertIn("Overdue backlog — 1", text)
-        self.assertIn("Overdue in a future sprint — 1", text)
-        self.assertIn("MEJ-234 — Synthetic MEJ-234 · MEJ W50 2026 · due Nov 25", text)
-        self.assertIn("+ 1 overdue in a future sprint", text)
+        self.assertIn("MEJ-161", text)
+        self.assertIn("Overdue: MEJ-161 — Synthetic MEJ-161", text)
+        self.assertIn("Overdue: MEJ-234 — Synthetic MEJ-234", text)
+        self.assertNotIn("Overdue backlog", text)
 
     def test_active_overdue_stays_with_the_commitments_and_only_parents_count(self):
         sprint = [issue("MEJ-150", "In Progress", "2026-11-06"), issue("MEJ-238", "To Do", None, "Sub-task", "MEJ-150")]
@@ -84,9 +84,10 @@ class Closures(unittest.TestCase):
         )
         self.assertEqual([r["key"] for r in got["cancelled"]], ["MEJ-38", "MEJ-147", "MEJ-352"])  # R4.4 and R4.5
         text = "\n".join(weekview.plain(weekview.spec(got, TODAY, "https://example.invalid", "MEJ", NOW)))
-        self.assertIn("Done this week | 1 by hand · 1 auto · 1 before tracking", text)
-        self.assertIn("Cancelled this week (not delivered) — 3", text)
-        self.assertIn("MEJ-263 — Synthetic MEJ-263 · before tracking", text)
+        self.assertEqual(read.metrics(got, TODAY)["done"], 0)
+        self.assertIn("Completed", text)
+        self.assertNotIn("MEJ-263", text)
+        self.assertNotIn("Cancelled this week", text)
 
     def test_closed_work_without_its_evidence_degrades_the_region(self):
         bad = issue("MEJ-9", "Done")  # no resolution or labels were read

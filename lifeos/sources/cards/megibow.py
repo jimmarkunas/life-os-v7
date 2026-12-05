@@ -20,6 +20,7 @@ from lifeos.megibow import (
     evidence,
     history,
     project as P,
+    reconcile,
     render as R,
     review,
     store,
@@ -115,8 +116,14 @@ def _matt(notion, now, live):
         if notion is None:
             raise v3.V3Error("MEGIBOW_V3_TARGET_NOT_FOUND")
         block_id = v3.matt_block(notion)
+        native = v3.locate(notion, block_id)["mode"] == "native"
+        source_id = (
+            v3.registered_source(notion, "matt.week", v3.MATT_SOURCE_TITLE)
+            if native
+            else v3.find(notion, v3.MATT_SOURCE_TITLE, "data_source")
+        )
         try:
-            entered, out["ignored"] = v3.matt_rows(notion, v3.find(notion, v3.MATT_SOURCE_TITLE, "data_source"))
+            entered, out["ignored"] = v3.matt_rows(notion, source_id, native=native)
         except Exception as error:  # noqa: BLE001 - an unreadable database keeps the last accepted rows
             out["code"] = _code(error)
             out.update(
@@ -132,6 +139,13 @@ def _matt(notion, now, live):
             out.pop("summary_page", None)
             return out
         proj = v3.matt_project(entered, now.date())
+        if native:
+            out["placeholders"] = v3.ensure_matt_visible_rows(notion, source_id, entered, proj["weeks"][-6:], live)
+            entered, out["ignored"] = v3.matt_rows(notion, source_id, native=True)
+            proj = v3.matt_project(entered, now.date())
+            out["lifetime_summary"] = v3.sync_matt_summary(
+                notion, source_id, entered, proj["cumulative"] or P.zero(), live
+            )
         warns, suppressed = v3.matt_warnings(proj, now)
         lines = warns or (
             [f"Warnings start once {v3.MIN_ENTERED} weeks are entered ({proj['entered']} so far)."]
@@ -142,18 +156,38 @@ def _matt(notion, now, live):
         link = v3.history_link(notion, "Matt")
         notes = [("\n".join(lines) + "\n", None), ("Megibow history", link)] if link else [("\n".join(lines), None)]
         out.update(
-            v3.write(notion, block_id, stamp, v3.table(proj["weeks"], proj["counts"], proj["cumulative"]), notes, live)
+            v3.write(
+                notion,
+                block_id,
+                stamp,
+                None if native else lambda n: v3.table(proj["weeks"][-n:], proj["counts"], proj["cumulative"]),
+                notes,
+                live,
+            )
         )
         out["summary_written"] = v3.write_summary(
             notion,
             out.pop("summary_page"),
-            v3.summary("Matt", stamp, proj["weeks"], proj["counts"], proj["cumulative"], lines),
+            v3.summary(
+                "Matt", stamp, proj["weeks"][-(out.pop("cols") - 2) :], proj["counts"], proj["cumulative"], lines
+            ),
             live,
         )
         out.update(status="OK", entered=proj["entered"], warnings=len(warns))
     except Exception as error:  # noqa: BLE001 - Matt's failure never reaches Jim's result
         out["code"] = out["code"] or _code(error)
     out.pop("summary_page", None)
+    return out
+
+
+def _found(outcomes, by_msg, by_ev):
+    """{(week, activity): {evidence key: when it happened}} for every counted, distinct activity with a known time."""
+    out = {}
+    for o in P.dedupe(outcomes):
+        m, e = by_msg.get(o["key"]), by_ev.get(o["key"])
+        when = m["sent_at"] if m else (e["start"] if e else None)
+        if o["status"] == C.COUNTED and when is not None:
+            out.setdefault((o["week"], o["activity"]), {})[o["key"]] = when
     return out
 
 
@@ -257,6 +291,30 @@ def _finish(counts, live, environ, notion, connection, now, today, msgs, evs, ow
     layout_v3 = v3.is_v3(
         notion, block_id
     )  # the callout (heading first); the older block while the register has no jim.megibow row
+    layout_mode = v3.locate(notion, block_id)["mode"] if layout_v3 else "legacy"
+    weekly_source_id, weekly_rows, weekly_ignored = None, None, 0
+    if layout_v3:
+        try:
+            weekly_source_id = (
+                v3.registered_source(notion, "jim.week", weekly.JIM_SOURCE_TITLE)
+                if layout_mode == "native"
+                else v3.find(notion, weekly.JIM_SOURCE_TITLE, "data_source")
+            )
+            weekly_rows, weekly_ignored = weekly.read(notion, weekly_source_id, native=layout_mode == "native")
+            if layout_mode == "native" and connection is None:
+                raise weekly.WeeklyError("MEGIBOW_RECON_STORE_UNAVAILABLE")
+        except (v3.V3Error, NotionError) as error:
+            weekly_error = (
+                "MEGIBOW_WEEKLY_SOURCE_MISSING_OR_AMBIGUOUS"
+                if isinstance(error, v3.V3Error) and str(error) == "MEGIBOW_V3_TARGET_NOT_FOUND"
+                else _code(error)
+            )
+            counts["sources_failed"] += 1
+            counts["why"].append("jim_weekly:" + weekly_error)
+            counts["degraded"] = True
+            counts["degraded_code"] = weekly_error
+            counts.update(_jim_v3(notion, block_id, {}, [], True, "", now, live, weekly_error))
+            raise MegibowError("MEGIBOW_DEGRADED:" + ";".join(counts["why"])) from None
     if legacy is None:
         legacy = card.read_legacy(notion, block_id)
         if legacy and live and connection is not None:
@@ -368,20 +426,76 @@ def _finish(counts, live, environ, notion, connection, now, today, msgs, evs, ow
     if layout_v3:
         shown, weekly_error = proj, ""
         try:
-            source_id = v3.find(notion, weekly.JIM_SOURCE_TITLE, "data_source")
-            rows, counts["weekly_ignored"] = weekly.read(notion, source_id)
+            source_id, rows, counts["weekly_ignored"] = weekly_source_id, weekly_rows, weekly_ignored
             if not degraded:
                 counts["weekly"] = weekly.close(notion, source_id, rows, proj, live)
                 if counts["weekly"]["created"] or counts["weekly"]["finalized"]:
-                    rows, counts["weekly_ignored"] = weekly.read(notion, source_id)
-            shown = weekly.project(proj, rows)
+                    rows, counts["weekly_ignored"] = weekly.read(notion, source_id, native=layout_mode == "native")
+            extra = {}
+            if connection is not None:
+                extra, changed, recon_review = reconcile.run(
+                    rows, _found(outcomes, by_msg, by_ev), store.load_recon(connection), now, cutover
+                )
+                counts["reconcile_review"] = sum(n for _, _, n in recon_review)
+                if live and not degraded:  # a partial read must never settle a baseline
+                    for state_key, state in changed.items():
+                        store.remember(connection, state_key, reconcile.KIND, state)
+                    counts["reconcile_saved"] = len(changed)
+                    if layout_mode == "native":
+                        counts["reconcile_resolved"] = weekly.clear_resolutions(notion, source_id, rows, live)
+            shown = weekly.project(proj, rows, extra)
+            if live and not degraded:
+                if layout_mode == "native":
+                    visible = {w: shown["counts"][w] for w in shown["weeks"][-6:]}
+                    counts["native_rows"] = weekly.sync_displayed(notion, source_id, rows, visible, live)
+                    rows, counts["weekly_ignored"] = weekly.read(notion, source_id, native=True)
+                    refreshed = weekly.project(proj, rows, extra)
+                    if any(
+                        (rows.get(w) or {}).get("displayed") != (values or {a: None for a in C.ACTIVITIES})
+                        or refreshed["counts"][w] != values
+                        for w, values in visible.items()
+                    ):
+                        raise weekly.WeeklyError("MEGIBOW_WEEKLY_CONCURRENT_EDIT")
+                    shown = refreshed
+                counts["weekly_summary"] = weekly.sync_summary(notion, source_id, rows, shown["cumulative"], live)
+                if layout_mode == "native":
+                    weekly.verify_native(notion, source_id, rows, visible, shown["cumulative"])
+        except reconcile.ReconcileError as error:
+            weekly_error = counts["weekly_code"] = _code(error)
+            counts["sources_failed"] += 1
+            counts["why"].append("jim_weekly:" + weekly_error)
+            counts["degraded"] = True
+            degraded = True
         except v3.V3Error as error:
-            if str(error) != "MEGIBOW_V3_TARGET_NOT_FOUND":
-                raise
-            counts["weekly"] = "MISSING"
+            weekly_error = counts["weekly_code"] = (
+                "MEGIBOW_WEEKLY_SOURCE_MISSING_OR_AMBIGUOUS"
+                if str(error) == "MEGIBOW_V3_TARGET_NOT_FOUND"
+                else _code(error)
+            )
+            counts["sources_failed"] += 1
+            counts["why"].append("jim_weekly:" + weekly_error)
+            counts["degraded"] = True
+            degraded = True
         except NotionError as error:
             weekly_error = counts["weekly_code"] = _code(error)
-        counts.update(_jim_v3(notion, block_id, shown, warns, degraded, review_db, now, live, weekly_error))
+            counts["sources_failed"] += 1
+            counts["why"].append("jim_weekly:" + weekly_error)
+            counts["degraded"] = True
+            degraded = True
+        counts.update(
+            _jim_v3(
+                notion,
+                block_id,
+                shown,
+                warns,
+                degraded,
+                review_db,
+                now,
+                live,
+                weekly_error,
+                counts.get("reconcile_review", 0),
+            )
+        )
     else:
         status = R.status(now, degraded, len(proj["review"]), None)
         text = status + (("\n" + R.notes(warns, degraded)) if R.notes(warns, degraded) else "")
@@ -393,22 +507,32 @@ def _finish(counts, live, environ, notion, connection, now, today, msgs, evs, ow
     return counts
 
 
-def _jim_v3(notion, block_id, proj, warns, degraded, review_db, now, live, weekly_error=""):
+def _jim_v3(notion, block_id, proj, warns, degraded, review_db, now, live, weekly_error="", recon_review=0):
     when = ct_stamp.when(now)
-    if weekly_error and not degraded:
+    if weekly_error:
         return v3.write(
             notion,
             block_id,
-            f"DEGRADED at {ct_stamp.when(now)} — Jim's weekly database could not be read; showing the last accepted counts",
+            f"DEGRADED at {ct_stamp.when(now)} — Jim's weekly source unavailable ({weekly_error}); showing the last accepted counts",
             None,
-            None,
+            [(W.SOURCE_UNAVAILABLE, None)],
             live,
         ) | {"layout": "v3"}
     if degraded:
         stamp = f"DEGRADED at {ct_stamp.when(now)} — counts may be incomplete; showing the last accepted counts"
         return v3.write(notion, block_id, stamp, None, [(W.SOURCE_UNAVAILABLE, None)], live) | {"layout": "v3"}
     stamp, n = f"Last refreshed {when}", len(proj["review"])
-    lines = (warns or [W.HEALTHY]) + ([v3.TYPED_NOTE] if any(proj.get("typed", {}).values()) else [])
+    lines = (
+        (warns or [W.HEALTHY])
+        + ([v3.TYPED_NOTE] if any(proj.get("typed", {}).values()) else [])
+        + (
+            [
+                f"Resolve ambiguity — {recon_review} detected activities need review; check Resolve ambiguity after confirming the typed count"
+            ]
+            if recon_review
+            else []
+        )
+    )
     review_line = f"Review needed — {n} activity candidate{'s' if n != 1 else ''}" if n else "Review needed — none"
     link = f"https://www.notion.so/{review_db.replace('-', '')}" if review_db else None
     notes = [("\n".join(lines) + "\n", None), (review_line + " · ", None), ("MegIBOW Review", link)]
@@ -419,14 +543,21 @@ def _jim_v3(notion, block_id, proj, warns, degraded, review_db, now, live, weekl
         notion,
         block_id,
         stamp,
-        v3.table(proj["weeks"], proj["counts"], proj["cumulative"], proj.get("typed")),
+        lambda n: v3.table(proj["weeks"][-n:], proj["counts"], proj["cumulative"], proj.get("typed")),
         notes,
         live,
     )
     out["summary_written"] = v3.write_summary(
         notion,
         out.pop("summary_page"),
-        v3.summary("Jim", stamp, proj["weeks"], proj["counts"], proj["cumulative"], lines + [review_line]),
+        v3.summary(
+            "Jim",
+            stamp,
+            proj["weeks"][-(out.pop("cols") - 2) :],
+            proj["counts"],
+            proj["cumulative"],
+            lines + [review_line],
+        ),
         live,
     )
     return out | {"layout": "v3"}
