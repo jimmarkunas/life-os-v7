@@ -131,7 +131,7 @@ def load(connect, tick_started, now, days):
         return {"why": "corrupt"}
 
 
-FULL_EVERY_HOURS = 6  # at hours 0, 6, 12 and 18 Central every held message's folder is checked again by a minimal labels read, so a message that moved folders is corrected within six hours at a third of a full read's quota price
+FULL_EVERY_HOURS = 6  # at hours 0, 6, 12 and 18 Central every held message's folder is checked again against one listing of the Spam folder, so a message that moved folders is corrected within six hours for a few list calls
 REUSE_MAX_AGE = timedelta(hours=3)  # an earlier complete read older than this is not trusted as a checkpoint
 
 
