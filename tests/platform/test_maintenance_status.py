@@ -16,7 +16,7 @@ SEEDED = {
     "hourly-run", "graph-index-refresh", "mac-backup", "watchdog", "v3-pages", "buzz-pilot-health", "domain-jobs",
     "imessage-relay", "offsite-backup", "ticker-watch", "honcho-backup", "honcho-token-renewal", "imessage-attention",
     "close-release", "github-run-cleanup", "github-parity", "mac-worktree-cleanup", "weekly-safety", "weekly-review",
-    "github-branch-hygiene", "notion-grooming",
+    "github-branch-hygiene", "notion-grooming", "grooming-report",
 }  # fmt: skip
 
 
@@ -33,11 +33,11 @@ def derive(key, attempts, cadence=None):
 
 
 class Registry(unittest.TestCase):
-    def test_the_18_registry_jobs_and_3_supplemental_rows_have_unique_stable_keys_matching_the_seeded_table(self):
+    def test_the_19_registry_jobs_and_3_supplemental_rows_have_unique_stable_keys_matching_the_seeded_table(self):
         keys = [j["key"] for j in sj.all_jobs()]
-        self.assertEqual((len(sj.load()["jobs"]), len(sj.load()["supplemental"]), len(keys)), (18, 3, 21))
+        self.assertEqual((len(sj.load()["jobs"]), len(sj.load()["supplemental"]), len(keys)), (19, 3, 22))
         self.assertEqual(set(keys), SEEDED)
-        self.assertEqual(len(set(keys)), 21)
+        self.assertEqual(len(set(keys)), 22)
 
     def test_the_two_on_demand_services_are_classified_not_due_and_never_late(self):
         for key in ("imessage-attention", "imessage-relay"):
@@ -186,7 +186,7 @@ class Clock(unittest.TestCase):
         self.assertEqual(winter, dt.datetime(2026, 12, 7, 5, 0, tzinfo=UTC))  # Dec 6 11 PM CST
         self.assertEqual(summer, dt.datetime(2027, 6, 7, 4, 0, tzinfo=UTC))  # Jun 6 11 PM CDT
 
-    def test_the_status_rows_cover_all_21_with_no_duplicates_from_partial_inputs(self):
+    def test_the_status_rows_cover_all_22_with_no_duplicates_from_partial_inputs(self):
         rows = sj.status_rows(NOW, {}, {}, {})
         self.assertEqual(sorted(r["key"] for r in rows), sorted(SEEDED))
         self.assertTrue(all(r["run_status"] in (sj.NOT_VERIFIED, sj.NOT_DUE_STATUS) for r in rows))
@@ -276,7 +276,7 @@ class Writer(unittest.TestCase):
     def test_a_repeat_run_writes_nothing_and_a_changed_source_writes_only_that_row(self):
         table = Table(SEEDED)
         first = ms.run(table, "src", NOW, history())
-        self.assertEqual(len(first["applied"]["written"]), 21)
+        self.assertEqual(len(first["applied"]["written"]), 22)
         calls = len(table.writes)
         again = ms.run(table, "src", NOW + dt.timedelta(minutes=5), history())
         self.assertEqual((again["applied"]["written"], len(table.writes)), ([], calls))
@@ -337,7 +337,7 @@ class Writer(unittest.TestCase):
         table.fail_on = {"p-watchdog"}
         out = ms.run(table, "src", NOW, history())
         self.assertEqual(out["applied"]["failed"], {"watchdog": "write_failed"})
-        self.assertEqual(len(out["applied"]["written"]), 20)
+        self.assertEqual(len(out["applied"]["written"]), 21)
         table.fail_on = set()
         self.assertEqual(
             ms.run(table, "src", NOW + dt.timedelta(minutes=1), history())["applied"]["written"], ["watchdog"]
@@ -366,7 +366,7 @@ class Writer(unittest.TestCase):
         table = Table(SEEDED)
         out = ms.run(table, "src", NOW, history())
         total = sum(int(part.split()[0]) for part in out["summary"].split(": ")[1].split(" (")[0].split(", "))
-        self.assertEqual((total, len(out["rows"])), (21, 21))
+        self.assertEqual((total, len(out["rows"])), (22, 22))
         self.assertIn("as of Dec 4, 12:00 PM CT", out["summary"])
 
 
