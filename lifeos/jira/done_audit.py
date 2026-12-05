@@ -18,7 +18,7 @@ from lifeos.platform.jira import Jira
 
 MARK = "[done-audit]"
 WINDOW_HOURS = 3
-MAX_REOPEN = 5
+MAX_REOPEN = 0  # held at 0 until the owner has seen what the first live run would reopen; the dry run still names them
 FALLBACK = "In Progress"
 JQL = f"project = LIFE AND status CHANGED TO Done AFTER -{WINDOW_HOURS}h"
 
