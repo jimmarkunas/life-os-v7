@@ -158,6 +158,14 @@ class StoreCredential(unittest.TestCase):
             values["lifeos/edge/BUZZ_SELFHOST_OWNER_KEY"], values["lifeos/edge/BUZZ_SELFHOST_AGENT_CLAUDE"]
         )
 
+    def test_the_events_sealing_key_is_generated_stored_once_and_nothing_is_printed_but_ok(self):
+        """BUZZ_EVENTS_KEY is a sealing key (64 hex, at least the 32 characters buzz_events requires), not an identity."""
+        done = self.run_script("BUZZ_EVENTS_KEY")
+        value = self.created_values()["lifeos/edge/BUZZ_EVENTS_KEY"]
+        self.assertRegex(value, r"[0-9a-f]{64}")
+        self.assertRegex(done.stdout.strip(), r"^BUZZ_EVENTS_KEY [0-9a-f-]{36} ok$")
+        self.assertNotIn(value, done.stdout + done.stderr)
+
     def test_the_muse_bearer_credential_is_stored_whole_once_and_only_the_hash_of_its_secret_is_printed(self):
         """lifeos/edge/LIFEOS_MCP_MUSE holds lm1.muse.<secret>"""
         import hashlib
@@ -215,6 +223,7 @@ class StoreCredential(unittest.TestCase):
                 "BUZZ_SELFHOST_AGENT_DUET",
                 "BUZZ_SELFHOST_AGENT_OPENCLAW",
                 "BUZZ_SELFHOST_AGENT_CLAUDE_CODE",
+                "BUZZ_EVENTS_KEY",
             ],
         )
         self.assertEqual(stat.S_IMODE(SCRIPT.stat().st_mode) & 0o111, 0o111)

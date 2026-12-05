@@ -1,0 +1,66 @@
+#!/bin/sh
+# LIFE-1233 (Jim, Dec 5 2026): the one way a started Orca Codex window stages and commits. Codex's workspace-write sandbox keeps every `.git`
+# read-only (measured with `codex sandbox` on Codex 0.162: a hook install, a branch, a worktree, `index.lock` and so a commit all fail with
+# "Operation not permitted", even inside a linked worktree), so a window cannot commit by hand and nothing else may loosen that. This wrapper is
+# allowed outside the sandbox by one exec-policy rule (lifeos-git.rules) and does only this:
+#   lifeos-git add <paths ...>        stage files, only in this window's own worktree
+#   lifeos-git commit [-m <msg>] ...  commit what is staged there, with the repository's own hooks running
+# start-agent makes that worktree on the host before the window starts (a new branch life/<ticket>/<name> in <repo>/.claude/worktrees/, hooks installed,
+# one registry file in ~/.lifeos/agent-start/worktrees/ that the sandbox can read and cannot write) and gives the window LIFEOS_WORKTREE.
+# Every refusal is `lifeos-git: refused <code>` and exit 2, before git runs. Refused: any other verb, the primary checkout, any other worktree (even a
+# registered one), a branch other than the registered one, a repo with `core.hooksPath` set or hooks missing, a changed commit guard (the hook runs the
+# worktree's copy of public_repo_guard.py, so it must equal origin/main's), --no-verify and its short form, a git environment variable, an option that
+# names another directory. It never pushes, resets, deletes or switches branches.
+set -eu
+refuse() { echo "lifeos-git: refused $1" >&2; exit 2; }
+GIT="${LIFEOS_GIT_REAL:-/usr/bin/git}"
+STATE="${LIFEOS_AGENT_START_STATE:-$HOME/.lifeos/agent-start}"
+[ $# -ge 1 ] || refuse "usage: lifeos-git add|commit ..."
+verb=$1; shift
+case "$verb" in add|commit) ;; *) refuse "verb_not_allowed" ;; esac
+# the environment may not redirect git to another repository, index, config or hook set
+for v in $(env | sed -n 's/^\(GIT_[A-Za-z_]*\)=.*/\1/p'); do
+  # Codex puts GIT_EDITOR in every window's environment (the first live run refused on it, Dec 5 2026): the editor, pager and askpass are harmless once the
+  # wrapper overrides them below; anything that could redirect git (GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_CONFIG*, GIT_EXEC_PATH ...) is still refused
+  case "$v" in GIT_AUTHOR_NAME|GIT_AUTHOR_EMAIL|GIT_COMMITTER_NAME|GIT_COMMITTER_EMAIL|GIT_TERMINAL_PROMPT|GIT_EDITOR|GIT_PAGER|GIT_ASKPASS) ;; *) refuse "git_environment_not_allowed" ;; esac
+done
+GIT_EDITOR=true; GIT_PAGER=cat; export GIT_EDITOR GIT_PAGER; unset GIT_ASKPASS
+[ -n "${LIFEOS_WORKTREE:-}" ] || refuse "no_worktree_for_this_window"
+top=$("$GIT" rev-parse --show-toplevel 2>/dev/null) || refuse "not_in_a_repository"
+top=$(cd "$top" && pwd -P)
+want=$(cd "$LIFEOS_WORKTREE" 2>/dev/null && pwd -P) || refuse "worktree_missing"
+[ "$top" = "$want" ] || refuse "not_this_windows_worktree"
+reg="$STATE/worktrees/$(basename "$top")"
+[ -f "$reg" ] && [ ! -L "$reg" ] || refuse "worktree_not_registered"
+reg_path=$(sed -n 's/^path=//p' "$reg" | head -n 1)
+reg_branch=$(sed -n 's/^branch=//p' "$reg" | head -n 1)
+[ "$reg_path" = "$top" ] || refuse "registry_path_mismatch"
+case "$reg_branch" in life/LIFE-[0-9]*/*) ;; *) refuse "registry_branch_invalid" ;; esac
+[ "$("$GIT" -C "$top" branch --show-current)" = "$reg_branch" ] || refuse "branch_is_not_the_registered_one"
+# a linked worktree only: its .git is a file, never the primary checkout's directory
+[ -f "$top/.git" ] || refuse "primary_checkout_is_not_a_window_worktree"
+[ -z "$("$GIT" -C "$top" config --get core.hooksPath || true)" ] || refuse "hooks_path_is_set"
+hooks=$("$GIT" -C "$top" rev-parse --path-format=absolute --git-path hooks)
+if [ "$verb" = commit ]; then
+  grep -q "public-repo-guard" "$hooks/pre-commit" 2>/dev/null && grep -q "public-repo-guard" "$hooks/commit-msg" 2>/dev/null || refuse "hooks_not_installed"
+  # the hooks run the worktree's own guard file: it must be exactly what main has, so a window cannot commit its way past it
+  for f in lifeos/platform/public_repo_guard.py tools/install_hooks.sh; do
+    "$GIT" -C "$top" rev-parse -q --verify "origin/main:$f" >/dev/null 2>&1 || [ ! -e "$top/$f" ] || refuse "guard_changed"
+    "$GIT" -C "$top" diff --quiet origin/main -- "$f" || refuse "guard_changed"
+    "$GIT" -C "$top" diff --quiet --cached origin/main -- "$f" || refuse "guard_changed"
+  done
+fi
+# options: nothing that names another directory, runs a command or skips a hook
+skip=0
+for a in "$@"; do
+  if [ "$skip" = 1 ]; then skip=0; continue; fi
+  case "$a" in
+    -C|-c|--git-dir|--work-tree|--exec-path) refuse "option_not_allowed" ;;
+    --git-dir=*|--work-tree=*|--exec-path=*) refuse "option_not_allowed" ;;
+    --no-verify|--no-verify=*|--no-post-rewrite|--template|--template=*) refuse "hook_bypass_not_allowed" ;;
+    -m|-F|--message|--file|--author|--date|--cleanup|--reuse-message|--reedit-message|--fixup|--squash|-t) skip=1 ;;
+    -[A-Za-z]*) case "$a" in *n*) [ "$verb" = commit ] && refuse "hook_bypass_not_allowed" ;; esac ;;
+  esac
+done
+cd "$top"
+exec "$GIT" "$verb" "$@"
