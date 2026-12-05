@@ -55,6 +55,88 @@ class Identity(Base):
         done = self.helper("register", "app", "cc", "claude-app", str(fourth.pid))
         self.assertEqual(done.stdout.decode().split()[1], "app-cc1")  # the freed number is taken again
 
+    def test_the_fixed_slots_run_out_and_a_new_window_is_refused_not_given_a_higher_number(self):
+        a, b, c, d = self.window(), self.window(), self.window(), self.window()
+        said = [self.helper("register", "app", "cc", "claude-app", str(p.pid)) for p in (a, b, c)]
+        self.assertEqual(
+            [x.stdout.decode().split()[1] if x.returncode == 0 else "refused" for x in said],
+            ["app-cc1", "app-cc2", "refused"],
+        )
+        self.assertEqual(said[2].stdout.decode().strip(), "refused no_free_name")
+        self.assertEqual(
+            self.helper("register", "vsc", "cc", "vscode", str(d.pid)).stdout.decode().split()[1], "vsc-cc1"
+        )
+        self.assertEqual(self.helper("next", "vsc", "cc").stdout.decode().strip(), "refused no_free_name")
+        self.assertEqual(
+            self.helper("next", "app", "cx").stdout.decode().strip(), "refused no_free_name"
+        )  # no Codex slot in the Claude app
+        self.assertEqual(self.helper("next", "orca", "cc").stdout.decode().strip(), "orca-cc1")  # Orca stays dynamic
+
+    def test_a_replacement_chat_takes_the_slot_its_dead_predecessor_held_and_the_predecessor_is_gone_from_every_reader(
+        self,
+    ):
+        old = self.window()
+        self.helper("register", "app", "cc", "claude-app", str(old.pid))
+        keep = self.window()
+        self.helper("register", "app", "cc", "claude-app", str(keep.pid))  # app-cc2 stays untouched
+        old.kill()
+        old.wait()
+        time.sleep(0.3)
+        new = self.window()
+        self.assertEqual(
+            self.helper("register", "app", "cc", "claude-app", str(new.pid)).stdout.decode().split()[1], "app-cc1"
+        )
+        self.assertEqual(
+            self.helper("whoami", str(old.pid)).stdout.decode().strip(), ""
+        )  # the prior session names nothing
+        listed = self.out(self.run_script("list")).splitlines()
+        self.assertEqual(sorted(l.split()[0] for l in listed), ["app-cc1", "app-cc2"])
+        self.assertEqual(
+            self.helper("whoami", str(keep.pid)).stdout.decode().strip(), "app-cc2"
+        )  # the live claim is preserved
+        self.assertEqual(len(list((self.state / "registered").glob("*"))), 2)
+
+    def test_a_registry_entry_for_a_slot_outside_the_fixed_ones_is_never_listed_and_cannot_take_work(self):
+        proc = self.window()
+        began = self.out(subprocess.run(["/bin/ps", "-o", "lstart=", "-p", str(proc.pid)], capture_output=True))
+        began = " ".join(began.split())
+        (self.state / "registered").mkdir(parents=True, exist_ok=True)
+        (self.state / "registered" / str(proc.pid)).write_text(f"app-cc3\n{began}\nclaude-app\n")
+        self.assertEqual(self.out(self.run_script("list")), "none_live")
+        self.assertEqual(self.helper("whoami", str(proc.pid)).stdout.decode().strip(), "")
+        task = self.home / "task.txt"
+        task.write_text("do it")
+        self.assertEqual(self.helper("deliver", "app-cc3", str(task)).returncode, 2)  # refused, never typed into
+
+    def test_two_windows_asking_for_the_last_slot_at_the_same_time_get_it_once(self):
+        first, second = self.window(), self.window()
+        keep = self.window()
+        self.helper("register", "app", "cc", "claude-app", str(keep.pid))  # app-cc1 taken; app-cc2 is the last
+        asks = [
+            subprocess.Popen(
+                [
+                    sys.executable,
+                    "-I",
+                    str(MAC / "agent_sessions.py"),
+                    "--home",
+                    str(self.home),
+                    "--ps",
+                    str(self.home / "ps"),
+                    "register",
+                    "app",
+                    "cc",
+                    "claude-app",
+                    str(p.pid),
+                ],
+                stdout=subprocess.PIPE,
+                env={**os.environ, "FAKE_HOME": str(self.home)},
+            )
+            for p in (first, second)
+        ]
+        said = sorted(a.communicate(timeout=30)[0].decode().strip().split()[0] for a in asks)
+        self.assertEqual(said, ["refused", "registered"])
+        self.assertEqual(len(list((self.state / "registered").glob("*"))), 2)
+
     def test_next_prints_the_lowest_free_name_and_counts_every_live_window(self):
         self.assertEqual(self.helper("next", "orca", "cc").stdout.decode().strip(), "orca-cc1")
         self.assertEqual(self.helper("next", "vsc", "cx").stdout.decode().strip(), "vsc-cx1")
@@ -167,11 +249,11 @@ class Rename(Base):
 
     def test_a_rename_by_the_script_works_with_a_window_id_and_is_logged(self):
         proc = self.registered_window()
-        done = self.run_script(f"rename app-cc1 app-cc3 {proc.pid}")
+        done = self.run_script(f"rename app-cc1 app-cc2 {proc.pid}")
         self.assertEqual(
-            (done.returncode, self.out(done)), (0, f"renamed app-cc1 app-cc3 claude-app {proc.pid} not_delivered")
+            (done.returncode, self.out(done)), (0, f"renamed app-cc1 app-cc2 claude-app {proc.pid} not_delivered")
         )
-        self.assertIn("rename app-cc1 -> app-cc3", (self.state / "start.log").read_text())
+        self.assertIn("rename app-cc1 -> app-cc2", (self.state / "start.log").read_text())
 
     def test_a_name_held_by_a_live_window_is_refused_and_names_the_holder_and_a_closed_windows_name_is_free(self):
         first, second = self.registered_window(), self.registered_window()
@@ -185,9 +267,22 @@ class Rename(Base):
 
     def test_a_bad_name_an_unknown_agent_and_a_wrong_place_or_program_are_refused_and_change_nothing(self):
         proc = self.registered_window()
-        for new in ("app-cc0", "app-cc100", "app-cc01", "root", "APP-CC2", "orca-cc2", "vsc-cc2", "app-cx2", ""):
+        for new in (
+            "app-cc0",
+            "app-cc100",
+            "app-cc01",
+            "root",
+            "APP-CC2",
+            "orca-cc2",
+            "vsc-cc2",
+            "app-cx2",
+            "app-cc3",
+            "app-cx1",
+            "vsc-cx2",
+            "",
+        ):
             self.assertEqual(self.rename("app-cc1", new), (2, "refused bad_pattern"), new)
-        self.assertEqual(self.rename("app-cc7", "app-cc2"), (11, "refused unknown_agent app-cc7"))
+        self.assertEqual(self.rename("app-cc7", "app-cc2"), (11, "refused unknown_agent"))
         self.assertEqual(self.rename("root", "app-cc2"), (11, "refused unknown_agent"))
         self.assertEqual(self.helper("whoami", str(proc.pid)).stdout.decode().strip(), "app-cc1")
 
@@ -256,8 +351,16 @@ class NameScript(Base):
 
     def test_an_exported_name_comes_first_and_the_app_never_guesses_one(self):
         self.assertEqual(self.name(LIFEOS_AGENT="ORCA-CC1", TERM_PROGRAM="vscode"), "ORCA-CC1")
-        self.assertEqual(self.name(LIFEOS_AGENT="app-cc12"), "APP-CC12")  # case does not matter
-        self.assertEqual(self.name(LIFEOS_AGENT="vsc-cx3"), "VSC-CX3")
+        self.assertEqual(self.name(LIFEOS_AGENT="app-cc2"), "APP-CC2")  # case does not matter
+        self.assertEqual(self.name(LIFEOS_AGENT="vsc-cx1"), "VSC-CX1")
+        self.assertEqual(self.name(LIFEOS_AGENT="orca-cx12"), "ORCA-CX12")  # Orca numbering is dynamic
+        for wrong in (
+            "vsc-cx3",
+            "vsc-cc2",
+            "app-cc3",
+            "app-cx1",
+        ):  # a slot outside the four fixed ones is never a live name
+            self.assertEqual(self.name(LIFEOS_AGENT=wrong), "UNKNOWN", wrong)
         self.assertEqual(self.name(TERM_PROGRAM="vscode"), "UNKNOWN")
         self.assertEqual(self.name(__CFBundleIdentifier="com.anthropic.claudefordesktop"), "UNKNOWN")
         self.assertEqual(self.name(), "UNKNOWN")
@@ -728,14 +831,14 @@ class Attest(Base):
         proxy = int((self.home / "proxy.pid").read_text())
         (self.home / "proxy.pid").unlink()
         self.spawned.append(Proc(proxy))
-        self.assertEqual(self.helper("register", "app", "cx", "claude-app", str(window.pid)).returncode, 0)
+        self.assertEqual(self.helper("register", "vsc", "cx", "vscode", str(window.pid)).returncode, 0)
         return window, proxy
 
     def test_a_codex_window_holding_exactly_one_thread_lock_derives_that_threads_concord_id(self):
         window, proxy = self.codex_window()
         want = "codex:" + hashlib.sha256(self.THREAD.encode()).hexdigest()[:8]
         code, line = self.codex_attest(proxy, [self.THREAD])
-        self.assertEqual((code, line.split()[0], line.split()[1], line.split()[-1]), (0, "attested", "app-cx1", want))
+        self.assertEqual((code, line.split()[0], line.split()[1], line.split()[-1]), (0, "attested", "vsc-cx1", want))
         # the id the window is told to claim with (agent_name.sh) is the same rule on the same thread id
         name_sh = pathlib.Path(__file__).resolve().parents[2] / "tools" / "agent_name.sh"
         said = subprocess.run(
@@ -763,7 +866,7 @@ class Attest(Base):
 
     def shared_host(self, locks):
         """A registered Codex process (the VS Code app-server) holding these thread writer locks; -> (window, helper(*argv) -> (code, out))"""
-        window, _proxy = self.codex_window()  # registered as app-cx1: stands for the host Jim registered once
+        window, _proxy = self.codex_window()  # registered as vsc-cx1: stands for the host Jim registered once
         body = "#!/bin/sh\necho p1\n" + "".join(
             f'echo "n{self.home}/.codex/thread-writer-locks/{t}.lock"\n' for t in locks
         )
@@ -803,14 +906,14 @@ class Attest(Base):
         window, ask = self.shared_host([self.THREAD, self.THREAD3, self.THREAD4])
         pid = str(window.pid)
         # before: the host's own name answered for every thread on it (a thread of another window said vsc-cx1)
-        self.record_thread(self.THREAD3, "vsc-cx3")
-        self.assertEqual(ask("whoami", f"1,{pid}", self.THREAD3), (0, "vsc-cx3"))  # its own record wins
+        self.record_thread(self.THREAD3, "vsc-cx1")
+        self.assertEqual(ask("whoami", f"1,{pid}", self.THREAD3), (0, "vsc-cx1"))  # its own record wins
         self.assertEqual(ask("whoami", f"1,{pid}", self.THREAD4), (0, ""))  # no record: nothing, not the host's name
         self.assertEqual(ask("whoami", f"1,{pid}"), (0, ""))  # no thread id given: nothing either
 
     def test_a_threads_record_is_not_believed_unless_a_process_of_the_asker_holds_that_threads_lock(self):
         window, ask = self.shared_host([self.THREAD, self.THREAD4])
-        self.record_thread(self.THREAD3, "vsc-cx3")  # its lock is not held by this process
+        self.record_thread(self.THREAD3, "vsc-cx1")  # its lock is not held by this process
         self.assertEqual(ask("whoami", f"1,{window.pid}", self.THREAD3), (0, ""))
 
     def test_a_thread_on_a_shared_host_registers_its_own_name_once_and_never_the_hosts(self):
@@ -819,15 +922,14 @@ class Attest(Base):
         code, line = ask("register", "vsc", "cx", "vscode", f"1,{pid}", self.THREAD3)
         self.assertEqual(code, 0)
         name = line.split()[1]
-        self.assertNotEqual(name, "app-cx1")
-        self.assertRegex(name, r"^vsc-cx[0-9]+$")
+        self.assertEqual(name, "vsc-cx1")  # the fixed slot, taken by the thread (the host row holds none)
         self.assertEqual(ask("whoami", f"1,{pid}", self.THREAD3), (0, name))
         self.assertEqual(
             ask("register", "vsc", "cx", "vscode", f"1,{pid}", self.THREAD3)[1].split()[1], name
         )  # a repeat: same name
-        code, other = ask("register", "vsc", "cx", "vscode", f"1,{pid}", self.THREAD)
-        self.assertNotEqual(other.split()[1], name)  # a second thread gets a second name
-        self.assertEqual(ask("whoami", f"1,{pid}", self.THREAD), (0, other.split()[1]))
+        # the one VS Code Codex slot is taken: a second thread is refused, never given a second number
+        self.assertEqual(ask("register", "vsc", "cx", "vscode", f"1,{pid}", self.THREAD), (2, "refused no_free_name"))
+        self.assertEqual(ask("whoami", f"1,{pid}", self.THREAD), (0, ""))
         # the host registers no thread, and a thread it does not hold is refused
         self.assertEqual(
             ask("register", "vsc", "cx", "vscode", f"1,{pid}", self.THREAD4), (2, "refused shared_codex_host")
@@ -836,8 +938,8 @@ class Attest(Base):
 
     def test_a_single_thread_codex_process_is_named_as_before(self):
         window, ask = self.shared_host([self.THREAD])
-        self.assertEqual(ask("whoami", str(window.pid), self.THREAD), (0, "app-cx1"))
-        self.assertEqual(ask("whoami", str(window.pid)), (0, "app-cx1"))
+        self.assertEqual(ask("whoami", str(window.pid), self.THREAD), (0, "vsc-cx1"))
+        self.assertEqual(ask("whoami", str(window.pid)), (0, "vsc-cx1"))
 
     def test_the_installed_helper_prints_the_same_derived_id_with_no_checkout_involved(self):
         for var, kind in (("CODEX_THREAD_ID", "codex"), ("CLAUDE_CODE_SESSION_ID", "claude-code")):

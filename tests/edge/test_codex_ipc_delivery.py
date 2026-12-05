@@ -253,12 +253,12 @@ class VscodeStart(unittest.TestCase):
 
     def test_the_seeded_thread_is_opened_in_vs_code_given_the_task_and_listed_as_its_own_window(self):
         router = self.router(late=3)  # VS Code takes a few asks to open it
-        answer, code = self.mod.vscode_start("vsc-cx2", "LIFE-9", "k-7", self.prompt, self.tmp)
+        answer, code = self.mod.vscode_start("vsc-cx1", "LIFE-9", "k-7", self.prompt, self.tmp)
         number = self.mod.thread_number(THREAD)
-        self.assertEqual((answer, code), (f"delivered vsc-cx2 vscode {number} codex_ipc confirmed", 0))
+        self.assertEqual((answer, code), (f"delivered vsc-cx1 vscode {number} codex_ipc confirmed", 0))
         self.assertTrue(number.startswith("9") and len(number) == 8)
         with open(self.seed) as f:
-            self.assertIn("lifeos-agent=vsc-cx2:LIFE-9:k-7 lifeos-surface=vscode", f.read())
+            self.assertIn("lifeos-agent=vsc-cx1:LIFE-9:k-7 lifeos-surface=vscode", f.read())
         with open(self.opened) as f:
             self.assertEqual(f.read().strip(), "vscode://openai.chatgpt/local/" + THREAD)
         turn = [r for r in router.requests if r["method"] == "thread-follower-start-turn"][0]
@@ -268,21 +268,21 @@ class VscodeStart(unittest.TestCase):
         rows = self.mod.vscode_threads()
         self.assertEqual(
             [(r["agent"], r["ticket"], r["key"], r["surface"], r["id"], r["path"]) for r in rows],
-            [("vsc-cx2", "LIFE-9", "k-7", "vscode", number, self.rollout)],
+            [("vsc-cx1", "LIFE-9", "k-7", "vscode", number, self.rollout)],
         )
         import lifeos.platform.agent_start as A
 
         listed = " ".join(rows[0][k] for k in ("agent", "ticket", "surface", "key", "id", "started")) + " state=idle"
         self.assertTrue(A.LINE.match(listed), listed)
         with mock.patch.object(self.mod, "live", return_value=rows):
-            self.assertEqual(self.mod.cancel("vsc-cx2"), (f"refused registered_window vsc-cx2 vscode {number}", 8))
+            self.assertEqual(self.mod.cancel("vsc-cx1"), (f"refused registered_window vsc-cx1 vscode {number}", 8))
 
     def test_a_thread_vs_code_never_opens_is_refused_and_listed_only_while_young(self):
         self.router(owner=None)
         self.mod.OWN_WAIT = 0.2
-        answer, code = self.mod.vscode_start("vsc-cx2", "LIFE-9", "k-7", self.prompt, self.tmp)
+        answer, code = self.mod.vscode_start("vsc-cx1", "LIFE-9", "k-7", self.prompt, self.tmp)
         self.assertEqual(
-            (answer, code), (f"refused thread_not_open vsc-cx2 vscode {self.mod.thread_number(THREAD)}", 12)
+            (answer, code), (f"refused thread_not_open vsc-cx1 vscode {self.mod.thread_number(THREAD)}", 12)
         )
         self.assertEqual(
             len(self.mod.vscode_threads()), 1
@@ -305,8 +305,8 @@ class VscodeStart(unittest.TestCase):
         self.assertEqual(self.mod.codex_transcript("75143"), self.rollout)  # the newest-written thread of the process
         os.makedirs(os.path.join(self.mod.STATE, "vscode-codex"))
         with open(os.path.join(self.mod.STATE, "vscode-codex", THREAD + ".json"), "w") as f:
-            json.dump({"agent": "vsc-cx2", "ticket": "LIFE-9", "key": "k-7", "thread": THREAD, "started": 1.0}, f)
-        self.assertEqual(self.mod.codex_transcript("75143"), mine)  # that thread is vsc-cx2's own window
+            json.dump({"agent": "vsc-cx1", "ticket": "LIFE-9", "key": "k-7", "thread": THREAD, "started": 1.0}, f)
+        self.assertEqual(self.mod.codex_transcript("75143"), mine)  # that thread is vsc-cx1's own window
 
     def test_a_thread_seeded_by_codex_exec_and_opened_in_the_panel_is_never_the_window_jim_started(self):
         own = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff"
@@ -334,9 +334,54 @@ class VscodeStart(unittest.TestCase):
     def test_a_seed_that_makes_no_thread_is_refused_and_nothing_is_opened(self):
         self.mod.CODEX_BIN = self.script("codex", "echo not json\n")
         self.assertEqual(
-            self.mod.vscode_start("vsc-cx2", "LIFE-9", "k-7", self.prompt, self.tmp), ("refused seed_failed vsc-cx2", 7)
+            self.mod.vscode_start("vsc-cx1", "LIFE-9", "k-7", self.prompt, self.tmp), ("refused seed_failed vsc-cx1", 7)
         )
         self.assertFalse(os.path.exists(self.opened))
+
+    # --- the one VS Code Codex slot is reused by the next chat, only when the prior thread is proven closed ---
+
+    def record(self, thread, started):
+        folder = os.path.join(self.mod.STATE, self.mod.VSCODE_THREADS)
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, thread + ".json"), "w") as f:
+            json.dump({"agent": "vsc-cx1", "ticket": "-", "key": "registered", "thread": thread, "started": started}, f)
+
+    def only_threads(self):
+        self.mod.sessions = lambda: (self.mod.vscode_threads(), False)  # no real process or Orca lookups
+
+    def test_a_closed_thread_is_retired_and_its_slot_goes_to_the_next_chat_with_the_old_record_kept_as_evidence(self):
+        self.only_threads()
+        self.record(THREAD, 1.0)  # long ago, and VS Code no longer owns it
+        self.router(owner=None)
+        self.assertEqual(self.mod.next_name("vsc", "cx"), "vsc-cx1")  # not listed: nothing holds the slot
+        self.mod.retire_stale_threads()
+        self.assertEqual(self.mod.thread_records(), [])  # the prior thread can no longer be named or routed to
+        kept = os.path.join(self.mod.STATE, self.mod.VSCODE_THREADS, "retired", THREAD + ".json")
+        self.assertTrue(os.path.exists(kept))
+
+    def test_a_thread_VS_Code_still_owns_keeps_the_slot_and_a_second_claim_is_refused(self):
+        self.only_threads()
+        self.record(THREAD, 1.0)
+        self.router()  # an owner answers: the thread is open
+        self.assertIsNone(self.mod.next_name("vsc", "cx"))
+        self.mod.retire_stale_threads()
+        self.assertEqual([r["thread"] for r in self.mod.thread_records()], [THREAD])  # an active claim is never retired
+
+    def test_with_no_proof_a_thread_is_closed_the_slot_stays_held_and_nothing_is_retired(self):
+        self.only_threads()
+        self.record(THREAD, 1.0)  # no router: Codex's owner discovery cannot be asked
+        self.assertIsNone(self.mod.next_name("vsc", "cx"))
+        self.mod.retire_stale_threads()
+        self.assertEqual([r["thread"] for r in self.mod.thread_records()], [THREAD])
+
+    def test_a_record_naming_a_slot_outside_the_fixed_four_is_history_and_never_read(self):
+        folder = os.path.join(self.mod.STATE, self.mod.VSCODE_THREADS)
+        os.makedirs(folder)
+        with open(os.path.join(folder, THREAD + ".json"), "w") as f:
+            json.dump({"agent": "vsc-cx3", "ticket": "-", "key": "registered", "thread": THREAD, "started": 1.0}, f)
+        self.assertEqual(self.mod.thread_records(), [])
+        self.assertEqual(self.mod.thread_agent(THREAD, [1]), "")
+        self.assertEqual(self.mod.deliver("vsc-cx3", "/nonexistent"), ("refused wrong_slot vsc-cx3", 11))
 
 
 if __name__ == "__main__":
