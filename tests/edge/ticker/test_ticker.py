@@ -654,6 +654,24 @@ class Maintenance(unittest.TestCase):
         for props in doc["units"].values():
             self.assertLessEqual(set(props), set(ticker.MAINTENANCE_PROPS))
 
+    def test_the_mac_backup_receipt_is_the_newest_archive_time_in_the_inbox_and_nothing_else(self):
+        import os  # noqa: PLC0415
+
+        with tempfile.TemporaryDirectory() as inbox:
+            self.assertEqual(ticker.mac_backup_receipt(inbox), {})  # empty inbox: no receipt
+            for name, when in (
+                ("mac-20261122-2300.tar.gz.gpg", 1795000000),
+                ("mac-20261205-1209.tar.gz.gpg", 1796500000),
+                ("notes.txt", 1797000000),  # not an archive name: ignored
+            ):
+                Path(inbox, name).write_text("x")
+                os.utime(Path(inbox, name), (when, when))
+            got = ticker.mac_backup_receipt(inbox)
+            doc = json.loads(ticker.maintenance_receipts(self.systemctl, self.NOW, inbox))
+        self.assertEqual(got, {"com.lifeos.mac-backup": {"when": "2026-12-05T19:46:40Z"}})
+        self.assertEqual(doc["mac"], got)
+        self.assertEqual(ticker.mac_backup_receipt("/no/such/inbox"), {})  # unreadable: left out, never raises
+
     def test_an_unreadable_unit_is_left_out_and_the_dispatch_goes_to_branches_with_the_input(self):
         def run(args, **kwargs):
             if "lifeos-close-release.service" in args:
