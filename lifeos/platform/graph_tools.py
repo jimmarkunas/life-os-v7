@@ -499,7 +499,12 @@ def resolve_owner(args, state, now):
                 if any(w["state"] == "busy" for w in windows)
                 else ("offline", None)
                 if all(w["state"] == "offline" for w in windows)
-                else ("unknown", "window_state_unknown")
+                else (
+                    "unknown",
+                    "no_claim_evidence"
+                    if any(w["state"] == "no_claim_evidence" for w in windows)
+                    else "window_state_unknown",
+                )
             )
             targets += [{"agent": agent, "window": w["window"], "id": w["id"]} for w in free]
         elif live and refused and claim == "unknown":
@@ -535,8 +540,9 @@ def resolve_owner(args, state, now):
 
 
 def _window_state(claim_note, rows, ident):
-    """-> free | busy | offline | unknown for one Mac-confirmed window, read from its exact status row (name and window id both); `free` needs an online, idle window
-    with no claim and no ticket. Several or no matching rows, or no readable status, is unknown."""
+    """-> free | busy | offline | no_claim_evidence | unknown for one Mac-confirmed window, read from its exact status row (name and window id both). `free` needs an
+    online, idle window with a status row that carries Concord's own `claim` field and that field empty, and no ticket: an omitted or non-text `claim` is
+    `no_claim_evidence`, never free. Several or no matching rows, or no readable status, is unknown."""
     if claim_note != "checked":
         return "unknown"
     mine = [r for r in rows or [] if str(r.get("window")) == str(ident)]
@@ -545,7 +551,9 @@ def _window_state(claim_note, rows, ident):
     row = mine[0]
     if row.get("online") is not True:
         return "offline"
-    if row.get("claim") or row.get("ticket") not in ("-", None, "") or row.get("state") != "idle":
+    if not isinstance(row.get("claim"), str):
+        return "no_claim_evidence"  # a Mac-only status row has no `claim` field at all: that is missing evidence, never "no claim"
+    if row["claim"] or row.get("ticket") not in ("-", None, "") or row.get("state") != "idle":
         return "busy"
     return "free"
 
@@ -561,7 +569,9 @@ def _availability(claim_note, rows):
     if len(rows) > 1:
         return "ambiguous", "several_status_rows"
     row = rows[0]
-    if row.get("claim"):
+    if not isinstance(row.get("claim"), str):
+        return "unknown", "no_claim_evidence"  # the row does not carry a claim field: not evidence of no claim
+    if row["claim"]:
         return "claimed", None
     if row.get("online") is not True:
         return "offline", None

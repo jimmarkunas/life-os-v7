@@ -743,6 +743,76 @@ class EligibleOwner(unittest.TestCase):
             mine = next(c for c in out["candidates"] if c["agent"] == "mac-claude-code")
             self.assertEqual((mine["claim"], out["route"], out["targets"]), (claim, [], []), name)
 
+    def test_a_status_row_without_concords_claim_field_is_never_free_whatever_else_it_says(self):
+        self.sign_in()
+        attest = self.mac({4242: ("vsc-cc3", "61803")})
+        mac_only = self.window_row()
+        mac_only.pop("claim")  # what the Mac's own list gives for a window Concord does not list: no claim field at all
+        for label, row in (
+            ("omitted", mac_only),
+            ("none", self.window_row(claim=None)),
+            ("number", self.window_row(claim=0)),
+            ("list", self.window_row(claim=[])),
+        ):
+            out = self.ask(caller="claude", claims=lambda a, r={"agents": [row]}: r, attest=attest)
+            mine = next(c for c in out["candidates"] if c["agent"] == "mac-claude-code")
+            self.assertEqual(
+                (
+                    mine["claim"],
+                    mine.get("reason"),
+                    mine["windows"][0]["state"],
+                    out["route"],
+                    out["targets"],
+                    out["status"],
+                ),
+                ("unknown", "no_claim_evidence", "no_claim_evidence", [], [], "DEGRADED"),
+                label,
+            )
+        out = self.ask(caller="claude", claims=lambda a: {"agents": [self.window_row()]}, attest=attest)
+        self.assertEqual(out["route"], ["vsc-cc3"])  # with Concord's own empty claim it is free
+
+    def test_the_real_status_shape_gives_a_claim_field_only_to_a_row_concord_itself_lists(self):
+        from lifeos.platform import orchestrator
+
+        class Mac:
+            @staticmethod
+            def sessions():
+                row = {"surface": "vscode", "ticket": "-", "key": "-", "started": "x", "screen": "idle"}
+                return {
+                    "sessions": [{**row, "agent": "vsc-cc3", "id": "61803"}, {**row, "agent": "vsc-cc2", "id": "63086"}]
+                }
+
+        data = {"agents": [{"agent": "vsc-cc2", "id": "c-2", "online": False, "claim": ""}]}
+        out = orchestrator._with_windows(data, {"_client": "mac-claude-code"}, {"mac": Mac})
+        rows = {r["agent"]: r for r in out["agents"]}
+        self.assertNotIn("claim", rows["vsc-cc3"])  # Mac only: no claim evidence of any kind
+        self.assertEqual(rows["vsc-cc2"]["claim"], "")  # Concord's own empty claim survives the merge
+        self.assertEqual(
+            (
+                gt._window_state("checked", [rows["vsc-cc3"]], "61803"),
+                gt._window_state("checked", [rows["vsc-cc2"]], "63086"),
+            ),
+            ("no_claim_evidence", "free"),
+        )
+
+    def test_incomplete_or_failed_claim_evidence_is_not_free_for_a_verified_window_or_an_exact_name_row(self):
+        self.sign_in()
+        attest = self.mac({4242: ("vsc-cc3", "61803")})
+
+        def failing(_a):
+            raise OSError("concord down")
+
+        out = self.ask(caller="claude", claims=failing, attest=attest)
+        self.assertEqual((out["claims"], out["route"], out["targets"]), ("unknown", [], []))
+        by_name = {
+            "agents": [{"agent": "codex", "online": True, "ticket": "-"}]
+        }  # an exact-name row with no claim field
+        out = self.ask(caller="claude", claims=lambda a: by_name)
+        codex = next(c for c in out["candidates"] if c["agent"] == "codex")
+        self.assertEqual(
+            (codex["claim"], codex["reason"], "codex" in out["route"]), ("unknown", "no_claim_evidence", False)
+        )
+
     def test_an_unverified_session_is_unknown_with_the_macs_reason_and_is_never_eligible(self):
         self.sign_in()
         for word in (
