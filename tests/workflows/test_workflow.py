@@ -1773,6 +1773,7 @@ UUIDS = {
     "NTFY_TOPIC": "83c553e9-23a6-45aa-9006-b4db015f00ac",
     "OPEN_JOBS_CONTACT": "7b62e076-8a46-4228-9977-b4db015f0463",
     "TINYFISH_API_KEY": "f45f29e2-acbc-4be7-9749-b4db015f0817",
+    "DOPPLER_WRITE_TOKEN": "f5870c04-ad40-4f86-8e29-b517002352b6",  # record id only, never a value
     "TAILSCALE_OAUTH_CLIENT_ID": "454e12df-637f-4f65-9ec1-b4e30052942f",  # record ids only, never values
     "TAILSCALE_OAUTH_CLIENT_SECRET": "e54f0a84-84c3-47d8-8b5b-b4e30052d6e9",
     "IMESSAGE_ALERTS_HOST": "6590208b-506d-4238-ab10-b4e30051b25f",
@@ -2548,7 +2549,9 @@ class DopplerParityTests(unittest.TestCase):
         return out
 
     def test_every_secret_loading_job_compares_the_same_names_side_by_side(self):
-        found = [f for f in self.loaders_with_compare() if f[0] != PARITY]  # parity runs its own full compare (below)
+        found = [
+            f for f in self.loaders_with_compare() if f[0] not in (PARITY, "parity-sync")
+        ]  # parity runs its own full compare (below); parity-sync only copies
         self.assertGreaterEqual(len(found), 55)
         for name, job, loader, compare in found:
             self.assertIsNotNone(compare, (name, job, loader["id"]))
