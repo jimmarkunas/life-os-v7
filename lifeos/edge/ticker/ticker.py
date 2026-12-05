@@ -169,10 +169,52 @@ def maintenance_receipts(run=subprocess.run, now=None):
     return json.dumps({"at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "units": units}, separators=(",", ":"), sort_keys=True)
 
 
-def maintenance(token, opener=urllib.request.urlopen, run=subprocess.run, now=None):
+SNAPSHOT_NAME = "receipts.json"
+SNAPSHOT_MAX_AGE = 600  # seconds: an older snapshot is not trusted
+
+
+def snapshot_path(environ):
+    folder = (environ or {}).get("RUNTIME_DIRECTORY", "").split(":")[0]
+    return Path(folder, SNAPSHOT_NAME) if folder else None
+
+
+def write_snapshot(run=subprocess.run, environ=None, now=None):
+    """-> a code. Runs as root before the sandboxed tick (ExecStartPre=+): systemctl cannot read unit state inside the
+    DynamicUser sandbox, so the receipts are written to the unit's runtime folder for the tick to read.
+    """
+    path = snapshot_path(os.environ if environ is None else environ)
+    if path is None:
+        return "SNAPSHOT_NO_FOLDER"
+    try:
+        text = maintenance_receipts(run, now)
+        if not json.loads(text)["units"]:
+            return "SNAPSHOT_EMPTY"
+        path.write_text(text)
+        path.chmod(0o644)
+    except Exception:  # noqa: BLE001
+        return "SNAPSHOT_FAILED"
+    return "SNAPSHOT_WRITTEN"
+
+
+def read_snapshot(environ, now=None):
+    """-> the snapshot text when it is there, parses, has units and is fresh; else None."""
+    import datetime as dt  # noqa: PLC0415
+
+    try:
+        text = snapshot_path(environ).read_text()
+        doc = json.loads(text)
+        taken = dt.datetime.strptime(doc["at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
+        age = ((now or dt.datetime.now(dt.timezone.utc)) - taken).total_seconds()
+        return text if doc["units"] and -60 <= age <= SNAPSHOT_MAX_AGE else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def maintenance(token, opener=urllib.request.urlopen, run=subprocess.run, now=None, environ=None):
     """Dispatch the maintenance status writer with the Oracle receipts; never raises and never fails the tick."""
     try:
-        receipts = maintenance_receipts(run, now)
+        receipts = read_snapshot(environ, now) if environ else None
+        receipts = receipts or maintenance_receipts(run, now)
     except Exception:  # noqa: BLE001
         return "MAINTENANCE_UNREADABLE", None
     status, _ = _status(
@@ -548,8 +590,12 @@ def main(argv=None, opener=urllib.request.urlopen, run=None, environ=None, recei
     ):  # read-only: print the bounded receipt JSON the tick would send; needs no credential, sends nothing
         print(maintenance_receipts(receipt_run))
         return 0
+    if command == "snapshot":  # root pre-step of the tick unit; needs no credential, sends nothing
+        code = write_snapshot(receipt_run, environ)
+        print(json.dumps({"ticker": "snapshot", "code": code}))
+        return 0
     if command not in ("tick", "watch", "dry"):
-        print("usage: ticker.py tick | watch | dry | receipts")
+        print("usage: ticker.py tick | watch | dry | receipts | snapshot")
         return 2
     environ = environ if environ is not None else os.environ
     token, topic = credential("github", environ), credential("ntfy", environ)
@@ -564,7 +610,7 @@ def main(argv=None, opener=urllib.request.urlopen, run=None, environ=None, recei
         code, status = "TICKER_NO_CREDENTIAL", None
     elif command == "tick":
         code, status = tick(token, opener)
-        extra = {"maintenance": maintenance(token, opener, receipt_run)[0]}
+        extra = {"maintenance": maintenance(token, opener, receipt_run, None, environ)[0]}
     elif command == "watch":
         code, status = watch(
             token,
