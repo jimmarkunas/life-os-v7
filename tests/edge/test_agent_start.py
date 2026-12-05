@@ -5,6 +5,7 @@ is gone, and nothing starts hidden."""
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -15,6 +16,8 @@ import urllib.parse
 
 MAC = pathlib.Path(__file__).resolve().parents[2] / "lifeos" / "edge" / "agent_start" / "mac"
 SCRIPT = MAC / "start-agent"
+ROOT = MAC.parents[3]
+CODEX_CLI = shutil.which("codex") or str(pathlib.Path.home() / ".local/bin/codex")
 
 FAKE_ORCA = r"""#!/usr/bin/env python3
 import json, os, signal, subprocess, sys
@@ -209,7 +212,44 @@ class Base(unittest.TestCase):
             "SSH_ORIGINAL_COMMAND": command,
         }
 
+    def ensure_repo(self):
+        """A Codex start makes a worktree on the host, so its repository must be a real one with an origin/main (made once, only for those tests)."""
+        repo = self.home / "repo"
+        if (repo / ".git").exists():
+            return
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env.update(
+            GIT_AUTHOR_NAME="t",
+            GIT_AUTHOR_EMAIL="t@example.com",
+            GIT_COMMITTER_NAME="t",
+            GIT_COMMITTER_EMAIL="t@example.com",
+        )
+        origin = self.home / "origin.git"
+        for args, cwd in (
+            (["init", "-q", "--bare", "-b", "main", str(origin)], self.home),
+            (["clone", "-q", str(origin), str(repo)], self.home),
+        ):
+            subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, env=env)
+        (repo / "tools").mkdir()
+        (repo / "tools/install_hooks.sh").write_text((ROOT / "tools/install_hooks.sh").read_text())
+        (repo / ".gitignore").write_text(".claude/worktrees/\n")
+        for args in (
+            ["add", "-A"],
+            ["commit", "-qm", "init"],
+            ["push", "-q", "origin", "HEAD:main"],
+            ["fetch", "-q", "origin", "main"],
+        ):
+            subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, env=env)
+
+    def git(self, *args, cwd=None):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        return subprocess.run(
+            ["git", *args], cwd=cwd or self.home / "repo", capture_output=True, text=True, env=env
+        ).stdout.strip()
+
     def run_script(self, command, text="do it"):
+        if command.startswith("start codex"):
+            self.ensure_repo()
         return subprocess.run(
             ["/bin/sh", str(SCRIPT)],
             input=text.encode(),
@@ -550,6 +590,127 @@ class Orca(Base):
         self.assertIn("CODEX_HOME='" + str(home) + "'", command)
         self.assertIn("--sandbox workspace-write", command)
         self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", command)
+
+
+class CodexWorktree(Base):
+    """LIFE-1233: the host makes the window's worktree and installs the hooks before the sandboxed window starts."""
+
+    def setUp(self):
+        super().setUp()
+        self.codex_home = self.state / "codex-home"
+        self.codex_home.mkdir()
+        (self.codex_home / "config.toml").write_text("")
+        (self.codex_home / "auth.json").write_text("{}")
+
+    def start(self, ticket="LIFE-5", key="k5"):
+        return self.run_script(f"start codex {ticket} {key} orca")
+
+    def wt(self, name="orca-cx1", ticket="LIFE-5"):
+        return (self.home / "repo").resolve() / ".claude/worktrees" / f"{name}-{ticket.lower()}"
+
+    def test_a_codex_start_gets_its_own_worktree_branch_hooks_and_registry_entry_before_the_window_opens(self):
+        done = self.start()
+        self.assertEqual((done.returncode, self.out(done)), (0, "started orca-cx1 orca"))
+        wt = self.wt()
+        self.assertEqual(self.git("branch", "--show-current", cwd=wt), "life/LIFE-5/orca-cx1")
+        self.assertEqual(self.git("rev-parse", "HEAD", cwd=wt), self.git("rev-parse", "origin/main"))
+        hooks = pathlib.Path(self.git("rev-parse", "--path-format=absolute", "--git-path", "hooks", cwd=wt))
+        self.assertIn("public-repo-guard", (hooks / "pre-commit").read_text())
+        self.assertIn("public-repo-guard", (hooks / "commit-msg").read_text())
+        entry = (self.state / "worktrees" / wt.name).read_text()
+        self.assertEqual(entry, f"path={wt}\nbranch=life/LIFE-5/orca-cx1\nagent=orca-cx1\nticket=LIFE-5\nkey=k5\n")
+        command = self.terminals()[0]["command"]
+        self.assertIn(f"cd '{wt}' && LIFEOS_WORKTREE='{wt}' CODEX_HOME=", command)
+        self.assertIn("--sandbox workspace-write", command)  # the sandbox is exactly what it was
+        prompt = (self.state / "prompts" / "orca-cx1-LIFE-5.txt").read_text()
+        self.assertIn(f"{wt} on branch life/LIFE-5/orca-cx1", prompt)
+        self.assertIn(f"{MAC}/lifeos-git add", prompt)
+        self.assertEqual(self.git("status", "--porcelain"), "")  # the primary checkout's own files were not touched
+
+    def test_two_windows_get_two_worktrees_and_a_restart_reuses_its_own_and_deletes_nothing(self):
+        self.assertEqual(self.start("LIFE-5", "k5").returncode, 0)
+        self.assertEqual(self.start("LIFE-6", "k6").returncode, 0)
+        first, second = self.wt("orca-cx1", "LIFE-5"), self.wt("orca-cx2", "LIFE-6")
+        self.assertTrue(first.is_dir() and second.is_dir() and first != second)
+        (first / "work.txt").write_text("unfinished\n")
+        self.end_agents()
+        done = self.start("LIFE-5", "k5b")
+        self.assertEqual((done.returncode, self.out(done)), (0, "started orca-cx1 orca"))
+        self.assertEqual((first / "work.txt").read_text(), "unfinished\n")
+        self.assertIn("key=k5b", (self.state / "worktrees" / first.name).read_text())
+
+    def test_a_path_that_is_not_its_worktree_or_is_on_another_branch_is_refused_and_no_tab_opens(self):
+        self.ensure_repo()
+        wt = self.wt()
+        wt.mkdir(parents=True)
+        done = self.start()
+        self.assertEqual((done.returncode, self.out(done)), (2, "refused worktree_path_is_not_a_worktree"))
+        wt.rmdir()
+        self.git("worktree", "add", "-q", "-b", "life/LIFE-5/other", str(wt), "origin/main")
+        done = self.start()
+        self.assertEqual((done.returncode, self.out(done)), (2, "refused worktree_on_another_branch"))
+        self.assertEqual(self.terminals(), [])
+        self.assertTrue(wt.is_dir())  # refused, never moved or removed
+
+    def test_a_hook_that_is_not_ours_is_refused_not_overwritten(self):
+        self.ensure_repo()
+        hooks = pathlib.Path(self.git("rev-parse", "--path-format=absolute", "--git-path", "hooks"))
+        (hooks / "pre-commit").write_text("#!/bin/sh\n# somebody else's\n")
+        done = self.start()
+        self.assertEqual((done.returncode, self.out(done)), (2, "refused hooks_not_installed"))
+        self.assertEqual(self.terminals(), [])
+        self.assertIn("somebody else's", (hooks / "pre-commit").read_text())
+
+    def test_a_claude_start_makes_no_worktree_and_starts_where_it_always_did(self):
+        done = self.run_script("start claude LIFE-5 k5 orca")
+        self.assertEqual(done.returncode, 0)
+        self.assertFalse((self.home / "repo/.claude").exists())
+        self.assertIn(f"cd '{self.home}/repo' &&", self.terminals()[0]["command"])
+        self.assertFalse((self.state / "worktrees").exists())
+
+    @unittest.skipUnless(os.path.exists(CODEX_CLI), "codex CLI not installed here")
+    def test_in_the_real_sandbox_the_window_edits_its_worktree_and_nothing_else_and_cannot_write_git(self):
+        self.assertEqual(self.start().returncode, 0)
+        wt, repo = self.wt(), (self.home / "repo").resolve()
+
+        def sandboxed(*command):
+            return subprocess.run(
+                [
+                    CODEX_CLI,
+                    "sandbox",
+                    "-c",
+                    'sandbox_mode="workspace-write"',
+                    "-c",
+                    "sandbox_workspace_write.exclude_tmpdir_env_var=true",
+                    "-c",
+                    "sandbox_workspace_write.exclude_slash_tmp=true",
+                    "--",
+                    *command,
+                ],
+                cwd=wt,
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+
+        self.assertEqual(
+            sandboxed("sh", "-c", "echo ok > edited.txt").returncode, 0
+        )  # an ordinary edit in the worktree works
+        self.assertEqual((wt / "edited.txt").read_text(), "ok\n")
+        for denied in (
+            f"echo x > '{repo}/outside.txt'",  # the primary checkout
+            f"echo x > '{self.home}/elsewhere.txt'",  # another host directory
+            f"echo x > '{self.wt('orca-cx9', 'LIFE-9')}.txt'",  # a sibling worktree path
+        ):
+            self.assertNotEqual(sandboxed("sh", "-c", denied).returncode, 0, denied)
+        gitdir = pathlib.Path(self.git("rev-parse", "--path-format=absolute", "--git-dir", cwd=wt))
+        direct = sandboxed("sh", "-c", "git add edited.txt && git commit -qm x")
+        self.assertNotEqual(
+            direct.returncode, 0
+        )  # a bare git write still fails in the sandbox: lifeos-git is the only way
+        self.assertIn("Operation not permitted", direct.stderr)
+        self.assertNotEqual(sandboxed("sh", "-c", f"echo x > '{gitdir}/probe'").returncode, 0)
+        self.assertFalse((repo / "outside.txt").exists())
 
 
 class Helper(unittest.TestCase):
