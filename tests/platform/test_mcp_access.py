@@ -953,6 +953,64 @@ class SeededGrants(unittest.TestCase):
     LIVE_877["claude-chat"].discard("source_read")  # granted Nov 30 2026, synthetic until a live call proves it
     LIVE_877["chatgpt-chat"].discard("source_read")
 
+    def test_the_graph_refresh_job_holds_one_personal_granola_search_read_and_no_granola_read_write_or_other_tenant(
+        self,
+    ):
+        """LIFE-1159 (Jim, Dec 5 2026: "I approve"): the existing graph-refresh principal reads the personal calendar and now also searches Granola (meeting id, start, title, count) so a calendar Meeting can point at its Granola record; it cannot read a meeting's text, write, dispatch or touch another tenant"""
+        access = M.load()
+        mine = [g for g in access.grants if g.principal == "graph-refresh"]
+        self.assertEqual(
+            sorted(
+                (
+                    g.tool,
+                    g.actions,
+                    g.tenant,
+                    g.account,
+                    g.purpose,
+                    g.credential_ref,
+                    g.expires.date().isoformat(),
+                    g.revoked,
+                )
+                for g in mine
+            ),
+            [
+                (
+                    "calendar_events",
+                    ("read",),
+                    "personal",
+                    "personal",
+                    "governed-google-read",
+                    "google-rw-personal",
+                    "2027-11-28",
+                    False,
+                ),
+                (
+                    "granola_search",
+                    ("read",),
+                    "personal",
+                    "granola-read",
+                    "granola-read",
+                    "gran-helper-socket",
+                    "2027-02-25",
+                    False,
+                ),
+            ],
+        )
+        self.assertEqual(
+            sorted(c["tool"] for c in CATALOG["capabilities"] if c["principal"] == "graph-refresh"),
+            ["calendar_events", "granola_search"],
+        )
+        self.assertEqual(
+            {
+                c["status"]
+                for c in CATALOG["capabilities"]
+                if c["principal"] == "graph-refresh" and c["tool"] == "granola_search"
+            },
+            {"synthetic"},
+        )  # until its first live call
+        cred = next(c for c in access.credentials if c["id"] == "graph-refresh")
+        self.assertEqual((cred["buzz_identity"], cred.get("write", False), cred["revoked"]), (None, False, False))
+
     def test_only_the_catalog_rows_a_live_call_exercised_are_working_and_every_other_seeded_row_stays_synthetic(self):
         """every other governed row stays synthetic."""
         governed = [
