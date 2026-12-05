@@ -399,6 +399,22 @@ class Activation(unittest.TestCase):
         self.assertEqual(ms.parse_receipts("x" * 20000, NOW)[1], "RECEIPTS_TOO_LARGE")
         self.assertEqual(ms.parse_receipts("", NOW), ({}, "RECEIPTS_NONE"))
 
+    def test_the_mac_backup_receipt_is_the_newest_inbox_archive_time_and_only_for_a_registry_mac_job(self):
+        text = '{"at":"2026-12-04T17:50:00Z","units":{},"mac":{"com.lifeos.mac-backup":{"when":"2026-12-04T05:00:06Z"},"evil.job":{"when":"2026-12-04T05:00:06Z"}}}'
+        got = ms.parse_mac_receipts(text, NOW)
+        self.assertEqual(
+            got, {"com.lifeos.mac-backup": {"exit": 0, "when": dt.datetime(2026, 12, 4, 5, 0, 6, tzinfo=UTC)}}
+        )
+        attempts = sj.launchd_attempts(got["com.lifeos.mac-backup"], {"mode": "Live"})
+        self.assertEqual([(a["outcome"], a["event"]) for a in attempts], [("success", "schedule")])
+        self.assertEqual(ms.parse_mac_receipts(text.replace("17:50", "10:00"), NOW), {})  # stale tick
+        self.assertEqual(
+            ms.parse_mac_receipts(text.replace("2026-12-04T05:00:06Z", "2026-12-05T05:00:06Z"), NOW), {}
+        )  # future time
+        self.assertEqual(ms.parse_mac_receipts('{"at":"2026-12-04T17:50:00Z","units":{}}', NOW), {})  # no archive
+        self.assertEqual(ms.parse_mac_receipts("{", NOW), {})
+        self.assertEqual(ms.parse_mac_receipts("", NOW), {})
+
     def test_the_callout_is_written_in_place_once_read_back_and_left_alone_when_it_already_says_the_same(self):
         class Blocks:
             def __init__(self, text):
