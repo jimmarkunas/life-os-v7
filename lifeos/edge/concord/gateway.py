@@ -347,6 +347,8 @@ def task_event(mcp, ticket):
         kind = "finish"  # finish_work moves the task out of active; its own record can be older than the task's last change
     return {
         "ticket": ticket,
+        "holder": _clip(_task_owner(task), 80),
+        "version": _version(task),
         "status": _clip(str(task.get("status") or "unknown"), 30),
         "kind": _clip(kind, 30),
         "at": _clip(at, 40),
@@ -448,9 +450,18 @@ def dispatch(mcp, client, args):
     target_id = _ident(target)
     if target_id in GENERIC_IDS:
         raise Refuse("generic_identity")
-    owner = _task_owner(_inspect_task(mcp, args["ticket"]))
+    task = _inspect_task(mcp, args["ticket"])
+    owner = _task_owner(task)
+    recovered = False
     if (
-        owner and owner != mcp.agent_id and owner != target_id
+        owner and owner != mcp.agent_id and owner != target_id and _version(task)
+    ):  # a replacement session resumes a retired session's claim only through the documented recovery: archived, Jim-owned, exact version, no handoff pending
+        recovered = (
+            recover(mcp, {"ticket": args["ticket"], "to_agent": target_id, "expected_version": _version(task)})["state"]
+            == "reassigned"
+        )
+    if (
+        owner and owner != mcp.agent_id and owner != target_id and not recovered
     ):  # a target that already holds the ticket needs a message, not an offer of its own claim
         child = f"{args['ticket']}/{name}"
         child_task = _inspect_task(mcp, child)
@@ -530,7 +541,11 @@ def dispatch(mcp, client, args):
             "delivered": True,
             "state": "message_only",
             "delivery": state,
-            "claim": "accepted" if owner == target_id else "unclaimed",  # a message is a transport ack, never a claim
+            "claim": "pending_accept"
+            if recovered
+            else "accepted"
+            if owner == target_id
+            else "unclaimed",  # a message is a transport ack, never a claim; a recovered claim waits for the receiver's own accept
             "agent": name,
             "message": _clip(str(_find(result, ("messageId", "message_id", "id")) or ""), 80),
         }

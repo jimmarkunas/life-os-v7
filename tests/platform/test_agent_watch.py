@@ -76,7 +76,14 @@ class TaskEvent(unittest.TestCase):
         reply = self.go("LIFE-1166", {"inspect_work": lambda a: detail if a.get("task_id") else {"presence": []}})
         self.assertEqual(
             reply["data"]["task"],
-            {"ticket": "LIFE-1166", "status": "active", "kind": "finish", "at": "2026-11-30T23:12:00.000Z"},
+            {
+                "ticket": "LIFE-1166",
+                "holder": "",
+                "version": None,
+                "status": "active",
+                "kind": "finish",
+                "at": "2026-11-30T23:12:00.000Z",
+            },
         )
         detail["updates"].append({"kind": "blocker", "createdAt": "2026-11-30T23:30:00.000Z"})
         reply = self.go("LIFE-1166", {"inspect_work": lambda a: detail if a.get("task_id") else {"presence": []}})

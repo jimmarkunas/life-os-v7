@@ -314,6 +314,59 @@ class Dispatch(unittest.TestCase):
                 (True, want, "message_only"),
             )
 
+    def resume(self, liveness, human="Jim", pending=None):
+        """Dispatch of a ticket whose claim a retired session holds, to the replacement window orca-cc1."""
+        calls, prompts = [], []
+
+        def inspect(a):
+            if a.get("task_id") == "LIFE-987":
+                return {
+                    "task": {"taskId": "LIFE-987", "agentId": "claude-code:d4c2e03c", "owner": human, "version": 4},
+                    "owner_liveness": liveness,
+                    "pending_handoff": pending,
+                }
+            if a.get("task_id"):
+                if not started:
+                    return {}  # no child task yet
+                return {"task": {"taskId": a["task_id"], "agentId": "orchestrator-claude", "version": 1}}
+            return WORKSPACE
+
+        started = []
+        reply = go(
+            request("agent_dispatch", **self.ARGS),
+            inspect_work=inspect,
+            start_work=lambda a: started.append(a) or {"ok": True},
+            transfer_work=lambda a: calls.append(a) or {"handoffId": "h1"},
+            update_work=lambda a: prompts.append(a) or {"messageId": "m-1", "deliveryStatus": "delivered"},
+        )
+        return reply, calls, prompts
+
+    def test_a_replacement_session_resumes_an_archived_jim_owned_claim_through_the_documented_recovery_and_must_accept(
+        self,
+    ):
+        reply, calls, prompts = self.resume("archived")
+        self.assertEqual(reply["data"]["state"], "message_only")
+        self.assertEqual(
+            reply["data"]["claim"], "pending_accept"
+        )  # reassigned to it, not yet its claim until it accepts
+        self.assertEqual(
+            [(c["action"], c["to_agent_id"], c["expected_version"], c["force"]) for c in calls],
+            [("reassign", "orca-cc1", 4, True)],
+        )
+        self.assertEqual(len(prompts), 1)
+
+    def test_a_live_idle_away_ownerless_or_pending_claim_is_never_recovered_by_a_dispatch(self):
+        for liveness, human, pending in (
+            ("live", "Jim", None),
+            ("idle", "Jim", None),
+            ("away", "Jim", None),
+            ("archived", None, None),
+            ("archived", "Jim", {"id": "h1"}),
+        ):
+            reply, calls, prompts = self.resume(liveness, human, pending)
+            self.assertNotIn("reassign", [c["action"] for c in calls], (liveness, human, pending))
+            self.assertEqual(reply["data"]["state"], "handoff_offered")  # the existing offer path, owner untouched
+
     def test_a_provider_name_is_never_a_dispatch_target(self):
         workspace = {"agents": [{"agentId": "codex", "status": "live/active", "name": "vsc-cx1"}]}
         for ident in ("codex", "claude-code"):
