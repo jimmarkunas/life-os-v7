@@ -758,7 +758,7 @@ class MovedToChat(Base):
 
     def test_a_session_moved_to_chat_can_be_cancelled(self):
         proc = self.chat_session()
-        self.assertEqual(self.out(self.run_script("cancel orca-cc1")), f"cancelled orca-cc1 orca {proc.pid} gone")
+        self.assertEqual(self.out(self.run_script("cancel orca-cc1")), f"cancelled orca-cc1 orca {proc.pid} gone -")
 
     def test_a_session_moved_to_chat_still_knows_its_name(self):
         proc = self.chat_session()
@@ -876,7 +876,7 @@ class NamedWindow(Base):
         first = self.claude_session("vsc-cc1", "LIFE-9", "k1", "vscode", session="aaaaaaaa-1111")
         second = self.claude_session("vsc-cc1", "LIFE-9", "k2", "vscode", session="bbbbbbbb-2222")
         done = self.run_script(f"cancel vsc-cc1 {second.pid}")
-        self.assertEqual(self.out(done), f"cancelled vsc-cc1 vscode {second.pid} gone")
+        self.assertEqual(self.out(done), f"cancelled vsc-cc1 vscode {second.pid} gone -")
         self.assertIsNone(first.poll())  # the first window is untouched
         self.assertIn(str(first.pid), self.out(self.run_script("list")))
 

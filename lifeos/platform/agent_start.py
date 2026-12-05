@@ -26,7 +26,7 @@ LINE = re.compile(
     r"^((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (LIFE-[0-9]{1,6}|-) (orca|vscode|claude-app|other) ([A-Za-z0-9_.:@-]{1,128}) ([A-Za-z0-9_.-]{1,80}) (.{1,40}?)(?: state=(working|idle|finished|unknown|unreadable))?(?: last=(.{1,30}))?$"
 )
 CANCELLED = re.compile(
-    r"^cancelled ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (orca|vscode|claude-app) ([A-Za-z0-9_.-]{1,80}) gone$"
+    r"^cancelled ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (orca|vscode|claude-app) ([A-Za-z0-9_.-]{1,80}) gone(?: (-|(?:claude-code|codex):[0-9a-f]{8}))?$"
 )
 FAILED_CANCEL = re.compile(
     r"^cancel_failed ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (orca|vscode|claude-app) ([A-Za-z0-9_.-]{1,80}) still_alive$"
@@ -311,6 +311,8 @@ def make(environ, run=subprocess.run):
                     "surface": done.group(2),
                     "id": done.group(3),
                     "gone": True,
+                    "holder": done.group(4)
+                    or "-",  # the cancelled session's own Concord id, "-" when the Mac could not prove one
                 }
             held = REGISTERED.match(first)
             if held:
