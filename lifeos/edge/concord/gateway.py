@@ -334,33 +334,38 @@ def task_event(mcp, ticket):
 
 
 def _held(workspace):
-    """-> {agent id: [task ids]} from the workspace's `active` list, or None when Concord did not give one (no list is no evidence, never "nothing held")."""
+    """-> {agent id: [task ids]} from the workspace's `active` list, or None when Concord did not give a complete one: no list, a list that is not a list, or any
+    entry that is not a task with a text id and a text agent id. A missing or damaged source is no evidence, never "nothing held"."""
     active = workspace.get("active") if isinstance(workspace, dict) else None
     if not isinstance(active, list):
         return None
     held = {}
     for task in active:
-        if isinstance(task, dict) and isinstance(task.get("agentId"), str) and isinstance(task.get("taskId"), str):
-            held.setdefault(task["agentId"], []).append(task["taskId"])
+        if not (
+            isinstance(task, dict)
+            and isinstance(task.get("agentId"), str)
+            and task["agentId"]
+            and isinstance(task.get("taskId"), str)
+            and task["taskId"]
+        ):
+            return None
+        held.setdefault(task["agentId"], []).append(task["taskId"])
     return held
-
-
-def _claim_text(held, ident, fallback):
-    """The claim of one agent: its active task ids from Concord's own list (empty text when the list is complete and holds none for it); without the list,
-    the old best guess for a named row and no claim field at all for an id row."""
-    if held is not None and ident:
-        return _clip(", ".join(sorted(held.get(ident, []))), 160)
-    return fallback
 
 
 def status(mcp, args=None):
     """-> {"agents": [...]}: every window name Concord knows (offline when absent), then others by id. With `ticket`, also `task`: its last recorded event.
-    A row's `claim` is the task ids that agent id holds in Concord's active list; a row for which Concord gave no list carries no `claim` field."""
+    A row's `claim` is the task ids that agent id holds in Concord's complete `active` list (empty text only when that list holds none for it); without a complete
+    list no row carries a `claim` field at all, named rows included."""
     if args and args.get("ticket"):
         return {**status(mcp), "task": task_event(mcp, args["ticket"])}
     workspace = mcp.call("inspect_work", {})
     rows = _people(workspace)
     held = _held(workspace)
+
+    def claim_of(ident):
+        return {"claim": _clip(", ".join(sorted(held.get(ident, []))), 160)} if held is not None and ident else {}
+
     out, seen = [], set()
     for name in sorted({_name_of(r) for r in rows if _name_of(r)}):
         mine = [r for r in rows if _name_of(r) == name]
@@ -368,7 +373,6 @@ def status(mcp, args=None):
         row = (live or mine or [None])[0]
         if row is not None:
             seen.add(id(row))
-        claim = _find(row, ("task", "claim", "taskTitle", "currentTask", "title")) if row else None
         last = _find(row, ("lastMessage", "last_message", "lastSeen", "lastSeenAt", "updatedAt")) if row else None
         ident = _ident(row) if row else ""
         out.append(
@@ -376,9 +380,7 @@ def status(mcp, args=None):
                 "agent": name,
                 "id": _clip(ident, 80),
                 "online": bool(live),
-                "claim": _claim_text(
-                    held, ident, _clip(claim if isinstance(claim, str) else json.dumps(claim) if claim else "", 160)
-                ),
+                **claim_of(ident),
                 "last": _clip(last if isinstance(last, str) else "", 80),
             }
         )
@@ -387,10 +389,7 @@ def status(mcp, args=None):
         ident = _ident(r)
         if id(r) in seen or not ident or ident.startswith("orchestrator-") or len(others) >= 20:
             continue
-        row = {"agent": "", "id": _clip(ident, 80), "online": _online(r), "last": ""}
-        if held is not None:
-            row["claim"] = _claim_text(held, ident, "")
-        others.append(row)
+        others.append({"agent": "", "id": _clip(ident, 80), "online": _online(r), **claim_of(ident), "last": ""})
     return {"agents": out + others}
 
 
