@@ -115,7 +115,7 @@ if [ -n "$named" ]; then
 fi
 # A program first takes an idle or finished window of that program that was started here (LIFE-1191 target G2) instead of opening another tab.
 # Only in Orca, where a program starts hands-free; the window gets the task like a named one.
-if [ -z "$named" ] && [ "$surface" = orca ]; then
+if [ -z "$named" ] && [ "$surface" = orca ] && [ -z "${LIFEOS_START_NEW:-}" ]; then  # LIFEOS_START_NEW=1 (set by a person at the Mac, never by the forced command) opens a new tab even when a window is free
   case "$prog" in codex) pcode=cx ;; *) pcode=cc ;; esac
   reuse=$(sessions reusable orca "$pcode" 2>/dev/null) || reuse=""   # also closes the tabs of ended agents first (target G)
   case "$reuse" in
