@@ -707,7 +707,7 @@ class Maintenance(unittest.TestCase):
         with redirect_stdout(out):
             self.assertEqual(ticker.main(["snapshot"], FakeGitHub({}), None, env, self.systemctl), 0)
         self.assertEqual(json.loads(out.getvalue())["code"], "SNAPSHOT_WRITTEN")
-        now = dt.datetime.now(dt.timezone.utc)
+        now = self.NOW
         github = FakeGitHub({"branches.yml/dispatches": 204})
         ticker.write_snapshot(self.systemctl, env, now)
         self.assertEqual(ticker.maintenance(TOKEN, github, self.blind, now, env)[0], "MAINTENANCE_DISPATCHED")
