@@ -172,3 +172,5 @@ WEEKLY_REVIEW input Switch for the Weekly Review stage: on makes the Friday row,
 WEEKLY_REVIEW_PAGE_ID input Notion page id of the weekly review
 GRAN_ALLOWED_OPS input LIFE-1163: comma list of the Granola helper operations one listener may run (the gateway listener sets list,show); unset means all four
 LIFEOS_GRAN_SOCKET input LIFE-1163: path of the Granola helper socket the gateway reads meetings through (default /run/lifeos-gran/gateway.sock)
+DOPPLER_WRITE_TOKEN secret The standing Doppler write token (Bitwarden item DOPPLER_WRITE_TOKEN, loaded only by the manual parity-sync workflow); a name only, never a value
+SYNC_NAMES input Set from the parity-sync workflow's names input: the comma list of secrets copied from Bitwarden to Doppler

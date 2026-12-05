@@ -1773,6 +1773,7 @@ UUIDS = {
     "NTFY_TOPIC": "83c553e9-23a6-45aa-9006-b4db015f00ac",
     "OPEN_JOBS_CONTACT": "7b62e076-8a46-4228-9977-b4db015f0463",
     "TINYFISH_API_KEY": "f45f29e2-acbc-4be7-9749-b4db015f0817",
+    "DOPPLER_WRITE_TOKEN": "f5870c04-ad40-4f86-8e29-b517002352b6",  # record id only, never a value
     "TAILSCALE_OAUTH_CLIENT_ID": "454e12df-637f-4f65-9ec1-b4e30052942f",  # record ids only, never values
     "TAILSCALE_OAUTH_CLIENT_SECRET": "e54f0a84-84c3-47d8-8b5b-b4e30052d6e9",
     "IMESSAGE_ALERTS_HOST": "6590208b-506d-4238-ab10-b4e30051b25f",
@@ -1892,6 +1893,7 @@ LOADED = {
     },
     "watchdog": {"watch": {"NTFY_TOPIC"}},
     "parity": {"parity": PARITY_NAMES},
+    "parity-sync": {"sync": PARITY_NAMES | {"DOPPLER_WRITE_TOKEN"}},
     "safety": {"safety": DB | {"FIT_PROFILE_EXTRA_JSON", "FIT_PROFILE_JSON", "NTFY_TOPIC"}},
     "amazon": {
         "amazon": {
@@ -2547,7 +2549,9 @@ class DopplerParityTests(unittest.TestCase):
         return out
 
     def test_every_secret_loading_job_compares_the_same_names_side_by_side(self):
-        found = [f for f in self.loaders_with_compare() if f[0] != PARITY]  # parity runs its own full compare (below)
+        found = [
+            f for f in self.loaders_with_compare() if f[0] not in (PARITY, "parity-sync")
+        ]  # parity runs its own full compare (below); parity-sync only copies
         self.assertGreaterEqual(len(found), 55)
         for name, job, loader, compare in found:
             self.assertIsNotNone(compare, (name, job, loader["id"]))
@@ -2605,6 +2609,7 @@ class ParityWorkflowTests(unittest.TestCase):
         except ImportError:
             raise unittest.SkipTest("pyyaml unavailable") from None
         root = pathlib.Path(__file__).resolve().parents[2]
+        cls.yaml = _yaml
         cls.doc = _yaml.safe_load((root / ".github/workflows/parity.yml").read_text())
         cls.sets = _yaml.safe_load((root / ".github/actions/bws-load/sets.yml").read_text())
         cls.steps = cls.doc["jobs"]["parity"]["steps"]
@@ -2621,11 +2626,31 @@ class ParityWorkflowTests(unittest.TestCase):
         def lines(text):
             return {x.strip() for x in text.splitlines() if ">" in x}
 
-        union = set().union(*(lines(v) for k, v in self.sets.items() if k != "parity"))
+        union = set().union(*(lines(v) for k, v in self.sets.items() if k not in ("parity", "parity_sync")))
         self.assertEqual(lines(self.sets["parity"]), union)
         names = [x.split(">")[1].strip() for x in lines(self.sets["parity"])]
         self.assertEqual(len(names), len(set(names)))
         self.assertTrue(all(re.fullmatch(r"[A-Z0-9_]+", n) for n in names))
+        self.assertEqual(
+            lines(self.sets["parity_sync"]),
+            lines(self.sets["parity"])
+            | {x for x in lines(self.sets["parity_sync"]) if x.endswith("> DOPPLER_WRITE_TOKEN")},
+        )
+
+    def test_the_sync_workflow_is_manual_only_and_hands_the_write_token_to_one_step(self):
+        root = pathlib.Path(__file__).resolve().parents[2]
+        text = (root / ".github/workflows/parity-sync.yml").read_text()
+        doc = self.yaml.safe_load(text)
+        on = doc.get("on", doc.get(True))
+        self.assertEqual(set(on), {"workflow_dispatch"})
+        self.assertEqual(doc["permissions"], {"contents": "read"})
+        steps = doc["jobs"]["sync"]["steps"]
+        loader = next(s for s in steps if s.get("id") == "bws_sync")
+        self.assertEqual((loader["with"]["set"], loader["with"]["set_env"]), ("parity_sync", False))
+        users = [s for s in steps if "DOPPLER_WRITE_TOKEN" in str(s.get("env"))]
+        self.assertEqual(len(users), 1)
+        self.assertIn("python -m lifeos.platform.doppler_sync", users[0]["run"])
+        self.assertEqual(sorted(set(re.findall(r"secrets\.(\w+)", text))), ["LIFEOS_BWS_RUNTIME_TOKEN"])
 
     def test_it_loads_into_the_environment_and_compares_with_a_failing_drift_step_then_alerts_once(self):
         loader = next(s for s in self.steps if s.get("id") == "bws_parity")
