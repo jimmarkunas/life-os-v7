@@ -129,6 +129,7 @@ This table is rendered from `lifeos/platform/stages.json` (LIFE-768): edit a sta
 | `resolve-linkedin` | `run (custom)` | `single` | No loop over external items: one read or write unit, so its failure is the stage's own. | no |
 | `safety-fit-capture` | `jobs.safety` | `single` | No loop over external items: one read or write unit, so its failure is the stage's own. | no |
 | `safety-fit-golden` | `jobs.safety` | `single` | No loop over external items: one read or write unit, so its failure is the stage's own. | no |
+| `safety-security-audit` | `jobs.security_audit` | `guarded` | Loops over its items with error handling inside; one failed item does not stop the others. | no |
 | `safety-sql-smoke` | `jobs.safety` | `single` | No loop over external items: one read or write unit, so its failure is the stage's own. | no |
 | `scale-up-boards` | `sources.web.boardstate` | `single` | No loop over external items: one read or write unit, so its failure is the stage's own. | no |
 | `scale-up-exclusion-review` | `jobs.exclusions` | `exempt` | One private report page: a failed write is the stage's own failure. | yes |

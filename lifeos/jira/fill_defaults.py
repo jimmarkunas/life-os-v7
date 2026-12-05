@@ -31,6 +31,10 @@ class FillFailed(JiraError):
     """A Jira write failed (the message is the fixed code JIRA_FILL_FAILED)."""
 
 
+class MissingRelease(JiraError):
+    """A LIFE component has no `<component> 1.0.0` version (the message is the fixed code JIRA_RELEASE_MISSING)."""
+
+
 class ParentRequired(JiraError):
     """A new non-epic ticket had no parent epic (JIRA_PARENT_REQUIRED) or the parent was not an epic (JIRA_PARENT_NOT_AN_EPIC)."""
 
@@ -71,7 +75,24 @@ def pick_parent(fields, epics, container):
     return container
 
 
-def plan(fields, epics, container):
+def known_releases(jira):
+    """-> the names of the LIFE project's versions."""
+    return {
+        v["name"] for v in jira.get("/rest/api/3/project/LIFE/versions") or [] if isinstance(v, dict) and v.get("name")
+    }
+
+
+def components_without_release(jira):
+    """-> the LIFE components that have no `<component> 1.0.0` version; agents never invent a release, so this is named
+    and the stage fails, never papered over."""
+    have = known_releases(jira)
+    found = jira.get("/rest/api/3/project/LIFE/components") or []
+    return sorted(
+        c["name"] for c in found if isinstance(c, dict) and c.get("name") and f"{c['name']} 1.0.0" not in have
+    )
+
+
+def plan(fields, epics, container, releases=None):
     changes = {}
     parent = (fields.get("parent") or {}).get("key")
     if not is_epic(fields) and not parent:
@@ -82,7 +103,11 @@ def plan(fields, epics, container):
         mine = names(((epics.get(parent) or {}).get("fields") or {}).get("components")) if not is_epic(fields) else []
         component = changes["components"] = mine[0] if mine else DEFAULT_COMPONENT
     if not names(fields.get("fixVersions")):
-        changes["fixVersions"] = f"{component} 1.0.0"
+        release = f"{component} 1.0.0"
+        if releases is None or release in releases:
+            changes["fixVersions"] = release
+        else:
+            changes["_no_release"] = release  # not written: Jira would refuse a version that does not exist
     return changes
 
 
@@ -167,11 +192,13 @@ def fill_many(jira, jql, live, comment, sleep=time.sleep):
     found = search(jira, jql, FIELDS)
     epics = load_epics(jira)
     container = find_container(epics)
+    releases = known_releases(jira)
     out = {"checked": len(found), "changed": 0, "would_change": 0, "failed": 0}
     for index, issue in enumerate(found):
         if index and index % BATCH == 0:
             sleep(PAUSE)
-        changes = plan(issue.get("fields") or {}, epics, container or "(new container)")
+        changes = plan(issue.get("fields") or {}, epics, container or "(new container)", releases)
+        changes.pop("_no_release", None)
         if not changes:
             continue
         if not live:
@@ -194,7 +221,12 @@ def run(limit, live, environ=None, jira=None, days=2):
     """The hourly stage: tickets created or updated in the last `days` days that miss a field, one `[sweep]` comment
     per changed ticket."""
     jira = jira or Jira.from_env(os.environ if environ is None else environ)
-    return fill_many(jira, f"{GAPS} AND updated >= -{int(days)}d", live, True)
+    out = fill_many(jira, f"{GAPS} AND updated >= -{int(days)}d", live, True)
+    absent = components_without_release(jira)
+    if absent:
+        print("jira-fill: no '<component> 1.0.0' version for: " + ", ".join(absent))
+        raise MissingRelease("JIRA_RELEASE_MISSING")
+    return out
 
 
 def backfill(jira, live, sleep=time.sleep):
@@ -251,6 +283,7 @@ def main(argv):
 
 __all__ = [
     "FillFailed",
+    "MissingRelease",
     "ParentRequired",
     "create_issue",
     "plan",

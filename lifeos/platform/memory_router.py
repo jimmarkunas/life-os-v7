@@ -159,9 +159,12 @@ def reason(question, providers, authorize, sources=None):
             skipped[source] = "unavailable" if result is None else "incomplete"
             continue
         used.append(source)
-        authority = "derived" if source in DERIVED else "canonical"
+        label = (
+            result.get("as_source") if result.get("as_source") in CANONICAL_SOURCES else source
+        )  # a provider that read the owner just now says so
+        authority = "derived" if label in DERIVED else "canonical"
         kept += [
-            {**f, "source": source, "authority": authority, "cite": result.get("revision") or result.get("provenance")}
+            {**f, "source": label, "authority": authority, "cite": result.get("revision") or result.get("provenance")}
             for f in facts
         ]
     canonical = {f["subject"]: f for f in kept if f["authority"] == "canonical"}

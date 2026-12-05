@@ -129,6 +129,7 @@ STAGES = {
     "safety-sql-smoke": lazy("lifeos.jobs.safety", "run_sql_smoke"),
     "safety-fit-capture": lazy("lifeos.jobs.safety", "run_fit_capture"),
     "safety-fit-golden": lazy("lifeos.jobs.safety", "run_fit_golden"),
+    "safety-security-audit": lazy("lifeos.jobs.security_audit", "run_security_audit"),
     "amazon-orders": lazy("lifeos.amazon.stage", floor=200),
     "amazon-card": lazy("lifeos.amazon.card"),
     "amazon-retention": lazy("lifeos.amazon.retention"),

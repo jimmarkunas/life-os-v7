@@ -119,7 +119,14 @@ def repo_records(root, today, excluded=None, code=True):
         edge("DEPENDS_ON", tool, buzz, orchestrator_ref, today)
         if op in ("agent_status", "agent_dispatch", "agent_messages"):
             edge("DEPENDS_ON", tool, concord, gateway_ref, today)
-        if op in ("agent_dispatch", "agent_sessions", "agent_session_status", "agent_cancel", "agent_rename"):
+        if op in (
+            "agent_dispatch",
+            "agent_sessions",
+            "agent_session_status",
+            "agent_reply",
+            "agent_cancel",
+            "agent_rename",
+        ):
             edge("DEPENDS_ON", tool, orca, orchestrator_ref, today)
     if code:
         for ref in (gateway_ref, orchestrator_ref):

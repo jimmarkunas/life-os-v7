@@ -89,11 +89,14 @@ def main(argv=None, jira=None, now=None, out=sys.stdout):
     text, mark = receipt(args.keys, args.pr, args.sha, args.run, proofs, now), marker(args.pr, args.sha)
     worst = 0
     for key in args.keys:
-        refused = scope_gate.closure_reason(
-            (jira.get(f"/rest/api/3/issue/{key}", {"fields": "labels,description"}) or {}).get("fields") or {},
-            proofs.get(key),
-            key,
-        )
+        fields = (jira.get(f"/rest/api/3/issue/{key}", {"fields": "labels,description,issuetype"}) or {}).get(
+            "fields"
+        ) or {}
+        refused = scope_gate.closure_reason(fields, proofs.get(key), key)
+        if not refused and ((fields.get("issuetype") or {}).get("name") or "").lower() == "epic":
+            refused = scope_gate.epic_closure_reason(
+                jira, key, fields
+            )  # scope gate 4 for an Epic: every child delivered on live proof
         if refused:  # scope gate 4: a requirement ticket closes on live proof, never on the default or a synthetic one
             print(f"closeout: {key} refused: {refused}", file=out)
             worst = 1

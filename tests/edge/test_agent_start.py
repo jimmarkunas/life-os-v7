@@ -145,7 +145,7 @@ class Base(unittest.TestCase):
         # the process table as the helper sees it: only this test's fake agents, never a real agent running on the machine
         self.make(
             "ps",
-            '#!/bin/sh\n[ "$1" = "-o" ] && exec /bin/ps "$@"\n/bin/ps -axo pid=,command= | grep -F "$FAKE_HOME/agent-bin/claude"\ntrue\n',
+            '#!/bin/sh\n[ "$1" = "-o" ] || [ "$1" = "-E" ] && exec /bin/ps "$@"\n/bin/ps -axo pid=,command= | grep -F "$FAKE_HOME/agent-bin/claude"\ntrue\n',
         )
         self.make(
             "agent-bin/claude", "#!/bin/sh\nwhile :; do sleep 1; done\n"
@@ -351,16 +351,30 @@ class Refusals(Base):
         self.assertEqual((done.returncode, self.out(done)), (0, "{}"))
         self.assertEqual(self.out(self.run_script("natives extra")), "refused bad_request")
 
-    def test_cloud_and_codex_outside_orca_are_unsupported_and_start_nothing(self):
+    def test_cloud_and_codex_in_the_claude_app_are_unsupported_and_start_nothing(self):
         for command in (
             "start claude LIFE-1 k cloud",
-            "start codex LIFE-1 k vscode",
             "start codex LIFE-1 k claude-app",
         ):
             done = self.run_script(command)
             self.assertEqual((done.returncode, self.out(done)), (7, "refused surface_unsupported"), command)
         self.assertEqual(self.terminals(), [])
         self.assertFalse((self.home / "opened.log").exists())
+
+    def test_codex_in_vs_code_starts_through_its_own_link_and_ipc_and_answers_waiting_for_jim(self):
+        from lifeos.platform.agent_start import WAITING
+
+        done = self.run_script("start codex LIFE-1 k vscode", text="x" * 3000)
+        answer = self.out(done)
+        self.assertEqual(done.returncode, 0)
+        self.assertTrue(answer.startswith("waiting_for_jim vsc-cx1 vscode VS Code: "), answer)
+        self.assertTrue(WAITING.match(answer), answer)
+        prompt = (self.state / "prompts" / "vsc-cx1-LIFE-1.txt").read_text()
+        self.assertIn("x" * 3000, prompt)  # through Codex's IPC, not a link: the longer dispatch text is kept
+        self.assertIn("Do not run tools/end_session.sh here", prompt)
+        self.assertIn("lifeos-agent=vsc-cx1:LIFE-1:k lifeos-surface=vscode", prompt)
+        (self.home / "app-off").write_text("")
+        self.assertEqual(self.out(self.run_script("start codex LIFE-1 k2 vscode")), "refused app_not_running")
 
 
 class Orca(Base):
@@ -644,6 +658,7 @@ class TokenGuardrails(Base):
             "tools/session_tokens.py --own --line",
             "150 million tokens",
             "One window per ticket",
+            "Chat reads your last text with agent_reply), and only then run 'sh tools/end_session.sh'",
             "Buzz self-check at start: OK fake buzz pilot writable for mac-claude-code",
         ):
             self.assertIn(needed, prompt)
@@ -759,16 +774,32 @@ class Allowlist(Base):
 
     def test_ssh_and_scp_reach_only_the_oracle_alias_and_every_other_host_stays_unallowed(self):
         # Jim, Nov 30 2026: same Oracle access as OC in VS Code (host alias lifeos-edge-01 from ~/.ssh/config). dontAsk refuses anything not allowed.
+        # Dec 4 2026 the host may also follow the harmless `-o BatchMode=yes` / `-o ConnectTimeout=N` pairs agents write.
         self.assertEqual(self.run_script("start claude LIFE-9 key-2 orca").returncode, 0)
         allowed, denied = self.terminals()[0]["command"].split("--disallowedTools", 1)
         for rule in (
             "'Bash(ssh lifeos-edge-01:*)'",
             "'Bash(ssh opc@lifeos-edge-01:*)'",
-            "'Bash(scp * opc@lifeos-edge-01:*)'",
+            "'Bash(scp lifeos-edge-01:*)'",
+            "'Bash(scp opc@lifeos-edge-01:*)'",
+            "'Bash(ssh -o BatchMode=yes opc@lifeos-edge-01:*)'",
+            "'Bash(ssh -o BatchMode=yes -o ConnectTimeout=10 opc@lifeos-edge-01:*)'",
+            "'Bash(ssh -o ConnectTimeout=10 -o BatchMode=yes lifeos-edge-01:*)'",
         ):
             self.assertIn(rule, allowed)
+        self.assertRegex(allowed, r"'Bash\(/[^ ']*/lifeos-ssh:\*\)'")  # the guarded wrapper, by absolute path
         self.assertNotIn("Bash(ssh:*)", allowed + denied)
         self.assertNotIn("Bash(scp:*)", allowed + denied)
-        self.assertNotIn(
-            "Bash(ssh *", allowed.replace("Bash(ssh lifeos-edge-01", "").replace("Bash(ssh opc@lifeos-edge-01", "")
-        )
+        rules = [r for r in allowed.split("'") if r.startswith(("Bash(ssh", "Bash(scp"))]
+        self.assertTrue(rules)
+        for rule in rules:  # every ssh/scp rule is a literal prefix naming one of the two aliases: no wildcard that could also match `-o ProxyCommand=x`
+            body = rule[len("Bash(") : -len(":*)")]
+            self.assertNotIn("*", body, rule)
+            self.assertTrue(body.endswith(("lifeos-edge-01", "opc@lifeos-edge-01")), rule)
+            for option in body.split(" -o ")[1:]:
+                self.assertRegex(option.split(" ")[0], r"^(BatchMode=yes|ConnectTimeout=(5|10|15|30))$", rule)
+        self.assertNotIn("Bash(scp *", allowed)  # the old `scp * host:*` rules never matched
+        for rule in ("'Bash(ssh *ProxyCommand*)'", "'Bash(ssh *LocalCommand*)'", "'Bash(ssh *ProxyJump*)'"):
+            self.assertIn(rule, denied)
+        prompt = (self.state / "prompts" / "orca-cc1-LIFE-9.txt").read_text()
+        self.assertIn("ssh opc@lifeos-edge-01 <command>", prompt)

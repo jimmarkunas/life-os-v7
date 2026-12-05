@@ -18,7 +18,8 @@ def git(*args, cwd):
 
 class Prune(unittest.TestCase):
     def setUp(self):
-        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        # macOS temp is a symlink: git and lsof report the real path
+        self.tmp = pathlib.Path(tempfile.mkdtemp()).resolve()
         self.repo = self.tmp / "Developer" / "LIFEOS" / "life-os-v7"
         self.repo.mkdir(parents=True)
         git("init", "-q", "-b", "main", cwd=self.repo)

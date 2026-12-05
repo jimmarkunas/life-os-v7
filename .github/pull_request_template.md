@@ -14,6 +14,14 @@ Tokens: N (cache read N)
 
 Paste the command's output. If lifeos/ net is above zero: what this removes, or why nothing can be removed.
 
+## Sustainability (policy section 2)
+
+Answer each, with evidence or `N/A: <why>`. A reviewer rejects a PR missing applicable proof.
+
+- Reuse and removal: what existing capability this reuses; what it retires.
+- Canonical data and change handling: the one source; how a legitimate edit, stale or missing data, a repeat run and recovery are handled (no permanent snapshot hash of a mutable source).
+- Maintenance and operating impact: manual upkeep added (should be none); API, token, time, cost or resource change.
+
 ## Cross-package change
 
 Does this change edit production code in two or more packages (for example lifeos/jobs and lifeos/platform) for one outcome? If yes, say why the second package had to change. If it is a mechanical sweep, write "sweep" here and put "sweep" in the title. If no, write "no".

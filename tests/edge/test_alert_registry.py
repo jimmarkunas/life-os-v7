@@ -24,6 +24,7 @@ APPROVED_PAGE = {
     "domain_jobs_failed",
     "purge_failed",
     "safety_failed",
+    "store_parity",
     "test_push",
     "known_state_expired_*",
     "scheduled_red_*",

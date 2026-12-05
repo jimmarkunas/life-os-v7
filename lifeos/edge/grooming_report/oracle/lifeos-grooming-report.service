@@ -1,0 +1,31 @@
+# Step two of the weekly grooming report (Production Contract, "Grooming report"): a zero-LLM, read-only script. It reads Aura through the read-only
+# driver, joins the Honcho reading from step one, and writes one Agent Inbox item a week at most (nothing on a clean week). It changes no store.
+# It runs as the user that reads the Bitwarden project. One retry after ten minutes; a failure runs lifeos-grooming-report-failed.service.
+[Unit]
+Description=LIFE OS weekly grooming report (read-only; one Agent Inbox item a week at most)
+After=network-online.target lifeos-grooming-honcho.service
+Wants=network-online.target lifeos-grooming-honcho.service
+OnFailure=lifeos-grooming-report-failed.service
+StartLimitIntervalSec=3600
+StartLimitBurst=2
+
+[Service]
+Type=oneshot
+User=ubuntu
+Environment=GROOMING_REPORT_DIR=/var/lib/lifeos-grooming-report
+WorkingDirectory=/opt/lifeos-grooming-report/current
+ExecStart=/usr/bin/python3 -I /opt/lifeos-grooming-report/current/bin/grooming-report-run report
+Restart=on-failure
+RestartSec=600
+StateDirectory=lifeos-grooming-report
+StateDirectoryMode=0770
+UMask=0007
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+TimeoutStartSec=600
+MemoryMax=512M
+Nice=10

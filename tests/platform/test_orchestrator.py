@@ -507,7 +507,7 @@ class Grants(unittest.TestCase):
         rows = [g for g in access.grants if g.tool in O.OPS]
         holders = ["chatgpt-chat", "claude-chat", "codex", "mac-claude-code", "oracle-claude-code"]
         self.assertEqual(sorted({g.principal for g in rows}), holders)
-        self.assertEqual(len(rows), 7 * len(holders))
+        self.assertEqual(len(rows), 8 * len(holders))
         self.assertEqual(
             sorted({g.principal for g in rows} - set(O.CLIENTS)), []
         )  # every holder is a client the code accepts
@@ -518,6 +518,7 @@ class Grants(unittest.TestCase):
                 ("agent_messages", "orchestrator-read", ("read",)),
                 ("agent_sessions", "orchestrator-read", ("read",)),
                 ("agent_session_status", "orchestrator-read", ("read",)),
+                ("agent_reply", "orchestrator-read", ("read",)),
                 ("agent_dispatch", "orchestrator-dispatch", ("write",)),
                 ("agent_cancel", "orchestrator-dispatch", ("write",)),
                 ("agent_rename", "orchestrator-dispatch", ("write",)),
@@ -534,6 +535,41 @@ class Grants(unittest.TestCase):
         self.assertFalse(
             {"muse-chat", "duet-chat", "claude-code-mac", "openclaw", "hermes-librarian"} & {g.principal for g in rows}
         )
+
+
+class NativePreface(unittest.TestCase):
+    def test_a_window_with_a_record_gets_the_tier_order_and_its_own_tools(self):
+        class Mac:
+            def natives(self):
+                return {
+                    "orca-cc1": {
+                        "notion": {"state": "native", "confirmed": "x"},
+                        "jira": {"state": "native_denied", "confirmed": "x"},
+                        "github": {"state": "none", "confirmed": "x"},
+                    }
+                }
+
+        gate = Gate()
+        O.run("agent_dispatch", ARGS, state(gate=gate, mac=Mac()))
+        sent = gate.calls[0][2]["text"]
+        self.assertIn("TOOL ORDER", sent)
+        self.assertIn("notion: your Notion MCP", sent)
+        self.assertIn("jira (native_denied)", sent)
+        self.assertIn("github (none)", sent)
+        self.assertIn("Unknown, so report before starting", sent)
+        self.assertTrue(sent.endswith(ARGS["text"]))
+
+    def test_the_preface_shares_the_4000_budget_and_never_clips_the_task(self):
+        with self.assertRaises(O.OrchestratorError):
+            O.run("agent_dispatch", {**ARGS, "text": "x" * 3900}, state())
+
+    def test_a_program_or_unrecorded_window_is_told_to_report_what_it_holds(self):
+        gate = Gate()
+        O.run("agent_dispatch", {**ARGS, "agent": "orca-cc9"}, state(gate=gate))
+        sent = gate.calls[0][2]["text"]
+        self.assertIn("TOOL ORDER", sent)
+        self.assertNotIn("Your tier 1/2 tools", sent)
+        self.assertIn("notion, jira, github, google, todoist, buzz", sent)
 
 
 if __name__ == "__main__":

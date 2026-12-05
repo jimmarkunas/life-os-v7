@@ -5,23 +5,41 @@
 # (exit 2) before anything runs. It adds no key, identity or config: ssh and scp read ~/.ssh/config exactly as they would by hand.
 #   lifeos-ssh ssh <host> [remote command ...]
 #   lifeos-ssh scp [-r] [-p] [-q] <src> ... <dst>      every operand with a colon must be <host>:<path> with an allowed host; at least one is
-# Options are refused except -r -p -q on scp; ssh takes no options, before or after the host (the host is the first argument after `ssh`, then only the remote command).
+# Options are refused except -r -p -q on scp. Before the host, ssh and scp take only the two harmless pairs agents habitually write, `-o BatchMode=yes` and
+# `-o ConnectTimeout=<seconds>` (and the two keepalive pairs the Concord MCP entry writes, LIFE-1175; the wrapper sets the keepalive itself, so a value passed is dropped) (LIFE-1169 reopened Dec 4 2026: a dispatched window's `ssh -o BatchMode=yes -o ConnectTimeout=10 opc@lifeos-edge-01 hostname`
+# was refused); after the host ssh takes no options, only the remote command.
 set -eu
 H1=lifeos-edge-01
 H2=opc@lifeos-edge-01
 refuse() { echo "lifeos-ssh: refused $1" >&2; exit 2; }
+safe_opt() { case "$1" in BatchMode=yes) return 0 ;; ConnectTimeout=[0-9]|ConnectTimeout=[0-9][0-9]|ConnectTimeout=[0-9][0-9][0-9]) return 0 ;; ServerAliveInterval=[0-9]|ServerAliveInterval=[0-9][0-9]|ServerAliveInterval=[0-9][0-9][0-9]|ServerAliveCountMax=[0-9]|ServerAliveCountMax=[0-9][0-9]) return 0 ;; esac; return 1; }
+# consume leading `-o <safe>` pairs (the attached form -oBatchMode=yes too); anything else that starts with a dash is not ours to pass on
+lead=0
+lead_opts() {
+  lead=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -o) [ $# -ge 2 ] && safe_opt "$2" || refuse "option_not_allowed"; lead=$((lead + 2)); shift 2 ;;
+      -o*) safe_opt "${1#-o}" || refuse "option_not_allowed"; lead=$((lead + 1)); shift ;;
+      *) break ;;
+    esac
+  done
+}
 host_ok() { [ "$1" = "$H1" ] || [ "$1" = "$H2" ]; }
 [ $# -ge 2 ] || refuse "usage: lifeos-ssh ssh <host> [cmd] | lifeos-ssh scp <operands>"
 verb=$1; shift
 case "$verb" in
   ssh)
+    lead_opts "$@"; shift "$lead"
+    [ $# -ge 1 ] || refuse "usage"
     host_ok "$1" || refuse "host_not_allowed"
     # ssh reads options placed after the host too (ssh host -o ProxyCommand=x), so the first word after the host must not be one
     [ $# -lt 2 ] || case "$2" in -*) refuse "option_not_allowed" ;; esac
-    exec /usr/bin/ssh -o BatchMode=yes -o ConnectTimeout=10 "$@"
+    exec /usr/bin/ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=2 "$@"
     ;;
   scp)
     remote=0
+    lead_opts "$@"; shift "$lead"
     for a in "$@"; do
       case "$a" in
         -r|-p|-q) ;;

@@ -99,6 +99,77 @@ def go(raw, **tools):
     return G.answer(raw, popen=FakeConcord)
 
 
+class StatusClaims(unittest.TestCase):
+    """A row's claim is what Concord's own active list says that agent id holds; no list is no evidence, never an empty claim."""
+
+    @staticmethod
+    def rows(workspace):
+        reply = go(request("agent_status"), inspect_work=lambda a: workspace)
+        return {r["id"]: r for r in reply["data"]["agents"] if r["id"]}
+
+    def test_an_id_row_carries_the_tasks_it_holds_and_an_empty_claim_only_when_the_list_says_it_holds_none(self):
+        workspace = {
+            "agents": [
+                {"agentId": "claude-code:aaaa1111", "status": "live/idle"},
+                {"agentId": "claude-code:bbbb2222", "status": "live/idle"},
+                {"agentId": "codex", "status": "live/idle"},
+            ],
+            "active": [
+                {"taskId": "LIFE-2", "agentId": "codex"},
+                {"taskId": "LIFE-1", "agentId": "codex"},
+                {"taskId": "LIFE-9", "agentId": "claude-code:bbbb2222"},
+            ],
+        }
+        rows = self.rows(workspace)
+        self.assertEqual(rows["codex"]["claim"], "LIFE-1, LIFE-2")  # the shared generic id is no longer shown as free
+        self.assertEqual(rows["claude-code:bbbb2222"]["claim"], "LIFE-9")
+        self.assertEqual(rows["claude-code:aaaa1111"]["claim"], "")  # a complete list that holds nothing for it
+
+    def test_an_id_whose_presence_expired_is_still_registered_with_its_claim_from_the_complete_list(self):
+        workspace = {
+            "presence": [],
+            "communications": [{"agentId": "codex:a09bd246"}, {"agentId": "codex:b1b1b1b1"}, {"nope": 1}],
+            "active": [{"taskId": "LIFE-9", "agentId": "codex:b1b1b1b1"}],
+        }
+        reply = go(request("agent_status"), inspect_work=lambda a: workspace)
+        self.assertEqual(
+            reply["data"]["registered"],
+            [{"id": "codex:a09bd246", "claim": ""}, {"id": "codex:b1b1b1b1", "claim": "LIFE-9"}],
+        )
+        broken = go(request("agent_status"), inspect_work=lambda a: {**workspace, "active": "none"})
+        self.assertEqual(
+            broken["data"]["registered"], [{"id": "codex:a09bd246"}, {"id": "codex:b1b1b1b1"}]
+        )  # no list, no claim
+
+    def test_without_an_active_list_an_id_row_has_no_claim_field_at_all(self):
+        rows = self.rows({"agents": [{"agentId": "claude-code:aaaa1111", "status": "live/idle"}]})
+        self.assertNotIn("claim", rows["claude-code:aaaa1111"])
+        rows = self.rows({"agents": [{"agentId": "claude-code:aaaa1111", "status": "live/idle"}], "active": "none"})
+        self.assertNotIn("claim", rows["claude-code:aaaa1111"])
+
+    def test_a_damaged_active_list_gives_no_claim_to_any_row_never_an_empty_one(self):
+        agents = [
+            {"agentId": "orca-cc1", "status": "live/active"},
+            {"agentId": "claude-code:aaaa1111", "status": "live/idle"},
+        ]
+        for label, active in (
+            ("entry not a task", [{"taskId": "LIFE-1", "agentId": "orca-cc1"}, "oops"]),
+            ("no task id", [{"agentId": "orca-cc1"}]),
+            ("no agent id", [{"taskId": "LIFE-1"}]),
+            ("empty ids", [{"taskId": "", "agentId": "orca-cc1"}]),
+            ("agent id not text", [{"taskId": "LIFE-1", "agentId": 7}]),
+        ):
+            rows = self.rows({"agents": agents, "active": active})
+            self.assertTrue(rows and all("claim" not in r for r in rows.values()), label)
+
+    def test_a_named_row_takes_its_claim_from_the_same_list(self):
+        workspace = {
+            "agents": [{"agentId": "orca-cc1", "status": "live/active", "task": "old text"}],
+            "active": [{"taskId": "LIFE-5", "agentId": "orca-cc1"}],
+        }
+        self.assertEqual(self.rows(workspace)["orca-cc1"]["claim"], "LIFE-5")
+
+
 class Frames(unittest.TestCase):
     def test_every_malformed_request_is_refused_before_concord_starts(self):
         FakeConcord.last = None
@@ -181,8 +252,12 @@ class Status(unittest.TestCase):
         rows = {r["agent"]: r for r in reply["data"]["agents"] if r["agent"]}
         self.assertEqual(list(rows), ["app-cc1", "app-cc2", "orca-cc1"])  # only names Concord found; none is invented
         self.assertEqual(
-            (rows["orca-cc1"]["online"], rows["orca-cc1"]["id"], rows["orca-cc1"]["claim"]),
-            (True, "orca-cc1", "LIFE-900 build"),
+            (rows["orca-cc1"]["online"], rows["orca-cc1"]["id"], "claim" in rows["orca-cc1"]),
+            (
+                True,
+                "orca-cc1",
+                False,
+            ),  # this workspace gave no active list, so no row carries a claim (presence text is no claim evidence)
         )
         self.assertEqual((rows["app-cc1"]["online"], rows["app-cc2"]["online"]), (False, True))
         self.assertNotIn("orca-cx1", rows)

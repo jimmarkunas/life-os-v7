@@ -80,3 +80,23 @@ class Nested(unittest.TestCase):
     def test_mark_logical_needs_a_parent_id(self):
         code, out = self.run_mode({"page_id": PAGE, "mode": "mark-logical"}, object())
         self.assertEqual((code, json.loads(out)["reason"]), (1, "bad_input"))
+
+    def test_reorganize_passes_its_numbers_and_is_a_dry_run_unless_confirmed(self):
+        seen = {}
+
+        def fake(client, page, apply, max_chars, cuts, drop, prefix):
+            seen.update(apply=apply, max_chars=max_chars, cuts=cuts, drop=drop, prefix=prefix)
+            return {"page_id": page, "state": "planned"}
+
+        from lifeos.platform import nest_split
+        from unittest import mock
+
+        with mock.patch.object(nest_split, "reorganize", fake):
+            code, out = self.run_mode(
+                {"page_id": PAGE, "mode": "reorganize", "cuts": "8, 51", "drop": "95,114", "prefix": "Reading"},
+                object(),
+            )
+        self.assertEqual((code, json.loads(out)["page_id"]), (0, "<id>"))
+        self.assertEqual(
+            seen, {"apply": False, "max_chars": 10_000, "cuts": [8, 51], "drop": [95, 114], "prefix": "Reading"}
+        )

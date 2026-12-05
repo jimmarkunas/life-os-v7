@@ -53,10 +53,16 @@ No approved requirement is silently reduced, substituted or counted delivered on
 | 1 Scoping | `release.gate`, so promote, readiness and start-of-work see it | `requirements_unmapped` (no requirement id named), `delivery_scope_unstated` (no `Delivers: complete` or `Delivers: slice` line) |
 | 2 Release | the same gate | `narrowed_without_disposition`: a `slice` names what remains (`Remaining:` with a LIFE key) or cites an `Owner disposition:` |
 | 3 Implementation and CI | `tests/jira/test_scope_gate.py` | the tests fail if a gate stops refusing a narrowed ticket |
-| 4 Closure | `closeout` (per ticket) and `python -m lifeos.jira.scope_gate epic KEY --require ID...` (Epic or parent) | `no_live_proof`, `synthetic_proof_only`, a child `not_done`, a required id `requirement_unmapped` |
+| 4 Closure | `closeout` (per ticket; for an Epic it also reads every child and the ids the Epic's own `Requirements covered` section names, nothing typed by hand) and `python -m lifeos.jira.scope_gate epic KEY --require ID...` (report only) | `no_live_proof`, `synthetic_proof_only`, `epic_open:` plus each gap: a child `not_done` or without a live receipt, a required id `requirement_unmapped` |
 
 **Real-target evidence (LIFE-1164, a regression of LIFE-986 and LIFE-1102).** A responsive API is not feasibility and a keyword is not proof. A ticket from LIFE-1102 on is held to gates 1, 2 and 4 even without the `Requirements covered` section (research, verdict and `uat` tickets excepted). Release (`scope_reason`, `release.gate`) needs the dry run's measured reach of the real target: `Baseline: pages = 1360` with `Reached: pages = 1360` to 95 percent, or `Feasibility: not applicable - <reason>`. Closure (`closure_reason`) needs a measured number, not the word live; a ticket with a baseline fails operational acceptance when `Measured:` is below it (`operational_outcome_failed:pages_2_of_1360`) or missing (`outcome_unmeasured:`). A Human UAT ticket whose newest measured proof shows that failure is withheld from the acceptance list (`waiting_on_jim`).
 
 An owner-approved drop or deferral is the only other disposition: it stays listed as outstanding with its cited words, and a cancellation keeps its evidence. A past delivery is labelled with what it covered (GI-1 to GI-3 delivered the narrow ticket graph, not the full requirement); no bulk status change.
 
+**Epic closure (LIFE-1140, APP-CC1, Dec 5 2026, Jim: "Epic needs live proof"):** `closeout` on an Epic refuses with `epic_open: ...` until every child is Done on a live receipt and every requirement the Epic names is covered by a child (or owner-disposed). Research, verdict and `uat` Epics are exempt. Tests: `EpicCloseout` in `tests/jira/test_scope_gate.py` fail if the check is removed.
+
 **Not enforced by this code (BLOCKED, owner step):** moving a ticket or Epic to Done in the Jira screen or by the plain REST API. Stopping that path needs a Jira workflow validator or automation rule on the Done transition, which only Jim can add. Until then the gate is the closeout command and the Epic report above, not a guarantee.
+
+## Closing research and verdict tickets (moved from policy section 3 with no change in meaning)
+
+**Close a `research` ticket:** no PR, so no closeout script. Post one findings comment that answers every Done when line (UNCLEAR or UNVERIFIED with the reason counts), then move it to Done with transition 15. A `verdict` ticket closes the same way after its authorized writes are read back.

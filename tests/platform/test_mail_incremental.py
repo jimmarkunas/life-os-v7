@@ -22,7 +22,15 @@ class Gmail:
         self.listing, self.received, self.bad, self.reads, self.retries = list(listing), received, set(bad), [], 0
 
     def list_ids_complete(self, query, limit, include_spam=False):
+        self.queries = getattr(self, "queries", []) + [query]
+        if query.startswith("in:spam"):
+            if getattr(self, "spam_down", False):
+                raise GmailError("GMAIL_LISTING_INCOMPLETE")
+            return [i for i in self.listing if i in getattr(self, "moved", ())]
         return list(self.listing)
+
+    def message_labels(self, message_id):
+        raise AssertionError("a verify pass reads no per-message labels")
 
     def mail_record(self, message_id):
         self.reads.append(message_id)
@@ -82,6 +90,39 @@ class Incremental(unittest.TestCase):
         self.assertNotEqual(held["old1"]["subject"], "changed")  # the checkpoint is never edited through a result
 
 
+class Verified(unittest.TestCase):
+    def held(self):
+        return {r["id"]: r for r in mail.gmail_records(Gmail(["old1", "old2", "old3"], RECEIVED), NOW)[0]}
+
+    def test_an_unchanged_folder_costs_one_spam_listing_and_no_read(self):
+        gmail, timing = Gmail(["old1", "old2", "old3"], RECEIVED), {}
+        got, _ = mail.gmail_records(gmail, NOW, reuse=self.held(), verify=True, workers=4, timing=timing)
+        self.assertEqual(gmail.reads, [])
+        self.assertEqual(len(gmail.queries), 2)  # the window, then Spam alone: not one call per held message
+        self.assertTrue(gmail.queries[1].startswith("in:spam newer_than:14d"))
+        self.assertEqual((timing["verified"], timing["moved"], timing["reused"], timing["read"]), (3, 0, 3, 0))
+        self.assertEqual(got, mail.gmail_records(Gmail(["old1", "old2", "old3"], RECEIVED), NOW)[0])
+
+    def test_a_message_that_moved_to_spam_is_read_in_full(self):
+        gmail, timing = Gmail(["old1", "old2", "old3"], RECEIVED), {}
+        gmail.moved = {"old1"}
+        mail.gmail_records(gmail, NOW, reuse=self.held(), verify=True, timing=timing)
+        self.assertEqual(gmail.reads, ["old1"])  # old2 and old3 are reused
+        self.assertEqual((timing["verified"], timing["moved"], timing["reused"]), (3, 1, 2))
+
+    def test_a_failed_spam_listing_reads_every_held_message_in_full(self):
+        gmail, timing = Gmail(["old1", "old2"], RECEIVED), {}
+        gmail.spam_down = True
+        mail.gmail_records(gmail, NOW, reuse=self.held(), verify=True, timing=timing)
+        self.assertEqual(sorted(gmail.reads), ["old1", "old2"])
+        self.assertEqual((timing["moved"], timing["reused"]), (2, 0))
+
+    def test_without_verify_no_spam_listing_is_made(self):
+        gmail = Gmail(["old1", "old2"], RECEIVED)
+        mail.gmail_records(gmail, NOW, reuse=self.held())
+        self.assertEqual(len(gmail.queries), 1)
+
+
 class Db:
     """Only the checkpoint query: rows are (taken_at, days, complete, fingerprint, payload)"""
 
@@ -129,14 +170,14 @@ def row(taken, days=14, complete=True, records=None, corrupt=False):
 
 
 class FullHours(unittest.TestCase):
-    def test_the_whole_window_is_read_in_the_full_read_hours_and_the_checkpoint_is_used_in_the_others(self):
+    def test_the_checkpoint_is_used_in_every_hour_and_verified_in_the_full_read_hours(self):
         from unittest import mock
         from lifeos.sources.interview import interview_evidence as ev
 
         seen = []
 
         def fake_read(environ, now, gmail, outlook, days, seconds, detail, **kw):
-            seen.append(bool(kw.get("reuse")))
+            seen.append((bool(kw.get("reuse")), bool(kw.get("verify"))))
             detail["gmail"] = {
                 "listed": 1,
                 "read": 0 if kw.get("reuse") else 1,
@@ -145,7 +186,7 @@ class FullHours(unittest.TestCase):
             }
             return [], 0
 
-        for hour, reused in ((12, False), (13, True), (18, False), (23, True)):
+        for hour, checked in ((12, True), (13, False), (18, True), (23, False)):
             when = datetime(2026, 11, 23, hour, 5, tzinfo=ev.TZ)
             with (
                 mock.patch.object(ev, "read_mail", fake_read),
@@ -153,7 +194,7 @@ class FullHours(unittest.TestCase):
                 mock.patch.object(snap, "save", return_value=True),
             ):
                 counts = snap.stage(0, True, environ={}, now=when, connect=lambda: None)
-            self.assertEqual((seen[-1], counts["gmail"]["reused"]), (reused, 1 if reused else 0), hour)
+            self.assertEqual((seen[-1], counts["gmail"]["reused"]), ((True, checked), 1), hour)
 
 
 class Checkpoint(unittest.TestCase):

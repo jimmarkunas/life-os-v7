@@ -73,6 +73,7 @@ The registry holds PAGE and INFO (the two kinds that push). WARN lives on cards 
 | `purge_done` | INFO | .github/workflows/hourly.yml purge step | Weekly event | The weekly retention purge finished. |
 | `purge_failed` | PAGE | .github/workflows/hourly.yml purge step | Weekly event | The weekly retention purge failed. |
 | `safety_failed` | PAGE | .github/workflows/safety.yml | Weekly event | The weekly safety check failed. |
+| `store_parity` | PAGE | .github/workflows/parity.yml | Daily event | The daily Bitwarden and Doppler parity check found a difference between the two secret stores (names only in the run log). |
 | `test_push` | PAGE | .github/workflows/watchdog.yml manual | Manual test only | A manual test push from the watchdog workflow (its --severity may be set). |
 
 ## Adopting the model (a new source-health alert, for example the Action Inbox)

@@ -85,5 +85,12 @@ class ControlPath(unittest.TestCase):
         self.assertLess(len(path), 104)
 
 
+class SshByPath(unittest.TestCase):
+    def test_the_relay_runs_ssh_by_absolute_path_so_a_guarded_shim_first_on_path_cannot_replace_it(self):
+        argv = bridge.ssh_argv("/tmp/cp")
+        self.assertEqual(argv[0], "/usr/bin/ssh")
+        self.assertIn("ControlPath=/tmp/cp", argv)  # the connection-sharing options the guarded wrapper refuses
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,7 @@
 """(synthetic): a session knows its exact name (a start's marker or its own registration beats the app guess), a window Jim started himself is listed by
 its real name but never stopped from here, and a start is refused while a registered window holds the name. Same fakes as test_agent_start."""
 
+import hashlib
 import json
 import os
 import pathlib
@@ -292,6 +293,27 @@ class NameScript(Base):
         )
         self.assertRegex(done.stdout.decode().strip(), r"^registered vsc-cx1 [0-9]+$")
 
+    def test_a_codex_window_is_told_by_its_thread_id_without_life_os_program_and_an_explicit_program_wins(self):
+        fake = self.home / "agent-bin3"
+        fake.mkdir()
+        wrapper = fake / "claude"
+        wrapper.write_text(f'#!/bin/sh\n/bin/sh "{NAME_SH}" --register\n')
+        wrapper.chmod(0o755)
+        base = {
+            "PATH": "/usr/bin:/bin",
+            "HOME": str(self.home),
+            "LIFEOS_AGENT_PYTHON": sys.executable,
+            "LIFEOS_AGENT_HELPER": str(MAC / "agent_sessions.py"),
+            "ORCA_AGENT_SESSION_ID": "chat-1",
+            "CODEX_THREAD_ID": "thread-1",
+        }
+        done = subprocess.run([str(wrapper)], env=base, capture_output=True, timeout=30, check=False)
+        self.assertRegex(done.stdout.decode().strip(), r"^registered orca-cx[0-9]+ [0-9]+$")
+        done = subprocess.run(
+            [str(wrapper)], env={**base, "LIFEOS_PROGRAM": "cc"}, capture_output=True, timeout=30, check=False
+        )
+        self.assertRegex(done.stdout.decode().strip(), r"^registered orca-cc[0-9]+ [0-9]+$")
+
 
 if __name__ == "__main__":
     unittest.main()
@@ -495,3 +517,417 @@ class SelfStartedTranscript(Base):
         got = self.out(self.run_script("status vsc-cc1")).splitlines()
         self.assertEqual((len(got) - 2, got[2], got[-1]), (20, "line 5", "line 24"))
         self.assertEqual(got[1], "last_line_at=Dec 01, 03:24 PM CT")
+
+
+class Proc:
+    """a process we did not start with Popen (a window's own child), killed at the end if it is still there"""
+
+    def __init__(self, pid):
+        self.pid = pid
+
+    def kill(self):
+        try:
+            os.kill(self.pid, 9)
+        except OSError:
+            pass
+
+
+class Attest(Base):
+    """The Mac decides which window a stdio client belongs to from its own process table: the client must still be the same process, its command line must name
+    the credential, and the window is the closest registered ancestor found by real parents (never a list the caller supplies)."""
+
+    def setUp(self):
+        super().setUp()
+        (self.home / "win").mkdir()
+        self.make(
+            "win/proxy", f"#!{sys.executable}\nimport time\ntime.sleep(3600)\n"
+        )  # not /bin/sh: macOS hides the environment of its own binaries
+        self.make(
+            "win/claude",
+            '#!/bin/sh\n"$FAKE_HOME/win/proxy" --credential "$CRED" &\necho $! > "$FAKE_HOME/proxy.pid"\nwhile :; do sleep 1; done\n',
+        )
+
+    def stdio_window(self, cred="mac-claude-code", register=True):
+        env = {
+            **{k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"},
+            "FAKE_HOME": str(self.home),
+            "CRED": cred,
+        }
+        window = subprocess.Popen(
+            [str(self.home / "win" / "claude")], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, env=env
+        )
+        self.spawned.append(window)
+        for _ in range(100):
+            if (self.home / "proxy.pid").exists() and (self.home / "proxy.pid").read_text().strip():
+                break
+            time.sleep(0.05)
+        proxy = int((self.home / "proxy.pid").read_text())
+        (self.home / "proxy.pid").unlink()
+        self.spawned.append(Proc(proxy))
+        if register:
+            self.assertEqual(self.helper("register", "app", "cc", "claude-app", str(window.pid)).returncode, 0)
+        return window, proxy
+
+    def start_of(self, pid):
+        out = subprocess.run(["/bin/ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True).stdout
+        return "_".join(out.split())
+
+    def attest(self, cred, pid, start):
+        done = self.helper("attest", cred, str(pid), start)
+        return done.returncode, done.stdout.decode().strip()
+
+    def test_a_client_under_a_registered_window_is_attested_to_exactly_that_window(self):
+        window, proxy = self.stdio_window()
+        code, line = self.attest("mac-claude-code", proxy, self.start_of(proxy))
+        self.assertEqual(code, 0, line)
+        self.assertEqual(
+            line, f"attested app-cc1 {window.pid} claude-app {self.start_of(window.pid)} -"
+        )  # no Concord id recorded
+
+    def claude_record(self, window_pid, session="55555555-5555-5555-5555-555555555555", **over):
+        """Claude Code's own record of a window process, as `~/.claude/sessions/<pid>.json`"""
+        import datetime
+
+        began = subprocess.run(
+            ["/bin/ps", "-o", "lstart=", "-p", str(window_pid)], capture_output=True, text=True
+        ).stdout.split()
+        stamp = datetime.datetime.strptime(" ".join(began), "%a %b %d %H:%M:%S %Y").timestamp()
+        record = {
+            "pid": window_pid,
+            "sessionId": session,
+            "kind": "interactive",
+            "startedAt": int(stamp * 1000),
+            **over,
+        }
+        folder = self.home / ".claude" / "sessions"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{window_pid}.json").write_text(json.dumps(record))
+        return "claude-code:" + hashlib.sha256(session.encode()).hexdigest()[:8]
+
+    def concord_of(self, proxy):
+        return self.attest("mac-claude-code", proxy, self.start_of(proxy))[1].split()[-1]
+
+    def spawn_window(self, **env_over):
+        env = {
+            **{k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"},
+            "FAKE_HOME": str(self.home),
+            "CRED": "mac-claude-code",
+            **env_over,
+        }
+        window = subprocess.Popen(
+            [str(self.home / "win" / "claude")],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env=env,
+        )
+        self.spawned.append(window)
+        for _ in range(100):
+            if (self.home / "proxy.pid").exists() and (self.home / "proxy.pid").read_text().strip():
+                break
+            time.sleep(0.05)
+        proxy = int((self.home / "proxy.pid").read_text())
+        (self.home / "proxy.pid").unlink()
+        self.spawned.append(Proc(proxy))
+        self.assertEqual(self.helper("register", "app", "cc", "claude-app", str(window.pid)).returncode, 0)
+        return window, proxy
+
+    def test_the_concord_id_is_derived_from_claude_codes_own_session_record_never_recorded_by_the_window(self):
+        window, proxy = self.stdio_window()
+        self.assertEqual(self.concord_of(proxy), "-")  # no record of that process: nothing is derived
+        want = self.claude_record(window.pid)
+        self.assertRegex(want, r"^claude-code:[0-9a-f]{8}$")
+        self.assertEqual(self.concord_of(proxy), want)
+        self.assertNotEqual(
+            self.helper("concord", str(window.pid), want).returncode, 0
+        )  # the old self-recording verb is gone
+        self.assertEqual(self.helper("whoami", str(window.pid)).stdout.decode().strip(), "app-cc1")
+
+    def test_a_stale_wrong_pid_or_odd_session_record_derives_nothing(self):
+        window, proxy = self.stdio_window()
+        for label, over in (
+            ("another pid", {"pid": window.pid + 1}),
+            ("started long ago", {"startedAt": 1_000_000_000_000}),
+            ("not a session id", {"sessionId": "x" * 36}),
+            ("no start time", {"startedAt": "now"}),
+        ):
+            self.claude_record(window.pid, **over)
+            self.assertEqual(self.concord_of(proxy), "-", label)
+        (self.home / ".claude" / "sessions" / f"{window.pid}.json").write_text("{not json")
+        self.assertEqual(self.concord_of(proxy), "-")
+
+    def test_two_windows_get_two_different_ids(self):
+        first, proxy_one = self.stdio_window()
+        second, proxy_two = self.stdio_window()
+        one = self.claude_record(first.pid, session="11111111-1111-1111-1111-111111111111")
+        two = self.claude_record(second.pid, session="22222222-2222-2222-2222-222222222222")
+        self.assertEqual((self.concord_of(proxy_one), self.concord_of(proxy_two)), (one, two))
+        self.assertNotEqual(one, two)
+
+    @unittest.skipUnless(sys.platform == "darwin", "the Mac helper reads a process environment with macOS ps -E")
+    def test_a_clients_environment_that_names_another_session_is_trusted_for_neither(self):
+        liar, proxy = self.spawn_window(CLAUDE_CODE_SESSION_ID="99999999-9999-9999-9999-999999999999")
+        self.claude_record(liar.pid, session="33333333-3333-3333-3333-333333333333")
+        self.assertEqual(self.concord_of(proxy), "-")
+        honest, proxy = self.spawn_window(CLAUDE_CODE_SESSION_ID="44444444-4444-4444-4444-444444444444")
+        self.assertEqual(
+            self.claude_record(honest.pid, session="44444444-4444-4444-4444-444444444444"), self.concord_of(proxy)
+        )
+
+    # --- a Codex window started in Orca: its identity is the one thread its own process holds a writer lock for ---
+
+    THREAD = "aaaaaaaa-0000-4000-8000-000000000001"
+
+    def codex_attest(self, proxy, locks):
+        """attest with a fake lsof that reports these writer locks as held by the window process"""
+        body = "#!/bin/sh\necho p1\n" + "".join(
+            f'echo "n{self.home}/.codex/thread-writer-locks/{t}.lock"\n' for t in locks
+        )
+        self.make("lsof", body)
+        done = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                str(MAC / "agent_sessions.py"),
+                "--home",
+                str(self.home),
+                "--ps",
+                str(self.home / "ps"),
+                "--lsof",
+                str(self.home / "lsof"),
+                "attest",
+                "codex",
+                str(proxy),
+                self.start_of(proxy),
+            ],
+            capture_output=True,
+            timeout=30,
+            check=False,
+            env={**os.environ, "FAKE_HOME": str(self.home)},
+        )
+        return done.returncode, done.stdout.decode().strip()
+
+    def codex_window(self):
+        env = {
+            **{k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"},
+            "FAKE_HOME": str(self.home),
+            "CRED": "codex",
+        }
+        window = subprocess.Popen(
+            [str(self.home / "win" / "claude")],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env=env,
+        )
+        self.spawned.append(window)
+        for _ in range(100):
+            if (self.home / "proxy.pid").exists() and (self.home / "proxy.pid").read_text().strip():
+                break
+            time.sleep(0.05)
+        proxy = int((self.home / "proxy.pid").read_text())
+        (self.home / "proxy.pid").unlink()
+        self.spawned.append(Proc(proxy))
+        self.assertEqual(self.helper("register", "app", "cx", "claude-app", str(window.pid)).returncode, 0)
+        return window, proxy
+
+    def test_a_codex_window_holding_exactly_one_thread_lock_derives_that_threads_concord_id(self):
+        window, proxy = self.codex_window()
+        want = "codex:" + hashlib.sha256(self.THREAD.encode()).hexdigest()[:8]
+        code, line = self.codex_attest(proxy, [self.THREAD])
+        self.assertEqual((code, line.split()[0], line.split()[1], line.split()[-1]), (0, "attested", "app-cx1", want))
+        # the id the window is told to claim with (agent_name.sh) is the same rule on the same thread id
+        name_sh = pathlib.Path(__file__).resolve().parents[2] / "tools" / "agent_name.sh"
+        said = subprocess.run(
+            ["sh", str(name_sh), "--concord-id"],
+            capture_output=True,
+            text=True,
+            env={"PATH": os.environ["PATH"], "CODEX_THREAD_ID": self.THREAD},
+        )
+        self.assertEqual(said.stdout.strip(), want)
+
+    def test_a_codex_process_with_no_lock_or_with_several_threads_derives_nothing_and_never_names_one_of_them(self):
+        window, proxy = self.codex_window()
+        code, line = self.codex_attest(proxy, [])
+        self.assertEqual((code, line.split()[-1]), (0, "-"))  # attested, but no identity to derive
+        other = "aaaaaaaa-0000-4000-8000-000000000002"
+        code, line = self.codex_attest(proxy, [self.THREAD, other])
+        self.assertEqual(
+            (code, line), (15, "refused ambiguous_window")
+        )  # a shared host (the VS Code app-server) is never one thread's client
+
+    # --- one VS Code Codex process hosts several threads; its registered name is no thread's name ---
+
+    THREAD3 = "aaaaaaaa-0000-4000-8000-000000000003"
+    THREAD4 = "aaaaaaaa-0000-4000-8000-000000000004"
+
+    def shared_host(self, locks):
+        """A registered Codex process (the VS Code app-server) holding these thread writer locks; -> (window, helper(*argv) -> (code, out))"""
+        window, _proxy = self.codex_window()  # registered as app-cx1: stands for the host Jim registered once
+        body = "#!/bin/sh\necho p1\n" + "".join(
+            f'echo "n{self.home}/.codex/thread-writer-locks/{t}.lock"\n' for t in locks
+        )
+        self.make("lsof", body)
+
+        def ask(*argv):
+            done = subprocess.run(
+                [
+                    sys.executable,
+                    "-I",
+                    str(MAC / "agent_sessions.py"),
+                    "--home",
+                    str(self.home),
+                    "--ps",
+                    str(self.home / "ps"),
+                    "--lsof",
+                    str(self.home / "lsof"),
+                    *argv,
+                ],
+                capture_output=True,
+                timeout=30,
+                check=False,
+                env={**os.environ, "FAKE_HOME": str(self.home)},
+            )
+            return done.returncode, done.stdout.decode().strip()
+
+        return window, ask
+
+    def record_thread(self, thread, agent, ticket="LIFE-1187"):
+        folder = self.home / ".lifeos" / "agent-start" / "vscode-codex"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{thread}.json").write_text(
+            json.dumps({"agent": agent, "ticket": ticket, "key": "k1", "thread": thread, "started": 1.0})
+        )
+
+    def test_a_thread_on_a_shared_codex_host_is_never_named_by_the_hosts_registered_name(self):
+        window, ask = self.shared_host([self.THREAD, self.THREAD3, self.THREAD4])
+        pid = str(window.pid)
+        # before: the host's own name answered for every thread on it (a thread of another window said vsc-cx1)
+        self.record_thread(self.THREAD3, "vsc-cx3")
+        self.assertEqual(ask("whoami", f"1,{pid}", self.THREAD3), (0, "vsc-cx3"))  # its own record wins
+        self.assertEqual(ask("whoami", f"1,{pid}", self.THREAD4), (0, ""))  # no record: nothing, not the host's name
+        self.assertEqual(ask("whoami", f"1,{pid}"), (0, ""))  # no thread id given: nothing either
+
+    def test_a_threads_record_is_not_believed_unless_a_process_of_the_asker_holds_that_threads_lock(self):
+        window, ask = self.shared_host([self.THREAD, self.THREAD4])
+        self.record_thread(self.THREAD3, "vsc-cx3")  # its lock is not held by this process
+        self.assertEqual(ask("whoami", f"1,{window.pid}", self.THREAD3), (0, ""))
+
+    def test_a_thread_on_a_shared_host_registers_its_own_name_once_and_never_the_hosts(self):
+        window, ask = self.shared_host([self.THREAD, self.THREAD3])
+        pid = str(window.pid)
+        code, line = ask("register", "vsc", "cx", "vscode", f"1,{pid}", self.THREAD3)
+        self.assertEqual(code, 0)
+        name = line.split()[1]
+        self.assertNotEqual(name, "app-cx1")
+        self.assertRegex(name, r"^vsc-cx[0-9]+$")
+        self.assertEqual(ask("whoami", f"1,{pid}", self.THREAD3), (0, name))
+        self.assertEqual(
+            ask("register", "vsc", "cx", "vscode", f"1,{pid}", self.THREAD3)[1].split()[1], name
+        )  # a repeat: same name
+        code, other = ask("register", "vsc", "cx", "vscode", f"1,{pid}", self.THREAD)
+        self.assertNotEqual(other.split()[1], name)  # a second thread gets a second name
+        self.assertEqual(ask("whoami", f"1,{pid}", self.THREAD), (0, other.split()[1]))
+        # the host registers no thread, and a thread it does not hold is refused
+        self.assertEqual(
+            ask("register", "vsc", "cx", "vscode", f"1,{pid}", self.THREAD4), (2, "refused shared_codex_host")
+        )
+        self.assertEqual(ask("register", "vsc", "cx", "vscode", f"1,{pid}"), (2, "refused shared_codex_host"))
+
+    def test_a_single_thread_codex_process_is_named_as_before(self):
+        window, ask = self.shared_host([self.THREAD])
+        self.assertEqual(ask("whoami", str(window.pid), self.THREAD), (0, "app-cx1"))
+        self.assertEqual(ask("whoami", str(window.pid)), (0, "app-cx1"))
+
+    def test_the_installed_helper_prints_the_same_derived_id_with_no_checkout_involved(self):
+        for var, kind in (("CODEX_THREAD_ID", "codex"), ("CLAUDE_CODE_SESSION_ID", "claude-code")):
+            env = {"PATH": os.environ["PATH"], var: self.THREAD}
+            done = subprocess.run(
+                [sys.executable, "-I", str(MAC / "agent_sessions.py"), "concord-id"],
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            self.assertEqual(
+                (done.returncode, done.stdout.strip()),
+                (0, f"{kind}:" + hashlib.sha256(self.THREAD.encode()).hexdigest()[:8]),
+            )
+        none = subprocess.run(
+            [sys.executable, "-I", str(MAC / "agent_sessions.py"), "concord-id"],
+            capture_output=True,
+            text=True,
+            env={"PATH": os.environ["PATH"]},
+        )
+        self.assertEqual((none.returncode, none.stdout.strip()), (2, "refused no_session_id"))
+
+    def test_the_concord_id_command_needs_a_runtime_session_id_and_never_a_typed_one(self):
+        name_sh = pathlib.Path(__file__).resolve().parents[2] / "tools" / "agent_name.sh"
+        none = subprocess.run(
+            ["sh", str(name_sh), "--concord-id"], capture_output=True, text=True, env={"PATH": os.environ["PATH"]}
+        )
+        self.assertEqual((none.returncode, none.stdout), (2, ""))
+        typed = subprocess.run(
+            ["sh", str(name_sh), "--concord-id", "codex:12345678"],
+            capture_output=True,
+            text=True,
+            env={"PATH": os.environ["PATH"], "CODEX_THREAD_ID": self.THREAD},
+        )
+        self.assertNotIn("12345678", typed.stdout)  # an argument is ignored: the id comes from the environment
+
+    def test_two_windows_sharing_one_credential_are_told_apart_by_their_own_clients(self):
+        first, proxy_one = self.stdio_window()
+        second, proxy_two = self.stdio_window()
+        one = self.attest("mac-claude-code", proxy_one, self.start_of(proxy_one))[1]
+        two = self.attest("mac-claude-code", proxy_two, self.start_of(proxy_two))[1]
+        self.assertEqual((one.split()[2], two.split()[2]), (str(first.pid), str(second.pid)))
+        self.assertNotEqual(one.split()[1], two.split()[1])
+
+    def test_a_wrong_credential_a_reused_pid_a_gone_process_and_a_stranger_are_refused(self):
+        window, proxy = self.stdio_window()
+        start = self.start_of(proxy)
+        self.assertEqual(self.attest("codex", proxy, start), (14, "refused credential_mismatch"))
+        self.assertEqual(self.attest("mac-claude-code", proxy, "Mon_Jan_1_00:00:00_2001"), (13, "refused proxy_reused"))
+        os.kill(proxy, 9)
+        time.sleep(0.3)
+        self.assertEqual(self.attest("mac-claude-code", proxy, start), (12, "refused proxy_gone"))
+        # a client that runs under no registered window (never registered, or started by something else)
+        loose, loose_proxy = self.stdio_window(register=False)
+        self.assertEqual(
+            self.attest("mac-claude-code", loose_proxy, self.start_of(loose_proxy)), (11, "refused no_window")
+        )
+        stranger = subprocess.Popen(
+            [str(self.home / "win" / "proxy"), "--credential", "mac-claude-code"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        self.spawned.append(stranger)
+        self.assertEqual(
+            self.attest("mac-claude-code", stranger.pid, self.start_of(stranger.pid)), (11, "refused no_window")
+        )
+
+    def test_bad_input_is_refused_and_a_caller_supplied_ancestor_list_is_not_a_thing(self):
+        _window, proxy = self.stdio_window()
+        start = self.start_of(proxy)
+        for args in (
+            ("Mac", str(proxy), start),
+            ("mac-claude-code", "x", start),
+            ("mac-claude-code", str(proxy), "a b"),
+            ("mac-claude-code", str(proxy)),
+        ):
+            self.assertEqual(self.helper("attest", *args).returncode != 0, True, args)
+
+    def test_the_forced_command_routes_attest_only_with_exact_arguments(self):
+        window, proxy = self.stdio_window()
+        good = self.run_script(f"attest mac-claude-code {proxy} {self.start_of(proxy)}")
+        self.assertEqual((good.returncode, self.out(good).split()[:2]), (0, ["attested", "app-cc1"]))
+        for command in (
+            "attest",
+            f"attest mac-claude-code {proxy}",
+            f"attest MAC {proxy} Fri_Dec_4_20:58:10_2026",
+            f"attest mac-claude-code x Fri_Dec_4_20:58:10_2026",
+            f"attest mac-claude-code {proxy} Fri;Dec;4;20:58:10;2026",
+            f"attest mac-claude-code {proxy} Fri_Dec_4_20:58:10_2026 extra",
+        ):
+            bad = self.run_script(command)
+            self.assertEqual((bad.returncode, self.out(bad)), (2, "refused bad_request"), command)

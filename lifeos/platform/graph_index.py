@@ -20,6 +20,9 @@ NEVER_SERVED = (NS_REBUILD,)
 BUILD_KINDS = frozenset(
     ("Ticket", "PullRequest", "Proof", "Requirement", "Agent", "Tool", "Host", "Repository", "SourceRef")
 )  # the node kinds that belong in NS_BUILD and nowhere in the personal graph
+ROUTINE_KINDS = frozenset(
+    ("Ticket", "PullRequest", "Proof", "Requirement")
+)  # routine work records Jira and GitHub already hold: no recurring loader replicates them
 NODE_CAP, REL_CAP = 20000, 40000
 FRESH_HOURS = 24
 BUILDING_GRACE_MINUTES = 15
@@ -242,6 +245,13 @@ def personal_records(nodes, edges):
     return keep, [e for e in edges if e["src"] in ids and e["dst"] in ids]
 
 
+def architecture_records(nodes, edges):
+    """-> the nodes and edges without routine work records: no ticket, pull request, proof or requirement, and no edge with such an end."""
+    keep = [n for n in nodes if n["kind"] not in ROUTINE_KINDS]
+    ids = {node_id(n) for n in keep}
+    return keep, [e for e in edges if e["src"] in ids and e["dst"] in ids]
+
+
 def check_target(ns, nodes, edges):
     if ns not in ALLOWED_NS:
         raise Refused("NAMESPACE_NOT_ALLOWED")
@@ -326,6 +336,17 @@ class MemoryClient:
         self.nodes.update({k: dict(v) for k, v in node_rows.items()})
         self.edges.update({k: dict(v) for k, v in edge_rows.items()})
 
+    def delete(self, ns, node_keys, edge_keys):
+        """Only suppressed rows go, relationships first, and a node with a relationship left refuses (as the live statements do)."""
+        for key in edge_keys:
+            if key in self.edges and self.edges[key]["suppressed"]:
+                del self.edges[key]
+        for key in node_keys:
+            if key in self.nodes and self.nodes[key]["suppressed"]:
+                if any(key in (e["src"], e["dst"]) for e in self.edges.values()):
+                    raise Failed("NODE_HAS_RELATIONSHIP")
+                del self.nodes[key]
+
     def wipe(self, ns):
         self.nodes, self.edges = {}, {}
 
@@ -360,6 +381,24 @@ EDGE_WRITE = {
     for etype, pairs in EDGE_TYPES.items()
     for src, dst in pairs
 }
+
+
+def _node_delete(kind):
+    keys = ", ".join(f"{name}:row.{name}" for name in KINDS[kind][0])
+    return f"UNWIND $rows AS row MATCH (n:{kind} {{ns:$ns, {keys}, suppressed:true}}) DELETE n"  # no DETACH: a missed relationship refuses the delete
+
+
+def _edge_delete(etype, src, dst):
+    return (
+        f"UNWIND $rows AS row MATCH {_ends('a', src, 's')} MATCH {_ends('b', dst, 'd')} "
+        f"MATCH (a)-[r:{etype} {{ns:$ns, suppressed:true}}]->(b) DELETE r"
+    )
+
+
+NODE_DELETE = {kind: _node_delete(kind) for kind in KINDS}
+EDGE_DELETE = {
+    f"{etype}:{src}:{dst}": _edge_delete(etype, src, dst) for etype, pairs in EDGE_TYPES.items() for src, dst in pairs
+}
 READ_NODES = "MATCH (n) WHERE n.ns = $ns RETURN labels(n) AS labels, properties(n) AS p"
 READ_EDGES = (
     "MATCH (a)-[r]->(b) WHERE a.ns = $ns OR b.ns = $ns OR r.ns = $ns "
@@ -384,7 +423,7 @@ def _node_from_row(labels, p):
 
 
 class AuraClient:
-    """The live client: only the statements above, nothing built from input, no delete. `driver` is a neo4j driver."""
+    """The live client: only the statements above, nothing built from input. Its one delete is the bounded one in graph_cleanup. `driver` is a neo4j driver."""
 
     def __init__(self, driver, database=None):
         self.driver, self.database = driver, database
@@ -427,6 +466,21 @@ class AuraClient:
             edges[edge_key(edge)] = edge
         return nodes, edges, foreign
 
+    def duplicate_counts(self, ns):
+        """-> (node rows, distinct node ids, relationship rows, distinct relationship keys) for the weekly report: the same two read
+        statements as read_namespace, so a repeated key shows here though read_namespace folds it into one."""
+        if ns not in ALLOWED_NS:
+            raise Refused("NAMESPACE_NOT_ALLOWED")
+        node_ids = [
+            node_id(n) for n in (_node_from_row(r["labels"], r["p"]) for r in self._run(READ_NODES, "READ", ns=ns)) if n
+        ]
+        edge_keys = []
+        for row in self._run(READ_EDGES, "READ", ns=ns):
+            a, b = _node_from_row(row["al"], row["ap"]), _node_from_row(row["bl"], row["bp"])
+            if a is not None and b is not None and row["rp"].get("ns") == ns:
+                edge_keys.append((row["t"], node_id(a), node_id(b)))
+        return len(node_ids), len(set(node_ids)), len(edge_keys), len(set(edge_keys))
+
     def write(self, ns, node_rows, edge_rows):
         if ns not in ALLOWED_NS:
             raise Refused("NAMESPACE_NOT_ALLOWED")
@@ -435,19 +489,37 @@ class AuraClient:
             if rows:
                 self._run(NODE_WRITE[kind], "WRITE", ns=ns, rows=rows)
         for key, statement in EDGE_WRITE.items():
-            etype, src, dst = key.split(":")
-            rows = []
-            for e in edge_rows.values():
-                if e["type"] != etype or e["src"].split(":", 1)[0] != src or e["dst"].split(":", 1)[0] != dst:
-                    continue
-                row = {"suppressed": e["suppressed"], **{name: e[name] for name in PROVENANCE if name in e}}
-                for prefix, end, kind in (("s", e["src"], src), ("d", e["dst"], dst)):
-                    values = end.split(":", 1)[1].rsplit("#", 1) if kind == "PullRequest" else [end.split(":", 1)[1]]
-                    for name, value in zip(KINDS[kind][0], values):
-                        row[f"{prefix}_{name}"] = int(value) if name == "number" else value
-                rows.append(row)
+            rows = self._edge_rows(key, edge_rows)
             if rows:
                 self._run(statement, "WRITE", ns=ns, rows=rows)
+
+    @staticmethod
+    def _edge_rows(key, edge_rows):
+        etype, src, dst = key.split(":")
+        rows = []
+        for e in edge_rows.values():
+            if e["type"] != etype or e["src"].split(":", 1)[0] != src or e["dst"].split(":", 1)[0] != dst:
+                continue
+            row = {"suppressed": e["suppressed"], **{name: e[name] for name in PROVENANCE if name in e}}
+            for prefix, end, kind in (("s", e["src"], src), ("d", e["dst"], dst)):
+                values = end.split(":", 1)[1].rsplit("#", 1) if kind == "PullRequest" else [end.split(":", 1)[1]]
+                for name, value in zip(KINDS[kind][0], values, strict=False):
+                    row[f"{prefix}_{name}"] = int(value) if name == "number" else value
+            rows.append(row)
+        return rows
+
+    def delete(self, ns, node_rows, edge_rows):
+        """Bounded delete of suppressed rows only (the statements match `suppressed:true`): relationships first, then nodes."""
+        if ns not in ALLOWED_NS:
+            raise Refused("NAMESPACE_NOT_ALLOWED")
+        for key, statement in EDGE_DELETE.items():
+            rows = self._edge_rows(key, edge_rows)
+            if rows:
+                self._run(statement, "WRITE", ns=ns, rows=rows)
+        for kind in KINDS:
+            rows = [{k: v for k, v in n.items() if k != "kind"} for n in node_rows.values() if n["kind"] == kind]
+            if rows:
+                self._run(NODE_DELETE[kind], "WRITE", ns=ns, rows=rows)
 
     def totals(self):
         return self._run(READ_TOTAL_NODES, "READ")[0]["c"], self._run(READ_TOTAL_RELS, "READ")[0]["c"]
