@@ -756,6 +756,89 @@ class Attest(Base):
             (code, line), (15, "refused ambiguous_window")
         )  # a shared host (the VS Code app-server) is never one thread's client
 
+    # --- one VS Code Codex process hosts several threads; its registered name is no thread's name ---
+
+    THREAD3 = "aaaaaaaa-0000-4000-8000-000000000003"
+    THREAD4 = "aaaaaaaa-0000-4000-8000-000000000004"
+
+    def shared_host(self, locks):
+        """A registered Codex process (the VS Code app-server) holding these thread writer locks; -> (window, helper(*argv) -> (code, out))"""
+        window, _proxy = self.codex_window()  # registered as app-cx1: stands for the host Jim registered once
+        body = "#!/bin/sh\necho p1\n" + "".join(
+            f'echo "n{self.home}/.codex/thread-writer-locks/{t}.lock"\n' for t in locks
+        )
+        self.make("lsof", body)
+
+        def ask(*argv):
+            done = subprocess.run(
+                [
+                    sys.executable,
+                    "-I",
+                    str(MAC / "agent_sessions.py"),
+                    "--home",
+                    str(self.home),
+                    "--ps",
+                    str(self.home / "ps"),
+                    "--lsof",
+                    str(self.home / "lsof"),
+                    *argv,
+                ],
+                capture_output=True,
+                timeout=30,
+                check=False,
+                env={**os.environ, "FAKE_HOME": str(self.home)},
+            )
+            return done.returncode, done.stdout.decode().strip()
+
+        return window, ask
+
+    def record_thread(self, thread, agent, ticket="LIFE-1187"):
+        folder = self.home / ".lifeos" / "agent-start" / "vscode-codex"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{thread}.json").write_text(
+            json.dumps({"agent": agent, "ticket": ticket, "key": "k1", "thread": thread, "started": 1.0})
+        )
+
+    def test_a_thread_on_a_shared_codex_host_is_never_named_by_the_hosts_registered_name(self):
+        window, ask = self.shared_host([self.THREAD, self.THREAD3, self.THREAD4])
+        pid = str(window.pid)
+        # before: the host's own name answered for every thread on it (a thread of another window said vsc-cx1)
+        self.record_thread(self.THREAD3, "vsc-cx3")
+        self.assertEqual(ask("whoami", f"1,{pid}", self.THREAD3), (0, "vsc-cx3"))  # its own record wins
+        self.assertEqual(ask("whoami", f"1,{pid}", self.THREAD4), (0, ""))  # no record: nothing, not the host's name
+        self.assertEqual(ask("whoami", f"1,{pid}"), (0, ""))  # no thread id given: nothing either
+
+    def test_a_threads_record_is_not_believed_unless_a_process_of_the_asker_holds_that_threads_lock(self):
+        window, ask = self.shared_host([self.THREAD, self.THREAD4])
+        self.record_thread(self.THREAD3, "vsc-cx3")  # its lock is not held by this process
+        self.assertEqual(ask("whoami", f"1,{window.pid}", self.THREAD3), (0, ""))
+
+    def test_a_thread_on_a_shared_host_registers_its_own_name_once_and_never_the_hosts(self):
+        window, ask = self.shared_host([self.THREAD, self.THREAD3])
+        pid = str(window.pid)
+        code, line = ask("register", "vsc", "cx", "vscode", f"1,{pid}", self.THREAD3)
+        self.assertEqual(code, 0)
+        name = line.split()[1]
+        self.assertNotEqual(name, "app-cx1")
+        self.assertRegex(name, r"^vsc-cx[0-9]+$")
+        self.assertEqual(ask("whoami", f"1,{pid}", self.THREAD3), (0, name))
+        self.assertEqual(
+            ask("register", "vsc", "cx", "vscode", f"1,{pid}", self.THREAD3)[1].split()[1], name
+        )  # a repeat: same name
+        code, other = ask("register", "vsc", "cx", "vscode", f"1,{pid}", self.THREAD)
+        self.assertNotEqual(other.split()[1], name)  # a second thread gets a second name
+        self.assertEqual(ask("whoami", f"1,{pid}", self.THREAD), (0, other.split()[1]))
+        # the host registers no thread, and a thread it does not hold is refused
+        self.assertEqual(
+            ask("register", "vsc", "cx", "vscode", f"1,{pid}", self.THREAD4), (2, "refused shared_codex_host")
+        )
+        self.assertEqual(ask("register", "vsc", "cx", "vscode", f"1,{pid}"), (2, "refused shared_codex_host"))
+
+    def test_a_single_thread_codex_process_is_named_as_before(self):
+        window, ask = self.shared_host([self.THREAD])
+        self.assertEqual(ask("whoami", str(window.pid), self.THREAD), (0, "app-cx1"))
+        self.assertEqual(ask("whoami", str(window.pid)), (0, "app-cx1"))
+
     def test_the_installed_helper_prints_the_same_derived_id_with_no_checkout_involved(self):
         for var, kind in (("CODEX_THREAD_ID", "codex"), ("CLAUDE_CODE_SESSION_ID", "claude-code")):
             env = {"PATH": os.environ["PATH"], var: self.THREAD}

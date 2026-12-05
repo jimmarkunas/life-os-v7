@@ -2,7 +2,9 @@
 and rows, no network. Ambiguous or missing identity joins, placeholders, protected notes and other pages are left out and counted."""
 
 import json
+from types import SimpleNamespace
 import unittest
+from unittest import mock
 
 from lifeos.platform import graph_index as gi
 from lifeos.platform import graph_life_live as live
@@ -88,7 +90,9 @@ def ledger_row(page_id, company, job, stable):
 class Reader(unittest.TestCase):
     def test_the_verified_table_names_and_the_job_key_come_out_and_nothing_else(self):
         fake = FakeNotion().root().opportunity("p1", "Acme — Director", "KEY1", ["Dana Recruiter", "Pat Coord"])
-        self.assertEqual(pages.read_notes(fake, ROOT), [{"job": "KEY1", "people": ["Dana Recruiter", "Pat Coord"]}])
+        self.assertEqual(
+            pages.read_notes(fake, ROOT), [{"job": "KEY1", "people": ["Dana Recruiter", "Pat Coord"], "rounds": []}]
+        )
 
     def test_notes_under_the_protected_heading_a_page_not_machine_owned_and_a_page_without_a_job_key_are_never_read(
         self,
@@ -102,7 +106,7 @@ class Reader(unittest.TestCase):
         fake.opportunity("p3", "E — F", None, ["No Key"])
         excluded = {}
         found = pages.read_notes(fake, ROOT, excluded)
-        self.assertEqual(found, [{"job": "KEY1", "people": ["Dana Recruiter"]}])
+        self.assertEqual(found, [{"job": "KEY1", "people": ["Dana Recruiter"], "rounds": []}])
         self.assertEqual(excluded["notes_pages_skipped"], 2)
         self.assertNotIn("Hidden Person", json.dumps(found))
 
@@ -111,6 +115,51 @@ class Reader(unittest.TestCase):
         fake.fail = "/blocks/p1-t"
         with self.assertRaises(SourceError) as caught:
             pages.read_notes(fake, ROOT)
+        self.assertEqual(str(caught.exception), "SOURCE_INCOMPLETE")
+
+
+class Rounds(unittest.TestCase):
+    """Only a dated round whose Full Transcript page is accepted yields a round; the page's own structured state decides, nothing is inferred."""
+
+    def rounds(self, scan, states):
+        fake = FakeNotion().root().opportunity("p1", "A — B", "KEY1", ["Dana Recruiter"])
+        excluded = {}
+        with (
+            mock.patch.object(pages.inotion, "child_scan", return_value=scan),
+            mock.patch.object(pages.icreate, "transcript_state", side_effect=lambda c, rid: states[rid]),
+        ):
+            out = pages.read_notes(fake, ROOT, excluded)
+        return out[0]["rounds"], excluded
+
+    @staticmethod
+    def child(page_id, date):
+        return SimpleNamespace(page_id=page_id, interview_date=date)
+
+    def test_an_accepted_transcript_of_a_dated_round_is_a_round_and_the_others_are_not(self):
+        scan = SimpleNamespace(
+            complete=True,
+            items=(
+                self.child("r1", "2026-10-13"),
+                self.child("r2", "2026-10-14T09:00:00-05:00"),
+                self.child("r3", "2026-10-15"),
+                self.child("r4", None),
+                self.child("r5", "2026-10-16"),
+                self.child("r6", "garbage"),
+            ),
+        )
+        states = {
+            "r1": ("accepted", "t1"),
+            "r2": ("accepted", "t2"),
+            "r3": ("unverified", "t3"),
+            "r5": ("ambiguous", None),
+        }
+        rounds, excluded = self.rounds(scan, states)
+        self.assertEqual(rounds, [{"day": "2026-10-13", "page": "t1"}, {"day": "2026-10-14", "page": "t2"}])
+        self.assertEqual(excluded["notes_rounds_ambiguous"], 1)
+
+    def test_an_incomplete_round_scan_is_source_incomplete_never_a_partial_load(self):
+        with self.assertRaises(SourceError) as caught:
+            self.rounds(SimpleNamespace(complete=False, items=()), {})
         self.assertEqual(str(caught.exception), "SOURCE_INCOMPLETE")
 
 
@@ -129,7 +178,7 @@ class Graph(unittest.TestCase):
         return {(e["src"], e["dst"], e["ref"], e["basis"]) for e in edges if e["type"] == "CONTACT_FOR"}
 
     def test_a_verified_recruiter_is_tied_to_the_exact_role_and_company_by_the_job_key(self):
-        nodes, edges, excluded = self.build([{"job": "KEY1", "people": ["Dana Recruiter"]}])
+        nodes, edges, excluded = self.build([{"job": "KEY1", "people": ["Dana Recruiter"], "rounds": []}])
         person = "Person:" + key("person", "Dana Recruiter")
         company, role = "Company:" + key("co", "Acme Robotics"), next(n for n in nodes if n["kind"] == "Role")
         got = self.contacts(edges)
@@ -139,7 +188,7 @@ class Graph(unittest.TestCase):
 
     def test_the_same_person_from_outreach_and_the_page_is_one_node_and_the_outreach_evidence_is_kept(self):
         nodes, edges, excluded = self.build(
-            [{"job": "KEY1", "people": ["Dana Recruiter"]}], [outreach("Dana Recruiter", "Acme Robotics")]
+            [{"job": "KEY1", "people": ["Dana Recruiter"], "rounds": []}], [outreach("Dana Recruiter", "Acme Robotics")]
         )
         persons = [n for n in nodes if n["kind"] == "Person"]
         self.assertEqual(len(persons), 1)
@@ -176,7 +225,7 @@ class Graph(unittest.TestCase):
             self.build([{"job": 5, "people": []}])
 
     def test_no_name_title_or_page_text_is_in_the_output_only_hashed_keys_and_refs(self):
-        nodes, edges, _ = self.build([{"job": "KEY1", "people": ["Dana Recruiter"]}])
+        nodes, edges, _ = self.build([{"job": "KEY1", "people": ["Dana Recruiter"], "rounds": []}])
         blob = json.dumps([nodes, edges])
         for private in ("Dana", "Recruiter", "Acme", "Director"):
             self.assertNotIn(private, blob)

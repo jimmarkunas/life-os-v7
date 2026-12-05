@@ -39,7 +39,7 @@ done
 if [ "${1:-}" = "--register" ]; then
   [ "$place" != unknown ] || { echo "cannot tell where this window runs (Claude app, VS Code or Orca): no name was taken" >&2; exit 2; }
   [ -f "$helper" ] || { echo "no helper at $helper: this machine does not list sessions" >&2; exit 3; }
-  "$python" -I "$helper" register "$place" "$prog" "$surface" "$pids"
+  "$python" -I "$helper" register "$place" "$prog" "$surface" "$pids" "${CODEX_THREAD_ID:-}"
   exit $?
 fi
 
@@ -66,7 +66,7 @@ valid() { case "$1" in ORCA-C[CX][1-9]|ORCA-C[CX][1-9][0-9]|APP-C[CX][1-9]|APP-C
 env_name=$(printf '%s' "${LIFEOS_AGENT:-}" | tr 'a-z' 'A-Z')
 if valid "$env_name"; then name="$env_name"; fi
 if [ "$name" = UNKNOWN ] && [ -f "$helper" ]; then
-  known=$("$python" -I "$helper" whoami "$pids" 2>/dev/null | tr 'a-z' 'A-Z' | tr -cd 'A-Z0-9-')
+  known=$("$python" -I "$helper" whoami "$pids" "${CODEX_THREAD_ID:-}" 2>/dev/null | tr 'a-z' 'A-Z' | tr -cd 'A-Z0-9-')
   if valid "$known"; then name="$known"; fi
 fi
 echo "$name"
