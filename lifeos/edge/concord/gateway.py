@@ -33,6 +33,13 @@ NAME = re.compile(
 RECEIVER = re.compile(
     r"^(?:(?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])|(?:claude-code|codex):[0-9a-f]{8})$"
 )  # a window name, or a session's derived Concord id (the one `tools/agent_name.sh --concord-id` prints)
+GENERIC_IDS = (
+    "codex",
+    "claude-code",
+    "claude",
+    "chatgpt",
+    "orchestrator",
+)  # a provider's name is no one session: never a dispatch or claim target
 MAX_LINE = 20000
 DEADLINE = 28  # seconds for the whole connection; the bridge waits a little longer
 PAGE_MAX = 50
@@ -439,8 +446,12 @@ def dispatch(mcp, client, args):
         raise Refuse("agent_ambiguous")
     target = (live or mine)[0]
     target_id = _ident(target)
+    if target_id in GENERIC_IDS:
+        raise Refuse("generic_identity")
     owner = _task_owner(_inspect_task(mcp, args["ticket"]))
-    if owner and owner != mcp.agent_id:
+    if (
+        owner and owner != mcp.agent_id and owner != target_id
+    ):  # a target that already holds the ticket needs a message, not an offer of its own claim
         child = f"{args['ticket']}/{name}"
         child_task = _inspect_task(mcp, child)
         if not child_task:
@@ -487,6 +498,7 @@ def dispatch(mcp, client, args):
         return {
             "delivered": True,
             "state": "handoff_offered",
+            "claim": "pending_accept",  # offered, not yet accepted: the receiver's own accept makes it a claim
             "agent": name,
             "task": child,
             "handoff_id": _clip(str(handoff), 80),
@@ -518,6 +530,7 @@ def dispatch(mcp, client, args):
             "delivered": True,
             "state": "message_only",
             "delivery": state,
+            "claim": "accepted" if owner == target_id else "unclaimed",  # a message is a transport ack, never a claim
             "agent": name,
             "message": _clip(str(_find(result, ("messageId", "message_id", "id")) or ""), 80),
         }

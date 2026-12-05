@@ -301,6 +301,28 @@ class Dispatch(unittest.TestCase):
         self.assertIn("approves nothing new", call["content"])
         self.assertTrue(call["content"].startswith("[orchestrator-claude to orca-cc1] Dispatch for LIFE-987."))
 
+    def test_a_delivered_message_says_whether_the_target_holds_the_ticket_and_never_calls_a_message_a_claim(self):
+        for owner, want in (("orca-cc1", "accepted"), (None, "unclaimed")):
+            task = {"task": {"taskId": "LIFE-987", "agentId": owner}} if owner else {}
+            reply = go(
+                request("agent_dispatch", **self.ARGS),
+                update_work=lambda a: {"messageId": "m-1", "deliveryStatus": "delivered"},
+                inspect_work=lambda a, task=task: task if a.get("task_id") == "LIFE-987" else WORKSPACE,
+            )
+            self.assertEqual(
+                (reply["data"]["delivered"], reply["data"]["claim"], reply["data"]["state"]),
+                (True, want, "message_only"),
+            )
+
+    def test_a_provider_name_is_never_a_dispatch_target(self):
+        workspace = {"agents": [{"agentId": "codex", "status": "live/active", "name": "vsc-cx1"}]}
+        for ident in ("codex", "claude-code"):
+            workspace = {"agents": [{"agentId": ident, "status": "live/active", "name": "vsc-cx1"}]}
+            reply = go(
+                request("agent_dispatch", **{**self.ARGS, "agent": "vsc-cx1"}), inspect_work=lambda a, w=workspace: w
+            )
+            self.assertEqual(reply, {"ok": False, "reason": "generic_identity"}, ident)
+
     def test_queued_for_pull_is_not_delivered_and_an_unknown_state_is_never_called_delivered(self):
         reply, _ = self.sent("queued_pull")
         data = reply["data"]
