@@ -131,6 +131,20 @@ class Offer(Base):
         bare = memory_tools.audit_record({"id": 2, "method": "initialize"}, {"result": {}}, WHO)
         self.assertEqual((bare["client_capabilities"], bare["events_offered"]), ([], False))
 
+    def test_only_the_events_client_is_answered_the_newer_protocol_version(self):
+        buzz_mcp.EVENTS["on"] = self.ev
+        self.addCleanup(buzz_mcp.EVENTS.clear)
+
+        def answered(who, asked):
+            msg = {"id": 1, "method": "initialize", "params": {"protocolVersion": asked}}
+            return buzz_mcp.rpc(Relay({}, {}), msg, who)["result"]["protocolVersion"]
+
+        self.assertEqual(answered(WHO, "2025-11-25"), "2025-11-25")
+        self.assertEqual(answered(WHO, "2025-06-18"), "2025-06-18")
+        self.assertEqual(answered(WHO, "2099-01-01"), "2025-06-18")
+        self.assertEqual(answered({**WHO, "client": "claude"}, "2025-11-25"), "2025-06-18")
+        self.assertEqual(answered({**WHO, "sub": "stranger"}, "2025-11-25"), "2025-06-18")
+
     def test_only_the_configured_signed_in_client_sees_it_when_the_switch_is_on(self):
         buzz_mcp.EVENTS["on"] = self.ev
         self.addCleanup(buzz_mcp.EVENTS.clear)
@@ -139,7 +153,8 @@ class Offer(Base):
         def caps(who):
             return buzz_mcp.rpc(relay, {"id": 1, "method": "initialize", "params": {}}, who)["result"]["capabilities"]
 
-        self.assertEqual(caps(WHO), {"tools": {}, "events": {}})
+        self.assertEqual(caps(WHO), {"tools": {}, **ev.capabilities(self.ev, WHO)})
+        self.assertEqual(set(caps(WHO)), {"tools", "events", "experimental", "extensions"})
         for other in (
             {**WHO, "client": "claude"},
             {**WHO, "sub": "stranger"},
@@ -550,7 +565,8 @@ class OverHttp(Server):
         self.addCleanup(buzz_mcp.EVENTS.clear)
         gpt, claude = token(sub="user-chatgpt"), token(sub="user-claude")
         status, init = self.rpc(gpt, "initialize", {"protocolVersion": "2025-06-18"})
-        self.assertEqual(init["result"]["capabilities"], {"tools": {}, "events": {}})
+        self.assertEqual(set(init["result"]["capabilities"]), {"tools", "events", "experimental", "extensions"})
+        self.assertEqual(init["result"]["capabilities"]["extensions"], {ev.EXTENSION: {}})
         self.assertEqual(self.rpc(claude, "initialize")[1]["result"]["capabilities"], {"tools": {}})
         self.assertEqual(self.rpc(claude, "events/list")[1]["error"]["code"], -32601)
         self.assertEqual(self.rpc(gpt, "events/list")[1]["result"]["events"][0]["name"], "buzz.completion")

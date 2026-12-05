@@ -501,8 +501,22 @@ class Events:
 METHODS = ("events/list", "events/subscribe", "events/unsubscribe")
 
 
+EXTENSION = "io.modelcontextprotocol/events"
+
+
 def capabilities(events, who):
-    return {"events": {}} if events and events.offers(who) else {}
+    """Declared at the top level as OpenAI documents, and also where a client that sends `experimental` and `extensions`
+    capabilities may look; unknown keys are ignored by every other client, and only the configured client sees any of it."""
+    if not (events and events.offers(who)):
+        return {}
+    return {"events": {}, "experimental": {"events": {}}, "extensions": {EXTENSION: {}}}
+
+
+def version(events, who, want, versions, default):
+    """The protocol version to answer: the usual rule, plus 2025-11-25 for the configured events client only (OpenAI's client asks for it)."""
+    if events and events.offers(who) and want == "2025-11-25":
+        return want
+    return want if want in versions else default
 
 
 def answer(events, msg, who):
