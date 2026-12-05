@@ -184,8 +184,9 @@ def verified_windows(credential, attest, now=None):
             )
             continue
         key = (answer["agent"], answer["id"])
-        if key in found and found[key]["window_start"] != answer["window_start"]:
+        same = {"window_start": answer["window_start"], "concord": answer.get("concord", "-")}
+        if key in found and {k: found[key][k] for k in same} != same:
             found[key]["ambiguous"] = True
             continue
-        found.setdefault(key, {"surface": answer["surface"], "window_start": answer["window_start"]})
+        found.setdefault(key, {"surface": answer["surface"], **same})
     return {k: v for k, v in found.items() if not v.get("ambiguous")}, sorted(refused)
