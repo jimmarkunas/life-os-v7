@@ -93,6 +93,23 @@ class Wrapper(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(git(self.wt, "log", "-1", "--format=%s").stdout.strip(), "x")
 
+    def test_the_variables_a_real_codex_window_carries_are_accepted_and_their_programs_never_run(self):
+        marker = self.tmp / "ran"
+        env = {
+            **self.env,
+            "GIT_EDITOR": f"touch {marker}; true",  # Codex sets GIT_EDITOR in every window; the wrapper replaces it
+            "GIT_PAGER": f"touch {marker}",
+            "GIT_ASKPASS": f"touch {marker}",
+            "GIT_TERMINAL_PROMPT": "0",
+        }
+        (self.wt / "b.txt").write_text("b\n")
+        self.assertEqual(self.run_it("add", "b.txt", env=env).returncode, 0)
+        done = self.run_it("commit", env=env)  # no message: git would start the editor
+        self.assertNotEqual(done.returncode, 0)
+        self.assertNotIn("lifeos-git: refused", done.stderr)
+        self.assertFalse(marker.exists())
+        self.assertEqual(self.run_it("commit", "-m", "ok", env=env).returncode, 0)
+
     def test_the_hook_really_runs_and_can_refuse_the_commit(self):
         hook = (
             pathlib.Path(git(self.wt, "rev-parse", "--path-format=absolute", "--git-path", "hooks").stdout.strip())
