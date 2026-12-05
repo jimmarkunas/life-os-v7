@@ -365,25 +365,57 @@ class SeeAndCancel(unittest.TestCase):
             self.assertIn("term_abc", st["notes_posted"][0][1])
             self.assertEqual(ssh.calls[-1][0][-1], "cancel app-cc2")
 
-    def test_a_confirmed_cancel_frees_the_agents_concord_claim_for_both_clients_and_says_what_happened(self):
+    HOLDER = "claude-code:d4c2e03c"
+
+    def gate(self, released, calls, task=None):
+        task = {"holder": self.HOLDER, "version": 4} if task is None else task
+
+        def ask(op, client, args):
+            calls.append((op, client, args))
+            if op == "agent_status":
+                return {"ok": True, "data": {"agents": [], "task": task}}
+            return {"ok": True, "data": {"state": released}}
+
+        return ask
+
+    def test_a_confirmed_cancel_frees_only_the_cancelled_sessions_claim_and_says_exactly_what_happened(self):
         for client in CLIENTS:
             for released, want in (
                 ("released", "released"),
                 ("not_permitted", "not_permitted"),
+                ("holder_mismatch", "holder_mismatch"),
+                ("version_changed", "version_changed"),
+                ("not_archived", "not_archived"),
+                ("ownerless", "ownerless"),
+                ("pending_handoff", "pending_handoff"),
                 ("???", "unavailable"),
             ):
                 calls = []
-                ssh = Ssh({"list": (0, ROW), "cancel": (0, "cancelled app-cc2 orca term_abc gone")})
+                ssh = Ssh({"list": (0, ROW), "cancel": (0, f"cancelled app-cc2 orca term_abc gone {self.HOLDER}")})
                 st = wired(ssh)
-                st["gateway"] = lambda op, c, args, r=released, calls=calls: (
-                    calls.append((op, c, args)) or {"ok": True, "data": {"state": r}}
-                )
+                st["gateway"] = self.gate(released, calls)
                 out = O.run("agent_cancel", {"_client": client, "agent": "app-cc2"}, st)
                 self.assertEqual((out["state"], out["claim"]), ("cancelled", want), (client, released))
-                self.assertEqual(
-                    calls[0], ("agent_release", client, {"ticket": "LIFE-1126"})
-                )  # then the sweep of long-gone claims
+                self.assertEqual(calls[0], ("agent_status", client, {"ticket": "LIFE-1126"}))
+                self.assertEqual(  # the cancelled session's own id and the claim's version just read, never the ticket alone
+                    calls[1],
+                    ("agent_release", client, {"ticket": "LIFE-1126", "holder": self.HOLDER, "expected_version": 4}),
+                )
                 self.assertIn(f"Concord claim: {want}", st["notes_posted"][0][1])
+
+    def test_no_release_is_asked_when_the_mac_cannot_prove_who_the_cancelled_session_was_or_nothing_is_held(self):
+        for said, task in (
+            ("cancelled app-cc2 orca term_abc gone", None),
+            ("cancelled app-cc2 orca term_abc gone -", None),
+            (f"cancelled app-cc2 orca term_abc gone {self.HOLDER}", {"holder": "", "version": None}),
+        ):
+            calls = []
+            ssh = Ssh({"list": (0, ROW), "cancel": (0, said)})
+            st = wired(ssh)
+            st["gateway"] = self.gate("released", calls, task)
+            out = O.run("agent_cancel", {"_client": "claude", "agent": "app-cc2"}, st)
+            self.assertNotIn("agent_release", [c[0] for c in calls], said)
+            self.assertIn(out["claim"], ("unavailable", "no_claim"))
 
     def test_a_failing_release_never_fails_the_cancel(self):
         ssh = Ssh({"list": (0, ROW), "cancel": (0, "cancelled app-cc2 orca term_abc gone")})

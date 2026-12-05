@@ -1850,12 +1850,15 @@ def cancel(agent, pid=None):
         "thread"
     ):  # a Codex thread in VS Code shares its window's process with the other threads there: Jim closes its tab himself
         return f"refused registered_window {agent} {mine['surface']} {mine['id']}", 8
+    holder = concord_id(
+        mine["id"], mine["id"], agent
+    )  # read before the process ends: its own session record is the only proof of who it was
     stop(mine)
     time.sleep(0.3)
     after = [r for r in live(agent) if r["id"] == mine["id"]]
     if after:
         return f"cancel_failed {agent} {mine['surface']} {mine['id']} still_alive", 9
-    return f"cancelled {agent} {mine['surface']} {mine['id']} gone", 0
+    return f"cancelled {agent} {mine['surface']} {mine['id']} gone {holder}", 0
 
 
 TAB_MARK = re.compile(r"lifeos-agent=(" + NAME + r"):(LIFE-[0-9]{1,6}):([A-Za-z0-9_.:@-]{1,128})")
