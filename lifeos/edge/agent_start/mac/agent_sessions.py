@@ -72,7 +72,7 @@ NAME_RE = re.compile(r"^(orca|app|vsc)-(cc|cx)([0-9]{1,2})$")
 MARKER = re.compile(r"lifeos-agent=(" + NAME + r"):(LIFE-[0-9]{1,6}):([A-Za-z0-9_.:@-]{1,128})")
 
 
-# Jim's binding slot correction (LIFE-1232, Dec 5 2026): VS Code and the Claude app have fixed, reusable slots, not ever-increasing numbers. Orca keeps its
+# Jim's binding slot correction: VS Code and the Claude app have fixed, reusable slots, not ever-increasing numbers. Orca keeps its
 # own dynamic numbering. A name outside these is never a live routing target (it stays readable as audit history only).
 FIXED_SLOTS = {("vsc", "cc"): (1,), ("vsc", "cx"): (1,), ("app", "cc"): (1, 2), ("app", "cx"): ()}
 
@@ -1061,7 +1061,7 @@ def deliver(agent, path, ticket=None, pid=None):
     busy with another ticket must not swallow new work), and nothing new is started beside it."""
     if not valid_name(agent):  # a name outside the permitted slots is history, never a routing target
         return f"refused wrong_slot {agent}", 11
-    rows = [r for r in sessions()[0] if r["agent"] == agent and holds_slot(r)]
+    rows = [r for r in sessions()[0] if r["agent"] == agent]
     if (
         pid is not None
     ):  # Jim, Nov 30 2026: with several windows of one agent, the task goes to the one window named, never the first listed
@@ -1399,7 +1399,7 @@ def rename(old, new, pid=None):
 
 def live(agent):
     rows, _ = sessions()
-    return [r for r in rows if r["agent"] == agent and holds_slot(r)]
+    return [r for r in rows if r["agent"] == agent]
 
 
 def when_iso(iso):

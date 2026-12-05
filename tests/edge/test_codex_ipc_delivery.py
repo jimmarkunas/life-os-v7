@@ -338,7 +338,7 @@ class VscodeStart(unittest.TestCase):
         )
         self.assertFalse(os.path.exists(self.opened))
 
-    # --- LIFE-1232: the one VS Code Codex slot is reused by the next chat, only when the prior thread is proven closed ---
+    # --- the one VS Code Codex slot is reused by the next chat, only when the prior thread is proven closed ---
 
     def record(self, thread, started):
         folder = os.path.join(self.mod.STATE, self.mod.VSCODE_THREADS)
