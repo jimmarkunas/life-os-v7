@@ -427,7 +427,7 @@ def _grant_live(access, agent, tool, now):
 def resolve_owner(args, state, now):
     """Who may be routed a tool: the agents the graph says use it, each re-checked against the live grant file, then against Concord's claims.
     Graph relevance finds candidates and never grants; a claim is read only when the caller holds the orchestrator's own `agent_status` grant,
-    otherwise it is reported `denied`, and with no claim source `unknown`. An agent is `eligible` only with a live grant and no claim on it."""
+    otherwise it is reported `denied`, and with no claim source `unknown`. An agent is `eligible` only with a live grant and a positive finding that it is online and holds no claim; anything unknown never is."""
     entity = args.get("entity")
     if not isinstance(entity, str) or not entity.startswith("Tool:"):
         raise GraphError("invalid_argument")
@@ -467,25 +467,30 @@ def resolve_owner(args, state, now):
     else:
         try:
             rows = state["claims"](args).get("agents") or []
-            claims = {r["agent"]: r for r in rows if isinstance(r, dict) and r.get("agent")}
+            for r in rows:
+                if isinstance(r, dict) and r.get("agent"):
+                    claims.setdefault(r["agent"], []).append(r)
             claim_note = "checked"
         except Exception:  # noqa: BLE001  an unreadable claim source is unknown, never free
             claim_note = "unknown"
     out = []
     for agent in agents:
         live = _grant_live(access, agent, tool, stamp)
-        row = claims.get(agent)
-        claim = (
-            ("claimed" if row and row.get("claim") else "free")
-            if claim_note == "checked" and row
-            else claim_note
-            if claim_note != "checked"
-            else "unknown"
-        )
-        out.append({"agent": agent, "graph": evidence[agent], "grant": "live" if live else "none", "claim": claim})
-    eligible = [c["agent"] for c in out if c["grant"] == "live" and c["claim"] != "claimed"]
-    route = sorted(eligible, key=lambda a: (next(c["claim"] for c in out if c["agent"] == a) != "free", a))
-    status = "OK" if eligible and claim_note == "checked" else "DEGRADED" if eligible else "UNKNOWN"
+        claim, why = _availability(claim_note, claims.get(agent))
+        row = {"agent": agent, "graph": evidence[agent], "grant": "live" if live else "none", "claim": claim}
+        out.append({**row, **({"reason": why} if why else {})})
+    # Eligible means a live grant AND a positive finding: the agent's own status row, found by its exact name, online and holding no claim. A claim that is
+    # unknown, denied, missing, ambiguous, offline or held never makes an agent eligible, and so never routable.
+    eligible = [c["agent"] for c in out if c["grant"] == "live" and c["claim"] == "free"]
+    route = sorted(eligible)
+    unresolved = {c["claim"] for c in out if c["grant"] == "live" and c["claim"] in ("unknown", "denied", "ambiguous")}
+    reasons = sorted({c["reason"] for c in out if c["grant"] == "live" and c.get("reason")})
+    status = "DEGRADED" if unresolved else "OK" if eligible else "UNKNOWN"
+    skipped = (
+        {}
+        if not unresolved
+        else {"claims": claim_note if claim_note != "checked" else (reasons[0] if reasons else "unknown")}
+    )
     return {
         "status": status,
         "tool": entity,
@@ -493,10 +498,28 @@ def resolve_owner(args, state, now):
         "eligible": eligible,
         "route": route,
         "claims": claim_note,
-        "skipped": {} if claim_note == "checked" else {"claims": claim_note},
+        "skipped": skipped,
         "plan": ["graph", "grants", "claims"],
         "fetched_at": ct_stamp.stamp(now),
     }
+
+
+def _availability(claim_note, rows):
+    """-> (claim word, reason or None) for one candidate. `free` only from exactly one status row of that exact name that is online and holds no claim.
+    The candidate names are access principals and the status rows name windows and Concord agents; no mapping between them is recorded anywhere, so a
+    candidate is never matched by similarity: no row of that name is `unknown` (`no_status_row_for_principal`), several rows `ambiguous`."""
+    if claim_note != "checked":
+        return claim_note, None
+    if not rows:
+        return "unknown", "no_status_row_for_principal"
+    if len(rows) > 1:
+        return "ambiguous", "several_status_rows"
+    row = rows[0]
+    if row.get("claim"):
+        return "claimed", None
+    if row.get("online") is not True:
+        return "offline", None
+    return "free", None
 
 
 def ask_sources(args, state):
