@@ -167,21 +167,12 @@ def epic_gaps(required, children):
     return gaps
 
 
-def main(argv=None, jira=None, out=sys.stdout):
+def epic_children(jira, key):
+    """-> the children of an Epic or parent as `epic_gaps` wants them: key, status, labels, description and the newest `[receipt]` comment."""
     from lifeos.jira.search import search  # noqa: PLC0415
-    from lifeos.platform.jira import Jira  # noqa: PLC0415
 
-    ap = argparse.ArgumentParser(
-        prog="python -m lifeos.jira.scope_gate", description="Report what keeps a parent or Epic from closing."
-    )
-    ap.add_argument("verb", choices=["epic"])
-    ap.add_argument("key")
-    ap.add_argument("--require", nargs="*", default=[], help="requirement ids that must be named by some child")
-    args = ap.parse_args(argv)
-    jira = jira or Jira.from_env()
-    rows = search(jira, f'parent = "{args.key}"', "status,labels,description")
     children = []
-    for row in rows:
+    for row in search(jira, f'parent = "{key}"', "status,labels,description"):
         fields = row.get("fields") or {}
         comments = jira.get(f"/rest/api/3/issue/{row['key']}/comment", {"orderBy": "-created", "maxResults": 20}) or {}
         proof = next(
@@ -197,6 +188,30 @@ def main(argv=None, jira=None, out=sys.stdout):
                 "proof": proof,
             }
         )
+    return children
+
+
+def epic_closure_reason(jira, key, fields):
+    """Gate 4 for an Epic or parent: None, or `epic_open: ...` naming every gap. The requirement ids are the ones the Epic's own
+    `Requirements covered` section names, so closing an Epic needs no hand-typed list; research, verdict and `uat` Epics are exempt."""
+    if EXEMPT & set(fields.get("labels") or []):
+        return None
+    gaps = epic_gaps(requirements(fields.get("description"))[1], epic_children(jira, key))
+    return "epic_open: " + "; ".join(gaps) if gaps else None
+
+
+def main(argv=None, jira=None, out=sys.stdout):
+    from lifeos.platform.jira import Jira  # noqa: PLC0415
+
+    ap = argparse.ArgumentParser(
+        prog="python -m lifeos.jira.scope_gate", description="Report what keeps a parent or Epic from closing."
+    )
+    ap.add_argument("verb", choices=["epic"])
+    ap.add_argument("key")
+    ap.add_argument("--require", nargs="*", default=[], help="requirement ids that must be named by some child")
+    args = ap.parse_args(argv)
+    jira = jira or Jira.from_env()
+    children = epic_children(jira, args.key)
     gaps = epic_gaps(args.require, children)
     print("\n".join(gaps) if gaps else "no gaps", file=out)
     return 1 if gaps else 0
