@@ -102,9 +102,7 @@ class SeeAndCancel(Base):
             self.state / "handles"
         ).iterdir():  # a window started before handles were kept: found by its process, its tab cannot be read
             handle.unlink()
-        self.assertRegex(
-            self.out(self.run_script("list")), rf"^orca-cc1 LIFE-1127 orca key-1 {pid} - state=unreadable$"
-        )
+        self.assertRegex(self.out(self.run_script("list")), rf"^orca-cc1 LIFE-1127 orca k2 {pid} - state=unreadable$")
         status = self.out(self.run_script("status orca-cc1")).splitlines()
         self.assertEqual(
             status[1], f"transcript_not_found {pid}"
