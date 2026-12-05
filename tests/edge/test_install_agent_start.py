@@ -98,6 +98,39 @@ class Install(unittest.TestCase):
         self.assertFalse((self.bin / "token-guard-settings.json").exists())  # it had no earlier copy
         self.assertFalse((self.bin / "buzz_selfcheck.py").exists())  # nor had the Buzz self-check
 
+    def test_the_stdio_client_is_installed_with_a_rollback_baseline_that_a_rerun_or_a_manual_copy_never_replaces(self):
+        client = self.bin / "lifeos_mcp_stdio.py"
+        source = ROOT / "tools" / "lifeos_mcp_stdio.py"
+        client.write_text("old client\n")
+        client.chmod(0o755)
+        first = self.run_it()
+        self.assertIn("installed lifeos_mcp_stdio.py", first.stdout)
+        self.assertEqual(client.read_text(), source.read_text())
+        self.assertEqual(oct(client.stat().st_mode & 0o777), "0o755")
+        baseline = self.bin / "lifeos_mcp_stdio.py.rollback"
+        self.assertEqual(baseline.read_text(), "old client\n")
+        second = (
+            self.run_it()
+        )  # idempotent: the installed copy equals the source, so the baseline is not replaced by it
+        self.assertEqual(
+            (second.returncode, client.read_text(), baseline.read_text()), (0, source.read_text(), "old client\n")
+        )
+        client.write_text(source.read_text())  # the same version put there by hand
+        self.run_it()
+        self.assertEqual(baseline.read_text(), "old client\n")
+        client.write_text("hand edit\n")  # a different copy: it becomes the baseline before the install
+        self.run_it()
+        self.assertEqual((baseline.read_text(), client.read_text()), ("hand edit\n", source.read_text()))
+        self.assertEqual(self.run_it("--rollback").returncode, 0)
+        self.assertEqual(client.read_text(), "hand edit\n")
+        self.assertEqual((self.bin / "atlassian_lite_mcp.py").read_text(), "untouched\n")
+
+    def test_a_rollback_with_no_baseline_never_removes_the_stdio_client(self):
+        self.run_it()
+        (self.bin / "lifeos_mcp_stdio.py.rollback").unlink(missing_ok=True)
+        self.assertEqual(self.run_it("--rollback").returncode, 0)
+        self.assertTrue((self.bin / "lifeos_mcp_stdio.py").exists())
+
     def test_refuses_without_the_bin_folder_or_with_an_unknown_option(self):
         self.assertEqual(self.run_it("--force").returncode, 2)
         os.rename(self.bin, self.tmp / "gone")
