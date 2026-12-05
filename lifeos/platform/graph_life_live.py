@@ -103,7 +103,9 @@ def granola_on_days(read, days, excluded):
     return out
 
 
-def live_life_records(query, ledger_source, outreach_source, read, today, now=None, excluded=None, notes=None):
+def live_life_records(
+    query, ledger_source, outreach_source, read, today, now=None, excluded=None, notes=None, rounds=None
+):
     """-> (nodes, edges) for the personal graph. A source with no id (or, for the calendar, no `read`) is left out and counted in `excluded`."""
     excluded = {} if excluded is None else excluded
     excluded.update(
@@ -122,6 +124,8 @@ def live_life_records(query, ledger_source, outreach_source, read, today, now=No
         notes() if notes is not None else None
     )  # the opportunity pages' verified recruiters and accepted-transcript rounds (lifeos/sources/pipeline/graph_notes), only when the Hiring Pipeline page is configured
     excluded.update(life_notes_configured=int(notes is not None))
+    if rounds is not None and ledger:  # the Job Ledger rows' own interview rounds with an accepted transcript page
+        found = (found or []) + rounds(ledger)
     now = now or datetime.now(timezone.utc)
     events = calendar_events(read, now, excluded) if read is not None else []
     granola, old = [], []

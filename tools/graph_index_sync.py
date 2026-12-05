@@ -161,7 +161,15 @@ def life_records_live(environ, excluded, now):
     notes = (lambda: graph_notes.read_notes(notion, pipeline, excluded)) if pipeline else None
     try:
         return graph_life_live.live_life_records(
-            notion.query_data_source, ledger, outreach, read, now.date().isoformat(), now, excluded, notes
+            notion.query_data_source,
+            ledger,
+            outreach,
+            read,
+            now.date().isoformat(),
+            now,
+            excluded,
+            notes,
+            lambda rows: graph_notes.ledger_rounds(notion, rows, excluded),
         )
     except NotionError:
         raise graph_sources.SourceError("SOURCE_INCOMPLETE") from None
