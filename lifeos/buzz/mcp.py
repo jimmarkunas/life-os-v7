@@ -91,12 +91,12 @@ def _lift(module, op, state):
 
 
 try:
-    from lifeos.platform import call_limit, google_read, google_write, granola_read, graph_tools, inbox_send, jira_ticket, mcp_access, native_first, notion_write, orchestrator, pilot_community, source_lookup, todoist_governed, todoist_guard
+    from lifeos.platform import call_limit, google_read, google_write, granola_read, graph_tools, inbox_send, jira_ticket, mcp_access, native_first, notion_write, orchestrator, pilot_community, source_lookup, todoist_governed, todoist_guard, window_assertion
     for _module, _state in ((source_lookup, LOOKUP), (google_read, GOOGLE), (google_write, GOOGLE), (inbox_send, INBOX), (orchestrator, ORCH), (todoist_governed, TODOIST), (graph_tools, GRAPH), (jira_ticket, JIRAT), (notion_write, NOTIONW), (granola_read, GRANR), (native_first, NATIVEF)):
         READ.update({op: (text, params, _lift(_module, op, _state)) for op, (text, params) in _module.OPS.items()})
         ROUTES.update({op: _module.route for op in _module.OPS})
 except ImportError:
-    call_limit = google_read = google_write = granola_read = graph_tools = inbox_send = jira_ticket = mcp_access = native_first = notion_write = orchestrator = pilot_community = source_lookup = todoist_governed = todoist_guard = None
+    call_limit = google_read = google_write = granola_read = graph_tools = inbox_send = jira_ticket = mcp_access = native_first = notion_write = orchestrator = pilot_community = source_lookup = todoist_governed = todoist_guard = window_assertion = None
 try:
     from lifeos.platform import memory_honcho, memory_monitor, memory_tools
     memory_honcho.register(READ, _lift, MEMORY)
@@ -326,8 +326,8 @@ def handler(relays, auth, base, origins=(), audit=_audit, access=None, receipts=
             if not isinstance(msg, dict):
                 return self._send(400, {"error": "bad request"})
             if memory_tools and (moved := memory_tools.retired(msg, MEMORY_OPS, self)):  # the memory alias is retired
-                audit(memory_tools.audit_record(msg, moved, who))
-                return self._send(200, moved)
+                audit(memory_tools.audit_record(msg, moved, who)); return self._send(200, moved)
+            msg = window_assertion.intake(msg, self.headers.get("Authorization", ""), who, audit) if window_assertion and who.get("facts", {}).get("credential") and msg.get("method") == "tools/call" else msg  # a signed window claim (SI-04): stripped always, kept only when it checks out
             msg = memory_tools.as_buzz_read(msg, MEMORY_OPS) if memory_tools else msg
             params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
             spec = {**TOOLS, **FROZEN}.get(params.get("name")) if msg.get("method") == "tools/call" and isinstance(params.get("name"), str) else None
@@ -438,7 +438,7 @@ def main():
         GOOGLE["creds"] = google_read.creds_from_env(credentials(os.environ)); notion_write and notion_write.wire(credentials(os.environ), NOTIONW); native_first and native_first.wire(credentials(os.environ), NATIVEF); NATIVEF["orch"] = ORCH; granola_read and granola_read.wire(credentials(os.environ), GRANR)
         todoist_governed and todoist_governed.wire(credentials(os.environ), TODOIST)
         todoist_guard and todoist_guard.wire(credentials(os.environ), TODOIST, inbox_send, INBOX)  # off unless TODOIST_GUARD=on
-        source_lookup.wire(credentials(os.environ), LOOKUP); graph_tools and graph_tools.wire(credentials(os.environ), GRAPH); GRAPH["claims"] = (lambda a: orchestrator.run("agent_status", a, ORCH)) if orchestrator else None; jira_ticket and jira_ticket.wire(credentials(os.environ), JIRAT)
+        source_lookup.wire(credentials(os.environ), LOOKUP); graph_tools and graph_tools.wire(credentials(os.environ), GRAPH); GRAPH["claims"] = (lambda a: orchestrator.run("agent_status", a, ORCH)) if orchestrator else None; GRAPH["attest"] = (lambda c, p, t: ORCH["mac"].attest(c, p, t) if ORCH.get("mac") else {"refused": "attest_unavailable"}) if orchestrator else None; jira_ticket and jira_ticket.wire(credentials(os.environ), JIRAT)
     ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("buzz_mcp_port".upper(), "8787"))), handler(relays, auth, base, origins)).serve_forever()
 
 
