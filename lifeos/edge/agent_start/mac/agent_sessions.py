@@ -36,6 +36,7 @@ standard library only; the options only point at other places in tests):
   register <orca|app|vsc> <cc|cx> <surface> <pid,pid,...>   a session Jim started himself asks for its name: it takes the lowest free one at its place and is then listed (key `registered`) but never cancelled from here
   attest <credential> <pid> <start>   read-only: is process <pid> (started <start>, ps lstart with underscores) a stdio client of <credential>, and which registered window
                             is its closest ancestor? `attested <name> <id> <surface> <window start>` or `refused <reason>`; the Mac asks its own process table, nothing the caller says is trusted
+  concord-id                the Concord agent id of the session this process runs in, derived from CODEX_THREAD_ID or CLAUDE_CODE_SESSION_ID (nothing typed or recorded)
   natives                   one json line {name: {category: {state, confirmed}}} of what each live window says it can do with its own tools
   native <pid,pid,...> <cat=state,...>   a window records its own native tools (notion, jira, github, google, todoist, buzz = native | native_denied | none) in its registry entry, with the time confirmed
   rename <old> <new> [id]   change the name of a live window in the registry (the one entry the other verbs and tools/agent_name.sh read), then tell the window in one line
@@ -1171,6 +1172,16 @@ def attest(credential, proxy, start):
     return "refused no_window", 11
 
 
+def concord_id_of_env():
+    """-> (answer, code): the Concord agent id of the session this process runs in, derived from the runtime's own session id (`CODEX_THREAD_ID` or
+    `CLAUDE_CODE_SESSION_ID`) the way Concord names it: `<kind>:` plus the first 8 hex of the SHA-256 of that id. Nothing is typed or recorded."""
+    for kind, name in (("codex", "CODEX_THREAD_ID"), ("claude-code", "CLAUDE_CODE_SESSION_ID")):
+        sid = os.environ.get(name, "").strip()
+        if sid:
+            return f"{kind}:{hashlib.sha256(sid.encode()).hexdigest()[:8]}", 0
+    return "refused no_session_id", 2
+
+
 def whoami(pids):
     """The agent name of the session that owns the closest of these process ids."""
     rows, _ = sessions()
@@ -1927,6 +1938,10 @@ def main(argv):
             argv[4] if len(argv) >= 5 and argv[4] != "-" else None
         )  # `-`: the window named, whatever ticket it is on
         answer, code = deliver(arg, argv[3], ticket, argv[5] if len(argv) == 6 else None)
+        print(answer)
+        return code
+    if verb == "concord-id" and len(argv) == 2:
+        answer, code = concord_id_of_env()
         print(answer)
         return code
     if verb == "attest" and len(argv) == 5:

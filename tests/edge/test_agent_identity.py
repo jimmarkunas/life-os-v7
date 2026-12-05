@@ -756,6 +756,27 @@ class Attest(Base):
             (code, line), (15, "refused ambiguous_window")
         )  # a shared host (the VS Code app-server) is never one thread's client
 
+    def test_the_installed_helper_prints_the_same_derived_id_with_no_checkout_involved(self):
+        for var, kind in (("CODEX_THREAD_ID", "codex"), ("CLAUDE_CODE_SESSION_ID", "claude-code")):
+            env = {"PATH": os.environ["PATH"], var: self.THREAD}
+            done = subprocess.run(
+                [sys.executable, "-I", str(MAC / "agent_sessions.py"), "concord-id"],
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            self.assertEqual(
+                (done.returncode, done.stdout.strip()),
+                (0, f"{kind}:" + hashlib.sha256(self.THREAD.encode()).hexdigest()[:8]),
+            )
+        none = subprocess.run(
+            [sys.executable, "-I", str(MAC / "agent_sessions.py"), "concord-id"],
+            capture_output=True,
+            text=True,
+            env={"PATH": os.environ["PATH"]},
+        )
+        self.assertEqual((none.returncode, none.stdout.strip()), (2, "refused no_session_id"))
+
     def test_the_concord_id_command_needs_a_runtime_session_id_and_never_a_typed_one(self):
         name_sh = pathlib.Path(__file__).resolve().parents[2] / "tools" / "agent_name.sh"
         none = subprocess.run(

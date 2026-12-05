@@ -84,7 +84,7 @@ def keychain_secret(credential, run=subprocess.run):
 
 def ssh_argv(control_path):
     return [
-        "ssh",
+        "/usr/bin/ssh",  # by path: a Codex window puts the guarded `ssh` shim first on PATH, which refuses the connection-sharing options below
         "-o",
         "BatchMode=yes",
         "-o",
