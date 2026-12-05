@@ -390,7 +390,19 @@ def status(mcp, args=None):
         if id(r) in seen or not ident or ident.startswith("orchestrator-") or len(others) >= 20:
             continue
         others.append({"agent": "", "id": _clip(ident, 80), "online": _online(r), **claim_of(ident), "last": ""})
-    return {"agents": out + others}
+    known = _find(
+        workspace, ("communications",)
+    )  # Concord's durable registry of every agent id it has seen; presence rows expire, this does not
+    registered = (
+        [
+            {"id": _clip(r["agentId"], 80), **claim_of(r["agentId"])}
+            for r in known[:300]
+            if isinstance(r, dict) and isinstance(r.get("agentId"), str) and r["agentId"]
+        ]
+        if isinstance(known, list)
+        else []
+    )
+    return {"agents": out + others, "registered": registered}
 
 
 def _state(result):

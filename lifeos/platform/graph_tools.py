@@ -457,15 +457,17 @@ def resolve_owner(args, state, now):
 
     access = state.get("access") or mcp_access.load()
     stamp = now if now.tzinfo else now.replace(tzinfo=timezone.utc)
-    claims, claim_note, all_rows = {}, "unknown", []
+    claims, claim_note, all_rows, registered = {}, "unknown", [], []
     if not _canonical_allowed(args, state, "agent_status"):
         claim_note = "denied"
     elif state.get("claims") is None:
         claim_note = "unknown"
     else:
         try:
-            rows = state["claims"](args).get("agents") or []
+            listing = state["claims"](args)
+            rows = listing.get("agents") or []
             all_rows = [r for r in rows if isinstance(r, dict)]
+            registered = [r for r in listing.get("registered") or [] if isinstance(r, dict)]
             for r in rows:
                 if isinstance(r, dict) and r.get("agent"):
                     claims.setdefault(r["agent"], []).append(r)
@@ -485,7 +487,7 @@ def resolve_owner(args, state, now):
                         "window": name,
                         "id": ident,
                         "surface": info["surface"],
-                        "state": _window_state(claim_note, all_rows, name, ident, info.get("concord", "-")),
+                        "state": _window_state(claim_note, all_rows, name, ident, info.get("concord", "-"), registered),
                     }
                 )
         if windows:
@@ -537,11 +539,11 @@ def resolve_owner(args, state, now):
     }
 
 
-def _window_state(claim_note, all_rows, name, ident, concord="-"):
+def _window_state(claim_note, all_rows, name, ident, concord="-", registered=()):
     """-> free | busy | offline | no_claim_evidence | unknown for one Mac-confirmed window. The Mac's live row (name and window id both, exactly one) gives online, idle
     and ticket. The claim evidence is Concord's own `claim` text, found one of two ways and never inferred: the live row already carries it (Concord lists this
     window under its window name), or the window recorded a per-session Concord agent id (`concord`) and exactly one Concord row has that id, is online (fresh presence) and has a text `claim`.
-    A window with no recorded id, a duplicate id, no such Concord row or a non-text claim is `no_claim_evidence`; `free` needs that claim to be empty text, plus
+    A window with no recorded id, a duplicate id, no such Concord row or a non-text claim is `no_claim_evidence` (the id may instead be found once in Concord's registry of known ids when its presence has expired); `free` needs that claim to be empty text, plus
     online, idle and no ticket. Several or no matching live rows, or no readable status, is unknown."""
     if claim_note != "checked":
         return "unknown"
@@ -554,10 +556,13 @@ def _window_state(claim_note, all_rows, name, ident, concord="-"):
     claim = row.get("claim")
     if not isinstance(claim, str) and concord not in ("-", "", "ambiguous"):
         bound = [r for r in all_rows if r.get("id") == concord and r.get("window") is None]
-        if (
-            len(bound) == 1 and bound[0].get("online") is True
-        ):  # a Concord session that is away has no fresh presence: its list is not evidence
+        known = [r for r in registered if r.get("id") == concord]
+        if len(bound) == 1 and bound[0].get("online") is True:
             claim = bound[0].get("claim")
+        elif len(bound) <= 1 and len(known) == 1:
+            # Concord's presence rows expire while a window idles; its registry of agent ids does not. The id is the Mac's own derivation, the registry has it exactly
+            # once, and the claim is still Concord's complete active list (empty text only when that list holds nothing for the id): the same exclusive-claim evidence.
+            claim = known[0].get("claim")
     if not isinstance(claim, str):
         return "no_claim_evidence"  # a Mac-only status row has no `claim` field at all: that is missing evidence, never "no claim"
     ticket = row.get("ticket")
