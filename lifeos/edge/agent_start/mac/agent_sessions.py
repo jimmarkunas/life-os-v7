@@ -1175,8 +1175,10 @@ def attest(credential, proxy, start):
 def concord_id_of_env():
     """-> (answer, code): the Concord agent id of the session this process runs in, derived from the runtime's own session id (`CODEX_THREAD_ID` or
     `CLAUDE_CODE_SESSION_ID`) the way Concord names it: `<kind>:` plus the first 8 hex of the SHA-256 of that id. Nothing is typed or recorded."""
-    for kind, name in (("codex", "CODEX_THREAD_ID"), ("claude-code", "CLAUDE_CODE_SESSION_ID")):
-        sid = os.environ.get(name, "").strip()
+    for kind, sid in (
+        ("codex", os.environ.get("CODEX_THREAD_ID", "").strip()),
+        ("claude-code", os.environ.get("CLAUDE_CODE_SESSION_ID", "").strip()),
+    ):
         if sid:
             return f"{kind}:{hashlib.sha256(sid.encode()).hexdigest()[:8]}", 0
     return "refused no_session_id", 2
