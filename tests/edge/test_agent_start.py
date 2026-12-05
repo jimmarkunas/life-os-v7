@@ -593,7 +593,7 @@ class Orca(Base):
 
 
 class CodexWorktree(Base):
-    """LIFE-1233: the host makes the window's worktree and installs the hooks before the sandboxed window starts."""
+    """the host makes the window's worktree and installs the hooks before the sandboxed window starts."""
 
     def setUp(self):
         super().setUp()
