@@ -18,7 +18,14 @@ class FakeJira:
     def get(self, path, params=None):
         if path == "/rest/api/3/search/jql":
             issues = [
-                {"key": k, "fields": {"status": {"name": v["status"]}, "labels": v.get("labels", []), "description": v.get("description", "")}}
+                {
+                    "key": k,
+                    "fields": {
+                        "status": {"name": v["status"]},
+                        "labels": v.get("labels", []),
+                        "description": v.get("description", ""),
+                    },
+                }
                 for k, v in self.t.items()
             ]
             return {"issues": issues, "isLast": True}
@@ -37,7 +44,9 @@ class FakeJira:
         key, what = path.split("/")[5], path.rsplit("/", 1)[-1]
         self.writes.append((key, what))
         if what == "comment":
-            self.t[key].setdefault("comments", []).append("\n".join(p["content"][0]["text"] for p in payload["body"]["content"]))
+            self.t[key].setdefault("comments", []).append(
+                "\n".join(p["content"][0]["text"] for p in payload["body"]["content"])
+            )
         else:
             self.t[key]["status"] = self.t[key].get("from", "Human UAT")
         return {}
@@ -71,7 +80,9 @@ class DoneAudit(unittest.TestCase):
         self.assertEqual((counts["held"], counts["reopened"], jira.writes), (1, 0, []))
 
     def test_a_ticket_with_a_live_measured_comment_is_left_alone(self):
-        jira = FakeJira({"LIFE-1300": ticket(comments=["first live run 47479327824: wrote 0, unchanged 21 in production"])})
+        jira = FakeJira(
+            {"LIFE-1300": ticket(comments=["first live run 47479327824: wrote 0, unchanged 21 in production"])}
+        )
         counts = done_audit.audit(jira, True)
         self.assertEqual((counts["clean"], jira.writes), (1, []))
 
