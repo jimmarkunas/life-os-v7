@@ -197,6 +197,7 @@ PREGRANT = (
     "calendar_event_update",
     "notion_write",
     "notion_search",
+    "chatgpt_trigger",
 )
 
 

@@ -19,6 +19,7 @@ lifeos/platform/buzz_events.py
 lifeos/platform/call_limit.py
 lifeos/platform/capability_catalog.json
 lifeos/platform/capability_catalog.py
+lifeos/platform/chatgpt_trigger.py
 lifeos/platform/ct_stamp.py
 lifeos/platform/day_snapshot.py
 lifeos/platform/google_read.py
