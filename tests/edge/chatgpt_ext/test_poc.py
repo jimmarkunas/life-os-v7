@@ -7,6 +7,9 @@ import shutil
 import subprocess
 import threading
 import unittest
+import unittest.mock
+import urllib.error
+import urllib.request
 
 from lifeos.edge.chatgpt_ext import fixture, server
 from lifeos.edge.chatgpt_ext.gate import TURN_CAP, Watch
@@ -86,32 +89,73 @@ class GateTests(unittest.TestCase):
 
 
 class ServerTests(unittest.TestCase):
+    BEARER = "synthetic-bearer-token-for-tests"
+
     def setUp(self):
-        self.service = server.Service(clock=lambda: NOW)
-        self.http = server.serve(0, self.service)
-        self.port = self.http.server_address[1]
-        threading.Thread(target=self.http.serve_forever, daemon=True).start()
-        self.addCleanup(self.http.shutdown)
-        self.addCleanup(self.http.server_close)
+        self.service = server.Service(SECRET, clock=lambda: NOW)
+        self.mcp, self.admin, _ = server.serve(self.service, 0, 0, self.BEARER, ttl=60)
+        self.port, self.admin_port = self.mcp.server_address[1], self.admin.server_address[1]
+        for http in (self.mcp, self.admin):
+            threading.Thread(target=http.serve_forever, daemon=True).start()
+            self.addCleanup(http.shutdown)
+            self.addCleanup(http.server_close)
 
     def rpc(self, method, params=None):
         return self.service.handle({"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}})
 
     def open_watch(self):
-        out = self.rpc("tools/call", {"name": "buzz_watch_open", "arguments": {"secret": SECRET}})["result"]
+        out = self.rpc("tools/call", {"name": "buzz_watch_open", "arguments": {}})["result"]
         return out["structuredContent"]["watch"]
 
-    def test_the_server_binds_loopback_only_and_exposes_the_view_with_an_empty_network_allowlist(self):
-        self.assertEqual(self.http.server_address[0], "127.0.0.1")
+    def http(self, port, path, body=b"{}", bearer=None, method="POST"):
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{port}{path}", data=body if method == "POST" else None, method=method
+        )
+        if bearer:
+            req.add_header("Authorization", f"Bearer {bearer}")
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r:  # noqa: S310
+                return r.status
+        except urllib.error.HTTPError as error:
+            return error.code
+
+    def test_both_doors_bind_loopback_only_and_the_view_has_an_empty_network_allowlist_and_a_thread_entrypoint(self):
+        self.assertEqual((self.mcp.server_address[0], self.admin.server_address[0]), ("127.0.0.1", "127.0.0.1"))
         tools = {t["name"]: t for t in self.rpc("tools/list")["result"]["tools"]}
-        self.assertEqual(tools["buzz_watch_open"]["_meta"]["ui"]["resourceUri"], server.VIEW_URI)
+        meta = tools["buzz_watch_open"]["_meta"]
+        self.assertEqual(meta["ui"]["resourceUri"], server.VIEW_URI)
+        self.assertEqual(meta["openai/ui"]["entrypoints"], [{"type": "thread"}])
+        self.assertEqual(tools["buzz_watch_open"]["inputSchema"]["properties"], {})  # a thread entrypoint opens with {}
         view = self.rpc("resources/read", {"uri": server.VIEW_URI})["result"]["contents"][0]
         self.assertEqual(view["_meta"]["ui"]["csp"]["connectDomains"], [])
         self.assertEqual(view["mimeType"], "text/html;profile=mcp-app")
 
+    def test_the_public_facing_port_serves_only_mcp_and_needs_the_bearer(self):
+        ok = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).encode()
+        self.assertEqual(self.http(self.port, "/mcp", ok), 401)
+        self.assertEqual(self.http(self.port, "/mcp", ok, bearer="wrong"), 401)
+        self.assertEqual(self.http(self.port, "/mcp", ok, bearer=self.BEARER), 200)
+        self.assertEqual(self.http(self.port, "/mcp", method="GET", bearer=self.BEARER), 405)
+        for path in ("/events", "/revoke", "/"):  # the fixture doors do not exist on the port a tunnel would point at
+            self.assertEqual(self.http(self.port, path, ok, bearer=self.BEARER), 404, path)
+        self.assertEqual(self.http(self.admin_port, "/mcp", ok), 404)
+
+    def test_the_protocol_version_is_echoed_only_when_supported_and_the_secret_is_never_in_a_reply(self):
+        self.assertEqual(
+            self.rpc("initialize", {"protocolVersion": "2025-06-18"})["result"]["protocolVersion"], "2025-06-18"
+        )
+        self.assertEqual(
+            self.rpc("initialize", {"protocolVersion": "1999-01-01"})["result"]["protocolVersion"], server.PROTOCOLS[0]
+        )
+        token = self.open_watch()
+        every = json.dumps([self.rpc(m) for m in ("initialize", "tools/list", "resources/list")]) + json.dumps(
+            self.rpc("tools/call", {"name": "buzz_watch_poll", "arguments": {"watch": token}})
+        )
+        self.assertNotIn(SECRET, every)
+
     def test_three_cycles_through_the_door_then_the_fourth_is_refused_and_stop_ends_it(self):
         token = self.open_watch()
-        words = [fixture.post(self.port, *event(Watch(SECRET, NOW), n, watch=token)) for n in range(1, 5)]
+        words = [fixture.post(self.admin_port, *event(Watch(SECRET, NOW), n, watch=token)) for n in range(1, 5)]
         self.assertEqual(words, ["accepted", "accepted", "accepted", "turn_cap"])
         polls = [
             self.rpc("tools/call", {"name": "buzz_watch_poll", "arguments": {"watch": token}})["result"][
@@ -121,30 +165,39 @@ class ServerTests(unittest.TestCase):
         ]
         self.assertEqual([p["wake"]["turn"] if p["wake"] else None for p in polls], [1, 2, 3, None])
         self.rpc("tools/call", {"name": "buzz_watch_stop", "arguments": {"watch": token}})
-        self.assertEqual(fixture.post(self.port, *event(Watch(SECRET, NOW), 9, watch=token)), "stopped")
+        self.assertEqual(fixture.post(self.admin_port, *event(Watch(SECRET, NOW), 9, watch=token)), "stopped")
 
-    def test_an_event_for_another_chats_watch_is_refused_and_a_bad_secret_never_opens_one(self):
-        self.open_watch()
-        self.assertEqual(fixture.post(self.port, *event(Watch(SECRET, NOW), 1, watch="not-this-chat")), "wrong_watch")
-        bad = self.rpc("tools/call", {"name": "buzz_watch_open", "arguments": {"secret": "short"}})["result"]
-        self.assertTrue(bad["isError"])
+    def test_revoke_wrong_watch_duplicate_and_isolation_between_two_chats(self):
+        first, second = self.open_watch(), self.open_watch()
+        self.assertNotEqual(first, second)
+        self.assertEqual(fixture.post(self.admin_port, *event(Watch(SECRET, NOW), 1, watch=first)), "accepted")
+        self.assertEqual(fixture.post(self.admin_port, *event(Watch(SECRET, NOW), 1, watch=first)), "duplicate")
         self.assertEqual(
-            self.rpc("tools/call", {"name": "buzz_watch_poll", "arguments": {"watch": "x"}})["result"]["content"][0][
-                "text"
-            ],
-            "refused no_watch",
+            fixture.post(self.admin_port, *event(Watch(SECRET, NOW), 2, watch="not-this-chat")), "wrong_watch"
         )
+        self.assertEqual(fixture.post(self.admin_port, {}, "evt_3", "/revoke"), "revoked")
+        self.assertEqual(fixture.post(self.admin_port, *event(Watch(SECRET, NOW), 3, watch=first)), "revoked")
+        polled = self.rpc("tools/call", {"name": "buzz_watch_poll", "arguments": {"watch": second}})["result"][
+            "structuredContent"
+        ]
+        self.assertIsNone(polled["wake"])  # the other chat never sees the first chat's event
+        stranger = self.rpc("tools/call", {"name": "buzz_watch_poll", "arguments": {"watch": "x"}})["result"]
+        self.assertEqual(stranger["content"][0]["text"], "refused no_watch")
 
-    def test_unknown_methods_tools_and_oversize_bodies_are_refused(self):
+    def test_watches_are_capped_and_unknown_methods_tools_and_oversize_bodies_are_refused(self):
+        for _ in range(server.MAX_WATCHES):
+            self.open_watch()
+        self.assertTrue(self.rpc("tools/call", {"name": "buzz_watch_open", "arguments": {}})["result"]["isError"])
         self.assertEqual(self.rpc("nope")["error"]["code"], -32601)
         self.assertEqual(self.rpc("tools/call", {"name": "buzz_publish"})["error"]["code"], -32602)
-        import urllib.error
-        import urllib.request
+        self.assertEqual(self.http(self.port, "/mcp", b"x" * 9000, bearer=self.BEARER), 413)
 
-        req = urllib.request.Request(f"http://127.0.0.1:{self.port}/mcp", data=b"x" * 9000, method="POST")
-        with self.assertRaises(urllib.error.HTTPError) as caught:
-            urllib.request.urlopen(req, timeout=5)  # noqa: S310
-        self.assertEqual(caught.exception.code, 413)
+    def test_the_ttl_is_capped(self):
+        with unittest.mock.patch.object(server.time, "time", return_value=NOW):
+            mcp, admin, stop = server.serve(self.service, 0, 0, None, ttl=10**9)
+        for http in (mcp, admin):
+            http.server_close()
+        self.assertEqual(stop, NOW + server.TTL_MAX)
 
 
 @unittest.skipUnless(shutil.which("node"), "node is needed for the view harness")
@@ -170,6 +223,10 @@ class ViewTests(unittest.TestCase):
     def test_a_host_refusal_is_shown_exactly_and_nothing_is_retried_around_it(self):
         got = self.run_view("refuse")
         self.assertTrue(any("host refused ui/message: user gesture required" in n for n in got["notes"]))
+
+    def test_a_host_that_does_not_advertise_the_message_capability_is_recorded_in_the_notes(self):
+        got = self.run_view("nocap")
+        self.assertTrue(any("does not advertise ui/message" in n for n in got["notes"]))
 
     def test_the_view_has_no_network_call_of_its_own(self):
         with open(VIEW) as f:
