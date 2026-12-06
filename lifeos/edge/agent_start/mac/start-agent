@@ -155,7 +155,7 @@ fi
 
 name=$(printf '%s' "$agent" | tr '[:lower:]' '[:upper:]')   # ORCA-CC1: the signature of this window
 marker="lifeos-agent=$agent:$ticket:$key"
-# one line, OK or MISSING <the exact item>: Buzz pilot is writable for this program's credential (reads capabilities, posts nothing)
+# one line, OK or MISSING <the exact item>: Buzz buzz-production is writable for this program's credential (reads capabilities, posts nothing)
 cred=mac-claude-code; [ "$prog" = codex ] && cred=codex
 selfcheck=$("$PYTHON" -I "${LIFEOS_AGENT_START_SELFCHECK:-$BIN/buzz_selfcheck.py}" --credential "$cred" 2>&1 | head -n 1 | tr -cd '[:print:]' | cut -c1-300)
 [ -n "$selfcheck" ] || selfcheck="MISSING buzz_selfcheck.py in $BIN (run sh tools/install_agent_start.sh)"
