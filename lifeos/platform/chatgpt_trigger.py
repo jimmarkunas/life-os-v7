@@ -115,7 +115,7 @@ def run(op, args, state):
 
 
 def route(op, args, tenant):
-    return "personal", "write", "chatgpt-trigger", "chatgpt"
+    return "personal", "write", "chatgpt-trigger", "buzz"  # agent-to-agent traffic: the policy service Buzz
 
 
 def wire(environ, state):
