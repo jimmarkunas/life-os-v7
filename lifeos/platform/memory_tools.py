@@ -227,6 +227,31 @@ def audit_record(msg, reply, who):
             "memory_tools": bool(names & set(tool_entries())),
             "outcome": "ok",
         }
+    if msg.get("method") == "server/discover" and isinstance((reply or {}).get("result"), dict):
+        p = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+        meta = p.get("_meta") if isinstance(p.get("_meta"), dict) else {}
+        info = (
+            meta.get("io.modelcontextprotocol/clientInfo")
+            if isinstance(meta.get("io.modelcontextprotocol/clientInfo"), dict)
+            else {}
+        )
+        asked = (
+            meta.get("io.modelcontextprotocol/clientCapabilities")
+            if isinstance(meta.get("io.modelcontextprotocol/clientCapabilities"), dict)
+            else {}
+        )
+        told = reply["result"].get("capabilities") if isinstance(reply["result"].get("capabilities"), dict) else {}
+        return {
+            **base,
+            "tool": "server/discover",
+            "asked_version": str(meta.get("io.modelcontextprotocol/protocolVersion"))[:20],
+            "answered_version": str((reply["result"].get("supportedVersions") or [None])[0])[:20],
+            "client_name": str(info.get("name"))[:40],
+            "client_capabilities": sorted(str(k)[:30] for k in asked)[:12],
+            "server_capabilities": sorted(str(k)[:30] for k in told)[:12],
+            "events_offered": "events" in told,
+            "outcome": "ok",
+        }
     if msg.get("method") == "initialize" and isinstance((reply or {}).get("result"), dict):
         # what the client asked for and what it was told, as names only (shows whether it was told events are supported)
         p = msg.get("params") if isinstance(msg.get("params"), dict) else {}

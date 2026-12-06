@@ -87,7 +87,7 @@ def run(msg, handler, post=_post, now=None):
         "Authorization": handler.headers.get("Authorization", ""),
         "Content-Type": "application/json",
         "Accept": "application/json",
-        "MCP-Protocol-Version": handler.headers.get("MCP-Protocol-Version", "2025-06-18"),
+        "MCP-Protocol-Version": "2025-06-18",  # its own loopback calls are legacy-era whatever era the caller used
     }
     port, out = handler.server.server_address[1], {}
     threads = [
