@@ -316,7 +316,7 @@ def handler(relays, auth, base, origins=(), audit=_audit, access=None, receipts=
                 audit({"client": who["client"], "identity": None, "sub": who["sub"], "tool": None, "community": None, "outcome": "rate_limited", "reason": None})
                 return self._send(429, {"error": "rate_limited"}, Retry_After="60")
             accept = self.headers.get("Accept", "application/json")
-            if self.headers.get("MCP-Protocol-Version", PROTOCOL) not in VERSIONS or not ("json" in accept or "*/*" in accept):
+            if self.headers.get("MCP-Protocol-Version", PROTOCOL) not in VERSIONS + ((buzz_events.NEWER,) if buzz_events else ()) or not ("json" in accept or "*/*" in accept):
                 return self._send(400, {"error": "unsupported_protocol_or_accept"})
             n = int(self.headers.get("Content-Length") or 0)
             try:
