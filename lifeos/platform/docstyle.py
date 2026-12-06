@@ -21,9 +21,32 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 FIRST_LINE_MAX = 170
 TOTAL_MAX = 1200
-ENFORCED = ("lifeos/accountability", "lifeos/agenda", "lifeos/amazon", "lifeos/bills", "lifeos/buzz", "lifeos/calendar_bridge", "lifeos/codex_app_server", "lifeos/dcc", "lifeos/delivery",
-            "lifeos/hiring", "lifeos/imessage", "lifeos/inbox", "lifeos/interview", "lifeos/jira", "lifeos/jobs", "lifeos/megibow", "lifeos/network", "lifeos/oraclecloud", "lifeos/outlook",
-            "lifeos/physmail", "lifeos/platform", "lifeos/recruiters", "lifeos/sources", "lifeos/telegram")
+ENFORCED = (
+    "lifeos/accountability",
+    "lifeos/agenda",
+    "lifeos/amazon",
+    "lifeos/bills",
+    "lifeos/buzz",
+    "lifeos/calendar_bridge",
+    "lifeos/codex_app_server",
+    "lifeos/dcc",
+    "lifeos/delivery",
+    "lifeos/hiring",
+    "lifeos/imessage",
+    "lifeos/inbox",
+    "lifeos/interview",
+    "lifeos/jira",
+    "lifeos/jobs",
+    "lifeos/megibow",
+    "lifeos/network",
+    "lifeos/oraclecloud",
+    "lifeos/outlook",
+    "lifeos/physmail",
+    "lifeos/platform",
+    "lifeos/recruiters",
+    "lifeos/sources",
+    "lifeos/telegram",
+)
 # Files installed on the Oracle VM (or protected): a docstring edit changes the file's hash, so the deploy-drift check
 # shows DRIFT until a script pack is run. They stay exempt until a pack touches them anyway; then conform them and
 # delete the entry (the test fails if an entry becomes unnecessary). A path ending in "/" exempts the whole folder.
