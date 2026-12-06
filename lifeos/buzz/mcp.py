@@ -127,11 +127,12 @@ def _check(params, args):
 
 
 def dispatch(relay, name, args, who):
+    who = {**who, "communities": tuple(dict.fromkeys(map(pilot_community.canon, who["communities"])))}
     if name == "buzz_capabilities":
         if args:
             raise BuzzError("invalid_argument")
         return {"ok": True, "contract": CONTRACT, "operation": "capabilities", "data": capabilities(relay, who)}
-    op, comm, a = args.get("operation"), args.get("community"), mcp_access.operation_arguments(args); comm = pilot_community.default_for(who, comm, name == "buzz_publish" or op in NEEDS_COMMUNITY, PILOT_ONLY)
+    op, comm, a = args.get("operation"), pilot_community.canon(args.get("community")), mcp_access.operation_arguments(args); comm = pilot_community.default_for(who, comm, name == "buzz_publish" or op in NEEDS_COMMUNITY, PILOT_ONLY)
     if set(args) - set(FROZEN[name][1]) or not isinstance(op, str) or op not in (READ if name == "buzz_read" else PUBLISH):
         raise BuzzError("unknown_operation", operation=op[:64], valid=mcp_access.valid_operations(who, name, READ, ROUTES, PUBLISH, DISABLED)) if isinstance(op, str) and not set(args) - set(FROZEN[name][1]) else BuzzError("invalid_argument")
     if name == "buzz_publish":
@@ -239,7 +240,7 @@ def governed(who, name, args, msg, effect, receipts, access=None, now=None):
         client = mcp_access.identify(access, "http", who.get("facts") or {"oauth_client": who.get("client")})
         arguments = mcp_access.operation_arguments(args) if isinstance(mcp_access.operation_arguments(args), dict) else {}
         community = args.get("community") if isinstance(args.get("community"), str) else arguments.get("community") if isinstance(arguments.get("community"), str) else None
-        tenant = access.communities.get(community, "personal") if community is not None else "personal"
+        tenant = access.communities.get(pilot_community.canon(community), "personal") if community is not None else "personal"
         read_only = {**TOOLS, **FROZEN}[name][3] if name in {**TOOLS, **FROZEN} else False
         op = args.get("operation") if name == "buzz_read" and args.get("operation") in ROUTES else None
         tenant, action, account, service = ROUTES[op](op, arguments, tenant) if op else (tenant, "read" if read_only else "write", "buzz", "buzz")
@@ -338,7 +339,7 @@ def handler(relays, auth, base, origins=(), audit=_audit, access=None, receipts=
             if relay is None and who.get("facts", {}).get("credential") and (params.get("name") == "buzz_capabilities" or (params.get("name") == "buzz_read" and (args.get("operation") not in READ or args.get("operation") in ("list_communities", *ROUTES, *MEMORY_OPS)))):
                 relay = Relay({}, {})
             legacy = params.get("name") in TOOLS
-            if spec and (legacy or args.get("community") is not None) and args.get("community") not in who["communities"]:
+            if spec and (legacy or args.get("community") is not None) and pilot_community.canon(args.get("community")) not in {pilot_community.canon(c) for c in who["communities"]}:
                 reply = _fail(msg, "community_not_authorized")
             elif spec and relay is None:  # no configured identity: never borrow another client's
                 reply = _fail(msg, "client_identity_not_configured")

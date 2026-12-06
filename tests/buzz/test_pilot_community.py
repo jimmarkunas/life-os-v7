@@ -36,7 +36,7 @@ class PilotCommunity(unittest.TestCase):
             rs = relays(calls)
             self.assertEqual(pilot_community.wire(env, rs, nip98.secret_from), ())
             with self.assertRaises(BuzzError) as caught:
-                rs["claude"].get_messages("pilot", CHANNEL)
+                rs["claude"].get_messages("buzz-production", CHANNEL)
             self.assertEqual((caught.exception.code, calls), ("community_not_authorized", []))
 
     def test_pilot_mode_wires_only_the_identity_that_has_a_pilot_key_to_the_loopback_address_and_one_channel(self):
@@ -44,12 +44,12 @@ class PilotCommunity(unittest.TestCase):
         rs = relays(calls)
         env = {"BUZZ_RELAY": "pilot", "BUZZ_PILOT_CHANNEL": CHANNEL.upper(), "BUZZ_KEY_CLAUDE_PILOT": CLAUDE_KEY}
         self.assertEqual(pilot_community.wire(env, rs, nip98.secret_from), ("claude",))
-        rs["claude"].get_messages("pilot", CHANNEL)
+        rs["claude"].get_messages("buzz-production", CHANNEL)
         self.assertEqual(calls[0][0], relay_choice.PILOT_URL + "/query")
         self.assertTrue(calls[0][1].startswith("Nostr "))
-        self.assertEqual(rs["claude"].writes, {("pilot", CHANNEL)})
+        self.assertEqual(rs["claude"].writes, {("buzz-production", CHANNEL)})
         with self.assertRaises(BuzzError) as caught:
-            rs["chatgpt"].get_messages("pilot", CHANNEL)
+            rs["chatgpt"].get_messages("buzz-production", CHANNEL)
         self.assertEqual(caught.exception.code, "community_not_authorized")
         calls.clear()
         rs["claude"].get_messages("life-os", CHANNEL)  # a hosted community is untouched
@@ -90,7 +90,9 @@ class SeveralChannels(unittest.TestCase):
             {"claude": relay},
             lambda v: v,
         )
-        self.assertEqual((wired, relay.writes), (("claude",), {("pilot", CHANNEL), ("pilot", second)}))
+        self.assertEqual(
+            (wired, relay.writes), (("claude",), {("buzz-production", CHANNEL), ("buzz-production", second)})
+        )
         with self.assertRaises(ValueError) as caught:
             pilot_community.wire(
                 {"BUZZ_RELAY": "pilot", "BUZZ_PILOT_CHANNEL": f"{CHANNEL},nope", "BUZZ_KEY_CLAUDE_PILOT": CLAUDE_KEY},

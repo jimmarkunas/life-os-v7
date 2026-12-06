@@ -25,6 +25,8 @@ import urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
 
+from lifeos.platform.pilot_community import ALIASES
+
 NAMES = {"buzz.completion": "completion", "buzz.blocker": "blocker"}
 TTL_DEFAULT, TTL_MIN, TTL_MAX = 86400, 60, 604800  # seconds; a subscription always expires
 WAKE_GAP, ROTATE_WINDOW, RETRY_WAITS = (
@@ -255,7 +257,7 @@ class Events:
             rec = {
                 "principal": who["sub"],
                 "label": who["client"],
-                "communities": sorted(who["communities"]),
+                "communities": sorted({ALIASES.get(c, c) for c in who["communities"]}),
                 "name": p["name"],
                 "url": d["url"],
                 "secret": self.vault.seal(key),
@@ -389,7 +391,7 @@ class Events:
                 del subs[sid]
                 changed = True
                 continue
-            kept = sorted(set(s["communities"]) & set(user[1]))
+            kept = sorted({ALIASES.get(c, c) for c in s["communities"]} & {ALIASES.get(c, c) for c in user[1]})
             if not kept:
                 del subs[sid]
                 changed = True
@@ -566,6 +568,7 @@ def from_env(env, relays, auth, audit, pubkey):
         clients = [x.strip() for x in env.get("BUZZ_EVENTS_CLIENTS", "chatgpt").split(",") if x.strip()]
         senders = [x.strip() for x in env.get("BUZZ_EVENTS_SENDERS", "").split(",") if x.strip()]
         channels = [tuple(x.strip().split(":", 1)) for x in env.get("BUZZ_EVENTS_CHANNELS", "").split(",") if x.strip()]
+        channels = [(ALIASES.get(c[0], c[0]), *c[1:]) for c in channels]  # the old community name still works
         if (
             not (clients and senders and channels)
             or not set(clients + senders) <= set(relays)

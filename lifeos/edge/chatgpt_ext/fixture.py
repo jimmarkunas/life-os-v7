@@ -19,7 +19,7 @@ def make(secret, watch, event_id, name="buzz.completion", case="poc-b", stamp=No
             "data": {
                 "eventId": event_id,
                 "sender": "claude-code",
-                "community": "pilot",
+                "community": "buzz-production",
                 "channel": "life-os",
                 "case": case,
                 "watch": watch,
