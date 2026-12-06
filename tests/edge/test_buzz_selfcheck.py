@@ -53,7 +53,7 @@ class SelfCheck(unittest.TestCase):
     def test_ok_is_one_line_and_only_reads_capabilities(self):
         bridge = Bridge(CAPS)
         code, line = run(bridge)
-        self.assertEqual((code, line.count("\n"), line.startswith("OK Buzz pilot writable")), (0, 1, True))
+        self.assertEqual((code, line.count("\n"), line.startswith("OK Buzz buzz-production writable")), (0, 1, True))
         self.assertEqual(bridge.sent, ["buzz_capabilities"])  # nothing is posted
         self.assertNotIn("lm1.secret", line)
 

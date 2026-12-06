@@ -14,7 +14,7 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 COMMUNITY = "buzz-production"
-OLD = "pilot"  # LIFE-1238: a gateway release that predates the rename still says this
+OLD = "pilot"  # a gateway release that predates the rename still says this
 CALL = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "buzz_capabilities", "arguments": {}}}
 
 
