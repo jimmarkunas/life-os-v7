@@ -33,7 +33,9 @@ def modern(headers, msg):
     return headers.get("MCP-Protocol-Version") == MODERN or meta.get(META) == MODERN
 
 
-def intake(headers, msg, who, legacy, events, instructions=None):
+def intake(
+    headers, msg, who, legacy, events, instructions=None
+):  # instructions: a function returning the text, read only for discover
     """-> None to carry on, or (status, JSON-RPC body) to send now: a refusal, or the whole answer to server/discover."""
     accept = headers.get("Accept", "application/json")
     if not ("json" in accept or "*/*" in accept):
@@ -58,11 +60,14 @@ def intake(headers, msg, who, legacy, events, instructions=None):
         return _error(
             400, HEADER_MISMATCH, "Header mismatch: MCP-Protocol-Version and params._meta must both name " + MODERN, mid
         )
+    if method == "initialize":
+        return _error(404, NOT_FOUND, "Method not found", mid)  # the modern era has no handshake: discover replaces it
     if method is not None:
         if headers.get("Mcp-Method") != method:
             return _error(400, HEADER_MISMATCH, "Header mismatch: Mcp-Method does not match the request method", mid)
         if method in NAMED and headers.get("Mcp-Name") != params.get("name"):
             return _error(400, HEADER_MISMATCH, "Header mismatch: Mcp-Name does not match params.name", mid)
+    text = instructions() if method == "server/discover" and mid is not None and instructions else None
     if method == "server/discover" and mid is not None:
         caps = {"tools": {}, **({"events": {}} if events and events.offers(who) else {})}
         return 200, {
@@ -74,7 +79,7 @@ def intake(headers, msg, who, legacy, events, instructions=None):
                 "supportedVersions": supported,
                 "capabilities": caps,
                 "_meta": {SERVER_INFO: {"name": "life-os-buzz-bridge", "version": "0.3.0"}},
-                **({"instructions": instructions} if instructions else {}),
+                **({"instructions": text} if text else {}),
             },
         }
     return None

@@ -71,6 +71,37 @@ class Discovery(Era):
         self.assertIn("contract", json.loads(out["result"]["content"][0]["text"]))
 
 
+class Routed(Era):
+    """The calls that are answered before the normal path (day_snapshot, the retired memory alias) are modern replies too."""
+
+    def test_day_snapshot_answers_a_modern_client_exactly_as_it_answers_a_legacy_one(self):
+        call = {"name": "day_snapshot", "arguments": {}}
+        status, modern = self.modern(self.gpt, "tools/call", call, name="day_snapshot")
+        legacy = self.rpc(self.gpt, "tools/call", call)[1]
+        self.assertEqual((status, modern["result"]["resultType"]), (200, "complete"))
+        text = modern["result"]["content"][0]["text"]
+        self.assertEqual(text, legacy["result"]["content"][0]["text"])  # its own loopback calls stay legacy-era
+        self.assertIn("access_denied", text)  # a source answered with its own code, so the loopback calls reached it
+
+    def test_the_retired_memory_alias_refusal_carries_resultType_for_a_modern_client(self):
+        call = {"name": "buzz_read", "arguments": {"operation": "memory_recall"}}
+        status, out = self.modern(self.gpt, "tools/call", call, name="buzz_read")
+        self.assertEqual((status, out["result"]["resultType"], out["result"]["isError"]), (200, "complete", True))
+        self.assertIn("use_memory_tool", out["result"]["content"][0]["text"])
+
+    def test_discover_leaves_one_names_only_audit_line_and_a_modern_initialize_is_not_a_method(self):
+        self.modern(self.gpt, "server/discover")
+        lines = [a for a in self.audit if a.get("tool") == "server/discover"]
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(
+            (lines[0]["asked_version"], lines[0]["client_name"], lines[0]["events_offered"], lines[0]["outcome"]),
+            (M.MODERN, "synthetic-client", True, "ok"),
+        )
+        self.assertNotIn("instructions", json.dumps(lines[0]))
+        status, out = self.modern(self.gpt, "initialize", {"protocolVersion": "2025-06-18"})
+        self.assertEqual((status, out["error"]["code"]), (404, -32601))
+
+
 class Events(Era):
     def test_list_subscribe_verify_wake_and_unsubscribe_through_the_same_store(self):
         status, out = self.modern(self.gpt, "events/list")
@@ -170,7 +201,12 @@ class Legacy(Era):
     def test_a_legacy_unknown_method_and_an_unknown_header_version_keep_their_answers(self):
         status, out = self.rpc(self.gpt, "no/such")
         self.assertEqual((status, out["error"]["code"]), (200, -32601))
-        self.assertEqual(self.rpc(self.gpt, "ping", MCP_Protocol_Version="1999-01-01")[0], 400)
+        status, out = self.rpc(self.gpt, "ping", MCP_Protocol_Version="1999-01-01")
+        self.assertEqual(
+            (status, out["error"]["code"]), (400, -32022)
+        )  # an unknown version is the same answer in either era
+        self.assertEqual(out["error"]["data"]["supported"][-1], "2024-11-05")
+        self.assertEqual(self.req("POST", "/mcp", {"id": 1, "method": "ping"}, self.gpt, Accept="text/html")[0], 400)
         self.assertEqual(self.rpc(self.gpt, "ping")[0], 200)
 
 

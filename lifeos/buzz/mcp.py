@@ -322,9 +322,9 @@ def handler(relays, auth, base, origins=(), audit=_audit, access=None, receipts=
                 msg = None
             if not isinstance(msg, dict):
                 return self._send(400, {"error": "bad request"})
-            if mcp_modern and (early := mcp_modern.intake(self.headers, msg, who, VERSIONS, EVENTS.get("on"), memory_tools and memory_tools.rules_text())): return self._send(*early)  # both protocol eras: headers, versions, server/discover
+            if mcp_modern and (early := mcp_modern.intake(self.headers, msg, who, VERSIONS, EVENTS.get("on"), memory_tools and memory_tools.rules_text)): memory_tools and early[0] == 200 and audit(memory_tools.audit_record(msg, early[1], who)); return self._send(*early)  # both protocol eras: headers, versions, server/discover (audited)
             if memory_tools and (moved := memory_tools.retired(msg, MEMORY_OPS, self)):  # the memory alias is retired
-                audit(memory_tools.audit_record(msg, moved, who)); return self._send(200, moved)
+                audit(memory_tools.audit_record(msg, moved, who)); return self._send(*(mcp_modern.finish(moved, self.headers, msg) if mcp_modern else (200, moved)))
             msg = window_assertion.intake(msg, self.headers.get("Authorization", ""), who, audit) if window_assertion and who.get("facts", {}).get("credential") and msg.get("method") == "tools/call" else msg  # a signed window claim (SI-04): stripped always, kept only when it checks out
             msg = memory_tools.as_buzz_read(msg, MEMORY_OPS) if memory_tools else msg
             params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
