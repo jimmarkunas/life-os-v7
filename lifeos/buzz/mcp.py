@@ -98,11 +98,11 @@ try:
 except ImportError:
     call_limit = google_read = google_write = granola_read = graph_tools = inbox_send = jira_ticket = mcp_access = native_first = notion_write = orchestrator = pilot_community = source_lookup = todoist_governed = todoist_guard = window_assertion = None
 try:
-    from lifeos.platform import buzz_events, memory_honcho, memory_monitor, memory_tools
+    from lifeos.platform import buzz_events, mcp_modern, memory_honcho, memory_monitor, memory_tools
     memory_honcho.register(READ, _lift, MEMORY)
     ROUTES.update({op: memory_honcho.route for op in memory_honcho.OPS})
 except ImportError:
-    buzz_events = memory_honcho = memory_monitor = memory_tools = None
+    buzz_events = mcp_modern = memory_honcho = memory_monitor = memory_tools = None
 NEEDS_COMMUNITY = set(READ) - {"list_communities", *ROUTES}
 RETRYABLE, EVENTS = ("relay_error", "relay_unreachable", "precheck_unavailable"), {}  # EVENTS["on"]: MCP Events, set by main() only when BUZZ_EVENTS=on and valid
 ERRORS = {"unsupported": ["unknown_operation", "unknown_tool", "page_boundary_unsupported"], "unauthorized": ["insufficient_scope", "community_not_authorized", "recipient_not_authorized", "recipient_not_channel_member", "write_disabled", "client_identity_not_configured", "access_denied", "governance_unavailable"],
@@ -315,9 +315,6 @@ def handler(relays, auth, base, origins=(), audit=_audit, access=None, receipts=
             if call_limit and not call_limit.allow(who["sub"]):
                 audit({"client": who["client"], "identity": None, "sub": who["sub"], "tool": None, "community": None, "outcome": "rate_limited", "reason": None})
                 return self._send(429, {"error": "rate_limited"}, Retry_After="60")
-            accept = self.headers.get("Accept", "application/json")
-            if self.headers.get("MCP-Protocol-Version", PROTOCOL) not in VERSIONS + ((buzz_events.NEWER,) if buzz_events else ()) or not ("json" in accept or "*/*" in accept):
-                return self._send(400, {"error": "unsupported_protocol_or_accept"})
             n = int(self.headers.get("Content-Length") or 0)
             try:
                 msg = json.loads(self.rfile.read(n)) if 0 < n <= MAX_BODY else None
@@ -325,6 +322,7 @@ def handler(relays, auth, base, origins=(), audit=_audit, access=None, receipts=
                 msg = None
             if not isinstance(msg, dict):
                 return self._send(400, {"error": "bad request"})
+            if mcp_modern and (early := mcp_modern.intake(self.headers, msg, who, VERSIONS, EVENTS.get("on"), memory_tools and memory_tools.rules_text())): return self._send(*early)  # both protocol eras: headers, versions, server/discover
             if memory_tools and (moved := memory_tools.retired(msg, MEMORY_OPS, self)):  # the memory alias is retired
                 audit(memory_tools.audit_record(msg, moved, who)); return self._send(200, moved)
             msg = window_assertion.intake(msg, self.headers.get("Authorization", ""), who, audit) if window_assertion and who.get("facts", {}).get("credential") and msg.get("method") == "tools/call" else msg  # a signed window claim (SI-04): stripped always, kept only when it checks out
@@ -356,7 +354,7 @@ def handler(relays, auth, base, origins=(), audit=_audit, access=None, receipts=
                        "to": next((r for r in (args.get("recipient"), (args.get("arguments") or {}).get("recipient") if isinstance(args.get("arguments"), dict) else None) if isinstance(r, str) and ALIAS.match(r)), None),
                        "outcome": inner.get("error", "ok") if isinstance(inner, dict) else "ok", **({"path": "first_class"} if msg.get("_memory_tool") else {})})
             reply = memory_tools.unwrap(reply, msg) if memory_tools and reply else reply
-            self._send(202) if reply is None else self._send(200, reply)
+            self._send(202) if reply is None else self._send(*(mcp_modern.finish(reply, self.headers, msg) if mcp_modern else (200, reply)))
 
         def do_GET(self):
             if self.path in ("/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"):
