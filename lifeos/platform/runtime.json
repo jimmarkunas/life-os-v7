@@ -5,6 +5,7 @@
   {"module": "lifeos/bills", "host": ["github"]},
   {"module": "lifeos/buzz", "host": ["oracle"]},
   {"module": "lifeos/calendar_bridge", "host": ["github"]},
+  {"module": "lifeos/codex_app_server", "host": ["github"]},
   {"module": "lifeos/dcc", "host": ["github"]},
   {"module": "lifeos/delivery", "host": ["github"]},
   {"module": "lifeos/edge", "host": ["oracle"]},
