@@ -67,8 +67,14 @@ class Service:
 
     def event(self, headers, body):
         """-> the gate's word. An event is tried against every live watch; only the one whose secret signs it and whose token it names accepts."""
+        try:
+            pin = json.loads(body)["data"]["watch"]
+        except (ValueError, KeyError, TypeError):
+            pin = None
         word = "no_watch"
-        for watch in self.watches.values():
+        for watch in sorted(
+            self.watches.values(), key=lambda w: w.token != pin
+        ):  # the watch the event names goes first
             word = watch.accept(headers, body, self.now())
             if word in ("accepted", "duplicate", "revoked", "turn_cap", "stopped", "expired", "wrong_watch"):
                 break
