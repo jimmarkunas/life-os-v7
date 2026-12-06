@@ -28,7 +28,7 @@ class PilotDefault(unittest.TestCase):
     def test_capabilities_name_the_default_community(self):
         _, relay = setup()
         data = tool(relay, "buzz_capabilities", PILOT)[1]["data"]
-        self.assertEqual((data["default_community"], data["legacy_tools"]), ("pilot", []))
+        self.assertEqual((data["default_community"], data["legacy_tools"]), ("buzz-production", []))
         self.assertIsNone(tool(relay, "buzz_capabilities", WHO)[1]["data"]["default_community"])
 
     def test_publish_without_a_community_posts_on_the_pilot(self):
@@ -42,7 +42,22 @@ class PilotDefault(unittest.TestCase):
                 arguments={"channel": "c", "text": "hello", "idempotency_key": "k1"},
             )
         self.assertFalse(err, out)
-        self.assertEqual(post.call_args.args[0], "pilot")
+        self.assertEqual(post.call_args.args[0], "buzz-production")
+
+    def test_the_old_name_pilot_is_still_accepted_and_means_buzz_production(self):
+        """a client that still says community pilot reaches the same community"""
+        _, relay = setup()
+        with mock.patch.object(relay, "post_message", return_value={"status": "sent_not_read_back"}) as post:
+            err, out = tool(
+                relay,
+                "buzz_publish",
+                PILOT,
+                operation="message",
+                community="pilot",
+                arguments={"channel": "c", "text": "hello", "idempotency_key": "k2"},
+            )
+        self.assertFalse(err, out)
+        self.assertEqual(post.call_args.args[0], "buzz-production")
 
     def test_a_client_that_is_not_pilot_only_still_must_name_a_community(self):
         _, relay = setup()

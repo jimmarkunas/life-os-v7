@@ -39,7 +39,7 @@ SUB = {"name": "buzz.completion", "arguments": {}, "delivery": {"mode": "webhook
 EVENT = {
     "id": "e1",
     "sender": "claude-code",
-    "community": "pilot",
+    "community": "buzz-production",
     "channel": CHAN,
     "type": "completion",
     "case": "LIFE-1",
@@ -76,9 +76,9 @@ class Base(unittest.TestCase):
             ev.Vault(MASTER),
             ["chatgpt"],
             ["claude-code"],
-            [("pilot", CHAN)],
+            [("buzz-production", CHAN)],
             users,
-            {("chatgpt", "pilot"): PK},
+            {("chatgpt", "buzz-production"): PK},
             self.log.append,
             post=self.net,
             resolve=lambda h: self.addresses.get(h) or (_ for _ in ()).throw(OSError("nxdomain")),
@@ -318,7 +318,13 @@ class Wake(Base):
         self.assertEqual(headers["X-MCP-Subscription-Id"], self.sub()["id"])
         self.assertEqual(
             doc["data"],
-            {"eventId": "e1", "sender": "claude-code", "community": "pilot", "channel": CHAN, "case": "LIFE-1"},
+            {
+                "eventId": "e1",
+                "sender": "claude-code",
+                "community": "buzz-production",
+                "channel": CHAN,
+                "case": "LIFE-1",
+            },
         )
         self.assertNotIn("text", json.dumps(doc))
         self.assertEqual(self.log[-1]["outcome"], "ok")
@@ -392,7 +398,7 @@ class Wake(Base):
         self.ev.emit(away)
         self.assertEqual(self.wakes(), [])
         (stored,) = self.ev.store.data["subs"].values()
-        self.assertEqual(stored["communities"], ["pilot"])  # cut back, not kept
+        self.assertEqual(stored["communities"], ["buzz-production"])  # cut back, not kept
         self.ev.emit(EVENT)  # the community still allowed wakes as before
         self.assertEqual(len(self.wakes()), 1)
         self.build(users=self.ev.users)  # and the cut survives a restart
@@ -474,7 +480,10 @@ class Config(Base):
         }
 
     def relays(self):
-        return {"chatgpt": Relay({}, {"pilot": bytes([3]) * 32}), "claude-code": Relay({}, {"pilot": bytes([4]) * 32})}
+        return {
+            "chatgpt": Relay({}, {"buzz-production": bytes([3]) * 32}),
+            "claude-code": Relay({}, {"buzz-production": bytes([4]) * 32}),
+        }
 
     class Auth:
         users = USERS
