@@ -57,7 +57,8 @@
   "notion_search": "notion-write",
   "notion_rows": "source-read",
   "notion_block_parent": "source-read",
-  "agent_native": "agent-lookup"
+  "agent_native": "agent-lookup",
+  "chatgpt_trigger": "chatgpt-trigger"
  },
  "communities": {
   "life-os": "personal",
@@ -6452,6 +6453,48 @@
     "read"
    ],
    "credential_ref": "mcp-credential-council-auditor",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-personal-chatgpt_trigger",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "chatgpt-trigger",
+   "tool": "chatgpt_trigger",
+   "purpose": "chatgpt-trigger",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "chatgpt-agent-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-personal-chatgpt_trigger",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "chatgpt-trigger",
+   "tool": "chatgpt_trigger",
+   "purpose": "chatgpt-trigger",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "chatgpt-agent-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-codex-personal-chatgpt_trigger",
+   "principal": "codex",
+   "tenant": "personal",
+   "account": "chatgpt-trigger",
+   "tool": "chatgpt_trigger",
+   "purpose": "chatgpt-trigger",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "chatgpt-agent-token",
    "expires": "2027-02-25",
    "revoked": false
   }
