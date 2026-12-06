@@ -31,7 +31,7 @@ FAKE_SERVER = textwrap.dedent(
         if method == "initialize":
             result = {"serverInfo": {"name": "fixture", "version": "1"}}
         elif method == "account/read":
-            result = {"authMode": mode}
+            result = {"account": {"type": mode, "planType": "plus"}, "requiresOpenaiAuth": True}
         elif method == "account/rateLimits/read":
             result = {"rateLimits": {"limitId": "codex", "primary": {"usedPercent": 12}}}
         elif method == "thread/start":
