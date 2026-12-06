@@ -55,5 +55,10 @@ document.getElementById("stop").addEventListener("click", async function () {
   finish("Watch stopped.");
 });
 request("ui/initialize", { appInfo: { name: "buzz-watch", version: "0.1.0" }, appCapabilities: {}, protocolVersion: "2026-01-26" })
-  .then(function () { notify("ui/notifications/initialized", {}); }).catch(function () { say("Host did not initialize the view."); });
+  .then(function (res) {
+    var caps = (res && res.hostCapabilities) || {};
+    var can = !!(caps.experimental && caps.experimental["openai/message"]) || !!caps.message;
+    note(can ? "host advertises ui/message" : "host does not advertise ui/message; trying once anyway and recording the host's own answer");
+    notify("ui/notifications/initialized", {});
+  }).catch(function () { say("Host did not initialize the view."); });
 </script></body></html>
