@@ -801,9 +801,9 @@ def run(op, args, state):
                 out["surface"] = began["surface"]
                 out["via"] = began["via"]
                 out["confirmed"] = began["confirmed"]
-                out["delivered"] = bool(
-                    began["confirmed"]
-                )  # delivered only when the text shows on the window's screen or transcript
+                # delivered when the text shows on the window's screen or transcript, or when Codex's own router handed the turn to the
+                # window that owns the thread (the Mac answers codex_ipc only then); that thread writes the turn seconds later
+                out["delivered"] = bool(began["confirmed"] or began["via"] == "codex_ipc")
                 out["ticket_line"] = _line(
                     state,
                     ticket,
