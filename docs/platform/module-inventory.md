@@ -29,6 +29,7 @@ Generated from `lifeos/platform/runtime.json`; do not edit by hand. The drift ch
 | lifeos/bills | github |  |  |
 | lifeos/buzz | oracle |  |  |
 | lifeos/calendar_bridge | github |  |  |
+| lifeos/codex_app_server | github |  |  |
 | lifeos/dcc | github |  |  |
 | lifeos/delivery | github |  |  |
 | lifeos/edge | oracle |  |  |
