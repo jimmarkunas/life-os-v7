@@ -35,7 +35,7 @@ class GateTests(unittest.TestCase):
         w = watch()
         self.assertEqual(w.accept(*event(w, 7), now=NOW), "accepted")
         text = w.next_wake(NOW)["text"]
-        for part in ("buzz_read", "get_event", "community pilot", "{event_id: evt_7}"):
+        for part in ("buzz_read", "get_event", "community buzz-production", "{event_id: evt_7}"):
             self.assertIn(part, text)
 
     def test_a_signed_fresh_event_for_this_watch_is_accepted_and_wakes_once_with_a_fixed_template(self):
