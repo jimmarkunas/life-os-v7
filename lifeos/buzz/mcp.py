@@ -91,12 +91,12 @@ def _lift(module, op, state):
 
 
 try:
-    from lifeos.platform import call_limit, chatgpt_trigger, google_read, google_write, granola_read, graph_tools, inbox_send, jira_ticket, mcp_access, native_first, notion_write, orchestrator, pilot_community, source_lookup, todoist_governed, todoist_guard, window_assertion
+    from lifeos.platform import call_limit, chatgpt_trigger, google_read, google_write, granola_read, graph_tools, inbox_send, jira_ticket, mcp_access, native_first, notion_write, orchestrator, pilot_community, source_lookup, todoist_governed, todoist_guard, window_assertion; canon = pilot_community.canon
     for _module, _state in ((source_lookup, LOOKUP), (google_read, GOOGLE), (google_write, GOOGLE), (inbox_send, INBOX), (orchestrator, ORCH), (todoist_governed, TODOIST), (graph_tools, GRAPH), (jira_ticket, JIRAT), (notion_write, NOTIONW), (chatgpt_trigger, CHATGPT), (granola_read, GRANR), (native_first, NATIVEF)):
         READ.update({op: (text, params, _lift(_module, op, _state)) for op, (text, params) in _module.OPS.items()})
         ROUTES.update({op: _module.route for op in _module.OPS})
 except ImportError:
-    call_limit = chatgpt_trigger = google_read = google_write = granola_read = graph_tools = inbox_send = jira_ticket = mcp_access = native_first = notion_write = orchestrator = pilot_community = source_lookup = todoist_governed = todoist_guard = window_assertion = None
+    call_limit = chatgpt_trigger = google_read = google_write = granola_read = graph_tools = inbox_send = jira_ticket = mcp_access = native_first = notion_write = orchestrator = pilot_community = source_lookup = todoist_governed = todoist_guard = window_assertion = None; canon = lambda c: c
 try:
     from lifeos.platform import buzz_events, mcp_modern, memory_honcho, memory_monitor, memory_tools
     memory_honcho.register(READ, _lift, MEMORY)
@@ -388,7 +388,7 @@ def from_env(env):
                     keys[i][c] = nip98.secret_from(env[f"BUZZ_KEY_{i.upper().replace(chr(45), chr(95))}_{suffix}"])
     recipients = {}
     for x in (y.strip() for y in env.get("BUZZ_RECIPIENTS", "").split(",") if y.strip()):
-        alias, comm, pk = (x.split(":") + ["", "", ""])[:3] if x.count(":") == 2 else ("", "", "")
+        alias, comm, pk = (x.split(":") + ["", "", ""])[:3] if x.count(":") == 2 else ("", "", ""); comm = canon(comm)
         if not ALIAS.match(alias) or comm not in COMMUNITIES or not HEX.match(pk) or (comm, alias.lower()) in recipients:
             raise ValueError("BUZZ_RECIPIENTS entries are <alias>:<community>:<64 hex pubkey>, one per alias and community")
         recipients[(comm, alias.lower())] = pk
@@ -407,7 +407,7 @@ def from_env(env):
     for x in env.get("BUZZ_OAUTH_USERS", "").split(","):
         rest, _, comms = x.strip().rpartition(":")
         sub, _, label = rest.rpartition(":")
-        users[sub] = (label, tuple(comms.split("+")))
+        users[sub] = (label, tuple(map(canon, comms.split("+"))))
     base = https(env, "BUZZ_MCP_PUBLIC_URL")
     extras = [https({"u": x.strip().rstrip("/")}, "u") for x in env.get("BUZZ_MCP_PUBLIC_URLS_EXTRA", "").split(",") if x.strip()]
     if not pubs or not users or not all(sub and lab in IDENTITIES and c and set(c) <= set(COMMUNITIES) for sub, (lab, c) in users.items()) or not clients or "/" in base[8:] or any("/" in x[8:] or x == base for x in extras):
