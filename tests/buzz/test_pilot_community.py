@@ -90,7 +90,9 @@ class SeveralChannels(unittest.TestCase):
             {"claude": relay},
             lambda v: v,
         )
-        self.assertEqual((wired, relay.writes), (("claude",), {("buzz-production", CHANNEL), ("buzz-production", second)}))
+        self.assertEqual(
+            (wired, relay.writes), (("claude",), {("buzz-production", CHANNEL), ("buzz-production", second)})
+        )
         with self.assertRaises(ValueError) as caught:
             pilot_community.wire(
                 {"BUZZ_RELAY": "pilot", "BUZZ_PILOT_CHANNEL": f"{CHANNEL},nope", "BUZZ_KEY_CLAUDE_PILOT": CLAUDE_KEY},
