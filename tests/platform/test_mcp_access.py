@@ -421,6 +421,7 @@ class SeededGrants(unittest.TestCase):
             sorted(
                 [
                     "agent_cancel",
+                    "chatgpt_trigger",
                     "agent_dispatch",
                     "agent_lookup",
                     "agent_messages",
@@ -510,6 +511,10 @@ class SeededGrants(unittest.TestCase):
                 for tool in ("agent_dispatch", "agent_cancel", "agent_rename")
             }
             | {
+                (p, "chatgpt_trigger", "chatgpt-trigger", "chatgpt-agent-token")
+                for p in ("mac-claude-code", "oracle-claude-code", "codex")
+            }  # Jim, Dec 6 2026: the three coding-agent credentials may trigger the ChatGPT Workspace Agent
+            | {
                 (p, op, "todoist-write", "todoist-access-token")
                 for p in TODOIST_CLIENTS
                 for op in TODOIST_TOOLS
@@ -518,7 +523,7 @@ class SeededGrants(unittest.TestCase):
         )
         self.assertEqual({g.tenant for g in writes if g.tool == "send_to_jim"}, {"personal"})
         self.assertEqual(
-            len(writes), 24 + 8 * 3 + 8 * 6 + 2 + 10 * 6 + len(NOTION_WRITE_CLIENTS) + 3 * 3
+            len(writes), 24 + 8 * 3 + 8 * 6 + 2 + 10 * 6 + len(NOTION_WRITE_CLIENTS) + 3 * 3 + 3
         )  # three orchestrator writes for each of the three coding-agent credentials (Jim, Dec 2 2026: "Read and dispatch"); one Notion write for each of three clients; three memory writes for each of eight clients; six Todoist writes for each of eight; two Claude Code publish grants; six Google writes for each of ten principals (the four clients and the Hermes librarian, each tenant)
         google = [g for g in access.grants if g.tool in GOOGLE_TOOLS]
         self.assertEqual(
@@ -725,7 +730,10 @@ class SeededGrants(unittest.TestCase):
             | {
                 ("codex", "personal", op, ("read",) if op in ORCH_READS else ("write",))
                 for op in ORCH_READS + ("agent_dispatch", "agent_cancel", "agent_rename")
-            },  # Jim, Dec 2 2026: "Read and dispatch" for the coding agents
+            }  # Jim, Dec 2 2026: "Read and dispatch" for the coding agents
+            | {
+                ("codex", "personal", "chatgpt_trigger", ("write",))
+            },  # Jim, Dec 6 2026: agents start a ChatGPT agent conversation
         )
         self.assertEqual({g.expires.date().isoformat() for g in mine}, {"2027-02-25"})
         row = [c for c in access.credentials if c["id"] == "codex"][0]
