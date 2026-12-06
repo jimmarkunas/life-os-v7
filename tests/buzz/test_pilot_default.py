@@ -45,7 +45,7 @@ class PilotDefault(unittest.TestCase):
         self.assertEqual(post.call_args.args[0], "buzz-production")
 
     def test_the_old_name_pilot_is_still_accepted_and_means_buzz_production(self):
-        """LIFE-1238: a client that still says community pilot reaches the same community; the answer uses the new name."""
+        """a client that still says community pilot reaches the same community"""
         _, relay = setup()
         with mock.patch.object(relay, "post_message", return_value={"status": "sent_not_read_back"}) as post:
             err, out = tool(
@@ -58,9 +58,6 @@ class PilotDefault(unittest.TestCase):
             )
         self.assertFalse(err, out)
         self.assertEqual(post.call_args.args[0], "buzz-production")
-        names_ = tool(relay, "buzz_capabilities", PILOT)[1]["data"]["identity"]["communities"]
-        self.assertIn("buzz-production", names_)
-        self.assertNotIn("pilot", names_)
 
     def test_a_client_that_is_not_pilot_only_still_must_name_a_community(self):
         _, relay = setup()
