@@ -107,7 +107,29 @@ class Trigger(unittest.TestCase):
             self.assertIsNone(ct.run("chatgpt_trigger", ARGS, s)["conversation_url"], link)
 
     def test_route_is_a_governed_personal_write(self):
-        self.assertEqual(ct.route("chatgpt_trigger", {}, None), ("personal", "write", "chatgpt-trigger", "chatgpt"))
+        self.assertEqual(ct.route("chatgpt_trigger", {}, None), ("personal", "write", "chatgpt-trigger", "buzz"))
+
+
+class Governed(unittest.TestCase):
+    def test_each_granted_credential_passes_the_gate_and_others_do_not(self):
+        from datetime import datetime, timezone
+
+        from lifeos.platform import mcp_access as M
+
+        access, when = M.load(), datetime(2026, 12, 6, tzinfo=timezone.utc)
+        for credential, allowed in (
+            ("mac-claude-code", True),
+            ("oracle-claude-code", True),
+            ("codex", True),
+            ("openclaw", False),
+            ("muse", False),
+        ):
+            client = M.identify(access, "http", {"credential": credential})
+            who, effect, account, service = ct.route("chatgpt_trigger", {}, None)
+            out = M.call(
+                access, client, who, "chatgpt_trigger", effect, account, service, lambda: "ran", lambda r: None, when
+            )
+            self.assertEqual(out.executed, allowed, credential)
 
 
 if __name__ == "__main__":
