@@ -1912,7 +1912,7 @@ class Credentials(Server):
         """OpenClaw's own relay identity on community `pilot` only: read plus write to the pilot channels, no hosted
         life-os, no bytalos, and nobody else's key.
         """
-        from lifeos.platform import pilot_community
+        from lifeos.platform import buzz_production
 
         self.start(access=self.access())
         relay = buzz_mcp.from_env(
@@ -1922,7 +1922,7 @@ class Credentials(Server):
             (dict(relay.urls), dict(relay.keys), set(relay.writes)), ({}, {}, set())
         )  # before wiring: no community at all
         self.assertEqual(
-            pilot_community.wire(
+            buzz_production.wire(
                 {
                     **self.PILOT_BASE,
                     "BUZZ_RELAY": "pilot",
