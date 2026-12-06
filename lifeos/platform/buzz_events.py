@@ -25,7 +25,7 @@ import urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
 
-from lifeos.platform.pilot_community import ALIASES
+from lifeos.platform.buzz_production import ALIASES
 
 NAMES = {"buzz.completion": "completion", "buzz.blocker": "blocker"}
 TTL_DEFAULT, TTL_MIN, TTL_MAX = 86400, 60, 604800  # seconds; a subscription always expires

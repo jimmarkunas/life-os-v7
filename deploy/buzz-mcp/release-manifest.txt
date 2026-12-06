@@ -52,7 +52,7 @@ lifeos/platform/notion_ids.py
 lifeos/platform/notion_pages.py
 lifeos/platform/notion_write.py
 lifeos/platform/orchestrator.py
-lifeos/platform/pilot_community.py
+lifeos/platform/buzz_production.py
 lifeos/platform/reconstruction.py
 lifeos/platform/relay_choice.py
 lifeos/platform/rest.py
