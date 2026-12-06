@@ -39,6 +39,7 @@ lifeos/platform/jira_ticket.py
 lifeos/platform/limits.py
 lifeos/platform/mcp_access.json
 lifeos/platform/mcp_access.py
+lifeos/platform/mcp_modern.py
 lifeos/platform/memory_filter.py
 lifeos/platform/memory_honcho.py
 lifeos/platform/memory_monitor.py
