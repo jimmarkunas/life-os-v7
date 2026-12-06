@@ -459,8 +459,8 @@ def _audit(state, text, key):
     """One progress post on the pilot channel (never life-os) -> "posted" | "unavailable". Best effort, never raises."""
     relay = state.get("relay")
     try:
-        channel = sorted(c for (community, c) in relay.writes if community == "pilot")[0]
-        relay.post_message("pilot", channel, text[:500], "rename-" + key[:100], etype="progress")
+        channel = sorted(c for (community, c) in relay.writes if community == "buzz-production")[0]
+        relay.post_message("buzz-production", channel, text[:500], "rename-" + key[:100], etype="progress")
         return "posted"
     except Exception:  # noqa: BLE001 - the rename is done; the audit only reports that it could not be posted
         return "unavailable"

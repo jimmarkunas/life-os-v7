@@ -9,7 +9,7 @@ import re
 
 from lifeos.platform import relay_choice
 
-COMMUNITY = "pilot"
+COMMUNITY = "buzz-production"  # was "pilot" (LIFE-1238); relay.canon accepts the old name
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 

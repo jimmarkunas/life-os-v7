@@ -8,7 +8,14 @@ UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 TOKEN = re.compile(r"^[A-Za-z0-9_.:@-]{1,64}$")
 ALIAS, HEX = re.compile(r"^[A-Za-z0-9-]{1,32}$"), re.compile(r"^[0-9a-f]{64}$")
 URL = re.compile(r"^https://[a-z0-9-]+\.communities\.buzz\.xyz$")
-COMMUNITIES = ("life-os", "bytalos", "pilot")
+COMMUNITIES = ("life-os", "bytalos", "buzz-production")
+ALIASES = {"pilot": "buzz-production"}  # LIFE-1238: the old name is accepted from clients and grants until it is retired
+
+
+def canon(name):
+    """-> the one community name used inside the service: the old alias maps to its new name, anything else is unchanged."""
+    return ALIASES.get(name, name) if isinstance(name, str) else name
+
 MAX_TEXT, MAX_CACHE = 4000, 256
 RELAY_MAX, CURSOR_TTL = 1000, 21600  # the hosted relay's max_limit (NIP-11); a cursor lives six hours
 ETYPES = ("handoff_request", "handoff_ack", "progress", "blocker", "completion", "evidence")

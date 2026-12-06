@@ -14,7 +14,7 @@ CHANNEL = "11111111-2222-3333-4444-555555555555"
 
 
 class Relay:
-    def __init__(self, writes=(("pilot", CHANNEL),), fail=False):
+    def __init__(self, writes=(("buzz-production", CHANNEL),), fail=False):
         self.writes, self.posts, self.fail = set(writes), [], fail
 
     def post_message(self, community, channel, text, key, recipient=None, etype=None, **rest):
@@ -64,12 +64,12 @@ class Rename(unittest.TestCase):
             self.assertEqual(reason(make()[1], window=bad).reason, "invalid_argument")
 
     def test_one_audit_post_on_the_pilot_channel_names_old_new_and_who_asked(self):
-        relay = Relay((("pilot", CHANNEL), ("life-os", CHANNEL.replace("1", "2"))))
+        relay = Relay((("buzz-production", CHANNEL), ("life-os", CHANNEL.replace("1", "2"))))
         _, st = make(relay=relay)
         O.run("agent_rename", ARGS, st)
         self.assertEqual(len(relay.posts), 1)
         community, channel, text, key, etype = relay.posts[0]
-        self.assertEqual((community, channel, etype, key), ("pilot", CHANNEL, "progress", "rename-ren-1"))
+        self.assertEqual((community, channel, etype, key), ("buzz-production", CHANNEL, "progress", "rename-ren-1"))
         for word in ("app-cc5", "app-cc2", "claude-chat"):
             self.assertIn(word, text)
 
@@ -166,9 +166,9 @@ class Rename(unittest.TestCase):
         keep = {k: state.get(k) for k in ("mac", "relay")}
         try:
             state["mac"] = wired(ssh)["mac"]
-            out, _ = mcp.READ["agent_rename"][2](relay, "pilot", {**ARGS})
+            out, _ = mcp.READ["agent_rename"][2](relay, "buzz-production", {**ARGS})
             self.assertEqual((out["state"], out["audit"]), ("renamed", "posted"))
-            self.assertEqual(relay.posts[0][0], "pilot")
+            self.assertEqual(relay.posts[0][0], "buzz-production")
         finally:
             for k, v in keep.items():
                 if v is None:

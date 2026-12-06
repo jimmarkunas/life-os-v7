@@ -1290,7 +1290,7 @@ class Credentials(Server):
                 for c in self.SECRETS
                 if c not in ("honcho-alerts", "muse", "jira-capture", "codex", "graph-refresh", "council-auditor")
             ):
-                comm = "pilot" if cid == "openclaw" else "life-os"  # openclaw's only community
+                comm = "buzz-production" if cid == "openclaw" else "life-os"  # openclaw's only community
                 status, out = self.tool(
                     self.tok(cid),
                     "buzz_read",
@@ -1933,7 +1933,7 @@ class Credentials(Server):
         status, caps = self.tool(tok, "buzz_capabilities")
         self.assertEqual(
             (status, caps["ok"], sorted(caps["data"]["identity"]["communities"]), caps["data"]["writable_channels"]),
-            (200, True, ["pilot"], {"pilot": [CHAN]}),
+            (200, True, ["buzz-production"], {"buzz-production": [CHAN]}),
         )
         for comm in ("life-os", "bytalos"):
             self.assertEqual(
@@ -1953,7 +1953,7 @@ class Credentials(Server):
             tok,
             "buzz_publish",
             operation="message",
-            community="pilot",
+            community="buzz-production",
             arguments={"channel": CHAN, "text": "synthetic openclaw pilot post", "idempotency_key": "oc-pilot"},
         )[1]
         self.assertTrue(out.get("ok"), out)
@@ -1961,7 +1961,7 @@ class Credentials(Server):
             tok,
             "buzz_publish",
             operation="message",
-            community="pilot",
+            community="buzz-production",
             arguments={"channel": OTHER, "text": "x", "idempotency_key": "oc-other"},
         )[1]
         self.assertFalse(out.get("ok"), out)  # a channel outside the pilot list
