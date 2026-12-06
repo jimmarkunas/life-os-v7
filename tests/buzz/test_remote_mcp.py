@@ -1897,6 +1897,17 @@ class Credentials(Server):
         "BUZZ_OAUTH_USERS": "user-claude:claude:life-os",
     }
 
+    def test_host_settings_that_still_say_pilot_load_as_buzz_production(self):
+        """BUZZ_OAUTH_USERS and BUZZ_RECIPIENTS written with the old community name keep the service starting."""
+        env = {
+            **self.PILOT_BASE,
+            "BUZZ_OAUTH_USERS": "user-claude:claude:life-os+pilot",
+            "BUZZ_RECIPIENTS": "hermes:pilot:" + "ab" * 32,
+        }
+        relays, auth, _, _ = buzz_mcp.from_env(env)
+        self.assertEqual(auth.users["user-claude"], ("claude", frozenset({"life-os", "buzz-production"})))
+        self.assertEqual(relays["claude"].recipients, {("buzz-production", "hermes"): "ab" * 32})
+
     def test_openclaw_has_its_own_pilot_only_relay_identity_reads_and_posts_on_the_pilot_and_nothing_hosted(self):
         """OpenClaw's own relay identity on community `pilot` only: read plus write to the pilot channels, no hosted
         life-os, no bytalos, and nobody else's key.
