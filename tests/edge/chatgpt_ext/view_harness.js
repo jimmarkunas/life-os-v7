@@ -10,7 +10,7 @@ let turns = 0;
 const win = {
   parent: { postMessage(m) {
     sent.push(m);
-    if (m.method === "ui/initialize") setImmediate(() => win.deliver({ jsonrpc: "2.0", id: m.id, result: {} }));
+    if (m.method === "ui/initialize") setImmediate(() => win.deliver({ jsonrpc: "2.0", id: m.id, result: { hostCapabilities: mode === "nocap" ? {} : { experimental: { "openai/message": {} } } } }));
     else if (m.method === "tools/call" && m.params.name === "buzz_watch_poll") {
       const wake = turns < 3 ? queue.shift() : null; if (wake) turns++;
       setImmediate(() => win.deliver({ jsonrpc: "2.0", id: m.id, result: { structuredContent: { wake, stopped: false, turns } } }));
