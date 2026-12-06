@@ -7,7 +7,7 @@ import unittest
 
 from lifeos.buzz import nip98
 from lifeos.buzz.relay import BuzzError, Relay
-from lifeos.platform import pilot_community, relay_choice
+from lifeos.platform import buzz_production, relay_choice
 
 CHANNEL = "11111111-2222-4333-8444-555555555555"
 CLAUDE_KEY, CHATGPT_KEY, HOSTED_KEY = "21" * 32, "22" * 32, "23" * 32
@@ -26,7 +26,7 @@ def relays(calls):
 
 
 class PilotCommunity(unittest.TestCase):
-    def test_hosted_is_the_default_and_the_pilot_community_is_refused(self):
+    def test_hosted_is_the_default_and_the_buzz_production_is_refused(self):
         for env in (
             {},
             {"BUZZ_RELAY": ""},
@@ -34,7 +34,7 @@ class PilotCommunity(unittest.TestCase):
         ):
             calls, rs = [], None
             rs = relays(calls)
-            self.assertEqual(pilot_community.wire(env, rs, nip98.secret_from), ())
+            self.assertEqual(buzz_production.wire(env, rs, nip98.secret_from), ())
             with self.assertRaises(BuzzError) as caught:
                 rs["claude"].get_messages("buzz-production", CHANNEL)
             self.assertEqual((caught.exception.code, calls), ("community_not_authorized", []))
@@ -43,7 +43,7 @@ class PilotCommunity(unittest.TestCase):
         calls = []
         rs = relays(calls)
         env = {"BUZZ_RELAY": "pilot", "BUZZ_PILOT_CHANNEL": CHANNEL.upper(), "BUZZ_KEY_CLAUDE_PILOT": CLAUDE_KEY}
-        self.assertEqual(pilot_community.wire(env, rs, nip98.secret_from), ("claude",))
+        self.assertEqual(buzz_production.wire(env, rs, nip98.secret_from), ("claude",))
         rs["claude"].get_messages("buzz-production", CHANNEL)
         self.assertEqual(calls[0][0], relay_choice.PILOT_URL + "/query")
         self.assertTrue(calls[0][1].startswith("Nostr "))
@@ -65,7 +65,7 @@ class PilotCommunity(unittest.TestCase):
             ),
         ):
             with self.assertRaises(ValueError) as caught:
-                pilot_community.wire(env, relays([]), nip98.secret_from)
+                buzz_production.wire(env, relays([]), nip98.secret_from)
             self.assertEqual(str(caught.exception), name)
 
     def test_the_pilot_address_is_fixed_and_on_the_tailnet(self):
@@ -81,7 +81,7 @@ class SeveralChannels(unittest.TestCase):
     def test_a_comma_list_wires_every_channel_and_one_bad_entry_refuses_the_whole_setting(self):
         second = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
         relay = type("R", (), {"urls": {}, "keys": {}, "writes": set()})()
-        wired = pilot_community.wire(
+        wired = buzz_production.wire(
             {
                 "BUZZ_RELAY": "pilot",
                 "BUZZ_PILOT_CHANNEL": f"{CHANNEL}, {second.upper()}",
@@ -94,7 +94,7 @@ class SeveralChannels(unittest.TestCase):
             (wired, relay.writes), (("claude",), {("buzz-production", CHANNEL), ("buzz-production", second)})
         )
         with self.assertRaises(ValueError) as caught:
-            pilot_community.wire(
+            buzz_production.wire(
                 {"BUZZ_RELAY": "pilot", "BUZZ_PILOT_CHANNEL": f"{CHANNEL},nope", "BUZZ_KEY_CLAUDE_PILOT": CLAUDE_KEY},
                 {"claude": relay},
                 lambda v: v,
