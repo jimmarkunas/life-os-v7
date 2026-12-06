@@ -6540,7 +6540,8 @@
    "revoked": false,
    "buzz_identity": null,
    "communities": [
-    "life-os"
+    "life-os",
+    "pilot"
    ]
   },
   {
