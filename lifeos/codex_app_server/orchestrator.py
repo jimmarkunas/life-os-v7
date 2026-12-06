@@ -307,8 +307,7 @@ class CodexAppServerOrchestrator:
 
         server = _AppServer(self.command, timeout=self.timeout)
         try:
-            account = server.request("account/read")
-            if account.get("authMode") != "chatgpt":
+            if self._auth_mode(server.request("account/read")) != "chatgpt":
                 raise OrchestrationError("subscription_auth_required")
             limits = server.request("account/rateLimits/read")
             if not isinstance(limits.get("rateLimits"), (dict, list)):
@@ -413,6 +412,16 @@ class CodexAppServerOrchestrator:
         if not isinstance(text, str) or not text.strip() or len(text) > self.MAX_EVENT_TEXT:
             raise OrchestrationError("invalid_event_text")
         return {"event_id": event_id, "case": case_id, "workspace": resolved_workspace, "text": text}
+
+    @staticmethod
+    def _auth_mode(response: dict) -> str | None:
+        """The login type the App Server reports: the account type, else the legacy authMode field."""
+        account = response.get("account")
+        if isinstance(account, dict):
+            mode = account.get("type")
+        else:
+            mode = response.get("authMode")
+        return mode if isinstance(mode, str) else None
 
     @staticmethod
     def _usage_summary(response: dict) -> dict:
