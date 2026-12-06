@@ -502,6 +502,7 @@ METHODS = ("events/list", "events/subscribe", "events/unsubscribe")
 
 
 EXTENSION = "io.modelcontextprotocol/events"
+NEWER = "2025-11-25"  # the protocol version OpenAI's client asks for; also its MCP-Protocol-Version header
 
 
 def capabilities(events, who):
@@ -514,7 +515,7 @@ def capabilities(events, who):
 
 def version(events, who, want, versions, default):
     """The protocol version to answer: the usual rule, plus 2025-11-25 for the configured events client only (OpenAI's client asks for it)."""
-    if events and events.offers(who) and want == "2025-11-25":
+    if events and events.offers(who) and want == NEWER:
         return want
     return want if want in versions else default
 

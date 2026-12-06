@@ -2504,6 +2504,9 @@ class Transport(Server):
         self.assertEqual(
             self.req("POST", "/mcp", {"id": 1, "method": "ping"}, tok, MCP_Protocol_Version="1999-01-01")[0], 400
         )
+        self.assertEqual(
+            self.req("POST", "/mcp", {"id": 1, "method": "ping"}, tok, MCP_Protocol_Version="2025-11-25")[0], 200
+        )  # OpenAI's client sends the newer version on every call after the handshake it was answered
         self.assertEqual(self.req("POST", "/mcp", {"id": 1, "method": "ping"}, tok, Accept="text/html")[0], 400)
         self.assertEqual(
             self.req("POST", "/mcp", {"id": 1, "method": "ping"}, tok, Origin="https://evil.example")[0], 403
