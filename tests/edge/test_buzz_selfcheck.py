@@ -76,7 +76,10 @@ class SelfCheck(unittest.TestCase):
                 Bridge({**CAPS, "publish": {"message": {"available": False, "reason": "write_disabled"}}}),
                 "MISSING write on buzz-production: write_disabled",
             ),
-            (Bridge({**CAPS, "writable_channels": {"buzz-production": []}}), "MISSING a writable buzz-production channel"),
+            (
+                Bridge({**CAPS, "writable_channels": {"buzz-production": []}}),
+                "MISSING a writable buzz-production channel",
+            ),
             (Bridge(reply="not json"), "MISSING a readable buzz_capabilities answer"),
         ]
         for bridge, expected in cases:

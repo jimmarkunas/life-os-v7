@@ -318,7 +318,13 @@ class Wake(Base):
         self.assertEqual(headers["X-MCP-Subscription-Id"], self.sub()["id"])
         self.assertEqual(
             doc["data"],
-            {"eventId": "e1", "sender": "claude-code", "community": "buzz-production", "channel": CHAN, "case": "LIFE-1"},
+            {
+                "eventId": "e1",
+                "sender": "claude-code",
+                "community": "buzz-production",
+                "channel": CHAN,
+                "case": "LIFE-1",
+            },
         )
         self.assertNotIn("text", json.dumps(doc))
         self.assertEqual(self.log[-1]["outcome"], "ok")
@@ -474,7 +480,10 @@ class Config(Base):
         }
 
     def relays(self):
-        return {"chatgpt": Relay({}, {"buzz-production": bytes([3]) * 32}), "claude-code": Relay({}, {"buzz-production": bytes([4]) * 32})}
+        return {
+            "chatgpt": Relay({}, {"buzz-production": bytes([3]) * 32}),
+            "claude-code": Relay({}, {"buzz-production": bytes([4]) * 32}),
+        }
 
     class Auth:
         users = USERS

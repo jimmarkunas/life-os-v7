@@ -17,6 +17,7 @@ def canon(name):
     """-> the one community name used inside the service: the old alias maps to its new name, anything else is unchanged."""
     return ALIASES.get(name, name) if isinstance(name, str) else name
 
+
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
