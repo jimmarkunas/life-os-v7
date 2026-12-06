@@ -322,6 +322,7 @@ def handler(relays, auth, base, origins=(), audit=_audit, access=None, receipts=
                 msg = None
             if not isinstance(msg, dict):
                 return self._send(400, {"error": "bad request"})
+            if mcp_modern is None and (self.headers.get("MCP-Protocol-Version", PROTOCOL) not in (*VERSIONS, "2025-11-25") or not ("json" in (accept := self.headers.get("Accept", "application/json")) or "*/*" in accept)): return self._send(400, {"error": "unsupported_protocol_or_accept"})  # without the protocol module: the strict legacy check only, so a modern request is refused, never waved through
             if mcp_modern and (early := mcp_modern.intake(self.headers, msg, who, VERSIONS, EVENTS.get("on"), memory_tools and memory_tools.rules_text)): memory_tools and early[0] == 200 and audit(memory_tools.audit_record(msg, early[1], who)); return self._send(*early)  # both protocol eras: headers, versions, server/discover (audited)
             if memory_tools and (moved := memory_tools.retired(msg, MEMORY_OPS, self)):  # the memory alias is retired
                 audit(memory_tools.audit_record(msg, moved, who)); return self._send(*(mcp_modern.finish(moved, self.headers, msg) if mcp_modern else (200, moved)))

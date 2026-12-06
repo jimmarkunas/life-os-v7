@@ -7,6 +7,8 @@ authentication, scopes, governance and the events store all stay where they are.
 server/discover, tools/list, tools/call, ping, events/list, events/subscribe, events/unsubscribe, notifications.
 """
 
+import base64
+
 MODERN = "2026-07-28"
 META = "io.modelcontextprotocol/protocolVersion"
 SERVER_INFO = "io.modelcontextprotocol/serverInfo"
@@ -15,6 +17,10 @@ CACHE = {
     "ttlMs": 60000,
     "cacheScope": "private",
 }  # results differ by signed-in user, so a client may reuse one only within the same sign-in
+SENTINEL = (
+    "=?base64?",
+    "?=",
+)  # a header value that cannot travel as plain ASCII is sent as =?base64?<standard base64 of its UTF-8>?=
 NAMED = ("tools/call",)  # methods whose Mcp-Name header must equal params.name
 
 
@@ -24,6 +30,19 @@ def _error(status, code, message, mid=None, data=None):
         "id": mid,
         "error": {"code": code, "message": message, **({"data": data} if data else {})},
     }
+
+
+def header_value(raw):
+    """-> the text a header carries, decoding the base64 form; None when it holds characters a header may not (anything
+    outside visible ASCII, space and tab) or the base64 form does not decode to UTF-8."""
+    if raw is None:
+        return None
+    if raw.startswith(SENTINEL[0]) and raw.endswith(SENTINEL[1]) and len(raw) >= len("".join(SENTINEL)):
+        try:
+            return base64.b64decode(raw[len(SENTINEL[0]) : -len(SENTINEL[1])], validate=True).decode("utf-8")
+        except (ValueError, UnicodeDecodeError):
+            return None
+    return raw if all(c == "\t" or " " <= c <= "~" for c in raw) else None
 
 
 def modern(headers, msg):
@@ -65,7 +84,7 @@ def intake(
     if method is not None:
         if headers.get("Mcp-Method") != method:
             return _error(400, HEADER_MISMATCH, "Header mismatch: Mcp-Method does not match the request method", mid)
-        if method in NAMED and headers.get("Mcp-Name") != params.get("name"):
+        if method in NAMED and header_value(headers.get("Mcp-Name")) != params.get("name"):
             return _error(400, HEADER_MISMATCH, "Header mismatch: Mcp-Name does not match params.name", mid)
     text = instructions() if method == "server/discover" and mid is not None and instructions else None
     if method == "server/discover" and mid is not None:

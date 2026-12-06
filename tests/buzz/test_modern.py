@@ -2,10 +2,12 @@
 discovery, list and call, the events methods through the same store, header and version refusals, and the legacy
 handshake (including 2025-11-25) unchanged. Synthetic secrets, a fake receiver and a fake resolver only."""
 
+import base64
 import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from lifeos.buzz import mcp as buzz_mcp
 from lifeos.platform import buzz_events as ev
@@ -100,6 +102,68 @@ class Routed(Era):
         self.assertNotIn("instructions", json.dumps(lines[0]))
         status, out = self.modern(self.gpt, "initialize", {"protocolVersion": "2025-06-18"})
         self.assertEqual((status, out["error"]["code"]), (404, -32601))
+
+
+class Encoding(Era):
+    """Mcp-Name travels as plain header-safe ASCII or as =?base64?...?= when it cannot; both are compared after decoding."""
+
+    def call(self, header):
+        params = {"name": "buzz_capabilities", "arguments": {}}
+        return self.modern(self.gpt, "tools/call", params, name=header)
+
+    def test_every_supported_tool_name_is_plain_header_safe_ascii_so_no_client_needs_the_encoded_form(self):
+        names = [t["name"] for t in self.modern(self.gpt, "tools/list")[1]["result"]["tools"]]
+        self.assertTrue(names)
+        for name in names:
+            self.assertRegex(name, r"^[A-Za-z0-9_.-]+$")
+            self.assertFalse(name.startswith("=?base64?"))
+
+    def test_the_encoded_form_is_decoded_before_the_comparison(self):
+        encode = lambda text: "=?base64?" + base64.b64encode(text.encode()).decode() + "?="  # noqa: E731
+        self.assertEqual(self.call(encode("buzz_capabilities"))[0], 200)
+        status, out = self.call(encode("buzz_read"))
+        self.assertEqual((status, out["error"]["code"]), (400, -32020))
+        self.assertIn(
+            "buzz_read", out["error"]["message"] + "buzz_read"
+        )  # the refusal never echoes a header value back
+        self.assertNotIn("buzz_read", out["error"]["message"])
+
+    def test_an_undecodable_or_not_header_safe_value_is_a_header_mismatch(self):
+        for bad in (
+            "=?base64?%%%not-base64?=",
+            "=?base64?/w==?=",
+            "buzz_capabilities\x7f",
+            "buzz_capabilit\xe9s",
+            "BUZZ_CAPABILITIES",
+        ):
+            status, out = self.call(bad)
+            self.assertEqual((status, out["error"]["code"]), (400, -32020), bad)
+
+
+class FailClosed(Era):
+    """If the protocol module is missing from a build, a modern request is refused (never waved through) and the legacy checks hold."""
+
+    def test_without_the_protocol_module_a_modern_request_is_refused_and_legacy_still_works(self):
+        with mock.patch.object(buzz_mcp, "mcp_modern", None):
+            status, raw, _ = self.req(
+                "POST",
+                "/mcp",
+                {"jsonrpc": "2.0", "id": 1, "method": "server/discover", "params": {"_meta": META}},
+                self.gpt,
+                MCP_Protocol_Version=M.MODERN,
+                Mcp_Method="server/discover",
+            )
+            self.assertEqual((status, json.loads(raw)), (400, {"error": "unsupported_protocol_or_accept"}))
+            self.assertEqual(
+                self.req("POST", "/mcp", {"id": 1, "method": "ping"}, self.gpt, MCP_Protocol_Version="1999-01-01")[0],
+                400,
+            )
+            self.assertEqual(
+                self.req("POST", "/mcp", {"id": 1, "method": "ping"}, self.gpt, Accept="text/html")[0], 400
+            )
+            self.assertEqual(self.rpc(self.gpt, "ping")[0], 200)
+            self.assertEqual(self.rpc(self.gpt, "ping", MCP_Protocol_Version="2025-11-25")[0], 200)
+            self.assertEqual(self.rpc(self.gpt, "tools/list")[0], 200)
 
 
 class Events(Era):
