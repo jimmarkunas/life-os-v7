@@ -29,7 +29,9 @@ class WorkflowTests(unittest.TestCase):
     def test_safety_workflow_is_dispatch_only_with_its_stages(self):
         root = pathlib.Path(__file__).resolve().parents[2] / ".github" / "workflows"
         data = yaml.safe_load((root / "safety.yml").read_text())
-        self.assertEqual(sorted(data[True]), ["workflow_dispatch"])  # Jim's weekly check: the Oracle ticker dispatches it Mondays
+        self.assertEqual(
+            sorted(data[True]), ["workflow_dispatch"]
+        )  # Jim's weekly check: the Oracle ticker dispatches it Mondays
         self.assertIn("|| 'all'", yaml.safe_load((root / "safety.yml").read_text())["jobs"]["safety"]["env"]["STAGE"])
         self.assertEqual(
             data[True]["workflow_dispatch"]["inputs"]["stage"]["options"],
