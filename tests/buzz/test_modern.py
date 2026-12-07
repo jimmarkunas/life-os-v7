@@ -58,6 +58,15 @@ class Discovery(Era):
         other = self.modern(self.claude, "server/discover")[1]["result"]
         self.assertEqual(other["capabilities"], {"tools": {}})
 
+    def test_discover_declares_resources_only_for_the_watch_client_while_the_watch_is_on(self):
+        from lifeos.platform import buzz_watch as bw
+
+        hub = bw.Hub("/nonexistent/watch.json", ["chatgpt"], ["claude-code"], [], {}, lambda r: None)
+        bw.STATE["hub"] = hub
+        self.addCleanup(bw.STATE.update, hub=None)
+        self.assertEqual(self.modern(self.gpt, "server/discover")[1]["result"]["capabilities"]["resources"], {})
+        self.assertNotIn("resources", self.modern(self.claude, "server/discover")[1]["result"]["capabilities"])
+
     def test_discover_needs_sign_in_like_every_other_call(self):
         self.assertEqual(self.modern(None, "server/discover")[0], 401)
 
