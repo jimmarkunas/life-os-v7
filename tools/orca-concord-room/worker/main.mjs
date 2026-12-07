@@ -7,6 +7,7 @@ import { promisify } from 'node:util'
 import { stat, realpath, readFile, writeFile, mkdir, lstat, readdir, appendFile } from 'node:fs/promises'
 import path from 'node:path'
 import * as council from './council.mjs'
+import * as buzz from './buzz.mjs'
 
 const execFileAsync = promisify(execFile)
 const MAX_MESSAGES = 80
@@ -893,15 +894,22 @@ export default function activate(orca) {
   const councilCtx = async () => { const c = await handoffSettings(); return councilContext({ repoRoot: c.repoRoot, handoffDir: c.handoffDir }) }
   orca.panels.handle('concord.messages', async () => {
     const s = await settings()
-    const concord = await getAllMessages({ repoRoot: s.repoRoot, executable: s.executable, extraRepos: await orca.settings.get('extraRepos') })
+    let concord = await getAllMessages({ repoRoot: s.repoRoot, executable: s.executable, extraRepos: await orca.settings.get('extraRepos') })
     try {                                                     // the council's answers come from Orca's mailbox; a failure here must not hide the room
       const ctx = await councilCtx()
       await syncOnce(ctx)
       const state = await council.loadState(ctx.stateFile, ctx.repoRoot)
       const extra = council.councilMessages(state)
-      if (extra.length) return { ...concord, messages: [...(concord.messages ?? []), ...extra].sort((a, b) => String(a.at).localeCompare(String(b.at)) || String(a.id).localeCompare(String(b.id))) }
+      if (extra.length) concord = { ...concord, messages: [...(concord.messages ?? []), ...extra] }
     } catch { /* no council yet, or Orca unavailable: show the Concord messages alone */ }
-    return concord
+    try {                                                     // Buzz posts are shown next to the Concord state, read-only; a Buzz failure is a warning, never a blank room
+      const fed = await buzz.getBuzzMessages({ helper: await orca.settings.get('buzzReader'), credential: await orca.settings.get('buzzCredential') })
+      if (fed.messages.length) concord = { ...concord, messages: [...(concord.messages ?? []), ...fed.messages] }
+    } catch (e) {
+      concord = { ...concord, repoErrors: [...(concord.repoErrors ?? []), { repo: 'Buzz', error: String(e?.message ?? e) }] }
+    }
+    const messages = [...(concord.messages ?? [])].sort((a, b) => String(a.at).localeCompare(String(b.at)) || String(a.id).localeCompare(String(b.id)))
+    return { ...concord, messages }
   })
   orca.panels.handle('concord.agents', async () => {
     const s = await settings()

@@ -33,6 +33,7 @@
     if (nicks[id]) return nicks[id]
     const b = brand(id)
     if (kind(id) === 'relay') return 'Handoff relay'
+    if (kind(id) === 'buzz') return id.slice(5)                    // a Buzz post: the signer, or the case it is about
     if (b === 'human') return id === me ? 'You' : 'Human'
     const same = order.filter((x) => brand(x) === b)
     return same.length > 1 ? `${BASE[b]} ${same.indexOf(id) + 1}` : BASE[b]

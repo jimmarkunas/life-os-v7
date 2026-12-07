@@ -15,6 +15,16 @@ Jim's rule (Nov 29 2026): no agent may run that he cannot see in a window and st
 
 Both chat identities (Claude chat and ChatGPT chat) and, since Jim chose "Read and dispatch" (Dec 2 2026), the coding agents' own credentials (`mac-claude-code`, `oracle-claude-code`, `codex`) get every operation: status, messages, sessions, session status, dispatch, cancel and rename; nobody else does. Concord sees each caller as `orchestrator-claude`, `orchestrator-chatgpt`, `orchestrator-claude-code` or `orchestrator-codex`, so every dispatch says who sent it. The limits stay the same for every caller: released tickets only, one window per ticket, the token guard, a window Jim started is never cancelled, and the kill switch. A start and a cancel also post one line on the ticket (a start line, `waiting_for_jim` for an attended start, or the cancel line with the id and "gone").
 
+## Reporting: Buzz is canonical, Orca only shows it (LIFE-1247, Jim, Dec 7 2026)
+
+Who owns what: **Buzz** is where agents talk (progress, blocker, completion, handoff); **Oracle Concord** owns registration, exclusive claims, transfers and durable work state (`start_work`, `finish_work`, `transfer_work`); **Jira** owns delivery evidence; **Orca** (the Room panel, the terminal tabs) is the place to watch and prompt, never a second place to post. History stays where it is: nothing is deleted or rewritten, and the older Concord room messages are still read.
+
+- **Every dispatched turn ends with one signed Buzz post**, written with `buzz_publish`: `completion` (this turn ended, not that the ticket is Done) or `blocker`, `recipient` the requester the dispatch text names (`chatgpt` when it names none), `case` = the ticket, `idempotency_key` = `<dispatch key>-turn-N` (the same key on a retry; a new N for a new turn), and a text carrying the sender's window name, the result, an evidence link (Jira comment, PR, run), what is left and the next step. Routine progress is a `progress` post with no recipient, so it wakes nobody.
+- **What a window never does:** invent a status, relabel the case, post the same turn twice under a new key, poll in a loop, or broadcast. It tells Jim the real answer of `buzz_publish` (delivered, or the refusal word) and does not retry a refusal.
+- **Who wakes:** a post wakes a ChatGPT watch only when that watch's case, allowed channel, expiry and wake cap match (`lifeos/platform/buzz_watch.py`, LIFE-1241). A post with no watch, a wrong case or an exhausted cap is still stored in Buzz and wakes nobody; that is correct, not a failure.
+- **Reading it back:** `agent_reply` reads a window's last Buzz completion or blocker (or the older Concord `update_work` / `finish_work` text) from its own transcript; `buzz_read` `get_evidence` (by `case` or `type`) returns the stored posts; the Orca Concord Room panel shows those Buzz posts next to the Concord work state, marked **Buzz**, and keeps no copy of them.
+- **Rollback:** put the old sentence back in `AGENTS.md`, `start-agent` and `tools/session_tokens.py` (git revert of the LIFE-1247 merge); the Room's Buzz feed is off by setting `buzzReader` to empty in the plugin settings. No data moves either way.
+
 ## The surfaces
 
 | Surface | How it starts | Hands-free? | How it is found and cancelled |
