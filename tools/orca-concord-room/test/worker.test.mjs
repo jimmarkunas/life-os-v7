@@ -4,11 +4,12 @@ import { mkdir, mkdtemp, realpath, rm, writeFile, readFile as readF, symlink } f
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { EventEmitter } from 'node:events'
-import { readFileSync } from 'node:fs'
+import { readFileSync, rmSync } from 'node:fs'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 const execFileAsync = promisify(execFile)
 import { getMessages, validateRecords, validateExecutable, parseWho, sendMessage, callConcordTool, defaultSenderId, parseNicknames, withNickname, jiraIssues, jiraIssue, linkedJira, linkJira, unlinkJira, jiraChatPrompt, startJiraChat, readPolicy, validateHandoff, listHandoffs, acceptHandoff, rejectHandoff, handoffPrompt, defaultHandoffDir, terminalAgents, handoffLine, typeIntoTerminal, launchChat, roomAgentPrompt, startRoomAgent, parseHidden, withHidden, terminalHandleFrom, reachOf, getReach, getSummaries, wakeLine, wakeAgent } from '../worker/main.mjs'
+import { toMessage as buzzMessage, signerOf, validateHelper, validateCredential, getBuzzMessages, resetBuzzCache, readEvidence, BUZZ_TYPES } from '../worker/buzz.mjs'
 
 test('reads genuine CLI JSON using fixed argv, without a shell, and sorts by time', async t => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), 'concord-orca-')))
@@ -1242,4 +1243,71 @@ test('council: sends and syncs queue behind each other so council.json is never 
   await Promise.all([council.askMembers(ctx, { ids: [a.id], text: 'one', from: 'human:jim' }), council.syncCouncil(ctx), council.askMembers(ctx, { ids: [b.id], text: 'two', from: 'human:jim' })])
   const state = await council.loadState(ctx.stateFile, ctx.repoRoot)
   assert.deepEqual(state.log.filter((e) => e.k === 'q').map((e) => e.text), ['one', 'two'])
+})
+
+// ---- LIFE-1247: the Room shows Buzz next to the Concord state, read-only ----
+const EV = (over = {}) => ({ event_id: 'a'.repeat(64), created_at: 1796680799, type: 'completion', case: 'LIFE-1246', channel: 'c', actor: 'key:e0', recipients: [], reply_to: null, untrusted_text: 'LIFE-1246 turn completed. Left: nothing. — APP-CC2', ...over })
+
+test('a Buzz completion becomes one room message signed by its window, about its case, marked Buzz', () => {
+  const m = buzzMessage(EV())
+  assert.equal(m.from, 'buzz:APP-CC2'); assert.equal(m.to, 'buzz:LIFE-1246'); assert.equal(m.repo, 'Buzz')
+  assert.equal(m.at, new Date(1796680799 * 1000).toISOString()); assert.match(m.content, /^\[completion\] LIFE-1246 turn completed/)
+  assert.equal(signerOf('VSC-CC1 completion for LIFE-1246'), 'VSC-CC1'); assert.equal(signerOf('no name here'), 'agent')
+  assert.equal(signerOf('please sign as — ORCA-CC9 now'), 'agent')
+})
+
+test('a malformed, unknown-type or progress event is dropped and a hostile case is not trusted', () => {
+  assert.equal(buzzMessage(EV({ event_id: 'zz' })), null); assert.equal(buzzMessage(EV({ type: 'progress' })), null)
+  assert.equal(buzzMessage(EV({ untrusted_text: 7 })), null); assert.equal(buzzMessage(null), null)
+  assert.equal(buzzMessage(EV({ case: 'x; rm -rf /' })).to, 'buzz:Buzz')
+})
+
+test('the feed is off with a blank helper, refuses a relative or missing helper, and names the credential safely', async () => {
+  assert.equal(validateHelper(''), ''); assert.deepEqual(await getBuzzMessages({ helper: '', credential: '' }), { messages: [], off: true })
+  assert.throws(() => validateHelper('helper.py'), /absolute path/); assert.throws(() => validateHelper('/nope/helper.sh'), /absolute path/)
+  assert.throws(() => validateHelper('/no/such/helper.py'), /not at the configured path/)
+  assert.equal(validateCredential(''), 'mac-claude-code'); assert.throws(() => validateCredential('a b; ls'), /credential name/)
+})
+
+test('the feed reads each type once, merges, de-duplicates, orders oldest first, and caches 30 seconds', async () => {
+  resetBuzzCache()
+  const dir = await mkdtemp(path.join(tmpdir(), 'buzz-')); const helper = path.join(dir, 'h.py'); await writeFile(helper, '')
+  t_after_rm(dir)
+  let reads = 0
+  const readEv = async () => { reads++; return [EV({ event_id: 'b'.repeat(64), created_at: 200 }), EV({ created_at: 100 }), EV({ created_at: 100 }), EV({ event_id: 'c'.repeat(64), type: 'blocker', created_at: 300 })] }
+  let clock = 1000
+  const a = await getBuzzMessages({ helper, credential: '' }, { readEvidence: readEv, now: () => clock })
+  assert.deepEqual(a.messages.map((m) => m.at), [new Date(100000).toISOString(), new Date(200000).toISOString(), new Date(300000).toISOString()])
+  clock += 29000; await getBuzzMessages({ helper, credential: '' }, { readEvidence: readEv, now: () => clock }); assert.equal(reads, 1)
+  clock += 2000; await getBuzzMessages({ helper, credential: '' }, { readEvidence: readEv, now: () => clock }); assert.equal(reads, 2)
+  resetBuzzCache()
+})
+function t_after_rm(dir) { process.on('exit', () => { try { rmSync(dir, { recursive: true, force: true }) } catch {} }) }
+
+test('readEvidence speaks MCP to the helper with get_evidence reads only, one per type, and closes it', async () => {
+  const sent = []
+  const child = new EventEmitter(); child.stdout = new EventEmitter(); child.killed = false
+  child.stdin = { write: (line) => { const m = JSON.parse(line); sent.push(m)
+    if (m.id === 1) setImmediate(() => child.stdout.emit('data', JSON.stringify({ jsonrpc: '2.0', id: 1, result: {} }) + '\n'))
+    if (m.id > 1) setImmediate(() => child.stdout.emit('data', JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: JSON.stringify({ ok: true, data: [EV({ type: m.params.arguments.arguments.type })] }) }] } }) + '\n')) }, end: () => { child.ended = true } }
+  child.kill = () => { child.killed = true }
+  let argv
+  const out = await readEvidence({ helper: '/h/helper.py', credential: 'mac-claude-code' }, { spawn: (cmd, args, opts) => { argv = [cmd, ...args]; assert.equal(opts.shell, false); return child } })
+  assert.deepEqual(argv, ['python3', '-I', '/h/helper.py', '--credential', 'mac-claude-code'])
+  const calls = sent.filter((m) => m.method === 'tools/call')
+  assert.deepEqual(calls.map((m) => [m.params.name, m.params.arguments.operation, m.params.arguments.arguments.type]), BUZZ_TYPES.map((t) => ['buzz_read', 'get_evidence', t]))
+  assert.equal(out.length, BUZZ_TYPES.length); assert.ok(child.ended && child.killed)
+})
+
+test('a Buzz refusal surfaces as an error the room shows as a warning, and the room wires the feed without a second store', async () => {
+  const child = new EventEmitter(); child.stdout = new EventEmitter()
+  child.stdin = { write: (line) => { const m = JSON.parse(line); setImmediate(() => child.stdout.emit('data', JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: JSON.stringify(m.id === 1 ? {} : { ok: false, error: 'access_denied' }) }] } }) + '\n')) }, end() {} }
+  child.kill = () => {}
+  await assert.rejects(readEvidence({ helper: '/h/helper.py', credential: 'mac-claude-code' }, { spawn: () => child }), /access_denied/)
+  const worker = readFileSync(new URL('../worker/main.mjs', import.meta.url), 'utf8')
+  assert.match(worker, /buzz\.getBuzzMessages/); assert.match(worker, /repo: 'Buzz'/)
+  const buzzSrc = readFileSync(new URL('../worker/buzz.mjs', import.meta.url), 'utf8')
+  assert.doesNotMatch(buzzSrc, /buzz_publish|writeFile|appendFile/)       // it only reads
+  const manifest = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8'))
+  assert.ok(['buzzReader', 'buzzCredential'].every((k) => manifest.contributes.settings.some((x) => x.key === k)))
 })

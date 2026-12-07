@@ -52,6 +52,19 @@ def posted(content, name="mcp__concord-oracle__update_work"):
     }
 
 
+def buzz(operation, text, name="mcp__lifeos-buzz__buzz_publish"):
+    args = {"channel": "c", "text": text, "idempotency_key": "k-1-turn-1", "case": "LIFE-9", "recipient": "chatgpt"}
+    return {
+        "type": "assistant",
+        "timestamp": "2026-12-04T03:11:40.000Z",
+        "message": {
+            "role": "assistant",
+            "stop_reason": "tool_use",
+            "content": [{"type": "tool_use", "name": name, "input": {"operation": operation, "arguments": args}}],
+        },
+    }
+
+
 def result():
     return {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "content": "x"}]}}
 
@@ -187,6 +200,18 @@ class Ended(Files, unittest.TestCase):
         )
         other = self.write(user(TASK), posted("x", name="mcp__atlassian__addOrEditJiraIssueComment"), tool())
         self.assertEqual(S.reply_of(other, "k-1", gone=True)[0], "no_reply_yet")
+
+    def test_a_signed_buzz_completion_or_blocker_is_the_reply_and_progress_never_is(self):
+        done = self.write(user(TASK), tool(), buzz("completion", "LIFE-9 turn completed."), tool())
+        self.assertEqual(S.reply_of(done, "k-1", gone=True)[:2], ("replied", "LIFE-9 turn completed."))
+        blocked = self.write(user(TASK), buzz("progress", "halfway"), buzz("blocker", "Blocked on Jim."), tool())
+        self.assertEqual(S.reply_of(blocked, "k-1", gone=True)[:2], ("replied", "Blocked on Jim."))
+        only_progress = self.write(user(TASK), buzz("progress", "halfway"), tool())
+        self.assertEqual(S.reply_of(only_progress, "k-1", gone=True)[0], "no_reply_yet")
+        self.assertIsNone(S.room_post("mcp__lifeos-buzz__buzz_read", {"operation": "get_evidence"}))
+        self.assertEqual(
+            S.room_post("x__buzz_publish", json.dumps({"operation": "completion", "arguments": {"text": " ok "}})), "ok"
+        )
 
     def test_a_task_given_later_to_a_window_that_exited_is_found_too(self):
         start = user("lifeos-agent=orca-cc2:LIFE-3:k-0 lifeos-surface=orca start")

@@ -41,7 +41,7 @@ class DryRunGate(unittest.TestCase):
         agents = (ROOT / "AGENTS.md").read_text()
         for kept in (
             "claim with `start_work`",
-            "post status, blocker and completion to the Orca room",
+            "post progress, blocker, completion and handoff as signed Buzz posts",
             "it never approves anything new",
         ):
             self.assertIn(kept, agents, kept)
