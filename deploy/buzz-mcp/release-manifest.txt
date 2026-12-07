@@ -82,6 +82,7 @@ vendor/pymysql/err.py
 vendor/pymysql/optionfile.py
 vendor/pymysql/protocol.py
 vendor/pymysql/times.py
+bin/gateway-watch
 bin/honcho-alert
 bin/place-credentials
 bin/selfhost-probe

@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""LIFE-1238: the public Buzz gateway is watched every five minutes, so an outage with no callers still reaches Jim's Agent Inbox.
+
+  /opt/lifeos-buzz-mcp/current/bin/gateway-watch check     the one command the timer unit calls (as root)
+
+One check asks three questions: is `lifeos-buzz-mcp` active, is `tailscaled-buzz` (the node that carries the public route) active, and does the loopback MCP port (127.0.0.1:8787) answer an
+unauthenticated request with HTTP 401 within 10 seconds. Any other answer is a failure. The public name cannot be reached from the host itself (no Funnel on lifeos-edge-01), so the node unit
+stands in for the route.
+The first failing check leaves one Agent Inbox row through `honcho-alert send` with the subject "Buzz gateway down" (urgency Now); a failure that continues sends nothing more, and the first good
+check after it updates the same row to "recovered" (FYI). The state is one marker file, `down`, in $STATE_DIRECTORY (the unit's StateDirectory). Prints exactly one line:
+`ok`, `down <check names>` or `recovered`, then nothing else: no value, no credential. Exit 0 when ok or recovered, 1 when down. A failed alert never hides the result: it is printed as `alert_failed`.
+Details carry only fixed words (the check names), no secret and no personal data."""
+
+import http.client
+import os
+import subprocess
+import sys
+
+ALERT = os.environ.get("GATEWAY_WATCH_ALERT", "/opt/lifeos-buzz-mcp/current/bin/honcho-alert")
+HOST, PORT = os.environ.get("GATEWAY_WATCH_HOST", "127.0.0.1"), int(os.environ.get("GATEWAY_WATCH_PORT") or 8787)
+UNITS = ("lifeos-buzz-mcp", "tailscaled-buzz")
+SUBJECT = "Buzz gateway down"
+
+
+def unit_active(unit):
+    run = subprocess.run(["systemctl", "is-active", "--quiet", unit], check=False, timeout=15)
+    return run.returncode == 0
+
+
+def loopback_answers_401():
+    try:
+        conn = http.client.HTTPConnection(HOST, PORT, timeout=10)
+        conn.request("GET", "/mcp")
+        return conn.getresponse().status == 401
+    except (OSError, http.client.HTTPException):
+        return False
+
+
+def failures():
+    """-> the names of the checks that failed, in a fixed order."""
+    bad = [u for u in UNITS if not unit_active(u)]
+    return bad + ([] if loopback_answers_401() else ["loopback_401"])
+
+
+def alert(subject, details, urgency):
+    try:
+        run = subprocess.run(
+            [ALERT, "send", subject, details, "--urgency", urgency], check=False, timeout=90, capture_output=True
+        )
+        return run.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def check(state_dir):
+    marker = os.path.join(state_dir, "down")
+    bad = failures()
+    was_down = os.path.exists(marker)
+    if not bad:
+        if was_down:
+            sent = alert(
+                SUBJECT,
+                "The Buzz gateway answers again: the service, the tailnet node and the loopback check are all good.",
+                "FYI",
+            )
+            os.remove(marker)
+            print("recovered" + ("" if sent else " alert_failed"))
+        else:
+            print("ok")
+        return 0
+    if not was_down:
+        sent = alert(
+            SUBJECT,
+            "The Buzz gateway failed its five-minute check: "
+            + ", ".join(bad)
+            + ". ChatGPT and Claude chats cannot reach Buzz until it is back. Journal: lifeos-buzz-mcp.service.",
+            "Now",
+        )
+        open(marker, "w").close()
+        print("down " + " ".join(bad) + ("" if sent else " alert_failed"))
+    else:
+        print("down " + " ".join(bad))
+    return 1
+
+
+def main(argv):
+    state_dir = os.environ.get("STATE_DIRECTORY")
+    if argv[1:] != ["check"] or not state_dir:
+        print("usage: gateway-watch check (inside the unit: STATE_DIRECTORY is set)")
+        return 2
+    return check(state_dir)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
