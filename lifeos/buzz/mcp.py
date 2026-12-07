@@ -12,8 +12,8 @@ from lifeos.buzz import nip98
 from lifeos.buzz.auth import SCOPES, AuthError, Verifier
 from lifeos.buzz.relay import ALIAS, COMMUNITIES, COUNCIL_TYPES, CURSOR_TTL, ETYPES, HEX, MAX_TEXT, RELAY_MAX, URL, BuzzError, Relay
 
-# openclaw and claude-code: the private buzz-production community only; muse: Meta-hosted, own key and grants; duet: the Claude Duet app
-PRIVATE_ONLY = ("openclaw", "claude-code"); IDENTITIES = ("claude", "chatgpt", "muse", "duet") + PRIVATE_ONLY
+# openclaw, claude-code and codex: the private buzz-production community only; muse: Meta-hosted, own key and grants; duet: the Claude Duet app
+PRIVATE_ONLY = ("openclaw", "claude-code", "codex"); IDENTITIES = ("claude", "chatgpt", "muse", "duet") + PRIVATE_ONLY
 ALIASES = ("ChatGPT-Chat", "Claude-Chat", "Claude-Code", "Codex")
 PROTOCOL, VERSIONS, MAX_BODY, MAX_RESPONSE = "2025-06-18", ("2025-06-18", "2025-03-26", "2024-11-05"), 65536, 262144
 CONTRACT, VERSION = "1.0", "0.3.0"

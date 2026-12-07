@@ -29,6 +29,7 @@ BOARDS_MODE_INPUT input Set from the boards workflow's mode input: window or cat
 BUZZ_KEY_CHATGPT_PRODUCTION secret ChatGPT's own member key on the private Buzz Production relay; read only when BUZZ_RELAY is production, unset means ChatGPT has no Buzz Production identity (LIFE-870)
 BUZZ_KEY_CLAUDE_PRODUCTION secret Claude's own member key on the private Buzz Production relay, a systemd credential; read only when BUZZ_RELAY is production (LIFE-870)
 BUZZ_KEY_CLAUDE_CODE_PRODUCTION secret Claude Code's own member key (credentials mac-claude-code and oracle-claude-code) on the private Buzz Production relay, a systemd credential; it has no hosted key; read only when BUZZ_RELAY is production (LIFE-1130)
+BUZZ_KEY_CODEX_PRODUCTION secret Codex's own member key (credential codex) on the private Buzz Production relay, a systemd credential; it has no hosted key; read only when BUZZ_RELAY is production (LIFE-1249)
 BUZZ_KEY_DUET_PRODUCTION secret Duet's own member key on the private Buzz Production relay, a systemd credential; read only when BUZZ_RELAY is production (LIFE-922)
 BUZZ_KEY_OPENCLAW_PRODUCTION secret OpenClaw's own member key on the private Buzz Production relay, a systemd credential; it has no hosted key; read only when BUZZ_RELAY is production (LIFE-877)
 BUZZ_MCP_PUBLIC_URLS_EXTRA input More public origins of this same Oracle MCP service (comma list, https, origin only; LIFE-922): each names its own resource and challenge and is accepted as an audience

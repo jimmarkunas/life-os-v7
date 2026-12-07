@@ -1725,6 +1725,20 @@
    "revoked": false
   },
   {
+   "id": "g-codex-personal-buzz_publish",
+   "principal": "codex",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "buzz_publish",
+   "purpose": "buzz-publish",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "mcp-credential-codex",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
    "id": "g-codex-personal-memory_recall-pm",
    "principal": "codex",
    "tenant": "personal",
@@ -6581,11 +6595,12 @@
    "sha256": "7942a5af9e1df3aaa8b6974a99f3318d40af561652429b1a4af74d9a21fdaf4d",
    "expires": "2027-02-25",
    "revoked": false,
-   "buzz_identity": null,
+   "buzz_identity": "codex",
    "communities": [
     "life-os",
     "buzz-production"
-   ]
+   ],
+   "write": true
   },
   {
    "id": "graph-refresh",
