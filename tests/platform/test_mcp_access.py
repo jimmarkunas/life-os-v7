@@ -486,8 +486,8 @@ class SeededGrants(unittest.TestCase):
             }  # OpenClaw's own pilot-only relay identity
             | {
                 (p, "buzz_publish", "buzz-publish", "mcp-credential-" + p)
-                for p in ("mac-claude-code", "oracle-claude-code")
-            }  # the Claude Code credentials' own pilot relay identity
+                for p in ("mac-claude-code", "oracle-claude-code", "codex")
+            }  # the Claude Code and Codex credentials' own relay identities
             | {
                 (p, "send_to_jim", "agent-inbox", "notion-readonly-token")
                 for p in (
@@ -523,8 +523,8 @@ class SeededGrants(unittest.TestCase):
         )
         self.assertEqual({g.tenant for g in writes if g.tool == "send_to_jim"}, {"personal"})
         self.assertEqual(
-            len(writes), 24 + 8 * 3 + 8 * 6 + 2 + 10 * 6 + len(NOTION_WRITE_CLIENTS) + 3 * 3 + 3
-        )  # three orchestrator writes for each of the three coding-agent credentials (Jim, Dec 2 2026: "Read and dispatch"); one Notion write for each of three clients; three memory writes for each of eight clients; six Todoist writes for each of eight; two Claude Code publish grants; six Google writes for each of ten principals (the four clients and the Hermes librarian, each tenant)
+            len(writes), 24 + 8 * 3 + 8 * 6 + 3 + 10 * 6 + len(NOTION_WRITE_CLIENTS) + 3 * 3 + 3
+        )  # three orchestrator writes for each of the three coding-agent credentials (Jim, Dec 2 2026: "Read and dispatch"); one Notion write for each of three clients; three memory writes for each of eight clients; six Todoist writes for each of eight; two Claude Code publish grants and one for Codex; six Google writes for each of ten principals (the four clients and the Hermes librarian, each tenant)
         google = [g for g in access.grants if g.tool in GOOGLE_TOOLS]
         self.assertEqual(
             {
@@ -724,7 +724,11 @@ class SeededGrants(unittest.TestCase):
         mine = [g for g in access.grants if g.principal.startswith("codex")]
         self.assertEqual(
             {(g.principal, g.tenant, g.tool, g.actions) for g in mine},
-            {("codex", "personal", "buzz_capabilities", ("read",)), ("codex", "personal", "memory_recall", ("read",))}
+            {
+                ("codex", "personal", "buzz_capabilities", ("read",)),
+                ("codex", "personal", "memory_recall", ("read",)),
+                ("codex", "personal", "buzz_publish", ("write",)),  # Codex's own Buzz identity
+            }
             | {("codex", "personal", op, ("read",) if op in TODOIST_READS else ("write",)) for op in TODOIST_TOOLS}
             | {("codex", "personal", op, ("read",)) for op in (*GRAPH_TOOLS, "jira_open_work", "jira_ticket")}
             | {
@@ -737,7 +741,7 @@ class SeededGrants(unittest.TestCase):
         )
         self.assertEqual({g.expires.date().isoformat() for g in mine}, {"2027-02-25"})
         row = [c for c in access.credentials if c["id"] == "codex"][0]
-        self.assertEqual((row["buzz_identity"], row.get("write", False), row["expires"]), (None, False, "2027-02-25"))
+        self.assertEqual((row["buzz_identity"], row.get("write", False), row["expires"]), ("codex", True, "2027-02-25"))
 
     def test_the_five_memory_tools_are_granted_to_eight_clients_in_personal_only_with_the_personal_memory_purpose(self):
         """all governed agents share real non-sensitive Personal memory"""
@@ -1068,6 +1072,7 @@ class ProposedPublishGrants(unittest.TestCase):
                     "openclaw",
                     "mac-claude-code",
                     "oracle-claude-code",
+                    "codex",
                 )
             ],
             rows,
@@ -1085,6 +1090,7 @@ class ProposedPublishGrants(unittest.TestCase):
                     "openclaw",
                     "mac-claude-code",
                     "oracle-claude-code",
+                    "codex",
                 )
             ],
             grants,
