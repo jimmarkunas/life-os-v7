@@ -26,11 +26,12 @@ class WorkflowTests(unittest.TestCase):
             self.assertIn("jobs", data, path.name)
             self.assertTrue("on" in data or True in data, path.name)
 
-    def test_safety_workflow_is_weekly_and_manual_with_its_stages(self):
+    def test_safety_workflow_is_dispatch_only_with_its_stages(self):
         root = pathlib.Path(__file__).resolve().parents[2] / ".github" / "workflows"
         data = yaml.safe_load((root / "safety.yml").read_text())
-        self.assertEqual(sorted(data[True]), ["schedule", "workflow_dispatch"])  # Jim's weekly check
-        self.assertEqual(data[True]["schedule"], [{"cron": "17 13 * * 1"}])
+        self.assertEqual(
+            sorted(data[True]), ["workflow_dispatch"]
+        )  # Jim's weekly check: the Oracle ticker dispatches it Mondays
         self.assertIn("|| 'all'", yaml.safe_load((root / "safety.yml").read_text())["jobs"]["safety"]["env"]["STAGE"])
         self.assertEqual(
             data[True]["workflow_dispatch"]["inputs"]["stage"]["options"],

@@ -1,0 +1,13 @@
+# LIFE-1240: start the weekly safety run at 8:17 AM Central every Monday (standard and daylight time alike). GitHub's own cron started it 8 to 14 hours late, so this timer
+# dispatches it, the way lifeos-ticker-tick.timer dispatches the hourly pipeline (D31). Persistent: a Monday missed while the machine was down fires once when it comes back;
+# the run's concurrency group queues at most one, and the ticker dispatches nothing while a safety run is queued or running.
+[Unit]
+Description=LIFE OS ticker: weekly safety run
+
+[Timer]
+OnCalendar=Mon *-*-* 08:17:00 America/Chicago
+AccuracySec=1s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

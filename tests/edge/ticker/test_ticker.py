@@ -161,6 +161,44 @@ class Tick(unittest.TestCase):
             self.assertEqual(ticker.tick(TOKEN, FakeGitHub({"dispatches": answer}))[0], code, answer)
 
 
+class Safety(unittest.TestCase):
+    """the Monday safety dispatch, started by the Oracle ticker instead of GitHub cron."""
+
+    def request(self, github, kind):
+        return [r for r in github.requests if r.full_url.endswith(kind)]
+
+    def test_it_dispatches_safety_with_stage_all(self):
+        api = FakeGitHub(
+            {"safety.yml/dispatches": 204, "per_page=5": (200, {"workflow_runs": [{"status": "completed"}]})}
+        )
+        self.assertEqual(ticker.safety(TOKEN, api), ("SAFETY_DISPATCHED", 204))
+        sent = self.request(api, "workflows/safety.yml/dispatches")
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(json.loads(sent[0].data), {"ref": "main", "inputs": {"stage": "all"}})
+
+    def test_it_dispatches_nothing_while_a_safety_run_is_queued_or_running(self):
+        for busy in ("queued", "in_progress", "waiting"):
+            api = FakeGitHub({"safety.yml/dispatches": 204, "per_page=5": (200, {"workflow_runs": [{"status": busy}]})})
+            self.assertEqual(ticker.safety(TOKEN, api), ("SAFETY_SKIPPED", 200), busy)
+            self.assertEqual(self.request(api, "workflows/safety.yml/dispatches"), [])
+
+    def test_an_unreadable_run_list_does_not_stop_the_dispatch(self):
+        api = FakeGitHub({"safety.yml/dispatches": 204, "per_page=5": 500})
+        self.assertEqual(ticker.safety(TOKEN, api), ("SAFETY_DISPATCHED", 204))
+
+    def test_refusals_and_a_dead_network_have_fixed_codes(self):
+        for answer, want in (
+            (401, "SAFETY_REFUSED"),
+            (403, "SAFETY_REFUSED"),
+            (404, "SAFETY_REFUSED"),
+            (422, "SAFETY_REFUSED"),
+            (500, "SAFETY_GITHUB_ERROR"),
+            (urllib.error.URLError("down"), "SAFETY_NETWORK"),
+        ):
+            api = FakeGitHub({"safety.yml/dispatches": answer, "per_page=5": (200, {"workflow_runs": []})})
+            self.assertEqual(ticker.safety(TOKEN, api)[0], want, answer)
+
+
 class Disk(unittest.TestCase):
     """the Hermes disk alarm (80%), run inside the watch"""
 
@@ -605,6 +643,18 @@ class Main(unittest.TestCase):
         for argv, answers, want, rc_want in (
             (["tick"], {"dispatches": 204}, "TICK_DISPATCHED", 0),
             (["tick"], {"dispatches": 401}, "TICK_REFUSED", 1),
+            (
+                ["safety"],
+                {"safety.yml/dispatches": 204, "per_page=5": (200, {"workflow_runs": []})},
+                "SAFETY_DISPATCHED",
+                0,
+            ),
+            (
+                ["safety"],
+                {"safety.yml/dispatches": 401, "per_page=5": (200, {"workflow_runs": []})},
+                "SAFETY_REFUSED",
+                1,
+            ),
             (["watch"], {}, "WATCH_DONE", 0),
             (["dry"], {}, "TICKER_DRY_OK", 0),
         ):
@@ -787,6 +837,28 @@ class Units(unittest.TestCase):
             self.assertNotRegex(text, r"(?m)^Environment")
             self.assertIn("DynamicUser=yes", text)
             self.assertIn("ExecStart=/usr/bin/python3 -I /opt/lifeos-ticker/ticker.py ", text)
+
+
+class SafetyUnits(unittest.TestCase):
+    def test_the_monday_timer_is_8_17_central_and_the_unit_takes_only_the_github_credential(self):
+        timer = unit("lifeos-ticker-safety.timer")["Timer"]
+        self.assertEqual(timer["OnCalendar"], "Mon *-*-* 08:17:00 America/Chicago")
+        self.assertEqual(timer["Persistent"], "true")
+        text = (ORACLE / "lifeos-ticker-safety.service").read_text()
+        self.assertEqual(
+            re.findall(r"^LoadCredentialEncrypted=(\w+):/etc/credstore\.encrypted/lifeos-ticker\.\1$", text, re.M),
+            ["github"],
+        )
+        self.assertIn("DynamicUser=yes", text)
+        self.assertIn("ExecStart=/usr/bin/python3 -I /opt/lifeos-ticker/ticker.py safety", text)
+
+    def test_safety_yml_has_no_github_cron_and_stays_dispatchable(self):
+        text = (ROOT / ".github/workflows/safety.yml").read_text()
+        self.assertNotRegex(text, r"(?m)^\s*schedule:")
+        self.assertNotRegex(text, r"(?m)^\s*-\s*cron:")
+        workflow = yaml.safe_load(text)
+        self.assertIn("workflow_dispatch", workflow[True])
+        self.assertIn("stage", workflow[True]["workflow_dispatch"]["inputs"])
 
 
 class Installer(unittest.TestCase):

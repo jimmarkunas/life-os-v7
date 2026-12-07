@@ -5,17 +5,17 @@
 #   credential github   pipe the fine-grained GitHub token in (life-os-v7 only: Actions read/write, Issues read/write, Variables read); stored encrypted, never shown
 #   credential ntfy     pipe the phone topic in; stored encrypted, never shown
 #   dry                 credentials present and the alert-switch variables readable; dispatches nothing, pushes nothing
-#   run-now tick|watch  one real run now, then its result line
-#   enable              start both timers (needs both credentials and a passing dry)
+#   run-now tick|watch|safety  one real run now, then its result line (safety starts the weekly safety workflow, LIFE-1240)
+#   enable              start all three timers (needs both credentials and a passing dry)
 #   verify              files, credentials, timers and the last runs; exit 0 only when all are good
 #   disable | uninstall stop the timers | remove the units and the code (the credentials stay until `forget`)
 #   forget              remove the two stored credentials
-# Only its own four units, /opt/lifeos-ticker and its own two credentials are touched: never the Gateway, iMessage, the Close service, the off-site backup,
+# Only its own six units, /opt/lifeos-ticker and its own two credentials are touched: never the Gateway, iMessage, the Close service, the off-site backup,
 # Tailscale, another user's files or any other credential.
 set -euo pipefail
 OPT=/opt/lifeos-ticker; CREDS=/etc/credstore.encrypted; UNITS=/etc/systemd/system
 PROG="$OPT/ticker.py"; GH="$CREDS/lifeos-ticker.github"; NT="$CREDS/lifeos-ticker.ntfy"; BW="$CREDS/lifeos-ticker.bwsalerts"; DROPIN=/etc/systemd/system/lifeos-ticker-watch.service.d/bwsalerts.conf     # LIFE-733: optional; present = the alert switches come from Bitwarden
-UNIT_FILES="lifeos-ticker-tick.service lifeos-ticker-tick.timer lifeos-ticker-watch.service lifeos-ticker-watch.timer"
+UNIT_FILES="lifeos-ticker-tick.service lifeos-ticker-tick.timer lifeos-ticker-watch.service lifeos-ticker-watch.timer lifeos-ticker-safety.service lifeos-ticker-safety.timer"
 MODULES="gate.py alerts.py alert_registry.py alert_settings.py alert_store.py redact.py drift.py health.py release_proof.py todoist_refresh.py"
 say() { printf '%s\n' "$*"; }
 die() { say "STOP: $*"; exit 1; }
@@ -72,14 +72,14 @@ case "${1:-}" in
     [ -s "$GH" ] && [ -s "$NT" ] || die "both credentials must be stored first"
     ticker dry ;;
   run-now)
-    what="${2:-}"; [ "$what" = tick ] || [ "$what" = watch ] || die "usage: run-now tick | run-now watch"
+    what="${2:-}"; [ "$what" = tick ] || [ "$what" = watch ] || [ "$what" = safety ] || die "usage: run-now tick | run-now watch | run-now safety"
     [ -s "$GH" ] && [ -s "$NT" ] || die "both credentials must be stored first"
     ticker "$what" ;;
   enable)
     [ -s "$GH" ] && [ -s "$NT" ] || die "both credentials must be stored first"
     ticker dry >/dev/null || die "dry did not pass; nothing enabled"
-    systemctl enable --now lifeos-ticker-tick.timer lifeos-ticker-watch.timer >/dev/null
-    say "timers enabled; next tick $(systemctl show lifeos-ticker-tick.timer -p NextElapseUSecRealtime --value), next watch $(systemctl show lifeos-ticker-watch.timer -p NextElapseUSecRealtime --value)" ;;
+    systemctl enable --now lifeos-ticker-tick.timer lifeos-ticker-watch.timer lifeos-ticker-safety.timer >/dev/null
+    say "timers enabled; next tick $(systemctl show lifeos-ticker-tick.timer -p NextElapseUSecRealtime --value), next watch $(systemctl show lifeos-ticker-watch.timer -p NextElapseUSecRealtime --value), next safety $(systemctl show lifeos-ticker-safety.timer -p NextElapseUSecRealtime --value)" ;;
   verify)
     ok=0
     check() { if eval "$2"; then say "  [PASS] $1"; else say "  [FAIL] $1"; ok=1; fi; }
@@ -87,17 +87,17 @@ case "${1:-}" in
     check "code, modules and units installed" '[ -f "$PROG" ] && [ -f "$OPT/lifeos/platform/gate.py" ] && units_present'
     check "both encrypted credentials stored, root-only" '[ "$(stat -c %a:%U "$GH" 2>/dev/null)" = "600:root" ] && [ "$(stat -c %a:%U "$NT" 2>/dev/null)" = "600:root" ]'
     check "ubuntu cannot read the credentials" '! runuser -u ubuntu -- cat "$GH" >/dev/null 2>&1 && ! runuser -u ubuntu -- cat "$NT" >/dev/null 2>&1'
-    check "both timers enabled" 'systemctl is-enabled --quiet lifeos-ticker-tick.timer && systemctl is-enabled --quiet lifeos-ticker-watch.timer'
+    check "all three timers enabled" 'systemctl is-enabled --quiet lifeos-ticker-tick.timer && systemctl is-enabled --quiet lifeos-ticker-watch.timer && systemctl is-enabled --quiet lifeos-ticker-safety.timer'
     # A service that has never run also reports Result=success and status 0, so a real run is required: ExecMainStartTimestamp must be set (LIFE-330).
     ran_ok() { [ -n "$(systemctl show "$1" -p ExecMainStartTimestamp --value)" ] && [ "$(systemctl show "$1" -p Result --value)" = success ] && [ "$(systemctl show "$1" -p ExecMainStatus --value)" = 0 ]; }
     check "tick service has run (started by its timer) and succeeded" 'ran_ok lifeos-ticker-tick.service'
     check "watch service has run (started by its timer) and succeeded" 'ran_ok lifeos-ticker-watch.service'
     exit $ok ;;
-  disable) systemctl disable --now lifeos-ticker-tick.timer lifeos-ticker-watch.timer >/dev/null 2>&1 || true; say "timers stopped" ;;
+  disable) systemctl disable --now lifeos-ticker-tick.timer lifeos-ticker-watch.timer lifeos-ticker-safety.timer >/dev/null 2>&1 || true; say "timers stopped" ;;
   uninstall)
-    systemctl disable --now lifeos-ticker-tick.timer lifeos-ticker-watch.timer >/dev/null 2>&1 || true
+    systemctl disable --now lifeos-ticker-tick.timer lifeos-ticker-watch.timer lifeos-ticker-safety.timer >/dev/null 2>&1 || true
     for u in $UNIT_FILES; do rm -f "$UNITS/$u"; done; rm -rf "$OPT"; systemctl daemon-reload
     say "units and code removed (the credentials are kept; run forget to remove them)" ;;
   forget) rm -f "$GH" "$NT" "$BW" "$DROPIN"; say "stored credentials removed" ;;
-  *) say "usage: install-ticker.sh install REPO | credential github|ntfy|bwsalerts | bwsalerts-off | dry | run-now tick|watch | enable | verify | disable | uninstall | forget"; exit 2 ;;
+  *) say "usage: install-ticker.sh install REPO | credential github|ntfy|bwsalerts | bwsalerts-off | dry | run-now tick|watch|safety | enable | verify | disable | uninstall | forget"; exit 2 ;;
 esac
