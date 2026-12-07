@@ -76,13 +76,7 @@
       "reason": "Concord's MCP server, installed on Jim's Mac outside the repo at a pinned version (tools/orca-concord-room/README.md); all seven agent MCP configs call it by this absolute path, never by a PATH lookup",
       "review": "2026-12-13",
       "configs": [
-        ".mcp.json",
-        ".gemini/settings.json",
-        ".grok/config.toml",
-        ".cursor/mcp.json",
-        ".agents/mcp_config.json",
-        ".github/mcp.json",
-        ".devin/mcp_config.json"
+        ".mcp.json"
       ]
     }
   ],
