@@ -2,9 +2,31 @@ import datetime as dt
 import unittest
 from urllib.parse import parse_qs
 
+from unittest import mock
+
 from lifeos.platform import alert_registry, gate
 
 NOW = dt.datetime(2026, 11, 15, 12, 0, tzinfo=dt.timezone.utc)
+
+
+_PATCHES = []
+
+
+def setUpModule():
+    # These tests exercise the central check with a one-pass workflow ("safety.yml", which the Oracle ticker now starts)
+    # beside the three-pass watchdog; the generic machinery is what is under test.
+    for target, value in (
+        (gate.SCHEDULED_WORKFLOWS, {"safety.yml": 1, "watchdog.yml": 3}),
+        (gate.SCHEDULED_OWN_ALERT, {"safety.yml": "Phone alert"}),
+    ):
+        patch = mock.patch.dict(target, value, clear=True)
+        patch.start()
+        _PATCHES.append(patch)
+
+
+def tearDownModule():
+    while _PATCHES:
+        _PATCHES.pop().stop()
 
 
 def run(number, conclusion, event="schedule", hours_ago=0):

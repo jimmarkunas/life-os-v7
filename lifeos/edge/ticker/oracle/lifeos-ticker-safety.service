@@ -1,0 +1,20 @@
+# LIFE-1240: one weekly safety dispatch (POST workflow_dispatch for safety.yml, stage all). No port, no state; the token is an encrypted systemd credential.
+[Unit]
+Description=LIFE OS ticker: dispatch the weekly safety run
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+LoadCredentialEncrypted=github:/etc/credstore.encrypted/lifeos-ticker.github
+DynamicUser=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RuntimeMaxSec=120
+MemoryMax=128M
+ExecStart=/usr/bin/python3 -I /opt/lifeos-ticker/ticker.py safety

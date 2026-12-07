@@ -61,14 +61,14 @@ CONFLICT_CAP_REACHED = "WRITE_CONFLICT_CAP_REACHED"
 CONFLICT_UNAVAILABLE = "WRITE_CONFLICT_COUNT_UNAVAILABLE"
 CONFLICT_RULE = "rule: any write conflict moves the Daily Report writers to the full chain (option A, LIFE-688)"
 
-SCHEDULED_WORKFLOWS = {"safety.yml": 1, "watchdog.yml": 3}
+SCHEDULED_WORKFLOWS = {"watchdog.yml": 3}  # safety.yml left this table when the Oracle ticker took over its start
 SCHEDULED_COVERED = {
     "hourly.yml": "its scheduled runs are ticks: pipeline_failing, pipeline_stalled and run_failed already page for them",
     "parity.yml": "a difference between the two secret stores pushes its own store_parity alert from the run's Phone alert step and a clean run is silent, so a second page would repeat it",
     "run-cleanup.yml": "a failed run prints its stop reason on the run summary and deleting is idempotent: the next daily run repeats the work, so a red run needs no page of its own (LIFE-1117)",
     "v3-pages.yml": "its stages are continue-on-error and only warn (LIFE-730), so the run does not go red from a stage; no second alert",
 }
-SCHEDULED_OWN_ALERT = {"safety.yml": "Phone alert"}
+SCHEDULED_OWN_ALERT: dict = {}
 SCHEDULED_RUNS_READ = 8
 SCHEDULED_RED_FAMILY, SCHEDULED_OK_FAMILY = "scheduled_red", "scheduled_recovered"
 SCHEDULED_UNREADABLE = "SCHEDULED_RUNS_UNREADABLE"
