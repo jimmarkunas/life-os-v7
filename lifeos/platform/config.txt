@@ -4,6 +4,12 @@ AGENT_START_HOST input LIFE-999: the Mac's tailnet address the orchestrator gate
 AGENT_START_KNOWN_HOSTS input LIFE-999: absolute path of the pinned known-hosts file for that Mac (the host key is never learned)
 AGENT_START_USER input LIFE-999: the Mac login the restricted start key connects as
 BASE_SHA workflow_only:workflow The merge queue group's base commit, set by pr-tests.yml from the merge_group event so the test selector diffs the whole group
+BUZZ_SELFHOST_AGENT_CHATGPT workflow_only:workflow Handed to the daily parity compare step as a masked Bitwarden output (EDGE and OPENCLAW Bitwarden project) so its hash can be compared with Doppler; no code reads it.
+BUZZ_SELFHOST_AGENT_CLAUDE workflow_only:workflow Handed to the daily parity compare step as a masked Bitwarden output (EDGE and OPENCLAW Bitwarden project) so its hash can be compared with Doppler; no code reads it.
+BUZZ_SELFHOST_AGENT_CLAUDE_CODE workflow_only:workflow Handed to the daily parity compare step as a masked Bitwarden output (EDGE and OPENCLAW Bitwarden project) so its hash can be compared with Doppler; no code reads it.
+BUZZ_SELFHOST_AGENT_DUET workflow_only:workflow Handed to the daily parity compare step as a masked Bitwarden output (EDGE and OPENCLAW Bitwarden project) so its hash can be compared with Doppler; no code reads it.
+BUZZ_SELFHOST_AGENT_HERMES_DEVELOPER workflow_only:workflow Handed to the daily parity compare step as a masked Bitwarden output (EDGE and OPENCLAW Bitwarden project) so its hash can be compared with Doppler; no code reads it.
+BUZZ_SELFHOST_AGENT_OPENCLAW workflow_only:workflow Handed to the daily parity compare step as a masked Bitwarden output (EDGE and OPENCLAW Bitwarden project) so its hash can be compared with Doppler; no code reads it.
 CHATGPT_AGENT_TOKEN secret The Workspace Agent access token for the one ChatGPT agent the governed gateway may trigger (chatgpt_trigger); read from the credentials directory by the gateway only
 CHATGPT_AGENT_TRIGGER_ID input The public API trigger id (agtch_...) of that ChatGPT Workspace Agent; with the token it switches chatgpt_trigger on
 LIFEOS_JIRA_LITE_CRED input LIFE-999: path of the owner-only Jira credential file the narrow LIFE-only Jira tool server reads on Jim's Mac (set in that server's MCP config, never in the repo)
