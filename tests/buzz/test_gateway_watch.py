@@ -80,7 +80,9 @@ class GatewayWatch(unittest.TestCase):
         self.run_check()
         self.active["tailscaled-buzz"] = True
         self.assertEqual(self.run_check(), (0, "recovered"))
-        self.assertEqual([(s, u) for s, _, u in self.sent], [("Buzz gateway down", "Now"), ("Buzz gateway down", "FYI")])
+        self.assertEqual(
+            [(s, u) for s, _, u in self.sent], [("Buzz gateway down", "Now"), ("Buzz gateway down", "FYI")]
+        )
         self.assertEqual(self.run_check(), (0, "ok"))
         self.assertEqual(len(self.sent), 2)
 

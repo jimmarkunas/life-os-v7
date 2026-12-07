@@ -10,6 +10,7 @@ The first failing check leaves one Agent Inbox row through `honcho-alert send` w
 check after it updates the same row to "recovered" (FYI). The state is one marker file, `down`, in $STATE_DIRECTORY (the unit's StateDirectory). Prints exactly one line:
 `ok`, `down <check names>` or `recovered`, then nothing else: no value, no credential. Exit 0 when ok or recovered, 1 when down. A failed alert never hides the result: it is printed as `alert_failed`.
 Details carry only fixed words (the check names), no secret and no personal data."""
+
 import http.client
 import os
 import subprocess
@@ -43,7 +44,9 @@ def failures():
 
 def alert(subject, details, urgency):
     try:
-        run = subprocess.run([ALERT, "send", subject, details, "--urgency", urgency], check=False, timeout=90, capture_output=True)
+        run = subprocess.run(
+            [ALERT, "send", subject, details, "--urgency", urgency], check=False, timeout=90, capture_output=True
+        )
         return run.returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
@@ -55,14 +58,24 @@ def check(state_dir):
     was_down = os.path.exists(marker)
     if not bad:
         if was_down:
-            sent = alert(SUBJECT, "The Buzz gateway answers again: the service, the tailnet node and the loopback check are all good.", "FYI")
+            sent = alert(
+                SUBJECT,
+                "The Buzz gateway answers again: the service, the tailnet node and the loopback check are all good.",
+                "FYI",
+            )
             os.remove(marker)
             print("recovered" + ("" if sent else " alert_failed"))
         else:
             print("ok")
         return 0
     if not was_down:
-        sent = alert(SUBJECT, "The Buzz gateway failed its five-minute check: " + ", ".join(bad) + ". ChatGPT and Claude chats cannot reach Buzz until it is back. Journal: lifeos-buzz-mcp.service.", "Now")
+        sent = alert(
+            SUBJECT,
+            "The Buzz gateway failed its five-minute check: "
+            + ", ".join(bad)
+            + ". ChatGPT and Claude chats cannot reach Buzz until it is back. Journal: lifeos-buzz-mcp.service.",
+            "Now",
+        )
         open(marker, "w").close()
         print("down " + " ".join(bad) + ("" if sent else " alert_failed"))
     else:
