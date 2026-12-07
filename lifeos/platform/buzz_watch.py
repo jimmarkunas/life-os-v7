@@ -273,12 +273,15 @@ def wire(env, relays, pubkey, audit):
         return None
     try:
 
-        def names(key, fallback, default=""):
-            return [x.strip() for x in (env.get(key) or env.get(fallback) or default).split(",") if x.strip()]
+        def names(text):
+            return [x.strip() for x in text.split(",") if x.strip()]
 
-        clients = names("BUZZ_WATCH_CLIENTS", "BUZZ_EVENTS_CLIENTS", "chatgpt")
-        senders = names("BUZZ_WATCH_SENDERS", "BUZZ_EVENTS_SENDERS")
-        channels = [tuple(x.split(":", 1)) for x in names("BUZZ_WATCH_CHANNELS", "BUZZ_EVENTS_CHANNELS")]
+        clients = names(env.get("BUZZ_WATCH_CLIENTS") or env.get("BUZZ_EVENTS_CLIENTS") or "chatgpt")
+        senders = names(env.get("BUZZ_WATCH_SENDERS") or env.get("BUZZ_EVENTS_SENDERS") or "")
+        channels = [
+            tuple(x.split(":", 1))
+            for x in names(env.get("BUZZ_WATCH_CHANNELS") or env.get("BUZZ_EVENTS_CHANNELS") or "")
+        ]
         channels = [(buzz_production.canon(c[0]), *c[1:]) for c in channels]
         if (
             not (clients and senders and channels)
