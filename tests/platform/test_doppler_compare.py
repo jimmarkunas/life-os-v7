@@ -41,6 +41,14 @@ def run(doppler, bitwarden=BW, names=NAMES, status="ok", token="dp.st.x", extra=
 
 
 class Compare(unittest.TestCase):
+    def test_a_rotating_name_is_skipped_not_compared(self):
+        bw = {**BW, "FOLLOWUP_TODOIST_PERSONAL_TOKEN": "fresh-VALUE"}
+        doppler = {**BW, "FOLLOWUP_TODOIST_PERSONAL_TOKEN": "stale-VALUE"}
+        code, result, _ = run(doppler, bitwarden=bw, names=NAMES + ",FOLLOWUP_TODOIST_PERSONAL_TOKEN")
+        self.assertEqual((code, result["code"], result["matched"], result["total"]), (0, "match", 4, 4))
+        self.assertEqual(result["rotating_skipped"], ["FOLLOWUP_TODOIST_PERSONAL_TOKEN"])
+        self.assertEqual(result["mismatched"], [])
+
     def test_a_full_match_by_hash(self):
         code, result, lines = run(dict(BW))
         self.assertEqual(
