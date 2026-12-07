@@ -17,7 +17,7 @@
   {"job": "Mac backup", "host": "mac", "schedule": "Sundays 11:00 PM Mac time (launchd calendar interval)", "rule": "unknown", "unit": "com.lifeos.mac-backup", "key": "mac-backup", "runtime": "Mac", "mode": "Live", "max_age": 10800, "local": {"weekday": 0, "hour": 23, "minute": 0}},
   {"job": "iMessage attention", "host": "mac", "schedule": "no clock (starts on demand)", "rule": "unknown", "unit": "ai.lifeos.imessage-attention", "key": "imessage-attention", "runtime": "Mac", "mode": "Unknown", "on_demand": true},
   {"job": "iMessage relay", "host": "mac", "schedule": "no clock (starts on demand)", "rule": "unknown", "unit": "ai.lifeos.imessage-relay", "key": "imessage-relay", "runtime": "Mac", "mode": "Unknown", "on_demand": true},
-  {"job": "private Buzz pilot health", "host": "oracle", "schedule": "every 5 minutes", "rule": "unknown", "unit": "lifeos-buzz-selfhost-health.timer", "key": "buzz-pilot-health", "runtime": "Oracle", "mode": "Read-only", "max_age": 20}
+  {"job": "private Buzz relay health", "host": "oracle", "schedule": "every 5 minutes", "rule": "unknown", "unit": "lifeos-buzz-selfhost-health.timer", "key": "buzz-pilot-health", "runtime": "Oracle", "mode": "Read-only", "max_age": 20}
 ],
 "supplemental": [
   {"key": "github-branch-hygiene", "job": "GitHub branch hygiene", "host": "github", "schedule": "after each weekly safety check", "rule": "after", "source": "branches.yml", "after": "safety.yml", "late": 120, "runtime": "GitHub Actions", "mode": "Mixed", "dispatch": "unknown", "events": "any", "exclude": {"display_title": "maintenance status"}},

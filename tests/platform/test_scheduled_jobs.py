@@ -53,7 +53,7 @@ class Recorded(unittest.TestCase):
                 "Honcho and AuraDB grooming report": sj.UNKNOWN,
                 "iMessage attention": sj.UNKNOWN,
                 "iMessage relay": sj.UNKNOWN,
-                "private Buzz pilot health": sj.UNKNOWN,
+                "private Buzz relay health": sj.UNKNOWN,
             },
         )
         self.assertEqual(sj.late_names(list(rows.values())), [])

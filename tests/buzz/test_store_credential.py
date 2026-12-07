@@ -204,7 +204,7 @@ class StoreCredential(unittest.TestCase):
         self.assertEqual(self.run_script("check", env_file=False).stdout.strip(), "check no_vault")
         self.assertEqual(self.run_script().returncode, 64)
 
-    def test_the_closed_list_holds_pilot_keys_only_and_the_script_is_executable(self):
+    def test_the_closed_list_holds_relay_keys_only_and_the_script_is_executable(self):
         text = SCRIPT.read_text()
         names = re.search(r"NAMES = \((.*?)\)", text, re.S).group(1)
         self.assertEqual(

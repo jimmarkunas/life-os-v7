@@ -1,4 +1,4 @@
-# LIFE-870: the pinned, private Buzz relay pilot for Oracle (loopback only, synthetic posts).
+# LIFE-870: the pinned, private Buzz Production relay for Oracle (loopback only, synthetic posts).
 # Adapted from block/buzz deploy/compose/compose.yml at main commit 42dc2a8c580c4ee0b25af042b757c42d700b1d90, with: every image pinned by digest (the multi-arch index; each has a linux/arm64 manifest),
 # ports bound to 127.0.0.1 only, no console or admin port, a memory and CPU limit per container, and the secrets read from /run/lifeos-buzz-selfhost/env (a tmpfs file written at start from encrypted
 # credentials), never from this file.
