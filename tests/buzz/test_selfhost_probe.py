@@ -167,7 +167,7 @@ class SelfhostProbe(unittest.TestCase):
             [["keys", "ok"], ["member_add", "ok"], ["member_query_ok", "ok"], ["channel_create", "ok"]],
             done.stdout + done.stderr,
         )
-        self.assertRegex(lines[-1], r"^pilot_channel [0-9a-f-]{36}$")
+        self.assertRegex(lines[-1], r"^production_channel [0-9a-f-]{36}$")
         channel = lines[-1].split(" ")[1]
         self.assertEqual(
             (
@@ -353,8 +353,8 @@ elif a[:2] == ["users", "get"]:
         bad, _ = self.run_probe(FakeRelay(), secrets=secrets, mode=("duet-profile", "life-os", str(notpng)))
         self.assertEqual((bad.stdout.splitlines()[-1].split(" (")[0], bad.returncode), ("duet_life-os fail", 1))
 
-    def test_an_agent_profile_names_the_agent_from_the_table_and_signs_with_its_own_pilot_key(self):
-        """`profile claude-code pilot <png>` sets the name Claude Code with that agent's key, and an unknown agent is not a profile command"""
+    def test_an_agent_profile_names_the_agent_from_the_table_and_signs_with_its_own_relay_key(self):
+        """`profile claude-code buzz-production <png>` sets the name Claude Code with that agent's key, and an unknown agent is not a profile command"""
         KEY_HEX = "44" * 32
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
@@ -379,16 +379,21 @@ elif a[:2] == ["users", "get"]:
         extra = {"SELFHOST_PROBE_BUZZ": str(fake), "FAKE_PROFILE": str(tmp / "profile.json")}
         os.environ.update(extra)
         self.addCleanup(lambda: [os.environ.pop(k, None) for k in extra])
-        done, _ = self.run_probe(FakeRelay(), secrets=secrets, mode=("profile", "claude-code", "pilot", str(image)))
+        done, _ = self.run_probe(
+            FakeRelay(), secrets=secrets, mode=("profile", "claude-code", "buzz-production", str(image))
+        )
         self.assertEqual(
             done.stdout.splitlines()[-1],
-            "claude_code_pilot ok (name Claude Code, picture ..." + ("cd" * 32 + ".png")[-12:] + ")",
+            "claude_code_buzz-production ok (name Claude Code, picture ..." + ("cd" * 32 + ".png")[-12:] + ")",
             done.stdout + done.stderr,
         )
         self.assertNotIn(KEY_HEX, done.stdout + done.stderr)
-        missing, _ = self.run_probe(FakeRelay(), secrets=[], mode=("profile", "claude-code", "pilot", str(image)))
+        missing, _ = self.run_probe(
+            FakeRelay(), secrets=[], mode=("profile", "claude-code", "buzz-production", str(image))
+        )
         self.assertEqual(
-            (missing.stdout.splitlines()[-1].split(" (")[0], missing.returncode), ("claude_code_pilot fail", 1)
+            (missing.stdout.splitlines()[-1].split(" (")[0], missing.returncode),
+            ("claude_code_buzz-production fail", 1),
         )
 
     def test_a_relay_that_does_not_add_the_member_fails_the_steps_after_it_and_exits_nonzero(self):
@@ -401,10 +406,11 @@ elif a[:2] == ["users", "get"]:
         relay = FakeRelay()
         done, _ = self.run_probe(relay, secrets=[{"key": "lifeos/edge/BUZZ_SELFHOST_OWNER_KEY", "value": OWNER_HEX}])
         self.assertEqual(
-            (done.stdout.strip(), done.returncode, relay.events), ("keys fail (a pilot key is not in the vault)", 1, [])
+            (done.stdout.strip(), done.returncode, relay.events),
+            ("keys fail (a Buzz Production key is not in the vault)", 1, []),
         )
 
-    def test_the_source_prints_no_key_and_asks_only_for_the_pilot_names_and_duets_three(self):
+    def test_the_source_prints_no_key_and_asks_only_for_the_relay_names_and_duets_three(self):
         text = SCRIPT.read_text()
         self.assertEqual(
             sorted(set(__import__("re").findall(r'"lifeos/edge/(\w+)"', text))),

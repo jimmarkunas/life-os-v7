@@ -28,18 +28,18 @@ WHO = {
     "client": "chatgpt",
     "sub": "user-chatgpt",
     "scopes": {"buzz:read", "buzz:write"},
-    "communities": ("pilot",),
+    "communities": ("buzz-production",),
     "facts": {},
     "iat": 0,
     "exp": 9,
     "tid": "t",
 }
-USERS = {"user-chatgpt": ("chatgpt", frozenset({"pilot"}))}
+USERS = {"user-chatgpt": ("chatgpt", frozenset({"buzz-production"}))}
 SUB = {"name": "buzz.completion", "arguments": {}, "delivery": {"mode": "webhook", "url": URL, "secret": SECRET}}
 EVENT = {
     "id": "e1",
     "sender": "claude-code",
-    "community": "pilot",
+    "community": "buzz-production",
     "channel": CHAN,
     "type": "completion",
     "case": "LIFE-1",
@@ -76,9 +76,9 @@ class Base(unittest.TestCase):
             ev.Vault(MASTER),
             ["chatgpt"],
             ["claude-code"],
-            [("pilot", CHAN)],
+            [("buzz-production", CHAN)],
             users,
-            {("chatgpt", "pilot"): PK},
+            {("chatgpt", "buzz-production"): PK},
             self.log.append,
             post=self.net,
             resolve=lambda h: self.addresses.get(h) or (_ for _ in ()).throw(OSError("nxdomain")),
@@ -280,7 +280,7 @@ class Subscribe(Base):
 
     def test_one_principal_cannot_drop_or_use_anothers_subscription(self):
         other = {**WHO, "sub": "user-two"}
-        self.build(users={**USERS, "user-two": ("chatgpt", frozenset({"pilot"}))})
+        self.build(users={**USERS, "user-two": ("chatgpt", frozenset({"buzz-production"}))})
         mine = self.sub()["id"]
         self.assertNotEqual(self.sub(SUB, other)["id"], mine)
         self.sub(SUB, other, "events/unsubscribe")
@@ -318,7 +318,13 @@ class Wake(Base):
         self.assertEqual(headers["X-MCP-Subscription-Id"], self.sub()["id"])
         self.assertEqual(
             doc["data"],
-            {"eventId": "e1", "sender": "claude-code", "community": "pilot", "channel": CHAN, "case": "LIFE-1"},
+            {
+                "eventId": "e1",
+                "sender": "claude-code",
+                "community": "buzz-production",
+                "channel": CHAN,
+                "case": "LIFE-1",
+            },
         )
         self.assertNotIn("text", json.dumps(doc))
         self.assertEqual(self.log[-1]["outcome"], "ok")
@@ -380,19 +386,19 @@ class Wake(Base):
     def two_communities(self):
         """A subscriber allowed in two communities, each with its own identity and channel."""
         other, pk2 = "99999999-2222-3333-4444-555555555555", "cd" * 32
-        self.build(users={"user-chatgpt": ("chatgpt", frozenset({"pilot", "bytalos"}))})
+        self.build(users={"user-chatgpt": ("chatgpt", frozenset({"buzz-production", "bytalos"}))})
         self.both(other, pk2)
-        self.sub({**SUB}, who={**WHO, "communities": ("pilot", "bytalos")})
+        self.sub({**SUB}, who={**WHO, "communities": ("buzz-production", "bytalos")})
         self.net.calls.clear()
         return {**EVENT, "id": "b1", "community": "bytalos", "channel": other, "recipient": pk2}
 
     def test_losing_one_community_stops_its_wakes_and_keeps_the_rest(self):
         away = self.two_communities()
-        self.ev.users = {"user-chatgpt": ("chatgpt", frozenset({"pilot"}))}
+        self.ev.users = {"user-chatgpt": ("chatgpt", frozenset({"buzz-production"}))}
         self.ev.emit(away)
         self.assertEqual(self.wakes(), [])
         (stored,) = self.ev.store.data["subs"].values()
-        self.assertEqual(stored["communities"], ["pilot"])  # cut back, not kept
+        self.assertEqual(stored["communities"], ["buzz-production"])  # cut back, not kept
         self.ev.emit(EVENT)  # the community still allowed wakes as before
         self.assertEqual(len(self.wakes()), 1)
         self.build(users=self.ev.users)  # and the cut survives a restart
@@ -406,7 +412,7 @@ class Wake(Base):
 
         def revoke(seconds):
             self.slept.append(seconds)
-            self.ev.users = {"user-chatgpt": ("chatgpt", frozenset({"pilot"}))}
+            self.ev.users = {"user-chatgpt": ("chatgpt", frozenset({"buzz-production"}))}
 
         self.ev.sleep = revoke
         self.ev.emit(away)
@@ -469,12 +475,15 @@ class Config(Base):
             "BUZZ_EVENTS_KEY": MASTER,
             "BUZZ_EVENTS_STATE": str(self.path),
             "BUZZ_EVENTS_SENDERS": "claude-code",
-            "BUZZ_EVENTS_CHANNELS": f"pilot:{CHAN}",
+            "BUZZ_EVENTS_CHANNELS": f"buzz-production:{CHAN}",
             **over,
         }
 
     def relays(self):
-        return {"chatgpt": Relay({}, {"pilot": bytes([3]) * 32}), "claude-code": Relay({}, {"pilot": bytes([4]) * 32})}
+        return {
+            "chatgpt": Relay({}, {"buzz-production": bytes([3]) * 32}),
+            "claude-code": Relay({}, {"buzz-production": bytes([4]) * 32}),
+        }
 
     class Auth:
         users = USERS
@@ -483,7 +492,7 @@ class Config(Base):
         for over in (
             {"BUZZ_EVENTS_KEY": "short"},
             {"BUZZ_EVENTS_SENDERS": ""},
-            {"BUZZ_EVENTS_CHANNELS": "pilot"},
+            {"BUZZ_EVENTS_CHANNELS": "buzz-production"},
             {"BUZZ_EVENTS_SENDERS": "nobody"},
             {"BUZZ_EVENTS_STATE": "/nonexistent-dir/x.json"},
         ):

@@ -119,7 +119,7 @@ OPS = {
         },
     ),
     "agent_rename": (
-        "Rename one live window in the registry (the one entry agent_sessions, agent_status and sh tools/agent_name.sh read): agent is its current name (app-cc5), new_name the name it takes (app-cc2; same program, the place its surface runs in). Refused: name_taken (a live window holds it; the holder is named), bad_pattern, unknown_agent, ambiguous_window (several hold the name: pass window, the id agent_sessions shows). Works on a window whose screen cannot be read. The window gets one line to sign as the new name; one progress post on the pilot channel records old, new and who asked. The same idempotency_key never renames twice.",
+        "Rename one live window in the registry (the one entry agent_sessions, agent_status and sh tools/agent_name.sh read): agent is its current name (app-cc5), new_name the name it takes (app-cc2; same program, the place its surface runs in). Refused: name_taken (a live window holds it; the holder is named), bad_pattern, unknown_agent, ambiguous_window (several hold the name: pass window, the id agent_sessions shows). Works on a window whose screen cannot be read. The window gets one line to sign as the new name; one progress post on the Buzz Production channel records old, new and who asked. The same idempotency_key never renames twice.",
         {
             **{k: ("str", True) for k in ("agent", "new_name", "idempotency_key")},
             "window": ("str", False),
@@ -456,11 +456,11 @@ def _sweep(args, state):
 
 
 def _audit(state, text, key):
-    """One progress post on the pilot channel (never life-os) -> "posted" | "unavailable". Best effort, never raises."""
+    """One progress post on the Buzz Production channel (never life-os) -> "posted" | "unavailable". Best effort, never raises."""
     relay = state.get("relay")
     try:
-        channel = sorted(c for (community, c) in relay.writes if community == "pilot")[0]
-        relay.post_message("pilot", channel, text[:500], "rename-" + key[:100], etype="progress")
+        channel = sorted(c for (community, c) in relay.writes if community == "buzz-production")[0]
+        relay.post_message("buzz-production", channel, text[:500], "rename-" + key[:100], etype="progress")
         return "posted"
     except Exception:  # noqa: BLE001 - the rename is done; the audit only reports that it could not be posted
         return "unavailable"

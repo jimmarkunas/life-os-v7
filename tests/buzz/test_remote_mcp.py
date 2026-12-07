@@ -1290,7 +1290,7 @@ class Credentials(Server):
                 for c in self.SECRETS
                 if c not in ("honcho-alerts", "muse", "jira-capture", "codex", "graph-refresh", "council-auditor")
             ):
-                comm = "pilot" if cid == "openclaw" else "life-os"  # openclaw's only community
+                comm = "buzz-production" if cid == "openclaw" else "life-os"  # openclaw's only community
                 status, out = self.tool(
                     self.tok(cid),
                     "buzz_read",
@@ -1887,7 +1887,7 @@ class Credentials(Server):
             self.rpc(self.tok("hermes-librarian", self.SECRETS["openclaw"]), "tools/list")[0], 401
         )  # another client's secret is a 401
 
-    PILOT_BASE = {
+    PRODUCTION_BASE = {
         "BUZZ_URL_LIFE_OS": "https://life-os.communities.buzz.xyz",
         "BUZZ_KEY_CLAUDE_LIFE_OS": "01" * 32,
         "BUZZ_OAUTH_ISSUER": ISS,
@@ -1897,26 +1897,33 @@ class Credentials(Server):
         "BUZZ_OAUTH_USERS": "user-claude:claude:life-os",
     }
 
-    def test_openclaw_has_its_own_pilot_only_relay_identity_reads_and_posts_on_the_pilot_and_nothing_hosted(self):
-        """OpenClaw's own relay identity on community `pilot` only: read plus write to the pilot channels, no hosted
+    def test_openclaw_has_its_own_private_only_relay_identity_reads_and_posts_on_buzz_production_and_nothing_hosted(
+        self,
+    ):
+        """OpenClaw's own relay identity on community `buzz-production` only: read plus write to its channels, no hosted
         life-os, no bytalos, and nobody else's key.
         """
-        from lifeos.platform import pilot_community
+        from lifeos.platform import buzz_production
 
         self.start(access=self.access())
         relay = buzz_mcp.from_env(
-            {**self.PILOT_BASE, "BUZZ_RELAY": "pilot", "BUZZ_PILOT_CHANNEL": CHAN, "BUZZ_KEY_OPENCLAW_PILOT": "07" * 32}
+            {
+                **self.PRODUCTION_BASE,
+                "BUZZ_RELAY": "production",
+                "BUZZ_PRODUCTION_CHANNEL": CHAN,
+                "BUZZ_KEY_OPENCLAW_PRODUCTION": "07" * 32,
+            }
         )[0]["openclaw"]
         self.assertEqual(
             (dict(relay.urls), dict(relay.keys), set(relay.writes)), ({}, {}, set())
         )  # before wiring: no community at all
         self.assertEqual(
-            pilot_community.wire(
+            buzz_production.wire(
                 {
-                    **self.PILOT_BASE,
-                    "BUZZ_RELAY": "pilot",
-                    "BUZZ_PILOT_CHANNEL": CHAN,
-                    "BUZZ_KEY_OPENCLAW_PILOT": "07" * 32,
+                    **self.PRODUCTION_BASE,
+                    "BUZZ_RELAY": "production",
+                    "BUZZ_PRODUCTION_CHANNEL": CHAN,
+                    "BUZZ_KEY_OPENCLAW_PRODUCTION": "07" * 32,
                 },
                 {"openclaw": relay},
                 nip98.secret_from,
@@ -1929,11 +1936,11 @@ class Credentials(Server):
         names = {t["name"] for t in self.rpc(tok, "tools/list")[1]["result"]["tools"]}
         self.assertEqual(
             (len(names), {"buzz_capabilities", "buzz_read", "buzz_publish"} <= names), (13, True)
-        )  # 3 Buzz tools (a pilot-only identity gets no hosted legacy tools) plus its 5 granted first-class memory tools
+        )  # 3 Buzz tools (a private-only identity gets no hosted legacy tools) plus its 5 granted first-class memory tools
         status, caps = self.tool(tok, "buzz_capabilities")
         self.assertEqual(
             (status, caps["ok"], sorted(caps["data"]["identity"]["communities"]), caps["data"]["writable_channels"]),
-            (200, True, ["pilot"], {"pilot": [CHAN]}),
+            (200, True, ["buzz-production"], {"buzz-production": [CHAN]}),
         )
         for comm in ("life-os", "bytalos"):
             self.assertEqual(
@@ -1953,18 +1960,22 @@ class Credentials(Server):
             tok,
             "buzz_publish",
             operation="message",
-            community="pilot",
-            arguments={"channel": CHAN, "text": "synthetic openclaw pilot post", "idempotency_key": "oc-pilot"},
+            community="buzz-production",
+            arguments={
+                "channel": CHAN,
+                "text": "synthetic openclaw buzz-production post",
+                "idempotency_key": "oc-production",
+            },
         )[1]
         self.assertTrue(out.get("ok"), out)
         out = self.tool(
             tok,
             "buzz_publish",
             operation="message",
-            community="pilot",
+            community="buzz-production",
             arguments={"channel": OTHER, "text": "x", "idempotency_key": "oc-other"},
         )[1]
-        self.assertFalse(out.get("ok"), out)  # a channel outside the pilot list
+        self.assertFalse(out.get("ok"), out)  # a channel outside the production list
         self.assertEqual(
             self.rpc(self.tok("openclaw", self.SECRETS["mac-claude-code"]), "tools/list")[0], 401
         )  # another client's secret is a 401
