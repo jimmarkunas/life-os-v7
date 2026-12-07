@@ -1591,12 +1591,14 @@ def dispatch_mark(key):
     )
 
 
-ROOM_POST = re.compile(r"(?:^|[_.])(?:update_work|finish_work)$")
+ROOM_POST = re.compile(r"(?:^|[_.])(?:update_work|finish_work|buzz_publish)$")
+# the Buzz posts that end a turn; progress and evidence never do
+BUZZ_LAST_WORD = ("completion", "blocker", "handoff_request")
 
 
 def room_post(name, args):
-    """-> the text a window posted to the Orca room with a Concord update_work or finish_work call (its `content`, `summary` or `what_changed`),
-    or None."""
+    """-> the text a window reported as its turn's last word, or None: a signed Buzz completion, blocker or handoff request (`buzz_publish`,
+    its `arguments.text`), or the older Concord update_work or finish_work call (its `content`, `summary` or `what_changed`)."""
     if not ROOM_POST.search(str(name or "")):
         return None
     if isinstance(args, str):
@@ -1604,13 +1606,19 @@ def room_post(name, args):
             args = json.loads(args)
         except ValueError:
             return None
-    said = (args.get("content") or args.get("summary") or args.get("what_changed")) if isinstance(args, dict) else None
+    if not isinstance(args, dict):
+        return None
+    if str(name).endswith("buzz_publish"):
+        inner = args.get("arguments")
+        said = inner.get("text") if args.get("operation") in BUZZ_LAST_WORD and isinstance(inner, dict) else None
+    else:
+        said = args.get("content") or args.get("summary") or args.get("what_changed")
     return said.strip() if isinstance(said, str) and said.strip() else None
 
 
 def reply_entries(path):
-    """-> the transcript as (role, kind, text, time) in order: role user or assistant, kind text, tool, posted (what a tool call posted to the Orca
-    room, right after that tool), end, prompt_meta or summary; or None when it cannot be read.
+    """-> the transcript as (role, kind, text, time) in order: role user or assistant, kind text, tool, posted (what a tool call reported to Buzz or Concord,
+    right after that tool), end, prompt_meta or summary; or None when it cannot be read.
     A Claude transcript and a Codex rollout give the same shape. Tool results, reasoning and developer messages are left out."""
     try:
         with open(path, "rb") as f:
@@ -1679,7 +1687,7 @@ def reply_entries(path):
 def reply_of(path, key, gone=False):
     """-> (state, text, UTC time) of a window's answer to one dispatch, read from its own transcript: the turn that starts at the last user message
     carrying that dispatch key and runs to the next prompt Jim or Chat gave it, or to the end. `replied`: the turn ended with text (its last text: the
-    text after the turn's last tool call, else the text before the tool calls it ended on, such as end_session; what it last posted to the Orca room instead when that came later); `no_reply_yet`: it ended with none, or
+    text after the turn's last tool call, else the text before the tool calls it ended on, such as end_session; what it last reported to Buzz or Concord instead when that came later); `no_reply_yet`: it ended with none, or
     its state cannot be read; `working`: it has not ended, or not begun (never the text so far); `dispatch_not_found`: no user message in the
     transcript carries the key; `transcript_not_found`: it cannot be read. `gone`: the window has exited, so its turn is over wherever it
     stopped."""
@@ -1712,7 +1720,7 @@ def reply_of(path, key, gone=False):
             return "working", "", None
         if state != "idle":
             return "no_reply_yet", "", None
-    final = []  # the turn's last word: its last run of text, or what it last posted to the Orca room when that came later
+    final = []  # the turn's last word: its last run of text, or what it last reported to Buzz or Concord when that came later
     for entry in reversed(turn):
         if entry[0] == "assistant" and entry[1] == "text":
             final.insert(0, entry)
