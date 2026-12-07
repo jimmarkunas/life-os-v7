@@ -28,6 +28,7 @@ ENFORCED = (
     "lifeos/bills",
     "lifeos/buzz",
     "lifeos/calendar_bridge",
+    "lifeos/codex_app_server",
     "lifeos/dcc",
     "lifeos/delivery",
     "lifeos/hiring",

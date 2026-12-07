@@ -223,13 +223,15 @@ def docstyle_text():
         line += item + ", "
     chunks.append(line.rstrip().rstrip(","))
     text = DOCSTYLE.read_text()
-    new = re.sub(
-        r"ENFORCED = \(.*?\)(   # every package with an __init__\.py)",
-        lambda m: "ENFORCED = (" + ("\n            ".join(chunks)) + ")" + m.group(1),
+    new, replaced = re.subn(
+        r"ENFORCED = \(.*?\)",
+        lambda m: "ENFORCED = (" + "\n            ".join(chunks) + ")",
         text,
         count=1,
         flags=re.S,
     )
+    if replaced != 1:
+        raise ValueError("docstyle.py has no ENFORCED package list")
     return new, packages
 
 
