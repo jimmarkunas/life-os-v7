@@ -109,6 +109,21 @@ class GatewayWatch(unittest.TestCase):
             self.assertEqual(self.gw.main(["gateway-watch", "check"]), 2)
             self.assertEqual(self.gw.main(["gateway-watch"]), 2)
 
+    def test_usage_counts_only_wake_lines_per_central_day(self):
+        import datetime
+        import zoneinfo
+
+        now = datetime.datetime.now(zoneinfo.ZoneInfo("America/Chicago")).replace(hour=12, minute=0)
+        stamp = now.timestamp()
+        wake = '{"tool":"buzz_watch","outcome":"wake"}'
+        other = '{"tool":"buzz_watch","outcome":"refused"}'
+        text = "\n".join(
+            [f"{stamp} h python3[1]: {wake}", f"{stamp} h python3[1]: {wake}", f"{stamp} h python3[1]: {other}", "junk"]
+        )
+        days = self.gw.wake_days(text, 2)
+        self.assertEqual(sorted(days.values()), [0, 2])
+        self.assertEqual(days[now.date()], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

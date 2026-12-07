@@ -2,6 +2,7 @@
 """LIFE-1238: the public Buzz gateway is watched every five minutes, so an outage with no callers still reaches Jim's Agent Inbox.
 
   /opt/lifeos-buzz-mcp/current/bin/gateway-watch check     the one command the timer unit calls (as root)
+  /opt/lifeos-buzz-mcp/current/bin/gateway-watch usage [days]   one line per Central Time day: ChatGPT wakes of the day against the daily cap (default 7 days)
 
 One check asks three questions: is `lifeos-buzz-mcp` active, is `tailscaled-buzz` (the node that carries the public route) active, and does the loopback MCP port (127.0.0.1:8787) answer an
 unauthenticated request with HTTP 401 within 10 seconds. Any other answer is a failure. The public name cannot be reached from the host itself (no Funnel on lifeos-edge-01), so the node unit
@@ -11,10 +12,13 @@ check after it updates the same row to "recovered" (FYI). The state is one marke
 `ok`, `down <check names>` or `recovered`, then nothing else: no value, no credential. Exit 0 when ok or recovered, 1 when down. A failed alert never hides the result: it is printed as `alert_failed`.
 Details carry only fixed words (the check names), no secret and no personal data."""
 
+import datetime
 import http.client
+import json
 import os
 import subprocess
 import sys
+import zoneinfo
 
 ALERT = os.environ.get("GATEWAY_WATCH_ALERT", "/opt/lifeos-buzz-mcp/current/bin/honcho-alert")
 HOST, PORT = os.environ.get("GATEWAY_WATCH_HOST", "127.0.0.1"), int(os.environ.get("GATEWAY_WATCH_PORT") or 8787)
@@ -83,7 +87,39 @@ def check(state_dir):
     return 1
 
 
+def wake_days(journal_text, days):
+    """-> {CT date: wakes} from `journalctl -o short-unix` text; only audit lines with outcome "wake" count."""
+    ct, counts = zoneinfo.ZoneInfo("America/Chicago"), {}
+    for line in journal_text.splitlines():
+        stamp, _, rest = line.partition(" ")
+        start = rest.find("{")
+        try:
+            record = json.loads(rest[start:]) if start >= 0 else {}
+            when = datetime.datetime.fromtimestamp(float(stamp), ct).date()
+        except (ValueError, OverflowError):
+            continue
+        if record.get("tool") == "buzz_watch" and record.get("outcome") == "wake":
+            counts[when] = counts.get(when, 0) + 1
+    today = datetime.datetime.now(ct).date()
+    return {today - datetime.timedelta(days=i): counts.get(today - datetime.timedelta(days=i), 0) for i in range(days)}
+
+
+def usage(days):
+    run = subprocess.run(
+        ["journalctl", "-u", "lifeos-buzz-mcp", "-o", "short-unix", "--no-pager", "--since", f"-{days + 1}d"],
+        check=False,
+        timeout=60,
+        capture_output=True,
+        text=True,
+    )
+    for day, n in sorted(wake_days(run.stdout, days).items()):
+        print(f"{day} CT wakes {n} of 12")
+    return 0
+
+
 def main(argv):
+    if argv[1:2] == ["usage"] and len(argv) <= 3 and (argv[2:] or ["7"])[0].isdigit():
+        return usage(int((argv[2:] or ["7"])[0]))
     state_dir = os.environ.get("STATE_DIRECTORY")
     if argv[1:] != ["check"] or not state_dir:
         print("usage: gateway-watch check (inside the unit: STATE_DIRECTORY is set)")
