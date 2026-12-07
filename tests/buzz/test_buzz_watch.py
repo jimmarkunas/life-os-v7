@@ -261,6 +261,19 @@ class Gateway(Base):
         self.assertIn('name: "buzz_watch"', html)
 
 
+class ModernEra(unittest.TestCase):
+    def test_a_resource_reply_in_the_newer_protocol_carries_the_cache_fields_the_schema_requires(self):
+        from lifeos.platform import mcp_modern
+
+        for method in ("resources/list", "resources/read"):
+            out = mcp_modern.finish(
+                {"jsonrpc": "2.0", "id": 1, "result": {}},
+                {"MCP-Protocol-Version": mcp_modern.MODERN},
+                {"method": method, "params": {"_meta": {mcp_modern.META: mcp_modern.MODERN}}},
+            )[1]["result"]
+            self.assertEqual((out["resultType"], out["ttlMs"], out["cacheScope"]), ("complete", 60000, "private"))
+
+
 class Wiring(unittest.TestCase):
     def relays(self):
         class R:
