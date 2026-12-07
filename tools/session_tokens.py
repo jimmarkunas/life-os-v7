@@ -135,7 +135,7 @@ def hook_notice(totals, limit=LIMIT):
         return ""
     return (
         "TOKEN LIMIT: this session has used {:,} tokens (limit {:,}; cache read {:,}). Stop now: post a handoff "
-        "(what is done, what is left) on the ticket in Jira and to the Orca room, then end the session with `sh tools/end_session.sh`. "
+        "(what is done, what is left) on the ticket in Jira and as a signed Buzz progress or blocker post, then end the session with `sh tools/end_session.sh`. "
         "The next step gets a fresh window.".format(totals["total"], limit, totals["cache_read"])
     )
 

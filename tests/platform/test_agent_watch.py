@@ -106,10 +106,10 @@ class TaskEvent(unittest.TestCase):
 
 
 class StartText(unittest.TestCase):
-    def test_every_dispatched_agent_is_told_to_post_its_completion_or_blocker_to_the_orca_room(self):
+    def test_every_dispatched_agent_is_told_to_report_one_signed_buzz_completion_or_blocker(self):
         text = Path("lifeos/edge/agent_start/mac/start-agent").read_text()
         self.assertEqual(
-            text.count("post one completion or blocker to the Orca room with the ticket"), 2
+            text.count("post exactly one signed Buzz completion (or blocker) with buzz_publish"), 2
         )  # a new window and a task given to a live one
 
 
