@@ -1916,7 +1916,12 @@ class Credentials(Server):
 
         self.start(access=self.access())
         relay = buzz_mcp.from_env(
-            {**self.PILOT_BASE, "BUZZ_RELAY": "pilot", "BUZZ_PILOT_CHANNEL": CHAN, "BUZZ_KEY_OPENCLAW_PILOT": "07" * 32}
+            {
+                **self.PILOT_BASE,
+                "BUZZ_RELAY": "production",
+                "BUZZ_PRODUCTION_CHANNEL": CHAN,
+                "BUZZ_KEY_OPENCLAW_PRODUCTION": "07" * 32,
+            }
         )[0]["openclaw"]
         self.assertEqual(
             (dict(relay.urls), dict(relay.keys), set(relay.writes)), ({}, {}, set())
@@ -1925,9 +1930,9 @@ class Credentials(Server):
             buzz_production.wire(
                 {
                     **self.PILOT_BASE,
-                    "BUZZ_RELAY": "pilot",
-                    "BUZZ_PILOT_CHANNEL": CHAN,
-                    "BUZZ_KEY_OPENCLAW_PILOT": "07" * 32,
+                    "BUZZ_RELAY": "production",
+                    "BUZZ_PRODUCTION_CHANNEL": CHAN,
+                    "BUZZ_KEY_OPENCLAW_PRODUCTION": "07" * 32,
                 },
                 {"openclaw": relay},
                 nip98.secret_from,
