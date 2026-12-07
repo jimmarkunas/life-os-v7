@@ -68,7 +68,9 @@ class Recorded(unittest.TestCase):
     def test_times_print_in_central_time_and_the_weekly_slot_follows_the_clock_change(self):
         text = sj.render(sj.evaluate(NOW, RECORDED))
         self.assertIn("Nov 12, 6:17 PM CT", text)
-        self.assertIn("Monday 7:17 AM CST", text)  # November 9: standard time
+        self.assertIn(
+            "Monday 8:17 AM CST", text
+        )  # November 9: standard time; the Oracle ticker holds 8:17 Central all year
         self.assertIn(
             "Monday 8:17 AM CDT",
             row(dt.datetime(2026, 10, 28, tzinfo=dt.timezone.utc))["weekly safety check"]["schedule"],
@@ -78,13 +80,13 @@ class Recorded(unittest.TestCase):
 class Rules(unittest.TestCase):
     def test_weekly_not_due_late_missing_and_on_time(self):
         job = [JOBS["weekly safety check"]]
-        monday = dt.datetime(2026, 11, 9, 13, 17, tzinfo=dt.timezone.utc)
+        monday = dt.datetime(2026, 11, 9, 14, 17, tzinfo=dt.timezone.utc)  # 8:17 AM CST
         for hours, last, want in (
             (1, None, sj.NOT_DUE),
             (13, None, sj.LATE),
             (25, None, sj.MISSING),
-            (13, "2026-11-09T14:00:00+00:00", sj.ON_TIME),
-            (2, "2026-11-02T14:00:00+00:00", sj.NOT_DUE),
+            (13, "2026-11-09T15:00:00+00:00", sj.ON_TIME),
+            (2, "2026-11-02T15:00:00+00:00", sj.NOT_DUE),
         ):
             runs = {"safety.yml": [{"created_at": last}] if last else []}
             self.assertEqual(sj.evaluate(monday + dt.timedelta(hours=hours), runs, job)[0]["state"], want, hours)

@@ -100,7 +100,7 @@ def evaluate(now, runs, jobs=None):
     for job in jobs or load()["jobs"]:
         found, last = state(job, runs, now)
         schedule = (
-            slot(now, job["weekday"], job["utc"]).astimezone(CT).strftime("%A %-I:%M %p %Z")
+            due_slot(job, now).astimezone(CT).strftime("%A %-I:%M %p %Z")
             if job["rule"] == "weekly"
             else job["schedule"]
         )
