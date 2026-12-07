@@ -17,11 +17,11 @@ default_tools_approval_mode = "approve"
 enabled_tools = ["start_work", "update_work", "inspect_work", "finish_work", "transfer_work"]
 
 [mcp_servers.lifeos-buzz]
-# The same signing Buzz client every Claude Code window uses, with the existing `codex` credential and its existing grants. Read tools only: a started Codex window posts through Concord.
+# The same signing Buzz client every Claude Code window uses, with the existing `codex` credential and its existing grants. Read tools plus buzz_publish (Jim, Dec 7 2026, for the end-of-turn Buzz report); no other write tool.
 command = "/usr/bin/python3"
 args = ["-I", "__HOME__/.lifeos/bin/lifeos_mcp_stdio.py", "--credential", "codex"]
 default_tools_approval_mode = "approve"
-enabled_tools = ["buzz_capabilities", "buzz_read"]
+enabled_tools = ["buzz_capabilities", "buzz_read", "buzz_publish"]
 
 [mcp_servers.atlassian]
 command = "/usr/bin/python3"
