@@ -87,7 +87,7 @@ def check(state_dir):
     return 1
 
 
-def wake_days(journal_text, days):
+def wake_days(journal_text, days, today=None):
     """-> {CT date: wakes} from `journalctl -o short-unix` text; only audit lines with outcome "wake" count."""
     ct, counts = zoneinfo.ZoneInfo("America/Chicago"), {}
     for line in journal_text.splitlines():
@@ -100,7 +100,7 @@ def wake_days(journal_text, days):
             continue
         if record.get("tool") == "buzz_watch" and record.get("outcome") == "wake":
             counts[when] = counts.get(when, 0) + 1
-    today = datetime.datetime.now(ct).date()
+    today = today or datetime.datetime.now(ct).date()
     return {today - datetime.timedelta(days=i): counts.get(today - datetime.timedelta(days=i), 0) for i in range(days)}
 
 
