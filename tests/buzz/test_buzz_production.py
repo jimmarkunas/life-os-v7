@@ -30,7 +30,7 @@ class PilotCommunity(unittest.TestCase):
         for env in (
             {},
             {"BUZZ_RELAY": ""},
-            {"BUZZ_RELAY": "hosted", "BUZZ_PILOT_CHANNEL": CHANNEL, "BUZZ_KEY_CLAUDE_PILOT": CLAUDE_KEY},
+            {"BUZZ_RELAY": "hosted", "BUZZ_PRODUCTION_CHANNEL": CHANNEL, "BUZZ_KEY_CLAUDE_PRODUCTION": CLAUDE_KEY},
         ):
             calls, rs = [], None
             rs = relays(calls)
@@ -39,13 +39,17 @@ class PilotCommunity(unittest.TestCase):
                 rs["claude"].get_messages("buzz-production", CHANNEL)
             self.assertEqual((caught.exception.code, calls), ("community_not_authorized", []))
 
-    def test_pilot_mode_wires_only_the_identity_that_has_a_pilot_key_to_the_loopback_address_and_one_channel(self):
+    def test_production_mode_wires_only_the_identity_that_has_a_key_to_the_relay_address_and_one_channel(self):
         calls = []
         rs = relays(calls)
-        env = {"BUZZ_RELAY": "pilot", "BUZZ_PILOT_CHANNEL": CHANNEL.upper(), "BUZZ_KEY_CLAUDE_PILOT": CLAUDE_KEY}
+        env = {
+            "BUZZ_RELAY": "production",
+            "BUZZ_PRODUCTION_CHANNEL": CHANNEL.upper(),
+            "BUZZ_KEY_CLAUDE_PRODUCTION": CLAUDE_KEY,
+        }
         self.assertEqual(buzz_production.wire(env, rs, nip98.secret_from), ("claude",))
         rs["claude"].get_messages("buzz-production", CHANNEL)
-        self.assertEqual(calls[0][0], relay_choice.PILOT_URL + "/query")
+        self.assertEqual(calls[0][0], relay_choice.RELAY_URL + "/query")
         self.assertTrue(calls[0][1].startswith("Nostr "))
         self.assertEqual(rs["claude"].writes, {("buzz-production", CHANNEL)})
         with self.assertRaises(BuzzError) as caught:
@@ -55,13 +59,25 @@ class PilotCommunity(unittest.TestCase):
         rs["claude"].get_messages("life-os", CHANNEL)  # a hosted community is untouched
         self.assertEqual(calls[0][0], "https://x.communities.buzz.xyz/query")
 
+    def test_the_old_names_are_still_read_when_the_new_ones_are_unset(self):
+        calls = []
+        rs = relays(calls)
+        env = {"BUZZ_RELAY": "pilot", "BUZZ_PILOT_CHANNEL": CHANNEL, "BUZZ_KEY_CLAUDE_PILOT": CLAUDE_KEY}
+        self.assertEqual(buzz_production.wire(env, rs, nip98.secret_from), ("claude",))
+        self.assertEqual(rs["claude"].writes, {("buzz-production", CHANNEL)})
+        self.assertEqual(relay_choice.mode({"BUZZ_RELAY": "Pilot"}), "production")
+
     def test_a_bad_mode_or_channel_stops_the_service_naming_only_the_setting(self):
         for env, name in (
             ({"BUZZ_RELAY": "Pilot2"}, "BUZZ_RELAY"),
-            ({"BUZZ_RELAY": "pilot"}, "BUZZ_PILOT_CHANNEL"),
+            ({"BUZZ_RELAY": "production"}, "BUZZ_PRODUCTION_CHANNEL"),
             (
-                {"BUZZ_RELAY": "pilot", "BUZZ_PILOT_CHANNEL": "not-a-uuid", "BUZZ_KEY_CLAUDE_PILOT": CLAUDE_KEY},
-                "BUZZ_PILOT_CHANNEL",
+                {
+                    "BUZZ_RELAY": "production",
+                    "BUZZ_PRODUCTION_CHANNEL": "not-a-uuid",
+                    "BUZZ_KEY_CLAUDE_PRODUCTION": CLAUDE_KEY,
+                },
+                "BUZZ_PRODUCTION_CHANNEL",
             ),
         ):
             with self.assertRaises(ValueError) as caught:
@@ -69,10 +85,10 @@ class PilotCommunity(unittest.TestCase):
             self.assertEqual(str(caught.exception), name)
 
     def test_the_pilot_address_is_fixed_and_on_the_tailnet(self):
-        self.assertEqual(relay_choice.PILOT_URL, "https://relay.example.invalid:3100")
-        self.assertTrue(relay_choice.pilot_url_ok("https://relay.example.invalid:3100/"))
-        self.assertFalse(relay_choice.pilot_url_ok("https://life-os-dev.communities.buzz.xyz"))
-        self.assertFalse(relay_choice.pilot_url_ok("http://127.0.0.1:3100"))
+        self.assertEqual(relay_choice.RELAY_URL, "https://relay.example.invalid:3100")
+        self.assertTrue(relay_choice.relay_url_ok("https://relay.example.invalid:3100/"))
+        self.assertFalse(relay_choice.relay_url_ok("https://life-os-dev.communities.buzz.xyz"))
+        self.assertFalse(relay_choice.relay_url_ok("http://127.0.0.1:3100"))
 
 
 class SeveralChannels(unittest.TestCase):
@@ -83,9 +99,9 @@ class SeveralChannels(unittest.TestCase):
         relay = type("R", (), {"urls": {}, "keys": {}, "writes": set()})()
         wired = buzz_production.wire(
             {
-                "BUZZ_RELAY": "pilot",
-                "BUZZ_PILOT_CHANNEL": f"{CHANNEL}, {second.upper()}",
-                "BUZZ_KEY_CLAUDE_PILOT": CLAUDE_KEY,
+                "BUZZ_RELAY": "production",
+                "BUZZ_PRODUCTION_CHANNEL": f"{CHANNEL}, {second.upper()}",
+                "BUZZ_KEY_CLAUDE_PRODUCTION": CLAUDE_KEY,
             },
             {"claude": relay},
             lambda v: v,
@@ -95,11 +111,15 @@ class SeveralChannels(unittest.TestCase):
         )
         with self.assertRaises(ValueError) as caught:
             buzz_production.wire(
-                {"BUZZ_RELAY": "pilot", "BUZZ_PILOT_CHANNEL": f"{CHANNEL},nope", "BUZZ_KEY_CLAUDE_PILOT": CLAUDE_KEY},
+                {
+                    "BUZZ_RELAY": "production",
+                    "BUZZ_PRODUCTION_CHANNEL": f"{CHANNEL},nope",
+                    "BUZZ_KEY_CLAUDE_PRODUCTION": CLAUDE_KEY,
+                },
                 {"claude": relay},
                 lambda v: v,
             )
-        self.assertEqual(str(caught.exception), "BUZZ_PILOT_CHANNEL")
+        self.assertEqual(str(caught.exception), "BUZZ_PRODUCTION_CHANNEL")
 
 
 if __name__ == "__main__":

@@ -1,21 +1,23 @@
-"""BUZZ_RELAY=hosted|pilot: whether the governed MCP service also serves the private relay pilot.
+"""BUZZ_RELAY=hosted|production: whether the governed MCP service also serves the private Buzz Production relay.
 
 hosted (the default, also when empty) serves only the community relays; anything else is refused, so a typo never
-falls back to a different relay.
+falls back to a different relay. The old word `pilot` is still read as `production` until it is retired.
 """
 
 # tailnet only; the relay does not accept loopback
-PILOT_URL = "https://relay.example.invalid:3100"
-MODES = ("hosted", "pilot")
+RELAY_URL = "https://relay.example.invalid:3100"
+MODES = ("hosted", "production")
+OLD_MODES = {"pilot": "production"}
 
 
 def mode(environ):
-    """-> "hosted" or "pilot"; ValueError for any other value."""
+    """-> "hosted" or "production"; ValueError for any other value."""
     value = (environ.get("BUZZ_RELAY") or "").strip().lower() or "hosted"
+    value = OLD_MODES.get(value, value)
     if value not in MODES:
         raise ValueError("BUZZ_RELAY")
     return value
 
 
-def pilot_url_ok(url):
-    return url.rstrip("/") == PILOT_URL
+def relay_url_ok(url):
+    return url.rstrip("/") == RELAY_URL
