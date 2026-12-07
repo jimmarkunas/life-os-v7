@@ -159,8 +159,13 @@ class Hub:
     def _live(self, now):
         """Drop what ended; -> the live watches."""
         for token, w in list(self.data["watches"].items()):
-            if w["stopped"] or now >= w["expires"]:
+            silent = w.get("panel", token) == token and now - w.get("polled", w["opened"]) > PANEL_ALIVE
+            if (
+                w["stopped"] or now >= w["expires"] or silent
+            ):  # a panel that stopped polling is a closed tab: it ends, with what it carried
                 self.data["watches"].pop(token)
+                if silent and not w["stopped"] and now < w["expires"]:
+                    self.audit(self._rec(w["client"], "expired", now, f"no panel poll for {PANEL_ALIVE} s", None))
         for token, w in list(
             self.data["watches"].items()
         ):  # a watch bound to a panel ends with that panel: nothing polls it any more
