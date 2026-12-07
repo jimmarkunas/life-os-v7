@@ -659,6 +659,25 @@ class Release(unittest.TestCase):
         )
         return reply["data"], calls
 
+    def test_a_release_that_leaves_a_holder_is_not_reported_as_released(self):
+        stuck = self.concord(self.task())
+        real = stuck["inspect_work"]
+        seen = {"after": 0}
+
+        def inspect(args):
+            result = real(args)
+            if args.get("task_id") and result["task"].get("status") == "proposed":
+                seen["after"] += 1
+                return {**result, "task": {**result["task"], "agentId": "claude-code:d4c2e03c"}}
+            return result
+
+        stuck["inspect_work"] = inspect
+        reply = go(
+            request("agent_release", ticket="LIFE-1127", holder="claude-code:d4c2e03c", expected_version=1), **stuck
+        )
+        self.assertEqual(reply, {"ok": True, "data": {"state": "release_unconfirmed", "ticket": "LIFE-1127"}})
+        self.assertEqual(seen["after"], 1)
+
     def test_the_same_ticket_reassigned_to_another_live_agent_is_never_released_for_the_cancelled_one(self):
         # the cancelled session was claude-code:d4c2e03c, but Concord now says another agent holds the ticket
         for holder, liveness in (("claude-code:b94ef9cd", "live"), ("claude-code:b94ef9cd", "archived")):
