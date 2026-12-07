@@ -54,8 +54,9 @@ class _AppServer:
         self._send({"method": "initialized", "params": {}})
 
     def _id(self) -> int:
-        request_id = self._next_id
-        self._next_id += 1
+        with self._pending_lock:
+            request_id = self._next_id
+            self._next_id += 1
         return request_id
 
     def _send(self, message: dict) -> None:
@@ -88,7 +89,7 @@ class _AppServer:
                     raise OrchestrationError("invalid_app_server_message") from exc
                 if not isinstance(message, dict):
                     raise OrchestrationError("invalid_app_server_message")
-                if "id" in message:
+                if "id" in message and "method" not in message:
                     with self._pending_lock:
                         response = self._pending.get(message["id"])
                     if response is not None:
@@ -197,18 +198,20 @@ class _AppServer:
         self.request("turn/interrupt", {"threadId": thread_id, "turnId": turn_id})
 
     def close(self) -> None:
+        killed = False
         try:
             if self.process.stdin and not self.process.stdin.closed:
                 self.process.stdin.close()
             self.process.wait(timeout=2)
         except (OSError, subprocess.TimeoutExpired):
+            killed = True
             self.process.kill()
             self.process.wait()
         finally:
             if self.process.stdout and not self.process.stdout.closed:
                 self.process.stdout.close()
             self._reader.join(timeout=1)
-        if self.process.returncode not in (0, None):
+        if not killed and self.process.returncode not in (0, None):
             raise OrchestrationError("app_server_exit_nonzero")
 
 
@@ -279,6 +282,7 @@ class CodexAppServerOrchestrator:
         state = self._load_state()
         results: list[dict] = []
         accepted: list[dict] = []
+        seen: set[str] = set()
         for event in batch:
             validated = self._validate_event(event)
             if validated is None:
@@ -290,13 +294,14 @@ class CodexAppServerOrchestrator:
                 raise OrchestrationError("case_binding_mismatch")
             if state and validated["workspace"] != state["workspace"]:
                 raise OrchestrationError("workspace_binding_mismatch")
-            if validated["event_id"] in (state or {}).get("completed_events", []):
+            if validated["event_id"] in seen or validated["event_id"] in (state or {}).get("completed_events", []):
                 results.append({"event_id": validated["event_id"], "status": "duplicate"})
                 continue
             if (state or {}).get("pending_event"):
                 raise OrchestrationError("ambiguous_turn_pending")
-            if len((state or {}).get("completed_events", [])) >= self.max_turns:
+            if len((state or {}).get("completed_events", [])) + len(accepted) >= self.max_turns:
                 raise OrchestrationError("turn_cap_reached")
+            seen.add(validated["event_id"])
             accepted.append(validated)
 
         if not accepted:
@@ -326,7 +331,16 @@ class CodexAppServerOrchestrator:
             elif state.get("version") != self.STATE_VERSION or state.get("case_id") != self.case_id:
                 raise OrchestrationError("invalid_state")
             if state["thread_id"]:
-                thread = server.request("thread/resume", {"threadId": state["thread_id"], "excludeTurns": True})
+                thread = server.request(
+                    "thread/resume",
+                    {
+                        "threadId": state["thread_id"],
+                        "excludeTurns": True,
+                        "cwd": str(self.workspace),
+                        "approvalPolicy": "never",
+                        "sandbox": "read-only",
+                    },
+                )
             else:
                 thread = server.request(
                     "thread/start",
@@ -355,6 +369,7 @@ class CodexAppServerOrchestrator:
                     {
                         "threadId": thread_id,
                         "cwd": str(self.workspace),
+                        "approvalPolicy": "never",
                         "input": [{"type": "text", "text": event["text"]}],
                     },
                 )
@@ -365,6 +380,12 @@ class CodexAppServerOrchestrator:
                     self._active = (server, thread_id, turn_id)
                 try:
                     completed = server.completed_turn(thread_id, turn_id)
+                except OrchestrationError as error:
+                    if str(error) == "turn_not_completed":
+                        # The turn definitely ended (interrupted or failed): the case stays usable.
+                        state["pending_event"] = None
+                        self._save_state(state)
+                    raise
                 finally:
                     with self._active_lock:
                         self._active = None

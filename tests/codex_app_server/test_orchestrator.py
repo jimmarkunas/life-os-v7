@@ -146,6 +146,16 @@ class CodexAppServerTests(unittest.TestCase):
             self.orchestrator(max_turns=2).run([self.event("e3")], live=True)
         self.assertEqual(self.calls.read_text().splitlines(), ["turn", "turn"])
 
+    def test_turn_cap_counts_events_in_the_same_batch(self):
+        with self.assertRaisesRegex(OrchestrationError, "turn_cap_reached"):
+            self.orchestrator(max_turns=1).run([self.event("e1"), self.event("e2")], live=True)
+        self.assertFalse(self.calls.exists())
+
+    def test_a_repeated_event_id_in_one_batch_runs_once(self):
+        result = self.orchestrator().run([self.event("e1"), self.event("e1")], live=True)
+        self.assertEqual(sorted(row["status"] for row in result), ["completed", "duplicate"])
+        self.assertEqual(self.calls.read_text().splitlines(), ["turn"])
+
     def test_unaccepted_event_is_ignored_and_never_persisted(self):
         event = self.event("e1")
         event["accepted"] = False
