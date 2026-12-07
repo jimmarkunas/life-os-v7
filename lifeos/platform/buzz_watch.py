@@ -285,7 +285,6 @@ def wire(env, relays, pubkey, audit):
             tuple(x.split(":", 1))
             for x in names(env.get("BUZZ_WATCH_CHANNELS") or env.get("BUZZ_EVENTS_CHANNELS") or "")
         ]
-        channels = [(buzz_production.canon(c[0]), *c[1:]) for c in channels]
         if (
             not (clients and senders and channels)
             or not set(clients + senders) <= set(relays)

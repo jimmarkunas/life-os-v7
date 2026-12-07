@@ -52,7 +52,7 @@ class Council(unittest.TestCase):
         calls = json.loads(self.state.read_text())["calls"]
         return [c for c in calls if c["args"][:2] == ["messages", "send"]]
 
-    def test_one_tagged_question_per_agent_on_pilot_in_the_fixed_channel(self):
+    def test_one_tagged_question_per_agent_on_buzz_production_in_the_fixed_channel(self):
         done = self.run_tool("ask", "--key", "k1", "--question", "Pause Hermes?", "--agent", "APP-CC1")
         self.assertEqual(done.returncode, 0, done.stderr)
         sends = self.sends()

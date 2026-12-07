@@ -7,7 +7,7 @@ Why a Mac window: the council agents answer only a tag from their owner (Jim's a
 connector. The Buzz CLI bundled with Buzz.app, paired once to the running desktop (`buzz auth desktop pair`),
 posts as Jim. The orchestrator dispatches a Mac window with `agent_dispatch`; that window runs this tool, reads the answers and posts the synthesis.
 
-Guards: community `pilot` and channel `life-os-llm-council` are fixed here (no flag changes them); one question per KEY (a second `ask` with the same key
+Guards: community `buzz-production` and channel `life-os-llm-council` are fixed here (no flag changes them); one question per KEY (a second `ask` with the same key
 refuses before sending); each agent is tagged exactly once; the tool never waits, polls or schedules: `read` is one read, the caller runs it again when it chooses."""
 
 import argparse
