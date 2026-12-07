@@ -888,7 +888,7 @@ if __name__ == "__main__":
 
 
 class StandingRegistration(unittest.TestCase):
-    """LIFE-1232: every orchestrator client registers as Jim on its OWN standing task, so none is refused because another client holds it."""
+    """Every orchestrator client registers as Jim on its OWN standing task, so none is refused because another client holds it."""
 
     def fake(self):
         held, owners, calls = {}, {}, []

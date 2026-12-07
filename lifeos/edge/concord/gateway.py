@@ -566,7 +566,7 @@ def _register(mcp):
     """Concord replaces an agent's record on every start_work, and a forced release needs the agent's owner to equal the task's owner, so the
     orchestrator says whose it is (Jim) before it asks. Each orchestrator client registers on its OWN standing task: Concord refuses a second
     agent on a task another agent holds, so one shared id left every client but the first unregistered and never an owner-Jim supervisor
-    (LIFE-1232, Dec 7 2026: agent_recover answered not_permitted for codex, claude-code and chatgpt). A refusal here is left to the call itself to report."""
+    (agent_recover answered not_permitted for codex, claude-code and chatgpt). A refusal here is left to the call itself to report."""
     try:
         mcp.call(
             "start_work",
