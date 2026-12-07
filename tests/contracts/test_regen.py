@@ -5,6 +5,7 @@
 import io
 import pathlib
 import sys
+import tempfile
 import unittest
 from contextlib import redirect_stdout
 from unittest import mock
@@ -63,6 +64,19 @@ class Regen(unittest.TestCase):
         self.assertEqual(list(added[2:]), wanted)
         self.assertEqual(list(committed[-len(wanted) :]), wanted)
         self.assertIn("[LIFE-9]", committed[3])
+
+    def test_docstyle_generation_updates_enforced_packages_without_inline_marker(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            (root / "lifeos" / "codex_app_server").mkdir(parents=True)
+            (root / "lifeos" / "codex_app_server" / "__init__.py").write_text("")
+            docstyle = root / "docstyle.py"
+            docstyle.write_text('ENFORCED = (\n    "lifeos/old",\n)\nEXEMPT = {}\n')
+            with mock.patch.object(regen, "ROOT", root), mock.patch.object(regen, "DOCSTYLE", docstyle):
+                generated, packages = regen.docstyle_text()
+        self.assertIn("lifeos/codex_app_server", packages)
+        self.assertIn('"lifeos/codex_app_server"', generated)
+        self.assertNotIn('"lifeos/old"', generated)
 
 
 if __name__ == "__main__":
