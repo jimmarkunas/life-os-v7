@@ -254,6 +254,9 @@ def answer(msg, who):
     method = msg.get("method")
     if method not in ("resources/list", "resources/read") or not offered(who):
         return None
+    STATE["hub"].audit(
+        Hub._rec(who.get("client"), method.replace("resources/", "resource_"), 0, (msg.get("params") or {}).get("uri"))
+    )
     if method == "resources/list":
         result = {"resources": [{"uri": VIEW_URI, "name": "Buzz watch", "mimeType": MIME}]}
     else:
