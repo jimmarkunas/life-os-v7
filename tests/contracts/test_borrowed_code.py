@@ -45,16 +45,14 @@ ORACLE_PATH = "/home/concord/.npm-global/bin/concord-mcp"
 
 
 def unpinned_mcp_commands(files, inventory):
-    """files {path: text}."""
+    """files {path: text}. Concord has one shared store on Oracle: every config's only Concord server is the ssh one that runs the pinned Oracle
+    binary, and no config starts a Mac-local concord-mcp."""
     problems = []
     for package in inventory["packages"]:
         for path in package["configs"]:
             commands = re.findall(r'(?:"command"\s*:\s*|^command\s*=\s*)"([^"]+)"', files[path], re.M)
-            allowed = [package["path"]] + (
-                ["ssh"] if commands[1:] == ["ssh"] and files[path].count(ORACLE_PATH) == 1 else []
-            )
-            if commands != allowed:
-                problems.append(f"{path} calls {commands} instead of the pinned {package['path']}")
+            if commands != ["ssh"] or files[path].count(ORACLE_PATH) != 1:
+                problems.append(f"{path} calls {commands} instead of the one ssh server running {ORACLE_PATH}")
     return sorted(problems)
 
 
@@ -108,22 +106,21 @@ class BorrowedCodeTests(unittest.TestCase):
             [],
         )
 
-    def test_every_concord_mcp_config_calls_the_pinned_path_and_a_bare_command_fails_the_same_check(self):
+    def test_the_only_concord_server_is_the_ssh_one_on_oracle_and_a_local_or_bare_command_fails_the_same_check(self):
         files = {
             path: (ROOT / path).read_text() for package in self.inventory["packages"] for path in package["configs"]
         }
-        self.assertEqual(len(files), 7)
+        self.assertEqual(list(files), [".mcp.json"])
         self.assertEqual(unpinned_mcp_commands(files, self.inventory), [])
-        bare = {
-            path: text.replace(self.inventory["packages"][0]["path"], "concord-mcp") for path, text in files.items()
-        }  # fail-then-pass: the old PATH lookup
-        self.assertEqual(len(unpinned_mcp_commands(bare, self.inventory)), 7)
         mcp = files[".mcp.json"]
-        self.assertIn('"command": "ssh"', mcp)
+        self.assertEqual(sorted(json.loads(mcp)["mcpServers"]), ["concord-oracle"])
         self.assertEqual(
-            len(unpinned_mcp_commands({**files, ".mcp.json": mcp.replace(ORACLE_PATH, "concord-mcp")}, self.inventory)),
-            1,
+            len(unpinned_mcp_commands({".mcp.json": mcp.replace(ORACLE_PATH, "concord-mcp")}, self.inventory)), 1
         )
+        local = mcp.replace('"command": "ssh"', f'"command": "{self.inventory["packages"][0]["path"]}"')
+        self.assertEqual(
+            len(unpinned_mcp_commands({".mcp.json": local}, self.inventory)), 1
+        )  # fail-then-pass: the old local server
 
     def test_the_package_is_pinned_by_version_and_integrity_and_the_accepted_exceptions_are_written_down(self):
         package = self.inventory["packages"][0]
