@@ -17,6 +17,8 @@ lifeos/platform/assistant_rules.md
 lifeos/platform/authorization_gate.py
 lifeos/platform/buzz_events.py
 lifeos/platform/buzz_production.py
+lifeos/platform/buzz_watch.py
+lifeos/platform/buzz_watch_view.html
 lifeos/platform/call_limit.py
 lifeos/platform/capability_catalog.json
 lifeos/platform/capability_catalog.py
