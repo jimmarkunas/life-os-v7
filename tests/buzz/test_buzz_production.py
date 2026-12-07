@@ -1,4 +1,4 @@
-"""the private relay pilot is one more community of the governed MCP service, only behind BUZZ_RELAY=pilot, with the
+"""the private Buzz Production relay is one more community of the governed MCP service, only behind BUZZ_RELAY=production, with the
 production Relay client and a.
 """
 
@@ -25,7 +25,7 @@ def relays(calls):
     }
 
 
-class PilotCommunity(unittest.TestCase):
+class ProductionCommunity(unittest.TestCase):
     def test_hosted_is_the_default_and_the_buzz_production_is_refused(self):
         for env in (
             {},
@@ -59,13 +59,14 @@ class PilotCommunity(unittest.TestCase):
         rs["claude"].get_messages("life-os", CHANNEL)  # a hosted community is untouched
         self.assertEqual(calls[0][0], "https://x.communities.buzz.xyz/query")
 
-    def test_the_old_names_are_still_read_when_the_new_ones_are_unset(self):
-        calls = []
-        rs = relays(calls)
-        env = {"BUZZ_RELAY": "pilot", "BUZZ_PILOT_CHANNEL": CHANNEL, "BUZZ_KEY_CLAUDE_PILOT": CLAUDE_KEY}
-        self.assertEqual(buzz_production.wire(env, rs, nip98.secret_from), ("claude",))
-        self.assertEqual(rs["claude"].writes, {("buzz-production", CHANNEL)})
-        self.assertEqual(relay_choice.mode({"BUZZ_RELAY": "Pilot"}), "production")
+    def test_the_retired_names_are_not_read(self):
+        rs = relays([])
+        env = {"BUZZ_RELAY": "production", "BUZZ_PILOT_CHANNEL": CHANNEL, "BUZZ_KEY_CLAUDE_PILOT": CLAUDE_KEY}
+        with self.assertRaises(ValueError) as caught:
+            buzz_production.wire(env, rs, nip98.secret_from)
+        self.assertEqual(str(caught.exception), "BUZZ_PRODUCTION_CHANNEL")
+        with self.assertRaises(ValueError):
+            relay_choice.mode({"BUZZ_RELAY": "pilot"})
 
     def test_a_bad_mode_or_channel_stops_the_service_naming_only_the_setting(self):
         for env, name in (
@@ -84,7 +85,7 @@ class PilotCommunity(unittest.TestCase):
                 buzz_production.wire(env, relays([]), nip98.secret_from)
             self.assertEqual(str(caught.exception), name)
 
-    def test_the_pilot_address_is_fixed_and_on_the_tailnet(self):
+    def test_the_relay_address_is_fixed_and_on_the_tailnet(self):
         self.assertEqual(relay_choice.RELAY_URL, "https://relay.example.invalid:3100")
         self.assertTrue(relay_choice.relay_url_ok("https://relay.example.invalid:3100/"))
         self.assertFalse(relay_choice.relay_url_ok("https://life-os-dev.communities.buzz.xyz"))
@@ -92,7 +93,7 @@ class PilotCommunity(unittest.TestCase):
 
 
 class SeveralChannels(unittest.TestCase):
-    """the four channels that match the hosted names are writable beside the pilot channel"""
+    """the four channels that match the hosted names are writable beside the production channel"""
 
     def test_a_comma_list_wires_every_channel_and_one_bad_entry_refuses_the_whole_setting(self):
         second = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"

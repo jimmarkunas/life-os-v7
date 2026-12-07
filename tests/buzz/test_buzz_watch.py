@@ -300,7 +300,7 @@ class Wiring(unittest.TestCase):
                 "BUZZ_WATCH": "on",
                 "BUZZ_WATCH_STATE": os.path.join(tempfile.mkdtemp(), "w.json"),
                 "BUZZ_EVENTS_SENDERS": "claude-code",
-                "BUZZ_EVENTS_CHANNELS": "pilot:chan",
+                "BUZZ_EVENTS_CHANNELS": "buzz-production:chan",
             },
         )
         try:

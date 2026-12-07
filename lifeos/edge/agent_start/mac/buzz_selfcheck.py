@@ -14,7 +14,6 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 COMMUNITY = "buzz-production"
-OLD = "pilot"  # a gateway release that predates the rename still says this
 CALL = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "buzz_capabilities", "arguments": {}}}
 
 
@@ -59,7 +58,7 @@ def capabilities(bridge, credential, run=subprocess.run):
 
 def verdict(data, credential):
     held = sorted((data.get("identity") or {}).get("communities") or {})
-    community = OLD if COMMUNITY not in held and OLD in held else COMMUNITY
+    community = COMMUNITY
     if community not in held:
         return f"MISSING community {community} for credential {credential} (it holds: {', '.join(held) or 'none'})"
     message = (data.get("publish") or {}).get("message") or {}

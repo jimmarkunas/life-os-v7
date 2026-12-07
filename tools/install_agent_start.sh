@@ -1,5 +1,5 @@
 #!/bin/sh
-# LIFE-1175 adds buzz_selfcheck.py (the one-line Buzz pilot check a start prints).
+# LIFE-1175 adds buzz_selfcheck.py (the one-line Buzz Production check a start prints).
 # LIFE-1150 (SI-04) adds the Mac stdio client (tools/lifeos_mcp_stdio.py -> lifeos_mcp_stdio.py), kept as .rollback only when it differs from what is installed, so a rerun never replaces the original baseline.
 # LIFE-1233 adds the lifeos-git wrapper (a started Codex window stages and commits only in its own host-made worktree) and its rules file lifeos-git.rules, rolled back on their own.
 # LIFE-1172 adds the lifeos-ssh wrapper and its Codex rules file (lifeos-ssh.rules, written only when the Codex home exists).
