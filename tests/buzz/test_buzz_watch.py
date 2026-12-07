@@ -54,8 +54,8 @@ class Base(unittest.TestCase):
             clock=lambda: self.now[0],
         )
 
-    def opened(self, case="LIFE-1"):
-        return self.hub.act("chatgpt", "open", None, case)["watch"]
+    def opened(self, case="LIFE-1", session=None):
+        return self.hub.act("chatgpt", "open", None, case, session)["watch"]
 
     def event(self, n, **kw):
         self.hub.emit({**EVENT, "id": f"event{n:03d}", **kw})
@@ -354,69 +354,59 @@ class DispatchGate(Base):
         bw.STATE["hub"] = self.hub
         self.addCleanup(bw.STATE.update, hub=None)
 
-    def test_no_panel_names_the_case_and_a_mounted_watch_lets_the_dispatch_through(self):
-        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-1241"), ("LIFE-1241", "no_panel"))
-        self.opened("LIFE-1241")
+    def test_an_own_watch_for_the_case_lets_the_dispatch_through_with_or_without_a_session(self):
+        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-1241"), ("LIFE-1241", "session_unavailable"))
+        self.opened("LIFE-1241")  # an explicit open with no host session: the legacy route
         self.assertIsNone(bw.dispatch_gate("chatgpt", "LIFE-1241"))
-        self.assertIsNone(bw.dispatch_gate("chatgpt", "life-1241"))  # the same case, normalized
+        self.assertIsNone(bw.dispatch_gate("chatgpt", "life-1241", "sessA"))
 
-    def test_a_dispatch_for_another_ticket_binds_to_the_one_mounted_panel_and_is_audited(self):
-        token = self.opened("LIFE-1")
-        self.assertIsNone(bw.dispatch_gate("chatgpt", "LIFE-2"))
-        self.assertIsNone(bw.dispatch_gate("chatgpt", "LIFE-3"))
+    def test_the_same_conversation_binds_new_tickets_to_its_own_panel_and_each_wakes_its_own_case(self):
+        token = self.opened("LIFE-1", "sessA")
+        self.assertIsNone(bw.dispatch_gate("chatgpt", "LIFE-2", "sessA"))
+        self.assertIsNone(bw.dispatch_gate("chatgpt", "LIFE-3", "sessA"))
         self.assertEqual(len(self.audited("bound")), 2)
         self.assertEqual(sorted(self.hub.act("chatgpt", "poll", token)["cases"]), ["LIFE-1", "LIFE-2", "LIFE-3"])
-
-    def test_a_bound_ticket_wakes_only_its_own_case_through_the_one_panel(self):
-        token = self.opened("LIFE-1")
-        bw.dispatch_gate("chatgpt", "LIFE-2")
-        self.event(1, case="LIFE-2")
+        self.event(1, case="LIFE-3")
         wake = self.hub.act("chatgpt", "poll", token)["wake"]
-        self.assertEqual(wake["eventId"], "event001")
-        self.assertIn("LIFE-2", wake["text"])
+        self.assertIn("LIFE-3", wake["text"])
         self.event(2, case="LIFE-9")
-        self.assertIsNone(self.hub.act("chatgpt", "poll", token)["wake"])  # an unwatched case wakes nothing
+        self.assertIsNone(self.hub.act("chatgpt", "poll", token)["wake"])
 
-    def test_stopping_or_losing_the_panel_ends_every_bound_watch(self):
-        token = self.opened("LIFE-1")
-        bw.dispatch_gate("chatgpt", "LIFE-2")
-        self.hub.act("chatgpt", "stop", token)
-        self.assertTrue(all(w["stopped"] for w in self.hub.data["watches"].values()))
-        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-2"), ("LIFE-2", "no_panel"))
+    def test_another_conversation_of_the_same_account_cannot_borrow_a_panel(self):
+        self.opened("LIFE-1", "sessA")
+        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-2", "sessB"), ("LIFE-2", "no_panel"))  # only A is mounted
+        self.assertEqual(
+            bw.dispatch_gate("chatgpt", "LIFE-2"), ("LIFE-2", "session_unavailable")
+        )  # no session: nothing inferred
+        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-1", "sessB"), ("LIFE-1", "session_mismatch"))
+        self.opened("LIFE-5", "sessB")  # both conversations mounted
+        self.assertIsNone(bw.dispatch_gate("chatgpt", "LIFE-6", "sessB"))
+        self.assertIsNone(bw.dispatch_gate("chatgpt", "LIFE-7", "sessA"))
+        by_case = {w["case"]: w["session"] for w in self.hub.data["watches"].values()}
+        self.assertEqual((by_case["LIFE-6"], by_case["LIFE-7"]), ("sessB", "sessA"))
+        with self.assertRaises(bw.WatchError) as e:
+            self.hub.act("chatgpt", "replace", None, "LIFE-1", "sessB")
+        self.assertEqual(e.exception.reason, "session_mismatch")
 
-    def test_a_silent_panel_is_not_a_binding_and_two_panels_bind_nothing(self):
-        token = self.opened("LIFE-1")
+    def test_a_stopped_silent_or_expired_panel_binds_nothing(self):
+        token = self.opened("LIFE-1", "sessA")
         self.now[0] += (
             bw.PANEL_ALIVE + 1
         )  # stored, but no panel has polled: a server record is not a live ChatGPT watch
-        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-1"), ("LIFE-1", "watch_not_mounted"))
-        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-2"), ("LIFE-2", "no_panel"))
+        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-1", "sessA"), ("LIFE-1", "watch_not_mounted"))
+        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-2", "sessA"), ("LIFE-2", "no_panel"))
         self.hub.act("chatgpt", "poll", token)
-        self.assertIsNone(bw.dispatch_gate("chatgpt", "LIFE-1"))
-        self.opened("LIFE-7")  # a second panel
-        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-2"), ("LIFE-2", "several_panels"))
-        self.assertIsNone(bw.dispatch_gate("chatgpt", "LIFE-7"))  # an already-open case still passes
+        self.assertIsNone(bw.dispatch_gate("chatgpt", "LIFE-2", "sessA"))
+        self.hub.act("chatgpt", "stop", token)
+        self.assertTrue(all(w["stopped"] for w in self.hub.data["watches"].values()))
+        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-3", "sessA"), ("LIFE-3", "no_panel"))
+        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-2", "sessA"), ("LIFE-2", "no_panel"))
 
     def test_binding_stops_at_the_watch_limit(self):
-        self.opened("LIFE-0")
+        self.opened("LIFE-0", "sessA")
         for n in range(1, bw.MAX_WATCHES):
-            self.assertIsNone(bw.dispatch_gate("chatgpt", f"LIFE-{n}"))
-        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-99"), ("LIFE-99", "too_many_watches"))
-
-    def test_two_chats_on_one_account_never_borrow_each_others_panel(self):
-        chat_a, chat_b = self.opened("LIFE-1"), self.opened("LIFE-2")
-        self.assertEqual(
-            bw.dispatch_gate("chatgpt", "LIFE-3"), "LIFE-3"
-        )  # neither panel is inferred for a ticket nobody opened
-        self.now[0] += bw.PANEL_ALIVE + 1
-        self.hub.act("chatgpt", "poll", chat_a)  # only chat A is mounted now
-        self.assertIsNone(bw.dispatch_gate("chatgpt", "LIFE-1"))
-        self.assertEqual(
-            bw.dispatch_gate("chatgpt", "LIFE-2"), "LIFE-2"
-        )  # chat B's case is not carried by chat A's panel
-        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-3"), "LIFE-3")
-        self.assertEqual(self.audited("bound"), [])
-        self.assertTrue(chat_b)
+            self.assertIsNone(bw.dispatch_gate("chatgpt", f"LIFE-{n}", "sessA"))
+        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-99", "sessA"), ("LIFE-99", "too_many_watches"))
 
     def test_the_gate_does_not_apply_when_the_watch_is_off_or_the_caller_is_not_a_watch_client(self):
         self.assertIsNone(bw.dispatch_gate("claude", "LIFE-1"))
@@ -432,7 +422,9 @@ class DispatchGate(Base):
         with self.assertRaises(O.OrchestratorError) as refused:
             O.run("agent_dispatch", args, T.state(gate))
         self.assertEqual(refused.exception.reason, "watch_required")
-        self.assertEqual((refused.exception.detail["case"], refused.exception.detail["why"]), ("LIFE-987", "no_panel"))
+        self.assertEqual(
+            (refused.exception.detail["case"], refused.exception.detail["why"]), ("LIFE-987", "session_unavailable")
+        )
         self.assertIn('"open"', refused.exception.detail["next"])
         self.assertEqual(gate.calls, [])  # nothing was dispatched
         dry = O.run(
@@ -441,10 +433,14 @@ class DispatchGate(Base):
             T.state(gate, ticket={"status": "To Do", "labels": ["needs-dry-run"]}),
         )
         self.assertTrue(dry["delivered"])  # a dry run starts no work, so it needs no watch
-        self.opened("LIFE-987")
-        out = O.run("agent_dispatch", args, T.state(gate))
-        self.assertTrue(out["delivered"])
+        with self.assertRaises(O.OrchestratorError) as other:
+            O.run("agent_dispatch", {**args, "_session": "sessB"}, T.state(gate))
+        self.assertEqual(other.exception.detail["why"], "no_panel")  # a session with no panel of its own
+        self.opened("LIFE-1", "sessB")
+        out = O.run("agent_dispatch", {**args, "_session": "sessB"}, T.state(gate))
+        self.assertTrue(out["delivered"])  # bound to the same conversation's panel, no extra click
         self.assertEqual([c[0] for c in gate.calls].count("agent_dispatch"), 2)
+        self.assertEqual(len(self.audited("bound")), 1)
 
     def test_a_coding_agent_is_never_gated(self):
         from tests.platform import test_orchestrator as T
@@ -464,6 +460,35 @@ class Gateway(Base):
         )
         reply = buzz_mcp.rpc(Relay({}, {}), msg, who)
         return memory_tools.unwrap(reply, msg)["result"]
+
+    def test_the_host_session_is_read_from_meta_only_hashed_and_stored_never_raw(self):
+        raw = "conv-secret-123"
+        msg = {
+            "method": "tools/call",
+            "params": {"name": "buzz_watch", "arguments": {}, "_meta": {"openai/session": raw}},
+        }
+        ref = bw.host_session(msg, WHO)
+        self.assertRegex(ref, r"^[0-9a-f]{24}$")
+        self.assertNotIn(raw, ref)
+        self.assertNotEqual(
+            ref, bw.host_session(msg, {**WHO, "sub": "someone-else"})
+        )  # bound to the authenticated principal
+        for bad in (None, 7, "", "x" * 201, "a\nb", ["a"]):
+            self.assertIsNone(
+                bw.host_session({**msg, "params": {**msg["params"], "_meta": {"openai/session": bad}}}, WHO)
+            )
+        self.assertIsNone(
+            bw.host_session({"method": "tools/call", "params": {"arguments": {"openai/session": raw}}}, WHO)
+        )  # an argument is never a session
+        self.assertIsNone(bw.host_session({"method": "tools/list", "params": {"_meta": {"openai/session": raw}}}, WHO))
+        who = {**WHO, "session": ref}
+        opened = self.call({"action": "open", "case": "LIFE-1"}, who)["structuredContent"]
+        forged = self.call({"action": "open", "case": "LIFE-2", "_session": "forged"}, {**WHO, "session": None})
+        self.assertTrue(forged["isError"])  # a session in the arguments is refused, never read
+        stored = {w["case"]: w["session"] for w in self.hub.data["watches"].values()}
+        self.assertEqual(stored, {"LIFE-1": ref})
+        self.assertNotIn(raw, json.dumps(self.hub.data) + json.dumps(self.log))
+        self.assertTrue(opened["ok"])
 
     def test_the_tool_opens_polls_and_stops_through_the_ordinary_buzz_read_path(self):
         opened = self.call({"action": "open", "case": "LIFE-1"})
