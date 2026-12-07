@@ -10,6 +10,7 @@ from lifeos.buzz import mcp as buzz_mcp
 from lifeos.buzz.relay import Relay
 from lifeos.platform import buzz_watch as bw
 from lifeos.platform import memory_tools
+from lifeos.platform import orchestrator as O
 
 PK = "cd" * 32
 WHO = {
@@ -53,8 +54,8 @@ class Base(unittest.TestCase):
             clock=lambda: self.now[0],
         )
 
-    def opened(self, case="LIFE-1"):
-        return self.hub.act("chatgpt", "open", None, case)["watch"]
+    def opened(self, case="LIFE-1", session=None):
+        return self.hub.act("chatgpt", "open", None, case, session)["watch"]
 
     def event(self, n, **kw):
         self.hub.emit({**EVENT, "id": f"event{n:03d}", **kw})
@@ -72,26 +73,50 @@ class Limits(Base):
         )
         self.assertIsNone(self.hub.act("chatgpt", "poll", token)["wake"])
 
-    def test_a_duplicate_is_never_woken_twice_and_three_wait_at_most(self):
+    def test_a_duplicate_is_never_woken_twice_and_the_queue_is_bounded_and_audited(self):
         token = self.opened()
-        for n in (1, 1, 2, 3, 4):
+        for n in (1, 1, *range(2, bw.PENDING_MAX + 4)):
             self.event(n)
-        got = [self.hub.act("chatgpt", "poll", token)["wake"] for _ in range(5)]
-        self.assertEqual([g and g["eventId"] for g in got], ["event001", "event002", "event003", None, None])
+        got = [self.hub.act("chatgpt", "poll", token)["wake"] for _ in range(bw.PENDING_MAX + 2)]
+        ids = [g and g["eventId"] for g in got]
+        self.assertEqual(ids[: bw.PENDING_MAX], [f"event{n:03d}" for n in range(1, bw.PENDING_MAX + 1)])
+        self.assertEqual(ids[bw.PENDING_MAX :], [None, None])
+        self.assertEqual(len(self.audited("backpressure")), 3)
 
-    def test_the_daily_limit_stops_wakes_and_the_next_day_resets_it(self):
+    def audited(self, outcome):
+        return [r for r in self.log if r["outcome"] == outcome]
+
+    def test_there_is_no_daily_ceiling_only_a_count_and_sequential_wakes_pass_twelve(self):
         token = self.opened()
-        woken = 0
-        for n in range(bw.DAILY_TURNS + 3):
+        for n in range(bw.BURST_MAX - 5):  # 15 legitimate completions, a minute apart: over the old fixed twelve
             self.event(n)
-            woken += bool(self.hub.act("chatgpt", "poll", token)["wake"])
-        self.assertEqual(woken, bw.DAILY_TURNS)
-        self.assertEqual(self.hub.act("chatgpt", "poll", token)["turnsToday"], bw.DAILY_TURNS)
-        wakes = [r for r in self.log if r["outcome"] == "wake"]
-        self.assertEqual(len(wakes), bw.DAILY_TURNS)
-        self.assertEqual(wakes[-1]["reason"], f"turn {bw.DAILY_TURNS} of {bw.DAILY_TURNS}")
+            self.now[0] += 60
+            self.assertEqual(self.hub.act("chatgpt", "poll", token)["wake"]["eventId"], f"event{n:03d}")
+        out = self.hub.act("chatgpt", "poll", token)
+        self.assertEqual((out["turnsToday"], out["held"], "dailyCap" in out), (bw.BURST_MAX - 5, False, False))
+        wakes = self.audited("wake")
+        self.assertEqual(len(wakes), bw.BURST_MAX - 5)
+        self.assertEqual(wakes[-1]["reason"], f"wake {bw.BURST_MAX - 5} today")
         self.now[0] += 86400
         self.assertEqual(self.hub.act("chatgpt", "open", None, "LIFE-7")["turnsToday"], 0)
+
+    def test_a_burst_is_held_back_not_lost_and_is_audited_once_then_released_as_the_window_moves(self):
+        token = self.opened()
+        for n in range(bw.BURST_MAX + 3):
+            self.event(n)
+            self.hub.act("chatgpt", "poll", token)  # every poll takes one wake while the limit allows it
+        self.assertEqual(len(self.audited("wake")), bw.BURST_MAX)
+        self.assertEqual(len(self.audited("held")), 1)
+        again = self.hub.act("chatgpt", "poll", token)
+        self.assertEqual((again["wake"], again["held"]), (None, True))
+        self.assertEqual(len(self.audited("held")), 1)
+        self.now[0] += bw.BURST_WINDOW + 1
+        released = [self.hub.act("chatgpt", "poll", token)["wake"] for _ in range(4)]
+        self.assertEqual(
+            [r and r["eventId"] for r in released],
+            [f"event{n:03d}" for n in range(bw.BURST_MAX, bw.BURST_MAX + 3)] + [None],
+        )
+        self.assertEqual(len(self.audited("wake")), bw.BURST_MAX + 3)
 
     def test_stop_ends_it_at_once_and_a_stopped_watch_wakes_nothing(self):
         token = self.opened()
@@ -100,19 +125,49 @@ class Limits(Base):
         self.assertTrue(self.hub.act("chatgpt", "poll", token)["stopped"])
         self.assertIsNone(self.hub.act("chatgpt", "poll", token)["wake"])
 
-    def test_a_watch_lasts_an_hour_and_renews_only_up_to_twelve_hours(self):
+    def test_an_open_panel_keeps_a_watch_alive_past_one_and_twelve_hours_up_to_the_absolute_limit(self):
         token = self.opened()
-        self.assertEqual(self.hub.act("chatgpt", "renew", token)["expiresAt"], int(self.now[0]) + bw.LIFETIME)
-        for _ in range(14):
-            self.now[0] += bw.LIFETIME - 60
+        opened_at = self.now[0]
+        for _ in range(int(14 * 3600 / 300)):  # a panel polling every five minutes and renewing each time, for 14 hours
+            self.now[0] += 300
+            self.assertFalse(self.hub.act("chatgpt", "poll", token)["stopped"])
+            self.assertTrue(self.hub.act("chatgpt", "renew", token)["renewed"])
+        self.assertGreater(self.now[0] - opened_at, 12 * 3600)
+        while self.now[0] < opened_at + bw.MAX_AGE - 600:
+            self.now[0] += 300
+            self.hub.act("chatgpt", "poll", token)
             out = self.hub.act("chatgpt", "renew", token)
-            if out.get("stopped"):
+        self.assertLessEqual(out["expiresAt"], int(opened_at) + bw.MAX_AGE)
+        while self.now[0] < opened_at + bw.MAX_AGE + bw.LIFETIME:
+            self.now[0] += 300
+            out = self.hub.act("chatgpt", "poll", token)
+            if out["stopped"]:
                 break
-        self.assertTrue(out["stopped"] or out["expiresAt"] <= 1_800_000_000 + bw.MAX_AGE)
-        self.now[0] += bw.LIFETIME + 1
+        self.assertTrue(out["stopped"])  # the absolute limit is real: nothing renews for ever
+        self.assertLessEqual(self.now[0] - opened_at, bw.MAX_AGE + bw.LIFETIME)
+
+    def test_a_closed_tab_stops_polling_so_nothing_renews_and_the_watch_ends_within_the_hour(self):
+        token = self.opened()
+        opened_at = self.now[0]
+        self.now[0] += bw.PANEL_ALIVE + 1
+        out = self.hub.act("chatgpt", "renew", token)
+        self.assertFalse(out["renewed"])
+        self.assertEqual(out["expiresAt"], int(opened_at) + bw.LIFETIME)
+        self.now[0] += bw.LIFETIME
         self.assertTrue(self.hub.act("chatgpt", "poll", token)["stopped"])
 
-    def test_four_watches_at_most_and_another_client_cannot_touch_one(self):
+    def test_a_restart_keeps_the_lease_and_the_waiting_event_without_a_second_wake(self):
+        token = self.opened()
+        self.event(1)
+        again = self.build()
+        self.assertEqual(again.act("chatgpt", "poll", token)["wake"]["eventId"], "event001")
+        self.assertIsNone(self.build().act("chatgpt", "poll", token)["wake"])
+        self.now[0] += bw.LIFETIME + 1
+        self.assertTrue(
+            self.build().act("chatgpt", "poll", token)["stopped"]
+        )  # no stale authorization is revived after the lease
+
+    def test_the_watch_limit_holds_and_another_client_cannot_touch_one(self):
         tokens = [self.opened(f"LIFE-{n}") for n in range(bw.MAX_WATCHES)]
         with self.assertRaises(bw.WatchError) as e:
             self.opened("LIFE-99")
@@ -171,7 +226,7 @@ class CaseBound(Base):
     def audited(self, outcome):
         return [r for r in self.log if r["outcome"] == outcome]
 
-    def test_four_watches_for_four_cases_each_wake_only_for_their_own_event(self):
+    def test_several_watches_for_several_cases_each_wake_only_for_their_own_event(self):
         cases = ["LIFE-11", "LIFE-12", "LIFE-13", "LIFE-14"]
         tokens = {c: self.opened(c) for c in cases}
         for n, c in enumerate(cases):
@@ -260,7 +315,7 @@ class CaseBound(Base):
     def test_catch_up_on_reopen_and_the_queue_bound_hold_per_watch(self):
         token = self.opened("LIFE-1")
         other = self.opened("LIFE-2")
-        for n in range(5):
+        for n in range(bw.PENDING_MAX + 2):
             self.event(n)
         self.assertEqual(self.hub.data["watches"][token]["pending"].__len__(), bw.PENDING_MAX)
         self.assertEqual(self.hub.data["watches"][other]["pending"], [])
@@ -288,6 +343,112 @@ class CaseBound(Base):
         self.assertTrue(again.act("chatgpt", "poll", token)["stopped"])
 
 
+class DispatchGate(Base):
+    """A dispatch from a watch client needs a mounted watch bound to its ticket; the server confirms the binding, it cannot mount a panel."""
+
+    def audited(self, outcome):
+        return [r for r in self.log if r["outcome"] == outcome]
+
+    def setUp(self):
+        super().setUp()
+        bw.STATE["hub"] = self.hub
+        self.addCleanup(bw.STATE.update, hub=None)
+
+    def test_an_own_watch_for_the_case_lets_the_dispatch_through_with_or_without_a_session(self):
+        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-1241"), ("LIFE-1241", "session_unavailable"))
+        self.opened("LIFE-1241")  # an explicit open with no host session: the legacy route
+        self.assertIsNone(bw.dispatch_gate("chatgpt", "LIFE-1241"))
+        self.assertIsNone(bw.dispatch_gate("chatgpt", "life-1241", "sessA"))
+
+    def test_the_same_conversation_binds_new_tickets_to_its_own_panel_and_each_wakes_its_own_case(self):
+        token = self.opened("LIFE-1", "sessA")
+        self.assertIsNone(bw.dispatch_gate("chatgpt", "LIFE-2", "sessA"))
+        self.assertIsNone(bw.dispatch_gate("chatgpt", "LIFE-3", "sessA"))
+        self.assertEqual(len(self.audited("bound")), 2)
+        self.assertEqual(sorted(self.hub.act("chatgpt", "poll", token)["cases"]), ["LIFE-1", "LIFE-2", "LIFE-3"])
+        self.event(1, case="LIFE-3")
+        wake = self.hub.act("chatgpt", "poll", token)["wake"]
+        self.assertIn("LIFE-3", wake["text"])
+        self.event(2, case="LIFE-9")
+        self.assertIsNone(self.hub.act("chatgpt", "poll", token)["wake"])
+
+    def test_another_conversation_of_the_same_account_cannot_borrow_a_panel(self):
+        self.opened("LIFE-1", "sessA")
+        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-2", "sessB"), ("LIFE-2", "no_panel"))  # only A is mounted
+        self.assertEqual(
+            bw.dispatch_gate("chatgpt", "LIFE-2"), ("LIFE-2", "session_unavailable")
+        )  # no session: nothing inferred
+        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-1", "sessB"), ("LIFE-1", "session_mismatch"))
+        self.opened("LIFE-5", "sessB")  # both conversations mounted
+        self.assertIsNone(bw.dispatch_gate("chatgpt", "LIFE-6", "sessB"))
+        self.assertIsNone(bw.dispatch_gate("chatgpt", "LIFE-7", "sessA"))
+        by_case = {w["case"]: w["session"] for w in self.hub.data["watches"].values()}
+        self.assertEqual((by_case["LIFE-6"], by_case["LIFE-7"]), ("sessB", "sessA"))
+        with self.assertRaises(bw.WatchError) as e:
+            self.hub.act("chatgpt", "replace", None, "LIFE-1", "sessB")
+        self.assertEqual(e.exception.reason, "session_mismatch")
+
+    def test_a_stopped_silent_or_expired_panel_binds_nothing(self):
+        token = self.opened("LIFE-1", "sessA")
+        self.now[0] += (
+            bw.PANEL_ALIVE + 1
+        )  # stored, but no panel has polled: a server record is not a live ChatGPT watch
+        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-1", "sessA"), ("LIFE-1", "watch_not_mounted"))
+        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-2", "sessA"), ("LIFE-2", "no_panel"))
+        self.hub.act("chatgpt", "poll", token)
+        self.assertIsNone(bw.dispatch_gate("chatgpt", "LIFE-2", "sessA"))
+        self.hub.act("chatgpt", "stop", token)
+        self.assertTrue(all(w["stopped"] for w in self.hub.data["watches"].values()))
+        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-3", "sessA"), ("LIFE-3", "no_panel"))
+        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-2", "sessA"), ("LIFE-2", "no_panel"))
+
+    def test_binding_stops_at_the_watch_limit(self):
+        self.opened("LIFE-0", "sessA")
+        for n in range(1, bw.MAX_WATCHES):
+            self.assertIsNone(bw.dispatch_gate("chatgpt", f"LIFE-{n}", "sessA"))
+        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-99", "sessA"), ("LIFE-99", "too_many_watches"))
+
+    def test_the_gate_does_not_apply_when_the_watch_is_off_or_the_caller_is_not_a_watch_client(self):
+        self.assertIsNone(bw.dispatch_gate("claude", "LIFE-1"))
+        self.assertIsNone(bw.dispatch_gate("chatgpt", "not a ticket"))
+        bw.STATE["hub"] = None
+        self.assertIsNone(bw.dispatch_gate("chatgpt", "LIFE-1"))
+
+    def test_the_orchestrator_refuses_without_a_watch_names_the_next_step_and_dispatches_after_open(self):
+        from tests.platform import test_orchestrator as T
+
+        args = {**T.ARGS, "_client": "chatgpt", "ticket": "LIFE-987", "agent": "orca-cc1"}
+        gate = T.Gate()
+        with self.assertRaises(O.OrchestratorError) as refused:
+            O.run("agent_dispatch", args, T.state(gate))
+        self.assertEqual(refused.exception.reason, "watch_required")
+        self.assertEqual(
+            (refused.exception.detail["case"], refused.exception.detail["why"]), ("LIFE-987", "session_unavailable")
+        )
+        self.assertIn('"open"', refused.exception.detail["next"])
+        self.assertEqual(gate.calls, [])  # nothing was dispatched
+        dry = O.run(
+            "agent_dispatch",
+            {**args, "mode": "dry_run", "idempotency_key": "idem-dry"},
+            T.state(gate, ticket={"status": "To Do", "labels": ["needs-dry-run"]}),
+        )
+        self.assertTrue(dry["delivered"])  # a dry run starts no work, so it needs no watch
+        with self.assertRaises(O.OrchestratorError) as other:
+            O.run("agent_dispatch", {**args, "_session": "sessB"}, T.state(gate))
+        self.assertEqual(other.exception.detail["why"], "no_panel")  # a session with no panel of its own
+        self.opened("LIFE-1", "sessB")
+        out = O.run("agent_dispatch", {**args, "_session": "sessB"}, T.state(gate))
+        self.assertTrue(out["delivered"])  # bound to the same conversation's panel, no extra click
+        self.assertEqual([c[0] for c in gate.calls].count("agent_dispatch"), 2)
+        self.assertEqual(len(self.audited("bound")), 1)
+
+    def test_a_coding_agent_is_never_gated(self):
+        from tests.platform import test_orchestrator as T
+
+        out = O.run("agent_dispatch", {**T.ARGS, "_client": "mac-claude-code"}, T.state(T.Gate()))
+        self.assertTrue(out["delivered"])
+
+
 class Gateway(Base):
     def setUp(self):
         super().setUp()
@@ -300,10 +461,57 @@ class Gateway(Base):
         reply = buzz_mcp.rpc(Relay({}, {}), msg, who)
         return memory_tools.unwrap(reply, msg)["result"]
 
+    def test_a_session_in_the_arguments_is_refused_or_ignored_with_or_without_host_metadata(self):
+        for who in ({**WHO, "session": None}, {**WHO, "session": "realhash"}):
+            call = {
+                "operation": "watch",
+                "community": "buzz-production",
+                "arguments": {"action": "open", "case": "LIFE-2", "_session": "forged"},
+            }
+            try:
+                buzz_mcp.dispatch(Relay({}, {}), "buzz_read", call, who)
+            except Exception:  # noqa: BLE001  a refusal is as good as an ignore; what matters is the stored value
+                pass
+            stored = {w["case"]: w["session"] for w in self.hub.data["watches"].values()}
+            self.assertNotEqual(stored.get("LIFE-2"), "forged")
+            for t in list(self.hub.data["watches"]):
+                self.hub.data["watches"].pop(t)
+
+    def test_the_host_session_is_read_from_meta_only_hashed_and_stored_never_raw(self):
+        raw = "conv-secret-123"
+        msg = {
+            "method": "tools/call",
+            "params": {"name": "buzz_watch", "arguments": {}, "_meta": {"openai/session": raw}},
+        }
+        ref = bw.host_session(msg, WHO)
+        self.assertRegex(ref, r"^[0-9a-f]{24}$")
+        self.assertNotIn(raw, ref)
+        self.assertNotEqual(
+            ref, bw.host_session(msg, {**WHO, "sub": "someone-else"})
+        )  # bound to the authenticated principal
+        for bad in (None, 7, "", "x" * 201, "a\nb", ["a"]):
+            self.assertIsNone(
+                bw.host_session({**msg, "params": {**msg["params"], "_meta": {"openai/session": bad}}}, WHO)
+            )
+        self.assertIsNone(
+            bw.host_session({"method": "tools/call", "params": {"arguments": {"openai/session": raw}}}, WHO)
+        )  # an argument is never a session
+        self.assertIsNone(bw.host_session({"method": "tools/list", "params": {"_meta": {"openai/session": raw}}}, WHO))
+        who = {**WHO, "session": ref}
+        opened = self.call({"action": "open", "case": "LIFE-1"}, who)["structuredContent"]
+        forged = self.call({"action": "open", "case": "LIFE-2", "_session": "forged"}, {**WHO, "session": None})
+        self.assertTrue(forged["isError"])  # a session in the arguments is refused, never read
+        stored = {w["case"]: w["session"] for w in self.hub.data["watches"].values()}
+        self.assertEqual(stored, {"LIFE-1": ref})
+        self.assertNotIn(raw, json.dumps(self.hub.data) + json.dumps(self.log))
+        self.assertTrue(opened["ok"])
+
     def test_the_tool_opens_polls_and_stops_through_the_ordinary_buzz_read_path(self):
         opened = self.call({"action": "open", "case": "LIFE-1"})
         data = opened["structuredContent"]
-        self.assertEqual((opened["isError"], data["ok"], data["dailyCap"]), (False, True, bw.DAILY_TURNS))
+        self.assertEqual(
+            (opened["isError"], data["ok"], data["turnsToday"], "dailyCap" in data), (False, True, 0, False)
+        )
         self.assertEqual(json.loads(opened["content"][0]["text"])["watch"], data["watch"])
         self.event(1)
         wake = self.call({"action": "poll", "watch": data["watch"]})["structuredContent"]["wake"]
