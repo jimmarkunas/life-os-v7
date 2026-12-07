@@ -1,4 +1,4 @@
-"""the pinned private Buzz relay pilot pack (lifeos/edge/buzz/selfhost)."""
+"""the pinned private Buzz Production relay pack (lifeos/edge/buzz/selfhost)."""
 
 import os
 import re

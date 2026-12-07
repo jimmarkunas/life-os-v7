@@ -1,5 +1,5 @@
 #!/bin/sh
-# LIFE-870: control script for the pinned private Buzz relay pilot (compose.yml beside it). Run as root: sudo lifeos-buzz-selfhost <command>
+# LIFE-870: control script for the pinned private Buzz Production relay (compose.yml beside it). Run as root: sudo lifeos-buzz-selfhost <command>
 #   preflight            Docker, Compose, free disk above the floor, ports free, credentials present: one `<check> ok|fail` line each; exit 0 only when all pass
 #   init <owner-pubkey>  generate the five random service secrets on this host and store them encrypted (systemd-creds); record the owner's PUBLIC key (64 hex); prints `<name> ok|exists`, never a value
 #   render-env           write /run/lifeos-buzz-selfhost/env (tmpfs, 0600) from the encrypted credentials; any credential missing writes nothing

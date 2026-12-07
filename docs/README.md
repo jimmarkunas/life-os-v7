@@ -100,7 +100,7 @@ Every markdown file under `docs/`, grouped by area, with what it is for and whet
 
 - [buzz-implementation-roadmap-v1.md](buzz-implementation-roadmap-v1.md): frozen baseline of the 25 approved Buzz steps, approved Nov 1. Current baseline, not execution status.
 - [buzz-remote-mcp-deploy.md](buzz-remote-mcp-deploy.md): the Buzz remote MCP service on lifeos-edge-01. Current.
-- [buzz-selfhost-pilot.md](buzz-selfhost-pilot.md): the pinned private Buzz relay pilot on Oracle. Current.
+- [buzz-selfhost-relay.md](buzz-selfhost-relay.md): the pinned private Buzz Production relay on Oracle. Current.
 - [concord-oracle.md](concord-oracle.md): Concord's one shared store on Oracle for Mac and Oracle agents. Current.
 - [EDGE_GATEWAY_SCOPE.md](EDGE_GATEWAY_SCOPE.md): Oracle edge gateway and OpenClaw live contract. Current.
 - [SCRIPT_PACK_RUNNER.md](SCRIPT_PACK_RUNNER.md): the script-pack runner for approved host changes. Current.

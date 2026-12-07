@@ -91,12 +91,12 @@ def _lift(module, op, state):
 
 
 try:
-    from lifeos.platform import call_limit, chatgpt_trigger, google_read, google_write, granola_read, graph_tools, inbox_send, jira_ticket, mcp_access, native_first, notion_write, orchestrator, buzz_production, source_lookup, todoist_governed, todoist_guard, window_assertion; canon = buzz_production.canon
+    from lifeos.platform import call_limit, chatgpt_trigger, google_read, google_write, granola_read, graph_tools, inbox_send, jira_ticket, mcp_access, native_first, notion_write, orchestrator, buzz_production, source_lookup, todoist_governed, todoist_guard, window_assertion
     for _module, _state in ((source_lookup, LOOKUP), (google_read, GOOGLE), (google_write, GOOGLE), (inbox_send, INBOX), (orchestrator, ORCH), (todoist_governed, TODOIST), (graph_tools, GRAPH), (jira_ticket, JIRAT), (notion_write, NOTIONW), (chatgpt_trigger, CHATGPT), (granola_read, GRANR), (native_first, NATIVEF)):
         READ.update({op: (text, params, _lift(_module, op, _state)) for op, (text, params) in _module.OPS.items()})
         ROUTES.update({op: _module.route for op in _module.OPS})
 except ImportError:
-    call_limit = chatgpt_trigger = google_read = google_write = granola_read = graph_tools = inbox_send = jira_ticket = mcp_access = native_first = notion_write = orchestrator = buzz_production = source_lookup = todoist_governed = todoist_guard = window_assertion = None; canon = lambda c: c
+    call_limit = chatgpt_trigger = google_read = google_write = granola_read = graph_tools = inbox_send = jira_ticket = mcp_access = native_first = notion_write = orchestrator = buzz_production = source_lookup = todoist_governed = todoist_guard = window_assertion = None
 try:
     from lifeos.platform import buzz_events, buzz_watch, mcp_modern, memory_honcho, memory_monitor, memory_tools
     memory_honcho.register(READ, _lift, MEMORY)
@@ -127,12 +127,12 @@ def _check(params, args):
 
 
 def dispatch(relay, name, args, who):
-    who = {**who, "communities": tuple(dict.fromkeys(map(buzz_production.canon, who["communities"])))}
+    who = {**who, "communities": tuple(dict.fromkeys(who["communities"]))}
     if name == "buzz_capabilities":
         if args:
             raise BuzzError("invalid_argument")
         return {"ok": True, "contract": CONTRACT, "operation": "capabilities", "data": capabilities(relay, who)}
-    op, comm, a = args.get("operation"), buzz_production.canon(args.get("community")), mcp_access.operation_arguments(args); comm = buzz_production.default_for(who, comm, name == "buzz_publish" or op in NEEDS_COMMUNITY, PRIVATE_ONLY)
+    op, comm, a = args.get("operation"), args.get("community"), mcp_access.operation_arguments(args); comm = buzz_production.default_for(who, comm, name == "buzz_publish" or op in NEEDS_COMMUNITY, PRIVATE_ONLY)
     if set(args) - set(FROZEN[name][1]) or not isinstance(op, str) or op not in (READ if name == "buzz_read" else PUBLISH):
         raise BuzzError("unknown_operation", operation=op[:64], valid=mcp_access.valid_operations(who, name, READ, ROUTES, PUBLISH, DISABLED)) if isinstance(op, str) and not set(args) - set(FROZEN[name][1]) else BuzzError("invalid_argument")
     if name == "buzz_publish":
@@ -240,7 +240,7 @@ def governed(who, name, args, msg, effect, receipts, access=None, now=None):
         client = mcp_access.identify(access, "http", who.get("facts") or {"oauth_client": who.get("client")})
         arguments = mcp_access.operation_arguments(args) if isinstance(mcp_access.operation_arguments(args), dict) else {}
         community = args.get("community") if isinstance(args.get("community"), str) else arguments.get("community") if isinstance(arguments.get("community"), str) else None
-        tenant = access.communities.get(buzz_production.canon(community), "personal") if community is not None else "personal"
+        tenant = access.communities.get(community, "personal") if community is not None else "personal"
         read_only = {**TOOLS, **FROZEN}[name][3] if name in {**TOOLS, **FROZEN} else False
         op = args.get("operation") if name == "buzz_read" and args.get("operation") in ROUTES else None
         tenant, action, account, service = ROUTES[op](op, arguments, tenant) if op else (tenant, "read" if read_only else "write", "buzz", "buzz")
@@ -339,7 +339,7 @@ def handler(relays, auth, base, origins=(), audit=_audit, access=None, receipts=
             if relay is None and who.get("facts", {}).get("credential") and (params.get("name") == "buzz_capabilities" or (params.get("name") == "buzz_read" and (args.get("operation") not in READ or args.get("operation") in ("list_communities", *ROUTES, *MEMORY_OPS)))):
                 relay = Relay({}, {})
             legacy = params.get("name") in TOOLS
-            if spec and (legacy or args.get("community") is not None) and buzz_production.canon(args.get("community")) not in {buzz_production.canon(c) for c in who["communities"]}:
+            if spec and (legacy or args.get("community") is not None) and args.get("community") not in who["communities"]:
                 reply = _fail(msg, "community_not_authorized")
             elif spec and relay is None:  # no configured identity: never borrow another client's
                 reply = _fail(msg, "client_identity_not_configured")
@@ -388,7 +388,7 @@ def from_env(env):
                     keys[i][c] = nip98.secret_from(env[f"BUZZ_KEY_{i.upper().replace(chr(45), chr(95))}_{suffix}"])
     recipients = {}
     for x in (y.strip() for y in env.get("BUZZ_RECIPIENTS", "").split(",") if y.strip()):
-        alias, comm, pk = (x.split(":") + ["", "", ""])[:3] if x.count(":") == 2 else ("", "", ""); comm = canon(comm)
+        alias, comm, pk = (x.split(":") + ["", "", ""])[:3] if x.count(":") == 2 else ("", "", "")
         if not ALIAS.match(alias) or comm not in COMMUNITIES or not HEX.match(pk) or (comm, alias.lower()) in recipients:
             raise ValueError("BUZZ_RECIPIENTS entries are <alias>:<community>:<64 hex pubkey>, one per alias and community")
         recipients[(comm, alias.lower())] = pk
@@ -407,7 +407,7 @@ def from_env(env):
     for x in env.get("BUZZ_OAUTH_USERS", "").split(","):
         rest, _, comms = x.strip().rpartition(":")
         sub, _, label = rest.rpartition(":")
-        users[sub] = (label, tuple(map(canon, comms.split("+"))))
+        users[sub] = (label, tuple(comms.split("+")))
     base = https(env, "BUZZ_MCP_PUBLIC_URL")
     extras = [https({"u": x.strip().rstrip("/")}, "u") for x in env.get("BUZZ_MCP_PUBLIC_URLS_EXTRA", "").split(",") if x.strip()]
     if not pubs or not users or not all(sub and lab in IDENTITIES and c and set(c) <= set(COMMUNITIES) for sub, (lab, c) in users.items()) or not clients or "/" in base[8:] or any("/" in x[8:] or x == base for x in extras):
