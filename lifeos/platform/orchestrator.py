@@ -292,10 +292,11 @@ def _window_ok(window):
 
 
 _WATCH_NEXT = {
-    "no_panel": 'in this chat call buzz_watch with action "open" and case "{case}" (this mounts the panel; later tickets bind to it by themselves), then send this dispatch again',
-    "several_panels": 'two panels are polling, so the server cannot tell which chat is dispatching: in this chat call buzz_watch with action "open" and case "{case}", then send this dispatch again',
+    "session_unavailable": 'the host sent no conversation session with this call, so the gateway cannot route the return: in this chat call buzz_watch with action "open" and case "{case}", then send this dispatch again',
+    "no_panel": 'this conversation has no mounted watch panel: in this chat call buzz_watch with action "open" and case "{case}" (later tickets of this chat bind to it by themselves), then send this dispatch again',
+    "session_mismatch": 'the watch for "{case}" belongs to another conversation: dispatch from that chat, or have this chat call buzz_watch with action "replace" and case "{case}" only if the user asks',
     "watch_not_mounted": 'the watch for "{case}" belongs to a panel that is not polling: in this chat call buzz_watch with action "open" and case "{case}" (use replace if asked), then send this dispatch again',
-    "too_many_watches": 'this chat has the most watches allowed: stop one that is finished (buzz_watch stop), then send this dispatch again',
+    "too_many_watches": 'this client has the most watches allowed: stop one that is finished (buzz_watch stop), then send this dispatch again',
 }
 
 
@@ -303,7 +304,7 @@ def _watch_needed(args, ticket):
     """-> (case, why) when this dispatch needs a watch first, or None (watch off, caller not a watch client, or a mounted watch is bound to the ticket)."""
     from lifeos.platform import buzz_watch  # lazy: the watch is optional and pulls in the Buzz relay modules
 
-    return buzz_watch.dispatch_gate(str(args.get("_client") or ""), ticket)
+    return buzz_watch.dispatch_gate(str(args.get("_client") or ""), ticket, args.get("_session"))
 
 
 def _check_dispatch(args, state):

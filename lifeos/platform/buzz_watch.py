@@ -12,6 +12,7 @@ A dispatch from a watch client is refused (`watch_required`) until a watch with 
 Limits, none a fixed daily count: an hour's lease that the open panel renews while it polls (seven days at most; Stop ends it); ten events wait;
 a burst limit holds wakes back, never drops them; every wake, hold and drop is audited; no duplicate wake."""
 
+import hashlib
 import json
 import os
 import re
@@ -60,6 +61,16 @@ class WatchError(ValueError):
     def __init__(self, reason):
         super().__init__(reason)
         self.reason = reason
+
+
+def host_session(msg, who):
+    """-> a keyed hash of `params._meta["openai/session"]` for this caller (the raw id is never stored or logged), or None when the host sent none or an unusable one."""
+    params = msg.get("params") if msg.get("method") == "tools/call" and isinstance(msg.get("params"), dict) else {}
+    meta = params.get("_meta") if isinstance(params.get("_meta"), dict) else {}
+    raw = meta.get("openai/session")
+    if not isinstance(raw, str) or not 1 <= len(raw) <= 200 or not raw.isprintable():
+        return None
+    return hashlib.sha256(f"{who.get('sub')}\0{raw}".encode()).hexdigest()[:24]
 
 
 def norm_case(value):
@@ -230,34 +241,42 @@ class Hub:
     def _burst_full(self, client, now):
         return len(self._recent(client, now)) >= BURST_MAX
 
-    def bind(self, client, case):
-        """For a dispatch of `case`: -> None when a mounted panel of this client carries a watch for the case (an existing one, or one bound now to the
-        only mounted panel), else the reason it cannot: no_panel, several_panels, watch_not_mounted (the case is watched, but by a panel that is not
-        polling) or too_many_watches. Fails closed: with two panels mounted the server cannot tell which chat is dispatching, so it binds nothing."""
+    def bind(self, client, case, session):
+        """For a dispatch of `case` from the chat whose host session is `session` (a keyed hash, or None): -> None when a mounted watch for the case is allowed
+        to carry it, else the reason: session_mismatch (the case is watched by another conversation), watch_not_mounted, session_unavailable (the host sent
+        no session and the case has no watch of its own), no_panel (this conversation has no mounted panel) or too_many_watches. With no watch for the case,
+        a new one is bound to this conversation's own most recently polled panel; the session is correlation only, never a grant, and nothing is inferred from
+        the client or account."""
         now = self.clock()
         with self.lock:
             live = self._live(now)
             mine = [w for w in live.values() if w["client"] == client and w["community"] == buzz_production.COMMUNITY]
-            mounted = {w.get("panel", w["token"]) for w in mine if now - w.get("polled", 0) <= PANEL_ALIVE}
-            if any(w["case"] == case for w in mine):
-                watched = next(w for w in mine if w["case"] == case)
-                return None if watched.get("panel", watched["token"]) in mounted else "watch_not_mounted"
-            if not mounted:
+            alive = lambda w: now - w.get("polled", 0) <= PANEL_ALIVE  # noqa: E731
+            watched = next((w for w in mine if w["case"] == case), None)
+            if watched:
+                if session and watched.get("session") and session != watched["session"]:
+                    return "session_mismatch"
+                return None if alive(watched) else "watch_not_mounted"
+            if session is None:
+                return "session_unavailable"
+            panels = [
+                w for w in mine if w.get("session") == session and w.get("panel", w["token"]) == w["token"] and alive(w)
+            ]
+            if not panels:
                 return "no_panel"
-            if len(mounted) > 1:
-                return "several_panels"
             if len(mine) >= MAX_WATCHES:
                 return "too_many_watches"
-            panel = next(iter(mounted))
+            primary = max(panels, key=lambda w: w["polled"])
             w = {
                 "token": secrets.token_hex(16),
-                "panel": panel,
+                "panel": primary["token"],
+                "session": session,
                 "client": client,
                 "community": buzz_production.COMMUNITY,
                 "case": case,
                 "opened": now,
                 "polled": now,
-                "expires": live[panel]["expires"],
+                "expires": primary["expires"],
                 "stopped": False,
                 "seen": [],
                 "pending": [],
@@ -267,7 +286,7 @@ class Hub:
             self.save()
             return None
 
-    def act(self, client, action, token, case=None):
+    def act(self, client, action, token, case=None, session=None):
         if client not in self.clients:
             raise WatchError("watch_not_offered")
         if action not in ACTIONS:
@@ -286,6 +305,8 @@ class Hub:
                 ]:
                     if action == "open":
                         raise WatchError("case_already_watched")
+                    if session and old.get("session") and session != old["session"]:
+                        raise WatchError("session_mismatch")  # another conversation's watch is never replaced from here
                     live.pop(old["token"])
                     seen, pending = old["seen"], old["pending"]
                     old_panel = old["token"] if old.get("panel", old["token"]) == old["token"] else None
@@ -295,6 +316,7 @@ class Hub:
                 w = {
                     "token": secrets.token_hex(16),
                     "panel": None,
+                    "session": session,
                     "client": client,
                     "community": community,
                     "case": case,
@@ -390,7 +412,9 @@ def run(op, args, state):
     hub = state.get("hub")
     if hub is None:
         raise WatchError("watch_off")
-    return hub.act(str(args.get("_client") or ""), args.get("action"), args.get("watch"), args.get("case"))
+    return hub.act(
+        str(args.get("_client") or ""), args.get("action"), args.get("watch"), args.get("case"), args.get("_session")
+    )
 
 
 def offered(who):
@@ -398,18 +422,17 @@ def offered(who):
     return bool(hub and hub.offers(who))
 
 
-def dispatch_gate(client, ticket):
-    """-> None when a dispatch of `ticket` from `client` may go ahead: the watch is off, `client` is not a watch client, or a mounted panel carries a watch
-    for the ticket (reused, or bound now to the one mounted panel). Otherwise -> (case, why): the case and the reason, so the refusal can say what to do.
-    The server cannot mount a ChatGPT panel (a panel mounts only when the chat calls the tool), so with no panel the chat must open one; every later ticket binds
-    to it with no click, and a stored watch with no polling panel is never counted as live."""
+def dispatch_gate(client, ticket, session=None):
+    """-> None when a dispatch of `ticket` from `client` may go ahead: the watch is off, `client` is not a watch client, or a mounted watch carries the ticket
+    (its own, or bound now to the panel of the same host session). Otherwise -> (case, why). A panel mounts only when the chat calls the tool, so the first
+    one is the chat's own call; later tickets of the same conversation bind to it by the host's session id, never by client or account."""
     hub = STATE["hub"]
     if hub is None or client not in hub.clients:
         return None
     case = norm_case(ticket)
     if case is None:
         return None
-    why = hub.bind(client, case)
+    why = hub.bind(client, case, session)
     return None if why is None else (case, why)
 
 
