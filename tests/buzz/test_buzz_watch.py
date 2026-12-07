@@ -167,7 +167,7 @@ class Limits(Base):
             self.build().act("chatgpt", "poll", token)["stopped"]
         )  # no stale authorization is revived after the lease
 
-    def test_ten_watches_at_most_and_another_client_cannot_touch_one(self):
+    def test_the_watch_limit_holds_and_another_client_cannot_touch_one(self):
         tokens = [self.opened(f"LIFE-{n}") for n in range(bw.MAX_WATCHES)]
         with self.assertRaises(bw.WatchError) as e:
             self.opened("LIFE-99")
@@ -354,23 +354,54 @@ class DispatchGate(Base):
         bw.STATE["hub"] = self.hub
         self.addCleanup(bw.STATE.update, hub=None)
 
-    def test_no_watch_means_the_case_is_named_and_a_mounted_watch_lets_the_dispatch_through(self):
-        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-1241"), "LIFE-1241")
+    def test_no_panel_names_the_case_and_a_mounted_watch_lets_the_dispatch_through(self):
+        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-1241"), ("LIFE-1241", "no_panel"))
         self.opened("LIFE-1241")
         self.assertIsNone(bw.dispatch_gate("chatgpt", "LIFE-1241"))
         self.assertIsNone(bw.dispatch_gate("chatgpt", "life-1241"))  # the same case, normalized
 
-    def test_a_watch_for_another_case_a_stopped_watch_or_a_silent_panel_is_not_a_binding(self):
+    def test_a_dispatch_for_another_ticket_binds_to_the_one_mounted_panel_and_is_audited(self):
         token = self.opened("LIFE-1")
-        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-2"), "LIFE-2")
+        self.assertIsNone(bw.dispatch_gate("chatgpt", "LIFE-2"))
+        self.assertIsNone(bw.dispatch_gate("chatgpt", "LIFE-3"))
+        self.assertEqual(len(self.audited("bound")), 2)
+        self.assertEqual(sorted(self.hub.act("chatgpt", "poll", token)["cases"]), ["LIFE-1", "LIFE-2", "LIFE-3"])
+
+    def test_a_bound_ticket_wakes_only_its_own_case_through_the_one_panel(self):
+        token = self.opened("LIFE-1")
+        bw.dispatch_gate("chatgpt", "LIFE-2")
+        self.event(1, case="LIFE-2")
+        wake = self.hub.act("chatgpt", "poll", token)["wake"]
+        self.assertEqual(wake["eventId"], "event001")
+        self.assertIn("LIFE-2", wake["text"])
+        self.event(2, case="LIFE-9")
+        self.assertIsNone(self.hub.act("chatgpt", "poll", token)["wake"])  # an unwatched case wakes nothing
+
+    def test_stopping_or_losing_the_panel_ends_every_bound_watch(self):
+        token = self.opened("LIFE-1")
+        bw.dispatch_gate("chatgpt", "LIFE-2")
+        self.hub.act("chatgpt", "stop", token)
+        self.assertTrue(all(w["stopped"] for w in self.hub.data["watches"].values()))
+        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-2"), ("LIFE-2", "no_panel"))
+
+    def test_a_silent_panel_is_not_a_binding_and_two_panels_bind_nothing(self):
+        token = self.opened("LIFE-1")
         self.now[0] += (
             bw.PANEL_ALIVE + 1
-        )  # the watch is stored, but no panel has polled: a server record is not a live ChatGPT watch
-        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-1"), "LIFE-1")
+        )  # stored, but no panel has polled: a server record is not a live ChatGPT watch
+        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-1"), ("LIFE-1", "watch_not_mounted"))
+        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-2"), ("LIFE-2", "no_panel"))
         self.hub.act("chatgpt", "poll", token)
         self.assertIsNone(bw.dispatch_gate("chatgpt", "LIFE-1"))
-        self.hub.act("chatgpt", "stop", token)
-        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-1"), "LIFE-1")
+        self.opened("LIFE-7")  # a second panel
+        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-2"), ("LIFE-2", "several_panels"))
+        self.assertIsNone(bw.dispatch_gate("chatgpt", "LIFE-7"))  # an already-open case still passes
+
+    def test_binding_stops_at_the_watch_limit(self):
+        self.opened("LIFE-0")
+        for n in range(1, bw.MAX_WATCHES):
+            self.assertIsNone(bw.dispatch_gate("chatgpt", f"LIFE-{n}"))
+        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-99"), ("LIFE-99", "too_many_watches"))
 
     def test_two_chats_on_one_account_never_borrow_each_others_panel(self):
         chat_a, chat_b = self.opened("LIFE-1"), self.opened("LIFE-2")
@@ -401,7 +432,7 @@ class DispatchGate(Base):
         with self.assertRaises(O.OrchestratorError) as refused:
             O.run("agent_dispatch", args, T.state(gate))
         self.assertEqual(refused.exception.reason, "watch_required")
-        self.assertEqual(refused.exception.detail["case"], "LIFE-987")
+        self.assertEqual((refused.exception.detail["case"], refused.exception.detail["why"]), ("LIFE-987", "no_panel"))
         self.assertIn('"open"', refused.exception.detail["next"])
         self.assertEqual(gate.calls, [])  # nothing was dispatched
         dry = O.run(
