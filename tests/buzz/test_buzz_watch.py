@@ -374,11 +374,15 @@ class DispatchGate(Base):
 
     def test_two_chats_on_one_account_never_borrow_each_others_panel(self):
         chat_a, chat_b = self.opened("LIFE-1"), self.opened("LIFE-2")
-        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-3"), "LIFE-3")  # neither panel is inferred for a ticket nobody opened
+        self.assertEqual(
+            bw.dispatch_gate("chatgpt", "LIFE-3"), "LIFE-3"
+        )  # neither panel is inferred for a ticket nobody opened
         self.now[0] += bw.PANEL_ALIVE + 1
         self.hub.act("chatgpt", "poll", chat_a)  # only chat A is mounted now
         self.assertIsNone(bw.dispatch_gate("chatgpt", "LIFE-1"))
-        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-2"), "LIFE-2")  # chat B's case is not carried by chat A's panel
+        self.assertEqual(
+            bw.dispatch_gate("chatgpt", "LIFE-2"), "LIFE-2"
+        )  # chat B's case is not carried by chat A's panel
         self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-3"), "LIFE-3")
         self.assertEqual(self.audited("bound"), [])
         self.assertTrue(chat_b)
