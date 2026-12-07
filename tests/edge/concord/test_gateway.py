@@ -804,6 +804,22 @@ class Recover(unittest.TestCase):
             self.assertEqual(reply["data"]["state"], state, kw)
             self.assertEqual(calls, [], kw)
 
+    def test_a_repeat_for_a_claim_already_assigned_to_the_receiver_changes_nothing(self):
+        calls = []
+
+        def inspect(a):
+            if a.get("task_id"):
+                task = {"taskId": a["task_id"], "agentId": "codex", "owner": "Jim", "version": 8}
+                task.update(status="assigned", assignedAgentId="codex:13d8ab3e")
+                return {"task": task, "owner_liveness": "archived", "pending_handoff": None}
+            return WORKSPACE
+
+        FakeConcord.tools = {"inspect_work": inspect, "transfer_work": lambda a: calls.append(a) or {"ok": True}}
+        args = {"ticket": "LIFE-1184", "to_agent": "codex:13d8ab3e", "expected_version": 8}
+        reply = G.answer(request("agent_recover", **args), popen=FakeConcord)
+        self.assertEqual(reply["data"]["state"], "already_assigned")
+        self.assertEqual(calls, [])
+
     def test_a_receiver_that_is_not_registered_is_refused_before_anything_is_forced(self):
         calls = []
         reply = self.ask(registered=False, calls=calls)
