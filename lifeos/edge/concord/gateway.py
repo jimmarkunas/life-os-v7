@@ -588,7 +588,8 @@ def release(mcp, args):
     and answers a fixed state: `no_claim`, `holder_mismatch` (a different, unknown or newer holder: the claim is not the cancelled session's),
     `version_changed` (with the current version), `ownerless`, `not_archived` (its session is not confirmed ended: live, idle and away all refuse),
     `pending_handoff`, `not_permitted`. Only then does a supervisor (an agent with the task's human owner) force-reassign the claim to itself,
-    accept it and release it, each step on the version it just read; `released` is the one success."""
+    accept it and release it, each step on the version it just read, then reads the task back; `released` is the one success, and a claim
+    that still has a holder after the steps answers `release_unconfirmed`."""
     ticket, holder, expected = args["ticket"], args["holder"], args["expected_version"]
     detail = None
     try:
@@ -631,6 +632,9 @@ def release(mcp, args):
         if error.reason == "concord_refused":
             return {"state": "not_permitted", "ticket": ticket}
         raise
+    after = _inspect_task(mcp, ticket)  # a release is only a release once Concord says nobody holds the claim any more
+    if after and _task_owner(after):
+        return {"state": "release_unconfirmed", "ticket": ticket}
     return {"state": "released", "ticket": ticket}
 
 
