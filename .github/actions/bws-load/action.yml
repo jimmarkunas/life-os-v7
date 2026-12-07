@@ -7,6 +7,12 @@ inputs:
   set_env: {description: "Export the values to the job environment (the default of the loader); false keeps them as masked step outputs only", default: "true"}
   doppler_compare: {description: "LIFE-1010 (LIFE-981 parity): the read-only Doppler service token (GitHub secret DOPPLER_TOKEN). When set, the same names are read from Doppler and compared by hash with the values just loaded; counts and a fixed code only; it never fails the job and Bitwarden stays the source of every value", default: ""}
 outputs:
+  BUZZ_SELFHOST_AGENT_CHATGPT: {value: "${{ steps.first.outputs.BUZZ_SELFHOST_AGENT_CHATGPT || steps.retry.outputs.BUZZ_SELFHOST_AGENT_CHATGPT }}"}
+  BUZZ_SELFHOST_AGENT_CLAUDE: {value: "${{ steps.first.outputs.BUZZ_SELFHOST_AGENT_CLAUDE || steps.retry.outputs.BUZZ_SELFHOST_AGENT_CLAUDE }}"}
+  BUZZ_SELFHOST_AGENT_CLAUDE_CODE: {value: "${{ steps.first.outputs.BUZZ_SELFHOST_AGENT_CLAUDE_CODE || steps.retry.outputs.BUZZ_SELFHOST_AGENT_CLAUDE_CODE }}"}
+  BUZZ_SELFHOST_AGENT_DUET: {value: "${{ steps.first.outputs.BUZZ_SELFHOST_AGENT_DUET || steps.retry.outputs.BUZZ_SELFHOST_AGENT_DUET }}"}
+  BUZZ_SELFHOST_AGENT_HERMES_DEVELOPER: {value: "${{ steps.first.outputs.BUZZ_SELFHOST_AGENT_HERMES_DEVELOPER || steps.retry.outputs.BUZZ_SELFHOST_AGENT_HERMES_DEVELOPER }}"}
+  BUZZ_SELFHOST_AGENT_OPENCLAW: {value: "${{ steps.first.outputs.BUZZ_SELFHOST_AGENT_OPENCLAW || steps.retry.outputs.BUZZ_SELFHOST_AGENT_OPENCLAW }}"}
   BUZZ_STAGE_HERMES_PUBKEY: {value: "${{ steps.first.outputs.BUZZ_STAGE_HERMES_PUBKEY || steps.retry.outputs.BUZZ_STAGE_HERMES_PUBKEY }}"}
   BUZZ_STAGE_KEY: {value: "${{ steps.first.outputs.BUZZ_STAGE_KEY || steps.retry.outputs.BUZZ_STAGE_KEY }}"}
   BUZZ_URL_LIFE_OS: {value: "${{ steps.first.outputs.BUZZ_URL_LIFE_OS || steps.retry.outputs.BUZZ_URL_LIFE_OS }}"}
