@@ -166,7 +166,7 @@ class PlaceCredentials(unittest.TestCase):
         script = SCRIPT.read_text()
         creds = re.search(r'^CREDS="([^"]*)"', script, re.M).group(1).split()
         names = re.findall(r'env\.get\("BUZZ_KEY_(\w+)_PRODUCTION"\)', wiring)
-        self.assertEqual(len(names), 5)
+        self.assertEqual(len(names), 6)
         for name in names:
             self.assertIn(f"buzz_key_{name.lower()}_production", creds, name)
             self.assertIn(f"echo buzz_key_{name.lower()}_production ;;", script, name)

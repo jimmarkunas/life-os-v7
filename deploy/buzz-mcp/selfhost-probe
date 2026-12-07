@@ -56,6 +56,7 @@ DUET = {"life-os": ("lifeos/edge/BUZZ_KEY_DUET_LIFE_OS", "https://life-os-dev.co
 RELAY_URL = "https://relay.example.invalid:3100"
 PROFILES = {"duet": ("Duet", DUET),
             "claude-code": ("Claude Code", {"buzz-production": ("lifeos/edge/BUZZ_SELFHOST_AGENT_CLAUDE_CODE", RELAY_URL)}),
+            "codex": ("Codex", {"buzz-production": ("lifeos/edge/BUZZ_SELFHOST_AGENT_CODEX", RELAY_URL)}),
             "claude": ("Claude", {"buzz-production": ("lifeos/edge/BUZZ_SELFHOST_AGENT_CLAUDE", RELAY_URL)})}      # LIFE-1130: each agent signs its own profile (name and picture), the relay for the Claude identities
 BUZZ_CLI = os.environ.get("SELFHOST_PROBE_BUZZ", "/var/lib/hermeseval/bin/buzz")
 
