@@ -28,7 +28,7 @@ DATA = (
     "lifeos/platform/buzz_watch_view.html",
 )
 VENDOR = "deploy/buzz-mcp/vendor"  # packages the service imports that the system Python does not have; shipped as vendor/<package>/...
-BIN = ("honcho-alert", "place-credentials", "selfhost-probe", "store-credential")
+BIN = ("gateway-watch", "honcho-alert", "place-credentials", "selfhost-probe", "store-credential")
 
 
 def read_manifest(path=MANIFEST):
