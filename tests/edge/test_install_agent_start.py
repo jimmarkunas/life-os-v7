@@ -105,14 +105,16 @@ class Install(unittest.TestCase):
         self.run_it("--rollback")
         self.assertEqual(cfg.read_text(), "old config\n")
 
-    def test_a_started_codex_window_claims_under_its_own_thread_and_has_the_read_only_signing_buzz_client(self):
+    def test_a_started_codex_window_claims_under_its_own_thread_and_has_the_signing_buzz_client_with_publish_only(self):
         text = (SRC / "codex-home-config.toml").read_text()
         self.assertNotIn(
             "CONCORD_AGENT_ID", text.replace("No CONCORD_AGENT_ID is pinned", "")
         )  # the shared `codex` id is no longer pinned
         block = text.split("[mcp_servers.lifeos-buzz]")[1].split("[mcp_servers.")[0]
         self.assertIn('"--credential", "codex"', block)
-        self.assertIn('enabled_tools = ["buzz_capabilities", "buzz_read"]', block)  # read tools only, no publish
+        self.assertIn(
+            'enabled_tools = ["buzz_capabilities", "buzz_read", "buzz_publish"]', block
+        )  # read tools and publish, no other write
         self.assertIn("lifeos_mcp_stdio.py", block)
 
     def test_rollback_restores_the_previous_copies_and_removes_the_new_guard_settings(self):
