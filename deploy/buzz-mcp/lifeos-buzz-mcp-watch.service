@@ -1,0 +1,10 @@
+# LIFE-1238: one check of the public Buzz gateway (service, tailnet node, loopback 401), one Agent Inbox row when it fails and one update when it recovers. Run by lifeos-buzz-mcp-watch.timer.
+[Unit]
+Description=LIFE OS Buzz gateway watch (service, tailnet node, loopback answer)
+After=lifeos-buzz-mcp.service
+
+[Service]
+Type=oneshot
+User=root
+StateDirectory=lifeos-buzz-mcp-watch
+ExecStart=/usr/bin/python3 -s -B /opt/lifeos-buzz-mcp/current/bin/gateway-watch check
