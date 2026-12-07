@@ -918,6 +918,14 @@ class Allowlist(Base):
         )
         self.assertNotIn("the Mac derives your Concord id", prompt)
 
+    def test_the_report_channel_is_the_projects_one_agreed_channel_with_no_silent_fallback(self):
+        # Jim's ChatGPT lead reads life-os-test; a report on another channel cannot wake it (Dec 7 2026)
+        self.assertEqual(self.run_script("start claude LIFE-9 key-7 orca").returncode, 0)
+        prompt = (self.state / "prompts" / "orca-cc1-LIFE-9.txt").read_text()
+        self.assertIn("this workstream: life-os-test", prompt)
+        self.assertIn("never another channel and no silent fallback", prompt)
+        self.assertNotIn("LIFE OS pilot (LIFE-870)", prompt)
+
     def test_repo_scripts_are_allowed_by_full_path_too_and_the_agent_is_told_a_refusal_is_one_command(self):
         # Dec 3 2026: orca-cc1 ran `sh <repo>/tools/agent_name.sh`; only `sh tools/*` was allowed, dontAsk refused it,
         # and the agent took that as "Bash is denied in this session"
