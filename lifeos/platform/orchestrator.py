@@ -291,6 +291,13 @@ def _window_ok(window):
     return window is None or (isinstance(window, str) and window.isdigit() and len(window) <= 8)
 
 
+def _watch_needed(args, ticket):
+    """-> the case that needs `buzz_watch open` before this dispatch, or None (watch off, caller not a watch client, or a mounted watch is bound to the ticket)."""
+    from lifeos.platform import buzz_watch  # lazy: the watch is optional and pulls in the Buzz relay modules
+
+    return buzz_watch.dispatch_gate(str(args.get("_client") or ""), ticket)
+
+
 def _check_dispatch(args, state):
     agent, ticket, text, key = (args.get(k) for k in ("agent", "ticket", "text", "idempotency_key"))
     mode = args.get("mode", "normal")
@@ -736,6 +743,16 @@ def run(op, args, state):
     seen = state.setdefault("seen", {})
     if key in seen:
         return {**seen[key], "repeat": True}
+    if mode != "dry_run" and (
+        case := _watch_needed(args, ticket)
+    ):  # no dispatch from a watching chat without a mounted watch for its ticket
+        raise OrchestratorError(
+            "watch_required",
+            {
+                "case": case,
+                "next": f'in this chat call buzz_watch with action "open" and case "{case}", then send this dispatch again',
+            },
+        )
     # A program starts a window nobody has a record for. The preface (tier order, own tools) shares the 4,000 characters the Mac
     # and Concord carry, so it never clips the task.
     rows = [] if agent in PROGRAMS else native_first.window_rows(state)
