@@ -1,5 +1,0 @@
-{
-  "mcpServers": {
-    "concord": {"command": "/Users/jimmarkunas/.local/bin/concord-mcp","env":{"CONCORD_AGENT_KIND":"devin"}}
-  }
-}
