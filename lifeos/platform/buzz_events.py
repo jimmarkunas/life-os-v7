@@ -25,6 +25,7 @@ import urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
 
+
 NAMES = {"buzz.completion": "completion", "buzz.blocker": "blocker"}
 TTL_DEFAULT, TTL_MIN, TTL_MAX = 86400, 60, 604800  # seconds; a subscription always expires
 WAKE_GAP, ROTATE_WINDOW, RETRY_WAITS = (

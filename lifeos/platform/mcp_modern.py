@@ -9,6 +9,8 @@ server/discover, tools/list, tools/call, ping, events/list, events/subscribe, ev
 
 import base64
 
+from lifeos.platform import buzz_watch
+
 MODERN = "2026-07-28"
 META = "io.modelcontextprotocol/protocolVersion"
 SERVER_INFO = "io.modelcontextprotocol/serverInfo"
@@ -88,7 +90,11 @@ def intake(
             return _error(400, HEADER_MISMATCH, "Header mismatch: Mcp-Name does not match params.name", mid)
     text = instructions() if method == "server/discover" and mid is not None and instructions else None
     if method == "server/discover" and mid is not None:
-        caps = {"tools": {}, **({"events": {}} if events and events.offers(who) else {})}
+        caps = {
+            "tools": {},
+            **({"events": {}} if events and events.offers(who) else {}),
+            **buzz_watch.capabilities(who),
+        }
         return 200, {
             "jsonrpc": "2.0",
             "id": mid,
@@ -114,7 +120,7 @@ def finish(reply, headers, msg):
             **reply,
             "result": {
                 "resultType": "complete",
-                **(CACHE if msg.get("method") == "tools/list" else {}),
+                **(CACHE if msg.get("method") in ("tools/list", "resources/list", "resources/read") else {}),
                 **reply["result"],
             },
         }

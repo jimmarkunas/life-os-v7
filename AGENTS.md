@@ -43,7 +43,7 @@ One PR per ticket unless a split is needed, and a split never pauses for Jim. On
 ## Where things live
 
 - **Name:** `sh tools/agent_name.sh` (`--register` = next free; `--native`: Tool order); registry `~/.lifeos/agent-start/registered/`.
-- **Buzz = community `pilot` only.** `buzz_capabilities` first, then `buzz_read` / `buzz_publish`, `community: "pilot"`. Never `buzz_post_message`. Details, channels, memory: docs/agent-reference.md.
+- **Buzz = community `buzz-production` only.** `buzz_capabilities` first, then `buzz_read` / `buzz_publish`, `community: "buzz-production"`. Never `buzz_post_message`. Details: docs/agent-reference.md.
 - **Jira:** the Atlassian MCP connector only (Claude `mcp__claude_ai_Atlassian_MCP__*`); Rovo connectors are retired; cloudId, project, transitions, `agent_dispatch` answers: docs/agent-reference.md.
 
 <!-- concord:start -->

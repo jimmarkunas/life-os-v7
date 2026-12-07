@@ -9,7 +9,7 @@ is the operation's own data (or its fixed error), without the Buzz envelope. Des
 import json
 import os
 
-from lifeos.platform import day_snapshot, memory_honcho, mcp_access
+from lifeos.platform import buzz_watch, day_snapshot, memory_honcho, mcp_access
 
 TYPES = {"str": "string", "int": "integer"}
 READ_ONLY = ("memory_recall", "memory_ask")
@@ -98,6 +98,8 @@ def as_buzz_read(msg, memory_ops):
     can be unwrapped. Any other message is returned unchanged."""
     params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
     name = params.get("name")
+    if msg.get("method") == "tools/call" and name == buzz_watch.NAME:
+        return buzz_watch.rewrite(msg)
     if msg.get("method") != "tools/call" or (name not in memory_ops and name not in DIRECT):
         return msg
     arguments = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
@@ -168,6 +170,8 @@ def add_tools(reply, msg, who, access):
     extra = [entries[name] for name in entries if name in granted and name not in have]
     if set(day_snapshot.NEEDS) <= granted and day_snapshot.NAME not in have:
         extra.append(day_snapshot.entry())
+    if "buzz_read" in granted and buzz_watch.offered(who) and buzz_watch.NAME not in have:
+        extra.append(buzz_watch.entry())
     return {**reply, "result": {**reply["result"], "tools": [*reply["result"].get("tools", []), *extra]}}
 
 
@@ -285,13 +289,15 @@ def unwrap(reply, msg):
         payload = json.loads(content[0]["text"])
     except (IndexError, KeyError, TypeError, ValueError):
         return reply
+    shown = {}
     if isinstance(payload, dict) and payload.get("ok") is True and "data" in payload:
         data = payload["data"] if isinstance(payload["data"], dict) else {"data": payload["data"]}
         text = json.dumps({"ok": True, **data})
+        shown = {"structuredContent": {"ok": True, **data}} if msg["_memory_tool"] == buzz_watch.NAME else {}
     elif isinstance(payload, dict):
         text = json.dumps(
             {"ok": False, **{k: v for k, v in payload.items() if k not in ("contract", "operation", "ok")}}
         )
     else:
         return reply
-    return {**reply, "result": {**reply["result"], "content": [{"type": "text", "text": text}]}}
+    return {**reply, "result": {**reply["result"], "content": [{"type": "text", "text": text}], **shown}}

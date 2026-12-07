@@ -12,13 +12,13 @@ from lifeos.buzz import nip98
 from lifeos.buzz.auth import SCOPES, AuthError, Verifier
 from lifeos.buzz.relay import ALIAS, COMMUNITIES, COUNCIL_TYPES, CURSOR_TTL, ETYPES, HEX, MAX_TEXT, RELAY_MAX, URL, BuzzError, Relay
 
-# openclaw and claude-code: private pilot only; muse: Meta-hosted, own key and grants; duet: the Claude Duet app
-PILOT_ONLY = ("openclaw", "claude-code"); IDENTITIES = ("claude", "chatgpt", "muse", "duet") + PILOT_ONLY
+# openclaw and claude-code: the private buzz-production community only; muse: Meta-hosted, own key and grants; duet: the Claude Duet app
+PRIVATE_ONLY = ("openclaw", "claude-code"); IDENTITIES = ("claude", "chatgpt", "muse", "duet") + PRIVATE_ONLY
 ALIASES = ("ChatGPT-Chat", "Claude-Chat", "Claude-Code", "Codex")
 PROTOCOL, VERSIONS, MAX_BODY, MAX_RESPONSE = "2025-06-18", ("2025-06-18", "2025-03-26", "2024-11-05"), 65536, 262144
 CONTRACT, VERSION = "1.0", "0.3.0"
 RELEASE = Path(__file__).resolve().parents[2].name
-# legacy tools use the two hosted communities; the pilot is reached via buzz_read and buzz_publish
+# legacy tools use the two hosted communities; buzz-production is reached via buzz_read and buzz_publish
 COMM = {"type": "string", "enum": list(COMMUNITIES[:2])}
 CHAN = {"type": "string", "description": "channel UUID"}
 LIM = {"type": "integer", "minimum": 1, "maximum": 50}
@@ -91,18 +91,18 @@ def _lift(module, op, state):
 
 
 try:
-    from lifeos.platform import call_limit, chatgpt_trigger, google_read, google_write, granola_read, graph_tools, inbox_send, jira_ticket, mcp_access, native_first, notion_write, orchestrator, pilot_community, source_lookup, todoist_governed, todoist_guard, window_assertion
+    from lifeos.platform import call_limit, chatgpt_trigger, google_read, google_write, granola_read, graph_tools, inbox_send, jira_ticket, mcp_access, native_first, notion_write, orchestrator, buzz_production, source_lookup, todoist_governed, todoist_guard, window_assertion
     for _module, _state in ((source_lookup, LOOKUP), (google_read, GOOGLE), (google_write, GOOGLE), (inbox_send, INBOX), (orchestrator, ORCH), (todoist_governed, TODOIST), (graph_tools, GRAPH), (jira_ticket, JIRAT), (notion_write, NOTIONW), (chatgpt_trigger, CHATGPT), (granola_read, GRANR), (native_first, NATIVEF)):
         READ.update({op: (text, params, _lift(_module, op, _state)) for op, (text, params) in _module.OPS.items()})
         ROUTES.update({op: _module.route for op in _module.OPS})
 except ImportError:
-    call_limit = chatgpt_trigger = google_read = google_write = granola_read = graph_tools = inbox_send = jira_ticket = mcp_access = native_first = notion_write = orchestrator = pilot_community = source_lookup = todoist_governed = todoist_guard = window_assertion = None
+    call_limit = chatgpt_trigger = google_read = google_write = granola_read = graph_tools = inbox_send = jira_ticket = mcp_access = native_first = notion_write = orchestrator = buzz_production = source_lookup = todoist_governed = todoist_guard = window_assertion = None
 try:
-    from lifeos.platform import buzz_events, mcp_modern, memory_honcho, memory_monitor, memory_tools
+    from lifeos.platform import buzz_events, buzz_watch, mcp_modern, memory_honcho, memory_monitor, memory_tools
     memory_honcho.register(READ, _lift, MEMORY)
-    ROUTES.update({op: memory_honcho.route for op in memory_honcho.OPS})
+    ROUTES.update({op: memory_honcho.route for op in memory_honcho.OPS}); READ.update({op: (t, p, _lift(buzz_watch, op, buzz_watch.STATE)) for op, (t, p) in buzz_watch.OPS.items()})
 except ImportError:
-    buzz_events = mcp_modern = memory_honcho = memory_monitor = memory_tools = None
+    buzz_events = buzz_watch = mcp_modern = memory_honcho = memory_monitor = memory_tools = None
 NEEDS_COMMUNITY = set(READ) - {"list_communities", *ROUTES}
 RETRYABLE, EVENTS = ("relay_error", "relay_unreachable", "precheck_unavailable"), {}  # EVENTS["on"]: MCP Events, set by main() only when BUZZ_EVENTS=on and valid
 ERRORS = {"unsupported": ["unknown_operation", "unknown_tool", "page_boundary_unsupported"], "unauthorized": ["insufficient_scope", "community_not_authorized", "recipient_not_authorized", "recipient_not_channel_member", "write_disabled", "client_identity_not_configured", "access_denied", "governance_unavailable"],
@@ -127,11 +127,12 @@ def _check(params, args):
 
 
 def dispatch(relay, name, args, who):
+    who = {**who, "communities": tuple(dict.fromkeys(who["communities"]))}
     if name == "buzz_capabilities":
         if args:
             raise BuzzError("invalid_argument")
         return {"ok": True, "contract": CONTRACT, "operation": "capabilities", "data": capabilities(relay, who)}
-    op, comm, a = args.get("operation"), args.get("community"), mcp_access.operation_arguments(args); comm = pilot_community.default_for(who, comm, name == "buzz_publish" or op in NEEDS_COMMUNITY, PILOT_ONLY)
+    op, comm, a = args.get("operation"), args.get("community"), mcp_access.operation_arguments(args); comm = buzz_production.default_for(who, comm, name == "buzz_publish" or op in NEEDS_COMMUNITY, PRIVATE_ONLY)
     if set(args) - set(FROZEN[name][1]) or not isinstance(op, str) or op not in (READ if name == "buzz_read" else PUBLISH):
         raise BuzzError("unknown_operation", operation=op[:64], valid=mcp_access.valid_operations(who, name, READ, ROUTES, PUBLISH, DISABLED)) if isinstance(op, str) and not set(args) - set(FROZEN[name][1]) else BuzzError("invalid_argument")
     if name == "buzz_publish":
@@ -151,7 +152,7 @@ def dispatch(relay, name, args, who):
         raise BuzzError("community_required")
     if comm is not None and comm not in who["communities"]:
         raise BuzzError("community_not_authorized")
-    a = {**a, "_client": (who.get("facts") or {}).get("credential") or who.get("client") or "unknown"} if op in (*MEMORY_OPS, "send_to_jim", "agent_status", "agent_dispatch", "agent_messages", "agent_sessions", "agent_session_status", "agent_reply", "agent_cancel", "agent_rename", "chatgpt_trigger", *(todoist_governed.OPS if todoist_governed else ()), *(graph_tools.OPS if graph_tools else ())) else a
+    a = {**a, "_client": (who.get("facts") or {}).get("credential") or who.get("client") or "unknown"} if op in (*MEMORY_OPS, "send_to_jim", "agent_status", "agent_dispatch", "agent_messages", "agent_sessions", "agent_session_status", "agent_reply", "agent_cancel", "agent_rename", "chatgpt_trigger", "watch", *(todoist_governed.OPS if todoist_governed else ()), *(graph_tools.OPS if graph_tools else ())) else a
     data, nxt = ([c for c in who["communities"] if c in relay.keys], None) if op == "list_communities" else (declined, None) if declined else READ[op][2](relay, comm, a)
     return {"ok": True, "contract": CONTRACT, "operation": op, "data": data, "next_cursor": nxt}
 
@@ -162,7 +163,7 @@ def capabilities(relay, who):
     agents = {c: sorted(a for cc, a in relay.recipients if cc == c) for c in comms}
     def reason(scope, extra=None):
         return None if scope in scopes and not extra else ("missing_scope" if scope not in scopes else extra)
-    return {"contract": CONTRACT, "server": {"name": "life-os-buzz-bridge", "version": VERSION, "release": RELEASE}, "fingerprint": fingerprint(), "legacy_tools": list(pilot_community.legacy_tools(who, TOOLS, PILOT_ONLY)), "default_community": pilot_community.default_community(who, PILOT_ONLY),
+    return {"contract": CONTRACT, "server": {"name": "life-os-buzz-bridge", "version": VERSION, "release": RELEASE}, "fingerprint": fingerprint(), "legacy_tools": list(buzz_production.legacy_tools(who, TOOLS, PRIVATE_ONLY)), "default_community": buzz_production.default_community(who, PRIVATE_ONLY),
             "identity": {"client": who["client"], "communities": {c: "key:" + nip98.pubkey(relay.keys[c])[:16] for c in comms}},
             "limits": {"page_max": 50, "text_max": MAX_TEXT, "request_max_bytes": MAX_BODY, "response_max_bytes": MAX_RESPONSE, "cursor_ttl_seconds": CURSOR_TTL},
             "pagination": {"cursor": "opaque, signed, bound to its query; send it back unchanged", "lossless": True, "unsupported_boundary": f"more than {RELAY_MAX} matching events in a single second", "search": "one relevance-ordered page, not lossless"},
@@ -190,12 +191,12 @@ def rpc(relay, msg, who=None):
         return None
     if method == "initialize":
         want = (msg.get("params") or {}).get("protocolVersion") if isinstance(msg.get("params"), dict) else None
-        res = {"protocolVersion": buzz_events.version(EVENTS.get("on"), who, want, VERSIONS, PROTOCOL) if buzz_events else (want if want in VERSIONS else PROTOCOL), "capabilities": {"tools": {}, **(buzz_events.capabilities(EVENTS.get("on"), who) if buzz_events else {})}, "serverInfo": {"name": "life-os-buzz-bridge", "version": "0.2.0"}, **({"instructions": memory_tools.rules_text()} if memory_tools and memory_tools.rules_text() else {})}
+        res = {"protocolVersion": buzz_events.version(EVENTS.get("on"), who, want, VERSIONS, PROTOCOL) if buzz_events else (want if want in VERSIONS else PROTOCOL), "capabilities": {"tools": {}, **(buzz_events.capabilities(EVENTS.get("on"), who) if buzz_events else {}), **(buzz_watch.capabilities(who) if buzz_watch else {})}, "serverInfo": {"name": "life-os-buzz-bridge", "version": "0.2.0"}, **({"instructions": memory_tools.rules_text()} if memory_tools and memory_tools.rules_text() else {})}
     elif method == "ping":
         res = {}
     elif method == "tools/list":
         res = {"tools": [{"name": n, "description": d, "inputSchema": {"type": "object", "properties": p, "required": r, "additionalProperties": False},
-                          "annotations": {"readOnlyHint": ro, "destructiveHint": False, "openWorldHint": True}} for n, (d, p, r, ro, *_) in [*FROZEN.items(), *pilot_community.legacy_tools(who, TOOLS, PILOT_ONLY).items()]]}
+                          "annotations": {"readOnlyHint": ro, "destructiveHint": False, "openWorldHint": True}} for n, (d, p, r, ro, *_) in [*FROZEN.items(), *buzz_production.legacy_tools(who, TOOLS, PRIVATE_ONLY).items()]]}
     elif method == "tools/call":
         params = msg.get("params") or {}
         name, args = params.get("name"), (mcp_access.lift_flat(params.get("arguments") or {}, MEMORY_OPS) if mcp_access and params.get("name") == "buzz_read" else params.get("arguments") or {})
@@ -210,7 +211,7 @@ def rpc(relay, msg, who=None):
             text, err = json.dumps({"error": "response_too_large"}), True
         res = {"content": [{"type": "text", "text": text}], "isError": err}
     else:
-        return (buzz_events and buzz_events.answer(EVENTS.get("on"), msg, who)) or {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": "method not found"}}
+        return (buzz_watch and buzz_watch.answer(msg, who)) or (buzz_events and buzz_events.answer(EVENTS.get("on"), msg, who)) or {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": "method not found"}}
     return {"jsonrpc": "2.0", "id": mid, "result": res}
 
 
@@ -413,7 +414,7 @@ def from_env(env):
         raise ValueError("at least one BUZZ_URL_<COMMUNITY> with a BUZZ_KEY_<CLIENT>_<COMMUNITY>, BUZZ_OAUTH_CLIENTS, BUZZ_OAUTH_USERS (<sub>:<claude|chatgpt>:<community>+...) and an origin-only BUZZ_MCP_PUBLIC_URL are required")
     auth = Verifier(https(env, "BUZZ_OAUTH_ISSUER"), base + "/mcp", clients, https(env, "BUZZ_OAUTH_JWKS_URL"), users, https(env, "BUZZ_OAUTH_AS_URL") if env.get("BUZZ_OAUTH_AS_URL") else None,
                     extra_audiences=tuple(x + "/mcp" for x in extras))
-    return {i: Relay(urls, ks, writes, recipients=recipients, may_address=i in senders) if ks and i not in PILOT_ONLY else Relay({}, {}, (), recipients=recipients, may_address=i in senders) for i, ks in keys.items() if ks or i in PILOT_ONLY}, auth, base, tuple(x for x in env.get("BUZZ_MCP_ORIGINS", "").split(",") if x)
+    return {i: Relay(urls, ks, writes, recipients=recipients, may_address=i in senders) if ks and i not in PRIVATE_ONLY else Relay({}, {}, (), recipients=recipients, may_address=i in senders) for i, ks in keys.items() if ks or i in PRIVATE_ONLY}, auth, base, tuple(x for x in env.get("BUZZ_MCP_ORIGINS", "").split(",") if x)
 
 
 def credentials(env):
@@ -426,7 +427,7 @@ def credentials(env):
 def main():
     try:
         relays, auth, base, origins = from_env(credentials(os.environ))
-        pilot_community and pilot_community.wire(credentials(os.environ), relays, nip98.secret_from); EVENTS["on"] = buzz_events and buzz_events.from_env(credentials(os.environ), relays, auth, _audit, nip98.pubkey)
+        buzz_production and buzz_production.wire(credentials(os.environ), relays, nip98.secret_from); EVENTS["on"] = buzz_events and buzz_events.from_env(credentials(os.environ), relays, auth, _audit, nip98.pubkey); buzz_watch and buzz_watch.wire(credentials(os.environ), relays, nip98.pubkey, _audit)
     except (ValueError, OSError) as e:
         sys.exit(f"config error: {e}")
     if google_read and source_lookup and inbox_send:
