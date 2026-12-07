@@ -885,3 +885,48 @@ class Sweep(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StandingRegistration(unittest.TestCase):
+    """LIFE-1232: every orchestrator client registers as Jim on its OWN standing task, so none is refused because another client holds it."""
+
+    def fake(self):
+        held, owners, calls = {}, {}, []
+
+        def start(a):
+            calls.append(a)
+            task, agent = a["task_id"], a["agent_id"]
+            if held.get(task, agent) != agent:
+                return "ERROR"  # Concord refuses a second agent on a held task
+            held[task] = agent
+            owners[agent] = a.get("owner")
+            return {"ok": True}
+
+        return start, owners, calls
+
+    def test_each_client_registers_as_jim_even_when_the_claude_client_came_first(self):
+        start, owners, calls = self.fake()
+
+        def inspect(a):
+            if a.get("task_id"):
+                return {
+                    "task": {"taskId": a["task_id"], "agentId": "claude-code:1dae601f", "owner": "Jim", "version": 3},
+                    "owner_liveness": "archived",
+                    "pending_handoff": None,
+                }
+            return WORKSPACE
+
+        for client in ("claude", "claude-code", "codex", "chatgpt"):
+            reply = go(
+                request("agent_recover", client=client, ticket="LIFE-1", to_agent="codex:13d8ab3e", expected_version=3),
+                inspect_work=inspect,
+                start_work=start,
+                transfer_work=lambda a: {"ok": True},
+            )
+            self.assertEqual(reply["data"]["state"], "reassigned", client)
+        self.assertEqual(
+            {c["agent_id"]: c["owner"] for c in calls},
+            {f"orchestrator-{c}": "Jim" for c in ("claude", "claude-code", "codex", "chatgpt")},
+        )
+        self.assertEqual(len({c["task_id"] for c in calls}), 4)
+        self.assertTrue(all(c["task_id"].startswith("orchestrator/standing/") for c in calls))
