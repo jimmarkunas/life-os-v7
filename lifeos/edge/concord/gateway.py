@@ -646,7 +646,7 @@ def recover(mcp, args):
     human owner is Jim; its holder's liveness is archived (never live, idle or away); nothing is pending on it; and the receiver is registered in
     this store. The one supervisor step is a version-checked reassign to the receiver, which then accepts it itself. Anything else answers a fixed
     state and changes nothing: `no_claim`, `version_changed` (with the current version), `not_archived`, `ownerless`, `pending_handoff`,
-    `receiver_not_registered`, `already_held`, `not_permitted`."""
+    `receiver_not_registered`, `already_held`, `already_assigned` (the receiver only has to accept), `not_permitted`."""
     ticket, to, expected = args["ticket"], args["to_agent"], args["expected_version"]
     detail = None
     try:
@@ -660,6 +660,12 @@ def recover(mcp, args):
         return {"state": "no_claim", "ticket": ticket}
     if holder == to:
         return {"state": "already_held", "ticket": ticket, "version": version}
+    if task.get("assignedAgentId") == to and task.get("status") == "assigned":
+        return {
+            "state": "already_assigned",
+            "ticket": ticket,
+            "version": version,
+        }  # a repeat never bumps the version again
     if version != expected:
         return {"state": "version_changed", "ticket": ticket, "version": version}
     if task.get("owner") != HUMAN_OWNER:
