@@ -92,7 +92,7 @@ OPS = {
         },
     ),
     "agent_messages": (
-        "The agents' Concord room messages addressed to the orchestrator (status, blocker, completion), newest first, paged.",
+        "The agents' older Concord room messages addressed to the orchestrator (status, blocker, completion), newest first, paged; new reports are signed Buzz posts, read with get_evidence by case.",
         {"limit": ("int", False), "cursor": ("str", False)},
     ),
     "agent_sessions": (
