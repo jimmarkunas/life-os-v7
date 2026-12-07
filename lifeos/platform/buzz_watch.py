@@ -27,7 +27,7 @@ NAME, OP = "buzz_watch", "watch"
 VIEW_URI = "ui://buzz-watch/view.html"
 MIME = "text/html;profile=mcp-app"
 VIEW_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "buzz_watch_view.html")
-LIFETIME, MAX_AGE, PENDING_MAX, MAX_WATCHES, MAX_SEEN = 3600, 604800, 10, 10, 500
+LIFETIME, MAX_AGE, PENDING_MAX, MAX_WATCHES, MAX_SEEN = 3600, 604800, 10, 4, 500
 BURST_MAX, BURST_WINDOW = (
     20,
     600,
@@ -150,11 +150,6 @@ class Hub:
         for token, w in list(self.data["watches"].items()):
             if w["stopped"] or now >= w["expires"]:
                 self.data["watches"].pop(token)
-        for token, w in list(
-            self.data["watches"].items()
-        ):  # a watch bound to a panel ends with that panel: nothing polls it any more
-            if w.get("panel", token) not in self.data["watches"]:
-                self.data["watches"].pop(token)
         today = day(now)
         for client in list(self.data["turns"]):
             self.data["turns"][client] = {d: n for d, n in self.data["turns"][client].items() if d == today}
@@ -209,17 +204,11 @@ class Hub:
             "expiresAt": int(w["expires"]),
             "now": int(now),  # the server's clock, so the panel measures the lease without trusting the browser's
             "case": w["case"],
-            "cases": [x["case"] for x in self._group(w, self.data["watches"])],
             "turnsToday": self._turns(w["client"], now),  # a count to show, not a limit
             "maxAt": int(w["opened"] + MAX_AGE),
             "held": self._burst_full(w["client"], now),  # True while the burst limit holds queued wakes back
             "stopped": False,
         }
-
-    def _group(self, w, live):
-        """-> the watches one panel polls for: its own and the ones a dispatch bound to it, in the order they were made."""
-        panel = w.get("panel", w["token"])
-        return [x for x in live.values() if x.get("panel", x["token"]) == panel]
 
     def _recent(self, client, now):
         """-> the wake times of this client inside the burst window (older ones are forgotten)."""
@@ -230,42 +219,17 @@ class Hub:
     def _burst_full(self, client, now):
         return len(self._recent(client, now)) >= BURST_MAX
 
-    def bind(self, client, case):
-        """For a dispatch of `case`: -> None when a mounted panel of this client carries a watch for the case (an existing one, or one bound now to the
-        only mounted panel), else the reason it cannot: no_panel, several_panels, watch_not_mounted (the case is watched, but by a panel that is not
-        polling) or too_many_watches. Fails closed: with two panels mounted the server cannot tell which chat is dispatching, so it binds nothing."""
-        now = self.clock()
+    def ready(self, client, case, now=None):
+        """True when a live watch of this client is bound to this case and its panel polled lately (a watch alone, with no panel mounted, is not ready)."""
+        now = self.clock() if now is None else now
         with self.lock:
-            live = self._live(now)
-            mine = [w for w in live.values() if w["client"] == client and w["community"] == buzz_production.COMMUNITY]
-            mounted = {w.get("panel", w["token"]) for w in mine if now - w.get("polled", 0) <= PANEL_ALIVE}
-            if any(w["case"] == case for w in mine):
-                watched = next(w for w in mine if w["case"] == case)
-                return None if watched.get("panel", watched["token"]) in mounted else "watch_not_mounted"
-            if not mounted:
-                return "no_panel"
-            if len(mounted) > 1:
-                return "several_panels"
-            if len(mine) >= MAX_WATCHES:
-                return "too_many_watches"
-            panel = next(iter(mounted))
-            w = {
-                "token": secrets.token_hex(16),
-                "panel": panel,
-                "client": client,
-                "community": buzz_production.COMMUNITY,
-                "case": case,
-                "opened": now,
-                "polled": now,
-                "expires": live[panel]["expires"],
-                "stopped": False,
-                "seen": [],
-                "pending": [],
-            }
-            live[w["token"]] = w
-            self.audit(self._rec(client, "bound", now, case))
-            self.save()
-            return None
+            return any(
+                w["client"] == client
+                and w["community"] == buzz_production.COMMUNITY
+                and w["case"] == case
+                and now - w.get("polled", 0) <= PANEL_ALIVE
+                for w in self._live(now).values()
+            )
 
     def act(self, client, action, token, case=None):
         if client not in self.clients:
@@ -280,7 +244,7 @@ class Hub:
                 if case is None:
                     raise WatchError("case_required")
                 community = buzz_production.COMMUNITY
-                seen, pending, old_panel = [], [], None
+                seen, pending = [], []
                 for old in [
                     w for w in live.values() if (w["client"], w["community"], w["case"]) == (client, community, case)
                 ]:
@@ -288,13 +252,11 @@ class Hub:
                         raise WatchError("case_already_watched")
                     live.pop(old["token"])
                     seen, pending = old["seen"], old["pending"]
-                    old_panel = old["token"] if old.get("panel", old["token"]) == old["token"] else None
                     self.audit(self._rec(client, "replaced", now, case))
                 if sum(w["client"] == client for w in live.values()) >= MAX_WATCHES:
                     raise WatchError("too_many_watches")
                 w = {
                     "token": secrets.token_hex(16),
-                    "panel": None,
                     "client": client,
                     "community": community,
                     "case": case,
@@ -305,12 +267,6 @@ class Hub:
                     "seen": seen,
                     "pending": pending,
                 }
-                w["panel"] = w["token"]  # a watch opened by the chat is its own panel; a dispatch may bind more to it
-                for x in live.values():
-                    if (
-                        old_panel and x.get("panel") == old_panel
-                    ):  # replace keeps what the old panel carried, on the new one
-                        x["panel"] = w["token"]
                 live[w["token"]] = w
                 self.audit(self._rec(client, "opened", now, case))
                 out = self._status(w, now)
@@ -319,27 +275,19 @@ class Hub:
                 if w is None or w["client"] != client:
                     # an ended watch answers stopped, so its panel can say so and quit polling
                     return {"watch": token if isinstance(token, str) else None, "stopped": True, "wake": None}
-                members = self._group(w, live)
                 if action == "stop":
-                    for x in members:  # stopping a panel ends everything bound to it
-                        x["stopped"] = True
-                        self.audit(self._rec(client, "stopped", now, x["case"]))
+                    w["stopped"] = True
+                    self.audit(self._rec(client, "stopped", now))
                     out = {"watch": w["token"], "stopped": True, "wake": None}
                 elif action == "renew":
                     # a lease is extended only while the panel is mounted (it polled lately) and never past MAX_AGE in all; a closed tab ends it within LIFETIME
                     alive = now - w.get("polled", 0) <= PANEL_ALIVE
                     if alive:
-                        for x in members:
-                            x["expires"] = min(now + LIFETIME, x["opened"] + MAX_AGE)
+                        w["expires"] = min(now + LIFETIME, w["opened"] + MAX_AGE)
                     out = {**self._status(w, now), "renewed": alive}
                 else:
-                    for x in members:
-                        x["polled"] = now
-                    wake = None
-                    for x in members:  # one wake per poll, from the first member with something waiting
-                        if wake is None:
-                            wake = self._wake(x, now)
-                    out = {**self._status(w, now), "wake": wake}
+                    w["polled"] = now
+                    out = {**self._status(w, now), "wake": self._wake(w, now)}
             self.save()
             return out
 
@@ -399,18 +347,16 @@ def offered(who):
 
 
 def dispatch_gate(client, ticket):
-    """-> None when a dispatch of `ticket` from `client` may go ahead: the watch is off, `client` is not a watch client, or a mounted panel carries a watch
-    for the ticket (reused, or bound now to the one mounted panel). Otherwise -> (case, why): the case and the reason, so the refusal can say what to do.
-    The server cannot mount a ChatGPT panel (a panel mounts only when the chat calls the tool), so with no panel the chat must open one; every later ticket binds
-    to it with no click, and a stored watch with no polling panel is never counted as live."""
+    """-> None when a dispatch of `ticket` from `client` may go ahead: the watch is off, `client` is not a watch client, or a live watch with a mounted panel
+    is bound to the ticket as its case. Otherwise -> the case that needs `buzz_watch open` first. The server cannot mount a ChatGPT panel itself (a panel
+    mounts only when the chat calls the tool), so the gate confirms the binding instead of creating it, and never pretends a stored watch is live."""
     hub = STATE["hub"]
     if hub is None or client not in hub.clients:
         return None
     case = norm_case(ticket)
-    if case is None:
+    if case is None or hub.ready(client, case):
         return None
-    why = hub.bind(client, case)
-    return None if why is None else (case, why)
+    return case
 
 
 def capabilities(who):

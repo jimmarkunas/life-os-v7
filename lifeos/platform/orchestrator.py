@@ -291,16 +291,8 @@ def _window_ok(window):
     return window is None or (isinstance(window, str) and window.isdigit() and len(window) <= 8)
 
 
-_WATCH_NEXT = {
-    "no_panel": 'in this chat call buzz_watch with action "open" and case "{case}" (this mounts the panel; later tickets bind to it by themselves), then send this dispatch again',
-    "several_panels": 'two panels are polling, so the server cannot tell which chat is dispatching: in this chat call buzz_watch with action "open" and case "{case}", then send this dispatch again',
-    "watch_not_mounted": 'the watch for "{case}" belongs to a panel that is not polling: in this chat call buzz_watch with action "open" and case "{case}" (use replace if asked), then send this dispatch again',
-    "too_many_watches": 'this chat has the most watches allowed: stop one that is finished (buzz_watch stop), then send this dispatch again',
-}
-
-
 def _watch_needed(args, ticket):
-    """-> (case, why) when this dispatch needs a watch first, or None (watch off, caller not a watch client, or a mounted watch is bound to the ticket)."""
+    """-> the case that needs `buzz_watch open` before this dispatch, or None (watch off, caller not a watch client, or a mounted watch is bound to the ticket)."""
     from lifeos.platform import buzz_watch  # lazy: the watch is optional and pulls in the Buzz relay modules
 
     return buzz_watch.dispatch_gate(str(args.get("_client") or ""), ticket)
@@ -752,11 +744,14 @@ def run(op, args, state):
     if key in seen:
         return {**seen[key], "repeat": True}
     if mode != "dry_run" and (
-        needed := _watch_needed(args, ticket)
-    ):  # no dispatch from a watching chat unless a mounted panel carries its ticket
-        case, why = needed
+        case := _watch_needed(args, ticket)
+    ):  # no dispatch from a watching chat without a mounted watch for its ticket
         raise OrchestratorError(
-            "watch_required", {"case": case, "why": why, "next": _WATCH_NEXT[why].format(case=case)}
+            "watch_required",
+            {
+                "case": case,
+                "next": f'in this chat call buzz_watch with action "open" and case "{case}", then send this dispatch again',
+            },
         )
     # A program starts a window nobody has a record for. The preface (tier order, own tools) shares the 4,000 characters the Mac
     # and Concord carry, so it never clips the task.
