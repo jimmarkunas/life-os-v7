@@ -22,6 +22,9 @@ import urllib.request
 
 URL = "https://api.doppler.com/v3/configs/config/secrets/download"
 TIMEOUT_SECONDS = 20
+# Names whose Bitwarden value is rewritten about every half hour (the one-hour Todoist access token), so a Doppler copy can never hold the live value:
+# they are left out of the compare and listed as `rotating_skipped` instead.
+ROTATING = frozenset({"FOLLOWUP_TODOIST_PERSONAL_TOKEN"})
 
 
 def fetch(token, project, config, timeout=TIMEOUT_SECONDS):
@@ -73,7 +76,8 @@ def compare(names, bitwarden, doppler):
 
 
 def main(environ=os.environ, fetcher=fetch, clock=time.monotonic, out=print):
-    names = [n.strip() for n in str(environ.get("COMPARE_NAMES", "")).split(",") if n.strip()]
+    asked = [n.strip() for n in str(environ.get("COMPARE_NAMES", "")).split(",") if n.strip()]
+    names = [n for n in asked if n not in ROTATING]
     token, project, config = (
         environ.get("DOPPLER_TOKEN", ""),
         environ.get("DOPPLER_PROJECT", ""),
@@ -94,6 +98,7 @@ def main(environ=os.environ, fetcher=fetch, clock=time.monotonic, out=print):
         "missing_in_bitwarden": [],
         "not_loaded": [],
         "extra_in_doppler": [],
+        "rotating_skipped": sorted(n for n in asked if n in ROTATING),
         "doppler_ms": None,
     }
     if names and token and project and config and bitwarden is not None:
