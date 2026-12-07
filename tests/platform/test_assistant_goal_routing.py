@@ -36,6 +36,10 @@ class GoalRouting(unittest.TestCase):
         self.assertLess(len(block.encode()), 1000)
         self.assertIsNone(re.search(r"[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-|notion\.so", doc))
 
+    def test_the_rules_name_one_buzz_channel_per_project_with_no_silent_fallback(self):
+        self.assertIn("One project, one Buzz channel", RULES)
+        self.assertIn("fall back silently", RULES)
+
     def test_the_rules_stay_small(self):
         self.assertLess(len(RULES.encode()), 4500)
 
