@@ -901,6 +901,23 @@ class Allowlist(Base):
         for denied in ("'Bash(sudo:*)'", "'Bash(curl:*)'", "'Bash(rm -rf:*)'", "'Bash(chmod:*)'", "'Bash(chown:*)'"):
             self.assertIn(denied, command.split("--disallowedTools", 1)[1])
 
+    def test_a_started_claude_window_may_publish_to_buzz_and_nothing_else_on_that_server(self):
+        # Jim, Dec 7 2026: a dispatched turn ends with one signed Buzz completion or blocker, so the window needs exactly buzz_publish
+        self.assertEqual(self.run_script("start claude LIFE-9 key-5 orca").returncode, 0)
+        allowed = self.terminals()[0]["command"].split("--disallowedTools", 1)[0]
+        self.assertIn("'mcp__lifeos-buzz__buzz_publish'", allowed)
+        self.assertNotIn("mcp__lifeos-buzz__*", allowed)
+        self.assertNotIn("buzz_post_message", allowed)
+
+    def test_a_started_claude_window_is_told_to_pass_its_derived_concord_id_on_every_call(self):
+        # Concord is on Oracle only (Jim, Dec 7 2026): the Mac no longer derives the id for a window, so the window passes it
+        self.assertEqual(self.run_script("start claude LIFE-9 key-6 orca").returncode, 0)
+        prompt = (self.state / "prompts" / "orca-cc1-LIFE-9.txt").read_text()
+        self.assertIn(
+            "pass agent_id on every Concord call exactly as sh tools/agent_name.sh --concord-id prints it", prompt
+        )
+        self.assertNotIn("the Mac derives your Concord id", prompt)
+
     def test_repo_scripts_are_allowed_by_full_path_too_and_the_agent_is_told_a_refusal_is_one_command(self):
         # Dec 3 2026: orca-cc1 ran `sh <repo>/tools/agent_name.sh`; only `sh tools/*` was allowed, dontAsk refused it,
         # and the agent took that as "Bash is denied in this session"
