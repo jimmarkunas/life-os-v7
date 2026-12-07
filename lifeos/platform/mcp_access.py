@@ -26,6 +26,7 @@ WRITERS = {
     "openclaw": (True, False),
     "mac-claude-code": (True, False),
     "oracle-claude-code": (True, False),
+    "codex": (True, False),
 }
 CRED_ID = re.compile(r"^[a-z][a-z0-9-]{2,31}$")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
@@ -75,7 +76,7 @@ def load(text=None, catalog_text=None):
             or c.get("revoked") not in (True, False)
             or datetime.fromisoformat(c["expires"]) is None
             or not isinstance(c["communities"], list)
-            or c["buzz_identity"] not in (None, "claude", "chatgpt", "muse", "openclaw", "claude-code")
+            or c["buzz_identity"] not in (None, "claude", "chatgpt", "muse", "openclaw", "claude-code", "codex")
             or c.get("write", False) not in WRITERS.get(c["id"], (False,))
             for c in creds
         ) or len({c["id"] for c in creds}) != len(creds):

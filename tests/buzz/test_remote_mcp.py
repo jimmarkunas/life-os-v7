@@ -673,7 +673,7 @@ class Credentials(Server):
                     {"buzz_capabilities", "buzz_read"} <= names,
                     "buzz_publish" in names or "buzz_post_message" in names,
                 ),
-                (200, True, cid in ("mac-claude-code", "oracle-claude-code")),
+                (200, True, cid in ("mac-claude-code", "oracle-claude-code", "codex")),
                 cid,
             )
             status, caps = self.tool(self.tok(cid), "buzz_capabilities")
@@ -973,11 +973,11 @@ class Credentials(Server):
         flags = lambda env: {i: r.may_address for i, r in buzz_mcp.from_env(env)[0].items()}
         self.assertEqual(
             flags({**base, "BUZZ_MENTION_SENDERS": "claude,chatgpt"}),
-            {"claude": True, "chatgpt": True, "duet": False, "openclaw": False, "claude-code": False},
+            {"claude": True, "chatgpt": True, "duet": False, "openclaw": False, "claude-code": False, "codex": False},
         )
         self.assertEqual(
             flags({**base, "BUZZ_MENTION_SENDERS": "claude,chatgpt,duet"}),
-            {"claude": True, "chatgpt": True, "duet": True, "openclaw": False, "claude-code": False},
+            {"claude": True, "chatgpt": True, "duet": True, "openclaw": False, "claude-code": False, "codex": False},
         )
 
     def test_the_extra_public_hosts_setting_is_origin_only_and_never_the_primary(self):
@@ -1021,9 +1021,9 @@ class Credentials(Server):
                 mcp_access.load(json.dumps(doc), json.dumps(CATALOG))
         self.assertEqual(
             sorted(r["id"] for r in DOC["credentials"] if r.get("write")),
-            ["mac-claude-code", "muse", "openclaw", "oracle-claude-code"]
+            ["codex", "mac-claude-code", "muse", "openclaw", "oracle-claude-code"]
             if any(r["id"] == "muse" for r in DOC["credentials"])
-            else ["mac-claude-code", "openclaw", "oracle-claude-code"],
+            else ["codex", "mac-claude-code", "openclaw", "oracle-claude-code"],
         )  # muse, openclaw and the two Claude Code credentials only
 
     def test_bad_credentials_are_one_401_and_no_tool_runs(self):
@@ -2580,6 +2580,7 @@ class Config(unittest.TestCase):
                     **{i: {c: nip98.pubkey(KEYS[i, c]) for c in ("life-os", "bytalos")} for i in ("claude", "chatgpt")},
                     "openclaw": {},
                     "claude-code": {},
+                    "codex": {},
                 },
                 {0},
             ),
@@ -2597,7 +2598,13 @@ class Config(unittest.TestCase):
         no_chatgpt = {k: v for k, v in self.ENV.items() if "CHATGPT_BYTALOS" not in k}
         self.assertEqual(
             {i: set(r.keys) for i, r in buzz_mcp.from_env(no_chatgpt)[0].items()},
-            {"claude": {"life-os", "bytalos"}, "chatgpt": {"life-os"}, "openclaw": set(), "claude-code": set()},
+            {
+                "claude": {"life-os", "bytalos"},
+                "chatgpt": {"life-os"},
+                "openclaw": set(),
+                "claude-code": set(),
+                "codex": set(),
+            },
         )
         bad = [
             {**self.ENV, "BUZZ_MCP_PUBLIC_URL": "http://edge.example.test"},
@@ -2651,11 +2658,11 @@ class FirstClassMemoryTools(Server):
         self.assertEqual(status, 200)
         return [t["name"] for t in out["result"]["tools"]]
 
-    def test_codex_lists_exactly_discovery_the_alias_and_recall(self):
+    def test_codex_lists_exactly_discovery_publish_the_alias_and_recall(self):
         self.start(access=self.access())
         self.assertEqual(
             sorted(self.names("codex")),
-            ["buzz_capabilities", "buzz_read", "memory_recall", "todoist_projects", "todoist_tasks"],
+            ["buzz_capabilities", "buzz_publish", "buzz_read", "memory_recall", "todoist_projects", "todoist_tasks"],
         )
 
     def test_each_client_lists_only_the_memory_tools_it_is_granted(self):

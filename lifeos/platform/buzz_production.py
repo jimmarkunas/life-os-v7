@@ -42,6 +42,7 @@ def wire(env, relays, decode):
             "duet": env.get("BUZZ_KEY_DUET_PRODUCTION"),
             "openclaw": env.get("BUZZ_KEY_OPENCLAW_PRODUCTION"),
             "claude-code": env.get("BUZZ_KEY_CLAUDE_CODE_PRODUCTION"),
+            "codex": env.get("BUZZ_KEY_CODEX_PRODUCTION"),
         },
         [],
     )

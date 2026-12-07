@@ -223,6 +223,7 @@ class StoreCredential(unittest.TestCase):
                 "BUZZ_SELFHOST_AGENT_DUET",
                 "BUZZ_SELFHOST_AGENT_OPENCLAW",
                 "BUZZ_SELFHOST_AGENT_CLAUDE_CODE",
+                "BUZZ_SELFHOST_AGENT_CODEX",
                 "BUZZ_EVENTS_KEY",
             ],
         )
