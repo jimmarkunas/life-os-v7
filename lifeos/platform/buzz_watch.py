@@ -27,7 +27,7 @@ NAME, OP = "buzz_watch", "watch"
 VIEW_URI = "ui://buzz-watch/view.html"
 MIME = "text/html;profile=mcp-app"
 VIEW_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "buzz_watch_view.html")
-LIFETIME, MAX_AGE, PENDING_MAX, MAX_WATCHES, MAX_SEEN = 3600, 604800, 10, 4, 500
+LIFETIME, MAX_AGE, PENDING_MAX, MAX_WATCHES, MAX_SEEN = 3600, 604800, 10, 10, 500
 BURST_MAX, BURST_WINDOW = (
     20,
     600,

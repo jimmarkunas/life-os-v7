@@ -167,7 +167,7 @@ class Limits(Base):
             self.build().act("chatgpt", "poll", token)["stopped"]
         )  # no stale authorization is revived after the lease
 
-    def test_four_watches_at_most_and_another_client_cannot_touch_one(self):
+    def test_ten_watches_at_most_and_another_client_cannot_touch_one(self):
         tokens = [self.opened(f"LIFE-{n}") for n in range(bw.MAX_WATCHES)]
         with self.assertRaises(bw.WatchError) as e:
             self.opened("LIFE-99")
@@ -226,7 +226,7 @@ class CaseBound(Base):
     def audited(self, outcome):
         return [r for r in self.log if r["outcome"] == outcome]
 
-    def test_four_watches_for_four_cases_each_wake_only_for_their_own_event(self):
+    def test_several_watches_for_several_cases_each_wake_only_for_their_own_event(self):
         cases = ["LIFE-11", "LIFE-12", "LIFE-13", "LIFE-14"]
         tokens = {c: self.opened(c) for c in cases}
         for n, c in enumerate(cases):
@@ -346,6 +346,9 @@ class CaseBound(Base):
 class DispatchGate(Base):
     """A dispatch from a watch client needs a mounted watch bound to its ticket; the server confirms the binding, it cannot mount a panel."""
 
+    def audited(self, outcome):
+        return [r for r in self.log if r["outcome"] == outcome]
+
     def setUp(self):
         super().setUp()
         bw.STATE["hub"] = self.hub
@@ -368,6 +371,17 @@ class DispatchGate(Base):
         self.assertIsNone(bw.dispatch_gate("chatgpt", "LIFE-1"))
         self.hub.act("chatgpt", "stop", token)
         self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-1"), "LIFE-1")
+
+    def test_two_chats_on_one_account_never_borrow_each_others_panel(self):
+        chat_a, chat_b = self.opened("LIFE-1"), self.opened("LIFE-2")
+        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-3"), "LIFE-3")  # neither panel is inferred for a ticket nobody opened
+        self.now[0] += bw.PANEL_ALIVE + 1
+        self.hub.act("chatgpt", "poll", chat_a)  # only chat A is mounted now
+        self.assertIsNone(bw.dispatch_gate("chatgpt", "LIFE-1"))
+        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-2"), "LIFE-2")  # chat B's case is not carried by chat A's panel
+        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-3"), "LIFE-3")
+        self.assertEqual(self.audited("bound"), [])
+        self.assertTrue(chat_b)
 
     def test_the_gate_does_not_apply_when_the_watch_is_off_or_the_caller_is_not_a_watch_client(self):
         self.assertIsNone(bw.dispatch_gate("claude", "LIFE-1"))
