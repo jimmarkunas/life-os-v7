@@ -1772,6 +1772,12 @@ UUIDS = {
     "NTFY_TOPIC": "83c553e9-23a6-45aa-9006-b4db015f00ac",
     "OPEN_JOBS_CONTACT": "7b62e076-8a46-4228-9977-b4db015f0463",
     "TINYFISH_API_KEY": "f45f29e2-acbc-4be7-9749-b4db015f0817",
+    "BUZZ_SELFHOST_AGENT_CHATGPT": "7851ca60-43a0-44c2-99b3-b51900473908",  # record ids only, never values (EDGE/OPENCLAW project, parity only)
+    "BUZZ_SELFHOST_AGENT_CLAUDE": "65e245e0-dc22-440b-ade2-b50b00485639",  # record ids only, never values (EDGE/OPENCLAW project, parity only)
+    "BUZZ_SELFHOST_AGENT_CLAUDE_CODE": "9e271257-f691-4dde-9a0d-b5110148e5c6",  # record ids only, never values (EDGE/OPENCLAW project, parity only)
+    "BUZZ_SELFHOST_AGENT_DUET": "ff68302a-ee09-4c2a-9488-b50c001cbab7",  # record ids only, never values (EDGE/OPENCLAW project, parity only)
+    "BUZZ_SELFHOST_AGENT_HERMES_DEVELOPER": "fdbc40ca-cdc3-40b5-8e81-b50b00485616",  # record ids only, never values (EDGE/OPENCLAW project, parity only)
+    "BUZZ_SELFHOST_AGENT_OPENCLAW": "f98f5a12-9c68-419d-9667-b50d017eca3d",  # record ids only, never values (EDGE/OPENCLAW project, parity only)
     "DOPPLER_WRITE_TOKEN": "f5870c04-ad40-4f86-8e29-b517002352b6",  # record id only, never a value
     "TAILSCALE_OAUTH_CLIENT_ID": "454e12df-637f-4f65-9ec1-b4e30052942f",  # record ids only, never values
     "TAILSCALE_OAUTH_CLIENT_SECRET": "e54f0a84-84c3-47d8-8b5b-b4e30052d6e9",
@@ -2625,8 +2631,11 @@ class ParityWorkflowTests(unittest.TestCase):
         def lines(text):
             return {x.strip() for x in text.splitlines() if ">" in x}
 
-        union = set().union(*(lines(v) for k, v in self.sets.items() if k not in ("parity", "parity_sync")))
-        self.assertEqual(lines(self.sets["parity"]), union)
+        union = set().union(
+            *(lines(v) for k, v in self.sets.items() if k not in ("parity", "parity_sync", "parity_extra"))
+        )
+        # parity_extra: credentials no job loads (the EDGE/OPENCLAW project's Buzz agent keys), compared with Doppler only
+        self.assertEqual(lines(self.sets["parity"]), union | lines(self.sets["parity_extra"]))
         names = [x.split(">")[1].strip() for x in lines(self.sets["parity"])]
         self.assertEqual(len(names), len(set(names)))
         self.assertTrue(all(re.fullmatch(r"[A-Z0-9_]+", n) for n in names))
