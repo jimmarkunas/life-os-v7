@@ -241,7 +241,13 @@ class QuarantineAndSchedulerAndRegistries(unittest.TestCase):
         ]
         self.assertEqual(
             sorted(scheduled),
-            ["hourly.yml", "parity.yml", "run-cleanup.yml", "safety.yml", "v3-pages.yml", "watchdog.yml"],
+            [
+                "hourly.yml",
+                "parity.yml",
+                "run-cleanup.yml",
+                "v3-pages.yml",
+                "watchdog.yml",
+            ],  # safety.yml: the Oracle ticker starts it
         )  # the watchdog only raises an alert
         safety = (ROOT / ".github/workflows/safety.yml").read_text()
         for word in ("--live", "NOTION_", "GMAIL_"):

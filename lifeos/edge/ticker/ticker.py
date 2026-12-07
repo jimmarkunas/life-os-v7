@@ -1,7 +1,9 @@
 """The Oracle ticker: two systemd timers on lifeos-edge-01.
 
 `tick` POSTs workflow_dispatch for hourly.yml (tick=true) and dispatches nothing (TICK_SKIPPED) when another tick
-started within the workflow gate's gap. `watch` runs the watchdog's incident checks (lifeos.platform.gate.watch)
+started within the workflow gate's gap. `safety` POSTs workflow_dispatch for safety.yml (stage all) on Mondays at 8:17 AM
+Central, because GitHub's own cron started it 8 to 14 hours late, and dispatches nothing (SAFETY_SKIPPED)
+while a safety run is queued or running. `watch` runs the watchdog's incident checks (lifeos.platform.gate.watch)
 plus quiet incidents for the Hermes disk, a stalled Close release, install drift and the Close release proof; the
 alert switches are read each run from Bitwarden via the `bwsalerts` credential (an unreadable store stops the run
 with a fixed code). `dry` checks credentials and variables and does nothing else. Credentials come only from
@@ -26,7 +28,7 @@ REPO = "jimmarkunas/life-os-v7"
 API = "https://api.github.com"
 SYSTEMD_DIR = "/etc/systemd/system"
 VARIABLES = ("ALERTS_ENABLED", "ALERTS_MUTED_UNTIL", "ALERT_SETTINGS")
-OK = {"TICK_DISPATCHED", "TICK_SKIPPED", "WATCH_DONE", "TICKER_DRY_OK"}
+OK = {"TICK_DISPATCHED", "TICK_SKIPPED", "SAFETY_DISPATCHED", "SAFETY_SKIPPED", "WATCH_DONE", "TICKER_DRY_OK"}
 DISK_PATH, DISK_LIMIT = "/var/lib/hermeseval", 80
 DISK_LABEL, DISK_TITLE = "hermes-disk-full", "Hermes disk is 80% full or more"
 STALL_FILE = "/etc/lifeos-close/auto.stalled"
@@ -121,6 +123,34 @@ def tick(token, opener=urllib.request.urlopen):
     if status == 204:
         return "TICK_DISPATCHED", status
     return ("TICK_REFUSED" if status in REFUSED else "TICK_GITHUB_ERROR"), status
+
+
+SAFETY_WORKFLOW = "safety.yml"
+SAFETY_BUSY = ("queued", "in_progress", "waiting", "requested", "pending")
+
+
+def safety(token, opener=urllib.request.urlopen):
+    """Start the weekly safety run (stage all). A run already queued or running means nothing is dispatched; an
+    unreadable list is not a reason to skip, because a second run is harmless (its concurrency group queues one).
+    """
+    status, body = _status(_request(f"repos/{REPO}/actions/workflows/{SAFETY_WORKFLOW}/runs?per_page=5", token), opener)
+    if status == 200 and isinstance(body, dict) and isinstance(body.get("workflow_runs"), list):
+        if any(isinstance(r, dict) and r.get("status") in SAFETY_BUSY for r in body["workflow_runs"]):
+            return "SAFETY_SKIPPED", 200
+    status, _ = _status(
+        _request(
+            f"repos/{REPO}/actions/workflows/{SAFETY_WORKFLOW}/dispatches",
+            token,
+            "POST",
+            {"ref": "main", "inputs": {"stage": "all"}},
+        ),
+        opener,
+    )
+    if status is None:
+        return "SAFETY_NETWORK", None
+    if status == 204:
+        return "SAFETY_DISPATCHED", status
+    return ("SAFETY_REFUSED" if status in REFUSED else "SAFETY_GITHUB_ERROR"), status
 
 
 # The hourly maintenance status. After each tick the ticker hands the Oracle timers' last-run receipts (times and
@@ -618,8 +648,8 @@ def main(argv=None, opener=urllib.request.urlopen, run=None, environ=None, recei
         code = write_snapshot(receipt_run, environ)
         print(json.dumps({"ticker": "snapshot", "code": code}))
         return 0
-    if command not in ("tick", "watch", "dry"):
-        print("usage: ticker.py tick | watch | dry | receipts | snapshot")
+    if command not in ("tick", "watch", "dry", "safety"):
+        print("usage: ticker.py tick | watch | dry | safety | receipts | snapshot")
         return 2
     environ = environ if environ is not None else os.environ
     token, topic = credential("github", environ), credential("ntfy", environ)
@@ -630,11 +660,13 @@ def main(argv=None, opener=urllib.request.urlopen, run=None, environ=None, recei
         from lifeos.platform import alert_store  # noqa: PLC0415
 
         store = lambda: alert_store.read(bws, environ=environ)  # noqa: E731
-    if not token or (command != "tick" and not (topic and store)):
+    if not token or (command not in ("tick", "safety") and not (topic and store)):
         code, status = "TICKER_NO_CREDENTIAL", None
     elif command == "tick":
         code, status = tick(token, opener)
         extra = {"maintenance": maintenance(token, opener, receipt_run, None, environ)[0]}
+    elif command == "safety":
+        code, status = safety(token, opener)
     elif command == "watch":
         code, status = watch(
             token,
