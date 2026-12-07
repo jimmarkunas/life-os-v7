@@ -120,7 +120,7 @@ def finish(reply, headers, msg):
             **reply,
             "result": {
                 "resultType": "complete",
-                **(CACHE if msg.get("method") == "tools/list" else {}),
+                **(CACHE if msg.get("method") in ("tools/list", "resources/list", "resources/read") else {}),
                 **reply["result"],
             },
         }
