@@ -119,7 +119,9 @@ class Install(unittest.TestCase):
         self.assertIn(
             '[mcp_servers.lifeos-buzz.tools.buzz_publish]\n', text
         )  # the post itself is approved by name: the server-wide default alone left it refused under approval_policy never
-        self.assertIn('approval_mode = "approve"', text.split("[mcp_servers.lifeos-buzz.tools.buzz_publish]")[1].split("[")[0])
+        self.assertIn(
+            'approval_mode = "approve"', text.split("[mcp_servers.lifeos-buzz.tools.buzz_publish]")[1].split("[")[0]
+        )
 
     def test_rollback_restores_the_previous_copies_and_removes_the_new_guard_settings(self):
         self.run_it()
