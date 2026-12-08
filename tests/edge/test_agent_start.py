@@ -901,13 +901,37 @@ class Allowlist(Base):
         for denied in ("'Bash(sudo:*)'", "'Bash(curl:*)'", "'Bash(rm -rf:*)'", "'Bash(chmod:*)'", "'Bash(chown:*)'"):
             self.assertIn(denied, command.split("--disallowedTools", 1)[1])
 
-    def test_a_started_claude_window_may_publish_to_buzz_and_nothing_else_on_that_server(self):
-        # Jim, Dec 7 2026: a dispatched turn ends with one signed Buzz completion or blocker, so the window needs exactly buzz_publish
+    def test_a_started_claude_window_may_publish_read_and_list_capabilities_on_buzz_and_nothing_else(self):
+        # Jim, Dec 7 2026: a dispatched turn ends with one signed Buzz completion or blocker (buzz_publish), and its own start text sends it to
+        # buzz_read list_channels for the channel id and to buzz_capabilities: the same existing key, the other two read-only tools
         self.assertEqual(self.run_script("start claude LIFE-9 key-5 orca").returncode, 0)
         allowed = self.terminals()[0]["command"].split("--disallowedTools", 1)[0]
-        self.assertIn("'mcp__lifeos-buzz__buzz_publish'", allowed)
+        for tool in ("buzz_publish", "buzz_read", "buzz_capabilities"):
+            self.assertIn(f"'mcp__lifeos-buzz__{tool}'", allowed)
         self.assertNotIn("mcp__lifeos-buzz__*", allowed)
+        self.assertNotIn("memory_", allowed)
         self.assertNotIn("buzz_post_message", allowed)
+
+    def test_a_keychain_the_ssh_session_cannot_unlock_is_not_told_to_the_window_as_a_missing_key(self):
+        (self.home / "selfcheck.py").write_text(
+            'print("MISSING Keychain item lifeos-mcp-mac-claude-code (service lifeos-mcp-mac-claude-code, account lifeos-mcp)")\n'
+        )
+        self.assertEqual(self.run_script("start claude LIFE-9 key-7 orca").returncode, 0)
+        prompt = (self.state / "prompts" / "orca-cc1-LIFE-9.txt").read_text()
+        self.assertIn("NOT CHECKED here", prompt)
+        self.assertIn("call buzz_capabilities once", prompt)
+
+    def test_the_self_check_asks_through_the_desktop_session_first_and_falls_back_to_the_direct_read(self):
+        (self.home / "selfcheck.py").write_text(
+            'import os\nprint("OK desktop" if os.environ.get("FAKE_VIA_ASUSER") == "1" else "MISSING Keychain item x")\n'
+        )
+        self.assertEqual(self.run_script("start claude LIFE-9 key-8 orca").returncode, 0)
+        self.assertIn(
+            "Buzz self-check at start: OK desktop", (self.state / "prompts" / "orca-cc1-LIFE-9.txt").read_text()
+        )
+        (self.home / "no-gui").write_text("")  # no desktop session: the direct read answers
+        (self.home / "selfcheck.py").write_text('print("OK direct")\n')
+        self.assertEqual(self.run_script("start claude LIFE-9 key-9 orca").returncode, 0)
 
     def test_a_started_claude_window_is_told_to_pass_its_derived_concord_id_on_every_call(self):
         # Concord is on Oracle only (Jim, Dec 7 2026): the Mac no longer derives the id for a window, so the window passes it
