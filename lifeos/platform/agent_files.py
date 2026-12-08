@@ -1,7 +1,7 @@
-"""docs/agent-reference.md is the one source of the Concord block that the per-tool instruction files repeat.
+"""docs/agent/concord.md is the one source of the Concord block that the per-tool instruction files repeat.
 
-    python -m lifeos.platform.agent_files            rewrite the block in every generated file from docs/agent-reference.md
-    python -m lifeos.platform.agent_files --check    exit 1 and name the files whose block differs from docs/agent-reference.md
+    python -m lifeos.platform.agent_files            rewrite the block in every generated file from docs/agent/concord.md
+    python -m lifeos.platform.agent_files --check    exit 1 and name the files whose block differs from docs/agent/concord.md
 
 The block is the text between `<!-- concord:start -->` and `<!-- concord:end -->`; the rest of each file is kept. A
 generated file's block is the common text plus that tool's paragraph from PARAGRAPHS, if it has one. A file with its
@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = "docs/agent-reference.md"
+SOURCE = "docs/agent/concord.md"
 BLOCK = re.compile(r"(<!-- concord:start -->\n)(.*?)(<!-- concord:end -->)", re.S)
 # generated file -> the tool whose paragraph it carries after the common text (None: common text only)
 GENERATED = {".github/copilot-instructions.md": None, ".cursor/rules/concord.mdc": "cursor", ".codex/concord.md": None}
@@ -83,7 +83,7 @@ def main(argv=None):
     if argv == ["--check"]:
         bad = drifted()
         for name in bad:
-            print(f"differs from docs/agent-reference.md: {name} (run python -m lifeos.platform.agent_files)")
+            print(f"differs from docs/agent/concord.md: {name} (run python -m lifeos.platform.agent_files)")
         return 1 if bad else 0
     if argv == []:
         changed = sync()
