@@ -1,0 +1,14 @@
+name: lifeos-prefetch
+label: LIFE OS Prefetch
+kind: standalone
+version: 1.0.0
+author: LIFE OS
+description: >
+  LIFE-1144. A pre_llm_call hook for the main Hermes profile. Measured Dec 7 2026: a turn costs about 2.5 s per model call and almost nothing else, and a recall plus day snapshot cost
+  3 or more sequential calls. This hook reads the user's message, and for a day-plan or a history/preference question it fetches memory_recall and day_snapshot from the local lifeos-buzz
+  MCP server in parallel (stdlib HTTP, the profile's own LIFEOS_MCP_TOKEN), trims the result, and returns it as pre_llm_call context so the model answers in ONE call. A greeting gets a
+  "no tools" note. Fails open: any error, timeout or unknown message returns nothing and the normal agent loop runs.
+requires_hermes: ">=0.22.5"
+provides_tools: []
+provides_hooks:
+  - pre_llm_call
