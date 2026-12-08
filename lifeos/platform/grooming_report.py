@@ -24,8 +24,14 @@ FRESH = timedelta(hours=24)  # the reader's own freshness bound for a checkpoint
 HONCHO_MAX_AGE = timedelta(
     hours=2
 )  # the Honcho step runs just before the report; an older file is not this week's reading
-CLEANUP_SCOPE = (gi.NS_PROD, gi.NS_BUILD)  # fixture, pilot and the rebuild twin are never cleanup candidates here
+CLEANUP_SCOPE = (gi.NS_PROD, gi.NS_BUILD, gi.NS_REBUILD)  # the fixture and the pilot are never cleanup candidates here
 READ_SCOPE = (gi.NS_PROD, gi.NS_BUILD, gi.NS_REBUILD)
+PURGE_THRESHOLD = 100  # suppressed nodes a namespace may hold before the report proposes a purge; report only, nothing deletes on a timer
+CLEAN_ALIAS = {
+    gi.NS_PROD: "prod",
+    gi.NS_BUILD: "build",
+    gi.NS_REBUILD: "rebuild",
+}  # the --ns names of tools/graph_index_clean.py
 
 
 def _h16(text):
@@ -83,7 +89,7 @@ def _fresh(row, now):
     }
 
 
-def aura_report(client, store, now, namespaces=READ_SCOPE):
+def aura_report(client, store, now, namespaces=READ_SCOPE, threshold=PURGE_THRESHOLD):
     """-> {namespace: {...}}; one failed namespace is UNKNOWN and the others are still read."""
     out = {}
     for ns in namespaces:
@@ -117,9 +123,13 @@ def aura_report(client, store, now, namespaces=READ_SCOPE):
                 }
             except gi.Refused as refusal:
                 item["eligible"] = {"refused": str(refusal)[:40]}
-        degraded = foreign or not check["fresh"] or item["node_duplicates"] or item["edge_duplicates"]
+        stale = not check["fresh"] and ns not in gi.NEVER_SERVED  # a twin that is never served has no freshness to keep
+        degraded = foreign or stale or item["node_duplicates"] or item["edge_duplicates"]
         eligible = item.get("eligible", {})
-        item["status"] = "ACTION" if degraded or eligible.get("delete_nodes") or eligible.get("delete_edges") else "OK"
+        item["purge_proposal"] = (
+            eligible.get("delete_nodes", 0) > threshold
+        )  # above the threshold only; a few leftovers are not a weekly nag
+        item["status"] = "ACTION" if degraded or item["purge_proposal"] else "OK"
         out[ns] = item
     return out
 
@@ -155,12 +165,14 @@ def render(honcho, aura, now):
             e = r.get("eligible", {})
             lines.append(
                 f"Aura {ns}: {r['nodes']} nodes, {r['edges']} edges; duplicates {r['node_duplicates']}/{r['edge_duplicates']}; "
+                f"{r['suppressed_nodes']} suppressed; "
                 f"{r['active_orphans']} active without a relationship (not candidates); "
                 f"checkpoint {'fresh' if r['checkpoint']['fresh'] else 'STALE'} g{r['checkpoint']['generation']}; "
                 + (
-                    f"cleanup-eligible {e['delete_nodes']} nodes/{e['delete_edges']} edges, digest {e['digest16']}"
-                    if "delete_nodes" in e
-                    else f"cleanup {e.get('refused', 'not in scope')}"
+                    f"PURGE PROPOSAL for Jim: {e['delete_nodes']} nodes/{e['delete_edges']} edges, "
+                    f"tools/graph_index_clean.py --ns {CLEAN_ALIAS[ns]}, digest {e['digest16']}"
+                    if r.get("purge_proposal")
+                    else f"cleanup {e.get('refused', 'below threshold')}"
                 )
             )
     if not lines:

@@ -108,10 +108,35 @@ class Aura(unittest.TestCase):
         self.assertEqual(down[gi.NS_PROD]["status"], "UNKNOWN")
         self.assertNotEqual(down[gi.NS_BUILD]["status"], "UNKNOWN")  # one failure does not stop the others
 
-    def test_the_rebuild_twin_is_read_but_never_offered_for_cleanup(self):
-        got = gr.aura_report(FakeAura(), FakeStore(), NOW)
-        self.assertIn("eligible", got[gi.NS_PROD])
-        self.assertNotIn("eligible", got[gi.NS_REBUILD])
+    def test_the_fixture_and_pilot_are_never_cleanup_candidates(self):
+        self.assertNotIn(gi.NS_FIXTURE, gr.CLEANUP_SCOPE)
+        for ns in gi.PILOT_NAMESPACES:
+            self.assertNotIn(ns, gr.CLEANUP_SCOPE)
+
+    def test_suppressed_leftovers_above_the_threshold_make_a_purge_proposal_and_below_it_do_not(self):
+        def ticket(n, suppressed=True):
+            return {"kind": "Ticket", "key": f"LIFE-{n}", "suppressed": suppressed}
+
+        def graph(count):
+            nodes = {}
+            for n in range(count):
+                nodes[gi.node_id(ticket(n))] = ticket(n)
+            return nodes
+
+        few = gr.aura_report(FakeAura(graph(gr.PURGE_THRESHOLD)), FakeStore(), NOW, (gi.NS_BUILD,))[gi.NS_BUILD]
+        self.assertEqual((few["status"], few["purge_proposal"], few["suppressed_nodes"]), ("OK", False, 100))
+        many = gr.aura_report(FakeAura(graph(gr.PURGE_THRESHOLD + 1)), FakeStore(), NOW, (gi.NS_BUILD,))[gi.NS_BUILD]
+        self.assertEqual((many["status"], many["purge_proposal"], many["suppressed_nodes"]), ("ACTION", True, 101))
+        item = gr.render({"Personal": {"status": "OK"}}, {gi.NS_BUILD: many}, NOW)
+        self.assertIn("PURGE PROPOSAL", item[3])
+        self.assertIn("--ns build", item[3])
+        self.assertIn("101 suppressed", item[3])
+        self.assertNotIn("LIFE-1", item[3])  # counts and a digest only, never a key
+
+    def test_an_emptied_rebuild_twin_with_an_old_checkpoint_is_not_degraded(self):
+        got = gr.aura_report(FakeAura(), FakeStore(age_hours=400), NOW, (gi.NS_REBUILD, gi.NS_PROD))
+        self.assertEqual(got[gi.NS_REBUILD]["status"], "OK")
+        self.assertEqual(got[gi.NS_PROD]["status"], "ACTION")  # a served namespace that is stale still is
 
 
 class Digest(unittest.TestCase):
