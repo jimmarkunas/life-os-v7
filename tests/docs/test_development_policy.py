@@ -40,7 +40,7 @@ class DryRunGate(unittest.TestCase):
         self.assertIn("Jim starts every agent run", POLICY)
         agents = (ROOT / "AGENTS.md").read_text()
         for kept in (
-            "claim with `start_work`",
+            "dispatch is the claim",
             "post progress, blocker, completion and handoff as signed Buzz posts",
             "it never approves anything new",
         ):
