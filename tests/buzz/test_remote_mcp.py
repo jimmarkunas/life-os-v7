@@ -616,6 +616,7 @@ class Credentials(Server):
         "codex": "I" * 43,
         "graph-refresh": "J" * 43,
         "council-auditor": "K" * 43,
+        "claude-code-web": "L" * 43,
     }
 
     def access(self, edit=None, no_identity=False, cat_edit=None):
@@ -673,7 +674,7 @@ class Credentials(Server):
                     {"buzz_capabilities", "buzz_read"} <= names,
                     "buzz_publish" in names or "buzz_post_message" in names,
                 ),
-                (200, True, cid in ("mac-claude-code", "oracle-claude-code", "codex")),
+                (200, True, cid in ("mac-claude-code", "oracle-claude-code", "codex", "claude-code-web")),
                 cid,
             )
             status, caps = self.tool(self.tok(cid), "buzz_capabilities")
@@ -1021,10 +1022,10 @@ class Credentials(Server):
                 mcp_access.load(json.dumps(doc), json.dumps(CATALOG))
         self.assertEqual(
             sorted(r["id"] for r in DOC["credentials"] if r.get("write")),
-            ["codex", "mac-claude-code", "muse", "openclaw", "oracle-claude-code"]
+            ["claude-code-web", "codex", "mac-claude-code", "muse", "openclaw", "oracle-claude-code"]
             if any(r["id"] == "muse" for r in DOC["credentials"])
-            else ["codex", "mac-claude-code", "openclaw", "oracle-claude-code"],
-        )  # muse, openclaw and the two Claude Code credentials only
+            else ["claude-code-web", "codex", "mac-claude-code", "openclaw", "oracle-claude-code"],
+        )  # muse, openclaw, the two Claude Code credentials and the web slot only
 
     def test_bad_credentials_are_one_401_and_no_tool_runs(self):
         self.start(access=self.access(edit=lambda d: d["credentials"][1].update(revoked=True)))
@@ -1288,7 +1289,16 @@ class Credentials(Server):
             for cid in (
                 c
                 for c in self.SECRETS
-                if c not in ("honcho-alerts", "muse", "jira-capture", "codex", "graph-refresh", "council-auditor")
+                if c
+                not in (
+                    "honcho-alerts",
+                    "muse",
+                    "jira-capture",
+                    "codex",
+                    "graph-refresh",
+                    "council-auditor",
+                    "claude-code-web",
+                )
             ):
                 comm = "buzz-production" if cid == "openclaw" else "life-os"  # openclaw's only community
                 status, out = self.tool(

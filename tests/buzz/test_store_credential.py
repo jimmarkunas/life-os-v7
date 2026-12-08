@@ -106,6 +106,20 @@ class StoreCredential(unittest.TestCase):
         self.assertEqual(again.stdout.strip(), "council-auditor exists")
         self.assertEqual(len(self.created_values()), 1)
 
+    def test_the_web_claude_code_bearer_is_imported_from_stdin_once_and_never_printed(self):
+        token = "lm1.claude-code-web." + "b" * 43
+        for bad in ("lm1.council-auditor." + "b" * 43, "lm1.claude-code-web.short", token + "x"):
+            done = self.run_script("import", "claude-code-web", stdin_text=bad)
+            self.assertEqual(done.stdout.strip(), "claude-code-web failed", bad)
+        self.assertEqual(self.created_values(), {})
+        done = self.run_script("import", "claude-code-web", stdin_text=token + "\n")
+        self.assertRegex(done.stdout.strip(), r"^claude-code-web [0-9a-f-]{36} ok$")
+        self.assertEqual(self.created_values(), {"lifeos/edge/LIFEOS_MCP_CLAUDE_CODE_WEB": token})
+        self.assertNotIn(token, done.stdout + done.stderr)
+        self.assertEqual(
+            self.run_script("import", "claude-code-web", stdin_text=token).stdout.strip(), "claude-code-web exists"
+        )
+
     def test_an_import_refuses_an_unlisted_name_and_a_wrong_shape_and_stores_nothing(self):
         good = json.dumps({"client_id": "a", "client_secret": "b", "refresh_token": "c"})
         for args, text in (
