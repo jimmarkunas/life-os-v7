@@ -47,6 +47,13 @@ class TreeNotion(F.Notion):
             self.writes.append(block_id)
             self.blocks[block_id]["table_row"] = {"cells": [_pieces(cell) for cell in body["table_row"]["cells"]]}
             return self.blocks[block_id]
+        if method == "PATCH" and body and "rich_text" in (body.get(next(iter(body))) or {}):
+            # like Notion, a text PATCH keeps the annotations (bold, colour) it was sent
+            block_id = path.split("/blocks/")[1].split("/")[0]
+            block = self.blocks[block_id]
+            self.writes.append(block_id)
+            block[block["type"]]["rich_text"] = _pieces(body[next(iter(body))]["rich_text"])
+            return block
         if method == "DELETE":
             self.writes.append(path.split("/blocks/")[1])
         return super().call_once(method, path, body, *args, **kwargs)
