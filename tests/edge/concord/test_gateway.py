@@ -691,6 +691,18 @@ class Release(unittest.TestCase):
         data, _ = self.ask_release(liveness="idle")
         self.assertEqual(data["state"], "not_archived")  # without the flag idle still waits
 
+    def test_a_claim_the_gateway_itself_holds_is_an_orphan_freed_only_when_the_session_is_known_gone(self):
+        for extra in ({"confirmed_gone": True}, {"session_gone": True}):
+            data, calls = self.ask_release(holder="claude-code:d4c2e03c", extra=extra, owner="orchestrator-claude")
+            self.assertEqual(data, {"state": "released", "ticket": "LIFE-1127"}, extra)
+            self.assertEqual([c["action"] for c in calls], ["release"])
+        data, calls = self.ask_release(owner="orchestrator-claude")  # no word that the session is gone: nothing changes
+        self.assertEqual((data["state"], calls), ("no_claim", []))
+        data, calls = self.ask_release(version=9, extra={"confirmed_gone": True}, owner="orchestrator-claude")
+        self.assertEqual((data["state"], calls), ("version_changed", []))
+        data, calls = self.ask_release(extra={"confirmed_gone": True}, owner="orchestrator-claude", human="")
+        self.assertEqual((data["state"], calls), ("ownerless", []))
+
     def test_a_live_or_idle_holder_answers_how_long_until_concord_calls_it_away(self):
         for liveness, age, want in (("live", 90, 1710), ("idle", 1000, 800), ("idle", 1799, 1)):
             tools = self.concord(self.task(liveness=liveness))
