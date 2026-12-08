@@ -18,6 +18,7 @@ lifeos/platform/authorization_gate.py
 lifeos/platform/buzz_channel.py
 lifeos/platform/buzz_events.py
 lifeos/platform/buzz_production.py
+lifeos/platform/buzz_wake.py
 lifeos/platform/buzz_watch.py
 lifeos/platform/buzz_watch_view.html
 lifeos/platform/call_limit.py
