@@ -344,9 +344,29 @@ def _bare_token(secret):
     return secret
 
 
+def _gmail_ids(client, low, high):
+    """Ids of the oldest part of [low, high) (epoch seconds) that holds at most MAX_ROWS messages, found with listings
+    only (no message is opened). The first listing is the whole window, as before. When it holds more, the window's end
+    is searched for the latest second that still fits, so the reader opens at most MAX_ROWS messages and its checkpoint
+    advances; the next read continues from there. More than MAX_ROWS within one second gives the long listing back,
+    which the reader refuses as truncated."""
+    ids = client.list_ids(f"after:{low}", limit=MAX_ROWS + 1)
+    if len(ids) <= MAX_ROWS:
+        return ids
+    fits, fit_ids, over = low, [], high
+    while over - fits > 1:
+        middle = (fits + over) // 2
+        found = client.list_ids(f"after:{low} before:{middle}", limit=MAX_ROWS + 1)
+        if len(found) <= MAX_ROWS:
+            fits, fit_ids = middle, found
+        else:
+            over = middle
+    return fit_ids or ids
+
+
 def _read_gmail(make, environ, tenant, secret, since, now):
     client = make(_config(environ, GMAIL_APP[0]), _config(environ, GMAIL_APP[1]), _bare_token(secret))
-    ids = client.list_ids(f"after:{int(_start(since, now).timestamp())}", limit=MAX_ROWS + 1)
+    ids = _gmail_ids(client, int(_start(since, now).timestamp()), int(now.timestamp()) + 1)
     rows = []
     for message_id in ids:
         reply = client.message_metadata(message_id)
