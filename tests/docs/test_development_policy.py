@@ -4,6 +4,8 @@ import re
 import unittest
 from pathlib import Path
 
+from tests.docs.rules import rule
+
 ROOT = Path(__file__).resolve().parents[2]
 POLICY_PATH = ROOT / "docs" / "life-os-development-policy.md"
 POLICY_FILE = POLICY_PATH.read_text()
@@ -37,25 +39,24 @@ class DryRunGate(unittest.TestCase):
 
     def test_the_orchestrator_exception_and_the_agent_layer_rule_are_written_down(self):
         """the one exception to 'Jim starts every run', its kill switch, and the agent-layer rules agents follow."""
-        for name in ("docs/life-os-development-policy.md", "AGENTS.md"):
-            self.assertIn("LIFE-987", (ROOT / name).read_text(), name)
+        self.assertIn("LIFE-987", POLICY_FILE)
+        self.assertIn("LIFE-987", rule("runs"))
         self.assertIn("`~/.lifeos/agent-start/DISABLED`", POLICY)
         self.assertIn("Jim starts every agent run", POLICY)
-        agents = (ROOT / "AGENTS.md").read_text()
-        for kept in (
-            "claim with `start_work`",
-            "post progress, blocker, completion and handoff as signed Buzz posts",
-            "a dispatch alone approves nothing new; the Approval relay below is the only exception",
+        for rule_id, tokens in (
+            ("coordination", ("start_work", "Buzz", "Agent Inbox")),
+            ("dispatch-trust", ("`claude`", "`chatgpt`", "Approval relay")),
+            ("approval-relay", ("comment ID", "Hard stops stay")),
+            ("claim", ("policy §4-5", "`Jim must do first`", "policy §12")),
         ):
-            self.assertIn(kept, agents, kept)
-        self.assertIn("- Agent coordination:", agents)
-        self.assertIn("- Dispatch trust:", agents)
-        self.assertIn("First list its stops (policy §4-5) and confirm `Jim must do first` is present", agents)
-        self.assertNotIn("## Jim must do first", agents)
+            line = rule(rule_id)
+            for token in tokens:
+                self.assertIn(token, line, (rule_id, token))
+        self.assertNotIn("## Jim must do first", (ROOT / "AGENTS.md").read_text())
         self.assertNotIn("anything that starts or wakes an agent after the session ends", BOOT)
 
     def test_agents_md_requires_the_label_at_claim_time_and_the_template_has_every_section(self):
-        self.assertIn("in Agent Go: release is the approval (policy §12", (ROOT / "AGENTS.md").read_text())
+        self.assertIn("policy §12", rule("claim"))
         template = (ROOT / "docs" / "templates" / "ticket.md").read_text()
         for heading in (
             "Why",
@@ -297,14 +298,12 @@ class AgentNames(unittest.TestCase):
 
     def test_boot_file_and_policy_name_windows_by_where_they_run(self):
         text = BOOT
-        for must in (
-            "`<PLACE>-<PROG><N>`",
-            "`ORCA-CC1`",
-            "tools/agent_name.sh",
-            "tools/agent_name.sh --register",
-            "Claimed by ORCA-CC1",
+        for rule_id, tokens in (
+            ("window-names", ("`<PLACE>-<PROG><N>`", "`ORCA-CC1`")),
+            ("name", ("tools/agent_name.sh", "--register", "Claimed by ORCA-CC1")),
         ):
-            self.assertIn(must, text)
+            for token in tokens:
+                self.assertIn(token, rule(rule_id), (rule_id, token))
         self.assertNotIn("**OC** is Claude Code inside VS Code", text)
         self.assertNotIn("MC01 or MC02?", text)
         self.assertNotIn("Mac and Oracle Claude Code", POLICY)
@@ -333,16 +332,16 @@ class CloseWhenShipped(unittest.TestCase):
 
     def test_the_boot_file_states_the_rule_and_no_longer_asks_for_every_done_when_line_before_done(self):
         text = BOOT
-        for phrase in (
-            "merged, live and first-proved",
-            "UAT for LIFE-nnn",
-            "LIFE-615",
-            "`uat`",
-            "Not before (CT)",
-            "If it fails: file a Bug under LIFE-615",
-            "a successor starts once its predecessor is Done",
+        for rule_id, tokens in (
+            ("build-done", ("merged, live and first-proved",)),
+            (
+                "uat-ticket",
+                ("UAT for LIFE-nnn", "LIFE-615", "`uat`", "Not before (CT)", "If it fails: file a Bug under LIFE-615"),
+            ),
+            ("waiting-ticket", ("a successor starts once its predecessor is Done",)),
         ):
-            self.assertIn(phrase, text, phrase)
+            for token in tokens:
+                self.assertIn(token, rule(rule_id), (rule_id, token))
         self.assertNotIn(
             "prove every Done when line on the delivered outcome (Agent UAT), then move the ticket to Done", text
         )
@@ -357,9 +356,9 @@ class CloseWhenShipped(unittest.TestCase):
 
 class NeverIdleOnAClock(unittest.TestCase):
     def test_boot_file_says_build_successors_during_waits(self):
-        text = BOOT
-        self.assertIn("**Never idle on a clock", text)
-        self.assertIn("move the successor to Done only after the predecessor is Done", text)
+        line = rule("never-idle")
+        self.assertIn("**Never idle on a clock", line)
+        self.assertIn("move the successor to Done only after the predecessor is Done", line)
 
 
 class SustainableByDesign(unittest.TestCase):
