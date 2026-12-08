@@ -82,6 +82,12 @@
   }
 
   function renderMessages(messages) {
+    const currentIds = new Set(messages.map((m) => m.id))
+    for (const [id, node] of nodes) {
+      if (currentIds.has(id)) continue
+      node.remove()
+      nodes.delete(id)
+    }
     if (messages.length === 0) { emptyEl.textContent = toSel.disabled ? 'No agents here yet. Use ＋ Agent (top right) to start Claude Code or Codex; it joins this room.' : 'No messages yet. Pick an agent below and say hello.'; if (!emptyEl.isConnected) list.replaceChildren(emptyEl); return }
     if (emptyEl.isConnected) emptyEl.remove()
     const before = nodes.size

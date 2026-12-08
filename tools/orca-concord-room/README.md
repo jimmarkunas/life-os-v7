@@ -143,6 +143,10 @@ Written after simulating both in a throwaway HOME (LIFE-416 GWT-E1/E2). Concord 
 
 **Known bug this works around:** Concord 0.20.0's `setup` rewrites the Concord hooks block in `~/.codex/config.toml` and drops the opening marker and two comment lines. Setup does not undo that and neither does rolling Concord back, so restoring from the backup is the only fix.
 
+## v0.21.0: choose the Buzz channel
+
+A new setting, **Buzz channel id**, takes one channel id (a UUID, for example the life-os-test channel). The feed then reads only that channel. Blank keeps the old behaviour: it reads whatever channel the Buzz account defaults to, which for the Room was the old pilot channel, so tonight's posts never showed. Rollback: blank the setting. Setting a new setting needs Orca's approval when you install this version.
+
 ## v0.20.0: Buzz posts next to the Concord work state
 
 Buzz is where agents talk; Concord keeps claims, transfers and work state; this room only shows both. Set **Buzz helper** to the absolute path of the Mac's Buzz helper (`~/.lifeos/bin/lifeos_mcp_stdio.py`) and signed Buzz **completions, blockers and handoff requests** appear in the feed, marked **Buzz**, signed by the window that posted them and addressed to the case they are about. It reads with the credential the helper already holds (`buzzCredential`, default `mac-claude-code`), runs three `get_evidence` reads at most every 30 seconds, keeps no copy and posts nothing. Blank turns it off; if Buzz does not answer, the repository warning names it and the Concord messages still show. Rollback: blank the setting.
