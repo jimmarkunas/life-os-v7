@@ -116,9 +116,9 @@ class OneFilePolicy(unittest.TestCase):
         self.assertNotIn("LOS idea", POLICY)
 
     def test_an_experiment_is_one_package_and_research_only_requests_keep_research_and_verdict(self):
-        self.assertIn("**New Epics and experiments (Jim, Nov 27, 2026):**", POLICY_FILE)
-        self.assertIn("one package Task and PR", POLICY_FILE)
-        self.assertIn("research-only requests keep those", POLICY_FILE)
+        self.assertIn("**New Epics and experiments (Jim, Nov 27, 2026):**", POLICY)
+        self.assertIn("one package Task and PR", POLICY)
+        self.assertIn("research-only requests keep those", POLICY)
         self.assertNotIn("Build tickets wait for the verdict.", POLICY)
         detail = (ROOT / "docs" / "policy" / "integrated-delivery.md").read_text()
         for kept in ("Scope once, approve once", "Agent Go on a package approves the envelope", "NO-GO", "BLOCKED"):
