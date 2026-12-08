@@ -4,6 +4,7 @@ import json
 import os
 import stat
 import tempfile
+import time
 import unittest
 
 from lifeos.buzz import mcp as buzz_mcp
@@ -170,10 +171,39 @@ class Limits(Base):
         self.assertEqual(e.exception.reason, "watch_not_offered")
         self.assertFalse(self.hub.act("chatgpt", "poll", tokens[0], None, "sessA").get("stopped"))
 
+    def test_a_request_to_this_client_wakes_but_a_progress_note_or_acknowledgment_does_not(self):
+        token = self.opened()
+        for n, kind in enumerate(("progress", "handoff_ack", "evidence")):
+            self.event(20 + n, type=kind)
+        self.assertIsNone(self.hub.act("chatgpt", "poll", token, None, "sessA")["wake"])
+        self.event(30, type="handoff_request")
+        self.assertEqual(self.hub.act("chatgpt", "poll", token, None, "sessA")["wake"]["eventId"], "event030")
+        self.event(31, type=None)
+        self.assertEqual(self.hub.act("chatgpt", "poll", token, None, "sessA")["wake"]["eventId"], "event031")
+
+    def test_with_no_watch_the_trigger_opens_the_conversation_only_when_it_is_configured(self):
+        self.hub.trigger = {"config": None}
+        self.event(40, type="handoff_request")
+        self.assertEqual([r["outcome"] for r in self.log if r.get("event") == "event040"], ["no_watch"])
+        calls = []
+        self.hub.trigger = {
+            "config": {"token": "t" * 20, "agent": "agtch_abcd"},
+            "post": lambda u, h, b: calls.append(b) or (202, {}),
+        }
+        self.event(41, type="handoff_request")
+        for _ in range(50):
+            if calls:
+                break
+            time.sleep(0.02)
+        self.assertEqual(len(calls), 1)
+        self.assertNotIn(b"event text", calls[0])
+        self.event(42, type="handoff_request", recipient="ee" * 32)  # not addressed to chatgpt: nothing opens
+        time.sleep(0.1)
+        self.assertEqual(len(calls), 1)
+
     def test_only_a_completion_or_blocker_for_this_client_from_an_allowed_sender_and_channel_counts(self):
         token = self.opened()
         for kw in (
-            {"type": "message"},
             {"recipient": "ee" * 32},
             {"recipient": None},
             {"sender": "chatgpt"},

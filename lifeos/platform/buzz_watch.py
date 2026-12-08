@@ -1,4 +1,4 @@
-"""The Buzz watch: an accepted Buzz completion or blocker wakes a ChatGPT chat that opted in, from inside the one public LIFE OS Buzz gateway.
+"""The Buzz watch: a request, completion or blocker to ChatGPT wakes a ChatGPT chat that opted in, from inside the one public LIFE OS Buzz gateway.
 
 One top-level tool, `buzz_watch`, with the actions open, replace, poll, renew and stop. Its panel polls while the chat is open and asks the host
 to send one fixed message naming the read call and the event id only: event text is never relayed. Events arrive in-process from the post hook.
@@ -22,7 +22,7 @@ import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from lifeos.platform import buzz_events, buzz_production
+from lifeos.platform import buzz_events, buzz_production, buzz_receipts, chatgpt_trigger
 
 NAME, OP = "buzz_watch", "watch"
 VIEW_URI = "ui://buzz-watch/view.html"
@@ -132,6 +132,7 @@ class Hub:
         )
         self.pubkeys, self.audit, self.clock, self.lock = pubkeys, audit, clock, threading.Lock()
         self.data = {"watches": {}, "turns": {}}
+        self.trigger = None  # the chatgpt_trigger state, set by wire()
         try:
             with open(path, encoding="utf-8") as f:
                 loaded = json.load(f)
@@ -220,10 +221,11 @@ class Hub:
         if (
             case is None
             or not e.get("recipient")
-            or e.get("type") not in ("completion", "blocker")
+            or e.get("type") in ("handoff_ack", "progress", "evidence")
             or (e["community"], e["channel"]) not in self.channels
             or e["sender"] not in self.senders
             or e["sender"] in self.clients
+            or e["recipient"] not in {self.pubkeys.get((c, e["community"])) for c in self.clients}
         ):
             return
         now = self.clock()
@@ -235,7 +237,10 @@ class Hub:
                 and w["community"] == e["community"]
                 and e["recipient"] == self.pubkeys.get((w["client"], e["community"]))
             ]
-            if len(hits) > 1:  # ambiguous: wake nothing rather than guess
+            if not hits:
+                self.audit(self._rec(None, "no_watch", now, "no live watch for this case", e["id"]))
+                opened = self._open(e)
+            elif len(hits) > 1:  # ambiguous: wake nothing rather than guess
                 self.audit(self._rec(hits[0]["client"], "ambiguous", now, f"{len(hits)} watches for one case", e["id"]))
             elif hits and e["id"] not in hits[0]["seen"] and len(hits[0]["pending"]) >= PENDING_MAX:
                 # the queue is full: the event is dropped (not marked seen, so a later replay can queue) and the drop is on the record
@@ -246,9 +251,46 @@ class Hub:
                 w = hits[0]
                 w["seen"] = [*w["seen"], e["id"]][-MAX_SEEN:]
                 w["pending"].append(
-                    {"id": e["id"], "name": "buzz." + e["type"], "community": e["community"], "case": w["case"]}
+                    {
+                        "id": e["id"],
+                        "name": "buzz." + str(e.get("type") or "message"),
+                        "community": e["community"],
+                        "case": w["case"],
+                    }
                 )
             self.save()
+        if not hits and opened:
+            opened()
+
+    def _open(self, e):
+        """With no watch, the ChatGPT Workspace Agent trigger opens or continues the case's conversation, if the service has that credential; else None."""
+        if not (self.trigger and self.trigger.get("config")):
+            return None
+        args = {
+            "case": norm_case(e["case"]),
+            "idempotency_key": "buzz-open-" + e["id"][:48],
+            "_client": "buzz-watch",
+            "text": TEMPLATE.format(
+                event=e["id"], name="buzz." + str(e.get("type")), case=norm_case(e["case"]), community=e["community"]
+            ),
+        }
+
+        def go():
+            try:
+                chatgpt_trigger.run("chatgpt_trigger", args, self.trigger)
+                self.audit(self._rec(None, "opened", self.clock(), "conversation triggered", e["id"]))
+            except Exception as failed:  # noqa: BLE001 - fixed words only
+                self.audit(
+                    self._rec(
+                        None,
+                        "open_failed",
+                        self.clock(),
+                        str(getattr(failed, "reason", type(failed).__name__))[:60],
+                        e["id"],
+                    )
+                )
+
+        return lambda: threading.Thread(target=go, daemon=True).start()
 
     def _turns(self, client, now):
         return self.data["turns"].get(client, {}).get(day(now), 0)
@@ -526,7 +568,7 @@ def answer(msg, who):
     return {"jsonrpc": "2.0", "id": msg.get("id"), "result": result}
 
 
-def wire(env, relays, pubkey, audit):
+def wire(env, relays, pubkey, audit, trigger=None):
     """-> the Hub, or None (off) unless BUZZ_WATCH=on and its clients, senders and channels are valid; never raises. Defaults to the MCP Events settings."""
     if env.get("BUZZ_WATCH") != "on":
         return None
@@ -571,7 +613,11 @@ def wire(env, relays, pubkey, audit):
             }
         )
         return None
+    hub.trigger = trigger
+    ledger = buzz_receipts.Ledger(os.path.join(os.path.dirname(hub.path), "receipts.json"), sorted(relays), pubkeys)
     for label, relay in relays.items():
         buzz_events.hook(relay, label, hub.emit)
+        buzz_events.hook(relay, label, ledger.record)
+    buzz_receipts.STATE["ledger"] = ledger
     STATE["hub"] = hub
     return hub
