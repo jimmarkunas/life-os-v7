@@ -550,6 +550,7 @@ def hook(relay, label, emit):
                         "type": tag.get("t"),
                         "case": tag.get("c"),
                         "recipient": tag.get("p"),
+                        "text": text,
                     }
                 )
             except Exception:  # noqa: BLE001
