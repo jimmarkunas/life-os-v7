@@ -34,6 +34,13 @@
     "A V3 register row is missing, or its callout is not on the Jim & Matt V3 page.",
     "Restore the register row; nothing was written."
   ],
+  "ACCOUNTABILITY_TARGET_TRASHED": [
+    "accountability",
+    "blocked",
+    false,
+    "A V3 register row points at a callout that is archived or in the trash (the page layout was recreated).",
+    "Point the register row at the visible callout on the Jim & Matt V3 page; nothing was written."
+  ],
   "ACCOUNTABILITY_SUMMARY_SHAPE": [
     "accountability",
     "blocked",

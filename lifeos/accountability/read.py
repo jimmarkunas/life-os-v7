@@ -467,6 +467,13 @@ def metrics(week, today):
     for row in [*(week.get("overdue") or []), *(week.get("overdue_scheduled") or [])]:
         overdue[row["key"]] = row
 
+    # The tile counts what its drill-through link lists: every unresolved overdue item. A blocked item outside the sprint
+    # is overdue too (it is also in the Blocked-outside tile), so it is counted here without changing the priorities.
+    all_overdue = {**overdue}
+    for row in week.get("blocked") or []:
+        if row.get("due") and row["due"] < today.isoformat():
+            all_overdue.setdefault(row["key"], row)
+
     priorities, seen = [], set()
     candidates = (
         ("Overdue", sorted(overdue.values(), key=lambda row: (row.get("due") or "9999-12-31", row["key"]))),
@@ -491,7 +498,7 @@ def metrics(week, today):
         "to_do": len(to_do),
         "blocked_in_sprint": len(blocked_in),
         "other": len(other),
-        "overdue": len(overdue),
+        "overdue": len(all_overdue),
         "blocked_outside": len(week.get("blocked") or []),
         "priorities": priorities,
     }
