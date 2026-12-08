@@ -498,6 +498,61 @@ class OneWindowPerTicket(unittest.TestCase):
         refused = O._one_state({"delivered": False, "start_unconfirmed": "orca-cc2", "ticket": "LIFE-5"})
         self.assertEqual(refused["say"], "Not started: start_unconfirmed. Nothing is running for LIFE-5.")
 
+    # Dec 7 2026, 7:28 PM CT: two parallel dispatches by window name ran past the 25 s Mac call; the Mac had delivered into the
+    # existing windows, and the answer said started_new_window / "Opened a VS Code Claude tab". A window name answers delivered or refused.
+    TIMEOUT = {"state": "failed", "reason": "ssh_timeout"}
+
+    def named(self, mac_reply, rows, **extra):
+        mac = self.Mac(mac_reply)
+        mac.sessions = lambda: {"sessions": rows}
+        return O.run(
+            "agent_dispatch", {**ARGS, "idempotency_key": "idem-2", **extra}, state(gate=self.OFFLINE, mac=mac)
+        )
+
+    def row(self, agent="vsc-cc1", key="idem-2", surface="vscode", ticket="LIFE-987"):
+        return {"agent": agent, "ticket": ticket, "surface": surface, "key": key, "id": "91580", "started": "x"}
+
+    def test_a_timeout_after_the_mac_delivered_into_the_named_window_answers_delivered_never_opened(self):
+        out = self.named(self.TIMEOUT, [self.row()], agent="vsc-cc1")
+        self.assertEqual((out["answer"], out["state"], out["delivered"]), ("delivered", "started", True))
+        self.assertNotIn("started", out)
+        self.assertNotIn("Opened", out["say"])
+        self.assertTrue(out["say"].startswith("Delivered to VSC-CC1's existing window"))
+
+    def test_a_timeout_with_no_row_on_that_window_is_refused_not_started(self):
+        for rows in ([], [self.row(agent="vsc-cx1")], [self.row(key="other")]):
+            out = self.named(self.TIMEOUT, rows, agent="vsc-cc1")
+            self.assertEqual((out["answer"], out["state"]), ("refused start_unconfirmed", "start_unconfirmed"), rows)
+
+    def test_a_window_name_can_never_answer_started_even_if_the_mac_says_started(self):
+        out = self.named({"state": "started", "surface": "vscode", "agent": "vsc-cc1"}, [self.row()], agent="vsc-cc1")
+        self.assertEqual(out["answer"], "refused start_unconfirmed")
+        self.assertNotIn("started", out)
+        self.assertNotIn("Opened", out["say"])
+        again = O._one_state({"agent": "vsc-cc1", "started": True, "delivered": True, "state": "started"})
+        self.assertEqual(again["answer"], "refused start_unconfirmed")
+
+    def test_every_window_condition_answers_delivered_or_refused_never_started(self):
+        delivered = {"state": "delivered", "surface": "vscode", "id": "91580", "via": "socket", "confirmed": True}
+        cases = (  # idle, finished, working on this ticket: delivered; busy, gone, stale id after a restart: refused
+            (delivered, "delivered"),
+            ({"state": "refused", "reason": "window_busy"}, "refused window_busy"),
+            ({"state": "refused", "reason": "window_not_promptable"}, "refused window_not_promptable"),
+            ({"state": "failed", "reason": "none_live_window"}, "refused none_live_window"),
+            ({"state": "failed", "reason": "window_not_registered"}, "refused window_not_registered"),
+        )
+        for window in (None, "91580", "11111"):
+            for reply, want in cases:
+                extra = {"agent": "vsc-cc1", **({"window": window} if window else {})}
+                mac = self.Mac(reply)
+                out = O.run("agent_dispatch", {**ARGS, **extra}, state(gate=self.OFFLINE, mac=mac))
+                self.assertEqual(out["answer"], want, (window, reply))
+                self.assertNotEqual(out["answer"], "started_new_window")
+
+    def test_a_program_after_a_timeout_still_starts_and_says_so(self):
+        out = self.named(self.TIMEOUT, [self.row(agent="orca-cc2", surface="orca")], agent="claude")
+        self.assertEqual((out["answer"], out["window"]), ("started_new_window", "orca-cc2"))
+
 
 class Grants(unittest.TestCase):
     def test_the_chats_and_the_coding_agents_hold_the_orchestrator_tools_personal_only_and_the_catalog_names_them(
