@@ -1,0 +1,11 @@
+# LIFE-1238: every five minutes, the Buzz gateway watch (the gateway has no other timer, so an outage with no callers was not detected).
+[Unit]
+Description=Every five minutes: LIFE OS Buzz gateway watch
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

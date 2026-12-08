@@ -388,6 +388,38 @@ class GF02GWT02(unittest.TestCase):
         self.assertNotIn(FAKE_SECRET, json.dumps(leak.receipts))
 
 
+class SecretPattern(unittest.TestCase):
+    """Design-token labels are not secrets; every real secret shape still is."""
+
+    def test_design_token_labels_pass(self):
+        for text in (
+            "Token: `TYPE_SECTION`**\n\n- Typeface",
+            "**Token: `FRAME-EVIDENCE`**",
+            "Token: TYPE_CORROB_HEADING\n",
+            repr({"content": "## 5.1 Section Headers\n\n**Token: `TYPE_SECTION`**\n\n- Size: 12 pt"}),
+        ):
+            with self.subTest(text=text):
+                self.assertIsNone(G.SECRET.search(text))
+
+    def test_real_secrets_still_match(self):
+        for text in (
+            "token: " + FAKE_SECRET,
+            "token: AKIAIOSFODNN7EXAMPLE",
+            "password: hunter_two_x",
+            "api_key=Abc_Def_Ghi_123",
+            "secret: TYPE_SECTION9",
+            "TOKEN: ABC_DEFxyz12",
+            "-----BEGIN RSA PRIVATE KEY",
+            "sk-" + "a" * 20,
+        ):
+            with self.subTest(text=text):
+                self.assertIsNotNone(G.SECRET.search(text))
+
+    def test_a_design_page_result_is_returned(self):
+        page = Harness(result={"content": "**Token: `TYPE_SECTION`**\n\n- Size: **12 pt**"})
+        self.assertEqual(page.run("personal-agent").reason, "ok")
+
+
 class Honesty(unittest.TestCase):
     def test_nothing_here_claims_a_live_adapter(self):
         h = Harness()

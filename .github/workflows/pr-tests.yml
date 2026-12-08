@@ -14,15 +14,18 @@ concurrency:
   group: life-os-v7-pr-tests-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}   # LIFE-604: a newer push replaces the older check of the same pull request; every merge to main keeps its own group
 jobs:
-  # LIFE-1100: `pick` chooses the tests (a selection is planned into 1 to 4 test jobs), `tests` fans a FULL pick out over 8 jobs (4 of the 32 shards each, one per vCPU), `lint` runs ruff, mypy and Node beside them, and the last job `unit-tests` (the required check, name unchanged)
+  # LIFE-1100: each of the 8 `tests` jobs chooses the tests and plans for itself (a selection is planned into 1 to 4 jobs, a FULL pick is 4 of the 32 shards per job, one per vCPU; a job past the plan ends after its plan step), `lint` runs ruff, mypy and Node beside them, and the last job `unit-tests` (the required check, name unchanged)
   # waits for all three and gates the whole run: a job or run over 60 s fails with "TIME GATE ONLY" when every test passed; 45 s warns. At most 8 + lint + second-date jobs run at once per run; GitHub Free allows 20.
-  pick:
+  tests:
+    name: tests (${{ matrix.job }})   # the matrix also carries each job's target list; keep it out of the check name
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      matrix: ${{ steps.plan.outputs.matrix }}
       t0: ${{ steps.start.outputs.t0 }}
-      sd: ${{ steps.start.outputs.sd }}
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [1, 2, 3, 4, 5, 6, 7, 8]   # a job with no work ends after its own plan step; each job selects and plans for itself, so no job waits for another
     steps:
       - name: Checkout the exact commit (own fetch, token never stored)
         run: |
@@ -32,7 +35,7 @@ jobs:
           git checkout -q --detach FETCH_HEAD
       - name: Start time (the job's clock for the 60 s gate)
         id: start
-        run: echo "t0=$(date +%s)" >> "$GITHUB_OUTPUT"; echo "JOB_T0=$(date +%s)" >> "$GITHUB_ENV"; if [ "$GITHUB_EVENT_NAME" = "push" ]; then echo 'sd=[1,2,3,4]' >> "$GITHUB_OUTPUT"; else echo 'sd=[1]' >> "$GITHUB_OUTPUT"; fi
+        run: echo "t0=$(date +%s)" >> "$GITHUB_OUTPUT"; echo "JOB_T0=$(date +%s)" >> "$GITHUB_ENV"
       - name: Fetch the merge group's base (LIFE-1096)
         if: ${{ github.event_name == 'merge_group' }}
         env:
@@ -65,35 +68,20 @@ jobs:
             echo "full=false" >> "$GITHUB_OUTPUT"
             echo "tests picked: $(wc -l < selected.txt) targets" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
-      - name: Plan the test jobs (LIFE-1100; a FULL pick is 8 jobs of shards, a selection is 1 to 4 jobs sized by measured seconds)
+      - name: Plan this job (every job makes the same plan, a FULL pick is 8 jobs of shards, a selection is 1 to 4 jobs sized by measured seconds, a job past the plan has no work)
         id: plan
-        run: python3 -m tests.splitsel selected.txt | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
-  tests:
-    name: tests (${{ matrix.job }})   # the matrix also carries each job's target list; keep it out of the check name
-    needs: pick
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.pick.outputs.matrix).include }}
-    steps:
-      - name: Checkout the exact commit (own fetch, token never stored)
-        run: |
-          auth=$(printf 'x-access-token:%s' '${{ github.token }}' | base64 | tr -d '\n'); echo "::add-mask::$auth"
-          git init -q . && git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          git -c "http.extraheader=AUTHORIZATION: basic $auth" fetch -q --no-tags --depth=2 origin "$GITHUB_SHA"
-          git checkout -q --detach FETCH_HEAD
-      - name: Start time (the job's clock for the 60 s gate)
-        id: start
-        run: echo "t0=$(date +%s)" >> "$GITHUB_OUTPUT"; echo "JOB_T0=$(date +%s)" >> "$GITHUB_ENV"
+        env:
+          JOB: ${{ matrix.job }}
+        run: python3 -m tests.splitsel selected.txt --job "$JOB" | tee -a "$GITHUB_OUTPUT"
       - uses: ./.github/actions/python   # LIFE-1100: test-lock
+        if: ${{ steps.plan.outputs.work == 'true' }}
         with:
           test-lock: "true"
       - name: Unit tests (a FULL pick runs shards 4i-3 to 4i of 32, a selection its group of targets, in four processes; warn at 45 s, fail at 60 s)
+        if: ${{ steps.plan.outputs.work == 'true' }}
         env:
           JOB: ${{ matrix.job }}
-          GROUP: ${{ matrix.group }}
+          GROUP: ${{ steps.plan.outputs.group }}
         run: |
           status=0
           if [ -n "$GROUP" ]; then
@@ -183,26 +171,24 @@ jobs:
         run: node --test tools/orca-concord-room/test/worker.test.mjs
   # THE REQUIRED CHECK (docs/platform/branch-protection.md): runs after the jobs above even if one failed; fails unless each succeeded and gates the whole run.
   unit-tests:
-    needs: [pick, tests, lint]
+    needs: [tests, lint]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Verdict and whole-run time gate (fail at 60 s, warn at 45 s)
         env:
-          PICK: ${{ needs.pick.result }}
           TESTS: ${{ needs.tests.result }}
           LINT: ${{ needs.lint.result }}
-          T0_PICK: ${{ needs.pick.outputs.t0 }}
+          T0_TESTS: ${{ needs.tests.outputs.t0 }}
           T0_LINT: ${{ needs.lint.outputs.t0 }}
         run: |
           bad=0
-          [ "$PICK" = "success" ] || bad=1
           [ "$LINT" = "success" ] || bad=1
           [ "$TESTS" = "success" ] || bad=1
-          echo "pick=${PICK} tests=${TESTS} lint=${LINT}" | tee -a "$GITHUB_STEP_SUMMARY"
-          if [ "$bad" -ne 0 ]; then echo "::error::a needed job did not succeed (pick=${PICK}, tests=${TESTS}, lint=${LINT})"; exit 1; fi
-          t0=${T0_PICK:-0}; if [ -n "$T0_LINT" ] && [ "$T0_LINT" -lt "$t0" ]; then t0=$T0_LINT; fi
+          echo "tests=${TESTS} lint=${LINT}" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$bad" -ne 0 ]; then echo "::error::a needed job did not succeed (tests=${TESTS}, lint=${LINT})"; exit 1; fi
+          t0=${T0_TESTS:-0}; if [ -n "$T0_LINT" ] && [ "$T0_LINT" -lt "$t0" ]; then t0=$T0_LINT; fi
           elapsed=$(( $(date +%s) - t0 ))
           echo "whole run: ${elapsed} s from the earliest job start" | tee -a "$GITHUB_STEP_SUMMARY"
           if [ "$elapsed" -ge 60 ]; then echo "TIME GATE ONLY: every test passed; the run took ${elapsed} s and the limit is 60 s (LIFE-1100)" | tee -a "$GITHUB_STEP_SUMMARY"; echo "::error::The run took ${elapsed} s; the limit is 60 s"; exit 1; fi
@@ -210,7 +196,6 @@ jobs:
   # LIFE-692: the suite with the test clock (tests/kit/clock.py) fixed at a second date (LIFEOS_TEST_NOW); not the required check. LIFE-1100: a pull request runs only the date-sensitive modules in tests/second-date-tests.txt (docs/platform/scheduled-checks.md);
   # a merge to main runs everything as 4 jobs of 4 of 16 shards, continue-on-error so a red second date never turns the run red (the Close release and test gate read it).
   unit-tests-second-date:
-    needs: pick
     if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
     continue-on-error: ${{ github.event_name == 'push' }}
     runs-on: ubuntu-24.04
@@ -218,7 +203,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job: ${{ fromJSON(needs.pick.outputs.sd) }}
+        job: ${{ fromJSON(github.event_name == 'push' && '[1,2,3,4]' || '[1]') }}
     steps:
       - name: Checkout the exact commit (own fetch, token never stored)
         run: |

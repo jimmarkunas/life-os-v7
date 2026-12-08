@@ -41,6 +41,7 @@ class Recorded(unittest.TestCase):
                 "domain jobs": sj.ON_TIME,
                 "V3 pages": sj.UNKNOWN,
                 "run cleanup": sj.UNKNOWN,
+                "daily Bitwarden and Doppler parity check": sj.UNKNOWN,
                 "ticker watch": sj.UNKNOWN,
                 "off-site backup": sj.UNKNOWN,
                 "Honcho nightly backup": sj.UNKNOWN,
@@ -48,9 +49,11 @@ class Recorded(unittest.TestCase):
                 "Close release": sj.UNKNOWN,
                 "Mac backup": sj.UNKNOWN,
                 "Graph index refresh": sj.UNKNOWN,
+                "Notion grooming scan": sj.UNKNOWN,
+                "Honcho and AuraDB grooming report": sj.UNKNOWN,
                 "iMessage attention": sj.UNKNOWN,
                 "iMessage relay": sj.UNKNOWN,
-                "private Buzz pilot health": sj.UNKNOWN,
+                "private Buzz relay health": sj.UNKNOWN,
             },
         )
         self.assertEqual(sj.late_names(list(rows.values())), [])
@@ -65,7 +68,9 @@ class Recorded(unittest.TestCase):
     def test_times_print_in_central_time_and_the_weekly_slot_follows_the_clock_change(self):
         text = sj.render(sj.evaluate(NOW, RECORDED))
         self.assertIn("Nov 12, 6:17 PM CT", text)
-        self.assertIn("Monday 7:17 AM CST", text)  # November 9: standard time
+        self.assertIn(
+            "Monday 8:17 AM CST", text
+        )  # November 9: standard time; the Oracle ticker holds 8:17 Central all year
         self.assertIn(
             "Monday 8:17 AM CDT",
             row(dt.datetime(2026, 10, 28, tzinfo=dt.timezone.utc))["weekly safety check"]["schedule"],
@@ -75,13 +80,13 @@ class Recorded(unittest.TestCase):
 class Rules(unittest.TestCase):
     def test_weekly_not_due_late_missing_and_on_time(self):
         job = [JOBS["weekly safety check"]]
-        monday = dt.datetime(2026, 11, 9, 13, 17, tzinfo=dt.timezone.utc)
+        monday = dt.datetime(2026, 11, 9, 14, 17, tzinfo=dt.timezone.utc)  # 8:17 AM CST
         for hours, last, want in (
             (1, None, sj.NOT_DUE),
             (13, None, sj.LATE),
             (25, None, sj.MISSING),
-            (13, "2026-11-09T14:00:00+00:00", sj.ON_TIME),
-            (2, "2026-11-02T14:00:00+00:00", sj.NOT_DUE),
+            (13, "2026-11-09T15:00:00+00:00", sj.ON_TIME),
+            (2, "2026-11-02T15:00:00+00:00", sj.NOT_DUE),
         ):
             runs = {"safety.yml": [{"created_at": last}] if last else []}
             self.assertEqual(sj.evaluate(monday + dt.timedelta(hours=hours), runs, job)[0]["state"], want, hours)
@@ -115,10 +120,18 @@ class Rules(unittest.TestCase):
         runs = sj.fetch(api)
         self.assertEqual(
             sorted(runs),
-            ["domains.yml", "hourly.yml", "run-cleanup.yml", "safety.yml", "v3-pages.yml", "watchdog.yml"],
+            [
+                "domains.yml",
+                "hourly.yml",
+                "parity.yml",
+                "run-cleanup.yml",
+                "safety.yml",
+                "v3-pages.yml",
+                "watchdog.yml",
+            ],
         )
         self.assertIsNone(runs["safety.yml"])
-        self.assertEqual(len(seen), 6)
+        self.assertEqual(len(seen), 7)
 
     def test_the_daily_check_names_late_jobs_and_says_nothing_when_none_are(self):
         stamp = NOW.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -134,7 +147,7 @@ class Coverage(unittest.TestCase):
     """A job that starts on a clock and has no row fails here."""
 
     def test_every_scheduled_workflow_and_every_timer_or_launchd_unit_has_a_row(self):
-        jobs = sj.load()["jobs"]
+        jobs = sj.all_jobs()
         sources = {j.get("source") for j in jobs}
         for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
             if re.search(r"^\s+schedule:", path.read_text(), re.M):
@@ -154,7 +167,7 @@ class Coverage(unittest.TestCase):
             "after": ("source", "after", "late"),
             "unknown": ("unit",),
         }
-        for job in sj.load()["jobs"]:
+        for job in sj.all_jobs():
             self.assertIn(job["rule"], need, job["job"])
             self.assertTrue(set(need[job["rule"]]) <= set(job), job["job"])
             self.assertTrue(set(job["host"].replace(" ", "").split(",")) <= {"github", "oracle", "mac"}, job["job"])

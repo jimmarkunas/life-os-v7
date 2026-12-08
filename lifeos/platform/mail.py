@@ -53,6 +53,23 @@ def _old_enough(record, now, fresh_hours):
         return False
 
 
+def _still_filed(gmail, kept, reuse, query_tail, limit, timing):
+    """-> the held ids whose folder (Inbox or Spam) is unchanged, from one more listing of the Spam folder in the same
+    window: a held id in it is Spam, any other is Inbox. That is a few list calls, not one read per message (596 label
+    reads were paced to about 500 s by the quota gate). If the listing fails, nothing is trusted and every held message
+    is read in full exactly as without this check."""
+    began = time.monotonic()
+    try:
+        spam = set(gmail.list_ids_complete("in:spam " + query_tail, limit, include_spam=True))
+    except GmailError:
+        spam = None
+    same = set() if spam is None else {i for i in kept if ("JUNK" if i in spam else "INBOX") == reuse[i].get("folder")}
+    if timing is not None:
+        timing["verified"], timing["moved"] = len(kept), len(kept) - len(same)
+        timing["verify_s"] = round(time.monotonic() - began, 1)
+    return same
+
+
 def gmail_records(
     gmail,
     now,
@@ -66,10 +83,13 @@ def gmail_records(
     heal=False,
     reuse=None,
     fresh_hours=2,
+    verify=False,
 ):
     """Gmail Inbox and Spam, last `days` days (default WINDOW_DAYS), optionally only messages matching Gmail search
-    `terms`."""
-    query = f"{{in:inbox in:spam}} newer_than:{days}d" + (f" {terms}" if terms else "")
+    `terms`. With `verify`, a held record is reused only when one listing of the Spam folder shows it in the same folder
+    as before; any doubt reads the message in full."""
+    query_tail = f"newer_than:{days}d" + (f" {terms}" if terms else "")
+    query = "{in:inbox in:spam} " + query_tail
     began = time.monotonic()
     with fixed(GmailError, MailError, "MAIL_GMAIL_LISTING_INCOMPLETE"):
         ids = gmail.list_ids_complete(query, limit, include_spam=True)
@@ -84,6 +104,8 @@ def gmail_records(
     out, unreadable = [], 0
     listed_ids = ids
     kept = {i for i in ids if reuse and i in reuse and _old_enough(reuse[i], now, fresh_hours)}
+    if verify and kept:
+        kept = _still_filed(gmail, kept, reuse, query_tail, limit, timing)
     ids = [i for i in ids if i not in kept]
     read_began = time.monotonic()
 

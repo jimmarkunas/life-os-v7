@@ -176,7 +176,7 @@ class OpenWork(unittest.TestCase):
 class Grants(unittest.TestCase):
     def test_the_nine_hold_a_personal_read_grant_for_the_lookup_and_nobody_else_does(self):
         access = mcp_access.load()
-        grants = [g for g in access.grants if g.tool == "jira_ticket"]
+        grants = [g for g in access.grants if g.tool == "jira_ticket" and g.principal != "council-auditor"]
         self.assertEqual(sorted(g.principal for g in grants), sorted(NINE))
         self.assertEqual(
             {(g.tenant, g.actions, g.purpose, g.revoked) for g in grants}, {("personal", ("read",), "jira-read", False)}
@@ -185,7 +185,9 @@ class Grants(unittest.TestCase):
         clients = {c["id"]: c for c in access.clients}
         for name, client in clients.items():
             out, _ = gate(access, client, "personal", "jira_ticket")
-            self.assertEqual(out.executed, name in NINE, name)
+            self.assertEqual(
+                out.executed, name in NINE or name == "council-auditor", name
+            )  # the Council Auditor has its own read
         for name in NINE:
             self.assertFalse(gate(access, clients[name], "bytalos", "jira_ticket")[0].executed)
             self.assertFalse(gate(access, clients[name], "personal", "jira_ticket", "write")[0].executed)

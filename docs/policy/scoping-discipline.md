@@ -27,3 +27,23 @@ A ticket is actionable when an agent can build it from the ticket alone with no 
 - **Not in the ticket:** review notes, history of earlier drafts, evidence dumps, plans, placeholders, open questions. Evidence and long rationale go in one comment or the Epic's Notion page, linked from the ticket. An open question is a pre-made default or one question to Jim.
 
 Enforcement today is this text and the review checklist; the release gate is unchanged.
+
+## Epic lifecycle (moved from policy section 7 with no change in meaning)
+
+**Epic lifecycle (Jim, Nov 21, 2026):** `Scoping → Ready → In Progress → Done`.
+- A new product outcome starts as a LIFE Epic in Scoping. Children are written only while the Epic is in Scoping.
+- **One ticket at a time** per session: finish (Done, Human UAT or `needs-jim`) before claiming the next.
+- Each Epic links one Notion spec page for long rationale. Tickets stay self-contained: an agent builds from the ticket alone.
+- **Claude writes, ChatGPT reviews:** Claude writes the Epic's children; ChatGPT reviews each against this section and §4 (`docs/jira/review-checklist.md`) before it moves to Ready.
+- Every child carries exactly one readiness label:
+  - `ready`: no unchecked Jim must do first item and no open scoping. Order between tickets is carried only by `Blocks` links: a `ready` ticket with an unfinished predecessor waits (Pick skips it; the release check refuses it);
+  - `needs-prep`: engineering scoping is still open, with no decision needed from Jim;
+  - `needs-jim`: blocked on a credential, host, spend or decision from Jim.
+
+  Only `ready` tickets move to Agent Go.
+- An Epic is Ready when every child has its label and its Jim must do first list. An approval that depends on an earlier ticket's result goes in the later ticket's list and is cleared between waves, never mid-ticket.
+- Discovery answers go in the Epic's Notion spec or its comments, and are read back before the next question.
+
+## Chat approval (moved from policy section 4 with no change in meaning)
+
+**Chat approval:** Jim's explicit ChatGPT instruction naming a LIFE ticket and approved scope is sufficient human authorization. ChatGPT records it in the Jira description, checks only proven owner items, verifies live readiness/dependencies/verdict, and moves an eligible ticket to `Agent Go`; no repeat approval. Ambiguous consent does not count; it never waives safety/feasibility gates or starts an agent.

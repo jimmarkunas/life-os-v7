@@ -76,7 +76,14 @@ class TaskEvent(unittest.TestCase):
         reply = self.go("LIFE-1166", {"inspect_work": lambda a: detail if a.get("task_id") else {"presence": []}})
         self.assertEqual(
             reply["data"]["task"],
-            {"ticket": "LIFE-1166", "status": "active", "kind": "finish", "at": "2026-11-30T23:12:00.000Z"},
+            {
+                "ticket": "LIFE-1166",
+                "holder": "",
+                "version": None,
+                "status": "active",
+                "kind": "finish",
+                "at": "2026-11-30T23:12:00.000Z",
+            },
         )
         detail["updates"].append({"kind": "blocker", "createdAt": "2026-11-30T23:30:00.000Z"})
         reply = self.go("LIFE-1166", {"inspect_work": lambda a: detail if a.get("task_id") else {"presence": []}})
@@ -99,10 +106,10 @@ class TaskEvent(unittest.TestCase):
 
 
 class StartText(unittest.TestCase):
-    def test_every_dispatched_agent_is_told_to_post_its_completion_or_blocker_to_the_orca_room(self):
+    def test_every_dispatched_agent_is_told_to_report_one_signed_buzz_completion_or_blocker(self):
         text = Path("lifeos/edge/agent_start/mac/start-agent").read_text()
         self.assertEqual(
-            text.count("post one completion or blocker to the Orca room with the ticket"), 2
+            text.count("post exactly one signed Buzz completion (or blocker) with buzz_publish"), 2
         )  # a new window and a task given to a live one
 
 

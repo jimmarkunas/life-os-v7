@@ -47,6 +47,7 @@
   "jira_ticket": "jira-read",
   "agent_sessions": "orchestrator-read",
   "agent_session_status": "orchestrator-read",
+  "agent_reply": "orchestrator-read",
   "agent_cancel": "orchestrator-dispatch",
   "agent_rename": "orchestrator-dispatch",
   "jira_open_work": "jira-read",
@@ -56,7 +57,8 @@
   "notion_search": "notion-write",
   "notion_rows": "source-read",
   "notion_block_parent": "source-read",
-  "agent_native": "agent-lookup"
+  "agent_native": "agent-lookup",
+  "chatgpt_trigger": "chatgpt-trigger"
  },
  "communities": {
   "life-os": "personal",
@@ -130,6 +132,10 @@
    },
    "9a4acf44b1a911bda415c59376d6bed1c07ab3580f6f9d21f60d3d168a48a6a5": {
     "buzz": "read"
+   },
+   "4b082d52324fd0590b5c42f66f06edd0c9038097a05e7c6629e00e70bfe9549d": {
+    "buzz": "read",
+    "honcho": "read"
    }
   }
  },
@@ -237,6 +243,14 @@
     "credential": "graph-refresh"
    },
    "policy_key": "9a4acf44b1a911bda415c59376d6bed1c07ab3580f6f9d21f60d3d168a48a6a5"
+  },
+  {
+   "id": "council-auditor",
+   "transport": "http",
+   "facts": {
+    "credential": "council-auditor"
+   },
+   "policy_key": "4b082d52324fd0590b5c42f66f06edd0c9038097a05e7c6629e00e70bfe9549d"
   }
  ],
  "grants": [
@@ -1705,6 +1719,34 @@
    "purpose": "buzz-read",
    "actions": [
     "read"
+   ],
+   "credential_ref": "mcp-credential-codex",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-codex-personal-buzz_read",
+   "principal": "codex",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "buzz_read",
+   "purpose": "buzz-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-codex",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-codex-personal-buzz_publish",
+   "principal": "codex",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "buzz_publish",
+   "purpose": "buzz-publish",
+   "actions": [
+    "write"
    ],
    "credential_ref": "mcp-credential-codex",
    "expires": "2027-02-25",
@@ -3797,6 +3839,20 @@
    "revoked": false
   },
   {
+   "id": "g-claude-chat-personal-agent_reply",
+   "principal": "claude-chat",
+   "tenant": "personal",
+   "account": "orchestrator",
+   "tool": "agent_reply",
+   "purpose": "orchestrator-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "concord-gateway-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
    "id": "g-claude-chat-personal-agent_cancel",
    "principal": "claude-chat",
    "tenant": "personal",
@@ -3844,6 +3900,20 @@
    "tenant": "personal",
    "account": "orchestrator",
    "tool": "agent_session_status",
+   "purpose": "orchestrator-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "concord-gateway-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-chatgpt-chat-personal-agent_reply",
+   "principal": "chatgpt-chat",
+   "tenant": "personal",
+   "account": "orchestrator",
+   "tool": "agent_reply",
    "purpose": "orchestrator-read",
    "actions": [
     "read"
@@ -5589,6 +5659,20 @@
    "revoked": false
   },
   {
+   "id": "g-graph-refresh-personal-granola_search",
+   "principal": "graph-refresh",
+   "tenant": "personal",
+   "account": "granola-read",
+   "tool": "granola_search",
+   "purpose": "granola-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "gran-helper-socket",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
    "id": "g-hermes-librarian-personal-notion_write",
    "principal": "hermes-librarian",
    "tenant": "personal",
@@ -6009,6 +6093,20 @@
    "revoked": false
   },
   {
+   "id": "g-mac-claude-code-personal-agent_reply",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "orchestrator",
+   "tool": "agent_reply",
+   "purpose": "orchestrator-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "concord-gateway-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
    "id": "g-mac-claude-code-personal-agent_dispatch",
    "principal": "mac-claude-code",
    "tenant": "personal",
@@ -6098,6 +6196,20 @@
    "tenant": "personal",
    "account": "orchestrator",
    "tool": "agent_session_status",
+   "purpose": "orchestrator-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "concord-gateway-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-personal-agent_reply",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "orchestrator",
+   "tool": "agent_reply",
    "purpose": "orchestrator-read",
    "actions": [
     "read"
@@ -6205,6 +6317,20 @@
    "revoked": false
   },
   {
+   "id": "g-codex-personal-agent_reply",
+   "principal": "codex",
+   "tenant": "personal",
+   "account": "orchestrator",
+   "tool": "agent_reply",
+   "purpose": "orchestrator-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "concord-gateway-socket",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
    "id": "g-codex-personal-agent_dispatch",
    "principal": "codex",
    "tenant": "personal",
@@ -6245,6 +6371,160 @@
    "credential_ref": "concord-gateway-socket",
    "expires": "2027-02-25",
    "revoked": false
+  },
+  {
+   "id": "g-council-auditor-personal-buzz_capabilities",
+   "principal": "council-auditor",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "buzz_capabilities",
+   "purpose": "buzz-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-council-auditor",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-council-auditor-personal-memory_recall-pm",
+   "principal": "council-auditor",
+   "tenant": "personal",
+   "account": "honcho",
+   "tool": "memory_recall",
+   "purpose": "personal-memory",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-council-auditor",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-council-auditor-personal-ask_sources",
+   "principal": "council-auditor",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "ask_sources",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-council-auditor",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-council-auditor-personal-graph_dependency_chain",
+   "principal": "council-auditor",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_dependency_chain",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-council-auditor",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-council-auditor-personal-graph_related",
+   "principal": "council-auditor",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_related",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-council-auditor",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-council-auditor-personal-graph_requirements_for_ticket",
+   "principal": "council-auditor",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_requirements_for_ticket",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-council-auditor",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-council-auditor-personal-jira_ticket",
+   "principal": "council-auditor",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "jira_ticket",
+   "purpose": "jira-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-council-auditor",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-council-auditor-personal-jira_open_work",
+   "principal": "council-auditor",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "jira_open_work",
+   "purpose": "jira-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-council-auditor",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-personal-chatgpt_trigger",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "chatgpt-trigger",
+   "tool": "chatgpt_trigger",
+   "purpose": "chatgpt-trigger",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "chatgpt-agent-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-personal-chatgpt_trigger",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "chatgpt-trigger",
+   "tool": "chatgpt_trigger",
+   "purpose": "chatgpt-trigger",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "chatgpt-agent-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-codex-personal-chatgpt_trigger",
+   "principal": "codex",
+   "tenant": "personal",
+   "account": "chatgpt-trigger",
+   "tool": "chatgpt_trigger",
+   "purpose": "chatgpt-trigger",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "chatgpt-agent-token",
+   "expires": "2027-02-25",
+   "revoked": false
   }
  ],
  "credentials": [
@@ -6256,7 +6536,7 @@
    "buzz_identity": "claude-code",
    "communities": [
     "life-os",
-    "pilot"
+    "buzz-production"
    ],
    "write": true
   },
@@ -6268,7 +6548,7 @@
    "buzz_identity": "claude-code",
    "communities": [
     "life-os",
-    "pilot"
+    "buzz-production"
    ],
    "write": true
   },
@@ -6279,7 +6559,7 @@
    "revoked": false,
    "buzz_identity": "openclaw",
    "communities": [
-    "pilot"
+    "buzz-production"
    ],
    "write": true
   },
@@ -6329,15 +6609,27 @@
    "sha256": "7942a5af9e1df3aaa8b6974a99f3318d40af561652429b1a4af74d9a21fdaf4d",
    "expires": "2027-02-25",
    "revoked": false,
+   "buzz_identity": "codex",
+   "communities": [
+    "life-os",
+    "buzz-production"
+   ],
+   "write": true
+  },
+  {
+   "id": "graph-refresh",
+   "sha256": "fe57c8cd7fa0b105cef09ae89d5fdb71abbc45db0d6c28afa872da50fb1c32b1",
+   "expires": "2027-02-22",
+   "revoked": false,
    "buzz_identity": null,
    "communities": [
     "life-os"
    ]
   },
   {
-   "id": "graph-refresh",
-   "sha256": "fe57c8cd7fa0b105cef09ae89d5fdb71abbc45db0d6c28afa872da50fb1c32b1",
-   "expires": "2027-02-22",
+   "id": "council-auditor",
+   "sha256": "e5faedf0d9db7ec368297df0c29d19913d285a30e9e1f38ac5f7b821e35121c2",
+   "expires": "2027-02-25",
    "revoked": false,
    "buzz_identity": null,
    "communities": [

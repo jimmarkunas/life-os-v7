@@ -1,0 +1,48 @@
+"""Every assistant is told, at connect, where Jim's goals live and how to reach them: by navigation, never by a generic search, with no private identifier in the rules."""
+
+from pathlib import Path
+import re
+import unittest
+
+from lifeos.platform import memory_tools
+
+RULES = (Path(memory_tools.__file__).parent / "assistant_rules.md").read_text(encoding="utf-8")
+
+
+class GoalRouting(unittest.TestCase):
+    def line(self):
+        return next(x for x in RULES.splitlines() if x.startswith("Goals and vision:"))
+
+    def test_the_rules_name_the_canonical_path_and_forbid_a_generic_search(self):
+        text = self.line()
+        for part in ("Vision Master (Jim)", "current quarter", "never by a generic Notion search", "Jira (JFM) tracks"):
+            self.assertIn(part, text)
+
+    def test_an_unreadable_source_is_unknown_not_a_guess(self):
+        self.assertIn("say unknown and name Notion", self.line())
+
+    def test_no_private_identifier_is_in_the_rules(self):
+        self.assertIsNone(re.search(r"[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-|notion\.so", RULES))
+
+    def test_tool_order_is_referenced_not_gateway_first(self):
+        self.assertIn("AGENTS.md (Tool order)", RULES)
+        self.assertNotIn("Do not use a built-in Calendar or Todoist connector", RULES)
+
+    def test_paste_block_is_stable_and_points_at_rules_and_bootstrap(self):
+        doc = (Path(__file__).parents[2] / "docs/platform/assistant-instructions.md").read_text(encoding="utf-8")
+        block = re.search(r"## Shared block.*?```text\n(.*?)```", doc, re.S).group(1)
+        for part in ("lifeos-buzz", "LIFE OS — Agent Bootstrap", '"unknown"', "— Claude, — ChatGPT, — Muse or — Duet"):
+            self.assertIn(part, block)
+        self.assertLess(len(block.encode()), 1000)
+        self.assertIsNone(re.search(r"[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-|notion\.so", doc))
+
+    def test_the_rules_name_one_buzz_channel_per_project_with_no_silent_fallback(self):
+        self.assertIn("One project, one Buzz channel", RULES)
+        self.assertIn("fall back silently", RULES)
+
+    def test_the_rules_stay_small(self):
+        self.assertLess(len(RULES.encode()), 4500)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -77,7 +77,7 @@ class SeeAndCancel(Base):
         )
         status = self.out(self.run_script("status orca-cc1")).splitlines()
         self.assertEqual(status[1:], ["first line", "second line"])
-        self.assertEqual(self.out(self.run_script("cancel orca-cc1")), f"cancelled orca-cc1 orca {pid} gone")
+        self.assertEqual(self.out(self.run_script("cancel orca-cc1")), f"cancelled orca-cc1 orca {pid} gone -")
         self.assertEqual(self.terminals(), [])
         self.assertEqual(self.out(self.run_script("list")), "none_live")
         self.assertEqual(self.out(self.run_script("cancel orca-cc1")), "none_live orca-cc1")
@@ -102,9 +102,7 @@ class SeeAndCancel(Base):
             self.state / "handles"
         ).iterdir():  # a window started before handles were kept: found by its process, its tab cannot be read
             handle.unlink()
-        self.assertRegex(
-            self.out(self.run_script("list")), rf"^orca-cc1 LIFE-1127 orca key-1 {pid} - state=unreadable$"
-        )
+        self.assertRegex(self.out(self.run_script("list")), rf"^orca-cc1 LIFE-1127 orca k2 {pid} - state=unreadable$")
         status = self.out(self.run_script("status orca-cc1")).splitlines()
         self.assertEqual(
             status[1], f"transcript_not_found {pid}"
@@ -113,7 +111,7 @@ class SeeAndCancel(Base):
             self.out(self.run_script("start orca-cc1 LIFE-1127 k2 orca")).splitlines()[0],
             "refused window_not_promptable",
         )  # same ticket, so the task goes to this session, but its tab cannot be found to type into: refused, nothing starts beside it
-        self.assertEqual(self.out(self.run_script("cancel orca-cc1")), f"cancelled orca-cc1 orca {pid} gone")
+        self.assertEqual(self.out(self.run_script("cancel orca-cc1")), f"cancelled orca-cc1 orca {pid} gone -")
         listed = self.out(self.run_script("list")).splitlines()
         # its tab could not be found to close (no marker, no handle): it is left for Jim and reported, never closed blind
         self.assertEqual(listed[0], "none_live")
@@ -128,7 +126,7 @@ class SeeAndCancel(Base):
         status = self.out(self.run_script("status app-cc1")).splitlines()
         self.assertIn("reading the ticket", status)
         answer = self.out(self.run_script("cancel app-cc1"))
-        self.assertEqual(answer, f"cancelled app-cc1 claude-app {proc.pid} gone")
+        self.assertEqual(answer, f"cancelled app-cc1 claude-app {proc.pid} gone -")
         proc.wait(timeout=5)
         self.assertIsNotNone(proc.poll())
         self.assertEqual(

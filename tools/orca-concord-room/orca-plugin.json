@@ -3,7 +3,7 @@
   "execution": "trusted-worker",
   "id": "concord-room",
   "name": "Concord Room",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "description": "Live Concord message room inside Orca (right sidebar or a center tab): shows real agent messages, lets you message present agents, shows handoffs waiting for your Accept, and pulls Jira issues in the way Orca's own Tasks view does.",
   "engines": {
     "orca": ">=1.4.248"
@@ -68,6 +68,20 @@
         "description": "Where the local synthetic handoff source and its policy.json live. Blank uses ~/.concord-pilot/handoffs. Handoffs are refused unless policy.json is valid.",
         "type": "string",
         "default": ""
+      },
+      {
+        "key": "buzzReader",
+        "title": "Buzz helper (absolute path, optional)",
+        "description": "Optional. The absolute path of the Mac's Buzz helper (lifeos_mcp_stdio.py). When set, signed Buzz completions, blockers and handoff requests are shown here next to the Concord work state, read-only and marked Buzz; nothing is copied or sent. Blank turns the Buzz feed off.",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "buzzCredential",
+        "title": "Buzz credential name",
+        "description": "The name of the credential the Buzz helper already holds on this Mac (read access only is used). Default mac-claude-code.",
+        "type": "string",
+        "default": "mac-claude-code"
       }
     ],
     "customEditors": [

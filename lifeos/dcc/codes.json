@@ -33,5 +33,7 @@
   "DRIVE_NOT_CONFIGURED": ["dcc", "degraded", false, "The Drive helper on Oracle found no Drive credentials.", "Check the helper unit's credential lines."],
   "DRIVE_WRONG_ACCOUNT": ["dcc", "degraded", false, "The Drive credential is not the personal account's.", "Check the stored Drive credential."],
   "DRIVE_CONSENT_REVOKED": ["dcc", "degraded", false, "Google no longer accepts the stored Drive credential.", "Renew the Drive read consent."],
-  "DRIVE_UNAVAILABLE": ["dcc", "degraded", false, "The Drive helper could not read Google Drive.", "None; the next run tries again."]
+  "DRIVE_UNAVAILABLE": ["dcc", "degraded", false, "The Drive helper could not read Google Drive.", "None; the next run tries again."],
+  "LOG_NOT_REDIRECTED": ["dcc", "state", false, "GitHub did not answer the job-log request with a redirect.", "The security section shows UNVERIFIED."],
+  "NOTION_CREDENTIAL_SHAPE_FOUND": ["dcc", "terminal", false, "A Notion page edited in the review week holds a credential-shaped value.", "Remove it and rotate through its owner; the report holds counts only."]
 }

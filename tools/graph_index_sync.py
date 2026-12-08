@@ -7,8 +7,10 @@
   python tools/graph_index_sync.py --rebuild             wipe and rebuild the in-memory graph only (refused with --live: no live delete)
   python tools/graph_index_sync.py --source real --preview               read Jira and GitHub and print COUNTS only; no Aura, no checkpoint
   python tools/graph_index_sync.py --source repo --preview               read only this repo's files (agents, tools, hosts, decisions) and print COUNTS; never live
-  python tools/graph_index_sync.py --source real --apply --live --ns both   the real additive load into build-v1, then the same records
-                                                         into gi3-rebuild-v1 (never served); --ns prod loads only the personal (non-build) records into gi3-prod-v1; needs GI3_PROD_LOAD_APPROVED=1 in this run's environment
+  python tools/graph_index_sync.py --source real --apply --live --ns build   the recurring load into build-v1: architecture records only (agents, tools,
+                                                         hosts, decisions, sources), never a ticket, pull request, proof or requirement; --ns prod loads only the personal
+                                                         (non-build) records into gi3-prod-v1; needs GI3_PROD_LOAD_APPROVED=1 in this run's environment
+  python tools/graph_index_sync.py --source real --apply --live --ns both    on demand only: the same records into build-v1 and then the never-served twin gi3-rebuild-v1, which prints the rebuild proof
 
 A remote write needs both --apply and --live, and a real load also needs that environment value (the value alone authorizes nothing: Jim's
 approval is on the ticket). Live runs happen on Oracle, as the host user that reads the Bitwarden project, with `pymysql` importable
@@ -22,8 +24,6 @@ import os
 import pathlib
 import subprocess
 import sys
-import urllib.error
-import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -36,8 +36,8 @@ from lifeos.platform import (  # noqa: E402
     graph_repo_sources,
     graph_sources,
 )
-from lifeos.platform.jira import Jira  # noqa: E402
 from lifeos.platform.notion_client import Client as Notion, NotionError  # noqa: E402
+from lifeos.sources.pipeline import graph_notes  # noqa: E402
 from lifeos.platform.notion_ids import configured_id  # noqa: E402
 
 NAMES = {
@@ -49,11 +49,7 @@ NAMES = {
     "user_db": "lifeos/edge/CKPT_DB_USER",
     "password": "lifeos/edge/CKPT_DB_PASSWORD",
 }
-JIRA_NAMES = {"jira_token": "LIFEOS-OpenClaw-Jira", "jira_email": "openclaw/jira/email"}
-SOURCE_NAMES = {**JIRA_NAMES, "notion_token": "lifeos/edge/NOTION_READONLY_TOKEN"}
-
-
-GITHUB_TOKEN_NAME = "lifeos/edge/GITHUB_READ_TOKEN"  # optional: with it the pull-request read is an authenticated caller (5,000 calls an hour)
+SOURCE_NAMES = {"notion_token": "lifeos/edge/NOTION_READONLY_TOKEN"}
 
 
 def load_secrets(names, env_file="~/.config/bws/openclaw.env", optional=None):
@@ -82,9 +78,11 @@ def load_secrets(names, env_file="~/.config/bws/openclaw.env", optional=None):
     return out
 
 
-def live_parts():
+def live_parts(read_only=False, allow_delete=False):
     secrets = load_secrets(NAMES)
-    driver = graph_aura.HttpDriver(secrets["uri"], secrets["user"], secrets["pw"], read_only=False)
+    driver = graph_aura.HttpDriver(
+        secrets["uri"], secrets["user"], secrets["pw"], read_only=read_only, allow_delete=allow_delete
+    )
     config = {
         "host": secrets["host"],
         "name": secrets["name"],
@@ -100,56 +98,30 @@ def live_parts():
 
 
 def real_records_live(environ):
-    """Read Jira, the repository's pull requests and the requirements database; ids and status words only leave graph_sources."""
-    secrets = load_secrets(SOURCE_NAMES, optional={"github_token": GITHUB_TOKEN_NAME})
-    base = (environ.get("JIRA_BASE_URL") or "").strip()
-    jira = Jira(base, secrets["jira_email"], secrets["jira_token"])
-    source = configured_id("PRODUCT_REQUIREMENTS_SOURCE", environ)
-    if not source:
-        raise graph_sources.SourceError("SOURCE_INCOMPLETE")  # a load without the requirements list would be partial
+    """The architecture records: the two Notion registries (both required; one missing is SOURCE_INCOMPLETE) and this repository's files.
+    Jira tickets, pull requests, proofs and requirements are not replicated here; Jira and GitHub answer those questions directly."""
+    secrets = load_secrets(SOURCE_NAMES)
     notion = Notion(
-        {"NOTION_READONLY_TOKEN": secrets["notion_token"], "REQUIREMENTS_SOURCE": source},
+        {"NOTION_READONLY_TOKEN": secrets["notion_token"]},
         token_name="NOTION_READONLY_TOKEN",
-        source_name="REQUIREMENTS_SOURCE",
+        allow_missing_source=True,
     )
-
-    def fetch(url, headers):
-        if secrets.get("github_token"):
-            headers = {**headers, "Authorization": "Bearer " + secrets["github_token"]}  # never printed or logged
-        request = urllib.request.Request(url, headers=headers)
-        try:
-            with urllib.request.urlopen(request, timeout=30) as reply:
-                return reply.status, reply.headers.get("ETag"), json.loads(reply.read())
-        except urllib.error.HTTPError as error:
-            if error.code == 304:
-                return 304, None, None
-            raise
-
-    state_dir = environ.get(
-        "STATE_DIRECTORY"
-    )  # systemd's per-service state folder; none in a checkout, so no cache there
-    pages = graph_sources.github_pages(fetch, os.path.join(state_dir, "github-pulls.json") if state_dir else None)
-
-    try:
-        rows = graph_sources.requirement_rows(notion.query_data_source, source)
-    except NotionError:
-        raise graph_sources.SourceError("SOURCE_INCOMPLETE") from None
-    nodes, edges, excluded = graph_sources.real_records(jira, pages, rows)
+    excluded = {}
     today = utc_now().date().isoformat()
-    # the two Notion registries, when their data-source ids are configured: a load without them would suppress what an earlier load held
+    # both Notion registries are required: a load without either would suppress the agents and tools an earlier load held
     directory, registry = (configured_id(n, environ) for n in ("AGENT_DIRECTORY_SOURCE", "SOFTWARE_REGISTRY_SOURCE"))
     excluded["notion_registries_configured"] = int(bool(directory)) + int(bool(registry))
-    if directory and registry:
-        try:
-            note_nodes, note_edges = graph_notion_sources.notion_records(
-                graph_sources.requirement_rows(notion.query_data_source, directory),
-                graph_sources.requirement_rows(notion.query_data_source, registry),
-                today,
-                excluded,
-            )
-        except NotionError:
-            raise graph_sources.SourceError("SOURCE_INCOMPLETE") from None
-        nodes, edges = [*nodes, *note_nodes], [*edges, *note_edges]
+    if not (directory and registry):
+        raise graph_sources.SourceError("SOURCE_INCOMPLETE")
+    try:
+        nodes, edges = graph_notion_sources.notion_records(
+            graph_sources.requirement_rows(notion.query_data_source, directory),
+            graph_sources.requirement_rows(notion.query_data_source, registry),
+            today,
+            excluded,
+        )
+    except NotionError:
+        raise graph_sources.SourceError("SOURCE_INCOMPLETE") from None
     repo_nodes, repo_edges = graph_repo_sources.repo_records(ROOT, today, excluded)
     return (
         [*nodes, *repo_nodes],
@@ -170,11 +142,8 @@ NAMESPACES = {
     "fixture": (gi.NS_FIXTURE,),
     "prod": (gi.NS_PROD,),  # the personal graph: the real records that are not build kinds
     "rebuild": (gi.NS_REBUILD,),
-    "build": (
-        gi.NS_BUILD,
-        gi.NS_REBUILD,
-    ),  # every real record into the build area, then the same records into the never-served twin
-    "both": (gi.NS_BUILD, gi.NS_REBUILD),
+    "build": (gi.NS_BUILD,),  # the recurring load: architecture records into the build area, no twin write
+    "both": (gi.NS_BUILD, gi.NS_REBUILD),  # on demand: the same records into the twin too, for the rebuild proof
 }
 
 
@@ -188,9 +157,19 @@ def life_records_live(environ, excluded, now):
     )
     ledger, outreach = (configured_id(n, environ) for n in ("JOB_LEDGER_SOURCE", "RECRUITER_OUTREACH_SOURCE"))
     read = graph_life_live.gateway_read((environ.get("LIFEOS_GATEWAY_KEY") or "").strip())
+    pipeline = configured_id("HIRING_PIPELINE_PAGE_ID", environ)  # optional: the opportunity pages' verified recruiters
+    notes = (lambda: graph_notes.read_notes(notion, pipeline, excluded)) if pipeline else None
     try:
         return graph_life_live.live_life_records(
-            notion.query_data_source, ledger, outreach, read, now.date().isoformat(), now, excluded
+            notion.query_data_source,
+            ledger,
+            outreach,
+            read,
+            now.date().isoformat(),
+            now,
+            excluded,
+            notes,
+            lambda rows: graph_notes.ledger_rounds(notion, rows, excluded),
         )
     except NotionError:
         raise graph_sources.SourceError("SOURCE_INCOMPLETE") from None
@@ -241,6 +220,10 @@ def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=
             gi.validate_all(nodes, edges)
             out(mode="preview", **graph_sources.preview(nodes, edges, excluded))
             return 0
+        if real and args.ns != "prod":
+            before = len(nodes)
+            nodes, edges = gi.architecture_records(nodes, edges)
+            excluded["routine_records_dropped"] = before - len(nodes)
         if real and args.ns == "prod":
             nodes, edges = gi.personal_records(nodes, edges)
             if life or (
@@ -273,11 +256,15 @@ def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=
                 done.append(result)
                 out(mode="live" if args.live else "memory", **result)
         if len(spaces) == 2:
+            build_run, twin_run = done[0], done[1]
             out(
                 mode="rebuild-proof",
-                rebuild_equals_build=done[0]["checksum16"] == done[1]["checksum16"]
-                and done[0]["nodes"] == done[1]["nodes"],
-            )
+                active_parity=build_run["membership16"] == twin_run["membership16"]
+                and build_run["active_nodes"] == twin_run["active_nodes"]
+                and build_run["active_edges"] == twin_run["active_edges"],
+                physical_nodes_differ=build_run["nodes"] - twin_run["nodes"],
+                physical_edges_differ=build_run["edges"] - twin_run["edges"],
+            )  # the proof is the active records this run wrote (provenance included); suppressed history is reported, never part of the pass
         return 0
     except gi.Refused as error:
         out(refused=str(error))

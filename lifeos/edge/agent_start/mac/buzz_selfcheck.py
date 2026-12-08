@@ -13,7 +13,7 @@ import subprocess
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
-COMMUNITY = "pilot"
+COMMUNITY = "buzz-production"
 CALL = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "buzz_capabilities", "arguments": {}}}
 
 
@@ -58,15 +58,16 @@ def capabilities(bridge, credential, run=subprocess.run):
 
 def verdict(data, credential):
     held = sorted((data.get("identity") or {}).get("communities") or {})
-    if COMMUNITY not in held:
-        return f"MISSING community {COMMUNITY} for credential {credential} (it holds: {', '.join(held) or 'none'})"
+    community = COMMUNITY
+    if community not in held:
+        return f"MISSING community {community} for credential {credential} (it holds: {', '.join(held) or 'none'})"
     message = (data.get("publish") or {}).get("message") or {}
     if not message.get("available"):
-        return f"MISSING write on {COMMUNITY}: {message.get('reason') or 'operation message unavailable'}"
-    channels = (data.get("writable_channels") or {}).get(COMMUNITY) or []
+        return f"MISSING write on {community}: {message.get('reason') or 'operation message unavailable'}"
+    channels = (data.get("writable_channels") or {}).get(community) or []
     if not channels:
-        return f"MISSING a writable {COMMUNITY} channel for credential {credential}"
-    return f"OK Buzz {COMMUNITY} writable as {(data.get('identity') or {}).get('client')} ({len(channels)} channels): post with buzz_publish, operation message, community {COMMUNITY}"
+        return f"MISSING a writable {community} channel for credential {credential}"
+    return f"OK Buzz {community} writable as {(data.get('identity') or {}).get('client')} ({len(channels)} channels): post with buzz_publish, operation message, community {community}"
 
 
 def main(argv=None, bridge=None, out=None):

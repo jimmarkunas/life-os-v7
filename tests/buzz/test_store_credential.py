@@ -90,6 +90,22 @@ class StoreCredential(unittest.TestCase):
         self.assertEqual(again.stdout.strip(), "google_rw_personal_refresh exists")
         self.assertEqual(len(self.created_values()), 1)  # never overwritten
 
+    def test_the_council_auditor_bearer_is_imported_from_stdin_once_and_never_printed_and_a_wrong_shape_stores_nothing(
+        self,
+    ):
+        token = "lm1.council-auditor." + "a" * 43
+        for bad in ("lm1.codex." + "a" * 43, "lm1.council-auditor.short", "not a token", token + "x"):
+            done = self.run_script("import", "council-auditor", stdin_text=bad)
+            self.assertEqual(done.stdout.strip(), "council-auditor failed", bad)
+        self.assertEqual(self.created_values(), {})
+        done = self.run_script("import", "council-auditor", stdin_text=token + "\n")
+        self.assertRegex(done.stdout.strip(), r"^council-auditor [0-9a-f-]{36} ok$")
+        self.assertEqual(self.created_values(), {"lifeos/edge/LIFEOS_MCP_COUNCIL_AUDITOR": token})
+        self.assertNotIn(token, done.stdout + done.stderr)
+        again = self.run_script("import", "council-auditor", stdin_text=token)
+        self.assertEqual(again.stdout.strip(), "council-auditor exists")
+        self.assertEqual(len(self.created_values()), 1)
+
     def test_an_import_refuses_an_unlisted_name_and_a_wrong_shape_and_stores_nothing(self):
         good = json.dumps({"client_id": "a", "client_secret": "b", "refresh_token": "c"})
         for args, text in (
@@ -142,6 +158,14 @@ class StoreCredential(unittest.TestCase):
             values["lifeos/edge/BUZZ_SELFHOST_OWNER_KEY"], values["lifeos/edge/BUZZ_SELFHOST_AGENT_CLAUDE"]
         )
 
+    def test_the_events_sealing_key_is_generated_stored_once_and_nothing_is_printed_but_ok(self):
+        """BUZZ_EVENTS_KEY is a sealing key (64 hex, at least the 32 characters buzz_events requires), not an identity."""
+        done = self.run_script("BUZZ_EVENTS_KEY")
+        value = self.created_values()["lifeos/edge/BUZZ_EVENTS_KEY"]
+        self.assertRegex(value, r"[0-9a-f]{64}")
+        self.assertRegex(done.stdout.strip(), r"^BUZZ_EVENTS_KEY [0-9a-f-]{36} ok$")
+        self.assertNotIn(value, done.stdout + done.stderr)
+
     def test_the_muse_bearer_credential_is_stored_whole_once_and_only_the_hash_of_its_secret_is_printed(self):
         """lifeos/edge/LIFEOS_MCP_MUSE holds lm1.muse.<secret>"""
         import hashlib
@@ -180,7 +204,7 @@ class StoreCredential(unittest.TestCase):
         self.assertEqual(self.run_script("check", env_file=False).stdout.strip(), "check no_vault")
         self.assertEqual(self.run_script().returncode, 64)
 
-    def test_the_closed_list_holds_pilot_keys_only_and_the_script_is_executable(self):
+    def test_the_closed_list_holds_relay_keys_only_and_the_script_is_executable(self):
         text = SCRIPT.read_text()
         names = re.search(r"NAMES = \((.*?)\)", text, re.S).group(1)
         self.assertEqual(
@@ -199,6 +223,8 @@ class StoreCredential(unittest.TestCase):
                 "BUZZ_SELFHOST_AGENT_DUET",
                 "BUZZ_SELFHOST_AGENT_OPENCLAW",
                 "BUZZ_SELFHOST_AGENT_CLAUDE_CODE",
+                "BUZZ_SELFHOST_AGENT_CODEX",
+                "BUZZ_EVENTS_KEY",
             ],
         )
         self.assertEqual(stat.S_IMODE(SCRIPT.stat().st_mode) & 0o111, 0o111)

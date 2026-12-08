@@ -1,0 +1,26 @@
+# Step one of the weekly grooming report: lists the Honcho memory peer (read only) and saves counts and opaque ids. It runs as the gateway's own
+# service user with the gateway's existing environment file, because the Honcho memory token exists only there; it adds no credential or grant.
+[Unit]
+Description=LIFE OS grooming report, Honcho reading (read-only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=buzz-mcp
+Group=ubuntu
+EnvironmentFile=/etc/lifeos-buzz-mcp/config.env
+Environment=GROOMING_REPORT_DIR=/var/lib/lifeos-grooming-report
+ExecStart=/usr/bin/python3 -I /opt/lifeos-grooming-report/current/bin/grooming-report-run honcho
+StateDirectory=lifeos-grooming-report
+StateDirectoryMode=0770
+UMask=0007
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+TimeoutStartSec=300
+MemoryMax=256M
+Nice=10

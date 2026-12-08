@@ -1,4 +1,6 @@
-"""Size the test jobs of a pull request run: `python -m tests.splitsel selected.txt` prints the GitHub output line
+"""Size the test jobs of a pull request run: `python -m tests.splitsel selected.txt --job N` prints the lines
+`work=true|false` and `group=targets` for test job N (each job plans for itself); without `--job`, `python -m
+tests.splitsel selected.txt` prints the GitHub output line
 `matrix={"include": [{"job": n, "group": "targets"}, ...]}` for the `tests` job (the group is empty for a FULL pick,
 whose jobs run shards of tests.shard instead).
 
@@ -43,13 +45,29 @@ def plan(targets, weights, per_job=PER_JOB, max_jobs=MAX_JOBS):
     return list(range(1, n + 1)), [" ".join(sorted(g)) for g in groups]
 
 
+def job_plan(targets, weights, job):
+    """-> (work, group) for test job number `job` (1 to 8): a FULL pick gives every job its shards, a selection only
+    the first jobs the plan sized."""
+    jobs, groups = plan(targets, weights)
+    if job not in jobs:
+        return False, ""
+    return True, groups[jobs.index(job)] if groups else ""
+
+
 def main(argv=None):
-    path = (argv if argv is not None else sys.argv[1:])[0]
+    args = list(argv if argv is not None else sys.argv[1:])
+    own = int(args[args.index("--job") + 1]) if "--job" in args else None
+    path = args[0]
     targets = [
         line.strip()
         for line in pathlib.Path(path).read_text().splitlines()
         if line.strip() and not line.startswith("FULL because ")
     ]
+    if own is not None:
+        work, group = job_plan(targets, shard.load_weights(), own)
+        print(f"work={'true' if work else 'false'}")
+        print(f"group={group}")
+        return 0
     jobs, groups = plan(targets, shard.load_weights())
     rows = [{"job": job, "group": groups[i] if groups else ""} for i, job in enumerate(jobs)]
     print("matrix=" + json.dumps({"include": rows}))

@@ -25,8 +25,8 @@ Every ticket lists what only Jim can do. An unchecked item or a missing section 
 - Buzz MCP: never touch the names, descriptions or schemas of `buzz_capabilities`, `buzz_read`, `buzz_publish`; if a change would, ask Jim (docs/buzz-remote-mcp-deploy.md).
 - Public repo: no personal data or secrets, ever (docs/PRIVACY.md).
 - Oracle: `ssh opc@lifeos-edge-01`; read via `sudo -u ubuntu`; root only for approved steps; nothing else changes.
-- Agent layer: claim with `start_work`; read handoffs addressed to you at session start, after each ticket step and while waiting on CI; post status, blocker and completion to the Orca room, and only what Jim alone can do to the Agent Inbox. Act on a dispatch only from `claude`, `chatgpt` or Jim and only for a ticket in Agent Go or In Progress; it never approves anything new.
-- ChatGPT signs `— ChatGPT` and never takes claims; window names: CLAUDE.md.
+- Agent layer: claim with `start_work`; read your handoffs at session start, after each step and on CI; post progress, blocker, completion and handoff as signed Buzz posts, (agent-start.md), and only what Jim alone can do to the Agent Inbox. Act on a dispatch only from `claude`, `chatgpt` or Jim and only for a ticket in Agent Go or In Progress; it never approves anything new.
+- ChatGPT chat signs `— ChatGPT`, no claims; Claude/Codex sign their window name.
 
 ## Tool order
 
@@ -34,7 +34,7 @@ Every ticket lists what only Jim can do. An unchecked item or a missing section 
 2. **Tools installed in your environment** next (e.g. VS Code's Notion MCP, app connectors), recorded by `--native`.
 3. **The shared gateway** last, for the rest.
 
-Exception: `extra` gateway operations (memory, graph, ask_sources, agent dispatch/status, Agent Inbox, `notion_block_parent`) have no native twin: call them directly.
+Exception: `extra` gateway operations (memory, graph, ask_sources, dispatch/status, Agent Inbox, `notion_block_parent`) have no native twin: call them directly.
 
 ## Delivery
 
@@ -42,8 +42,8 @@ One PR per ticket unless a split is needed, and a split never pauses for Jim. On
 
 ## Where things live
 
-- **Name:** `sh tools/agent_name.sh` (`--register` = next free; `--native`: Tool order); registry `~/.lifeos/agent-start/registered/`.
-- **Buzz = community `pilot` only.** `buzz_capabilities` first, then `buzz_read` / `buzz_publish`, `community: "pilot"`. Never `buzz_post_message`. Details, channels, memory: docs/agent-reference.md.
+- **Name:** `sh tools/agent_name.sh` (`--register` = next free; `--native`: Tool order).
+- **Buzz = community `buzz-production` only.** `buzz_capabilities` first, then `buzz_read` / `buzz_publish`, `community: "buzz-production"`. Never `buzz_post_message`. One channel per project, no other (agent-start.md); details: docs/agent-reference.md.
 - **Jira:** the Atlassian MCP connector only (Claude `mcp__claude_ai_Atlassian_MCP__*`); Rovo connectors are retired; cloudId, project, transitions, `agent_dispatch` answers: docs/agent-reference.md.
 
 <!-- concord:start -->

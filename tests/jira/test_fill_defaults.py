@@ -46,15 +46,24 @@ def ticket(key, kind="Task", summary="A ticket", labels=(), parent=None, compone
 class FakeJira:
     """Epics and tickets by key"""
 
-    def __init__(self, epics, tickets, fail_put=False):
+    COMPONENTS = ("Platform / Core OS", "Interview OS")
+
+    def __init__(self, epics, tickets, fail_put=False, releases=None, components=None):
         self.items = {x["key"]: x for x in [*epics, *tickets]}
         self.fail_put, self.log, self.next = fail_put, [], 900
+        held = {c["name"] for x in self.items.values() for c in x["fields"]["components"]}
+        self.components = list({*self.COMPONENTS, *held} if components is None else components)
+        self.releases = [f"{c} 1.0.0" for c in {*self.COMPONENTS, *held}] if releases is None else list(releases)
 
     def missing(self, f):
         epicish = (f["issuetype"] or {}).get("name") == "Epic"
         return not f["components"] or not f["fixVersions"] or (not epicish and not f["parent"])
 
     def get(self, path, params=None):
+        if path.endswith("/versions"):
+            return [{"name": n} for n in self.releases]
+        if path.endswith("/components"):
+            return [{"name": n} for n in self.components]
         if path.endswith("/search/jql"):
             jql = params["jql"]
             epics = jql == "project = LIFE AND issuetype = Epic"
@@ -279,6 +288,30 @@ class Rules(unittest.TestCase):
                     }
                 },
             )
+
+
+class Releases(unittest.TestCase):
+    def gateway(self):
+        return [ticket("LIFE-930", parent="LIFE-10", components=("Gateway",)), ticket("LIFE-931", parent="LIFE-10")]
+
+    def test_a_component_with_no_version_is_named_and_fails_the_stage_after_the_rest_is_filled(self):
+        fake = FakeJira(world(), self.gateway(), releases=[f"{c} 1.0.0" for c in FakeJira.COMPONENTS])
+        with self.assertRaises(fd.MissingRelease) as raised:
+            fd.run(0, True, jira=fake)
+        self.assertEqual(str(raised.exception), "JIRA_RELEASE_MISSING")
+        self.assertEqual(fd.components_without_release(fake), ["Gateway"])
+        self.assertEqual([x[1] for x in fake.writes()], ["LIFE-931"])  # the other ticket was still filled
+
+    def test_a_ticket_whose_version_does_not_exist_is_never_written(self):
+        fake = FakeJira(world(), self.gateway(), releases=[f"{c} 1.0.0" for c in FakeJira.COMPONENTS])
+        out = fd.fill_many(fake, fd.GAPS, True, False)
+        self.assertEqual((out["changed"], out["failed"]), (1, 0))
+        self.assertNotIn("LIFE-930", [x[1] for x in fake.writes()])
+
+    def test_every_component_with_its_version_is_clean(self):
+        fake = FakeJira(world(), [ticket("LIFE-932", parent="LIFE-10")])
+        self.assertEqual(fd.components_without_release(fake), [])
+        self.assertEqual(fd.run(0, True, jira=fake)["changed"], 1)
 
 
 class Container(unittest.TestCase):

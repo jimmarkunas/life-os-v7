@@ -20,7 +20,7 @@ import time
 CLI = "/home/concord/.npm-global/bin/concord-mcp"
 REPO = "/home/concord/life-os-v7"
 HOME = "/home/concord"
-OPS = ("agent_status", "agent_dispatch", "agent_messages", "agent_release", "agent_sweep")
+OPS = ("agent_status", "agent_dispatch", "agent_messages", "agent_release", "agent_sweep", "agent_recover")
 CLIENTS = (
     "claude",
     "chatgpt",
@@ -30,6 +30,16 @@ CLIENTS = (
 NAME = re.compile(
     r"^(?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])$"
 )  # a window name; its Concord id is the same lowercase name
+RECEIVER = re.compile(
+    r"^(?:(?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])|(?:claude-code|codex):[0-9a-f]{8})$"
+)  # a window name, or a session's derived Concord id (the one `tools/agent_name.sh --concord-id` prints)
+GENERIC_IDS = (
+    "codex",
+    "claude-code",
+    "claude",
+    "chatgpt",
+    "orchestrator",
+)  # a provider's name is no one session: never a dispatch or claim target
 MAX_LINE = 20000
 DEADLINE = 28  # seconds for the whole connection; the bridge waits a little longer
 PAGE_MAX = 50
@@ -80,8 +90,9 @@ def parse_request(raw):
         "agent_status": {"ticket"},
         "agent_dispatch": {"agent", "ticket", "text", "idempotency_key", "mode"},
         "agent_messages": {"limit", "cursor"},
-        "agent_release": {"ticket"},
+        "agent_release": {"ticket", "holder", "expected_version"},
         "agent_sweep": {"apply"},
+        "agent_recover": {"ticket", "to_agent", "expected_version"},
     }[op]
     if set(args) - allowed:
         raise Refuse("bad_request")
@@ -101,12 +112,21 @@ def parse_request(raw):
     if op == "agent_sweep" and type(args.get("apply", False)) is not bool:
         raise Refuse("bad_request")
     if op == "agent_release":
-        ticket = args.get("ticket")
+        ticket, holder, version = args.get("ticket"), args.get("holder"), args.get("expected_version")
         if (
-            not isinstance(ticket, str)
-            or not (5 <= len(ticket) <= 11)
-            or not ticket.startswith("LIFE-")
-            or not ticket[5:].isdigit()
+            not (isinstance(ticket, str) and re.fullmatch(r"LIFE-[0-9]{1,6}", ticket))
+            or not (isinstance(holder, str) and RECEIVER.match(holder) and holder not in GENERIC_IDS)
+            or type(version) is not int
+            or not 1 <= version <= 1000000
+        ):
+            raise Refuse("bad_request")
+    if op == "agent_recover":
+        ticket, to, version = args.get("ticket"), args.get("to_agent"), args.get("expected_version")
+        if (
+            not (isinstance(ticket, str) and re.fullmatch(r"LIFE-[0-9]{1,6}", ticket))
+            or not (isinstance(to, str) and RECEIVER.match(to))
+            or type(version) is not int
+            or not 1 <= version <= 1000000
         ):
             raise Refuse("bad_request")
     if op == "agent_messages":
@@ -327,18 +347,47 @@ def task_event(mcp, ticket):
         kind = "finish"  # finish_work moves the task out of active; its own record can be older than the task's last change
     return {
         "ticket": ticket,
+        "holder": _clip(_task_owner(task), 80),
+        "version": _version(task),
         "status": _clip(str(task.get("status") or "unknown"), 30),
         "kind": _clip(kind, 30),
         "at": _clip(at, 40),
     }
 
 
+def _held(workspace):
+    """-> {agent id: [task ids]} from the workspace's `active` list, or None when Concord did not give a complete one: no list, a list that is not a list, or any
+    entry that is not a task with a text id and a text agent id. A missing or damaged source is no evidence, never "nothing held"."""
+    active = workspace.get("active") if isinstance(workspace, dict) else None
+    if not isinstance(active, list):
+        return None
+    held = {}
+    for task in active:
+        if not (
+            isinstance(task, dict)
+            and isinstance(task.get("agentId"), str)
+            and task["agentId"]
+            and isinstance(task.get("taskId"), str)
+            and task["taskId"]
+        ):
+            return None
+        held.setdefault(task["agentId"], []).append(task["taskId"])
+    return held
+
+
 def status(mcp, args=None):
-    """-> {"agents": [...]}: every window name Concord knows (offline when absent), then others by id. With `ticket`, also `task`: its last recorded event."""
+    """-> {"agents": [...]}: every window name Concord knows (offline when absent), then others by id. With `ticket`, also `task`: its last recorded event.
+    A row's `claim` is the task ids that agent id holds in Concord's complete `active` list (empty text only when that list holds none for it); without a complete
+    list no row carries a `claim` field at all, named rows included."""
     if args and args.get("ticket"):
         return {**status(mcp), "task": task_event(mcp, args["ticket"])}
     workspace = mcp.call("inspect_work", {})
     rows = _people(workspace)
+    held = _held(workspace)
+
+    def claim_of(ident):
+        return {"claim": _clip(", ".join(sorted(held.get(ident, []))), 160)} if held is not None and ident else {}
+
     out, seen = [], set()
     for name in sorted({_name_of(r) for r in rows if _name_of(r)}):
         mine = [r for r in rows if _name_of(r) == name]
@@ -346,23 +395,36 @@ def status(mcp, args=None):
         row = (live or mine or [None])[0]
         if row is not None:
             seen.add(id(row))
-        claim = _find(row, ("task", "claim", "taskTitle", "currentTask", "title")) if row else None
         last = _find(row, ("lastMessage", "last_message", "lastSeen", "lastSeenAt", "updatedAt")) if row else None
+        ident = _ident(row) if row else ""
         out.append(
             {
                 "agent": name,
-                "id": _clip(_ident(row), 80) if row else "",
+                "id": _clip(ident, 80),
                 "online": bool(live),
-                "claim": _clip(claim if isinstance(claim, str) else json.dumps(claim) if claim else "", 160),
+                **claim_of(ident),
                 "last": _clip(last if isinstance(last, str) else "", 80),
             }
         )
-    others = [
-        {"agent": "", "id": _clip(_ident(r), 80), "online": _online(r), "claim": "", "last": ""}
-        for r in rows
-        if id(r) not in seen and _ident(r) and not _ident(r).startswith("orchestrator-")
-    ][:20]
-    return {"agents": out + others}
+    others = []
+    for r in rows:
+        ident = _ident(r)
+        if id(r) in seen or not ident or ident.startswith("orchestrator-") or len(others) >= 20:
+            continue
+        others.append({"agent": "", "id": _clip(ident, 80), "online": _online(r), **claim_of(ident), "last": ""})
+    known = _find(
+        workspace, ("communications",)
+    )  # Concord's durable registry of every agent id it has seen; presence rows expire, this does not
+    registered = (
+        [
+            {"id": _clip(r["agentId"], 80), **claim_of(r["agentId"])}
+            for r in known[:300]
+            if isinstance(r, dict) and isinstance(r.get("agentId"), str) and r["agentId"]
+        ]
+        if isinstance(known, list)
+        else []
+    )
+    return {"agents": out + others, "registered": registered}
 
 
 def _state(result):
@@ -386,8 +448,21 @@ def dispatch(mcp, client, args):
         raise Refuse("agent_ambiguous")
     target = (live or mine)[0]
     target_id = _ident(target)
-    owner = _task_owner(_inspect_task(mcp, args["ticket"]))
-    if owner and owner != mcp.agent_id:
+    if target_id in GENERIC_IDS:
+        raise Refuse("generic_identity")
+    task = _inspect_task(mcp, args["ticket"])
+    owner = _task_owner(task)
+    recovered = False
+    if (
+        owner and owner != mcp.agent_id and owner != target_id and _version(task)
+    ):  # a replacement session resumes a retired session's claim only through the documented recovery: archived, Jim-owned, exact version, no handoff pending
+        recovered = (
+            recover(mcp, {"ticket": args["ticket"], "to_agent": target_id, "expected_version": _version(task)})["state"]
+            == "reassigned"
+        )
+    if (
+        owner and owner != mcp.agent_id and owner != target_id and not recovered
+    ):  # a target that already holds the ticket needs a message, not an offer of its own claim
         child = f"{args['ticket']}/{name}"
         child_task = _inspect_task(mcp, child)
         if not child_task:
@@ -434,6 +509,7 @@ def dispatch(mcp, client, args):
         return {
             "delivered": True,
             "state": "handoff_offered",
+            "claim": "pending_accept",  # offered, not yet accepted: the receiver's own accept makes it a claim
             "agent": name,
             "task": child,
             "handoff_id": _clip(str(handoff), 80),
@@ -465,6 +541,11 @@ def dispatch(mcp, client, args):
             "delivered": True,
             "state": "message_only",
             "delivery": state,
+            "claim": "pending_accept"
+            if recovered
+            else "accepted"
+            if owner == target_id
+            else "unclaimed",  # a message is a transport ack, never a claim; a recovered claim waits for the receiver's own accept
             "agent": name,
             "message": _clip(str(_find(result, ("messageId", "message_id", "id")) or ""), 80),
         }
@@ -483,12 +564,14 @@ def dispatch(mcp, client, args):
 
 def _register(mcp):
     """Concord replaces an agent's record on every start_work, and a forced release needs the agent's owner to equal the task's owner, so the
-    orchestrator says whose it is (Jim) before it asks. A refusal here is left to the release itself to report."""
+    orchestrator says whose it is (Jim) before it asks. Each orchestrator client registers on its OWN standing task: Concord refuses a second
+    agent on a task another agent holds, so one shared id left every client but the first unregistered and never an owner-Jim supervisor
+    (agent_recover answered not_permitted for codex, claude-code and chatgpt). A refusal here is left to the call itself to report."""
     try:
         mcp.call(
             "start_work",
             {
-                "task_id": STANDING_TASK,
+                "task_id": f"{STANDING_TASK}/{mcp.agent_id}",
                 "agent_id": mcp.agent_id,
                 "owner": HUMAN_OWNER,
                 "kind": "orchestrator",
@@ -502,15 +585,34 @@ def _register(mcp):
 
 
 def release(mcp, args):
-    """-> {"state": "released" | "no_claim" | "not_permitted", "ticket"}: free the claim a cancelled agent can no longer free itself. Concord's release
-    works only for the claim's holder, so a supervisor (an agent with the task's human owner) force-reassigns the task to itself, accepts it and
-    releases it; anything Concord refuses is `not_permitted`, said plainly."""
-    ticket = args["ticket"]
-    task = _inspect_task(mcp, ticket)
-    owner = _task_owner(task)
-    version = _version(task)
-    if not task or not owner or owner == mcp.agent_id or not version:
+    """-> {"state", "ticket"}: free the claim of ONE cancelled session that can no longer free it itself. The caller names the session's Concord id
+    (`holder`) and the claim's version (`expected_version`); everything is checked against what Concord says right now, and anything else changes nothing
+    and answers a fixed state: `no_claim`, `holder_mismatch` (a different, unknown or newer holder: the claim is not the cancelled session's),
+    `version_changed` (with the current version), `ownerless`, `not_archived` (its session is not confirmed ended: live, idle and away all refuse),
+    `pending_handoff`, `not_permitted`. Only then does a supervisor (an agent with the task's human owner) force-reassign the claim to itself,
+    accept it and release it, each step on the version it just read, then reads the task back; `released` is the one success, and a claim
+    that still has a holder after the steps answers `release_unconfirmed`."""
+    ticket, holder, expected = args["ticket"], args["holder"], args["expected_version"]
+    detail = None
+    try:
+        detail = mcp.call("inspect_work", {"task_id": ticket})
+    except Refuse as error:
+        if error.reason != "concord_refused":
+            raise
+    task = _task(detail) if detail else {}
+    current, version = _task_owner(task), _version(task)
+    if not task or not current or not version or current == mcp.agent_id:
         return {"state": "no_claim", "ticket": ticket}
+    if current != holder:
+        return {"state": "holder_mismatch", "ticket": ticket}
+    if version != expected:
+        return {"state": "version_changed", "ticket": ticket, "version": version}
+    if task.get("owner") != HUMAN_OWNER:
+        return {"state": "ownerless", "ticket": ticket}
+    if _find(detail, ("owner_liveness",)) != "archived":
+        return {"state": "not_archived", "ticket": ticket}
+    if _find(detail, ("pending_handoff",)):
+        return {"state": "pending_handoff", "ticket": ticket}
     _register(mcp)
     reason = "The agent's session was cancelled from the orchestrator; its claim is released."
     try:
@@ -520,7 +622,9 @@ def release(mcp, args):
             ("release", {}),
         ):
             task = _inspect_task(mcp, ticket)
-            if not _version(task):
+            if not _version(task) or (
+                action == "reassign" and (_task_owner(task) != holder or _version(task) != expected)
+            ):
                 return {"state": "not_permitted", "ticket": ticket}
             mcp.call(
                 "transfer_work",
@@ -530,7 +634,70 @@ def release(mcp, args):
         if error.reason == "concord_refused":
             return {"state": "not_permitted", "ticket": ticket}
         raise
+    after = _inspect_task(mcp, ticket)  # a release is only a release once Concord says nobody holds the claim any more
+    if after and _task_owner(after):
+        return {"state": "release_unconfirmed", "ticket": ticket}
     return {"state": "released", "ticket": ticket}
+
+
+def recover(mcp, args):
+    """-> {"state", "ticket", ...}: hand ONE archived claim to ONE named, registered receiver (the documented owner-matched supervisor recovery of
+    `docs/concord-oracle.md`), only when every check holds against what Concord says right now: the task's version is exactly `expected_version`; its
+    human owner is Jim; its holder's liveness is archived (never live, idle or away); nothing is pending on it; and the receiver is registered in
+    this store. The one supervisor step is a version-checked reassign to the receiver, which then accepts it itself. Anything else answers a fixed
+    state and changes nothing: `no_claim`, `version_changed` (with the current version), `not_archived`, `ownerless`, `pending_handoff`,
+    `receiver_not_registered`, `already_held`, `already_assigned` (the receiver only has to accept), `not_permitted`."""
+    ticket, to, expected = args["ticket"], args["to_agent"], args["expected_version"]
+    detail = None
+    try:
+        detail = mcp.call("inspect_work", {"task_id": ticket})
+    except Refuse as error:
+        if error.reason != "concord_refused":
+            raise
+    task = _task(detail) if detail else {}
+    holder, version = _task_owner(task), _version(task)
+    if not task or not holder or not version:
+        return {"state": "no_claim", "ticket": ticket}
+    if holder == to:
+        return {"state": "already_held", "ticket": ticket, "version": version}
+    if task.get("assignedAgentId") == to and task.get("status") == "assigned":
+        return {
+            "state": "already_assigned",
+            "ticket": ticket,
+            "version": version,
+        }  # a repeat never bumps the version again
+    if version != expected:
+        return {"state": "version_changed", "ticket": ticket, "version": version}
+    if task.get("owner") != HUMAN_OWNER:
+        return {"state": "ownerless", "ticket": ticket}
+    if _find(detail, ("owner_liveness",)) != "archived":
+        return {"state": "not_archived", "ticket": ticket}
+    if _find(detail, ("pending_handoff",)):
+        return {"state": "pending_handoff", "ticket": ticket}
+    try:
+        mcp.call("inspect_work", {"agent_id": to})
+    except Refuse as error:
+        if error.reason == "concord_refused":
+            return {"state": "receiver_not_registered", "ticket": ticket}
+        raise
+    _register(mcp)
+    try:
+        mcp.call(
+            "transfer_work",
+            {
+                "action": "reassign",
+                "task_id": ticket,
+                "to_agent_id": to,
+                "expected_version": expected,
+                "force": True,  # the tool's required flag for a supervisor reassign; every guard above was checked first
+                "reason": "Archived claim of a retired session handed to its registered successor; the successor accepts.",
+            },
+        )
+    except Refuse as error:
+        if error.reason == "concord_refused":
+            return {"state": "not_permitted", "ticket": ticket}
+        raise
+    return {"state": "reassigned", "ticket": ticket, "to": to, "version": expected + 1}
 
 
 SWEEP_MAX = 5  # claims freed per call
@@ -557,7 +724,10 @@ def sweep(mcp, args):
         elif not apply:
             out["would_release"].append(task_id)
         elif len(out["released"]) < SWEEP_MAX:
-            result = release(mcp, {"ticket": task_id})["state"]
+            task = _task(detail)
+            result = release(
+                mcp, {"ticket": task_id, "holder": _task_owner(task), "expected_version": _version(task) or 0}
+            )["state"]
             (out["released"] if result == "released" else out["not_permitted"]).append(task_id)
     return out
 
@@ -598,6 +768,8 @@ def answer(raw, popen=subprocess.Popen, cli=CLI, repo=REPO):
             if op == "agent_release"
             else sweep(mcp, args)
             if op == "agent_sweep"
+            else recover(mcp, args)
+            if op == "agent_recover"
             else messages(mcp, args)
         )
         return {"ok": True, "data": data}

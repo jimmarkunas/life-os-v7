@@ -221,6 +221,16 @@ class Lease(unittest.TestCase):
         self.use(gate)
         self.assertEqual(sum(self.sleeps), 2 * limits.GMAIL_LEASE_WAIT_MAX_SECONDS)
 
+    def test_a_process_never_waits_more_than_the_total_allowance_then_never_waits_again(self):
+        self.store.holder, self.store.until = "someone", 10**9
+        gate = gmail_gate.Gate(enabled=True)
+        for _ in range(6):  # each minute it asks again, as the 120 s waits did
+            self.use(gate)
+            self.store.now += limits.GMAIL_LEASE_OPEN_SECONDS
+        self.assertEqual(sum(self.sleeps), limits.GMAIL_LEASE_WAIT_TOTAL_SECONDS)
+        self.assertLess(limits.GMAIL_LEASE_WAIT_TOTAL_SECONDS, 180)  # inside the smallest stage budget
+        self.assertEqual(api_counts.take()["gmail_lease_open"], 2)
+
     def test_a_busy_holder_lets_go_after_the_hold_cap_so_a_waiter_is_served(self):
         gate = gmail_gate.Gate(enabled=True)
         self.use(gate)
