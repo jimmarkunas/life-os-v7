@@ -361,6 +361,65 @@ class CaseBound(Base):
         self.assertTrue(again.act("chatgpt", "poll", token)["stopped"])
 
 
+class CatchUp(Base):
+    """An event queued for a panel that then went silent is not lost with it: the same client, case and conversation catch up on reopening, once."""
+
+    def silent_expiry(self, case="LIFE-1", session="sessA"):
+        token = self.opened(case, session)
+        self.event(1, case=case)  # queued, never taken: the panel stops polling
+        self.now[0] += bw.PANEL_ALIVE + 1
+        self.hub.act("chatgpt", "poll", token)
+        self.assertEqual(self.audited("expired")[0]["outcome"], "expired")
+        return token
+
+    def audited(self, outcome):
+        return [r for r in self.log if r["outcome"] == outcome]
+
+    def test_a_reopen_by_the_same_conversation_gets_the_event_once_and_replays_do_not_duplicate(self):
+        self.silent_expiry()
+        fresh = self.opened("LIFE-1", "sessA")
+        self.assertEqual(len(self.audited("recovered")), 1)
+        self.assertEqual(self.hub.act("chatgpt", "poll", fresh)["wake"]["eventId"], "event001")
+        self.assertIsNone(self.hub.act("chatgpt", "poll", fresh)["wake"])
+        self.event(1, case="LIFE-1")  # the same event again: already seen
+        self.assertIsNone(self.hub.act("chatgpt", "poll", fresh)["wake"])
+        self.assertEqual(len(self.audited("wake")), 1)
+
+    def test_another_conversation_another_case_or_a_stop_gets_nothing(self):
+        self.silent_expiry()
+        other = self.opened("LIFE-1", "sessB")
+        self.assertIsNone(self.hub.act("chatgpt", "poll", other)["wake"])
+        elsewhere = self.opened("LIFE-2", "sessA")
+        self.assertIsNone(self.hub.act("chatgpt", "poll", elsewhere)["wake"])
+        self.assertEqual(self.audited("recovered"), [])
+        stopped = self.opened("LIFE-7", "sessA")
+        self.event(2, case="LIFE-7")
+        self.hub.act("chatgpt", "stop", stopped)
+        again = self.opened("LIFE-7", "sessA")  # an explicit Stop keeps nothing
+        self.assertIsNone(self.hub.act("chatgpt", "poll", again)["wake"])
+
+    def test_it_survives_a_restart_expires_after_a_day_and_a_bound_case_recovers_too(self):
+        self.silent_expiry()
+        self.hub.save()
+        again = self.build()
+        bw.STATE["hub"] = again
+        self.addCleanup(bw.STATE.update, hub=None)
+        mounted = again.act("chatgpt", "open", None, "LIFE-9", "sessA")["watch"]
+        self.assertIsNone(bw.dispatch_gate("chatgpt", "LIFE-1", "sessA"))  # binds, carrying the undelivered event
+        self.assertEqual(again.act("chatgpt", "poll", mounted)["wake"]["eventId"], "event001")
+        self.silent_expiry_on(again)
+        self.now[0] += bw.ORPHAN_TTL + 1
+        late = again.act("chatgpt", "open", None, "LIFE-3", "sessA")["watch"]
+        self.assertIsNone(again.act("chatgpt", "poll", late)["wake"])
+        self.assertEqual(again.data.get("orphans"), {})
+
+    def silent_expiry_on(self, hub):
+        token = hub.act("chatgpt", "open", None, "LIFE-3", "sessA")["watch"]
+        hub.emit({**EVENT, "id": "event050", "case": "LIFE-3"})
+        self.now[0] += bw.PANEL_ALIVE + 1
+        hub.act("chatgpt", "poll", token)
+
+
 class DispatchGate(Base):
     """A dispatch from a watch client needs a mounted watch bound to its ticket; the server confirms the binding, it cannot mount a panel."""
 
