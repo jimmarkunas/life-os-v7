@@ -251,6 +251,26 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class OneWalk(unittest.TestCase):
+    """Finding the merged page already walks its blocks; the recount reuses that walk instead of reading them again."""
+
+    def block_reads(self, n, act):
+        reads, real = [], n.call
+        n.call = lambda method, path, body=None: (
+            (reads.append(path) if path.startswith("/blocks/") else None) or real(method, path, body)
+        )
+        act()
+        n.call = real
+        return len(reads)
+
+    def test_a_recount_reads_the_page_blocks_once(self):
+        n = build()
+        n.row("Now", "Approve the key plan")
+        one_walk = self.block_reads(n, lambda: agent_inbox._merged_row(n, MERGED))
+        recount = self.block_reads(n, lambda: agent_inbox.recount_page(n, source=SOURCE))
+        self.assertEqual(recount, one_walk + 1)  # plus the counter box read back after its write
+
+
 class JimsRearrangedLayout(unittest.TestCase):
     """the three tiles sit in a row inside the Command Center callout with an empty first column."""
 

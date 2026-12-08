@@ -504,18 +504,28 @@ def _parent_page(client, source):
         return None
 
 
-def locate_page(client, source=None):
-    """The live page titled MERGED_TITLE with the merged tile row, else the one titled PAGE_TITLE with the old tile row; none or several is a fixed refusal."""
+def _find_merged(client):
+    """(page id, its merged row) for the one live MERGED_TITLE page with the merged tile row, else (None, None); the
+    row is returned so the caller does not walk the page's blocks a second time."""
     merged = []
     for page in notion_pages.search_all(
         client, MERGED_TITLE, "page", InboxError, incomplete="page_not_found", capped="page_not_found"
     ):
-        if _live_titled(page, (MERGED_TITLE,)) and _merged_row(client, page["id"]):
-            merged.append(page["id"])
-    if merged:
-        if len(merged) != 1:
-            raise InboxError("page_ambiguous")
-        return merged[0]
+        row = _merged_row(client, page["id"]) if _live_titled(page, (MERGED_TITLE,)) else None
+        if row:
+            merged.append((page["id"], row))
+    if len(merged) > 1:
+        raise InboxError("page_ambiguous")
+    return merged[0] if merged else (None, None)
+
+
+def locate_page(client, source=None):
+    """The live page titled MERGED_TITLE with the merged tile row, else the one titled PAGE_TITLE with the old tile row; none or several is a fixed refusal."""
+    found, _ = _find_merged(client)
+    return found or _locate_old(client, source)
+
+
+def _locate_old(client, source=None):
     if source:
         parent = _parent_page(client, source)
         if parent:
@@ -583,8 +593,11 @@ def _set_counter(client, box, heading, line, now, today):
 def recount_page(client, page_id=None, source=None):
     source = source or locate(client)
     numbers = counts(client, source)
-    page_id = page_id or locate_page(client, source)
-    merged = _merged_row(client, page_id)
+    if page_id:
+        merged = _merged_row(client, page_id)
+    else:
+        page_id, merged = _find_merged(client)
+        page_id = page_id or _locate_old(client, source)
     if merged:
         box, heading, line, tiles = merged
         changed = _set_counter(client, box, heading, line, numbers["Now"], numbers["Today"])
