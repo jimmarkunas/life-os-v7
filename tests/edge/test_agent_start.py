@@ -410,7 +410,7 @@ class Refusals(Base):
             self.assertEqual(self.out(self.run_script(command)), word, command)
 
     def test_free_name_verb_is_routed_to_the_helper_and_checks_its_arguments_even_when_start_is_disabled(self):
-        """LIFE-1232: the orchestrator's free step called a verb the forced command did not route, so the notice went out and the name stayed held."""
+        """The orchestrator's free step calls this verb; unrouted, the notice went out and the name stayed held."""
         (self.state / "DISABLED").write_text("")
         done = self.run_script("free-name vsc-cc1 91580")
         self.assertEqual(self.out(done).split()[:2], ["refused", "none_live"])
