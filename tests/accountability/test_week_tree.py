@@ -30,45 +30,43 @@ class Wireframe(unittest.TestCase):
                     "bulleted_list_item",
                     "bulleted_list_item",
                     "paragraph",
-                    "bulleted_list_item",
-                    "bulleted_list_item",
-                    "paragraph",
-                    "bulleted_list_item",
-                    "paragraph",
-                    "bulleted_list_item",
-                    "toggle",
-                    "toggle",
-                    "paragraph",
                 ],
             )
-            self.assertEqual(
-                specs[0]["rich"][0][0], f"{project} W48 2026 · Mon Nov 23 – Sun Nov 29 (11/25 · 8:00 AM CT)"
-            )
+            self.assertEqual(specs[0]["rich"][0][0], f"{project} W48 2026 · Nov 23 – Nov 29")
             columns = specs[1]["children"]
             self.assertEqual([c["type"] for c in columns], ["column", "column"])
             labels = [[t["children"][1]["rich"][0][0] for t in c["children"]] for c in columns]
             self.assertEqual(
-                labels, [["Sprint commitments", "Overdue backlog"], ["Blocked outside sprint", "Done this week"]]
+                labels,
+                [
+                    ["Committed scope", "Completed", "In progress", "To do"],
+                    ["Blocked in sprint", "Other / unknown states", "Overdue", "Blocked outside sprint"],
+                ],
             )  # a 2 x 2 grid
             numbers = [
                 [(t["children"][0]["rich"][0][0], t["children"][0]["rich"][0][3]) for t in c["children"]]
                 for c in columns
             ]
             self.assertEqual(
-                numbers, [[("3", None), ("1", "red")], [("2", "red"), ("3", None)]]
-            )  # Blocked and Overdue red above 0
+                numbers,
+                [
+                    [("4", None), ("25%", None), ("1", None), ("1", None)],
+                    [("1", "red"), ("0", None), ("2", "red"), ("2", "red")],
+                ],
+            )
+            self.assertEqual(specs[3]["rich"][1][0], f"{project}-20")  # Highest deterministic priority is overdue.
             self.assertEqual(
-                columns[1]["children"][1]["children"][1]["rich"][1][0], "\n1 by hand · 1 auto · 1 before tracking"
+                ["".join(piece[0] for piece in s["rich"]) for s in specs[3:6]],
+                [
+                    f"Overdue: {project}-20 — Synthetic {project}-20",
+                    f"Overdue: {project}-23 — Synthetic {project}-23",
+                    f"Blocked in sprint: {project}-3 — Synthetic {project}-3",
+                ],
             )
             self.assertEqual(
-                specs[3]["children"][0]["rich"][0][0], f"{project}-11"
-            )  # Sub-tasks nest under their parent
-            self.assertEqual(
-                specs[-1]["rich"][0][0],
-                f"Next sprints: {project} W49 2026 · {project} W50 2026 · {project} W51 2026 · {project} W52 2026",
+                [piece[0] for piece in specs[-1]["rich"] if piece[1]],
+                ["Active sprint", "Overdue", "Blocked outside sprint"],
             )
-            self.assertEqual(specs[-3]["rich"][0][0], "Done this week — 3")
-            self.assertEqual(specs[-2]["rich"][0][0], "Cancelled this week (not delivered) — 1")
 
     def test_zero_counts_are_not_red_and_empty_sections_say_nothing(self):
         empty = {
@@ -84,9 +82,9 @@ class Wireframe(unittest.TestCase):
         specs = weekview.spec(empty, TODAY, SITE, "MEJ", NOW)
         tiles = [t for c in specs[1]["children"] for t in c["children"]]
         self.assertTrue(all(t["children"][0]["rich"][0][3] is None for t in tiles))
-        self.assertEqual(sum(1 for line in weekview.plain(specs) if line.strip() == "Nothing."), 4)
+        self.assertIn("No evidence-backed priority items.", weekview.plain(specs))
 
-    def test_a_long_list_shows_ten_and_links_the_rest(self):
+    def test_a_long_list_stays_compact_and_does_not_render_issue_details(self):
         rows = [
             {"key": f"MEJ-{n}", "summary": "s", "status": "To Do", "due": None, "done": False, "labels": []}
             for n in range(1, 16)
@@ -102,7 +100,7 @@ class Wireframe(unittest.TestCase):
             "outside_jql": "project = MEJ",
         }
         text = weekview.plain(weekview.spec(week_, TODAY, SITE, "MEJ", NOW))
-        self.assertIn("…and 5 more in Jira", text)
+        self.assertNotIn("MEJ-1", " ".join(text))
 
     def test_the_pure_renderer_is_the_same_for_both_date_variants(self):
         a = weekview.spec(
@@ -112,10 +110,7 @@ class Wireframe(unittest.TestCase):
             "JFM",
             datetime(2026, 12, 31, 8, tzinfo=ZoneInfo("America/Chicago")),
         )
-        self.assertEqual(
-            a[0]["rich"][0][0], "JFM W53 2026 · Mon Dec 28 – Sun Jan 3 (12/31 · 8:00 AM CT)"
-        )  # ISO week 53 and the year end
-        self.assertEqual(a[-1]["rich"][0][0], "Next sprints: JFM W1 2027 · JFM W2 2027 · JFM W3 2027 · JFM W4 2027")
+        self.assertEqual(a[0]["rich"][0][0], "JFM W53 2026 · Dec 28 – Jan 3")  # ISO week 53 and the year end
 
 
 def page(notion):
@@ -143,9 +138,7 @@ class Writer(unittest.TestCase):
             self.assertNotIn(f"body-{who}", order)
             tree = [notion.blocks[k]["type"] for k in order[2:-1]]
             self.assertEqual(tree[:2], ["paragraph", "column_list"])
-            self.assertEqual(
-                notion.text(order[2]), f"{project} W48 2026 · Mon Nov 23 – Sun Nov 29 (11/25 · 8:00 AM CT)"
-            )
+            self.assertEqual(notion.text(order[2]), f"{project} W48 2026 · Nov 23 – Nov 29")
             self.assertEqual(notion.text(f"b-{who}-week-st"), "Last refreshed 11/25 · 8:00 AM CT")
             self.assertTrue(
                 notion.text(f"pg-{who}-p").startswith(

@@ -30,10 +30,13 @@ LIFETIME = {"Outreach": 24, "Scheduled": 15, "Networking Calls": 12, "Recruiter 
 
 def wrow(monday, nums, source="Sheet", over=None, edited="2026-11-01T00:00:00Z"):
     props = {
+        "Week": {"title": [{"plain_text": f"Week of {monday.isoformat()}"}]},
         "Week Start": {"date": {"start": monday.isoformat()}},
         "Source": {"select": {"name": source}},
         **{a: {"number": n} for a, n in zip(C.ACTIVITIES, nums, strict=True)},
         **{o: {"number": (over or {}).get(a)} for a, o in weekly.OVERRIDE.items()},
+        **{n: {"number": None} for n in weekly.DISPLAY_FIELDS.values()},
+        weekly.RESOLVE_FIELD: {"checkbox": False},
     }
     return {"id": f"w{monday}", "last_edited_time": edited, "properties": props}
 
@@ -41,11 +44,16 @@ def wrow(monday, nums, source="Sheet", over=None, edited="2026-11-01T00:00:00Z")
 class WeeklyPage(T.Page):
     """The V3 fake plus Jim's weekly database and the two history pages."""
 
-    def __init__(self, jim_rows, history=True, schema_ok=True, **kw):
+    def __init__(
+        self, jim_rows, history=True, schema_ok=True, missing_jim_source=False, duplicate_jim_source=False, **kw
+    ):
         super().__init__(**kw)
         self.jim_rows, self.history, self.schema_ok, self.created = list(jim_rows), history, schema_ok, []
+        self.missing_jim_source = missing_jim_source
+        self.duplicate_jim_source = duplicate_jim_source
 
     def call(self, method, path, body=None):
+        path = path.replace(T.JIM_DB_ID, "jimdb")
         if method == "POST" and path == "/search":
             kind = body["filter"]["value"]
             base = super().call(method, path, body)
@@ -60,26 +68,40 @@ class WeeklyPage(T.Page):
                         "properties": {"title": {"type": "title", "title": [{"plain_text": v3.HISTORY_TITLE["Matt"]}]}},
                     },
                 ]
-            if kind == "data_source":
-                base["results"].append({"id": "jimdb", "title": [{"plain_text": weekly.JIM_SOURCE_TITLE}]})
+            if kind == "data_source" and self.missing_jim_source:
+                base["results"] = [
+                    r for r in base["results"] if r.get("title") != [{"plain_text": weekly.JIM_SOURCE_TITLE}]
+                ]
+            if kind == "data_source" and self.duplicate_jim_source:
+                base["results"].append({"id": "jimdb-duplicate", "title": [{"plain_text": weekly.JIM_SOURCE_TITLE}]})
             return base
-        if method == "GET" and path == "/data_sources/jimdb":
-            types = dict(weekly.FIELDS)
+        if method == "GET" and path.replace(T.JIM_DB_ID, "jimdb") == "/data_sources/jimdb":
+            types = {"Week": "title", **weekly.LEGACY_FIELDS}
             if not self.schema_ok:
                 types.pop("Source")
-            return {"properties": {n: {"type": t} for n, t in types.items()}}
+            return {
+                "title": [{"plain_text": weekly.JIM_SOURCE_TITLE}],
+                "properties": {
+                    n: ({"type": t, "formula": {"expression": weekly.TOTAL_FORMULA}} if n == "Total" else {"type": t})
+                    for n, t in types.items()
+                },
+            }
         return super().call(method, path, body)
 
     def query_data_source(self, source_id, body):
         return (
             {"results": self.jim_rows, "has_more": False}
-            if source_id == "jimdb"
+            if source_id in ("jimdb", T.JIM_DB_ID)
             else super().query_data_source(source_id, body)
         )
 
     def call_once(self, method, path, body=None):
         if method == "POST" and path == "/pages":
             p = body["properties"]
+            if "Week Start" not in p:  # the derived all-time row
+                self.summary_writes = getattr(self, "summary_writes", 0) + 1
+                self.jim_rows.append({"id": "summary", "last_edited_time": "2026-11-20T00:00:00Z", "properties": p})
+                return {}
             self.created.append(date.fromisoformat(p["Week Start"]["date"]["start"]))
             self.jim_rows.append(
                 {
@@ -95,9 +117,26 @@ class WeeklyPage(T.Page):
         for r in self.jim_rows:
             if r["id"] == page_id:
                 r["properties"].update(props)
-                self.created.append(("finalized", page_id))
+                if page_id == "summary":
+                    self.summary_writes = getattr(self, "summary_writes", 0) + 1
+                else:
+                    self.created.append(("finalized", page_id))
                 return {}
         raise AssertionError(page_id)
+
+
+class NativeWeeklyPage(WeeklyPage):
+    def call(self, method, path, body=None):
+        result = super().call(method, path, body)
+        if method == "GET" and path.replace(T.JIM_DB_ID, "jimdb") == "/data_sources/jimdb":
+            result["properties"].update({n: {"type": "number"} for n in weekly.DISPLAY_FIELDS.values()})
+            result["properties"][weekly.RESOLVE_FIELD] = {"type": "checkbox"}
+            result["properties"]["Week"] = {"type": "title"}
+            result["properties"]["Total"] = {
+                "type": "formula",
+                "formula": {"expression": weekly.TOTAL_FORMULA},
+            }
+        return result
 
 
 def sheet_rows(changes=None):
@@ -156,31 +195,150 @@ class History(unittest.TestCase):
         self.assertEqual(cumulative(page)["Outreach"], 29)
         self.assertIn(v3.TYPED_NOTE, page.text("jim-notes"))
 
-    def test_the_engine_writes_a_finished_week_once_and_finalizes_the_open_at_load_sheet_week(self):
+    def test_a_typed_sheet_row_is_never_rewritten_by_the_engine_when_its_week_ends(self):
         later = datetime(2026, 11, 20, 14, 0, tzinfo=T.CHI)
         page = WeeklyPage(sheet_rows())
         run(page, now=later)
-        self.assertIn(("finalized", f"w{date(2026, 11, 9)}"), page.created)
-        final = next(r for r in page.jim_rows if r["id"] == f"w{date(2026, 11, 9)}")
-        self.assertEqual(final["properties"]["Source"]["select"]["name"], "Engine")
+        self.assertNotIn(("finalized", f"w{date(2026, 11, 9)}"), page.created)
+        kept = next(r for r in page.jim_rows if r["id"] == f"w{date(2026, 11, 9)}")
+        self.assertEqual(kept["properties"]["Source"]["select"]["name"], "Sheet")
         before = len(page.created)
         run(page, now=later)
-        self.assertEqual(len(page.created), before)  # written once, never again
+        self.assertEqual(len(page.created), before)  # nothing written twice
 
     def test_a_week_with_no_row_shows_the_engine_reading_and_is_written_when_it_ends(self):
         rows = [r for r in sheet_rows() if r["properties"]["Week Start"]["date"]["start"] != "2026-11-02"]
         page = WeeklyPage(rows)
         run(page, now=T.NOW)
         self.assertEqual(page.created, [date(2026, 11, 2)])
-        self.assertEqual(page.jim_rows[-1]["properties"]["Source"]["select"]["name"], "Engine")
+        made = next(r for r in page.jim_rows if r["id"] == "new1")
+        self.assertEqual(made["properties"]["Source"]["select"]["name"], "Engine")
         self.assertEqual(page.cells("jim")[1][-3], "1")
+
+    def test_native_display_upsert_persists_current_values_without_touching_manual_inputs(self):
+        class NativePage(WeeklyPage):
+            def call(self, method, path, body=None):
+                result = super().call(method, path, body)
+                if method == "GET" and path == "/data_sources/jimdb":
+                    result["properties"].update({n: {"type": "number"} for n in weekly.DISPLAY_FIELDS.values()})
+                    result["properties"][weekly.RESOLVE_FIELD] = {"type": "checkbox"}
+                    result["properties"]["Week"] = {"type": "title"}
+                    result["properties"]["Total"] = {"type": "formula", "formula": {"expression": weekly.TOTAL_FORMULA}}
+                return result
+
+        week = date(2026, 11, 9)
+        manual_row = wrow(week, (2, 1, 0, 0, 0), over={"Outreach": 3})
+        page = NativePage([manual_row])
+        rows, _ = weekly.read(page, "jimdb", native=True)
+        displayed = {a: 4 for a in C.ACTIVITIES}
+        weekly.sync_displayed(page, "jimdb", rows, {week: displayed, date(2026, 11, 2): None}, True)
+        self.assertEqual(manual_row["properties"]["Outreach"]["number"], 2)
+        self.assertEqual(manual_row["properties"][weekly.OVERRIDE["Outreach"]]["number"], 3)
+        self.assertEqual(manual_row["properties"][weekly.DISPLAY_FIELDS["Outreach"]]["number"], 4)
+        new_row = next(r for r in page.jim_rows if r["properties"]["Week Start"]["date"]["start"] == "2026-11-02")
+        self.assertEqual(new_row["properties"]["Outreach"]["number"], None)
+        self.assertIsNone(new_row["properties"][weekly.DISPLAY_FIELDS["Outreach"]]["number"])
+        rows_after, _ = weekly.read(page, "jimdb", native=True)
+        self.assertEqual(rows_after[date(2026, 11, 2)]["stored"], None)
+        lifetime = {a: 12 for a in C.ACTIVITIES}
+        self.assertEqual(weekly.sync_summary(page, "jimdb", rows_after, lifetime, True), "created")
+        read_summary, _ = weekly.read(page, "jimdb", native=True)
+        self.assertEqual(read_summary.summary["counts"], lifetime)
+        summary_row = next(r for r in page.jim_rows if r["id"] == "summary")
+        self.assertNotIn(C.OUTREACH, summary_row["properties"])
+        self.assertEqual(summary_row["properties"][weekly.DISPLAY_FIELDS[C.OUTREACH]]["number"], 12)
+        weekly.verify_native(page, "jimdb", rows_after, {week: displayed, date(2026, 11, 2): None}, lifetime)
+
+    def test_native_resolution_checkbox_is_consumed_after_state_is_saved(self):
+        class NativePage(WeeklyPage):
+            def call(self, method, path, body=None):
+                result = super().call(method, path, body)
+                if method == "GET" and path == "/data_sources/jimdb":
+                    result["properties"].update({n: {"type": "number"} for n in weekly.DISPLAY_FIELDS.values()})
+                    result["properties"][weekly.RESOLVE_FIELD] = {"type": "checkbox"}
+                    result["properties"]["Week"] = {"type": "title"}
+                    result["properties"]["Total"] = {"type": "formula", "formula": {"expression": weekly.TOTAL_FORMULA}}
+                return result
+
+        item = wrow(date(2026, 11, 9), (0, 0, 0, 0, 0), over={"Outreach": 3})
+        item["properties"][weekly.RESOLVE_FIELD] = {"checkbox": True}
+        page = NativePage([item])
+        rows, _ = weekly.read(page, "jimdb", native=True)
+        self.assertEqual(weekly.clear_resolutions(page, "jimdb", rows, True), 1)
+        after, _ = weekly.read(page, "jimdb", native=True)
+        self.assertFalse(after[date(2026, 11, 9)]["resolve"])
+        self.assertEqual(after[date(2026, 11, 9)]["over"]["Outreach"], 3)
+
+    def test_resolution_clear_refuses_a_newer_row_revision(self):
+        class NativePage(WeeklyPage):
+            def call(self, method, path, body=None):
+                result = super().call(method, path, body)
+                if method == "GET" and path == "/data_sources/jimdb":
+                    result["properties"].update({n: {"type": "number"} for n in weekly.DISPLAY_FIELDS.values()})
+                    result["properties"][weekly.RESOLVE_FIELD] = {"type": "checkbox"}
+                    result["properties"]["Week"] = {"type": "title"}
+                    result["properties"]["Total"] = {
+                        "type": "formula",
+                        "formula": {"expression": weekly.TOTAL_FORMULA},
+                    }
+                return result
+
+        item = wrow(date(2026, 11, 9), (0, 0, 0, 0, 0), over={"Outreach": 3})
+        item["properties"][weekly.RESOLVE_FIELD] = {"checkbox": True}
+        page = NativePage([item])
+        rows, _ = weekly.read(page, "jimdb", native=True)
+        item["last_edited_time"] = "2026-11-03T00:00:00Z"  # a newer confirmation/edit landed after the snapshot
+        with self.assertRaisesRegex(weekly.WeeklyError, "MEGIBOW_WEEKLY_CONCURRENT_EDIT"):
+            weekly.clear_resolutions(page, "jimdb", rows, True)
+        self.assertTrue(item["properties"][weekly.RESOLVE_FIELD]["checkbox"])
+
+    def test_concurrent_blank_to_zero_edit_fails_readback_without_overwriting_input(self):
+        class NativePage(WeeklyPage):
+            def call(self, method, path, body=None):
+                result = super().call(method, path, body)
+                if method == "GET" and path == "/data_sources/jimdb":
+                    result["properties"].update({n: {"type": "number"} for n in weekly.DISPLAY_FIELDS.values()})
+                    result["properties"][weekly.RESOLVE_FIELD] = {"type": "checkbox"}
+                    result["properties"]["Week"] = {"type": "title"}
+                    result["properties"]["Total"] = {
+                        "type": "formula",
+                        "formula": {"expression": weekly.TOTAL_FORMULA},
+                    }
+                return result
+
+            def update_page_properties(self, page_id, props):
+                self.jim_rows[0]["properties"]["Scheduled"]["number"] = 0
+                return super().update_page_properties(page_id, props)
+
+        week = date(2026, 11, 9)
+        item = wrow(week, (None, None, None, None, None), over={"Outreach": 2})
+        page = NativePage([item])
+        rows, _ = weekly.read(page, "jimdb", native=True)
+        with self.assertRaisesRegex(weekly.WeeklyError, "MEGIBOW_WEEKLY_CONCURRENT_EDIT"):
+            weekly.sync_displayed(page, "jimdb", rows, {week: {a: 2 for a in C.ACTIVITIES}}, True)
+        self.assertEqual(item["properties"]["Scheduled"]["number"], 0)
 
     def test_an_unreadable_weekly_database_keeps_the_last_table_and_says_degraded(self):
         page = WeeklyPage(sheet_rows(), schema_ok=False)
-        counts = run(page, mail=False)
-        self.assertEqual(counts["weekly_code"], "MEGIBOW_WEEKLY_SCHEMA")
+        with self.assertRaisesRegex(stage.MegibowError, "jim_weekly:MEGIBOW_WEEKLY_SCHEMA"):
+            run(page, mail=False)
         self.assertEqual(page.cells("jim"), T.DASHES)
         self.assertTrue(page.text("jim-stamp").startswith("DEGRADED at"))
+
+    def test_missing_canonical_weekly_source_fails_closed_instead_of_stamping_engine_data(self):
+        page = WeeklyPage(sheet_rows(), missing_jim_source=True)
+        with self.assertRaisesRegex(stage.MegibowError, "MEGIBOW_DEGRADED"):
+            run(page, mail=False)
+        self.assertEqual(page.cells("jim"), T.DASHES)
+        self.assertTrue(page.text("jim-stamp").startswith("DEGRADED at"))
+        self.assertEqual(page.created, [])
+
+    def test_ambiguous_canonical_weekly_source_fails_closed(self):
+        page = WeeklyPage(sheet_rows(), duplicate_jim_source=True)
+        with self.assertRaisesRegex(stage.MegibowError, "MEGIBOW_WEEKLY_SOURCE_MISSING_OR_AMBIGUOUS"):
+            run(page, mail=False)
+        self.assertTrue(page.text("jim-stamp").startswith("DEGRADED at"))
+        self.assertEqual(page.created, [])
 
     def test_both_callouts_link_to_their_history_page(self):
         page = WeeklyPage(sheet_rows(), matt_rows=[T.row(T.WEEKS[1], 3)])
@@ -216,6 +374,66 @@ class Reader(unittest.TestCase):
         with self.assertRaises(weekly.WeeklyError) as caught:
             weekly.read(WeeklyPage([], schema_ok=False), "jimdb")
         self.assertEqual(str(caught.exception), "MEGIBOW_WEEKLY_SCHEMA")
+
+    def test_native_reader_fails_closed_on_malformed_date(self):
+        bad = wrow(date(2026, 11, 2), (1, 0, 0, 0, 0))
+        bad["properties"]["Week Start"]["date"]["start"] = "not-a-date"
+        with self.assertRaisesRegex(weekly.WeeklyError, "MEGIBOW_WEEKLY_ROW_INVALID"):
+            weekly.read(NativeWeeklyPage([bad]), "jimdb", native=True)
+
+    def test_native_reader_fails_closed_on_negative_and_fractional_counts(self):
+        for invalid in (-1, 1.5):
+            with self.subTest(invalid=invalid):
+                bad = wrow(date(2026, 11, 2), (invalid, 0, 0, 0, 0))
+                with self.assertRaisesRegex(weekly.WeeklyError, "MEGIBOW_WEEKLY_ROW_INVALID"):
+                    weekly.read(NativeWeeklyPage([bad]), "jimdb", native=True)
+
+    def test_native_reader_fails_closed_on_incomplete_properties(self):
+        bad = wrow(date(2026, 11, 2), (1, 0, 0, 0, 0))
+        del bad["properties"][weekly.OVERRIDE["Outreach"]]
+        with self.assertRaisesRegex(weekly.WeeklyError, "MEGIBOW_WEEKLY_ROW_INVALID"):
+            weekly.read(NativeWeeklyPage([bad]), "jimdb", native=True)
+
+    def test_native_reader_keeps_valid_blank_zero_and_summary_rows_distinct(self):
+        blank = wrow(date(2026, 11, 2), (None, None, None, None, None))
+        zero = wrow(date(2026, 11, 9), (0, None, None, None, None))
+        summary = {
+            "id": "summary",
+            "last_edited_time": "2026-11-20T00:00:00Z",
+            "properties": {
+                "Week": {"title": [{"plain_text": "All time"}]},
+                "Source": {"select": {"name": "Summary"}},
+                **{n: {"number": None} for n in weekly.DISPLAY_FIELDS.values()},
+            },
+        }
+        rows, _ = weekly.read(NativeWeeklyPage([blank, zero, summary]), "jimdb", native=True)
+        self.assertIsNone(rows[date(2026, 11, 2)]["stored"])
+        self.assertEqual(rows[date(2026, 11, 9)]["stored"][C.OUTREACH], 0)
+        self.assertEqual(rows.summary_count, 1)
+
+    def test_native_malformed_summary_row_fails_closed(self):
+        summary = {
+            "id": "summary",
+            "last_edited_time": "2026-11-20T00:00:00Z",
+            "properties": {"Source": {"select": {"name": "Summary"}}},
+        }
+        with self.assertRaisesRegex(weekly.WeeklyError, "MEGIBOW_WEEKLY_ROW_INVALID"):
+            weekly.read(NativeWeeklyPage([summary]), "jimdb", native=True)
+
+    def test_native_malformed_jim_row_degrades_receipt_and_preserves_last_display(self):
+        bad = wrow(date(2026, 11, 2), (1, 0, 0, 0, 0))
+        bad["properties"][C.OUTREACH]["number"] = -2
+        page = NativeWeeklyPage([bad])
+        page.blocks["jim-view"] = {
+            "id": "jim-view",
+            "type": "child_database",
+            "child_database": {"title": weekly.JIM_SOURCE_TITLE},
+        }
+        page.kids["jim"] = ["jim-h", "jim-stamp", "jim-view", "jim-sum"]
+        with self.assertRaisesRegex(stage.MegibowError, "jim_weekly:MEGIBOW_WEEKLY_ROW_INVALID"):
+            run(page, mail=False)
+        self.assertTrue(page.text("jim-stamp").startswith("DEGRADED at"))
+        self.assertEqual(page.created, [])
 
     def test_an_override_only_row_uses_the_engine_for_the_rest(self):
         rows = {
