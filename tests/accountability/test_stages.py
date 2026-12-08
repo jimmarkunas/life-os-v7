@@ -75,10 +75,10 @@ def jira(extra=None, down=False):
 class Address(unittest.TestCase):
     """The register row names a callout"""
 
-    def client(self, parent_title="Jim & Matt V3"):
+    def client(self, parent_title="Jim & Matt V3", trashed=None):
         CAL = "c" * 32
         blocks = {
-            CAL: {"parent": {"type": "block_id", "block_id": "col"}},
+            CAL: {"parent": {"type": "block_id", "block_id": "col"}, **({trashed: True} if trashed else {})},
             "col": {"parent": {"type": "block_id", "block_id": "cols"}},
             "cols": {"parent": {"type": "page_id", "page_id": "v3"}},
         }
@@ -128,6 +128,13 @@ class Address(unittest.TestCase):
         self.assertEqual(str(caught.exception), "ACCOUNTABILITY_TARGET_NOT_FOUND")
         with self.assertRaises(region.AccountabilityError):
             region.address(self.client(), "jim.nothing")
+
+    def test_a_row_pointing_at_a_trashed_callout_is_refused_with_its_own_code(self):
+        for flag in ("in_trash", "archived"):
+            with self.assertRaises(region.AccountabilityError) as caught:
+                region.address(self.client(trashed=flag), "jim.week")
+            self.assertEqual(str(caught.exception), "ACCOUNTABILITY_TARGET_TRASHED")
+        self.assertEqual(region.address(self.client(), "jim.week"), "c" * 32)  # a live callout is still found
 
 
 SITE = "https://jira.example.com"

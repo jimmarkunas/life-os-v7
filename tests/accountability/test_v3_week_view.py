@@ -135,7 +135,7 @@ class WeekView(unittest.TestCase):
         self.assertEqual(
             lines[0],
             "Sprint: 1/4 committed complete (25%) · 1 in progress · 1 to do · 1 blocked in sprint · "
-            "0 other / unknown states · 1 overdue · 2 blocked outside sprint",
+            "0 other / unknown states · 2 overdue · 2 blocked outside sprint",  # MEJ-20 and the overdue blocked MEJ-21
         )
         self.assertIn("Overdue: MEJ-20", " ".join(lines))
         self.assertIn("Blocked in sprint: MEJ-3", " ".join(lines))
@@ -275,6 +275,27 @@ class WeekView(unittest.TestCase):
             },
         )
         self.assertEqual([row["key"] for _, row in got["priorities"]], ["P-7", "P-8", "P-2"])
+
+    def test_an_overdue_blocked_item_outside_the_sprint_counts_as_overdue_like_the_drill_through_link(self):
+        def row(key, status, category, due=None):
+            return {"key": key, "summary": key, "status": status, "category": category, "done": False, "due": due}
+
+        week = {
+            "committed": [
+                row("P-1", "Blocked", "new", "2026-11-01")
+            ],  # blocked in the sprint and overdue: counted once
+            "blocked": [
+                row("P-2", "Blocked", "new", "2026-11-02"),  # blocked outside the sprint and overdue: counted
+                row("P-3", "Blocked", "new", "2999-01-01"),  # blocked outside, not due yet: not counted
+                row("P-4", "Blocked", "new"),  # blocked outside, no due date: not counted
+            ],
+            "overdue": [row("P-5", "To Do", "new", "2026-11-03")],
+            "overdue_scheduled": [],
+        }
+        got = read.metrics(week, TODAY)
+        self.assertEqual((got["overdue"], got["blocked_in_sprint"], got["blocked_outside"]), (3, 1, 3))
+        # the three priorities are unchanged: overdue work first, then blocked work
+        self.assertEqual([row["key"] for _, row in got["priorities"]], ["P-1", "P-5", "P-2"])
 
     def test_zero_commitments_have_unknown_percent_and_no_division_error(self):
         got = read.metrics({"committed": [], "blocked": [], "overdue": [], "overdue_scheduled": []}, TODAY)
