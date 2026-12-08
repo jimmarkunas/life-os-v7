@@ -282,7 +282,10 @@ class Start(unittest.TestCase):
         st = wired(ssh)
         out = dispatch(st)
         self.assertIn("agent_dispatch", [c[0] for c in st["gateway"].calls])
-        self.assertEqual(ssh.calls[-1][0][-1], "start app-cc2 LIFE-987 idem-1")
+        starts = [c[0][-1] for c in ssh.calls if c[0][-1].startswith("start ")]
+        self.assertEqual(
+            starts, ["start app-cc2 LIFE-987 idem-1"]
+        )  # the Mac is told to deliver once, to that window only
         self.assertTrue(out["delivered_to_live_session"])
 
     def test_old_agent_names_never_reach_ssh_through_the_mac_calls(self):

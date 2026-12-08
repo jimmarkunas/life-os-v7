@@ -28,7 +28,22 @@ OPS = (
     "agent_sweep",
     "agent_recover",
     "agent_claim",
+    "agent_act",
 )
+GRANT = "/opt/lifeos-concord/act_as_grant.json"  # Jim's act-as grant (approved Dec 8 2026): present and exact, or `agent_act` refuses `act_as_disabled`
+GRANT_FIELDS = {
+    "grant": "act_as_window",
+    "owner": "Jim",
+    "ops": ["claim", "update", "release"],
+    "approved": "Dec 8 2026 12:25 AM CT, Jira LIFE-1232 comment 16856",
+}
+TAKEOVER_CLIENTS = (
+    "claude",
+    "chatgpt",
+)  # the chats Jim talks to: a coding agent's credential can never ask for a takeover
+PRINCIPAL = re.compile(
+    r"^(?:claude-code|codex):[0-9a-f]{8}$"
+)  # a session's own Concord id, the only identity the gateway acts as
 CLIENTS = (
     "claude",
     "chatgpt",
@@ -102,6 +117,7 @@ def parse_request(raw):
         "agent_sweep": {"apply"},
         "agent_recover": {"ticket", "to_agent", "expected_version"},
         "agent_claim": {"ticket", "holder"},
+        "agent_act": {"ticket", "holder", "key", "takeover"},
     }[op]
     if set(args) - allowed:
         raise Refuse("bad_request")
@@ -154,6 +170,15 @@ def parse_request(raw):
             isinstance(holder, str) and RECEIVER.match(holder) and holder not in GENERIC_IDS
         ):
             raise Refuse("bad_request")
+    if op == "agent_act":
+        ticket, holder, key = args.get("ticket"), args.get("holder"), args.get("key")
+        if (
+            not (isinstance(ticket, str) and re.fullmatch(r"LIFE-[0-9]{1,6}", ticket))
+            or not (isinstance(holder, str) and PRINCIPAL.match(holder))
+            or not (isinstance(key, str) and 1 <= len(key) <= KEY_MAX)
+            or type(args.get("takeover", False)) is not bool
+        ):
+            raise Refuse("bad_request")
     if op == "agent_messages":
         limit, cursor = args.get("limit", 20), args.get("cursor", "0")
         if (
@@ -170,15 +195,18 @@ def parse_request(raw):
 class Mcp:
     """One `concord-mcp` stdio session (JSON-RPC lines). `popen` is injectable."""
 
-    def __init__(self, client, popen=subprocess.Popen, cli=CLI, repo=REPO, deadline=None):
+    def __init__(self, client, popen=subprocess.Popen, cli=CLI, repo=REPO, deadline=None, as_agent=None):
+        """`as_agent` (a window's own Concord id, only ever through `act_as`) is the one identity this session speaks as; otherwise it is orchestrator-<client>."""
+        self.agent_id = as_agent or f"orchestrator-{client}"
         env = {
             "PATH": "/usr/bin:/bin",
             "HOME": HOME,
             "CONCORD_REPO_ROOT": repo,
             "CONCORD_TELEMETRY_DISABLED": "1",
-            "CONCORD_AGENT_ID": f"orchestrator-{client}",
+            "CONCORD_AGENT_ID": self.agent_id,
         }
-        self.agent_id = f"orchestrator-{client}"
+        self.client, self.gateway_id = client, f"orchestrator-{client}"
+        self._spawn = (popen, cli, repo)
         self.deadline = deadline or (time.monotonic() + DEADLINE)
         self.n = 0
         try:
@@ -247,6 +275,11 @@ class Mcp:
                 except ValueError:
                     return block["text"]
         return {}
+
+    def act_as(self, holder):
+        """-> a second session that speaks as ONE window's own Concord id (the act-as grant, only reachable through `act`); the caller closes it."""
+        popen, cli, repo = self._spawn
+        return Mcp(self.client, popen=popen, cli=cli, repo=repo, deadline=self.deadline, as_agent=holder)
 
     def close(self):
         try:
@@ -696,8 +729,15 @@ def release(mcp, args):
         return answer
     if _find(detail, ("pending_handoff",)):
         return {"state": "pending_handoff", "ticket": ticket}
-    _register(mcp)
     reason = "The agent's session was cancelled from the orchestrator; its claim is released."
+    return {"state": _force_free(mcp, ticket, holder, expected, reason), "ticket": ticket}
+
+
+def _force_free(mcp, ticket, holder, expected, reason):
+    """-> `released`, `not_permitted` or `release_unconfirmed`: the supervisor's three steps (force-reassign to the gateway, accept, release), each on the version it
+    just read, the first only while `holder` still holds exactly `expected`; then the task is read back, because a release is only a release once Concord says nobody
+    holds the claim any more. Every liveness, owner and handoff check is the caller's."""
+    _register(mcp)
     try:
         for action, extra in (
             ("reassign", {"to_agent_id": mcp.agent_id, "force": True}),
@@ -708,19 +748,17 @@ def release(mcp, args):
             if not _version(task) or (
                 action == "reassign" and (_task_owner(task) != holder or _version(task) != expected)
             ):
-                return {"state": "not_permitted", "ticket": ticket}
+                return "not_permitted"
             mcp.call(
                 "transfer_work",
                 {"action": action, "task_id": ticket, "expected_version": _version(task), "reason": reason, **extra},
             )
     except Refuse as error:
         if error.reason == "concord_refused":
-            return {"state": "not_permitted", "ticket": ticket}
+            return "not_permitted"
         raise
-    after = _inspect_task(mcp, ticket)  # a release is only a release once Concord says nobody holds the claim any more
-    if after and _task_owner(after):
-        return {"state": "release_unconfirmed", "ticket": ticket}
-    return {"state": "released", "ticket": ticket}
+    after = _inspect_task(mcp, ticket)
+    return "release_unconfirmed" if after and _task_owner(after) else "released"
 
 
 def recover(mcp, args):
@@ -812,6 +850,141 @@ def claim(mcp, args):
     return {"state": "recoverable", "ticket": ticket, "holder": current, "version": version}
 
 
+def grant_ok(path=GRANT):
+    """True only when Jim's act-as grant file is there and says exactly what he approved; anything else (absent, damaged, widened) is no grant."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return json.loads(handle.read(4096)) == GRANT_FIELDS
+    except (OSError, ValueError):
+        return False
+
+
+def _record(window, mcp, ticket, key, text):
+    """One task update from the window's own session that names BOTH identities (the window's, as the writer, and the gateway's, in the text)."""
+    window.call(
+        "update_work",
+        {
+            "operation": "record",
+            "kind": "decision",
+            "task_id": ticket,
+            "content": f"[act-as] {mcp.gateway_id} acted for {window.agent_id} under Jim's act-as grant (Jira LIFE-1232 comment 16856): {text} Dispatch {key}."[
+                :1000
+            ],
+        },
+    )
+
+
+def act(mcp, args, enabled):
+    """-> {"state", "ticket", ...}: the act-as grant (Jim, Dec 8 2026). The gateway may claim, update and release for exactly ONE window: the one
+    the orchestrator has just proved live and named with its own Concord id (`holder`, from the Mac's own records). A claim is the window's own `start_work` over a session that
+    speaks as that id; Concord therefore records the window as the claimer, and the update it leaves names the gateway too. Refuses `act_as_disabled` without the grant file.
+    `held_by_other` changes nothing. `takeover` (only for the chat clients) first takes the current holder's claim, whatever its liveness, by the supervisor's
+    guarded force-release (Jim-owned task, exact version, nothing pending), tells the old holder to stop, and records old holder, version, receiver and
+    "owner-directed takeover". Answers `already_held`, `claimed`, `taken_over`, `held_by_other`, `ownerless`, `pending_handoff`, `not_permitted`, `claim_unconfirmed`."""
+    if not enabled:
+        raise Refuse("act_as_disabled")
+    ticket, holder, key, takeover = args["ticket"], args["holder"], args["key"], args.get("takeover", False)
+    if takeover and mcp.client not in TAKEOVER_CLIENTS:
+        raise Refuse("takeover_not_allowed")
+    detail = None
+    try:
+        detail = mcp.call("inspect_work", {"task_id": ticket})
+    except Refuse as error:
+        if error.reason != "concord_refused":
+            raise
+    task = _task(detail) if detail else {}
+    current, version = _task_owner(task), _version(task)
+    if current == holder:
+        return {"state": "already_held", "ticket": ticket, "holder": holder, "version": version}
+    old = None
+    if current and current != mcp.agent_id:
+        if not takeover:
+            liveness = _find(detail, ("owner_liveness",))
+            return {"state": "held_by_other", "ticket": ticket, "holder": current, "liveness": _clip(str(liveness), 20)}
+        if task.get("owner") != HUMAN_OWNER:
+            return {"state": "ownerless", "ticket": ticket}
+        if _find(detail, ("pending_handoff",)):
+            return {"state": "pending_handoff", "ticket": ticket}
+        freed = _force_free(
+            mcp,
+            ticket,
+            current,
+            version,
+            f"Owner-directed takeover: Jim asked for {holder} to hold {ticket}; the old holder's claim is revoked.",
+        )
+        if freed != "released":
+            return {"state": "not_permitted" if freed == "not_permitted" else freed, "ticket": ticket}
+        old = {"holder": current, "version": version}
+    elif (
+        current
+    ):  # the gateway's own orphan (it never holds a window's claim): freed first, then claimed for the window
+        if _release_own(mcp, ticket, version, version, task).get("state") != "released":
+            return {"state": "not_permitted", "ticket": ticket}
+    window = mcp.act_as(holder)
+    try:
+        try:
+            window.call(
+                "start_work",
+                {
+                    "task_id": ticket,
+                    "title": _clip(str(task.get("title") or f"{ticket} dispatched work"), 200)
+                    or f"{ticket} dispatched work",
+                    "kind": _kind_of(holder),
+                    "owner": HUMAN_OWNER,
+                    "expected_files": [f for f in (task.get("expectedFiles") or []) if isinstance(f, str)][:50],
+                },
+            )
+        except Refuse as error:
+            if error.reason == "concord_refused":
+                return {"state": "not_permitted", "ticket": ticket}
+            raise
+        after = _inspect_task(mcp, ticket)
+        if _task_owner(after) != holder:
+            return {"state": "claim_unconfirmed", "ticket": ticket}
+        out = {
+            "state": "taken_over" if old else "claimed",
+            "ticket": ticket,
+            "holder": holder,
+            "version": _version(after),
+        }
+        if old:
+            out.update({"from": old["holder"], "from_version": old["version"]})
+        try:
+            _record(
+                window,
+                mcp,
+                ticket,
+                key,
+                f"owner-directed takeover, old holder {old['holder']} at version {old['version']}, receiver {holder}."
+                if old
+                else f"claimed for {holder}, the window the dispatch was just delivered to.",
+            )
+        except Refuse:  # the claim stands; a missing note is reported, never hidden
+            out["note"] = "unrecorded"
+        if old:
+            try:
+                mcp.call(
+                    "update_work",
+                    {
+                        "operation": "prompt",
+                        "to_agent_id": old["holder"],
+                        "task_id": ticket,
+                        "content": (
+                            f"[{mcp.gateway_id}] STOP work on {ticket} now. Jim directed a takeover: {holder} holds it, your claim is revoked and your writes on it are refused. "
+                            "Keep this window open; the ticket may be handed back. This approves nothing new."
+                        ),
+                        "idempotency_key": f"{key}-stop"[:KEY_MAX],
+                        "delivery_mode": "steer",
+                    },
+                )
+                out["stop_sent"] = True
+            except Refuse:
+                out["stop_sent"] = False
+        return out
+    finally:
+        window.close()
+
+
 SWEEP_MAX = 5  # claims freed per call
 SWEEP_SCAN = 40  # stale claims looked at per call
 TASK_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,79}$")
@@ -865,7 +1038,7 @@ def messages(mcp, args):
     return {"messages": items, "next_cursor": str(start + limit) if start + limit < len(rows) else None}
 
 
-def answer(raw, popen=subprocess.Popen, cli=CLI, repo=REPO):
+def answer(raw, popen=subprocess.Popen, cli=CLI, repo=REPO, grant=GRANT):
     """-> the reply dict for one raw request line. Never raises."""
     mcp = None
     try:
@@ -884,6 +1057,8 @@ def answer(raw, popen=subprocess.Popen, cli=CLI, repo=REPO):
             if op == "agent_recover"
             else claim(mcp, args)
             if op == "agent_claim"
+            else act(mcp, args, grant_ok(grant))
+            if op == "agent_act"
             else messages(mcp, args)
         )
         return {"ok": True, "data": data}
