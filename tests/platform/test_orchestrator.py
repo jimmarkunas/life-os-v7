@@ -63,7 +63,7 @@ class Route(unittest.TestCase):
             self.assertNotIn(op, mcp.NEEDS_COMMUNITY)
         self.assertEqual(
             sorted(O.OPS["agent_dispatch"][1]),
-            ["agent", "idempotency_key", "mode", "surface", "text", "ticket", "window"],
+            ["agent", "idempotency_key", "mode", "surface", "takeover", "text", "ticket", "window"],
         )
 
 

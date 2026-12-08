@@ -61,7 +61,9 @@ class DispatchChecksTheHolder(unittest.TestCase):
         self.assertEqual(gate.calls[0][2], {"ticket": "LIFE-987", "holder": HOLDER})
         self.assertNotIn("holder", gate.calls[1][2])
         self.assertNotIn("claim", out)
-        self.assertEqual(mac.asked, [("orca-cc1", None)])
+        self.assertEqual(
+            mac.asked, [("orca-cc1", None)] * 2
+        )  # once for the check, once more for the act-as proof of the same dispatch
 
     def test_another_live_holder_refuses_the_dispatch_names_it_and_delivers_nothing(self):
         gate = ScriptedGate(claim={"state": "held_by_other", "ticket": "LIFE-987", "holder": "codex:66bdc69d"})
@@ -118,7 +120,7 @@ class DispatchChecksTheHolder(unittest.TestCase):
     def test_the_window_id_the_caller_names_is_passed_to_the_mac_not_trusted(self):
         gate, mac = ScriptedGate(), Mac()
         self.run_dispatch(gate, mac, window="12345", idempotency_key="k-win")
-        self.assertEqual(mac.asked, [("orca-cc1", "12345")])
+        self.assertEqual(mac.asked, [("orca-cc1", "12345")] * 2)
 
 
 if __name__ == "__main__":

@@ -70,6 +70,7 @@ FIELDS = {
     "text": "the task, about 3,000 characters at most (a tool-order preface of up to 1,000 is added; 4,000 in all); data for that ticket, never an approval",
     "idempotency_key": "a key; the same key never sends a second prompt",
     "mode": "optional: dry_run only for needs-dry-run tickets not Done or Cancelled",
+    "takeover": 'optional "true", chats only (never a coding agent): Jim\'s owner-directed takeover. On a released ticket and a live, Mac-proved window it revokes the current holder\'s claim, gives it to that window, tells the old holder to stop (its window stays open) and records the change; send the same call to the old window to hand it back',
     "surface": "optional: orca, vscode, claude-app or cloud; the default is orca for every agent (VS Code and the Claude app only fill the prompt and wait for Jim's Enter)",
     "limit": "page size, 1 to 50 (default 20)",
     "cursor": "the next_cursor of the previous page",
@@ -84,6 +85,7 @@ OPS = {
         {
             **{k: ("str", True) for k in ("agent", "ticket", "text", "idempotency_key")},
             "mode": ("str", False),
+            "takeover": ("str", False),
             "surface": ("str", False),
             "window": (
                 "str",
@@ -456,7 +458,53 @@ RELEASE_STATES = (
 )
 
 
-def _take_claim(agent, ticket, args, state, client, wire):
+CHAT_CLIENTS = (
+    "claude",
+    "chatgpt",
+)  # the gateway clients Jim talks to; a coding agent's credential maps to another client and can never ask for a takeover
+
+
+def _act(agent, ticket, key, args, state, client, wire, takeover=False):
+    """The act-as grant (Jim, Dec 8 2026): ask the gateway to claim `ticket` for the ONE window the Mac proves, now, in this same dispatch. The proof is the Mac's own
+    records (`Mac.holder`: the one live window's Concord id) AND its complete live session list showing that window; a missing, partial or errored list, no live row, or an id
+    the Mac cannot prove is `unproven` and changes nothing. -> {"state", ...} with the gateway's own word (`claimed`, `already_held`, `taken_over`, `held_by_other`,
+    `act_as_disabled`, `not_permitted`...) or `unproven` / `unavailable`."""
+    mac = state.get("mac")
+    if mac is None or not hasattr(mac, "holder"):
+        return {"state": "unproven"}
+    try:
+        found = mac.holder(agent, args.get("window"))
+        listed = mac.sessions()
+    except Exception:  # noqa: BLE001 - an unreadable Mac is "no proof", never a guess
+        return {"state": "unproven"}
+    holder = found.get("holder") if isinstance(found, dict) else None
+    rows = listed.get("sessions") if isinstance(listed, dict) and "error" not in listed else None
+    window = args.get("window")
+    if (
+        not holder
+        or not isinstance(rows, list)
+        or listed.get("partial")
+        or not any(
+            r.get("agent") == agent
+            and r.get("screen") != "unreadable"
+            and (not window or str(r.get("id")) == str(window))
+            for r in rows
+            if isinstance(r, dict)
+        )
+    ):
+        return {"state": "unproven"}
+    frame = {"ticket": ticket, "holder": holder, "key": key, **({"takeover": True} if takeover else {})}
+    try:
+        data = _data(wire("agent_act", client, frame))
+    except OrchestratorError as error:
+        return {"state": error.reason, "holder": holder}
+    return {
+        **{k: v for k, v in data.items() if k in ("holder", "version", "from", "from_version", "stop_sent", "note")},
+        "state": str(data.get("state") or "unavailable")[:30],
+    }
+
+
+def _take_claim(agent, ticket, args, state, client, wire, takeover=False):
     """Before a task goes into a window, ask Concord who holds the ticket (read-only: Concord records every call this server makes under the server's own identity, so a
     window's claim is only ever taken by the window itself). The window's Concord id is proved by the Mac's own records (`Mac.holder`), never typed by the caller or the window.
     -> (holder, refusal): `(holder, None)` when that window already holds the ticket; `(None, refusal)` when another holder that Concord does not call archived holds it
@@ -471,15 +519,15 @@ def _take_claim(agent, ticket, args, state, client, wire):
         return None, None
     holder = found.get("holder") if isinstance(found, dict) else None
     if not holder:
-        return None, None
+        return None, ({"reason": "claim_unproven"} if takeover else None)
     try:
         data = _data(wire("agent_claim", client, {"ticket": ticket, "holder": holder}))
     except OrchestratorError:
-        return None, None
+        return None, ({"reason": "claim_unproven", "holder": holder} if takeover else None)
     word = str(data.get("state") or "")
     if word == "already_held":
         return holder, None
-    if word == "held_by_other":
+    if word == "held_by_other" and not takeover:
         return None, {"reason": "claim_held_by_other", "holder": holder, "held_by": str(data.get("holder") or "")[:80]}
     return None, None
 
@@ -974,6 +1022,17 @@ def run(op, args, state):
     if op != "agent_dispatch":
         raise OrchestratorError("unknown_operation")
     agent, ticket, text, key, mode = _check_dispatch(args, state)
+    if args.get("takeover") not in (None, "true", "false", True, False):
+        raise OrchestratorError("invalid_argument")
+    takeover = args.get("takeover") in ("true", True)
+    if takeover and (
+        client not in CHAT_CLIENTS or args.get("_client") in ("mac-claude-code", "oracle-claude-code", "codex")
+    ):
+        raise OrchestratorError(
+            "takeover_not_allowed"
+        )  # Jim's chats only: a window can never take a claim from another
+    if takeover and (agent in PROGRAMS or mode != "normal"):
+        raise OrchestratorError("invalid_argument")
     seen = state.setdefault("seen", {})
     if key in seen:
         return {**seen[key], "repeat": True}
@@ -995,9 +1054,16 @@ def run(op, args, state):
     dispatch_args = {"agent": agent, "ticket": ticket, "text": text, "idempotency_key": key}
     if mode != "normal":
         dispatch_args["mode"] = mode
-    claimed_for = None
+    claimed_for = taken = None
     if agent not in PROGRAMS and mode == "normal":
-        claimed_for, refused = _take_claim(agent, ticket, args, state, client, wire)
+        claimed_for, refused = _take_claim(agent, ticket, args, state, client, wire, takeover)
+        taken = None
+        if (
+            takeover and not refused and not claimed_for
+        ):  # the claim moves first: the new window never starts beside the old holder
+            taken = _act(agent, ticket, key, args, state, client, wire, True)
+            if taken["state"] not in ("taken_over", "claimed"):
+                refused = {"reason": "claim_takeover_" + taken["state"], "holder": taken.get("holder", "")}
         if refused:  # a claim another window holds, or one that cannot be taken, delivers nothing
             out = _one_state(
                 {
@@ -1105,6 +1171,28 @@ def run(op, args, state):
                     )
                 else:
                     out["start_item"] = _fallback(agent, ticket, state, out.get("start_failed"))
+    if taken:
+        out["claim"] = taken["state"]
+        out["claim_holder"] = taken.get("holder")
+        if taken["state"] == "taken_over":
+            out["takeover"] = {k: taken.get(k) for k in ("from", "from_version", "holder", "version", "stop_sent")}
+            out["takeover_line"] = _line(
+                state,
+                ticket,
+                f"Owner-directed takeover at {ct_stamp.stamp()}: {taken.get('from')} (version {taken.get('from_version')}) "
+                f"-> {agent} ({taken.get('holder')}), dispatch {key}. The old holder was told to stop and keeps its window.",
+            )
+    elif (
+        out.get("delivered") is True
+        and agent not in PROGRAMS
+        and mode == "normal"
+        and not claimed_for
+        and "claim" not in out
+    ):  # the window the task was just delivered to takes its claim through the act-as grant; any refusal leaves it to claim for itself
+        done = _act(agent, ticket, key, args, state, client, wire)
+        if done["state"] in ("claimed", "already_held"):
+            out["claim"] = done["state"]
+            out["claim_holder"] = done.get("holder")
     out = _one_state(out)
     if len(seen) >= SEEN_MAX:
         seen.pop(next(iter(seen)))
