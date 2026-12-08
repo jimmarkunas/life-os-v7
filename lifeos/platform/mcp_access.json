@@ -58,7 +58,9 @@
   "notion_rows": "source-read",
   "notion_block_parent": "source-read",
   "agent_native": "agent-lookup",
-  "chatgpt_trigger": "chatgpt-trigger"
+  "chatgpt_trigger": "chatgpt-trigger",
+  "agent_web_claim": "orchestrator-dispatch",
+  "agent_web_release": "orchestrator-dispatch"
  },
  "communities": {
   "life-os": "personal",
@@ -136,6 +138,9 @@
    "4b082d52324fd0590b5c42f66f06edd0c9038097a05e7c6629e00e70bfe9549d": {
     "buzz": "read",
     "honcho": "read"
+   },
+   "879a214607719072ef2335dc9e4116f348da051f896f7d2e9c286311eef6ae19": {
+    "buzz": "write"
    }
   }
  },
@@ -251,6 +256,14 @@
     "credential": "council-auditor"
    },
    "policy_key": "4b082d52324fd0590b5c42f66f06edd0c9038097a05e7c6629e00e70bfe9549d"
+  },
+  {
+   "id": "claude-code-web",
+   "transport": "http",
+   "facts": {
+    "credential": "claude-code-web"
+   },
+   "policy_key": "879a214607719072ef2335dc9e4116f348da051f896f7d2e9c286311eef6ae19"
   }
  ],
  "grants": [
@@ -6525,6 +6538,76 @@
    "credential_ref": "chatgpt-agent-token",
    "expires": "2027-02-25",
    "revoked": false
+  },
+  {
+   "id": "g-claude-code-web-personal-buzz_capabilities",
+   "principal": "claude-code-web",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "buzz_capabilities",
+   "purpose": "buzz-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-claude-code-web",
+   "expires": "2027-03-08",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-code-web-personal-buzz_read",
+   "principal": "claude-code-web",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "buzz_read",
+   "purpose": "buzz-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-claude-code-web",
+   "expires": "2027-03-08",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-code-web-personal-buzz_publish",
+   "principal": "claude-code-web",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "buzz_publish",
+   "purpose": "buzz-publish",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "mcp-credential-claude-code-web",
+   "expires": "2027-03-08",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-code-web-personal-agent_web_claim",
+   "principal": "claude-code-web",
+   "tenant": "personal",
+   "account": "orchestrator",
+   "tool": "agent_web_claim",
+   "purpose": "orchestrator-dispatch",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "concord-gateway-socket",
+   "expires": "2027-03-08",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-code-web-personal-agent_web_release",
+   "principal": "claude-code-web",
+   "tenant": "personal",
+   "account": "orchestrator",
+   "tool": "agent_web_release",
+   "purpose": "orchestrator-dispatch",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "concord-gateway-socket",
+   "expires": "2027-03-08",
+   "revoked": false
   }
  ],
  "credentials": [
@@ -6635,6 +6718,18 @@
    "communities": [
     "life-os"
    ]
+  },
+  {
+   "id": "claude-code-web",
+   "sha256": "8f8af993138d18118c8e6ff1a03d776212002a48abe78f753325f47eb2bdf839",
+   "expires": "2027-03-08",
+   "revoked": false,
+   "buzz_identity": "claude-code",
+   "communities": [
+    "life-os",
+    "buzz-production"
+   ],
+   "write": true
   }
  ]
 }

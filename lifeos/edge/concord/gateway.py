@@ -49,7 +49,10 @@ CLIENTS = (
     "chatgpt",
     "claude-code",
     "codex",
+    "claude-code-web",
 )  # the coding agents too since Dec 2 2026 (Jim: "Read and dispatch"); each acts as orchestrator-<client>
+WEB_CLIENT = "claude-code-web"  # the one web Claude Code slot (Jim, Dec 8 2026, "yes WEB-CC1 key"): claim, release and a one-ticket status for a `claude-code:<8 hex>` principal, never a takeover, a dispatch or any read beyond one ticket
+WEB_OPS = ("agent_act", "agent_release", "agent_status")
 NAME = re.compile(
     r"^(?:orca|app|vsc|web)-(?:cc|cx)(?:[1-9]|[1-9][0-9])$"
 )  # a window name; its Concord id is the same lowercase name
@@ -109,6 +112,13 @@ def parse_request(raw):
     ):
         raise Refuse("bad_request")
     op, client, args = doc["op"], doc["client"], doc["args"]
+    if client == WEB_CLIENT and (
+        op not in WEB_OPS
+        or (op == "agent_status" and "ticket" not in args)
+        or args.get("takeover")
+        or (op != "agent_status" and not str(args.get("holder")).startswith("claude-code:"))
+    ):
+        raise Refuse("bad_request")
     allowed = {
         "agent_status": {"ticket"},
         "agent_dispatch": {"agent", "ticket", "text", "idempotency_key", "mode", "holder"},
