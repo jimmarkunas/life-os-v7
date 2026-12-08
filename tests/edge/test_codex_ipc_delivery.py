@@ -11,6 +11,7 @@ import struct
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 MAC = pathlib.Path(__file__).resolve().parents[2] / "lifeos" / "edge" / "agent_start" / "mac"
 THREAD = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"  # made up
@@ -44,54 +45,91 @@ def send(conn, doc):
 
 
 class Router(threading.Thread):
-    """The extension's router as seen by a client: answers initialize, then the start-turn (writing the text to the rollout as the owner would)."""
+    """The extension's router as seen by a client: answers initialize, owner discovery (`owner` after `late` asks), then the start-turn (writing the
+    text to the rollout as the owner would; `lose`: the turn runs but the answer is a timeout, as seen live on Dec 4 2026)."""
 
-    def __init__(self, path, rollout, error=None):
+    def __init__(self, path, rollout, error=None, owner="c9", late=0, lose=False):
         super().__init__(daemon=True)
-        self.rollout, self.error, self.requests = rollout, error, []
+        self.rollout, self.error, self.owner, self.late, self.lose, self.requests = (
+            rollout,
+            error,
+            owner,
+            late,
+            lose,
+            [],
+        )
         self.server = socket.socket(socket.AF_UNIX)
         self.server.bind(path)
-        self.server.listen(1)
+        self.server.listen(5)
 
     def run(self):
-        conn, _ = self.server.accept()
-        with conn:
-            for doc in frames(conn):
-                self.requests.append(doc)
-                if doc["method"] == "initialize":
-                    send(
-                        conn,
-                        {
-                            "type": "response",
-                            "requestId": doc["requestId"],
-                            "resultType": "success",
-                            "result": {"clientId": "c1"},
-                        },
-                    )
-                    continue
-                send(
-                    conn, {"type": "broadcast", "method": "client-status-changed", "params": {}}
-                )  # skipped by the reader
-                if self.error:
-                    send(
-                        conn,
-                        {"type": "response", "requestId": doc["requestId"], "resultType": "error", "error": self.error},
-                    )
-                    continue
-                text = doc["params"]["turnStart"]["request"]["input"][0]["text"]
-                with open(self.rollout, "a") as f:
-                    f.write(
-                        json.dumps({"type": "event_msg", "payload": {"type": "user_message", "message": text}}) + "\n"
-                    )
+        while True:
+            try:
+                conn, _ = self.server.accept()
+            except OSError:
+                return
+            with conn:
+                try:
+                    self.serve(conn)
+                except OSError:
+                    pass
+
+    def serve(self, conn):
+        for doc in frames(conn):
+            self.requests.append(doc)
+            if doc["method"] == "initialize":
                 send(
                     conn,
                     {
                         "type": "response",
                         "requestId": doc["requestId"],
                         "resultType": "success",
-                        "result": {"result": {"turn": {"id": "t1"}}},
+                        "result": {"clientId": "c1"},
                     },
                 )
+                continue
+            if doc["method"] == "thread-owner-discovery":
+                self.late -= 1
+                if self.owner and self.late < 0:
+                    answer = {
+                        "resultType": "success",
+                        "handledByClientId": self.owner,
+                        "result": {"supportsUntrustedAppInput": True},
+                    }
+                else:
+                    answer = {"resultType": "error", "error": "no-client-found"}
+                send(conn, {"type": "response", "requestId": doc["requestId"], **answer})
+                continue
+            send(conn, {"type": "broadcast", "method": "client-status-changed", "params": {}})  # skipped by the reader
+            if self.error:
+                send(
+                    conn,
+                    {"type": "response", "requestId": doc["requestId"], "resultType": "error", "error": self.error},
+                )
+                continue
+            text = doc["params"]["turnStart"]["request"]["input"][0]["text"]
+            with open(self.rollout, "a") as f:
+                f.write(json.dumps({"type": "event_msg", "payload": {"type": "user_message", "message": text}}) + "\n")
+            if self.lose:
+                send(
+                    conn,
+                    {
+                        "type": "response",
+                        "requestId": doc["requestId"],
+                        "resultType": "error",
+                        "error": "thread-follower-start-turn-timeout",
+                    },
+                )
+                continue
+            send(
+                conn,
+                {
+                    "type": "response",
+                    "requestId": doc["requestId"],
+                    "resultType": "success",
+                    "result": {"result": {"turn": {"id": "t1"}}},
+                },
+            )
 
 
 class CodexIpc(unittest.TestCase):
@@ -120,8 +158,8 @@ class CodexIpc(unittest.TestCase):
         with open(self.rollout, "a") as f:
             f.write(json.dumps({"type": "event_msg", "payload": {"type": "task_complete"}}) + "\n")
 
-    def router(self, error=None):
-        router = Router(os.path.join(self.mod.CODEX, "ipc", "ipc.sock"), self.rollout, error)
+    def router(self, error=None, **kw):
+        router = Router(os.path.join(self.mod.CODEX, "ipc", "ipc.sock"), self.rollout, error, **kw)
         router.start()
         self.addCleanup(router.server.close)
         return router
@@ -130,7 +168,9 @@ class CodexIpc(unittest.TestCase):
         router = self.router()
         answer, code = self.mod.deliver_row("vsc-cx1", self.row, "(task abc123) read-only check", "abc123")
         self.assertEqual((answer, code), ("delivered vsc-cx1 vscode 75143 codex_ipc confirmed", 0))
-        turn = router.requests[1]
+        self.assertEqual([r["method"] for r in router.requests[:2]], ["initialize", "thread-owner-discovery"])
+        turn = router.requests[2]
+        self.assertEqual(turn["targetClientId"], "c9")  # addressed to the window that has the thread open
         self.assertEqual(
             (turn["method"], turn["version"], turn["params"]["conversationId"]),
             ("thread-follower-start-turn", 2, THREAD),
@@ -139,6 +179,11 @@ class CodexIpc(unittest.TestCase):
         # the thread keeps its own model, approvals and sandbox: none is sent
         self.assertEqual(sorted(turn["params"]["turnStart"]["request"]), ["clientUserMessageId", "input", "threadId"])
         self.assertTrue(turn["params"]["turnStart"]["context"]["useAppServerPermissionDefault"])
+
+    def test_a_lost_answer_is_still_delivered_when_the_tag_is_in_the_rollout(self):
+        self.router(lose=True)
+        answer, code = self.mod.deliver_row("vsc-cx1", self.row, "(task abc123) x", "abc123")
+        self.assertEqual((answer, code), ("delivered vsc-cx1 vscode 75143 codex_ipc confirmed", 0))
 
     def test_a_thread_no_window_has_open_is_refused_thread_not_open(self):
         self.router(error="no-client-found")
@@ -160,6 +205,183 @@ class CodexIpc(unittest.TestCase):
 
         self.assertTrue(A.DELIVERED.match("delivered vsc-cx1 vscode 75143 codex_ipc confirmed"))
         self.assertEqual(A.TAB.match("orca_tab unknown term_77 2m zsh").groups(), ("unknown", "term_77", "2m", "zsh"))
+
+
+class VscodeStart(unittest.TestCase):
+    """A Codex window started in VS Code: a seed turn makes the thread, the extension's link opens it, the start prompt goes in through the IPC."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="cx", dir="/tmp")
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
+        self.mod = load()
+        m = self.mod
+        m.CODEX, m.STATE, m.POLL, m.OWN_WAIT = (
+            os.path.join(self.tmp, ".codex"),
+            os.path.join(self.tmp, "state"),
+            0.01,
+            5,
+        )
+        os.makedirs(os.path.join(m.CODEX, "ipc"))
+        self.rollout = os.path.join(
+            m.CODEX, "sessions", "2026", "12", "04", f"rollout-2026-12-04T13-00-57-{THREAD}.jsonl"
+        )
+        os.makedirs(os.path.dirname(self.rollout))
+        with open(self.rollout, "w") as f:
+            f.write(json.dumps({"type": "event_msg", "payload": {"type": "task_complete"}}) + "\n")
+        self.seed = os.path.join(self.tmp, "seed.txt")
+        m.CODEX_BIN = self.script(
+            "codex", f'printf "%s" "$5" > {self.seed}\necho \'{{"type":"thread.started","thread_id":"{THREAD}"}}\'\n'
+        )
+        self.opened = os.path.join(self.tmp, "opened.txt")
+        m.OPEN = self.script("open", f'echo "$1" >> {self.opened}\n')
+        self.prompt = os.path.join(self.tmp, "prompt.txt")
+        with open(self.prompt, "w") as f:
+            f.write("You were started (dispatch key k-7) as VSC-CX2.")
+
+    def script(self, name, body):
+        path = os.path.join(self.tmp, name)
+        with open(path, "w") as f:
+            f.write("#!/bin/sh\n" + body)
+        os.chmod(path, 0o755)
+        return path
+
+    def router(self, **kw):
+        router = Router(os.path.join(self.mod.CODEX, "ipc", "ipc.sock"), self.rollout, **kw)
+        router.start()
+        self.addCleanup(router.server.close)
+        return router
+
+    def test_the_seeded_thread_is_opened_in_vs_code_given_the_task_and_listed_as_its_own_window(self):
+        router = self.router(late=3)  # VS Code takes a few asks to open it
+        answer, code = self.mod.vscode_start("vsc-cx1", "LIFE-9", "k-7", self.prompt, self.tmp)
+        number = self.mod.thread_number(THREAD)
+        self.assertEqual((answer, code), (f"delivered vsc-cx1 vscode {number} codex_ipc confirmed", 0))
+        self.assertTrue(number.startswith("9") and len(number) == 8)
+        with open(self.seed) as f:
+            self.assertIn("lifeos-agent=vsc-cx1:LIFE-9:k-7 lifeos-surface=vscode", f.read())
+        with open(self.opened) as f:
+            self.assertEqual(f.read().strip(), "vscode://openai.chatgpt/local/" + THREAD)
+        turn = [r for r in router.requests if r["method"] == "thread-follower-start-turn"][0]
+        self.assertEqual(turn["targetClientId"], "c9")
+        text = turn["params"]["turnStart"]["request"]["input"][0]["text"]
+        self.assertTrue(text.startswith("(task ") and text.endswith("as VSC-CX2."), text)
+        rows = self.mod.vscode_threads()
+        self.assertEqual(
+            [(r["agent"], r["ticket"], r["key"], r["surface"], r["id"], r["path"]) for r in rows],
+            [("vsc-cx1", "LIFE-9", "k-7", "vscode", number, self.rollout)],
+        )
+        import lifeos.platform.agent_start as A
+
+        listed = " ".join(rows[0][k] for k in ("agent", "ticket", "surface", "key", "id", "started")) + " state=idle"
+        self.assertTrue(A.LINE.match(listed), listed)
+        with mock.patch.object(self.mod, "live", return_value=rows):
+            self.assertEqual(self.mod.cancel("vsc-cx1"), (f"refused registered_window vsc-cx1 vscode {number}", 8))
+
+    def test_a_thread_vs_code_never_opens_is_refused_and_listed_only_while_young(self):
+        self.router(owner=None)
+        self.mod.OWN_WAIT = 0.2
+        answer, code = self.mod.vscode_start("vsc-cx1", "LIFE-9", "k-7", self.prompt, self.tmp)
+        self.assertEqual(
+            (answer, code), (f"refused thread_not_open vsc-cx1 vscode {self.mod.thread_number(THREAD)}", 12)
+        )
+        self.assertEqual(
+            len(self.mod.vscode_threads()), 1
+        )  # started moments ago: still counted, so its name is not given twice
+        record = os.path.join(self.mod.STATE, "vscode-codex", THREAD + ".json")
+        with open(record) as f:
+            doc = json.load(f)
+        with open(record, "w") as f:
+            json.dump({**doc, "started": 1.0}, f)  # long ago, and no VS Code window has it open
+        self.assertEqual(self.mod.vscode_threads(), [])
+
+    def test_the_vs_code_window_jim_started_never_reads_a_thread_started_here(self):
+        other = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff"
+        mine = os.path.join(os.path.dirname(self.rollout), f"rollout-2026-12-04T09-00-00-{other}.jsonl")
+        with open(mine, "w") as f:
+            f.write("{}\n")
+        os.utime(mine, (1, 1))  # written long before the thread started here
+        locks = "".join(f"echo n/x/.codex/thread-writer-locks/{t}.lock\n" for t in (THREAD, other))
+        self.mod.LSOF = self.script("lsof", locks)
+        self.assertEqual(self.mod.codex_transcript("75143"), self.rollout)  # the newest-written thread of the process
+        os.makedirs(os.path.join(self.mod.STATE, "vscode-codex"))
+        with open(os.path.join(self.mod.STATE, "vscode-codex", THREAD + ".json"), "w") as f:
+            json.dump({"agent": "vsc-cx1", "ticket": "LIFE-9", "key": "k-7", "thread": THREAD, "started": 1.0}, f)
+        self.assertEqual(self.mod.codex_transcript("75143"), mine)  # that thread is vsc-cx1's own window
+
+    def test_a_thread_seeded_by_codex_exec_and_opened_in_the_panel_is_never_the_window_jim_started(self):
+        own = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff"
+        mine = os.path.join(os.path.dirname(self.rollout), f"rollout-2026-12-02T14-40-00-{own}.jsonl")
+        with open(mine, "w") as f:
+            f.write(
+                json.dumps(
+                    {"type": "session_meta", "payload": {"id": own, "originator": "codex_vscode", "source": "vscode"}}
+                )
+                + "\n"
+            )
+        os.utime(mine, (1, 1))  # Jim's own thread, last written long before the probe
+        with open(self.rollout, "w") as f:
+            f.write(
+                json.dumps(
+                    {"type": "session_meta", "payload": {"id": THREAD, "originator": "codex_exec", "source": "exec"}},
+                    separators=(",", ":"),
+                )
+                + "\n"
+            )
+        locks = "".join(f"echo n/x/.codex/thread-writer-locks/{t}.lock\n" for t in (THREAD, own))
+        self.mod.LSOF = self.script("lsof", locks)
+        self.assertEqual(self.mod.codex_transcript("75143"), mine)  # no record of it here, still not the window's own
+
+    def test_a_seed_that_makes_no_thread_is_refused_and_nothing_is_opened(self):
+        self.mod.CODEX_BIN = self.script("codex", "echo not json\n")
+        self.assertEqual(
+            self.mod.vscode_start("vsc-cx1", "LIFE-9", "k-7", self.prompt, self.tmp), ("refused seed_failed vsc-cx1", 7)
+        )
+        self.assertFalse(os.path.exists(self.opened))
+
+    # --- the one VS Code Codex slot is reused by the next chat, only when the prior thread is proven closed ---
+
+    def record(self, thread, started):
+        folder = os.path.join(self.mod.STATE, self.mod.VSCODE_THREADS)
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, thread + ".json"), "w") as f:
+            json.dump({"agent": "vsc-cx1", "ticket": "-", "key": "registered", "thread": thread, "started": started}, f)
+
+    def only_threads(self):
+        self.mod.sessions = lambda: (self.mod.vscode_threads(), False)  # no real process or Orca lookups
+
+    def test_a_closed_thread_is_retired_and_its_slot_goes_to_the_next_chat_with_the_old_record_kept_as_evidence(self):
+        self.only_threads()
+        self.record(THREAD, 1.0)  # long ago, and VS Code no longer owns it
+        self.router(owner=None)
+        self.assertEqual(self.mod.next_name("vsc", "cx"), "vsc-cx1")  # not listed: nothing holds the slot
+        self.mod.retire_stale_threads()
+        self.assertEqual(self.mod.thread_records(), [])  # the prior thread can no longer be named or routed to
+        kept = os.path.join(self.mod.STATE, self.mod.VSCODE_THREADS, "retired", THREAD + ".json")
+        self.assertTrue(os.path.exists(kept))
+
+    def test_a_thread_VS_Code_still_owns_keeps_the_slot_and_a_second_claim_is_refused(self):
+        self.only_threads()
+        self.record(THREAD, 1.0)
+        self.router()  # an owner answers: the thread is open
+        self.assertIsNone(self.mod.next_name("vsc", "cx"))
+        self.mod.retire_stale_threads()
+        self.assertEqual([r["thread"] for r in self.mod.thread_records()], [THREAD])  # an active claim is never retired
+
+    def test_with_no_proof_a_thread_is_closed_the_slot_stays_held_and_nothing_is_retired(self):
+        self.only_threads()
+        self.record(THREAD, 1.0)  # no router: Codex's owner discovery cannot be asked
+        self.assertIsNone(self.mod.next_name("vsc", "cx"))
+        self.mod.retire_stale_threads()
+        self.assertEqual([r["thread"] for r in self.mod.thread_records()], [THREAD])
+
+    def test_a_record_naming_a_slot_outside_the_fixed_four_is_history_and_never_read(self):
+        folder = os.path.join(self.mod.STATE, self.mod.VSCODE_THREADS)
+        os.makedirs(folder)
+        with open(os.path.join(folder, THREAD + ".json"), "w") as f:
+            json.dump({"agent": "vsc-cx3", "ticket": "-", "key": "registered", "thread": THREAD, "started": 1.0}, f)
+        self.assertEqual(self.mod.thread_records(), [])
+        self.assertEqual(self.mod.thread_agent(THREAD, [1]), "")
+        self.assertEqual(self.mod.deliver("vsc-cx3", "/nonexistent"), ("refused wrong_slot vsc-cx3", 11))
 
 
 if __name__ == "__main__":

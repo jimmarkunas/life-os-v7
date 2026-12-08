@@ -33,6 +33,18 @@ class IdleWindows(Base):
         self.assertEqual(len(self.terminals()), 1)
         self.assertIn("reusing finished window orca-cc1", (self.state / "start.log").read_text())
 
+    def test_start_new_opens_a_second_tab_beside_a_finished_window_and_leaves_that_window_alone(self):
+        self.assertEqual(self.run_script("start claude LIFE-999 uat-1 orca").returncode, 0)
+        (self.home / "screen-finished").write_text("")
+        self.extra_env = {"LIFEOS_START_NEW": "1"}  # set at the Mac by a person; the forced command never carries it
+        fresh = self.run_script("start claude LIFE-1150 build-new orca", "a fresh window")
+        self.assertEqual(fresh.returncode, 0, self.out(fresh))
+        self.assertEqual(len(self.terminals()), 2)  # a new tab; the finished window was not handed the task
+        self.assertNotIn(
+            "a fresh window", (self.home / "sent-text").read_text() if (self.home / "sent-text").exists() else ""
+        )
+        self.assertNotIn("reusing finished window", (self.state / "start.log").read_text())
+
 
 class OrcaTabs(Base):
     def test_the_tab_of_an_ended_agent_closes_once_settled_and_a_live_one_stays(self):

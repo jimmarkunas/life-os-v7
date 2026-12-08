@@ -3,6 +3,7 @@
 # a superset of what tests/contracts/test_second_date_list.py requires (modules that import tests.kit.clock, read the
 # real clock, or import a helper that does). Add a module here whenever its result can depend on today's date.
 tests/amazon/test_retention_seen.py
+tests/edge/test_agent_reply.py
 tests/edge/test_close_auto_sim.py
 tests/edge/ticker/test_ticker.py
 tests/imessage/test_alerts.py

@@ -50,7 +50,7 @@ def reason(replies):
     return json.loads(replies[0]["result"]["content"][0]["text"]).get("reason")
 
 
-ORCH_READS = ("agent_status", "agent_messages", "agent_sessions", "agent_session_status")
+ORCH_READS = ("agent_status", "agent_messages", "agent_sessions", "agent_session_status", "agent_reply")
 
 
 class Identity(unittest.TestCase):
@@ -329,6 +329,7 @@ ORCHESTRATOR_TOOLS = (
     "agent_messages",
     "agent_sessions",
     "agent_session_status",
+    "agent_reply",
     "agent_cancel",
     "agent_rename",
 )
@@ -420,11 +421,13 @@ class SeededGrants(unittest.TestCase):
             sorted(
                 [
                     "agent_cancel",
+                    "chatgpt_trigger",
                     "agent_dispatch",
                     "agent_lookup",
                     "agent_messages",
                     "agent_native",
                     "agent_rename",
+                    "agent_reply",
                     "agent_session_status",
                     "agent_sessions",
                     "agent_status",
@@ -483,8 +486,8 @@ class SeededGrants(unittest.TestCase):
             }  # OpenClaw's own pilot-only relay identity
             | {
                 (p, "buzz_publish", "buzz-publish", "mcp-credential-" + p)
-                for p in ("mac-claude-code", "oracle-claude-code")
-            }  # the Claude Code credentials' own pilot relay identity
+                for p in ("mac-claude-code", "oracle-claude-code", "codex")
+            }  # the Claude Code and Codex credentials' own relay identities
             | {
                 (p, "send_to_jim", "agent-inbox", "notion-readonly-token")
                 for p in (
@@ -508,6 +511,10 @@ class SeededGrants(unittest.TestCase):
                 for tool in ("agent_dispatch", "agent_cancel", "agent_rename")
             }
             | {
+                (p, "chatgpt_trigger", "chatgpt-trigger", "chatgpt-agent-token")
+                for p in ("mac-claude-code", "oracle-claude-code", "codex")
+            }  # Jim, Dec 6 2026: the three coding-agent credentials may trigger the ChatGPT Workspace Agent
+            | {
                 (p, op, "todoist-write", "todoist-access-token")
                 for p in TODOIST_CLIENTS
                 for op in TODOIST_TOOLS
@@ -516,8 +523,8 @@ class SeededGrants(unittest.TestCase):
         )
         self.assertEqual({g.tenant for g in writes if g.tool == "send_to_jim"}, {"personal"})
         self.assertEqual(
-            len(writes), 24 + 8 * 3 + 8 * 6 + 2 + 10 * 6 + len(NOTION_WRITE_CLIENTS) + 3 * 3
-        )  # three orchestrator writes for each of the three coding-agent credentials (Jim, Dec 2 2026: "Read and dispatch"); one Notion write for each of three clients; three memory writes for each of eight clients; six Todoist writes for each of eight; two Claude Code publish grants; six Google writes for each of ten principals (the four clients and the Hermes librarian, each tenant)
+            len(writes), 24 + 8 * 3 + 8 * 6 + 3 + 10 * 6 + len(NOTION_WRITE_CLIENTS) + 3 * 3 + 3
+        )  # three orchestrator writes for each of the three coding-agent credentials (Jim, Dec 2 2026: "Read and dispatch"); one Notion write for each of three clients; three memory writes for each of eight clients; six Todoist writes for each of eight; two Claude Code publish grants and one for Codex; six Google writes for each of ten principals (the four clients and the Hermes librarian, each tenant)
         google = [g for g in access.grants if g.tool in GOOGLE_TOOLS]
         self.assertEqual(
             {
@@ -653,30 +660,103 @@ class SeededGrants(unittest.TestCase):
         for principal in granted:
             self.assertEqual(raw["policy"]["agents"][keys[principal]].get("todoist"), "write", principal)
 
+    def test_the_council_auditor_holds_eight_personal_read_grants_and_no_write_dispatch_or_capture(self):
+        """(Jim, Dec 5 2026): the Buzz Auditor has its own principal, read only, Personal only, expiring Feb 25 2027; no write, no dispatch, no memory capture, no Notion search or source read."""
+        access = M.load()
+        mine = [g for g in access.grants if g.principal == "council-auditor"]
+        self.assertEqual(
+            {(g.tenant, g.tool, g.actions) for g in mine},
+            {
+                ("personal", tool, ("read",))
+                for tool in (
+                    "buzz_capabilities",
+                    "memory_recall",
+                    "ask_sources",
+                    "graph_dependency_chain",
+                    "graph_related",
+                    "graph_requirements_for_ticket",
+                    "jira_ticket",
+                    "jira_open_work",
+                )
+            },
+        )
+        self.assertEqual({(g.expires.date().isoformat(), g.revoked) for g in mine}, {("2027-02-25", False)})
+        client = next(c for c in access.clients if c["id"] == "council-auditor")
+        self.assertEqual(M.identify(access, "http", {"credential": "council-auditor"})["id"], "council-auditor")
+        for tool, action in (
+            ("agent_dispatch", "write"),
+            ("agent_cancel", "write"),
+            ("memory_store", "write"),
+            ("todoist_task_create", "write"),
+            ("source_read", "read"),
+            ("graph_dependency_chain", "write"),
+        ):
+            out = M.call(
+                access,
+                client,
+                "personal",
+                tool,
+                action,
+                "buzz",
+                "buzz",
+                lambda: "ran",
+                lambda r: None,
+                datetime(2026, 12, 6, tzinfo=timezone.utc),
+            )
+            self.assertFalse(out.executed, (tool, action))
+        out = M.call(
+            access,
+            client,
+            "bytalos",
+            "memory_recall",
+            "read",
+            "buzz",
+            "buzz",
+            lambda: "ran",
+            lambda r: None,
+            datetime(2026, 12, 6, tzinfo=timezone.utc),
+        )
+        self.assertFalse(out.executed)
+
     def test_codex_holds_personal_recall_discovery_todoist_and_the_agent_tools_only_expiring_within_ninety_days(self):
         """Jim, Nov 27 2026: verified Codex, Personal recall only, up to 90 days; no store, ask, publish or Bytalos. Nov 28 2026: the nine Todoist operations added. Dec 2 2026: the seven agent tools."""
         access = M.load()
         mine = [g for g in access.grants if g.principal.startswith("codex")]
         self.assertEqual(
             {(g.principal, g.tenant, g.tool, g.actions) for g in mine},
-            {("codex", "personal", "buzz_capabilities", ("read",)), ("codex", "personal", "memory_recall", ("read",))}
+            {
+                ("codex", "personal", "buzz_capabilities", ("read",)),
+                (
+                    "codex",
+                    "personal",
+                    "buzz_read",
+                    ("read",),
+                ),  # the same read operations every other agent has, on its own identity
+                ("codex", "personal", "memory_recall", ("read",)),
+                ("codex", "personal", "buzz_publish", ("write",)),  # Codex's own Buzz identity
+            }
             | {("codex", "personal", op, ("read",) if op in TODOIST_READS else ("write",)) for op in TODOIST_TOOLS}
             | {("codex", "personal", op, ("read",)) for op in (*GRAPH_TOOLS, "jira_open_work", "jira_ticket")}
             | {
                 ("codex", "personal", op, ("read",) if op in ORCH_READS else ("write",))
                 for op in ORCH_READS + ("agent_dispatch", "agent_cancel", "agent_rename")
-            },  # Jim, Dec 2 2026: "Read and dispatch" for the coding agents
+            }  # Jim, Dec 2 2026: "Read and dispatch" for the coding agents
+            | {
+                ("codex", "personal", "chatgpt_trigger", ("write",))
+            },  # Jim, Dec 6 2026: agents start a ChatGPT agent conversation
         )
         self.assertEqual({g.expires.date().isoformat() for g in mine}, {"2027-02-25"})
         row = [c for c in access.credentials if c["id"] == "codex"][0]
-        self.assertEqual((row["buzz_identity"], row.get("write", False), row["expires"]), (None, False, "2027-02-25"))
+        self.assertEqual((row["buzz_identity"], row.get("write", False), row["expires"]), ("codex", True, "2027-02-25"))
 
     def test_the_five_memory_tools_are_granted_to_eight_clients_in_personal_only_with_the_personal_memory_purpose(self):
         """all governed agents share real non-sensitive Personal memory"""
         access = M.load()
         mine = [
-            g for g in access.grants if g.purpose == "personal-memory" and g.principal not in ("jira-capture", "codex")
-        ]  # the capture client and Codex (recall only, 90 days) are pinned by their own tests
+            g
+            for g in access.grants
+            if g.purpose == "personal-memory" and g.principal not in ("jira-capture", "codex", "council-auditor")
+        ]  # the capture client, Codex (recall only, 90 days) and the Council Auditor are pinned by their own tests
         self.assertEqual({(g.principal, g.tool) for g in mine}, {(p, t) for p in MEMORY_CLIENTS for t in MEMORY_TOOLS})
         self.assertEqual(len(mine), 40)
         self.assertEqual(
@@ -715,7 +795,7 @@ class SeededGrants(unittest.TestCase):
         rows = {
             (c["principal"], c["tool"])
             for c in CATALOG["capabilities"]
-            if c["tool"].startswith("memory_") and c["principal"] not in ("jira-capture", "codex")
+            if c["tool"].startswith("memory_") and c["principal"] not in ("jira-capture", "codex", "council-auditor")
         }
         self.assertEqual(rows, {(p, t) for p in MEMORY_CLIENTS for t in MEMORY_TOOLS})
         synthetic = {
@@ -723,7 +803,7 @@ class SeededGrants(unittest.TestCase):
             for c in CATALOG["capabilities"]
             if c["tool"].startswith("memory_")
             and c["status"] == "synthetic"
-            and c["principal"] not in ("jira-capture", "codex")
+            and c["principal"] not in ("jira-capture", "codex", "council-auditor")
         }
         self.assertEqual(
             synthetic,
@@ -891,6 +971,64 @@ class SeededGrants(unittest.TestCase):
     LIVE_877["claude-chat"].discard("source_read")  # granted Nov 30 2026, synthetic until a live call proves it
     LIVE_877["chatgpt-chat"].discard("source_read")
 
+    def test_the_graph_refresh_job_holds_one_personal_granola_search_read_and_no_granola_read_write_or_other_tenant(
+        self,
+    ):
+        """(Jim, Dec 5 2026: "I approve") the existing graph-refresh principal reads the personal calendar and now also searches Granola (meeting id, start, title, count) so a calendar Meeting can point at its Granola record; it cannot read a meeting's text, write, dispatch or touch another tenant"""
+        access = M.load()
+        mine = [g for g in access.grants if g.principal == "graph-refresh"]
+        self.assertEqual(
+            sorted(
+                (
+                    g.tool,
+                    g.actions,
+                    g.tenant,
+                    g.account,
+                    g.purpose,
+                    g.credential_ref,
+                    g.expires.date().isoformat(),
+                    g.revoked,
+                )
+                for g in mine
+            ),
+            [
+                (
+                    "calendar_events",
+                    ("read",),
+                    "personal",
+                    "personal",
+                    "governed-google-read",
+                    "google-rw-personal",
+                    "2027-11-28",
+                    False,
+                ),
+                (
+                    "granola_search",
+                    ("read",),
+                    "personal",
+                    "granola-read",
+                    "granola-read",
+                    "gran-helper-socket",
+                    "2027-02-25",
+                    False,
+                ),
+            ],
+        )
+        self.assertEqual(
+            sorted(c["tool"] for c in CATALOG["capabilities"] if c["principal"] == "graph-refresh"),
+            ["calendar_events", "granola_search"],
+        )
+        self.assertEqual(
+            {
+                c["status"]
+                for c in CATALOG["capabilities"]
+                if c["principal"] == "graph-refresh" and c["tool"] == "granola_search"
+            },
+            {"synthetic"},
+        )  # until its first live call
+        cred = next(c for c in access.credentials if c["id"] == "graph-refresh")
+        self.assertEqual((cred["buzz_identity"], cred.get("write", False), cred["revoked"]), (None, False, False))
+
     def test_only_the_catalog_rows_a_live_call_exercised_are_working_and_every_other_seeded_row_stays_synthetic(self):
         """every other governed row stays synthetic."""
         governed = [
@@ -940,6 +1078,7 @@ class ProposedPublishGrants(unittest.TestCase):
                     "openclaw",
                     "mac-claude-code",
                     "oracle-claude-code",
+                    "codex",
                 )
             ],
             rows,
@@ -957,6 +1096,7 @@ class ProposedPublishGrants(unittest.TestCase):
                     "openclaw",
                     "mac-claude-code",
                     "oracle-claude-code",
+                    "codex",
                 )
             ],
             grants,

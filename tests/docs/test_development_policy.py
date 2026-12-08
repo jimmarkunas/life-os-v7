@@ -41,7 +41,7 @@ class DryRunGate(unittest.TestCase):
         agents = (ROOT / "AGENTS.md").read_text()
         for kept in (
             "claim with `start_work`",
-            "post status, blocker and completion to the Orca room",
+            "post progress, blocker, completion and handoff as signed Buzz posts",
             "it never approves anything new",
         ):
             self.assertIn(kept, agents, kept)
@@ -283,8 +283,8 @@ class AgentNames(unittest.TestCase):
 
     def test_a_name_a_start_gave_is_printed_in_capitals_and_an_old_or_bad_one_is_not(self):
         self.assertEqual(self.run_with(LIFEOS_AGENT="orca-cc1"), "ORCA-CC1")
-        self.assertEqual(self.run_with(LIFEOS_AGENT="APP-CC12"), "APP-CC12")
-        for bad in ("OC", "MC01", "codex", "orca-cc0", "orca-cc100", "desk-cc1"):
+        self.assertEqual(self.run_with(LIFEOS_AGENT="APP-CC2"), "APP-CC2")
+        for bad in ("OC", "MC01", "codex", "orca-cc0", "orca-cc100", "desk-cc1", "app-cc12", "vsc-cx3"):
             self.assertEqual(self.run_with(LIFEOS_AGENT=bad), "UNKNOWN", bad)
 
     def test_no_signal_is_unknown(self):
@@ -355,3 +355,62 @@ class NeverIdleOnAClock(unittest.TestCase):
         text = (ROOT / "CLAUDE.md").read_text()
         self.assertIn("**Never idle on a clock", text)
         self.assertIn("move the successor to Done only after the predecessor is Done", text)
+
+
+class SustainableByDesign(unittest.TestCase):
+    """the seven lifecycle rules and the dispatch standard are binding, and the existing ticket, review, PR and
+    proof paths ask for them (no new linter: review applies the checklist).
+    """
+
+    CHECKLIST = (ROOT / "docs" / "jira" / "review-checklist.md").read_text()
+    TEMPLATE = (ROOT / ".github" / "pull_request_template.md").read_text()
+
+    @staticmethod
+    def asks_for_sustainability(template):
+        section = (
+            template.split("## Sustainability (policy section 2)", 1)[1]
+            if "## Sustainability (policy section 2)" in template
+            else ""
+        )
+        section = section.split("\n## ", 1)[0]
+        return all(
+            p in section for p in ("Reuse and removal", "Canonical data", "Maintenance and operating", "N/A: <why>")
+        )
+
+    def test_the_principle_and_the_seven_rules_are_in_the_policy_file(self):
+        self.assertIn("A solution requiring recurring avoidable manual maintenance is incomplete.", POLICY_FILE)
+        for rule in (
+            "**Mutable sources stay usable**",
+            "never a permanent snapshot hash, count or offset",
+            "Immutable inputs and migrations keep their strict proofs",
+            "**One canonical source;**",
+            "**Reuse first;**",
+            "**Retire what it replaces**",
+            "**No avoidable manual synchronization**",
+            "**Bounded lifecycle:**",
+            "token, time, cost and resource impact",
+            "None loosens a security, integrity or CI gate.",
+        ):
+            self.assertIn(rule, POLICY_FILE, rule)
+
+    def test_the_dispatch_standard_names_the_only_escalations(self):
+        for kept in (
+            "owns its sustainability (§2) and execution",
+            "one exclusive owner, acceptance and stop",
+            "Escalate only a business decision, exceeded authorization",
+        ):
+            self.assertIn(kept, POLICY_FILE, kept)
+
+    def test_review_fails_a_static_hash_on_a_mutable_source_and_passes_a_dynamic_one(self):
+        self.assertIn("binds a mutable source to a permanent snapshot hash", self.CHECKLIST)
+        self.assertIn("It fails review; keying on structural IDs or current revisions", self.CHECKLIST)
+        self.assertIn("Lifecycle risk (policy section 2)", self.CHECKLIST)
+        self.assertIn("justified `N/A` (docs-only work)", self.CHECKLIST)
+        self.assertIn("**Lifecycle proof (policy section 2)", POLICY)
+        self.assertIn("lifecycle risks that apply", (ROOT / "docs" / "templates" / "ticket.md").read_text())
+
+    def test_the_pull_request_template_asks_and_a_template_without_it_is_caught(self):
+        self.assertTrue(self.asks_for_sustainability(self.TEMPLATE))
+        self.assertLess(self.TEMPLATE.index("## Net size"), self.TEMPLATE.index("## Sustainability"))
+        self.assertFalse(self.asks_for_sustainability("## Net size\n\n## Not proven yet\n"))  # negative control
+        self.assertFalse(self.asks_for_sustainability("## Sustainability (policy section 2)\n\nAny notes?\n"))

@@ -156,20 +156,34 @@ class PlaceCredentials(unittest.TestCase):
         )
         self.assertNotIn(SENTINEL, done.stdout + done.stderr)
 
-    def test_every_identity_the_pilot_wires_has_its_key_in_the_service_credential_list(self):
-        """a place-credentials run rewrites the drop-in from its own list, so a pilot key missing from that list is
+    def test_every_identity_buzz_production_wires_has_its_key_in_the_service_credential_list(self):
+        """a place-credentials run rewrites the drop-in from its own list, so a Buzz Production key missing from that list is
         silently dropped from the service.
         """
         import re
 
-        wiring = (SCRIPT.parents[2] / "lifeos/platform/pilot_community.py").read_text()
+        wiring = (SCRIPT.parents[2] / "lifeos/platform/buzz_production.py").read_text()
         script = SCRIPT.read_text()
         creds = re.search(r'^CREDS="([^"]*)"', script, re.M).group(1).split()
-        for identity in re.findall(r'"(\w+)": env\.get\("BUZZ_KEY_(\w+)_PILOT"\)', wiring):
-            self.assertIn(f"buzz_key_{identity[0]}_pilot", creds, identity)
-            self.assertIn(f"echo buzz_key_{identity[0]}_pilot ;;", script, identity)
+        names = re.findall(r'env\.get\("BUZZ_KEY_(\w+)_PRODUCTION"\)', wiring)
+        self.assertEqual(len(names), 6)
+        for name in names:
+            self.assertIn(f"buzz_key_{name.lower()}_production", creds, name)
+            self.assertIn(f"echo buzz_key_{name.lower()}_production ;;", script, name)
 
-    def test_the_private_relay_key_is_placed_for_the_pilot_but_never_loaded_by_the_mcp_service(self):
+    def test_the_events_sealing_key_is_placed_as_an_encrypted_credential_the_service_loads(self):
+        """BUZZ_EVENTS_KEY lands as buzz_events_key.cred (read as BUZZ_EVENTS_KEY) and is in the service's list."""
+        import re
+
+        done, tmp, creds = self.run_script(
+            [{"key": "lifeos/edge/BUZZ_EVENTS_KEY", "value": SENTINEL}], "lifeos/edge/BUZZ_EVENTS_KEY"
+        )
+        self.assertEqual(done.stdout.splitlines(), ["lifeos/edge/BUZZ_EVENTS_KEY ok"])
+        self.assertEqual(sorted(p.name for p in creds.iterdir()), ["buzz_events_key.cred"])
+        self.assertNotIn(SENTINEL, done.stdout + done.stderr + self.everything_written(tmp))
+        self.assertIn("buzz_events_key", re.search(r'^CREDS="([^"]*)"', SCRIPT.read_text(), re.M).group(1).split())
+
+    def test_the_private_relay_key_is_placed_for_the_relay_but_never_loaded_by_the_mcp_service(self):
         done, tmp, creds = self.run_script(
             [
                 {"key": "lifeos/edge/BUZZ_SELFHOST_RELAY_KEY", "value": SENTINEL},

@@ -41,6 +41,14 @@ def run(doppler, bitwarden=BW, names=NAMES, status="ok", token="dp.st.x", extra=
 
 
 class Compare(unittest.TestCase):
+    def test_a_rotating_name_is_skipped_not_compared(self):
+        bw = {**BW, "FOLLOWUP_TODOIST_PERSONAL_TOKEN": "fresh-VALUE"}
+        doppler = {**BW, "FOLLOWUP_TODOIST_PERSONAL_TOKEN": "stale-VALUE"}
+        code, result, _ = run(doppler, bitwarden=bw, names=NAMES + ",FOLLOWUP_TODOIST_PERSONAL_TOKEN")
+        self.assertEqual((code, result["code"], result["matched"], result["total"]), (0, "match", 4, 4))
+        self.assertEqual(result["rotating_skipped"], ["FOLLOWUP_TODOIST_PERSONAL_TOKEN"])
+        self.assertEqual(result["mismatched"], [])
+
     def test_a_full_match_by_hash(self):
         code, result, lines = run(dict(BW))
         self.assertEqual(
@@ -86,12 +94,45 @@ class Compare(unittest.TestCase):
         self.assertEqual(
             (result["code"], result["missing_in_doppler"]), ("missing_in_doppler", ["IMESSAGE_ALERTS_HOST"])
         )
-        _, result, _ = run(dict(BW), bitwarden={k: v for k, v in BW.items() if k != "NOTION_JIRA_TOKEN"})
+        _, result, _ = run(dict(BW), bitwarden={**BW, "NOTION_JIRA_TOKEN": ""})
         self.assertEqual(
             (result["code"], result["missing_in_bitwarden"]), ("missing_in_bitwarden", ["NOTION_JIRA_TOKEN"])
         )
         _, result, _ = run({**BW, "NOTION_JIRA_TOKEN": ""})
         self.assertEqual(result["code"], "missing_in_doppler")  # an empty value is not a match
+
+    def test_a_name_bitwarden_did_not_load_is_not_loaded_never_a_false_missing(self):
+        """the loaders passed an empty object, so every live line read missing_in_bitwarden; a name that is in
+        neither the input nor the job environment is now `not_loaded`.
+        """
+        _, result, _ = run(dict(BW), bitwarden={})
+        self.assertEqual(
+            (result["code"], result["matched"], result["missing_in_bitwarden"], len(result["not_loaded"])),
+            ("not_loaded", 0, [], 4),
+        )
+
+    def test_values_a_set_env_loader_exported_are_compared_from_the_environment(self):
+        env = {k: v for k, v in BW.items()}
+        _, result, lines = run(dict(BW), bitwarden={}, extra=env)
+        self.assertEqual((result["code"], result["matched"], result["not_loaded"]), ("match", 4, []))
+        self.assertFalse([x for x in lines if "VALUE" in x and not x.startswith("::add-mask::")])
+        _, result, _ = run(dict(BW), bitwarden={}, extra={**env, "NOTION_JIRA_TOKEN": "changed-in-bitwarden"})
+        self.assertEqual((result["code"], result["mismatched"]), ("mismatch", ["NOTION_JIRA_TOKEN"]))
+
+    def test_names_only_in_doppler_are_listed_as_information_and_do_not_fail(self):
+        code, result, _ = run({**BW, "SPARE_ONLY_IN_DOPPLER": "x"}, extra={"FAIL_ON_DRIFT": "1"})
+        self.assertEqual((code, result["code"], result["extra_in_doppler"]), (0, "match", ["SPARE_ONLY_IN_DOPPLER"]))
+
+    def test_fail_on_drift_exits_one_for_every_code_but_match_and_a_clean_run_exits_zero(self):
+        flag = {"FAIL_ON_DRIFT": "1"}
+        self.assertEqual(run(dict(BW), extra=flag)[0], 0)
+        self.assertEqual(run({**BW, "NOTION_JIRA_TOKEN": "different"}, extra=flag)[0], 1)  # synthetic mismatch
+        self.assertEqual(run({k: v for k, v in BW.items() if k != "IMESSAGE_ALERTS_HOST"}, extra=flag)[0], 1)
+        self.assertEqual(run(dict(BW), bitwarden={**BW, "NOTION_JIRA_TOKEN": ""}, extra=flag)[0], 1)
+        self.assertEqual(run(dict(BW), bitwarden={}, extra=flag)[0], 1)  # nothing loaded proves nothing
+        for status in ("doppler_unreachable", "doppler_unauthorized", "doppler_bad_reply"):
+            self.assertEqual(run(None, status=status, extra=flag)[0], 1, status)
+        self.assertEqual(run({**BW, "NOTION_JIRA_TOKEN": "different"})[0], 0)  # without the flag a problem stays a code
 
     def test_a_doppler_problem_is_a_fixed_code_and_exit_zero(self):
         for status in ("doppler_unreachable", "doppler_unauthorized", "doppler_bad_reply"):

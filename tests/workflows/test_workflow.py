@@ -26,15 +26,16 @@ class WorkflowTests(unittest.TestCase):
             self.assertIn("jobs", data, path.name)
             self.assertTrue("on" in data or True in data, path.name)
 
-    def test_safety_workflow_is_weekly_and_manual_with_its_stages(self):
+    def test_safety_workflow_is_dispatch_only_with_its_stages(self):
         root = pathlib.Path(__file__).resolve().parents[2] / ".github" / "workflows"
         data = yaml.safe_load((root / "safety.yml").read_text())
-        self.assertEqual(sorted(data[True]), ["schedule", "workflow_dispatch"])  # Jim's weekly check
-        self.assertEqual(data[True]["schedule"], [{"cron": "17 13 * * 1"}])
+        self.assertEqual(
+            sorted(data[True]), ["workflow_dispatch"]
+        )  # Jim's weekly check: the Oracle ticker dispatches it Mondays
         self.assertIn("|| 'all'", yaml.safe_load((root / "safety.yml").read_text())["jobs"]["safety"]["env"]["STAGE"])
         self.assertEqual(
             data[True]["workflow_dispatch"]["inputs"]["stage"]["options"],
-            ["all", "sql-smoke", "fit-golden", "fit-capture"],
+            ["all", "sql-smoke", "fit-golden", "security-audit", "fit-capture"],
         )
 
     def test_hourly_workflow_is_valid_yaml_with_dispatch_inputs(self):
@@ -559,7 +560,7 @@ class PullRequestTestsWorkflow(unittest.TestCase):
         for word in ("secrets.", "bitwarden", "NOTION_", "GMAIL_", "--live"):
             self.assertNotIn(word, text)
         self.assertEqual(sorted(set(re.findall(r"LIFEOS_[A-Z_]+", text))), ["LIFEOS_TEST_NOW"])
-        self.assertEqual([j for j in doc["jobs"]], ["pick", "tests", "lint", "unit-tests", "unit-tests-second-date"])
+        self.assertEqual([j for j in doc["jobs"]], ["tests", "lint", "unit-tests", "unit-tests-second-date"])
 
     def test_the_second_date_job_runs_date_sensitive_tests_on_pull_requests_and_everything_on_main(self):
         """today's date changing changes no test result (a pull request runs the listed modules only)."""
@@ -567,10 +568,12 @@ class PullRequestTestsWorkflow(unittest.TestCase):
         job = doc["jobs"]["unit-tests-second-date"]
         self.assertEqual(
             (job["if"], job["timeout-minutes"], job.get("needs")),
-            ("${{ github.event_name == 'pull_request' || github.event_name == 'push' }}", 5, "pick"),
+            ("${{ github.event_name == 'pull_request' || github.event_name == 'push' }}", 5, None),
         )
         # one job on a pull request, 4 jobs of 4 of 16 shards on a merge to main (each under 60 s)
-        self.assertEqual(job["strategy"]["matrix"], {"job": "${{ fromJSON(needs.pick.outputs.sd) }}"})
+        self.assertEqual(
+            job["strategy"]["matrix"], {"job": "${{ fromJSON(github.event_name == 'push' && '[1,2,3,4]' || '[1]') }}"}
+        )
         # a red second date on main must never turn the run red: the Close release and the test gate read its verdict
         self.assertEqual(job["continue-on-error"], "${{ github.event_name == 'push' }}")
         run = [s for s in job["steps"] if "env" in s and "LIFEOS_TEST_NOW" in s["env"]]
@@ -587,7 +590,7 @@ class PullRequestTestsWorkflow(unittest.TestCase):
     def test_the_test_index_is_only_restored_in_pull_requests_and_is_no_longer_built_on_main(self):
         """docs/test-index.json is not committed; its build lives in the dispatch-only test-index.yml."""
         doc = yaml.safe_load(wftext.read(self.path))
-        unit = doc["jobs"]["pick"]["steps"]
+        unit = doc["jobs"]["tests"]["steps"]
         key = "test-index-v1-${{ hashFiles('tests/testindex.py', 'requirements-test.lock') }}-"
         restore = next(s for s in unit if str(s.get("uses", "")).startswith("actions/cache/restore@"))
         names = [s.get("name", "") for s in unit]
@@ -653,12 +656,11 @@ class PullRequestTestsWorkflow(unittest.TestCase):
 
     def test_it_reuses_the_shared_python_action_and_runs_the_accepted_command_with_the_runtime_limits(self):
         doc = yaml.safe_load(wftext.read(self.path))
-        for job in ("pick", "tests", "lint"):
+        for job in ("tests", "lint"):
             names = [s.get("name") or s.get("uses") for s in doc["jobs"][job]["steps"]]
             self.assertEqual(names[0], "Checkout the exact commit (own fetch, token never stored)", job)
-            if job != "pick":  # pick is standard library only (the selector and the planner)
-                self.assertIn("./.github/actions/python", names, job)
-        steps = doc["jobs"]["pick"]["steps"]
+            self.assertIn("./.github/actions/python", names, job)
+        steps = doc["jobs"]["tests"]["steps"]
         base = next(s for s in steps if s.get("name", "").startswith("Fetch the merge group's base"))
         self.assertEqual(
             base["if"], "${{ github.event_name == 'merge_group' }}"
@@ -668,13 +670,12 @@ class PullRequestTestsWorkflow(unittest.TestCase):
         self.assertEqual(trailer["run"], "python tools/agent_trailer_check.py")
         # the matrix: 8 jobs of 4 inner shards of a 32-way split, a 60 s gate per job and a warning at 45 s
         matrix = doc["jobs"]["tests"]
-        # a FULL pick is 8 jobs of shards, a selected run 1 to 4 jobs planned by tests/splitsel.py
-        self.assertEqual(
-            matrix["strategy"]["matrix"], {"include": "${{ fromJSON(needs.pick.outputs.matrix).include }}"}
-        )
+        # every job picks and plans for itself: a FULL pick is 8 jobs of shards, a selected run 1 to 4 jobs
+        # planned by tests/splitsel.py (a job past the plan skips its test steps)
+        self.assertEqual(matrix["strategy"]["matrix"], {"job": [1, 2, 3, 4, 5, 6, 7, 8]})
         self.assertNotIn("if", matrix)  # the verdict job needs every test job to succeed, always
-        plan = next(s for s in doc["jobs"]["pick"]["steps"] if s.get("id") == "plan")
-        self.assertIn("python3 -m tests.splitsel selected.txt", plan["run"])
+        plan = next(s for s in matrix["steps"] if s.get("id") == "plan")
+        self.assertIn('python3 -m tests.splitsel selected.txt --job "$JOB"', plan["run"])
         run = next(s["run"] for s in matrix["steps"] if "Unit tests" in s.get("name", ""))
         self.assertIn('python -m tests.shard "$k" 32', run)
         self.assertIn("for j in 1 2 3 4", run)
@@ -687,11 +688,10 @@ class PullRequestTestsWorkflow(unittest.TestCase):
     def test_the_required_check_is_the_last_job_waits_for_all_the_others_and_gates_the_whole_run(self):
         doc = yaml.safe_load(wftext.read(self.path))
         verdict = doc["jobs"]["unit-tests"]  # the name branch protection requires
-        self.assertEqual(verdict["needs"], ["pick", "tests", "lint"])
+        self.assertEqual(verdict["needs"], ["tests", "lint"])
         self.assertEqual(verdict["if"], "${{ always() }}")  # it reports even when a needed job failed or was skipped
         self.assertNotIn("permissions", verdict)
         run = verdict["steps"][0]["run"]
-        self.assertIn('[ "$PICK" = "success" ] || bad=1', run)
         self.assertIn('[ "$LINT" = "success" ] || bad=1', run)
         self.assertIn('[ "$TESTS" = "success" ] || bad=1', run)  # every test job green, FULL or selected
         self.assertNotIn("skipped", run)
@@ -1773,6 +1773,14 @@ UUIDS = {
     "NTFY_TOPIC": "83c553e9-23a6-45aa-9006-b4db015f00ac",
     "OPEN_JOBS_CONTACT": "7b62e076-8a46-4228-9977-b4db015f0463",
     "TINYFISH_API_KEY": "f45f29e2-acbc-4be7-9749-b4db015f0817",
+    "BUZZ_SELFHOST_AGENT_CHATGPT": "7851ca60-43a0-44c2-99b3-b51900473908",  # record ids only, never values (EDGE/OPENCLAW project, parity only)
+    "BUZZ_SELFHOST_AGENT_CLAUDE": "65e245e0-dc22-440b-ade2-b50b00485639",  # record ids only, never values (EDGE/OPENCLAW project, parity only)
+    "BUZZ_SELFHOST_AGENT_CLAUDE_CODE": "9e271257-f691-4dde-9a0d-b5110148e5c6",  # record ids only, never values (EDGE/OPENCLAW project, parity only)
+    "BUZZ_SELFHOST_AGENT_CODEX": "1447d62d-3959-45c5-a51f-b51a00044070",  # record ids only, never values (EDGE/OPENCLAW project, parity only)
+    "BUZZ_SELFHOST_AGENT_DUET": "ff68302a-ee09-4c2a-9488-b50c001cbab7",  # record ids only, never values (EDGE/OPENCLAW project, parity only)
+    "BUZZ_SELFHOST_AGENT_HERMES_DEVELOPER": "fdbc40ca-cdc3-40b5-8e81-b50b00485616",  # record ids only, never values (EDGE/OPENCLAW project, parity only)
+    "BUZZ_SELFHOST_AGENT_OPENCLAW": "f98f5a12-9c68-419d-9667-b50d017eca3d",  # record ids only, never values (EDGE/OPENCLAW project, parity only)
+    "DOPPLER_WRITE_TOKEN": "f5870c04-ad40-4f86-8e29-b517002352b6",  # record id only, never a value
     "TAILSCALE_OAUTH_CLIENT_ID": "454e12df-637f-4f65-9ec1-b4e30052942f",  # record ids only, never values
     "TAILSCALE_OAUTH_CLIENT_SECRET": "e54f0a84-84c3-47d8-8b5b-b4e30052d6e9",
     "IMESSAGE_ALERTS_HOST": "6590208b-506d-4238-ab10-b4e30051b25f",
@@ -1822,6 +1830,17 @@ MANUAL_UNREAD = {  # what the old finish job loaded that no stage of the manual 
     "manual_reports": _GMAIL | {"IMESSAGE_ALERTS_HOST", "NTFY_TOPIC"},
     "manual_maintenance": _GMAIL | {"IMESSAGE_ALERTS_HOST", "OPEN_JOBS_CONTACT"},
 }
+PARITY_NAMES = set(
+    re.findall(
+        r"> (\w+)$",
+        re.search(
+            r"^parity: \|\n((?:  .*\n)+)",
+            (pathlib.Path(__file__).resolve().parents[2] / ".github/actions/bws-load/sets.yml").read_text(),
+            re.M,
+        ).group(1),
+        re.M,
+    )
+)  # the daily parity check loads the union of every other set
 LOADED = {
     "branches": {"report": {"NOTION_JIRA_TOKEN"}},
     "agenda": {"agenda": DB | {"NOTION_JIRA_TOKEN"}},
@@ -1880,6 +1899,8 @@ LOADED = {
         }
     },
     "watchdog": {"watch": {"NTFY_TOPIC"}},
+    "parity": {"parity": PARITY_NAMES},
+    "parity-sync": {"sync": PARITY_NAMES | {"DOPPLER_WRITE_TOKEN"}},
     "safety": {"safety": DB | {"FIT_PROFILE_EXTRA_JSON", "FIT_PROFILE_JSON", "NTFY_TOPIC"}},
     "amazon": {
         "amazon": {
@@ -2494,6 +2515,9 @@ class ConcurrencyHasNoSwitch(unittest.TestCase):
 LEAN = ("v3-pages", "domains", "hourly")
 
 
+PARITY = "parity"
+
+
 class DopplerParityTests(unittest.TestCase):
     """every job that loads Bitwarden secrets also compares the same names with Doppler, side by side."""
 
@@ -2532,7 +2556,9 @@ class DopplerParityTests(unittest.TestCase):
         return out
 
     def test_every_secret_loading_job_compares_the_same_names_side_by_side(self):
-        found = self.loaders_with_compare()
+        found = [
+            f for f in self.loaders_with_compare() if f[0] not in (PARITY, "parity-sync")
+        ]  # parity runs its own full compare (below); parity-sync only copies
         self.assertGreaterEqual(len(found), 55)
         for name, job, loader, compare in found:
             self.assertIsNotNone(compare, (name, job, loader["id"]))
@@ -2567,7 +2593,7 @@ class DopplerParityTests(unittest.TestCase):
                 for s in (body.get("steps") or [])
                 if is_parity(s) or (s.get("with") or {}).get("doppler_compare")
             )
-            self.assertEqual(len(token_uses), compares, name)
+            self.assertEqual(len(token_uses), compares + (1 if name == PARITY else 0), name)
 
     def test_the_action_only_reports_a_code_and_counts(self):
         import yaml as _yaml
@@ -2576,3 +2602,85 @@ class DopplerParityTests(unittest.TestCase):
             pathlib.Path(__file__).resolve().parents[2].joinpath(".github/actions/doppler-load/action.yml").read_text()
         )
         self.assertEqual(set(action["outputs"]), {"code", "matched", "total", "doppler_ms"})
+
+
+class ParityWorkflowTests(unittest.TestCase):
+    """the daily parity check loads every workflow secret as masked outputs, hands them to the compare step, compares each name with Doppler by
+    hash, fails and pushes ONE phone alert on any drift, and is silent when clean.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            import yaml as _yaml
+        except ImportError:
+            raise unittest.SkipTest("pyyaml unavailable") from None
+        root = pathlib.Path(__file__).resolve().parents[2]
+        cls.yaml = _yaml
+        cls.doc = _yaml.safe_load((root / ".github/workflows/parity.yml").read_text())
+        cls.sets = _yaml.safe_load((root / ".github/actions/bws-load/sets.yml").read_text())
+        cls.steps = cls.doc["jobs"]["parity"]["steps"]
+
+    def test_it_runs_daily_and_on_demand_with_read_only_permissions(self):
+        on = self.doc.get("on", self.doc.get(True))
+        self.assertEqual(len(on["schedule"]), 1)
+        self.assertIn("workflow_dispatch", on)
+        self.assertEqual(self.doc["permissions"], {"contents": "read"})
+
+    def test_the_parity_set_is_exactly_the_union_of_every_other_set(self):
+        import re
+
+        def lines(text):
+            return {x.strip() for x in text.splitlines() if ">" in x}
+
+        union = set().union(
+            *(lines(v) for k, v in self.sets.items() if k not in ("parity", "parity_sync", "parity_extra"))
+        )
+        # parity_extra: credentials no job loads (the EDGE/OPENCLAW project's Buzz agent keys), compared with Doppler only
+        self.assertEqual(lines(self.sets["parity"]), union | lines(self.sets["parity_extra"]))
+        names = [x.split(">")[1].strip() for x in lines(self.sets["parity"])]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertTrue(all(re.fullmatch(r"[A-Z0-9_]+", n) for n in names))
+        self.assertEqual(
+            lines(self.sets["parity_sync"]),
+            lines(self.sets["parity"])
+            | {x for x in lines(self.sets["parity_sync"]) if x.endswith("> DOPPLER_WRITE_TOKEN")},
+        )
+
+    def test_the_sync_workflow_is_manual_only_and_hands_the_write_token_to_one_step(self):
+        root = pathlib.Path(__file__).resolve().parents[2]
+        text = (root / ".github/workflows/parity-sync.yml").read_text()
+        doc = self.yaml.safe_load(text)
+        on = doc.get("on", doc.get(True))
+        self.assertEqual(set(on), {"workflow_dispatch"})
+        self.assertEqual(doc["permissions"], {"contents": "read"})
+        steps = doc["jobs"]["sync"]["steps"]
+        loader = next(s for s in steps if s.get("id") == "bws_sync")
+        self.assertEqual((loader["with"]["set"], loader["with"]["set_env"]), ("parity_sync", False))
+        users = [s for s in steps if "DOPPLER_WRITE_TOKEN" in str(s.get("env"))]
+        self.assertEqual(len(users), 1)
+        self.assertIn("python -m lifeos.platform.doppler_sync", users[0]["run"])
+        self.assertEqual(sorted(set(re.findall(r"secrets\.(\w+)", text))), ["LIFEOS_BWS_RUNTIME_TOKEN"])
+
+    def test_it_loads_into_the_environment_and_compares_with_a_failing_drift_step_then_alerts_once(self):
+        loader = next(s for s in self.steps if s.get("id") == "bws_parity")
+        self.assertEqual(loader["uses"], "./.github/actions/bws-load")
+        self.assertEqual(loader["with"]["set"], "parity")
+        self.assertIs(loader["with"]["set_env"], False)  # nothing is exported job-wide
+        self.assertNotIn("doppler_compare", loader["with"])
+        compare = next(s for s in self.steps if s.get("id") == "compare")
+        self.assertTrue(compare.get("continue-on-error"))
+        self.assertEqual(compare["env"]["FAIL_ON_DRIFT"], "1")
+        self.assertEqual(compare["env"]["DOPPLER_TOKEN"], "${{ secrets.DOPPLER_TOKEN }}")
+        self.assertEqual(compare["env"]["BITWARDEN"], "{}")
+        self.assertIn("python -m lifeos.platform.doppler_compare", compare["run"])
+        alert = next(s for s in self.steps if s.get("name") == "Phone alert")
+        self.assertEqual(alert["if"], "${{ steps.compare.outcome == 'failure' }}")
+        self.assertIn("--key store_parity", alert["run"])
+        self.assertEqual(sum("alerts push" in str(s.get("run")) for s in self.steps), 1)
+        last = self.steps[-1]
+        self.assertEqual((last["if"], last["run"]), ("${{ steps.compare.outcome == 'failure' }}", "exit 1"))
+        text = (pathlib.Path(__file__).resolve().parents[2] / ".github/workflows/parity.yml").read_text()
+        self.assertEqual(
+            sorted(set(re.findall(r"secrets\.(\w+)", text))), ["DOPPLER_TOKEN", "LIFEOS_BWS_RUNTIME_TOKEN"]
+        )

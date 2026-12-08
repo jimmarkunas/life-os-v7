@@ -33,8 +33,14 @@ SPACES = ("Personal", "Bytalos", "TGP", "Unknown")
 GRANTABLE_SPACES = ("Personal", "Bytalos")  # TGP is never inferred from a label: it needs its own isolated grant
 AGENT_ID = re.compile(r"^[a-z][a-z0-9_-]{2,63}$")
 FULL_NPUB = re.compile(r"npub1[02-9ac-hj-np-z]{58}")
+# A value that is only an UPPER_SNAKE or UPPER-KEBAB name of letters (a design token such as "Token: `TYPE_SECTION`")
+# is a label, not a secret. The exception is case-sensitive, needs a separator and allows no digit, so an access key,
+# a lower-case value or a mixed-case value still matches. Shared with the authorization gate's output check.
+LABEL_VALUE = r"(?!(?-i:[`*]*[A-Z]+(?:[_-][A-Z]+)+[`*]*)(?![A-Za-z0-9]))"
 SECRET = re.compile(
-    r"nsec1[02-9ac-hj-np-z]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY|\b(?:sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|bws?_[A-Za-z0-9]{20,})\b|(?i:(?:api[_-]?key|secret|password|token)\s*[:=]\s*\S{8,})"
+    r"nsec1[02-9ac-hj-np-z]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY|\b(?:sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|bws?_[A-Za-z0-9]{20,})\b|(?i:(?:api[_-]?key|secret|password|token)\s*[:=]\s*"
+    + LABEL_VALUE
+    + r"\S{8,})"
 )
 TEXT_FIELDS = (
     "Agent",

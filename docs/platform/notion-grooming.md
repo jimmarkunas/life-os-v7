@@ -2,7 +2,7 @@
 
 `lifeos/platform/notion_grooming.py` turns the credential scanner's metadata-only manifest into exceptions for Jim. It is deterministic and uses no LLM. It is read-only on Notion. Its only write is one Agent Inbox item per Central date (key `notion-grooming-<date>`, from `notion-grooming`), sent through `inbox_send.deliver`, the send_to_jim path, with no new token.
 
-**Status:** built and dry-run on Oracle. There is no schedule: LIFE-1194 decides that, and until then Jim starts every run.
+**Status:** live on Oracle. One systemd timer runs it daily at 9:23 PM CT (Production Contract, "Notion grooming scan"; Jim, Dec 4 2026). Package and installer: `lifeos/edge/notion_grooming/`.
 
 ## What it flags (most serious first)
 
@@ -12,7 +12,7 @@
 | read_incomplete | the page body or a database's rows could not be read completely |
 | size_critical / size_remediation / size_review | over 100k / over 30k / 20-30k characters (Jim, Nov 30 2026); never truncated. size_review is counted every run but never put in the daily item (policy `not_queued`) |
 | broken_link | a link_to_page or @page mention points at a trashed or archived page |
-| duplicate_title, untitled | standalone pages only; database rows and the pages a split leaves ("01 — Section", "R1 section 01", "Continuation 02", "Organization receipt") repeat titles by design. A candidate whose title was fingerprinted before titles were read once is re-read once and saved |
+| duplicate_title, untitled | standalone pages only; database rows and the pages a split leaves ("01 — Section", "R1 section 01", "Continuation 02", "Organization receipt") repeat titles by design. Only same-name pages under the **same parent** are duplicates (Jim, Dec 4 2026: "Same parent only"); a name reused under another parent, such as a "Graphics" folder in each project or one receipt category per tax year, is by design. A candidate whose title was fingerprinted before titles were read once is re-read once and saved. A standalone page with no title fingerprint yet has its title read (up to 2,000 a run, page metadata only); coverage reports `standalone_pages_not_compared_for_duplicates` until none are left |
 | stale_candidate | only under a freshness policy (`NOTION_GROOMING_POLICY`, `{"freshness": {page id: days}}`); age alone proves nothing |
 
 Every run summary lists `not_checked`: full width (not in the public API), descriptions, supersession and canonical authority (these need the registry), archive candidates and attachments.

@@ -10,6 +10,8 @@ import hashlib
 import json
 import re
 import time
+import socket
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -209,17 +211,59 @@ def lookup_agent(args, fetch_rows, now, workspace="Personal"):
     }
 
 
-def github_fetch(opener=urllib.request.urlopen, repo=REPO, token=""):
+TRANSIENT_HTTP = (429, 500, 502, 503, 504)
+RETRY_PAUSE = 0.6  # seconds before the one retry of a transient failure
+
+
+def _failure_class(error):
+    """A fixed, secret-free word for why one GitHub call failed: never a URL, header, body or token."""
+    if isinstance(error, urllib.error.HTTPError):
+        return f"http_{error.code}"
+    if isinstance(error, (TimeoutError, socket.timeout)):
+        return "timeout"
+    if isinstance(error, urllib.error.URLError) and isinstance(
+        getattr(error, "reason", None), (TimeoutError, socket.timeout)
+    ):
+        return "timeout"
+    if isinstance(error, (urllib.error.URLError, OSError)):
+        return "network"
+    if isinstance(error, ValueError):
+        return "bad_json"
+    return "other"
+
+
+def _transient(error):
+    """True for a failure worth one retry: a timeout or network fault, a 429 or 5xx, or a 403 that GitHub marks as a rate or abuse limit."""
+    if isinstance(error, urllib.error.HTTPError):
+        headers = error.headers or {}
+        limited = headers.get("Retry-After") is not None or headers.get("x-ratelimit-remaining") == "0"
+        return error.code in TRANSIENT_HTTP or (error.code == 403 and limited)
+    return _failure_class(error) in ("timeout", "network", "bad_json")
+
+
+def github_fetch(opener=urllib.request.urlopen, repo=REPO, token="", sleep=time.sleep, log=None):
     """The live GitHub reader of public files. With a read token it is an authenticated caller (5,000 calls an hour, not 60 per host shared by everything on
-    Oracle); the token goes only in the Authorization header and is never logged or returned."""
+    Oracle); the token goes only in the Authorization header and is never logged or returned. A transient failure is tried once more; a failure that stays is
+    `source_unavailable` (never a partial read), and each failed attempt leaves one line naming only its class, so a recurrence can be diagnosed."""
+    log = log or (lambda line: print(line, file=sys.stderr, flush=True))
 
     def get(url):
         headers = {"Accept": "application/vnd.github+json", "User-Agent": "life-os-source-lookup"}
         if token:
             headers["Authorization"] = "Bearer " + token
         request = urllib.request.Request(url, headers=headers)
-        with opener(request, timeout=10) as reply:
-            return json.loads(reply.read())
+        for attempt in (1, 2):
+            try:
+                with opener(request, timeout=10) as reply:
+                    return json.loads(reply.read())
+            except Exception as error:  # noqa: BLE001
+                again = attempt == 1 and _transient(error)
+                log(
+                    f"github_read_failed class={_failure_class(error)} attempt={attempt} retry={'yes' if again else 'no'}"
+                )
+                if not again:
+                    raise
+                sleep(RETRY_PAUSE)
 
     def fetch(path, ref):
         base = f"https://api.github.com/repos/{repo}"

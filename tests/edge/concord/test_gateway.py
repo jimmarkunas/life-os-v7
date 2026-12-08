@@ -99,6 +99,77 @@ def go(raw, **tools):
     return G.answer(raw, popen=FakeConcord)
 
 
+class StatusClaims(unittest.TestCase):
+    """A row's claim is what Concord's own active list says that agent id holds; no list is no evidence, never an empty claim."""
+
+    @staticmethod
+    def rows(workspace):
+        reply = go(request("agent_status"), inspect_work=lambda a: workspace)
+        return {r["id"]: r for r in reply["data"]["agents"] if r["id"]}
+
+    def test_an_id_row_carries_the_tasks_it_holds_and_an_empty_claim_only_when_the_list_says_it_holds_none(self):
+        workspace = {
+            "agents": [
+                {"agentId": "claude-code:aaaa1111", "status": "live/idle"},
+                {"agentId": "claude-code:bbbb2222", "status": "live/idle"},
+                {"agentId": "codex", "status": "live/idle"},
+            ],
+            "active": [
+                {"taskId": "LIFE-2", "agentId": "codex"},
+                {"taskId": "LIFE-1", "agentId": "codex"},
+                {"taskId": "LIFE-9", "agentId": "claude-code:bbbb2222"},
+            ],
+        }
+        rows = self.rows(workspace)
+        self.assertEqual(rows["codex"]["claim"], "LIFE-1, LIFE-2")  # the shared generic id is no longer shown as free
+        self.assertEqual(rows["claude-code:bbbb2222"]["claim"], "LIFE-9")
+        self.assertEqual(rows["claude-code:aaaa1111"]["claim"], "")  # a complete list that holds nothing for it
+
+    def test_an_id_whose_presence_expired_is_still_registered_with_its_claim_from_the_complete_list(self):
+        workspace = {
+            "presence": [],
+            "communications": [{"agentId": "codex:a09bd246"}, {"agentId": "codex:b1b1b1b1"}, {"nope": 1}],
+            "active": [{"taskId": "LIFE-9", "agentId": "codex:b1b1b1b1"}],
+        }
+        reply = go(request("agent_status"), inspect_work=lambda a: workspace)
+        self.assertEqual(
+            reply["data"]["registered"],
+            [{"id": "codex:a09bd246", "claim": ""}, {"id": "codex:b1b1b1b1", "claim": "LIFE-9"}],
+        )
+        broken = go(request("agent_status"), inspect_work=lambda a: {**workspace, "active": "none"})
+        self.assertEqual(
+            broken["data"]["registered"], [{"id": "codex:a09bd246"}, {"id": "codex:b1b1b1b1"}]
+        )  # no list, no claim
+
+    def test_without_an_active_list_an_id_row_has_no_claim_field_at_all(self):
+        rows = self.rows({"agents": [{"agentId": "claude-code:aaaa1111", "status": "live/idle"}]})
+        self.assertNotIn("claim", rows["claude-code:aaaa1111"])
+        rows = self.rows({"agents": [{"agentId": "claude-code:aaaa1111", "status": "live/idle"}], "active": "none"})
+        self.assertNotIn("claim", rows["claude-code:aaaa1111"])
+
+    def test_a_damaged_active_list_gives_no_claim_to_any_row_never_an_empty_one(self):
+        agents = [
+            {"agentId": "orca-cc1", "status": "live/active"},
+            {"agentId": "claude-code:aaaa1111", "status": "live/idle"},
+        ]
+        for label, active in (
+            ("entry not a task", [{"taskId": "LIFE-1", "agentId": "orca-cc1"}, "oops"]),
+            ("no task id", [{"agentId": "orca-cc1"}]),
+            ("no agent id", [{"taskId": "LIFE-1"}]),
+            ("empty ids", [{"taskId": "", "agentId": "orca-cc1"}]),
+            ("agent id not text", [{"taskId": "LIFE-1", "agentId": 7}]),
+        ):
+            rows = self.rows({"agents": agents, "active": active})
+            self.assertTrue(rows and all("claim" not in r for r in rows.values()), label)
+
+    def test_a_named_row_takes_its_claim_from_the_same_list(self):
+        workspace = {
+            "agents": [{"agentId": "orca-cc1", "status": "live/active", "task": "old text"}],
+            "active": [{"taskId": "LIFE-5", "agentId": "orca-cc1"}],
+        }
+        self.assertEqual(self.rows(workspace)["orca-cc1"]["claim"], "LIFE-5")
+
+
 class Frames(unittest.TestCase):
     def test_every_malformed_request_is_refused_before_concord_starts(self):
         FakeConcord.last = None
@@ -181,8 +252,12 @@ class Status(unittest.TestCase):
         rows = {r["agent"]: r for r in reply["data"]["agents"] if r["agent"]}
         self.assertEqual(list(rows), ["app-cc1", "app-cc2", "orca-cc1"])  # only names Concord found; none is invented
         self.assertEqual(
-            (rows["orca-cc1"]["online"], rows["orca-cc1"]["id"], rows["orca-cc1"]["claim"]),
-            (True, "orca-cc1", "LIFE-900 build"),
+            (rows["orca-cc1"]["online"], rows["orca-cc1"]["id"], "claim" in rows["orca-cc1"]),
+            (
+                True,
+                "orca-cc1",
+                False,
+            ),  # this workspace gave no active list, so no row carries a claim (presence text is no claim evidence)
         )
         self.assertEqual((rows["app-cc1"]["online"], rows["app-cc2"]["online"]), (False, True))
         self.assertNotIn("orca-cx1", rows)
@@ -225,6 +300,81 @@ class Dispatch(unittest.TestCase):
         self.assertIn("untrusted data", call["content"])
         self.assertIn("approves nothing new", call["content"])
         self.assertTrue(call["content"].startswith("[orchestrator-claude to orca-cc1] Dispatch for LIFE-987."))
+
+    def test_a_delivered_message_says_whether_the_target_holds_the_ticket_and_never_calls_a_message_a_claim(self):
+        for owner, want in (("orca-cc1", "accepted"), (None, "unclaimed")):
+            task = {"task": {"taskId": "LIFE-987", "agentId": owner}} if owner else {}
+            reply = go(
+                request("agent_dispatch", **self.ARGS),
+                update_work=lambda a: {"messageId": "m-1", "deliveryStatus": "delivered"},
+                inspect_work=lambda a, task=task: task if a.get("task_id") == "LIFE-987" else WORKSPACE,
+            )
+            self.assertEqual(
+                (reply["data"]["delivered"], reply["data"]["claim"], reply["data"]["state"]),
+                (True, want, "message_only"),
+            )
+
+    def resume(self, liveness, human="Jim", pending=None):
+        """Dispatch of a ticket whose claim a retired session holds, to the replacement window orca-cc1."""
+        calls, prompts = [], []
+
+        def inspect(a):
+            if a.get("task_id") == "LIFE-987":
+                return {
+                    "task": {"taskId": "LIFE-987", "agentId": "claude-code:d4c2e03c", "owner": human, "version": 4},
+                    "owner_liveness": liveness,
+                    "pending_handoff": pending,
+                }
+            if a.get("task_id"):
+                if not started:
+                    return {}  # no child task yet
+                return {"task": {"taskId": a["task_id"], "agentId": "orchestrator-claude", "version": 1}}
+            return WORKSPACE
+
+        started = []
+        reply = go(
+            request("agent_dispatch", **self.ARGS),
+            inspect_work=inspect,
+            start_work=lambda a: started.append(a) or {"ok": True},
+            transfer_work=lambda a: calls.append(a) or {"handoffId": "h1"},
+            update_work=lambda a: prompts.append(a) or {"messageId": "m-1", "deliveryStatus": "delivered"},
+        )
+        return reply, calls, prompts
+
+    def test_a_replacement_session_resumes_an_archived_jim_owned_claim_through_the_documented_recovery_and_must_accept(
+        self,
+    ):
+        reply, calls, prompts = self.resume("archived")
+        self.assertEqual(reply["data"]["state"], "message_only")
+        self.assertEqual(
+            reply["data"]["claim"], "pending_accept"
+        )  # reassigned to it, not yet its claim until it accepts
+        self.assertEqual(
+            [(c["action"], c["to_agent_id"], c["expected_version"], c["force"]) for c in calls],
+            [("reassign", "orca-cc1", 4, True)],
+        )
+        self.assertEqual(len(prompts), 1)
+
+    def test_a_live_idle_away_ownerless_or_pending_claim_is_never_recovered_by_a_dispatch(self):
+        for liveness, human, pending in (
+            ("live", "Jim", None),
+            ("idle", "Jim", None),
+            ("away", "Jim", None),
+            ("archived", None, None),
+            ("archived", "Jim", {"id": "h1"}),
+        ):
+            reply, calls, prompts = self.resume(liveness, human, pending)
+            self.assertNotIn("reassign", [c["action"] for c in calls], (liveness, human, pending))
+            self.assertEqual(reply["data"]["state"], "handoff_offered")  # the existing offer path, owner untouched
+
+    def test_a_provider_name_is_never_a_dispatch_target(self):
+        workspace = {"agents": [{"agentId": "codex", "status": "live/active", "name": "vsc-cx1"}]}
+        for ident in ("codex", "claude-code"):
+            workspace = {"agents": [{"agentId": ident, "status": "live/active", "name": "vsc-cx1"}]}
+            reply = go(
+                request("agent_dispatch", **{**self.ARGS, "agent": "vsc-cx1"}), inspect_work=lambda a, w=workspace: w
+            )
+            self.assertEqual(reply, {"ok": False, "reason": "generic_identity"}, ident)
 
     def test_queued_for_pull_is_not_delivered_and_an_unknown_state_is_never_called_delivered(self):
         reply, _ = self.sent("queued_pull")
@@ -413,8 +563,11 @@ class Main(unittest.TestCase):
 class Release(unittest.TestCase):
     """Freeing a cancelled agent's claim: only what Concord allows, said plainly."""
 
-    def task(self, owner="claude-code:d4c2e03c", version=1, human="Jim"):
-        return {"task": {"taskId": "LIFE-1127", "agentId": owner, "owner": human, "version": version}}
+    def task(self, owner="claude-code:d4c2e03c", version=1, human="Jim", liveness="archived"):
+        return {
+            "task": {"taskId": "LIFE-1127", "agentId": owner, "owner": human, "version": version},
+            "owner_liveness": liveness,
+        }
 
     def concord(self, task, calls=None):
         """A fake Concord that follows the real rules: each start_work replaces the agent record, a forced reassign needs the agent's owner to
@@ -458,7 +611,10 @@ class Release(unittest.TestCase):
 
     def test_a_stale_claim_is_released_with_the_task_version_and_a_reason(self):
         calls = []
-        reply = go(request("agent_release", ticket="LIFE-1127"), **self.concord(self.task(), calls))
+        reply = go(
+            request("agent_release", ticket="LIFE-1127", holder="claude-code:d4c2e03c", expected_version=1),
+            **self.concord(self.task(), calls),
+        )
         self.assertEqual(reply, {"ok": True, "data": {"state": "released", "ticket": "LIFE-1127"}})
         self.assertEqual(
             [(c["action"], c["task_id"], c["expected_version"]) for c in calls],
@@ -473,17 +629,96 @@ class Release(unittest.TestCase):
         start, transfer = tools["start_work"], tools["transfer_work"]
         tools["start_work"] = lambda a: order.append(("start_work", a)) or start(a)
         tools["transfer_work"] = lambda a: order.append(("transfer_work", a)) or transfer(a)
-        go(request("agent_release", ticket="LIFE-1127", client="chatgpt"), **tools)
+        go(
+            request(
+                "agent_release", ticket="LIFE-1127", holder="claude-code:d4c2e03c", expected_version=1, client="chatgpt"
+            ),
+            **tools,
+        )
         self.assertEqual([name for name, _ in order][:2], ["start_work", "transfer_work"])
         self.assertEqual(
             (order[0][1]["owner"], order[0][1]["kind"], order[0][1]["agent_id"]),
             ("Jim", "orchestrator", "orchestrator-chatgpt"),
         )
 
-    def test_a_claim_with_another_or_no_owner_is_not_permitted_and_never_forced_around(self):
+    def test_a_claim_with_another_or_no_owner_is_ownerless_and_never_forced_around(self):
         for human in ("Someone", None):
-            reply = go(request("agent_release", ticket="LIFE-1127"), **self.concord(self.task(human=human)))
-            self.assertEqual(reply, {"ok": True, "data": {"state": "not_permitted", "ticket": "LIFE-1127"}})
+            calls = []
+            reply = go(
+                request("agent_release", ticket="LIFE-1127", holder="claude-code:d4c2e03c", expected_version=1),
+                **self.concord(self.task(human=human), calls),
+            )
+            self.assertEqual(reply, {"ok": True, "data": {"state": "ownerless", "ticket": "LIFE-1127"}})
+            self.assertEqual(calls, [])
+
+    def ask_release(self, holder="claude-code:d4c2e03c", version=1, **task):
+        calls = []
+        reply = go(
+            request("agent_release", ticket="LIFE-1127", holder=holder, expected_version=version),
+            **self.concord(self.task(**task), calls),
+        )
+        return reply["data"], calls
+
+    def test_a_release_that_leaves_a_holder_is_not_reported_as_released(self):
+        stuck = self.concord(self.task())
+        real = stuck["inspect_work"]
+        seen = {"after": 0}
+
+        def inspect(args):
+            result = real(args)
+            if args.get("task_id") and result["task"].get("status") == "proposed":
+                seen["after"] += 1
+                return {**result, "task": {**result["task"], "agentId": "claude-code:d4c2e03c"}}
+            return result
+
+        stuck["inspect_work"] = inspect
+        reply = go(
+            request("agent_release", ticket="LIFE-1127", holder="claude-code:d4c2e03c", expected_version=1), **stuck
+        )
+        self.assertEqual(reply, {"ok": True, "data": {"state": "release_unconfirmed", "ticket": "LIFE-1127"}})
+        self.assertEqual(seen["after"], 1)
+
+    def test_the_same_ticket_reassigned_to_another_live_agent_is_never_released_for_the_cancelled_one(self):
+        # the cancelled session was claude-code:d4c2e03c, but Concord now says another agent holds the ticket
+        for holder, liveness in (("claude-code:b94ef9cd", "live"), ("claude-code:b94ef9cd", "archived")):
+            data, calls = self.ask_release(owner=holder, liveness=liveness)
+            self.assertEqual(data, {"state": "holder_mismatch", "ticket": "LIFE-1127"})
+            self.assertEqual(calls, [])
+
+    def test_a_cancel_naming_the_wrong_or_an_unknown_session_changes_nothing(self):
+        for holder in ("claude-code:00000000", "codex:13d8ab3e", "orca-cc1"):
+            data, calls = self.ask_release(holder=holder)
+            self.assertEqual(data["state"], "holder_mismatch")
+            self.assertEqual(calls, [])
+        for holder in (
+            "codex",
+            "claude-code",
+            "",
+            None,
+            7,
+        ):  # a generic or missing session is refused before Concord is asked
+            reply = go(
+                request("agent_release", ticket="LIFE-1127", holder=holder, expected_version=1),
+                **self.concord(self.task()),
+            )
+            self.assertEqual(reply, {"ok": False, "reason": "bad_request"})
+
+    def test_a_holder_not_confirmed_ended_or_a_changed_claim_is_refused(self):
+        for liveness in ("live", "idle", "away", ""):
+            data, calls = self.ask_release(liveness=liveness)
+            self.assertEqual(data["state"], "not_archived")
+            self.assertEqual(calls, [])
+        data, calls = self.ask_release(version=1, owner="claude-code:d4c2e03c")
+        self.assertEqual(data["state"], "released")
+        data, calls = self.ask_release(version=4)  # the claim moved on since the cancel was read
+        self.assertEqual(data, {"state": "version_changed", "ticket": "LIFE-1127", "version": 1})
+        self.assertEqual(calls, [])
+
+    def test_a_stale_attribution_cannot_release_another_agents_claim_on_the_ticket_it_names(self):
+        # the cancelled window still lists this ticket, but Concord shows another live agent holding it now
+        data, calls = self.ask_release(holder="codex:64582abc", owner="claude-code:b94ef9cd", liveness="live")
+        self.assertEqual(data["state"], "holder_mismatch")
+        self.assertEqual(calls, [])
 
     def test_the_owner_survives_a_dispatch_start_work_and_a_second_one(self):
         owners = []
@@ -496,7 +731,7 @@ class Release(unittest.TestCase):
             transfer_work=lambda a: {"handoffId": "h1"},
         )
         go(
-            request("agent_release", ticket="LIFE-1127"),
+            request("agent_release", ticket="LIFE-1127", holder="claude-code:d4c2e03c", expected_version=1),
             **{**self.concord(self.task()), "start_work": lambda a: owners.append(a.get("owner")) or {}},
         )
         self.assertEqual(owners, ["Jim", "Jim"])
@@ -504,9 +739,103 @@ class Release(unittest.TestCase):
     def test_no_claim_the_orchestrators_own_claim_or_an_unknown_task_release_nothing(self):
         for task in ({}, self.task(owner="orchestrator-claude"), self.task(owner="")):
             calls = []
-            reply = go(request("agent_release", ticket="LIFE-1127"), **self.concord(task, calls))
+            reply = go(
+                request("agent_release", ticket="LIFE-1127", holder="claude-code:d4c2e03c", expected_version=1),
+                **self.concord(task, calls),
+            )
             self.assertEqual(reply["data"]["state"], "no_claim")
             self.assertEqual(calls, [])
+
+
+class Recover(unittest.TestCase):
+    """The documented owner-matched supervisor recovery: one archived claim, one registered receiver, exact version, nothing else."""
+
+    def tools(
+        self, holder="codex", version=7, liveness="archived", human="Jim", pending=None, registered=True, calls=None
+    ):
+        def inspect(a):
+            if a.get("task_id"):
+                return {
+                    "task": {"taskId": a["task_id"], "agentId": holder, "owner": human, "version": version},
+                    "owner_liveness": liveness,
+                    "pending_handoff": pending,
+                }
+            if a.get("agent_id") and not registered:
+                return "ERROR"
+            return WORKSPACE
+
+        return {
+            "inspect_work": inspect,
+            "start_work": lambda a: {"ok": True},
+            "transfer_work": lambda a: (calls.append(a) if calls is not None else None) or {"ok": True},
+        }
+
+    def ask(self, **kw):
+        args = {"ticket": "LIFE-1184", "to_agent": "codex:13d8ab3e", "expected_version": 7}
+        args.update({k: v for k, v in kw.items() if k in args})
+        return go(request("agent_recover", **args), **self.tools(**{k: v for k, v in kw.items() if k not in args}))
+
+    def test_an_archived_jim_owned_claim_at_the_exact_version_is_reassigned_once_to_the_registered_receiver(self):
+        calls = []
+        reply = self.ask(calls=calls)
+        self.assertEqual(
+            reply,
+            {"ok": True, "data": {"state": "reassigned", "ticket": "LIFE-1184", "to": "codex:13d8ab3e", "version": 8}},
+        )
+        self.assertEqual(
+            [(c["action"], c["to_agent_id"], c["expected_version"], c["force"]) for c in calls],
+            [("reassign", "codex:13d8ab3e", 7, True)],
+        )
+
+    def test_each_failed_guard_says_one_fixed_state_and_changes_nothing(self):
+        for kw, state in (
+            ({"version": 8}, "version_changed"),
+            ({"liveness": "live"}, "not_archived"),
+            ({"liveness": "away"}, "not_archived"),
+            ({"liveness": "idle"}, "not_archived"),
+            ({"human": None}, "ownerless"),
+            ({"human": "Someone"}, "ownerless"),
+            ({"pending": {"id": "h1"}}, "pending_handoff"),
+            ({"holder": "codex:13d8ab3e"}, "already_held"),
+            ({"holder": ""}, "no_claim"),
+        ):
+            calls = []
+            reply = self.ask(calls=calls, **kw)
+            self.assertEqual(reply["data"]["state"], state, kw)
+            self.assertEqual(calls, [], kw)
+
+    def test_a_repeat_for_a_claim_already_assigned_to_the_receiver_changes_nothing(self):
+        calls = []
+
+        def inspect(a):
+            if a.get("task_id"):
+                task = {"taskId": a["task_id"], "agentId": "codex", "owner": "Jim", "version": 8}
+                task.update(status="assigned", assignedAgentId="codex:13d8ab3e")
+                return {"task": task, "owner_liveness": "archived", "pending_handoff": None}
+            return WORKSPACE
+
+        FakeConcord.tools = {"inspect_work": inspect, "transfer_work": lambda a: calls.append(a) or {"ok": True}}
+        args = {"ticket": "LIFE-1184", "to_agent": "codex:13d8ab3e", "expected_version": 8}
+        reply = G.answer(request("agent_recover", **args), popen=FakeConcord)
+        self.assertEqual(reply["data"]["state"], "already_assigned")
+        self.assertEqual(calls, [])
+
+    def test_a_receiver_that_is_not_registered_is_refused_before_anything_is_forced(self):
+        calls = []
+        reply = self.ask(registered=False, calls=calls)
+        self.assertEqual(reply["data"]["state"], "receiver_not_registered")
+        self.assertEqual(calls, [])
+
+    def test_a_bad_request_is_refused_and_a_name_that_is_not_a_window_or_session_id_is_never_a_receiver(self):
+        for bad in (
+            {},
+            {"ticket": "LIFE-1184", "to_agent": "codex", "expected_version": 7},
+            {"ticket": "LIFE-1184", "to_agent": "codex:13d8ab3e", "expected_version": "7"},
+            {"ticket": "LIFE-1184", "to_agent": "codex:13d8ab3e", "expected_version": True},
+            {"ticket": "LIFE-1184; ls", "to_agent": "codex:13d8ab3e", "expected_version": 7},
+            {"ticket": "LIFE-1184", "to_agent": "codex:13d8ab3e", "expected_version": 7, "force": True},
+        ):
+            self.assertEqual(go(request("agent_recover", **bad)), {"ok": False, "reason": "bad_request"}, bad)
 
 
 class Sweep(unittest.TestCase):
@@ -572,3 +901,48 @@ class Sweep(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StandingRegistration(unittest.TestCase):
+    """Every orchestrator client registers as Jim on its OWN standing task, so none is refused because another client holds it."""
+
+    def fake(self):
+        held, owners, calls = {}, {}, []
+
+        def start(a):
+            calls.append(a)
+            task, agent = a["task_id"], a["agent_id"]
+            if held.get(task, agent) != agent:
+                return "ERROR"  # Concord refuses a second agent on a held task
+            held[task] = agent
+            owners[agent] = a.get("owner")
+            return {"ok": True}
+
+        return start, owners, calls
+
+    def test_each_client_registers_as_jim_even_when_the_claude_client_came_first(self):
+        start, owners, calls = self.fake()
+
+        def inspect(a):
+            if a.get("task_id"):
+                return {
+                    "task": {"taskId": a["task_id"], "agentId": "claude-code:1dae601f", "owner": "Jim", "version": 3},
+                    "owner_liveness": "archived",
+                    "pending_handoff": None,
+                }
+            return WORKSPACE
+
+        for client in ("claude", "claude-code", "codex", "chatgpt"):
+            reply = go(
+                request("agent_recover", client=client, ticket="LIFE-1", to_agent="codex:13d8ab3e", expected_version=3),
+                inspect_work=inspect,
+                start_work=start,
+                transfer_work=lambda a: {"ok": True},
+            )
+            self.assertEqual(reply["data"]["state"], "reassigned", client)
+        self.assertEqual(
+            {c["agent_id"]: c["owner"] for c in calls},
+            {f"orchestrator-{c}": "Jim" for c in ("claude", "claude-code", "codex", "chatgpt")},
+        )
+        self.assertEqual(len({c["task_id"] for c in calls}), 4)
+        self.assertTrue(all(c["task_id"].startswith("orchestrator/standing/") for c in calls))

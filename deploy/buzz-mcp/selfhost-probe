@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""LIFE-870: prove membership, authentication, post and read on the private Buzz relay pilot with our own client, without any agent seeing a key.
+"""LIFE-870: prove membership, authentication, post and read on the private Buzz Production relay with our own client, without any agent seeing a key.
 
   sudo /opt/lifeos-buzz-mcp/current/bin/selfhost-probe [channel] [relay URL, default https://lifeos-edge-01.tail96b07f.ts.net:3100]
-  `members <channel>` (public keys on stdin, one per line) has the owner add each key as a relay member and to that channel (LIFE-927); `channel` skips the probe steps: the owner adds the Claude pilot member and creates the one durable pilot channel (LIFE-870); it prints `pilot_channel <uuid>` (a public id).
+  `members <channel>` (public keys on stdin, one per line) has the owner add each key as a relay member and to that channel (LIFE-927); `channel` skips the probe steps: the owner adds the Claude Buzz Production member and creates the one durable channel (LIFE-870); it prints `production_channel <uuid>` (a public id).
 
-Runs as the vault owner (ubuntu, with that user's own env file; like store-credential it re-runs itself from root). It reads the pilot OWNER and AGENT (Claude) keys from Bitwarden into memory only, signs in this process, and drives
-lifeos/buzz/relay.py (the production client code: NIP-98 signing, POST /query, POST /events) against the pilot. Steps, each printed as `<step> ok|fail [public detail]`:
+Runs as the vault owner (ubuntu, with that user's own env file; like store-credential it re-runs itself from root). It reads the relay OWNER and AGENT (Claude) keys from Bitwarden into memory only, signs in this process, and drives
+lifeos/buzz/relay.py (the production client code: NIP-98 signing, POST /query, POST /events) against the relay. Steps, each printed as `<step> ok|fail [public detail]`:
   health, unauth_refused (no auth -> 401), non_member_refused (the agent before it is a member), member_add (the owner publishes kind 9030 for the agent), member_query_ok, channel_create (kind 9007 by the owner, kind 9000 adds the agent),
   post_ok (Relay.post_message with a synthetic text), read_back (the same text read by event id), repeat_idempotent (the same key again is `already_delivered`).
-It prints only public things: step names, HTTP codes, event ids, public-key prefixes. SYNTHETIC text only; nothing is ever read from or written to any real community. The pilot relay is private (loopback) and disposable."""
+It prints only public things: step names, HTTP codes, event ids, public-key prefixes. SYNTHETIC text only; nothing is ever read from or written to any real community. The relay is private (loopback) and disposable."""
 import json
 import os
 import pwd
@@ -25,7 +25,7 @@ for up in ("..", "../.."):                                                      
 ENVFILE = os.environ.get("STORE_CREDENTIALS_ENV", "/home/ubuntu/.config/bws/openclaw.env")
 RUNAS = os.environ.get("STORE_CREDENTIALS_USER", "ubuntu")
 OWNER, AGENT = "lifeos/edge/BUZZ_SELFHOST_OWNER_KEY", "lifeos/edge/BUZZ_SELFHOST_AGENT_CLAUDE"
-TEXT = "SYNTHETIC LIFE-870 pilot post: private relay compatibility test, no real content"
+TEXT = "SYNTHETIC LIFE-870 relay post: private relay compatibility test, no real content"
 
 
 def vault_named(names):
@@ -52,11 +52,12 @@ def vault_keys():
 
 
 DUET = {"life-os": ("lifeos/edge/BUZZ_KEY_DUET_LIFE_OS", "https://life-os-dev.communities.buzz.xyz"), "bytalos": ("lifeos/edge/BUZZ_KEY_DUET_BYTALOS", "https://bytalos.communities.buzz.xyz"),
-        "pilot": ("lifeos/edge/BUZZ_SELFHOST_AGENT_DUET", "https://lifeos-edge-01.tail96b07f.ts.net:3100")}      # LIFE-922: Duet's own member key and relay per community (public relay addresses, no secret)
-PILOT_URL = "https://lifeos-edge-01.tail96b07f.ts.net:3100"
+        "buzz-production": ("lifeos/edge/BUZZ_SELFHOST_AGENT_DUET", "https://lifeos-edge-01.tail96b07f.ts.net:3100")}      # LIFE-922: Duet's own member key and relay per community (public relay addresses, no secret)
+RELAY_URL = "https://lifeos-edge-01.tail96b07f.ts.net:3100"
 PROFILES = {"duet": ("Duet", DUET),
-            "claude-code": ("Claude Code", {"pilot": ("lifeos/edge/BUZZ_SELFHOST_AGENT_CLAUDE_CODE", PILOT_URL)}),
-            "claude": ("Claude", {"pilot": ("lifeos/edge/BUZZ_SELFHOST_AGENT_CLAUDE", PILOT_URL)})}      # LIFE-1130: each agent signs its own profile (name and picture), pilot relay for the Claude identities
+            "claude-code": ("Claude Code", {"buzz-production": ("lifeos/edge/BUZZ_SELFHOST_AGENT_CLAUDE_CODE", RELAY_URL)}),
+            "codex": ("Codex", {"buzz-production": ("lifeos/edge/BUZZ_SELFHOST_AGENT_CODEX", RELAY_URL)}),
+            "claude": ("Claude", {"buzz-production": ("lifeos/edge/BUZZ_SELFHOST_AGENT_CLAUDE", RELAY_URL)})}      # LIFE-1130: each agent signs its own profile (name and picture), the relay for the Claude identities
 BUZZ_CLI = os.environ.get("SELFHOST_PROBE_BUZZ", "/var/lib/hermeseval/bin/buzz")
 
 
@@ -118,7 +119,7 @@ def signed(base, path, secret, payload, agent="lifeos-selfhost-probe"):
         return code, None
 
 
-def provision(base, owner, agent, say, name="LIFE-870 synthetic pilot"):
+def provision(base, owner, agent, say, name="LIFE-870 synthetic relay"):
     """The owner adds the agent as a relay member (NIP-43 kind 9030) and creates a channel with the agent in it (kinds 9007 and 9000). -> the channel id, or None when the relay refused."""
     from lifeos.buzz import nip98
     owner_pub, agent_pub = nip98.pubkey(owner), nip98.pubkey(agent)
@@ -236,11 +237,11 @@ def run(base, owner, agent, say):
     channel = provision(base, owner, agent, say)
     if channel is None:
         return
-    relay_mod.COMMUNITIES = ("pilot",)                                               # the production client code, pointed at the pilot (its hosted-community name list is a constant)
-    client = relay_mod.Relay({"pilot": base}, {"pilot": agent}, writes={("pilot", channel)})
+    relay_mod.COMMUNITIES = ("buzz-production",)                                               # the production client code, pointed at the relay (its hosted-community name list is a constant)
+    client = relay_mod.Relay({"buzz-production": base}, {"buzz-production": agent}, writes={("buzz-production", channel)})
     key = "probe-" + secrets.token_hex(6)
     try:
-        sent = client.post_message("pilot", channel, TEXT, key)
+        sent = client.post_message("buzz-production", channel, TEXT, key)
         say("post_ok", sent.get("status") == "sent_not_read_back", f"event {sent.get('event_id')}")
     except relay_mod.BuzzError as error:
         say("post_ok", False, error.code)
@@ -249,7 +250,7 @@ def run(base, owner, agent, say):
     back = [e for e in rows or [] if isinstance(e, dict) and e.get("id") == sent.get("event_id")]
     say("read_back", code == 200 and len(back) == 1 and back[0].get("content") == TEXT and back[0].get("pubkey") == agent_pub, f"event {sent.get('event_id')} author {agent_pub[:8]}")
     try:
-        again = client.post_message("pilot", channel, TEXT, key)
+        again = client.post_message("buzz-production", channel, TEXT, key)
         say("repeat_idempotent", again.get("status") == "already_delivered" and again.get("event_id") == sent.get("event_id"), "same key, no second event")
     except relay_mod.BuzzError as error:
         say("repeat_idempotent", False, error.code)
@@ -276,7 +277,7 @@ def create_channels(base, owner, source, chan_names, say):
 
 
 def main(argv):
-    duet = argv[:3] if argv[:1] == ["duet-profile"] and argv[1:2] and argv[1] in ("life-os", "bytalos", "pilot") and argv[2:3] else None      # `selfhost-probe duet-profile <community> <png path>` (LIFE-922)
+    duet = argv[:3] if argv[:1] == ["duet-profile"] and argv[1:2] and argv[1] in ("life-os", "bytalos", "buzz-production") and argv[2:3] else None      # `selfhost-probe duet-profile <community> <png path>` (LIFE-922)
     argv = argv[3:] if duet else argv
     profile = argv[1:4] if argv[:1] == ["profile"] and argv[1:2] and argv[1] in PROFILES and argv[2:3] and argv[2] in PROFILES[argv[1]][1] and argv[3:4] else None      # `selfhost-probe profile <agent> <community> <png path>` (LIFE-1130)
     argv = argv[4:] if profile else argv
@@ -303,8 +304,8 @@ def main(argv):
         argv = [x for x in argv]
     members = argv[:1] == ["members"]                                                # `selfhost-probe members <channel> [relay URL]` with public keys (64 hex, one per line) on stdin (LIFE-927)
     argv = argv[1:] if members else argv
-    pilot_channel = argv.pop(0) if members and argv else None
-    channel_only = argv[:1] == ["channel"]                                           # `selfhost-probe channel`: add the Claude pilot member and create the one durable pilot channel (LIFE-870); prints its id
+    production_channel = argv.pop(0) if members and argv else None
+    channel_only = argv[:1] == ["channel"]                                           # `selfhost-probe channel`: add the Claude Buzz Production member and create the one durable channel (LIFE-870); prints its id
     argv = argv[1:] if channel_only else argv
     base = (argv[0] if argv else "https://lifeos-edge-01.tail96b07f.ts.net:3100").rstrip("/")
     if os.geteuid() == 0 and pwd.getpwnam(RUNAS).pw_uid != 0:                       # re-run as the vault owner; root never sees the keys
@@ -334,7 +335,7 @@ def main(argv):
         print("keys fail (no vault)")
         return 1
     if owner is None or agent is None:
-        print("keys fail (a pilot key is not in the vault)")
+        print("keys fail (a Buzz Production key is not in the vault)")
         return 1
     say("keys", True, "owner and agent keys read in memory only")
     if set_names:
@@ -372,14 +373,14 @@ def main(argv):
         return 1 if failed else 0
     if members:
         pubs = [x for x in (sys.stdin.read().split() if not sys.stdin.isatty() else []) if len(x) == 64 and all(c in "0123456789abcdef" for c in x)]
-        if not pubs or not pilot_channel:
+        if not pubs or not production_channel:
             print("members fail (a channel id and at least one public key are required)")
             return 1
-        add_members(base, owner, pubs, pilot_channel, say)
+        add_members(base, owner, pubs, production_channel, say)
         return 1 if failed else 0
     if channel_only:
-        channel = provision(base, owner, agent, say, "LIFE OS pilot (LIFE-870)")
-        print(f"pilot_channel {channel}" if channel else "pilot_channel fail")
+        channel = provision(base, owner, agent, say, "LIFE OS Buzz Production (LIFE-870)")
+        print(f"production_channel {channel}" if channel else "production_channel fail")
         return 0 if channel else 1
     run(base, owner, agent, say)
     return 1 if failed else 0

@@ -18,13 +18,15 @@ if [ -n "${VSCODE_PID:-}${VSCODE_IPC_HOOK_CLI:-}${VSCODE_IPC_HOOK:-}" ] || [ "${
    || case "$bundle" in com.microsoft.VSCode*) true;; *) false;; esac \
    || case "$entry" in *vscode*) true;; *) false;; esac; then
   place=vsc; surface=vscode
-elif case "$bundle" in com.stablyai.orca*) true;; *) false;; esac; then
+elif case "$bundle" in com.stablyai.orca*) true;; *) false;; esac || [ -n "${ORCA_AGENT_SESSION_ID:-}" ]; then
   place=orca; surface=orca
 elif case "$bundle" in com.anthropic.*) true;; *) false;; esac \
    || case "$entry" in *desktop*) true;; *) false;; esac; then
   place=app; surface=claude-app
 fi
-prog=cc; [ "${LIFEOS_PROGRAM:-}" = cx ] && prog=cx
+# PROG: LIFEOS_PROGRAM (cc or cx) wins; without it a Codex session is told by the thread id Codex puts in its own shell environment
+prog=cc
+if [ "${LIFEOS_PROGRAM:-}" = cx ] || { [ -z "${LIFEOS_PROGRAM:-}" ] && [ -n "${CODEX_THREAD_ID:-}${CODEX_SESSION_ID:-}" ]; }; then prog=cx; fi
 
 # this shell's process id and its parents, nearest first (the session is one of them)
 pids=""; p=$$; n=0
@@ -37,8 +39,18 @@ done
 if [ "${1:-}" = "--register" ]; then
   [ "$place" != unknown ] || { echo "cannot tell where this window runs (Claude app, VS Code or Orca): no name was taken" >&2; exit 2; }
   [ -f "$helper" ] || { echo "no helper at $helper: this machine does not list sessions" >&2; exit 3; }
-  "$python" -I "$helper" register "$place" "$prog" "$surface" "$pids"
+  "$python" -I "$helper" register "$place" "$prog" "$surface" "$pids" "${CODEX_THREAD_ID:-}"
   exit $?
+fi
+
+if [ "${1:-}" = "--concord-id" ]; then
+  # Print the Concord agent id of this session, derived (never chosen) from the runtime's own session id the way Concord names it: `<kind>:` plus the first 8 hex of the
+  # SHA-256 of the session id. Pass it as agent_id to start_work and finish_work in a Codex window (a Claude Code window needs none: Concord sees its session).
+  if [ -n "${CODEX_THREAD_ID:-}" ]; then kind=codex; sid="$CODEX_THREAD_ID"
+  elif [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then kind=claude-code; sid="$CLAUDE_CODE_SESSION_ID"
+  else echo "no session id in this environment" >&2; exit 2; fi
+  printf '%s:%s\n' "$kind" "$(printf '%s' "$sid" | shasum -a 256 | cut -c1-8)"
+  exit 0
 fi
 
 if [ "${1:-}" = "--native" ]; then
@@ -50,11 +62,12 @@ if [ "${1:-}" = "--native" ]; then
 fi
 
 name=UNKNOWN
-valid() { case "$1" in ORCA-C[CX][1-9]|ORCA-C[CX][1-9][0-9]|APP-C[CX][1-9]|APP-C[CX][1-9][0-9]|VSC-C[CX][1-9]|VSC-C[CX][1-9][0-9]) return 0 ;; *) return 1 ;; esac; }
+# Orca numbers are dynamic; VS Code and the Claude app have four fixed, reusable slots (Jim, Dec 5 2026). Any other name is history, never a live name.
+valid() { case "$1" in ORCA-C[CX][1-9]|ORCA-C[CX][1-9][0-9]|APP-CC1|APP-CC2|VSC-CC1|VSC-CX1) return 0 ;; *) return 1 ;; esac; }
 env_name=$(printf '%s' "${LIFEOS_AGENT:-}" | tr 'a-z' 'A-Z')
 if valid "$env_name"; then name="$env_name"; fi
 if [ "$name" = UNKNOWN ] && [ -f "$helper" ]; then
-  known=$("$python" -I "$helper" whoami "$pids" 2>/dev/null | tr 'a-z' 'A-Z' | tr -cd 'A-Z0-9-')
+  known=$("$python" -I "$helper" whoami "$pids" "${CODEX_THREAD_ID:-}" 2>/dev/null | tr 'a-z' 'A-Z' | tr -cd 'A-Z0-9-')
   if valid "$known"; then name="$known"; fi
 fi
 echo "$name"

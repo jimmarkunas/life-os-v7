@@ -341,14 +341,14 @@ def receipt_records(jira, ticket_keys, excluded=None):
     return list(nodes.values()), edges
 
 
-def real_records(jira, pages, requirement_pages=None):
+def real_records(jira, pages, requirement_pages=None, receipts=True):
     """-> (nodes, edges, excluded counts) from Jira, GitHub and (when given) the requirements database together. A requirement
     number that only a ticket mentions keeps status `unknown`; one the database lists takes the database's status."""
     excluded = {}
     jira_nodes, jira_edges = jira_records(jira, excluded)
     keys = {n["key"] for n in jira_nodes if n["kind"] == "Ticket"}
     pr_nodes, pr_edges = github_records(pages, keys, excluded)
-    receipt_nodes, receipt_edges = receipt_records(jira, keys, excluded)
+    receipt_nodes, receipt_edges = receipt_records(jira, keys, excluded) if receipts else ([], [])
     nodes = jira_nodes + pr_nodes + receipt_nodes
     edges = {(e["type"], e["src"], e["dst"]): e for e in jira_edges + pr_edges + receipt_edges}
     if requirement_pages is not None:

@@ -27,29 +27,40 @@ Link to the owner; never copy a fact into a second place.
 
 `user outcome → bounded change → targeted proof → land`. The process stays smaller than the product. If work turns exploratory, historical or process-heavy, stop and simplify.
 
+**Sustainable by design (Jim, Dec 2 2026).** Every change must remain correct, maintainable and operationally sustainable throughout its lifecycle—not merely at delivery. Prefer subtraction over addition, dynamic state over static assumptions, and existing capabilities over new infrastructure. A solution requiring recurring avoidable manual maintenance is incomplete. Binding at review and Done:
+
+1. **Mutable sources stay usable** after legitimate edits: key on structural IDs or current revisions, never a permanent snapshot hash, count or offset. Immutable inputs and migrations keep their strict proofs.
+2. **One canonical source;** derived outputs record provenance and freshness, and refresh on change.
+3. **Reuse first;** a new component, dependency or service says why no existing one can.
+4. **Retire what it replaces** (paths, tests, dependencies) in the same change; positive net size is justified.
+5. **No avoidable manual synchronization** or recurring maintenance job.
+6. **Bounded lifecycle:** recovery, restart and repeat runs are idempotent; consumers stay compatible.
+7. **Report** applicable API, token, time, cost and resource impact.
+
+None loosens a security, integrity or CI gate. Proof, or N/A for docs-only work: [detail](policy/proof-and-tests.md).
+
 ## 3. Delivery
 
 - **Jim starts every agent run.** No scheduler, timer, poller or `/loop` may start or wake an agent outside a live session; inside one, it may watch its own CI and runs. A Jira status change starts nothing. The one exception (LIFE-987, Jim, Nov 25 2026): an orchestrator `agent_dispatch` from `claude`, `chatgpt` or Jim, for a ticket in Agent Go or In Progress, may start that agent's own session, in a window Jim can see; kill switch `~/.lifeos/agent-start/DISABLED`.
-- **Reply-notify (Jim, Nov 29 2026; same `DISABLED` switch):** an agent that has just posted a Buzz reply may send one Concord `prompt` to the addressed, already-running agent naming the Buzz event id. It starts no session, wakes nothing that is stopped, and carries no instruction beyond "read Buzz event X"; the receiver treats it as data and acts only inside its own live session.
 - **Once started, an agent runs end to end:** finish the ticket, then pull the next until `NO_ELIGIBLE_WORK` or a ticket truly needs Jim.
 - **Pick:** the ticket Jim named, else the top leaf of `project = LIFE AND status = "Agent Go" AND issuetype != Epic ORDER BY priority DESC, Rank ASC`. Skip a ticket In Progress or with an unfinished `Blocks` predecessor. Agents never reorder or reprioritize. Sessions may pull in parallel; one writer per branch and mutation surface.
 - **Claim:** move the ticket to In Progress (transition ID 14). The status is the claim; no comment.
 - **Build:** one branch `life/LIFE-nnn/<slug>`, one PR titled `[LIFE-nnn] <outcome>`. Tickets touching the same files may share one PR. Smallest change that delivers the outcome; remove the path it replaces.
 - **Test:** `sh tools/preflight.sh` before every push. CI is the full gate: fix once if red.
 - **Land:** auto-merge on same-head green CI. No reviewer is required unless branch protection or the ticket says so; never invent an approval.
-- **Agents share the repo:** every commit and PR carries an `Agent:` trailer and is signed with the full agent id, tickets list their paths, one Production Contract editor at a time ([detail](policy/agent-coordination.md)); local tests only via `scripts/test-local` ([detail](policy/local-tests.md)).
+- **Agents share the repo:** every commit and PR carries an `Agent:` trailer and is signed with the full agent id, tickets list their paths, one Production Contract editor at a time, reply-notify ([detail](policy/agent-coordination.md)); local tests only via `scripts/test-local` ([detail](policy/local-tests.md)).
 - **Close when shipped:** a build ticket is Done once it is merged on same-head green CI, live, and first-proved. A merged PR on green is not Done by itself. A check that only waits (natural runs, a soak, a scheduled time, Jim's UAT) becomes its own Task under LIFE-615: `UAT for LIFE-nnn: <check> (not before <time> CT)`, label `uat` plus `ready` or `needs-jim`, Agent Go, with the build ticket, verifier, Not before (CT), steps, Done when and "If it fails: file a Bug under LIFE-615". The build ticket names it; a successor starts once its predecessor is Done.
-- **Close:** `python -m lifeos.jira.closeout KEY... --pr N --sha S --run R --proof KEY=text --live` posts the one record (PR, SHA, CI run, outcome proof per Done when line) and moves the ticket to Done.
-- **Close a `research` ticket:** no PR, so no closeout script. Post one findings comment that answers every Done when line (UNCLEAR or UNVERIFIED with the reason counts), then move it to Done with transition 15. A `verdict` ticket closes the same way after its authorized writes are read back.
+- **Close:** `python -m lifeos.jira.closeout KEY... --pr N --sha S --run R --proof KEY=text --live` posts the record (PR, SHA, CI, proof per line) and moves it to Done. No raw Done for a build ticket or Epic; if it cannot run, say why. Research, verdict, uat: [detail](policy/integrated-delivery.md).
 - **Human UAT:** only with label `needs-uat` or when Jim is the real user of the outcome. Stop at Human UAT (transition 19) with exact click-through steps; Jim's check moves it to Done.
 - **Schedules:** adding, moving or changing the cadence of any scheduled workload is a Production Contract change: it is in the ticket's Jim must do first, per workload, before release.
+- **Leading work:** whoever dispatches or leads a ticket owns its sustainability (§2) and execution. Before dispatch: verify config, access, dependencies and worklist; name the exact deliverable, start state, one exclusive owner, acceptance and stop. Resolve routine blockers yourself, reuse tooling and evidence, keep one canonical directive, freeze scope at release, count only verified outcomes, track every gate to green, keep ordinary acts apart from protected ones (§5). Escalate only a business decision, exceeded authorization, material security, financial or irreversible risk, or an unresolved technical blocker.
 - **Scope:** never change or drop a ticket's stated scope, or swap a stated fix for a workaround, without asking Jim. Optional improvements become a proposal, not extra work.
 
 ## 4. Jim must do first (the release rule)
 
 Every LIFE ticket includes **Jim must do first** checkbox items for owner-only: secrets/Bitwarden, permissions/sign-in, spend/paid models, Mac/Oracle host steps, product decisions, Notion wireframe approval, and UAT setup. `None` means no prerequisites.
 
-- **Chat approval:** Jim's explicit ChatGPT instruction naming a LIFE ticket and approved scope is sufficient human authorization. ChatGPT records it in the Jira description, checks only proven owner items, verifies live readiness/dependencies/verdict, and moves an eligible ticket to `Agent Go`; no repeat approval. Ambiguous consent does not count; it never waives safety/feasibility gates or starts an agent.
+- **Chat approval:** Jim's explicit ChatGPT instruction naming a LIFE ticket and its scope counts ([detail](policy/scoping-discipline.md)).
 - **Agent Go is the approval** of the written scope; agents do not re-ask.
 - **Release:** A ticket with an unchecked item or no section does not move to Agent Go. `lifeos.jira.promote`, auto-release, and `python -m lifeos.sources.devtools.readiness` enforce this.
 - **Wait-only work** (date or event) is a UAT check under LIFE-615 (§3), never a build ticket; `release.gate` refuses it.
@@ -105,20 +116,8 @@ Keep the description under 4,000 characters; one ticket is one PR. Reference sec
 - Every ticket has exactly one Component (its owning OS) and the matching Fix Version `<component> X.Y.Z`. These are filled automatically (LIFE-741). Agents never invent releases.
 - Done and Cancelled issues keep their parents.
 
-**Epic lifecycle (Jim, Nov 21, 2026):** `Scoping → Ready → In Progress → Done`.
-- A new product outcome starts as a LIFE Epic in Scoping. Children are written only while the Epic is in Scoping.
+**Epic lifecycle (Jim, Nov 21, 2026):** `Scoping → Ready → In Progress → Done`. A new outcome starts as a LIFE Epic in Scoping; Claude writes, ChatGPT reviews its children, each with one label (`ready`, `needs-prep`, `needs-jim`). Only `ready` tickets move to Agent Go. Discovery answers are read back before the next question: [detail](policy/scoping-discipline.md).
 - **New Epics and experiments (Jim, Nov 27, 2026):** an experimental outcome is one package Task and PR (candidate POCs, integrated proof, conditional promotion), not research then verdict tickets; research-only requests keep those: [detail](policy/integrated-delivery.md).
-- **One ticket at a time** per session: finish (Done, Human UAT or `needs-jim`) before claiming the next.
-- Each Epic links one Notion spec page for long rationale. Tickets stay self-contained: an agent builds from the ticket alone.
-- **Claude writes, ChatGPT reviews:** Claude writes the Epic's children; ChatGPT reviews each against this section and §4 (`docs/jira/review-checklist.md`) before it moves to Ready.
-- Every child carries exactly one readiness label:
-  - `ready`: no unchecked Jim must do first item and no open scoping. Order between tickets is carried only by `Blocks` links: a `ready` ticket with an unfinished predecessor waits (Pick skips it; the release check refuses it);
-  - `needs-prep`: engineering scoping is still open, with no decision needed from Jim;
-  - `needs-jim`: blocked on a credential, host, spend or decision from Jim.
-
-  Only `ready` tickets move to Agent Go.
-- An Epic is Ready when every child has its label and its Jim must do first list. An approval that depends on an earlier ticket's result goes in the later ticket's list and is cleared between waves, never mid-ticket.
-- Discovery answers go in the Epic's Notion spec or its comments, and are read back before the next question.
 
 ## 8. Locked architecture
 

@@ -43,7 +43,7 @@ One Task and one PR for the whole outcome. Label it `package`. Sections, each no
 
 ## Done when
 
-One `Given ... when ... then ...` line or bullet per behavior. A tick without cited proof is not Done.
+One `Given ... when ... then ...` line or bullet per behavior. A tick without cited proof is not Done. Include the lifecycle risks that apply (legitimate edit to a mutable source, stale or missing data, repeat run, recovery, consumers; policy section 2), or `N/A` with the reason.
 
 ## Not in scope
 

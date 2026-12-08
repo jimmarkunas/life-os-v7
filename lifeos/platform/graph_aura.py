@@ -17,6 +17,9 @@ READS = frozenset(
     {gi.READ_NODES, gi.READ_EDGES, gi.READ_TOTAL_NODES, gi.READ_TOTAL_RELS, gi.PILOT_NODES, gi.PILOT_EDGES}
 )
 WRITES = frozenset({*gi.NODE_WRITE.values(), *gi.EDGE_WRITE.values()})
+DELETES = frozenset(
+    {*gi.NODE_DELETE.values(), *gi.EDGE_DELETE.values()}
+)  # only for the bounded cleanup, and only when asked
 MAX_REPLY = 16_000_000
 
 
@@ -34,10 +37,14 @@ def endpoint(uri):
 
 
 class HttpDriver:
-    def __init__(self, uri, user, password, read_only=True, opener=urllib.request.urlopen, timeout=60):
+    def __init__(
+        self, uri, user, password, read_only=True, opener=urllib.request.urlopen, timeout=60, allow_delete=False
+    ):
+        if read_only and allow_delete:
+            raise AuraHttpError("AURA_REJECTED")  # a read-only driver never gains a delete
         self._url = endpoint(uri)
         self._auth = "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
-        self._allowed = READS if read_only else READS | WRITES
+        self._allowed = (READS if read_only else READS | WRITES) | (DELETES if allow_delete else frozenset())
         self._opener, self._timeout = opener, timeout
 
     def session(self, database=None, default_access_mode=None):

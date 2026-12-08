@@ -37,6 +37,7 @@ LIFE-975 step 4d retired the AI Capacity card: `lifeos/jobs/fit/capacity_card.py
 | lifeos/recruiters/outreach_card.py | the Recruiter Outreach callout's gray count line `N need action · M overdue` (LIFE-973), named by the RECRUITER_COUNT_BLOCK_ID row | one PATCH of the callout's own text before its link; the live view inside it is never read or written; read back |
 | lifeos/recruiters/stage.py, lifeos/recruiters/fill.py | the Recruiters data source rows (not the Daily Report): Done / Active / Needs review follow Action Status, Follow-up Date, Company / Role / Client (LIFE-973) | each write is read back; a set value is never replaced |
 | lifeos/hiring/decision_sync.py | Job Ledger rows with a hand-set Hiring Decision (LIFE-973): Decision On, one history line, Freshness Status Closed | each write is read back; Hiring Decision itself is never changed |
+| lifeos/platform/maintenance_status.py | the Maintenance Run Status rows under the Weekly LIFE OS Review (one row per Job key; not the Daily Report) | derived columns only (Run status, Last verified run, Next expected, Result, Last checked, Execution mode, Evidence), read back; no page body, Job, Day, Time, Runtime or view change; no write for an unchanged row |
 
 ## Whole-page reads
 

@@ -615,6 +615,7 @@ class Credentials(Server):
         "jira-capture": "H" * 43,
         "codex": "I" * 43,
         "graph-refresh": "J" * 43,
+        "council-auditor": "K" * 43,
     }
 
     def access(self, edit=None, no_identity=False, cat_edit=None):
@@ -653,7 +654,16 @@ class Credentials(Server):
         for cid in (
             c
             for c in self.SECRETS
-            if c not in ("openclaw", "hermes-librarian", "honcho-alerts", "muse", "jira-capture", "graph-refresh")
+            if c
+            not in (
+                "openclaw",
+                "hermes-librarian",
+                "honcho-alerts",
+                "muse",
+                "jira-capture",
+                "graph-refresh",
+                "council-auditor",
+            )
         ):
             status, out = self.rpc(self.tok(cid), "tools/list")
             names = {t["name"] for t in out["result"]["tools"]}
@@ -663,7 +673,7 @@ class Credentials(Server):
                     {"buzz_capabilities", "buzz_read"} <= names,
                     "buzz_publish" in names or "buzz_post_message" in names,
                 ),
-                (200, True, cid in ("mac-claude-code", "oracle-claude-code")),
+                (200, True, cid in ("mac-claude-code", "oracle-claude-code", "codex")),
                 cid,
             )
             status, caps = self.tool(self.tok(cid), "buzz_capabilities")
@@ -677,6 +687,52 @@ class Credentials(Server):
                 allow["principal_fp"], __import__("lifeos.platform.authorization_gate", fromlist=["x"]).fingerprint(cid)
             )
         self.assertNotIn("mac-claude-code", json.dumps(self.receipts))  # fingerprints only
+
+    def test_a_signed_window_claim_is_checked_with_the_credential_stripped_and_never_changes_the_answer(self):
+        from lifeos.platform import window_assertion as wa
+
+        wa.forget_all()
+        now = 1_800_000_000
+        clock = wa.clock
+        wa.clock = lambda: now
+        self.addCleanup(setattr, wa, "clock", clock)
+        self.start(access=self.access())
+        token = self.tok()
+
+        def call(nonce, ts=now, key=token, extra=None, sign_for="mac-claude-code"):
+            body = {
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": "tools/call",
+                "params": {"name": "buzz_capabilities", "arguments": {}},
+            }
+            claim = wa.sign(key, sign_for, 4242, "Fri_Dec_4_20_58_10_2026", ts, nonce, body)
+            sent = json.loads(json.dumps(body))
+            sent["params"]["_meta"] = {wa.KEY: {**claim, **(extra or {})}}
+            status, raw, _ = self.req("POST", "/mcp", sent, token)
+            return status, json.loads(raw)["result"]
+
+        plain = self.tool(token, "buzz_capabilities")
+        status, good = call("a" * 32)
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            json.loads(good["content"][0]["text"])["ok"], plain[1]["ok"]
+        )  # the same answer as without a claim
+        self.assertEqual(wa.claims_for("mac-claude-code"), [(4242, "Fri_Dec_4_20_58_10_2026")])
+        before = len(self.audit)
+        for label, got in (
+            ("replay", call("a" * 32)),
+            ("stale", call("b" * 32, ts=now - 600)),
+            ("another key", call("c" * 32, key=self.tok("codex"), sign_for="mac-claude-code")),
+            ("bad shape", call("d" * 32, extra={"pid": "4242"})),
+        ):
+            self.assertEqual(got[0], 200, label)  # the request itself is never refused for a bad claim
+        reasons = [a["reason"] for a in self.audit[before:] if a.get("outcome") == "window_assertion_refused"]
+        self.assertEqual(sorted(reasons), ["bad_shape", "bad_signature", "replayed", "stale"])
+        self.assertEqual(
+            wa.claims_for("mac-claude-code"), [(4242, "Fri_Dec_4_20_58_10_2026")]
+        )  # only the good one was kept
+        wa.forget_all()
 
     def test_a_call_outside_the_clients_grants_is_refused_no_grant_before_the_relay(self):
         self.start(
@@ -917,11 +973,11 @@ class Credentials(Server):
         flags = lambda env: {i: r.may_address for i, r in buzz_mcp.from_env(env)[0].items()}
         self.assertEqual(
             flags({**base, "BUZZ_MENTION_SENDERS": "claude,chatgpt"}),
-            {"claude": True, "chatgpt": True, "duet": False, "openclaw": False, "claude-code": False},
+            {"claude": True, "chatgpt": True, "duet": False, "openclaw": False, "claude-code": False, "codex": False},
         )
         self.assertEqual(
             flags({**base, "BUZZ_MENTION_SENDERS": "claude,chatgpt,duet"}),
-            {"claude": True, "chatgpt": True, "duet": True, "openclaw": False, "claude-code": False},
+            {"claude": True, "chatgpt": True, "duet": True, "openclaw": False, "claude-code": False, "codex": False},
         )
 
     def test_the_extra_public_hosts_setting_is_origin_only_and_never_the_primary(self):
@@ -965,9 +1021,9 @@ class Credentials(Server):
                 mcp_access.load(json.dumps(doc), json.dumps(CATALOG))
         self.assertEqual(
             sorted(r["id"] for r in DOC["credentials"] if r.get("write")),
-            ["mac-claude-code", "muse", "openclaw", "oracle-claude-code"]
+            ["codex", "mac-claude-code", "muse", "openclaw", "oracle-claude-code"]
             if any(r["id"] == "muse" for r in DOC["credentials"])
-            else ["mac-claude-code", "openclaw", "oracle-claude-code"],
+            else ["codex", "mac-claude-code", "openclaw", "oracle-claude-code"],
         )  # muse, openclaw and the two Claude Code credentials only
 
     def test_bad_credentials_are_one_401_and_no_tool_runs(self):
@@ -1230,9 +1286,11 @@ class Credentials(Server):
             buzz_mcp.LOOKUP, {"fetchers": {"github": github}, "rows": lambda: F.rows(), "now": lambda: now}
         ):
             for cid in (
-                c for c in self.SECRETS if c not in ("honcho-alerts", "muse", "jira-capture", "codex", "graph-refresh")
+                c
+                for c in self.SECRETS
+                if c not in ("honcho-alerts", "muse", "jira-capture", "codex", "graph-refresh", "council-auditor")
             ):
-                comm = "pilot" if cid == "openclaw" else "life-os"  # openclaw's only community
+                comm = "buzz-production" if cid == "openclaw" else "life-os"  # openclaw's only community
                 status, out = self.tool(
                     self.tok(cid),
                     "buzz_read",
@@ -1829,7 +1887,7 @@ class Credentials(Server):
             self.rpc(self.tok("hermes-librarian", self.SECRETS["openclaw"]), "tools/list")[0], 401
         )  # another client's secret is a 401
 
-    PILOT_BASE = {
+    PRODUCTION_BASE = {
         "BUZZ_URL_LIFE_OS": "https://life-os.communities.buzz.xyz",
         "BUZZ_KEY_CLAUDE_LIFE_OS": "01" * 32,
         "BUZZ_OAUTH_ISSUER": ISS,
@@ -1839,26 +1897,33 @@ class Credentials(Server):
         "BUZZ_OAUTH_USERS": "user-claude:claude:life-os",
     }
 
-    def test_openclaw_has_its_own_pilot_only_relay_identity_reads_and_posts_on_the_pilot_and_nothing_hosted(self):
-        """OpenClaw's own relay identity on community `pilot` only: read plus write to the pilot channels, no hosted
+    def test_openclaw_has_its_own_private_only_relay_identity_reads_and_posts_on_buzz_production_and_nothing_hosted(
+        self,
+    ):
+        """OpenClaw's own relay identity on community `buzz-production` only: read plus write to its channels, no hosted
         life-os, no bytalos, and nobody else's key.
         """
-        from lifeos.platform import pilot_community
+        from lifeos.platform import buzz_production
 
         self.start(access=self.access())
         relay = buzz_mcp.from_env(
-            {**self.PILOT_BASE, "BUZZ_RELAY": "pilot", "BUZZ_PILOT_CHANNEL": CHAN, "BUZZ_KEY_OPENCLAW_PILOT": "07" * 32}
+            {
+                **self.PRODUCTION_BASE,
+                "BUZZ_RELAY": "production",
+                "BUZZ_PRODUCTION_CHANNEL": CHAN,
+                "BUZZ_KEY_OPENCLAW_PRODUCTION": "07" * 32,
+            }
         )[0]["openclaw"]
         self.assertEqual(
             (dict(relay.urls), dict(relay.keys), set(relay.writes)), ({}, {}, set())
         )  # before wiring: no community at all
         self.assertEqual(
-            pilot_community.wire(
+            buzz_production.wire(
                 {
-                    **self.PILOT_BASE,
-                    "BUZZ_RELAY": "pilot",
-                    "BUZZ_PILOT_CHANNEL": CHAN,
-                    "BUZZ_KEY_OPENCLAW_PILOT": "07" * 32,
+                    **self.PRODUCTION_BASE,
+                    "BUZZ_RELAY": "production",
+                    "BUZZ_PRODUCTION_CHANNEL": CHAN,
+                    "BUZZ_KEY_OPENCLAW_PRODUCTION": "07" * 32,
                 },
                 {"openclaw": relay},
                 nip98.secret_from,
@@ -1871,11 +1936,11 @@ class Credentials(Server):
         names = {t["name"] for t in self.rpc(tok, "tools/list")[1]["result"]["tools"]}
         self.assertEqual(
             (len(names), {"buzz_capabilities", "buzz_read", "buzz_publish"} <= names), (13, True)
-        )  # 3 Buzz tools (a pilot-only identity gets no hosted legacy tools) plus its 5 granted first-class memory tools
+        )  # 3 Buzz tools (a private-only identity gets no hosted legacy tools) plus its 5 granted first-class memory tools
         status, caps = self.tool(tok, "buzz_capabilities")
         self.assertEqual(
             (status, caps["ok"], sorted(caps["data"]["identity"]["communities"]), caps["data"]["writable_channels"]),
-            (200, True, ["pilot"], {"pilot": [CHAN]}),
+            (200, True, ["buzz-production"], {"buzz-production": [CHAN]}),
         )
         for comm in ("life-os", "bytalos"):
             self.assertEqual(
@@ -1895,18 +1960,22 @@ class Credentials(Server):
             tok,
             "buzz_publish",
             operation="message",
-            community="pilot",
-            arguments={"channel": CHAN, "text": "synthetic openclaw pilot post", "idempotency_key": "oc-pilot"},
+            community="buzz-production",
+            arguments={
+                "channel": CHAN,
+                "text": "synthetic openclaw buzz-production post",
+                "idempotency_key": "oc-production",
+            },
         )[1]
         self.assertTrue(out.get("ok"), out)
         out = self.tool(
             tok,
             "buzz_publish",
             operation="message",
-            community="pilot",
+            community="buzz-production",
             arguments={"channel": OTHER, "text": "x", "idempotency_key": "oc-other"},
         )[1]
-        self.assertFalse(out.get("ok"), out)  # a channel outside the pilot list
+        self.assertFalse(out.get("ok"), out)  # a channel outside the production list
         self.assertEqual(
             self.rpc(self.tok("openclaw", self.SECRETS["mac-claude-code"]), "tools/list")[0], 401
         )  # another client's secret is a 401
@@ -2446,6 +2515,9 @@ class Transport(Server):
         self.assertEqual(
             self.req("POST", "/mcp", {"id": 1, "method": "ping"}, tok, MCP_Protocol_Version="1999-01-01")[0], 400
         )
+        self.assertEqual(
+            self.req("POST", "/mcp", {"id": 1, "method": "ping"}, tok, MCP_Protocol_Version="2025-11-25")[0], 200
+        )  # OpenAI's client sends the newer version on every call after the handshake it was answered
         self.assertEqual(self.req("POST", "/mcp", {"id": 1, "method": "ping"}, tok, Accept="text/html")[0], 400)
         self.assertEqual(
             self.req("POST", "/mcp", {"id": 1, "method": "ping"}, tok, Origin="https://evil.example")[0], 403
@@ -2508,6 +2580,7 @@ class Config(unittest.TestCase):
                     **{i: {c: nip98.pubkey(KEYS[i, c]) for c in ("life-os", "bytalos")} for i in ("claude", "chatgpt")},
                     "openclaw": {},
                     "claude-code": {},
+                    "codex": {},
                 },
                 {0},
             ),
@@ -2525,7 +2598,13 @@ class Config(unittest.TestCase):
         no_chatgpt = {k: v for k, v in self.ENV.items() if "CHATGPT_BYTALOS" not in k}
         self.assertEqual(
             {i: set(r.keys) for i, r in buzz_mcp.from_env(no_chatgpt)[0].items()},
-            {"claude": {"life-os", "bytalos"}, "chatgpt": {"life-os"}, "openclaw": set(), "claude-code": set()},
+            {
+                "claude": {"life-os", "bytalos"},
+                "chatgpt": {"life-os"},
+                "openclaw": set(),
+                "claude-code": set(),
+                "codex": set(),
+            },
         )
         bad = [
             {**self.ENV, "BUZZ_MCP_PUBLIC_URL": "http://edge.example.test"},
@@ -2579,11 +2658,11 @@ class FirstClassMemoryTools(Server):
         self.assertEqual(status, 200)
         return [t["name"] for t in out["result"]["tools"]]
 
-    def test_codex_lists_exactly_discovery_the_alias_and_recall(self):
+    def test_codex_lists_exactly_discovery_publish_the_alias_and_recall(self):
         self.start(access=self.access())
         self.assertEqual(
             sorted(self.names("codex")),
-            ["buzz_capabilities", "buzz_read", "memory_recall", "todoist_projects", "todoist_tasks"],
+            ["buzz_capabilities", "buzz_publish", "buzz_read", "memory_recall", "todoist_projects", "todoist_tasks"],
         )
 
     def test_each_client_lists_only_the_memory_tools_it_is_granted(self):

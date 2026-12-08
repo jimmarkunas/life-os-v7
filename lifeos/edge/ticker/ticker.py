@@ -1,7 +1,9 @@
 """The Oracle ticker: two systemd timers on lifeos-edge-01.
 
 `tick` POSTs workflow_dispatch for hourly.yml (tick=true) and dispatches nothing (TICK_SKIPPED) when another tick
-started within the workflow gate's gap. `watch` runs the watchdog's incident checks (lifeos.platform.gate.watch)
+started within the workflow gate's gap. `safety` POSTs workflow_dispatch for safety.yml (stage all) on Mondays at 8:17 AM
+Central, because GitHub's own cron started it 8 to 14 hours late, and dispatches nothing (SAFETY_SKIPPED)
+while a safety run is queued or running. `watch` runs the watchdog's incident checks (lifeos.platform.gate.watch)
 plus quiet incidents for the Hermes disk, a stalled Close release, install drift and the Close release proof; the
 alert switches are read each run from Bitwarden via the `bwsalerts` credential (an unreadable store stops the run
 with a fixed code). `dry` checks credentials and variables and does nothing else. Credentials come only from
@@ -10,6 +12,7 @@ data. Stdlib only."""
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -25,7 +28,7 @@ REPO = "jimmarkunas/life-os-v7"
 API = "https://api.github.com"
 SYSTEMD_DIR = "/etc/systemd/system"
 VARIABLES = ("ALERTS_ENABLED", "ALERTS_MUTED_UNTIL", "ALERT_SETTINGS")
-OK = {"TICK_DISPATCHED", "TICK_SKIPPED", "WATCH_DONE", "TICKER_DRY_OK"}
+OK = {"TICK_DISPATCHED", "TICK_SKIPPED", "SAFETY_DISPATCHED", "SAFETY_SKIPPED", "WATCH_DONE", "TICKER_DRY_OK"}
 DISK_PATH, DISK_LIMIT = "/var/lib/hermeseval", 80
 DISK_LABEL, DISK_TITLE = "hermes-disk-full", "Hermes disk is 80% full or more"
 STALL_FILE = "/etc/lifeos-close/auto.stalled"
@@ -120,6 +123,168 @@ def tick(token, opener=urllib.request.urlopen):
     if status == 204:
         return "TICK_DISPATCHED", status
     return ("TICK_REFUSED" if status in REFUSED else "TICK_GITHUB_ERROR"), status
+
+
+SAFETY_WORKFLOW = "safety.yml"
+SAFETY_BUSY = ("queued", "in_progress", "waiting", "requested", "pending")
+
+
+def safety(token, opener=urllib.request.urlopen):
+    """Start the weekly safety run (stage all). A run already queued or running means nothing is dispatched; an
+    unreadable list is not a reason to skip, because a second run is harmless (its concurrency group queues one).
+    """
+    status, body = _status(_request(f"repos/{REPO}/actions/workflows/{SAFETY_WORKFLOW}/runs?per_page=5", token), opener)
+    if status == 200 and isinstance(body, dict) and isinstance(body.get("workflow_runs"), list):
+        if any(isinstance(r, dict) and r.get("status") in SAFETY_BUSY for r in body["workflow_runs"]):
+            return "SAFETY_SKIPPED", 200
+    status, _ = _status(
+        _request(
+            f"repos/{REPO}/actions/workflows/{SAFETY_WORKFLOW}/dispatches",
+            token,
+            "POST",
+            {"ref": "main", "inputs": {"stage": "all"}},
+        ),
+        opener,
+    )
+    if status is None:
+        return "SAFETY_NETWORK", None
+    if status == 204:
+        return "SAFETY_DISPATCHED", status
+    return ("SAFETY_REFUSED" if status in REFUSED else "SAFETY_GITHUB_ERROR"), status
+
+
+# The hourly maintenance status. After each tick the ticker hands the Oracle timers' last-run receipts (times and
+# results, no logs, no names but the registry's own) to the existing writer in branches.yml, which already holds the Notion
+# report token. No new credential, timer or destination. Pinned to the Oracle rows of lifeos/platform/scheduled_jobs.json by a test.
+MAINTENANCE_WORKFLOW = "branches.yml"
+MAINTENANCE_UNITS = (
+    "lifeos-buzz-selfhost-health.timer",
+    "lifeos-close-release.timer",
+    "lifeos-graph-refresh.timer",
+    "lifeos-grooming-report.timer",
+    "lifeos-honcho-backup.timer",
+    "lifeos-honcho-token-renew.timer",
+    "lifeos-notion-grooming.timer",
+    "lifeos-offsite-backup.timer",
+    "lifeos-ticker-watch.timer",
+)
+MAINTENANCE_PROPS = ("Result", "ExecMainStatus", "ExecMainExitTimestamp", "ActiveState", "NextElapseUSecRealtime")
+
+
+# The Mac backup receipt. The Mac pushes its weekly archive to this Oracle inbox, so the newest archive's
+# time is the Mac job's receipt: the writer in GitHub Actions cannot read the Mac. Names and times only, never contents.
+MAC_BACKUP_UNIT = "com.lifeos.mac-backup"
+MAC_INBOX = "/srv/mac-inbox/in"
+MAC_ARCHIVE = re.compile(r"^mac-\d{8}-\d{4}\.tar\.gz\.gpg$")
+
+
+def mac_backup_receipt(inbox=MAC_INBOX):
+    """-> {MAC_BACKUP_UNIT: {"when": UTC time of the newest archive}}, or {} when the inbox has none or cannot be read."""
+    import datetime as dt  # noqa: PLC0415
+
+    try:
+        names = sorted(n for n in os.listdir(inbox) if MAC_ARCHIVE.match(n))
+        if not names:
+            return {}
+        when = dt.datetime.fromtimestamp(os.stat(os.path.join(inbox, names[-1])).st_mtime, dt.timezone.utc)
+    except OSError:
+        return {}
+    return {MAC_BACKUP_UNIT: {"when": when.strftime("%Y-%m-%dT%H:%M:%SZ")}}
+
+
+def maintenance_receipts(run=subprocess.run, now=None, inbox=MAC_INBOX):
+    """-> the bounded JSON the writer reads: {"at": UTC time, "units": {timer: {property: text}}, "mac": {unit: {"when": time}}}; an unreadable unit is left out."""
+    import datetime as dt  # noqa: PLC0415
+
+    now = now or dt.datetime.now(dt.timezone.utc)
+    units = {}
+    for timer in MAINTENANCE_UNITS:
+        name = timer[: -len(".timer")]
+        try:
+            texts = [
+                run(
+                    ["systemctl", "show", f"{name}.{kind}", *[a for p in props for a in ("-p", p)]],
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    check=True,
+                ).stdout
+                for kind, props in (
+                    ("service", MAINTENANCE_PROPS[:4]),
+                    ("timer", MAINTENANCE_PROPS[4:]),
+                )
+            ]
+        except Exception:  # noqa: BLE001
+            continue
+        found = dict(line.split("=", 1) for line in "\n".join(texts).splitlines() if "=" in line)
+        if found:
+            units[timer] = {k: v[:64] for k, v in found.items() if k in MAINTENANCE_PROPS}
+    doc = {"at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "units": units, "mac": mac_backup_receipt(inbox)}
+    return json.dumps(doc, separators=(",", ":"), sort_keys=True)
+
+
+SNAPSHOT_NAME = "receipts.json"
+SNAPSHOT_MAX_AGE = 600  # seconds: an older snapshot is not trusted
+
+
+def snapshot_path(environ):
+    folder = (environ or {}).get("RUNTIME_DIRECTORY", "").split(":")[0]
+    return Path(folder, SNAPSHOT_NAME) if folder else None
+
+
+def write_snapshot(run=subprocess.run, environ=None, now=None):
+    """-> a code. Runs as root before the sandboxed tick (ExecStartPre=+): systemctl cannot read unit state inside the
+    DynamicUser sandbox, so the receipts are written to the unit's runtime folder for the tick to read.
+    """
+    path = snapshot_path(os.environ if environ is None else environ)
+    if path is None:
+        return "SNAPSHOT_NO_FOLDER"
+    try:
+        text = maintenance_receipts(run, now)
+        if not json.loads(text)["units"]:
+            return "SNAPSHOT_EMPTY"
+        path.write_text(text)
+        path.chmod(0o644)
+    except Exception:  # noqa: BLE001
+        return "SNAPSHOT_FAILED"
+    return "SNAPSHOT_WRITTEN"
+
+
+def read_snapshot(environ, now=None):
+    """-> the snapshot text when it is there, parses, has units and is fresh; else None."""
+    import datetime as dt  # noqa: PLC0415
+
+    try:
+        text = snapshot_path(environ).read_text()
+        doc = json.loads(text)
+        taken = dt.datetime.strptime(doc["at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
+        age = ((now or dt.datetime.now(dt.timezone.utc)) - taken).total_seconds()
+        return text if doc["units"] and -60 <= age <= SNAPSHOT_MAX_AGE else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def maintenance(token, opener=urllib.request.urlopen, run=subprocess.run, now=None, environ=None):
+    """Dispatch the maintenance status writer with the Oracle receipts; never raises and never fails the tick."""
+    try:
+        receipts = read_snapshot(environ, now) if environ else None
+        receipts = receipts or maintenance_receipts(run, now)
+    except Exception:  # noqa: BLE001
+        return "MAINTENANCE_UNREADABLE", None
+    status, _ = _status(
+        _request(
+            f"repos/{REPO}/actions/workflows/{MAINTENANCE_WORKFLOW}/dispatches",
+            token,
+            "POST",
+            {"ref": "main", "inputs": {"maintenance": receipts}},
+        ),
+        opener,
+    )
+    if status is None:
+        return "MAINTENANCE_NETWORK", None
+    if status == 204:
+        return "MAINTENANCE_DISPATCHED", status
+    return ("MAINTENANCE_REFUSED" if status in REFUSED else "MAINTENANCE_GITHUB_ERROR"), status
 
 
 def variables(store):
@@ -471,25 +636,37 @@ def watch(token, topic, opener=urllib.request.urlopen, run=None, environ=None, d
     return "WATCH_DONE", None
 
 
-def main(argv=None, opener=urllib.request.urlopen, run=None, environ=None):
+def main(argv=None, opener=urllib.request.urlopen, run=None, environ=None, receipt_run=subprocess.run):
     argv = sys.argv[1:] if argv is None else argv
     command = argv[0] if argv else ""
-    if command not in ("tick", "watch", "dry"):
-        print("usage: ticker.py tick | watch | dry")
+    if (
+        command == "receipts"
+    ):  # read-only: print the bounded receipt JSON the tick would send; needs no credential, sends nothing
+        print(maintenance_receipts(receipt_run))
+        return 0
+    if command == "snapshot":  # root pre-step of the tick unit; needs no credential, sends nothing
+        code = write_snapshot(receipt_run, environ)
+        print(json.dumps({"ticker": "snapshot", "code": code}))
+        return 0
+    if command not in ("tick", "watch", "dry", "safety"):
+        print("usage: ticker.py tick | watch | dry | safety | receipts | snapshot")
         return 2
     environ = environ if environ is not None else os.environ
     token, topic = credential("github", environ), credential("ntfy", environ)
     # switches live in Bitwarden only: no credential, no watch or dry
     bws = credential("bwsalerts", environ)
-    store = None
+    store, extra = None, {}
     if bws:
         from lifeos.platform import alert_store  # noqa: PLC0415
 
         store = lambda: alert_store.read(bws, environ=environ)  # noqa: E731
-    if not token or (command != "tick" and not (topic and store)):
+    if not token or (command not in ("tick", "safety") and not (topic and store)):
         code, status = "TICKER_NO_CREDENTIAL", None
     elif command == "tick":
         code, status = tick(token, opener)
+        extra = {"maintenance": maintenance(token, opener, receipt_run, None, environ)[0]}
+    elif command == "safety":
+        code, status = safety(token, opener)
     elif command == "watch":
         code, status = watch(
             token,
@@ -503,7 +680,7 @@ def main(argv=None, opener=urllib.request.urlopen, run=None, environ=None):
     else:
         found, status = variables(store)
         code = "TICKER_DRY_OK" if found is not None else "TICKER_VARIABLES_UNREADABLE"
-    print(json.dumps({"ticker": command, "code": code, "status": status}))
+    print(json.dumps({"ticker": command, "code": code, "status": status, **extra}))
     return 0 if code in OK else 1
 
 

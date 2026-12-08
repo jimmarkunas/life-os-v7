@@ -1,0 +1,9 @@
+# Runs only when the weekly grooming report fails. It asks the one alert command (the honcho-alerts client, send_to_jim) to leave one Agent Inbox row; the same
+# subject updates the same row, so repeated failures never add another. The `-` means a failed alert never fails this unit. No secret and no personal data in it.
+[Unit]
+Description=LIFE OS weekly grooming report failed (one Agent Inbox alert)
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=-/opt/lifeos-buzz-mcp/current/bin/honcho-alert send "Grooming report" "This week's Honcho and AuraDB grooming report did not finish. See the lifeos-grooming-report journal on Oracle." --urgency Today

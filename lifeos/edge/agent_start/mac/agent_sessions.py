@@ -8,6 +8,12 @@ standard library only; the options only point at other places in tests):
                             `last_line_at=<CT>` line; a transcript that cannot be found: the one line `transcript_not_found <id>`). Every line of `list` and
                             `status` ends with `state=<working|idle|finished|unknown|unreadable>`, read from the session's own screen or transcript, never
                             guessed, and `last=<CT>` after it when the window is read from its transcript
+  reply <name> <key> [id]   that session's line, then its answer to the dispatch with that key, read from its own transcript (Claude or Codex): the
+                            line `reply_state=<replied|working|no_reply_yet|dispatch_not_found>`, and after `replied` the line `at=<CT>` and the reply text;
+                            a transcript that cannot be found: `transcript_not_found <id>` (a window started for that dispatch in the last 5 minutes:
+                            `reply_state=working`). Of several live windows with that name, the one holding the dispatch answers. A window started from
+                            here under that name that held it and has exited (its own end_session) is read from its transcript of the last 3 days,
+                            its line has id `ended` and `state=finished`. Read-only, like status
   cancel <name> [id]        stop it (or the window with that id) on its own surface, rescan, say `cancelled ... gone` only when it is truly gone
   link <vscode|claude-app> <prompt-file> <folder>   the deep link that opens the session with the prompt filled in
   deliver <name> <text-file> [ticket]  give a new task to the named window (for that ticket (or a window Jim started himself; never a
@@ -19,10 +25,18 @@ standard library only; the options only point at other places in tests):
   tidy                      close the Orca tab of every window started from here whose agent has ended (its own end_session or exit), then one line
                             per closed tab (`orca_tab closed <handle> <name> <ticket>`) and per tab nobody here knows (`orca_tab unknown <handle> <age> <title>`),
                             which is never closed from here. `list` runs it first
+  vscode-start <vsc-cxN> <ticket> <key> <prompt-file> <folder>   start a Codex window in VS Code for that dispatch: a short read-only seed
+                            turn makes the thread (its first prompt carries the start marker), the Codex extension's own link opens it in VS Code, and
+                            the start prompt goes to it through Codex's IPC once a VS Code window has it open (up to 5 minutes); answers
+                            `delivered <name> vscode <id> codex_ipc confirmed|unconfirmed` or `refused <reason>`. Such a thread is listed as its own
+                            window, with an 8-digit id made from its thread id, while a VS Code window has it open; it is never cancelled from here
   reusable <orca> <cc|cx>   the name and id of a live window started from here at that place and program that is idle or finished, or nothing
   whoami <pid,pid,...>      the agent name of the session that owns the closest of these process ids (a session asks with its own ancestors), or nothing
   next <orca|app|vsc> <cc|cx>   the lowest free name at that place and program, for example `orca-cc2` (nothing is free past 99)
   register <orca|app|vsc> <cc|cx> <surface> <pid,pid,...>   a session Jim started himself asks for its name: it takes the lowest free one at its place and is then listed (key `registered`) but never cancelled from here
+  attest <credential> <pid> <start>   read-only: is process <pid> (started <start>, ps lstart with underscores) a stdio client of <credential>, and which registered window
+                            is its closest ancestor? `attested <name> <id> <surface> <window start>` or `refused <reason>`; the Mac asks its own process table, nothing the caller says is trusted
+  concord-id                the Concord agent id of the session this process runs in, derived from CODEX_THREAD_ID or CLAUDE_CODE_SESSION_ID (nothing typed or recorded)
   natives                   one json line {name: {category: {state, confirmed}}} of what each live window says it can do with its own tools
   native <pid,pid,...> <cat=state,...>   a window records its own native tools (notion, jira, github, google, todoist, buzz = native | native_denied | none) in its registry entry, with the time confirmed
   rename <old> <new> [id]   change the name of a live window in the registry (the one entry the other verbs and tools/agent_name.sh read), then tell the window in one line
@@ -30,6 +44,8 @@ A window is named `<place>-<program><N>` (orca, app or vsc; cc or cx; N 1 to 99,
 transcript, which also holds `lifeos-surface=<surface>`). Answers are fixed words; no session text is ever turned into a command."""
 
 import datetime
+import fcntl
+import hashlib
 import glob
 import json
 import os
@@ -56,10 +72,23 @@ NAME_RE = re.compile(r"^(orca|app|vsc)-(cc|cx)([0-9]{1,2})$")
 MARKER = re.compile(r"lifeos-agent=(" + NAME + r"):(LIFE-[0-9]{1,6}):([A-Za-z0-9_.:@-]{1,128})")
 
 
+# Jim's binding slot correction: VS Code and the Claude app have fixed, reusable slots, not ever-increasing numbers. Orca keeps its
+# own dynamic numbering. A name outside these is never a live routing target (it stays readable as audit history only).
+FIXED_SLOTS = {("vsc", "cc"): (1,), ("vsc", "cx"): (1,), ("app", "cc"): (1, 2), ("app", "cx"): ()}
+
+
+def slots_of(place, prog):
+    """-> the numbers a new window at this place and program may take, in the order they are given out."""
+    return tuple(range(1, 100)) if place == "orca" else FIXED_SLOTS.get((place, prog), ())
+
+
 def valid_name(name):
-    """True for a window name `<place>-<program><N>` with N from 1 to 99 and no leading zero."""
+    """True for a window name `<place>-<program><N>` that is a permitted slot: N from 1 to 99 and no leading zero for Orca, only the fixed slots
+    (vsc-cc1, vsc-cx1, app-cc1, app-cc2) for VS Code and the Claude app."""
     found = NAME_RE.match(name or "")
-    return bool(found) and 1 <= int(found.group(3)) <= 99 and not found.group(3).startswith("0")
+    if not found or found.group(3).startswith("0"):
+        return False
+    return int(found.group(3)) in slots_of(found.group(1), found.group(2))
 
 
 SURFACE = re.compile(r"lifeos-surface=(orca|vscode|claude-app)")
@@ -232,17 +261,31 @@ def codex_transcript(pid):
     """-> the rollout file of the Codex thread that process `pid` is writing, or None. A Codex window holds
     `~/.codex/thread-writer-locks/<thread id>.lock` open while it writes `~/.codex/sessions/YYYY/MM/DD/rollout-<time>-<thread id>.jsonl`,
     so the process's own open files tie the window to its transcript: nothing is guessed from folder or timing. Of several threads it holds,
-    the newest-written one that is not a subagent's is the window's own. Read-only: only the first line of each candidate is opened."""
+    the newest-written one that is not a subagent's, not one started from here in VS Code (its own window), and not one seeded by
+    `codex exec` (a probe or seed only opened in that panel), is the window's own. Read-only: only the first line of each candidate is opened."""
     if not str(pid).isdigit():
         return None
     out = run([LSOF, "-a", "-p", str(pid), "-Fn"])
     ids = {m.group(1) for x in (out or "").splitlines() if x.startswith("n") for m in [CODEX_LOCK.search(x)] if m}
     found = []
+    homes = (
+        CODEX,
+        os.path.join(STATE, "codex-home"),
+    )  # Jim's own Codex home, and the one a window started from here in Orca uses
+    ids -= {
+        str(r.get("thread")) for r in thread_records()
+    }  # a thread started from here in VS Code is its own window, never this one
     for thread in ids:
-        for path in glob.glob(os.path.join(CODEX, "sessions", "*", "*", "*", "rollout-*-" + thread + ".jsonl")):
+        for path in (
+            p
+            for h in homes
+            for p in glob.glob(os.path.join(h, "sessions", "*", "*", "*", "rollout-*-" + thread + ".jsonl"))
+        ):
             try:
                 with open(path, "rb") as f:
                     head = f.readline(65536).decode("utf-8", "replace")
+                if '"source":"exec"' in head:
+                    continue  # seeded by `codex exec` and only opened in VS Code: never the window's own thread
                 found.append(('"subagent"' not in head, os.path.getmtime(path), path))
             except OSError:
                 continue
@@ -364,6 +407,8 @@ def natives():
     out = {}
     for pid, (agent, _surface, _renamed) in registered().items():
         for entry in native_lines(os.path.join(REGISTRY, pid)):
+            if not entry.startswith("native "):
+                continue
             _, category, state, when_ = entry.split(" ")
             out.setdefault(agent, {})[category] = {"state": state, "confirmed": when_}
     return out
@@ -416,6 +461,7 @@ def sessions():
     a, b = orca_rows(), claude_rows()
     seen = {r["id"] for r in a or []}
     rows = (a or []) + [r for r in b or [] if not (r["surface"] == "orca" and r["id"] in seen)]
+    rows += vscode_threads()  # Codex threads started from here in VS Code, each its own window
     for pid, (agent, surface, renamed) in registered().items():
         row = next((r for r in rows if r["id"] == pid), None)
         if row is None:
@@ -439,6 +485,9 @@ def sessions():
             row.update(agent=agent, key="registered", registered=True, marker_key=row["key"])
             if not row.get("path"):
                 row["path"] = session_transcript(pid) or codex_transcript(pid)
+    named = {r["agent"] for r in rows if r.get("thread")}
+    rows = [r for r in rows if not duplicate_host(r, named)]
+    overlay_attribution(rows)
     return rows, a is None or b is None
 
 
@@ -727,6 +776,60 @@ def ipc_reply(sock, request, seconds):
     return None
 
 
+def ipc_request(sock, method, version, params, seconds, target=None):
+    """-> the response to one request on an open, initialized Codex IPC connection (None when none came in time). `target`: the client id of
+    the window that owns the thread, as the extension itself addresses a thread's owner."""
+    ask = str(uuid.uuid4())
+    doc = {"type": "request", "requestId": ask, "method": method, "version": version, "params": params}
+    if method.startswith("thread-follower-"):
+        doc["timeoutMs"] = 20000
+    if target:
+        doc["targetClientId"] = target
+    sock.sendall(ipc_frame(doc))
+    return ipc_reply(sock, ask, seconds)
+
+
+def ipc_open(path):
+    """-> a connected, initialized socket to Codex's IPC router, or None."""
+    sock = socket.socket(socket.AF_UNIX)
+    try:
+        sock.settimeout(5)
+        sock.connect(path)
+        hello = ipc_request(sock, "initialize", 0, {"clientType": "lifeos-dispatch"}, 5)
+        if (hello or {}).get("resultType") == "success":
+            return sock
+    except OSError:
+        pass
+    sock.close()
+    return None
+
+
+def thread_owner(sock, thread):
+    """-> the client id of the VS Code window that has this Codex thread open (Codex's own `thread-owner-discovery`), or None. Read-only."""
+    found = ipc_request(sock, "thread-owner-discovery", 1, {"hostId": "local", "conversationId": thread}, 8) or {}
+    return found.get("handledByClientId") if found.get("resultType") == "success" else None
+
+
+def start_turn_params(thread, text):
+    return {
+        "conversationId": thread,
+        "turnStart": {
+            "request": {
+                "threadId": thread,
+                "clientUserMessageId": str(uuid.uuid4()),
+                "input": [{"type": "text", "text": text, "text_elements": []}],
+            },
+            # the thread keeps its own model, approvals and sandbox: nothing about them is sent
+            "context": {
+                "useAppServerPermissionDefault": True,
+                "inheritThreadSettings": True,
+                "attachments": [],
+                "commentAttachments": [],
+            },
+        },
+    }
+
+
 def codex_ipc():
     """-> the path of Codex's own IPC socket (the VS Code extension's router, `~/.codex/ipc/ipc.sock`) when it is a socket this user owns, or None."""
     path = os.path.join(CODEX, "ipc", "ipc.sock")
@@ -765,59 +868,231 @@ def deliver_codex(agent, row, text, nonce):
     if path is None:  # no Codex window that could own the thread is running its router
         return f"refused window_not_promptable {where}", 11
     thread = found.group(1)
-    ask = str(uuid.uuid4())
-    turn = {
-        "type": "request",
-        "requestId": ask,
-        "method": "thread-follower-start-turn",
-        "version": 2,
-        "timeoutMs": 20000,
-        "params": {
-            "conversationId": thread,
-            "turnStart": {
-                "request": {
-                    "threadId": thread,
-                    "clientUserMessageId": str(uuid.uuid4()),
-                    "input": [{"type": "text", "text": text, "text_elements": []}],
-                },
-                # the thread keeps its own model, approvals and sandbox: nothing about them is sent
-                "context": {
-                    "useAppServerPermissionDefault": True,
-                    "inheritThreadSettings": True,
-                    "attachments": [],
-                    "commentAttachments": [],
-                },
-            },
-        },
-    }
+    sock = ipc_open(path)
+    if sock is None:
+        return f"refused deliver_failed {where}", 12
     try:
-        with socket.socket(socket.AF_UNIX) as s:
-            s.settimeout(5)
-            s.connect(path)
-            hello = str(uuid.uuid4())
-            s.sendall(
-                ipc_frame(
-                    {
-                        "type": "request",
-                        "requestId": hello,
-                        "method": "initialize",
-                        "version": 0,
-                        "params": {"clientType": "lifeos-dispatch"},
-                    }
-                )
+        with sock:
+            owner = thread_owner(sock, thread)  # addressed to the window that has it open, as the extension does
+            answer = (
+                ipc_request(sock, "thread-follower-start-turn", 2, start_turn_params(thread, text), 25, owner) or {}
             )
-            if (ipc_reply(s, hello, 5) or {}).get("resultType") != "success":
-                return f"refused deliver_failed {where}", 12
-            s.sendall(ipc_frame(turn))
-            answer = ipc_reply(s, ask, 25) or {}
     except OSError:
         return f"refused deliver_failed {where}", 12
     if answer.get("resultType") != "success":
+        # the router's answer can be lost while the turn still starts (Dec 4 2026: a timeout, and the turn ran): the thread's own rollout decides
+        if owner and rollout_shows(row["path"], nonce):
+            return f"delivered {agent} {row['surface']} {row['id']} codex_ipc confirmed", 0
         # no Codex window has this thread open (closed, or moved to another app): nothing to hand it to
-        reason = "thread_not_open" if answer.get("error") == "no-client-found" else "deliver_failed"
+        reason = "thread_not_open" if answer.get("error") == "no-client-found" or not owner else "deliver_failed"
         return f"refused {reason} {where}", 12
     seen = "confirmed" if rollout_shows(row["path"], nonce) else "unconfirmed"
     return f"delivered {agent} {row['surface']} {row['id']} codex_ipc {seen}", 0
+
+
+VSCODE_THREADS = "vscode-codex"  # under STATE: one record per Codex thread started from here in VS Code (name, ticket, key, thread id, time)
+CODEX_BIN = os.path.join(HOME, ".local", "bin", "codex")
+OPEN = "/usr/bin/open"
+SEED_WAIT = 120  # seconds the short seed turn may take
+OWN_WAIT = 300  # seconds VS Code may take to open the thread (a VS Code window on another desktop opens it late)
+UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+
+def duplicate_host(row, named):
+    """Is this row the registry entry of a shared Codex host (the VS Code app-server) whose name a thread of its own now holds? The host names no thread,
+    so it is never a second window of that slot: it is hidden from the list (never stopped, never touched)."""
+    return bool(
+        row.get("registered")
+        and not row.get("thread")
+        and row["agent"] in named
+        and shared_codex_host(row, int(row["id"]))
+    )
+
+
+ATTRIBUTION = "attribution"
+DISPATCH_KEY = re.compile(r"\(dispatch key ([A-Za-z0-9_.:@-]{1,128})\)")
+
+
+def stamp_of(row):
+    """What makes this row the same window later: its thread, else its process start time."""
+    return row.get("thread") or started_of(row["id"]) or ""
+
+
+def note_attribution(row, ticket, key):
+    """A task handed to a live window changes what that window is on: remember it beside the registry, bound to the window's own stamp, so a reused
+    window never keeps listing its first dispatch."""
+    folder = os.path.join(STATE, ATTRIBUTION)
+    try:
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        with open(os.path.join(folder, str(row["id"]) + ".json"), "w") as f:
+            f.write(json.dumps({"ticket": ticket, "key": key, "stamp": stamp_of(row)}))
+    except OSError:
+        pass
+
+
+def overlay_attribution(rows):
+    """Show each reused window on the ticket and key of the task it was last handed, only while the note still matches that very window (its thread or
+    its process start time); a note of a window that is gone is ignored."""
+    for r in rows:
+        try:
+            with open(os.path.join(STATE, ATTRIBUTION, str(r["id"]) + ".json")) as f:
+                note = json.loads(f.read(1024))
+        except (OSError, ValueError):
+            continue
+        if (
+            isinstance(note, dict)
+            and note.get("stamp")
+            and note["stamp"] == stamp_of(r)
+            and re.fullmatch(r"LIFE-[0-9]{1,6}", str(note.get("ticket")))
+            and re.fullmatch(r"[A-Za-z0-9_.:@-]{1,128}", str(note.get("key")))
+        ):
+            r["ticket"], r["key"] = note["ticket"], note["key"]
+
+
+def thread_number(thread):
+    """The id a Codex thread started here in VS Code is listed with: 8 digits starting with 9, made from its thread id, never a process id (one
+    VS Code window runs one Codex process for all of its threads)."""
+    return "9" + str(int(thread.replace("-", ""), 16) % 10**7).zfill(7)
+
+
+def thread_records():
+    """-> the records of the Codex threads started from here in VS Code."""
+    folder, out = os.path.join(STATE, VSCODE_THREADS), []
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError:
+        return out
+    for name in names:
+        try:
+            with open(os.path.join(folder, name), "rb") as f:
+                rec = json.loads(f.read(4096).decode("utf-8", "replace"))
+        except (OSError, ValueError):
+            continue
+        if (
+            isinstance(rec, dict)
+            and UUID.match(str(rec.get("thread") or ""))
+            and valid_name(str(rec.get("agent") or ""))
+            and re.fullmatch(r"LIFE-[0-9]{1,6}|-", str(rec.get("ticket") or ""))
+            and re.fullmatch(r"[A-Za-z0-9_.:@-]{1,128}", str(rec.get("key") or ""))
+        ):
+            out.append(rec)
+    return out
+
+
+def codex_rollout(thread):
+    """-> the rollout of a thread in Jim's own Codex home (the one VS Code shows), or None."""
+    found = glob.glob(os.path.join(CODEX, "sessions", "*", "*", "*", "rollout-*-" + thread + ".jsonl"))
+    return found[0] if found else None
+
+
+def vscode_threads():
+    """-> rows of the Codex threads started from here in VS Code that a VS Code window has open now (asked of Codex's own owner discovery), and
+    of those started in the last 5 minutes, which VS Code may not have opened yet. Each is its own window `vsc-cx<N>`."""
+    records = thread_records()
+    if not records:
+        return []
+    path = codex_ipc()
+    sock = ipc_open(path) if path else None
+    rows = []
+    try:
+        for rec in records:
+            began = float(rec.get("started") or 0)
+            young = 0 <= time.time() - began <= STARTING
+            if not young and (sock is None or thread_owner(sock, rec["thread"]) is None):
+                continue
+            rows.append(
+                {
+                    "agent": rec["agent"],
+                    "ticket": rec["ticket"],
+                    "key": rec["key"],
+                    "surface": "vscode",
+                    "id": thread_number(rec["thread"]),
+                    "started": when(began * 1000),
+                    "path": codex_rollout(rec["thread"]),
+                    "thread": rec["thread"],
+                }
+            )
+    except OSError:
+        pass
+    finally:
+        if sock is not None:
+            sock.close()
+    return rows
+
+
+def vscode_start(agent, ticket, key, prompt_file, folder):
+    """Start a Codex window in VS Code for one dispatch -> (answer, exit code). One short read-only seed turn (`codex exec`) makes a new thread in
+    Jim's own Codex home whose first prompt carries the start marker; VS Code opens it through the Codex extension's own link
+    (`vscode://openai.chatgpt/local/<thread>`); once a VS Code window has it open, the start prompt goes to that window as a turn through Codex's
+    IPC, as delivery does, and the one-time tag in the thread's rollout confirms it. No keys are typed and no credential is new."""
+    try:
+        with open(prompt_file, "rb") as f:
+            prompt = f.read().decode("utf-8", "replace")
+    except OSError:
+        return "refused bad_request", 2
+    marker = f"lifeos-agent={agent}:{ticket}:{key} lifeos-surface=vscode"
+    seed = (
+        f"{marker}\nThis Codex thread was opened by the LIFE OS orchestrator as {agent.upper()} for {ticket}; its task comes as the next"
+        " message. Reply with the single word: ready"
+    )
+    try:
+        done = subprocess.run(
+            [CODEX_BIN, "exec", "--json", "--sandbox", "read-only", seed],
+            cwd=folder,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=SEED_WAIT,
+            check=False,
+        )
+        out = done.stdout.decode("utf-8", "replace")
+    except (OSError, subprocess.TimeoutExpired):
+        out = ""
+    thread = None
+    for entry in out.splitlines():
+        try:
+            doc = json.loads(entry)
+        except ValueError:
+            continue
+        if (
+            isinstance(doc, dict)
+            and doc.get("type") == "thread.started"
+            and UUID.match(str(doc.get("thread_id") or ""))
+        ):
+            thread = doc["thread_id"]
+            break
+    if thread is None:
+        return f"refused seed_failed {agent}", 7
+    where = f"{agent} vscode {thread_number(thread)}"
+    try:
+        os.makedirs(os.path.join(STATE, VSCODE_THREADS), exist_ok=True)
+        with open(os.path.join(STATE, VSCODE_THREADS, thread + ".json"), "w") as f:
+            json.dump({"agent": agent, "ticket": ticket, "key": key, "thread": thread, "started": time.time()}, f)
+    except OSError:
+        return "refused no_state", 2
+    if run([OPEN, "vscode://openai.chatgpt/local/" + thread]) is None:
+        return f"refused no_gui_session {where}", 7
+    path = codex_ipc()
+    sock = ipc_open(path) if path else None
+    if sock is None:
+        return f"refused window_not_promptable {where}", 11
+    nonce = uuid.uuid4().hex[:10]
+    try:
+        with sock:
+            end, owner = time.time() + OWN_WAIT, None
+            while owner is None and time.time() < end:
+                owner = thread_owner(sock, thread)
+                if owner is None:
+                    time.sleep(POLL * 3)
+            if owner is None:
+                return f"refused thread_not_open {where}", 12
+            ipc_request(
+                sock, "thread-follower-start-turn", 2, start_turn_params(thread, f"(task {nonce}) {prompt}"), 25, owner
+            )
+    except OSError:
+        pass  # the router's answer can be lost while the turn still starts: the rollout decides
+    rollout = codex_rollout(thread)
+    seen = "confirmed" if rollout and rollout_shows(rollout, nonce, tries=30) else "unconfirmed"
+    return f"delivered {where} codex_ipc {seen}", 0
 
 
 def deliver_row(agent, row, text, nonce):
@@ -838,6 +1113,8 @@ def deliver(agent, path, ticket=None, pid=None):
     window Jim started himself (ticket `-`) takes it, and so does a window on another ticket that is idle or finished (Jim, Dec 2 2026:
     a finished window is promptable). One still working on another ticket is refused `window_busy`, never typed into (Jim, Nov 30 2026: a window
     busy with another ticket must not swallow new work), and nothing new is started beside it."""
+    if not valid_name(agent):  # a name outside the permitted slots is history, never a routing target
+        return f"refused wrong_slot {agent}", 11
     rows = [r for r in sessions()[0] if r["agent"] == agent]
     if (
         pid is not None
@@ -854,7 +1131,12 @@ def deliver(agent, path, ticket=None, pid=None):
     nonce = uuid.uuid4().hex[:10]
     text = f"(task {nonce}) {body}"
     orca = next((r for r in takers if r["surface"] == "orca" and r.get("handle") and not r.get("registered")), None)
-    return deliver_row(agent, orca or takers[0], text, nonce)
+    target = orca or takers[0]
+    answer, code = deliver_row(agent, target, text, nonce)
+    found = DISPATCH_KEY.search(body)
+    if code == 0 and ticket and found:
+        note_attribution(target, ticket, found.group(1))
+    return answer, code
 
 
 def program_is_claude(pid, program="claude"):
@@ -863,28 +1145,257 @@ def program_is_claude(pid, program="claude"):
     return bool(out) and any(os.path.basename(w) == program for w in out.split()[:3])
 
 
-def whoami(pids):
-    """The agent name of the session that owns the closest of these process ids."""
+ATTEST_CRED = re.compile(r"[a-z][a-z0-9-]{2,40}")
+ATTEST_START = re.compile(r"[A-Za-z0-9:_]{10,40}")
+
+
+def _parent(pid):
+    out = (run([PS, "-o", "ppid=", "-p", str(pid)]) or "").strip()
+    return out if out.isdigit() else ""
+
+
+SESSION_UUID = re.compile(r"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
+
+
+def codex_thread_ids(pid):
+    """-> the Codex thread ids process `pid` holds a writer lock open for (Codex's own `thread-writer-locks/<thread id>.lock`), read from the process's own open files."""
+    out = run([LSOF, "-a", "-p", str(pid), "-Fn"])
+    return {m.group(1) for x in (out or "").splitlines() if x.startswith("n") for m in [CODEX_LOCK.search(x)] if m}
+
+
+def codex_concord_id(window_pid):
+    """-> `codex:` plus the first 8 hex of the SHA-256 of the one thread this Codex process holds a writer lock for (the rule Concord's client applies to a
+    Codex session id), or "-" when it holds none or several: a process hosting several threads (the VS Code app-server) is never one thread's identity."""
+    ids = codex_thread_ids(window_pid)
+    if len(ids) != 1:
+        return "-"
+    return "codex:" + hashlib.sha256(next(iter(ids)).encode()).hexdigest()[:8]
+
+
+def concord_id(window_pid, proxy_pid, agent=""):
+    """-> the Concord agent id of one Claude Code window, derived and never recorded: `claude-code:` plus the first 8 hex of the SHA-256 of the window's own
+    session id (the rule Concord's own client applies to CLAUDE_CODE_SESSION_ID). The session id is read from Claude Code's own record of that process
+    (`~/.claude/sessions/<pid>.json`, which must name this pid, be a live interactive session started when the process started) and, when the stdio client's
+    environment shows one, the two must agree. -> "-" for anything else (a missing, stale or odd record, a disagreement, and every Codex surface)."""
+    if re.search(r"-cx[0-9]+$", agent or ""):
+        return codex_concord_id(window_pid)
+    try:
+        record = json.load(open(os.path.join(SESSIONS, f"{window_pid}.json")))
+        began = started_of(window_pid)
+        session = str(record.get("sessionId") or "")
+        stamp = datetime.datetime.strptime(began, "%a %b %d %X %Y").timestamp() if began else None
+        ok = (
+            str(record.get("pid")) == str(window_pid)
+            and SESSION_UUID.match(session)
+            and isinstance(record.get("startedAt"), int)
+            and stamp is not None
+            and abs(record["startedAt"] / 1000 - stamp) <= 120
+        )
+    except (OSError, ValueError, TypeError):
+        return "-"
+    if not ok:
+        return "-"
+    seen = re.findall(
+        r"(?:^| )CLAUDE_CODE_SESSION_ID=([0-9a-f-]{36})(?: |$)",
+        run([PS, "-E", "-o", "command=", "-p", str(proxy_pid)]) or "",
+    )
+    if seen and set(seen) != {session}:
+        return "-"  # the client's own environment names another session: nothing is derived
+    return "claude-code:" + hashlib.sha256(session.encode()).hexdigest()[:8]
+
+
+def attest(credential, proxy, start):
+    """-> (answer, code): the registered window that owns this stdio client, read from the Mac's own process table and registry. Nothing is taken on trust:
+    the process must still be the one started at `start` (a reused pid is refused), its own command line must name `credential`, and the window is the closest
+    ancestor the registry lists, found by walking real parents (a caller's list of ancestors is never used). One window or a refusal; never a guess."""
+    if not (
+        ATTEST_CRED.fullmatch(credential or "") and (proxy or "").isdigit() and ATTEST_START.fullmatch(start or "")
+    ):
+        return "refused bad_request", 2
+    began = started_of(proxy)
+    if not began:
+        return "refused proxy_gone", 12
+    if began.replace(" ", "_") != start:
+        return "refused proxy_reused", 13
+    words = (run([PS, "-o", "command=", "-p", proxy]) or "").split()
+    named = [words[i + 1] for i, w in enumerate(words[:-1]) if w == "--credential"] + [
+        w.split("=", 1)[1] for w in words if w.startswith("--credential=")
+    ]
+    if named != [credential]:
+        return "refused credential_mismatch", 14
+    rows, _ = sessions()
+    hop, seen = proxy, set()
+    for _ in range(25):
+        hop = _parent(hop)
+        if not hop or hop in seen or hop in ("0", "1"):
+            break
+        seen.add(hop)
+        found = [r for r in rows if r["id"] == hop and valid_name(r["agent"])]
+        if len(found) > 1:
+            return "refused ambiguous_window", 15
+        if found:
+            window_start = (started_of(hop) or "").replace(" ", "_")
+            if not window_start:
+                return "refused no_window", 11
+            if re.search(r"-cx[0-9]+$", found[0]["agent"]) and len(codex_thread_ids(found[0]["id"])) > 1:
+                return (
+                    "refused ambiguous_window",
+                    15,
+                )  # one process hosting several Codex threads cannot say which thread a client belongs to
+            bound = concord_id(found[0]["id"], proxy, found[0]["agent"])
+            return f"attested {found[0]['agent']} {found[0]['id']} {found[0]['surface']} {window_start} {bound}", 0
+    return "refused no_window", 11
+
+
+def concord_id_of_env():
+    """-> (answer, code): the Concord agent id of the session this process runs in, derived from the runtime's own session id (`CODEX_THREAD_ID` or
+    `CLAUDE_CODE_SESSION_ID`) the way Concord names it: `<kind>:` plus the first 8 hex of the SHA-256 of that id. Nothing is typed or recorded."""
+    for kind, sid in (
+        ("codex", os.environ.get("CODEX_THREAD_ID", "").strip()),
+        ("claude-code", os.environ.get("CLAUDE_CODE_SESSION_ID", "").strip()),
+    ):
+        if sid:
+            return f"{kind}:{hashlib.sha256(sid.encode()).hexdigest()[:8]}", 0
+    return "refused no_session_id", 2
+
+
+def thread_agent(thread, pids):
+    """-> the window name of the Codex thread `thread` (its own `CODEX_THREAD_ID`), or "". Two things must agree: a record this helper wrote for exactly
+    that thread id, and a process among `pids` (the asker's own ancestors) that holds that thread's writer lock open (Codex's own evidence)."""
+    if not UUID.match(thread or ""):
+        return ""
+    rec = next((r for r in thread_records() if r["thread"] == thread), None)
+    if rec is None or not any(thread in codex_thread_ids(p) for p in pids):
+        return ""
+    return rec["agent"]
+
+
+def shared_codex_host(row, pid):
+    """Is this registered row a Codex process hosting several threads (the VS Code app-server)? Its name is then no one thread's name."""
+    return bool(re.search(r"-cx[0-9]+$", row["agent"])) and len(codex_thread_ids(pid)) > 1
+
+
+def whoami(pids, thread=""):
+    """The agent name of the session that owns the closest of these process ids. A Codex thread (its `CODEX_THREAD_ID` given) is named by its own thread
+    record first. A process that hosts several Codex threads names none of them: a thread with no record of its own gets "" (never the host's name, which
+    belongs to the whole VS Code app-server and would make every thread on it the same window)."""
+    named = thread_agent(thread, pids)
+    if named:
+        return named
     rows, _ = sessions()
     for pid in pids:
         row = next((r for r in rows if r["id"] == pid), None)
         if row:
-            return row["agent"]
+            return "" if shared_codex_host(row, pid) else row["agent"]
     return ""
 
 
+def slot_lock():
+    """An exclusive lock on the slot table, held while a name is chosen and written, so two windows asking at once never get the same slot."""
+    os.makedirs(STATE, mode=0o700, exist_ok=True)
+    handle = open(os.path.join(STATE, "slots.lock"), "a")
+    fcntl.flock(handle, fcntl.LOCK_EX)
+    return handle
+
+
+def holds_slot(row):
+    """Does this live row hold its name? A registered Codex process that hosts several threads (the VS Code app-server) names no thread, so it holds none."""
+    if row.get("thread") or not row.get("registered") or not re.search(r"-cx[0-9]+$", row["agent"]):
+        return True
+    return not shared_codex_host(row, int(row["id"]))
+
+
 def next_name(place, prog):
-    """-> the lowest free name at this place and program among the live windows (agent_sessions is the one source), or None past 99."""
+    """-> the first permitted slot at this place and program that no live window holds (agent_sessions is the one source), or None when all are held.
+    A slot whose window is gone (its process ended, its thread closed) is free again, so a replacement chat takes the same name."""
     used = set()
     for row in sessions()[0]:
         found = NAME_RE.match(row["agent"])
-        if found and found.group(1) == place and found.group(2) == prog:
+        if found and found.group(1) == place and found.group(2) == prog and holds_slot(row):
             used.add(int(found.group(3)))
-    free = next((n for n in range(1, 100) if n not in used), None)
+    if (place, prog) == (
+        "vsc",
+        "cx",
+    ) and not ipc_answers():  # no proof any thread is closed: every recorded thread keeps its slot
+        used |= {int(NAME_RE.match(r["agent"]).group(3)) for r in thread_records()}
+    free = next((n for n in slots_of(place, prog) if n not in used), None)
     return None if free is None else f"{place}-{prog}{free}"
 
 
-def register(place, prog, pids, surface):
+def ipc_answers():
+    """Can Codex's own owner discovery be asked right now? Without it a closed thread cannot be told from an open one."""
+    path = codex_ipc()
+    sock = ipc_open(path) if path else None
+    if sock is None:
+        return False
+    sock.close()
+    return True
+
+
+def retire_stale_threads():
+    """Move the records of Codex threads that are no longer open (and not just started) out of the live set, to `retired/` beside them: the name is
+    free for the next chat, and the old record stays as audit evidence. A thread with no record keeps no name, and a retired one is never read again."""
+    if not ipc_answers():  # no proof of death: retire nothing
+        return
+    live = {r["thread"] for r in vscode_threads()}
+    folder = os.path.join(STATE, VSCODE_THREADS)
+    gone = os.path.join(folder, "retired")
+    for rec in thread_records():
+        if rec["thread"] in live:
+            continue
+        try:
+            os.makedirs(gone, mode=0o700, exist_ok=True)
+            os.replace(os.path.join(folder, rec["thread"] + ".json"), os.path.join(gone, rec["thread"] + ".json"))
+        except OSError:
+            pass
+
+
+def retire_duplicate_hosts():
+    """Move the registry entry of a shared Codex host out of the live set (to `registered-retired/`, kept as evidence) when a thread record holds the same
+    name and Codex's own owner discovery says that thread is open now. Only the label goes: the host process is never stopped. No answer from Codex, no move."""
+    path = codex_ipc()
+    sock = ipc_open(path) if path else None
+    if sock is None:
+        return
+    try:
+        owned = {r["agent"] for r in thread_records() if thread_owner(sock, r["thread"]) is not None}
+    finally:
+        sock.close()
+    for pid, (agent, _surface, _renamed) in registered().items():
+        if agent in owned and shared_codex_host({"agent": agent}, pid):
+            gone = os.path.join(os.path.dirname(REGISTRY.rstrip("/")), "registered-retired")
+            try:
+                os.makedirs(gone, mode=0o700, exist_ok=True)
+                os.replace(os.path.join(REGISTRY, pid), os.path.join(gone, pid))
+            except OSError:
+                pass
+
+
+def register_thread(place, prog, pid, thread, surface):
+    """-> (answer, code): a Codex thread on a process that hosts several threads (the VS Code app-server) asks for its name. The name is bound to the thread's
+    own id (`CODEX_THREAD_ID`), which must be one this process holds a writer lock for, and is kept in the thread's own record, never in the host process's
+    registry entry: one name per thread, the same name again on a repeat, and the host's name is never given to a thread. Refused `shared_codex_host`
+    when the thread id is missing or is not held by this process."""
+    if not UUID.match(thread or "") or thread not in codex_thread_ids(pid):
+        return "refused shared_codex_host", 2
+    named = thread_agent(thread, [pid])
+    if named:
+        return f"registered {named} {thread_number(thread)}", 0
+    with slot_lock():
+        retire_stale_threads()
+        retire_duplicate_hosts()
+        agent = next_name(place, prog)
+        if agent is None:
+            return "refused no_free_name", 2
+        folder = os.path.join(STATE, VSCODE_THREADS)
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        rec = {"agent": agent, "ticket": "-", "key": "registered", "thread": thread, "started": time.time()}
+        with open(os.path.join(folder, thread + ".json"), "w") as f:
+            f.write(json.dumps(rec))
+    return f"registered {agent} {thread_number(thread)}", 0
+
+
+def register(place, prog, pids, surface, thread=""):
     """-> (answer, code): a session Jim started himself asks for its name: the closest claude process among these ids takes the lowest free name at
     its place, so Chat lists it by that name (never a number picked by hand)."""
     names = ("codex", "claude") if prog == "cx" else ("claude",)  # a Codex window registers like a Claude one
@@ -892,17 +1403,20 @@ def register(place, prog, pids, surface):
     began = started_of(pid) if pid else None
     if not began:
         return f"refused no_{names[0]}_process", 2
+    if prog == "cx" and len(codex_thread_ids(pid)) > 1:
+        return register_thread(place, prog, pid, thread, surface)
     mine = next((r for r in sessions()[0] if r["id"] == pid and valid_name(r["agent"])), None)
     if (
         mine is not None
     ):  # a window started from here already has its name (its marker): asking for one changes nothing and it stays stoppable
         return f"registered {mine['agent']} {pid}", 0
-    agent = next_name(place, prog)
-    if agent is None:
-        return "refused no_free_name", 2
-    os.makedirs(REGISTRY, mode=0o700, exist_ok=True)
-    with open(os.path.join(REGISTRY, pid), "w") as f:
-        f.write(f"{agent}\n{began}\n{surface}\n")
+    with slot_lock():
+        agent = next_name(place, prog)
+        if agent is None:
+            return "refused no_free_name", 2
+        os.makedirs(REGISTRY, mode=0o700, exist_ok=True)
+        with open(os.path.join(REGISTRY, pid), "w") as f:
+            f.write(f"{agent}\n{began}\n{surface}\n")
     return f"registered {agent} {pid}", 0
 
 
@@ -1036,6 +1550,268 @@ def tail_of(row):
     return ["last_line_at=" + (when_iso(got[1]) or "-")] + got[0]
 
 
+REPLY_READ = (
+    8388608  # the last 8 MB of a transcript are searched for the dispatch; an older one is `dispatch_not_found`
+)
+COMPACTED = "This session is being continued from a previous conversation"
+REPLY_MAX = 6000  # characters of a reply returned; a longer one is cut at the end and says so
+
+
+def owned_transcript(row):
+    """-> the transcript of a live window: the one its row names, else the one its process writes (a Claude session's own registry, an Orca profile's
+    too, or a Codex rollout), else None. Read-only."""
+    if row.get("path"):
+        return row["path"]
+    pid = str(row.get("id") or "")
+    found = session_transcript(pid) or codex_transcript(pid)
+    if found or not pid.isdigit():
+        return found
+    for home in profile_homes():  # an Orca window keeps its session registry and transcripts in its profile's home
+        try:
+            with open(os.path.join(home, "sessions", pid + ".json"), "rb") as f:
+                sid = str(json.loads(f.read(65536).decode("utf-8", "replace")).get("sessionId") or "")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if re.fullmatch(r"[0-9a-fA-F-]{8,64}", sid):
+            for path in glob.glob(os.path.join(home, "projects", "*", sid + ".jsonl")):
+                if os.path.isfile(path):
+                    return path
+    return None
+
+
+def is_rollout(path):
+    """True for a Codex rollout wherever it is kept: Jim's own Codex home, or the one a window started from here uses (~/.lifeos/agent-start/codex-home)."""
+    return bool(path) and os.path.basename(str(path)).startswith("rollout-") and str(path).endswith(".jsonl")
+
+
+def dispatch_mark(key):
+    """The dispatch key as a task carries it: `(dispatch key <key>)` in a task given to a live window, or the marker of a window started for it."""
+    return re.compile(
+        r"(?:dispatch key |lifeos-agent=" + NAME + r":LIFE-[0-9]{1,6}:)" + re.escape(key) + r"(?![A-Za-z0-9_.:@-])"
+    )
+
+
+ROOM_POST = re.compile(r"(?:^|[_.])(?:update_work|finish_work|buzz_publish)$")
+# the Buzz posts that end a turn; progress and evidence never do
+BUZZ_LAST_WORD = ("completion", "blocker", "handoff_request")
+
+
+def room_post(name, args):
+    """-> the text a window reported as its turn's last word, or None: a signed Buzz completion, blocker or handoff request (`buzz_publish`,
+    its `arguments.text`), or the older Concord update_work or finish_work call (its `content`, `summary` or `what_changed`)."""
+    if not ROOM_POST.search(str(name or "")):
+        return None
+    if isinstance(args, str):
+        try:
+            args = json.loads(args)
+        except ValueError:
+            return None
+    if not isinstance(args, dict):
+        return None
+    if str(name).endswith("buzz_publish"):
+        inner = args.get("arguments")
+        said = inner.get("text") if args.get("operation") in BUZZ_LAST_WORD and isinstance(inner, dict) else None
+    else:
+        said = args.get("content") or args.get("summary") or args.get("what_changed")
+    return said.strip() if isinstance(said, str) and said.strip() else None
+
+
+def reply_entries(path):
+    """-> the transcript as (role, kind, text, time) in order: role user or assistant, kind text, tool, posted (what a tool call reported to Buzz or Concord,
+    right after that tool), end, prompt_meta or summary; or None when it cannot be read.
+    A Claude transcript and a Codex rollout give the same shape. Tool results, reasoning and developer messages are left out."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - REPLY_READ))
+            raw = f.read().decode("utf-8", "replace").splitlines()
+    except (OSError, TypeError):
+        return None
+    rollout = is_rollout(path)
+    out = []
+    for entry in raw:
+        try:
+            doc = json.loads(entry)
+        except ValueError:
+            continue
+        if not isinstance(doc, dict):
+            continue
+        stamp = doc.get("timestamp")
+        if rollout:
+            item = doc.get("payload") if isinstance(doc.get("payload"), dict) else {}
+            if doc.get("type") == "event_msg" and item.get("type") in ("task_complete", "turn_aborted"):
+                out.append(("assistant", "end", "", stamp))
+            if doc.get("type") != "response_item":
+                continue
+            if item.get("type") == "message" and item.get("role") in ("user", "assistant"):
+                for part in item.get("content") if isinstance(item.get("content"), list) else []:
+                    body = str(part.get("text") or "") if isinstance(part, dict) else ""
+                    if body and part.get("type") in ("input_text", "output_text"):
+                        meta = item["role"] == "user" and body.lstrip().startswith("<")
+                        out.append((item["role"], "prompt_meta" if meta else "text", body, stamp))
+            elif item.get("type") in ("function_call", "custom_tool_call", "local_shell_call"):
+                out.append(("assistant", "tool", "", stamp))
+                posted = room_post(item.get("name"), item.get("arguments"))
+                if posted:
+                    out.append(("assistant", "posted", posted, stamp))
+            continue
+        if doc.get("type") not in ("user", "assistant"):
+            continue
+        message = doc.get("message") if isinstance(doc.get("message"), dict) else {}
+        role, content = message.get("role"), message.get("content")
+        if role not in ("user", "assistant"):
+            continue
+        parts = content if isinstance(content, list) else [{"type": "text", "text": content}]
+        for part in parts:
+            if not isinstance(part, dict):
+                continue
+            if part.get("type") == "text" and part.get("text"):
+                body = str(part["text"])
+                if role == "user" and (doc.get("isCompactSummary") or body.lstrip().startswith(COMPACTED)):
+                    kind = "summary"  # what a compacted session writes back in: it quotes old prompts, so it is neither a prompt nor a dispatch
+                elif role == "user" and (doc.get("isMeta") or body.lstrip().startswith("<")):
+                    kind = "prompt_meta"  # a system note or a wrapped message
+                else:
+                    kind = "text"
+                out.append((role, kind, body, stamp))
+            elif part.get("type") == "tool_use":
+                out.append(("assistant", "tool", "", stamp))
+                posted = room_post(part.get("name"), part.get("input"))
+                if posted:
+                    out.append(("assistant", "posted", posted, stamp))
+        if role == "assistant" and message.get("stop_reason") == "end_turn":
+            out.append(("assistant", "end", "", stamp))
+    return out
+
+
+def reply_of(path, key, gone=False):
+    """-> (state, text, UTC time) of a window's answer to one dispatch, read from its own transcript: the turn that starts at the last user message
+    carrying that dispatch key and runs to the next prompt Jim or Chat gave it, or to the end. `replied`: the turn ended with text (its last text: the
+    text after the turn's last tool call, else the text before the tool calls it ended on, such as end_session; what it last reported to Buzz or Concord instead when that came later); `no_reply_yet`: it ended with none, or
+    its state cannot be read; `working`: it has not ended, or not begun (never the text so far); `dispatch_not_found`: no user message in the
+    transcript carries the key; `transcript_not_found`: it cannot be read. `gone`: the window has exited, so its turn is over wherever it
+    stopped."""
+    entries = reply_entries(path)
+    if entries is None:
+        return "transcript_not_found", "", None
+    mark = dispatch_mark(key)
+    start = max(
+        (i for i, e in enumerate(entries) if e[0] == "user" and e[1] != "summary" and mark.search(e[2])), default=None
+    )
+    if start is None:
+        return "dispatch_not_found", "", None
+    turn, ended = [], False
+    for entry in entries[start + 1 :]:
+        if entry[0] == "user" and (
+            entry[1] == "text"
+            or (entry[1] == "prompt_meta" and ("dispatch key " in entry[2] or "lifeos-agent=" in entry[2]))
+        ):
+            # the next real prompt, or the next dispatch however it arrived: the turn for this dispatch is over
+            ended = True
+            break
+        turn.append(entry)
+    if not ended:
+        ended = gone or (bool(turn) and turn[-1][1] == "end")
+    if not ended and not any(e[0] == "assistant" for e in turn):
+        return "working", "", None  # delivered, its turn not begun yet: the window reads idle for a moment
+    if not ended:
+        state = codex_state(path) if is_rollout(path) else transcript_state(path)
+        if state == "working":
+            return "working", "", None
+        if state != "idle":
+            return "no_reply_yet", "", None
+    final = []  # the turn's last word: its last run of text, or what it last reported to Buzz or Concord when that came later
+    for entry in reversed(turn):
+        if entry[0] == "assistant" and entry[1] == "text":
+            final.insert(0, entry)
+        elif entry[1] == "posted" and not final:
+            final = [entry]
+            break
+        elif entry[1] == "tool" and final:
+            break
+    if not final:
+        return "no_reply_yet", "", None
+    text = "\n".join(e[2].strip() for e in final if e[2].strip())
+    if len(text) > REPLY_MAX:
+        text = text[:REPLY_MAX] + "\n[cut: the reply is longer]"
+    return "replied", text, final[-1][3]
+
+
+STARTING = 300  # seconds: a window started for a dispatch this recently may not have written its transcript yet
+
+
+def starting(row, key):
+    """True for a live window started for this very dispatch in the last 5 minutes (its process start time, from ps)."""
+    if row.get("key") != key or not str(row.get("id") or "").isdigit():
+        return False
+    try:  # ps lstart: `Thu Dec 4 04:15:01 2026`
+        _, month, day, clock, year = (started_of(row["id"]) or "").split()
+        hour, minute, second = (int(x) for x in clock.split(":"))
+        began = time.mktime(time.strptime(f"{month} {day} {year}", "%b %d %Y")) + hour * 3600 + minute * 60 + second
+    except (ValueError, OverflowError):
+        return False
+    return 0 <= time.time() - began <= STARTING
+
+
+ENDED_DAYS = 3  # how far back the transcript of an exited window is looked for, by its last write
+
+
+def ended_transcript(agent, key):
+    """-> (path, ticket, surface) of the newest transcript, written in the last 3 days, of a window started from here under that name (its first prompt
+    carries `lifeos-agent=<agent>:<ticket>:<key>`) that holds this dispatch, as its start key or as a task given to it later, and whose process has
+    exited, such as after its own end_session; None when there is none. Claude transcripts (~/.claude and each Orca profile) and the Codex rollouts of
+    windows started from here. Read-only: the head of each file, and the last 8 MB of one started under that name."""
+    mark = re.compile(r"lifeos-agent=" + re.escape(agent) + r":(LIFE-[0-9]{1,6}):([A-Za-z0-9_.:@-]{1,128})")
+    given = re.compile(r"for (LIFE-[0-9]{1,6}) \(dispatch key " + re.escape(key) + r"\)")
+    since, found = time.time() - ENDED_DAYS * 86400, []
+    claude = [os.path.join(PROJECTS, "*", "*.jsonl")] + [
+        os.path.join(h, "projects", "*", "*.jsonl") for h in profile_homes()
+    ]
+    codex = [os.path.join(STATE, "codex-home", "sessions", "*", "*", "*", "rollout-*.jsonl")]
+    for size, pattern in [(65536, x) for x in claude] + [(1048576, x) for x in codex]:
+        for path in glob.glob(pattern):
+            try:
+                written = os.path.getmtime(path)
+                if written < since:
+                    continue
+                with open(path, "rb") as f:
+                    head = f.read(size).decode("utf-8", "replace")
+            except OSError:
+                continue
+            got, surface = mark.search(head), SURFACE.search(head)
+            if not got:
+                continue
+            ticket = got.group(1) if got.group(2) == key else None
+            if ticket is None:  # a task given to that window after it started: the dispatch key in its transcript
+                try:
+                    with open(path, "rb") as f:
+                        f.seek(0, os.SEEK_END)
+                        f.seek(max(0, f.tell() - REPLY_READ))
+                        later = given.findall(f.read().decode("utf-8", "replace"))
+                except OSError:
+                    continue
+                ticket = later[-1] if later else None
+            if ticket:
+                found.append((written, path, ticket, surface.group(1) if surface else "other"))
+    return max(found)[1:] if found else None
+
+
+def reply_lines(row, key, gone=False):
+    """-> the lines `reply` prints after the session's line: `reply_state=<state>`, plus `at=<CT or ->` and the reply text when it replied. A window
+    started for this dispatch moments ago whose transcript is not written yet is `working`, not `transcript_not_found`."""
+    path = row.get("path") if gone else owned_transcript(row)
+    if not path:
+        return ["reply_state=working"] if starting(row, key) else ["transcript_not_found " + str(row["id"])]
+    state, text, stamp = reply_of(path, key, gone)
+    if state == "transcript_not_found":
+        return ["transcript_not_found " + str(row["id"])]
+    if state == "dispatch_not_found" and starting(row, key):
+        return ["reply_state=working"]
+    if state != "replied":
+        return ["reply_state=" + state]
+    return ["reply_state=replied", "at=" + (when_iso(stamp) or "-")] + text.splitlines()
+
+
 def kill(pid):
     try:
         pid = int(pid)
@@ -1078,12 +1854,19 @@ def cancel(agent, pid=None):
     if not started_here:  # a window Jim started himself is closed by Jim in its app, never from here
         return f"refused registered_window {agent} {rows[0]['surface']} {rows[0]['id']}", 8
     mine = started_here[0]
+    if mine.get(
+        "thread"
+    ):  # a Codex thread in VS Code shares its window's process with the other threads there: Jim closes its tab himself
+        return f"refused registered_window {agent} {mine['surface']} {mine['id']}", 8
+    holder = concord_id(
+        mine["id"], mine["id"], agent
+    )  # read before the process ends: its own session record is the only proof of who it was
     stop(mine)
     time.sleep(0.3)
     after = [r for r in live(agent) if r["id"] == mine["id"]]
     if after:
         return f"cancel_failed {agent} {mine['surface']} {mine['id']} still_alive", 9
-    return f"cancelled {agent} {mine['surface']} {mine['id']} gone", 0
+    return f"cancelled {agent} {mine['surface']} {mine['id']} gone {holder}", 0
 
 
 TAB_MARK = re.compile(r"lifeos-agent=(" + NAME + r"):(LIFE-[0-9]{1,6}):([A-Za-z0-9_.:@-]{1,128})")
@@ -1211,7 +1994,22 @@ def link(kind, prompt_file, folder):
 
 
 def main(argv):
-    global ORCA, CLAUDE, PROJECTS, VIA, PS, REGISTRY, SESSIONS, POLL, HANDLES, PROFILES, CODEX, LSOF, STATE
+    global \
+        ORCA, \
+        CLAUDE, \
+        PROJECTS, \
+        VIA, \
+        PS, \
+        REGISTRY, \
+        SESSIONS, \
+        POLL, \
+        HANDLES, \
+        PROFILES, \
+        CODEX, \
+        LSOF, \
+        STATE, \
+        CODEX_BIN, \
+        OPEN
     argv = list(argv)
     while len(argv) > 2 and argv[1] in (
         "--home",
@@ -1222,6 +2020,8 @@ def main(argv):
         "--ps",
         "--poll",
         "--lsof",
+        "--codex-bin",
+        "--open",
     ):
         name, value = argv[1], argv[2]
         del argv[1:3]
@@ -1236,6 +2036,10 @@ def main(argv):
             CODEX = os.path.join(value, ".codex")
         elif name == "--lsof":
             LSOF = value
+        elif name == "--codex-bin":
+            CODEX_BIN = value
+        elif name == "--open":
+            OPEN = value
         elif name == "--orca":
             ORCA = value
         elif name == "--via":
@@ -1283,6 +2087,51 @@ def main(argv):
         print("\n".join(tail_of(rows[0])))
         return 0
     if (
+        verb == "reply"
+        and valid_name(arg)
+        and len(argv) in (4, 5)
+        and re.fullmatch(r"[A-Za-z0-9_.:@-]{1,128}", argv[3])
+        and (len(argv) == 4 or argv[4].isdigit())
+    ):
+        rows = [r for r in live(arg) if len(argv) == 4 or r["id"] == argv[4]]
+        answers = [(r, reply_lines(r, argv[3])) for r in rows]
+        held = next(  # of several live windows with that name, the one that holds this dispatch
+            (
+                (r, a)
+                for r, a in answers
+                if a != ["reply_state=dispatch_not_found"] and not a[0].startswith("transcript_not_found ")
+            ),
+            None,
+        )
+        if held:
+            print(line(held[0]))
+            print("\n".join(held[1]))
+            return 0
+        # no live window of that name holds this dispatch: the window that had it may have exited after its answer
+        ended = ended_transcript(arg, argv[3]) if len(argv) == 4 else None
+        if ended:
+            path, ticket, surface = ended
+            print(" ".join((arg, ticket, surface, argv[3], "ended", "-")) + " state=finished")
+            print("\n".join(reply_lines({"id": "ended", "path": path}, argv[3], gone=True)))
+            return 0
+        if not rows:
+            print("none_live " + arg)
+            return 0
+        print(line(answers[0][0]))
+        print("\n".join(answers[0][1]))
+        return 0
+    if (
+        verb == "vscode-start"
+        and valid_name(arg)
+        and arg.startswith("vsc-cx")
+        and len(argv) == 7
+        and re.fullmatch(r"LIFE-[0-9]{1,6}", argv[3])
+        and re.fullmatch(r"[A-Za-z0-9_.:@-]{1,128}", argv[4])
+    ):
+        answer, code = vscode_start(arg, argv[3], argv[4], argv[5], argv[6])
+        print(answer)
+        return code
+    if (
         verb == "deliver"
         and valid_name(arg)
         and (
@@ -1297,9 +2146,17 @@ def main(argv):
         answer, code = deliver(arg, argv[3], ticket, argv[5] if len(argv) == 6 else None)
         print(answer)
         return code
+    if verb == "concord-id" and len(argv) == 2:
+        answer, code = concord_id_of_env()
+        print(answer)
+        return code
+    if verb == "attest" and len(argv) == 5:
+        answer, code = attest(arg, argv[3], argv[4])
+        print(answer)
+        return code
     pids = [p for p in arg.split(",") if p.isdigit()]
-    if verb == "whoami" and pids:
-        print(whoami(pids))
+    if verb == "whoami" and pids and len(argv) in (3, 4):
+        print(whoami(pids, argv[3] if len(argv) == 4 else ""))
         return 0
     if verb == "next" and arg in PLACES and len(argv) == 4 and argv[3] in PROGS:
         name = next_name(arg, argv[3])
@@ -1308,12 +2165,12 @@ def main(argv):
     if (
         verb == "register"
         and arg in PLACES
-        and len(argv) == 6
+        and len(argv) in (6, 7)
         and argv[3] in PROGS
         and argv[4] in SURFACES
         and all(p.isdigit() for p in argv[5].split(","))
     ):
-        answer, code = register(arg, argv[3], argv[5].split(","), argv[4])
+        answer, code = register(arg, argv[3], argv[5].split(","), argv[4], argv[6] if len(argv) == 7 else "")
         print(answer)
         return code
     if verb == "natives":

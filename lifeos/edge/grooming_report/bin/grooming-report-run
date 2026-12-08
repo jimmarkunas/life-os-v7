@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""The weekly Honcho and AuraDB grooming report on Oracle (Production Contract, "Grooming report"). Zero LLM, read-only, no cleanup.
+
+Two steps, two existing identities, no new credential or grant:
+  honcho   runs as the gateway's own service user with its existing environment file (the Honcho memory token lives only there); it lists the
+           memory peer and writes counts and opaque ids to its state file.
+  report   runs as the user that already reads the Bitwarden project (the graph refresh's Aura and checkpoint credentials, the existing Agent
+           Inbox writer); it reads Aura through the read-only driver, joins the Honcho reading, writes the status record and, only when
+           something is actionable or unreadable, one Agent Inbox item with a stable weekly key.
+Prints counts and fixed codes only. Exit 0 on a finished report (a store it could not read is reported as UNKNOWN, not as a failure); any other
+exit makes systemd run the failure unit."""
+
+import importlib.util
+import json
+import os
+import sys
+from datetime import datetime, timezone
+
+RELEASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, RELEASE)
+from lifeos.platform import grooming_report as gr, memory_honcho as mh  # noqa: E402
+
+STATE = os.environ.get("GROOMING_REPORT_DIR", "/var/lib/lifeos-grooming-report")
+HONCHO_FILE = os.path.join(STATE, "honcho.json")
+STATUS_FILE = os.path.join(STATE, "status.json")
+BWS_ENV = os.environ.get("GROOMING_REPORT_BWS_ENV", "/home/ubuntu/.config/bws/openclaw.env")
+INBOX_NAME = "lifeos/edge/NOTION_READONLY_TOKEN"
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+def step_honcho(env=None, clock=now):
+    honcho = mh.client_from_env(env if env is not None else os.environ)
+    if honcho is None:
+        print("honcho_token_missing")
+        return 2
+    report = gr.honcho_report(honcho)
+    stamp = clock().strftime("%Y-%m-%dT%H:%M:%SZ")
+    gr.dump(HONCHO_FILE, {"at": stamp, "honcho": report})
+    print(json.dumps({"honcho": {k: v["status"] for k, v in sorted(report.items())}}, sort_keys=True))
+    return 0
+
+
+def sync_tool():
+    """The graph refresh's own helper (secret loading, read-only Aura driver, checkpoint store), loaded from this release."""
+    path = os.path.join(RELEASE, "tools", "graph_index_sync.py")
+    spec = importlib.util.spec_from_file_location("graph_index_sync", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def step_report(clock=now, parts=None, inbox=None):
+    when = clock()
+    honcho = {"Personal": {"status": "UNKNOWN", "code": "no_reading"}}
+    try:
+        with open(HONCHO_FILE) as f:
+            saved = json.load(f)
+        if gr.honcho_reading_ok(saved, when):
+            honcho = saved["honcho"]
+    except (OSError, ValueError):
+        pass
+    tool = None if parts else sync_tool()
+    client, store = parts or tool.live_parts(read_only=True)
+    aura = gr.aura_report(client, store, when)
+    item = gr.render(honcho, aura, when)
+    written = "clean_week"
+    if item:
+        writer = inbox or inbox_writer(tool)
+        reply = gr.deliver(item, writer, when)
+        written = ("created" if reply.get("created") else "updated") if reply.get("ok") else "refused:" + str(reply.get("reason") or "failed")[:30]
+    record = gr.status_line(honcho, aura, written, when)
+    gr.dump(STATUS_FILE, record)
+    print(json.dumps(record, sort_keys=True))
+    return 2 if written.startswith("refused") else 0
+
+
+def inbox_writer(tool):
+    """The existing Agent Inbox writer, by name from the Bitwarden project already read (the integration that writes the Agent Inbox and nothing else)."""
+    from lifeos.platform.notion_client import Client  # noqa: PLC0415
+
+    token = tool.load_secrets({"token": INBOX_NAME}, BWS_ENV)["token"]
+    return Client({"NOTION_READONLY_TOKEN": token, "NOTION_INBOX_VIEW_SOURCE": "0" * 32}, token_name="NOTION_READONLY_TOKEN", source_name="NOTION_INBOX_VIEW_SOURCE")
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv == ["honcho"]:
+        return step_honcho()
+    if argv == ["report"]:
+        return step_report()
+    print("usage: grooming-report-run honcho|report")
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

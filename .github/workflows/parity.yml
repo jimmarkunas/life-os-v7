@@ -1,0 +1,112 @@
+name: parity
+# LIFE-1220 (Jim, Dec 4 2026: "There needs to always be parity between Bitwarden and Doppler, use both"): the daily check that the
+# two secrets stores hold the same names with the same values. Read-only; hashes in memory, never a value in a log; counts and
+# secret NAMES only. It loads every secret the GitHub Actions Bitwarden project holds for workflows (the `parity` set, as masked step outputs handed only to the compare step), reads
+# the same names from Doppler and compares by SHA-256. Any drift (mismatch, a name missing in either store, Doppler unreachable
+# or unauthorized) pushes ONE phone alert and fails the run; a clean run is silent. Names that exist only in Doppler are
+# listed as information. Its own concurrency group: it never blocks or replaces an hourly tick.
+on:
+  schedule:
+    - cron: "23 13 * * *"           # daily, 7:23 AM Chicago (CST) / 8:23 AM (CDT)
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: life-os-v7-parity
+  cancel-in-progress: false
+jobs:
+  parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout the exact commit (own fetch, token never stored)
+        run: |
+          auth=$(printf 'x-access-token:%s' '${{ github.token }}' | base64 | tr -d '\n'); echo "::add-mask::$auth"
+          git init -q . && git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          for try in 1 2 3; do git -c "http.extraheader=AUTHORIZATION: basic $auth" fetch -q --no-tags --depth=1 origin "$GITHUB_SHA" && break; [ "$try" = 3 ] && exit 1; sleep $((try * 5)); done
+          git checkout -q --detach FETCH_HEAD
+      - uses: ./.github/actions/python
+      - name: Bitwarden helper from a saved, fingerprint-checked copy (LIFE-406; downloads, with a long retry, only when no saved copy exists)
+        uses: ./.github/actions/bws-helper
+        with:
+          wait_seconds: "400"
+      - id: bws_parity
+        name: Load every workflow secret from Bitwarden as masked step outputs (the parity set; the job fails if retrieval fails, no fallback)
+        uses: ./.github/actions/bws-load
+        with:
+          access_token: ${{ secrets.LIFEOS_BWS_RUNTIME_TOKEN }}
+          set: parity
+          set_env: false
+      - name: Plain switches from Bitwarden (LIFE-704; the alert mute switches, read WITHOUT masking, validated)
+        uses: ./.github/actions/bws-plain
+        with:
+          access_token: ${{ secrets.LIFEOS_BWS_RUNTIME_TOKEN }}
+          names: ALERTS_ENABLED,ALERTS_MUTED_UNTIL,ALERT_SETTINGS
+      - id: compare
+        continue-on-error: true
+        name: Compare every name with Doppler by hash (counts and names only; exits 1 on any drift)
+        env:
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
+          DOPPLER_PROJECT: life-os
+          DOPPLER_CONFIG: prd
+          BITWARDEN: "{}"
+          FAIL_ON_DRIFT: "1"
+          BUZZ_SELFHOST_AGENT_CHATGPT: ${{ steps.bws_parity.outputs.BUZZ_SELFHOST_AGENT_CHATGPT }}
+          BUZZ_SELFHOST_AGENT_CLAUDE: ${{ steps.bws_parity.outputs.BUZZ_SELFHOST_AGENT_CLAUDE }}
+          BUZZ_SELFHOST_AGENT_CLAUDE_CODE: ${{ steps.bws_parity.outputs.BUZZ_SELFHOST_AGENT_CLAUDE_CODE }}
+          BUZZ_SELFHOST_AGENT_CODEX: ${{ steps.bws_parity.outputs.BUZZ_SELFHOST_AGENT_CODEX }}
+          BUZZ_SELFHOST_AGENT_DUET: ${{ steps.bws_parity.outputs.BUZZ_SELFHOST_AGENT_DUET }}
+          BUZZ_SELFHOST_AGENT_HERMES_DEVELOPER: ${{ steps.bws_parity.outputs.BUZZ_SELFHOST_AGENT_HERMES_DEVELOPER }}
+          BUZZ_SELFHOST_AGENT_OPENCLAW: ${{ steps.bws_parity.outputs.BUZZ_SELFHOST_AGENT_OPENCLAW }}
+          DCC_CARD_BLOCK_ID: ${{ steps.bws_parity.outputs.DCC_CARD_BLOCK_ID }}
+          FIT_PROFILE_EXTRA_JSON: ${{ steps.bws_parity.outputs.FIT_PROFILE_EXTRA_JSON }}
+          FIT_PROFILE_JSON: ${{ steps.bws_parity.outputs.FIT_PROFILE_JSON }}
+          FOLLOWUP_GMAIL_BYTALOS_READONLY_REFRESH: ${{ steps.bws_parity.outputs.FOLLOWUP_GMAIL_BYTALOS_READONLY_REFRESH }}
+          FOLLOWUP_TODOIST_PERSONAL_TOKEN: ${{ steps.bws_parity.outputs.FOLLOWUP_TODOIST_PERSONAL_TOKEN }}
+          GMAIL_OAUTH_CLIENT_ID: ${{ steps.bws_parity.outputs.GMAIL_OAUTH_CLIENT_ID }}
+          GMAIL_OAUTH_CLIENT_SECRET: ${{ steps.bws_parity.outputs.GMAIL_OAUTH_CLIENT_SECRET }}
+          GMAIL_OAUTH_REFRESH_TOKEN: ${{ steps.bws_parity.outputs.GMAIL_OAUTH_REFRESH_TOKEN }}
+          IMESSAGE_ALERTS_HOST: ${{ steps.bws_parity.outputs.IMESSAGE_ALERTS_HOST }}
+          INTERVIEW_ACCEPTANCE_JSON: ${{ steps.bws_parity.outputs.INTERVIEW_ACCEPTANCE_JSON }}
+          INTERVIEW_ACCEPTANCE_NEGATIVE_JSON: ${{ steps.bws_parity.outputs.INTERVIEW_ACCEPTANCE_NEGATIVE_JSON }}
+          JIRA_API_TOKEN: ${{ steps.bws_parity.outputs.JIRA_API_TOKEN }}
+          JIRA_EMAIL: ${{ steps.bws_parity.outputs.JIRA_EMAIL }}
+          JOBRIGHT_EMAIL: ${{ steps.bws_parity.outputs.JOBRIGHT_EMAIL }}
+          JOBRIGHT_PASSWORD: ${{ steps.bws_parity.outputs.JOBRIGHT_PASSWORD }}
+          LIFEOS_ACQ_DB_NAME: ${{ steps.bws_parity.outputs.LIFEOS_ACQ_DB_NAME }}
+          LIFEOS_ACQ_DB_PASSWORD: ${{ steps.bws_parity.outputs.LIFEOS_ACQ_DB_PASSWORD }}
+          LIFEOS_ACQ_DB_USER: ${{ steps.bws_parity.outputs.LIFEOS_ACQ_DB_USER }}
+          LIFEOS_ACQ_SSH_HOST: ${{ steps.bws_parity.outputs.LIFEOS_ACQ_SSH_HOST }}
+          LIFEOS_ACQ_SSH_JUMP_HOST: ${{ steps.bws_parity.outputs.LIFEOS_ACQ_SSH_JUMP_HOST }}
+          LIFEOS_ACQ_SSH_JUMP_KEY: ${{ steps.bws_parity.outputs.LIFEOS_ACQ_SSH_JUMP_KEY }}
+          LIFEOS_ACQ_SSH_JUMP_KNOWN_HOSTS: ${{ steps.bws_parity.outputs.LIFEOS_ACQ_SSH_JUMP_KNOWN_HOSTS }}
+          LIFEOS_ACQ_SSH_KNOWN_HOSTS: ${{ steps.bws_parity.outputs.LIFEOS_ACQ_SSH_KNOWN_HOSTS }}
+          LIFEOS_ACQ_SSH_PRIVATE_KEY: ${{ steps.bws_parity.outputs.LIFEOS_ACQ_SSH_PRIVATE_KEY }}
+          LIFEOS_ACQ_SSH_USER: ${{ steps.bws_parity.outputs.LIFEOS_ACQ_SSH_USER }}
+          LIFEOS_MCP_JIRA_CAPTURE: ${{ steps.bws_parity.outputs.LIFEOS_MCP_JIRA_CAPTURE }}
+          NOTION_AMAZON_TOKEN: ${{ steps.bws_parity.outputs.NOTION_AMAZON_TOKEN }}
+          NOTION_API_TOKEN: ${{ steps.bws_parity.outputs.NOTION_API_TOKEN }}
+          NOTION_BILLS_TOKEN: ${{ steps.bws_parity.outputs.NOTION_BILLS_TOKEN }}
+          NOTION_INTERVIEW_TOKEN: ${{ steps.bws_parity.outputs.NOTION_INTERVIEW_TOKEN }}
+          NOTION_JIRA_TOKEN: ${{ steps.bws_parity.outputs.NOTION_JIRA_TOKEN }}
+          NOTION_RECRUITERS_TOKEN: ${{ steps.bws_parity.outputs.NOTION_RECRUITERS_TOKEN }}
+          NTFY_TOPIC: ${{ steps.bws_parity.outputs.NTFY_TOPIC }}
+          OPEN_JOBS_CONTACT: ${{ steps.bws_parity.outputs.OPEN_JOBS_CONTACT }}
+          OUTLOOK_CLIENT_ID: ${{ steps.bws_parity.outputs.OUTLOOK_CLIENT_ID }}
+          TAILSCALE_OAUTH_CLIENT_ID: ${{ steps.bws_parity.outputs.TAILSCALE_OAUTH_CLIENT_ID }}
+          TAILSCALE_OAUTH_CLIENT_SECRET: ${{ steps.bws_parity.outputs.TAILSCALE_OAUTH_CLIENT_SECRET }}
+          TINYFISH_API_KEY: ${{ steps.bws_parity.outputs.TINYFISH_API_KEY }}
+          V7_RUNTIME_CONFIG_SOURCE_ID: ${{ steps.bws_parity.outputs.V7_RUNTIME_CONFIG_SOURCE_ID }}
+        run: |
+          COMPARE_NAMES=$(awk -v k="parity: |" '$0==k{f=1;next} f&&/^  /{sub(/^  /,"");print;next} f{exit}' .github/actions/bws-load/sets.yml | sed -n 's/^.*> *//p' | paste -sd, -)
+          export COMPARE_NAMES
+          python -m lifeos.platform.doppler_compare
+      - name: Phone alert
+        if: ${{ steps.compare.outcome == 'failure' }}
+        env:
+          NTFY_TOPIC: ${{ steps.bws_parity.outputs.NTFY_TOPIC }}
+        run: |
+          python3 -m lifeos.platform.alerts push --key store_parity --title "Bitwarden and Doppler differ" --body "The daily parity check found a difference between the two secrets stores (names only in the run log). Open the parity run in Actions."
+      - name: Fail the run when the stores differ
+        if: ${{ steps.compare.outcome == 'failure' }}
+        run: exit 1

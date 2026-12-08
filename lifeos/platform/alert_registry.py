@@ -137,6 +137,9 @@ REGISTRY = {
     "purge_done": _info("workflow", "The weekly retention purge finished."),
     "purge_failed": _page("workflow", "The weekly retention purge failed."),
     "safety_failed": _page("workflow", "The weekly safety check failed."),
+    "store_parity": _page(
+        "workflow", "Bitwarden and Doppler differ (the daily parity check; names only in the run log)."
+    ),
     "test_push": _page("workflow", "A manual test push from the watchdog workflow (its --severity may be set)."),
 }
 

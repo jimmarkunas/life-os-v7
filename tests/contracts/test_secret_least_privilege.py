@@ -46,12 +46,22 @@ class LeastPrivilege(unittest.TestCase):
 
         excess, _ = secret_usage.analyse(secret_usage.load_docs())
         allowed = {(e["workflow"], e["job"], e["name"]) for e in ALLOW["entries"]}
+        exempt = {(e["workflow"], e["job"]) for e in ALLOW["exempt_jobs"]}
+        excess = [e for e in excess if e[:2] not in exempt]
         self.assertEqual(
             sorted(set(excess) - allowed),
             [],
             "trim the load (and its env line) from the workflow, or justify it in tests/contracts/secret_allowlist.json",
         )
         self.assertEqual(sorted(allowed - set(excess)), [], "an allowlist entry that is no longer excess: delete it")
+
+    def test_an_exempt_job_is_named_with_a_reason_and_is_only_the_parity_check(self):
+        self.assertEqual(
+            [(e["workflow"], e["job"]) for e in ALLOW["exempt_jobs"]],
+            [("parity-sync.yml", "sync"), ("parity.yml", "parity")],
+        )
+        for entry in ALLOW["exempt_jobs"]:
+            self.assertGreater(len(entry["reason"]), 15, entry)
 
     def test_the_allowlist_is_at_most_five_justified_entries(self):
         self.assertLessEqual(len(ALLOW["entries"]), 5)

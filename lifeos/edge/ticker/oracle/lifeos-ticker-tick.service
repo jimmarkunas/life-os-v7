@@ -6,6 +6,9 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
+# systemctl cannot read unit state inside the DynamicUser sandbox: the + pre-step runs as root outside it and saves the receipts to the runtime folder (LIFE-1212)
+RuntimeDirectory=lifeos-ticker-tick
+ExecStartPre=+/usr/bin/python3 -I /opt/lifeos-ticker/ticker.py snapshot
 ExecStart=/usr/bin/python3 -I /opt/lifeos-ticker/ticker.py tick
 LoadCredentialEncrypted=github:/etc/credstore.encrypted/lifeos-ticker.github
 DynamicUser=yes

@@ -962,6 +962,15 @@
    "status": "single",
    "why": "No loop over external items: one read or write unit, so its failure is the stage's own."
   },
+  "safety-security-audit": {
+   "basis": "no measured step: the table default 600 s; in each workflow never above that job's limit minus 2 minutes; the largest of its workflows' values",
+   "required": false,
+   "seconds": 600,
+   "module": "jobs.security_audit",
+   "status": "guarded",
+   "why": "Loops over its items with error handling inside; one failed item does not stop the others.",
+   "exits_1": false
+  },
   "safety-sql-smoke": {
    "basis": "twice its slowest measured step (19 s), rounded up to 30 s, at least 120 s; in each workflow never above that job's limit minus 2 minutes; the largest of its workflows' values",
    "exits_1": false,

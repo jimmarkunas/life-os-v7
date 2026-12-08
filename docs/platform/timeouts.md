@@ -85,8 +85,9 @@ The job timeouts in `.github/workflows` change in one separate workflow pull req
 | `network.yml` | `network` | 30 | 30 | 100 | 539 | 1818 | slowest run 1818 s reached 90% of the current limit: keeps 30 min and is listed for Jim (the job is at its limit) |
 | `notion-block-batch.yml` | `batch` | 20 | 20 | 0 | - | - | new job (LIFE-1199): one governed page split by hand; the slowest steps are the Bitwarden helper (200 s wait) and a 25-part copy and proof; no run measured yet |
 | `outlook.yml` | `outlook` | 20 | 20 | 20 | 11 | 227 | twice the slowest run (227 s) rounds to 20 min, not below the current 20: unchanged |
+| `parity-sync.yml` | `sync` | 20 | 20 | 0 | n/a | n/a | new manual job: one Bitwarden load and one Doppler write with read-back, no measured runs yet; three times the Bitwarden helper wait (400 s), the rule for jobs that use it |
+| `parity.yml` | `parity` | 20 | 20 | 0 | n/a | n/a | new job: one Bitwarden load and one Doppler read, no measured runs yet; three times the Bitwarden helper wait (400 s), the rule for jobs that use it |
 | `pr-tests.yml` | `lint` | 5 | 5 | 0 | - | - | new job (LIFE-1100): ruff, mypy and the Node tests, each under 5 s; 5-minute floor; no run measured yet |
-| `pr-tests.yml` | `pick` | 5 | 5 | 0 | - | - | new job (LIFE-1100): chooses the tests and runs a small selection; 5-minute floor; no run measured yet |
 | `test-index.yml` | `test-index` | 11 | 11 | 39 | 247 | 305 | twice the slowest run (305 s) rounded up to whole minutes, 5-minute floor |
 | `pr-tests.yml` | `tests` | 5 | 5 | 0 | - | - | new job (LIFE-1100): one of 8 parallel test jobs of 4 shards each, 60 s time gate; 5-minute floor; no run measured yet |
 | `pr-tests.yml` | `unit-tests` | 5 | 5 | 99 | 105 | 136 | twice the slowest run (136 s) rounded up to whole minutes, 5-minute floor |
@@ -139,6 +140,7 @@ Every call that leaves the process carries an explicit timeout. `tests/contracts
 | `lifeos/imessage/openclaw_imessage.py` | `create_connection` | `TIMEOUT` |
 | `lifeos/imessage/stage.py` | `create_connection` | `15` |
 | `lifeos/oraclecloud/card.py` | `create_connection` | `WAIT` |
+| `lifeos/platform/buzz_events.py` | `create_connection` | `self.timeout` |
 | `lifeos/platform/db.py` | `subprocess.run(net)` | `30 if jump else 20` |
 | `lifeos/platform/gate.py` | `urlopen` | `30` |
 | `lifeos/platform/gcal.py` | `urlopen` | `self._timeout` |
@@ -158,7 +160,7 @@ Every call that leaves the process carries an explicit timeout. `tests/contracts
 
 ## Stage budgets
 
-`lifeos/platform/stage_budgets.json` has one row for each of the 118 stages in `lifeos/run.py`. `lifeos.run` arms an alarm of that many seconds around the stage. Rules:
+`lifeos/platform/stage_budgets.json` has one row for each of the 119 stages in `lifeos/run.py`. `lifeos.run` arms an alarm of that many seconds around the stage. Rules:
 
 * A stage within its budget behaves exactly as before.
 * A stage over it stops, prints the fixed code `STAGE_BUDGET_EXCEEDED` with the two numbers (counts only), and **a required stage exits 1, an optional stage exits 0** so the run passes and the code stays visible in the stage's counts line.
@@ -275,6 +277,7 @@ The table below is rendered from `lifeos/platform/stages.json` (LIFE-768): edit 
 | `resolve-linkedin` | 420 | yes | the Jobs tick plan (lifeos/jobs/tick.py): its own alarm per stage, optional when it is a bulk stage |
 | `safety-fit-capture` | 120 | yes | twice its slowest measured step (10 s), rounded up to 30 s, at least 120 s; in each workflow never above that job's limit minus 2 minutes; the largest of its workflows' values |
 | `safety-fit-golden` | 120 | no | twice its slowest measured step (12 s), rounded up to 30 s, at least 120 s; in each workflow never above that job's limit minus 2 minutes; the largest of its workflows' values |
+| `safety-security-audit` | 600 | no | no measured step: the table default 600 s; in each workflow never above that job's limit minus 2 minutes; the largest of its workflows' values |
 | `safety-sql-smoke` | 120 | no | twice its slowest measured step (19 s), rounded up to 30 s, at least 120 s; in each workflow never above that job's limit minus 2 minutes; the largest of its workflows' values |
 | `scale-up-boards` | 600 | no | no workflow runs this stage (manual or developer use): the table default |
 | `scale-up-exclusion-review` | 600 | no | no workflow runs this stage (manual or developer use): the table default |

@@ -156,14 +156,14 @@ class Socket(Base):
         self.assertEqual(self.opened(), [])  # no link was opened: nothing new started
 
     def test_a_named_window_that_asks_for_a_name_again_keeps_it_and_gets_the_task_through_its_socket(self):
-        window = FakeWindow(self, agent="vsc-cc3")
+        window = FakeWindow(self, agent="vsc-cc1")
         done = self.helper(
             "--claude", str(self.home / "claude"), "register", "app", "cc", "claude-app", str(window.proc.pid)
         )
-        self.assertEqual(done.stdout.decode().strip(), f"registered vsc-cc3 {window.proc.pid}")
-        done = self.run_script("start vsc-cc3 LIFE-9 k2")
+        self.assertEqual(done.stdout.decode().strip(), f"registered vsc-cc1 {window.proc.pid}")
+        done = self.run_script("start vsc-cc1 LIFE-9 k2")
         self.assertEqual(
-            (done.returncode, self.out(done)), (0, f"delivered vsc-cc3 claude-app {window.proc.pid} socket confirmed")
+            (done.returncode, self.out(done)), (0, f"delivered vsc-cc1 claude-app {window.proc.pid} socket confirmed")
         )
 
     def test_a_window_with_no_socket_or_key_is_refused_with_where_it_is_and_nothing_is_sent(self):

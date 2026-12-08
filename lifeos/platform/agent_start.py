@@ -1,7 +1,7 @@
 """See, start and cancel coding agents on Jim's Mac with ONE fixed ssh call each (stdlib only).
 
 The gateway holds one restricted key; the Mac's `authorized_keys` line forces the command `start-agent`, so the key can run nothing else. The
-words sent here are the whole request (`start <agent> <ticket> <key> [surface]`, `list`, `status <agent>`, `cancel <agent>`); the dispatch text
+words sent here are the whole request (`start <agent> <ticket> <key> [surface]`, `list`, `status <agent>`, `reply <agent> <key>`, `cancel <agent>`); the dispatch text
 travels on stdin as untrusted data. The host key is pinned in a known-hosts file, never learned. Every agent runs in a window Jim can see (Orca,
 VS Code or the Claude app); what is running is asked of the Mac each time, and nothing here retries, schedules, polls or records liveness.
 Every answer is a fixed word."""
@@ -26,7 +26,7 @@ LINE = re.compile(
     r"^((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (LIFE-[0-9]{1,6}|-) (orca|vscode|claude-app|other) ([A-Za-z0-9_.:@-]{1,128}) ([A-Za-z0-9_.-]{1,80}) (.{1,40}?)(?: state=(working|idle|finished|unknown|unreadable))?(?: last=(.{1,30}))?$"
 )
 CANCELLED = re.compile(
-    r"^cancelled ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (orca|vscode|claude-app) ([A-Za-z0-9_.-]{1,80}) gone$"
+    r"^cancelled ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (orca|vscode|claude-app) ([A-Za-z0-9_.-]{1,80}) gone(?: (-|(?:claude-code|codex):[0-9a-f]{8}))?$"
 )
 FAILED_CANCEL = re.compile(
     r"^cancel_failed ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (orca|vscode|claude-app) ([A-Za-z0-9_.-]{1,80}) still_alive$"
@@ -50,6 +50,8 @@ RENAME_REFUSED = ("bad_pattern", "unknown_agent", "ambiguous_window", "sessions_
 TAB = re.compile(
     r"^orca_tab (closed|unknown) (term_[A-Za-z0-9-]{1,80}) ([A-Za-z0-9_.:@-]{1,40}) ([A-Za-z0-9_.:@-]{1,40})$"
 )
+REPLY_STATE = re.compile(r"^reply_state=(replied|working|no_reply_yet|dispatch_not_found)$")
+REPLY_MAX = 6100  # the Mac cuts a reply at 6,000 characters and says so
 STARTED = re.compile(r"^started ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) orca$")
 
 
@@ -184,6 +186,43 @@ def make(environ, run=subprocess.run):
             return {"sessions": rows, "partial": code == 10, "orca_tabs": tabs}
 
         @staticmethod
+        def attest(credential, pid, start):
+            """-> {"agent", "id", "surface", "window_start"} when the Mac's own process table and registry say this stdio client (that pid, started at `start`,
+            holding exactly this credential name) belongs to one registered window, else {"refused": <fixed word>}. Read-only; the Mac decides, never the caller."""
+            if not (
+                isinstance(credential, str)
+                and re.fullmatch(r"[a-z][a-z0-9-]{2,40}", credential)
+                and isinstance(pid, int)
+                and 1 < pid < 10**9
+                and isinstance(start, str)
+                and re.fullmatch(r"[A-Za-z0-9:_]{10,40}", start)
+            ):
+                return {"refused": "bad_request"}
+            code, out = call(["attest", credential, str(pid), start])
+            if code is None:
+                return {"refused": out if re.fullmatch(r"[a-z_]{3,30}", str(out)) else "ssh_failed"}
+            first = (out.splitlines() or [""])[0].split()
+            if (
+                code == 0
+                and len(first) in (5, 6)
+                and first[0] == "attested"
+                and NAME.match(first[1])
+                and first[2].isdigit()
+            ):
+                bound = first[5] if len(first) == 6 else "-"  # an older Mac says nothing: no recorded Concord id
+                if not re.fullmatch(r"-|ambiguous|(?:claude-code|codex):[0-9a-f]{8}", bound):
+                    bound = "-"
+                return {
+                    "agent": first[1],
+                    "id": first[2],
+                    "surface": first[3],
+                    "window_start": first[4],
+                    "concord": bound,
+                }
+            word = first[1] if len(first) >= 2 and first[0] == "refused" else "ssh_failed"
+            return {"refused": word if re.fullmatch(r"[a-z_]{3,30}", word) else "bad_reply"}
+
+        @staticmethod
         def natives():
             """-> {agent: {category: {state, confirmed}}} of what each live window recorded about its own tools ), or {} when the Mac cannot say."""
             code, out = call(["natives"])
@@ -225,6 +264,36 @@ def make(environ, run=subprocess.run):
             return {"state": "live", **row, "recent": [x[:300] for x in lines[1:21]]}
 
         @staticmethod
+        def reply(agent, key, window=None):
+            """-> {"state": replied | working | no_reply_yet | dispatch_not_found | transcript_not_found | none_live, ...}: that window's answer
+            to the dispatch with that key, read on the Mac from the window's own transcript; {"error": ...} when the Mac cannot be asked."""
+            if (
+                not (isinstance(agent, str) and NAME.match(agent))
+                or not (isinstance(key, str) and KEY.match(key))
+                or (window is not None and not (str(window).isdigit() and len(str(window)) <= 8))
+            ):
+                return {"error": "invalid_argument"}
+            code, out = call(["reply", agent, key] + ([str(window)] if window else []))
+            if code != 0:
+                return {"error": "ssh_failed" if code is not None else out}
+            lines = out.splitlines()
+            if not lines or lines[0].startswith("none_live"):
+                return {"state": "none_live", "agent": agent}
+            found = LINE.match(lines[0])
+            if not found or len(lines) < 2:
+                return {"error": "bad_reply"}
+            row = _row(found)
+            if lines[1].startswith("transcript_not_found "):
+                return {"state": "transcript_not_found", **row}
+            said = REPLY_STATE.match(lines[1])
+            if not said:
+                return {"error": "bad_reply"}
+            if said.group(1) != "replied":
+                return {"state": said.group(1), **row}
+            at = lines[2][3:43] if len(lines) > 2 and lines[2].startswith("at=") else "-"
+            return {"state": "replied", **row, "at": at, "text": "\n".join(lines[3:])[:REPLY_MAX]}
+
+        @staticmethod
         def cancel(agent, window=None):
             if not (isinstance(agent, str) and NAME.match(agent)) or (
                 window is not None and not (str(window).isdigit() and len(str(window)) <= 8)
@@ -242,6 +311,8 @@ def make(environ, run=subprocess.run):
                     "surface": done.group(2),
                     "id": done.group(3),
                     "gone": True,
+                    "holder": done.group(4)
+                    or "-",  # the cancelled session's own Concord id, "-" when the Mac could not prove one
                 }
             held = REGISTERED.match(first)
             if held:

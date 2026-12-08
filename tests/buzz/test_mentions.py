@@ -224,6 +224,15 @@ class Server(unittest.TestCase):
         err, out = call(relay, "buzz_post_message", **POST, recipient="Codex")
         self.assertEqual((err, out["status"], out["recipient"]), (False, "sent_not_read_back", "key:" + PK_CODEX[:16]))
 
+    def test_a_private_only_sender_addresses_only_when_it_is_named_and_the_others_stay_off(self):
+        env = {**remote.Config.ENV, "BUZZ_RECIPIENTS": f"Codex:bytalos:{PK_CODEX}"}
+        off = buzz_mcp.from_env({**env, "BUZZ_MENTION_SENDERS": "claude"})[0]
+        on = buzz_mcp.from_env({**env, "BUZZ_MENTION_SENDERS": "claude-code"})[0]
+        self.assertEqual((off["claude-code"].may_address, off["openclaw"].may_address), (False, False))
+        self.assertEqual(
+            (on["claude-code"].may_address, on["openclaw"].may_address, on["claude"].may_address), (True, False, False)
+        )
+
     def test_configuration_is_off_by_default_and_rejects_anything_unapproved(self):
         env = remote.Config.ENV
         self.assertEqual({r.may_address for r in buzz_mcp.from_env(env)[0].values()}, {False})

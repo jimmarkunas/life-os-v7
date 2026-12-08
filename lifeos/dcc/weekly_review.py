@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
-from lifeos.dcc import weekly_archive, weekly_lanes as wl
+from lifeos.dcc import security_section, weekly_archive, weekly_lanes as wl
 from lifeos.platform import branches, oracle_drive
 from lifeos.platform.notion_client import Client, NotionError, rich_text
 
@@ -96,7 +96,7 @@ def _block(kind, content, **extra):
     return {"object": "block", "type": kind, kind: body}
 
 
-def body(friday, lanes, queue, now, kind):
+def body(friday, lanes, queue, now, kind, security=None):
     """The page: the callout line, the Decision Queue and the Drive hygiene note. Every lane is still read; Source
     Health and the callout name the Degraded ones."""
     start, end = friday - timedelta(days=6), friday
@@ -125,6 +125,10 @@ def body(friday, lanes, queue, now, kind):
                 color="gray_background",
             )
         )
+    if security is not None:
+        head, rows = security
+        blocks.append(_block("callout", head, icon={"type": "emoji", "emoji": "🛡️"}, color="gray_background"))
+        blocks.extend(_block("bulleted_list_item", row) for row in rows)
     blocks.append(_block("heading_2", "Decision Queue"))
     if not queue:
         blocks.append(_block("paragraph", "No decisions are waiting."))
@@ -227,7 +231,11 @@ def _unavailable():
 def write_week(client, source, environ, friday, kind, now, live, drive_read, existing=None, newest=True, opener=None):
     """Make the row for one Friday, or rebuild `existing`; returns a receipt."""
     lanes = collect(client, environ, friday, now, drive_read, opener)
-    queue = wl.decisions(lanes)
+    section = security_section.read(environ, friday, opener)
+    section = security_section.overlay(section, security_section.notion_scan(client, friday))
+    queue = sorted(
+        wl.decisions(lanes) + security_section.queue_items(section), key=lambda item: wl.GROUPS.index(item[0])
+    )
     health = "Healthy" if all(lane.health == "Healthy" for lane in lanes) else "Degraded"
     receipt = {
         "week_ending": friday.isoformat(),
@@ -241,7 +249,7 @@ def write_week(client, source, environ, friday, kind, now, live, drive_read, exi
         receipt["action"] = "would_rebuild" if existing else "would_create"
         return receipt
     schema = (client.call("GET", f"/data_sources/{quote(source, safe='')}") or {}).get("properties") or {}
-    blocks = body(friday, lanes, queue, now, kind)
+    blocks = body(friday, lanes, queue, now, kind, security_section.lines(section, wl.when_text(now)))
     props = properties(schema, friday, health, len(queue), now, newest)
     if existing:
         for child in _children(client, existing):

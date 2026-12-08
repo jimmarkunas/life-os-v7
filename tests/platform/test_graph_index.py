@@ -197,7 +197,7 @@ class Wipe(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(out[0]["checksum16"], first["checksum16"])
         self.assertEqual(out[0]["written_nodes"], 12)  # empty first, then rebuilt from scratch
-        self.assertFalse(hasattr(gi.AuraClient, "wipe") or hasattr(gi.AuraClient, "delete"))
+        self.assertFalse(hasattr(gi.AuraClient, "wipe"))  # its one delete is the bounded cleanup (graph_cleanup)
         code, out = run_cli(["--live", "--rebuild"], client, store)
         self.assertEqual((code, out), (2, [{"refused": "LIVE_NEEDS_APPLY_OR_READBACK"}]))
         code, out = run_cli(["--live", "--apply", "--rebuild"], client, store)

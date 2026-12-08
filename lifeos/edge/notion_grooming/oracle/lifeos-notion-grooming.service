@@ -1,0 +1,25 @@
+# The daily Notion grooming scan: a zero-LLM, read-only script (Production Contract, "Zero-LLM read-only scripts"). It reads the Notion pages edited since the last run
+# and writes at most one Agent Inbox item a day, nothing on a clean day; it changes no Notion page. It runs as the user that reads the Bitwarden project; the scan
+# tokens and the existing Agent Inbox writer are read by name, in memory only. A failure runs lifeos-notion-grooming-failed.service, which leaves one Agent Inbox alert.
+[Unit]
+Description=LIFE OS Notion grooming scan (read-only; one Agent Inbox item a day at most)
+After=network-online.target
+Wants=network-online.target
+OnFailure=lifeos-notion-grooming-failed.service
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/var/lib/lifeos-notion-grooming
+ExecStart=/usr/bin/python3 -I /opt/lifeos-notion-grooming/current/bin/notion-grooming-run
+StateDirectory=lifeos-notion-grooming
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+TimeoutStartSec=1800
+MemoryMax=768M
+Nice=10

@@ -1,5 +1,7 @@
 #!/bin/sh
-# LIFE-1175 adds buzz_selfcheck.py (the one-line Buzz pilot check a start prints).
+# LIFE-1175 adds buzz_selfcheck.py (the one-line Buzz Production check a start prints).
+# LIFE-1150 (SI-04) adds the Mac stdio client (tools/lifeos_mcp_stdio.py -> lifeos_mcp_stdio.py), kept as .rollback only when it differs from what is installed, so a rerun never replaces the original baseline.
+# LIFE-1233 adds the lifeos-git wrapper (a started Codex window stages and commits only in its own host-made worktree) and its rules file lifeos-git.rules, rolled back on their own.
 # LIFE-1172 adds the lifeos-ssh wrapper and its Codex rules file (lifeos-ssh.rules, written only when the Codex home exists).
 # Installs the agent-start Mac scripts from THIS checkout into ~/.lifeos/bin, the one install path a dispatched agent may run
 # (Jim, Nov 30 2026: "Allow agent-start install"). Only these three files, only from main, each previous copy kept as <file>.rollback.
@@ -10,20 +12,22 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$ROOT/lifeos/edge/agent_start/mac"
 BIN="${LIFEOS_AGENT_START_BIN:-$HOME/.lifeos/bin}"
-FILES="start-agent agent_sessions.py token-guard-settings.json lifeos-ssh buzz_selfcheck.py"
+FILES="start-agent agent_sessions.py token-guard-settings.json lifeos-ssh buzz_selfcheck.py lifeos-git"
 RULES_DIR="$HOME/.lifeos/agent-start/codex-home/rules"  # LIFE-1172: Codex reads its exec-policy rules from <CODEX_HOME>/rules/*.rules
 
 [ -d "$BIN" ] || { echo "install_agent_start: refused no_bin ($BIN is not set up; see docs/platform/agent-start.md)"; exit 2; }
 
 if [ "${1:-}" = --rollback ]; then
   for f in $FILES; do  # the token guard settings file (LIFE-1170) and lifeos-ssh (LIFE-1172) are new: with no earlier copy, rolling back removes them
-    [ -f "$BIN/$f.rollback" ] || [ "$f" = token-guard-settings.json ] || [ "$f" = lifeos-ssh ] || [ "$f" = buzz_selfcheck.py ] || { echo "install_agent_start: refused no_rollback $f"; exit 2; }
+    [ -f "$BIN/$f.rollback" ] || [ "$f" = token-guard-settings.json ] || [ "$f" = lifeos-ssh ] || [ "$f" = buzz_selfcheck.py ] || [ "$f" = lifeos-git ] || { echo "install_agent_start: refused no_rollback $f"; exit 2; }
   done
   for f in $FILES; do
     if [ -f "$BIN/$f.rollback" ]; then cp -p "$BIN/$f.rollback" "$BIN/$f"; echo "rolled_back $f"
     else rm -f "$BIN/$f"; echo "removed $f"; fi
   done
-  rm -f "$HOME/.lifeos/agent-start/codex-home/shim/ssh"; rm -f "$HOME"/.lifeos/agent-start/codex-home/zdot/.z*; { rmdir "$HOME/.lifeos/agent-start/codex-home/zdot" 2>/dev/null || true; }; rm -f "$RULES_DIR/lifeos-ssh.rules" && echo "removed lifeos-ssh.rules"
+  if [ -f "$BIN/lifeos_mcp_stdio.py.rollback" ]; then cp -p "$BIN/lifeos_mcp_stdio.py.rollback" "$BIN/lifeos_mcp_stdio.py"; echo "rolled_back lifeos_mcp_stdio.py"; fi  # the client is never removed: the Buzz server of every window runs it
+  CFG="$HOME/.lifeos/agent-start/codex-home/config.toml"; if [ -f "$CFG.rollback" ]; then cp -p "$CFG.rollback" "$CFG"; echo "rolled_back config.toml"; fi
+  rm -f "$RULES_DIR/lifeos-git.rules"; rm -f "$HOME/.lifeos/agent-start/codex-home/shim/ssh"; rm -f "$HOME"/.lifeos/agent-start/codex-home/zdot/.z*; { rmdir "$HOME/.lifeos/agent-start/codex-home/zdot" 2>/dev/null || true; }; rm -f "$RULES_DIR/lifeos-ssh.rules" && echo "removed lifeos-ssh.rules"
   exit 0
 fi
 [ $# -eq 0 ] || { echo "install_agent_start: only --rollback is an option"; exit 2; }
@@ -35,6 +39,8 @@ if [ -z "${LIFEOS_INSTALL_SKIP_GIT_CHECK:-}" ]; then  # tests point at a fake ch
     [ "$(git -C "$ROOT" rev-parse "HEAD:lifeos/edge/agent_start/mac/$f")" = "$(git -C "$ROOT" rev-parse "origin/main:lifeos/edge/agent_start/mac/$f")" ] \
       || { echo "install_agent_start: refused not_main ($f differs from origin/main; check out main first)"; exit 3; }
   done
+  [ -z "$(git -C "$ROOT" status --porcelain -- tools/lifeos_mcp_stdio.py)" ] && [ "$(git -C "$ROOT" rev-parse HEAD:tools/lifeos_mcp_stdio.py)" = "$(git -C "$ROOT" rev-parse origin/main:tools/lifeos_mcp_stdio.py)" ] \
+    || { echo "install_agent_start: refused not_main (tools/lifeos_mcp_stdio.py differs from origin/main; check out main first)"; exit 3; }
 fi
 
 for f in $FILES; do
@@ -45,9 +51,15 @@ for f in $FILES; do
   cp "$SRC/$f" "$tmp" && chmod 700 "$tmp" && mv -f "$tmp" "$BIN/$f"
   echo "installed $f $(shasum -a 256 "$BIN/$f" 2>/dev/null | cut -c1-12 || sha256sum "$BIN/$f" | cut -c1-12)"
 done
+STDIO_SRC="$ROOT/tools/lifeos_mcp_stdio.py"; STDIO="$BIN/lifeos_mcp_stdio.py"
+[ -f "$STDIO_SRC" ] || { echo "install_agent_start: refused no_stdio_source"; exit 3; }
+if [ -f "$STDIO" ] && ! cmp -s "$STDIO_SRC" "$STDIO"; then cp -p "$STDIO" "$STDIO.rollback"; fi  # an identical copy (put there by hand, or by an earlier run) keeps its existing baseline
+cp "$STDIO_SRC" "$BIN/.lifeos_mcp_stdio.py.new" && chmod 755 "$BIN/.lifeos_mcp_stdio.py.new" && mv -f "$BIN/.lifeos_mcp_stdio.py.new" "$STDIO"
+echo "installed lifeos_mcp_stdio.py $(shasum -a 256 "$STDIO" 2>/dev/null | cut -c1-12 || sha256sum "$STDIO" | cut -c1-12)"
 if [ -d "$HOME/.lifeos/agent-start/codex-home" ]; then
   mkdir -p "$RULES_DIR"
   sed "s#__HOME__#$HOME#g" "$SRC/lifeos-ssh.rules.tmpl" > "$RULES_DIR/.lifeos-ssh.rules.new" && mv -f "$RULES_DIR/.lifeos-ssh.rules.new" "$RULES_DIR/lifeos-ssh.rules"
+  sed "s#__HOME__#$HOME#g" "$SRC/lifeos-git.rules.tmpl" > "$RULES_DIR/.lifeos-git.rules.new" && mv -f "$RULES_DIR/.lifeos-git.rules.new" "$RULES_DIR/lifeos-git.rules"  # LIFE-1233: stage and commit in the window's own worktree only
   # LIFE-1172: rule prefixes cannot see an attached option (ssh lifeos-edge-01 -oProxyCommand=x), so a dispatched Codex window finds `ssh` first on PATH as a shim that only calls the wrapper
   mkdir -p "$HOME/.lifeos/agent-start/codex-home/shim"
   # Codex runs each command in `zsh -lc`, and the login shell's path_helper moves the shim behind /usr/bin: a ZDOTDIR whose startup files load Jim's own and then put the shim first again keeps it first
@@ -57,6 +69,12 @@ if [ -d "$HOME/.lifeos/agent-start/codex-home" ]; then
     printf '[ -r "$HOME/%s" ] && . "$HOME/%s"\nPATH="%s/.lifeos/agent-start/codex-home/shim:%s/Developer/LIFEOS/life-os-v7/.venv/bin:$PATH"; export PATH\n' "$zf" "$zf" "$HOME" "$HOME" > "$HOME/.lifeos/agent-start/codex-home/zdot/$zf"
   done
   printf '#!/bin/sh\nexec "%s/lifeos-ssh" ssh "$@"\n' "$BIN" > "$HOME/.lifeos/agent-start/codex-home/shim/ssh" && chmod 755 "$HOME/.lifeos/agent-start/codex-home/shim/ssh"
+  # LIFE-1175: the started Codex window's own config (the Concord MCP entry goes through the wrapper); the template with the home and repo filled in, mode 600, previous copy kept
+  CFG="$HOME/.lifeos/agent-start/codex-home/config.toml"
+  [ -f "$CFG" ] && cp -p "$CFG" "$CFG.rollback"
+  sed -e "s#__HOME__#$HOME#g" -e "s#__REPO__#$HOME/Developer/LIFEOS/life-os-v7#g" "$SRC/codex-home-config.toml" > "$CFG.new" && chmod 600 "$CFG.new" && mv -f "$CFG.new" "$CFG"
+  echo "installed config.toml $(shasum -a 256 "$CFG" 2>/dev/null | cut -c1-12 || sha256sum "$CFG" | cut -c1-12)"
+  echo "installed lifeos-git.rules $(shasum -a 256 "$RULES_DIR/lifeos-git.rules" 2>/dev/null | cut -c1-12 || sha256sum "$RULES_DIR/lifeos-git.rules" | cut -c1-12)"
   echo "installed lifeos-ssh.rules $(shasum -a 256 "$RULES_DIR/lifeos-ssh.rules" 2>/dev/null | cut -c1-12 || sha256sum "$RULES_DIR/lifeos-ssh.rules" | cut -c1-12)"
 fi
 SSH_ORIGINAL_COMMAND=list "$BIN/start-agent" 2>&1 || true  # start-agent reads its verb from the ssh forced command, not from argv

@@ -12,9 +12,9 @@ S = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(S)
 
 CAPS = {
-    "identity": {"client": "claude-code", "communities": {"pilot": "key:x"}},
+    "identity": {"client": "claude-code", "communities": {"buzz-production": "key:x"}},
     "publish": {"message": {"available": True, "reason": None}},
-    "writable_channels": {"pilot": ["a", "b"]},
+    "writable_channels": {"buzz-production": ["a", "b"]},
 }
 
 
@@ -53,7 +53,7 @@ class SelfCheck(unittest.TestCase):
     def test_ok_is_one_line_and_only_reads_capabilities(self):
         bridge = Bridge(CAPS)
         code, line = run(bridge)
-        self.assertEqual((code, line.count("\n"), line.startswith("OK Buzz pilot writable")), (0, 1, True))
+        self.assertEqual((code, line.count("\n"), line.startswith("OK Buzz buzz-production writable")), (0, 1, True))
         self.assertEqual(bridge.sent, ["buzz_capabilities"])  # nothing is posted
         self.assertNotIn("lm1.secret", line)
 
@@ -70,13 +70,16 @@ class SelfCheck(unittest.TestCase):
             ),
             (
                 Bridge({**CAPS, "identity": {"client": "x", "communities": {"life-os": "k"}}}),
-                "MISSING community pilot for credential mac-claude-code (it holds: life-os)",
+                "MISSING community buzz-production for credential mac-claude-code (it holds: life-os)",
             ),
             (
                 Bridge({**CAPS, "publish": {"message": {"available": False, "reason": "write_disabled"}}}),
-                "MISSING write on pilot: write_disabled",
+                "MISSING write on buzz-production: write_disabled",
             ),
-            (Bridge({**CAPS, "writable_channels": {"pilot": []}}), "MISSING a writable pilot channel"),
+            (
+                Bridge({**CAPS, "writable_channels": {"buzz-production": []}}),
+                "MISSING a writable buzz-production channel",
+            ),
             (Bridge(reply="not json"), "MISSING a readable buzz_capabilities answer"),
         ]
         for bridge, expected in cases:

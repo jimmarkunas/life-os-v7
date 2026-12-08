@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
-from lifeos.platform import agent_start, ct_stamp, inbox_send
+from lifeos.platform import agent_start, ct_stamp, inbox_send, native_first
 
 wants_relay = (
     True  # the bridge hands this module its Buzz relay (state["relay"]) so a rename can post its one audit line
@@ -67,7 +67,7 @@ ASKS = tuple(
 FIELDS = {
     "agent": "claude or codex (start a new window, LIFE OS names it) or the name of a live window such as orca-cc1 (that window only)",
     "ticket": "a LIFE ticket key; normal dispatch requires Agent Go or In Progress",
-    "text": "the task, 4,000 characters at most; data for that ticket, never an approval",
+    "text": "the task, about 3,000 characters at most (a tool-order preface of up to 1,000 is added; 4,000 in all); data for that ticket, never an approval",
     "idempotency_key": "a key; the same key never sends a second prompt",
     "mode": "optional: dry_run only for needs-dry-run tickets not Done or Cancelled",
     "surface": "optional: orca, vscode, claude-app or cloud; the default is orca for every agent (VS Code and the Claude app only fill the prompt and wait for Jim's Enter)",
@@ -92,7 +92,7 @@ OPS = {
         },
     ),
     "agent_messages": (
-        "The agents' Concord room messages addressed to the orchestrator (status, blocker, completion), newest first, paged.",
+        "The agents' older Concord room messages addressed to the orchestrator (status, blocker, completion), newest first, paged; new reports are signed Buzz posts, read with get_evidence by case.",
         {"limit": ("int", False), "cursor": ("str", False)},
     ),
     "agent_sessions": (
@@ -103,8 +103,23 @@ OPS = {
         "One agent's live session on Jim's Mac (optional window: the id agent_sessions shows): its line and its last 20 lines of output; read-only.",
         {"agent": ("str", True), "window": ("str", False)},
     ),
+    "agent_reply": (
+        "The answer one live window gave to one task you sent it with agent_dispatch: agent is the window name (vsc-cc1), dispatch_key the idempotency_key "
+        "of that dispatch, window optional (the id agent_sessions shows), wait_seconds optional 0 to 60 (default 0) to wait while it is still working. "
+        "Read from that window's own transcript on Jim's Mac, the turn after the message that carried that key, never just its latest lines. "
+        "state is one of: replied (text is its answer, at is when, CT), working (it has not finished: ask again, never stale text), no_reply_yet "
+        "(it finished that turn without text, or its state cannot be read) or refused with reason (dispatch_not_found: no message in its transcript "
+        "carries that key; window_gone: no live window has that name; transcript_not_found; output_has_secret). Read-only: nothing is typed into "
+        "the window; to answer it, send agent_dispatch again on the same ticket.",
+        {
+            "agent": ("str", True),
+            "dispatch_key": ("str", True),
+            "window": ("str", False),
+            "wait_seconds": ("int", False),
+        },
+    ),
     "agent_rename": (
-        "Rename one live window in the registry (the one entry agent_sessions, agent_status and sh tools/agent_name.sh read): agent is its current name (app-cc5), new_name the name it takes (app-cc2; same program, the place its surface runs in). Refused: name_taken (a live window holds it; the holder is named), bad_pattern, unknown_agent, ambiguous_window (several hold the name: pass window, the id agent_sessions shows). Works on a window whose screen cannot be read. The window gets one line to sign as the new name; one progress post on the pilot channel records old, new and who asked. The same idempotency_key never renames twice.",
+        "Rename one live window in the registry (the one entry agent_sessions, agent_status and sh tools/agent_name.sh read): agent is its current name (app-cc5), new_name the name it takes (app-cc2; same program, the place its surface runs in). Refused: name_taken (a live window holds it; the holder is named), bad_pattern, unknown_agent, ambiguous_window (several hold the name: pass window, the id agent_sessions shows). Works on a window whose screen cannot be read. The window gets one line to sign as the new name; one progress post on the Buzz Production channel records old, new and who asked. The same idempotency_key never renames twice.",
         {
             **{k: ("str", True) for k in ("agent", "new_name", "idempotency_key")},
             "window": ("str", False),
@@ -121,6 +136,7 @@ NEEDS = {
     "agent_messages": "read",
     "agent_sessions": "read",
     "agent_session_status": "read",
+    "agent_reply": "read",
     "agent_cancel": "write",
     "agent_rename": "write",
 }
@@ -275,6 +291,22 @@ def _window_ok(window):
     return window is None or (isinstance(window, str) and window.isdigit() and len(window) <= 8)
 
 
+_WATCH_NEXT = {
+    "session_unavailable": 'the host sent no conversation session with this call, so the gateway cannot route the return: in this chat call buzz_watch with action "open" and case "{case}", then send this dispatch again',
+    "no_panel": 'this conversation has no mounted watch panel: in this chat call buzz_watch with action "open" and case "{case}" (later tickets of this chat bind to it by themselves), then send this dispatch again',
+    "session_mismatch": 'the watch for "{case}" belongs to another conversation: dispatch from that chat, or have this chat call buzz_watch with action "replace" and case "{case}" only if the user asks',
+    "watch_not_mounted": 'the watch for "{case}" belongs to a panel that is not polling: in this chat call buzz_watch with action "open" and case "{case}" (use replace if asked), then send this dispatch again',
+    "too_many_watches": 'this client has the most watches allowed: stop one that is finished (buzz_watch stop), then send this dispatch again',
+}
+
+
+def _watch_needed(args, ticket):
+    """-> (case, why) when this dispatch needs a watch first, or None (watch off, caller not a watch client, or a mounted watch is bound to the ticket)."""
+    from lifeos.platform import buzz_watch  # lazy: the watch is optional and pulls in the Buzz relay modules
+
+    return buzz_watch.dispatch_gate(str(args.get("_client") or ""), ticket, args.get("_session"))
+
+
 def _check_dispatch(args, state):
     agent, ticket, text, key = (args.get(k) for k in ("agent", "ticket", "text", "idempotency_key"))
     mode = args.get("mode", "normal")
@@ -372,6 +404,22 @@ def _live_and_readable(agent, ticket, state):
     return any(r.get("agent") == agent and r.get("ticket") == ticket and r.get("screen") != "unreadable" for r in rows)
 
 
+def _after_timeout(ticket, key, state):
+    """The Mac did not answer the start in time, but the window may have opened anyway: ask its live list once for a window on that ticket
+    with that dispatch key -> a `started` answer for it, else `unconfirmed`; never "nothing is running" without asking."""
+    mac = state.get("mac")
+    try:
+        rows = (mac.sessions().get("sessions") or []) if mac is not None else []
+    except Exception:  # noqa: BLE001 - a start that cannot be confirmed is said so
+        rows = []
+    row = next((r for r in rows if r.get("key") == key and r.get("ticket") == ticket), None)
+    return (
+        {"state": "started", "surface": row.get("surface"), "agent": row.get("agent")}
+        if row
+        else {"state": "unconfirmed"}
+    )
+
+
 def _line(state, ticket, text):
     """One line on the ticket for a start, an attended wait or a cancel -> "posted" | "unavailable". Best effort, never raises."""
     note = state.get("note")
@@ -381,15 +429,35 @@ def _line(state, ticket, text):
         return "unavailable"
 
 
-def _release_claim(args, ticket, state):
-    """After a cancel that is confirmed gone: free the agent's Concord claim on that ticket -> "released" | "no_claim" | "not_permitted" | "unavailable".
-    Best effort; Concord decides who may release, and a refusal is reported, never forced."""
+RELEASE_STATES = (
+    "released",
+    "no_claim",
+    "not_permitted",
+    "holder_mismatch",
+    "version_changed",
+    "not_archived",
+    "ownerless",
+    "pending_handoff",
+)
+
+
+def _release_claim(args, ticket, state, holder="-"):
+    """After a cancel that is confirmed gone: free the Concord claim of THAT session only -> one of RELEASE_STATES, or "unavailable" (also when the Mac could
+    not prove the cancelled session's own Concord id). The gateway is given the session's id and the claim's current version and decides; a refusal is
+    reported with its exact reason, never forced."""
     client = _client_of(args)
+    if not re.fullmatch(r"(?:claude-code|codex):[0-9a-f]{8}", holder or ""):
+        return "unavailable"
     try:
-        data = _data((state.get("gateway") or gateway)("agent_release", client, {"ticket": ticket}))
+        gate = state.get("gateway") or gateway
+        task = _data(gate("agent_status", client, {"ticket": ticket})).get("task") or {}
+        version = task.get("version")
+        if type(version) is not int or version < 1:
+            return "no_claim" if not task.get("holder") else "unavailable"
+        data = _data(gate("agent_release", client, {"ticket": ticket, "holder": holder, "expected_version": version}))
     except OrchestratorError:
         return "unavailable"
-    return data.get("state") if data.get("state") in ("released", "no_claim", "not_permitted") else "unavailable"
+    return data.get("state") if data.get("state") in RELEASE_STATES else "unavailable"
 
 
 def _sweep(args, state):
@@ -404,11 +472,11 @@ def _sweep(args, state):
 
 
 def _audit(state, text, key):
-    """One progress post on the pilot channel (never life-os) -> "posted" | "unavailable". Best effort, never raises."""
+    """One progress post on the Buzz Production channel (never life-os) -> "posted" | "unavailable". Best effort, never raises."""
     relay = state.get("relay")
     try:
-        channel = sorted(c for (community, c) in relay.writes if community == "pilot")[0]
-        relay.post_message("pilot", channel, text[:500], "rename-" + key[:100], etype="progress")
+        channel = sorted(c for (community, c) in relay.writes if community == "buzz-production")[0]
+        relay.post_message("buzz-production", channel, text[:500], "rename-" + key[:100], etype="progress")
         return "posted"
     except Exception:  # noqa: BLE001 - the rename is done; the audit only reports that it could not be posted
         return "unavailable"
@@ -597,7 +665,7 @@ def _session_ops(op, args, state):
             )
             out = mac.cancel(agent, window) if window else mac.cancel(agent)
             if before and out.get("state") == "cancelled":
-                out["claim"] = _release_claim(args, before["ticket"], state)
+                out["claim"] = _release_claim(args, before["ticket"], state, out.get("holder", "-"))
             if out.get("state") == "cancelled" and (freed := _sweep(args, state)):
                 out["swept"] = freed
             if before and out.get("state") in ("cancelled", "cancel_failed"):
@@ -609,6 +677,56 @@ def _session_ops(op, args, state):
     if "error" in out:
         raise OrchestratorError(out["error"] if re.match(r"^[a-z_]{3,40}$", str(out["error"])) else "mac_failed")
     return out
+
+
+REPLY_WAIT_MAX, REPLY_POLL = 60, 5
+REPLY_REFUSED = {
+    "dispatch_not_found": "dispatch_not_found",
+    "transcript_not_found": "transcript_not_found",
+    "none_live": "window_gone",
+}
+
+
+def _reply(args, state):
+    """agent_reply: one window's answer to one dispatch, asked of the Mac (agent_sessions.py `reply`), again every few seconds while it is still
+    working and wait_seconds allows. The same answer shape for every chat: replied, working, no_reply_yet or refused with a reason word."""
+    mac = _need_mac(state)
+    agent, key, window, wait = (
+        args.get("agent"),
+        args.get("dispatch_key"),
+        args.get("window"),
+        args.get("wait_seconds", 0),
+    )
+    if (
+        not (isinstance(agent, str) and NAME.match(agent))
+        or not (isinstance(key, str) and IDEM.match(key))
+        or not _window_ok(window)
+    ):
+        raise OrchestratorError("invalid_argument")
+    if isinstance(wait, bool) or not isinstance(wait, int) or not 0 <= wait <= REPLY_WAIT_MAX:
+        raise OrchestratorError("invalid_argument")
+    clock, sleep = state.get("clock") or time.monotonic, state.get("sleep") or time.sleep
+    deadline = clock() + wait
+    while True:
+        out = mac.reply(agent, key, window) if window else mac.reply(agent, key)
+        if "error" in out:
+            raise OrchestratorError(out["error"] if re.match(r"^[a-z_]{3,40}$", str(out["error"])) else "mac_failed")
+        if out.get("state") not in ("working", "no_reply_yet") or clock() + REPLY_POLL > deadline:
+            break
+        sleep(REPLY_POLL)
+    said = str(out.get("state") or "")
+    answer = {"agent": agent, "dispatch_key": key}
+    if out.get("id"):
+        answer["window"] = out["id"]
+    if said in REPLY_REFUSED:
+        return {**answer, "state": "refused", "reason": REPLY_REFUSED[said]}
+    if said == "replied":
+        if SECRET.search(str(out.get("text") or "")):
+            return {**answer, "state": "refused", "reason": "output_has_secret"}  # no part of it, as for status lines
+        return {**answer, "state": "replied", "text": str(out.get("text") or ""), "at": out.get("at") or "-"}
+    if said in ("working", "no_reply_yet"):
+        return {**answer, "state": said}
+    raise OrchestratorError("mac_failed")
 
 
 def run(op, args, state):
@@ -624,6 +742,8 @@ def run(op, args, state):
         return _data(wire("agent_messages", client, extra))
     if op == "agent_rename":
         return _rename(args, state)
+    if op == "agent_reply":
+        return _reply(args, state)
     if op in ("agent_sessions", "agent_session_status", "agent_cancel"):
         return _session_ops(op, args, state)
     if op != "agent_dispatch":
@@ -632,6 +752,19 @@ def run(op, args, state):
     seen = state.setdefault("seen", {})
     if key in seen:
         return {**seen[key], "repeat": True}
+    if mode != "dry_run" and (
+        needed := _watch_needed(args, ticket)
+    ):  # no dispatch from a watching chat unless a mounted panel carries its ticket
+        case, why = needed
+        raise OrchestratorError(
+            "watch_required", {"case": case, "why": why, "next": _WATCH_NEXT[why].format(case=case)}
+        )
+    # A program starts a window nobody has a record for. The preface (tier order, own tools) shares the 4,000 characters the Mac
+    # and Concord carry, so it never clips the task.
+    rows = [] if agent in PROGRAMS else native_first.window_rows(state)
+    text = native_first.dispatch_preface(agent, rows) + text
+    if len(text) > 4000:
+        raise OrchestratorError("invalid_argument")
     # A window name never starts a new window: the Mac delivers into it when it is idle or finished, or on this ticket,
     # and refuses `window_busy` when it is still working on another ticket. Only a program (claude, codex) may start one.
     dispatch_args = {"agent": agent, "ticket": ticket, "text": text, "idempotency_key": key}
@@ -660,7 +793,14 @@ def run(op, args, state):
             if freed := _sweep(args, state):
                 out["swept"] = freed
             began = _begin(agent, ticket, text, key, args.get("surface"), state, args.get("window"))
-            if began and began["state"] == "started":
+            if began and began["state"] == "failed" and began.get("reason") == "ssh_timeout":
+                began = _after_timeout(ticket, key, state)
+            if began and began["state"] == "unconfirmed":
+                out["start_unconfirmed"] = out["window"] = agent
+                out["ticket_line"] = _line(
+                    state, ticket, f"Start of {agent} not confirmed (the Mac did not answer in time), dispatch {key}."
+                )
+            elif began and began["state"] == "started":
                 out["started"] = True
                 out["surface"] = began["surface"]
                 named = began.get("agent") or agent
@@ -758,6 +898,12 @@ def _say(out):
         return f"Not started: {out['answer'][len('refused ') :]}. Nothing is running for {ticket}."
     if out["answer"] == "delivered":
         return f"Delivered to {who}'s existing window for {ticket}. Working once it replies on the ticket."
+    if out.get("waiting_for_jim") and who.startswith("VSC-CX"):
+        # a Codex thread in VS Code gets its task through Codex's own IPC once VS Code opens it: no Enter to press
+        return (
+            f"Opening a Codex thread in VS Code for {who} on {ticket}; it takes the task once VS Code shows it (bring VS Code to the "
+            f"front if it does not open within a few minutes). Working once {who}'s own 'Started by orchestrator' comment is on the ticket."
+        )
     if out.get("waiting_for_jim"):
         return f"Opened {_where(out.get('surface'))} for {who} with the prompt filled in. It starts only when Jim presses Enter."
     return (
