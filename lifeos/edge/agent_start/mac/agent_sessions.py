@@ -1175,12 +1175,21 @@ def codex_concord_id(window_pid):
 def concord_id(window_pid, proxy_pid, agent=""):
     """-> the Concord agent id of one Claude Code window, derived and never recorded: `claude-code:` plus the first 8 hex of the SHA-256 of the window's own
     session id (the rule Concord's own client applies to CLAUDE_CODE_SESSION_ID). The session id is read from Claude Code's own record of that process
-    (`~/.claude/sessions/<pid>.json`, which must name this pid, be a live interactive session started when the process started) and, when the stdio client's
+    (`~/.claude/sessions/<pid>.json`, or the same file under an Orca profile's `home/sessions`, which must name this pid, be a live interactive session started when the process started) and, when the stdio client's
     environment shows one, the two must agree. -> "-" for anything else (a missing, stale or odd record, a disagreement, and every Codex surface)."""
     if re.search(r"-cx[0-9]+$", agent or ""):
         return codex_concord_id(window_pid)
     try:
-        record = json.load(open(os.path.join(SESSIONS, f"{window_pid}.json")))
+        # a window Orca runs keeps its record under its profile's CLAUDE_CONFIG_DIR, not in ~/.claude: look in every registry folder
+        folder = next(
+            (
+                d
+                for d in [SESSIONS] + [os.path.join(h, "sessions") for h in profile_homes()]
+                if os.path.exists(os.path.join(d, f"{window_pid}.json"))
+            ),
+            SESSIONS,
+        )
+        record = json.load(open(os.path.join(folder, f"{window_pid}.json")))
         began = started_of(window_pid)
         session = str(record.get("sessionId") or "")
         stamp = datetime.datetime.strptime(began, "%a %b %d %X %Y").timestamp() if began else None
