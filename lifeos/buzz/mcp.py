@@ -91,12 +91,12 @@ def _lift(module, op, state):
 
 
 try:
-    from lifeos.platform import call_limit, chatgpt_trigger, google_read, google_write, granola_read, graph_tools, inbox_send, jira_ticket, mcp_access, native_first, notion_write, orchestrator, buzz_production, source_lookup, todoist_governed, todoist_guard, window_assertion
+    from lifeos.platform import call_limit, chatgpt_trigger, google_read, google_write, granola_read, graph_tools, inbox_send, jira_ticket, mcp_access, native_first, notion_write, orchestrator, buzz_channel, buzz_production, source_lookup, todoist_governed, todoist_guard, window_assertion
     for _module, _state in ((source_lookup, LOOKUP), (google_read, GOOGLE), (google_write, GOOGLE), (inbox_send, INBOX), (orchestrator, ORCH), (todoist_governed, TODOIST), (graph_tools, GRAPH), (jira_ticket, JIRAT), (notion_write, NOTIONW), (chatgpt_trigger, CHATGPT), (granola_read, GRANR), (native_first, NATIVEF)):
         READ.update({op: (text, params, _lift(_module, op, _state)) for op, (text, params) in _module.OPS.items()})
         ROUTES.update({op: _module.route for op in _module.OPS})
 except ImportError:
-    call_limit = chatgpt_trigger = google_read = google_write = granola_read = graph_tools = inbox_send = jira_ticket = mcp_access = native_first = notion_write = orchestrator = buzz_production = source_lookup = todoist_governed = todoist_guard = window_assertion = None
+    call_limit = chatgpt_trigger = google_read = google_write = granola_read = graph_tools = inbox_send = jira_ticket = mcp_access = native_first = notion_write = orchestrator = buzz_channel = buzz_production = source_lookup = todoist_governed = todoist_guard = window_assertion = None
 try:
     from lifeos.platform import buzz_events, buzz_watch, mcp_modern, memory_honcho, memory_monitor, memory_tools
     memory_honcho.register(READ, _lift, MEMORY)
@@ -144,7 +144,7 @@ def dispatch(relay, name, args, who):
         _, etype, need_case, need_reply = PUBLISH[op]
         if (need_case and "case" not in a) or (need_reply and "reply_to" not in a):
             raise BuzzError("invalid_argument")
-        out = relay.post_message(comm, a["channel"], a["text"], a["idempotency_key"], a.get("recipient"), etype, a.get("case"), a.get("reply_to"), flat=(op == "reply"))
+        out = relay.post_message(comm, buzz_channel.resolve(relay, comm, a["channel"], BuzzError, True), a["text"], a["idempotency_key"], a.get("recipient"), etype, a.get("case"), a.get("reply_to"), flat=(op == "reply"))
         return {"ok": True, "contract": CONTRACT, "operation": op, "data": out}
     params = READ[op][1]; a, declined = native_first.gate(op, a, who, ORCH) if native_first and op in native_first.FALLBACK else (a, None)
     _check(params, a)
@@ -153,7 +153,7 @@ def dispatch(relay, name, args, who):
     if comm is not None and comm not in who["communities"]:
         raise BuzzError("community_not_authorized")
     a = {**{k: v for k, v in a.items() if k != "_session"}, "_client": (who.get("facts") or {}).get("credential") or who.get("client") or "unknown", **({"_session": who["session"]} if op in ("watch", "agent_dispatch") and who.get("session") else {})} if op in (*MEMORY_OPS, "send_to_jim", "agent_status", "agent_dispatch", "agent_messages", "agent_sessions", "agent_session_status", "agent_reply", "agent_cancel", "agent_rename", "agent_web_claim", "agent_web_release", "chatgpt_trigger", "watch", *(todoist_governed.OPS if todoist_governed else ()), *(graph_tools.OPS if graph_tools else ())) else a
-    data, nxt = ([c for c in who["communities"] if c in relay.keys], None) if op == "list_communities" else (declined, None) if declined else READ[op][2](relay, comm, a)
+    data, nxt = ([c for c in who["communities"] if c in relay.keys], None) if op == "list_communities" else (declined, None) if declined else READ[op][2](relay, comm, buzz_channel.with_channel(relay, comm, a, params, BuzzError))
     return {"ok": True, "contract": CONTRACT, "operation": op, "data": data, "next_cursor": nxt}
 
 
