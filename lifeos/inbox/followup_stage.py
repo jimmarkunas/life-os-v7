@@ -11,6 +11,7 @@ are never read.
 import json
 import os
 import re
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable
@@ -52,6 +53,56 @@ def observe(item):
     return None
 
 
+class Timer:
+    """Seconds and calls per part of the run, for one `followup-timing` line."""
+
+    def __init__(self, clock=time.monotonic):
+        self.clock, self.spent = clock, {}
+
+    def wrap(self, name, fn):
+        def timed(*args, **kwargs):
+            began = self.clock()
+            try:
+                return fn(*args, **kwargs)
+            finally:
+                seconds, calls = self.spent.get(name, (0.0, 0))
+                self.spent[name] = (seconds + self.clock() - began, calls + 1)
+
+        return timed
+
+    def line(self, total):
+        parts = sorted(self.spent.items(), key=lambda kv: -kv[1][0])
+        listed = sum(seconds for seconds, _ in self.spent.values())
+        return "followup-timing " + " ".join(
+            [f"total={total:.1f}"]
+            + [f"{name}={seconds:.1f}/{calls}" for name, (seconds, calls) in parts]
+            + [f"other={max(total - listed, 0.0):.1f}"]
+        )
+
+
+class TimedStore:
+    """The store with each method call timed as store_<method>."""
+
+    def __init__(self, store, timer):
+        self._store, self._timer = store, timer
+
+    def __getattr__(self, name):
+        found = getattr(self._store, name)
+        return self._timer.wrap(f"store_{name}", found) if callable(found) else found
+
+
+def timed_wiring(wiring, timer):
+    return Wiring(
+        **{
+            **wiring.__dict__,
+            "store": TimedStore(wiring.store, timer),
+            "audit": timer.wrap("audit", wiring.audit),
+            "sink": timer.wrap("sink", wiring.sink),
+            "fetchers": {s: timer.wrap(f"read_{s}", f) for s, f in wiring.fetchers.items()},
+        }
+    )
+
+
 @dataclass(frozen=True)
 class Scope:
     workspace: str
@@ -73,6 +124,7 @@ class Wiring:
     jira_base: str = ""
     env: Any = None
     production: bool = False
+    close: Callable = lambda: None  # ends the stage's shared store connection
 
 
 def production_wiring(environ=None, live=False):
@@ -329,26 +381,39 @@ def refresh_tiles(environ=None, refresh=None, store=None):
     return result
 
 
+TOTALS = (
+    "unwired",
+    "scopes",
+    "refused",
+    "published",
+    "written",
+    "unchanged",
+    "suppressed",
+    "closed",
+    "sources_ok",
+    "sources_degraded",
+    "threads",
+    "review",
+)
+
+
 def run(limit, live, wiring=None):
     """Returns counts only. No wiring: a no-op. Dry run: write nothing. One scope's failure never stops the other."""
     wiring = wiring or production_wiring(live=live)
-    totals = {
-        "unwired": 0,
-        "scopes": 0,
-        "refused": 0,
-        "published": 0,
-        "written": 0,
-        "unchanged": 0,
-        "suppressed": 0,
-        "closed": 0,
-        "sources_ok": 0,
-        "sources_degraded": 0,
-        "threads": 0,
-        "review": 0,
-    }
+    totals = dict.fromkeys(TOTALS, 0)
     if wiring is None:
         totals["unwired"] = 1
         return totals
+    try:
+        return _run(wiring, live)
+    finally:
+        wiring.close()
+
+
+def _run(wiring, live):
+    totals = dict.fromkeys(TOTALS, 0)
+    began, timer, store = time.monotonic(), Timer(), wiring.store
+    wiring = timed_wiring(wiring, timer)
     now = wiring.clock()
     allowed = [
         s
@@ -372,8 +437,9 @@ def run(limit, live, wiring=None):
     isolated = isolate.run_items(allowed, one)
     if live and published and wiring.production:
         env = wiring.env if wiring.env is not None else {}
-        deliver_loops(published, now, env)
-        refresh_tiles(env, store=wiring.store)
+        timer.wrap("deliver", deliver_loops)(published, now, env)
+        timer.wrap("tiles", refresh_tiles)(env, store=store)
+    print(timer.line(time.monotonic() - began))
     for _, counts in isolated.results:
         totals["scopes"] += 1
         for key, value in counts.items():
@@ -388,6 +454,7 @@ __all__ = [
     "deliver_loops",
     "refresh_tiles",
     "TileMarks",
+    "Timer",
     "reconcile",
     "run",
     "observe",
