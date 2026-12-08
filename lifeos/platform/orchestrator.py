@@ -635,7 +635,7 @@ def _reap_dead(args, state):
     fails the call, and nothing is done when the Mac's list is missing, partial or in error -> the tickets freed."""
     seen, reaped = state.get("seen") or {}, state.setdefault("reaped", {})
     todo = [
-        (key, rec["ticket"])
+        (key, rec["ticket"], rec)
         for key, rec in list(seen.items())[-REAP_SCAN:]
         if isinstance(rec, dict)
         and rec.get("started") is True
@@ -645,20 +645,38 @@ def _reap_dead(args, state):
     if not todo:
         return []
     try:
-        listed = _need_mac(state).sessions()
+        mac = _need_mac(state)
+        listed = mac.sessions()
     except OrchestratorError:
         return []
     if "error" in listed or listed.get("partial") or not isinstance(listed.get("sessions"), list):
         return []
     live = {row.get("key") for row in listed["sessions"]}
+    rows = {row.get("key"): row for row in listed["sessions"] if isinstance(row, dict)}
+    for key, _ticket, rec in todo[
+        :4
+    ]:  # while the window is live the Mac proves its Concord id: the only principal a later release may ever name
+        row = rows.get(key)
+        if row and not rec.get("proved_holder") and hasattr(mac, "holder"):
+            try:
+                found = mac.holder(row.get("agent"), str(row.get("id")) if str(row.get("id")).isdigit() else None)
+            except Exception:  # noqa: BLE001 - no proof now, so none is recorded
+                found = None
+            if isinstance(found, dict) and found.get("holder"):
+                rec["proved_holder"] = found["holder"]
     client, gate, freed = _client_of(args), state.get("gateway") or gateway, []
-    for key, ticket in todo:
+    for key, ticket, rec in todo:
         if key in live:
             continue
         try:
             task = _data(gate("agent_status", client, {"ticket": ticket})).get("task") or {}
             holder, version = task.get("holder"), task.get("version")
             if not re.fullmatch(r"(?:claude-code|codex):[0-9a-f]{8}", holder or "") or type(version) is not int:
+                reaped[key] = True
+                continue
+            if (
+                holder != rec.get("proved_holder")
+            ):  # the ticket's current holder is not the window this record is about (or that window was never proved): leave it, retire the record
                 reaped[key] = True
                 continue
             data = _data(
