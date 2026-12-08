@@ -40,6 +40,16 @@ if [ "${1:-}" = "--register" ]; then
   [ "$place" != unknown ] || { echo "cannot tell where this window runs (Claude app, VS Code or Orca): no name was taken" >&2; exit 2; }
   [ -f "$helper" ] || { echo "no helper at $helper: this machine does not list sessions" >&2; exit 3; }
   "$python" -I "$helper" register "$place" "$prog" "$surface" "$pids" "${CODEX_THREAD_ID:-}"
+  code=$?
+  [ "$code" -eq 0 ] || echo "if every slot is held by a window that is idle and holds no claim, LIFE OS gives that name back at its next session list (a few minutes); run this command again then, or free your own old window with: sh tools/agent_name.sh --free" >&2
+  exit $code
+fi
+
+if [ "${1:-}" = "--free" ]; then
+  # Give up THIS window's own name (a window Jim opened and registered; one started from LIFE OS keeps its name until it ends). The process keeps running, unnamed, and a
+  # fresh chat then takes the name. Nothing about any other window changes; run `sh tools/agent_name.sh --register` to take a name again.
+  [ -f "$helper" ] || { echo "no helper at $helper: this machine does not list sessions" >&2; exit 3; }
+  "$python" -I "$helper" free-self "$pids" "${CODEX_THREAD_ID:-}"
   exit $?
 fi
 

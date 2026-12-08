@@ -249,6 +249,16 @@ def make(environ, run=subprocess.run):
             return {"refused": word if re.fullmatch(r"[a-z_]{3,30}", word) else "bad_reply"}
 
         @staticmethod
+        def wanted():
+            """-> the fixed slots (`vsc-cc`, `vsc-cx`, `app-cc`) a fresh chat asked for in the last 15 minutes (the Mac wrote a marker when every holder was live), or [] (also
+            on any failure). Read-only."""
+            code, out = call(["wanted"])
+            names = (out.splitlines() or [""])[0].split()
+            if code == 0 and names and all(re.fullmatch(r"(?:vsc|app)-c[cx]", n) for n in names):
+                return names
+            return []
+
+        @staticmethod
         def free_name(agent, window):
             """-> {"freed": "<agent> <id>"} when the Mac gave back the name of that one idle window, else {"refused": <fixed word>} (`none_live`, `not_idle`,
             `not_registered`, `free_failed`, `bad_request`, `ssh_failed`, `bad_reply`). The Mac decides again; only a window that is not working is ever freed."""
