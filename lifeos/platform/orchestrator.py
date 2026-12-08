@@ -291,6 +291,22 @@ def _window_ok(window):
     return window is None or (isinstance(window, str) and window.isdigit() and len(window) <= 8)
 
 
+_WATCH_NEXT = {
+    "session_unavailable": 'the host sent no conversation session with this call, so the gateway cannot route the return: in this chat call buzz_watch with action "open" and case "{case}", then send this dispatch again',
+    "no_panel": 'this conversation has no mounted watch panel: in this chat call buzz_watch with action "open" and case "{case}" (later tickets of this chat bind to it by themselves), then send this dispatch again',
+    "session_mismatch": 'the watch for "{case}" belongs to another conversation: dispatch from that chat, or have this chat call buzz_watch with action "replace" and case "{case}" only if the user asks',
+    "watch_not_mounted": 'the watch for "{case}" belongs to a panel that is not polling: in this chat call buzz_watch with action "open" and case "{case}" (use replace if asked), then send this dispatch again',
+    "too_many_watches": 'this client has the most watches allowed: stop one that is finished (buzz_watch stop), then send this dispatch again',
+}
+
+
+def _watch_needed(args, ticket):
+    """-> (case, why) when this dispatch needs a watch first, or None (watch off, caller not a watch client, or a mounted watch is bound to the ticket)."""
+    from lifeos.platform import buzz_watch  # lazy: the watch is optional and pulls in the Buzz relay modules
+
+    return buzz_watch.dispatch_gate(str(args.get("_client") or ""), ticket, args.get("_session"))
+
+
 def _check_dispatch(args, state):
     agent, ticket, text, key = (args.get(k) for k in ("agent", "ticket", "text", "idempotency_key"))
     mode = args.get("mode", "normal")
@@ -736,6 +752,13 @@ def run(op, args, state):
     seen = state.setdefault("seen", {})
     if key in seen:
         return {**seen[key], "repeat": True}
+    if mode != "dry_run" and (
+        needed := _watch_needed(args, ticket)
+    ):  # no dispatch from a watching chat unless a mounted panel carries its ticket
+        case, why = needed
+        raise OrchestratorError(
+            "watch_required", {"case": case, "why": why, "next": _WATCH_NEXT[why].format(case=case)}
+        )
     # A program starts a window nobody has a record for. The preface (tier order, own tools) shares the 4,000 characters the Mac
     # and Concord carry, so it never clips the task.
     rows = [] if agent in PROGRAMS else native_first.window_rows(state)
