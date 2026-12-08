@@ -331,6 +331,10 @@ class Hub:
             raise WatchError("watch_not_offered")
         if action not in ACTIONS:
             raise WatchError("invalid_argument")
+        if not session:
+            raise WatchError(
+                "session_required"
+            )  # every action carries the host session; a watch token alone never drives a watch
         now = self.clock()
         with self.lock:
             live = self._live(now)
@@ -343,7 +347,7 @@ class Hub:
                 for old in [
                     w for w in live.values() if (w["client"], w["community"], w["case"]) == (client, community, case)
                 ]:
-                    if action == "open" and session and old.get("session") == session and old.get("away"):
+                    if action == "open" and old.get("session") == session and old.get("away"):
                         for x in self._group(
                             old, live
                         ):  # the same conversation opens its own disconnected watch again: reattach, never a second watch
@@ -354,8 +358,10 @@ class Hub:
                         return self._status(old, now)
                     if action == "open":
                         raise WatchError("case_already_watched")
-                    if session and old.get("session") and session != old["session"]:
-                        raise WatchError("session_mismatch")  # another conversation's watch is never replaced from here
+                    if session != old.get("session"):
+                        raise WatchError(
+                            "session_mismatch"
+                        )  # another conversation's watch, or an older one with no session, is never replaced from here
                     live.pop(old["token"])
                     seen, pending = old["seen"], old["pending"]
                     old_panel = old["token"] if old.get("panel", old["token"]) == old["token"] else None
@@ -392,8 +398,10 @@ class Hub:
                 if w is None or w["client"] != client:
                     # an ended watch answers stopped, so its panel can say so and quit polling
                     return {"watch": token if isinstance(token, str) else None, "stopped": True, "wake": None}
-                if session and w.get("session") and session != w["session"]:
-                    raise WatchError("session_mismatch")  # a panel of another conversation never drives this watch
+                if session != w.get("session"):
+                    raise WatchError(
+                        "session_mismatch"
+                    )  # a panel of another conversation, or of an older watch with no session, never drives this watch
                 members = self._group(w, live)
                 if action == "stop":
                     for x in members:  # stopping a panel ends everything bound to it
