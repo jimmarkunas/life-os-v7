@@ -53,6 +53,16 @@ def load(connection):
     return frozen, legacy, decisions, contacts, trusted
 
 
+def load_recon(connection):
+    """-> {state key: reconciliation state} (see megibow.reconcile); {} when the table does not exist yet."""
+    try:
+        return {k: v["decision"] for k, v in _rows(connection, OVERRIDES).items() if v.get("kind") == "RECON"}
+    except Exception as error:  # noqa: BLE001
+        if "doesn't exist" in str(error) or "1146" in str(error):
+            return {}
+        raise StoreError("MEGIBOW_STORE_READ_FAILED") from None
+
+
 def freeze(connection, week, counts, trustworthy, note=""):
     snapshot = {
         "schema": 1,

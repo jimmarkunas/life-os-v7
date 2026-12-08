@@ -338,12 +338,14 @@ def unparented(jira, project, epic_keys, *, mej_metric_version=None):
 def _row(issue, **extra):
     fields = issue.get("fields") or {}
     status = fields.get("status") or {}
+    category = (status.get("statusCategory") or {}).get("key") or "unknown"
     return {
         "key": issue["key"],
         "summary": fields.get("summary") or "",
         "status": status.get("name") or "Unknown",
+        "category": category,
         "due": fields.get("duedate"),
-        "done": (status.get("statusCategory") or {}).get("key") == "done",
+        "done": category == "done",
         **extra,
     }
 
@@ -383,17 +385,21 @@ def _v3_week(jira, project, today, monday, since=None):
     sprint = "(sprint in openSprints())"
     everything = search(
         jira,
-        f"project = {project} AND issuetype != Epic AND statusCategory != Done AND {sprint}" + tail,
+        f"project = {project} AND issuetype != Epic AND {sprint}" + tail,
         V3_WEEK_FIELDS,
     )
-    commitments = [i for i in everything if not _is_subtask(i)]
-    keys = {i["key"] for i in commitments}
+    all_commitments = [i for i in everything if not _is_subtask(i)]
+    commitments = [i for i in all_commitments if not _row(i)["done"]]
+    keys = {i["key"] for i in all_commitments}
+    open_keys = {i["key"] for i in commitments}
     subtasks, elsewhere = {}, 0
     for issue in everything:
         if not _is_subtask(issue):
             continue
+        if _row(issue)["done"]:
+            continue
         parent = ((issue.get("fields") or {}).get("parent") or {}).get("key")
-        if parent in keys:
+        if parent in open_keys:
             subtasks.setdefault(parent, []).append(_row(issue))
         else:
             elsewhere += 1
@@ -422,6 +428,7 @@ def _v3_week(jira, project, today, monday, since=None):
     return {
         "v3": True,
         "open": [_row(i) for i in commitments],
+        "committed": [_row(i) for i in all_commitments],
         "subtasks": subtasks,
         "subtasks_elsewhere": elsewhere,
         "blocked": blocked,
@@ -429,8 +436,64 @@ def _v3_week(jira, project, today, monday, since=None):
         "overdue_scheduled": overdue_scheduled,
         "done": delivered,
         "cancelled": cancelled,
-        "jql": standard + sprint,
+        "jql": f"project = {project} AND issuetype != Epic AND issuetype != Sub-task AND {sprint}",
+        "overdue_jql": standard + f'duedate < "{today}"',
+        "blocked_jql": standard + "status = blocked AND (sprint not in openSprints() OR sprint is EMPTY)",
         "outside_jql": standard + outside_clause,
+    }
+
+
+def metrics(week, today):
+    """Summarize active-sprint commitments and deterministic discussion priorities."""
+    committed = list(week.get("committed") or week.get("open") or [])
+
+    def is_done(row):
+        return row.get("done") or row.get("category") == "done"
+
+    def is_blocked(row):
+        return row.get("status", "").strip().lower() == "blocked"
+
+    done = [row for row in committed if is_done(row)]
+    in_progress = [row for row in committed if row.get("category") == "indeterminate" and not is_blocked(row)]
+    to_do = [row for row in committed if row.get("category") == "new" and not is_blocked(row) and not is_done(row)]
+    blocked_in = [row for row in committed if is_blocked(row)]
+    other = [
+        row for row in committed if row.get("category") not in ("done", "indeterminate", "new") and not is_blocked(row)
+    ]
+    overdue = {}
+    for row in committed:
+        if not is_done(row) and row.get("due") and row["due"] < today.isoformat():
+            overdue[row["key"]] = row
+    for row in [*(week.get("overdue") or []), *(week.get("overdue_scheduled") or [])]:
+        overdue[row["key"]] = row
+
+    priorities, seen = [], set()
+    candidates = (
+        ("Overdue", sorted(overdue.values(), key=lambda row: (row.get("due") or "9999-12-31", row["key"]))),
+        ("Blocked in sprint", sorted(blocked_in, key=lambda row: row["key"])),
+        ("Blocked outside sprint", sorted(week.get("blocked") or [], key=lambda row: row["key"])),
+    )
+    for label, rows in candidates:
+        for row in rows:
+            if row["key"] not in seen:
+                priorities.append((label, row))
+                seen.add(row["key"])
+                if len(priorities) == 3:
+                    break
+        if len(priorities) == 3:
+            break
+    total = len(committed)
+    return {
+        "committed": total,
+        "done": len(done),
+        "percent": int(len(done) * 100 / total) if total else None,
+        "in_progress": len(in_progress),
+        "to_do": len(to_do),
+        "blocked_in_sprint": len(blocked_in),
+        "other": len(other),
+        "overdue": len(overdue),
+        "blocked_outside": len(week.get("blocked") or []),
+        "priorities": priorities,
     }
 
 

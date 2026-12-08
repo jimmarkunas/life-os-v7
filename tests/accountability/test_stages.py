@@ -388,6 +388,23 @@ class IndexPages(unittest.TestCase):
             )
             self.assertEqual([label for label, _ in index.reviews(notion, "Matt")], ["Q4 2026 (current)"])
 
+    def test_review_links_are_newest_first_within_past_quarters(self):
+        notion = F.Notion()
+        notion.index_page(
+            "index.reviews",
+            index.TITLES["index.reviews"],
+            [
+                ("Matt | Q2 2026 | past → May review", "https://www.notion.so/" + "1" * 32),
+                ("Matt | Q4 2026 | current → Current review", "https://www.notion.so/" + "2" * 32),
+                ("Matt | Q2/Q3 2026 | past → Summer review", "https://www.notion.so/" + "3" * 32),
+            ],
+        )
+        with mock.patch.object(region, "register_row", lambda n, key: getattr(n, "indexes", {}).get(key)):
+            self.assertEqual(
+                [label for label, _ in index.reviews(notion, "Matt")],
+                ["Q4 2026 (current)", "Q2/Q3 2026", "Q2 2026"],
+            )
+
     def test_a_page_with_another_title_or_no_register_row_is_not_an_index(self):
         with mock.patch.object(region, "register_row", lambda n, key: getattr(n, "indexes", {}).get(key)):
             self.assertIsNone(index.reviews(self.make("Some other page"), "Jim"))
