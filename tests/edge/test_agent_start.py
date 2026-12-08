@@ -933,6 +933,17 @@ class Allowlist(Base):
         (self.home / "selfcheck.py").write_text('print("OK direct")\n')
         self.assertEqual(self.run_script("start claude LIFE-9 key-9 orca").returncode, 0)
 
+    def test_a_started_orca_claude_window_gets_its_concord_id_written_into_its_start_text(self):
+        # Concord on Oracle cannot see the session; a window that skipped the extra derive step was refused "cannot tell which session you are"
+        import hashlib
+
+        self.assertEqual(self.run_script("start claude LIFE-9 key-10 orca").returncode, 0)
+        command = self.terminals()[0]["command"]
+        sid = command.split("--session-id ", 1)[1].split(" ", 1)[0]
+        self.assertRegex(sid, r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+        prompt = (self.state / "prompts" / "orca-cc1-LIFE-9.txt").read_text()
+        self.assertIn(f"Your Concord agent_id is claude-code:{hashlib.sha256(sid.encode()).hexdigest()[:8]}", prompt)
+
     def test_a_started_claude_window_is_told_to_pass_its_derived_concord_id_on_every_call(self):
         # Concord is on Oracle only (Jim, Dec 7 2026): the Mac no longer derives the id for a window, so the window passes it
         self.assertEqual(self.run_script("start claude LIFE-9 key-6 orca").returncode, 0)
