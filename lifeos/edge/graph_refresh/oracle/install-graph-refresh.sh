@@ -1,9 +1,10 @@
 #!/bin/bash
 # The graph index refresh on Oracle, run as root via `opc`. Own files only: /opt/lifeos-graph-refresh, /etc/lifeos-graph-refresh and its three units. It never touches the gateway,
 # its credentials or any other unit.
-#   install TGZ   unpack a release (lifeos, tools/graph_index_sync.py, vendor, bin) to releases/<name>, switch `current`, install the units; the timer is NOT enabled
+#   install TGZ   unpack a release (lifeos, the sync and cleanup tools, vendor, bin) to releases/<name>, switch `current`, install the units; the timer is NOT enabled
 #   set-env       pipe `NAME=value` lines in (JIRA_BASE_URL and LIFEOS_NOTION_PRODUCT_REQUIREMENTS_SOURCE); stored 0640 root:ubuntu, never echoed
-#   run-now       one real refresh now, then its status
+#   run-now       one real refresh now (both loads, then the bounded cleanup), then its status
+#   arm-cleanup   from the next run the cleanup applies (backup first); until then every run is a dry run. disarm-cleanup turns it back to a dry run
 #   enable | disable | verify | status
 set -euo pipefail
 OPT=/opt/lifeos-graph-refresh; ETC=/etc/lifeos-graph-refresh; UNITS=/etc/systemd/system
@@ -18,7 +19,7 @@ case "${1:-}" in
     install -d -m 755 "$OPT/releases/$name"
     tar -xzf "$tgz" -C "$OPT/releases/$name" --no-same-owner
     chmod -R go+rX,go-w "$OPT/releases/$name"   # the tarball root was a private temp dir (0700); the service user must read the release
-    for f in tools/graph_index_sync.py bin/graph-refresh-alert lifeos/platform/graph_index.py; do [ -f "$OPT/releases/$name/$f" ] || die "the release lacks $f"; done
+    for f in tools/graph_index_sync.py tools/graph_index_clean.py tools/graph_index_clean_scheduled.py bin/graph-refresh-alert lifeos/platform/graph_index.py; do [ -f "$OPT/releases/$name/$f" ] || die "the release lacks $f"; done
     chmod 755 "$OPT/releases/$name/bin/graph-refresh-alert"
     for u in lifeos-graph-refresh.service lifeos-graph-refresh-failed.service lifeos-graph-refresh.timer; do
       install -m 644 "$OPT/releases/$name/deploy/$u" "$UNITS/$u"
@@ -34,9 +35,11 @@ case "${1:-}" in
     install -m 640 -o root -g ubuntu "$tmp" "$ETC/env"; rm -f "$tmp"; say "stored the two names (values not shown)" ;;
   run-now)
     systemctl start lifeos-graph-refresh.service || true
-    systemctl show lifeos-graph-refresh.service -p Result,ExecMainStatus --no-pager; journalctl -u lifeos-graph-refresh.service -n 4 --no-pager -o cat | cut -c1-300 ;;
+    systemctl show lifeos-graph-refresh.service -p Result,ExecMainStatus --no-pager; journalctl -u lifeos-graph-refresh.service -n 14 --no-pager -o cat | cut -c1-400 ;;
+  arm-cleanup) install -d -m 755 /var/lib/lifeos-graph-refresh; : > /var/lib/lifeos-graph-refresh/cleanup-armed; say "cleanup armed: the next run applies, backup first" ;;
+  disarm-cleanup) rm -f /var/lib/lifeos-graph-refresh/cleanup-armed; say "cleanup is a dry run again" ;;
   enable) systemctl enable --now lifeos-graph-refresh.timer; systemctl list-timers lifeos-graph-refresh.timer --no-pager ;;
   disable) systemctl disable --now lifeos-graph-refresh.timer ;;
   status|verify) systemctl list-timers lifeos-graph-refresh.timer --no-pager; systemctl show lifeos-graph-refresh.service -p Result,ExecMainStatus,ActiveEnterTimestamp --no-pager; cat /var/lib/lifeos-graph-refresh/failures 2>/dev/null || true ;;
-  *) die "usage: install|set-env|run-now|enable|disable|status" ;;
+  *) die "usage: install|set-env|run-now|arm-cleanup|disarm-cleanup|enable|disable|status" ;;
 esac
