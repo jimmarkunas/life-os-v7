@@ -589,15 +589,69 @@ def _frees_at(seconds):
     return ct_stamp.stamp(datetime.now(ct_stamp.CENTRAL) + timedelta(seconds=seconds))
 
 
+REAP_SCAN = 20
+
+
+def _reap_dead(args, state):
+    """A window this service started that has vanished from the Mac's session list without being cancelled (closed, crashed, killed) leaves its Concord
+    claim behind. Its dispatch record names the ticket; if the Mac lists no live session with that dispatch key, the claim's current holder is released
+    with `session_gone` (Concord must show no heartbeat in the last 5 minutes, so a window still working on the ticket is kept). Best effort, never
+    fails the call, and nothing is done when the Mac's list is missing, partial or in error -> the tickets freed."""
+    seen, reaped = state.get("seen") or {}, state.setdefault("reaped", {})
+    todo = [
+        (key, rec["ticket"])
+        for key, rec in list(seen.items())[-REAP_SCAN:]
+        if isinstance(rec, dict)
+        and rec.get("started") is True
+        and isinstance(rec.get("ticket"), str)
+        and key not in reaped
+    ]
+    if not todo:
+        return []
+    try:
+        listed = _need_mac(state).sessions()
+    except OrchestratorError:
+        return []
+    if "error" in listed or listed.get("partial") or not isinstance(listed.get("sessions"), list):
+        return []
+    live = {row.get("key") for row in listed["sessions"]}
+    client, gate, freed = _client_of(args), state.get("gateway") or gateway, []
+    for key, ticket in todo:
+        if key in live:
+            continue
+        try:
+            task = _data(gate("agent_status", client, {"ticket": ticket})).get("task") or {}
+            holder, version = task.get("holder"), task.get("version")
+            if not re.fullmatch(r"(?:claude-code|codex):[0-9a-f]{8}", holder or "") or type(version) is not int:
+                reaped[key] = True
+                continue
+            data = _data(
+                gate(
+                    "agent_release",
+                    client,
+                    {"ticket": ticket, "holder": holder, "expected_version": version, "session_gone": True},
+                )
+            )
+        except OrchestratorError:
+            continue
+        if data.get("state") in SETTLED:
+            reaped[key] = True
+            if data["state"] == "released":
+                freed.append(ticket)
+    return freed
+
+
 def _sweep(args, state):
-    """Free the Concord claims of sessions that are long gone (Jim-owned only) -> the ids freed, or [] (best effort, never fails the call)."""
+    """Free the Concord claims of sessions that are gone (Jim-owned only): first those of windows this service started that vanished, then Concord's own
+    stale ones -> the ids freed, or [] (best effort, never fails the call)."""
     client = _client_of(args)
+    dead = _reap_dead(args, state)
     try:
         data = _data((state.get("gateway") or gateway)("agent_sweep", client, {"apply": True}))
     except OrchestratorError:
-        return []
+        return dead
     freed = data.get("released")
-    return [t for t in freed if isinstance(t, str)][:10] if isinstance(freed, list) else []
+    return dead + ([t for t in freed if isinstance(t, str)][:10] if isinstance(freed, list) else [])
 
 
 def _audit(state, text, key):
