@@ -17,6 +17,7 @@ from lifeos.jobs import store
 UTC = timezone.utc
 TABLE = "v7_interview_mail"
 GRACE = timedelta(minutes=2)  # a snapshot taken this long before the tick started still belongs to it
+LATEST_MAX_AGE = timedelta(minutes=70)  # a run with no tick (a manual run) uses the newest complete snapshot this young
 KEEP = timedelta(hours=6)
 MAX_BYTES = 12_000_000  # a larger compressed payload is not filed (MySQL's MEDIUMBLOB holds 16 MB)
 
@@ -38,7 +39,7 @@ def fingerprint(records):
     return sha256(_canon(records).encode()).hexdigest()
 
 
-def judge(row, tick_started, now, days):
+def judge(row, tick_started, now, days, grace=GRACE):
     """Pure: 'used' when complete, for the same window and taken since this tick's start (less the grace); else a
     fixed code saying why not."""
     if row is None:
@@ -50,7 +51,7 @@ def judge(row, tick_started, now, days):
         return "days"
     if not row["complete"]:
         return "incomplete"
-    if taken < tick_started - GRACE:
+    if taken < tick_started - grace:
         return "stale"
     if taken > now:
         return "future"
@@ -91,7 +92,7 @@ def save(connect, taken, days, complete, records, down, detail, seconds):
     return complete
 
 
-def load(connect, tick_started, now, days):
+def load(connect, tick_started, now, days, grace=GRACE):
     """-> {'why': 'used', 'records', 'down', 'detail', 'seconds', 'taken_at'} for a usable snapshot, else {'why':
     <code>}. Never raises: any problem means 'read the mail yourself'."""
     try:
@@ -111,7 +112,7 @@ def load(connect, tick_started, now, days):
             "days": int(held_days),
             "complete": bool(complete),
         }
-    why = judge(row, tick_started, now, days)
+    why = judge(row, tick_started, now, days, grace)
     if why != "used":
         return {"why": why}
     try:
@@ -163,10 +164,15 @@ def previous(connect, now, days):
 
 
 def take(environ, now, days, connect=None):
-    """A usable snapshot for the tick that just finished, or why not. Without TICK_STARTED it answers 'no_tick'."""
+    """A usable snapshot for the tick that just finished, or why not. Without TICK_STARTED (a manual run) it uses the
+    newest complete snapshot of the same window taken within LATEST_MAX_AGE, with every other check unchanged, and
+    adds code 'snapshot_latest'; when there is none it answers 'no_snapshot' and the caller reads the mail itself.
+    A TICK_STARTED that does not parse answers 'no_tick'."""
     started = (environ.get("TICK_STARTED") or "").strip()
     if not started:
-        return {"why": "no_tick"}
+        now = now.astimezone(UTC)
+        got = load(connect or store.connect, now - LATEST_MAX_AGE, now, days, grace=timedelta(0))
+        return {**got, "code": "snapshot_latest"} if got["why"] == "used" else {"why": "no_snapshot"}
     try:
         tick = parse(started)
     except ValueError:
