@@ -85,6 +85,34 @@ class Claim(unittest.TestCase):
             self.assertNotIn("claim", out)
             self.assertTrue(out["delivered"])
 
+    def test_a_delivery_through_the_live_session_path_still_claims_and_a_refusal_is_said(self):
+        class Offline(Gate):
+            def __call__(self, op, client, args):
+                if op == "agent_dispatch":
+                    self.calls.append((op, client, args))
+                    return {
+                        "ok": True,
+                        "data": {"delivered": False, "state": "not_delivered", "reason": "agent_offline"},
+                    }
+                return super().__call__(op, client, args)
+
+        class Live(Mac):
+            def start(self, *a, **k):
+                return {
+                    "state": "delivered",
+                    "surface": "claude-app",
+                    "id": "4242",
+                    "via": "socket",
+                    "confirmed": False,
+                }
+
+        gate = Offline()
+        out, _ = go(gate, Live())
+        self.assertEqual((out["claim"], out["claim_holder"]), ("claimed", HOLDER))
+        out, _ = go(Offline(), Live(listed={"sessions": LIVE["sessions"], "partial": True}))
+        self.assertNotIn("claim", out)
+        self.assertEqual(out["claim_not_taken"], "unproven_list_partial")
+
     def test_a_window_that_already_holds_the_ticket_gets_no_second_claim(self):
         gate = Gate(claim={"state": "already_held", "ticket": "LIFE-987", "holder": HOLDER})
         out, _ = go(gate, Mac())
@@ -146,7 +174,7 @@ class Takeover(unittest.TestCase):
     def test_a_takeover_with_no_proof_from_a_partial_list_changes_nothing(self):
         gate = Gate(claim={"state": "held_by_other", "ticket": "LIFE-987", "holder": OLD})
         out, _ = go(gate, Mac(listed={"sessions": LIVE["sessions"], "partial": True}), takeover="true")
-        self.assertEqual(out["answer"], "refused claim_takeover_unproven")
+        self.assertEqual(out["answer"], "refused claim_takeover_unproven_list_partial")
         self.assertEqual(gate.ops(), ["agent_claim"])
 
 
