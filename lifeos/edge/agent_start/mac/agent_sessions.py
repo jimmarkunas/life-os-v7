@@ -898,6 +898,29 @@ OPEN = "/usr/bin/open"
 SEED_WAIT = 120  # seconds the short seed turn may take
 OWN_WAIT = 300  # seconds VS Code may take to open the thread (a VS Code window on another desktop opens it late)
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+VSCODE_SLOTS = "vscode-slots"  # under STATE: one file per VS Code Codex name (vsc-cx1) holding the chat that took it; it outlives a VS Code restart
+
+
+def slot_save(agent, thread):
+    """Remember which Codex chat holds this VS Code slot name, so a dispatch after a restart can open that same chat again."""
+    folder = os.path.join(STATE, VSCODE_SLOTS)
+    try:
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        with open(os.path.join(folder, agent + ".json"), "w") as f:
+            json.dump({"agent": agent, "thread": thread, "at": time.time()}, f)
+    except OSError:
+        pass
+
+
+def slot_thread(agent):
+    """-> the thread id that holds this slot name, when its rollout still exists in Jim's Codex home, else None."""
+    try:
+        with open(os.path.join(STATE, VSCODE_SLOTS, agent + ".json"), "rb") as f:
+            rec = json.loads(f.read(1024).decode("utf-8", "replace"))
+    except (OSError, ValueError):
+        return None
+    thread = rec.get("thread") if isinstance(rec, dict) and rec.get("agent") == agent else None
+    return thread if UUID.match(str(thread or "")) and codex_rollout(thread) else None
 
 
 def duplicate_host(row, named):
@@ -1033,23 +1056,33 @@ def vscode_start(agent, ticket, key, prompt_file, folder):
     except OSError:
         return "refused bad_request", 2
     marker = f"lifeos-agent={agent}:{ticket}:{key} lifeos-surface=vscode"
+    held = slot_thread(
+        agent
+    )  # the chat that already holds this name (before a VS Code restart): open it again, never a second chat
+    if held is not None and any(r["agent"] == agent for r in sessions()[0]):
+        return f"refused window_live {agent}", 17
     seed = (
         f"{marker}\nThis Codex thread was opened by the LIFE OS orchestrator as {agent.upper()} for {ticket}; its task comes as the next"
         " message. Reply with the single word: ready"
     )
+    out = ""
     try:
-        done = subprocess.run(
-            [CODEX_BIN, "exec", "--json", "--sandbox", "read-only", seed],
-            cwd=folder,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            timeout=SEED_WAIT,
-            check=False,
+        done = (
+            None
+            if held is not None
+            else subprocess.run(
+                [CODEX_BIN, "exec", "--json", "--sandbox", "read-only", seed],
+                cwd=folder,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=SEED_WAIT,
+                check=False,
+            )
         )
-        out = done.stdout.decode("utf-8", "replace")
+        out = done.stdout.decode("utf-8", "replace") if done else ""
     except (OSError, subprocess.TimeoutExpired):
         out = ""
-    thread = None
+    thread = held
     for entry in out.splitlines():
         try:
             doc = json.loads(entry)
@@ -1064,6 +1097,7 @@ def vscode_start(agent, ticket, key, prompt_file, folder):
             break
     if thread is None:
         return f"refused seed_failed {agent}", 7
+    slot_save(agent, thread)
     where = f"{agent} vscode {thread_number(thread)}"
     try:
         os.makedirs(os.path.join(STATE, VSCODE_THREADS), exist_ok=True)
@@ -1137,6 +1171,11 @@ def free_name(agent, pid):
         os.replace(entry, os.path.join(gone, os.path.basename(entry)))
     except OSError:
         return f"refused free_failed {agent}", 14
+    if row.get("thread"):
+        try:
+            os.remove(os.path.join(STATE, VSCODE_SLOTS, agent + ".json"))
+        except OSError:
+            pass
     return f"freed {agent} {row['id']}", 0
 
 
@@ -1529,6 +1568,8 @@ def register_thread(place, prog, pid, thread, surface):
         rec = {"agent": agent, "ticket": "-", "key": "registered", "thread": thread, "started": time.time()}
         with open(os.path.join(folder, thread + ".json"), "w") as f:
             f.write(json.dumps(rec))
+        if surface == "vscode":
+            slot_save(agent, thread)
     return f"registered {agent} {thread_number(thread)}", 0
 
 
@@ -1540,7 +1581,7 @@ def register(place, prog, pids, surface, thread=""):
     began = started_of(pid) if pid else None
     if not began:
         return f"refused no_{names[0]}_process", 2
-    if prog == "cx" and len(codex_thread_ids(pid)) > 1:
+    if prog == "cx" and (len(codex_thread_ids(pid)) > 1 or (surface == "vscode" and UUID.match(thread or ""))):
         return register_thread(place, prog, pid, thread, surface)
     mine = next((r for r in sessions()[0] if r["id"] == pid and valid_name(r["agent"])), None)
     if (
