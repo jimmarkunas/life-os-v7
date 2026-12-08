@@ -726,6 +726,12 @@ class SeededGrants(unittest.TestCase):
             {(g.principal, g.tenant, g.tool, g.actions) for g in mine},
             {
                 ("codex", "personal", "buzz_capabilities", ("read",)),
+                (
+                    "codex",
+                    "personal",
+                    "buzz_read",
+                    ("read",),
+                ),  # the same read operations every other agent has, on its own identity
                 ("codex", "personal", "memory_recall", ("read",)),
                 ("codex", "personal", "buzz_publish", ("write",)),  # Codex's own Buzz identity
             }
