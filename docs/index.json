@@ -103,9 +103,9 @@
   {
    "path": "docs/agent-reference.md",
    "authority": "Reference: no rule of its own beyond its test-enforced list",
-   "purpose": "Code map, commands, the nine epic delivery rules",
+   "purpose": "Index of the agent topic files in docs/agent/ (tool order, delivery, tickets, buzz, edge, commands, epic rules, rules, concord)",
    "owner": "Jim (change by reviewed PR; Q04)",
-   "retrieval": "When a task needs a command or the map"
+   "retrieval": "Open the one topic file the task needs"
   },
   {
    "path": "docs/jira/issue-schema.v1.json",
