@@ -216,6 +216,42 @@ class DailySnapshot(unittest.TestCase):
         self.assertEqual(wa.label(datetime(2026, 9, 13).date()), "Sep 13, 2026")
 
 
+class LinksToNotionPages(unittest.TestCase):
+    """Notion reads a link to one of its own pages back as a relative path and refuses to write one (HTTP 400): the
+    System table's "OK → renew" cell, which links to an Agent Inbox page, broke every evening snapshot from Dec 2."""
+
+    RENEW = "https://www.notion.so/Renew-the-Usage-meter-sign-in-" + "4" * 32
+
+    def part(self, url, href):
+        return {"type": "text", "text": {"content": "OK → renew", "link": {"url": url}}, "href": href}
+
+    def test_a_relative_link_takes_the_absolute_href_and_an_absolute_link_is_kept(self):
+        relative = "/Renew-the-Usage-meter-sign-in-" + "4" * 32
+        self.assertEqual(wa._rich([self.part(relative, self.RENEW)])[0]["text"]["link"], {"url": self.RENEW})
+        self.assertEqual(
+            wa._rich([self.part("https://example.test/a", None)])[0]["text"]["link"], {"url": "https://example.test/a"}
+        )
+        self.assertNotIn("link", wa._rich([self.part(relative, None)])[0]["text"])  # no absolute address: text only
+
+    def test_a_table_cell_linking_to_a_notion_page_is_archived_with_an_absolute_link(self):
+        n = Notion()
+        report(n)
+        table = next(k for k in n.blocks if n.blocks[k]["type"] == "table" and n.blocks[k]["parent"].get("block_id"))
+        relative = "/Renew-the-Usage-meter-sign-in-" + "4" * 32
+        n.add(n.new(), "table_row", table, {"cells": [rich_text("Sign-in"), [self.part(relative, self.RENEW)]]})
+        self.assertEqual(wa.run(0, True, ENV, n, TUE_6PM)["snapshot"], "created")
+        urls = [
+            ((p.get("text") or {}).get("link") or {}).get("url")
+            for b in n.blocks.values()
+            if b["type"] == "table_row"
+            for cell in b["table_row"].get("cells") or []
+            for p in cell
+        ]
+        self.assertIn(self.RENEW, urls)
+        written = [u for u in urls if u and not u.startswith("http")]
+        self.assertEqual(written, [relative])  # only the live report's own cell holds the relative path
+
+
 class FullWidthAndFailClosed(unittest.TestCase):
     def test_every_page_it_creates_comes_from_the_full_width_template_and_the_filler_is_gone(self):
         n = Notion()

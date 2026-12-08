@@ -132,6 +132,23 @@ class Judge(unittest.TestCase):
         self.assertEqual(snap.judge(self.row(taken_at=at, tick_hour=snap.hour_key(at)), TICK, NOW, 14), "used")
 
 
+class Latest(unittest.TestCase):
+    """take() with no TICK_STARTED (a manual run): the newest complete snapshot of the same window, at most 70 minutes
+    old, with every other check kept."""
+
+    def test_the_age_limit_is_seventy_minutes_and_the_fingerprint_is_still_checked(self):
+        for age, why in ((70, "used"), (71, "no_snapshot")):
+            got = snap.take({}, TAKEN + timedelta(minutes=age), 14, connect=saved(Db()))
+            self.assertEqual((got["why"], got.get("code")), (why, "snapshot_latest" if why == "used" else None), age)
+        db = saved(Db())
+        row = next(iter(db.rows.values()))
+        db.rows[row[0]] = (*row[:5], b"not a payload")
+        self.assertEqual(snap.take({}, NOW, 14, connect=db), {"why": "no_snapshot"})
+
+    def test_a_tick_that_does_not_parse_still_reads_for_itself(self):
+        self.assertEqual(snap.take({"TICK_STARTED": "garbage"}, NOW, 14, connect=saved(Db())), {"why": "no_tick"})
+
+
 class Handoff(unittest.TestCase):
     def test_what_is_saved_comes_back_equal_and_the_fingerprint_does_not_depend_on_order(self):
         got = snap.load(saved(Db()), TICK, NOW, 14)
@@ -273,12 +290,24 @@ class LateRun(unittest.TestCase):
             self.assertEqual(self.output(counts), self.output(today_counts), why)
             self.assertEqual(got["evidence"], today["evidence"], why)
 
-    def test_a_run_without_a_tick_start_never_looks_for_a_snapshot(self):
-        db = saved(Db())
-        counts, got, spy = self.run_late(db, "")
-        self.assertEqual(spy.call_count, 1)
-        self.assertNotIn("mail_snapshot", counts)
-        self.assertEqual([s for s in db.sql if s.startswith("SELECT")], [])  # the store was not even asked
+    def test_a_run_without_a_tick_uses_the_newest_fresh_complete_snapshot_and_reads_no_mail(self):
+        today_counts, today, _ = self.run_late(Db(), "")
+        counts, got, spy = self.run_late(saved(Db(), taken=NOW - timedelta(minutes=69)), "")
+        self.assertEqual(spy.call_count, 0)
+        self.assertEqual(counts["mail_snapshot"], "snapshot_latest")
+        self.assertEqual(self.output(counts), self.output(today_counts))
+        self.assertEqual(got["evidence"], today["evidence"])
+
+    def test_a_run_without_a_tick_reads_the_mail_when_the_newest_snapshot_is_old_incomplete_or_another_window(self):
+        for label, db in {
+            "old": saved(Db(), taken=NOW - timedelta(minutes=71)),
+            "incomplete": saved(Db(), taken=NOW - timedelta(minutes=5), complete=False),
+            "days": saved(Db(), taken=NOW - timedelta(minutes=5), days=30),
+            "none": Db(),
+            "store": Db(down=True),
+        }.items():
+            counts, _, spy = self.run_late(db, "")
+            self.assertEqual((spy.call_count, counts["mail_snapshot"]), (1, "no_snapshot"), label)
 
     def test_mail_that_was_handed_in_is_used_as_before_and_the_snapshot_is_not_consulted(self):
         db = saved(Db())
