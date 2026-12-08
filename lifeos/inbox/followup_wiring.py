@@ -13,7 +13,7 @@ from lifeos.inbox import followup_classify, followup_stage as stage
 from lifeos.inbox.followup_store import FollowupStore, FollowupStoreError, SOURCES
 from lifeos.inbox.ledger import Ledger, digest
 from lifeos.inbox.model import UNRELEASED_WORKSPACES, WORKSPACES
-from lifeos.platform import db, switches
+from lifeos.platform import db, gcal, switches
 from lifeos.platform import followup_readers as readers
 
 SWITCH = "FOLLOWUP_WIRING"
@@ -96,11 +96,10 @@ def _default_label(environ, key):
     fetchers = _fetchers()
     name = (getattr(fetchers, "CREDENTIAL_NAMES", {}) or {}).get(key)
     stored = bool(fetchers) and key[0] in fetchers.STORED_TOKENS
-    return (
-        DEFAULT_LABELS.get(key, "")
-        if name and ((environ.get("OUTLOOK_CLIENT_ID") if stored else environ.get(name)) or "").strip()
-        else ""
-    )
+    signed_in = ((environ.get("OUTLOOK_CLIENT_ID") if stored else environ.get(name)) or "").strip()
+    if not signed_in and key[0] == "calendar":  # the calendar key is retired: the job signs in with its OIDC token
+        signed_in = gcal.keyless_available(environ)
+    return DEFAULT_LABELS.get(key, "") if name and signed_in else ""
 
 
 def accounts(environ, source, workspace):
