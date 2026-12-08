@@ -9,7 +9,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 const execFileAsync = promisify(execFile)
 import { getMessages, validateRecords, validateExecutable, parseWho, sendMessage, callConcordTool, defaultSenderId, parseNicknames, withNickname, jiraIssues, jiraIssue, linkedJira, linkJira, unlinkJira, jiraChatPrompt, startJiraChat, readPolicy, validateHandoff, listHandoffs, acceptHandoff, rejectHandoff, handoffPrompt, defaultHandoffDir, terminalAgents, handoffLine, typeIntoTerminal, launchChat, roomAgentPrompt, startRoomAgent, parseHidden, withHidden, terminalHandleFrom, reachOf, getReach, getSummaries, wakeLine, wakeAgent } from '../worker/main.mjs'
-import { toMessage as buzzMessage, signerOf, validateHelper, validateCredential, getBuzzMessages, resetBuzzCache, readEvidence, BUZZ_TYPES } from '../worker/buzz.mjs'
+import { toMessage as buzzMessage, signerOf, validateHelper, validateCredential, validateChannel, getBuzzMessages, resetBuzzCache, readEvidence, BUZZ_TYPES } from '../worker/buzz.mjs'
 
 test('reads genuine CLI JSON using fixed argv, without a shell, and sorts by time', async t => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), 'concord-orca-')))
@@ -1309,5 +1309,19 @@ test('a Buzz refusal surfaces as an error the room shows as a warning, and the r
   const buzzSrc = readFileSync(new URL('../worker/buzz.mjs', import.meta.url), 'utf8')
   assert.doesNotMatch(buzzSrc, /buzz_publish|writeFile|appendFile/)       // it only reads
   const manifest = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8'))
-  assert.ok(['buzzReader', 'buzzCredential'].every((k) => manifest.contributes.settings.some((x) => x.key === k)))
+  assert.ok(['buzzReader', 'buzzCredential', 'buzzChannel'].every((k) => manifest.contributes.settings.some((x) => x.key === k)))
+})
+
+test('the Buzz feed reads the one channel it is set to, and rejects anything that is not a channel id', async () => {
+  const ID = ['903df833', '8f82', '43fb', '885f', '3f9bea5d1cbf'].join('-')
+  assert.equal(validateChannel(''), ''); assert.equal(validateChannel(` ${ID.toUpperCase()} `), ID)
+  for (const bad of ['life-os-test', '903df833', '../x', `${ID}; rm`]) assert.throws(() => validateChannel(bad), { code: 'invalid_params' })
+  const sent = []; const handlers = []
+  const child = { stdout: { on: (_e, f) => handlers.push(f), emit: (_e, d) => handlers.forEach((f) => f(d)) }, stdin: null, kill() {} }
+  child.stdin = { write: (line) => { const m = JSON.parse(line); sent.push(m)
+    if (m.id === 1) setImmediate(() => child.stdout.emit('data', JSON.stringify({ jsonrpc: '2.0', id: 1, result: {} }) + '\n'))
+    if (m.id > 1) setImmediate(() => child.stdout.emit('data', JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: JSON.stringify({ ok: true, data: [] }) }] } }) + '\n')) }, end() {} }
+  const channel = ID
+  await readEvidence({ helper: '/h/helper.py', credential: 'mac-claude-code', channel }, { spawn: () => child })
+  assert.deepEqual(sent.filter((m) => m.method === 'tools/call').map((m) => m.params.arguments.arguments.channel), [channel, channel, channel])
 })
