@@ -4,6 +4,7 @@ A region is a heading, one gray stamp paragraph, the body, then the `Summary for
 else raises ACCOUNTABILITY_SHAPE and writes nothing. A write outside the callout is refused (ScopedClient)."""
 
 import re
+import sys
 from urllib.parse import quote, unquote
 
 from lifeos.accountability import render
@@ -24,6 +25,13 @@ class AccountabilityError(NotionError):
 
 def fail(code):
     return AccountabilityError(code)
+
+
+def shape(why, kinds=()):
+    """ACCOUNTABILITY_SHAPE for a named predicate; the name and the block types (never text or ids) go to stderr so a
+    failed run says which check refused."""
+    print(f"ACCOUNTABILITY_SHAPE predicate={why} types={list(kinds)}", file=sys.stderr)
+    return AccountabilityError("ACCOUNTABILITY_SHAPE")
 
 
 def scoped(notion, block_id):
@@ -106,16 +114,23 @@ def address(notion, key):
 
 def locate(client, block_id):
     kids = report_region.children(client, block_id, AccountabilityError)
-    if len(kids) < 3 or kids[0].get("type") not in HEADINGS or kids[1].get("type") != "paragraph":
-        raise fail("ACCOUNTABILITY_SHAPE")
+    kinds = [k.get("type") for k in kids]
+    if len(kids) < 3:
+        raise shape("fewer_than_three_blocks", kinds)
+    if kids[0].get("type") not in HEADINGS:
+        raise shape("first_block_not_a_heading", kinds)
+    if kids[1].get("type") != "paragraph":
+        raise shape("second_block_not_a_paragraph", kinds)
     last = kids[-1]
     mention = [
         p
         for p in (last.get("paragraph") or {}).get("rich_text") or []
         if p.get("type") == "mention" and (p.get("mention") or {}).get("type") == "page"
     ]
-    if last.get("type") != "paragraph" or not text(last).lower().startswith(SUMMARY) or len(mention) != 1:
-        raise fail("ACCOUNTABILITY_SHAPE")
+    if last.get("type") != "paragraph" or not text(last).lower().startswith(SUMMARY):
+        raise shape("last_block_not_the_summary_line", kinds)
+    if len(mention) != 1:
+        raise shape("summary_line_needs_exactly_one_page_mention", kinds)
     return {"heading": kids[0], "stamp": kids[1], "middle": kids[2:-1], "summary": mention[0]["mention"]["page"]["id"]}
 
 
@@ -267,16 +282,31 @@ def _complete(client, block_id, item, left):
         _complete(client, kid["id"], child, left - 1)
 
 
-def write_tree(client, block_id, stamp, specs, live):
+def write_tree(client, block_id, stamp, specs, live, lead=None):
     """Write a V3 week callout body as exactly `specs` (see weekview): created under the stamp, the old body removed,
     all read back. Any block other than the one paragraph or an earlier copy of this tree raises
     ACCOUNTABILITY_SHAPE."""
     found = locate(client, block_id)
-    if not found["middle"] or any(b.get("type") not in TREE_KINDS for b in found["middle"]):
-        raise fail("ACCOUNTABILITY_SHAPE")
+    kinds = [b.get("type") for b in found["middle"]]
+    if not found["middle"]:
+        raise shape("empty_body", kinds)
+    if any(k not in TREE_KINDS for k in kinds):
+        raise shape("body_block_type_not_allowed", kinds)
     want = [_spec_sig(s) for s in specs]
     old = found["middle"]
-    changed = _set(client, found["stamp"], stamp, live, "gray")
+    lead_sig = _rich_sig(lead) if lead else None
+    if lead:
+        changed = 0
+        if _live_rich(found["stamp"]) != lead_sig:
+            changed = 1
+            if live:
+                client.call_once(
+                    "PATCH",
+                    f"/blocks/{quote(found['stamp']['id'], safe='')}",
+                    {"paragraph": {"rich_text": [_node(*piece) for piece in lead]}},
+                )
+    else:
+        changed = _set(client, found["stamp"], stamp, live, "gray")
     if [_tree_sig(client, b) for b in old] != want:
         changed += 1
         if live:
@@ -297,7 +327,8 @@ def write_tree(client, block_id, stamp, specs, live):
                 client.call_once("DELETE", f"/blocks/{quote(block['id'], safe='')}")
 
     def matches(after):
-        return text(after["stamp"]) == stamp.strip() and [_tree_sig(client, b) for b in after["middle"]] == want
+        head = _live_rich(after["stamp"]) == lead_sig if lead else text(after["stamp"]) == stamp.strip()
+        return head and [_tree_sig(client, b) for b in after["middle"]] == want
 
     if live and changed:
         ok, _ = readback.confirmed(lambda: locate(client, block_id), matches)
