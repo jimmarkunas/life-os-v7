@@ -144,7 +144,7 @@ def dispatch(relay, name, args, who):
         _, etype, need_case, need_reply = PUBLISH[op]
         if (need_case and "case" not in a) or (need_reply and "reply_to" not in a):
             raise BuzzError("invalid_argument")
-        out = relay.post_message(comm, a["channel"], a["text"], a["idempotency_key"], a.get("recipient"), etype, a.get("case"), a.get("reply_to"), flat=(op == "reply")); orchestrator and op in ("progress", "blocker", "completion") and a.get("case") and orchestrator.window_update(op, a["case"], a["text"], (who.get("facts") or {}).get("credential"), ORCH)  # the poster's own claim follows its post (never changed or refused)
+        out = relay.post_message(comm, a["channel"], a["text"], a["idempotency_key"], a.get("recipient"), etype, a.get("case"), a.get("reply_to"), flat=(op == "reply"))
         return {"ok": True, "contract": CONTRACT, "operation": op, "data": out}
     params = READ[op][1]; a, declined = native_first.gate(op, a, who, ORCH) if native_first and op in native_first.FALLBACK else (a, None)
     _check(params, a)
