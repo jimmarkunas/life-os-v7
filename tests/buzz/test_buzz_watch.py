@@ -149,31 +149,6 @@ class Limits(Base):
         self.assertTrue(out["stopped"])  # the absolute limit is real: nothing renews for ever
         self.assertLessEqual(self.now[0] - opened_at, bw.MAX_AGE + bw.LIFETIME)
 
-    def test_a_closed_tab_ends_the_watch_and_what_it_carried_after_the_heartbeat_window_and_nothing_revives_it(self):
-        token = self.opened("LIFE-1", "sessA")
-        bw.dispatch_gate("chatgpt", "LIFE-2", "sessA")
-        other = self.opened("LIFE-8", "sessB")  # an unrelated conversation that keeps polling
-        for _ in range(3):
-            self.now[0] += 60
-            self.hub.act("chatgpt", "poll", other)
-        self.assertFalse(
-            self.hub.act("chatgpt", "poll", token)["stopped"]
-        )  # a tab polling once a minute is a background tab, not closed
-        self.now[0] += 100
-        self.hub.act("chatgpt", "poll", other)
-        self.now[0] += bw.PANEL_ALIVE - 99  # the first panel has now been silent for longer than the window: closed
-        self.hub.act("chatgpt", "poll", other)
-        self.event(1, case="LIFE-2")  # a completion for the dead panel's bound case queues nothing
-        self.assertEqual(self.audited("expired")[0]["outcome"], "expired")
-        self.assertEqual(sorted(w["case"] for w in self.hub.data["watches"].values()), ["LIFE-8"])
-        self.assertTrue(self.hub.act("chatgpt", "poll", token)["stopped"])  # a stale poll does not revive it
-        self.assertFalse(self.hub.act("chatgpt", "renew", token).get("renewed"))
-        self.assertEqual(
-            self.hub.act("chatgpt", "poll", other)["wake"], None
-        )  # nothing leaked to the other conversation
-        fresh = self.opened("LIFE-1", "sessA")  # reopen by a fresh authorized open
-        self.assertNotEqual(fresh, token)
-
     def test_a_restart_keeps_the_lease_and_the_waiting_event_without_a_second_wake(self):
         token = self.opened()
         self.event(1)
@@ -361,13 +336,91 @@ class CaseBound(Base):
         self.assertTrue(again.act("chatgpt", "poll", token)["stopped"])
 
 
+class Reconnect(Base):
+    """A heartbeat older than 180 s means disconnected, not closed: the watch, its binding and its queue wait within the lease and resume by themselves."""
+
+    def audited(self, outcome):
+        return [r for r in self.log if r["outcome"] == outcome]
+
+    def test_a_silent_panel_keeps_its_binding_and_queue_and_resumes_by_itself_once(self):
+        token = self.opened("LIFE-1", "sessA")
+        bw.STATE["hub"] = self.hub
+        self.addCleanup(bw.STATE.update, hub=None)
+        bw.dispatch_gate("chatgpt", "LIFE-2", "sessA")
+        self.now[0] += bw.PANEL_ALIVE + 1
+        self.event(1, case="LIFE-2")  # arrives while the panel is away: queued, bounded, not lost
+        self.event(2, case="LIFE-1")
+        self.assertEqual(len(self.audited("disconnected")), 1)
+        self.assertEqual(len(self.hub.data["watches"]), 2)
+        out = self.hub.act("chatgpt", "poll", token, None, "sessA")  # the same panel comes back: no open, no model call
+        second = self.hub.act("chatgpt", "poll", token, None, "sessA")["wake"]
+        self.assertEqual(
+            {out["wake"]["eventId"], second["eventId"]}, {"event001", "event002"}
+        )  # one wake per poll, each once
+        self.assertIsNone(self.hub.act("chatgpt", "poll", token, None, "sessA")["wake"])
+        self.assertEqual((len(self.audited("resumed")), len(self.audited("wake"))), (1, 2))
+        self.event(1, case="LIFE-2")  # a replay is not a second turn
+        self.assertIsNone(self.hub.act("chatgpt", "poll", token, None, "sessA")["wake"])
+
+    def test_a_remount_or_a_restart_resumes_the_same_watch_and_the_model_open_reattaches_it(self):
+        token = self.opened("LIFE-1", "sessA")
+        self.now[0] += bw.PANEL_ALIVE + 1
+        self.event(1, case="LIFE-1")
+        again = self.build()  # a restart in the meantime
+        self.assertEqual(again.act("chatgpt", "poll", token, None, "sessA")["wake"]["eventId"], "event001")
+        self.now[0] += bw.PANEL_ALIVE + 1
+        self.assertEqual(
+            again.act("chatgpt", "open", None, "LIFE-1", "sessA")["watch"], token
+        )  # reattached, no second watch
+        self.assertEqual(len(again.data["watches"]), 1)
+        self.now[0] += bw.PANEL_ALIVE + 1
+        with self.assertRaises(bw.WatchError) as e:
+            again.act("chatgpt", "open", None, "LIFE-1", "sessB")  # another conversation cannot take it over
+        self.assertEqual(e.exception.reason, "case_already_watched")
+
+    def test_the_wrong_session_never_drives_a_watch_and_another_conversation_is_untouched(self):
+        mine = self.opened("LIFE-1", "sessA")
+        other = self.opened("LIFE-2", "sessB")
+        self.now[0] += 100
+        self.hub.act("chatgpt", "poll", other, None, "sessB")
+        self.now[0] += 100  # sessA's panel is now 200 s silent; sessB's is not
+        self.event(1, case="LIFE-1")
+        self.event(2, case="LIFE-2")
+        with self.assertRaises(bw.WatchError) as e:
+            self.hub.act("chatgpt", "poll", mine, None, "sessB")
+        self.assertEqual(e.exception.reason, "session_mismatch")
+        with self.assertRaises(bw.WatchError):
+            self.hub.act("chatgpt", "stop", mine, None, "sessB")
+        self.assertEqual(self.hub.act("chatgpt", "poll", other, None, "sessB")["wake"]["eventId"], "event002")
+        self.assertEqual(self.hub.act("chatgpt", "poll", mine, None, "sessA")["wake"]["eventId"], "event001")
+
+    def test_stop_is_terminal_and_the_lease_bounds_a_disconnected_watch(self):
+        token = self.opened("LIFE-1", "sessA")
+        self.event(1, case="LIFE-1")
+        self.hub.act("chatgpt", "stop", token, None, "sessA")
+        self.assertTrue(self.hub.act("chatgpt", "poll", token, None, "sessA")["stopped"])
+        gone = self.opened("LIFE-5", "sessA")
+        self.now[0] += bw.LIFETIME - 10  # disconnected for most of the lease: still there
+        self.assertFalse(self.hub.act("chatgpt", "poll", gone, None, "sessA")["stopped"])
+        self.now[0] += bw.LIFETIME + 1  # no renewal reached it: the lease is the bound
+        self.assertTrue(self.hub.act("chatgpt", "poll", gone, None, "sessA")["stopped"])
+        self.assertEqual(self.audited("expired")[0]["outcome"], "expired")
+
+    def test_a_disconnected_watch_cannot_be_renewed_until_its_panel_polls(self):
+        token = self.opened("LIFE-1", "sessA")
+        self.now[0] += bw.PANEL_ALIVE + 1
+        self.assertFalse(self.hub.act("chatgpt", "renew", token, None, "sessA")["renewed"])
+        self.hub.act("chatgpt", "poll", token, None, "sessA")
+        self.assertTrue(self.hub.act("chatgpt", "renew", token, None, "sessA")["renewed"])
+
+
 class CatchUp(Base):
-    """An event queued for a panel that then went silent is not lost with it: the same client, case and conversation catch up on reopening, once."""
+    """An event queued for a watch whose lease then ended is not lost with it: the same client, case and conversation catch up on reopening, once."""
 
     def silent_expiry(self, case="LIFE-1", session="sessA"):
         token = self.opened(case, session)
-        self.event(1, case=case)  # queued, never taken: the panel stops polling
-        self.now[0] += bw.PANEL_ALIVE + 1
+        self.event(1, case=case)  # queued, never taken: the panel stops polling and never comes back within the lease
+        self.now[0] += bw.LIFETIME + 1
         self.hub.act("chatgpt", "poll", token)
         self.assertEqual(self.audited("expired")[0]["outcome"], "expired")
         return token
@@ -416,7 +469,7 @@ class CatchUp(Base):
     def silent_expiry_on(self, hub):
         token = hub.act("chatgpt", "open", None, "LIFE-3", "sessA")["watch"]
         hub.emit({**EVENT, "id": "event050", "case": "LIFE-3"})
-        self.now[0] += bw.PANEL_ALIVE + 1
+        self.now[0] += bw.LIFETIME + 1
         hub.act("chatgpt", "poll", token)
 
 
@@ -465,16 +518,13 @@ class DispatchGate(Base):
             self.hub.act("chatgpt", "replace", None, "LIFE-1", "sessB")
         self.assertEqual(e.exception.reason, "session_mismatch")
 
-    def test_a_stopped_silent_or_expired_panel_binds_nothing(self):
+    def test_a_stopped_or_disconnected_panel_binds_nothing_and_a_resumed_one_binds_again(self):
         token = self.opened("LIFE-1", "sessA")
-        self.now[0] += (
-            bw.PANEL_ALIVE + 1
-        )  # stored, but no panel has polled: a server record is not a live ChatGPT watch
-        self.assertEqual(
-            bw.dispatch_gate("chatgpt", "LIFE-1", "sessA"), ("LIFE-1", "no_panel")
-        )  # it ended, it is not merely quiet
+        self.now[0] += bw.PANEL_ALIVE + 1  # disconnected: kept, but not a mounted panel
+        self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-1", "sessA"), ("LIFE-1", "watch_not_mounted"))
         self.assertEqual(bw.dispatch_gate("chatgpt", "LIFE-2", "sessA"), ("LIFE-2", "no_panel"))
-        token = self.opened("LIFE-1", "sessA")
+        self.hub.act("chatgpt", "poll", token, None, "sessA")  # the panel is back by itself
+        self.assertIsNone(bw.dispatch_gate("chatgpt", "LIFE-1", "sessA"))
         self.assertIsNone(bw.dispatch_gate("chatgpt", "LIFE-2", "sessA"))
         self.hub.act("chatgpt", "stop", token)
         self.assertTrue(all(w["stopped"] for w in self.hub.data["watches"].values()))

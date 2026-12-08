@@ -182,13 +182,19 @@ class Hub:
     def _live(self, now):
         """Drop what ended; -> the live watches."""
         for token, w in list(self.data["watches"].items()):
-            silent = w.get("panel", token) == token and now - w.get("polled", w["opened"]) > PANEL_ALIVE
             if (
-                w["stopped"] or now >= w["expires"] or silent
-            ):  # a panel that stopped polling is a closed tab: it ends, with what it carried
+                w["stopped"] or now >= w["expires"]
+            ):  # Stop is terminal; the lease (an hour from the last renewal, seven days at most) is the bound
                 self._retire(token, now)
-                if silent and not w["stopped"] and now < w["expires"]:
-                    self.audit(self._rec(w["client"], "expired", now, f"no panel poll for {PANEL_ALIVE} s", None))
+                if not w["stopped"]:
+                    self.audit(self._rec(w["client"], "expired", now, "lease ended", None))
+            elif (
+                w.get("panel", token) == token
+                and now - w.get("polled", w["opened"]) > PANEL_ALIVE
+                and not w.get("away")
+            ):  # a silent panel is disconnected, not closed: its queue and binding wait for it within the lease
+                w["away"] = True
+                self.audit(self._rec(w["client"], "disconnected", now, f"no panel poll for {PANEL_ALIVE} s", None))
         for token, w in list(
             self.data["watches"].items()
         ):  # a watch bound to a panel ends with that panel: nothing polls it any more
@@ -337,6 +343,15 @@ class Hub:
                 for old in [
                     w for w in live.values() if (w["client"], w["community"], w["case"]) == (client, community, case)
                 ]:
+                    if action == "open" and session and old.get("session") == session and old.get("away"):
+                        for x in self._group(
+                            old, live
+                        ):  # the same conversation opens its own disconnected watch again: reattach, never a second watch
+                            x["polled"] = now
+                            x.pop("away", None)
+                        self.audit(self._rec(client, "resumed", now, case))
+                        self.save()
+                        return self._status(old, now)
                     if action == "open":
                         raise WatchError("case_already_watched")
                     if session and old.get("session") and session != old["session"]:
@@ -377,6 +392,8 @@ class Hub:
                 if w is None or w["client"] != client:
                     # an ended watch answers stopped, so its panel can say so and quit polling
                     return {"watch": token if isinstance(token, str) else None, "stopped": True, "wake": None}
+                if session and w.get("session") and session != w["session"]:
+                    raise WatchError("session_mismatch")  # a panel of another conversation never drives this watch
                 members = self._group(w, live)
                 if action == "stop":
                     for x in members:  # stopping a panel ends everything bound to it
@@ -385,7 +402,7 @@ class Hub:
                     out = {"watch": w["token"], "stopped": True, "wake": None}
                 elif action == "renew":
                     # a lease is extended only while the panel is mounted (it polled lately) and never past MAX_AGE in all; a closed tab ends it within LIFETIME
-                    alive = now - w.get("polled", 0) <= PANEL_ALIVE
+                    alive = now - w.get("polled", 0) <= PANEL_ALIVE and not w.get("away")
                     if alive:
                         for x in members:
                             x["expires"] = min(now + LIFETIME, x["opened"] + MAX_AGE)
@@ -393,6 +410,10 @@ class Hub:
                 else:
                     for x in members:
                         x["polled"] = now
+                    if w.pop("away", False):  # the same panel came back: no new watch, no model call
+                        self.audit(self._rec(client, "resumed", now, "panel polled again"))
+                    for x in members:
+                        x.pop("away", None)
                     wake = None
                     for x in members:  # one wake per poll, from the first member with something waiting
                         if wake is None:
