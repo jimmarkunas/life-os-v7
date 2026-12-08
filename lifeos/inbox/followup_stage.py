@@ -124,6 +124,7 @@ class Wiring:
     jira_base: str = ""
     env: Any = None
     production: bool = False
+    close: Callable = lambda: None  # ends the stage's shared store connection
 
 
 def production_wiring(environ=None, live=False):
@@ -380,27 +381,38 @@ def refresh_tiles(environ=None, refresh=None, store=None):
     return result
 
 
+TOTALS = (
+    "unwired",
+    "scopes",
+    "refused",
+    "published",
+    "written",
+    "unchanged",
+    "suppressed",
+    "closed",
+    "sources_ok",
+    "sources_degraded",
+    "threads",
+    "review",
+)
+
+
 def run(limit, live, wiring=None):
     """Returns counts only. No wiring: a no-op. Dry run: write nothing. One scope's failure never stops the other."""
     wiring = wiring or production_wiring(live=live)
-    totals = {
-        "unwired": 0,
-        "scopes": 0,
-        "refused": 0,
-        "published": 0,
-        "written": 0,
-        "unchanged": 0,
-        "suppressed": 0,
-        "closed": 0,
-        "sources_ok": 0,
-        "sources_degraded": 0,
-        "threads": 0,
-        "review": 0,
-    }
+    totals = dict.fromkeys(TOTALS, 0)
     if wiring is None:
         totals["unwired"] = 1
         return totals
-    began, timer = time.monotonic(), Timer()
+    try:
+        return _run(wiring, live)
+    finally:
+        wiring.close()
+
+
+def _run(wiring, live):
+    totals = dict.fromkeys(TOTALS, 0)
+    began, timer, store = time.monotonic(), Timer(), wiring.store
     wiring = timed_wiring(wiring, timer)
     now = wiring.clock()
     allowed = [
@@ -426,7 +438,7 @@ def run(limit, live, wiring=None):
     if live and published and wiring.production:
         env = wiring.env if wiring.env is not None else {}
         timer.wrap("deliver", deliver_loops)(published, now, env)
-        timer.wrap("tiles", refresh_tiles)(env, store=wiring.store)
+        timer.wrap("tiles", refresh_tiles)(env, store=store)
     print(timer.line(time.monotonic() - began))
     for _, counts in isolated.results:
         totals["scopes"] += 1
