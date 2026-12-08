@@ -1,12 +1,10 @@
-"""Jim's nine delivery rules (LOS-119, November 11 2026) are in docs/agent-reference.md (the full guide AGENTS.md points
-to) exactly once, in order.
-"""
+"""Jim's nine delivery rules (LOS-119, November 11 2026) are in docs/agent/epic-rules.md (the topic file AGENTS.md routes to) exactly once, in order."""
 
 import pathlib
 import re
 import unittest
 
-AGENTS = pathlib.Path(__file__).resolve().parents[2] / "docs" / "agent-reference.md"
+AGENTS = pathlib.Path(__file__).resolve().parents[2] / "docs" / "agent" / "epic-rules.md"
 TITLES = (
     "Fewer, bigger tickets.",
     "One approval pass at the start.",
@@ -27,7 +25,8 @@ class DeliveryRules(unittest.TestCase):
             text.count("## Delivery rules for every epic"), 1
         )  # the rules appear once, never as a second copy
         start = text.index("## Delivery rules for every epic")
-        end = text.index("\n## ", start + 5)
+        end = text.find("\n## ", start + 5)
+        end = len(text) if end == -1 else end
         return text[start:end]
 
     def test_the_nine_rules_are_numbered_in_order_with_their_titles(self):

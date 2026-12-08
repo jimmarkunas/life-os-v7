@@ -28,15 +28,15 @@ Jim starts every run, or an orchestrator dispatch for a released ticket (LIFE-98
 
 ## Tool order
 
-Use built-in tools first, installed tools second, and the shared gateway last; call gateway-only `extra` operations directly. See [tool-order details](docs/agent-reference.md#tool-order).
+Use built-in tools first, installed tools second, and the shared gateway last; call gateway-only `extra` operations directly. See [tool-order details](docs/agent/tool-order.md).
 
 ## Delivery
 
-One PR per ticket; one live proof after the last merge. Stop only for a pre-listed human step or a blocker posted on the ticket. See [delivery details](docs/agent-reference.md#delivery).
+One PR per ticket; one live proof after the last merge. Stop only for a pre-listed human step or a blocker posted on the ticket. See [delivery details](docs/agent/delivery.md).
 
 ## Where things live
 
 - **Name:** `sh tools/agent_name.sh` (`--register` = next free; `--native`: Tool order).
 - **Buzz = community `buzz-production` only.** `buzz_capabilities` first, then `buzz_read` / `buzz_publish`. Never `buzz_post_message`. One channel per project (agent-start.md); details: docs/agent-reference.md.
 - **Jira:** the Atlassian MCP connector only (Claude `mcp__claude_ai_Atlassian_MCP__*`); Rovo connectors are retired; details: docs/agent-reference.md.
-- **Concord:** coordinate work with the five Concord tools (`start_work` before editing, `finish_work` before finishing); the full text is in [docs/agent-reference.md](docs/agent-reference.md#concord).
+- **Concord:** coordinate work with the five Concord tools (`start_work` before editing, `finish_work` before finishing); the full text is in [docs/agent-reference.md](docs/agent/concord.md).

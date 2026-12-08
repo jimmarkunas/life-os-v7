@@ -238,9 +238,11 @@ class RepositoryIndex(Fixture):
                 shutil.rmtree(repo)
 
     def test_the_agent_entrypoint_names_the_validator(self):
-        agents = (ROOT / "AGENTS.md").read_text() + (
-            ROOT / "docs" / "agent-reference.md"
-        ).read_text()  # boot page plus the full guide
+        agents = (
+            (ROOT / "AGENTS.md").read_text()
+            + (ROOT / "docs" / "agent-reference.md").read_text()
+            + "".join(p.read_text() for p in sorted((ROOT / "docs" / "agent").glob("*.md")))
+        )  # boot page plus the topic files
         for command in (
             "python -m lifeos.sources.devtools.readiness",
             "python -m lifeos.sources.devtools.readiness repo",

@@ -16,7 +16,16 @@ Every markdown file under `docs/`, grouped by area, with what it is for and whet
 - [policy/integrated-delivery.md](policy/integrated-delivery.md): experiments as one package (POCs, integrated proof, conditional promotion); GO, RETRY, NO-GO and BLOCKED. Current.
 - [notion-query-conservation-policy.md](notion-query-conservation-policy.md): how agents and runs read Notion cheaply; metered queries need Jim's yes per query. Current.
 - [life-os-production-contract.md](life-os-production-contract.md): the Production Contract, authority for schedules and runtime; canonical here since Nov 27 2026 (v2.15.19, moved unchanged from the retired system's repository). Current.
-- [agent-reference.md](agent-reference.md): code map, commands and epic delivery rules that AGENTS.md points to. Current.
+- [agent-reference.md](agent-reference.md): index of the agent topic files that AGENTS.md points to. Current.
+- [agent/tool-order.md](agent/tool-order.md): choosing which tool to use for a source. Current.
+- [agent/delivery.md](agent/delivery.md): opening, proving or closing a PR. Current.
+- [agent/tickets.md](agent/tickets.md): readiness, ticket writing and reporting. Current.
+- [agent/buzz.md](agent/buzz.md): Buzz entrypoint and two-way agent messaging. Current.
+- [agent/edge.md](agent/edge.md): OpenClaw and Oracle edge. Current.
+- [agent/commands.md](agent/commands.md): code map and commands. Current.
+- [agent/epic-rules.md](agent/epic-rules.md): the nine epic delivery rules. Current.
+- [agent/rules.md](agent/rules.md): the test-enforced code rules. Current.
+- [agent/concord.md](agent/concord.md): the Concord block, source of the per-tool agent files. Current.
 - [DECISIONS.md](DECISIONS.md): numbered, dated decisions owned by Jim; wins over any other doc. Current.
 - [DECISIONS_INDEX.md](DECISIONS_INDEX.md): one line per decision, to find a number without reading DECISIONS.md. Current.
 - [PRIVACY.md](PRIVACY.md): the hard privacy rule for this public repository. Current.
