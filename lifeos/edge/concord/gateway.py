@@ -124,7 +124,7 @@ def parse_request(raw):
         "agent_dispatch": {"agent", "ticket", "text", "idempotency_key", "mode", "holder"},
         "agent_messages": {"limit", "cursor"},
         "agent_release": {"ticket", "holder", "expected_version", "confirmed_gone", "session_gone"},
-        "agent_sweep": {"apply"},
+        "agent_sweep": {"apply", "keep"},
         "agent_recover": {"ticket", "to_agent", "expected_version"},
         "agent_claim": {"ticket", "holder"},
         "agent_act": {"ticket", "holder", "key", "takeover"},
@@ -152,7 +152,14 @@ def parse_request(raw):
         ticket = args["ticket"]
         if not (isinstance(ticket, str) and re.fullmatch(r"LIFE-[0-9]{1,6}", ticket)):
             raise Refuse("bad_request")
-    if op == "agent_sweep" and type(args.get("apply", False)) is not bool:
+    if op == "agent_sweep" and (
+        type(args.get("apply", False)) is not bool
+        or not (
+            isinstance(args.get("keep", []), list)
+            and len(args.get("keep", [])) <= 20
+            and all(isinstance(k, str) and RECEIVER.match(k) for k in args.get("keep", []))
+        )
+    ):
         raise Refuse("bad_request")
     if op == "agent_release":
         ticket, holder, version = args.get("ticket"), args.get("holder"), args.get("expected_version")
@@ -1005,6 +1012,9 @@ def sweep(mcp, args):
     itself calls archived (its session ended long ago) AND whose task is owned by Jim, because Concord lets a supervisor free only those; a claim with no
     owner can only be freed by its holder and is counted, never touched. Nothing is forced beyond what `release` does."""
     apply = args.get("apply") is True
+    keep = {
+        k for k in args.get("keep", []) if isinstance(k, str)
+    }  # holders the Mac proves live right now: their claims are never freed
     stale = _find(mcp.call("inspect_work", {}), ("stale_claims", "staleClaims"))
     out = {"applied": apply, "released": [], "would_release": [], "not_permitted": [], "ownerless": 0, "kept": 0}
     for row in (stale if isinstance(stale, list) else [])[:SWEEP_SCAN]:
@@ -1012,7 +1022,7 @@ def sweep(mcp, args):
         if not isinstance(task_id, str) or not TASK_ID.match(task_id):
             continue
         detail = mcp.call("inspect_work", {"task_id": task_id})
-        if _find(detail, ("owner_liveness",)) != "archived":
+        if _find(detail, ("owner_liveness",)) != "archived" or _task_owner(_task(detail)) in keep:
             out["kept"] += 1
         elif _task(detail).get("owner") != HUMAN_OWNER:
             out["ownerless"] += 1

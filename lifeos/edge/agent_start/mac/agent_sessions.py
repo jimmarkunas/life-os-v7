@@ -1450,6 +1450,9 @@ class ConcordLink:
             pass
 
 
+SANDBOX = False
+
+
 def concord_open(agent_id):
     """-> a Concord session speaking as `agent_id` (replaced in tests)."""
     return ConcordLink(agent_id)
@@ -2573,6 +2576,7 @@ def link(kind, prompt_file, folder):
 
 def main(argv):
     global \
+        SANDBOX, \
         ORCA, \
         CLAUDE, \
         PROJECTS, \
@@ -2604,6 +2608,7 @@ def main(argv):
         name, value = argv[1], argv[2]
         del argv[1:3]
         if name == "--home":
+            SANDBOX = True  # a test home: nothing here may reach the real Concord
             CLAUDE = os.path.join(value, ".local", "bin", "claude")
             PROJECTS = os.path.join(value, ".claude", "projects")
             REGISTRY = os.path.join(value, ".lifeos", "agent-start", "registered")
@@ -2765,6 +2770,14 @@ def main(argv):
     ):
         answer, code = register(arg, argv[3], argv[5].split(","), argv[4], argv[6] if len(argv) == 7 else "")
         print(answer)
+        words = answer.split()
+        if not SANDBOX and code == 0 and len(words) >= 3 and words[0] == "registered" and valid_name(words[1]):
+            # the link lives here, in the installed helper, so a window running an old checkout's agent_name.sh is linked too
+            try:
+                linked, _ = link_concord(words[1], words[2] if words[2].isdigit() else None)
+            except Exception:  # noqa: BLE001 - a failed link leaves the window registered but unlinked; run the command again to retry
+                linked = f"refused link_failed {words[1]}"
+            print(f"concord: {linked}", file=sys.stderr)
         return code
     if verb == "wanted" and len(argv) == 2:
         print(" ".join(wanted_slots()) or "none")
