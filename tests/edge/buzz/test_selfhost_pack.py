@@ -19,7 +19,7 @@ OWNER = "ab" * 32
 FAKES = {
     "docker": '#!/bin/sh\necho "docker $*" >> "$FAKE_LOG"\ncase "$1 $2" in "info -f") echo "$FAKE_DOCKER_ROOT" ;; esac\nexit 0\n',
     "df": '#!/bin/sh\nprintf "Avail\\n%sG\\n" "$FAKE_FREE_GB"\n',
-    "ss": '#!/bin/sh\nfor p in $FAKE_PORTS_IN_USE; do echo "LISTEN 0 4096 127.0.0.1:$p 0.0.0.0:*"; done\n',
+    "ss": '#!/bin/sh\nfor p in $FAKE_PORTS_IN_USE; do echo "LISTEN 0 4096 127.0.0.1:$p 0.0.0.0:*"; done\nfor p in $FAKE_TAILNET_PORTS; do echo "LISTEN 0 4096 100.74.214.71%tailscale0:$p 0.0.0.0:*"; echo "LISTEN 0 4096 [fd7a:115c:a1e0::7a01:d6cd]%tailscale0:$p [::]:*"; done\nfor p in $FAKE_WILDCARD_PORTS; do echo "LISTEN 0 4096 *:$p *:*"; done\n',
     "openssl": '#!/bin/sh\necho "SYNTHETIC-SECRET-1f2e3d4c"\n',
     "systemd-creds": '#!/bin/sh\ncase "$1" in\n encrypt) out="$4"; python3 -c "import sys,base64; sys.stdout.write(\'ENC:\'+base64.b64encode(sys.stdin.buffer.read()).decode())" > "$out";;\n decrypt) f="$3"; python3 -c "import sys,base64; d=open(sys.argv[1]).read(); sys.stdout.write(base64.b64decode(d[4:]).decode().strip())" "$f";;\nesac\n',
     "curl": '#!/bin/sh\n[ "$FAKE_HEALTH" = up ]\n',
@@ -36,7 +36,7 @@ class SelfhostPack(unittest.TestCase):
             (self.tmp / "bin" / name).chmod(0o755)
         self.creds, self.run_dir, self.relay = self.tmp / "creds", self.tmp / "run", self.tmp / "relay.cred"
 
-    def sh(self, *args, free=20, ports="", health="up"):
+    def sh(self, *args, free=20, ports="", health="up", tailnet="", wildcard=""):
         env = {
             **os.environ,
             "PATH": f"{self.tmp / 'bin'}:{os.environ['PATH']}",
@@ -44,6 +44,8 @@ class SelfhostPack(unittest.TestCase):
             "FAKE_DOCKER_ROOT": str(self.tmp),
             "FAKE_FREE_GB": str(free),
             "FAKE_PORTS_IN_USE": ports,
+            "FAKE_TAILNET_PORTS": tailnet,
+            "FAKE_WILDCARD_PORTS": wildcard,
             "FAKE_HEALTH": health,
             "SELFHOST_CRED_DIR": str(self.creds),
             "SELFHOST_RELAY_CRED": str(self.relay),
@@ -150,6 +152,18 @@ class SelfhostPack(unittest.TestCase):
         self.assertIn("port_3100_free fail", self.sh("preflight", ports="3100").stdout)
         (self.creds / "redis_password.cred").unlink()
         self.assertIn("credential_redis_password fail", self.sh("preflight").stdout)
+
+    def test_a_tailscale_serve_listener_on_the_tailnet_address_does_not_block_start_but_loopback_or_wildcard_does(self):
+        # tailscaled listens on <tailnet ip>:3100 at boot; the relay binds 127.0.0.1:3100, so that is no conflict
+        self.sh("init", OWNER)
+        self.place_relay_key()
+        boot = self.sh("preflight", tailnet="3100")
+        self.assertEqual(boot.returncode, 0, boot.stdout)
+        self.assertIn("port_3100_free ok", boot.stdout)
+        self.assertEqual(self.sh("up", tailnet="3100").returncode, 0)
+        self.assertIn("port_3100_free fail", self.sh("preflight", tailnet="3100", ports="3100").stdout)
+        self.assertIn("port_3100_free fail", self.sh("preflight", wildcard="3100").stdout)
+        self.assertIn("port_3180_free fail", self.sh("preflight", tailnet="3100", ports="3180").stdout)
 
     def test_up_runs_compose_with_the_tmpfs_env_only_after_a_passing_preflight_and_refuses_otherwise(self):
         self.sh("init", OWNER)

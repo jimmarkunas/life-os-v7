@@ -29,7 +29,10 @@ env_name() {
 docker_root() { docker info -f '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker; }
 free_gb() { df -BG --output=avail "$(docker_root)" 2>/dev/null | tail -n 1 | tr -dc '0-9'; }
 disk_ok() { avail="$(free_gb)"; [ -n "$avail" ] && [ "$avail" -ge "$FLOOR_GB" ]; }
-port_free() { ! ss -ltn 2>/dev/null | awk '{print $4}' | grep -q ":$1\$"; }
+# A port is taken only when something listens on an address the relay binds (127.0.0.1) or on every address. Tailscale Serve listens on the tailnet
+# address :3100 from the moment tailscaled starts at boot (LIFE-927); that listener does not conflict with 127.0.0.1:3100, and counting it made the
+# unit refuse to start after every reboot (LIFE-1254, Dec 7 2026).
+port_free() { ! ss -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "^(127\.0\.0\.1|0\.0\.0\.0|\*|\[::\]|\[::1\]):$1\$"; }
 check() { if "$@"; then echo "$name ok"; else echo "$name fail"; failed=1; fi; }
 
 preflight() {
