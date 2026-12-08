@@ -1776,6 +1776,7 @@ UUIDS = {
     "BUZZ_SELFHOST_AGENT_CHATGPT": "7851ca60-43a0-44c2-99b3-b51900473908",  # record ids only, never values (EDGE/OPENCLAW project, parity only)
     "BUZZ_SELFHOST_AGENT_CLAUDE": "65e245e0-dc22-440b-ade2-b50b00485639",  # record ids only, never values (EDGE/OPENCLAW project, parity only)
     "BUZZ_SELFHOST_AGENT_CLAUDE_CODE": "9e271257-f691-4dde-9a0d-b5110148e5c6",  # record ids only, never values (EDGE/OPENCLAW project, parity only)
+    "BUZZ_SELFHOST_AGENT_CODEX": "1447d62d-3959-45c5-a51f-b51a00044070",  # record ids only, never values (EDGE/OPENCLAW project, parity only)
     "BUZZ_SELFHOST_AGENT_DUET": "ff68302a-ee09-4c2a-9488-b50c001cbab7",  # record ids only, never values (EDGE/OPENCLAW project, parity only)
     "BUZZ_SELFHOST_AGENT_HERMES_DEVELOPER": "fdbc40ca-cdc3-40b5-8e81-b50b00485616",  # record ids only, never values (EDGE/OPENCLAW project, parity only)
     "BUZZ_SELFHOST_AGENT_OPENCLAW": "f98f5a12-9c68-419d-9667-b50d017eca3d",  # record ids only, never values (EDGE/OPENCLAW project, parity only)
