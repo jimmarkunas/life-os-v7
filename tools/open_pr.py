@@ -15,7 +15,7 @@ import time
 import agent_trailer_check as ci
 import session_tokens
 
-AGENT = re.compile(r"^Agent: ((?:ORCA|APP|VSC)-(?:CC|CX)(?:[1-9]|[1-9][0-9]))\s*$", re.MULTILINE)
+AGENT = re.compile(r"^Agent: ((?:ORCA|APP|VSC|WEB)-(?:CC|CX)(?:[1-9]|[1-9][0-9]))\s*$", re.MULTILINE)
 
 
 def sh(*cmd, check=True):
