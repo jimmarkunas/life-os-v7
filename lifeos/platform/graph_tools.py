@@ -36,9 +36,17 @@ ENTITY = re.compile(
 )
 # Jim's job search: a company, person or goal is asked for by name (never stored); the name is hashed here to the node key the load wrote.
 LIFE_ENTITY = re.compile(
-    r"^((Company|Person|Goal):[^\x00-\x1f]{2,80}|(Role|Meeting|Page):[0-9a-f]{16})$"
-)  # a role, meeting or page is known only by the key a link returns
-LIFE_KEY = {"Company": "co", "Person": "person", "Goal": "goal"}
+    r"^(Company|Person|Goal|Task|Role|Meeting|Page):[^\x00-\x1f]{2,80}$"
+)  # by exact name, or by key: the 16-character key a link returns, or a Goal or Task's Jira key
+LIFE_KEY = {
+    "Company": "co",
+    "Person": "person",
+    "Goal": "goal",
+    "Task": "task",
+    "Role": "role",
+    "Meeting": "meet",
+    "Page": "page",
+}
 HEX_KEY = re.compile(r"^[0-9a-f]{16}$")
 RELATED_MAX = 200
 _WORKSPACE = {"workspace": ("str", False)}
@@ -60,7 +68,7 @@ OPS = {
         {"ticket": ("str", True), **_WORKSPACE},
     ),
     "graph_related": (
-        "Everything the derived graph index relates to one agent, tool, host, decision, project, repository, ticket, requirement, or (by name, as Company:<name>, Person:<name> or Goal:job-search; a role, meeting or page by the key a link returns) one company, person or goal of Jim's job search (who uses, owns, depends on, affects, is in touch about, attended or documents it), each link with its evidence day, confirmed or inferred, and source reference; read only, with provenance.",
+        "Everything the derived graph index relates to one agent, tool, host, decision, project, repository, ticket, requirement, or (by name, as Company:<name>, Person:<name>, Goal:<name or JFM key>, Task:<name or JFM key>, Role:<name>, Meeting:<name> or Page:<name>; or any of them by the key a link returns, each answer carrying every node's readable name) one company, person or goal of Jim's job search (who uses, owns, depends on, affects, is in touch about, attended or documents it), each link with its evidence day, confirmed or inferred, and source reference; read only, with provenance.",
         {"entity": ("str", True), **_WORKSPACE},
     ),
     "ask_sources": (
@@ -182,6 +190,30 @@ def untraced_work(nodes, edges):
     }
 
 
+def _named(node_id, nodes):
+    """The readable name of a personal node, next to its key, when the load stored one."""
+    name = nodes.get(node_id, {}).get("name")
+    return {"name": name} if name else {}
+
+
+def _resolve(start, entity, nodes):
+    """The node a by-name or by-key question means. A key that is served stands; otherwise one node of that kind whose name matches
+    exactly (case, punctuation and spacing aside) or whose Jira key (Goal, Task) matches. Two matches are ambiguous: ask by key."""
+    if start in nodes or not isinstance(entity, str) or not LIFE_ENTITY.match(entity):
+        return start
+    kind, text = entity.split(":", 1)
+    want, jira = graph_life_key.norm(text), graph_life_key.id_key(LIFE_KEY[kind], text.strip().upper())
+    found = [
+        node_id
+        for node_id, node in nodes.items()
+        if node.get("kind") == kind
+        and (node_id == f"{kind}:{jira}" or (want and graph_life_key.norm(node.get("name")) == want))
+    ]
+    if len(found) > 1:
+        raise GraphError("invalid_argument")
+    return found[0] if found else start
+
+
 def answer(op, start, nodes, edges):
     """The data of one question over the served (active) records."""
     if start not in nodes:
@@ -197,10 +229,12 @@ def answer(op, start, nodes, edges):
                         "type": kind,
                         "direction": "out" if src == start else "in",
                         "node": dst if src == start else src,
+                        **_named(dst if src == start else src, nodes),
                         **{name: edge.get(name) for name in ("basis", "evidence_at", "ref")},
                     }
                 )
         found = {"related": links[:RELATED_MAX], "truncated": len(links) > RELATED_MAX}
+        found.update(_named(start, nodes))
         if "status" in nodes[start]:
             found["status"] = nodes[start]["status"]
         return found
@@ -254,7 +288,7 @@ def run(op, args, state):
 
     def graph(_question):
         try:
-            return _served(op, start, state)
+            return _served(op, start, state, args.get("entity"))
         except GraphError as error:
             why["reason"] = error.reason
             return None
@@ -364,10 +398,11 @@ def _asked(source, args, state, now):
                 }
                 canonical = True
             else:
-                data = _served("graph_related", start, state)
+                data = _served("graph_related", start, state, entity)
             facts = [
                 {
-                    "subject": f"{k['type']} {k['direction']} {k['node']}",
+                    "subject": f"{k['type']} {k['direction']} {k['node']}"
+                    + (f" ({k['name']})" if k.get("name") else ""),
                     "value": f"{k['basis']} {k['ref']} {k.get('evidence_at') or ''}".strip(),
                 }
                 for k in data["related"]
@@ -797,7 +832,7 @@ def _canonical_allowed(args, state, tool="jira_ticket"):
         return False
 
 
-def _served(op, start, state):
+def _served(op, start, state, entity=None):
     """The graph answer from the served records, or GraphError(reason)."""
     client, store = state.get("client"), state.get("store")
     if client is None or store is None:
@@ -811,6 +846,7 @@ def _served(op, start, state):
         raise GraphError("stale_source" if str(unserved) == "CHECKPOINT_STALE" else "source_unavailable") from None
     except Exception:  # noqa: BLE001  an unreadable checkpoint or graph is never answered from
         raise GraphError("source_unavailable") from None
+    start = _resolve(start, entity, nodes)
     data = answer(op, start, nodes, edges)
     return {
         **data,

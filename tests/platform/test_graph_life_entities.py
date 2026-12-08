@@ -16,11 +16,15 @@ class Entities(unittest.TestCase):
                 graph_tools._start("graph_related", {"entity": f"{kind}:{name}"}), f"{kind}:{life.key(field, name)}"
             )
 
-    def test_a_role_meeting_or_page_is_known_only_by_its_key(self):
+    def test_a_role_meeting_or_page_is_asked_by_its_key_or_its_name(self):
         self.assertEqual(
             graph_tools._start("graph_related", {"entity": "Role:0123456789abcdef"}), "Role:0123456789abcdef"
         )
-        for bad in ("Role:Director of Product", "Meeting:standup", "Page:0123456789ABCDEF", "Company:a", "Person:x\ny"):
+        self.assertEqual(
+            graph_tools._start("graph_related", {"entity": "Role:Example Role"}),
+            f"Role:{life.key('role', 'Example Role')}",
+        )
+        for bad in ("Role:x", "Company:a", "Person:x\ny", "Ticket:Some Name"):
             with self.assertRaises(graph_tools.GraphError):
                 graph_tools._start("graph_related", {"entity": bad})
 
