@@ -33,6 +33,10 @@ BURST_MAX, BURST_WINDOW = (
     20,
     600,
 )  # loop and abuse protection: at most 20 wakes per client in any 10 minutes; more wait, none is lost
+ORPHAN_TTL, ORPHAN_MAX = (
+    86400,
+    50,
+)  # events a silent panel never took are kept this long for the same client, case and conversation, at most this many cases
 PANEL_ALIVE = 180  # a panel counts as mounted when it polled this recently (a hidden tab polls about once a minute); renew needs it too
 ACTIONS = ("open", "replace", "poll", "renew", "stop")
 CASE = re.compile(r"[A-Z0-9][A-Z0-9._-]{0,39}")
@@ -156,6 +160,25 @@ class Hub:
             json.dump(self.data, f)
         os.replace(tmp, self.path)
 
+    def _retire(self, token, now):
+        """End one watch. What it queued and nobody took is kept for the same client, case and host session, so a reopen can catch up (a Stop keeps nothing)."""
+        w = self.data["watches"].pop(token)
+        if w["pending"] and not w["stopped"]:
+            orphans = self.data.setdefault("orphans", {})
+            orphans[f"{w['client']}|{w['case']}|{w.get('session') or ''}"] = {
+                "pending": w["pending"],
+                "seen": w["seen"],
+                "at": now,
+            }
+
+    def _adopt(self, client, case, session, now):
+        """-> (seen, pending) an earlier watch of this client, case and session left behind, once; ([], []) when none or too old."""
+        found = self.data.get("orphans", {}).pop(f"{client}|{case}|{session or ''}", None)
+        if not found or now - found["at"] > ORPHAN_TTL:
+            return [], []
+        self.audit(self._rec(client, "recovered", now, f"{len(found['pending'])} undelivered event(s) carried over"))
+        return found["seen"], found["pending"]
+
     def _live(self, now):
         """Drop what ended; -> the live watches."""
         for token, w in list(self.data["watches"].items()):
@@ -163,14 +186,19 @@ class Hub:
             if (
                 w["stopped"] or now >= w["expires"] or silent
             ):  # a panel that stopped polling is a closed tab: it ends, with what it carried
-                self.data["watches"].pop(token)
+                self._retire(token, now)
                 if silent and not w["stopped"] and now < w["expires"]:
                     self.audit(self._rec(w["client"], "expired", now, f"no panel poll for {PANEL_ALIVE} s", None))
         for token, w in list(
             self.data["watches"].items()
         ):  # a watch bound to a panel ends with that panel: nothing polls it any more
             if w.get("panel", token) not in self.data["watches"]:
-                self.data["watches"].pop(token)
+                self._retire(token, now)
+        orphans = self.data.get("orphans", {})
+        for key in [k for k, v in orphans.items() if now - v["at"] > ORPHAN_TTL]:
+            orphans.pop(key)
+        for key in sorted(orphans, key=lambda k: orphans[k]["at"])[: max(0, len(orphans) - ORPHAN_MAX)]:
+            orphans.pop(key)
         today = day(now)
         for client in list(self.data["turns"]):
             self.data["turns"][client] = {d: n for d, n in self.data["turns"][client].items() if d == today}
@@ -272,6 +300,7 @@ class Hub:
             if len(mine) >= MAX_WATCHES:
                 return "too_many_watches"
             primary = max(panels, key=lambda w: w["polled"])
+            seen, pending = self._adopt(client, case, session, now)
             w = {
                 "token": secrets.token_hex(16),
                 "panel": primary["token"],
@@ -283,8 +312,8 @@ class Hub:
                 "polled": now,
                 "expires": primary["expires"],
                 "stopped": False,
-                "seen": [],
-                "pending": [],
+                "seen": seen,
+                "pending": pending,
             }
             live[w["token"]] = w
             self.audit(self._rec(client, "bound", now, case))
@@ -318,6 +347,8 @@ class Hub:
                     self.audit(self._rec(client, "replaced", now, case))
                 if sum(w["client"] == client for w in live.values()) >= MAX_WATCHES:
                     raise WatchError("too_many_watches")
+                if not (seen or pending):
+                    seen, pending = self._adopt(client, case, session, now)
                 w = {
                     "token": secrets.token_hex(16),
                     "panel": None,
