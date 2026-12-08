@@ -256,9 +256,12 @@ class Graph(unittest.TestCase):
 
     def test_no_name_title_or_page_text_is_in_the_output_only_hashed_keys_and_refs(self):
         nodes, edges, _ = self.build([{"job": "KEY1", "people": ["Dana Recruiter"], "rounds": []}])
-        blob = json.dumps([nodes, edges])
+        blob = json.dumps(
+            [[{k: v for k, v in n.items() if k != "name"} for n in nodes], edges]
+        )  # names live only in `name`
         for private in ("Dana", "Recruiter", "Acme", "Director"):
             self.assertNotIn(private, blob)
+        self.assertIn("Dana Recruiter", {n.get("name") for n in nodes})
 
 
 class Live(unittest.TestCase):

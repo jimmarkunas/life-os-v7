@@ -93,9 +93,12 @@ class Links(unittest.TestCase):
 
     def test_no_title_or_id_is_in_the_output(self):
         nodes, edges, _ = build()
-        text = repr((nodes, edges))
+        text = repr(
+            ([{k: v for k, v in n.items() if k != "name"} for n in nodes], edges)
+        )  # a readable name lives only in `name`
         for secret in (TITLE, "page-transcript-1", GRANOLA[0]["id"], "evt-1"):
             self.assertNotIn(secret, text)
+        self.assertIn(TITLE, {n.get("name") for n in nodes})
 
 
 class Reads(unittest.TestCase):

@@ -1,4 +1,4 @@
-# Keeps the derived graph index fresh: one additive reload of the real index (Jira, GitHub, the requirements database) into Aura namespace build-v1 (LIFE OS's own tickets, pull requests, proofs, requirements, agents, tools and hosts), and the personal graph (the non-build records, none yet) into gi3-prod-v1, and a newly
+# Keeps the derived graph index fresh (readable names, JFM goals and tasks in the personal graph, then the bounded cleanup): one additive reload of the real index (Jira, GitHub, the requirements database) into Aura namespace build-v1 (LIFE OS's own tickets, pull requests, proofs, requirements, agents, tools and hosts), and the personal graph (the non-build records, none yet) into gi3-prod-v1, and a newly
 # published checkpoint row, so a reader's 24-hour freshness bound never runs out. It writes nothing when nothing changed except that checkpoint row. It runs as the user that
 # reads the Bitwarden project; Aura and the checkpoint database are reached with the existing credentials by name, and nothing here listens on a port. A failure runs
 # lifeos-graph-refresh-failed.service, which counts it; the third failure in a row (12 hours) leaves one Agent Inbox row, and the next success updates that row.
@@ -13,9 +13,12 @@ Type=oneshot
 User=ubuntu
 EnvironmentFile=/etc/lifeos-graph-refresh/env
 Environment=GI3_PROD_LOAD_APPROVED=1
+Environment=GI3_CLEANUP_APPROVED=1
 WorkingDirectory=/opt/lifeos-graph-refresh/current
 ExecStart=/usr/bin/python3 -I /opt/lifeos-graph-refresh/current/tools/graph_index_sync.py --source real --apply --live --ns build
 ExecStart=/usr/bin/python3 -I /opt/lifeos-graph-refresh/current/tools/graph_index_sync.py --source real --apply --live --ns prod
+# The bounded cleanup, after both loads: a dry run until the state dir holds `cleanup-armed`, then each apply writes its backup first. The leading "-" keeps a cleanup refusal from failing the load.
+ExecStart=-/usr/bin/python3 -I /opt/lifeos-graph-refresh/current/tools/graph_index_clean_scheduled.py --state-dir /var/lib/lifeos-graph-refresh
 ExecStartPost=+/opt/lifeos-graph-refresh/current/bin/graph-refresh-alert ok
 StateDirectory=lifeos-graph-refresh
 StateDirectoryMode=0755
