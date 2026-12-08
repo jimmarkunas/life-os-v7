@@ -249,6 +249,23 @@ def make(environ, run=subprocess.run):
             return {"refused": word if re.fullmatch(r"[a-z_]{3,30}", word) else "bad_reply"}
 
         @staticmethod
+        def free_name(agent, window):
+            """-> {"freed": "<agent> <id>"} when the Mac gave back the name of that one idle window, else {"refused": <fixed word>} (`none_live`, `not_idle`,
+            `not_registered`, `free_failed`, `bad_request`, `ssh_failed`, `bad_reply`). The Mac decides again; only a window that is not working is ever freed."""
+            if not (isinstance(agent, str) and NAME.match(agent)) or not (
+                str(window).isdigit() and len(str(window)) <= 8
+            ):
+                return {"refused": "invalid_argument"}
+            code, out = call(["free-name", agent, str(window)])
+            first = (out.splitlines() or [""])[0].split()
+            if code == 0 and len(first) == 3 and first[0] == "freed" and first[1] == agent:
+                return {"freed": f"{first[1]} {first[2]}"}
+            if code is None:
+                return {"refused": "ssh_failed"}
+            word = first[1] if len(first) >= 2 and first[0] == "refused" else "bad_reply"
+            return {"refused": word if re.fullmatch(r"[a-z_]{3,30}", word) else "bad_reply"}
+
+        @staticmethod
         def status(agent, window=None):
             if not (isinstance(agent, str) and NAME.match(agent)) or (
                 window is not None and not (str(window).isdigit() and len(str(window)) <= 8)
