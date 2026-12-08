@@ -34,9 +34,6 @@ clock = time.time  # a test replaces this; everything below asks it, never the s
 _LOCK = threading.Lock()
 _NONCES = OrderedDict()  # nonce -> seen at
 _CLAIMS = OrderedDict()  # (credential, pid, start) -> last signed at
-_HERE = (
-    threading.local()
-)  # the claim THIS request carried and proved, so a later step of the same request knows which window spoke
 
 
 class Refused(Exception):
@@ -127,14 +124,12 @@ def check(assertion, token, credential, message, now=None):
         _CLAIMS[key] = now
         while len(_CLAIMS) > CLAIM_MAX:
             _CLAIMS.popitem(last=False)
-    _HERE.claim = (credential, assertion["pid"], assertion["start"])
     return assertion["pid"], assertion["start"]
 
 
 def intake(message, authorization, who, audit):
     """The gateway's one call per credentialed tools/call: strip the claim, check it with the bearer token, remember it or audit the fixed refusal word. Never raises,
     never changes the request but to remove the field. -> the message to process."""
-    _HERE.claim = None  # a request that proves nothing never inherits an earlier request's window
     message, claimed = take(message)
     if claimed is not None:
         try:
@@ -152,12 +147,6 @@ def intake(message, authorization, who, audit):
                 }
             )
     return message
-
-
-def current(credential):
-    """-> (pid, start) when the request being handled in this thread carried a signed claim that checked out for exactly this credential, else None."""
-    claim = getattr(_HERE, "claim", None)
-    return (claim[1], claim[2]) if claim and claim[0] == credential else None
 
 
 def claims_for(credential, now=None):
