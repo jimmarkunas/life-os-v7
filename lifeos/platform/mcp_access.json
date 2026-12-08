@@ -1725,6 +1725,20 @@
    "revoked": false
   },
   {
+   "id": "g-codex-personal-buzz_read",
+   "principal": "codex",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "buzz_read",
+   "purpose": "buzz-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-codex",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
    "id": "g-codex-personal-buzz_publish",
    "principal": "codex",
    "tenant": "personal",

@@ -23,6 +23,10 @@ args = ["-I", "__HOME__/.lifeos/bin/lifeos_mcp_stdio.py", "--credential", "codex
 default_tools_approval_mode = "approve"
 enabled_tools = ["buzz_capabilities", "buzz_read", "buzz_publish"]
 
+[mcp_servers.lifeos-buzz.tools.buzz_publish]
+# the server-wide default above was not enough: a started window refused the post ("requires approval, but approval policy is never") until this tool was approved by name
+approval_mode = "approve"
+
 [mcp_servers.atlassian]
 command = "/usr/bin/python3"
 args = ["-I", "__HOME__/.lifeos/bin/atlassian_lite_mcp.py"]
