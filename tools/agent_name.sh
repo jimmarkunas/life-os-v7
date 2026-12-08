@@ -45,7 +45,7 @@ fi
 
 if [ "${1:-}" = "--concord-id" ]; then
   # Print the Concord agent id of this session, derived (never chosen) from the runtime's own session id the way Concord names it: `<kind>:` plus the first 8 hex of the
-  # SHA-256 of the session id. Pass it as agent_id to inspect_work if you read Concord (the server takes the claim at dispatch, so no window calls start_work).
+  # SHA-256 of the session id. Pass it as agent_id to start_work and finish_work in a Codex window (a Claude Code window needs none: Concord sees its session).
   if [ -n "${CODEX_THREAD_ID:-}" ]; then kind=codex; sid="$CODEX_THREAD_ID"
   elif [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then kind=claude-code; sid="$CLAUDE_CODE_SESSION_ID"
   else echo "no session id in this environment" >&2; exit 2; fi
