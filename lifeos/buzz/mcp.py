@@ -91,12 +91,12 @@ def _lift(module, op, state):
 
 
 try:
-    from lifeos.platform import call_limit, chatgpt_trigger, google_read, google_write, granola_read, graph_tools, inbox_send, jira_ticket, mcp_access, native_first, notion_write, orchestrator, buzz_channel, buzz_production, buzz_wake, source_lookup, todoist_governed, todoist_guard, window_assertion
+    from lifeos.platform import call_limit, chatgpt_trigger, google_read, google_write, granola_read, graph_tools, inbox_send, jira_ticket, mcp_access, native_first, notion_write, orchestrator, buzz_channel, buzz_production, buzz_receipts, buzz_wake, source_lookup, todoist_governed, todoist_guard, window_assertion
     for _module, _state in ((source_lookup, LOOKUP), (google_read, GOOGLE), (google_write, GOOGLE), (inbox_send, INBOX), (orchestrator, ORCH), (todoist_governed, TODOIST), (graph_tools, GRAPH), (jira_ticket, JIRAT), (notion_write, NOTIONW), (chatgpt_trigger, CHATGPT), (granola_read, GRANR), (native_first, NATIVEF)):
         READ.update({op: (text, params, _lift(_module, op, _state)) for op, (text, params) in _module.OPS.items()})
         ROUTES.update({op: _module.route for op in _module.OPS})
 except ImportError:
-    call_limit = chatgpt_trigger = google_read = google_write = granola_read = graph_tools = inbox_send = jira_ticket = mcp_access = native_first = notion_write = orchestrator = buzz_channel = buzz_production = buzz_wake = source_lookup = todoist_governed = todoist_guard = window_assertion = None
+    call_limit = chatgpt_trigger = google_read = google_write = granola_read = graph_tools = inbox_send = jira_ticket = mcp_access = native_first = notion_write = orchestrator = buzz_channel = buzz_production = buzz_receipts = buzz_wake = source_lookup = todoist_governed = todoist_guard = window_assertion = None
 try:
     from lifeos.platform import buzz_events, buzz_watch, mcp_modern, memory_honcho, memory_monitor, memory_tools
     memory_honcho.register(READ, _lift, MEMORY)
@@ -153,7 +153,7 @@ def dispatch(relay, name, args, who):
     if comm is not None and comm not in who["communities"]:
         raise BuzzError("community_not_authorized")
     a = {**{k: v for k, v in a.items() if k != "_session"}, "_client": (who.get("facts") or {}).get("credential") or who.get("client") or "unknown", **({"_session": who["session"]} if op in ("watch", "agent_dispatch") and who.get("session") else {})} if op in (*MEMORY_OPS, "send_to_jim", "agent_status", "agent_dispatch", "agent_messages", "agent_sessions", "agent_session_status", "agent_reply", "agent_cancel", "agent_rename", "agent_web_claim", "agent_web_release", "chatgpt_trigger", "watch", *(todoist_governed.OPS if todoist_governed else ()), *(graph_tools.OPS if graph_tools else ())) else a
-    data, nxt = ([c for c in who["communities"] if c in relay.keys], None) if op == "list_communities" else (declined, None) if declined else READ[op][2](relay, comm, buzz_channel.with_channel(relay, comm, a, params, BuzzError))
+    data, nxt = ([c for c in who["communities"] if c in relay.keys], None) if op == "list_communities" else (declined, None) if declined else buzz_receipts.seen(who, READ[op][2](relay, comm, buzz_channel.with_channel(relay, comm, a, params, BuzzError)))
     return {"ok": True, "contract": CONTRACT, "operation": op, "data": data, "next_cursor": nxt}
 
 
@@ -427,7 +427,7 @@ def credentials(env):
 def main():
     try:
         relays, auth, base, origins = from_env(credentials(os.environ))
-        buzz_production and buzz_production.wire(credentials(os.environ), relays, nip98.secret_from); EVENTS["on"] = buzz_events and buzz_events.from_env(credentials(os.environ), relays, auth, _audit, nip98.pubkey); buzz_watch and buzz_watch.wire(credentials(os.environ), relays, nip98.pubkey, _audit); buzz_wake and buzz_wake.wire(credentials(os.environ), relays, nip98.pubkey, ORCH, _audit)
+        buzz_production and buzz_production.wire(credentials(os.environ), relays, nip98.secret_from); EVENTS["on"] = buzz_events and buzz_events.from_env(credentials(os.environ), relays, auth, _audit, nip98.pubkey); buzz_watch and buzz_watch.wire(credentials(os.environ), relays, nip98.pubkey, _audit, CHATGPT); buzz_wake and buzz_wake.wire(credentials(os.environ), relays, nip98.pubkey, ORCH, _audit)
     except (ValueError, OSError) as e:
         sys.exit(f"config error: {e}")
     if google_read and source_lookup and inbox_send:
