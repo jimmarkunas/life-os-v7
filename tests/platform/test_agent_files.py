@@ -1,4 +1,4 @@
-"""the Concord block in the per-tool instruction files is generated from docs/agent-reference.md plus each tool's own paragraph from
+"""the Concord block in the per-tool instruction files is generated from docs/agent/concord.md plus each tool's own paragraph from
 the generator's table, and cannot.
 """
 
@@ -27,7 +27,7 @@ class GeneratedCopies(unittest.TestCase):
         self.assertEqual(
             af.drifted(REAL),
             [],
-            "a generated agent file differs from docs/agent-reference.md: run python -m lifeos.platform.agent_files",
+            "a generated agent file differs from docs/agent/concord.md: run python -m lifeos.platform.agent_files",
         )
 
     def test_editing_the_source_changes_all_generated_files_and_keeps_their_other_content(self):
