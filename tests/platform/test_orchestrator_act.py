@@ -171,6 +171,45 @@ class Takeover(unittest.TestCase):
             self.assertTrue(out["answer"].startswith("refused claim_takeover_"))
             self.assertNotIn("agent_dispatch", gate.ops())
 
+    def _stop_mac(self, started, old_row=True, state="delivered"):
+        rows = [{"agent": "orca-cc1", "id": "4242", "screen": "idle", "ticket": "-", "surface": "orca"}]
+        if old_row:
+            rows.append(
+                {"agent": "app-cc1", "id": "98493", "screen": "idle", "ticket": "LIFE-987", "surface": "claude-app"}
+            )
+
+        class StopMac(Mac):
+            def holder(self, agent, window=None):
+                return {"holder": OLD if agent == "app-cc1" else HOLDER}
+
+            def start(self, *a, **k):
+                started.append(a)
+                return {"state": state, "surface": "claude-app", "id": "98493", "via": "socket", "confirmed": True}
+
+        return StopMac(listed={"sessions": rows})
+
+    def test_a_takeover_also_puts_a_stop_line_into_the_old_holders_live_window(self):
+        started = []
+        gate = Gate(claim={"state": "held_by_other", "ticket": "LIFE-987", "holder": OLD}, act=self.TAKEN)
+        out, _ = go(gate, self._stop_mac(started), takeover="true")
+        self.assertTrue(out["takeover"]["stop_delivered"])
+        stop = [a for a in started if a[0] == "app-cc1"]
+        self.assertEqual(len(stop), 1)
+        self.assertEqual(
+            (stop[0][1], stop[0][2], stop[0][4], stop[0][5]), ("LIFE-987", "idem-1-stop", "claude-app", "98493")
+        )
+        self.assertTrue(stop[0][3].startswith("STOP: LIFE-987 was taken over by orca-cc1 on Jim's order"))
+
+    def test_no_live_old_window_or_a_refusal_says_stop_delivered_false_and_keeps_the_takeover(self):
+        for mac in (
+            self._stop_mac([], old_row=False),
+            self._stop_mac([], state="refused"),
+        ):
+            gate = Gate(claim={"state": "held_by_other", "ticket": "LIFE-987", "holder": OLD}, act=self.TAKEN)
+            out, _ = go(gate, mac, takeover="true")
+            self.assertIs(out["takeover"]["stop_delivered"], False)
+            self.assertEqual((out["claim"], out["takeover"]["stop_sent"]), ("taken_over", True))
+
     def test_a_takeover_with_no_proof_from_a_partial_list_changes_nothing(self):
         gate = Gate(claim={"state": "held_by_other", "ticket": "LIFE-987", "holder": OLD})
         out, _ = go(gate, Mac(listed={"sessions": LIVE["sessions"], "partial": True}), takeover="true")
