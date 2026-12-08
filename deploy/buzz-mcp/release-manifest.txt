@@ -15,6 +15,7 @@ lifeos/platform/alert_store.py
 lifeos/platform/api_counts.py
 lifeos/platform/assistant_rules.md
 lifeos/platform/authorization_gate.py
+lifeos/platform/buzz_channel.py
 lifeos/platform/buzz_events.py
 lifeos/platform/buzz_production.py
 lifeos/platform/buzz_watch.py

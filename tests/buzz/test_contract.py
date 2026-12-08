@@ -299,6 +299,41 @@ class Registry(unittest.TestCase):
         )
         self.assertEqual([e for e in fake.events if e["kind"] == 9], [])
 
+    def test_a_channel_may_be_named_by_name_or_by_id(self):
+        fake, relay = setup()
+        by_id = read(relay, "get_messages", channel=CHAN)
+        by_name = read(relay, "get_messages", channel="life-os-test")
+        self.assertEqual(by_id, by_name)
+        self.assertEqual(read(relay, "get_messages", channel="LIFE-OS-Test")[1], by_id[1])  # case does not matter
+        out = publish(relay, "message", channel="life-os-test", text="hello", idempotency_key="k-name-1")
+        self.assertFalse(out[0], out)
+        self.assertEqual(sum(1 for e in fake.events if e["kind"] == 9 and e["content"] == "hello"), 1)
+        again = publish(relay, "message", channel=CHAN, text="hello", idempotency_key="k-name-1")
+        self.assertEqual(again[1].get("event_id"), out[1].get("event_id"))  # the same key stays one post, name or id
+
+    def test_an_unknown_or_doubled_channel_name_is_refused_not_guessed(self):
+        fake, relay = setup()
+        self.assertEqual(read(relay, "get_messages", channel="no-such-channel")[1]["error"], "not_found")
+        self.assertEqual(
+            publish(relay, "message", channel="no-such-channel", text="x", idempotency_key="k2")[1]["error"],
+            "not_found",
+        )
+        fake.events.append(
+            fake_event("dup", 2, [["d", "11111111-1111-4111-8111-111111111111"], ["name", "Life-OS-Test"]], 39000)
+        )
+        self.assertEqual(read(relay, "get_messages", channel="life-os-test")[1]["error"], "invalid_argument")
+        self.assertEqual(read(relay, "get_messages", channel=CHAN)[0], False)  # the id still works
+        self.assertEqual([e for e in fake.events if e["kind"] == 9], [])
+
+    def test_a_name_never_reaches_the_relay_for_a_caller_with_no_write_allowlist(self):
+        fake, relay = setup(writes=[])
+        before = len(fake.calls)
+        self.assertEqual(
+            publish(relay, "message", channel="life-os-test", text="x", idempotency_key="k3")[1]["error"],
+            "write_disabled",
+        )
+        self.assertEqual(len(fake.calls), before)
+
     def test_invalid_argument_shapes_never_reach_the_relay(self):
         fake, relay = setup()
         before = len(fake.calls)
@@ -309,7 +344,7 @@ class Registry(unittest.TestCase):
             ("get_messages", {"channel": CHAN, "limit": True}),
             ("get_messages", {"channel": CHAN, "limit": 0}),
             ("get_messages", {"channel": CHAN, "limit": 51}),
-            ("get_messages", {"channel": "not-a-uuid"}),
+            ("get_messages", {"channel": "not a channel!"}),  # a name has no spaces or marks
             ("get_messages", {"channel": CHAN, "cursor": 7}),
             ("get_event", {"event_id": "short"}),
             ("get_thread", {"root": "zz"}),
