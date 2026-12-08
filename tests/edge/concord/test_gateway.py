@@ -920,7 +920,7 @@ class Sweep(unittest.TestCase):
 
     def concord(self, calls):
         tasks = {
-            t: {"taskId": t, "agentId": "claude-code:dead", "owner": o, "version": 1}
+            t: {"taskId": t, "agentId": "claude-code:deadbeef", "owner": o, "version": 1}
             for t, (_, o) in self.TASKS.items()
         }
 
@@ -934,7 +934,7 @@ class Sweep(unittest.TestCase):
             calls.append((a["task_id"], a["action"]))
             task = tasks[a["task_id"]]
             if a["action"] == "reassign":
-                task.update(agentId="claude-code:dead", assignedAgentId="orchestrator-claude")
+                task.update(agentId="claude-code:deadbeef", assignedAgentId="orchestrator-claude")
             elif a["action"] == "accept":
                 task.update(agentId="orchestrator-claude", assignedAgentId=None)
             else:
@@ -962,6 +962,14 @@ class Sweep(unittest.TestCase):
             {t for t, _ in calls}, {"LIFE-1", "LIFE-5"}
         )  # the live, idle and ownerless ones were never touched
         self.assertEqual([a for t, a in calls if t == "LIFE-1"], ["reassign", "accept", "release"])
+
+    def test_a_claim_whose_holder_the_mac_lists_live_is_kept_even_when_concord_calls_it_archived(self):
+        calls = []
+        data = go(request("agent_sweep", apply=True, keep=["claude-code:deadbeef"]), **self.concord(calls))["data"]
+        self.assertEqual((data["released"], data["kept"]), ([], 5))  # every fixture task is held by that id
+        self.assertEqual(calls, [])
+        for bad in (["x"], "claude-code:deadbeef", ["claude-code:deadbeef"] * 21):
+            self.assertEqual(go(request("agent_sweep", apply=True, keep=bad), **self.concord([]))["ok"], False)
 
     def test_a_bad_argument_is_refused(self):
         for raw in (request("agent_sweep", apply="yes"), request("agent_sweep", all=True)):
