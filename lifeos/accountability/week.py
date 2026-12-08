@@ -24,6 +24,7 @@ def _build(client, block_id, person, project, jira, now, live, site, notion):
     parts, lines = render.week_view(read.week(jira, project, today), today, site)
     stamp = render.stamp(now)
     out = region.write_parts(client, block_id, stamp, render.fit(parts), live)
+    out["builder"] = "legacy"  # the stage line says which writer ran
     page = out.pop("summary_page")
     out["summary_written"] = region.write_summary(
         client, page, render.summary(f"This week ({person})", stamp, lines), live
@@ -39,6 +40,7 @@ def _build_v3(client, block_id, person, project, jira, now, live, site, notion):
     specs = weekview.spec(week, today, site, project, now)
     # one paragraph under the heading carries the sprint title and the refresh time; the body is the rest
     out = region.write_tree(client, block_id, stamp, specs[1:], live, lead=weekview.lead(specs[0], now))
+    out["builder"] = "v3"
     page = out.pop("summary_page")
     out["summary_written"] = region.write_summary(
         client, page, render.summary(f"This week ({person})", stamp, lines), live

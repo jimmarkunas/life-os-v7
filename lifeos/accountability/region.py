@@ -187,8 +187,9 @@ def _nodes(parts):
 def write_parts(client, block_id, stamp, parts, live):
     found = locate(client, block_id)
     # the body paragraph may have become a bullet; write the kind it is
-    if [b.get("type") for b in found["middle"]] not in (["paragraph"], ["bulleted_list_item"]):
-        raise fail("ACCOUNTABILITY_SHAPE")
+    kinds = [b.get("type") for b in found["middle"]]
+    if kinds not in (["paragraph"], ["bulleted_list_item"]):
+        raise shape("legacy_writer_on_native_body", kinds)
     kind = found["middle"][0]["type"]
     want = _normalise([(content, url) for content, url, _ in parts])
     changed = _set(client, found["stamp"], stamp, live, "gray")
