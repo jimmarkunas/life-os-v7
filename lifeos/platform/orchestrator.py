@@ -476,23 +476,22 @@ def _act(agent, ticket, key, args, state, client, wire, takeover=False):
         found = mac.holder(agent, args.get("window"))
         listed = mac.sessions()
     except Exception:  # noqa: BLE001 - an unreadable Mac is "no proof", never a guess
-        return {"state": "unproven"}
+        return {"state": "unproven_mac_error"}
     holder = found.get("holder") if isinstance(found, dict) else None
     rows = listed.get("sessions") if isinstance(listed, dict) and "error" not in listed else None
     window = args.get("window")
-    if (
-        not holder
-        or not isinstance(rows, list)
-        or listed.get("partial")
-        or not any(
-            r.get("agent") == agent
-            and r.get("screen") != "unreadable"
-            and (not window or str(r.get("id")) == str(window))
-            for r in rows
-            if isinstance(r, dict)
-        )
+    if not holder:
+        return {"state": "unproven_holder_" + str((found or {}).get("refused", "none"))[:20]}
+    if not isinstance(rows, list):
+        return {"state": "unproven_list_error"}
+    if listed.get("partial"):
+        return {"state": "unproven_list_partial"}
+    if not any(
+        r.get("agent") == agent and r.get("screen") != "unreadable" and (not window or str(r.get("id")) == str(window))
+        for r in rows
+        if isinstance(r, dict)
     ):
-        return {"state": "unproven"}
+        return {"state": "unproven_no_live_row"}
     frame = {"ticket": ticket, "holder": holder, "key": key, **({"takeover": True} if takeover else {})}
     try:
         data = _data(wire("agent_act", client, frame))
@@ -1183,16 +1182,23 @@ def run(op, args, state):
                 f"-> {agent} ({taken.get('holder')}), dispatch {key}. The old holder was told to stop and keeps its window.",
             )
     elif (
-        out.get("delivered") is True
+        (out.get("delivered") is True or out.get("delivered_to_live_session") is True)
         and agent not in PROGRAMS
         and mode == "normal"
         and not claimed_for
         and "claim" not in out
     ):  # the window the task was just delivered to takes its claim through the act-as grant; any refusal leaves it to claim for itself
-        done = _act(agent, ticket, key, args, state, client, wire)
+        try:
+            done = _act(agent, ticket, key, args, state, client, wire)
+        except Exception as error:  # noqa: BLE001 - the dispatch is already delivered; the reason is said, never dropped
+            done = {"state": "act_error:" + type(error).__name__[:20]}
         if done["state"] in ("claimed", "already_held"):
             out["claim"] = done["state"]
             out["claim_holder"] = done.get("holder")
+        else:
+            out["claim_not_taken"] = done[
+                "state"
+            ]  # the gateway's or the Mac proof's own word: the window then claims for itself
     out = _one_state(out)
     if len(seen) >= SEEN_MAX:
         seen.pop(next(iter(seen)))
