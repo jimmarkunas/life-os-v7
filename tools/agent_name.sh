@@ -39,8 +39,16 @@ done
 if [ "${1:-}" = "--register" ]; then
   [ "$place" != unknown ] || { echo "cannot tell where this window runs (Claude app, VS Code or Orca): no name was taken" >&2; exit 2; }
   [ -f "$helper" ] || { echo "no helper at $helper: this machine does not list sessions" >&2; exit 3; }
-  "$python" -I "$helper" register "$place" "$prog" "$surface" "$pids" "${CODEX_THREAD_ID:-}"
+  answer=$("$python" -I "$helper" register "$place" "$prog" "$surface" "$pids" "${CODEX_THREAD_ID:-}")
   code=$?
+  printf '%s\n' "$answer"
+  if [ "$code" -eq 0 ]; then
+    # LIFE-1232: a registered window is linked in Concord by name (start_work as its own proved id, owner Jim; claims its slot's earlier id held move to it). A failed link leaves the window
+    # registered but unlinked (agent_sessions says so); run this command again to retry.
+    set -- $answer
+    linked=$("$python" -I "$helper" concord-link "$2" "$3" 2>/dev/null) || true
+    echo "concord: ${linked:-refused link_failed $2}" >&2
+  fi
   [ "$code" -eq 0 ] || echo "if every slot is held by a window that is idle and holds no claim, LIFE OS gives that name back at its next session list (a few minutes); run this command again then, or free your own old window with: sh tools/agent_name.sh --free" >&2
   exit $code
 fi

@@ -38,6 +38,8 @@ standard library only; the options only point at other places in tests):
                             is its closest ancestor? `attested <name> <id> <surface> <window start>` or `refused <reason>`; the Mac asks its own process table, nothing the caller says is trusted
   free-name <name> <id>     give back the name of one registered window (or Codex thread named here) that is idle or finished: its record moves to a `retired` folder and the process keeps running unnamed; `freed <name> <id>` or `refused none_live|not_idle|not_registered|free_failed|bad_request`
   holder <name> [id]        the Concord agent id of the one live window of that name (or window id), proved from the Mac's own records, never typed: `claude-code:<8 hex>` or `codex:<8 hex>`, or `refused none_live|ambiguous_window|no_identity|wrong_slot` (the orchestrator claims on this id before it delivers)
+  concord-link <name> <id>  link one live window in Concord (LIFE-1232): start_work as the window's own proved id with owner Jim, move the claims its slot's earlier id held to it (recorded as a takeover), and record the id in its registry entry; `linked <name> <concord id> moved=<n>` or `refused <reason>`
+  ids                       one line per live named window: `<name> <window id> <concord id|unlinked>` (a window is linked once `link` recorded its id)
   concord-id                the Concord agent id of the session this process runs in, derived from CODEX_THREAD_ID or CLAUDE_CODE_SESSION_ID (nothing typed or recorded)
   natives                   one json line {name: {category: {state, confirmed}}} of what each live window says it can do with its own tools
   native <pid,pid,...> <cat=state,...>   a window records its own native tools (notion, jira, github, google, todoist, buzz = native | native_denied | none) in its registry entry, with the time confirmed
@@ -390,6 +392,13 @@ NATIVE_LINE = re.compile(
 )
 
 
+def _read_lines(path):
+    try:
+        return open(path).read().split("\n")[3:40]
+    except OSError:
+        return []
+
+
 def native_lines(path):
     """-> the `native <category> <state> <time>` lines of one registry entry, in order, one per category (the last wins)."""
     try:
@@ -450,6 +459,7 @@ def set_native(pids, pairs):
                 f"{row['agent']}\n{began}\n{surface}\n"
                 + ("renamed\n" if renamed else "")
                 + "".join(e + "\n" for e in kept.values())
+                + "".join(l + "\n" for l in lines[3:] if CONCORD_LINE.match(l))
             )
         os.replace(path + ".tmp", path)
     except OSError:
@@ -812,7 +822,12 @@ def thread_owner(sock, thread):
     return found.get("handledByClientId") if found.get("resultType") == "success" else None
 
 
-def start_turn_params(thread, text):
+CODEX_MODEL = "gpt-6-luna"  # the model a Codex window LIFE OS opens runs on (Jim, Nov 30 2026: Luna); sent on the opening turn, never left to ~/.codex/config.toml
+
+
+def start_turn_params(thread, text, model=None):
+    """The IPC `thread-follower-start-turn` params for one turn. With `model` the turn names it (the Codex app-server accepts `model` on turn/start and keeps it for the thread);
+    without, the thread keeps its own model, approvals and sandbox: nothing about them is sent."""
     return {
         "conversationId": thread,
         "turnStart": {
@@ -820,8 +835,8 @@ def start_turn_params(thread, text):
                 "threadId": thread,
                 "clientUserMessageId": str(uuid.uuid4()),
                 "input": [{"type": "text", "text": text, "text_elements": []}],
+                **({"model": model} if model else {}),
             },
-            # the thread keeps its own model, approvals and sandbox: nothing about them is sent
             "context": {
                 "useAppServerPermissionDefault": True,
                 "inheritThreadSettings": True,
@@ -1071,7 +1086,7 @@ def vscode_start(agent, ticket, key, prompt_file, folder):
             None
             if held is not None
             else subprocess.run(
-                [CODEX_BIN, "exec", "--json", "--sandbox", "read-only", seed],
+                [CODEX_BIN, "exec", "--json", "-m", CODEX_MODEL, "--sandbox", "read-only", seed],
                 cwd=folder,
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
@@ -1122,7 +1137,12 @@ def vscode_start(agent, ticket, key, prompt_file, folder):
             if owner is None:
                 return f"refused thread_not_open {where}", 12
             ipc_request(
-                sock, "thread-follower-start-turn", 2, start_turn_params(thread, f"(task {nonce}) {prompt}"), 25, owner
+                sock,
+                "thread-follower-start-turn",
+                2,
+                start_turn_params(thread, f"(task {nonce}) {prompt}", CODEX_MODEL),
+                25,
+                owner,
             )
     except OSError:
         pass  # the router's answer can be lost while the turn still starts: the rollout decides
@@ -1271,6 +1291,350 @@ def holder_of(agent, pid=None):
     if not re.fullmatch(r"(?:claude-code|codex):[0-9a-f]{8}", holder):
         return f"refused no_identity {agent}", 12
     return holder, 0
+
+
+CONCORD_IDS = "concord-ids"  # under STATE: one file per window name holding the Concord id it was last linked as
+CONCORD_ID = re.compile(r"^(?:claude-code|codex):[0-9a-f]{8}$")
+CONCORD_LINE = re.compile(r"^concord ((?:claude-code|codex):[0-9a-f]{8})$")
+CONCORD_OWNER = (
+    "Jim"  # the human accountable for every window's Concord record, so a supervisor of Jim's may free its claims
+)
+CONCORD_DEADLINE = 60  # seconds the whole link may take
+CONCORD_MOVE_MAX = 25  # claims moved per link
+# The window's own Concord server: the same ssh entry `.mcp.json` runs, with the id the Mac proved set for the session (the id wins over anything the caller passes).
+CONCORD_SSH = [
+    "/usr/bin/ssh",
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "ConnectTimeout=10",
+    "-o",
+    "ServerAliveInterval=15",
+    "-o",
+    "ServerAliveCountMax=2",
+    "opc@lifeos-edge-01",
+    "sudo",
+    "-u",
+    "concord",
+    "env",
+    "HOME=/home/concord",
+    "CONCORD_REPO_ROOT=/home/concord/life-os-v7",
+    "CONCORD_TELEMETRY_DISABLED=1",
+    "DO_NOT_TRACK=1",
+]
+CONCORD_BIN = "/home/concord/.npm-global/bin/concord-mcp"
+
+
+class ConcordFailed(Exception):
+    """A Concord call that could not be made (`unreachable`) or that Concord refused (`refused`)."""
+
+    def __init__(self, reason):
+        super().__init__(reason)
+        self.reason = reason
+
+
+class ConcordLink:
+    """One stdio JSON-RPC session with `concord-mcp` that speaks as exactly one window id."""
+
+    def __init__(self, agent_id, popen=subprocess.Popen):
+        self.n, self.deadline = 0, time.monotonic() + CONCORD_DEADLINE
+        try:
+            self.proc = popen(
+                CONCORD_SSH + [f"CONCORD_AGENT_ID={agent_id}", CONCORD_BIN],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+            )
+        except OSError:
+            raise ConcordFailed("unreachable") from None
+        self._send(
+            {
+                "jsonrpc": "2.0",
+                "id": self._id(),
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": {},
+                    "clientInfo": {"name": "lifeos-register", "version": "1"},
+                },
+            }
+        )
+        self._read(self.n)
+        self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+
+    def _id(self):
+        self.n += 1
+        return self.n
+
+    def _send(self, message):
+        try:
+            self.proc.stdin.write(json.dumps(message) + "\n")
+            self.proc.stdin.flush()
+        except (OSError, ValueError):
+            raise ConcordFailed("unreachable") from None
+
+    def _read(self, want):
+        while True:
+            if time.monotonic() > self.deadline:
+                raise ConcordFailed("unreachable")
+            line = self.proc.stdout.readline()
+            if not line:
+                raise ConcordFailed("unreachable")
+            try:
+                message = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(message, dict) and message.get("id") == want:
+                if "error" in message:
+                    raise ConcordFailed("refused")
+                return message.get("result") or {}
+
+    def call(self, tool, arguments):
+        """-> the structured content of one tools/call (or its text parsed as JSON); a tool error is `refused`."""
+        ident = self._id()
+        self._send(
+            {"jsonrpc": "2.0", "id": ident, "method": "tools/call", "params": {"name": tool, "arguments": arguments}}
+        )
+        result = self._read(ident)
+        if result.get("isError"):
+            raise ConcordFailed("refused")
+        if isinstance(result.get("structuredContent"), (dict, list)):
+            return result["structuredContent"]
+        for block in result.get("content") or []:
+            if isinstance(block, dict) and isinstance(block.get("text"), str):
+                try:
+                    return json.loads(block["text"])
+                except ValueError:
+                    return {}
+        return {}
+
+    def close(self):
+        try:
+            self.proc.stdin.close()
+            self.proc.terminate()
+        except (OSError, ValueError):
+            pass
+
+
+def concord_open(agent_id):
+    """-> a Concord session speaking as `agent_id` (replaced in tests)."""
+    return ConcordLink(agent_id)
+
+
+def _dig(value, names, depth=0):
+    """The first value under any of `names`, searched through dicts and lists (bounded)."""
+    if depth > 5:
+        return None
+    if isinstance(value, dict):
+        for name in names:
+            if name in value:
+                return value[name]
+        for item in value.values():
+            found = _dig(item, names, depth + 1)
+            if found is not None:
+                return found
+    elif isinstance(value, list):
+        for item in value[:300]:
+            found = _dig(item, names, depth + 1)
+            if found is not None:
+                return found
+    return None
+
+
+def _task_of(result):
+    task = _dig(result, ("task",))
+    return task if isinstance(task, dict) else result if isinstance(result, dict) else {}
+
+
+def _holder_of_task(task):
+    for key in ("agentId", "agent_id", "ownerAgentId", "owner_agent_id"):
+        value = task.get(key)
+        if isinstance(value, str) and value:
+            return value
+    return ""
+
+
+def _held_by(workspace):
+    """-> [(holder id, task id)] from the workspace's `active` list; [] when Concord gave none."""
+    active = workspace.get("active") if isinstance(workspace, dict) else None
+    return [
+        (t["agentId"], t["taskId"])
+        for t in (active if isinstance(active, list) else [])
+        if isinstance(t, dict) and isinstance(t.get("agentId"), str) and isinstance(t.get("taskId"), str)
+    ]
+
+
+def earlier_ids(agent, new, held):
+    """-> the Concord ids this slot name held before `new`: the id the last link recorded for the name, and the holder of any `window/<name>/...` task Concord shows."""
+    found = set()
+    try:
+        with open(os.path.join(STATE, CONCORD_IDS, agent)) as f:
+            found.add(f.read(64).strip())
+    except OSError:
+        pass
+    found.update(h for h, t in held if t.startswith(f"window/{agent}/"))
+    return sorted(i for i in found if CONCORD_ID.match(i) and i != new)
+
+
+def take_over(client, agent, new, old):
+    """-> the number of claims moved from `old` to `new`: the window's own session, whose agent Jim owns, takes each claim of its slot's earlier id the way Concord's
+    supervisor does (a forced, version-checked reassign, then the window accepts it), and leaves one `[takeover]` note on each. A task whose human owner is not Jim, or with
+    a handoff pending, is left alone."""
+    moved = 0
+    todo = [t for h, t in _held_by(client.call("inspect_work", {})) if h == old][:CONCORD_MOVE_MAX]
+    for task_id in todo:
+        detail = client.call("inspect_work", {"task_id": task_id})
+        task = _task_of(detail)
+        version = task.get("version")
+        if (
+            _holder_of_task(task) != old
+            or task.get("owner") != CONCORD_OWNER
+            or type(version) is not int
+            or _dig(detail, ("pending_handoff",))
+        ):
+            continue
+        reason = f"Takeover: {agent} re-registered as {new}; its earlier id {old} held this claim."
+        try:
+            client.call(
+                "transfer_work",
+                {
+                    "action": "reassign",
+                    "task_id": task_id,
+                    "to_agent_id": new,
+                    "expected_version": version,
+                    "force": True,
+                    "reason": reason,
+                },
+            )
+            after = _task_of(client.call("inspect_work", {"task_id": task_id}))
+            if type(after.get("version")) is int:
+                client.call(
+                    "transfer_work",
+                    {"action": "accept", "task_id": task_id, "expected_version": after["version"], "reason": reason},
+                )
+        except ConcordFailed as error:
+            if error.reason != "refused":
+                raise
+            continue
+        if _holder_of_task(_task_of(client.call("inspect_work", {"task_id": task_id}))) != new:
+            continue
+        moved += 1
+        try:
+            client.call(
+                "update_work",
+                {
+                    "operation": "record",
+                    "kind": "decision",
+                    "task_id": task_id,
+                    "content": f"[takeover] {agent} re-registered: claim moved from {old} to {new}.",
+                },
+            )
+        except ConcordFailed as error:
+            if error.reason != "refused":
+                raise
+    return moved
+
+
+CONCORD_WINDOWS = "concord-windows"  # under STATE: for a window started from here (no registry entry): its linked id and the stamp that makes it the same window
+
+
+def record_concord(agent, pid, cid, thread=None, row=None):
+    """Write the linked Concord id into the window's own entry (the registry entry, or the Codex thread record; a window started from here has no entry and gets a
+    stamped note) and remember it for the name."""
+    try:
+        if not thread and not os.path.exists(os.path.join(REGISTRY, str(pid))):
+            os.makedirs(os.path.join(STATE, CONCORD_WINDOWS), mode=0o700, exist_ok=True)
+            with open(os.path.join(STATE, CONCORD_WINDOWS, str(pid)), "w") as f:
+                f.write(f"{cid}\n{stamp_of(row) if row else ''}\n")
+        elif thread:
+            path = os.path.join(STATE, VSCODE_THREADS, thread + ".json")
+            with open(path) as f:
+                rec = json.load(f)
+            rec["concord"] = cid
+            with open(path + ".tmp", "w") as f:
+                json.dump(rec, f)
+            os.replace(path + ".tmp", path)
+        else:
+            path = os.path.join(REGISTRY, str(pid))
+            kept = [l for l in open(path).read().split("\n")[:40] if l and not CONCORD_LINE.match(l)]
+            with open(path + ".tmp", "w") as f:
+                f.write("\n".join(kept) + f"\nconcord {cid}\n")
+            os.replace(path + ".tmp", path)
+        os.makedirs(os.path.join(STATE, CONCORD_IDS), mode=0o700, exist_ok=True)
+        with open(os.path.join(STATE, CONCORD_IDS, agent), "w") as f:
+            f.write(cid)
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+def link_concord(agent, pid=None):
+    """-> (answer, code): link ONE live window in Concord (LIFE-1232, Jim, Dec 8 2026): `start_work` as the window's own proved id with owner Jim (so a supervisor of Jim's can free
+    its claims), move the claims its slot's earlier id held to the new id (a re-register after a restart is a takeover, never a second holder), and record the id in the
+    window's own entry. `linked <name> <concord id> moved=<n>`, or `refused <reason>`: a window with no provable id, `concord_unreachable`, `concord_refused`. The id is derived
+    from the Mac's own records and never typed; a refusal leaves the window unlinked (listed so) and changes nothing else."""
+    answer, code = holder_of(agent, pid)
+    if code:
+        return answer, code
+    new = answer
+    row = next((r for r in sessions()[0] if r["agent"] == agent and (pid is None or r["id"] == pid)), None)
+    if row is None:
+        return f"refused none_live {agent}", 11
+    try:
+        client = concord_open(new)
+    except ConcordFailed:
+        return f"refused concord_unreachable {agent}", 20
+    moved = 0
+    try:
+        client.call(
+            "start_work",
+            {
+                "task_id": f"window/{agent}/{new.split(':')[1]}",
+                "title": f"{agent.upper()} window",
+                "kind": new.split(":")[0],
+                "owner": CONCORD_OWNER,
+                "agent_id": new,
+                "summary": f"{agent.upper()} registered on the Mac; its claims are Jim's to free.",
+                "expected_files": [],
+            },
+        )
+        held = _held_by(client.call("inspect_work", {}))
+        for old in earlier_ids(agent, new, held):
+            moved += take_over(client, agent, new, old)
+    except ConcordFailed as error:
+        return f"refused concord_{'refused' if error.reason == 'refused' else 'unreachable'} {agent}", 20
+    finally:
+        client.close()
+    if not record_concord(agent, row["id"], new, row.get("thread"), row):
+        return f"refused record_failed {agent}", 21
+    return f"linked {agent} {new} moved={moved}", 0
+
+
+def recorded_concord(row):
+    """-> the Concord id `link` recorded for this window, or "" (the registry entry, or the Codex thread record)."""
+    try:
+        if row.get("thread"):
+            rec = next((r for r in thread_records() if r["thread"] == row["thread"]), {})
+            return rec.get("concord", "") if CONCORD_ID.match(str(rec.get("concord", ""))) else ""
+        if os.path.exists(os.path.join(REGISTRY, str(row["id"]))):
+            for entry in open(os.path.join(REGISTRY, str(row["id"]))).read().split("\n")[3:40]:
+                found = CONCORD_LINE.match(entry)
+                if found:
+                    return found.group(1)
+            return ""
+        cid, stamp, *_ = open(os.path.join(STATE, CONCORD_WINDOWS, str(row["id"]))).read().split("\n") + [""]
+        return cid if CONCORD_ID.match(cid) and stamp and stamp == stamp_of(row) else ""
+    except OSError:
+        pass
+    return ""
+
+
+def ids():
+    """-> one line per live named window: `<name> <window id> <concord id|unlinked>`. A window is linked only once `link` recorded its id; a window that never was
+    (hand-started before this, or a link that failed) says `unlinked`, never a guess."""
+    rows, _ = sessions()
+    return [f"{r['agent']} {r['id']} {recorded_concord(r) or 'unlinked'}" for r in rows if valid_name(r["agent"])]
 
 
 def deliver(agent, path, ticket=None, pid=None):
@@ -1639,6 +2003,7 @@ def rename(old, new, pid=None):
                 f"{new}\n{began}\n{surface}\n"
                 + ("" if row.get("registered") else "renamed\n")
                 + "".join(l + "\n" for l in native_lines(path))
+                + "".join(l + "\n" for l in _read_lines(path) if CONCORD_LINE.match(l))
             )
         os.replace(path + ".tmp", path)
     except OSError:
@@ -2334,6 +2699,13 @@ def main(argv):
         answer, code = holder_of(arg, argv[3] if len(argv) == 4 else None)
         print(answer)
         return code
+    if verb == "concord-link" and valid_name(arg) and (len(argv) == 3 or (len(argv) == 4 and argv[3].isdigit())):
+        answer, code = link_concord(arg, argv[3] if len(argv) == 4 else None)
+        print(answer)
+        return code
+    if verb == "ids" and len(argv) == 2:
+        print("\n".join(ids()) or "none_live")
+        return 0
     if verb == "concord-id" and len(argv) == 2:
         answer, code = concord_id_of_env()
         print(answer)
