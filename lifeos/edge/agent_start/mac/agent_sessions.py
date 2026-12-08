@@ -1107,8 +1107,12 @@ def vscode_start(agent, ticket, key, prompt_file, folder):
         return "refused no_state", 2
     if run([OPEN, "vscode://openai.chatgpt/local/" + thread]) is None:
         return f"refused no_gui_session {where}", 7
-    path = codex_ipc()
-    sock = ipc_open(path) if path else None
+    sock, wait = None, time.time() + OWN_WAIT  # right after a VS Code restart the extension's socket appears a few seconds late
+    while sock is None and time.time() < wait:
+        path = codex_ipc()
+        sock = ipc_open(path) if path else None
+        if sock is None:
+            time.sleep(POLL * 3)
     if sock is None:
         return f"refused window_not_promptable {where}", 11
     nonce = uuid.uuid4().hex[:10]
