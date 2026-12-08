@@ -157,9 +157,15 @@ name=$(printf '%s' "$agent" | tr '[:lower:]' '[:upper:]')   # ORCA-CC1: the sign
 marker="lifeos-agent=$agent:$ticket:$key"
 # one line, OK or MISSING <the exact item>: Buzz buzz-production is writable for this program's credential (reads capabilities, posts nothing)
 cred=mac-claude-code; [ "$prog" = codex ] && cred=codex
-selfcheck=$("$PYTHON" -I "${LIFEOS_AGENT_START_SELFCHECK:-$BIN/buzz_selfcheck.py}" --credential "$cred" 2>&1 | head -n 1 | tr -cd '[:print:]' | cut -c1-300)
+# the forced ssh command has no desktop session, and a locked-out Keychain there reads as MISSING although the Orca window (a desktop process) can read it:
+# so ask through the user's desktop session first (what the window itself sees), and fall back to the direct read only when that gives no answer
+SELFCHECK_PY="${LIFEOS_AGENT_START_SELFCHECK:-$BIN/buzz_selfcheck.py}"
+selfcheck=$($ASUSER "$PYTHON" -I "$SELFCHECK_PY" --credential "$cred" 2>&1 | head -n 1 | tr -cd '[:print:]' | cut -c1-300)
+case "$selfcheck" in OK*) ;; *) selfcheck=$("$PYTHON" -I "$SELFCHECK_PY" --credential "$cred" 2>&1 | head -n 1 | tr -cd '[:print:]' | cut -c1-300) ;; esac
 [ -n "$selfcheck" ] || selfcheck="MISSING buzz_selfcheck.py in $BIN (run sh tools/install_agent_start.sh)"
 log "buzz self-check $agent $ticket: $selfcheck"
+# the line goes into the window's start text: a Keychain the ssh session cannot unlock must not read as a missing key to the window, whose own desktop session can
+case "$selfcheck" in "MISSING Keychain item"*) selfcheck="NOT CHECKED here ($selfcheck): this start helper runs in an ssh session that cannot unlock the Keychain, so it proves nothing about your window; call buzz_capabilities once, and only if that call fails report the Keychain item" ;; esac
 nativeline=$(sessions natives 2>/dev/null | "$PYTHON" -I -c 'import json,sys
 try:
     r=json.load(sys.stdin).get(sys.argv[1].lower()) or {}
@@ -258,7 +264,7 @@ case "$surface" in
       done
       sshrules="$sshrules 'Bash($BIN/lifeos-ssh:*)'"
       guard=""; [ -f "$BIN/token-guard-settings.json" ] && guard=" --settings '$BIN/token-guard-settings.json'"
-      cmd="cd '$REPO' && PATH='$REPO/.venv/bin':\"\$PATH\" CLAUDE_CODE_OAUTH_TOKEN=\"\$(cat '$TOKEN_FILE')\" CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=40 LIFEOS_TOKEN_GUARD=1 exec '$CLAUDE' --model claude-sonnet-5-5 --name '$name $marker' --mcp-config '$JIRA_CONFIG'$guard --permission-mode dontAsk --allowedTools Read Edit Write Glob Grep 'Bash(git:*)' 'Bash(gh:*)' 'Bash(sh tools/*)' 'Bash(sh $REPO/tools/*)' 'Bash(sh $REPO/.claude/worktrees/*/tools/*)' 'Bash(sh scripts/test-local:*)' 'Bash(sh $REPO/.claude/worktrees/*/scripts/test-local:*)' 'Bash(python3:*)' 'Bash(date:*)' 'Bash(ls:*)' 'Bash(cat:*)' 'Bash(cd:*)' $sshrules EnterWorktree ExitWorktree 'mcp__concord-oracle__*' 'mcp__concord__*' 'mcp__atlassian__*' 'mcp__lifeos-buzz__buzz_publish' --disallowedTools 'Bash(ssh *ProxyCommand*)' 'Bash(ssh *LocalCommand*)' 'Bash(ssh *ProxyJump*)' 'Bash(sudo:*)' 'Bash(rm -rf:*)' 'Bash(curl:*)' 'Bash(chmod:*)' 'Bash(chown:*)' -- \"\$(cat '$promptfile')\""
+      cmd="cd '$REPO' && PATH='$REPO/.venv/bin':\"\$PATH\" CLAUDE_CODE_OAUTH_TOKEN=\"\$(cat '$TOKEN_FILE')\" CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=40 LIFEOS_TOKEN_GUARD=1 exec '$CLAUDE' --model claude-sonnet-5-5 --name '$name $marker' --mcp-config '$JIRA_CONFIG'$guard --permission-mode dontAsk --allowedTools Read Edit Write Glob Grep 'Bash(git:*)' 'Bash(gh:*)' 'Bash(sh tools/*)' 'Bash(sh $REPO/tools/*)' 'Bash(sh $REPO/.claude/worktrees/*/tools/*)' 'Bash(sh scripts/test-local:*)' 'Bash(sh $REPO/.claude/worktrees/*/scripts/test-local:*)' 'Bash(python3:*)' 'Bash(date:*)' 'Bash(ls:*)' 'Bash(cat:*)' 'Bash(cd:*)' $sshrules EnterWorktree ExitWorktree 'mcp__concord-oracle__*' 'mcp__concord__*' 'mcp__atlassian__*' 'mcp__lifeos-buzz__buzz_publish' 'mcp__lifeos-buzz__buzz_read' 'mcp__lifeos-buzz__buzz_capabilities' --disallowedTools 'Bash(ssh *ProxyCommand*)' 'Bash(ssh *LocalCommand*)' 'Bash(ssh *ProxyJump*)' 'Bash(sudo:*)' 'Bash(rm -rf:*)' 'Bash(curl:*)' 'Bash(chmod:*)' 'Bash(chown:*)' -- \"\$(cat '$promptfile')\""
     fi
     gui "$ORCA" terminal create --worktree "path:$REPO" --title "$marker lifeos-surface=orca" --command "$cmd" --focus --json > "$STATE/orca-last.json" 2>&1 \
       && grep -q '"ok": true' "$STATE/orca-last.json" || { log "refused no_gui_session $agent $ticket"; say "refused no_gui_session"; exit 7; }
