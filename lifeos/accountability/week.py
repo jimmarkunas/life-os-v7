@@ -36,7 +36,9 @@ def _build_v3(client, block_id, person, project, jira, now, live, site, notion):
     week = read.week(jira, project, today, v3_week_view=True, since=_since())
     _, lines = render.week_view(week, today, site)
     stamp = render.stamp(now)
-    out = region.write_tree(client, block_id, stamp, weekview.spec(week, today, site, project, now), live)
+    specs = weekview.spec(week, today, site, project, now)
+    # one paragraph under the heading carries the sprint title and the refresh time; the body is the rest
+    out = region.write_tree(client, block_id, stamp, specs[1:], live, lead=weekview.lead(specs[0], now))
     page = out.pop("summary_page")
     out["summary_written"] = region.write_summary(
         client, page, render.summary(f"This week ({person})", stamp, lines), live
