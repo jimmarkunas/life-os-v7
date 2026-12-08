@@ -117,6 +117,17 @@ class Start(unittest.TestCase):
         self.assertNotIn("start_item", out)
         self.assertEqual(len(st["inbox"]["client"].rows), 0)
 
+    def test_a_window_that_is_not_live_is_refused_window_not_live_never_session_live(self):
+        for answer in ("refused none_live_window", "refused session_live\nwhere: refused bad_request"):
+            st = wired(Ssh({"start": (3, answer)}))
+            out = dispatch(st, agent="vsc-cc9")
+            self.assertEqual(
+                (out["answer"], out["reason"], out["delivered"]), ("refused window_not_live", "window_not_live", False)
+            )
+            self.assertNotIn("started", out)
+            self.assertNotIn("live_session", out)
+            self.assertEqual(len(st["inbox"]["client"].rows), 0)
+
     def test_a_live_window_that_only_typing_could_reach_is_refused_window_not_promptable_with_one_state(self):
         # vsc-cx1, a Codex window Jim started in VS Code: Concord says offline, the Mac says live but not promptable.
         where = "vsc-cx1 - vscode registered 75143 -"
