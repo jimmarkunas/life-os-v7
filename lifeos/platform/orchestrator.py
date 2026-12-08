@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
-from lifeos.platform import agent_start, ct_stamp, inbox_send, native_first, window_assertion
+from lifeos.platform import agent_start, ct_stamp, inbox_send, native_first
 
 wants_relay = (
     True  # the bridge hands this module its Buzz relay (state["relay"]) so a rename can post its one audit line
@@ -456,15 +456,12 @@ RELEASE_STATES = (
 )
 
 
-CLAIM_OK = ("claimed", "already_held")
-
-
 def _take_claim(agent, ticket, args, state, client, wire):
-    """Dispatch is the claim (Jim, Dec 7 2026): before a task goes into a window, the server takes the Concord claim for THAT window, so the window never calls
-    start_work itself. The window's Concord id is proved by the Mac's own records (`Mac.holder`), never typed by the caller or the window. -> (holder, refusal):
-    `(holder, None)` once Concord reads the claim back as the window's (or it already was); `(None, None)` when the Mac cannot prove an id for this window (the earlier
-    route then runs and the answer says `unclaimed`: no claim is invented); `(None, refusal)` when the claim is refused or cannot be taken: another live window holds
-    the ticket (named), the claim is not permitted, the gateway cannot be reached or a retry sees a changed claim. Nothing is delivered after a refusal."""
+    """Before a task goes into a window, ask Concord who holds the ticket (read-only: Concord records every call this server makes under the server's own identity, so a
+    window's claim is only ever taken by the window itself). The window's Concord id is proved by the Mac's own records (`Mac.holder`), never typed by the caller or the window.
+    -> (holder, refusal): `(holder, None)` when that window already holds the ticket; `(None, refusal)` when another holder that Concord does not call archived holds it
+    (the dispatch is refused, the holder named, nothing delivered: two windows never work one ticket); `(None, None)` for everything else (a free ticket, an archived holder, an id
+    the Mac cannot prove, an unreachable Mac or Concord): the earlier route runs and the answer says `unclaimed`. No claim is ever invented."""
     mac = state.get("mac")
     if mac is None or not hasattr(mac, "holder"):
         return None, None
@@ -478,51 +475,13 @@ def _take_claim(agent, ticket, args, state, client, wire):
     try:
         data = _data(wire("agent_claim", client, {"ticket": ticket, "holder": holder}))
     except OrchestratorError:
-        return None, {"reason": "claim_unavailable", "holder": holder}
+        return None, None
     word = str(data.get("state") or "")
-    if word in CLAIM_OK:
+    if word == "already_held":
         return holder, None
-    return None, {
-        "reason": (word if word.startswith("claim_") else "claim_" + word)
-        if re.fullmatch(r"[a-z_]{3,30}", word)
-        else "claim_refused",
-        "holder": holder,
-        **({"held_by": str(data["holder"])[:80]} if data.get("holder") else {}),
-    }
-
-
-def window_update(op, case, text, credential, state):
-    """A signed progress, blocker or completion post for a case is also the window's update on the claim it holds (Jim, Dec 7 2026: dispatch is the claim, Buzz keeps it
-    current). The window is the one whose signed claim THIS request carried, proved by the Mac's own records (`Mac.attest`): never a name or an id the caller typed.
-    Progress and blocker are recorded on the claim; a completion finishes the work and frees the claim. Only the claim's own holder changes anything: any other
-    window, an unproved window or an unreachable Mac or gateway changes nothing and the post stands as it is. Never raises. -> the gateway's word, or None."""
-    kinds = {"progress": "progress", "blocker": "blocker"}
-    if (
-        op not in (*kinds, "completion")
-        or not TICKET.match(str(case or ""))
-        or not isinstance(text, str)
-        or not text.strip()
-        or not isinstance(credential, str)
-    ):
-        return None
-    client, mac, seen = CLIENTS.get(credential), state.get("mac"), window_assertion.current(credential)
-    if client is None or mac is None or seen is None:
-        return None
-    try:
-        who = mac.attest(credential, *seen)
-        holder = who.get("concord") if isinstance(who, dict) else None
-        if not re.fullmatch(r"(?:claude-code|codex):[0-9a-f]{8}", holder or ""):
-            return None
-        gate = state.get("gateway") or gateway
-        body = {"ticket": case, "holder": holder, "text": text.strip()[:4000]}
-        if op == "completion":
-            data = _data(gate("agent_finish", client, {**body, "outcome": "review_ready"}))
-        else:
-            data = _data(gate("agent_note", client, {**body, "kind": kinds[op]}))
-        word = str(data.get("state") or "")
-        return word if re.fullmatch(r"[a-z_]{3,30}", word) else None
-    except Exception:  # noqa: BLE001 - the post already stands; a claim update that cannot be made is simply not made
-        return None
+    if word == "held_by_other":
+        return None, {"reason": "claim_held_by_other", "holder": holder, "held_by": str(data.get("holder") or "")[:80]}
+    return None, None
 
 
 def _release_claim_full(args, ticket, state, holder="-"):
@@ -1068,8 +1027,7 @@ def run(op, args, state):
     data = _data(reply)
     out = {"agent": agent, "ticket": ticket, "state": data.get("state", "unknown")}
     if claimed_for:
-        out["claim"] = "claimed"  # the server holds the claim for this window; delivery below is only the message
-        out["claim_holder"] = claimed_for
+        out["claim_holder"] = claimed_for  # Concord already shows this window holding the ticket
     if concord_failed:
         out["concord_failed"] = concord_failed
     if data.get("delivered") is True:
