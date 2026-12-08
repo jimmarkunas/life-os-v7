@@ -100,7 +100,7 @@ def parse_request(raw):
         "agent_status": {"ticket"},
         "agent_dispatch": {"agent", "ticket", "text", "idempotency_key", "mode", "holder"},
         "agent_messages": {"limit", "cursor"},
-        "agent_release": {"ticket", "holder", "expected_version", "confirmed_gone"},
+        "agent_release": {"ticket", "holder", "expected_version", "confirmed_gone", "session_gone"},
         "agent_sweep": {"apply"},
         "agent_recover": {"ticket", "to_agent", "expected_version"},
         "agent_claim": {"ticket", "holder"},
@@ -140,6 +140,7 @@ def parse_request(raw):
             or type(version) is not int
             or not 1 <= version <= 1000000
             or type(args.get("confirmed_gone", False)) is not bool
+            or type(args.get("session_gone", False)) is not bool
         ):
             raise Refuse("bad_request")
     if op == "agent_recover":
@@ -647,7 +648,7 @@ def release(mcp, args):
     (`holder`) and the claim's version (`expected_version`); everything is checked against what Concord says right now, and anything else changes nothing
     and answers a fixed state: `no_claim`, `holder_mismatch` (a different, unknown or newer holder: the claim is not the cancelled session's),
     `version_changed` (with the current version), `ownerless`, `not_archived` (its session is not yet away or archived in Concord: live and idle refuse, and the answer carries `frees_in_seconds` when Concord says when it will be away),
-    `pending_handoff`, `not_permitted`. `confirmed_gone: true` (sent by the orchestrator after the Mac killed the session, or by a human-ordered force) skips the liveness wait only; every other check stays. Only then does a supervisor (an agent with the task's human owner) force-reassign the claim to itself,
+    `pending_handoff`, `not_permitted`. `confirmed_gone: true` (sent by the orchestrator after the Mac killed the session, or by a human-ordered force) skips the liveness wait only; every other check stays. `session_gone: true` (the orchestrator saw the dispatched window vanish from the Mac's list) accepts `idle` as well, so only a holder with a heartbeat in the last 5 minutes is kept. Only then does a supervisor (an agent with the task's human owner) force-reassign the claim to itself,
     accept it and release it, each step on the version it just read, then reads the task back; `released` is the one success, and a claim
     that still has a holder after the steps answers `release_unconfirmed`."""
     ticket, holder, expected = args["ticket"], args["holder"], args["expected_version"]
@@ -667,7 +668,8 @@ def release(mcp, args):
         return {"state": "version_changed", "ticket": ticket, "version": version}
     if task.get("owner") != HUMAN_OWNER:
         return {"state": "ownerless", "ticket": ticket}
-    if not args.get("confirmed_gone") and _find(detail, ("owner_liveness",)) not in RELEASE_LIVENESS:
+    ok_liveness = RELEASE_LIVENESS + (("idle",) if args.get("session_gone") else ())
+    if not args.get("confirmed_gone") and _find(detail, ("owner_liveness",)) not in ok_liveness:
         answer = {"state": "not_archived", "ticket": ticket}
         wait = _away_in(mcp, holder)
         if wait is not None:
