@@ -464,7 +464,7 @@ class SeeAndCancel(unittest.TestCase):
         st = wired(Ssh({"list": (0, ROW)}))
         st["gateway"] = self.reap_gate(calls)
         st["seen"] = {
-            "dead-1": {"started": True, "ticket": "LIFE-1126", "state": "started"},
+            "dead-1": {"started": True, "ticket": "LIFE-1126", "state": "started", "proved_holder": self.HOLDER},
             "idem-1": {"started": True, "ticket": "LIFE-1127", "state": "started"},  # still listed by the Mac: live
             "plain": {"started": False, "ticket": "LIFE-1128"},
         }
@@ -483,18 +483,52 @@ class SeeAndCancel(unittest.TestCase):
         self.assertEqual(O._sweep({"_client": "claude"}, st), [])  # settled: never asked twice
         self.assertNotIn("agent_release", [c[0] for c in calls])
 
+    def test_the_sweep_never_releases_a_current_holder_that_is_not_the_window_the_dead_record_is_about(self):
+        other = "claude-code:bb585de5"  # a newer window that claimed the same ticket with its own start_work
+        for rec in (
+            {
+                "started": True,
+                "ticket": "LIFE-1184",
+                "proved_holder": other.replace("bb585de5", "91580abc"),
+            },  # proved a different principal
+            {"started": True, "ticket": "LIFE-1184"},  # never proved
+        ):
+            calls = []
+
+            def ask(op, client, args, calls=calls):
+                calls.append((op, args))
+                if op == "agent_status":
+                    return {"ok": True, "data": {"agents": [], "task": {"holder": other, "version": 9}}}
+                return {"ok": True, "data": {"state": "released", "released": []}}
+
+            st = wired(Ssh({"list": (0, ROW)}))
+            st["gateway"] = ask
+            st["seen"] = {"old-1": dict(rec)}
+            self.assertEqual(O._sweep({"_client": "claude"}, st), [])
+            self.assertNotIn("agent_release", [c[0] for c in calls], rec)
+            self.assertEqual(st["reaped"], {"old-1": True})  # the stale record is retired, never asked about again
+
+    def test_the_principal_is_learned_while_the_window_is_live_and_a_later_release_names_only_it(self):
+        calls = []
+        st = wired(Ssh({"list": (0, ROW), "holder": (0, self.HOLDER)}))
+        st["gateway"] = self.reap_gate(calls)
+        st["seen"] = {"idem-1": {"started": True, "ticket": "LIFE-1127", "state": "started"}}  # listed by the Mac: live
+        O._sweep({"_client": "claude"}, st)
+        self.assertEqual(st["seen"]["idem-1"].get("proved_holder"), self.HOLDER)
+        self.assertNotIn("agent_release", [c[0] for c in calls])
+
     def test_nothing_is_reaped_when_the_mac_list_is_missing_partial_or_the_holder_is_still_heartbeating(self):
         for lists in ({"list": (3, "")}, {"list": (10, ROW)}):
             calls = []
             st = wired(Ssh(lists))
             st["gateway"] = self.reap_gate(calls)
-            st["seen"] = {"dead-1": {"started": True, "ticket": "LIFE-1126"}}
+            st["seen"] = {"dead-1": {"started": True, "ticket": "LIFE-1126", "proved_holder": self.HOLDER}}
             O._sweep({"_client": "claude"}, st)
             self.assertNotIn("agent_release", [c[0] for c in calls], lists)
         calls = []
         st = wired(Ssh({"list": (0, ROW)}))
         st["gateway"] = self.reap_gate(calls, "not_archived")  # Concord shows a live heartbeat: kept, retried later
-        st["seen"] = {"dead-1": {"started": True, "ticket": "LIFE-1126"}}
+        st["seen"] = {"dead-1": {"started": True, "ticket": "LIFE-1126", "proved_holder": self.HOLDER}}
         self.assertEqual(O._sweep({"_client": "claude"}, st), [])
         self.assertEqual(st.get("reaped"), {})
 
