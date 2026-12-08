@@ -10,7 +10,7 @@ ALIAS, HEX = re.compile(r"^[A-Za-z0-9-]{1,32}$"), re.compile(r"^[0-9a-f]{64}$")
 URL = re.compile(r"^https://[a-z0-9-]+\.communities\.buzz\.xyz$")
 COMMUNITIES = ("life-os", "bytalos", "buzz-production")
 MAX_TEXT, MAX_CACHE = 4000, 256
-RELAY_MAX, CURSOR_TTL = 1000, 21600  # the hosted relay's max_limit (NIP-11); a cursor lives six hours
+RELAY_MAX, CURSOR_TTL, RECENT = 1000, 21600, 200  # the hosted relay's max_limit (NIP-11); a cursor lives six hours
 ETYPES = ("handoff_request", "handoff_ack", "progress", "blocker", "completion", "evidence")
 COUNCIL_TYPES = ("council_case", "council_contribution", "council_decision", "council_usage", "council_stop", "council_escalation")
 UA = "life-os-buzz-bridge/0.2"
@@ -269,7 +269,7 @@ class Relay:
         if prior and prior[0] != digest:
             raise BuzzError("idempotency_conflict")
         try:  # read before write: a retry after an ambiguous outcome must never duplicate
-            found = self._query(community, {"kinds": [9], "#h": [channel], "#k": [ident], "limit": 1})
+            found = self._query(community, {"kinds": [9], "#h": [channel], "#k": [ident], "limit": 1}) or [e for e in self._query(community, {"kinds": [9], "#h": [channel], "limit": RECENT}) if self._tag(e, "k") == ident][:1]  # the key-tag index can miss an event that exists
         except BuzzError as e:
             if e.code in ("community_not_authorized", "key_not_configured"):
                 raise
