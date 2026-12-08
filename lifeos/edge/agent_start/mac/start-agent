@@ -64,6 +64,10 @@ case "$verb" in
     case "$3" in ''|*[!0-9]*) say "refused bad_request"; exit 2 ;; esac
     case "$4" in ''|*[!A-Za-z0-9:_]*) say "refused bad_request"; exit 2 ;; esac
     sessions attest "$2" "$3" "$4"; exit $? ;;
+  holder)  # holder <name> [window id]: the Concord id the Mac's own records prove for that one live window; read-only (see agent_sessions.py holder)
+    { [ "$#" -eq 2 ] || { [ "$#" -eq 3 ] && case "$3" in *[!0-9]*|'') false ;; *) [ "${#3}" -le 8 ] ;; esac; }; } || { say "refused bad_request"; exit 2; }
+    name_ok "$2" || { say "refused unknown_agent"; exit 2; }
+    sessions holder "$2" ${3:+"$3"}; exit $? ;;
   natives) [ "$#" -eq 1 ] || { say "refused bad_request"; exit 2; }; sessions natives; exit $? ;;
   rename)  # rename <name> <new> [window id]: the registry entry only; always works, like status
     { [ "$#" -eq 3 ] || { [ "$#" -eq 4 ] && case "$4" in *[!0-9]*|'') false ;; *) [ "${#4}" -le 8 ] ;; esac; }; } || { say "refused bad_request"; exit 2; }
