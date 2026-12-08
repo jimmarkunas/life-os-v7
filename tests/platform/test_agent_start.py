@@ -326,6 +326,26 @@ class SeeAndCancel(unittest.TestCase):
             self.assertFalse(out["partial"])
         self.assertEqual(ssh.calls[0][0][-1], "list")
 
+    def test_sessions_show_each_windows_concord_id_and_flag_a_name_with_none_as_unlinked(self):
+        ssh = Ssh(
+            {
+                "list": (0, ROW + "\napp-cc1 LIFE-1127 vscode k2 4242 2026-11-29 05:01:00"),
+                "ids": (0, "app-cc2 term_abc claude-code:aaaaaaaa\napp-cc1 4242 unlinked"),
+            }
+        )
+        out = self.run_op("agent_sessions", ssh, CLIENTS[0])
+        self.assertEqual(
+            [(r["agent"], r["concord"]) for r in out["sessions"]],
+            [("app-cc2", "claude-code:aaaaaaaa"), ("app-cc1", "unlinked")],
+        )
+        self.assertEqual(out["unlinked"], ["app-cc1"])
+        self.assertEqual(ssh.calls[-1][0][-1], "ids")
+
+    def test_an_older_mac_script_that_cannot_list_ids_flags_nothing(self):
+        out = self.run_op("agent_sessions", Ssh({"list": (0, ROW), "ids": (2, "refused bad_request")}), CLIENTS[0])
+        self.assertNotIn("concord", out["sessions"][0])
+        self.assertNotIn("unlinked", out)
+
     def test_the_orca_tabs_the_mac_closed_or_does_not_know_reach_both_chat_clients(self):
         # every agent_sessions call reports what the tidy closed and the tabs nobody knows (closed only on Jim's yes)
         lines = "none_live\norca_tab closed term_1 orca-cc3 LIFE-1191\norca_tab unknown term_77 42m zsh"
