@@ -25,16 +25,12 @@ This project uses Concord MCP. Keep coordination to the five workflow tools:
 - Before handing work to cloud Devin, use `transfer_work` to hand off or
   release your local claim; cloud Devin cannot access this local Concord state.
 
-Keep each claim small and resolve reported overlaps before editing. Concord
-regenerates human-readable review artifacts in `.concord/`.
+Keep claims small; resolve overlaps before editing. Concord regenerates review artifacts in `.concord/`.
 
 Enforcement remains client-dependent. `concord doctor` reports setup and
 workflow adoption; optional hooks can block exact-file collisions.
 
-Replace <agent-id> with the id the SessionStart hook printed for this session.
-A monitor may not inherit the session's environment, so it cannot work the id out itself.
+Use the exact <agent-id> printed by SessionStart; a background monitor may not inherit this session's environment or identify it.
 
-In Cursor, start exactly one Cursor background Shell task for `concord inbox watch --agent <agent-id> --provider cursor --once`.
-Leave it active when the turn ends. When Cursor resumes you with its completion,
-answer the emitted peer message and immediately start a fresh background monitor.
+Cursor: keep exactly one background Shell task running `concord inbox watch --agent <agent-id> --provider cursor --once` and leave it active at turn end. When it resumes you, answer its peer message, then immediately start one replacement monitor.
 <!-- concord:end -->

@@ -33,13 +33,19 @@ class GeneratedCopies(unittest.TestCase):
     def test_editing_agents_md_changes_all_generated_files_and_keeps_their_other_content(self):
         root = scratch()
         text = (root / "AGENTS.md").read_text()
-        (root / "AGENTS.md").write_text(text.replace("Keep each claim small", "Keep each claim tiny", 1))
+        (root / "AGENTS.md").write_text(
+            text.replace(
+                "Keep claims small; resolve overlaps before editing.",
+                "Keep claims tight; resolve overlaps before editing.",
+                1,
+            )
+        )
         self.assertEqual(sorted(af.drifted(root)), sorted(af.GENERATED))  # all of them are now behind
         self.assertEqual(sorted(af.sync(root)), sorted(af.GENERATED))  # and one run brings them all along
         self.assertEqual(af.drifted(root), [])
         cursor = (root / ".cursor/rules/concord.mdc").read_text()
         self.assertTrue(cursor.startswith("---"))  # the Cursor header outside the block is kept
-        self.assertIn("Keep each claim tiny", cursor)
+        self.assertIn("Keep claims tight; resolve overlaps before editing.", cursor)
 
     def test_agents_md_holds_only_the_common_text_and_each_copy_gets_only_its_own_tools_paragraph(self):
         common = af.source(REAL)
@@ -64,7 +70,13 @@ class GeneratedCopies(unittest.TestCase):
     def test_a_hand_edit_of_a_generated_file_is_caught_and_named(self):
         root = scratch()
         path = root / ".codex/concord.md"
-        path.write_text(path.read_text().replace("Keep each claim small", "Keep each claim whatever", 1))
+        path.write_text(
+            path.read_text().replace(
+                "Keep claims small; resolve overlaps before editing.",
+                "Keep claims anything; resolve overlaps before editing.",
+                1,
+            )
+        )
         self.assertEqual(af.drifted(root), [".codex/concord.md"])
         self.assertEqual(af.sync(root), [".codex/concord.md"])
         self.assertEqual(af.drifted(root), [])
