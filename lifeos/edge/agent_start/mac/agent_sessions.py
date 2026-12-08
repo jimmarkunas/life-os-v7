@@ -1140,6 +1140,77 @@ def free_name(agent, pid):
     return f"freed {agent} {row['id']}", 0
 
 
+WANTED = "slot-wanted"
+WANTED_FRESH_SECONDS = 900
+
+
+def mark_wanted(place, prog):
+    """A fresh chat asked for a fixed slot and every holder was live: leave one marker (`slot-wanted/<place>-<prog>`) so the orchestrator, which alone can read Concord, may
+    give the name of a holder that is idle and holds no claim back at its next list. Nothing is freed here."""
+    if (place, prog) not in FIXED_SLOTS or not FIXED_SLOTS[(place, prog)]:
+        return
+    try:
+        folder = os.path.join(STATE, WANTED)
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        with open(os.path.join(folder, f"{place}-{prog}"), "w") as f:
+            f.write(str(int(time.time())))
+    except OSError:
+        pass
+
+
+def clear_wanted(place, prog):
+    try:
+        os.remove(os.path.join(STATE, WANTED, f"{place}-{prog}"))
+    except OSError:
+        pass
+
+
+def wanted_slots():
+    """-> the fixed slots (`vsc-cc`, ...: place and program) a fresh chat asked for within the last 15 minutes, sorted. Read-only."""
+    folder = os.path.join(STATE, WANTED)
+    out = []
+    try:
+        for name in sorted(os.listdir(folder)):
+            if (
+                re.fullmatch(r"(?:vsc|app)-c[cx]", name)
+                and time.time() - os.path.getmtime(os.path.join(folder, name)) < WANTED_FRESH_SECONDS
+            ):
+                out.append(name)
+    except OSError:
+        pass
+    return out
+
+
+def free_self(pids, thread=""):
+    """-> (answer, code): a window gives up its OWN name (`tools/agent_name.sh --free`): the registry entry of the closest of these process ids, or the record of the Codex
+    thread `thread`, moves to the `retired` folder beside it (kept as evidence) and the process keeps running unnamed. A window started from here (its tab marker owns the name)
+    and a window with no name are refused with a fixed word. Nothing about any other window is touched."""
+    rows = sessions()[0]
+    row = None
+    if thread and UUID.match(thread):
+        row = next((r for r in rows if r.get("thread") == thread), None)
+    for pid in pids if row is None else []:
+        row = next((r for r in rows if str(r["id"]) == str(pid)), None)
+        if row:
+            break
+    if row is None or not valid_name(row.get("agent", "")):
+        return "refused no_name", 11
+    if row.get("thread"):
+        entry = os.path.join(STATE, VSCODE_THREADS, row["thread"] + ".json")
+        gone = os.path.join(STATE, VSCODE_THREADS, "retired")
+    elif row.get("registered"):
+        entry = os.path.join(REGISTRY, str(row["id"]))
+        gone = os.path.join(os.path.dirname(REGISTRY.rstrip("/")), "registered-retired")
+    else:
+        return f"refused not_registered {row['agent']}", 12
+    try:
+        os.makedirs(gone, mode=0o700, exist_ok=True)
+        os.replace(entry, os.path.join(gone, os.path.basename(entry)))
+    except OSError:
+        return f"refused free_failed {row['agent']}", 14
+    return f"freed {row['agent']} {row['id']}", 0
+
+
 def holder_of(agent, pid=None):
     """-> (answer, code): the Concord agent id of the ONE live window `agent` (or of the window `pid`), proved from the Mac's own process table and the runtime's own records,
     never typed or recorded: a Codex thread started from here is `codex:` plus the first 8 hex of the SHA-256 of its thread id; any other window is what `concord_id` derives from
@@ -1450,7 +1521,9 @@ def register_thread(place, prog, pid, thread, surface):
         retire_duplicate_hosts()
         agent = next_name(place, prog)
         if agent is None:
+            mark_wanted(place, prog)
             return "refused no_free_name", 2
+        clear_wanted(place, prog)
         folder = os.path.join(STATE, VSCODE_THREADS)
         os.makedirs(folder, mode=0o700, exist_ok=True)
         rec = {"agent": agent, "ticket": "-", "key": "registered", "thread": thread, "started": time.time()}
@@ -1477,7 +1550,9 @@ def register(place, prog, pids, surface, thread=""):
     with slot_lock():
         agent = next_name(place, prog)
         if agent is None:
+            mark_wanted(place, prog)
             return "refused no_free_name", 2
+        clear_wanted(place, prog)
         os.makedirs(REGISTRY, mode=0o700, exist_ok=True)
         with open(os.path.join(REGISTRY, pid), "w") as f:
             f.write(f"{agent}\n{began}\n{surface}\n")
@@ -2243,6 +2318,13 @@ def main(argv):
         and all(p.isdigit() for p in argv[5].split(","))
     ):
         answer, code = register(arg, argv[3], argv[5].split(","), argv[4], argv[6] if len(argv) == 7 else "")
+        print(answer)
+        return code
+    if verb == "wanted" and len(argv) == 2:
+        print(" ".join(wanted_slots()) or "none")
+        return 0
+    if verb == "free-self" and pids and len(argv) in (3, 4):
+        answer, code = free_self(pids, argv[3] if len(argv) == 4 else "")
         print(answer)
         return code
     if verb == "natives":
