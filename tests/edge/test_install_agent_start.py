@@ -42,9 +42,7 @@ class Install(unittest.TestCase):
         self.assertEqual(
             (self.bin / "token-guard-settings.json").read_text(), (SRC / "token-guard-settings.json").read_text()
         )
-        lite = (
-            SRC / "atlassian_lite_mcp.py"
-        )  # LIFE-1252: installed with the previous hand copy kept as the rollback baseline
+        lite = SRC / "atlassian_lite_mcp.py"  # installed with the previous hand copy kept as the rollback baseline
         self.assertEqual((self.bin / "atlassian_lite_mcp.py").read_text(), lite.read_text())
         self.assertEqual((self.bin / "atlassian_lite_mcp.py.rollback").read_text(), "untouched\n")
         self.assertIn("installed buzz_selfcheck.py", done.stdout)
