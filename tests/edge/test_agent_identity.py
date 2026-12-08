@@ -746,6 +746,22 @@ class Attest(Base):
         )  # the old self-recording verb is gone
         self.assertEqual(self.helper("whoami", str(window.pid)).stdout.decode().strip(), "app-cc1")
 
+    def test_the_holder_verb_proves_one_live_windows_concord_id_from_the_macs_own_records_and_guesses_nothing(self):
+        window, _proxy = self.stdio_window()
+        self.assertEqual(
+            self.helper("holder", "app-cc1").stdout.decode().strip(), "refused no_identity app-cc1"
+        )  # no session record yet
+        want = self.claude_record(window.pid)
+        done = self.helper("holder", "app-cc1")
+        self.assertEqual((done.returncode, done.stdout.decode().strip()), (0, want))
+        self.assertEqual(self.helper("holder", "app-cc1", str(window.pid)).stdout.decode().strip(), want)
+        self.assertEqual(
+            self.helper("holder", "app-cc1", str(window.pid + 1)).stdout.decode().strip(), "refused none_live app-cc1"
+        )
+        self.assertEqual(self.helper("holder", "app-cc2").stdout.decode().strip(), "refused none_live app-cc2")
+        for bad in ("app-cc3", "web-cc1x", "claude", "orca-cc0"):
+            self.assertNotEqual(self.helper("holder", bad).returncode, 0, bad)
+
     def test_an_orca_window_keeps_its_session_record_under_its_profile_and_still_derives_its_id(self):
         window, proxy = self.stdio_window()
         want = self.claude_record(window.pid)

@@ -456,6 +456,41 @@ RELEASE_STATES = (
 )
 
 
+CLAIM_OK = ("claimed", "already_held")
+
+
+def _take_claim(agent, ticket, args, state, client, wire):
+    """Dispatch is the claim (Jim, Dec 7 2026): before a task goes into a window, the server takes the Concord claim for THAT window, so the window never calls
+    start_work itself. The window's Concord id is proved by the Mac's own records (`Mac.holder`), never typed by the caller or the window. -> (holder, refusal):
+    `(holder, None)` once Concord reads the claim back as the window's (or it already was); `(None, None)` when the Mac cannot prove an id for this window (the earlier
+    route then runs and the answer says `unclaimed`: no claim is invented); `(None, refusal)` when the claim is refused or cannot be taken: another live window holds
+    the ticket (named), the claim is not permitted, the gateway cannot be reached or a retry sees a changed claim. Nothing is delivered after a refusal."""
+    mac = state.get("mac")
+    if mac is None or not hasattr(mac, "holder"):
+        return None, None
+    try:
+        found = mac.holder(agent, args.get("window"))
+    except Exception:  # noqa: BLE001 - an unreadable Mac is "no proof", never a guess
+        return None, None
+    holder = found.get("holder") if isinstance(found, dict) else None
+    if not holder:
+        return None, None
+    try:
+        data = _data(wire("agent_claim", client, {"ticket": ticket, "holder": holder}))
+    except OrchestratorError:
+        return None, {"reason": "claim_unavailable", "holder": holder}
+    word = str(data.get("state") or "")
+    if word in CLAIM_OK:
+        return holder, None
+    return None, {
+        "reason": (word if word.startswith("claim_") else "claim_" + word)
+        if re.fullmatch(r"[a-z_]{3,30}", word)
+        else "claim_refused",
+        "holder": holder,
+        **({"held_by": str(data["holder"])[:80]} if data.get("holder") else {}),
+    }
+
+
 def _release_claim_full(args, ticket, state, holder="-"):
     """After a cancel that is confirmed gone: free the Concord claim of THAT session only -> {"state": one of RELEASE_STATES or "unavailable"} (also when the Mac
     could not prove the cancelled session's own Concord id), plus `frees_in_seconds` when the gateway says how long until Concord calls the holder away
@@ -470,7 +505,13 @@ def _release_claim_full(args, ticket, state, holder="-"):
         version = task.get("version")
         if type(version) is not int or version < 1:
             return {"state": "no_claim" if not task.get("holder") else "unavailable"}
-        data = _data(gate("agent_release", client, {"ticket": ticket, "holder": holder, "expected_version": version}))
+        data = _data(
+            gate(
+                "agent_release",
+                client,
+                {"ticket": ticket, "holder": holder, "expected_version": version, "confirmed_gone": True},
+            )
+        )
     except OrchestratorError:
         return {"state": "unavailable"}
     out = {"state": data.get("state") if data.get("state") in RELEASE_STATES else "unavailable"}
@@ -839,6 +880,26 @@ def run(op, args, state):
     dispatch_args = {"agent": agent, "ticket": ticket, "text": text, "idempotency_key": key}
     if mode != "normal":
         dispatch_args["mode"] = mode
+    claimed_for = None
+    if agent not in PROGRAMS and mode == "normal":
+        claimed_for, refused = _take_claim(agent, ticket, args, state, client, wire)
+        if refused:  # a claim another window holds, or one that cannot be taken, delivers nothing
+            out = _one_state(
+                {
+                    "agent": agent,
+                    "ticket": ticket,
+                    "state": "failed",
+                    "reason": refused["reason"],
+                    "delivered": False,
+                    "not_delivered": refused["reason"],
+                    "claim": refused["reason"][len("claim_") :],
+                    **{k: v for k, v in refused.items() if k in ("holder", "held_by")},
+                }
+            )
+            seen[key] = out
+            return out
+        if claimed_for:
+            dispatch_args["holder"] = claimed_for
     if agent in PROGRAMS:  # a new window: nobody has the name yet, so Concord has no one to hand it to
         reply = {"ok": True, "data": {"state": "not_delivered", "reason": "agent_offline"}}
     else:
@@ -850,6 +911,9 @@ def run(op, args, state):
         reply = {"ok": True, "data": {"state": "not_delivered", "reason": "agent_offline"}}
     data = _data(reply)
     out = {"agent": agent, "ticket": ticket, "state": data.get("state", "unknown")}
+    if claimed_for:
+        out["claim"] = "claimed"  # the server holds the claim for this window; delivery below is only the message
+        out["claim_holder"] = claimed_for
     if concord_failed:
         out["concord_failed"] = concord_failed
     if data.get("delivered") is True:

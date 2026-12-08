@@ -651,10 +651,10 @@ class Release(unittest.TestCase):
             self.assertEqual(reply, {"ok": True, "data": {"state": "ownerless", "ticket": "LIFE-1127"}})
             self.assertEqual(calls, [])
 
-    def ask_release(self, holder="claude-code:d4c2e03c", version=1, **task):
+    def ask_release(self, holder="claude-code:d4c2e03c", version=1, extra=None, **task):
         calls = []
         reply = go(
-            request("agent_release", ticket="LIFE-1127", holder=holder, expected_version=version),
+            request("agent_release", ticket="LIFE-1127", holder=holder, expected_version=version, **(extra or {})),
             **self.concord(self.task(**task), calls),
         )
         return reply["data"], calls
@@ -663,6 +663,26 @@ class Release(unittest.TestCase):
         data, calls = self.ask_release(liveness="away")
         self.assertEqual(data, {"state": "released", "ticket": "LIFE-1127"})
         self.assertEqual([c["action"] for c in calls], ["reassign", "accept", "release"])
+
+    def test_confirmed_gone_releases_a_live_holder_but_keeps_every_other_check(self):
+        data, calls = self.ask_release(liveness="live", extra={"confirmed_gone": True})
+        self.assertEqual(data, {"state": "released", "ticket": "LIFE-1127"})
+        self.assertEqual([c["action"] for c in calls], ["reassign", "accept", "release"])
+        data, calls = self.ask_release(holder="claude-code:aaaaaaaa", liveness="live", extra={"confirmed_gone": True})
+        self.assertEqual((data["state"], calls), ("holder_mismatch", []))
+        data, calls = self.ask_release(version=9, liveness="live", extra={"confirmed_gone": True})
+        self.assertEqual((data["state"], calls), ("version_changed", []))
+        reply = go(
+            request(
+                "agent_release",
+                ticket="LIFE-1127",
+                holder="claude-code:d4c2e03c",
+                expected_version=1,
+                confirmed_gone="yes",
+            ),
+            **self.concord(self.task(liveness="live"), []),
+        )
+        self.assertEqual(reply["reason"], "bad_request")
 
     def test_a_live_or_idle_holder_answers_how_long_until_concord_calls_it_away(self):
         for liveness, age, want in (("live", 90, 1710), ("idle", 1000, 800), ("idle", 1799, 1)):
