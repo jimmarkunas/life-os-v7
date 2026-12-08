@@ -684,6 +684,13 @@ class Release(unittest.TestCase):
         )
         self.assertEqual(reply["reason"], "bad_request")
 
+    def test_session_gone_also_releases_an_idle_holder_but_never_a_live_one(self):
+        for liveness, want in (("idle", "released"), ("away", "released"), ("live", "not_archived")):
+            data, _ = self.ask_release(liveness=liveness, extra={"session_gone": True})
+            self.assertEqual(data["state"], want, liveness)
+        data, _ = self.ask_release(liveness="idle")
+        self.assertEqual(data["state"], "not_archived")  # without the flag idle still waits
+
     def test_a_live_or_idle_holder_answers_how_long_until_concord_calls_it_away(self):
         for liveness, age, want in (("live", 90, 1710), ("idle", 1000, 800), ("idle", 1799, 1)):
             tools = self.concord(self.task(liveness=liveness))
