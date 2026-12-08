@@ -632,6 +632,30 @@ def _away_in(mcp, holder):
     return None
 
 
+def _release_own(mcp, ticket, expected, version, task):
+    """-> the answer of freeing an orphaned claim held by the gateway's own identity: the version must be the one the caller read and the owner Jim."""
+    if version != expected:
+        return {"state": "version_changed", "ticket": ticket, "version": version}
+    if task.get("owner") != HUMAN_OWNER:
+        return {"state": "ownerless", "ticket": ticket}
+    try:
+        mcp.call(
+            "transfer_work",
+            {
+                "action": "release",
+                "task_id": ticket,
+                "expected_version": version,
+                "reason": "The orchestrator's own leftover claim is released: the session it was held for is gone.",
+            },
+        )
+    except Refuse as error:
+        if error.reason == "concord_refused":
+            return {"state": "not_permitted", "ticket": ticket}
+        raise
+    after = _inspect_task(mcp, ticket)
+    return {"state": "release_unconfirmed" if after and _task_owner(after) else "released", "ticket": ticket}
+
+
 def release(mcp, args):
     """-> {"state", "ticket"}: free the claim of ONE cancelled session that can no longer free it itself. The caller names the session's Concord id
     (`holder`) and the claim's version (`expected_version`); everything is checked against what Concord says right now, and anything else changes nothing
@@ -649,8 +673,14 @@ def release(mcp, args):
             raise
     task = _task(detail) if detail else {}
     current, version = _task_owner(task), _version(task)
-    if not task or not current or not version or current == mcp.agent_id:
+    if not task or not current or not version:
         return {"state": "no_claim", "ticket": ticket}
+    if (
+        current == mcp.agent_id
+    ):  # a claim the gateway's own identity holds is an orphan (it never holds a window's claim): freed only when the caller says the session is gone
+        if not (args.get("confirmed_gone") or args.get("session_gone")):
+            return {"state": "no_claim", "ticket": ticket}
+        return _release_own(mcp, ticket, expected, version, task)
     if current != holder:
         return {"state": "holder_mismatch", "ticket": ticket}
     if version != expected:
