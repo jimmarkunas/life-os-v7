@@ -8,7 +8,7 @@ from datetime import timedelta
 from lifeos.accountability import read
 from lifeos.platform import ct_stamp
 
-GRAY, RED = "gray", "red"
+GRAY, RED, GREEN = "gray", "red", "green"
 
 
 def r(text, link=None, bold=False, color=None):
@@ -34,6 +34,18 @@ def lead(title, now):
 
 
 BAR_CELLS = 25
+
+
+def bar_pieces(done, committed):
+    """The 25-cell bar as coloured rich text: a green filled run, then a gray empty run (an empty run is left out)."""
+    bar = progress_bar(done, committed)
+    filled = bar.count("█")
+    pieces = []
+    if filled:
+        pieces.append(r(bar[:filled], None, False, GREEN))
+    if filled < len(bar):
+        pieces.append(r(bar[filled:], None, False, GRAY))
+    return pieces
 
 
 def progress_bar(done, committed):
@@ -66,8 +78,8 @@ def spec(week, today, site, project, now):
     completion = node(
         "paragraph",
         [
-            r(f"{percent} · {metrics['done']} of {metrics['committed']} · ", None, True),
-            r(progress_bar(metrics["done"], metrics["committed"])),
+            r(f"{percent} complete · {metrics['done']} of {metrics['committed']} · ", None, True),
+            *bar_pieces(metrics["done"], metrics["committed"]),
         ],
     )
     # Exactly six tiles: no Completed tile (the line above carries it) and no Other tile. A nonzero unknown-state count
