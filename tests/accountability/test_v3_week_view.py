@@ -223,6 +223,33 @@ class WeekView(unittest.TestCase):
         self.assertEqual(weekview.progress_bar(4, 4), "█" * 25)
         self.assertEqual(weekview.progress_bar(1, 4), "█" * 6 + "░" * 19)
 
+    def test_the_bar_is_a_green_filled_run_and_a_gray_empty_run_and_the_line_says_complete(self):
+        colours = lambda d, c: [(p[0], p[3]) for p in weekview.bar_pieces(d, c)]
+        self.assertEqual(colours(3, 25), [("█" * 3, "green"), ("░" * 22, "gray")])
+        self.assertEqual(colours(0, 5), [("░" * 25, "gray")])  # nothing done: all gray, no empty green piece
+        self.assertEqual(colours(5, 5), [("█" * 25, "green")])  # all done: no empty gray piece
+        self.assertEqual(colours(0, 0), [("░" * 25, "gray")])
+        week_ = {
+            "v3": True,
+            "open": [],
+            "subtasks": {},
+            "blocked": [],
+            "overdue": [],
+            "done": [],
+            "jql": "x",
+            "outside_jql": "y",
+        }
+        line = weekview.spec(
+            week_,
+            date(2026, 11, 25),
+            "https://example.invalid",
+            "MEJ",
+            datetime(2026, 11, 25, 8, tzinfo=ZoneInfo("America/Chicago")),
+        )[1]
+        self.assertTrue(
+            line["rich"][0][0].startswith("—% complete · 0 of 0 · ") or "complete · 0 of 0 · " in line["rich"][0][0]
+        )
+
     def test_sprint_metrics_include_done_commitments_and_classify_every_state(self):
         def row(key, status, category, due=None):
             return {
