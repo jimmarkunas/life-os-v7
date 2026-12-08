@@ -85,7 +85,7 @@ class Closures(unittest.TestCase):
         self.assertEqual([r["key"] for r in got["cancelled"]], ["MEJ-38", "MEJ-147", "MEJ-352"])  # R4.4 and R4.5
         text = "\n".join(weekview.plain(weekview.spec(got, TODAY, "https://example.invalid", "MEJ", NOW)))
         self.assertEqual(read.metrics(got, TODAY)["done"], 0)
-        self.assertIn("— · 0 of 0 · " + "░" * 25, text)
+        self.assertIn("— complete · 0 of 0 · " + "░" * 25, text)
         self.assertNotIn("MEJ-263", text)
         self.assertNotIn("Cancelled this week", text)
 
