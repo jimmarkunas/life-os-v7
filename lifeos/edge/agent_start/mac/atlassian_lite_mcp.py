@@ -1,8 +1,8 @@
 """A narrow Jira tool server for agent sessions started over ssh (stdio MCP, stdlib only). Server name `atlassian`, so the tools are mcp__atlassian__*.
 
 Why it exists: a session that signs in with the long-lived token has no account connectors, and Atlassian's own server offers no Jira tools with an API token. This
-exposes only: getJiraIssue, searchJiraIssuesUsingJql, listJiraIssueComments, addOrEditJiraIssueComment, getTransitionsForJiraIssue, transitionJiraIssue and (LIFE-1252)
-createJiraIssue. Every call is limited to project LIFE (a key must be LIFE-n; a search is wrapped in `project = LIFE AND (...)`; a create is a Task or Bug under LIFE-615 only,
+exposes only: getJiraIssue, searchJiraIssuesUsingJql, listJiraIssueComments, addOrEditJiraIssueComment, getTransitionsForJiraIssue, transitionJiraIssue and
+createJiraIssue. Every call is limited to project LIFE (a key must be LIFE-n; a search is wrapped in `project = LIFE AND (...)`; a create is a Task or Bug under the Bug Epic only,
 once per summary), text is data, and nothing else of Jira (no delete, edit, other project or admin) is reachable. The
 credentials are read from one owner-only file (mode 600): {"base": "https://...", "email": "...", "token": "..."}; they are never printed or put in an error."""
 
@@ -199,7 +199,7 @@ def _names(args, field, pattern, limit):
 
 
 def create_issue(args, **kw):
-    """Create one Task or Bug in project LIFE under LIFE-615, once: an issue under the parent with the same summary is returned instead.
+    """Create one Task or Bug in project LIFE under the Bug Epic, once: an issue under the parent with the same summary is returned instead.
     Project, parent and link type are fixed here; the caller cannot name another project, parent, type or field."""
     kind = str(args.get("issueType") or "Task")
     summary = " ".join(str(args.get("summary") or "").split())
@@ -271,7 +271,7 @@ TOOLS = {
         _schema(issueIdOrKey="string", commentBody="string", commentId="string"),
     ),
     "createJiraIssue": (
-        "Create one Task or Bug in LIFE under LIFE-615 (UAT tasks and required bugs only); an existing issue with the same summary is returned, never duplicated. "
+        "Create one Task or Bug in LIFE under the Bug Epic (UAT tasks and required bugs only); an existing issue with the same summary is returned, never duplicated. "
         "issueType, summary, description (plain text), labels, components and fixVersions (names), linkTo (a LIFE key, linked Relates).",
         create_issue,
         _schema(
