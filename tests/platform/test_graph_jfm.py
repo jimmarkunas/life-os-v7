@@ -181,7 +181,8 @@ class Scheduled(unittest.TestCase):
             code, lines = self.run_it(spaces, store, state, {"GI3_CLEANUP_APPROVED": "1"})
         self.assertEqual(code, 0)
         self.assertEqual(
-            [(x["ns"], x["mode"], x["delete_nodes"]) for x in lines], [("build", "dry-run", 1), ("prod", "dry-run", 1)]
+            [(x["area"], x["mode"], x["delete_nodes"]) for x in lines],
+            [("build", "dry-run", 1), ("prod", "dry-run", 1)],
         )
         self.assertIn("Ticket:LIFE-1", spaces.read_namespace(gi.NS_PROD)[0])
 
@@ -195,7 +196,7 @@ class Scheduled(unittest.TestCase):
             self.assertTrue(all(stat.S_IMODE(b.stat().st_mode) == 0o600 for b in backups))
         applied = [x for x in lines if x["mode"] == "applied"]
         self.assertEqual(
-            (code, [x["ns"] for x in applied], [x["backup_written"] for x in applied]),
+            (code, [x["area"] for x in applied], [x["backup_written"] for x in applied]),
             (0, ["build", "prod"], [True, True]),
         )
         self.assertNotIn("Ticket:LIFE-1", spaces.read_namespace(gi.NS_PROD)[0])
@@ -222,9 +223,9 @@ class Scheduled(unittest.TestCase):
             (Path(state) / "cleanup-armed").write_text("")
             _, lines = self.run_it(spaces, store, state, {"GI3_CLEANUP_APPROVED": "1"})
         self.assertEqual(
-            [x for x in lines if "refused" in x], [{"ns": "prod", "refused": "ACTIVE_INCIDENT_RELATIONSHIP"}]
+            [x for x in lines if "refused" in x], [{"area": "prod", "refused": "ACTIVE_INCIDENT_RELATIONSHIP"}]
         )
-        self.assertTrue(any(x.get("ns") == "build" and x.get("mode") == "applied" for x in lines))
+        self.assertTrue(any(x.get("area") == "build" and x.get("mode") == "applied" for x in lines))
 
     def test_only_the_newest_fourteen_backups_of_a_namespace_are_kept(self):
         with tempfile.TemporaryDirectory() as folder:

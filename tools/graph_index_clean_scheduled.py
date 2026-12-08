@@ -48,17 +48,17 @@ def prune(folder, ns, keep=KEEP):
 
 def clean_namespace(label, ns, client, store, state_dir, armed, writer, now):
     plan = graph_cleanup.current(client, store, ns)
-    emit(ns=label, mode="dry-run", **graph_cleanup.report(plan))
+    emit(area=label, mode="dry-run", **graph_cleanup.report(plan))
     if not armed:
         return
     if not (plan["delete_nodes"] or plan["delete_edges"]):
-        emit(ns=label, mode="nothing-to-clean")
+        emit(area=label, mode="nothing-to-clean")
         return
     folder = pathlib.Path(state_dir) / "backups"
     folder.mkdir(mode=0o700, exist_ok=True)
     path = folder / f"{ns}-{now.strftime('%Y%m%dT%H%M%S')}.json"
     result, _ = graph_cleanup.apply(client, store, ns, plan["digest16"], now, lambda snap: writer(path, snap))
-    emit(ns=label, mode="applied", backup_written=path.is_file(), **result)
+    emit(area=label, mode="applied", backup_written=path.is_file(), **result)
     prune(folder, ns)
 
 
@@ -83,9 +83,9 @@ def main(argv=None, client=None, store=None, now=None, environ=None):
         try:
             clean_namespace(label, ns, client, store, args.state_dir, armed, writer, now())
         except gi.Refused as error:
-            emit(ns=label, refused=str(error))
+            emit(area=label, refused=str(error))
         except (gi.Failed, graph_aura.AuraHttpError, OSError) as error:
-            emit(ns=label, failed=str(error) or type(error).__name__)
+            emit(area=label, failed=str(error) or type(error).__name__)
     return 0
 
 

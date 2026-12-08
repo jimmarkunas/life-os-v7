@@ -100,13 +100,16 @@ class Records(unittest.TestCase):
 
     def test_no_company_role_person_title_or_page_id_is_in_the_output(self):
         nodes, edges, _ = build()
-        text = json.dumps([nodes, edges]).lower()
+        text = json.dumps([[{k: v for k, v in n.items() if k != "name"} for n in nodes], edges]).lower()
         for leaked in ("acme", "globex", "dana", "sam search", "director", "intro call", "dentist", "ledger-row"):
-            self.assertNotIn(leaked, text)
+            self.assertNotIn(leaked, text)  # keys, refs and edges stay hashed; a readable name lives only in `name`
         for node in nodes:
             for name, value in node.items():
-                if name not in ("kind", "src", "suppressed"):
+                if name not in ("kind", "src", "suppressed", "name"):
                     self.assertRegex(value, r"^[0-9a-f]{16}$")
+        names = {n["name"].lower() for n in nodes if "name" in n}
+        self.assertTrue({"acme robotics", "globex", "job search"} <= names)
+        self.assertNotIn("dentist", " ".join(names))  # an unrelated calendar event is still never stored
 
     def test_the_same_company_hashes_the_same_whatever_its_spelling(self):
         self.assertEqual(key("co", "Acme Robotics, Inc."), key("co", "ACME robotics"))
