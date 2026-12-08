@@ -116,6 +116,29 @@ class Stage(unittest.TestCase):
         for line in lines:
             self.assertRegex(line, r"^followup-source [A-Za-z0-9_]+ [A-Za-z0-9_-]+ [A-Za-z0-9_-]+ [A-Za-z0-9_-]+$")
 
+    def test_a_source_line_shows_rows_read_and_both_checkpoints_in_central_time(self):
+        lines = S.source_lines(
+            "personal",
+            [
+                {
+                    "source": "gmail",
+                    "status": "ok",
+                    "reason": "ok",
+                    "items": 500,
+                    "last_accepted": "2026-12-02T03:14:00+00:00",
+                    "next_checkpoint": "2026-12-04T15:02:00+00:00",
+                },
+                {"source": "calendar", "status": "refused", "reason": "no_grant", "items": 0},
+            ],
+        )
+        self.assertEqual(
+            lines,
+            [
+                "followup-source personal gmail ok ok items=500 since=12/1_9:14_PM_CT next=12/4_9:02_AM_CT",
+                "followup-source personal calendar refused no_grant items=0 since=none next=none",
+            ],
+        )
+
     def test_a_dry_run_computes_everything_and_writes_nothing(self):
         rig = Rig()
         counts = rig.run(live=False)
