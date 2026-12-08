@@ -50,6 +50,9 @@ RENAME_REFUSED = ("bad_pattern", "unknown_agent", "ambiguous_window", "sessions_
 TAB = re.compile(
     r"^orca_tab (closed|unknown) (term_[A-Za-z0-9-]{1,80}) ([A-Za-z0-9_.:@-]{1,40}) ([A-Za-z0-9_.:@-]{1,40})$"
 )
+IDS_LINE = re.compile(
+    r"^((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) ([A-Za-z0-9_.-]{1,80}) (unlinked|(?:claude-code|codex):[0-9a-f]{8})$"
+)
 REPLY_STATE = re.compile(r"^reply_state=(replied|working|no_reply_yet|dispatch_not_found)$")
 REPLY_MAX = 6100  # the Mac cuts a reply at 6,000 characters and says so
 STARTED = re.compile(r"^started ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) orca$")
@@ -247,6 +250,20 @@ def make(environ, run=subprocess.run):
                 return {"refused": "ssh_failed"}
             word = first[1] if len(first) >= 2 and first[0] == "refused" else "bad_reply"
             return {"refused": word if re.fullmatch(r"[a-z_]{3,30}", word) else "bad_reply"}
+
+        @staticmethod
+        def ids():
+            """-> {(agent, window id): "claude-code:<8 hex>" | "codex:<8 hex>" | "unlinked"} as the Mac records it: a window is linked once its registration
+            recorded its Concord id; any other is `unlinked`, never a guess. {} when the Mac cannot say (an older script, or ssh failed): the caller shows nothing then, never `unlinked`."""
+            code, out = call(["ids"])
+            if code != 0:
+                return {}
+            found = {}
+            for line in out.splitlines():
+                m = IDS_LINE.match(line)
+                if m:
+                    found[(m.group(1), m.group(2))] = m.group(3)
+            return found
 
         @staticmethod
         def wanted():

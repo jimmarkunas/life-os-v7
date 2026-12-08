@@ -989,6 +989,12 @@ def _session_ops(op, args, state):
                 out["sessions"] = [r for r in out["sessions"] if (r.get("agent"), r.get("id")) not in gone]
                 out["freed_names"] = [f["agent"] for f in freed]
             out["sessions"] = [_watch(r, args, state) for r in out.get("sessions") or []]
+            ids = mac.ids() if hasattr(mac, "ids") else {}
+            if ids:  # each window's Concord id next to its name; a name with none is `unlinked` (an older Mac script says nothing, and nothing is flagged)
+                out["sessions"] = [
+                    {**r, "concord": ids.get((r.get("agent"), r.get("id")), "unlinked")} for r in out["sessions"]
+                ]
+                out["unlinked"] = [r["agent"] for r in out["sessions"] if r["concord"] == "unlinked"]
     else:
         agent, window = args.get("agent"), args.get("window")
         if not (isinstance(agent, str) and NAME.match(agent)) or not _window_ok(window):
