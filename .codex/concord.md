@@ -20,8 +20,7 @@ This project uses Concord MCP. Keep coordination to the five workflow tools:
 - Before handing work to cloud Devin, use `transfer_work` to hand off or
   release your local claim; cloud Devin cannot access this local Concord state.
 
-Keep each claim small and resolve reported overlaps before editing. Concord
-regenerates human-readable review artifacts in `.concord/`.
+Keep claims small; resolve overlaps before editing. Concord regenerates review artifacts in `.concord/`.
 
 Enforcement remains client-dependent. `concord doctor` reports setup and
 workflow adoption; optional hooks can block exact-file collisions.
