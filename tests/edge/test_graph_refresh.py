@@ -69,6 +69,47 @@ class Units(unittest.TestCase):
             self.assertNotIn(other, text.replace("the gateway, its credentials", ""))
 
 
+class SetEnv(unittest.TestCase):
+    """Set-env merges into the stored file, so a name it is not given (the Vision Master id) survives."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
+        text = (ORACLE / "install-graph-refresh.sh").read_text()
+        text = text.replace('[ "$(id -u)" = 0 ] || die "run as root via opc"', "true")
+        text = text.replace("ETC=/etc/lifeos-graph-refresh", f"ETC={self.tmp}/etc").replace("-o root -g ubuntu", "")
+        text = text.replace("[ -t 0 ] && die", "false && die")
+        self.script = self.tmp / "install.sh"
+        self.script.write_text(text)
+        self.env = self.tmp / "etc" / "env"
+
+    def set_env(self, lines):
+        return subprocess.run(["bash", str(self.script), "set-env"], input=lines, capture_output=True, text=True)
+
+    def test_a_name_not_given_stays_and_a_given_name_wins(self):
+        first = self.set_env(
+            "JIRA_BASE_URL=https://example.invalid\nLIFEOS_NOTION_PRODUCT_REQUIREMENTS_SOURCE=abc-1\nLIFEOS_NOTION_VISION_MASTER_PAGE_ID=vm-1\n"
+        )
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        second = self.set_env("JIRA_BASE_URL=https://other.invalid\nLIFEOS_NOTION_PRODUCT_REQUIREMENTS_SOURCE=abc-2\n")
+        self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
+        stored = sorted(self.env.read_text().split())
+        self.assertEqual(
+            stored,
+            [
+                "JIRA_BASE_URL=https://other.invalid",
+                "LIFEOS_NOTION_PRODUCT_REQUIREMENTS_SOURCE=abc-2",
+                "LIFEOS_NOTION_VISION_MASTER_PAGE_ID=vm-1",
+            ],
+        )
+        self.assertNotIn("vm-1", second.stdout)
+
+    def test_a_first_store_without_the_two_required_names_stores_nothing(self):
+        done = self.set_env("LIFEOS_NOTION_VISION_MASTER_PAGE_ID=vm-1\n")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertFalse(self.env.exists())
+
+
 class Alerts(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
