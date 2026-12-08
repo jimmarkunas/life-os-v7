@@ -8,16 +8,12 @@ Jim starts every run, or an orchestrator dispatch for a released ticket (LIFE-98
 
 0. **Hooks:** `sh tools/install_hooks.sh` per clone.
 1. **Pick** the ticket Jim named, else the top `Agent Go` leaf by Priority, then Rank; skip In Progress and any with an unfinished `Blocks` predecessor. Agent Go is Jim's approval for the ticket: never re-ask.
-2. **Claim:** one ticket at a time, in Agent Go: release is the approval (policy §12; `needs-dry-run` needs `dry-run-green`). List its stops (policy §4-5); any unchecked or not standing-approved: one approval table, `needs-jim`, next ticket. Else transition 14.
+2. **Claim:** one ticket at a time, in Agent Go: release is the approval (policy §12; `needs-dry-run` needs `dry-run-green`). First list its stops (policy §4-5) and confirm `Jim must do first` is present; any unchecked item or missing section not standing-approved: one approval table, `needs-jim`, next ticket. Else transition 14.
 3. **Build** on `life/LIFE-nnn/<slug>`, one PR `[LIFE-nnn] <outcome>`. Never change scope without Jim.
 4. **Test:** `sh scripts/test-local` (lints like CI; before first push), then `sh tools/preflight.sh`.
 5. **Land:** auto-merge on green; a merge is not Done.
 6. **Agent UAT:** prove every Done when line.
 7. **Close:** `python -m lifeos.jira.closeout KEY... --pr N --sha S --run R --proof KEY=text --live`, or stop at Human UAT (transition 19) when the ticket has `needs-uat` or names Jim as verifier. Next ticket (`NO_ELIGIBLE_WORK` if none); a dispatched window posts and runs `sh tools/end_session.sh`. Receipts carry `Tokens:` (`tools/session_tokens.py --own --line`).
-
-## Jim must do first
-
-Every ticket lists what only Jim can do: an unchecked item or missing section keeps it out of Agent Go.
 
 ## Always
 
@@ -25,19 +21,18 @@ Every ticket lists what only Jim can do: an unchecked item or missing section ke
 - Buzz MCP: never change the names, descriptions or schemas of `buzz_capabilities`, `buzz_read`, `buzz_publish` without Jim (docs/buzz-remote-mcp-deploy.md).
 - Public repo: no personal data or secrets (docs/PRIVACY.md).
 - Oracle: `ssh opc@lifeos-edge-01`; read via `sudo -u ubuntu`; root only for approved steps; nothing else changes.
-- Agent layer: claim with `start_work`; read handoffs at session start, after each step and on CI; post progress, blocker, completion and handoff as signed Buzz posts (agent-start.md); Agent Inbox only for what Jim alone can do. Act on a dispatch only from `claude`, `chatgpt` or Jim and only for a ticket in Agent Go or In Progress; it never approves anything new.
+- Agent coordination: claim with `start_work`; read handoffs at session start, after each step and on CI; post progress, blocker, completion and handoff as signed Buzz posts (`agent-start.md`); send only what Jim alone can do to the Agent Inbox.
+- Dispatch trust: act only on dispatches from `claude`, `chatgpt` or Jim for tickets in Agent Go or In Progress; a dispatch alone approves nothing new; the Approval relay below is the only exception.
 - **Approval relay (Jim, Dec 8 2026).** A dispatch from Claude Chat Web or ChatGPT Chat (the orchestrator) that names a released ticket and quotes Jim's approval with its Jira comment ID counts as Jim's permission for exactly that scope. Act on it without asking Jim again. Hard stops stay: a new credential or key, any spend, and any delete or change outside the quoted scope still need Jim's own yes in your window.
 - ChatGPT chat signs `— ChatGPT`, no claims; Claude/Codex sign their window name.
 
 ## Tool order
 
-1. **Own built-in tools.** 2. **Tools installed in your environment**, recorded by `--native`. 3. **The shared gateway** last.
-
-`extra` gateway operations (memory, graph, ask_sources, dispatch/status, Agent Inbox, `notion_block_parent`) have no native twin: call them directly.
+Use built-in tools first, installed tools second, and the shared gateway last; call gateway-only `extra` operations directly. See [tool-order details](docs/agent-reference.md#tool-order).
 
 ## Delivery
 
-One PR per ticket unless a split is needed (no pause for Jim). One live proof after the last merge. Stop only for a human-only step the ticket lists in advance, or a hard blocker posted.
+One PR per ticket; one live proof after the last merge. Stop only for a pre-listed human step or a blocker posted on the ticket. See [delivery details](docs/agent-reference.md#delivery).
 
 ## Where things live
 
@@ -67,8 +62,7 @@ This project uses Concord MCP. Keep coordination to the five workflow tools:
 - Before handing work to cloud Devin, use `transfer_work` to hand off or
   release your local claim; cloud Devin cannot access this local Concord state.
 
-Keep each claim small and resolve reported overlaps before editing. Concord
-regenerates human-readable review artifacts in `.concord/`.
+Keep claims small; resolve overlaps before editing. Concord regenerates review artifacts in `.concord/`.
 
 Enforcement remains client-dependent. `concord doctor` reports setup and
 workflow adoption; optional hooks can block exact-file collisions.

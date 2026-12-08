@@ -2,6 +2,14 @@
 
 Detail that [AGENTS.md](../AGENTS.md) points to. The rules are in the [Development Policy](life-os-development-policy.md); this file adds no rule of its own beyond the test-enforced list below. Read only the section a task needs.
 
+## Tool order
+
+Use the agent's built-in tools first, then tools installed in its environment, then the shared gateway. Gateway `extra` operations with no native counterpart—such as memory, graph, ask_sources, dispatch/status, Agent Inbox and `notion_block_parent`—are called directly. The short summary is in [AGENTS.md](../AGENTS.md#tool-order).
+
+## Delivery
+
+Use one PR per ticket unless a split is needed; a split never pauses for Jim. Prove the delivered outcome once after the last merge, not after each PR. Stop only for a human-only step listed on the ticket in advance or a hard blocker posted on the ticket. The short summary is in [AGENTS.md](../AGENTS.md#delivery).
+
 V7 is the active LIFE OS implementation. The retired systems are read-only references. V7 must run correctly with ChatGPT unavailable (D54).
 
 ## Readiness check
