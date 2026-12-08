@@ -205,6 +205,24 @@ class WeekView(unittest.TestCase):
         title = weekview.plain(weekview.spec(weekview._fixture("JFM"), TODAY, SITE, "JFM", now))[0]
         self.assertEqual(title, "JFM W47 2026 · Nov 16 – Nov 22")
 
+    def test_a_nonzero_unknown_state_count_is_never_dropped_without_an_unknown_tile(self):
+        week = weekview._fixture("JFM")
+        week["committed"].append({**week["committed"][0], "key": "JFM-40", "status": "Custom", "category": "unknown"})
+        week["open"] = week["committed"]
+        text = "\n".join(
+            weekview.plain(
+                weekview.spec(week, TODAY, SITE, "JFM", datetime(2026, 11, 18, tzinfo=ZoneInfo("America/Chicago")))
+            )
+        )
+        self.assertIn("1 committed items are in states not classified", text)
+        self.assertNotIn("Other / unknown states", text)
+        self.assertNotIn("Completed", text)
+
+    def test_the_progress_bar_is_25_cells_and_a_zero_denominator_is_empty(self):
+        self.assertEqual(weekview.progress_bar(0, 0), "░" * 25)
+        self.assertEqual(weekview.progress_bar(4, 4), "█" * 25)
+        self.assertEqual(weekview.progress_bar(1, 4), "█" * 6 + "░" * 19)
+
     def test_sprint_metrics_include_done_commitments_and_classify_every_state(self):
         def row(key, status, category, due=None):
             return {
