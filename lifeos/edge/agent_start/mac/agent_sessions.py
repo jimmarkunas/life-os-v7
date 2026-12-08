@@ -812,7 +812,24 @@ def thread_owner(sock, thread):
     return found.get("handledByClientId") if found.get("resultType") == "success" else None
 
 
+def thread_model(thread):
+    """-> the model the thread last ran a turn on (from its own rollout), or None."""
+    path = codex_rollout(thread)
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 262144))
+            tail = f.read().decode("utf-8", "replace")
+    except (OSError, TypeError):
+        return None
+    found = re.findall(r'"model"\s*:\s*"([^"]+)"', tail)
+    return found[-1] if found else None
+
+
 def start_turn_params(thread, text):
+    model = thread_model(
+        thread
+    )  # a resumed thread can come back with no model set: the turn then fails on an empty model
     return {
         "conversationId": thread,
         "turnStart": {
@@ -820,6 +837,7 @@ def start_turn_params(thread, text):
                 "threadId": thread,
                 "clientUserMessageId": str(uuid.uuid4()),
                 "input": [{"type": "text", "text": text, "text_elements": []}],
+                **({"model": model} if model else {}),
             },
             # the thread keeps its own model, approvals and sandbox: nothing about them is sent
             "context": {
@@ -1107,7 +1125,10 @@ def vscode_start(agent, ticket, key, prompt_file, folder):
         return "refused no_state", 2
     if run([OPEN, "vscode://openai.chatgpt/local/" + thread]) is None:
         return f"refused no_gui_session {where}", 7
-    sock, wait = None, time.time() + OWN_WAIT  # right after a VS Code restart the extension's socket appears a few seconds late
+    sock, wait = (
+        None,
+        time.time() + OWN_WAIT,
+    )  # right after a VS Code restart the extension's socket appears a few seconds late
     while sock is None and time.time() < wait:
         path = codex_ipc()
         sock = ipc_open(path) if path else None
