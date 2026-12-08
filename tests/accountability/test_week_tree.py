@@ -35,7 +35,9 @@ class Wireframe(unittest.TestCase):
             )
             self.assertEqual(specs[0]["rich"][0][0], f"{project} W48 2026 · Nov 23 – Nov 29")
             # One completion line: percent, done of committed, one 25-cell bar (6 filled for 1 of 4).
-            self.assertEqual("".join(p[0] for p in specs[1]["rich"]), "25% · 1 of 4 · " + "█" * 6 + "░" * 19)
+            self.assertEqual("".join(p[0] for p in specs[1]["rich"]), "25% complete · 1 of 4 · " + "█" * 6 + "░" * 19)
+            # the bar is a green filled run then a gray empty run, the line says "complete"
+            self.assertEqual([(p[0], p[3]) for p in specs[1]["rich"][1:]], [("█" * 6, "green"), ("░" * 19, "gray")])
             columns = specs[2]["children"]
             self.assertEqual([c["type"] for c in columns], ["column", "column"])
             labels = [[t["children"][1]["rich"][0][0] for t in c["children"]] for c in columns]
