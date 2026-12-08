@@ -27,13 +27,22 @@ def _title(text):
     return node("paragraph", [r(text, None, True)])
 
 
-def _tile(icon, number, label, line, red=False):
+BAR_CELLS = 25
+
+
+def progress_bar(done, committed):
+    """A 25-cell bar; filled cells are the completed share of committed scope (none when there is no scope)."""
+    filled = round(BAR_CELLS * done / committed) if committed else 0
+    return "█" * filled + "░" * (BAR_CELLS - filled)
+
+
+def _tile(icon, number, label, line=None, red=False):
     return node(
         "callout",
         [],
         [
             node("heading_3", [r(str(number), None, False, RED if red and number else None)]),
-            node("paragraph", [r(label, None, True), r("\n" + line, None, False, GRAY)]),
+            node("paragraph", [r(label, None, True), *([r("\n" + line, None, False, GRAY)] if line else [])]),
         ],
         icon=icon,
         color="default",
@@ -48,8 +57,15 @@ def spec(week, today, site, project, now):
         f"{sprint_name(project, monday)} · {monday.strftime('%b')} {monday.day} – {sunday.strftime('%b')} {sunday.day}"
     )
     percent = "—" if metrics["percent"] is None else f"{metrics['percent']}%"
-    filled = round((metrics["percent"] or 0) / 10) if metrics["percent"] is not None else 0
-    progress = "█" * filled + "░" * (10 - filled)
+    completion = node(
+        "paragraph",
+        [
+            r(f"{percent} · {metrics['done']} of {metrics['committed']} · ", None, True),
+            r(progress_bar(metrics["done"], metrics["committed"])),
+        ],
+    )
+    # Exactly six tiles: no Completed tile (the line above carries it) and no Other tile. A nonzero unknown-state count
+    # is never dropped: it gets its own line below the tiles.
     tiles = node(
         "column_list",
         [],
@@ -58,8 +74,7 @@ def spec(week, today, site, project, now):
                 "column",
                 [],
                 [
-                    _tile("📋", metrics["committed"], "Committed scope", "Active sprint · parent issues only"),
-                    _tile("✅", percent, "Completed", f"{metrics['done']} of {metrics['committed']} · {progress}"),
+                    _tile("📋", metrics["committed"], "Committed"),
                     _tile("🔄", metrics["in_progress"], "In progress", "Active sprint"),
                     _tile("⬜", metrics["to_do"], "To do", "Active sprint"),
                 ],
@@ -68,10 +83,7 @@ def spec(week, today, site, project, now):
                 "column",
                 [],
                 [
-                    _tile(
-                        "⛔", metrics["blocked_in_sprint"], "Blocked in sprint", "Counted within committed scope", True
-                    ),
-                    _tile("🧭", metrics["other"], "Other / unknown states", "Active sprint · no status guessed"),
+                    _tile("⛔", metrics["blocked_in_sprint"], "Blocked in sprint", red=True),
                     _tile("📅", metrics["overdue"], "Overdue", "All unresolved work", True),
                     _tile(
                         "🚧", metrics["blocked_outside"], "Blocked outside sprint", "Backlog and future sprint", True
@@ -79,6 +91,23 @@ def spec(week, today, site, project, now):
                 ],
             ),
         ],
+    )
+    unknown = (
+        [
+            node(
+                "paragraph",
+                [
+                    r(
+                        f"{metrics['other']} committed items are in states not classified (no status guessed).",
+                        None,
+                        False,
+                        GRAY,
+                    )
+                ],
+            )
+        ]
+        if metrics["other"]
+        else []
     )
     active_url = read.jql_url(site, week["jql"])
     overdue_url = read.jql_url(site, week.get("overdue_jql", "project = " + project + ' AND duedate < startOfDay()'))
@@ -92,7 +121,9 @@ def spec(week, today, site, project, now):
     ] or [node("paragraph", [r("No evidence-backed priority items.", None, False, GRAY)])]
     return [
         _title(title),
+        completion,
         tiles,
+        *unknown,
         _title("Discussion priorities"),
         *priorities,
         node(

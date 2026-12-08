@@ -1,7 +1,7 @@
 """(synthetic): Jim's weekly database is the history and the source of his lifetime Cumulative"""
 
 import unittest
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from lifeos.megibow import classify as C, project as P, v3, weekly
 from lifeos.sources.cards import megibow as stage
@@ -37,6 +37,7 @@ def wrow(monday, nums, source="Sheet", over=None, edited="2026-11-01T00:00:00Z")
         **{o: {"number": (over or {}).get(a)} for a, o in weekly.OVERRIDE.items()},
         **{n: {"number": None} for n in weekly.DISPLAY_FIELDS.values()},
         weekly.RESOLVE_FIELD: {"checkbox": False},
+        weekly.VISIBLE_FIELD: {"checkbox": False},
     }
     return {"id": f"w{monday}", "last_edited_time": edited, "properties": props}
 
@@ -131,6 +132,7 @@ class NativeWeeklyPage(WeeklyPage):
         if method == "GET" and path.replace(T.JIM_DB_ID, "jimdb") == "/data_sources/jimdb":
             result["properties"].update({n: {"type": "number"} for n in weekly.DISPLAY_FIELDS.values()})
             result["properties"][weekly.RESOLVE_FIELD] = {"type": "checkbox"}
+            result["properties"][weekly.VISIBLE_FIELD] = {"type": "checkbox"}
             result["properties"]["Week"] = {"type": "title"}
             result["properties"]["Total"] = {
                 "type": "formula",
@@ -222,6 +224,7 @@ class History(unittest.TestCase):
                 if method == "GET" and path == "/data_sources/jimdb":
                     result["properties"].update({n: {"type": "number"} for n in weekly.DISPLAY_FIELDS.values()})
                     result["properties"][weekly.RESOLVE_FIELD] = {"type": "checkbox"}
+                    result["properties"][weekly.VISIBLE_FIELD] = {"type": "checkbox"}
                     result["properties"]["Week"] = {"type": "title"}
                     result["properties"]["Total"] = {"type": "formula", "formula": {"expression": weekly.TOTAL_FORMULA}}
                 return result
@@ -256,6 +259,7 @@ class History(unittest.TestCase):
                 if method == "GET" and path == "/data_sources/jimdb":
                     result["properties"].update({n: {"type": "number"} for n in weekly.DISPLAY_FIELDS.values()})
                     result["properties"][weekly.RESOLVE_FIELD] = {"type": "checkbox"}
+                    result["properties"][weekly.VISIBLE_FIELD] = {"type": "checkbox"}
                     result["properties"]["Week"] = {"type": "title"}
                     result["properties"]["Total"] = {"type": "formula", "formula": {"expression": weekly.TOTAL_FORMULA}}
                 return result
@@ -276,6 +280,7 @@ class History(unittest.TestCase):
                 if method == "GET" and path == "/data_sources/jimdb":
                     result["properties"].update({n: {"type": "number"} for n in weekly.DISPLAY_FIELDS.values()})
                     result["properties"][weekly.RESOLVE_FIELD] = {"type": "checkbox"}
+                    result["properties"][weekly.VISIBLE_FIELD] = {"type": "checkbox"}
                     result["properties"]["Week"] = {"type": "title"}
                     result["properties"]["Total"] = {
                         "type": "formula",
@@ -299,6 +304,7 @@ class History(unittest.TestCase):
                 if method == "GET" and path == "/data_sources/jimdb":
                     result["properties"].update({n: {"type": "number"} for n in weekly.DISPLAY_FIELDS.values()})
                     result["properties"][weekly.RESOLVE_FIELD] = {"type": "checkbox"}
+                    result["properties"][weekly.VISIBLE_FIELD] = {"type": "checkbox"}
                     result["properties"]["Week"] = {"type": "title"}
                     result["properties"]["Total"] = {
                         "type": "formula",
@@ -403,6 +409,7 @@ class Reader(unittest.TestCase):
             "properties": {
                 "Week": {"title": [{"plain_text": "All time"}]},
                 "Source": {"select": {"name": "Summary"}},
+                weekly.VISIBLE_FIELD: {"checkbox": True},
                 **{n: {"number": None} for n in weekly.DISPLAY_FIELDS.values()},
             },
         }
@@ -410,6 +417,61 @@ class Reader(unittest.TestCase):
         self.assertIsNone(rows[date(2026, 11, 2)]["stored"])
         self.assertEqual(rows[date(2026, 11, 9)]["stored"][C.OUTREACH], 0)
         self.assertEqual(rows.summary_count, 1)
+
+    def test_visibility_is_exact_hides_expired_weeks_without_deleting_and_leaves_inputs_alone(self):
+        mondays = [date(2026, 10, 5) + timedelta(days=7 * i) for i in range(8)]  # Oct 5 .. Nov 23
+        rows = [wrow(m, (1, 0, 0, 0, 0), over={"Outreach": 2}) for m in mondays]
+        rows[0]["properties"][weekly.VISIBLE_FIELD]["checkbox"] = True  # an expired week still ticked
+        summary = {
+            "id": "summary",
+            "last_edited_time": "2026-11-20T00:00:00Z",
+            "properties": {
+                "Week": {"title": [{"plain_text": "All time"}]},
+                "Source": {"select": {"name": "Summary"}},
+                weekly.VISIBLE_FIELD: {"checkbox": False},
+                **{n: {"number": 5} for n in weekly.DISPLAY_FIELDS.values()},
+            },
+        }
+        page = NativeWeeklyPage([*rows, summary])
+        window = mondays[-6:]
+        self.assertEqual(weekly.sync_visibility(page, "jimdb", window, True), 8)  # 1 cleared, 6 ticked, summary ticked
+        flags = [r["properties"][weekly.VISIBLE_FIELD]["checkbox"] for r in page.jim_rows]
+        self.assertEqual(flags, [False, False, True, True, True, True, True, True, True])
+        self.assertEqual(len(page.jim_rows), 9)  # nothing deleted
+        self.assertTrue(all(r["properties"]["Outreach"]["number"] == 1 for r in page.jim_rows[:8]))
+        self.assertTrue(all(r["properties"]["Outreach override"]["number"] == 2 for r in page.jim_rows[:8]))
+        self.assertEqual(weekly.sync_visibility(page, "jimdb", window, True), 0)  # replay writes nothing
+
+    def test_visibility_rolls_forward_one_week_and_clears_the_week_that_expired(self):
+        mondays = [date(2026, 10, 5) + timedelta(days=7 * i) for i in range(9)]
+        page = NativeWeeklyPage([wrow(m, (1, 0, 0, 0, 0)) for m in mondays])
+        weekly.sync_visibility(page, "jimdb", mondays[-6:], True)
+        weekly.sync_visibility(page, "jimdb", mondays[-5:] + [date(2026, 12, 7)], True)
+        flags = {r["id"]: r["properties"][weekly.VISIBLE_FIELD]["checkbox"] for r in page.jim_rows}
+        self.assertFalse(flags[f"w{mondays[-6]}"])
+        self.assertTrue(flags[f"w{mondays[-5]}"])
+
+    def test_a_missing_visible_property_is_a_schema_stop(self):
+        class NoVisible(NativeWeeklyPage):
+            def call(self, method, path, body=None):
+                result = super().call(method, path, body)
+                if method == "GET" and path.replace(T.JIM_DB_ID, "jimdb") == "/data_sources/jimdb":
+                    result["properties"].pop(weekly.VISIBLE_FIELD)
+                return result
+
+        with self.assertRaisesRegex(weekly.WeeklyError, "MEGIBOW_WEEKLY_SCHEMA"):
+            weekly.read(NoVisible([]), "jimdb", native=True)
+
+    def test_a_concurrent_typed_edit_during_a_visibility_write_fails_closed(self):
+        class Racing(NativeWeeklyPage):
+            def update_page_properties(self, page_id, props):
+                self.jim_rows[0]["properties"]["Outreach"]["number"] = 9
+                return super().update_page_properties(page_id, props)
+
+        mondays = [date(2026, 10, 5) + timedelta(days=7 * i) for i in range(8)]
+        page = Racing([wrow(m, (1, 0, 0, 0, 0)) for m in mondays])
+        with self.assertRaisesRegex(weekly.WeeklyError, "MEGIBOW_WEEKLY_CONCURRENT_EDIT"):
+            weekly.sync_visibility(page, "jimdb", mondays[-6:], True)
 
     def test_native_malformed_summary_row_fails_closed(self):
         summary = {

@@ -29,7 +29,8 @@ V3_PAGE_TITLE = "Jim & Matt V3"
 HISTORY_TITLE = {"Jim": "Megibow history (Jim)", "Matt": "Megibow history (Matt)"}
 TYPED_NOTE = "* typed by Jim in the weekly database, plus activities found since"
 MATT_FIELDS = {"Week Start": "date", **{a: "number" for a in C.ACTIVITIES}}
-MATT_NATIVE_FIELDS = {"Week": "title", **MATT_FIELDS, "Source": "select", "Total": "formula"}
+VISIBLE_FIELD = "Dashboard visible"  # hidden checkbox the native view filters on; the hourly writer keeps it exact
+MATT_NATIVE_FIELDS = {"Week": "title", **MATT_FIELDS, "Source": "select", "Total": "formula", VISIBLE_FIELD: "checkbox"}
 SUMMARY_SOURCE = "Summary"
 MATT_TOTAL_FORMULA = 'if(and(empty(prop("Outreach")), empty(prop("Scheduled")), empty(prop("Networking Calls")), empty(prop("Recruiter Calls")), empty(prop("Company Calls"))), "", prop("Outreach") + prop("Scheduled") + prop("Networking Calls") + prop("Recruiter Calls") + prop("Company Calls"))'
 
@@ -327,18 +328,19 @@ class MattWeeks(dict):
     summary = None
     summary_count = 0
     duplicates = 0
+    meta = None  # {monday: {"id", "visible"}} of the native rows: metadata only, never a count
 
 
 def _native_matt_row(p, stamp):
     if not isinstance(p, dict) or not isinstance(stamp, str) or not stamp:
         raise ValueError
-    required = {"Week", "Week Start", "Source", *C.ACTIVITIES}
+    required = {"Week", "Week Start", "Source", VISIBLE_FIELD, *C.ACTIVITIES}
     if any(name not in p for name in required):
         raise ValueError
     title = (p.get("Week") or {}).get("title")
     start = ((p.get("Week Start") or {}).get("date") or {}).get("start")
-    source = ((p.get("Source") or {}).get("select") or {}).get("name")
-    if not title or not start or not isinstance(source, str) or not source:
+    # Matt's own rows are typed by hand with an empty Source: valid. Only the engine's placeholders set one.
+    if not title or not start or not isinstance((p.get(VISIBLE_FIELD) or {}).get("checkbox"), bool):
         raise ValueError
     numbers = {}
     for activity in C.ACTIVITIES:
@@ -363,7 +365,7 @@ def _native_matt_summary(p, stamp):
         raise ValueError
     title = (p.get("Week") or {}).get("title")
     source = ((p.get("Source") or {}).get("select") or {}).get("name")
-    if not title or source != SUMMARY_SOURCE:
+    if not title or source != SUMMARY_SOURCE or not isinstance((p.get(VISIBLE_FIELD) or {}).get("checkbox"), bool):
         raise ValueError
     for activity in C.ACTIVITIES:
         prop = p.get(activity)
@@ -391,6 +393,7 @@ def matt_rows(client, source_id, native=False):
     if native and ((props.get("Total") or {}).get("formula") or {}).get("expression") != MATT_TOTAL_FORMULA:
         raise V3Error("MEGIBOW_V3_MATT_SCHEMA")
     weeks, edited, ignored, cursor = MattWeeks(), {}, 0, None
+    weeks.meta = {}
     for _ in range(20):
         body = {"page_size": 100, **({"start_cursor": cursor} if cursor else {})}
         page = client.query_data_source(source_id, body)
@@ -410,6 +413,7 @@ def matt_rows(client, source_id, native=False):
                     weeks.summary = {
                         "id": row.get("id"),
                         "counts": {a: (p.get(a) or {}).get("number") for a in C.ACTIVITIES},
+                        "visible": bool((p.get(VISIBLE_FIELD) or {}).get("checkbox")),
                     }
                 continue
             try:
@@ -437,6 +441,7 @@ def matt_rows(client, source_id, native=False):
                 if stamp <= edited[week]:
                     continue
             weeks[week], edited[week] = counts, stamp
+            weeks.meta[week] = {"id": row.get("id"), "visible": bool((p.get(VISIBLE_FIELD) or {}).get("checkbox"))}
         if not page.get("has_more"):
             if native and weeks.duplicates:
                 raise V3Error("MEGIBOW_V3_MATT_DUPLICATE_WEEK")
@@ -465,6 +470,7 @@ def ensure_matt_visible_rows(client, source_id, rows, weeks, live):
                     "Week": {"title": rich_text(f"Week of {week.strftime('%b')} {week.day}")},
                     "Week Start": {"date": {"start": week.isoformat()}},
                     "Source": {"select": {"name": "Engine"}},
+                    VISIBLE_FIELD: {"checkbox": True},
                     **{a: {"number": None} for a in C.ACTIVITIES},
                 },
             },
@@ -504,6 +510,7 @@ def sync_matt_summary(client, source_id, rows, lifetime, live):
                 "properties": {
                     "Week": {"title": rich_text("All time")},
                     "Source": {"select": {"name": SUMMARY_SOURCE}},
+                    VISIBLE_FIELD: {"checkbox": True},
                     **numbers,
                 },
             },
@@ -513,6 +520,34 @@ def sync_matt_summary(client, source_id, rows, lifetime, live):
     if dict(after) != dict(rows) or after.summary is None or after.summary["counts"] != want:
         raise V3Error("MEGIBOW_V3_MATT_VERIFY_FAILED")
     return result
+
+
+def sync_matt_visibility(client, source_id, window, live):
+    """Keep `Dashboard visible` exact: true for the Chicago-Monday window and the one summary row, false for every other
+    dated row. Metadata only: no count, no row deleted, no view touched. -> number of rows changed."""
+    rows, _ = matt_rows(client, source_id, native=True)
+    if rows.duplicates or rows.summary_count > 1:
+        raise V3Error("MEGIBOW_V3_MATT_DUPLICATE_WEEK" if rows.duplicates else "MEGIBOW_V3_MATT_DUPLICATE_SUMMARY")
+    want = {meta["id"]: week in window for week, meta in rows.meta.items()}
+    if rows.summary:
+        want[rows.summary["id"]] = True
+    have = {meta["id"]: meta["visible"] for meta in rows.meta.values()}
+    if rows.summary:
+        have[rows.summary["id"]] = rows.summary["visible"]
+    changed = {i: v for i, v in want.items() if have.get(i) != v}
+    if not changed or not live:
+        return len(changed)
+    for page_id, visible in changed.items():
+        client.update_page_properties(page_id, {VISIBLE_FIELD: {"checkbox": visible}})
+    after, _ = matt_rows(client, source_id, native=True)
+    if dict(after) != dict(rows):
+        raise V3Error("MEGIBOW_V3_MATT_CONCURRENT_EDIT")
+    now_have = {meta["id"]: meta["visible"] for meta in after.meta.values()}
+    if after.summary:
+        now_have[after.summary["id"]] = after.summary["visible"]
+    if any(now_have.get(i) != v for i, v in want.items()):
+        raise V3Error("MEGIBOW_V3_MATT_VERIFY_FAILED")
+    return len(changed)
 
 
 def matt_project(entered, today):
