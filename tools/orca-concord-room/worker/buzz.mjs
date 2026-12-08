@@ -16,6 +16,7 @@ const CREDENTIAL = /^[a-z][a-z0-9-]{2,40}$/u
 const SENDER = /(?:^|\s)(?:—|-)\s*((?:ORCA|APP|VSC)-C[CX]\d{1,2}|ChatGPT|Claude Chat)\s*$/u
 const SENDER_LEAD = /^((?:ORCA|APP|VSC)-C[CX]\d{1,2}|ChatGPT)\b/u
 const CASE = /^[A-Z][A-Z0-9]{1,9}-\d{1,6}$/u
+const CHANNEL = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u
 
 function fail(code, detail) {
   const error = new Error(detail)
@@ -65,8 +66,15 @@ export function toMessage(ev) {
   }
 }
 
+/** The channel to read is one channel id (a UUID); blank reads the channel the Buzz account defaults to, which can be an old one. */
+export function validateChannel(value) {
+  const v = typeof value === 'string' ? value.trim().toLowerCase() : ''
+  if (v && !CHANNEL.test(v)) fail('invalid_params', 'Buzz channel must be a channel id (a UUID), or blank.')
+  return v
+}
+
 /** Ask the helper (an MCP server over stdio) for each type once, in one process, then close it. Reads only. */
-export async function readEvidence({ helper, credential }, deps = {}) {
+export async function readEvidence({ helper, credential, channel = '' }, deps = {}) {
   const spawn = deps.spawn ?? nodeSpawn
   const child = spawn('python3', ['-I', helper, '--credential', credential], { stdio: ['pipe', 'pipe', 'ignore'], shell: false })
   const pending = new Map()
@@ -94,7 +102,7 @@ export async function readEvidence({ helper, credential }, deps = {}) {
     const out = []
     let id = 2
     for (const type of BUZZ_TYPES) {
-      const reply = await ask(id++, 'tools/call', { name: 'buzz_read', arguments: { operation: 'get_evidence', arguments: { type, limit: PER_TYPE } } })
+      const reply = await ask(id++, 'tools/call', { name: 'buzz_read', arguments: { operation: 'get_evidence', arguments: { type, limit: PER_TYPE, ...(channel ? { channel } : {}) } } })
       let body
       try { body = JSON.parse(reply?.result?.content?.[0]?.text ?? '') } catch { body = null }
       if (!body?.ok || !Array.isArray(body.data)) fail('unavailable', `Buzz refused the read (${body?.error ?? 'no answer'}).`)
@@ -110,14 +118,15 @@ export async function readEvidence({ helper, credential }, deps = {}) {
 let cache = { key: '', at: 0, value: [] }
 
 /** The Buzz messages for the room: newest 60, oldest first; cached 30 s so the panel's 3 s poll costs one read in ten. Never throws for a feed that is off. */
-export async function getBuzzMessages({ helper, credential }, deps = {}) {
+export async function getBuzzMessages({ helper, credential, channel }, deps = {}) {
   const path_ = validateHelper(helper)
   if (!path_) return { messages: [], off: true }
   const cred = validateCredential(credential)
   const now = deps.now ?? Date.now
-  const key = `${path_}|${cred}`
+  const chan = validateChannel(channel)
+  const key = `${path_}|${cred}|${chan}`
   if (cache.key === key && now() - cache.at < CACHE_MS) return { messages: cache.value }
-  const events = await (deps.readEvidence ?? readEvidence)({ helper: path_, credential: cred }, deps)
+  const events = await (deps.readEvidence ?? readEvidence)({ helper: path_, credential: cred, channel: chan }, deps)
   const seen = new Set()
   const messages = events.map(toMessage).filter((m) => m && !seen.has(m.id) && seen.add(m.id))
     .sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id)).slice(0, 60)

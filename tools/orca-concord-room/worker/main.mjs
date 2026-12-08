@@ -903,7 +903,7 @@ export default function activate(orca) {
       if (extra.length) concord = { ...concord, messages: [...(concord.messages ?? []), ...extra] }
     } catch { /* no council yet, or Orca unavailable: show the Concord messages alone */ }
     try {                                                     // Buzz posts are shown next to the Concord state, read-only; a Buzz failure is a warning, never a blank room
-      const fed = await buzz.getBuzzMessages({ helper: await orca.settings.get('buzzReader'), credential: await orca.settings.get('buzzCredential') })
+      const fed = await buzz.getBuzzMessages({ helper: await orca.settings.get('buzzReader'), credential: await orca.settings.get('buzzCredential'), channel: await orca.settings.get('buzzChannel') })
       if (fed.messages.length) concord = { ...concord, messages: [...(concord.messages ?? []), ...fed.messages] }
     } catch (e) {
       concord = { ...concord, repoErrors: [...(concord.repoErrors ?? []), { repo: 'Buzz', error: String(e?.message ?? e) }] }
