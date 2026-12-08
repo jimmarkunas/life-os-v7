@@ -33,11 +33,13 @@ FIELDS = {
 LEGACY_FIELDS = dict(FIELDS)
 DISPLAY_FIELDS = {a: f"Displayed {a}" for a in C.ACTIVITIES}
 RESOLVE_FIELD = "Resolve ambiguity"
+VISIBLE_FIELD = "Dashboard visible"  # hidden checkbox the native view filters on; the hourly writer keeps it exact
 NATIVE_FIELDS = {
     "Week": "title",
     **LEGACY_FIELDS,
     **{n: "number" for n in DISPLAY_FIELDS.values()},
     RESOLVE_FIELD: "checkbox",
+    VISIBLE_FIELD: "checkbox",
     "Total": "formula",
 }
 TOTAL_FORMULA = 'if(and(empty(prop("Displayed Outreach")), empty(prop("Displayed Scheduled")), empty(prop("Displayed Networking Calls")), empty(prop("Displayed Recruiter Calls")), empty(prop("Displayed Company Calls"))), "", prop("Displayed Outreach") + prop("Displayed Scheduled") + prop("Displayed Networking Calls") + prop("Displayed Recruiter Calls") + prop("Displayed Company Calls"))'
@@ -72,6 +74,7 @@ def _native_row(p, stamp):
         *OVERRIDE.values(),
         *DISPLAY_FIELDS.values(),
         RESOLVE_FIELD,
+        VISIBLE_FIELD,
     }
     if not isinstance(p, dict) or not isinstance(stamp, str) or not stamp or any(name not in p for name in required):
         raise ValueError
@@ -79,7 +82,15 @@ def _native_row(p, stamp):
     start = ((p.get("Week Start") or {}).get("date") or {}).get("start")
     source = ((p.get("Source") or {}).get("select") or {}).get("name")
     resolve = (p.get(RESOLVE_FIELD) or {}).get("checkbox")
-    if not title or not start or not isinstance(source, str) or not source or not isinstance(resolve, bool):
+    visible = (p.get(VISIBLE_FIELD) or {}).get("checkbox")
+    if (
+        not title
+        or not start
+        or not isinstance(source, str)
+        or not source
+        or not isinstance(resolve, bool)
+        or not isinstance(visible, bool)
+    ):
         raise ValueError
     for name in (*C.ACTIVITIES, *OVERRIDE.values(), *DISPLAY_FIELDS.values()):
         if not isinstance(p.get(name), dict) or "number" not in p[name]:
@@ -93,7 +104,7 @@ def _native_summary(p, stamp):
         raise ValueError
     title = (p.get("Week") or {}).get("title")
     source = ((p.get("Source") or {}).get("select") or {}).get("name")
-    if not title or source != SUMMARY_SOURCE:
+    if not title or source != SUMMARY_SOURCE or not isinstance((p.get(VISIBLE_FIELD) or {}).get("checkbox"), bool):
         raise ValueError
     for name in DISPLAY_FIELDS.values():
         if name not in p or not isinstance(p[name], dict) or "number" not in p[name]:
@@ -152,6 +163,7 @@ def read(client, source_id, native=False):
                             a: ((p.get(DISPLAY_FIELDS[a]) if native else p.get(a)) or {}).get("number")
                             for a in C.ACTIVITIES
                         },
+                        "visible": bool((p.get(VISIBLE_FIELD) or {}).get("checkbox")),
                     }
                 else:
                     ignored += 1
@@ -188,6 +200,7 @@ def read(client, source_id, native=False):
                     "edited": stamp,
                     "revision": _resolution_revision(stamp, stored, over) if native else None,
                     "resolve": bool((p.get(RESOLVE_FIELD) or {}).get("checkbox")),
+                    "visible": bool((p.get(VISIBLE_FIELD) or {}).get("checkbox")),
                     "displayed": {a: (p.get(DISPLAY_FIELDS[a]) or {}).get("number") for a in C.ACTIVITIES},
                 },
                 stamp,
@@ -271,6 +284,7 @@ def sync_summary(client, source_id, rows, lifetime, live):
                 "properties": {
                     "Week": {"title": rich_text("All time")},
                     "Source": {"select": {"name": SUMMARY_SOURCE}},
+                    **({VISIBLE_FIELD: {"checkbox": True}} if rows.native else {}),
                     **numbers,
                 },
             },
@@ -321,6 +335,7 @@ def sync_displayed(client, source_id, rows, displayed, live):
                         **{a: {"number": None} for a in C.ACTIVITIES},
                         **{o: {"number": None} for o in OVERRIDE.values()},
                         RESOLVE_FIELD: {"checkbox": False},
+                        VISIBLE_FIELD: {"checkbox": True},
                         **values,
                     },
                 },
@@ -342,6 +357,33 @@ def sync_displayed(client, source_id, rows, displayed, live):
         if week not in before and (row["stored"] is not None or any(v is not None for v in row["over"].values())):
             raise WeeklyError("MEGIBOW_WEEKLY_CONCURRENT_EDIT")
     return {"created": created, "updated": updated, "verified": True}
+
+
+def sync_visibility(client, source_id, window, live):
+    """Keep `Dashboard visible` exact: true for the Chicago-Monday window (current week + previous five) and the one
+    summary row, false for every other dated row (expired weeks are hidden, never deleted). Metadata only: no count or
+    typed input is written, and the view structure is the view owner's. -> number of rows changed."""
+    rows, _ = read(client, source_id, native=True)
+    if rows.duplicates or rows.summary_count > 1:
+        raise WeeklyError("MEGIBOW_WEEKLY_AMBIGUOUS_ROWS")
+    want = {row["id"]: week in window for week, row in rows.items()}
+    have = {row["id"]: row["visible"] for row in rows.values()}
+    if rows.summary:
+        want[rows.summary["id"]], have[rows.summary["id"]] = True, rows.summary["visible"]
+    changed = {i: v for i, v in want.items() if have.get(i) != v}
+    if not changed or not live:
+        return len(changed)
+    for page_id, visible in changed.items():
+        client.update_page_properties(page_id, {VISIBLE_FIELD: {"checkbox": visible}})
+    after, _ = read(client, source_id, native=True)
+    if _input_snapshot(after) != _input_snapshot(rows):
+        raise WeeklyError("MEGIBOW_WEEKLY_CONCURRENT_EDIT")
+    now_have = {row["id"]: row["visible"] for row in after.values()}
+    if after.summary:
+        now_have[after.summary["id"]] = after.summary["visible"]
+    if any(now_have.get(i) != v for i, v in want.items()):
+        raise WeeklyError("MEGIBOW_WEEKLY_VERIFY_FAILED")
+    return len(changed)
 
 
 def verify_native(client, source_id, rows, displayed, lifetime):
