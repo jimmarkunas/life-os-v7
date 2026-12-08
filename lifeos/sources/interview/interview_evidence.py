@@ -728,7 +728,7 @@ def run(
             records, down = read_mail(
                 environ, now, gmail, outlook_accounts, window(environ, live), mail_seconds, mail_detail
             )
-        snapshot_why = None if taken["why"] == "no_tick" else taken["why"]
+        snapshot_why = taken.get("code") or (None if taken["why"] == "no_tick" else taken["why"])
         if down:
             flag("mail_unavailable")  # a source read in part is never a trustworthy "no request"
     lap("mail")

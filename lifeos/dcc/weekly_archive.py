@@ -122,13 +122,22 @@ def _page_of(client, block_id):
     raise _fail("PAGE_UNRESOLVED")
 
 
+def _link(link, href):
+    """The link to write back: Notion reads a link to one of its own pages as a relative path ("/Page-<id>"), which it
+    then refuses to write (HTTP 400), so a relative URL takes the part's absolute href, or is dropped without one."""
+    url = (link or {}).get("url") or href or ""
+    if not url.startswith(("http://", "https://")):
+        url = href if (href or "").startswith(("http://", "https://")) else ""
+    return {"url": url} if url else None
+
+
 def _rich(items):
     out = []
     for part in items or []:
         if not isinstance(part, dict):
             continue
         content = part.get("plain_text") or (part.get("text") or {}).get("content") or ""
-        link = (part.get("text") or {}).get("link") or ({"url": part["href"]} if part.get("href") else None)
+        link = _link((part.get("text") or {}).get("link"), part.get("href"))
         piece = {"type": "text", "text": {"content": content, **({"link": link} if link else {})}}
         if part.get("annotations"):
             piece["annotations"] = {
