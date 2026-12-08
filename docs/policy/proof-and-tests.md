@@ -1,5 +1,17 @@
 # Proof and tests, task-specific rules (policy section 9)
 
+Policy section 9 in full (moved unchanged), then the task-specific rules that were already here.
+
+- **Prove:** a fixture or clock test, or a replay of one recorded real input; never on a live run.
+- **Natural runs, one rule:** a natural run never gates a build ticket's Done; its UAT ticket checks it, and a fault is filed as a Bug under LIFE-615.
+- **Fail closed:** a full result or an error, never a partial one. Dry run is the default; writes need `--live`.
+- **Keep the suite under 90 s;** delete tests with the code they covered.
+- **Net size:** `python -m lifeos.platform.net_size` in every PR.
+- **Decision numbers:** only from `python -m lifeos.sources.devtools.decisions claim`.
+- **More proof rules:** [detail](policy/proof-and-tests.md).
+
+---
+
 Detail for `docs/life-os-development-policy.md` section 9, and the proof for section 2 (sustainable by design). Read it when a change touches runtime code, Jobs stages or Notion pages.
 
 - **Fix on the real failing shape.** A defect seen live is fixed and proved on that input or a structure-keeping fixture. For Jobs qualification: real job description → requirement rows → non-null Fit → correct disposition.
