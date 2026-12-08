@@ -517,6 +517,20 @@ class DefaultLabels(unittest.TestCase):
         )
         self.assertEqual(W.accounts({"OUTLOOK_CLIENT_ID": "x"}, "outlook", "bytalos"), [])
 
+    def test_a_keyless_calendar_gets_its_label_and_a_grant(self):
+        ids = {"FOLLOWUP_GCAL_PERSONAL_CALENDAR_ID": "p", "FOLLOWUP_GCAL_BYTALOS_CALENDAR_ID": "b"}
+        keyless = {**ids, "ACTIONS_ID_TOKEN_REQUEST_URL": "https://token.example"}
+        for tenant in ("personal", "bytalos"):
+            label = W.DEFAULT_LABELS[("calendar", tenant, 1)]
+            self.assertEqual(W.accounts(ids, "calendar", tenant), [])  # no key and no job token: no scope
+            self.assertEqual(W.accounts(keyless, "calendar", tenant), [(1, label)])
+            self.assertEqual(
+                W.accounts({**keyless, F.ACCOUNT_NAMES[("calendar", tenant, 1)]: "mine"}, "calendar", tenant),
+                [(1, "mine")],
+            )  # an environment label still wins
+        grants = {(g.tenant, g.account) for g in W.grants_for(keyless, W.credential_names()) if g.source == "calendar"}
+        self.assertEqual(grants, {(t, W.DEFAULT_LABELS[("calendar", t, 1)]) for t in ("personal", "bytalos")})
+
 
 if __name__ == "__main__":
     unittest.main()
