@@ -8,13 +8,14 @@ Every markdown file under `docs/`, grouped by area, with what it is for and whet
 
 - [life-os-development-policy.md](life-os-development-policy.md): the development rule set, under 15 KB. Current.
 - [policy/dry-run-gate.md](policy/dry-run-gate.md): policy section 12, moved unchanged. Current.
-- [policy/proof-and-tests.md](policy/proof-and-tests.md): task-specific proof rules from policy section 9, moved unchanged. Current.
-- [policy/writing-tickets.md](policy/writing-tickets.md): two ticket-writing paragraphs from policy section 7, moved unchanged. Current.
+- [policy/proof-and-tests.md](policy/proof-and-tests.md): policy section 9 in full, moved unchanged, plus the task-specific proof rules. Current.
+- [policy/writing-tickets.md](policy/writing-tickets.md): policy section 7 in full, moved unchanged, plus the replacing-cancelled-work and new-UI paragraphs. Current.
 - [policy/agent-coordination.md](policy/agent-coordination.md): agent trailers, one Production Contract editor, the paths line. Current.
 - [policy/scoping-discipline.md](policy/scoping-discipline.md): scoping rules from Jim, Nov 29 2026: list first, one author, edit never recreate, one review round, concise actionable tickets. Current.
 - [policy/local-tests.md](policy/local-tests.md): local tests only via scripts/test-local, the Local tests and Time receipt lines. Current.
 - [policy/integrated-delivery.md](policy/integrated-delivery.md): experiments as one package (POCs, integrated proof, conditional promotion); GO, RETRY, NO-GO and BLOCKED. Current.
 - [policy/boot-rule-history.md](policy/boot-rule-history.md): who decided each boot rule and when; no rule of its own. Current.
+- [policy/architecture.md](policy/architecture.md): policy section 8, locked architecture, moved unchanged. Current.
 - [notion-query-conservation-policy.md](notion-query-conservation-policy.md): how agents and runs read Notion cheaply; metered queries need Jim's yes per query. Current.
 - [life-os-production-contract.md](life-os-production-contract.md): the Production Contract, authority for schedules and runtime; canonical here since Nov 27 2026 (v2.15.19, moved unchanged from the retired system's repository). Current.
 - [agent-reference.md](agent-reference.md): index of the agent topic files that AGENTS.md points to. Current.

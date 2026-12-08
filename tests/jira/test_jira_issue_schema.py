@@ -80,7 +80,7 @@ class Contract(unittest.TestCase):
 
     def test_los_first_discovery_and_description_first_contract_is_in_the_policy(self):
         """a new outcome starts as a LIFE Epic in Scoping"""
-        rule = POLICY_FILE.split("## 7. Writing tickets", 1)[1].split("## 8.", 1)[0]
+        rule = (ROOT / "docs" / "policy" / "writing-tickets.md").read_text()
         for required in (
             "starts as a LIFE Epic in Scoping",
             "Claude writes, ChatGPT reviews",

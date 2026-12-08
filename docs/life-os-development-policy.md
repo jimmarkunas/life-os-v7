@@ -98,60 +98,15 @@ Use example.com and invented names. Output is counts and fixed codes. The full r
 
 ## 7. Writing tickets
 
-The field list is [`docs/jira/issue-schema.v1.json`](jira/issue-schema.v1.json). A ticket can be pasted into Claude Code and built with no questions:
-
-- **Statement:** a Story as `As a [user], I want [capability], so that [benefit].`, or a Task or Bug as one bounded outcome.
-- **Before-state and exact targets:** files, pages, fields, numbers.
-- **Done when:** one `Given … when … then …` line, or one bullet, per behavior. A tick without cited proof is not Done.
-- **Jim must do first:** see §4.
-- **Not in scope.**
-- **Who verifies,** by reading or clicking, never by running commands.
-
-Keep the description under 4,000 characters; one ticket is one PR. Reference secrets by identifier only. Link the Notion requirement instead of copying it. The description beats comments: a scope change is an edit to the description, never a comment alone.
-
-**Replacing cancelled work, and new or changed UI:** [`policy/writing-tickets.md`](policy/writing-tickets.md). **Scoping (Jim, Nov 29 2026):** list first, concise actionable tickets, edit never recreate, one review round: [`policy/scoping-discipline.md`](policy/scoping-discipline.md).
-
-**Hierarchy:** LIFE Epic → Task → Sub-task.
-- Every ticket sits under an epic; Bugs go under LIFE-615.
-- Every ticket has exactly one Component (its owning OS) and the matching Fix Version `<component> X.Y.Z`. These are filled automatically (LIFE-741). Agents never invent releases.
-- Done and Cancelled issues keep their parents.
-
-**Epic lifecycle (Jim, Nov 21, 2026):** `Scoping → Ready → In Progress → Done`. A new outcome starts as a LIFE Epic in Scoping; Claude writes, ChatGPT reviews its children, each with one label (`ready`, `needs-prep`, `needs-jim`). Only `ready` tickets move to Agent Go. Discovery answers are read back before the next question: [detail](policy/scoping-discipline.md).
-- **New Epics and experiments (Jim, Nov 27, 2026):** an experimental outcome is one package Task and PR (candidate POCs, integrated proof, conditional promotion), not research then verdict tickets; research-only requests keep those: [detail](policy/integrated-delivery.md).
+The field list is [`docs/jira/issue-schema.v1.json`](jira/issue-schema.v1.json). A ticket can be pasted into Claude Code and built with no questions: statement, before-state and exact targets, one `Given … when … then …` Done-when line per behavior, **Jim must do first** (§4), not in scope, who verifies. Every ticket sits under an epic (Bugs under LIFE-615); a scope change is an edit to the description. Full section, hierarchy, epic lifecycle and experiments: [`policy/writing-tickets.md`](policy/writing-tickets.md).
 
 ## 8. Locked architecture
 
-LIFE OS is one platform with one live implementation per behavior. Flows read as `Acquire → Normalize → Decide → Persist → Present`.
-- No framework, dispatcher, adapter layer or shared abstraction for a single consumer; a shared primitive needs two real consumers.
-- No second scheduler service, orchestrator, datastore or source of truth without Jim.
-- When a replacement works, remove the old path in the same change. Git is the archive.
-
-GitHub Actions in this repository are the only scheduled executor, and the Production Contract approves each schedule. Each scheduled workload has:
-- one owner and exactly one writer per target;
-- declared dependencies, a provider budget, bounded retries and idempotency;
-- a checkpoint with missed- and duplicate-run recovery;
-- complete, degraded and incomplete receipts, and a rollback.
-
-V7 must run with ChatGPT unavailable (D54). OpenClaw and Hermes run on the Oracle VM; Mac apps are thin clients. **Oracle access:** agents use `ssh opc@lifeos-edge-01`; `sudo -u ubuntu` reads are read-only; root only for a step the ticket approves; nothing else changes.
-
-**Debug in order:** `trigger → runtime started → code ran → source reached → state persisted → read back`.
-- One retry per failure boundary; a second failure stops for diagnosis.
-- Two cycles or ten minutes on a simple operation: challenge the design.
-- Prefer subtraction.
-
-A Notion view Jim has arranged by hand is canon. Agents never change a view's columns, order, sort or filter unless a ticket names that view and the change.
-
-A request that breaks these rules stops with `ARCHITECTURAL DRIFT DETECTED — NO MUTATION`.
+One platform, one live implementation per behavior; no second scheduler, orchestrator or datastore without Jim; GitHub Actions are the only scheduled executor. Full section: [`policy/architecture.md`](policy/architecture.md). A request that breaks these rules stops with `ARCHITECTURAL DRIFT DETECTED — NO MUTATION`.
 
 ## 9. Proof and tests
 
-- **Prove:** a fixture or clock test, or a replay of one recorded real input; never on a live run.
-- **Natural runs, one rule:** a natural run never gates a build ticket's Done; its UAT ticket checks it, and a fault is filed as a Bug under LIFE-615.
-- **Fail closed:** a full result or an error, never a partial one. Dry run is the default; writes need `--live`.
-- **Keep the suite under 90 s;** delete tests with the code they covered.
-- **Net size:** `python -m lifeos.platform.net_size` in every PR.
-- **Decision numbers:** only from `python -m lifeos.sources.devtools.decisions claim`.
-- **More proof rules:** [detail](policy/proof-and-tests.md).
+Prove with a fixture, clock test or replay, never on a live run; fail closed; a natural run never gates a build ticket's Done; `python -m lifeos.platform.net_size` in every PR. Full section: [`policy/proof-and-tests.md`](policy/proof-and-tests.md).
 
 ## 10. Exceptions in force
 
