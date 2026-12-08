@@ -38,7 +38,7 @@ standard library only; the options only point at other places in tests):
                             is its closest ancestor? `attested <name> <id> <surface> <window start>` or `refused <reason>`; the Mac asks its own process table, nothing the caller says is trusted
   free-name <name> <id>     give back the name of one registered window (or Codex thread named here) that is idle or finished: its record moves to a `retired` folder and the process keeps running unnamed; `freed <name> <id>` or `refused none_live|not_idle|not_registered|free_failed|bad_request`
   holder <name> [id]        the Concord agent id of the one live window of that name (or window id), proved from the Mac's own records, never typed: `claude-code:<8 hex>` or `codex:<8 hex>`, or `refused none_live|ambiguous_window|no_identity|wrong_slot` (the orchestrator claims on this id before it delivers)
-  concord-link <name> <id>  link one live window in Concord (LIFE-1232): start_work as the window's own proved id with owner Jim, move the claims its slot's earlier id held to it (recorded as a takeover), and record the id in its registry entry; `linked <name> <concord id> moved=<n>` or `refused <reason>`
+  concord-link <name> <id>  link one live window in Concord: start_work as the window's own proved id with owner Jim, move the claims its slot's earlier id held to it (recorded as a takeover), and record the id in its registry entry; `linked <name> <concord id> moved=<n>` or `refused <reason>`
   ids                       one line per live named window: `<name> <window id> <concord id|unlinked>` (a window is linked once `link` recorded its id)
   concord-id                the Concord agent id of the session this process runs in, derived from CODEX_THREAD_ID or CLAUDE_CODE_SESSION_ID (nothing typed or recorded)
   natives                   one json line {name: {category: {state, confirmed}}} of what each live window says it can do with its own tools
@@ -1593,7 +1593,7 @@ def record_concord(agent, pid, cid, thread=None, row=None):
 
 
 def link_concord(agent, pid=None):
-    """-> (answer, code): link ONE live window in Concord (LIFE-1232, Jim, Dec 8 2026): `start_work` as the window's own proved id with owner Jim (so a supervisor of Jim's can free
+    """-> (answer, code): link ONE live window in Concord: `start_work` as the window's own proved id with owner Jim (so a supervisor of Jim's can free
     its claims), move the claims its slot's earlier id held to the new id (a re-register after a restart is a takeover, never a second holder), and record the id in the
     window's own entry. `linked <name> <concord id> moved=<n>`, or `refused <reason>`: a window with no provable id, `concord_unreachable`, `concord_refused`. The id is derived
     from the Mac's own records and never typed; a refusal leaves the window unlinked (listed so) and changes nothing else."""
