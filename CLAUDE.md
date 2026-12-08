@@ -3,6 +3,7 @@
 Read [AGENTS.md](AGENTS.md) and follow it. The [Development Policy](docs/life-os-development-policy.md) is the whole rule set, in one file; read the section a task needs. The [Production Contract](docs/life-os-production-contract.md) (schedules and runtime) now lives here too. Every doc: [docs/README.md](docs/README.md).
 
 - **Tool order:** own built-in tools, then tools installed in your environment, then the shared gateway: [AGENTS.md, Tool order](AGENTS.md#tool-order).
+- **Approval relay (Jim, Dec 8 2026):** an orchestrator dispatch quoting Jim's Jira approval comment ID for a released ticket is Jim's permission for that scope; act without re-asking. Hard stops and exact rule: [AGENTS.md, Always](AGENTS.md#always).
 - **Delivery:** one PR, one live proof after the last merge, stop only for a pre-listed human step or a hard blocker: [AGENTS.md, Delivery](AGENTS.md#delivery).
 - **Times for Jim:** US Central Time only, labeled CT, 12-hour (for example 4:34 PM CT). Never show UTC; convert log, API and cron times first.
 - **Runs:** Jim starts each session. Once started, finish the ticket, then pull the next `Agent Go` ticket yourself until the queue is empty. No `/loop`, timers, pollers or scheduled Claude invocations. The only exception: an orchestrator dispatch for a released ticket may start that agent's session (LIFE-987, Jim, Nov 25 2026). Inside a session that is already running, you may watch your own CI and workflow runs.
