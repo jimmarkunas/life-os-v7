@@ -18,7 +18,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from lifeos.platform import agent_start, ct_stamp, inbox_send, native_first
 
@@ -456,23 +456,62 @@ RELEASE_STATES = (
 )
 
 
-def _release_claim(args, ticket, state, holder="-"):
-    """After a cancel that is confirmed gone: free the Concord claim of THAT session only -> one of RELEASE_STATES, or "unavailable" (also when the Mac could
-    not prove the cancelled session's own Concord id). The gateway is given the session's id and the claim's current version and decides; a refusal is
-    reported with its exact reason, never forced."""
+def _release_claim_full(args, ticket, state, holder="-"):
+    """After a cancel that is confirmed gone: free the Concord claim of THAT session only -> {"state": one of RELEASE_STATES or "unavailable"} (also when the Mac
+    could not prove the cancelled session's own Concord id), plus `frees_in_seconds` when the gateway says how long until Concord calls the holder away
+    and the claim can be released. The gateway is given the session's id and the claim's current version and decides; a refusal is reported with its
+    exact reason, never forced."""
     client = _client_of(args)
     if not re.fullmatch(r"(?:claude-code|codex):[0-9a-f]{8}", holder or ""):
-        return "unavailable"
+        return {"state": "unavailable"}
     try:
         gate = state.get("gateway") or gateway
         task = _data(gate("agent_status", client, {"ticket": ticket})).get("task") or {}
         version = task.get("version")
         if type(version) is not int or version < 1:
-            return "no_claim" if not task.get("holder") else "unavailable"
+            return {"state": "no_claim" if not task.get("holder") else "unavailable"}
         data = _data(gate("agent_release", client, {"ticket": ticket, "holder": holder, "expected_version": version}))
     except OrchestratorError:
-        return "unavailable"
-    return data.get("state") if data.get("state") in RELEASE_STATES else "unavailable"
+        return {"state": "unavailable"}
+    out = {"state": data.get("state") if data.get("state") in RELEASE_STATES else "unavailable"}
+    if out["state"] == "not_archived" and type(data.get("frees_in_seconds")) is int:
+        out["frees_in_seconds"] = data["frees_in_seconds"]
+    return out
+
+
+def _release_claim(args, ticket, state, holder="-"):
+    """The state word of `_release_claim_full`."""
+    return _release_claim_full(args, ticket, state, holder)["state"]
+
+
+PENDING_RELEASE_MAX = 20
+SETTLED = (
+    "released",
+    "no_claim",
+    "holder_mismatch",
+    "version_changed",
+    "ownerless",
+    "pending_handoff",
+    "not_permitted",
+)
+
+
+def _retry_pending(args, state):
+    """Cancelled sessions whose claim Concord still showed as live or idle are remembered (in memory, while the service runs) and retried at the next
+    sweep, so a claim frees itself soon after Concord calls the holder away; no timer, only the next dispatch or cancel -> the tickets freed."""
+    pending = state.setdefault("pending_release", {})
+    freed = []
+    for ticket, holder in list(pending.items()):
+        result = _release_claim(args, ticket, state, holder)
+        if result in SETTLED:
+            pending.pop(ticket, None)
+            if result == "released":
+                freed.append(ticket)
+    return freed
+
+
+def _frees_at(seconds):
+    return ct_stamp.stamp(datetime.now(ct_stamp.CENTRAL) + timedelta(seconds=seconds))
 
 
 def _sweep(args, state):
@@ -679,13 +718,28 @@ def _session_ops(op, args, state):
                 None,
             )
             out = mac.cancel(agent, window) if window else mac.cancel(agent)
+            retried = (
+                _retry_pending(args, state) if out.get("state") == "cancelled" else []
+            )  # earlier cancels, before this one is added
             if before and out.get("state") == "cancelled":
-                out["claim"] = _release_claim(args, before["ticket"], state, out.get("holder", "-"))
-            if out.get("state") == "cancelled" and (freed := _sweep(args, state)):
+                result = _release_claim_full(args, before["ticket"], state, out.get("holder", "-"))
+                out["claim"] = result["state"]
+                if result["state"] == "not_archived":
+                    pending = state.setdefault("pending_release", {})
+                    if len(pending) < PENDING_RELEASE_MAX:
+                        pending[before["ticket"]] = out.get("holder", "-")
+                    if "frees_in_seconds" in result:
+                        out["claim_frees_at"] = _frees_at(result["frees_in_seconds"])
+            if out.get("state") == "cancelled" and (freed := retried + _sweep(args, state)):
                 out["swept"] = freed
             if before and out.get("state") in ("cancelled", "cancel_failed"):
                 word = "gone" if out["state"] == "cancelled" else "still alive: cancel_failed"
                 claim = f" Concord claim: {out['claim']}." if out.get("claim") else ""
+                if out.get("claim_frees_at"):
+                    claim = (
+                        claim[:-1]
+                        + f" (Concord frees it about {out['claim_frees_at']}; the next dispatch or cancel retries it)."
+                    )
                 out["ticket_line"] = _line(
                     state, before["ticket"], f"Cancel {agent} on {out['surface']} (id {out['id']}): {word}.{claim}"
                 )
@@ -805,7 +859,7 @@ def run(op, args, state):
         out["delivered"] = False
         out["not_delivered"] = str(data.get("reason") or "delivery_unknown")[:40]
         if out["not_delivered"] == "agent_offline":
-            if freed := _sweep(args, state):
+            if freed := _retry_pending(args, state) + _sweep(args, state):
                 out["swept"] = freed
             began = _begin(agent, ticket, text, key, args.get("surface"), state, args.get("window"))
             if began and began["state"] == "failed" and began.get("reason") == "ssh_timeout":
