@@ -107,7 +107,13 @@ def address(notion, key):
     """The callout id from register row `key`, accepted only when it sits on the Jim & Matt V3 page, else
     ACCOUNTABILITY_TARGET_NOT_FOUND."""
     block_id = register_row(notion, key)
-    if block_id is None or _page_of(notion, block_id) != V3_PAGE_TITLE:
+    if block_id is None:
+        raise fail("ACCOUNTABILITY_TARGET_NOT_FOUND")
+    # a trashed block keeps its parents and still reads by id, but has no children: it is a stale register row, not a layout
+    meta = notion.call("GET", f"/blocks/{quote(block_id, safe='')}")
+    if isinstance(meta, dict) and (meta.get("archived") or meta.get("in_trash")):
+        raise fail("ACCOUNTABILITY_TARGET_TRASHED")
+    if _page_of(notion, block_id) != V3_PAGE_TITLE:
         raise fail("ACCOUNTABILITY_TARGET_NOT_FOUND")
     return block_id
 
