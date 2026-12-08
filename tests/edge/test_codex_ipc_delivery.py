@@ -180,6 +180,16 @@ class CodexIpc(unittest.TestCase):
         self.assertEqual(sorted(turn["params"]["turnStart"]["request"]), ["clientUserMessageId", "input", "threadId"])
         self.assertTrue(turn["params"]["turnStart"]["context"]["useAppServerPermissionDefault"])
 
+    def test_the_turn_carries_the_model_the_thread_last_ran_on(self):
+        dated = os.path.join(self.mod.CODEX, "sessions", "2026", "12", "02")
+        os.makedirs(dated)
+        with open(os.path.join(dated, f"rollout-2026-12-02T15-58-34-{THREAD}.jsonl"), "w") as f:
+            f.write(json.dumps({"type": "turn_context", "payload": {"model": "gpt-6-luna"}}) + "\n")
+        router = self.router()
+        self.mod.deliver_row("vsc-cx1", self.row, "(task abc123) x", "abc123")
+        request = router.requests[2]["params"]["turnStart"]["request"]
+        self.assertEqual(request["model"], "gpt-6-luna")
+
     def test_a_lost_answer_is_still_delivered_when_the_tag_is_in_the_rollout(self):
         self.router(lose=True)
         answer, code = self.mod.deliver_row("vsc-cx1", self.row, "(task abc123) x", "abc123")
@@ -285,7 +295,9 @@ class VscodeStart(unittest.TestCase):
         self.addCleanup(lambda: router.server and router.server.close())
         self.mod.OWN_WAIT = 5
         answer, code = self.mod.vscode_start("vsc-cx1", "LIFE-9", "k-7", self.prompt, self.tmp)
-        self.assertEqual((answer, code), (f"delivered vsc-cx1 vscode {self.mod.thread_number(THREAD)} codex_ipc confirmed", 0))
+        self.assertEqual(
+            (answer, code), (f"delivered vsc-cx1 vscode {self.mod.thread_number(THREAD)} codex_ipc confirmed", 0)
+        )
 
     def test_a_thread_vs_code_never_opens_is_refused_and_listed_only_while_young(self):
         self.router(owner=None)
