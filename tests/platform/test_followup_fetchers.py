@@ -104,6 +104,25 @@ class FakeGmail:
         return self.replies[message_id]
 
 
+class TimedGmail:
+    """A mailbox whose listing honours Gmail's after: and before: (epoch seconds), newest first, cut at limit."""
+
+    def __init__(self, times):
+        self.times, self.queries, self.opened = dict(times), [], []
+
+    def list_ids(self, query, limit):
+        self.queries.append((query, limit))
+        bounds = dict(part.split(":") for part in query.split())
+        low, high = int(bounds["after"]), int(bounds.get("before", 2**40))
+        found = sorted((t, i) for i, t in self.times.items() if low <= t < high)
+        return [i for _, i in reversed(found)][:limit]
+
+    def message_metadata(self, message_id):
+        self.opened.append(message_id)
+        ms = str(self.times[message_id] * 1000)
+        return {"id": message_id, "internalDate": ms, "payload": {"headers": [{"name": "Subject", "value": "s"}]}}
+
+
 class FakeOutlook:
     def __init__(self, rows):
         self.rows, self.calls = rows, []
@@ -336,6 +355,40 @@ class Mapping(unittest.TestCase):
             size=100,
         )
         self.assertEqual(len(run("notion", endless)), F.MAX_ROWS + 1) if F.MAX_ROWS < F.MAX_PAGES * 100 else None
+
+
+class GmailBacklog(unittest.TestCase):
+    """A window holding more than MAX_ROWS messages is read oldest part first, so the checkpoint advances."""
+
+    def mailbox(self, count, span=timedelta(days=6)):
+        first = int((NOW - span).timestamp())
+        step = int(span.total_seconds()) // count
+        return TimedGmail({f"m{n:04d}": first + n * step for n in range(count)})
+
+    def test_backlog_reads_the_oldest_part_and_advances(self):
+        gmail = self.mailbox(F.MAX_ROWS + 300)
+        out = delta("gmail", gmail)
+        self.assertEqual(out.status, "ok")
+        self.assertLessEqual(len(gmail.opened), F.MAX_ROWS)
+        self.assertGreater(len(out.items), F.MAX_ROWS - 10)
+        oldest = sorted(gmail.times, key=gmail.times.get)[: len(out.items)]
+        self.assertEqual([item["native_id"] for item in out.items], oldest)
+        self.assertLess(len(gmail.queries), 30)
+        second = delta("gmail", gmail, since=out.next_checkpoint)
+        self.assertEqual(second.status, "ok")
+        self.assertEqual(second.items[-1]["native_id"], max(gmail.times, key=gmail.times.get))
+        self.assertGreater(second.next_checkpoint, out.next_checkpoint)
+
+    def test_a_window_that_fits_is_one_listing(self):
+        gmail = self.mailbox(F.MAX_ROWS)
+        out = delta("gmail", gmail)
+        self.assertEqual((out.status, len(out.items), len(gmail.queries)), ("ok", F.MAX_ROWS, 1))
+
+    def test_too_many_in_one_second_stays_truncated(self):
+        at = int((NOW - timedelta(days=1)).timestamp())
+        gmail = TimedGmail({f"m{n:04d}": at for n in range(F.MAX_ROWS + 1)})
+        out = delta("gmail", gmail)
+        self.assertEqual((out.status, out.reason), ("degraded", "truncated"))
 
 
 class Bounds(unittest.TestCase):
