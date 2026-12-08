@@ -189,6 +189,9 @@ class CodexIpc(unittest.TestCase):
         self.mod.deliver_row("vsc-cx1", self.row, "(task abc123) x", "abc123")
         request = router.requests[2]["params"]["turnStart"]["request"]
         self.assertEqual(request["model"], "gpt-6-luna")
+        self.assertEqual(
+            request["collaborationMode"]["settings"]["model"], "gpt-6-luna"
+        )  # the turn runs on the mode's model
 
     def test_a_lost_answer_is_still_delivered_when_the_tag_is_in_the_rollout(self):
         self.router(lose=True)
