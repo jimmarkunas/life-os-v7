@@ -30,7 +30,7 @@ def fail(code):
 def shape(why, kinds=()):
     """ACCOUNTABILITY_SHAPE for a named predicate; the name and the block types (never text or ids) go to stderr so a
     failed run says which check refused."""
-    print(f"ACCOUNTABILITY_SHAPE predicate={why} types={list(kinds)}", file=sys.stderr)
+    print(f"ACCOUNTABILITY_SHAPE predicate={why} types={','.join(map(str, kinds)) or 'none'}", file=sys.stderr)
     return AccountabilityError("ACCOUNTABILITY_SHAPE")
 
 
@@ -116,7 +116,12 @@ def locate(client, block_id):
     kids = report_region.children(client, block_id, AccountabilityError)
     kinds = [k.get("type") for k in kids]
     if len(kids) < 3:
-        raise shape("fewer_than_three_blocks", kinds)
+        # what the writer sees of the block itself (never text or ids): its type and whether Notion says it has children
+        meta = client.call("GET", f"/blocks/{quote(block_id, safe='')}")
+        meta = meta if isinstance(meta, dict) else {}
+        seen = [f"block_type={meta.get('type')}", f"has_children={meta.get('has_children')}"]
+        seen += [f"archived={meta.get('archived')}", f"in_trash={meta.get('in_trash')}", f"children={len(kids)}"]
+        raise shape("fewer_than_three_blocks", [*seen, *kinds])
     if kids[0].get("type") not in HEADINGS:
         raise shape("first_block_not_a_heading", kinds)
     if kids[1].get("type") != "paragraph":

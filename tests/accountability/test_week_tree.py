@@ -201,7 +201,7 @@ class Writer(unittest.TestCase):
         # the refusal names the check and the block types (never text or ids), so a failed run says what refused
         said = "".join(c.args[0] for c in err.write.call_args_list)
         self.assertIn("predicate=body_block_type_not_allowed", said)
-        self.assertIn("'table'", said)
+        self.assertIn("table", said)
 
     def test_a_write_that_cannot_be_read_back_fails_verify(self):
         notion = TreeNotion()
