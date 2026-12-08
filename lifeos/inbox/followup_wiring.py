@@ -7,6 +7,7 @@ says when a credential stops being a valid grant (no expiry row, no grant: that 
 excluded. Every read writes a receipt to `v7_inbox_access` first; if that fails nothing is read.
 """
 
+from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone
 
 from lifeos.inbox import followup_classify, followup_stage as stage
@@ -239,6 +240,24 @@ def fetcher_environment(environ):
     return out
 
 
+class SharedConnection:
+    """One store connection for the whole stage: opened at the first use, handed out again to every later use, closed
+    by `close()`. Each fresh MySQL session through the tunnel costs about 0.4 s and a run makes some 40 store calls."""
+
+    def __init__(self, connect):
+        self._open, self._stack, self._connection = connect, ExitStack(), None
+
+    @contextmanager
+    def connect(self):
+        if self._connection is None:
+            self._connection = self._stack.enter_context(self._open())
+        yield self._connection
+
+    def close(self):
+        self._connection = None
+        self._stack.close()
+
+
 def build(environ, live=False, clock=None):
     if not switches.state(SWITCH, environ):
         return None
@@ -246,7 +265,8 @@ def build(environ, live=False, clock=None):
     if not scopes:
         return None
     clock = clock or (lambda: datetime.now(timezone.utc))
-    real = FollowupStore(db.connect)
+    shared = SharedConnection(db.connect)
+    real = FollowupStore(shared.connect)
     store = real if live else DryStore(real)
     module = _fetchers()
     fetchers = (
@@ -261,17 +281,19 @@ def build(environ, live=False, clock=None):
         scopes=made,
         grants=grants_for(environ, credential_names()),
         fetchers=fetchers,
-        audit=make_audit(Ledger(db.connect)),
+        audit=make_audit(Ledger(shared.connect)),
         sink=make_sink(real, clock),
         clock=clock,
         production=True,
         env=environ,
         jira_base=JIRA_SITE,
         classify=followup_classify.classify,
+        close=shared.close,
     )
 
 
 __all__ = [
+    "SharedConnection",
     "EXPIRES",
     "WiringError",
     "account_env",
