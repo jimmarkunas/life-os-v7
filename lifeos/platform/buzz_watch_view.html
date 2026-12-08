@@ -9,13 +9,13 @@ button{padding:4px 10px;margin-right:6px}
 <div id="s">Opening the watch…</div>
 <div id="u"></div>
 <div id="t"></div>
-<button id="stop" type="button">Stop watch</button><button id="renew" type="button">Keep watching another hour</button>
+<button id="stop" type="button">Stop watch</button><button id="renew" type="button">Renew now</button>
 <script>
 "use strict";
 // The panel makes no network call of its own (the host's CSP allows none): it only talks to the host with postMessage.
 // While this chat is open it asks the gateway once every few seconds whether an event is waiting. Closing the chat ends the checking;
 // the gateway keeps what arrived for up to the watch's lifetime, and the panel sends it when the chat is next open.
-var POLL_MS = 5000, nextId = 1, pending = {}, watch = null, timer = null, over = false, expires = 0;
+var POLL_MS = 5000, RENEW_BEFORE = 1200, nextId = 1, pending = {}, watch = null, timer = null, over = false, expires = 0, maxAt = 0, lastRenewTry = 0, atMaxNoted = false;
 function say(text) { document.getElementById("s").textContent = text; }
 var lastNote = null, lastCount = 1, MAX_NOTES = 20;
 // LIFE-1238: an offline panel failed every poll and added one line each time without limit. Identical repeats now share one line with a count, and the log keeps only the newest MAX_NOTES lines.
@@ -27,8 +27,9 @@ function note(text) {
   while (box.childNodes.length > MAX_NOTES) box.removeChild(box.firstChild);
 }
 function usage(d) {
-  if (typeof d.turnsToday === "number") document.getElementById("u").textContent = "Wakes today: " + d.turnsToday + " of " + d.dailyCap + ". Ends " + new Date(d.expiresAt * 1000).toLocaleTimeString() + ".";
+  if (typeof d.turnsToday === "number") document.getElementById("u").textContent = "Wakes today: " + d.turnsToday + (d.held ? " (more are held back for a few minutes)" : "") + ". Renews itself while this chat is open; ends " + new Date(d.expiresAt * 1000).toLocaleTimeString() + " if it stops being open.";
   if (d.expiresAt) expires = d.expiresAt;
+  if (d.maxAt) maxAt = d.maxAt;
 }
 function request(method, params) {
   return new Promise(function (resolve, reject) {
@@ -37,6 +38,17 @@ function request(method, params) {
   });
 }
 function notify(method, params) { window.parent.postMessage({ jsonrpc: "2.0", method: method, params: params }, "*"); }
+// While this panel is open and polling, it keeps the lease going by itself. The gateway extends the lease only for a panel that polled lately and never
+// past its absolute limit, so a closed tab ends the watch within the hour and nothing renews in the background.
+async function autoRenew(d) {
+  if (!d.expiresAt || !d.now || d.expiresAt - d.now > RENEW_BEFORE || Date.now() - lastRenewTry < 60000) return;
+  if (d.maxAt && d.expiresAt >= d.maxAt) {
+    if (!atMaxNoted) { atMaxNoted = true; note("This watch has reached its seven-day limit and will end; open a new one."); }
+    return;
+  }
+  lastRenewTry = Date.now();
+  try { var r = await call("renew"); usage((r && r.structuredContent) || {}); } catch (e) { note("Could not renew: " + (e && e.message ? e.message : "unknown")); }
+}
 function call(action) { return request("tools/call", { name: "buzz_watch", arguments: { action: action, watch: watch } }); }
 function finish(text) { over = true; if (timer) clearInterval(timer); say(text); }
 async function tick() {
@@ -46,6 +58,7 @@ async function tick() {
     var d = (r && r.structuredContent) || {};
     if (d.stopped) return finish("Watch ended.");
     usage(d);
+    autoRenew(d);
     if (!d.wake) return;
     note("Event " + d.wake.eventId + " arrived; waking this chat.");
     // The text is the server's fixed template, never event text. target "active" is the conversation this panel is mounted in.
