@@ -404,20 +404,35 @@ def _live_and_readable(agent, ticket, state):
     return any(r.get("agent") == agent and r.get("ticket") == ticket and r.get("screen") != "unreadable" for r in rows)
 
 
-def _after_timeout(ticket, key, state):
-    """The Mac did not answer the start in time, but the window may have opened anyway: ask its live list once for a window on that ticket
-    with that dispatch key -> a `started` answer for it, else `unconfirmed`; never "nothing is running" without asking."""
+def _after_timeout(ticket, key, state, name=None):
+    """The Mac did not answer the call in time, but it may have finished anyway: ask its live list once for a window on that ticket with that
+    dispatch key. A program -> a `started` answer for the window it opened. A window `name` never starts anything (Dec 7 2026: two
+    parallel dispatches ran past the 25 s call, the Mac had delivered into the existing windows, and the answer said "Opened a ... tab"): the row
+    with that key on that exact window means `delivered`. No such row -> `unconfirmed`; never "nothing is running" without asking."""
     mac = state.get("mac")
     try:
         rows = (mac.sessions().get("sessions") or []) if mac is not None else []
     except Exception:  # noqa: BLE001 - a start that cannot be confirmed is said so
         rows = []
-    row = next((r for r in rows if r.get("key") == key and r.get("ticket") == ticket), None)
-    return (
-        {"state": "started", "surface": row.get("surface"), "agent": row.get("agent")}
-        if row
-        else {"state": "unconfirmed"}
+    row = next(
+        (
+            r
+            for r in rows
+            if r.get("key") == key and r.get("ticket") == ticket and (name is None or r.get("agent") == name)
+        ),
+        None,
     )
+    if row is None:
+        return {"state": "unconfirmed"}
+    if name is not None:
+        return {
+            "state": "delivered",
+            "surface": row.get("surface"),
+            "id": row.get("id"),
+            "via": "unreported",
+            "confirmed": True,
+        }
+    return {"state": "started", "surface": row.get("surface"), "agent": row.get("agent")}
 
 
 def _line(state, ticket, text):
@@ -794,7 +809,9 @@ def run(op, args, state):
                 out["swept"] = freed
             began = _begin(agent, ticket, text, key, args.get("surface"), state, args.get("window"))
             if began and began["state"] == "failed" and began.get("reason") == "ssh_timeout":
-                began = _after_timeout(ticket, key, state)
+                began = _after_timeout(ticket, key, state, None if agent in PROGRAMS else agent)
+            if began and began["state"] == "started" and agent not in PROGRAMS:
+                began = {"state": "unconfirmed"}  # a window name never starts a window: say so, never "opened"
             if began and began["state"] == "unconfirmed":
                 out["start_unconfirmed"] = out["window"] = agent
                 out["ticket_line"] = _line(
@@ -873,6 +890,10 @@ def _one_state(out):
     elif out.get("delivered_to_live_session") or (out.get("delivered") is True and not out.get("started")):
         out["answer"] = "delivered"
     elif out["state"] == "start_unconfirmed":
+        out["answer"] = "refused start_unconfirmed"
+    elif out.get("agent") not in (None, *PROGRAMS):  # a window name never says it opened a window
+        out["state"], out["reason"], out["delivered"] = "failed", "start_unconfirmed", False
+        out.pop("started", None)
         out["answer"] = "refused start_unconfirmed"
     else:
         out["answer"] = "started_new_window"

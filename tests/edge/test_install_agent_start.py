@@ -42,7 +42,9 @@ class Install(unittest.TestCase):
         self.assertEqual(
             (self.bin / "token-guard-settings.json").read_text(), (SRC / "token-guard-settings.json").read_text()
         )
-        self.assertEqual((self.bin / "atlassian_lite_mcp.py").read_text(), "untouched\n")
+        lite = SRC / "atlassian_lite_mcp.py"  # installed with the previous hand copy kept as the rollback baseline
+        self.assertEqual((self.bin / "atlassian_lite_mcp.py").read_text(), lite.read_text())
+        self.assertEqual((self.bin / "atlassian_lite_mcp.py.rollback").read_text(), "untouched\n")
         self.assertIn("installed buzz_selfcheck.py", done.stdout)
         self.assertEqual((self.bin / "buzz_selfcheck.py").read_text(), (SRC / "buzz_selfcheck.py").read_text())
 
@@ -157,7 +159,9 @@ class Install(unittest.TestCase):
         self.assertEqual((baseline.read_text(), client.read_text()), ("hand edit\n", source.read_text()))
         self.assertEqual(self.run_it("--rollback").returncode, 0)
         self.assertEqual(client.read_text(), "hand edit\n")
-        self.assertEqual((self.bin / "atlassian_lite_mcp.py").read_text(), "untouched\n")
+        self.assertEqual(
+            (self.bin / "atlassian_lite_mcp.py").read_text(), "untouched\n"
+        )  # rolled back to the baseline, not removed
 
     def test_a_rollback_with_no_baseline_never_removes_the_stdio_client(self):
         self.run_it()

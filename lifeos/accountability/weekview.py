@@ -3,18 +3,11 @@
 Pure: no Notion, no Jira, no clock. `spec` gives block specs {"type", "rich": [(text, link, bold, color)],
 "children": [spec], "icon": emoji, "color": block colour} for `region.write_tree`."""
 
-import sys
-from datetime import date, datetime, timedelta
-from zoneinfo import ZoneInfo
+from datetime import timedelta
 
 from lifeos.accountability import read
-from lifeos.platform import ct_stamp
 
-OPEN_SHOWN, DONE_SHOWN = 10, 8
-AUTO = "auto-closed"
-KIND_TEXT = {"delivered_manual": "by hand", "delivered_auto": AUTO, "unknown": "before tracking"}
 GRAY, RED = "gray", "red"
-CHI = ZoneInfo("America/Chicago")
 
 
 def r(text, link=None, bold=False, color=None):
@@ -30,38 +23,8 @@ def sprint_name(project, monday):
     return f"{project} W{week} {year}"
 
 
-def _day(d):
-    return f"{d.strftime('%a')} {d.strftime('%b')} {d.day}"
-
-
-def _due(value):
-    d = date.fromisoformat(value)
-    return f"due {d.strftime('%b')} {d.day}"
-
-
-def _line(row, site, bold=False, tail=(), color=None):
-    return [
-        r(row["key"], read.issue_url(site, row["key"]), bold, color),
-        r(f" — {row['summary']}", None, bold, color),
-        *tail,
-    ]
-
-
-def _bullet(rich, children=()):
-    return node("bulleted_list_item", rich, children)
-
-
 def _title(text):
     return node("paragraph", [r(text, None, True)])
-
-
-def _more(count, shown, url):
-    return _bullet([r(f"…and {count - shown} more in Jira", url)]) if count > shown else None
-
-
-def _section(title, count, items):
-    body = [i for i in items if i is not None]
-    return [_title(f"{title} — {count}")] + (body or [node("paragraph", [r("Nothing.", None, False, GRAY)])])
 
 
 def _tile(icon, number, label, line, red=False):
@@ -80,21 +43,13 @@ def _tile(icon, number, label, line, red=False):
 def spec(week, today, site, project, now):
     monday = today - timedelta(days=today.weekday())
     sunday = monday + timedelta(days=6)
-    open_rows, subtasks, blocked, overdue, done = (
-        week["open"],
-        week["subtasks"],
-        week["blocked"],
-        week["overdue"],
-        week["done"],
+    metrics = read.metrics(week, today)
+    title = (
+        f"{sprint_name(project, monday)} · {monday.strftime('%b')} {monday.day} – {sunday.strftime('%b')} {sunday.day}"
     )
-    scheduled, cancelled = week.get("overdue_scheduled") or [], week.get("cancelled") or []
-    sub_count = sum(len(rows) for rows in subtasks.values())
-    clock = ct_stamp.when(now)
-    refreshed = clock.split(" · ", 1)[1]
-    kinds = [row.get("kind") for row in done]
-    auto, unknown = kinds.count("delivered_auto"), kinds.count("unknown")
-    by_hand = len(done) - auto - unknown
-    title = f"{sprint_name(project, monday)} · {_day(monday)} – {_day(sunday)} ({clock})"
+    percent = "—" if metrics["percent"] is None else f"{metrics['percent']}%"
+    filled = round((metrics["percent"] or 0) / 10) if metrics["percent"] is not None else 0
+    progress = "█" * filled + "░" * (10 - filled)
     tiles = node(
         "column_list",
         [],
@@ -103,87 +58,55 @@ def spec(week, today, site, project, now):
                 "column",
                 [],
                 [
-                    _tile("📋", len(open_rows), "Sprint commitments", f"+ {sub_count} sub-tasks"),
-                    _tile(
-                        "📅",
-                        len(overdue),
-                        "Overdue backlog",
-                        f"{project} · {refreshed}"
-                        + (f" · + {len(scheduled)} overdue in a future sprint" if scheduled else ""),
-                        True,
-                    ),
+                    _tile("📋", metrics["committed"], "Committed scope", "Active sprint · parent issues only"),
+                    _tile("✅", percent, "Completed", f"{metrics['done']} of {metrics['committed']} · {progress}"),
+                    _tile("🔄", metrics["in_progress"], "In progress", "Active sprint"),
+                    _tile("⬜", metrics["to_do"], "To do", "Active sprint"),
                 ],
             ),
             node(
                 "column",
                 [],
                 [
-                    _tile("⛔", len(blocked), "Blocked outside sprint", f"{project} · {refreshed}", True),
                     _tile(
-                        "✅",
-                        len(done),
-                        "Done this week",
-                        f"{by_hand} by hand · {auto} auto · {unknown} before tracking",
+                        "⛔", metrics["blocked_in_sprint"], "Blocked in sprint", "Counted within committed scope", True
+                    ),
+                    _tile("🧭", metrics["other"], "Other / unknown states", "Active sprint · no status guessed"),
+                    _tile("📅", metrics["overdue"], "Overdue", "All unresolved work", True),
+                    _tile(
+                        "🚧", metrics["blocked_outside"], "Blocked outside sprint", "Backlog and future sprint", True
                     ),
                 ],
             ),
         ],
     )
-    late = {row["key"] for row in open_rows if row["due"] and row["due"] < today.isoformat()}
-    commitments = []
-    for row in open_rows[:OPEN_SHOWN]:
-        status = (
-            r(" · "),
-            (r(row["status"], None, False, RED) if row["status"].lower() == "blocked" else r(row["status"])),
+    active_url = read.jql_url(site, week["jql"])
+    overdue_url = read.jql_url(site, week.get("overdue_jql", "project = " + project + ' AND duedate < startOfDay()'))
+    blocked_url = read.jql_url(site, week.get("blocked_jql", "project = " + project + " AND status = blocked"))
+    priorities = [
+        node(
+            "bulleted_list_item",
+            [r(f"{reason}: "), r(row["key"], read.issue_url(site, row["key"]), True), r(f" — {row['summary']}")],
         )
-        tail = [*status, *([r(" · "), r(_due(row["due"]), None, False, RED)] if row["key"] in late else [])]
-        kids = [_bullet(_line(sub, site, tail=[r(" · "), r(sub["status"])])) for sub in subtasks.get(row["key"], [])]
-        commitments.append(_bullet(_line(row, site, True, tail), kids))
-    commitments.append(_more(len(open_rows), OPEN_SHOWN, read.jql_url(site, week["jql"] + " ORDER BY duedate ASC")))
-    outside_url = read.jql_url(site, week["outside_jql"] + " ORDER BY duedate ASC")
-    blocked_items = [_bullet(_line(row, site)) for row in blocked[:OPEN_SHOWN]] + [
-        _more(len(blocked), OPEN_SHOWN, outside_url)
-    ]
-    overdue_items = [
-        _bullet(_line(row, site, tail=[r(" · "), r(_due(row["due"]), None, False, RED)]))
-        for row in overdue[:OPEN_SHOWN]
-    ] + [_more(len(overdue), OPEN_SHOWN, outside_url)]
-    done_url = read.jql_url(
-        site, "issuetype != Sub-task AND statusCategoryChangedDate >= startOfWeek() AND statusCategory = Done"
-    )
-    scheduled_items = [
-        _bullet(_line(row, site, tail=[r(f" · {row['sprint']} · "), r(_due(row["due"]), None, False, RED)]))
-        for row in scheduled[:OPEN_SHOWN]
-    ] + [_more(len(scheduled), OPEN_SHOWN, outside_url)]
-    done_items = [
-        _bullet(_line(row, site, tail=[r(" · " + KIND_TEXT.get(row.get("kind"), "by hand"))]))
-        for row in done[:DONE_SHOWN]
-    ] + [_more(len(done), DONE_SHOWN, done_url)]
-    cancelled_body = [_bullet(_line(row, site)) for row in cancelled[:DONE_SHOWN]] + [
-        _more(len(cancelled), DONE_SHOWN, done_url)
-    ]
-    done_body = [i for i in done_items if i is not None] or [node("paragraph", [r("Nothing.", None, False, GRAY)])]
-    nxt = " · ".join(sprint_name(project, monday + timedelta(days=7 * n)) for n in range(1, 5))
-    return (
-        [_title(title), tiles]
-        + _section("Sprint commitments", len(open_rows), commitments)
-        + _section("Blocked outside sprint", len(blocked), blocked_items)
-        + _section("Overdue backlog", len(overdue), overdue_items)
-        + (_section("Overdue in a future sprint", len(scheduled), scheduled_items) if scheduled else [])
-        + [node("toggle", [r(f"Done this week — {len(done)}")], done_body)]
-        + (
+        for reason, row in metrics["priorities"]
+    ] or [node("paragraph", [r("No evidence-backed priority items.", None, False, GRAY)])]
+    return [
+        _title(title),
+        tiles,
+        _title("Discussion priorities"),
+        *priorities,
+        node(
+            "paragraph",
             [
-                node(
-                    "toggle",
-                    [r(f"Cancelled this week (not delivered) — {len(cancelled)}")],
-                    [i for i in cancelled_body if i is not None],
-                )
-            ]
-            if cancelled
-            else []
-        )
-        + [node("paragraph", [r(f"Next sprints: {nxt}", None, False, GRAY)])]
-    )
+                r("Drill through: "),
+                r("Active sprint", active_url),
+                r(" · "),
+                r("Overdue", overdue_url),
+                r(" · "),
+                r("Blocked outside sprint", blocked_url),
+            ],
+        ),
+    ]
 
 
 def plain(specs, depth=0):
@@ -204,6 +127,7 @@ def _fixture(project):
             "key": key,
             "summary": f"Synthetic {key}",
             "status": status,
+            "category": "done" if status == "Done" else "indeterminate" if status == "In Progress" else "new",
             "due": due,
             "done": status == "Done",
             "labels": list(labels),
@@ -212,13 +136,14 @@ def _fixture(project):
     week = {
         "v3": True,
         "open": [row(f"{p}-1", "In Progress"), row(f"{p}-2"), row(f"{p}-3", "Blocked")],
+        "committed": [row(f"{p}-1", "In Progress"), row(f"{p}-2"), row(f"{p}-3", "Blocked"), row(f"{p}-30", "Done")],
         "subtasks": {f"{p}-1": [row(f"{p}-11"), row(f"{p}-12", "In Progress")]},
         "subtasks_elsewhere": 0,
         "blocked": [row(f"{p}-21", "Blocked"), row(f"{p}-22", "Blocked")],
         "overdue": [row(f"{p}-20", "To Do", "2026-11-20")],
         "overdue_scheduled": [{**row(f"{p}-23", "To Do", "2026-11-24"), "sprint": f"{p} W50 2026"}],
         "done": [
-            {**row(f"{p}-30", "Done", None, [AUTO]), "kind": "delivered_auto"},
+            {**row(f"{p}-30", "Done", None, ["auto-closed"]), "kind": "delivered_auto"},
             {**row(f"{p}-31", "Done"), "kind": "delivered_manual"},
             {**row(f"{p}-32", "Done"), "kind": "unknown"},
         ],

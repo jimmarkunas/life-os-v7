@@ -1,8 +1,9 @@
 """A narrow Jira tool server for agent sessions started over ssh (stdio MCP, stdlib only). Server name `atlassian`, so the tools are mcp__atlassian__*.
 
 Why it exists: a session that signs in with the long-lived token has no account connectors, and Atlassian's own server offers no Jira tools with an API token. This
-exposes only: getJiraIssue, searchJiraIssuesUsingJql, listJiraIssueComments, addOrEditJiraIssueComment, getTransitionsForJiraIssue and transitionJiraIssue. Every
-call is limited to project LIFE (a key must be LIFE-n; a search is wrapped in `project = LIFE AND (...)`), text is data, and nothing else of Jira is reachable. The
+exposes only: getJiraIssue, searchJiraIssuesUsingJql, listJiraIssueComments, addOrEditJiraIssueComment, getTransitionsForJiraIssue, transitionJiraIssue and
+createJiraIssue. Every call is limited to project LIFE (a key must be LIFE-n; a search is wrapped in `project = LIFE AND (...)`; a create is a Task or Bug under the Bug Epic only,
+once per summary), text is data, and nothing else of Jira (no delete, edit, other project or admin) is reachable. The
 credentials are read from one owner-only file (mode 600): {"base": "https://...", "email": "...", "token": "..."}; they are never printed or put in an error."""
 
 import base64
@@ -180,6 +181,74 @@ def transition(args, **kw):
     return {"ok": True, "issue": key, "transition": str(tid)}
 
 
+PARENT = "LIFE-615"  # the Bug Epic: every UAT Task and every Bug filed by an agent hangs under it (policy section 3)
+ISSUE_TYPES = ("Task", "Bug")
+NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ./&_-]{0,80}$")
+LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,40}$")
+
+
+def _names(args, field, pattern, limit):
+    values = args.get(field) or []
+    if (
+        not isinstance(values, list)
+        or len(values) > limit
+        or not all(isinstance(v, str) and pattern.match(v) for v in values)
+    ):
+        raise ToolError("bad_" + field)
+    return values
+
+
+def create_issue(args, **kw):
+    """Create one Task or Bug in project LIFE under the Bug Epic, once: an issue under the parent with the same summary is returned instead.
+    Project, parent and link type are fixed here; the caller cannot name another project, parent, type or field."""
+    kind = str(args.get("issueType") or "Task")
+    summary = " ".join(str(args.get("summary") or "").split())
+    text = str(args.get("description") or "")
+    if kind not in ISSUE_TYPES:
+        raise ToolError("only_Task_or_Bug")
+    if not summary or len(summary) > 250 or not text.strip() or len(text) > MAX_BODY:
+        raise ToolError("bad_summary_or_description")
+    labels = _names(args, "labels", LABEL, 8)
+    components = _names(args, "components", NAME, 3)
+    versions = _names(args, "fixVersions", NAME, 3)
+    link = args.get("linkTo")
+    if link is not None and not KEY.match(str(link)):
+        raise ToolError("only_LIFE_tickets")
+    phrase = summary.replace("\\", " ").replace('"', " ")[:200]
+    query = urllib.parse.urlencode(
+        {
+            "jql": f'project = LIFE AND parent = {PARENT} AND summary ~ "\\"{phrase}\\""',
+            "fields": "summary",
+            "maxResults": 50,
+        }
+    )
+    for found in _call("GET", f"/rest/api/3/search/jql?{query}", **kw).get("issues", []):
+        if " ".join(str((found.get("fields") or {}).get("summary") or "").split()).lower() == summary.lower():
+            return {"created": False, "duplicate_of": found.get("key")}
+    fields = {
+        "project": {"key": "LIFE"},
+        "parent": {"key": PARENT},
+        "issuetype": {"name": kind},
+        "summary": summary,
+        "description": _adf(text),
+        "labels": labels,
+        "components": [{"name": n} for n in components],
+        "fixVersions": [{"name": n} for n in versions],
+    }
+    made = _call("POST", "/rest/api/3/issue", {"fields": fields}, **kw)
+    key = made.get("key")
+    out = {"created": True, "key": key, "linked": None}
+    if link and key:
+        _call(
+            "POST",
+            "/rest/api/3/issueLink",
+            {"type": {"name": "Relates"}, "inwardIssue": {"key": key}, "outwardIssue": {"key": str(link)}},
+            **kw,
+        )
+        out["linked"] = str(link)
+    return out
+
+
 def _schema(**props):
     return {
         "type": "object",
@@ -200,6 +269,20 @@ TOOLS = {
         "Add a comment (or edit one with commentId) on a LIFE ticket; plain text, blank line = new paragraph.",
         add_comment,
         _schema(issueIdOrKey="string", commentBody="string", commentId="string"),
+    ),
+    "createJiraIssue": (
+        "Create one Task or Bug in LIFE under the Bug Epic (UAT tasks and required bugs only); an existing issue with the same summary is returned, never duplicated. "
+        "issueType, summary, description (plain text), labels, components and fixVersions (names), linkTo (a LIFE key, linked Relates).",
+        create_issue,
+        _schema(
+            issueType="string",
+            summary="string",
+            description="string",
+            labels="array",
+            components="array",
+            fixVersions="array",
+            linkTo="string",
+        ),
     ),
     "getTransitionsForJiraIssue": (
         "List the status transitions available for a LIFE ticket.",

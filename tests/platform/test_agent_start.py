@@ -56,12 +56,12 @@ def dispatch(st, **over):
 class Start(unittest.TestCase):
     def test_the_call_is_one_fixed_ssh_with_a_pinned_host_key_and_the_text_on_stdin(self):
         ssh = Ssh()
-        out = dispatch(wired(ssh), text="Please do the test.", surface="orca")
+        out = dispatch(wired(ssh), agent="claude", text="Please do the test.", surface="orca")
         self.assertEqual((out["started"], out["surface"]), (True, "orca"))
         self.assertNotIn("start_item", out)
         argv, kwargs = next(c for c in ssh.calls if c[0][-1].startswith("start"))  # the others only list the windows
         self.assertEqual(argv[0], "/usr/bin/ssh")
-        self.assertEqual(argv[-2:], ["@".join(("someone", "100.64.0.9")), "start app-cc2 LIFE-987 idem-1 orca"])
+        self.assertEqual(argv[-2:], ["@".join(("someone", "100.64.0.9")), "start claude LIFE-987 idem-1 orca"])
         for needed in (
             "BatchMode=yes",
             "StrictHostKeyChecking=yes",
@@ -116,6 +116,17 @@ class Start(unittest.TestCase):
         self.assertNotIn("started", out)
         self.assertNotIn("start_item", out)
         self.assertEqual(len(st["inbox"]["client"].rows), 0)
+
+    def test_a_window_that_is_not_live_is_refused_window_not_live_never_session_live(self):
+        for answer in ("refused none_live_window", "refused session_live\nwhere: refused bad_request"):
+            st = wired(Ssh({"start": (3, answer)}))
+            out = dispatch(st, agent="vsc-cc9")
+            self.assertEqual(
+                (out["answer"], out["reason"], out["delivered"]), ("refused window_not_live", "window_not_live", False)
+            )
+            self.assertNotIn("started", out)
+            self.assertNotIn("live_session", out)
+            self.assertEqual(len(st["inbox"]["client"].rows), 0)
 
     def test_a_live_window_that_only_typing_could_reach_is_refused_window_not_promptable_with_one_state(self):
         # vsc-cx1, a Codex window Jim started in VS Code: Concord says offline, the Mac says live but not promptable.
@@ -183,7 +194,7 @@ class Start(unittest.TestCase):
         st["gateway"] = lambda op, client, args: (
             {"ok": False, "reason": "gateway_failed"} if op == "agent_sweep" else {"ok": True, "data": OFFLINE}
         )
-        out = dispatch(st, surface="orca")
+        out = dispatch(st, agent="claude", surface="orca")
         self.assertEqual((out["started"], "swept" in out), (True, False))
 
     def test_every_other_refusal_gives_the_inbox_item_with_the_reason_and_starts_nothing(self):
@@ -491,7 +502,7 @@ class StartConfirmed(unittest.TestCase):
     def run_dispatch(self, listing):
         ssh = Ssh({"start": (0, "started app-cc2 orca"), "list": listing})
         st = wired(ssh)
-        return dispatch(st, surface="orca"), st, ssh
+        return dispatch(st, agent="claude", surface="orca"), st, ssh
 
     def test_a_started_window_that_the_live_list_shows_readable_is_started(self):
         out, st, ssh = self.run_dispatch((0, self.LISTED))
