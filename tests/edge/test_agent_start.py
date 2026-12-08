@@ -409,6 +409,21 @@ class Refusals(Base):
         ):
             self.assertEqual(self.out(self.run_script(command)), word, command)
 
+    def test_free_name_verb_is_routed_to_the_helper_and_checks_its_arguments_even_when_start_is_disabled(self):
+        """The orchestrator's free step calls this verb; unrouted, the notice went out and the name stayed held."""
+        (self.state / "DISABLED").write_text("")
+        done = self.run_script("free-name vsc-cc1 91580")
+        self.assertEqual(self.out(done).split()[:2], ["refused", "none_live"])
+        for command, word in (
+            ("free-name", "refused bad_request"),
+            ("free-name vsc-cc1", "refused bad_request"),
+            ("free-name vsc-cc1 12x", "refused bad_request"),
+            ("free-name vsc-cc1 1 2", "refused bad_request"),
+            ("free-name claude 1", "refused unknown_agent"),
+            ("free-name VSC-CC1 1", "refused unknown_agent"),
+        ):
+            self.assertEqual(self.out(self.run_script(command)), word, command)
+
     def test_cloud_and_codex_in_the_claude_app_are_unsupported_and_start_nothing(self):
         for command in (
             "start claude LIFE-1 k cloud",
