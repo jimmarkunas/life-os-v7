@@ -232,6 +232,23 @@ def make(environ, run=subprocess.run):
             return found if isinstance(found, dict) else {}
 
         @staticmethod
+        def holder(agent, window=None):
+            """-> {"holder": "claude-code:<8 hex>" | "codex:<8 hex>"} the Concord id the Mac itself proves for the ONE live window `agent` (or window id `window`), else
+            {"refused": <fixed word>} (`none_live`, `ambiguous_window`, `no_identity`, `wrong_slot`, `ssh_failed`, `bad_reply`). The Mac decides; nothing the caller says is trusted."""
+            if not (isinstance(agent, str) and NAME.match(agent)) or (
+                window is not None and not (str(window).isdigit() and len(str(window)) <= 8)
+            ):
+                return {"refused": "invalid_argument"}
+            code, out = call(["holder", agent] + ([str(window)] if window else []))
+            first = (out.splitlines() or [""])[0].split()
+            if code == 0 and len(first) == 1 and re.fullmatch(r"(?:claude-code|codex):[0-9a-f]{8}", first[0]):
+                return {"holder": first[0]}
+            if code is None:
+                return {"refused": "ssh_failed"}
+            word = first[1] if len(first) >= 2 and first[0] == "refused" else "bad_reply"
+            return {"refused": word if re.fullmatch(r"[a-z_]{3,30}", word) else "bad_reply"}
+
+        @staticmethod
         def status(agent, window=None):
             if not (isinstance(agent, str) and NAME.match(agent)) or (
                 window is not None and not (str(window).isdigit() and len(str(window)) <= 8)
