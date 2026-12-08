@@ -37,6 +37,18 @@ class Opener:
         return Reply(self.data)
 
 
+class Seq(Opener):
+    """Answers each request with the next canned reply."""
+
+    def __init__(self, replies):
+        super().__init__()
+        self.replies = list(replies)
+
+    def __call__(self, request, timeout=None):
+        self.requests.append((request.get_method(), request.full_url, request.data))
+        return Reply(self.replies.pop(0) if self.replies else {})
+
+
 def call(name, args, data=None):
     opener = Opener(data)
     out = M.handle(
@@ -48,12 +60,13 @@ def call(name, args, data=None):
 
 
 class Tools(unittest.TestCase):
-    def test_only_the_six_operations_are_listed(self):
+    def test_only_the_seven_operations_are_listed(self):
         out = M.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         self.assertEqual(
             sorted(t["name"] for t in out["result"]["tools"]),
             [
                 "addOrEditJiraIssueComment",
+                "createJiraIssue",
                 "getJiraIssue",
                 "getTransitionsForJiraIssue",
                 "listJiraIssueComments",
@@ -103,6 +116,86 @@ class Tools(unittest.TestCase):
         )
         self.assertNotIn("isError", out["result"])
         self.assertEqual([m for m, *_ in opener.requests], ["GET", "POST"])
+
+    def test_a_create_is_one_life_task_under_the_bug_epic_and_never_a_duplicate(self):
+        args = {
+            "summary": "UAT for LIFE-1: x",
+            "description": "a\n\nb",
+            "labels": ["uat", "ready"],
+            "components": ["Megibow"],
+            "fixVersions": ["Megibow 1.0.0"],
+            "linkTo": "LIFE-1",
+        }
+        opener = Seq([{"issues": []}, {"key": "LIFE-9"}, {}])
+        out = M.handle(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "createJiraIssue", "arguments": args},
+            },
+            opener=opener,
+            cred=CRED,
+        )
+        self.assertEqual(
+            json.loads(out["result"]["content"][0]["text"]), {"created": True, "key": "LIFE-9", "linked": "LIFE-1"}
+        )
+        self.assertEqual([m for m, *_ in opener.requests], ["GET", "POST", "POST"])
+        fields = json.loads(opener.requests[1][2])["fields"]
+        self.assertEqual(
+            (fields["project"], fields["parent"], fields["issuetype"]),
+            ({"key": "LIFE"}, {"key": "LIFE-615"}, {"name": "Task"}),
+        )
+        self.assertTrue(opener.requests[2][1].endswith("/rest/api/3/issueLink"))
+        again = Seq([{"issues": [{"key": "LIFE-9", "fields": {"summary": "uat for LIFE-1:  x"}}]}])
+        out = M.handle(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "createJiraIssue", "arguments": args},
+            },
+            opener=again,
+            cred=CRED,
+        )
+        self.assertEqual(json.loads(out["result"]["content"][0]["text"]), {"created": False, "duplicate_of": "LIFE-9"})
+        self.assertEqual([m for m, *_ in again.requests], ["GET"])
+
+    def test_a_create_outside_the_scope_is_never_sent(self):
+        base = {"summary": "s", "description": "d"}
+        for bad in (
+            {"issueType": "Epic"},
+            {"issueType": "Subtask"},
+            {"summary": ""},
+            {"description": " "},
+            {"labels": ["a b"]},
+            {"labels": "uat"},
+            {"components": ["x"] * 4},
+            {"linkTo": "OTHER-1"},
+            {"linkTo": "LIFE-1/../x"},
+        ):
+            out, opener = call("createJiraIssue", {**base, **bad})
+            self.assertTrue(out["result"]["isError"], bad)
+            self.assertEqual(opener.requests, [], bad)
+        # project, parent and fields cannot be chosen by the caller
+        opener = Seq([{"issues": []}, {"key": "LIFE-9"}])
+        M.handle(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "createJiraIssue",
+                    "arguments": {**base, "project": {"key": "BYT"}, "parent": {"key": "LIFE-1"}, "assignee": "x"},
+                },
+            },
+            opener=opener,
+            cred=CRED,
+        )
+        fields = json.loads(opener.requests[1][2])["fields"]
+        self.assertEqual(
+            (fields["project"], fields["parent"], "assignee" in fields), ({"key": "LIFE"}, {"key": "LIFE-615"}, False)
+        )
 
     def test_an_unknown_tool_or_a_failure_gives_a_fixed_word_never_a_secret(self):
         self.assertEqual(
