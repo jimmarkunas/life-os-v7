@@ -253,7 +253,7 @@ def make(environ, run=subprocess.run):
 
         @staticmethod
         def ids():
-            """-> {(agent, window id): "claude-code:<8 hex>" | "codex:<8 hex>" | "unlinked"} as the Mac records it (LIFE-1232): a window is linked once its registration
+            """-> {(agent, window id): "claude-code:<8 hex>" | "codex:<8 hex>" | "unlinked"} as the Mac records it: a window is linked once its registration
             recorded its Concord id; any other is `unlinked`, never a guess. {} when the Mac cannot say (an older script, or ssh failed): the caller shows nothing then, never `unlinked`."""
             code, out = call(["ids"])
             if code != 0:
