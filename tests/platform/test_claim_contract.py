@@ -30,7 +30,13 @@ class Mac:
         return {"holder": self.holder_id} if agent == self.agent else {"refused": "none_live"}
 
     def attest(self, credential, pid, start):
-        return {"agent": self.agent, "id": "4242", "surface": self.surface, "window_start": start, "concord": self.holder_id}
+        return {
+            "agent": self.agent,
+            "id": "4242",
+            "surface": self.surface,
+            "window_start": start,
+            "concord": self.holder_id,
+        }
 
     def free_name(self, agent, window):
         self.freed.append((agent, window))
@@ -39,7 +45,16 @@ class Mac:
     def sessions(self):
         return {
             "sessions": [
-                {"agent": self.agent, "ticket": "-", "surface": self.surface, "key": "registered", "id": "4242", "started": "-", "screen": "idle", "last_line_at": "Dec 07, 11:00 PM CT"}
+                {
+                    "agent": self.agent,
+                    "ticket": "-",
+                    "surface": self.surface,
+                    "key": "registered",
+                    "id": "4242",
+                    "started": "-",
+                    "screen": "idle",
+                    "last_line_at": "Dec 07, 11:00 PM CT",
+                }
             ]
         }
 
@@ -58,10 +73,16 @@ class Gateway:
         if op in ("agent_claim", "agent_note", "agent_finish"):
             return self.world.ask(op, **args)
         if op == "agent_dispatch":
-            return {"ok": True, "data": {"delivered": True, "state": "message_only", "agent": self.agent, "claim": "accepted"}}
+            return {
+                "ok": True,
+                "data": {"delivered": True, "state": "message_only", "agent": self.agent, "claim": "accepted"},
+            }
         if op == "agent_status":
             owner = self.world.owner
-            return {"ok": True, "data": {"agents": [{"id": owner, "claim": "LIFE-987" if owner else ""}] if owner else []}}
+            return {
+                "ok": True,
+                "data": {"agents": [{"id": owner, "claim": "LIFE-987" if owner else ""}] if owner else []},
+            }
         return {"ok": True, "data": {}}
 
 
@@ -81,7 +102,12 @@ class EverySurface(unittest.TestCase):
                 self.assertEqual(world.owner, holder)
                 self.assertLess(gate.calls.index("agent_claim"), gate.calls.index("agent_dispatch"))
                 # 2. while it holds the claim its name is never given back
-                self.assertEqual(O.free_idle_names(mac.sessions()["sessions"], {"_client": "mac-claude-code"}, {**st, "free_swept": 0}), [])
+                self.assertEqual(
+                    O.free_idle_names(
+                        mac.sessions()["sessions"], {"_client": "mac-claude-code"}, {**st, "free_swept": 0}
+                    ),
+                    [],
+                )
                 # 3. a signed progress post for the case updates the claim
                 W._HERE.claim = ("mac-claude-code", 4242, "Mon_Dec__7_23:30:00_2026")
                 self.assertEqual(O.window_update("progress", "LIFE-987", "step one", "mac-claude-code", st), "noted")
@@ -90,7 +116,9 @@ class EverySurface(unittest.TestCase):
                 self.assertEqual(O.window_update("completion", "LIFE-987", "done", "mac-claude-code", st), "released")
                 self.assertEqual(world.owner, "")
                 # 5. now idle and claim-free: its name is given back
-                freed = O.free_idle_names(mac.sessions()["sessions"], {"_client": "mac-claude-code"}, {**st, "free_swept": 0})
+                freed = O.free_idle_names(
+                    mac.sessions()["sessions"], {"_client": "mac-claude-code"}, {**st, "free_swept": 0}
+                )
                 self.assertEqual(freed, [{"agent": agent, "id": "4242"}])
                 self.assertEqual(mac.freed, [(agent, "4242")])
 

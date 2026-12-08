@@ -497,8 +497,13 @@ def window_update(op, case, text, credential, state):
     Progress and blocker are recorded on the claim; a completion finishes the work and frees the claim. Only the claim's own holder changes anything: any other
     window, an unproved window or an unreachable Mac or gateway changes nothing and the post stands as it is. Never raises. -> the gateway's word, or None."""
     kinds = {"progress": "progress", "blocker": "blocker"}
-    if (op not in (*kinds, "completion") or not TICKET.match(str(case or "")) or not isinstance(text, str) or not text.strip()
-            or not isinstance(credential, str)):
+    if (
+        op not in (*kinds, "completion")
+        or not TICKET.match(str(case or ""))
+        or not isinstance(text, str)
+        or not text.strip()
+        or not isinstance(credential, str)
+    ):
         return None
     client, mac, seen = CLIENTS.get(credential), state.get("mac"), window_assertion.current(credential)
     if client is None or mac is None or seen is None:
@@ -802,9 +807,7 @@ def free_idle_names(rows, args, state):
     freed = []
     try:
         gate = state.get("gateway") or gateway
-        claims = {
-            str(a.get("id")): a.get("claim") for a in _data(gate("agent_status", client, {})).get("agents") or []
-        }
+        claims = {str(a.get("id")): a.get("claim") for a in _data(gate("agent_status", client, {})).get("agents") or []}
         for row in due:
             if len(freed) >= FREE_MAX:
                 break

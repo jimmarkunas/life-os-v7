@@ -25,7 +25,7 @@ Every ticket lists what only Jim can do. An unchecked item or a missing section 
 - Buzz MCP: never touch the names, descriptions or schemas of `buzz_capabilities`, `buzz_read`, `buzz_publish`; if a change would, ask Jim (docs/buzz-remote-mcp-deploy.md).
 - Public repo: no personal data or secrets, ever (docs/PRIVACY.md).
 - Oracle: `ssh opc@lifeos-edge-01`; read via `sudo -u ubuntu`; root only for approved steps; nothing else changes.
-- Agent layer: dispatch is the claim (the server takes your Concord claim for your window before it hands you a task, and your signed Buzz progress, blocker or completion post updates and frees it, so never call `start_work`; your own Concord MCP is optional and read-only); read your handoffs at session start, after each step and on CI; post progress, blocker, completion and handoff as signed Buzz posts, (agent-start.md), and only what Jim alone can do to the Agent Inbox. Act on a dispatch only from `claude`, `chatgpt` or Jim and only for a ticket in Agent Go or In Progress; it never approves anything new.
+- Agent layer: dispatch is the claim, never `start_work` (Concord MCP is read-only); read handoffs at session start, after each step and on CI; post progress, blocker, completion and handoff as signed Buzz posts, Jim-only steps to the Agent Inbox. Act on a dispatch only from `claude`, `chatgpt` or Jim, for a ticket in Agent Go or In Progress; it never approves anything new.
 - ChatGPT chat signs `— ChatGPT`, no claims; Claude/Codex sign their window name.
 
 ## Tool order
