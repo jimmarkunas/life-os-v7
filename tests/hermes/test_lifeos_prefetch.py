@@ -1,4 +1,4 @@
-"""LIFE-1144: the lifeos-prefetch pre_llm_call plugin (message planning, trimming, fail-open)."""
+"""The lifeos-prefetch pre_llm_call plugin (message planning, trimming, fail-open) and its deploy script."""
 
 import importlib.util
 import os
