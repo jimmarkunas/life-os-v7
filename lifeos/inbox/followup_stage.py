@@ -20,7 +20,7 @@ from lifeos.inbox.followup_store import FollowupRejected, FollowupStoreError, SO
 from lifeos.inbox.ledger import digest
 from lifeos.inbox.model import UNRELEASED_WORKSPACES, WORKSPACES
 from lifeos.platform import followup_readers as readers
-from lifeos.platform import isolate, switches
+from lifeos.platform import ct_stamp, isolate, switches
 
 COMPONENT = "followup"
 TGP_DOMAINS = ("tgpinternational.com",)
@@ -149,10 +149,25 @@ def _cursor(store, workspace, account, source):
 _WORD = re.compile(r"[^A-Za-z0-9_-]+")
 
 
+def _stamp(text):
+    """A checkpoint as one log word in CT (`12/1_9:14_PM_CT`); `none` for a first read, `-` when unreadable."""
+    try:
+        return ct_stamp.when(datetime.fromisoformat(text)).replace(" · ", "_").replace(" ", "_") if text else "none"
+    except (TypeError, ValueError):
+        return "-"
+
+
 def source_lines(workspace, report):
+    """One line per source: status and reason, then rows read and the checkpoint read from (`since`) and proposed
+    (`next`), so a backlog that drains over several runs is visible in the log."""
     clean = lambda value, width: _WORD.sub("_", str(value or "-"))[:width]
     return [
         f"followup-source {clean(workspace, 20)} {clean(r.get('source'), 20)} {clean(r.get('status'), 12)} {clean(r.get('reason'), 60)}"
+        + (
+            f" items={int(r['items'])} since={_stamp(r.get('last_accepted'))} next={_stamp(r.get('next_checkpoint'))}"
+            if isinstance(r.get("items"), int)
+            else ""
+        )
         for r in report
     ]
 
@@ -183,6 +198,8 @@ def reconcile(wiring, scope, live, now):
     evidence, report, degraded = list(wiring.captures(workspace, account)), [], False
     for (source, _, _), delta in deltas.items():
         ok = delta.status == "ok"
+        # The checkpoint accept() stores for a good read; a read that failed keeps the one it started from
+        proposed = (delta.next_checkpoint or now) if ok else delta.last_accepted
         degraded = degraded or not ok
         counts["sources_ok" if ok else "sources_degraded"] += 1
         report.append(
@@ -191,6 +208,8 @@ def reconcile(wiring, scope, live, now):
                 "status": delta.status,
                 "reason": delta.reason,
                 "last_accepted": delta.last_accepted.isoformat() if delta.last_accepted else None,
+                "items": len(delta.items) if ok else 0,
+                "next_checkpoint": proposed.isoformat() if proposed else None,
             }
         )
         for item in delta.items if ok else ():
