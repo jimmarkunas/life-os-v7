@@ -746,6 +746,17 @@ class Attest(Base):
         )  # the old self-recording verb is gone
         self.assertEqual(self.helper("whoami", str(window.pid)).stdout.decode().strip(), "app-cc1")
 
+    def test_an_orca_window_keeps_its_session_record_under_its_profile_and_still_derives_its_id(self):
+        window, proxy = self.stdio_window()
+        want = self.claude_record(window.pid)
+        record = self.home / ".claude" / "sessions" / f"{window.pid}.json"
+        profile = (
+            self.home / "Library" / "Application Support" / "orca" / "claude-profiles" / "p1" / "home" / "sessions"
+        )
+        profile.mkdir(parents=True)
+        record.rename(profile / record.name)
+        self.assertEqual(self.concord_of(proxy), want)
+
     def test_a_stale_wrong_pid_or_odd_session_record_derives_nothing(self):
         window, proxy = self.stdio_window()
         for label, over in (
