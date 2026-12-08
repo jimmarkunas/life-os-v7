@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
-from lifeos.platform import agent_start, ct_stamp, inbox_send, native_first
+from lifeos.platform import agent_start, ct_stamp, inbox_send, native_first, window_assertion
 
 wants_relay = (
     True  # the bridge hands this module its Buzz relay (state["relay"]) so a rename can post its one audit line
@@ -491,6 +491,40 @@ def _take_claim(agent, ticket, args, state, client, wire):
     }
 
 
+def window_update(op, case, text, credential, state):
+    """A signed progress, blocker or completion post for a case is also the window's update on the claim it holds (Jim, Dec 7 2026: dispatch is the claim, Buzz keeps it
+    current). The window is the one whose signed claim THIS request carried, proved by the Mac's own records (`Mac.attest`): never a name or an id the caller typed.
+    Progress and blocker are recorded on the claim; a completion finishes the work and frees the claim. Only the claim's own holder changes anything: any other
+    window, an unproved window or an unreachable Mac or gateway changes nothing and the post stands as it is. Never raises. -> the gateway's word, or None."""
+    kinds = {"progress": "progress", "blocker": "blocker"}
+    if (
+        op not in (*kinds, "completion")
+        or not TICKET.match(str(case or ""))
+        or not isinstance(text, str)
+        or not text.strip()
+        or not isinstance(credential, str)
+    ):
+        return None
+    client, mac, seen = CLIENTS.get(credential), state.get("mac"), window_assertion.current(credential)
+    if client is None or mac is None or seen is None:
+        return None
+    try:
+        who = mac.attest(credential, *seen)
+        holder = who.get("concord") if isinstance(who, dict) else None
+        if not re.fullmatch(r"(?:claude-code|codex):[0-9a-f]{8}", holder or ""):
+            return None
+        gate = state.get("gateway") or gateway
+        body = {"ticket": case, "holder": holder, "text": text.strip()[:4000]}
+        if op == "completion":
+            data = _data(gate("agent_finish", client, {**body, "outcome": "review_ready"}))
+        else:
+            data = _data(gate("agent_note", client, {**body, "kind": kinds[op]}))
+        word = str(data.get("state") or "")
+        return word if re.fullmatch(r"[a-z_]{3,30}", word) else None
+    except Exception:  # noqa: BLE001 - the post already stands; a claim update that cannot be made is simply not made
+        return None
+
+
 def _release_claim_full(args, ticket, state, holder="-"):
     """After a cancel that is confirmed gone: free the Concord claim of THAT session only -> {"state": one of RELEASE_STATES or "unavailable"} (also when the Mac
     could not prove the cancelled session's own Concord id), plus `frees_in_seconds` when the gateway says how long until Concord calls the holder away
@@ -725,11 +759,79 @@ def _with_windows(data, args, state):
     return {**data, "agents": agents, **({"windows_partial": True} if out.get("partial") else {})}
 
 
+FREE_AFTER_SECONDS, FREE_SWEEP_GAP, FREE_MAX = 1800, 300, 3
+LAST_SEEN = re.compile(r"^([A-Z][a-z]{2}) (\d{1,2}), (\d{1,2}):(\d{2}) ([AP])M CT$")
+
+
+def _last_seen(text, now):
+    """-> the Central moment of a `last=` stamp as the Mac prints it (`Dec 07, 10:51 PM CT`, no year), or None."""
+    found = LAST_SEEN.match(str(text or ""))
+    if not found or found[1] not in ct_stamp.MONTHS:
+        return None
+    try:
+        moment = datetime(
+            now.year,
+            ct_stamp.MONTHS.index(found[1]) + 1,
+            int(found[2]),
+            int(found[3]) % 12 + (12 if found[5] == "P" else 0),
+            int(found[4]),
+            tzinfo=ct_stamp.CENTRAL,
+        )
+    except ValueError:
+        return None
+    return moment.replace(year=moment.year - 1) if moment > now else moment
+
+
+def free_idle_names(rows, args, state):
+    """A window that is idle or finished for 30 minutes, holds no Concord claim and was registered by itself gives its name back with no one asking (Jim, Dec 7 2026), so the
+    next window never meets `no_free_name`. Only the server decides it can: the Mac proves the window's own Concord id (a window it cannot prove stays named) and Concord must
+    show that id holding nothing; the Mac then refuses again unless the window is not working. At most 3 per pass and one pass in 5 minutes (no timer: it runs when someone lists).
+    The process is never touched. -> [{"agent", "id"}] freed; never raises."""
+    clock = state.get("clock")
+    now = (clock() if callable(clock) else datetime.now(ct_stamp.CENTRAL)).astimezone(ct_stamp.CENTRAL)
+    mac, client = state.get("mac"), _client_of(args)
+    if mac is None or not hasattr(mac, "free_name") or client is None:
+        return []
+    if now.timestamp() - state.get("free_swept", 0) < FREE_SWEEP_GAP:
+        return []
+    due = [
+        r
+        for r in rows
+        if r.get("screen") in ("idle", "finished")
+        and (seen := _last_seen(r.get("last_line_at"), now)) is not None
+        and (now - seen).total_seconds() >= FREE_AFTER_SECONDS
+    ]
+    state["free_swept"] = now.timestamp()
+    if not due:
+        return []
+    freed = []
+    try:
+        gate = state.get("gateway") or gateway
+        claims = {str(a.get("id")): a.get("claim") for a in _data(gate("agent_status", client, {})).get("agents") or []}
+        for row in due:
+            if len(freed) >= FREE_MAX:
+                break
+            held = mac.holder(row["agent"], row["id"])
+            holder = held.get("holder") if isinstance(held, dict) else None
+            if not holder or claims.get(holder):
+                continue  # not proved, or it holds a claim: it keeps its name
+            if "freed" in mac.free_name(row["agent"], row["id"]):
+                freed.append({"agent": row["agent"], "id": row["id"]})
+    except Exception:  # noqa: BLE001 - a name that cannot be proved free stays held
+        pass
+    return freed
+
+
 def _session_ops(op, args, state):
     mac = _need_mac(state)
     if op == "agent_sessions":
         out = mac.sessions()
         if "error" not in out:
+            freed = free_idle_names(out.get("sessions") or [], args, state)
+            if freed:
+                gone = {(f["agent"], f["id"]) for f in freed}
+                out["sessions"] = [r for r in out["sessions"] if (r.get("agent"), r.get("id")) not in gone]
+                out["freed_names"] = [f["agent"] for f in freed]
             out["sessions"] = [_watch(r, args, state) for r in out.get("sessions") or []]
     else:
         agent, window = args.get("agent"), args.get("window")

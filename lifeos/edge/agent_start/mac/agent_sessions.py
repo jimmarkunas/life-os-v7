@@ -36,6 +36,7 @@ standard library only; the options only point at other places in tests):
   register <orca|app|vsc> <cc|cx> <surface> <pid,pid,...>   a session Jim started himself asks for its name: it takes the lowest free one at its place and is then listed (key `registered`) but never cancelled from here
   attest <credential> <pid> <start>   read-only: is process <pid> (started <start>, ps lstart with underscores) a stdio client of <credential>, and which registered window
                             is its closest ancestor? `attested <name> <id> <surface> <window start>` or `refused <reason>`; the Mac asks its own process table, nothing the caller says is trusted
+  free-name <name> <id>     give back the name of one registered window (or Codex thread named here) that is idle or finished: its record moves to a `retired` folder and the process keeps running unnamed; `freed <name> <id>` or `refused none_live|not_idle|not_registered|free_failed|bad_request`
   holder <name> [id]        the Concord agent id of the one live window of that name (or window id), proved from the Mac's own records, never typed: `claude-code:<8 hex>` or `codex:<8 hex>`, or `refused none_live|ambiguous_window|no_identity|wrong_slot` (the orchestrator claims on this id before it delivers)
   concord-id                the Concord agent id of the session this process runs in, derived from CODEX_THREAD_ID or CLAUDE_CODE_SESSION_ID (nothing typed or recorded)
   natives                   one json line {name: {category: {state, confirmed}}} of what each live window says it can do with its own tools
@@ -1109,6 +1110,36 @@ def deliver_row(agent, row, text, nonce):
 FREE = ("idle", "finished")
 
 
+def free_name(agent, pid):
+    """-> (answer, code): give back the name of ONE window that is not working (Jim, Dec 7 2026: an idle window frees its name by itself). Only a window that registered itself,
+    or a Codex thread named here, can be freed; its record is moved to a `retired` folder beside the live one (kept as evidence) and the process is left running, unnamed: if it
+    ever asks `tools/agent_name.sh` again it takes the next free name like any new window. A working or unreadable window, a window started from here (its tab marker owns the
+    name until it ends) and a name nobody holds are refused with a fixed word. The caller (the orchestrator) has already checked that Concord shows no claim for the window."""
+    if not valid_name(agent) or not str(pid).isdigit():
+        return "refused bad_request", 2
+    rows = [r for r in sessions()[0] if r["agent"] == agent and str(r["id"]) == str(pid)]
+    if not rows:
+        return f"refused none_live {agent}", 11
+    row = rows[0]
+    if state_of(row) not in FREE:
+        return f"refused not_idle {agent}", 13
+    if row.get("thread"):
+        folder = os.path.join(STATE, VSCODE_THREADS)
+        entry = os.path.join(folder, row["thread"] + ".json")
+        gone = os.path.join(folder, "retired")
+    elif row.get("registered"):
+        entry = os.path.join(REGISTRY, str(row["id"]))
+        gone = os.path.join(os.path.dirname(REGISTRY.rstrip("/")), "registered-retired")
+    else:
+        return f"refused not_registered {agent}", 12
+    try:
+        os.makedirs(gone, mode=0o700, exist_ok=True)
+        os.replace(entry, os.path.join(gone, os.path.basename(entry)))
+    except OSError:
+        return f"refused free_failed {agent}", 14
+    return f"freed {agent} {row['id']}", 0
+
+
 def holder_of(agent, pid=None):
     """-> (answer, code): the Concord agent id of the ONE live window `agent` (or of the window `pid`), proved from the Mac's own process table and the runtime's own records,
     never typed or recorded: a Codex thread started from here is `codex:` plus the first 8 hex of the SHA-256 of its thread id; any other window is what `concord_id` derives from
@@ -2177,6 +2208,10 @@ def main(argv):
             argv[4] if len(argv) >= 5 and argv[4] != "-" else None
         )  # `-`: the window named, whatever ticket it is on
         answer, code = deliver(arg, argv[3], ticket, argv[5] if len(argv) == 6 else None)
+        print(answer)
+        return code
+    if verb == "free-name" and len(argv) == 4 and valid_name(arg) and argv[3].isdigit():
+        answer, code = free_name(arg, argv[3])
         print(answer)
         return code
     if verb == "holder" and valid_name(arg) and (len(argv) == 3 or (len(argv) == 4 and argv[3].isdigit())):
