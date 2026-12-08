@@ -62,8 +62,9 @@ class Plan(unittest.TestCase):
         self.assertEqual(lp.plan("Give me the Unified Intelligence status")["kind"], "memory")
         status = lp.plan("Where are we with Unified Intelligence?")
         self.assertEqual(status["kind"], "status")
-        self.assertEqual(status["notion"], "Unified Intelligence")
+        self.assertEqual(status["project"]["ticket"], "LIFE-848")
         self.assertTrue(status["memory"] and not status["day"])
+        self.assertNotIn("project", lp.plan("Where are we with the garage cleanup?"))
 
     def test_anything_else_gets_the_normal_loop(self):
         for msg in (
@@ -120,15 +121,25 @@ class Render(unittest.TestCase):
         self.assertIn("Now: Monday, December 7 2026, 11:25 PM Central (CT)", text)
         self.assertIn("clock is UTC", text)
 
-    def test_a_status_block_carries_notion_hits_or_says_unknown(self):
-        hits = lp.render(
-            "status", {"memory": MEM, "notion": {"results": [{"title": "Unified Intelligence", "status": "In build"}]}}
-        )
-        self.assertIn("Notion search hits", hits)
-        self.assertIn("In build", hits)
-        for bad in (None, {"error": "access_denied"}, {"ok": False}):
-            self.assertIn("Notion: unknown", lp.render("status", {"notion": bad}))
-        self.assertLess(len(lp.render("status", {"notion": {"x": "y" * 9000}})), 2600)
+    def test_a_status_block_carries_jira_and_the_notion_page_or_says_unknown(self):
+        ticket = {"ok": True, "data": {"key": "LIFE-848", "status": "Scoping"}}
+        page = {
+            "ok": True,
+            "data": {
+                "title": "Snapshot",
+                "revision": {"last_edited_time": "2026-11-28T21:46:00+00:00"},
+                "content": "Shared memory | Delivered",
+            },
+        }
+        text = lp.render("status", {"memory": MEM, "ticket": ticket, "page": page})
+        self.assertIn("Jira LIFE-848: Scoping", text)
+        self.assertIn("Shared memory | Delivered", text)
+        self.assertIn("2026-11-28", text)
+        bad = lp.render("status", {"ticket": None, "page": {"ok": False}})
+        self.assertIn("Jira: unknown", bad)
+        self.assertIn("Notion status page: unknown", bad)
+        big = {"ok": True, "data": {"title": "T", "content": "y" * 9000}}
+        self.assertLess(len(lp.render("status", {"page": big})), 3400)
 
     def test_failed_sources_say_unknown_not_empty(self):
         text = lp.render("day", {"memory": None, "day": None}, "2026-12-07")
