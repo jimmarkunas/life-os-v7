@@ -584,11 +584,31 @@ def _register(mcp):
             raise
 
 
+# Concord's own presence rule (domain/presence.js): `away` after 30 minutes without a heartbeat, `archived` after 60. `release` runs only after the Mac has
+# confirmed the cancelled session is gone, and Concord itself lets a supervisor take over an away claim, so it accepts both; `recover` and `sweep`
+# (nothing confirmed the session is gone) still wait for archived.
+AWAY_AFTER_SECONDS = 30 * 60
+RELEASE_LIVENESS = ("away", "archived")
+
+
+def _away_in(mcp, holder):
+    """-> seconds until Concord calls this holder away (so its claim can be released), 0 when already past it, None when Concord does not say."""
+    try:
+        rows = _find(mcp.call("inspect_work", {}), ("presence",))
+    except Refuse:
+        return None
+    for row in rows if isinstance(rows, list) else []:
+        age = row.get("ageSeconds") if isinstance(row, dict) else None
+        if isinstance(row, dict) and row.get("agentId") == holder and type(age) is int:
+            return max(0, AWAY_AFTER_SECONDS - age)
+    return None
+
+
 def release(mcp, args):
     """-> {"state", "ticket"}: free the claim of ONE cancelled session that can no longer free it itself. The caller names the session's Concord id
     (`holder`) and the claim's version (`expected_version`); everything is checked against what Concord says right now, and anything else changes nothing
     and answers a fixed state: `no_claim`, `holder_mismatch` (a different, unknown or newer holder: the claim is not the cancelled session's),
-    `version_changed` (with the current version), `ownerless`, `not_archived` (its session is not confirmed ended: live, idle and away all refuse),
+    `version_changed` (with the current version), `ownerless`, `not_archived` (its session is not yet away or archived in Concord: live and idle refuse, and the answer carries `frees_in_seconds` when Concord says when it will be away),
     `pending_handoff`, `not_permitted`. Only then does a supervisor (an agent with the task's human owner) force-reassign the claim to itself,
     accept it and release it, each step on the version it just read, then reads the task back; `released` is the one success, and a claim
     that still has a holder after the steps answers `release_unconfirmed`."""
@@ -609,8 +629,12 @@ def release(mcp, args):
         return {"state": "version_changed", "ticket": ticket, "version": version}
     if task.get("owner") != HUMAN_OWNER:
         return {"state": "ownerless", "ticket": ticket}
-    if _find(detail, ("owner_liveness",)) != "archived":
-        return {"state": "not_archived", "ticket": ticket}
+    if _find(detail, ("owner_liveness",)) not in RELEASE_LIVENESS:
+        answer = {"state": "not_archived", "ticket": ticket}
+        wait = _away_in(mcp, holder)
+        if wait is not None:
+            answer["frees_in_seconds"] = wait
+        return answer
     if _find(detail, ("pending_handoff",)):
         return {"state": "pending_handoff", "ticket": ticket}
     _register(mcp)

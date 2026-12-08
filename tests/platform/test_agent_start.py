@@ -414,6 +414,33 @@ class SeeAndCancel(unittest.TestCase):
                 )
                 self.assertIn(f"Concord claim: {want}", st["notes_posted"][0][1])
 
+    def test_a_claim_still_held_by_a_live_looking_holder_says_when_it_frees_and_is_retried_by_the_next_cancel(self):
+        calls, answers = [], {"state": "not_archived", "frees_in_seconds": 600}
+
+        def ask(op, client, args):
+            calls.append((op, args))
+            if op == "agent_status":
+                return {"ok": True, "data": {"agents": [], "task": {"holder": self.HOLDER, "version": 4}}}
+            if op == "agent_release":
+                return {"ok": True, "data": dict(answers)}
+            return {"ok": True, "data": {"released": []}}
+
+        ssh = Ssh({"list": (0, ROW), "cancel": (0, f"cancelled app-cc2 orca term_abc gone {self.HOLDER}")})
+        st = wired(ssh)
+        st["gateway"] = ask
+        out = O.run("agent_cancel", {"_client": "claude", "agent": "app-cc2"}, st)
+        self.assertEqual((out["claim"], type(out["claim_frees_at"])), ("not_archived", str))
+        self.assertTrue(out["claim_frees_at"].endswith(" CT"))
+        self.assertIn("Concord frees it about", st["notes_posted"][0][1])
+        self.assertEqual(st["pending_release"], {"LIFE-1126": self.HOLDER})
+        answers.clear()
+        answers.update({"state": "released"})  # Concord now calls the holder away
+        again = wired(Ssh({"list": (0, ROW), "cancel": (0, "cancelled app-cc2 orca term_xyz gone -")}))
+        again["gateway"], again["pending_release"] = ask, st["pending_release"]
+        out = O.run("agent_cancel", {"_client": "claude", "agent": "app-cc2"}, again)
+        self.assertIn("LIFE-1126", out.get("swept", []))
+        self.assertEqual(again["pending_release"], {})
+
     def test_no_release_is_asked_when_the_mac_cannot_prove_who_the_cancelled_session_was_or_nothing_is_held(self):
         for said, task in (
             ("cancelled app-cc2 orca term_abc gone", None),

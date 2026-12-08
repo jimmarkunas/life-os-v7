@@ -659,6 +659,28 @@ class Release(unittest.TestCase):
         )
         return reply["data"], calls
 
+    def test_an_away_holder_is_released_like_an_archived_one_because_the_mac_already_confirmed_it_gone(self):
+        data, calls = self.ask_release(liveness="away")
+        self.assertEqual(data, {"state": "released", "ticket": "LIFE-1127"})
+        self.assertEqual([c["action"] for c in calls], ["reassign", "accept", "release"])
+
+    def test_a_live_or_idle_holder_answers_how_long_until_concord_calls_it_away(self):
+        for liveness, age, want in (("live", 90, 1710), ("idle", 1000, 800), ("idle", 1799, 1)):
+            tools = self.concord(self.task(liveness=liveness))
+            presence = {"presence": [{"agentId": "claude-code:d4c2e03c", "liveness": liveness, "ageSeconds": age}]}
+            tools["inspect_work"] = lambda a, t=tools["inspect_work"], p=presence: t(a) if a.get("task_id") else p
+            reply = go(
+                request("agent_release", ticket="LIFE-1127", holder="claude-code:d4c2e03c", expected_version=1),
+                **tools,
+            )
+            self.assertEqual(
+                reply["data"], {"state": "not_archived", "ticket": "LIFE-1127", "frees_in_seconds": want}, liveness
+            )
+
+    def test_the_wait_is_left_out_when_concord_lists_no_age_for_the_holder(self):
+        data, _ = self.ask_release(liveness="idle")  # the shared fake workspace has no presence row for it
+        self.assertEqual(data, {"state": "not_archived", "ticket": "LIFE-1127"})
+
     def test_a_release_that_leaves_a_holder_is_not_reported_as_released(self):
         stuck = self.concord(self.task())
         real = stuck["inspect_work"]
@@ -704,7 +726,7 @@ class Release(unittest.TestCase):
             self.assertEqual(reply, {"ok": False, "reason": "bad_request"})
 
     def test_a_holder_not_confirmed_ended_or_a_changed_claim_is_refused(self):
-        for liveness in ("live", "idle", "away", ""):
+        for liveness in ("live", "idle", ""):
             data, calls = self.ask_release(liveness=liveness)
             self.assertEqual(data["state"], "not_archived")
             self.assertEqual(calls, [])
