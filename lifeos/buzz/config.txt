@@ -17,6 +17,10 @@ BWSALERTS secret The Bitwarden machine-account token the Oracle ticker already h
 TODOIST_WRITES flag Todoist write operations of the governed MCP: only the exact value on enables them; unset or anything else leaves every write refused
 TODOIST_ALLOWED_PROJECTS input Comma separated Todoist project ids that Todoist create and move may target through the governed MCP; empty refuses both
 TODOIST_GUARD flag Guard on the governed Todoist writes (client allow-list, approvals for a move or outside content, ledger, alerts): only the exact value on enables it; unset or anything else leaves writes as they were
+BUZZ_WAKE input Buzz wake: off unless exactly on; an addressed Buzz message with a case reaches the window that holds the case
+BUZZ_WAKE_CHANNELS input Buzz wake: the <community>:<channel> pairs a message may come from, default the Buzz watch list
+BUZZ_WAKE_CLIENTS input Buzz wake: the coding clients whose windows may be woken, default claude-code and codex
+BUZZ_WAKE_SENDERS input Buzz wake: the client labels whose messages may wake, default the Buzz watch senders
 BUZZ_WATCH input Buzz watch switch for the ChatGPT panel: off unless exactly on
 BUZZ_WATCH_CHANNELS input Buzz watch: the <community>:<channel> pairs an event may come from, default the MCP Events list
 BUZZ_WATCH_CLIENTS input Buzz watch: the client labels that may open a watch, default the MCP Events clients

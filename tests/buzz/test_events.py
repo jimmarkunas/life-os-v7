@@ -539,6 +539,7 @@ class Accepted(unittest.TestCase):
                 "type": "completion",
                 "case": "LIFE-1",
                 "recipient": None,
+                "text": "done",
             },
         )
 
