@@ -410,7 +410,11 @@ class SeeAndCancel(unittest.TestCase):
                 self.assertEqual(calls[0], ("agent_status", client, {"ticket": "LIFE-1126"}))
                 self.assertEqual(  # the cancelled session's own id and the claim's version just read, never the ticket alone
                     calls[1],
-                    ("agent_release", client, {"ticket": "LIFE-1126", "holder": self.HOLDER, "expected_version": 4}),
+                    (
+                        "agent_release",
+                        client,
+                        {"ticket": "LIFE-1126", "holder": self.HOLDER, "expected_version": 4, "confirmed_gone": True},
+                    ),
                 )
                 self.assertIn(f"Concord claim: {want}", st["notes_posted"][0][1])
 

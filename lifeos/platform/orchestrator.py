@@ -470,7 +470,13 @@ def _release_claim_full(args, ticket, state, holder="-"):
         version = task.get("version")
         if type(version) is not int or version < 1:
             return {"state": "no_claim" if not task.get("holder") else "unavailable"}
-        data = _data(gate("agent_release", client, {"ticket": ticket, "holder": holder, "expected_version": version}))
+        data = _data(
+            gate(
+                "agent_release",
+                client,
+                {"ticket": ticket, "holder": holder, "expected_version": version, "confirmed_gone": True},
+            )
+        )
     except OrchestratorError:
         return {"state": "unavailable"}
     out = {"state": data.get("state") if data.get("state") in RELEASE_STATES else "unavailable"}
