@@ -338,6 +338,53 @@ class VscodeStart(unittest.TestCase):
         )
         self.assertFalse(os.path.exists(self.opened))
 
+    # --- a VS Code Codex slot survives a restart: the chat that took the name is opened again on the next dispatch ---
+
+    def test_a_vs_code_codex_chat_that_registers_keeps_its_slot_in_a_file_that_outlives_the_thread_record(self):
+        self.only_threads()
+        self.router(owner=None)
+        with mock.patch.object(self.mod, "codex_thread_ids", return_value={THREAD}):
+            self.assertEqual(
+                self.mod.register_thread("vsc", "cx", 4242, THREAD, "vscode"),
+                (f"registered vsc-cx1 {self.mod.thread_number(THREAD)}", 0),
+            )
+        self.assertEqual(self.mod.slot_thread("vsc-cx1"), THREAD)
+        self.record(THREAD, 1.0)  # long ago
+        self.mod.retire_stale_threads()  # the restart: VS Code owns nothing yet, so the thread record is retired
+        self.assertEqual(self.mod.thread_records(), [])
+        self.assertEqual(self.mod.slot_thread("vsc-cx1"), THREAD)  # the slot map is untouched
+
+    def test_a_dispatch_after_a_restart_opens_the_same_chat_again_and_never_makes_a_second_one(self):
+        self.mod.slot_save("vsc-cx1", THREAD)
+        self.mod.sessions = lambda: ([], False)  # nothing is live: VS Code was quit
+        router = self.router(late=2)
+        answer, code = self.mod.vscode_start("vsc-cx1", "LIFE-1270", "k-8", self.prompt, self.tmp)
+        self.assertEqual(
+            (answer, code), (f"delivered vsc-cx1 vscode {self.mod.thread_number(THREAD)} codex_ipc confirmed", 0)
+        )
+        self.assertFalse(os.path.exists(self.seed))  # no seed turn: no new thread
+        with open(self.opened) as f:
+            self.assertEqual(f.read().strip(), "vscode://openai.chatgpt/local/" + THREAD)
+        self.assertEqual(len([r for r in router.requests if r["method"] == "thread-follower-start-turn"]), 1)
+        self.assertEqual([r["agent"] for r in self.mod.thread_records()], ["vsc-cx1"])  # listed again as vsc-cx1
+
+    def test_a_slot_whose_name_a_live_window_holds_is_never_opened_again(self):
+        self.mod.slot_save("vsc-cx1", THREAD)
+        self.mod.sessions = lambda: ([{"agent": "vsc-cx1", "id": "5"}], False)
+        self.assertEqual(
+            self.mod.vscode_start("vsc-cx1", "LIFE-1270", "k-8", self.prompt, self.tmp),
+            ("refused window_live vsc-cx1", 17),
+        )
+        self.assertFalse(os.path.exists(self.opened))
+
+    def test_a_slot_whose_chat_is_gone_falls_back_to_a_new_seeded_chat(self):
+        self.mod.slot_save("vsc-cx1", "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff")  # no rollout for it
+        self.assertIsNone(self.mod.slot_thread("vsc-cx1"))
+        self.router()
+        answer, _ = self.mod.vscode_start("vsc-cx1", "LIFE-1270", "k-8", self.prompt, self.tmp)
+        self.assertTrue(answer.startswith("delivered vsc-cx1 vscode"), answer)
+        self.assertTrue(os.path.exists(self.seed))
+
     # --- the one VS Code Codex slot is reused by the next chat, only when the prior thread is proven closed ---
 
     def record(self, thread, started):
