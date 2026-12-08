@@ -2,7 +2,7 @@
 # The graph index refresh on Oracle, run as root via `opc`. Own files only: /opt/lifeos-graph-refresh, /etc/lifeos-graph-refresh and its three units. It never touches the gateway,
 # its credentials or any other unit.
 #   install TGZ   unpack a release (lifeos, the sync and cleanup tools, vendor, bin) to releases/<name>, switch `current`, install the units; the timer is NOT enabled
-#   set-env       pipe `NAME=value` lines in (JIRA_BASE_URL and LIFEOS_NOTION_PRODUCT_REQUIREMENTS_SOURCE); stored 0640 root:ubuntu, never echoed
+#   set-env       pipe `NAME=value` lines in (JIRA_BASE_URL and LIFEOS_NOTION_PRODUCT_REQUIREMENTS_SOURCE must be there once); merged into what is stored (a name not given stays), 0640 root:ubuntu, never echoed
 #   run-now       one real refresh now (both loads, then the bounded cleanup), then its status
 #   arm-cleanup   from the next run the cleanup applies (backup first); until then every run is a dry run. disarm-cleanup turns it back to a dry run
 #   enable | disable | verify | status
@@ -29,10 +29,13 @@ case "${1:-}" in
     say "installed release $name; the timer is not enabled" ;;
   set-env)
     [ -t 0 ] && die "pipe NAME=value lines into this"
-    install -d -m 755 "$ETC"; tmp="$(mktemp)"; cat > "$tmp"
+    install -d -m 755 "$ETC"; new="$(mktemp)"; tmp="$(mktemp)"; cat > "$new"
+    # merge, never replace: a name already stored and not given again stays (LIFEOS_NOTION_VISION_MASTER_PAGE_ID in particular); a given name wins
+    { [ -f "$ETC/env" ] && awk -F= 'NR==FNR { if ($0 ~ /^[A-Za-z_][A-Za-z0-9_]*=/) given[$1] = 1; next } $0 ~ /^[A-Za-z_][A-Za-z0-9_]*=/ && !($1 in given)' "$new" "$ETC/env"; cat "$new"; } > "$tmp" || true
+    rm -f "$new"
     grep -Eq '^JIRA_BASE_URL=https://' "$tmp" || { rm -f "$tmp"; die "JIRA_BASE_URL is missing; nothing stored"; }
     grep -Eq '^LIFEOS_NOTION_PRODUCT_REQUIREMENTS_SOURCE=[A-Za-z0-9-]+$' "$tmp" || { rm -f "$tmp"; die "the requirements source id is missing; nothing stored"; }
-    install -m 640 -o root -g ubuntu "$tmp" "$ETC/env"; rm -f "$tmp"; say "stored the two names (values not shown)" ;;
+    install -m 640 -o root -g ubuntu "$tmp" "$ETC/env"; rm -f "$tmp"; say "stored $(grep -c '=' "$ETC/env") names, merged with what was there (values not shown)" ;;
   run-now)
     systemctl start lifeos-graph-refresh.service || true
     systemctl show lifeos-graph-refresh.service -p Result,ExecMainStatus --no-pager; journalctl -u lifeos-graph-refresh.service -n 14 --no-pager -o cat | cut -c1-400 ;;
