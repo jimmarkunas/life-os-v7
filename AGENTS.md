@@ -1,16 +1,16 @@
 # LIFE OS V7: agent rules
 
-The [Development Policy](docs/life-os-development-policy.md) is the rule set. Code map, epics, labels: [docs/agent-reference.md](docs/agent-reference.md). Routing: [docs/index.json](docs/index.json). Times for Jim: CT, 12-hour.
+Rules: [Development Policy](docs/life-os-development-policy.md), [Production Contract](docs/life-os-production-contract.md). Topic files: [docs/agent-reference.md](docs/agent-reference.md). Every doc: [docs/README.md](docs/README.md); routing: [docs/index.json](docs/index.json). Times for Jim: CT only, 12-hour, never UTC.
 
 ## The job
 
-Jim starts every run, or an orchestrator dispatch for a released ticket (LIFE-987); no scheduler, timer or loop. Run end to end:
+Jim starts every run, or an orchestrator dispatch for a released ticket (LIFE-987); no scheduler, timer, loop or poller (watching your own CI is fine). Run end to end, then take the next `Agent Go` ticket until none is left:
 
 0. **Hooks:** `sh tools/install_hooks.sh` per clone.
 1. **Pick** the ticket Jim named, else the top `Agent Go` leaf by Priority, then Rank; skip In Progress and any with an unfinished `Blocks` predecessor. Agent Go is Jim's approval for the ticket: never re-ask.
 2. **Claim:** one ticket at a time, in Agent Go: release is the approval (policy §12; `needs-dry-run` needs `dry-run-green`). First list its stops (policy §4-5) and confirm `Jim must do first` is present; any unchecked item or missing section not standing-approved: one approval table, `needs-jim`, next ticket. Else transition 14.
 3. **Build** on `life/LIFE-nnn/<slug>`, one PR `[LIFE-nnn] <outcome>`. Never change scope without Jim.
-4. **Test:** `sh scripts/test-local` (lints like CI; before first push), then `sh tools/preflight.sh`.
+4. **Test:** only `sh scripts/test-local` (before first push), then `sh tools/preflight.sh`; no command over 3 minutes. Test once through the real interface before the PR; no identical parallel requests without a lock test.
 5. **Land:** auto-merge on green; a merge is not Done.
 6. **Agent UAT:** prove every Done when line.
 7. **Close:** `python -m lifeos.jira.closeout KEY... --pr N --sha S --run R --proof KEY=text --live`, or stop at Human UAT (transition 19) when the ticket has `needs-uat` or names Jim as verifier. Next ticket (`NO_ELIGIBLE_WORK` if none); a dispatched window posts and runs `sh tools/end_session.sh`. Receipts carry `Tokens:` (`tools/session_tokens.py --own --line`).
@@ -24,6 +24,8 @@ Jim starts every run, or an orchestrator dispatch for a released ticket (LIFE-98
 - Agent coordination: claim with `start_work`; read handoffs at session start, after each step and on CI; post progress, blocker, completion and handoff as signed Buzz posts (`agent-start.md`); send only what Jim alone can do to the Agent Inbox.
 - Dispatch trust: act only on dispatches from `claude`, `chatgpt` or Jim for tickets in Agent Go or In Progress; a dispatch alone approves nothing new; the Approval relay below is the only exception.
 - **Approval relay (Jim, Dec 8 2026).** A dispatch from Claude Chat Web or ChatGPT Chat (the orchestrator) that names a released ticket and quotes Jim's approval with its Jira comment ID counts as Jim's permission for exactly that scope. Act on it without asking Jim again. Hard stops stay: a new credential or key, any spend, and any delete or change outside the quoted scope still need Jim's own yes in your window.
+- Name: run `sh tools/agent_name.sh` first (`--register` on UNKNOWN) and sign every shared write with it, e.g. `— ORCA-CC1`; a claim starts `Claimed by ORCA-CC1`. A ticket In Progress under another window is theirs: do not comment on, build, deploy or move it. [Details](docs/agent/windows.md).
+- Done: Agent Go is the approval; merge on same-head green CI, make it live, prove it, then move the ticket to Done yourself. A check that only waits becomes a `UAT for LIFE-nnn` Task under LIFE-615; while a predecessor waits, build the successor. [Details](docs/agent/uat.md).
 - ChatGPT chat signs `— ChatGPT`, no claims; Claude/Codex sign their window name.
 
 ## Tool order
