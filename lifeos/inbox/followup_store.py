@@ -3,12 +3,14 @@
 `FollowupStore(connect)`: `connect` is a context manager yielding a connection. Tables (created only by
 `ensure_schema`, which nothing runs automatically): v7_followup_threads, _checkpoints (one cursor per workspace,
 account and source), _overrides (user checkpoint overrides; never edit a source due date), _suppressions (evidence
-that must never reopen a thread) and _payload (ONE payload per scope). The one write path, `accept(batch)`, validates,
+that must never reopen a thread) and _payload (ONE payload per scope, plus
+one row under TILE_MARKS_KEY: the Agent Inbox tile counts last written). The one write path, `accept(batch)`, validates,
 writes threads and cursor in ONE transaction, reads back and compares, then commits; any failure rolls back. Stores
 hashes, fixed words, UTC times, bounded labels and https/concord links only; TGP and unknown workspaces are refused.
 """
 
 import json
+from datetime import datetime, timezone
 
 from lifeos.inbox.ledger import digest, stamp
 from lifeos.inbox.model import UNRELEASED_WORKSPACES, WORKSPACES
@@ -52,6 +54,7 @@ BASES = ("source", "suggested", "")
 CONFIDENCE = ("low", "medium", "high")
 RESOLUTIONS = ("open", "closed", "dismissed")
 PAYLOAD_STATES = ("PASS", "DEGRADED")
+TILE_MARKS_KEY = "agent-inbox|tiles"  # one keyed row in v7_followup_payload: the Agent Inbox tile counts last written
 PAYLOAD_MAX = 1_000_000  # characters of JSON per payload; the column is MEDIUMTEXT (16 MB)
 THREAD_COLUMNS = (
     "thread_id",
@@ -420,6 +423,38 @@ class FollowupStore:
         if not isinstance(payload, dict) or payload.get("generated_at") != row[1] or payload.get("state") != row[2]:
             raise FollowupStoreError("FOLLOWUP_READBACK_MISMATCH")
         return payload
+
+    def tile_marks(self):
+        """The Agent Inbox tile counts last written to the report page and when, as ({label: n}, aware UTC time), or None."""
+        row = self._read(
+            "SELECT payload, generated_at, state FROM v7_followup_payload WHERE scope_key=%s", (TILE_MARKS_KEY,), "one"
+        )
+        if not row:
+            return None
+        try:
+            marks = json.loads(row[0])
+            at = datetime.strptime(row[1], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        except (TypeError, ValueError):
+            return None
+        counts = marks.get("counts") if isinstance(marks, dict) else None
+        if not isinstance(counts, dict) or not all(isinstance(v, int) for v in counts.values()):
+            return None
+        return counts, at
+
+    def save_tile_marks(self, counts, now):
+        _need(isinstance(counts, dict) and all(isinstance(v, int) for v in counts.values()), "tile_marks_invalid")
+        text = json.dumps({"counts": counts}, sort_keys=True)
+        with (
+            fixed(Exception, FollowupStoreError, "FOLLOWUP_STORE_UNAVAILABLE"),
+            self._connect() as connection,
+            connection.cursor() as cursor,
+        ):
+            cursor.execute(
+                "INSERT INTO v7_followup_payload (scope_key, payload, generated_at, state) VALUES (%s,%s,%s,%s) "
+                "ON DUPLICATE KEY UPDATE payload=VALUES(payload), generated_at=VALUES(generated_at), state=VALUES(state)",
+                (TILE_MARKS_KEY, text, stamp(now), "PASS"),
+            )
+        return True
 
 
 __all__ = [

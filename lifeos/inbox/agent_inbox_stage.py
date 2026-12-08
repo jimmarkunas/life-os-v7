@@ -7,7 +7,7 @@ otherwise it is a dry run with no network. Output is counts and fixed reason wor
 """
 
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from lifeos.inbox import agent_inbox, send_to_jim
 from lifeos.inbox.model import InboxError
@@ -15,6 +15,7 @@ from lifeos.platform import switches
 from lifeos.platform.notion_client import NotionError
 
 MODES = ("proof", "recount")
+FULL_EVERY = timedelta(hours=6)  # unchanged counts still get a full page check this often, to repair hand edits
 TEST_FROM = "claude-code"
 TESTS = (("proof-1", "Now", "Personal"), ("proof-2", "Today", "Bytalos"), ("proof-3", "FYI", "Personal"))
 
@@ -99,12 +100,24 @@ def run(limit, live, environ=None, client=None, clock=None):
     return refresh(env, client)
 
 
-def refresh(env, client=None):
+def refresh(env, client=None, marks=None, now=None):
+    """Count the database, then write the tiles. With `marks` (load() -> (counts, when) or None; save(counts, now)):
+    when the counts equal the last ones written less than FULL_EVERY ago, skip reading the report page."""
+    now = now or datetime.now(timezone.utc)
     try:
-        return agent_inbox.recount_page(client or send_to_jim._client(env))
+        client = client or send_to_jim._client(env)
+        source = agent_inbox.locate(client)
+        numbers = agent_inbox.counts(client, source)
+        last = marks.load() if marks else None
+        if last and last[0] == numbers and timedelta(0) <= now - last[1] < FULL_EVERY:
+            return {"tiles_changed": 0, "skipped": 1, "age_min": int((now - last[1]).total_seconds() // 60)}
+        result = agent_inbox.recount_page(client, source=source, numbers=numbers)
     except (InboxError, NotionError) as error:
         print(f"inbox-tiles failed {getattr(error, 'reason', str(error).lower())}")
         return {"failed": 1}
+    if marks:
+        result["marked"] = 1 if marks.save(numbers, now) else 0
+    return result
 
 
 __all__ = ["refresh", "run"]

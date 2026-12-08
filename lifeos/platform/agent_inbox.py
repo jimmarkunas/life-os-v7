@@ -590,9 +590,10 @@ def _set_counter(client, box, heading, line, now, today):
     return changed
 
 
-def recount_page(client, page_id=None, source=None):
+def recount_page(client, page_id=None, source=None, numbers=None):
+    """Write the tile numbers to the report page; `numbers` (from `counts`) saves counting the database twice."""
     source = source or locate(client)
-    numbers = counts(client, source)
+    numbers = numbers or counts(client, source)
     if page_id:
         merged = _merged_row(client, page_id)
     else:

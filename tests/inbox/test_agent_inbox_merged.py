@@ -349,3 +349,96 @@ class TileShapedBox(unittest.TestCase):
         kinds = lambda bid: [n.blocks[k]["type"] for k in n.kids[bid]]  # noqa: E731
         self.assertEqual(kinds(found[0]["id"]), kinds(found[3][0][0]))  # box and a tile: heading_3 then paragraph
         self.assertEqual(kinds(found[0]["id"]), ["heading_3", "paragraph"])
+
+
+class Marks:
+    """The last tile counts written, as the Followup store keeps them."""
+
+    def __init__(self, last=None, broken=False):
+        self.last, self.broken, self.saved = last, broken, []
+
+    def load(self):
+        return None if self.broken else self.last
+
+    def save(self, counts, now):
+        if self.broken:
+            return False
+        self.saved.append((dict(counts), now))
+        self.last = (dict(counts), now)
+        return True
+
+
+class SkipWhenUnchanged(unittest.TestCase):
+    """the hourly refresh reads the report page only when the counts changed or the last full write is 6 hours old."""
+
+    def setUp(self):
+        from datetime import datetime, timedelta, timezone
+
+        from lifeos.inbox import agent_inbox_stage
+
+        self.stage, self.hours = (
+            agent_inbox_stage,
+            lambda h: datetime(2026, 12, 8, 12, tzinfo=timezone.utc) + timedelta(hours=h),
+        )
+        self.n = build()
+        self.n.row("Now", "Approve the key plan")
+
+    def block_reads(self, act):
+        reads, real = [], self.n.call
+        self.n.call = lambda method, path, body=None: (
+            (reads.append(path) if path.startswith("/blocks/") else None) or real(method, path, body)
+        )
+        out = act()
+        self.n.call = real
+        return out, len(reads)
+
+    def refresh(self, marks, hour):
+        return self.block_reads(lambda: self.stage.refresh({}, client=self.n, marks=marks, now=self.hours(hour)))
+
+    def test_the_same_counts_an_hour_later_skip_the_page_and_write_nothing(self):
+        marks = Marks()
+        first, walked = self.refresh(marks, 0)
+        self.assertEqual(first["marked"], 1)
+        self.assertGreater(walked, 0)
+        writes = len(self.n.writes)
+        out, reads = self.refresh(marks, 1)
+        self.assertEqual((out["skipped"], out["age_min"], reads), (1, 60, 0))
+        self.assertEqual(len(self.n.writes), writes)
+        self.assertEqual(len(marks.saved), 1)
+
+    def test_a_changed_count_reads_the_page_and_writes_the_new_number(self):
+        marks = Marks()
+        self.refresh(marks, 0)
+        self.n.row("Today", "Sign the lease")
+        out, reads = self.refresh(marks, 1)
+        self.assertNotIn("skipped", out)
+        self.assertGreater(reads, 0)
+        self.assertEqual(marks.last[0]["Today"], 1)
+
+    def test_six_hours_after_the_last_full_write_the_page_is_checked_again(self):
+        marks = Marks()
+        self.refresh(marks, 0)
+        self.assertEqual(self.refresh(marks, 5.9)[0]["skipped"], 1)
+        out, reads = self.refresh(marks, 6)
+        self.assertNotIn("skipped", out)
+        self.assertGreater(reads, 0)
+
+    def test_a_mark_from_the_future_or_an_unreadable_store_means_a_full_write(self):
+        marks = Marks()
+        self.refresh(marks, 5)
+        self.assertNotIn("skipped", self.refresh(marks, 0)[0])
+        out, reads = self.refresh(Marks(broken=True), 1)
+        self.assertEqual(out["marked"], 0)
+        self.assertGreater(reads, 0)
+
+    def test_a_failed_page_write_saves_no_mark(self):
+        marks = Marks()
+        self.n.page(MERGED + "x", "Daily LIFE OS Report (Hourly)", "wrapped")  # a second merged page is refused
+        out, _ = self.refresh(marks, 0)
+        self.assertEqual((out, marks.saved), ({"failed": 1}, []))
+
+    def test_without_marks_every_run_reads_the_page(self):
+        self.refresh(None, 0)
+        out, reads = self.refresh(None, 1)
+        self.assertNotIn("skipped", out)
+        self.assertGreater(reads, 0)
