@@ -15,7 +15,7 @@ from lifeos.platform import graph_index as gi
 
 PROTECTED = (gi.NS_FIXTURE, *gi.PILOT_NAMESPACES)
 SCOPE = {gi.NS_PROD: gi.BUILD_KINDS, gi.NS_BUILD: gi.ROUTINE_KINDS, gi.NS_REBUILD: None}  # None: retire the whole twin
-_LIFE_KINDS = frozenset(("Company", "Role", "Person", "Meeting", "Page", "Goal"))
+_LIFE_KINDS = frozenset(("Company", "Role", "Person", "Meeting", "Page", "Goal", "Task"))
 
 
 def select(client, ns, base_generation=0):

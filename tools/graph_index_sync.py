@@ -31,11 +31,13 @@ sys.path.insert(0, str(ROOT))
 from lifeos.platform import (  # noqa: E402
     graph_aura,
     graph_index as gi,
+    graph_jfm_sources,
     graph_life_live,
     graph_notion_sources,
     graph_repo_sources,
     graph_sources,
 )
+from lifeos.platform.jira import Jira, JiraError  # noqa: E402
 from lifeos.platform.notion_client import Client as Notion, NotionError  # noqa: E402
 from lifeos.sources.pipeline import graph_notes  # noqa: E402
 from lifeos.platform.notion_ids import configured_id  # noqa: E402
@@ -50,6 +52,10 @@ NAMES = {
     "password": "lifeos/edge/CKPT_DB_PASSWORD",
 }
 SOURCE_NAMES = {"notion_token": "lifeos/edge/NOTION_READONLY_TOKEN"}
+JIRA_NAMES = {
+    "jira_token": "LIFEOS-OpenClaw-Jira",
+    "jira_email": "openclaw/jira/email",
+}  # read from Bitwarden by name, as the other secrets are
 
 
 def load_secrets(names, env_file="~/.config/bws/openclaw.env", optional=None):
@@ -175,7 +181,46 @@ def life_records_live(environ, excluded, now):
         raise graph_sources.SourceError("SOURCE_INCOMPLETE") from None
 
 
-def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=None, life=None):
+def quarter_pages(notion, parent):
+    """-> [(page id, title)] of the child pages of Vision Master (the quarter pages), or None when that page is not configured. Titles stay in this process."""
+    if not parent:
+        return None
+    out, cursor = [], None
+    for _ in range(graph_sources.NOTION_PAGES):
+        reply = notion.call(
+            "GET", f"/blocks/{parent}/children?page_size=100" + (f"&start_cursor={cursor}" if cursor else "")
+        )
+        results = reply.get("results") if isinstance(reply, dict) else None
+        if not isinstance(results, list):
+            raise graph_sources.SourceError("SOURCE_INCOMPLETE")
+        out += [
+            (b["id"], (b.get("child_page") or {}).get("title") or "")
+            for b in results
+            if isinstance(b, dict) and b.get("type") == "child_page" and isinstance(b.get("id"), str)
+        ]
+        cursor = reply.get("next_cursor")
+        if not (reply.get("has_more") and cursor):
+            return out
+    raise graph_sources.SourceError("SOURCE_INCOMPLETE")
+
+
+def jfm_records_live(environ, excluded, now):
+    """JFM goals and tasks (read-only Jira, credential by name from Bitwarden) and the Notion quarter pages they link to. Any failed read is SOURCE_INCOMPLETE: nothing partial is loaded."""
+    secrets = load_secrets({**SOURCE_NAMES, **JIRA_NAMES})
+    notion = Notion(
+        {"NOTION_READONLY_TOKEN": secrets["notion_token"]},
+        token_name="NOTION_READONLY_TOKEN",
+        allow_missing_source=True,
+    )
+    try:
+        jira = Jira((environ.get("JIRA_BASE_URL") or "").strip(), secrets["jira_email"], secrets["jira_token"])
+        pages = quarter_pages(notion, configured_id("VISION_MASTER_PAGE_ID", environ))
+        return graph_jfm_sources.jfm_records(jira, now.date().isoformat(), excluded, pages)
+    except (JiraError, NotionError):
+        raise graph_sources.SourceError("SOURCE_INCOMPLETE") from None
+
+
+def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=None, life=None, jfm=None):
     environ = os.environ if environ is None else environ
     ap = argparse.ArgumentParser(prog="graph_index_sync")
     ap.add_argument("--apply", action="store_true")
@@ -231,6 +276,9 @@ def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=
             ):  # the injected `records` of a test carry no live sources
                 life_nodes, life_edges = (life or life_records_live)(environ, excluded, now())
                 nodes, edges = [*nodes, *life_nodes], [*edges, *life_edges]
+            if jfm or (args.source == "real" and not records):  # JFM is one additive source beside the others
+                jfm_nodes, jfm_edges = (jfm or jfm_records_live)(environ, excluded, now())
+                nodes, edges = [*nodes, *jfm_nodes], [*edges, *jfm_edges]
         if args.live:
             client, store = (client, store) if client else live_parts()
         else:

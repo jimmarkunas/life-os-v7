@@ -54,9 +54,16 @@ class _Graph:
         self.nodes, self.edges = {}, {}
         self.meetings = []  # one per calendar Meeting: node, its event, local day and the company nodes its title names
 
-    def node(self, kind, field, value):
+    def node(self, kind, field, value, name=None):
+        """One node. `name` is the readable text kept in Aura only; a later call without one never erases an earlier one."""
         who = f"{kind}:{value}"
-        self.nodes[who] = {"kind": kind, field: value}
+        node = {"kind": kind, field: value}
+        text = " ".join(str(name or "").split())[: gi.TEXT_LIMIT].strip()
+        if text:
+            node["name"] = text
+        elif "name" in self.nodes.get(who, {}):
+            node["name"] = self.nodes[who]["name"]
+        self.nodes[who] = node
         return who
 
     def edge(self, etype, src, dst, ref, day, basis):
@@ -77,7 +84,7 @@ class _Graph:
 
 def ledger_records(rows, today, graph, excluded, known, by_job=None):
     """The Hiring Pipeline: every Job Ledger row with a Stage. `known` receives (normalized company, normalized job, role key)."""
-    goal = graph.node("Goal", "goal", key("goal", GOAL))
+    goal = graph.node("Goal", "goal", key("goal", GOAL), "Job search")
     for page in rows:
         props = _props(page)
         if props is None:
@@ -89,9 +96,9 @@ def ledger_records(rows, today, graph, excluded, known, by_job=None):
             excluded["ledger_no_name"] += 1
         else:
             day = _page_day(page, today)
-            co = graph.node("Company", "co", key("co", company))
-            role = graph.node("Role", "role", _id_key("role", page["id"]))
-            doc = graph.node("Page", "page", _id_key("page", page["id"]))
+            co = graph.node("Company", "co", key("co", company), company)
+            role = graph.node("Role", "role", _id_key("role", page["id"]), job)
+            doc = graph.node("Page", "page", _id_key("page", page["id"]), f"{company}: {job}")
             known.append((norm(company), norm(job), role.split(":", 1)[1]))
             stable = _text(props.get("Stable Job Key")).strip()
             if by_job is not None and stable:
@@ -115,13 +122,18 @@ def outreach_records(rows, today, graph, excluded, known, people):
             excluded["outreach_no_name"] += 1
             continue
         day = _day(props.get("Last Contact"), _page_day(page, today))
-        person = graph.node("Person", "person", key("person", name))
+        person = graph.node("Person", "person", key("person", name), name)
         people.append((norm(name), person.split(":", 1)[1]))
         graph.documented(person, OUTREACH_REF, day, "confirmed")
         if not norm(company):
             continue
         graph.edge(
-            "CONTACT_FOR", person, graph.node("Company", "co", key("co", company)), OUTREACH_REF, day, "confirmed"
+            "CONTACT_FOR",
+            person,
+            graph.node("Company", "co", key("co", company), company),
+            OUTREACH_REF,
+            day,
+            "confirmed",
         )
         graph.documented("Company:" + key("co", company), OUTREACH_REF, day, "confirmed")
         for known_company, known_job, role_key in known:
@@ -153,7 +165,7 @@ def notes_records(notes, today, graph, excluded, by_job, people):
             if len(clean) < MIN_NAME or any(clean.startswith(p) for p in NO_PERSON):
                 excluded["notes_no_person"] += 1
                 continue
-            person = graph.node("Person", "person", key("person", name))
+            person = graph.node("Person", "person", key("person", name), name)
             people.append((clean, person.split(":", 1)[1]))
             graph.documented(person, NOTES_REF, today, "confirmed")
             for target in (company, role):
@@ -181,7 +193,7 @@ def calendar_records(events, today, graph, excluded, known, people):
             continue
         day = str(event.get("start") or "")[:10]
         day = day if re.match(r"^20[0-9]{2}-[01][0-9]-[0-3][0-9]$", day) else today
-        meeting = graph.node("Meeting", "meet", _id_key("meet", event["id"]))
+        meeting = graph.node("Meeting", "meet", _id_key("meet", event["id"]), event.get("summary"))
         graph.meetings.append(
             {
                 "node": meeting,
