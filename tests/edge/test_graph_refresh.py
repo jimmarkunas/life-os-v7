@@ -33,12 +33,14 @@ class Units(unittest.TestCase):
             [
                 "ExecStart=/usr/bin/python3 -I /opt/lifeos-graph-refresh/current/tools/graph_index_sync.py --source real --apply --live --ns build",
                 "ExecStart=/usr/bin/python3 -I /opt/lifeos-graph-refresh/current/tools/graph_index_sync.py --source real --apply --live --ns prod",
+                "ExecStart=-/usr/bin/python3 -I /opt/lifeos-graph-refresh/current/tools/graph_index_clean_scheduled.py --state-dir /var/lib/lifeos-graph-refresh",
             ],
         )
         for needed in (
             "OnFailure=lifeos-graph-refresh-failed.service",
             "User=ubuntu",
             "Environment=GI3_PROD_LOAD_APPROVED=1",
+            "Environment=GI3_CLEANUP_APPROVED=1",
             "Type=oneshot",
             "NoNewPrivileges=yes",
             "TimeoutStartSec=900",
