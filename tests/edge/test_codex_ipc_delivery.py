@@ -277,6 +277,16 @@ class VscodeStart(unittest.TestCase):
         with mock.patch.object(self.mod, "live", return_value=rows):
             self.assertEqual(self.mod.cancel("vsc-cx1"), (f"refused registered_window vsc-cx1 vscode {number}", 8))
 
+    def test_a_router_socket_that_appears_a_few_seconds_after_a_restart_is_waited_for(self):
+        router = Router(os.path.join(self.mod.CODEX, "ipc", "ipc.sock"), self.rollout)
+        timer = threading.Timer(0.3, router.start)
+        timer.start()
+        self.addCleanup(timer.cancel)
+        self.addCleanup(lambda: router.server and router.server.close())
+        self.mod.OWN_WAIT = 5
+        answer, code = self.mod.vscode_start("vsc-cx1", "LIFE-9", "k-7", self.prompt, self.tmp)
+        self.assertEqual((answer, code), (f"delivered vsc-cx1 vscode {self.mod.thread_number(THREAD)} codex_ipc confirmed", 0))
+
     def test_a_thread_vs_code_never_opens_is_refused_and_listed_only_while_young(self):
         self.router(owner=None)
         self.mod.OWN_WAIT = 0.2
