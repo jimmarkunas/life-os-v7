@@ -391,6 +391,11 @@ class Refusals(Base):
         self.assertEqual((done.returncode, self.out(done)), (0, "{}"))
         self.assertEqual(self.out(self.run_script("natives extra")), "refused bad_request")
 
+    def test_wanted_verb_is_routed_read_only_and_says_none_when_no_chat_is_waiting(self):
+        (self.state / "DISABLED").write_text("")
+        self.assertEqual(self.out(self.run_script("wanted")), "none")
+        self.assertEqual(self.out(self.run_script("wanted extra")), "refused bad_request")
+
     def test_holder_verb_is_routed_to_the_helper_and_checks_its_arguments_even_when_start_is_disabled(self):
         (self.state / "DISABLED").write_text("")
         done = self.run_script("holder orca-cc1")

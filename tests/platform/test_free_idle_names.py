@@ -24,8 +24,15 @@ def row(agent="app-cc2", id_="4242", screen="idle", last="Dec 07, 11:30 PM CT"):
 
 
 class Mac:
-    def __init__(self, holders=None, freed=True):
-        self.holders, self.freed, self.free_calls = holders or {}, freed, []
+    def __init__(self, holders=None, freed=True, asked=None):
+        self.holders, self.freed, self.free_calls, self.asked, self.started = holders or {}, freed, [], asked or [], []
+
+    def wanted(self):
+        return list(self.asked)
+
+    def start(self, *a, **k):
+        self.started.append(a)
+        return {"state": "delivered", "surface": "claude-app", "id": "4242", "via": "socket", "confirmed": True}
 
     def holder(self, agent, window=None):
         return {"holder": self.holders[agent]} if agent in self.holders else {"refused": "no_identity"}
@@ -50,6 +57,33 @@ def run(rows, mac=None, gate=None, state_extra=None, caller="mac-claude-code"):
     mac, gate = mac or Mac({"app-cc2": HOLDER}), gate or Gate()
     state = {"mac": mac, "gateway": gate, "clock": lambda: NOW, **(state_extra or {})}
     return O.free_idle_names(rows, {"_client": caller}, state), mac, gate, state
+
+
+class SlotWanted(unittest.TestCase):
+    RECENT = "Dec 08, 12:25 AM CT"  # idle for only five minutes
+
+    def test_a_fresh_chat_waiting_for_the_slot_frees_an_idle_claim_free_holder_now_and_tells_it(self):
+        mac = Mac({"app-cc2": HOLDER}, asked=["app-cc"])
+        freed, mac, _, _ = run([row(last=self.RECENT)], mac=mac)
+        self.assertEqual(freed, [{"agent": "app-cc2", "id": "4242"}])
+        self.assertEqual(len(mac.started), 1)
+        self.assertEqual(mac.started[0][0], "app-cc2")
+        self.assertIn("You no longer hold the name APP-CC2; a new chat took it on Jim's order", mac.started[0][3])
+        self.assertEqual(mac.free_calls, [("app-cc2", "4242")])
+
+    def test_nobody_waiting_means_a_five_minute_idle_window_keeps_its_name_and_hears_nothing(self):
+        freed, mac, _, _ = run([row(last=self.RECENT)])
+        self.assertEqual((freed, mac.started, mac.free_calls), ([], [], []))
+
+    def test_a_waiting_chat_never_takes_a_window_that_holds_a_claim_or_is_working_or_is_another_slot(self):
+        for rows, gate in (
+            ([row(last=self.RECENT)], Gate([{"id": HOLDER, "claim": "LIFE-1232"}])),
+            ([row(last=self.RECENT, screen="working")], Gate()),
+            ([row(agent="orca-cc2", last=self.RECENT)], Gate()),
+        ):
+            mac = Mac({"app-cc2": HOLDER, "orca-cc2": HOLDER}, asked=["app-cc"])
+            freed, mac, _, _ = run(rows, mac=mac, gate=gate)
+            self.assertEqual((freed, mac.started, mac.free_calls), ([], [], []))
 
 
 class FreeIdleNames(unittest.TestCase):

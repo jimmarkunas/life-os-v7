@@ -68,6 +68,7 @@ case "$verb" in
     { [ "$#" -eq 2 ] || { [ "$#" -eq 3 ] && case "$3" in *[!0-9]*|'') false ;; *) [ "${#3}" -le 8 ] ;; esac; }; } || { say "refused bad_request"; exit 2; }
     name_ok "$2" || { say "refused unknown_agent"; exit 2; }
     sessions holder "$2" ${3:+"$3"}; exit $? ;;
+  wanted) [ "$#" -eq 1 ] || { say "refused bad_request"; exit 2; }; sessions wanted; exit $? ;;  # which fixed slots a fresh chat asked for lately; read-only
   natives) [ "$#" -eq 1 ] || { say "refused bad_request"; exit 2; }; sessions natives; exit $? ;;
   rename)  # rename <name> <new> [window id]: the registry entry only; always works, like status
     { [ "$#" -eq 3 ] || { [ "$#" -eq 4 ] && case "$4" in *[!0-9]*|'') false ;; *) [ "${#4}" -le 8 ] ;; esac; }; } || { say "refused bad_request"; exit 2; }
