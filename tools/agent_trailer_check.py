@@ -23,7 +23,7 @@ TIME = re.compile(
     r"^Time: total \d+(\.\d+)? min, local tests \d+(\.\d+)? min, CI waits \d+(\.\d+)? min, rework \d+(\.\d+)? min",
     re.MULTILINE,
 )
-TRAILER = re.compile(r"^Agent: ((?:ORCA|APP|VSC)-(?:CC|CX)(?:[1-9]|[1-9][0-9])|Jim)[ \t]*$", re.MULTILINE)
+TRAILER = re.compile(r"^Agent: ((?:ORCA|APP|VSC|WEB)-(?:CC|CX)(?:[1-9]|[1-9][0-9])|Jim)[ \t]*$", re.MULTILINE)
 # From this moment (Nov 30 2026, 7:00 PM CT) the description also needs the agent's own `Tokens:` line (LIFE-1170).
 TOKENS_FROM = "2026-12-01T01:00:00Z"
 TOKENS = re.compile(r"^Tokens: (?:\d[\d,]* \(cache read \d[\d,]*\)|n/a \S.*)$", re.MULTILINE)

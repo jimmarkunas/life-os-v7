@@ -29,6 +29,10 @@ class Trailer(unittest.TestCase):
         code, text = go("a\nAgent: ORCA-CC1", [("a" * 40, OK), ("b" * 40, "x\n\nAgent: VSC-CX1")])
         self.assertEqual((code, "ok (2 commits" in text), (0, True))
 
+    def test_a_cloud_window_name_is_a_known_trailer(self):
+        code, _ = go("a\nAgent: WEB-CC1", [("a" * 40, "x\n\nAgent: WEB-CC1")])
+        self.assertEqual(code, 0)
+
     def test_a_commit_without_the_trailer_fails_and_names_its_short_id(self):
         code, text = go("a\nAgent: ORCA-CC1", [("a" * 40, OK), ("b" * 40, "no trailer here")])
         self.assertEqual(code, 1)
