@@ -396,6 +396,36 @@ def _begin(agent, ticket, text, key, surface, state, window=None):
     )
 
 
+def _stop_line(taken, receiver, ticket, key, state):
+    """After an owner takeover: put a short stop line into the OLD holder's live window, through the same live-session path a dispatch uses (`_begin`). The Mac proves which
+    live window is the old holder (its own Concord id, `Mac.holder`, among the live windows on this ticket); no window proved, or a refusal, leaves only the Concord message
+    the gateway already wrote. -> True only when the Mac says the line was handed to that window, else False."""
+    mac = state.get("mac")
+    old = str(taken.get("from") or "")
+    if mac is None or not hasattr(mac, "holder") or not old:
+        return False
+    try:
+        listed = mac.sessions()
+        rows = listed.get("sessions") if isinstance(listed, dict) and "error" not in listed else None
+        for row in [
+            r for r in rows or [] if isinstance(r, dict) and r.get("ticket") == ticket and r.get("agent") != receiver
+        ][:4]:
+            window = str(row.get("id") or "")
+            found = mac.holder(row.get("agent"), window if window.isdigit() else None)
+            if isinstance(found, dict) and found.get("holder") == old:
+                text = (
+                    f"STOP: {ticket} was taken over by {receiver} on Jim's order. Make no more changes to it; keep this window open. "
+                    "This is a notice only: nothing to do, no reply and no Buzz post."
+                )
+                began = _begin(
+                    row["agent"], ticket, text, f"{key}-stop"[:100], row.get("surface"), state, window or None
+                )
+                return bool(began and began.get("state") == "delivered")
+    except Exception:  # noqa: BLE001 - the Concord message already went; a failed live line is only said
+        return False
+    return False
+
+
 def _live_and_readable(agent, ticket, state):
     """True when the live list of the Mac (the one agent_sessions reads, asked now) has the window `agent` on `ticket` with a screen or a transcript to read."""
     mac = state.get("mac")
@@ -1063,6 +1093,8 @@ def run(op, args, state):
             taken = _act(agent, ticket, key, args, state, client, wire, True)
             if taken["state"] not in ("taken_over", "claimed"):
                 refused = {"reason": "claim_takeover_" + taken["state"], "holder": taken.get("holder", "")}
+            elif taken["state"] == "taken_over":
+                taken["stop_delivered"] = _stop_line(taken, agent, ticket, key, state)
         if refused:  # a claim another window holds, or one that cannot be taken, delivers nothing
             out = _one_state(
                 {
@@ -1174,7 +1206,9 @@ def run(op, args, state):
         out["claim"] = taken["state"]
         out["claim_holder"] = taken.get("holder")
         if taken["state"] == "taken_over":
-            out["takeover"] = {k: taken.get(k) for k in ("from", "from_version", "holder", "version", "stop_sent")}
+            out["takeover"] = {
+                k: taken.get(k) for k in ("from", "from_version", "holder", "version", "stop_sent", "stop_delivered")
+            }
             out["takeover_line"] = _line(
                 state,
                 ticket,
