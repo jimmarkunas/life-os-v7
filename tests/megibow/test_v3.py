@@ -85,7 +85,8 @@ class Page:
             "code": {
                 "rich_text": CELL(
                     f"R2  jim.megibow     {jim_block}\nR3  matt.megibow    {register_block}\n"
-                    f"R4L jim.week {JIM_DB_ID}\nR4L matt.week {MATT_DB_ID}"
+                    f"R4L jim.week {JIM_DB_ID}\nR4L matt.week {MATT_DB_ID}\n"
+                    f"R5  jim.megibow.source {JIM_DB_ID}\nR5  matt.megibow.source {MATT_DB_ID}"
                 )
             },
         }
@@ -163,6 +164,7 @@ class Page:
             }
             if self.matt_native:
                 props["Source"] = {"type": "select"}
+                props[v3.VISIBLE_FIELD] = {"type": "checkbox"}
                 props["Total"] = {"type": "formula", "formula": {"expression": v3.MATT_TOTAL_FORMULA}}
             return {"title": [{"plain_text": v3.MATT_SOURCE_TITLE}], "properties": props}
         if method == "GET" and path.startswith("/data_sources/"):
@@ -243,7 +245,9 @@ class Page:
         raise AssertionError("no review rows in these fixtures")
 
 
-def row(monday, outreach, scheduled=0, net=0, rec=0, comp=0, edited="2026-11-01T00:00:00Z"):
+def row(
+    monday, outreach, scheduled=0, net=0, rec=0, comp=0, edited="2026-11-01T00:00:00Z", source="Sheet", visible=False
+):
     nums = dict(zip(C.ACTIVITIES, (outreach, scheduled, net, rec, comp), strict=True))
     return {
         "id": f"p{monday}",
@@ -251,7 +255,8 @@ def row(monday, outreach, scheduled=0, net=0, rec=0, comp=0, edited="2026-11-01T
         "properties": {
             "Week": {"title": [{"plain_text": f"Week of {monday.isoformat()}"}]},
             "Week Start": {"date": {"start": monday.isoformat()}},
-            "Source": {"select": {"name": "Sheet"}},
+            "Source": {"select": {"name": source}},
+            v3.VISIBLE_FIELD: {"checkbox": visible},
             **{a: {"number": n} for a, n in nums.items()},
         },
     }
@@ -264,9 +269,13 @@ def matt(page, live=True, now=NOW):
 class NativeLayout(unittest.TestCase):
     def test_native_database_targets_are_resolved_only_from_the_stable_register(self):
         page = Page()
-        self.assertEqual(v3.registered_source(page, "jim.week", weekly.JIM_SOURCE_TITLE), JIM_DB_ID)
+        self.assertEqual(v3.registered_source(page, "jim.megibow.source", weekly.JIM_SOURCE_TITLE), JIM_DB_ID)
+        self.assertEqual(v3.registered_source(page, "matt.megibow.source", v3.MATT_SOURCE_TITLE), MATT_DB_ID)
         with self.assertRaises(v3.V3Error):
-            v3.registered_source(page, "jim.week", v3.MATT_SOURCE_TITLE)
+            v3.registered_source(page, "jim.megibow.source", v3.MATT_SOURCE_TITLE)
+        # the callout key `jim.megibow` is a different row: it never resolves as a data-source key
+        with self.assertRaises(v3.V3Error):
+            v3.registered_source(page, "jim.megibow", weekly.JIM_SOURCE_TITLE)
 
     def test_native_callout_is_accepted_and_its_linked_view_is_never_patched(self):
         page = Page()
@@ -350,6 +359,7 @@ class Matt(unittest.TestCase):
             "properties": {
                 "Week": {"title": [{"plain_text": "All time"}]},
                 "Source": {"select": {"name": "Summary"}},
+                v3.VISIBLE_FIELD: {"checkbox": True},
                 **{a: {"number": None} for a in C.ACTIVITIES},
             },
         }
@@ -357,6 +367,103 @@ class Matt(unittest.TestCase):
         self.assertIsNone(rows[WEEKS[1]])
         self.assertEqual(rows[WEEKS[2]][C.OUTREACH], 0)
         self.assertEqual(rows.summary_count, 1)
+
+    def test_a_manual_row_with_an_empty_source_is_accepted(self):
+        manual = row(WEEKS[1], 3, 1, source=None)
+        manual["properties"]["Source"] = {"select": None}
+        rows, ignored = v3.matt_rows(Page([manual], matt_native=True), "mattdb", native=True)
+        self.assertEqual((rows[WEEKS[1]][C.OUTREACH], ignored), (3, 0))
+
+    def test_visibility_is_the_six_chicago_monday_weeks_plus_the_summary_and_nothing_else(self):
+        old = [row(w, 2, visible=True) for w in WEEKS[:2]]  # expired weeks still ticked
+        current = [row(w, 1, visible=False) for w in WEEKS[2:]]
+        summary = {
+            "id": "summary",
+            "last_edited_time": "2026-11-20T00:00:00Z",
+            "properties": {
+                "Week": {"title": [{"plain_text": "All time"}]},
+                "Source": {"select": {"name": "Summary"}},
+                v3.VISIBLE_FIELD: {"checkbox": False},
+                **{a: {"number": 1} for a in C.ACTIVITIES},
+            },
+        }
+        page = Page([*old, *current, summary], matt_native=True)
+        self.assertEqual(
+            v3.sync_matt_visibility(page, "mattdb", WEEKS[-6:], True), 9
+        )  # 2 cleared, 6 ticked, summary ticked
+        flags = {r["id"]: r["properties"][v3.VISIBLE_FIELD]["checkbox"] for r in page.matt_rows}
+        self.assertEqual(
+            [flags[f"p{w}"] for w in WEEKS], [False, False, True, True, True, True, True, True]
+        )  # nothing deleted: all eight weeks plus the summary are still there
+        self.assertTrue(flags["summary"])
+        self.assertEqual(len(page.matt_rows), 9)
+        self.assertEqual(v3.sync_matt_visibility(page, "mattdb", WEEKS[-6:], True), 0)  # a repeat writes nothing
+        self.assertEqual([r["properties"][C.OUTREACH]["number"] for r in page.matt_rows][:3], [2, 2, 1])
+
+    def test_visibility_rolls_on_the_chicago_monday_not_on_utc_midnight(self):
+        sunday_night = datetime(2026, 11, 15, 23, 30, tzinfo=CHI)  # Monday Nov 16 in UTC
+        monday_morning = datetime(2026, 11, 16, 0, 5, tzinfo=CHI)
+        before = visible_weeks(sunday_night.date())[-6:]
+        after = visible_weeks(monday_morning.date())[-6:]
+        self.assertEqual(before[-1], date(2026, 11, 9))
+        self.assertEqual(after[-1], date(2026, 11, 16))
+        self.assertNotIn(date(2026, 10, 5), after)
+        self.assertIn(date(2026, 10, 5), before)
+
+    def test_a_concurrent_manual_edit_during_a_visibility_write_fails_closed(self):
+        class Racing(Page):
+            def update_page_properties(self, page_id, props):
+                self.matt_rows[-1]["properties"][C.OUTREACH]["number"] = 9
+                return super().update_page_properties(page_id, props)
+
+        page = Racing([row(w, 1) for w in WEEKS], matt_native=True)
+        with self.assertRaisesRegex(v3.V3Error, "MEGIBOW_V3_MATT_CONCURRENT_EDIT"):
+            v3.sync_matt_visibility(page, "mattdb", WEEKS[-6:], True)
+
+    def test_the_hourly_native_stage_uses_the_distinct_source_key_and_leaves_the_exact_six_weeks_visible(self):
+        manual = row(WEEKS[-1], 3, 1, source=None)  # Matt's own hand-typed row: empty Source
+        manual["properties"]["Source"] = {"select": None}
+        expired = row(WEEKS[0], 2, visible=True)
+        page = Page([manual, expired], matt_native=True)
+        page.kids["matt"] = ["matt-h", "matt-stamp", "matt-sum"]
+        out = stage._matt(page, NOW, True)
+        self.assertEqual((out["status"], out["code"]), ("OK", ""))
+        self.assertEqual(
+            out["visibility_changed"], 2
+        )  # new rows are born visible; his row ticks, the expired week clears
+        flags = {
+            r["properties"]["Week Start"]["date"]["start"]: r["properties"][v3.VISIBLE_FIELD]["checkbox"]
+            for r in page.matt_rows
+            if "Week Start" in r["properties"]
+        }
+        self.assertEqual({d for d, v in flags.items() if v}, {w.isoformat() for w in WEEKS[-6:]})
+        self.assertFalse(flags[WEEKS[0].isoformat()])
+        self.assertEqual(manual["properties"][C.OUTREACH]["number"], 3)  # his count is untouched
+        self.assertEqual(
+            sum(
+                r["properties"]["Source"]["select"]["name"] == "Summary"
+                for r in page.matt_rows
+                if r["properties"]["Source"]["select"]
+            ),
+            1,
+        )
+        again = stage._matt(page, NOW, True)
+        self.assertEqual(again["visibility_changed"], 0)  # a repeated hourly run writes nothing more
+
+    def test_the_native_stage_stops_when_the_distinct_source_key_is_missing(self):
+        page = Page([row(WEEKS[-1], 3)], matt_native=True)
+        page.kids["matt"] = ["matt-h", "matt-stamp", "matt-note", "matt-sum"]
+        page.blocks["reg-code"]["code"]["rich_text"] = CELL(
+            f"R3  matt.megibow    {MATT_ID}\nR4L matt.week {MATT_DB_ID}"
+        )
+        out = stage._matt(page, NOW, True)
+        self.assertEqual(out["status"], "DEGRADED")
+        self.assertEqual(out["code"], "MEGIBOW_V3_TARGET_NOT_FOUND")
+
+    def test_dry_run_reports_but_writes_no_visibility(self):
+        page = Page([row(w, 1) for w in WEEKS], matt_native=True)
+        self.assertEqual(v3.sync_matt_visibility(page, "mattdb", WEEKS[-6:], False), 6)
+        self.assertFalse(any(r["properties"][v3.VISIBLE_FIELD]["checkbox"] for r in page.matt_rows))
 
     def test_native_matt_malformed_summary_row_fails_closed(self):
         summary = {

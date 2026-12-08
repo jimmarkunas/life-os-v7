@@ -118,7 +118,7 @@ def _matt(notion, now, live):
         block_id = v3.matt_block(notion)
         native = v3.locate(notion, block_id)["mode"] == "native"
         source_id = (
-            v3.registered_source(notion, "matt.week", v3.MATT_SOURCE_TITLE)
+            v3.registered_source(notion, "matt.megibow.source", v3.MATT_SOURCE_TITLE)
             if native
             else v3.find(notion, v3.MATT_SOURCE_TITLE, "data_source")
         )
@@ -146,6 +146,7 @@ def _matt(notion, now, live):
             out["lifetime_summary"] = v3.sync_matt_summary(
                 notion, source_id, entered, proj["cumulative"] or P.zero(), live
             )
+            out["visibility_changed"] = v3.sync_matt_visibility(notion, source_id, proj["weeks"][-6:], live)
         warns, suppressed = v3.matt_warnings(proj, now)
         lines = warns or (
             [f"Warnings start once {v3.MIN_ENTERED} weeks are entered ({proj['entered']} so far)."]
@@ -296,7 +297,7 @@ def _finish(counts, live, environ, notion, connection, now, today, msgs, evs, ow
     if layout_v3:
         try:
             weekly_source_id = (
-                v3.registered_source(notion, "jim.week", weekly.JIM_SOURCE_TITLE)
+                v3.registered_source(notion, "jim.megibow.source", weekly.JIM_SOURCE_TITLE)
                 if layout_mode == "native"
                 else v3.find(notion, weekly.JIM_SOURCE_TITLE, "data_source")
             )
@@ -460,6 +461,7 @@ def _finish(counts, live, environ, notion, connection, now, today, msgs, evs, ow
                 counts["weekly_summary"] = weekly.sync_summary(notion, source_id, rows, shown["cumulative"], live)
                 if layout_mode == "native":
                     weekly.verify_native(notion, source_id, rows, visible, shown["cumulative"])
+                    counts["visibility_changed"] = weekly.sync_visibility(notion, source_id, list(visible), live)
         except reconcile.ReconcileError as error:
             weekly_error = counts["weekly_code"] = _code(error)
             counts["sources_failed"] += 1

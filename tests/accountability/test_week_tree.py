@@ -24,6 +24,7 @@ class Wireframe(unittest.TestCase):
                 kinds,
                 [
                     "paragraph",
+                    "paragraph",
                     "column_list",
                     "paragraph",
                     "bulleted_list_item",
@@ -33,16 +34,29 @@ class Wireframe(unittest.TestCase):
                 ],
             )
             self.assertEqual(specs[0]["rich"][0][0], f"{project} W48 2026 · Nov 23 – Nov 29")
-            columns = specs[1]["children"]
+            # One completion line: percent, done of committed, one 25-cell bar (6 filled for 1 of 4).
+            self.assertEqual("".join(p[0] for p in specs[1]["rich"]), "25% · 1 of 4 · " + "█" * 6 + "░" * 19)
+            columns = specs[2]["children"]
             self.assertEqual([c["type"] for c in columns], ["column", "column"])
             labels = [[t["children"][1]["rich"][0][0] for t in c["children"]] for c in columns]
             self.assertEqual(
                 labels,
                 [
-                    ["Committed scope", "Completed", "In progress", "To do"],
-                    ["Blocked in sprint", "Other / unknown states", "Overdue", "Blocked outside sprint"],
+                    ["Committed", "In progress", "To do"],
+                    ["Blocked in sprint", "Overdue", "Blocked outside sprint"],
                 ],
-            )  # a 2 x 2 grid
+            )  # exactly six tiles in two inner columns: no Completed tile, no Other tile
+            subtitles = [
+                [
+                    t["children"][1]["rich"][1][0].strip() if len(t["children"][1]["rich"]) > 1 else None
+                    for t in c["children"]
+                ]
+                for c in columns
+            ]
+            self.assertEqual(
+                subtitles,
+                [[None, "Active sprint", "Active sprint"], [None, "All unresolved work", "Backlog and future sprint"]],
+            )  # gray subtitles removed only from Committed and Blocked in sprint
             numbers = [
                 [(t["children"][0]["rich"][0][0], t["children"][0]["rich"][0][3]) for t in c["children"]]
                 for c in columns
@@ -50,13 +64,13 @@ class Wireframe(unittest.TestCase):
             self.assertEqual(
                 numbers,
                 [
-                    [("4", None), ("25%", None), ("1", None), ("1", None)],
-                    [("1", "red"), ("0", None), ("2", "red"), ("2", "red")],
+                    [("4", None), ("1", None), ("1", None)],
+                    [("1", "red"), ("2", "red"), ("2", "red")],
                 ],
             )
-            self.assertEqual(specs[3]["rich"][1][0], f"{project}-20")  # Highest deterministic priority is overdue.
+            self.assertEqual(specs[4]["rich"][1][0], f"{project}-20")  # Highest deterministic priority is overdue.
             self.assertEqual(
-                ["".join(piece[0] for piece in s["rich"]) for s in specs[3:6]],
+                ["".join(piece[0] for piece in s["rich"]) for s in specs[4:7]],
                 [
                     f"Overdue: {project}-20 — Synthetic {project}-20",
                     f"Overdue: {project}-23 — Synthetic {project}-23",
@@ -137,7 +151,7 @@ class Writer(unittest.TestCase):
             self.assertEqual(order[-1], f"s-pg-{who}")  # the Summary for Claude line stays last
             self.assertNotIn(f"body-{who}", order)
             tree = [notion.blocks[k]["type"] for k in order[2:-1]]
-            self.assertEqual(tree[:2], ["paragraph", "column_list"])
+            self.assertEqual(tree[:3], ["paragraph", "paragraph", "column_list"])
             self.assertEqual(notion.text(order[2]), f"{project} W48 2026 · Nov 23 – Nov 29")
             self.assertEqual(notion.text(f"b-{who}-week-st"), "Last refreshed 11/25 · 8:00 AM CT")
             self.assertTrue(
