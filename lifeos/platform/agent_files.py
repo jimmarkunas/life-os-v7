@@ -1,7 +1,7 @@
-"""AGENTS.md is the one source of the Concord block that the per-tool instruction files repeat.
+"""docs/agent-reference.md is the one source of the Concord block that the per-tool instruction files repeat.
 
-    python -m lifeos.platform.agent_files            rewrite the block in every generated file from AGENTS.md
-    python -m lifeos.platform.agent_files --check    exit 1 and name the files whose block differs from AGENTS.md
+    python -m lifeos.platform.agent_files            rewrite the block in every generated file from docs/agent-reference.md
+    python -m lifeos.platform.agent_files --check    exit 1 and name the files whose block differs from docs/agent-reference.md
 
 The block is the text between `<!-- concord:start -->` and `<!-- concord:end -->`; the rest of each file is kept. A
 generated file's block is the common text plus that tool's paragraph from PARAGRAPHS, if it has one. A file with its
@@ -13,13 +13,14 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+SOURCE = "docs/agent-reference.md"
 BLOCK = re.compile(r"(<!-- concord:start -->\n)(.*?)(<!-- concord:end -->)", re.S)
 # generated file -> the tool whose paragraph it carries after the common text (None: common text only)
 GENERATED = {".github/copilot-instructions.md": None, ".cursor/rules/concord.mdc": "cursor", ".codex/concord.md": None}
 VARIANTS = {
-    ".agents/rules/concord.md": "a shorter block written by Concord's own setup for that tool; not built from AGENTS.md"
+    ".agents/rules/concord.md": "a shorter block written by Concord's own setup for that tool; not built from the source block"
 }
-# What the other tools need to stay reachable lives here, not in AGENTS.md.
+# What the other tools need to stay reachable lives here, not in the source block.
 PREAMBLE = "Use the exact <agent-id> printed by SessionStart; a background monitor may not inherit this session's environment or identify it."
 PARAGRAPHS = {
     "grok": 'In Grok Build, keep this session reachable while idle by starting one persistent\nmonitor for `concord inbox watch --agent <agent-id> --provider grok`. Do not start a duplicate when that monitor is active.',
@@ -35,9 +36,9 @@ def block_of(text):
 
 
 def source(root=ROOT):
-    block = block_of((root / "AGENTS.md").read_text())
+    block = block_of((root / SOURCE).read_text())
     if block is None:
-        raise ValueError("AGENTS.md has no concord:start / concord:end block")
+        raise ValueError(f"{SOURCE} has no concord:start / concord:end block")
     return block
 
 
@@ -50,7 +51,7 @@ def expected(name, common):
 
 
 def drifted(root=ROOT):
-    """-> the generated files (repo paths) whose block is missing or differs from what AGENTS.md and the table say."""
+    """-> the generated files (repo paths) whose block is missing or differs from what the source and the table say."""
     common = source(root)
     out = []
     for name in GENERATED:
@@ -82,7 +83,7 @@ def main(argv=None):
     if argv == ["--check"]:
         bad = drifted()
         for name in bad:
-            print(f"differs from AGENTS.md: {name} (run python -m lifeos.platform.agent_files)")
+            print(f"differs from docs/agent-reference.md: {name} (run python -m lifeos.platform.agent_files)")
         return 1 if bad else 0
     if argv == []:
         changed = sync()

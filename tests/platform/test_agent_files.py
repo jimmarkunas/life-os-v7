@@ -1,4 +1,4 @@
-"""the Concord block in the per-tool instruction files is generated from AGENTS.md plus each tool's own paragraph from
+"""the Concord block in the per-tool instruction files is generated from docs/agent-reference.md plus each tool's own paragraph from
 the generator's table, and cannot.
 """
 
@@ -15,7 +15,7 @@ REAL = Path(__file__).resolve().parents[2]
 def scratch():
     """A throwaway copy of the files the generator touches, so no test edits the real repo."""
     root = Path(tempfile.mkdtemp())
-    for name in ("AGENTS.md", *af.GENERATED, *af.VARIANTS):
+    for name in (af.SOURCE, *af.GENERATED, *af.VARIANTS):
         target = root / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(REAL / name, target)
@@ -23,17 +23,17 @@ def scratch():
 
 
 class GeneratedCopies(unittest.TestCase):
-    def test_every_committed_copy_equals_the_block_in_agents_md(self):
+    def test_every_committed_copy_equals_the_block_in_the_reference(self):
         self.assertEqual(
             af.drifted(REAL),
             [],
-            "a generated agent file differs from AGENTS.md: run python -m lifeos.platform.agent_files",
+            "a generated agent file differs from docs/agent-reference.md: run python -m lifeos.platform.agent_files",
         )
 
-    def test_editing_agents_md_changes_all_generated_files_and_keeps_their_other_content(self):
+    def test_editing_the_source_changes_all_generated_files_and_keeps_their_other_content(self):
         root = scratch()
-        text = (root / "AGENTS.md").read_text()
-        (root / "AGENTS.md").write_text(
+        text = (root / af.SOURCE).read_text()
+        (root / af.SOURCE).write_text(
             text.replace(
                 "Keep claims small; resolve overlaps before editing.",
                 "Keep claims tight; resolve overlaps before editing.",
@@ -47,7 +47,7 @@ class GeneratedCopies(unittest.TestCase):
         self.assertTrue(cursor.startswith("---"))  # the Cursor header outside the block is kept
         self.assertIn("Keep claims tight; resolve overlaps before editing.", cursor)
 
-    def test_agents_md_holds_only_the_common_text_and_each_copy_gets_only_its_own_tools_paragraph(self):
+    def test_the_source_holds_only_the_common_text_and_each_copy_gets_only_its_own_tools_paragraph(self):
         common = af.source(REAL)
         for tool, paragraph in af.PARAGRAPHS.items():
             self.assertNotIn(paragraph, common, tool)
