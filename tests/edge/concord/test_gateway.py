@@ -787,6 +787,14 @@ class Recover(unittest.TestCase):
             [("reassign", "codex:13d8ab3e", 7, True)],
         )
 
+    def test_a_cloud_window_name_is_a_valid_receiver_and_other_places_are_not(self):
+        calls = []
+        reply = self.ask(to_agent="web-cc1", calls=calls)
+        self.assertEqual(reply["data"]["state"], "reassigned")
+        self.assertEqual([c["to_agent_id"] for c in calls], ["web-cc1"])
+        for bad in ("web-cc0", "web-cc100", "cloud-cc1", "web-ab1"):
+            self.assertFalse(self.ask(to_agent=bad)["ok"], bad)
+
     def test_each_failed_guard_says_one_fixed_state_and_changes_nothing(self):
         for kw, state in (
             ({"version": 8}, "version_changed"),

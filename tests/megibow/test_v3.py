@@ -3,7 +3,7 @@
 import unittest
 from datetime import date, datetime, timedelta, timezone
 
-from lifeos.megibow import classify as C, project as P, render as R, review, v3, warnings as W
+from lifeos.megibow import classify as C, project as P, render as R, review, v3, warnings as W, weekly
 from lifeos.megibow.windows import CHI, visible_weeks
 from lifeos.platform.notion_client import NotionError
 from lifeos.sources.cards import megibow as stage
@@ -24,6 +24,7 @@ DASHES = [["Activity", "Sep 21", "Sep 28", "Oct 5", "Oct 12", "Oct 19", "Oct 26"
 
 MATT_ID, GONE_ID = "00000000-0000-0000-0000-000000000103", "00000000-0000-0000-0000-000000000104"
 JIM_ID, ELSEWHERE_ID = "00000000-0000-0000-0000-000000000102", "00000000-0000-0000-0000-000000000105"
+JIM_DB_ID, MATT_DB_ID = "00000000-0000-0000-0000-000000000111", "00000000-0000-0000-0000-000000000112"
 
 
 def para(i, text):
@@ -33,7 +34,7 @@ def para(i, text):
 class Page:
     """One V3 page: Jim's and Matt's callouts, their summary pages, the register and Matt's database."""
 
-    def __init__(self, matt_rows=None, matt_down=False, register_block=MATT_ID, jim_block="jim"):
+    def __init__(self, matt_rows=None, matt_down=False, register_block=MATT_ID, jim_block="jim", matt_native=False):
         self.blocks = {}
         self.kids = {}
         for who, note in (
@@ -83,7 +84,8 @@ class Page:
             "type": "code",
             "code": {
                 "rich_text": CELL(
-                    f"R2  jim.megibow     {jim_block}\nR3  matt.megibow    {register_block}\nR4L jim.week x"
+                    f"R2  jim.megibow     {jim_block}\nR3  matt.megibow    {register_block}\n"
+                    f"R4L jim.week {JIM_DB_ID}\nR4L matt.week {MATT_DB_ID}"
                 )
             },
         }
@@ -94,7 +96,8 @@ class Page:
             "parent": {"type": "page_id", "page_id": "otherpage"},
             "callout": {"rich_text": []},
         }
-        self.matt_rows, self.matt_down = matt_rows or [], matt_down
+        self.matt_rows, self.matt_down, self.matt_native = matt_rows or [], matt_down, matt_native
+        self.jim_rows = []
         self.writes, self.inserted = [], 0
 
     def snapshot(self):
@@ -112,7 +115,13 @@ class Page:
         ]
 
     def call(self, method, path, body=None):
-        path = path.replace(MATT_ID, "matt").replace(JIM_ID, "jim").replace(ELSEWHERE_ID, "elsewhere")
+        path = (
+            path.replace(MATT_ID, "matt")
+            .replace(JIM_ID, "jim")
+            .replace(ELSEWHERE_ID, "elsewhere")
+            .replace(JIM_DB_ID, "jimdb")
+            .replace(MATT_DB_ID, "mattdb")
+        )
         if method == "POST" and path == "/search":
             kind = body["filter"]["value"]
             if kind == "page":
@@ -131,17 +140,31 @@ class Page:
                     ],
                     "has_more": False,
                 }
-            return {"results": [{"id": "mattdb", "title": [{"plain_text": v3.MATT_SOURCE_TITLE}]}], "has_more": False}
+            return {
+                "results": [
+                    {"id": "jimdb", "title": [{"plain_text": weekly.JIM_SOURCE_TITLE}]},
+                    {"id": "mattdb", "title": [{"plain_text": v3.MATT_SOURCE_TITLE}]},
+                ],
+                "has_more": False,
+            }
+        if method == "GET" and path == "/data_sources/jimdb":
+            fields = {**weekly.LEGACY_FIELDS, "Week": "title"}
+            return {
+                "title": [{"plain_text": weekly.JIM_SOURCE_TITLE}],
+                "properties": {n: {"type": t} for n, t in fields.items()},
+            }
         if method == "GET" and path == "/data_sources/mattdb":
             if self.matt_down:
                 raise NotionError("NOTION_HTTP_404")
-            return {
-                "properties": {
-                    "Week Start": {"type": "date"},
-                    "Week": {"type": "title"},
-                    **{a: {"type": "number"} for a in C.ACTIVITIES},
-                }
+            props = {
+                "Week Start": {"type": "date"},
+                "Week": {"type": "title"},
+                **{a: {"type": "number"} for a in C.ACTIVITIES},
             }
+            if self.matt_native:
+                props["Source"] = {"type": "select"}
+                props["Total"] = {"type": "formula", "formula": {"expression": v3.MATT_TOTAL_FORMULA}}
+            return {"title": [{"plain_text": v3.MATT_SOURCE_TITLE}], "properties": props}
         if method == "GET" and path.startswith("/data_sources/"):
             return {
                 "parent": {"type": "database_id", "database_id": "review-db"},
@@ -166,6 +189,13 @@ class Page:
         raise AssertionError((method, path))
 
     def call_once(self, method, path, body=None):
+        if method == "POST" and path == "/pages":
+            target = self.jim_rows if body["parent"].get("data_source_id") in ("jimdb", JIM_DB_ID) else self.matt_rows
+            label = "jim" if target is self.jim_rows else "matt"
+            source = body["properties"].get("Source", {}).get("select", {}).get("name")
+            ident = f"{label}-summary" if source == "Summary" else f"{label}-new-{len(target)}"
+            target.append({"id": ident, "last_edited_time": "2026-11-20T00:00:00Z", "properties": body["properties"]})
+            return {}
         path = path.replace(MATT_ID, "matt").replace(JIM_ID, "jim").replace(ELSEWHERE_ID, "elsewhere")
         bid = path.split("/")[2]
         if path.endswith("/children"):
@@ -199,11 +229,17 @@ class Page:
         return {}
 
     def query_data_source(self, source_id, body):
-        if source_id == "mattdb":
+        if source_id in ("jimdb", JIM_DB_ID):
+            return {"results": self.jim_rows, "has_more": False}
+        if source_id in ("mattdb", MATT_DB_ID):
             return {"results": self.matt_rows, "has_more": False}
         return {"results": [], "has_more": False}
 
     def update_page_properties(self, page_id, props):
+        for rows in (self.jim_rows, self.matt_rows):
+            if any(r["id"] == page_id for r in rows):
+                next(r for r in rows if r["id"] == page_id)["properties"].update(props)
+                return {}
         raise AssertionError("no review rows in these fixtures")
 
 
@@ -213,7 +249,9 @@ def row(monday, outreach, scheduled=0, net=0, rec=0, comp=0, edited="2026-11-01T
         "id": f"p{monday}",
         "last_edited_time": edited,
         "properties": {
+            "Week": {"title": [{"plain_text": f"Week of {monday.isoformat()}"}]},
             "Week Start": {"date": {"start": monday.isoformat()}},
+            "Source": {"select": {"name": "Sheet"}},
             **{a: {"number": n} for a, n in nums.items()},
         },
     }
@@ -223,7 +261,120 @@ def matt(page, live=True, now=NOW):
     return stage._matt(page, now, live)
 
 
+class NativeLayout(unittest.TestCase):
+    def test_native_database_targets_are_resolved_only_from_the_stable_register(self):
+        page = Page()
+        self.assertEqual(v3.registered_source(page, "jim.week", weekly.JIM_SOURCE_TITLE), JIM_DB_ID)
+        with self.assertRaises(v3.V3Error):
+            v3.registered_source(page, "jim.week", v3.MATT_SOURCE_TITLE)
+
+    def test_native_callout_is_accepted_and_its_linked_view_is_never_patched(self):
+        page = Page()
+        page.kids["jim"] = ["jim-h", "jim-stamp", "jim-sum"]
+        page.blocks["jim-view"] = {
+            "id": "jim-view",
+            "type": "child_database",
+            "child_database": {"title": "Jim — MegIBOW weekly"},
+        }
+        page.kids["v3page"] = ["jim-view"]
+        found = v3.locate(page, "jim")
+        self.assertEqual(found["mode"], "native")
+        out = v3.write(page, "jim", "Last refreshed 11/13 · 2:00 PM CT", None, [("note", None)], True)
+        self.assertEqual((out["rows_written"], out["stamp_written"], out["notes_written"]), (0, True, True))
+        self.assertEqual(page.blocks["jim-view"]["type"], "child_database")
+        self.assertNotIn("jim-view", page.writes)
+
+
 class Matt(unittest.TestCase):
+    def test_native_placeholders_are_blank_and_existing_human_rows_are_untouched(self):
+        human = row(WEEKS[-1], 0, 1)
+        page = Page([human], matt_native=True)
+        entered, _ = v3.matt_rows(page, "mattdb", native=True)
+        created = v3.ensure_matt_visible_rows(page, "mattdb", entered, WEEKS[-6:], True)
+        self.assertEqual(created, 5)
+        self.assertEqual(human["properties"][C.OUTREACH]["number"], 0)
+        new_rows = [r for r in page.matt_rows if r["id"].startswith("matt-new-")]
+        self.assertEqual(len(new_rows), 5)
+        self.assertTrue(all(r["properties"][a]["number"] is None for r in new_rows for a in C.ACTIVITIES))
+
+    def test_native_placeholder_readback_detects_concurrent_human_input(self):
+        class ConcurrentPage(Page):
+            def call_once(self, method, path, body=None):
+                if method == "POST" and path == "/pages":
+                    self.matt_rows[0]["properties"][C.OUTREACH]["number"] = 9
+                return super().call_once(method, path, body)
+
+        human = row(WEEKS[-1], 3, 1)
+        page = ConcurrentPage([human], matt_native=True)
+        entered, _ = v3.matt_rows(page, "mattdb", native=True)
+        with self.assertRaisesRegex(v3.V3Error, "MEGIBOW_V3_MATT_CONCURRENT_EDIT"):
+            v3.ensure_matt_visible_rows(page, "mattdb", entered, WEEKS[-6:], True)
+        self.assertEqual(human["properties"][C.OUTREACH]["number"], 9)
+
+    def test_native_lifetime_summary_is_persisted_without_editing_human_week_rows(self):
+        human = row(WEEKS[1], 3, 1)
+        page = Page([human], matt_native=True)
+        entered, _ = v3.matt_rows(page, "mattdb", native=True)
+        lifetime = {a: i for i, a in enumerate(C.ACTIVITIES, start=1)}
+        v3.sync_matt_summary(page, "mattdb", entered, lifetime, True)
+        self.assertEqual(human["properties"][C.OUTREACH]["number"], 3)
+        self.assertEqual(page.matt_rows[-1]["properties"]["Source"]["select"]["name"], "Summary")
+        self.assertEqual(page.matt_rows[-1]["properties"][C.OUTREACH]["number"], 1)
+        self.assertNotIn("Week Start", page.matt_rows[-1]["properties"])
+
+    def test_native_matt_reader_fails_closed_on_malformed_date(self):
+        bad = row(WEEKS[1], 3)
+        bad["properties"]["Week Start"]["date"]["start"] = "not-a-date"
+        with self.assertRaisesRegex(v3.V3Error, "MEGIBOW_V3_MATT_ROW_INVALID"):
+            v3.matt_rows(Page([bad], matt_native=True), "mattdb", native=True)
+
+    def test_native_matt_reader_fails_closed_on_negative_and_fractional_counts(self):
+        for invalid in (-1, 1.5):
+            with self.subTest(invalid=invalid):
+                bad = row(WEEKS[1], invalid)
+                with self.assertRaisesRegex(v3.V3Error, "MEGIBOW_V3_MATT_ROW_INVALID"):
+                    v3.matt_rows(Page([bad], matt_native=True), "mattdb", native=True)
+
+    def test_native_matt_reader_fails_closed_on_incomplete_properties(self):
+        bad = row(WEEKS[1], 3)
+        del bad["properties"][C.SCHEDULED]
+        with self.assertRaisesRegex(v3.V3Error, "MEGIBOW_V3_MATT_ROW_INVALID"):
+            v3.matt_rows(Page([bad], matt_native=True), "mattdb", native=True)
+
+    def test_native_matt_reader_keeps_valid_blank_zero_and_summary_rows_distinct(self):
+        blank = row(WEEKS[1], None, None, None, None, None)
+        zero = row(WEEKS[2], 0)
+        summary = {
+            "id": "summary",
+            "last_edited_time": "2026-11-20T00:00:00Z",
+            "properties": {
+                "Week": {"title": [{"plain_text": "All time"}]},
+                "Source": {"select": {"name": "Summary"}},
+                **{a: {"number": None} for a in C.ACTIVITIES},
+            },
+        }
+        rows, _ = v3.matt_rows(Page([blank, zero, summary], matt_native=True), "mattdb", native=True)
+        self.assertIsNone(rows[WEEKS[1]])
+        self.assertEqual(rows[WEEKS[2]][C.OUTREACH], 0)
+        self.assertEqual(rows.summary_count, 1)
+
+    def test_native_matt_malformed_summary_row_fails_closed(self):
+        summary = {
+            "id": "summary",
+            "last_edited_time": "2026-11-20T00:00:00Z",
+            "properties": {"Source": {"select": {"name": "Summary"}}},
+        }
+        with self.assertRaisesRegex(v3.V3Error, "MEGIBOW_V3_MATT_ROW_INVALID"):
+            v3.matt_rows(Page([summary], matt_native=True), "mattdb", native=True)
+
+    def test_native_matt_malformed_row_degrades_without_replacing_last_display(self):
+        bad = row(WEEKS[1], -1)
+        page = Page([bad], matt_native=True)
+        page.kids["matt"] = ["matt-h", "matt-stamp", "matt-note", "matt-sum"]
+        out = stage._matt(page, NOW, True)
+        self.assertEqual(out["code"], "MEGIBOW_V3_MATT_ROW_INVALID")
+        self.assertTrue(page.text("matt-stamp").startswith("DEGRADED at"))
+
     def test_all_eight_weeks_are_shown_with_cumulative_and_warnings_evaluated(self):
         page = Page([row(w, 5, 1, 1, 1, 1) for w in WEEKS[:-1]] + [row(WEEKS[-1], 0, 0, 0, 0, 0)])
         out = matt(page)

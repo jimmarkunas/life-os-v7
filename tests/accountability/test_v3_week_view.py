@@ -5,7 +5,7 @@ import unittest
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-from lifeos.accountability import read, render
+from lifeos.accountability import read, render, weekview
 from lifeos.accountability import week as week_caller
 from lifeos.jira.snapshot import project_snapshot
 from lifeos.platform.jira import JiraError
@@ -17,7 +17,12 @@ SITE = "https://example.invalid"
 def issue(key, status="To Do", due=None, kind="Task", parent=None):
     fields = {
         "summary": f"Synthetic {key}",
-        "status": {"name": status, "statusCategory": {"key": "done" if status == "Done" else "new"}},
+        "status": {
+            "name": status,
+            "statusCategory": {
+                "key": "done" if status == "Done" else "indeterminate" if status == "In Progress" else "new"
+            },
+        },
         "issuetype": {"name": kind, "subtask": kind == "Sub-task"},
         "duedate": due,
         "resolution": {"name": "Done"} if status == "Done" else None,
@@ -31,12 +36,13 @@ def issue(key, status="To Do", due=None, kind="Task", parent=None):
 class Board:
     """A synthetic project: answers each of the view's queries from fixed lists."""
 
-    def __init__(self, project, sprint, outside, done=(), future=(), sprints=None):
-        self.project, self.sprint, self.outside, self.done, self.queries = (
+    def __init__(self, project, sprint, outside, done=(), future=(), sprints=None, commitments=None):
+        self.project, self.sprint, self.outside, self.done, self.commitments, self.queries = (
             project,
             list(sprint),
             list(outside),
             list(done),
+            list(commitments if commitments is not None else sprint),
             [],
         )
         self.future, self.sprints = list(future), dict(sprints or {})
@@ -49,6 +55,8 @@ class Board:
         self.queries.append(jql)
         if "sprint in futureSprints()" in jql:
             rows = self.future
+        elif "sprint in openSprints()" in jql and "statusCategory != Done" not in jql:
+            rows = self.commitments
         elif "statusCategory = Done" in jql:
             rows = self.done
         elif "sprint not in openSprints()" in jql:
@@ -76,7 +84,8 @@ def fixture(project):
         issue(f"{p}-22", "blocked", None),
         issue(f"{p}-1", "In Progress", "2026-11-20"),
     ]
-    return Board(p, sprint, outside, [issue(f"{p}-30", "Done")])
+    committed = [*sprint, issue(f"{p}-4", "Done")]
+    return Board(p, sprint, outside, [issue(f"{p}-30", "Done")], commitments=committed)
 
 
 class WeekView(unittest.TestCase):
@@ -96,6 +105,9 @@ class WeekView(unittest.TestCase):
             self.assertEqual(self.keys_of(got["blocked"]), [f"{project}-21", f"{project}-22"])
             self.assertEqual(self.keys_of(got["overdue"]), [f"{project}-20"])
             self.assertEqual(self.keys_of(got["done"]), [f"{project}-30"])
+            self.assertEqual(
+                self.keys_of(got["committed"]), [f"{project}-1", f"{project}-2", f"{project}-3", f"{project}-4"]
+            )
 
     def test_no_key_is_counted_twice(self):
         got = read.week(fixture("MEJ"), "MEJ", TODAY, v3_week_view=True)
@@ -113,33 +125,37 @@ class WeekView(unittest.TestCase):
         got = read.week(fixture("JFM"), "JFM", TODAY, v3_week_view=True)
         self.assertIn("JFM-20", self.keys_of(got["overdue"]))
         self.assertNotIn("JFM-20", self.keys_of(got["open"]))
+        self.assertNotIn("JFM-20", self.keys_of(got["committed"]))
         _, lines = render.week_view(got, TODAY, SITE)
-        self.assertEqual(sum(1 for line in lines if line.startswith("JFM-20 ")), 1)
+        self.assertEqual(sum(line.startswith("Overdue: JFM-20 ") for line in lines), 1)
 
     def test_rendered_view_groups_subtasks_and_keeps_separate_sections(self):
         got = read.week(fixture("MEJ"), "MEJ", TODAY, v3_week_view=True)
         parts, lines = render.week_view(got, TODAY, SITE)
         self.assertEqual(
             lines[0],
-            "3 sprint commitments · 2 sub-tasks under them · 2 blocked outside sprint · 1 overdue backlog · 1 done this week",
+            "Sprint: 1/4 committed complete (25%) · 1 in progress · 1 to do · 1 blocked in sprint · "
+            "0 other / unknown states · 1 overdue · 2 blocked outside sprint",
         )
-        at = lines.index("Sprint commitments (3):")
-        self.assertTrue(lines[at + 1].startswith("MEJ-1 "))
-        self.assertTrue(lines[at + 2].startswith("    · MEJ-11 "))
-        self.assertTrue(lines[at + 3].startswith("    · MEJ-12 "))
-        for heading in ("Blocked outside sprint (2):", "Overdue backlog (1):", "Done this week (1):"):
-            self.assertIn(heading, lines)
-        self.assertNotIn("MEJ-13", " ".join(lines))
-        self.assertEqual(len([p for p in parts if p[1] == f"{SITE}/browse/MEJ-11"]), 1)
+        self.assertIn("Overdue: MEJ-20", " ".join(lines))
+        self.assertIn("Blocked in sprint: MEJ-3", " ".join(lines))
+        self.assertIn("Blocked outside sprint: MEJ-21", " ".join(lines))
+        self.assertFalse(any(line.startswith("Sprint commitments (") for line in lines))
+        self.assertLessEqual(
+            sum(line.startswith(("Overdue:", "Blocked in sprint:", "Blocked outside sprint:")) for line in lines), 3
+        )
+        self.assertTrue(any(p[0] == "Active sprint" and p[1] for p in parts))
+        self.assertTrue(any(p[0] == "Overdue" and p[1] for p in parts))
+        self.assertTrue(any(p[0] == "Blocked outside sprint" and p[1] for p in parts))
 
     def test_empty_boards_say_nothing_and_stay_inside_the_summary_limit(self):
         empty = read.week(Board("JFM", [], []), "JFM", TODAY, v3_week_view=True)
         _, lines = render.week_view(empty, TODAY, SITE)
         self.assertEqual(
             lines[0],
-            "0 sprint commitments · 0 sub-tasks under them · 0 blocked outside sprint · 0 overdue backlog · 0 done this week",
+            "Sprint: 0/0 committed complete (unknown) · 0 in progress · 0 to do · 0 blocked in sprint · "
+            "0 other / unknown states · 0 overdue · 0 blocked outside sprint",
         )
-        self.assertEqual(lines.count("Nothing."), 4)
         big = Board("MEJ", [issue(f"MEJ-{n}", "To Do", "2026-11-01") for n in range(1, 60)], [])
         _, many = render.week_view(read.week(big, "MEJ", TODAY, v3_week_view=True), TODAY, SITE)
         self.assertLessEqual(
@@ -150,7 +166,7 @@ class WeekView(unittest.TestCase):
             ),
             render.SUMMARY_MAX,
         )
-        self.assertIn(f"…and {59 - render.OPEN_SHOWN} more in Jira", many)
+        self.assertLessEqual(len(many), 6)
 
     def test_an_invalid_or_failed_read_fails_closed_for_both_boards(self):
         for project in ("JFM", "MEJ"):
@@ -183,6 +199,68 @@ class WeekView(unittest.TestCase):
         board = fixture("MEJ")
         read.week(board, "MEJ", TODAY, v3_week_view=True)
         self.assertFalse(hasattr(board, "post") or hasattr(board, "put"))
+
+    def test_compact_header_has_week_and_dates_without_a_second_refresh_time(self):
+        now = datetime(2026, 11, 18, 10, 0, tzinfo=ZoneInfo("America/Chicago"))
+        title = weekview.plain(weekview.spec(weekview._fixture("JFM"), TODAY, SITE, "JFM", now))[0]
+        self.assertEqual(title, "JFM W47 2026 · Nov 16 – Nov 22")
+
+    def test_sprint_metrics_include_done_commitments_and_classify_every_state(self):
+        def row(key, status, category, due=None):
+            return {
+                "key": key,
+                "summary": key,
+                "status": status,
+                "category": category,
+                "done": category == "done",
+                "due": due,
+            }
+
+        week = {
+            "committed": [
+                row("P-1", "Done", "done"),
+                row("P-2", "In Progress", "indeterminate", "2026-11-17"),
+                row("P-3", "To Do", "new"),
+                row("P-4", "Blocked", "new"),
+                row("P-5", "Custom", "unknown"),
+            ],
+            "blocked": [row("P-6", "Blocked", "new")],
+            "overdue": [row("P-7", "To Do", "new", "2026-11-10")],
+            "overdue_scheduled": [row("P-8", "To Do", "new", "2026-11-12")],
+        }
+        got = read.metrics(week, TODAY)
+        self.assertEqual(
+            {
+                key: got[key]
+                for key in (
+                    "committed",
+                    "done",
+                    "percent",
+                    "in_progress",
+                    "to_do",
+                    "blocked_in_sprint",
+                    "other",
+                    "overdue",
+                    "blocked_outside",
+                )
+            },
+            {
+                "committed": 5,
+                "done": 1,
+                "percent": 20,
+                "in_progress": 1,
+                "to_do": 1,
+                "blocked_in_sprint": 1,
+                "other": 1,
+                "overdue": 3,
+                "blocked_outside": 1,
+            },
+        )
+        self.assertEqual([row["key"] for _, row in got["priorities"]], ["P-7", "P-8", "P-2"])
+
+    def test_zero_commitments_have_unknown_percent_and_no_division_error(self):
+        got = read.metrics({"committed": [], "blocked": [], "overdue": [], "overdue_scheduled": []}, TODAY)
+        self.assertEqual((got["committed"], got["done"], got["percent"]), (0, 0, None))
 
 
 MAIN_WEEK_QUERIES = [

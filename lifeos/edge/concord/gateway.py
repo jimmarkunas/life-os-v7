@@ -28,10 +28,10 @@ CLIENTS = (
     "codex",
 )  # the coding agents too since Dec 2 2026 (Jim: "Read and dispatch"); each acts as orchestrator-<client>
 NAME = re.compile(
-    r"^(?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])$"
+    r"^(?:orca|app|vsc|web)-(?:cc|cx)(?:[1-9]|[1-9][0-9])$"
 )  # a window name; its Concord id is the same lowercase name
 RECEIVER = re.compile(
-    r"^(?:(?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])|(?:claude-code|codex):[0-9a-f]{8})$"
+    r"^(?:(?:orca|app|vsc|web)-(?:cc|cx)(?:[1-9]|[1-9][0-9])|(?:claude-code|codex):[0-9a-f]{8})$"
 )  # a window name, or a session's derived Concord id (the one `tools/agent_name.sh --concord-id` prints)
 GENERIC_IDS = (
     "codex",
