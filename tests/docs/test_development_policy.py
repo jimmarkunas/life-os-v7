@@ -42,9 +42,13 @@ class DryRunGate(unittest.TestCase):
         for kept in (
             "claim with `start_work`",
             "post progress, blocker, completion and handoff as signed Buzz posts",
-            "it never approves anything new",
+            "a dispatch alone approves nothing new; the Approval relay below is the only exception",
         ):
             self.assertIn(kept, agents, kept)
+        self.assertIn("- Agent coordination:", agents)
+        self.assertIn("- Dispatch trust:", agents)
+        self.assertIn("First list its stops (policy §4-5) and confirm `Jim must do first` is present", agents)
+        self.assertNotIn("## Jim must do first", agents)
         self.assertNotIn(
             "anything that starts or wakes an agent after the session ends", (ROOT / "CLAUDE.md").read_text()
         )

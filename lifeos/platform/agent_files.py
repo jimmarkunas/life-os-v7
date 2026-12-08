@@ -20,10 +20,10 @@ VARIANTS = {
     ".agents/rules/concord.md": "a shorter block written by Concord's own setup for that tool; not built from AGENTS.md"
 }
 # What the other tools need to stay reachable lives here, not in AGENTS.md.
-PREAMBLE = "Replace <agent-id> with the id the SessionStart hook printed for this session.\nA monitor may not inherit the session's environment, so it cannot work the id out itself."
+PREAMBLE = "Use the exact <agent-id> printed by SessionStart; a background monitor may not inherit this session's environment or identify it."
 PARAGRAPHS = {
     "grok": 'In Grok Build, keep this session reachable while idle by starting one persistent\nmonitor for `concord inbox watch --agent <agent-id> --provider grok`. Do not start a duplicate when that monitor is active.',
-    "cursor": 'In Cursor, start exactly one Cursor background Shell task for `concord inbox watch --agent <agent-id> --provider cursor --once`.\nLeave it active when the turn ends. When Cursor resumes you with its completion,\nanswer the emitted peer message and immediately start a fresh background monitor.',
+    "cursor": 'Cursor: keep exactly one background Shell task running `concord inbox watch --agent <agent-id> --provider cursor --once` and leave it active at turn end. When it resumes you, answer its peer message, then immediately start one replacement monitor.',
     "gemini": 'In Gemini CLI, start the exact monitor command supplied by the SessionStart hook\n(`concord inbox watch --agent <agent-id> --provider gemini --once`) with `run_shell_command` and `is_background: true`. Project\nsettings inject background completion into the agent. Answer the peer message,\nthen immediately start a fresh background monitor.',
     "antigravity": 'In Antigravity, start exactly one background command for `concord inbox watch --agent <agent-id> --provider antigravity --once`\nand end the turn without waiting on it. Its completion wakes the idle session:\nanswer the peer message, then immediately start a fresh background monitor.',
 }
