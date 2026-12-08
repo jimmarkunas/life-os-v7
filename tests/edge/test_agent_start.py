@@ -391,6 +391,19 @@ class Refusals(Base):
         self.assertEqual((done.returncode, self.out(done)), (0, "{}"))
         self.assertEqual(self.out(self.run_script("natives extra")), "refused bad_request")
 
+    def test_holder_verb_is_routed_to_the_helper_and_checks_its_arguments_even_when_start_is_disabled(self):
+        (self.state / "DISABLED").write_text("")
+        done = self.run_script("holder orca-cc1")
+        self.assertEqual(self.out(done).split()[:2], ["refused", "none_live"])
+        for command, word in (
+            ("holder", "refused bad_request"),
+            ("holder orca-cc1 12x", "refused bad_request"),
+            ("holder orca-cc1 1 2", "refused bad_request"),
+            ("holder claude", "refused unknown_agent"),
+            ("holder ORCA-CC1", "refused unknown_agent"),
+        ):
+            self.assertEqual(self.out(self.run_script(command)), word, command)
+
     def test_cloud_and_codex_in_the_claude_app_are_unsupported_and_start_nothing(self):
         for command in (
             "start claude LIFE-1 k cloud",
