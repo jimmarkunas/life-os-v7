@@ -42,7 +42,7 @@ class PrivateOnlyDefault(unittest.TestCase):
                 "buzz_publish",
                 PRIVATE_ONLY,
                 operation="message",
-                arguments={"channel": "c", "text": "hello", "idempotency_key": "k1"},
+                arguments={"channel": "00000000-0000-4000-8000-000000000001", "text": "hello", "idempotency_key": "k1"},
             )
         self.assertFalse(err, out)
         self.assertEqual(post.call_args.args[0], "buzz-production")
