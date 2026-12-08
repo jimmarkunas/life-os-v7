@@ -280,6 +280,27 @@ class Stage(unittest.TestCase):
             self.assertEqual(deliver.call_count, 1)
             self.assertEqual(deliver.call_args.args[0], rig.published)
 
+    def test_a_live_run_refreshes_the_tiles_with_the_followup_store_as_their_marks(self):
+        rig = Rig()
+        self.production(rig)
+        with mock.patch.object(S, "deliver_loops"), mock.patch.object(S, "refresh_tiles") as refresh:
+            rig.run()
+        self.assertIs(refresh.call_args.kwargs["store"], rig.wiring.store)
+
+    def test_the_tile_refresh_gets_marks_only_with_a_store_and_prints_what_it_did(self):
+        seen = []
+
+        def refresh(env, marks=None):
+            seen.append(marks)
+            return {"skipped": 1, "tiles_changed": 0}
+
+        with mock.patch.object(S.switches, "state", return_value=True), mock.patch("builtins.print") as said:
+            S.refresh_tiles({}, refresh=refresh, store=object())
+            S.refresh_tiles({}, refresh=refresh)
+        self.assertIsInstance(seen[0], S.TileMarks)
+        self.assertIsNone(seen[1])
+        said.assert_any_call("inbox-tiles skipped=1 tiles_changed=0")
+
     def test_the_switch_off_delivers_nothing(self):
         called = mock.Mock()
         with mock.patch.object(S.switches, "state", return_value=False):

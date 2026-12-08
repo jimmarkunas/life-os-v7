@@ -389,5 +389,40 @@ class Payload(unittest.TestCase):
         self.assertNotIn("CANARY", str(failed.exception))
 
 
+class TileMarks(unittest.TestCase):
+    """the Agent Inbox tile counts last written sit in one keyed payload row that no scope can read or overwrite."""
+
+    def test_saved_counts_come_back_with_their_time_and_a_second_save_replaces_them(self):
+        store, _ = make()
+        self.assertIsNone(store.tile_marks())
+        store.save_tile_marks({"Now": 1, "Today": 2}, NOW)
+        store.save_tile_marks({"Now": 3, "Today": 2}, NOW + timedelta(hours=1))
+        self.assertEqual(store.tile_marks(), ({"Now": 3, "Today": 2}, NOW + timedelta(hours=1)))
+        self.assertIsNone(store.load_payload("personal", ACCOUNT))
+
+    def test_a_scope_payload_never_touches_the_marks(self):
+        store, _ = make()
+        store.save_tile_marks({"Now": 1}, NOW)
+        store.save_payload("personal", ACCOUNT, payload())
+        self.assertEqual(store.tile_marks()[0], {"Now": 1})
+
+    def test_counts_that_are_not_whole_numbers_are_refused(self):
+        store, _ = make()
+        with self.assertRaises(S.FollowupRejected):
+            store.save_tile_marks({"Now": "1"}, NOW)
+        self.assertIsNone(store.tile_marks())
+
+    def test_the_stage_adapter_reads_a_failing_store_as_no_marks_and_saves_nothing(self):
+        from lifeos.inbox.followup_stage import TileMarks as Adapter
+
+        @contextmanager
+        def broken():
+            raise RuntimeError("down")
+            yield
+
+        marks = Adapter(S.FollowupStore(broken))
+        self.assertEqual((marks.load(), marks.save({"Now": 1}, NOW)), (None, False))
+
+
 if __name__ == "__main__":
     unittest.main()
