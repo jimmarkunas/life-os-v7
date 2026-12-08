@@ -837,7 +837,17 @@ def start_turn_params(thread, text):
                 "threadId": thread,
                 "clientUserMessageId": str(uuid.uuid4()),
                 "input": [{"type": "text", "text": text, "text_elements": []}],
-                **({"model": model} if model else {}),
+                **(
+                    {
+                        "model": model,
+                        "collaborationMode": {
+                            "mode": "default",
+                            "settings": {"model": model, "reasoning_effort": None, "developer_instructions": None},
+                        },
+                    }
+                    if model
+                    else {}
+                ),
             },
             # the thread keeps its own model, approvals and sandbox: nothing about them is sent
             "context": {
