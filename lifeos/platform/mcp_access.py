@@ -27,6 +27,7 @@ WRITERS = {
     "mac-claude-code": (True, False),
     "oracle-claude-code": (True, False),
     "codex": (True, False),
+    "claude-code-web": (True, False),
 }
 CRED_ID = re.compile(r"^[a-z][a-z0-9-]{2,31}$")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
