@@ -44,7 +44,7 @@ class Wireframe(unittest.TestCase):
             self.assertEqual(
                 labels,
                 [
-                    ["Committed", "In progress", "To do"],
+                    ["Committed scope", "In progress", "To do"],
                     ["Blocked in sprint", "Overdue", "Blocked outside sprint"],
                 ],
             )  # exactly six tiles in two inner columns: no Completed tile, no Other tile

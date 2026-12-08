@@ -92,7 +92,7 @@ def spec(week, today, site, project, now):
                 "column",
                 [],
                 [
-                    _tile("📋", metrics["committed"], "Committed"),
+                    _tile("📋", metrics["committed"], "Committed scope"),
                     _tile("🔄", metrics["in_progress"], "In progress", "Active sprint"),
                     _tile("⬜", metrics["to_do"], "To do", "Active sprint"),
                 ],
