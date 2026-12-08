@@ -296,7 +296,26 @@ def deliver_loops(payloads, now, environ=None, deliver=None):
     return counts
 
 
-def refresh_tiles(environ=None, refresh=None):
+class TileMarks:
+    """The tile counts last written, kept in the Followup store; a store failure reads as none and saves nothing."""
+
+    def __init__(self, store):
+        self._store = store
+
+    def load(self):
+        try:
+            return self._store.tile_marks()
+        except FollowupStoreError:
+            return None
+
+    def save(self, counts, now):
+        try:
+            return bool(self._store.save_tile_marks(counts, now))
+        except (FollowupRejected, FollowupStoreError):
+            return False
+
+
+def refresh_tiles(environ=None, refresh=None, store=None):
     env = os.environ if environ is None else environ
     if not switches.state("ACTION_INBOX_VIEW", env):
         return None
@@ -304,7 +323,10 @@ def refresh_tiles(environ=None, refresh=None):
         from lifeos.inbox import agent_inbox_stage  # noqa: PLC0415
 
         refresh = agent_inbox_stage.refresh
-    return refresh(env)
+    result = refresh(env, marks=TileMarks(store)) if store is not None else refresh(env)
+    if isinstance(result, dict) and "failed" not in result:
+        print("inbox-tiles " + " ".join(f"{k}={v}" for k, v in sorted(result.items())))
+    return result
 
 
 def run(limit, live, wiring=None):
@@ -351,7 +373,7 @@ def run(limit, live, wiring=None):
     if live and published and wiring.production:
         env = wiring.env if wiring.env is not None else {}
         deliver_loops(published, now, env)
-        refresh_tiles(env)
+        refresh_tiles(env, store=wiring.store)
     for _, counts in isolated.results:
         totals["scopes"] += 1
         for key, value in counts.items():
@@ -365,6 +387,7 @@ __all__ = [
     "production_wiring",
     "deliver_loops",
     "refresh_tiles",
+    "TileMarks",
     "reconcile",
     "run",
     "observe",
