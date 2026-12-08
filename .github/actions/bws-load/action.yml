@@ -10,6 +10,7 @@ outputs:
   BUZZ_SELFHOST_AGENT_CHATGPT: {value: "${{ steps.first.outputs.BUZZ_SELFHOST_AGENT_CHATGPT || steps.retry.outputs.BUZZ_SELFHOST_AGENT_CHATGPT }}"}
   BUZZ_SELFHOST_AGENT_CLAUDE: {value: "${{ steps.first.outputs.BUZZ_SELFHOST_AGENT_CLAUDE || steps.retry.outputs.BUZZ_SELFHOST_AGENT_CLAUDE }}"}
   BUZZ_SELFHOST_AGENT_CLAUDE_CODE: {value: "${{ steps.first.outputs.BUZZ_SELFHOST_AGENT_CLAUDE_CODE || steps.retry.outputs.BUZZ_SELFHOST_AGENT_CLAUDE_CODE }}"}
+  BUZZ_SELFHOST_AGENT_CODEX: {value: "${{ steps.first.outputs.BUZZ_SELFHOST_AGENT_CODEX || steps.retry.outputs.BUZZ_SELFHOST_AGENT_CODEX }}"}
   BUZZ_SELFHOST_AGENT_DUET: {value: "${{ steps.first.outputs.BUZZ_SELFHOST_AGENT_DUET || steps.retry.outputs.BUZZ_SELFHOST_AGENT_DUET }}"}
   BUZZ_SELFHOST_AGENT_HERMES_DEVELOPER: {value: "${{ steps.first.outputs.BUZZ_SELFHOST_AGENT_HERMES_DEVELOPER || steps.retry.outputs.BUZZ_SELFHOST_AGENT_HERMES_DEVELOPER }}"}
   BUZZ_SELFHOST_AGENT_OPENCLAW: {value: "${{ steps.first.outputs.BUZZ_SELFHOST_AGENT_OPENCLAW || steps.retry.outputs.BUZZ_SELFHOST_AGENT_OPENCLAW }}"}

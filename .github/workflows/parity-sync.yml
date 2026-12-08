@@ -52,6 +52,7 @@ jobs:
           BUZZ_SELFHOST_AGENT_CHATGPT: ${{ steps.bws_sync.outputs.BUZZ_SELFHOST_AGENT_CHATGPT }}
           BUZZ_SELFHOST_AGENT_CLAUDE: ${{ steps.bws_sync.outputs.BUZZ_SELFHOST_AGENT_CLAUDE }}
           BUZZ_SELFHOST_AGENT_CLAUDE_CODE: ${{ steps.bws_sync.outputs.BUZZ_SELFHOST_AGENT_CLAUDE_CODE }}
+          BUZZ_SELFHOST_AGENT_CODEX: ${{ steps.bws_sync.outputs.BUZZ_SELFHOST_AGENT_CODEX }}
           BUZZ_SELFHOST_AGENT_DUET: ${{ steps.bws_sync.outputs.BUZZ_SELFHOST_AGENT_DUET }}
           BUZZ_SELFHOST_AGENT_HERMES_DEVELOPER: ${{ steps.bws_sync.outputs.BUZZ_SELFHOST_AGENT_HERMES_DEVELOPER }}
           BUZZ_SELFHOST_AGENT_OPENCLAW: ${{ steps.bws_sync.outputs.BUZZ_SELFHOST_AGENT_OPENCLAW }}
