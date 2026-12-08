@@ -39,6 +39,7 @@ class FakeRelay:
             [],
         )
         self.tie, self.dupes, self.check_auth = (lambda e: 0), False, True
+        self.k_index_blind = False  # a relay whose key-tag index answers nothing for events that exist
 
     def __call__(self, method, url, headers, body, timeout=15):
         self.calls.append((url, json.loads(body)))
@@ -58,6 +59,8 @@ class FakeRelay:
             if self.fail_query:
                 return 500, b"{}"
             f = json.loads(body)[0]
+            if self.k_index_blind and "#k" in f:
+                return 200, b"[]"
             match = lambda e: (
                 e["kind"] in f.get("kinds", [e["kind"]])
                 and (f.get("ids") is None or e["id"] in f["ids"])
@@ -359,6 +362,22 @@ class Writes(unittest.TestCase):
         fresh = Relay(URLS, {"life-os": KEY_A}, [("life-os", CHAN)], fake)  # a restart loses the cache
         self.assertEqual(call(fresh, "buzz_post_message", **POST)[1]["status"], "already_delivered")
         self.assertEqual(len(fake.events), 1)
+
+    def test_a_blind_key_index_never_makes_a_replay_publish_again(self):
+        """Dec 7 2026: a replay answered sent_not_read_back, and after a restart published a second event, because the relay's key-tag query returned nothing for an event that exists."""
+        fake, relay = setup()
+        fake.k_index_blind = True
+        first = call(relay, "buzz_post_message", **POST)[1]
+        self.assertEqual(first["status"], "sent_not_read_back")
+        replays = [call(relay, "buzz_post_message", **POST)[1] for _ in range(20)]
+        self.assertEqual({r["status"] for r in replays}, {"already_delivered"})
+        self.assertEqual({r["event_id"] for r in replays}, {first["event_id"]})
+        fresh = Relay(URLS, {"life-os": KEY_A}, [("life-os", CHAN)], fake)  # a restart loses the cache too
+        self.assertEqual(call(fresh, "buzz_post_message", **POST)[1]["status"], "already_delivered")
+        self.assertEqual(len(fake.events), 1)
+        self.assertEqual(
+            call(relay, "buzz_post_message", **dict(POST, text="different"))[1]["error"], "idempotency_conflict"
+        )
 
     def test_ambiguous_write_never_duplicates_and_never_claims_success(self):
         fake, relay = setup()
