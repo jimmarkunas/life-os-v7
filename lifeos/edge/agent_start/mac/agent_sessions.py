@@ -36,6 +36,7 @@ standard library only; the options only point at other places in tests):
   register <orca|app|vsc> <cc|cx> <surface> <pid,pid,...>   a session Jim started himself asks for its name: it takes the lowest free one at its place and is then listed (key `registered`) but never cancelled from here
   attest <credential> <pid> <start>   read-only: is process <pid> (started <start>, ps lstart with underscores) a stdio client of <credential>, and which registered window
                             is its closest ancestor? `attested <name> <id> <surface> <window start>` or `refused <reason>`; the Mac asks its own process table, nothing the caller says is trusted
+  holder <name> [id]        the Concord agent id of the one live window of that name (or window id), proved from the Mac's own records, never typed: `claude-code:<8 hex>` or `codex:<8 hex>`, or `refused none_live|ambiguous_window|no_identity|wrong_slot` (the orchestrator claims on this id before it delivers)
   concord-id                the Concord agent id of the session this process runs in, derived from CODEX_THREAD_ID or CLAUDE_CODE_SESSION_ID (nothing typed or recorded)
   natives                   one json line {name: {category: {state, confirmed}}} of what each live window says it can do with its own tools
   native <pid,pid,...> <cat=state,...>   a window records its own native tools (notion, jira, github, google, todoist, buzz = native | native_denied | none) in its registry entry, with the time confirmed
@@ -1108,6 +1109,29 @@ def deliver_row(agent, row, text, nonce):
 FREE = ("idle", "finished")
 
 
+def holder_of(agent, pid=None):
+    """-> (answer, code): the Concord agent id of the ONE live window `agent` (or of the window `pid`), proved from the Mac's own process table and the runtime's own records,
+    never typed or recorded: a Codex thread started from here is `codex:` plus the first 8 hex of the SHA-256 of its thread id; any other window is what `concord_id` derives from
+    its own session record. Nothing provable, several windows of that name, or a name outside the slots is refused with a fixed word and nothing is guessed. The orchestrator takes the
+    claim on this id before it delivers a task, so no window has to claim for itself."""
+    if not valid_name(agent):
+        return f"refused wrong_slot {agent}", 11
+    rows = [r for r in sessions()[0] if r["agent"] == agent and (pid is None or r["id"] == pid)]
+    if not rows:
+        return f"refused none_live {agent}", 11
+    if len(rows) > 1:
+        return f"refused ambiguous_window {agent}", 15
+    row = rows[0]
+    holder = (
+        "codex:" + hashlib.sha256(row["thread"].encode()).hexdigest()[:8]
+        if row.get("thread")
+        else concord_id(row["id"], row["id"], agent)
+    )
+    if not re.fullmatch(r"(?:claude-code|codex):[0-9a-f]{8}", holder):
+        return f"refused no_identity {agent}", 12
+    return holder, 0
+
+
 def deliver(agent, path, ticket=None, pid=None):
     """-> (answer, code): hand a new task to the agent's live session (see deliver_row). With a ticket, a session started for that ticket or a
     window Jim started himself (ticket `-`) takes it, and so does a window on another ticket that is idle or finished (Jim, Dec 2 2026:
@@ -2153,6 +2177,10 @@ def main(argv):
             argv[4] if len(argv) >= 5 and argv[4] != "-" else None
         )  # `-`: the window named, whatever ticket it is on
         answer, code = deliver(arg, argv[3], ticket, argv[5] if len(argv) == 6 else None)
+        print(answer)
+        return code
+    if verb == "holder" and valid_name(arg) and (len(argv) == 3 or (len(argv) == 4 and argv[3].isdigit())):
+        answer, code = holder_of(arg, argv[3] if len(argv) == 4 else None)
         print(answer)
         return code
     if verb == "concord-id" and len(argv) == 2:
