@@ -559,7 +559,7 @@ class Grants(unittest.TestCase):
         self,
     ):
         access = M.load()
-        rows = [g for g in access.grants if g.tool in O.OPS]
+        rows = [g for g in access.grants if g.tool in O.OPS and g.tool not in O.WEB_OPS]
         holders = ["chatgpt-chat", "claude-chat", "codex", "mac-claude-code", "oracle-claude-code"]
         self.assertEqual(sorted({g.principal for g in rows}), holders)
         self.assertEqual(len(rows), 8 * len(holders))

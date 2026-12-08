@@ -152,7 +152,7 @@ def dispatch(relay, name, args, who):
         raise BuzzError("community_required")
     if comm is not None and comm not in who["communities"]:
         raise BuzzError("community_not_authorized")
-    a = {**{k: v for k, v in a.items() if k != "_session"}, "_client": (who.get("facts") or {}).get("credential") or who.get("client") or "unknown", **({"_session": who["session"]} if op in ("watch", "agent_dispatch") and who.get("session") else {})} if op in (*MEMORY_OPS, "send_to_jim", "agent_status", "agent_dispatch", "agent_messages", "agent_sessions", "agent_session_status", "agent_reply", "agent_cancel", "agent_rename", "chatgpt_trigger", "watch", *(todoist_governed.OPS if todoist_governed else ()), *(graph_tools.OPS if graph_tools else ())) else a
+    a = {**{k: v for k, v in a.items() if k != "_session"}, "_client": (who.get("facts") or {}).get("credential") or who.get("client") or "unknown", **({"_session": who["session"]} if op in ("watch", "agent_dispatch") and who.get("session") else {})} if op in (*MEMORY_OPS, "send_to_jim", "agent_status", "agent_dispatch", "agent_messages", "agent_sessions", "agent_session_status", "agent_reply", "agent_cancel", "agent_rename", "agent_web_claim", "agent_web_release", "chatgpt_trigger", "watch", *(todoist_governed.OPS if todoist_governed else ()), *(graph_tools.OPS if graph_tools else ())) else a
     data, nxt = ([c for c in who["communities"] if c in relay.keys], None) if op == "list_communities" else (declined, None) if declined else READ[op][2](relay, comm, a)
     return {"ok": True, "contract": CONTRACT, "operation": op, "data": data, "next_cursor": nxt}
 

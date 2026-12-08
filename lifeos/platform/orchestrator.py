@@ -10,6 +10,7 @@ the Mac's switch (~/.lifeos/agent-start/DISABLED) is on; `agent_sessions`, `agen
 them; `agent_rename` renames a live window in the Mac's registry. Any other case, and any refused or failed start, gets ONE deduplicated Agent Inbox item. Reasons are fixed words."""
 
 import base64
+import hashlib
 import json
 import os
 import re
@@ -39,7 +40,11 @@ CLIENTS = {  # caller -> the client the Concord gateway acts for (orchestrator-<
     "mac-claude-code": "claude-code",
     "oracle-claude-code": "claude-code",
     "codex": "codex",
+    "claude-code-web": "claude-code-web",  # the one web Claude Code slot (WEB_CC1); it may call only the two web operations below
 }
+WEB_OPS = ("agent_web_claim", "agent_web_release")
+WEB_SLOT = "web-cc1"
+SESSION_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
 def _client_of(args):  # the gateway client of the verified caller, None when it may not use these operations
@@ -72,6 +77,7 @@ FIELDS = {
     "mode": "optional: dry_run only for needs-dry-run tickets not Done or Cancelled",
     "takeover": 'optional "true", chats only (never a coding agent): Jim\'s owner-directed takeover. On a released ticket and a live, Mac-proved window it revokes the current holder\'s claim, gives it to that window, tells the old holder to stop (its window stays open) and records the change; send the same call to the old window to hand it back',
     "surface": "optional: orca, vscode, claude-app or cloud; the default is orca for every agent (VS Code and the Claude app only fill the prompt and wait for Jim's Enter)",
+    "session": "the web session's own CLAUDE_CODE_SESSION_ID (a UUID); its Concord id is claude-code: plus the first 8 hex of the SHA-256 of it, the rule `sh tools/agent_name.sh --concord-id` prints",
     "limit": "page size, 1 to 50 (default 20)",
     "cursor": "the next_cursor of the previous page",
 }
@@ -127,6 +133,14 @@ OPS = {
             "window": ("str", False),
         },
     ),
+    "agent_web_claim": (
+        "The one web Claude Code slot (web-cc1) claims a ticket: Concord records the claim under the session's own claude-code:<8 hex> id. Only the web credential may call it; one web session holds claims at a time (web_slot_held); never a takeover. Answers claimed, already_held, held_by_other, web_slot_held or a gateway refusal.",
+        {"ticket": ("str", True), "session": ("str", True)},
+    ),
+    "agent_web_release": (
+        "The web slot (web-cc1) releases a claim its own session holds on one ticket. Only the web credential may call it; a claim held by anyone else is holder_mismatch and changes nothing.",
+        {"ticket": ("str", True), "session": ("str", True)},
+    ),
     "agent_cancel": (
         "Stop one agent's live session (optional window: the id agent_sessions shows, when the agent has several) on the surface it runs on, then ask the Mac again; answers cancelled only when the session is truly gone, else cancel_failed.",
         {"agent": ("str", True), "window": ("str", False)},
@@ -141,6 +155,8 @@ NEEDS = {
     "agent_reply": "read",
     "agent_cancel": "write",
     "agent_rename": "write",
+    "agent_web_claim": "write",
+    "agent_web_release": "write",
 }
 
 
@@ -494,6 +510,12 @@ CHAT_CLIENTS = (
 )  # the gateway clients Jim talks to; a coding agent's credential maps to another client and can never ask for a takeover
 
 
+def _kind_matches(agent, holder):
+    """A window's Concord id must be of its own program: a Codex window (`-cx<N>`) holds `codex:<8 hex>` (derived from its own thread), a Claude Code window `claude-code:<8 hex>`;
+    the generic `codex` or `claude-code` of a shared host is never a window's id, and a mismatch is refused."""
+    return str(holder).startswith("codex:" if re.search(r"-cx[0-9]+$", agent) else "claude-code:")
+
+
 def _act(agent, ticket, key, args, state, client, wire, takeover=False):
     """The act-as grant (Jim, Dec 8 2026): ask the gateway to claim `ticket` for the ONE window the Mac proves, now, in this same dispatch. The proof is the Mac's own
     records (`Mac.holder`: the one live window's Concord id) AND its complete live session list showing that window; a missing, partial or errored list, no live row, or an id
@@ -512,6 +534,8 @@ def _act(agent, ticket, key, args, state, client, wire, takeover=False):
     window = args.get("window")
     if not holder:
         return {"state": "unproven_holder_" + str((found or {}).get("refused", "none"))[:20]}
+    if not _kind_matches(agent, holder):
+        return {"state": "unproven_holder_mismatch"}
     if not isinstance(rows, list):
         return {"state": "unproven_list_error"}
     if listed.get("partial"):
@@ -547,7 +571,7 @@ def _take_claim(agent, ticket, args, state, client, wire, takeover=False):
     except Exception:  # noqa: BLE001 - an unreadable Mac is "no proof", never a guess
         return None, None
     holder = found.get("holder") if isinstance(found, dict) else None
-    if not holder:
+    if not holder or not _kind_matches(agent, holder):
         return None, ({"reason": "claim_unproven"} if takeover else None)
     try:
         data = _data(wire("agent_claim", client, {"ticket": ticket, "holder": holder}))
@@ -1073,11 +1097,60 @@ def _reply(args, state):
     raise OrchestratorError("mac_failed")
 
 
+def _web(op, args, state, client, wire):
+    """The web Claude Code slot (Jim, Dec 8 2026, "yes WEB-CC1 key"): the credential `claude-code-web` claims and releases for the ONE session whose own id it names, as that
+    session's `claude-code:<8 hex>` principal. Nothing else: no takeover, no dispatch, no other holder. One web session holds claims at a time; a second is refused
+    `web_slot_held` while the first still holds one (the slot is read back from Concord before it refuses)."""
+    ticket, session = args.get("ticket"), args.get("session")
+    if not (isinstance(ticket, str) and TICKET.match(ticket)) or not (
+        isinstance(session, str) and SESSION_UUID.match(session)
+    ):
+        raise OrchestratorError("invalid_argument")
+    holder = "claude-code:" + hashlib.sha256(session.encode()).hexdigest()[:8]
+    slot = state.setdefault("web_slot", {"holder": None, "tickets": set()})
+    if op == "agent_web_release":
+        task = _data(wire("agent_status", client, {"ticket": ticket})).get("task") or {}
+        version = task.get("version")
+        if task.get("holder") != holder or type(version) is not int or version < 1:
+            return {"state": "holder_mismatch", "ticket": ticket, "window": WEB_SLOT}
+        data = _data(
+            wire(
+                "agent_release",
+                client,
+                {"ticket": ticket, "holder": holder, "expected_version": version, "confirmed_gone": True},
+            )
+        )
+        if data.get("state") == "released":
+            slot["tickets"].discard(ticket)
+        return {"state": str(data.get("state") or "unavailable")[:30], "ticket": ticket, "window": WEB_SLOT}
+    if slot["holder"] and slot["holder"] != holder:
+        for held in list(slot["tickets"]):
+            task = _data(wire("agent_status", client, {"ticket": held})).get("task") or {}
+            if task.get("holder") != slot["holder"]:
+                slot["tickets"].discard(held)
+        if slot["tickets"]:
+            return {"state": "web_slot_held", "ticket": ticket, "window": WEB_SLOT, "held_by": slot["holder"]}
+    data = _data(wire("agent_act", client, {"ticket": ticket, "holder": holder, "key": f"web-{holder[-8:]}-{ticket}"}))
+    word = str(data.get("state") or "unavailable")[:30]
+    if word in ("claimed", "already_held"):
+        slot["holder"] = holder
+        slot["tickets"].add(ticket)
+    return {
+        "state": word,
+        "ticket": ticket,
+        "window": WEB_SLOT,
+        "holder": holder,
+        **{k: data[k] for k in ("version", "note") if k in data},
+    }
+
+
 def run(op, args, state):
     client = _client_of(args)
-    if client is None:
+    if client is None or (op in WEB_OPS) != (client == "claude-code-web"):
         raise OrchestratorError("client_not_allowed")
     wire = state.get("gateway") or gateway
+    if op in WEB_OPS:
+        return _web(op, args, state, client, wire)
     if op == "agent_status":
         reply = wire("agent_status", client, {})
         return _with_windows(_data(reply), args, state)
