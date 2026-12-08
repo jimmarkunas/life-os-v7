@@ -55,6 +55,25 @@ class FreeName(unittest.TestCase):
     def test_a_window_started_from_here_is_owned_by_its_tab_and_is_never_freed_by_this(self):
         self.assertEqual(self.mod.free_name("orca-cc1", "7"), ("refused not_registered orca-cc1", 12))
 
+    def test_a_window_gives_up_its_own_name_and_only_its_own(self):
+        self.assertEqual(self.mod.free_self(["999", "4242"]), ("freed app-cc2 4242", 0))
+        self.assertTrue((self.base / "registered-retired" / "4242").exists())
+        self.rows = [r for r in self.rows if r["id"] != "4242"]  # the live list no longer shows it
+        self.mod.sessions = lambda: (self.rows, False)
+        self.assertEqual(self.mod.free_self(["4242"])[0], "refused no_name")  # already unnamed: nothing else is touched
+        self.assertEqual(
+            self.mod.free_self(["7"]), ("refused not_registered orca-cc1", 12)
+        )  # a tab-owned name is never given up this way
+
+    def test_a_fixed_slot_with_every_holder_live_leaves_one_marker_and_a_taken_name_clears_it(self):
+        self.mod.mark_wanted("vsc", "cc")
+        self.assertEqual(self.mod.wanted_slots(), ["vsc-cc"])
+        self.mod.clear_wanted("vsc", "cc")
+        self.assertEqual(self.mod.wanted_slots(), [])
+        self.mod.mark_wanted("orca", "cc")  # Orca numbering is dynamic: never a waiting slot
+        self.mod.mark_wanted("app", "cx")  # no such slot
+        self.assertEqual(self.mod.wanted_slots(), [])
+
     def test_a_name_nobody_holds_or_a_bad_request_is_refused_and_changes_nothing(self):
         self.assertEqual(self.mod.free_name("app-cc2", "999")[0], "refused none_live app-cc2")
         self.assertEqual(self.mod.free_name("app-cc3", "4242")[1], 2)

@@ -900,14 +900,25 @@ def free_idle_names(rows, args, state):
     mac, client = state.get("mac"), _client_of(args)
     if mac is None or not hasattr(mac, "free_name") or client is None:
         return []
-    if now.timestamp() - state.get("free_swept", 0) < FREE_SWEEP_GAP:
+    try:
+        asked = (
+            set(mac.wanted()) if hasattr(mac, "wanted") else set()
+        )  # slots a fresh chat asked for lately: their idle, claim-less holders give the name back now
+    except Exception:  # noqa: BLE001 - no answer means no one is waiting
+        asked = set()
+    if not asked and now.timestamp() - state.get("free_swept", 0) < FREE_SWEEP_GAP:
         return []
     due = [
         r
         for r in rows
         if r.get("screen") in ("idle", "finished")
-        and (seen := _last_seen(r.get("last_line_at"), now)) is not None
-        and (now - seen).total_seconds() >= FREE_AFTER_SECONDS
+        and (
+            re.sub(r"[0-9]+$", "", str(r.get("agent"))) in asked
+            or (
+                (seen := _last_seen(r.get("last_line_at"), now)) is not None
+                and (now - seen).total_seconds() >= FREE_AFTER_SECONDS
+            )
+        )
     ]
     state["free_swept"] = now.timestamp()
     if not due:
@@ -923,6 +934,19 @@ def free_idle_names(rows, args, state):
             holder = held.get("holder") if isinstance(held, dict) else None
             if not holder or claims.get(holder):
                 continue  # not proved, or it holds a claim: it keeps its name
+            if (
+                re.sub(r"[0-9]+$", "", str(row["agent"])) in asked
+            ):  # the old window is told in its own screen first; the Mac then frees it only if it is still not working
+                _begin(
+                    row["agent"],
+                    "LIFE-1232",
+                    f"You no longer hold the name {str(row['agent']).upper()}; a new chat took it on Jim's order. Make no changes; keep this window open. "
+                    "This is a notice only: nothing to do, no reply and no Buzz post.",
+                    f"slot-{row['agent']}-{row['id']}"[:100],
+                    row.get("surface"),
+                    state,
+                    str(row["id"]) if str(row.get("id")).isdigit() else None,
+                )
             if "freed" in mac.free_name(row["agent"], row["id"]):
                 freed.append({"agent": row["agent"], "id": row["id"]})
     except Exception:  # noqa: BLE001 - a name that cannot be proved free stays held
