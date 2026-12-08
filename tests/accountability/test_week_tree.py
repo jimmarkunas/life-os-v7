@@ -151,9 +151,11 @@ class Writer(unittest.TestCase):
             self.assertEqual(order[-1], f"s-pg-{who}")  # the Summary for Claude line stays last
             self.assertNotIn(f"body-{who}", order)
             tree = [notion.blocks[k]["type"] for k in order[2:-1]]
-            self.assertEqual(tree[:3], ["paragraph", "paragraph", "column_list"])
-            self.assertEqual(notion.text(order[2]), f"{project} W48 2026 · Nov 23 – Nov 29")
-            self.assertEqual(notion.text(f"b-{who}-week-st"), "Last refreshed 11/25 · 8:00 AM CT")
+            self.assertEqual(tree[:2], ["paragraph", "column_list"])  # completion line, then the tiles
+            # the sprint title and the refresh time are one paragraph under the heading, as on the live panel
+            self.assertEqual(
+                notion.text(f"b-{who}-week-st"), f"{project} W48 2026 · Nov 23 – Nov 29 · Updated 11/25 · 8:00 AM CT"
+            )
             self.assertTrue(
                 notion.text(f"pg-{who}-p").startswith(
                     f"This week ({'Jim' if who == 'jim' else 'Matt'}) · Last refreshed"
@@ -192,10 +194,14 @@ class Writer(unittest.TestCase):
         page(notion)
         notion.blocks["tbl"] = {"id": "tbl", "type": "table", "table": {"table_width": 2}}
         notion.kids["b-jim-week"].insert(3, "tbl")
-        with self.assertRaises(region.AccountabilityError) as caught:
+        with self.assertRaises(region.AccountabilityError) as caught, mock.patch("sys.stderr") as err:
             self.run_stage(notion, True)
         self.assertEqual(str(caught.exception), "ACCOUNTABILITY_SHAPE")
         self.assertEqual([w for w in notion.writes if w.startswith("b-jim")], [])
+        # the refusal names the check and the block types (never text or ids), so a failed run says what refused
+        said = "".join(c.args[0] for c in err.write.call_args_list)
+        self.assertIn("predicate=body_block_type_not_allowed", said)
+        self.assertIn("'table'", said)
 
     def test_a_write_that_cannot_be_read_back_fails_verify(self):
         notion = TreeNotion()

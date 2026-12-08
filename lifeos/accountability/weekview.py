@@ -6,6 +6,7 @@ Pure: no Notion, no Jira, no clock. `spec` gives block specs {"type", "rich": [(
 from datetime import timedelta
 
 from lifeos.accountability import read
+from lifeos.platform import ct_stamp
 
 GRAY, RED = "gray", "red"
 
@@ -25,6 +26,11 @@ def sprint_name(project, monday):
 
 def _title(text):
     return node("paragraph", [r(text, None, True)])
+
+
+def lead(title, now):
+    """The one paragraph under the heading: the bold sprint title, then the gray refresh time."""
+    return [*title["rich"], r(" · "), r(f"Updated {ct_stamp.when(now)}", None, False, GRAY)]
 
 
 BAR_CELLS = 25
