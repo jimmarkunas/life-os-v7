@@ -12,7 +12,7 @@ case "$ticket" in LIFE-[0-9] | LIFE-[0-9][0-9] | LIFE-[0-9][0-9][0-9] | LIFE-[0-
 [ -n "${LIFEOS_BUZZ_WEB_KEY:-}" ] || { echo "LIFEOS_BUZZ_WEB_KEY is not set in this environment: Jim pastes the web key there (Bitwarden: lifeos/edge/LIFEOS_MCP_CLAUDE_CODE_WEB)" >&2; exit 2; }
 [ -n "${CLAUDE_CODE_SESSION_ID:-}" ] || { echo "no CLAUDE_CODE_SESSION_ID: this is not a Claude Code session" >&2; exit 2; }
 url="${LIFEOS_BUZZ_URL:-https://lifeos-buzz.tail96b07f.ts.net/mcp}"
-body=$(python3 -I -c 'import json,sys; print(json.dumps({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"buzz_read","arguments":{"operation":"agent_web_"+sys.argv[1],"ticket":sys.argv[2],"session":sys.argv[3]}}}))' "$verb" "$ticket" "$CLAUDE_CODE_SESSION_ID")
+body=$(python3 -I -c 'import json,sys; print(json.dumps({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"buzz_read","arguments":{"operation":"agent_web_"+sys.argv[1],"arguments":{"ticket":sys.argv[2],"session":sys.argv[3]}}}}))' "$verb" "$ticket" "$CLAUDE_CODE_SESSION_ID")
 # the key goes in a header file, never on the command line
 hdr=$(mktemp)
 trap 'rm -f "$hdr"' EXIT
