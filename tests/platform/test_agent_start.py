@@ -445,6 +445,56 @@ class SeeAndCancel(unittest.TestCase):
         self.assertIn("LIFE-1126", out.get("swept", []))
         self.assertEqual(again["pending_release"], {})
 
+    def reap_gate(self, calls, answer="released"):
+        def ask(op, client, args):
+            calls.append((op, args))
+            if op == "agent_status":
+                return {"ok": True, "data": {"agents": [], "task": {"holder": self.HOLDER, "version": 7}}}
+            if op == "agent_release":
+                return {"ok": True, "data": {"state": answer}}
+            return {"ok": True, "data": {"released": []}}
+
+        return ask
+
+    def test_a_started_window_that_vanished_from_the_mac_list_has_its_claim_freed_and_a_live_one_is_left_alone(self):
+        calls = []
+        st = wired(Ssh({"list": (0, ROW)}))
+        st["gateway"] = self.reap_gate(calls)
+        st["seen"] = {
+            "dead-1": {"started": True, "ticket": "LIFE-1126", "state": "started"},
+            "idem-1": {"started": True, "ticket": "LIFE-1127", "state": "started"},  # still listed by the Mac: live
+            "plain": {"started": False, "ticket": "LIFE-1128"},
+        }
+        self.assertEqual(O._sweep({"_client": "claude"}, st), ["LIFE-1126"])
+        self.assertEqual(
+            [c for c in calls if c[0] == "agent_release"],
+            [
+                (
+                    "agent_release",
+                    {"ticket": "LIFE-1126", "holder": self.HOLDER, "expected_version": 7, "session_gone": True},
+                )
+            ],
+        )
+        self.assertEqual(st["reaped"], {"dead-1": True})
+        calls.clear()
+        self.assertEqual(O._sweep({"_client": "claude"}, st), [])  # settled: never asked twice
+        self.assertNotIn("agent_release", [c[0] for c in calls])
+
+    def test_nothing_is_reaped_when_the_mac_list_is_missing_partial_or_the_holder_is_still_heartbeating(self):
+        for lists in ({"list": (3, "")}, {"list": (10, ROW)}):
+            calls = []
+            st = wired(Ssh(lists))
+            st["gateway"] = self.reap_gate(calls)
+            st["seen"] = {"dead-1": {"started": True, "ticket": "LIFE-1126"}}
+            O._sweep({"_client": "claude"}, st)
+            self.assertNotIn("agent_release", [c[0] for c in calls], lists)
+        calls = []
+        st = wired(Ssh({"list": (0, ROW)}))
+        st["gateway"] = self.reap_gate(calls, "not_archived")  # Concord shows a live heartbeat: kept, retried later
+        st["seen"] = {"dead-1": {"started": True, "ticket": "LIFE-1126"}}
+        self.assertEqual(O._sweep({"_client": "claude"}, st), [])
+        self.assertEqual(st.get("reaped"), {})
+
     def test_no_release_is_asked_when_the_mac_cannot_prove_who_the_cancelled_session_was_or_nothing_is_held(self):
         for said, task in (
             ("cancelled app-cc2 orca term_abc gone", None),
