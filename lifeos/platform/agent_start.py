@@ -252,7 +252,9 @@ def make(environ, run=subprocess.run):
         def free_name(agent, window):
             """-> {"freed": "<agent> <id>"} when the Mac gave back the name of that one idle window, else {"refused": <fixed word>} (`none_live`, `not_idle`,
             `not_registered`, `free_failed`, `bad_request`, `ssh_failed`, `bad_reply`). The Mac decides again; only a window that is not working is ever freed."""
-            if not (isinstance(agent, str) and NAME.match(agent)) or not (str(window).isdigit() and len(str(window)) <= 8):
+            if not (isinstance(agent, str) and NAME.match(agent)) or not (
+                str(window).isdigit() and len(str(window)) <= 8
+            ):
                 return {"refused": "invalid_argument"}
             code, out = call(["free-name", agent, str(window)])
             first = (out.splitlines() or [""])[0].split()

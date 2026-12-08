@@ -54,7 +54,13 @@ class WindowUpdate(unittest.TestCase):
             self.assertEqual(mac.asked, [(CRED, 4242, "Mon_Dec__7_23:30:00_2026")])
             self.assertEqual(
                 gate.calls,
-                [("agent_note", "claude-code", {"ticket": "LIFE-1232", "holder": HOLDER, "text": "step done", "kind": op})],
+                [
+                    (
+                        "agent_note",
+                        "claude-code",
+                        {"ticket": "LIFE-1232", "holder": HOLDER, "text": "step done", "kind": op},
+                    )
+                ],
             )
 
     def test_a_completion_finishes_and_frees_the_claim(self):
@@ -118,7 +124,12 @@ class ClaimOfThisRequest(unittest.TestCase):
 
     def test_an_intake_with_no_claim_forgets_an_earlier_request_on_the_same_thread(self):
         W._HERE.claim = (CRED, 7, "Mon_Dec__7_23:30:00_2026")
-        W.intake({"method": "tools/call", "params": {"name": "x", "arguments": {}}}, "Bearer t", {"facts": {"credential": CRED}}, lambda r: None)
+        W.intake(
+            {"method": "tools/call", "params": {"name": "x", "arguments": {}}},
+            "Bearer t",
+            {"facts": {"credential": CRED}},
+            lambda r: None,
+        )
         self.assertIsNone(W.current(CRED))
 
 

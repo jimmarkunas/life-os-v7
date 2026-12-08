@@ -11,7 +11,16 @@ HOLDER = "claude-code:0600a342"
 
 
 def row(agent="app-cc2", id_="4242", screen="idle", last="Dec 07, 11:30 PM CT"):
-    return {"agent": agent, "ticket": "-", "surface": "claude-app", "key": "registered", "id": id_, "started": "-", "screen": screen, "last_line_at": last}
+    return {
+        "agent": agent,
+        "ticket": "-",
+        "surface": "claude-app",
+        "key": "registered",
+        "id": id_,
+        "started": "-",
+        "screen": screen,
+        "last_line_at": last,
+    }
 
 
 class Mac:
@@ -95,7 +104,9 @@ class FreeIdleNames(unittest.TestCase):
 
     def test_a_caller_without_a_gateway_client_or_a_mac_without_the_verb_does_nothing(self):
         self.assertEqual(run([row()], caller="nobody")[0], [])
-        self.assertEqual(O.free_idle_names([row()], {"_client": "mac-claude-code"}, {"mac": object(), "clock": lambda: NOW}), [])
+        self.assertEqual(
+            O.free_idle_names([row()], {"_client": "mac-claude-code"}, {"mac": object(), "clock": lambda: NOW}), []
+        )
 
     def test_a_stamp_from_late_december_read_in_early_january_is_last_year(self):
         january = datetime(2027, 1, 2, 9, 0, tzinfo=ct_stamp.CENTRAL)
@@ -109,7 +120,12 @@ class FreeIdleNames(unittest.TestCase):
             def sessions(self):
                 return {"sessions": [row(), row(agent="app-cc1", id_="5", screen="working")], "partial": False}
 
-        state = {"mac": Listing({"app-cc2": HOLDER}), "gateway": Gate(), "clock": lambda: NOW, "ticket_state": lambda t: {}}
+        state = {
+            "mac": Listing({"app-cc2": HOLDER}),
+            "gateway": Gate(),
+            "clock": lambda: NOW,
+            "ticket_state": lambda t: {},
+        }
         out = O.run("agent_sessions", {"_client": "mac-claude-code"}, state)
         self.assertEqual(out["freed_names"], ["app-cc2"])
         self.assertEqual([r["agent"] for r in out["sessions"]], ["app-cc1"])

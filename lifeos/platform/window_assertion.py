@@ -34,7 +34,9 @@ clock = time.time  # a test replaces this; everything below asks it, never the s
 _LOCK = threading.Lock()
 _NONCES = OrderedDict()  # nonce -> seen at
 _CLAIMS = OrderedDict()  # (credential, pid, start) -> last signed at
-_HERE = threading.local()  # the claim THIS request carried and proved, so a later step of the same request knows which window spoke
+_HERE = (
+    threading.local()
+)  # the claim THIS request carried and proved, so a later step of the same request knows which window spoke
 
 
 class Refused(Exception):
