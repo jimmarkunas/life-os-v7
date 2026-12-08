@@ -172,6 +172,22 @@ class Link(unittest.TestCase):
         self.mod.thread_model = lambda thread: None
         self.assertNotIn("model", self.mod.start_turn_params("t", "hi")["turnStart"]["request"])
 
+    def test_the_register_verb_links_the_window_itself_so_an_old_checkouts_script_is_linked_too(self):
+        import contextlib
+        import io
+
+        self.use(Fake({}))
+        self.mod.register = lambda place, prog, pids, surface, thread="": ("registered app-cc1 4242", 0)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = self.mod.main(["x", "register", "app", "cc", "claude-app", "4242"])
+        self.assertEqual((code, out.getvalue().strip()), (0, "registered app-cc1 4242"))
+        self.assertTrue(err.getvalue().strip().endswith(f"concord: linked app-cc1 {NEW} moved=0"))
+        self.mod.register = lambda *a, **k: ("refused no_free_name", 2)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err := io.StringIO()):
+            self.assertEqual(self.mod.main(["x", "register", "app", "cc", "claude-app", "4242"]), 2)
+        self.assertEqual(err.getvalue(), "")
+
 
 if __name__ == "__main__":
     unittest.main()

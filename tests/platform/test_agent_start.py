@@ -250,7 +250,7 @@ class Start(unittest.TestCase):
             self.assertEqual((out["started"], out["window"], out["surface"]), (True, "orca-cc3", "orca"), program)
             self.assertEqual(out["agent"], program)
             self.assertNotIn("agent_dispatch", [c[0] for c in st["gateway"].calls], program)
-            self.assertEqual(ssh.calls[0][0][-1], f"start {program} LIFE-987 idem-1 orca")
+            self.assertIn(f"start {program} LIFE-987 idem-1 orca", [c[0][-1] for c in ssh.calls])
             self.assertEqual(out["ticket_line"], "posted")
             self.assertIn("orca-cc3", st["notes_posted"][0][1])
             self.assertNotIn("start_item", out)
@@ -397,7 +397,7 @@ class SeeAndCancel(unittest.TestCase):
             self.assertEqual(out["ticket_line"], "posted")
             self.assertEqual(st["notes_posted"][0][0], "LIFE-1126")
             self.assertIn("term_abc", st["notes_posted"][0][1])
-            self.assertEqual(ssh.calls[-1][0][-1], "cancel app-cc2")
+            self.assertIn("cancel app-cc2", [c[0][-1] for c in ssh.calls])
 
     HOLDER = "claude-code:d4c2e03c"
 
@@ -527,6 +527,16 @@ class SeeAndCancel(unittest.TestCase):
             self.assertEqual(O._sweep({"_client": "claude"}, st), [])
             self.assertNotIn("agent_release", [c[0] for c in calls], rec)
             self.assertEqual(st["reaped"], {"old-1": True})  # the stale record is retired, never asked about again
+
+    def test_a_claim_is_kept_when_its_holder_is_a_live_window_under_a_newer_dispatch_key(self):
+        calls = []
+        st = wired(Ssh({"list": (0, ROW), "holder": (0, self.HOLDER)}))  # the Mac proves app-cc2 live as HOLDER
+        st["gateway"] = self.reap_gate(calls)
+        st["seen"] = {"dead-1": {"started": True, "ticket": "LIFE-1126", "proved_holder": self.HOLDER}}
+        self.assertEqual(O._sweep({"_client": "claude"}, st), [])
+        self.assertNotIn("agent_release", [c[0] for c in calls])
+        self.assertEqual(st["reaped"], {"dead-1": True})
+        self.assertIn(("agent_sweep", {"apply": True, "keep": [self.HOLDER]}), calls)  # Concord's own sweep is told too
 
     def test_the_principal_is_learned_while_the_window_is_live_and_a_later_release_names_only_it(self):
         calls = []

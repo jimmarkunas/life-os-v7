@@ -650,6 +650,28 @@ def _frees_at(seconds):
 
 
 REAP_SCAN = 20
+LIVE_HOLDER_SCAN = 12
+
+
+def _live_holders(state):
+    """-> the Concord ids the Mac itself proves for every window it lists as live right now (best effort: a window it cannot prove is simply absent). A
+    claim held by one of these is never released by a sweep, whatever dispatch record says its first session is gone."""
+    try:
+        mac = _need_mac(state)
+        listed = mac.sessions()
+    except OrchestratorError:
+        return set()
+    if "error" in listed or not isinstance(listed.get("sessions"), list) or not hasattr(mac, "holder"):
+        return set()
+    found = set()
+    for row in listed["sessions"][:LIVE_HOLDER_SCAN]:
+        try:
+            proved = mac.holder(row.get("agent"), str(row.get("id")) if str(row.get("id")).isdigit() else None)
+        except Exception:  # noqa: BLE001 - no proof, so this window protects nothing
+            continue
+        if isinstance(proved, dict) and proved.get("holder"):
+            found.add(proved["holder"])
+    return found
 
 
 def _reap_dead(args, state):
@@ -689,6 +711,7 @@ def _reap_dead(args, state):
             if isinstance(found, dict) and found.get("holder"):
                 rec["proved_holder"] = found["holder"]
     client, gate, freed = _client_of(args), state.get("gateway") or gateway, []
+    alive = None  # the live windows' proved ids, fetched once and only when a release is about to be asked
     for key, ticket, rec in todo:
         if key in live:
             continue
@@ -701,6 +724,13 @@ def _reap_dead(args, state):
             if (
                 holder != rec.get("proved_holder")
             ):  # the ticket's current holder is not the window this record is about (or that window was never proved): leave it, retire the record
+                reaped[key] = True
+                continue
+            if alive is None:
+                alive = _live_holders(state)
+            if (
+                holder in alive
+            ):  # a newer dispatch key does not make its window gone: the holder is live, so its claim stays
                 reaped[key] = True
                 continue
             data = _data(
@@ -725,7 +755,12 @@ def _sweep(args, state):
     client = _client_of(args)
     dead = _reap_dead(args, state)
     try:
-        data = _data((state.get("gateway") or gateway)("agent_sweep", client, {"apply": True}))
+        keep = sorted(_live_holders(state))
+        data = _data(
+            (state.get("gateway") or gateway)(
+                "agent_sweep", client, {"apply": True, **({"keep": keep} if keep else {})}
+            )
+        )
     except OrchestratorError:
         return dead
     freed = data.get("released")
