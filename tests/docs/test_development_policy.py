@@ -8,6 +8,9 @@ ROOT = Path(__file__).resolve().parents[2]
 POLICY_PATH = ROOT / "docs" / "life-os-development-policy.md"
 POLICY_FILE = POLICY_PATH.read_text()
 DETAIL = sorted((ROOT / "docs" / "policy").glob("*.md"))
+BOOT = "\n".join(
+    (ROOT / name).read_text() for name in ("CLAUDE.md", "AGENTS.md", "docs/agent/windows.md", "docs/agent/uat.md")
+)  # the boot rules: the Claude file imports AGENTS.md, which routes to the two topic files
 POLICY = POLICY_FILE + "\n".join(f.read_text() for f in DETAIL)  # the policy and the task-specific files it points to
 
 
@@ -34,7 +37,7 @@ class DryRunGate(unittest.TestCase):
 
     def test_the_orchestrator_exception_and_the_agent_layer_rule_are_written_down(self):
         """the one exception to 'Jim starts every run', its kill switch, and the agent-layer rules agents follow."""
-        for name in ("docs/life-os-development-policy.md", "CLAUDE.md", "AGENTS.md"):
+        for name in ("docs/life-os-development-policy.md", "AGENTS.md"):
             self.assertIn("LIFE-987", (ROOT / name).read_text(), name)
         self.assertIn("`~/.lifeos/agent-start/DISABLED`", POLICY)
         self.assertIn("Jim starts every agent run", POLICY)
@@ -49,9 +52,7 @@ class DryRunGate(unittest.TestCase):
         self.assertIn("- Dispatch trust:", agents)
         self.assertIn("First list its stops (policy §4-5) and confirm `Jim must do first` is present", agents)
         self.assertNotIn("## Jim must do first", agents)
-        self.assertNotIn(
-            "anything that starts or wakes an agent after the session ends", (ROOT / "CLAUDE.md").read_text()
-        )
+        self.assertNotIn("anything that starts or wakes an agent after the session ends", BOOT)
 
     def test_agents_md_requires_the_label_at_claim_time_and_the_template_has_every_section(self):
         self.assertIn("in Agent Go: release is the approval (policy §12", (ROOT / "AGENTS.md").read_text())
@@ -163,7 +164,7 @@ class OneFilePolicy(unittest.TestCase):
                 self.assertIn("`Agent: Codex`", line)
 
     def test_the_boot_files_route_to_it_and_carry_no_deadline_or_buzz_ceremony(self):
-        for name in ("AGENTS.md", "CLAUDE.md"):
+        for name in ("AGENTS.md",):
             text = (ROOT / name).read_text()
             self.assertIn("docs/life-os-development-policy.md", text, name)
             for gone in ("Deadline Mode", "START_EPOCH", "check Buzz"):
@@ -295,7 +296,7 @@ class AgentNames(unittest.TestCase):
         self.assertEqual(self.run_with(), "UNKNOWN")
 
     def test_boot_file_and_policy_name_windows_by_where_they_run(self):
-        text = (ROOT / "CLAUDE.md").read_text()
+        text = BOOT
         for must in (
             "`<PLACE>-<PROG><N>`",
             "`ORCA-CC1`",
@@ -331,7 +332,7 @@ class CloseWhenShipped(unittest.TestCase):
         )  # the old 24-hour natural-run gate is gone
 
     def test_the_boot_file_states_the_rule_and_no_longer_asks_for_every_done_when_line_before_done(self):
-        text = (ROOT / "CLAUDE.md").read_text()
+        text = BOOT
         for phrase in (
             "merged, live and first-proved",
             "UAT for LIFE-nnn",
@@ -356,7 +357,7 @@ class CloseWhenShipped(unittest.TestCase):
 
 class NeverIdleOnAClock(unittest.TestCase):
     def test_boot_file_says_build_successors_during_waits(self):
-        text = (ROOT / "CLAUDE.md").read_text()
+        text = BOOT
         self.assertIn("**Never idle on a clock", text)
         self.assertIn("move the successor to Done only after the predecessor is Done", text)
 
