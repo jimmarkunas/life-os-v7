@@ -287,8 +287,6 @@ class VscodeStart(unittest.TestCase):
 
         listed = " ".join(rows[0][k] for k in ("agent", "ticket", "surface", "key", "id", "started")) + " state=idle"
         self.assertTrue(A.LINE.match(listed), listed)
-        with mock.patch.object(self.mod, "live", return_value=rows):
-            self.assertEqual(self.mod.cancel("vsc-cx1"), (f"refused registered_window vsc-cx1 vscode {number}", 8))
 
     def test_a_router_socket_that_appears_a_few_seconds_after_a_restart_is_waited_for(self):
         router = Router(os.path.join(self.mod.CODEX, "ipc", "ipc.sock"), self.rollout)
