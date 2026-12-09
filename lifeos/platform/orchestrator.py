@@ -27,9 +27,32 @@ wants_relay = (
 )
 SOCKET = "/run/lifeos-concord-gateway/orchestrator.sock"
 PROGRAMS = ("claude", "codex")  # a program starts a new window, which LIFE OS names
-NAME = re.compile(
-    r"^(?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])$"
-)  # a window name: place, program, number (orca-cc1); Concord ids are these names
+PROVIDER_WORDS = PROGRAMS + (
+    "claude-code",
+    "claude-code-web",
+    "chatgpt",
+    "gpt",
+    "openai",
+    "anthropic",
+    "hermes",
+    "openclaw",
+)  # a provider word is never a window and never a dispatch target
+
+
+class _Label:
+    """A window name: any plain label (orca-cc1, vsc-cx1, proof-label) that is not a provider word or an orchestrator id."""
+
+    @staticmethod
+    def match(value):
+        return bool(
+            isinstance(value, str)
+            and re.match(r"^[a-z0-9][a-z0-9_.-]{0,39}$", value)
+            and value not in PROVIDER_WORDS
+            and not value.startswith("orchestrator-")
+        )
+
+
+NAME = _Label()
 LABEL = re.compile(
     r"^[a-z][a-z0-9-]{1,30}[a-z0-9]$"
 )  # a name a window may be given: any plain label; it addresses a window and signs its posts, nothing more
@@ -79,8 +102,8 @@ FIELDS = {
 }
 OPS = {
     "agent_status": (
-        "Every agent's identity, whether it is online as Concord reports it and its last status, with the time (Concord/Orca gateway; read-only).",
-        {},
+        "Every agent's identity, whether it is online as Concord reports it and its last status, with the time (Concord/Orca gateway; read-only). With ticket (LIFE-nnn) it also returns `task` (that ticket's last Concord event) and `claims` (the tasks Concord shows for it, their file overlaps and the registered agents; read-only, nothing is held or refused).",
+        {"ticket": ("str", False)},
     ),
     "agent_dispatch": (
         "Send one task to one agent through Concord: a program (claude or codex) starts a new window that LIFE OS names (the lowest free orca-cc1, orca-cc2 and so on), a window name (orca-cc1) gives the task to that window only and is refused, never started, when it is not live. Normal mode requires a released ticket; dry_run requires needs-dry-run and a status other than Done or Cancelled. If the agent is offline its session is started on Jim's Mac in a window he can see (never headless); an attended surface answers waiting_for_jim. Never approves anything. Tell Jim the answer's `say` sentence word for word: an Orca start opens a terminal tab, never a chat, and proves only that the tab opened; the agent is working only once its own 'Started by orchestrator' comment is on the ticket.",
@@ -861,7 +884,10 @@ def run(op, args, state):
         raise OrchestratorError("client_not_allowed")
     wire = state.get("gateway") or gateway
     if op == "agent_status":
-        reply = wire("agent_status", client, {})
+        ticket = args.get("ticket")
+        if ticket is not None and not (isinstance(ticket, str) and TICKET.match(ticket)):
+            raise OrchestratorError("invalid_argument")
+        reply = wire("agent_status", client, {"ticket": ticket} if ticket else {})
         return _with_windows(_data(reply), args, state)
     if op == "agent_messages":
         extra = {k: args[k] for k in ("limit", "cursor") if k in args}

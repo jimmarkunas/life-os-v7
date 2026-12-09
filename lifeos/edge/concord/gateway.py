@@ -4,7 +4,7 @@
 The Buzz bridge sends ONE JSON line `{"op", "client", "args"}` over a Unix socket only that account can use; the gateway
 answers ONE line `{"ok": true, "data": ...}` or `{"ok": false, "reason": <fixed word>}`. Operations: agent_status,
 agent_dispatch (one prompt or child-task handoff to one named agent; state handoff_offered, message_only, queued_pull,
-not_delivered or unknown), agent_messages (the orchestrator's own inbox, newest first, paged) and agent_claims_read (read-only: the tasks Concord shows by ticket, their overlaps and the registered agents). `concord-mcp` runs per
+not_delivered or unknown), agent_messages (the orchestrator's own inbox, newest first, paged). `concord-mcp` runs per
 request over stdio JSON-RPC as agent orchestrator-<client>. The gateway never reads Jira, holds no credential and prints
 only the reply line. Agents are found by window name (orca-cc1, app-cc2, vsc-cx1: place, program, number; the Concord id IS the lowercase name); the prompt
 always begins with the target name because two agents may share one Concord identity. Every parser fails closed to a fixed reason. Stdlib only.
@@ -24,7 +24,6 @@ OPS = (
     "agent_status",
     "agent_dispatch",
     "agent_messages",
-    "agent_claims_read",
 )
 CLIENTS = (
     "claude",
@@ -32,9 +31,36 @@ CLIENTS = (
     "claude-code",
     "codex",
 )  # the coding agents too since Dec 2 2026 (Jim: "Read and dispatch"); each acts as orchestrator-<client>
-NAME = re.compile(
-    r"^(?:orca|app|vsc|web)-(?:cc|cx)(?:[1-9]|[1-9][0-9])$"
-)  # a window name; its Concord id is the same lowercase name
+WINDOW = re.compile(r"^(?:orca|app|vsc|web)-(?:cc|cx)(?:[1-9]|[1-9][0-9])$")  # the window names Concord lists by name
+PLAIN = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,39}$")
+PROVIDER_WORDS = (
+    "claude",
+    "codex",
+    "claude-code",
+    "claude-code-web",
+    "chatgpt",
+    "gpt",
+    "openai",
+    "anthropic",
+    "hermes",
+    "openclaw",
+)  # a provider word is never a window and never a dispatch target
+
+
+class _Label:
+    """A window label: any plain label that is not a provider word (or an orchestrator id)."""
+
+    @staticmethod
+    def match(value):
+        return bool(
+            isinstance(value, str)
+            and PLAIN.match(value)
+            and value not in PROVIDER_WORDS
+            and not value.startswith("orchestrator-")
+        )
+
+
+NAME = _Label()
 GENERIC_IDS = (
     "codex",
     "claude-code",
@@ -92,7 +118,6 @@ def parse_request(raw):
         "agent_status": {"ticket"},
         "agent_dispatch": {"agent", "ticket", "text", "idempotency_key", "mode"},
         "agent_messages": {"limit", "cursor"},
-        "agent_claims_read": {"ticket"},
     }[op]
     if set(args) - allowed:
         raise Refuse("bad_request")
@@ -105,7 +130,7 @@ def parse_request(raw):
             or args.get("mode", "normal") not in ("normal", "dry_run")
         ):
             raise Refuse("bad_request")
-    if op in ("agent_status", "agent_claims_read") and "ticket" in args:
+    if op == "agent_status" and "ticket" in args:
         ticket = args["ticket"]
         if not (isinstance(ticket, str) and re.fullmatch(r"LIFE-[0-9]{1,6}", ticket)):
             raise Refuse("bad_request")
@@ -261,7 +286,7 @@ def _online(row):
 
 def _name_of(row):
     labels = _labels(row)
-    return next((label for label in sorted(labels) if NAME.match(label)), "")
+    return next((label for label in sorted(labels) if WINDOW.match(label)), "")
 
 
 def task_event(mcp, ticket):
@@ -294,9 +319,9 @@ def task_event(mcp, ticket):
 
 
 def status(mcp, args=None):
-    """-> {"agents": [...]}: every window name Concord knows (offline when absent), then others by id. With `ticket`, also `task`: its last recorded event."""
+    """-> {"agents": [...]}: every window name Concord knows (offline when absent), then others by id. With `ticket`, also `task` (its last recorded event) and `claims` (read-only: the tasks Concord shows for that ticket, their overlaps, the registered agents)."""
     if args and args.get("ticket"):
-        return {**status(mcp), "task": task_event(mcp, args["ticket"])}
+        return {**status(mcp), "task": task_event(mcp, args["ticket"]), "claims": claims_read(mcp, args)}
     workspace = mcp.call("inspect_work", {})
     rows = _people(workspace)
     out, seen = [], set()
@@ -453,8 +478,6 @@ def answer(raw, popen=subprocess.Popen, cli=CLI, repo=REPO):
             if op == "agent_status"
             else dispatch(mcp, client, args)
             if op == "agent_dispatch"
-            else claims_read(mcp, args)
-            if op == "agent_claims_read"
             else messages(mcp, args)
         )
         return {"ok": True, "data": data}
