@@ -6,10 +6,10 @@ model_reasoning_effort = "medium"  # Jim, Nov 30 2026: Luna 6.1 on medium
 approval_policy = "never"
 
 [mcp_servers.concord-oracle]
-# Codex starts this server itself with the shim first on PATH, so a bare `ssh` would be the guarded wrapper and refuse the keepalive options (LIFE-1175); the wrapper is named
-# directly and adds BatchMode, ConnectTimeout and the keepalive itself. Same host, same user, same identity, same remote command as before.
-command = "__HOME__/.lifeos/bin/lifeos-ssh"
-args = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=2", "opc@lifeos-edge-01", "sudo", "-u", "concord", "env", "HOME=/home/concord", "CONCORD_REPO_ROOT=/home/concord/life-os-v7", "CONCORD_TELEMETRY_DISABLED=1", "DO_NOT_TRACK=1", "/home/concord/.npm-global/bin/concord-mcp"]
+# The wrapper runs ssh by absolute path (the shim first on PATH would refuse the keepalive options, LIFE-1175) with BatchMode, ConnectTimeout and the keepalive. Same host, user, identity and remote command as before.
+command = "/usr/bin/python3"
+args = ["-I", "__HOME__/.lifeos/bin/lifeos_concord_stdio.py"]
+# The Concord wrapper runs the same ssh command and fills this window's own Concord id into every claim-changing call (LIFE-1287); the Oracle guard refuses a missing id or a window name.
 # No CONCORD_AGENT_ID is pinned (a shared `codex` id made every Codex window claim as one): a started window claims with the per-thread id
 # `sh tools/agent_name.sh --concord-id` prints, which is the id the Mac derives for it from the thread lock its own process holds (LIFE-1150, SI-04).
 # no human answers a prompt in a started session, so these two servers' tools are pre-approved; nothing else is loaded

@@ -101,8 +101,8 @@ class Install(unittest.TestCase):
         self.assertNotIn("__HOME__", text)
         self.assertNotIn("__REPO__", text)
         self.assertIn(
-            f'command = "{self.tmp}/.lifeos/bin/lifeos-ssh"', text
-        )  # the Concord entry goes through the guarded wrapper
+            f'args = ["-I", "{self.tmp}/.lifeos/bin/lifeos_concord_stdio.py"]', text
+        )  # the Concord entry runs the Concord wrapper, which fills the window's own id
         self.assertEqual((home / "config.toml.rollback").read_text(), "old config\n")
         self.run_it("--rollback")
         self.assertEqual(cfg.read_text(), "old config\n")
