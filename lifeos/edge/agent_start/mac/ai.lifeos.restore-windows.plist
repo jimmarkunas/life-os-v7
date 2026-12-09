@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Keeps the named VS Code Claude windows (vsc-cc1) across a VS Code restart on Jim's Mac: every 30 s it runs `agent_sessions.py restore`, which re-attaches
+     a window whose registry name dropped and reopens its chat with the extension's own open?session= link. It types nothing and starts no agent.
+     __HOME__ is filled in by tools/install_restore_windows.sh. Off-switch: launchctl bootout gui/$(id -u)/ai.lifeos.restore-windows -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>ai.lifeos.restore-windows</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/bin/python3</string>
+        <string>-I</string>
+        <string>__HOME__/.lifeos/bin/agent_sessions.py</string>
+        <string>restore</string>
+    </array>
+    <key>StartInterval</key>
+    <integer>30</integer>
+    <key>StandardOutPath</key>
+    <string>__HOME__/.lifeos/agent-start/restore.out</string>
+    <key>StandardErrorPath</key>
+    <string>__HOME__/.lifeos/agent-start/restore.out</string>
+    <key>ProcessType</key>
+    <string>Background</string>
+    <key>LowPriorityIO</key>
+    <true/>
+</dict>
+</plist>
