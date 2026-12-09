@@ -1365,6 +1365,120 @@ def unregistered(name):
     return (f"unregistered {found[0][1]} {found[0][0]}", 0) if found else ("none", 1)
 
 
+HOLDS = "holds"  # under STATE: one file per held dispatch key, kept until the message is delivered or has failed
+HOLD_LIFE = 1800  # seconds a held message waits for its window to be idle and listed before it ends failed
+HOLD_TEXT_MAX = 8000
+
+
+def hold_path(key):
+    return os.path.join(STATE, HOLDS, key + ".json")
+
+
+def hold_read(key):
+    try:
+        rec = json.loads(open(hold_path(key)).read())
+    except (OSError, ValueError):
+        return None
+    return rec if isinstance(rec, dict) else None
+
+
+def hold_write(rec):
+    folder = os.path.join(STATE, HOLDS)
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    path = hold_path(rec["key"])
+    with open(path + ".tmp", "w") as f:
+        f.write(json.dumps(rec))
+    os.replace(path + ".tmp", path)
+
+
+def hold(agent, ticket, key, surface, window, text):
+    """-> (answer, code): keep one dispatch for a window that is mid-turn, on this Mac, until the window is idle. The same key twice keeps the first record
+    (a retry never holds it again). The 30-second restore job delivers it through the same `start` route and records `delivered` or `failed:<reason>`."""
+    if (
+        not valid_name(agent)
+        or not re.fullmatch(r"LIFE-[0-9]{1,6}", ticket or "")
+        or not re.fullmatch(r"[A-Za-z0-9_.:@-]{1,128}", key or "")
+    ):
+        return "refused bad_request", 2
+    if hold_read(key) is None:
+        hold_write(
+            {
+                "agent": agent,
+                "ticket": ticket,
+                "key": key,
+                "surface": surface or "",
+                "window": window or "",
+                "text": (text or "")[:HOLD_TEXT_MAX],
+                "created": time.time(),
+                "status": "held",
+            }
+        )
+    return f"held {key}", 0
+
+
+def hold_finish(rec, status, reason=""):
+    rec.update(status=status, reason=reason, finished=time.time(), text="")
+    hold_write(rec)
+
+
+def deliver_holds():
+    """-> [words]: deliver every held message whose window is idle (or finished) and listed, by running the same `start` route a dispatch uses; a window that
+    is still working keeps it held. A hold that cannot be delivered ends `failed` with a reason (`held_timeout`, `not_live`, or the refusal word) and
+    is never dropped: `reply` shows it to the sender."""
+    folder = os.path.join(STATE, HOLDS)
+    try:
+        names = sorted(n for n in os.listdir(folder) if n.endswith(".json"))
+    except OSError:
+        return []
+    done = []
+    rows = None
+    for name in names:
+        rec = hold_read(name[:-5])
+        if not rec or rec.get("status") != "held" or not valid_name(rec.get("agent", "")):
+            continue
+        old = time.time() - float(rec.get("created") or 0) > HOLD_LIFE
+        if rows is None:
+            rows = sessions()[0]
+        mine = [r for r in rows if r["agent"] == rec["agent"] and (not rec.get("window") or r["id"] == rec["window"])]
+        if not mine:
+            if old:
+                hold_finish(rec, "failed", "not_live")
+                done.append(f"failed {rec['key']} not_live")
+            continue
+        if state_of(mine[0]) not in FREE:
+            if old:
+                hold_finish(rec, "failed", "held_timeout")
+                done.append(f"failed {rec['key']} held_timeout")
+            continue
+        words = ["start", rec["agent"], rec["ticket"], rec["key"]] + [
+            w for w in (rec.get("surface"), mine[0]["id"]) if w
+        ]
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "start-agent")
+        try:
+            out = subprocess.run(
+                [script],
+                input=rec.get("text", ""),
+                capture_output=True,
+                text=True,
+                timeout=120,
+                env={**os.environ, "SSH_ORIGINAL_COMMAND": " ".join(words)},
+            )
+            first = (out.stdout.splitlines() or [""])[0]
+            code = out.returncode
+        except (OSError, subprocess.SubprocessError):
+            first, code = "", None
+        if code == 0 and first.startswith("delivered "):
+            hold_finish(rec, "delivered")
+            done.append(f"delivered {rec['key']}")
+        elif code == 17:
+            continue  # busy with another ticket: still held
+        else:
+            word = first.split(" ", 1)[1].split(" ")[0] if first.startswith("refused ") else "start_failed"
+            hold_finish(rec, "failed", re.sub(r"[^a-z_]", "", word)[:30] or "start_failed")
+            done.append(f"failed {rec['key']} {rec['reason']}")
+    return done
+
+
 def free_self(pids, thread=""):
     """-> (answer, code): a window gives up its OWN name (`tools/agent_name.sh --free`): the registry entry of the closest of these process ids, or the record of the Codex
     thread `thread`, moves to the `retired` folder beside it (kept as evidence) and the process keeps running unnamed. A window started from here (its tab marker owns the name)
@@ -2193,7 +2307,10 @@ def restore():
     """-> a short word: keep the VS Code Claude windows named after a restart. Each pass remembers the session and Concord line of every registered fixed-slot
     VS Code Claude window (`claude-slots/<name>.json`); a name whose window has no live registry entry is re-attached to the same session when that session
     runs again (same name, same Concord line); a Claude chat is never opened by link. A Codex window whose own thread is proven closed is reopened with its own thread link. Nobody types."""
-    again = reattach()  # any open window that lost its name gets its last one back, not only a VS Code Claude window
+    delivered = deliver_holds()  # a held message goes to its window the moment the window is idle
+    again = (
+        delivered + reattach()
+    )  # any open window that lost its name gets its last one back, not only a VS Code Claude window
     listed = agents_json()
     if listed is None:
         return "; ".join(again) or "restore unreadable"
@@ -2938,6 +3055,12 @@ def main(argv):
             ),
             None,
         )
+        hold_rec = hold_read(argv[3])
+        if hold_rec and hold_rec.get("status") in ("held", "failed") and rows:
+            word = "held" if hold_rec["status"] == "held" else "failed_" + str(hold_rec.get("reason") or "failed")
+            print(line(rows[0]))
+            print("reply_state=" + word)
+            return 0
         if held:
             print(line(held[0]))
             print("\n".join(held[1]))
@@ -2991,6 +3114,12 @@ def main(argv):
         return code
     if verb == "concord-link" and valid_name(arg) and (len(argv) == 3 or (len(argv) == 4 and argv[3].isdigit())):
         answer, code = link_concord(arg, argv[3] if len(argv) == 4 else None)
+        print(answer)
+        return code
+    if verb == "hold" and len(argv) in (5, 6, 7):
+        surface_ = argv[5] if len(argv) >= 6 and not argv[5].isdigit() else ""
+        window_ = argv[-1] if len(argv) >= 6 and argv[-1].isdigit() else ""
+        answer, code = hold(arg, argv[3], argv[4], surface_, window_, sys.stdin.read())
         print(answer)
         return code
     if verb == "reattach" and len(argv) in (2, 3) and (len(argv) == 2 or valid_name(arg)):
