@@ -4,16 +4,15 @@ A write needs its exact (community, channel) in `writes`. Raises BuzzError with 
 import base64, hashlib, hmac, json, re, threading, time, urllib.error, urllib.request
 from lifeos.buzz import nip98
 
+WINDOW = re.compile(r"^(?:orca|app|vsc)-(cc|cx)[1-9][0-9]?$", re.I)  # a window name as a recipient: its program's alias, tagged with that exact window
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 TOKEN = re.compile(r"^[A-Za-z0-9_.:@-]{1,64}$")
 ALIAS, HEX = re.compile(r"^[A-Za-z0-9-]{1,32}$"), re.compile(r"^[0-9a-f]{64}$")
 URL = re.compile(r"^https://[a-z0-9-]+\.communities\.buzz\.xyz$")
 COMMUNITIES = ("life-os", "bytalos", "buzz-production")
-MAX_TEXT, MAX_CACHE = 4000, 256
-RELAY_MAX, CURSOR_TTL, RECENT = 1000, 21600, 200  # the hosted relay's max_limit (NIP-11); a cursor lives six hours
-ETYPES = ("handoff_request", "handoff_ack", "progress", "blocker", "completion", "evidence")
+MAX_TEXT, MAX_CACHE, RELAY_MAX, CURSOR_TTL, RECENT = 4000, 256, 1000, 21600, 200  # the hosted relay's max_limit (NIP-11); a cursor lives six hours
+ETYPES, UA = ("handoff_request", "handoff_ack", "progress", "blocker", "completion", "evidence"), "life-os-buzz-bridge/0.2"
 COUNCIL_TYPES = ("council_case", "council_contribution", "council_decision", "council_usage", "council_stop", "council_escalation")
-UA = "life-os-buzz-bridge/0.2"
 
 
 class BuzzError(Exception):
@@ -200,7 +199,7 @@ class Relay:
         """A recipient is an owner-approved alias for this community AND a current member of the destination channel;
         never a caller-supplied key."""
         if not isinstance(alias, str) or not ALIAS.match(alias):
-            raise BuzzError("invalid_argument")
+            raise BuzzError("recipient_required" if alias is None else "invalid_argument")  # an unaddressed handoff wakes nobody
         pk = self.recipients.get((community, alias.lower()))
         if not self.may_address or pk is None or pk == nip98.pubkey(self.keys[community]):
             raise BuzzError("recipient_not_authorized")
@@ -235,8 +234,9 @@ class Relay:
         actor = "key:" + nip98.pubkey(self.keys[community])[:16]
         if etype is not None and etype not in ETYPES or case is not None and not (isinstance(case, str) and TOKEN.match(case)):
             raise BuzzError("invalid_argument")
-        to = self._recipient(community, channel, recipient) if recipient is not None else None
-        extra, bind = ([["p", to]] if to else []), (f"p:{to}|" if to else "")
+        alias, win = ({"cc": "claude-code", "cx": "codex"}[m[1].lower()], recipient.lower()) if (m := isinstance(recipient, str) and WINDOW.match(recipient)) else (recipient, None)
+        to = self._recipient(community, channel, alias) if recipient is not None or etype == "handoff_request" else None  # a handoff must name its addressee
+        extra, bind = ([["p", to]] + [["w", win]] * bool(win) if to else []), (f"p:{to}|" + (f"w:{win}|" if win else "") if to else "")
         if reply_to is not None:
             root, parent = self._parent(community, channel, reply_to)
             # a plain reply to a top-level message is posted top-level (no thread tag); it stays in a thread only when

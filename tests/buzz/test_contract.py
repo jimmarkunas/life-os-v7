@@ -368,6 +368,10 @@ class Registry(unittest.TestCase):
             "invalid_argument",
         )  # a handoff needs its case
         self.assertEqual(
+            publish(relay, "handoff_request", channel=CHAN, text="x", idempotency_key="k", case="C1")[1]["error"],
+            "recipient_required",
+        )  # and an addressee: an unaddressed handoff is refused, never posted
+        self.assertEqual(
             publish(relay, "reply", channel=CHAN, text="x", idempotency_key="k")[1]["error"], "invalid_argument"
         )  # a reply needs its target
 
@@ -481,7 +485,15 @@ class ReadOperations(unittest.TestCase):
         fake.events.append(
             {**fake_event(9, 5, [["t", "council_decision"], ["c", "CASE9"]]), "content": "decision brief"}
         )
-        publish(relay, "handoff_request", channel=CHAN, text="please review", idempotency_key="h1", case="CASE1")
+        publish(
+            relay,
+            "handoff_request",
+            channel=CHAN,
+            text="please review",
+            idempotency_key="h1",
+            case="CASE1",
+            recipient="Codex",
+        )
         ack = publish(
             relay, "handoff_ack", channel=CHAN, text="received", idempotency_key="h2", case="CASE1", reply_to=root
         )[1]["data"]
@@ -513,7 +525,11 @@ class PublishOperations(unittest.TestCase):
         for i, (op, extra, want) in enumerate(
             (
                 ("message", {}, []),
-                ("handoff_request", {"case": "C1"}, [["t", "handoff_request"], ["c", "C1"]]),
+                (
+                    "handoff_request",
+                    {"case": "C1", "recipient": "Codex"},
+                    [["t", "handoff_request"], ["c", "C1"], ["p", PK_CODEX]],
+                ),
                 ("progress", {}, [["t", "progress"]]),
                 ("evidence", {"case": "C1"}, [["t", "evidence"], ["c", "C1"]]),
                 ("message", {"recipient": "Claude-Code"}, [["p", PK_CODE]]),
@@ -600,13 +616,15 @@ class PublishOperations(unittest.TestCase):
     def test_an_ambiguous_write_is_retried_to_exactly_one_event(self):
         fake, relay = setup()
         fake.fail_events = "after"
-        err, out = publish(relay, "handoff_request", channel=CHAN, text="x", idempotency_key="amb", case="C1")
+        err, out = publish(
+            relay, "handoff_request", channel=CHAN, text="x", idempotency_key="amb", case="C1", recipient="Codex"
+        )
         self.assertEqual((err, out["error"], out["retryable"]), (True, "delivery_unknown", False))
         fake.fail_events = None
         self.assertEqual(
-            publish(relay, "handoff_request", channel=CHAN, text="x", idempotency_key="amb", case="C1")[1]["data"][
-                "status"
-            ],
+            publish(
+                relay, "handoff_request", channel=CHAN, text="x", idempotency_key="amb", case="C1", recipient="Codex"
+            )[1]["data"]["status"],
             "already_delivered",
         )
         self.assertEqual(len([e for e in fake.events if e["kind"] == 9]), 1)

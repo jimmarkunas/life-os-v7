@@ -95,6 +95,16 @@ class WakeTests(unittest.TestCase):
         sent = [a for op, a in calls if op == "agent_dispatch"]
         self.assertEqual([(a["agent"], a["window"]) for a in sent], [("vsc-cc1", "w1")])
 
+    def test_a_window_recipient_goes_to_exactly_that_window_even_when_the_text_names_another(self):
+        status = {"task": {"holder": HOLDER}, "agents": agents(("vsc-cc1", "w1", "idle"), ("app-cc1", "w2", "idle"))}
+        wake, calls, audits, _, _ = make(status, {"w2": HOLDER})
+        wake.emit({**EVENT, "window": "app-cc1", "text": "vsc-cc1 is mentioned only in passing"})
+        self.assertEqual([(a["agent"], a["window"]) for op, a in calls if op == "agent_dispatch"], [("app-cc1", "w2")])
+        wake, calls, audits, replies, _ = make(status, {"w2": HOLDER})
+        wake.emit({**EVENT, "window": "orca-cc9"})  # not live: refused, never another window
+        self.assertEqual([op for op, _ in calls], ["agent_status"])
+        self.assertEqual(audits[-1]["reason"], "ambiguous")
+
     def test_one_live_window_is_used_when_there_is_no_holder_or_name(self):
         wake, calls, audits, _, _ = make({"task": {}, "agents": agents(("app-cc2", "w2", "idle"))})
         wake.emit(EVENT)
