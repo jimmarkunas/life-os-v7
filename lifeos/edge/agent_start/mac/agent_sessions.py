@@ -2069,6 +2069,83 @@ def register(place, prog, pids, surface, thread=""):
     return f"registered {agent} {pid}", 0
 
 
+CLAUDE_SLOTS = "claude-slots"  # under STATE: one file per fixed VS Code Claude name (vsc-cc1): the session it runs and its Concord line; it outlives a VS Code restart
+REOPEN_AFTER = 60  # seconds between two reopen attempts of the same window
+
+
+def vscode_running():
+    return bool(run(["/usr/bin/pgrep", "-f", "Visual Studio Code.app/Contents/MacOS"]))
+
+
+def restore():
+    """-> a short word: keep the VS Code Claude windows named after a restart. Each pass remembers the session and Concord line of every registered fixed-slot
+    VS Code Claude window (`claude-slots/<name>.json`); a name whose window has no live registry entry is re-attached to the same session when that session
+    runs again (same name, same Concord line), or its chat is reopened with the extension's own `open?session=` link, at most once a minute. Nobody types."""
+    listed = agents_json()
+    if listed is None:
+        return "restore unreadable"
+    by_pid = {str(x.get("pid")): x for x in listed if isinstance(x, dict)}
+    by_session = {str(x.get("sessionId")): x for x in listed if isinstance(x, dict) and x.get("sessionId")}
+    folder = os.path.join(STATE, CLAUDE_SLOTS)
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    live = registered()
+    named = {agent for agent, _s, _r in live.values()}
+    done = []
+    for pid, (agent, surface, _renamed) in live.items():
+        fixed = NAME_RE.match(agent)
+        row = by_pid.get(pid)
+        if (
+            surface != "vscode"
+            or not fixed
+            or fixed.groups()[:2] != ("vsc", "cc")
+            or not row
+            or not row.get("sessionId")
+        ):
+            continue
+        try:
+            rest = open(os.path.join(REGISTRY, pid)).read().split("\n")[3:20]
+            concord = next((x for x in rest if x.startswith("concord ")), "")
+            with open(os.path.join(folder, agent + ".json"), "w") as f:
+                f.write(
+                    json.dumps(
+                        {"agent": agent, "session": str(row["sessionId"]), "surface": surface, "concord": concord}
+                    )
+                )
+        except OSError:
+            continue
+    for name in sorted(n for n in os.listdir(folder) if n.endswith(".json")):
+        try:
+            rec = json.loads(open(os.path.join(folder, name)).read())
+        except (OSError, ValueError):
+            continue
+        if not isinstance(rec, dict):
+            continue
+        agent, session = rec.get("agent"), str(rec.get("session") or "")
+        if agent in named or not valid_name(agent or "") or not UUID.match(session):
+            continue
+        row = by_session.get(session)
+        if row is not None and str(row.get("pid")).isdigit():
+            began = started_of(str(row["pid"]))
+            if began:
+                with slot_lock():
+                    os.makedirs(REGISTRY, mode=0o700, exist_ok=True)
+                    with open(os.path.join(REGISTRY, str(row["pid"])), "w") as f:
+                        f.write(f"{agent}\n{began}\n{rec.get('surface') or 'vscode'}\n{rec.get('concord') or ''}\n")
+                done.append(f"reattached {agent} {row['pid']}")
+            continue
+        marker = os.path.join(folder, agent + ".opened")
+        try:
+            recent = time.time() - os.path.getmtime(marker) < REOPEN_AFTER
+        except OSError:
+            recent = False
+        if not recent and vscode_running():
+            with open(marker, "w") as f:
+                f.write(str(time.time()))
+            run([OPEN, "vscode://anthropic.claude-code/open?session=" + session])
+            done.append(f"reopened {agent}")
+    return "; ".join(done) or "restore nothing_to_do"
+
+
 def rename(old, new, pid=None):
     """-> (answer, code): give the live window `old` the name `new` by rewriting its one registry entry (agent_sessions, status and tools/agent_name.sh
     read it, so they all show the new name), then tell the window in one line. A window whose screen cannot be read is renamed just the same. Refused,
@@ -2852,6 +2929,9 @@ def main(argv):
                 linked = f"refused link_failed {words[1]}"
             print(f"concord: {linked}", file=sys.stderr)
         return code
+    if verb == "restore" and len(argv) == 2:
+        print(restore())
+        return 0
     if verb == "wanted" and len(argv) == 2:
         print(" ".join(wanted_slots()) or "none")
         return 0
