@@ -540,7 +540,7 @@ def transcript_state(path):
     """-> working | idle | unknown for a Claude session without a screen here (VS Code, the app): the last message of its own transcript. An assistant message that
     ended its turn is idle; a tool call or a user message the assistant has not answered is working."""
     if is_codex(path):
-        return codex_state(path)
+        return fresh(path, codex_state(path))
     try:
         with open(path, "rb") as f:
             f.seek(0, os.SEEK_END)
@@ -557,14 +557,28 @@ def transcript_state(path):
         if not isinstance(message, dict) or message.get("role") not in ("assistant", "user"):
             continue
         if message["role"] == "user":
-            return "working"
+            return "idle" if INTERRUPTED in json.dumps(message.get("content")) else fresh(path, "working")
         content = message.get("content")
         if message.get("stop_reason") == "end_turn" and not (
             isinstance(content, list) and any(isinstance(p, dict) and p.get("type") == "tool_use" for p in content)
         ):
             return "idle"
-        return "working"
+        return fresh(path, "working")
     return "unknown"
+
+
+INTERRUPTED = "[Request interrupted by user"
+STALE_SECONDS = 600  # a transcript that has written nothing for ten minutes shows no turn in progress (an interrupted or abandoned one never says so itself)
+
+
+def fresh(path, word):
+    """-> `working` only while the transcript is still being written; an old last line of a turn that never ended is `idle`, never a window nobody can reach."""
+    if word != "working":
+        return word
+    try:
+        return "working" if time.time() - os.path.getmtime(path) <= STALE_SECONDS else "idle"
+    except OSError:
+        return "unknown"
 
 
 def codex_tail(path, size):

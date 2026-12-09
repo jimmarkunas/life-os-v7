@@ -1,6 +1,7 @@
 """(synthetic): what a session's screen or transcript says about its state, as the Mac script reads it."""
 
 import json
+import os
 import tempfile
 import unittest
 
@@ -57,3 +58,18 @@ class Transcript(unittest.TestCase):
         self.assertEqual(S.transcript_state(self.write(ended, asked)), "working")
         self.assertEqual(S.transcript_state(self.write(asked, tool)), "working")
         self.assertEqual(S.transcript_state("/no/such/file"), "unknown")
+
+    def test_working_only_while_the_transcript_is_still_being_written_and_an_interrupted_turn_is_idle(self):
+        asked = {"type": "user", "message": {"role": "user", "content": "do it"}}
+        stopped = {
+            "type": "user",
+            "message": {"role": "user", "content": [{"type": "text", "text": "[Request interrupted by user]"}]},
+        }
+        old = self.write(asked)
+        past = os.path.getmtime(old) - S.STALE_SECONDS - 60
+        os.utime(old, (past, past))
+        self.assertEqual(
+            S.transcript_state(old), "idle"
+        )  # a turn that never ended and wrote nothing for ten minutes is not in progress
+        self.assertEqual(S.transcript_state(self.write(asked)), "working")
+        self.assertEqual(S.transcript_state(self.write(asked, stopped)), "idle")
