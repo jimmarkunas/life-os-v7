@@ -206,6 +206,7 @@ class Base(unittest.TestCase):
             "LIFEOS_AGENT_START_SETTLE": "0",
             "LIFEOS_AGENT_START_WAIT": "0",
             "LIFEOS_AGENT_START_ORCA_WAIT": "2",
+            "LIFEOS_AGENT_START_ORCA_SETTLE": "0",
             "LIFEOS_AGENT_START_POLL": "0.05",
             "LIFEOS_AGENT_START_PS": str(self.home / "ps"),
             **getattr(self, "extra_env", {}),
