@@ -32,3 +32,11 @@ The checkout is pulled, never edited by hand: `sh tools/concord_oracle_pull.sh` 
 ## Rollback
 
 Remove the `concord-oracle` entry from `.mcp.json` (and any per-agent copy). To go back to the Mac-local server, restore the removed entry and the `concord inbox` hooks from the LIFE-1246 backups named on that ticket. On Oracle: `sudo userdel -r concord`, `sudo apt-get remove -y nodejs`, remove `/etc/apt/sources.list.d/nodesource-life872.list` and `/usr/share/keyrings/nodesource.gpg`. Nothing else on the host was touched.
+
+## Concord id enforced (LIFE-1287, Jim, Dec 8 2026 8:14 PM CT, Jira comment 17101)
+
+A claim made under a window name (`vsc-cc1`) is invisible to every id-based rule (carry-over, sweep guard, takeover), so Concord now refuses it.
+
+* **Mac wrapper** `tools/lifeos_concord_stdio.py` (installed to `~/.lifeos/bin/` by `tools/install_agent_start.sh`; `.mcp.json` and the started-Codex config run it): runs the same ssh command and sets `agent_id` of every `start_work`, `update_work`, `transfer_work` and `finish_work` to the window's own Concord id, derived from the Mac's process table (`agent_sessions.py concord-self <pid>`; a Codex thread falls back to its own `CODEX_THREAD_ID`). A window passes nothing; a different `agent_id` is refused before it is sent. An unregistered window has its writes refused with the reason (`sh tools/agent_name.sh --register`) and still reads.
+* **Oracle guard** `lifeos/edge/concord/oracle/concord_guard.py`, installed as `/home/concord/.npm-global/bin/concord-mcp` with the real binary at `concord-mcp.real`: answers those four tools with an error naming the fix unless `agent_id` is `claude-code:<8 hex>`, `codex:<8 hex>`, `orchestrator-<name>` or `human:jim`. A server-side caller that sets `CONCORD_AGENT_ID` is held to the same list at start. Install: `sudo -u concord sh -c 'mv concord-mcp concord-mcp.real; cp concord_guard.py concord-mcp; chmod 755 concord-mcp'`. **Rollback:** `sudo -u concord mv -f /home/concord/.npm-global/bin/concord-mcp.real /home/concord/.npm-global/bin/concord-mcp`.
+* A connection that was already open keeps its old command until it reconnects; every new connection goes through the guard.
