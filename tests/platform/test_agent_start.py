@@ -210,7 +210,7 @@ class Start(unittest.TestCase):
         with self.assertRaises(O.OrchestratorError) as raised:
             dispatch(wired(ssh, ticket="To Do"))
         self.assertEqual(raised.exception.reason, "ticket_not_released")
-        for over in ({"agent": "root"}, {"surface": "terminal"}, {"surface": "Orca; ls"}):
+        for over in ({"agent": "Root; ls"}, {"surface": "terminal"}, {"surface": "Orca; ls"}):
             with self.assertRaises(O.OrchestratorError):
                 dispatch(wired(ssh), **over)
         self.assertEqual(ssh.calls, [])
@@ -392,7 +392,7 @@ class SeeAndCancel(unittest.TestCase):
     def test_an_unknown_agent_never_reaches_ssh_and_an_unplaced_mac_is_a_fixed_word(self):
         ssh = Ssh()
         for op in ("agent_session_status", "agent_cancel"):
-            for agent in ("root", "claude", "codex", "oc", "mc01", "mc02", "orca-cc0", "ORCA-CC1"):
+            for agent in ("claude", "codex", "claude-code", "chatgpt", "ORCA-CC1", "Bad Label!"):
                 with self.assertRaises(O.OrchestratorError) as raised:
                     self.run_op(op, ssh, agent=agent)
                 self.assertEqual(raised.exception.reason, "invalid_argument", (op, agent))
