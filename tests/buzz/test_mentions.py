@@ -272,3 +272,37 @@ class ChatNames(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WindowAndHandoff(unittest.TestCase):
+    """Codex is addressable like claude-code, a window name reaches that exact window, a bare handoff is refused."""
+
+    def test_an_unaddressed_handoff_request_is_refused_with_a_clear_code_and_nothing_is_sent(self):
+        fake, relay = setup()
+        with self.assertRaises(BuzzError) as caught:
+            relay.post_message(**POST, etype="handoff_request", case="LIFE-1")
+        self.assertEqual(caught.exception.code, "recipient_required")
+        self.assertEqual(kind9(fake), [])
+        relay.post_message(**POST, etype="handoff_request", case="LIFE-1", recipient="Codex")
+        self.assertIn(["p", PK_CODEX], kind9(fake)[0]["tags"])
+
+    def test_a_window_name_addresses_its_program_key_and_carries_that_exact_window(self):
+        fake, relay = setup()
+        relay.post_message(**POST, recipient="VSC-CX1")
+        (ev,) = kind9(fake)
+        self.assertIn(["p", PK_CODEX], ev["tags"])
+        self.assertIn(["w", "vsc-cx1"], ev["tags"])
+        relay.post_message(**{**POST, "idempotency_key": "m2"}, recipient="app-cc1")
+        self.assertIn(["w", "app-cc1"], kind9(fake)[1]["tags"])
+        self.assertIn(["p", PK_CODE], kind9(fake)[1]["tags"])
+
+    def test_a_window_name_is_refused_when_its_program_is_not_approved_and_a_retry_cannot_retarget(self):
+        fake, relay = setup(aliases={k: v for k, v in ALIASES.items() if k[1] != "codex"})
+        with self.assertRaises(BuzzError) as caught:
+            relay.post_message(**POST, recipient="vsc-cx1")
+        self.assertEqual((caught.exception.code, kind9(fake)), ("recipient_not_authorized", []))
+        fake, relay = setup()
+        relay.post_message(**POST, recipient="vsc-cx1")
+        with self.assertRaises(BuzzError) as caught:
+            relay.post_message(**POST, recipient="vsc-cx2")
+        self.assertEqual(caught.exception.code, "idempotency_conflict")

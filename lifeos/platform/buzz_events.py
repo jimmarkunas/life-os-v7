@@ -550,6 +550,7 @@ def hook(relay, label, emit):
                         "type": tag.get("t"),
                         "case": tag.get("c"),
                         "recipient": tag.get("p"),
+                        "window": tag.get("w"),
                         "text": text,
                         "reply_to": next((t[1] for t in extra if len(t) > 3 and t[0] == "e" and t[3] == "reply"), None),
                     }
