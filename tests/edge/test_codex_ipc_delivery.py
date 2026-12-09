@@ -435,14 +435,14 @@ class VscodeStart(unittest.TestCase):
         self.only_threads()
         self.record(THREAD, 1.0)
         self.router()  # an owner answers: the thread is open
-        self.assertIsNone(self.mod.next_name("vsc", "cx"))
+        self.assertEqual(self.mod.next_name("vsc", "cx"), "vsc-cx2")  # slot 1 stays held; the second fixed slot is free
         self.mod.retire_stale_threads()
         self.assertEqual([r["thread"] for r in self.mod.thread_records()], [THREAD])  # an active claim is never retired
 
     def test_with_no_proof_a_thread_is_closed_the_slot_stays_held_and_nothing_is_retired(self):
         self.only_threads()
         self.record(THREAD, 1.0)  # no router: Codex's owner discovery cannot be asked
-        self.assertIsNone(self.mod.next_name("vsc", "cx"))
+        self.assertEqual(self.mod.next_name("vsc", "cx"), "vsc-cx2")  # slot 1 stays held
         self.mod.retire_stale_threads()
         self.assertEqual([r["thread"] for r in self.mod.thread_records()], [THREAD])
 

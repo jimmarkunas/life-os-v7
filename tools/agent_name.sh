@@ -47,6 +47,39 @@ if [ "${1:-}" = "--register" ]; then
   exit $code
 fi
 
+if [ "${1:-}" = "--take" ]; then
+  # One-line takeover (Jim, Dec 9 2026: "you are VSC-CC1"): this window takes exactly that name, takes over the claims the name's earlier id held, clears the claims of closed windows,
+  # and prints one line: `<NAME> <concord id> moved=<n>`. No question is asked; a name another live window holds, or one outside the slots, is refused with one word.
+  [ -n "${2:-}" ] || { echo "usage: sh tools/agent_name.sh --take <NAME>" >&2; exit 2; }
+  [ "$place" != unknown ] || { echo "cannot tell where this window runs (Claude app, VS Code or Orca): no name was taken" >&2; exit 2; }
+  [ -f "$helper" ] || { echo "no helper at $helper: this machine does not list sessions" >&2; exit 3; }
+  want=$(printf '%s' "$2" | tr 'A-Z' 'a-z')
+  "$python" -I "$helper" takeover "$want" "$pids" "$surface" "${CODEX_THREAD_ID:-}"
+  exit $?
+fi
+
+if [ "${1:-}" = "--ping" ]; then
+  # Window to window (Jim, Dec 8 2026: "you can't ping each other"): this window sends a short message to the live window NAME through the Mac helper's `deliver`, the same
+  # socket path agent_dispatch uses, with no relay. `--ping NAME` sends the ping; `--ping NAME --ack <tag>` is the one-line answer. Prints the helper's one answer line.
+  [ -n "${2:-}" ] || { echo "usage: sh tools/agent_name.sh --ping <NAME> [--ack <tag>]" >&2; exit 2; }
+  [ -f "$helper" ] || { echo "no helper at $helper: this machine does not list sessions" >&2; exit 3; }
+  from=$(sh "$0" | sed -n 1p)
+  case "$from" in UNKNOWN|"") echo "this window has no name yet: run sh tools/agent_name.sh --register first" >&2; exit 2;; esac
+  to=$(printf '%s' "$2" | tr 'A-Z' 'a-z')
+  note=$(mktemp "${TMPDIR:-/tmp}/lifeos-ping.XXXXXX") || exit 2
+  if [ "${3:-}" = "--ack" ] && [ -n "${4:-}" ]; then
+    printf '(ack %s) PONG from %s: I am live and idle. Nothing to do.\n' "$4" "$from" > "$note"
+  else
+    tag=$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
+    printf '(ping %s from %s) This is a ping, not a task. Reply by running exactly: sh tools/agent_name.sh --ping %s --ack %s  Then stop; change nothing else.\n' "$tag" "$from" "$from" "$tag" > "$note"
+    echo "tag $tag"
+  fi
+  "$python" -I "$helper" deliver "$to" "$note" -
+  code=$?
+  rm -f "$note"
+  exit $code
+fi
+
 if [ "${1:-}" = "--free" ]; then
   # Give up THIS window's own name (a window Jim opened and registered; one started from LIFE OS keeps its name until it ends). The process keeps running, unnamed, and a
   # fresh chat then takes the name. Nothing about any other window changes; run `sh tools/agent_name.sh --register` to take a name again.
