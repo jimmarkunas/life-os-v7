@@ -107,7 +107,7 @@ class WakeTests(unittest.TestCase):
         wake.emit(EVENT)
         self.assertEqual([op for op, _ in calls], ["agent_status"])
         self.assertEqual((audits[-1]["outcome"], audits[-1]["reason"]), ("refused", "ambiguous"))
-        self.assertEqual(replies[0][3:7], ("refused:ambiguous", "chatgpt", None, "LIFE-1270"))
+        self.assertEqual(replies[0][3:7], ("refused:ambiguous", None, None, "LIFE-1270"))
 
     def test_a_busy_named_window_or_a_holder_the_mac_cannot_prove_is_not_guessed(self):
         wake, calls, _, _, _ = make({"task": {}, "agents": agents(("app-cc2", "w2", "working"))})
