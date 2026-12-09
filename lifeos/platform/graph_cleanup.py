@@ -1,7 +1,8 @@
 """The bounded Aura cleanup: remove suppressed routine records from one namespace, or retire the never-served twin, and nothing else.
 
 Selection is computed from the namespace as it is now, never from remembered totals. It takes only SUPPRESSED nodes of the kinds that do not
-belong in that namespace, plus every relationship that touches them, including one whose other end is a retained node. A selected relationship
+belong in that namespace (or, as the `meeting-copies` target in the personal namespace, the suppressed per-day Meeting copies of a recurring series
+that is now one active node), plus every relationship that touches them, including one whose other end is a retained node. A selected relationship
 that is still active, foreign content in the namespace, or a protected namespace (fixture, pilot) stops the plan before any write. The plan has a
 digest; an apply names that digest, recomputes the plan and refuses when the namespace moved. The deleted rows are returned as a snapshot, and
 `restore` writes them back into the namespace they came from only: it never puts a build record into the personal graph. The delete itself is
@@ -12,22 +13,43 @@ import hashlib
 import json
 
 from lifeos.platform import graph_index as gi
+from lifeos.platform.graph_life_key import norm
 
 PROTECTED = (gi.NS_FIXTURE, *gi.PILOT_NAMESPACES)
 SCOPE = {gi.NS_PROD: gi.BUILD_KINDS, gi.NS_BUILD: gi.ROUTINE_KINDS, gi.NS_REBUILD: None}  # None: retire the whole twin
 _LIFE_KINDS = frozenset(("Company", "Role", "Person", "Meeting", "Page", "Goal", "Task", "Skill", "Industry"))
+MEETING_COPIES = "meeting-copies"  # the old per-day Meeting copies of a recurring series, personal graph only
 
 
-def select(client, ns, base_generation=0):
+def _meeting_copies(nodes):
+    """The suppressed per-occurrence Meetings an earlier load made of a series that is now ONE active series node (it has `count`): matched by
+    normalized name. A one-off Meeting, active or suppressed, whose name is no active series stays."""
+    names = {
+        norm(n.get("name"))
+        for n in nodes.values()
+        if n["kind"] == "Meeting" and not n["suppressed"] and "count" in n and norm(n.get("name"))
+    }
+    return {
+        k
+        for k, n in nodes.items()
+        if n["kind"] == "Meeting" and n["suppressed"] and "count" not in n and norm(n.get("name")) in names
+    }
+
+
+def select(client, ns, base_generation=0, target=None):
     """-> the plan for `ns`: the exact rows to delete and what stays. Raises Refused before anything is written.
-    `base_generation` is the checkpoint generation the plan is made against; the digest covers it, the namespace and every selected row in full."""
-    if ns in PROTECTED or ns not in SCOPE:
+    `base_generation` is the checkpoint generation the plan is made against; the digest covers it, the namespace and every selected row in full.
+    `target` MEETING_COPIES selects only the old per-occurrence Meetings of a recurring series, in the personal namespace only."""
+    if ns in PROTECTED or ns not in SCOPE or (target is not None and (target != MEETING_COPIES or ns != gi.NS_PROD)):
         raise gi.Refused("CLEANUP_NAMESPACE_NOT_ALLOWED")
     nodes, edges, foreign = client.read_namespace(ns)
     if foreign:
         raise gi.Refused("NAMESPACE_OCCUPIED")
-    kinds = SCOPE[ns]
-    chosen = {k for k, n in nodes.items() if kinds is None or (n["suppressed"] and n["kind"] in kinds)}
+    kinds = SCOPE[ns] if target is None else frozenset(("Meeting",))
+    if target is None:
+        chosen = {k for k, n in nodes.items() if kinds is None or (n["suppressed"] and n["kind"] in kinds)}
+    else:
+        chosen = _meeting_copies(nodes)
     gone_edges = {
         k: e
         for k, e in edges.items()
@@ -40,13 +62,21 @@ def select(client, ns, base_generation=0):
     kept_edges = {k: e for k, e in edges.items() if k not in gone_edges}
     gone_edges = dict(sorted(gone_edges.items()))
     selection = json.dumps(
-        [ns, base_generation, list(gone_nodes.values()), [gone_edges[k] for k in gone_edges]], sort_keys=True
-    )  # full rows, so the same keys with changed evidence are a different plan
+        [
+            ns,
+            base_generation,
+            list(gone_nodes.values()),
+            [gone_edges[k] for k in gone_edges],
+            *([target] if target else []),
+        ],
+        sort_keys=True,
+    )  # full rows, so the same keys with changed evidence are a different plan; a target is its own plan
     by_kind = {}
     for n in gone_nodes.values():
         by_kind[n["kind"]] = by_kind.get(n["kind"], 0) + 1
     return {
         "ns": ns,
+        **({"target": target} if target else {}),
         "retire": kinds is None,
         "base_generation": base_generation,
         "nodes": gone_nodes,
@@ -63,10 +93,10 @@ def select(client, ns, base_generation=0):
     }
 
 
-def current(client, store, ns):
+def current(client, store, ns, target=None):
     """-> the plan against the newest checkpoint, for a dry run."""
     row = store.latest(ns)
-    return select(client, ns, row["generation"] if row else 0)
+    return select(client, ns, row["generation"] if row else 0, target)
 
 
 def report(plan):
@@ -108,7 +138,7 @@ def _keep_proof(client, store, ns, generation, base):
         )
 
 
-def apply(client, store, ns, expect_digest16, now, backup):
+def apply(client, store, ns, expect_digest16, now, backup, target=None):
     """Take the checkpoint gate (a loader running now is refused, and a loader that starts after is refused), recompute the plan under it, refuse
     unless it is exactly the approved one, make `backup(snapshot)` durable and verified, delete, read back and publish. -> (result, snapshot).
     A refusal before the first delete publishes the unchanged state again; a failure after it leaves the checkpoint `building` (unserved)
@@ -120,7 +150,7 @@ def apply(client, store, ns, expect_digest16, now, backup):
             raise gi.Refused(
                 "CHECKPOINT_NOT_VERIFIED"
             )  # a cleanup never certifies a graph its loader did not prove, and lately
-        plan = select(client, ns, base["generation"])
+        plan = select(client, ns, base["generation"], target)
         if plan["digest16"] != expect_digest16:
             raise gi.Refused("PLAN_CHANGED")
         snapshot = {

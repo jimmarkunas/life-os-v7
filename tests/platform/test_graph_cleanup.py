@@ -620,5 +620,98 @@ class Cli(unittest.TestCase):
             self.assertEqual((code, out), (2, [{"refused": "RESTORE_WOULD_CONTAMINATE"}]))
 
 
+SERIES, COPY1, COPY2, ONE_OFF, GONE_ONE_OFF, GOAL_KEY = "1" * 16, "2" * 16, "3" * 16, "4" * 16, "5" * 16, "6" * 16
+
+
+def meeting(ident, name, sup=False, **more):
+    return {"kind": "Meeting", "meet": ident, "name": name, **more, "suppressed": sup}
+
+
+def series_graph(spaces):
+    """gi3-prod-v1 after the first load with series: one active series node, the two per-day copies the earlier loads made (now
+    suppressed, with their suppressed edges), an active one-off, a suppressed one-off of another name and a suppressed build record."""
+    goal = f"Goal:{GOAL_KEY}"
+    put(
+        spaces,
+        gi.NS_PROD,
+        [
+            {"kind": "Goal", "goal": GOAL_KEY, "name": "Job search", "suppressed": False},
+            meeting(SERIES, "Weekly Focus Block", count=5, next="2026-12-07"),
+            meeting(COPY1, "Weekly focus block", True),
+            meeting(COPY2, "Weekly Focus Block", True),
+            meeting(ONE_OFF, "Acme Corp intro"),
+            meeting(GONE_ONE_OFF, "Acme Corp onsite", True),
+            node("Ticket", "LIFE-1", True),
+        ],
+        [
+            edge("ABOUT", f"Meeting:{SERIES}", goal),
+            edge("ABOUT", f"Meeting:{COPY1}", goal, True),
+            edge("ABOUT", f"Meeting:{COPY2}", goal, True),
+            edge("ABOUT", f"Meeting:{ONE_OFF}", goal),
+            edge("ABOUT", f"Meeting:{GONE_ONE_OFF}", goal, True),
+        ],
+    )
+
+
+class MeetingCopies(unittest.TestCase):
+    def test_the_dry_run_selects_only_the_old_per_day_copies_of_an_active_series_and_their_relationships(self):
+        spaces = Spaces()
+        series_graph(spaces)
+        plan = gc.select(spaces, gi.NS_PROD, target=gc.MEETING_COPIES)
+        self.assertEqual(sorted(plan["nodes"]), [f"Meeting:{COPY1}", f"Meeting:{COPY2}"])
+        self.assertEqual(sorted(dst for _, src, dst in plan["edges"]), [f"Goal:{GOAL_KEY}"] * 2)
+        self.assertEqual((plan["by_kind"], plan["target"], plan["keep_nodes"]), ({"Meeting": 2}, "meeting-copies", 5))
+        self.assertNotEqual(plan["digest16"], gc.select(spaces, gi.NS_PROD)["digest16"])  # a target is its own plan
+        self.assertNotIn("Ticket:LIFE-1", plan["nodes"])  # the build-kind cleanup is a separate plan
+        self.assertNotIn("Weekly", json.dumps(gc.report(plan)))  # counts and digests only
+
+    def test_with_no_active_series_nothing_is_selected(self):
+        spaces = Spaces()
+        series_graph(spaces)
+        put(spaces, gi.NS_PROD, [meeting(SERIES, "Weekly Focus Block", True, count=5)], [])
+        put(spaces, gi.NS_PROD, [], [edge("ABOUT", f"Meeting:{SERIES}", f"Goal:{GOAL_KEY}", True)])
+        self.assertEqual(gc.select(spaces, gi.NS_PROD, target=gc.MEETING_COPIES)["delete_nodes"], 0)
+
+    def test_the_target_is_refused_outside_the_personal_namespace(self):
+        spaces = Spaces()
+        for ns in (gi.NS_BUILD, gi.NS_REBUILD, gi.NS_FIXTURE):
+            with self.assertRaisesRegex(gi.Refused, "CLEANUP_NAMESPACE_NOT_ALLOWED"):
+                gc.select(spaces, ns, target=gc.MEETING_COPIES)
+        with self.assertRaisesRegex(gi.Refused, "CLEANUP_NAMESPACE_NOT_ALLOWED"):
+            gc.select(spaces, gi.NS_PROD, target="everything")
+
+    def test_the_apply_backs_up_and_removes_the_copies_and_keeps_every_one_off_and_the_series(self):
+        spaces, store = Spaces(), gi.MemoryStore()
+        series_graph(spaces)
+        before = gi.membership_digest(*spaces.read_namespace(gi.NS_PROD)[:2])
+        prove(spaces, store)
+        with tempfile.TemporaryDirectory() as folder:
+            backup = os.path.join(folder, "copies.json")
+            code, out = run_cli(["--ns", "prod", "--meeting-copies"], spaces, store)
+            self.assertEqual(
+                (code, out[0]["mode"], out[0]["delete_nodes"], out[0]["delete_edges"]), (0, "dry-run", 2, 2)
+            )
+            self.assertEqual(len(spaces.read_namespace(gi.NS_PROD)[0]), 7)  # a dry run writes nothing
+            code, out = run_cli(
+                ["--ns", "prod", "--meeting-copies", "--apply", "--expect", out[0]["digest16"], "--backup", backup],
+                spaces,
+                store,
+                {"GI3_CLEANUP_APPROVED": "1"},
+            )
+            self.assertEqual((code, out[0]["mode"], out[0]["delete_nodes"]), (0, "applied", 2))
+            self.assertEqual(sorted(n["meet"] for n in clean.read_backup(backup)["nodes"].values()), [COPY1, COPY2])
+        nodes, edges, _ = spaces.read_namespace(gi.NS_PROD)
+        self.assertEqual(
+            sorted(k for k in nodes if k.startswith("Meeting:")),
+            [f"Meeting:{SERIES}", f"Meeting:{ONE_OFF}", f"Meeting:{GONE_ONE_OFF}"],
+        )
+        self.assertIn("Ticket:LIFE-1", nodes)
+        self.assertEqual(gi.membership_digest(nodes, edges), before)  # nothing a reader serves moved
+
+    def test_the_cli_refuses_the_target_for_another_namespace(self):
+        code, out = run_cli(["--ns", "build", "--meeting-copies"], Spaces(), gi.MemoryStore())
+        self.assertEqual((code, out), (2, [{"refused": "MEETING_COPIES_ARE_PERSONAL"}]))
+
+
 if __name__ == "__main__":
     unittest.main()

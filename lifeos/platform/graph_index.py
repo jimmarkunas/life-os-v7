@@ -68,12 +68,13 @@ KINDS = {
     "Skill": (("skill",), (), None, ()),
     "Industry": (("industry",), (), None, ()),
 }
-# Optional properties: a readable `name` on the personal kinds, for the JFM Goal and Task a status word, a quarter label and a due date, and on a Career
-# Evidence Role its first and last day.
+# Optional properties: a readable `name` on the personal kinds, for the JFM Goal and Task a status word, a quarter label and a due date, on a Career
+# Evidence Role its first and last day, and for a recurring Meeting series its next day and occurrence count.
 # They live only in Aura and the private sources; the repository, a log and a test never hold a real one. Absent is allowed, so a load that has no name stays valid.
 OPTIONAL = {
-    **{k: ("name",) for k in ("Company", "Person", "Meeting", "Page", "Skill", "Industry")},
+    **{k: ("name",) for k in ("Company", "Person", "Page", "Skill", "Industry")},
     "Role": ("name", "start", "end"),
+    "Meeting": ("name", "next", "count"),
     "Goal": ("name", "status", "quarter"),
     "Task": ("name", "status", "due"),
 }
@@ -173,6 +174,7 @@ _PATTERN = {
     "quarter": re.compile(r"^goals-20[0-9]{2}-q[1-4]$"),
     **{name: re.compile(r"^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$") for name in ("start", "end")},
     "due": re.compile(r"^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"),
+    "next": re.compile(r"^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"),
     "evidence_at": re.compile(r"^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"),
 }
 _NOTION_ID = re.compile(
@@ -216,9 +218,9 @@ def validate_node(node):
         if name == "suppressed":
             if not isinstance(value, bool):
                 raise Refused("VALUE_NOT_ALLOWED:suppressed")
-        elif name == "number":
+        elif name in ("number", "count"):
             if not isinstance(value, int) or isinstance(value, bool) or not 0 < value < 10**7:
-                raise Refused("VALUE_NOT_ALLOWED:number")
+                raise Refused(f"VALUE_NOT_ALLOWED:{name}")
         elif name in ("name", "status") and kind in OPTIONAL and name in OPTIONAL[kind]:
             # readable text: one line, bounded; it may hold any word, so the Notion-id check does not apply to it
             limit = TEXT_LIMIT if name == "name" else 40
