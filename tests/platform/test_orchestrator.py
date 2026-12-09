@@ -307,7 +307,7 @@ class OneState(unittest.TestCase):
                 "failed",
                 "window_busy",
             ),
-            ({"delivered": False, "not_delivered": "queued_for_pull"}, "failed", "queued_for_pull"),
+            ({"delivered": False, "not_delivered": "queued_for_pull"}, "failed", "queued_for_pull"),  # no Mac to reach
         ]
         for given, state, reason in cases:
             out = O._one_state(dict(given))
@@ -455,6 +455,52 @@ class OneWindowPerTicket(unittest.TestCase):
             agent="vsc-cx1",
         )
         self.assertEqual((out["answer"], out["via"]), ("delivered", "codex_ipc"))
+
+    def idle_mac(self, reply, screen="idle"):
+        mac = self.Mac(reply)
+        mac.sessions = lambda: {
+            "sessions": [
+                {
+                    "agent": "vsc-cc1",
+                    "ticket": "LIFE-1",
+                    "surface": "vscode",
+                    "key": "k",
+                    "id": "25037",
+                    "screen": screen,
+                }
+            ]
+        }
+        return mac
+
+    DELIVERED = {"state": "delivered", "surface": "vscode", "id": "25037", "via": "claude_ipc", "confirmed": True}
+
+    def test_a_dispatch_concord_only_queued_for_an_idle_window_goes_through_its_message_socket(self):
+        mac = self.idle_mac(self.DELIVERED)
+        gate = Gate(data={"delivered": False, "state": "queued_pull", "reason": "queued_for_pull", "agent": "vsc-cc1"})
+        st = state(gate=gate, mac=mac)
+        out = O.run("agent_dispatch", {**ARGS, "agent": "vsc-cc1"}, st)
+        self.assertEqual(mac.started, [("vsc-cc1", "LIFE-987", None, None)])
+        self.assertEqual((out["answer"], out["delivered_to_live_session"], out["confirmed"]), ("delivered", True, True))
+        self.assertEqual(
+            [c[0] for c in gate.calls], ["agent_dispatch"]
+        )  # no sweep of anyone's claims for a window that is present
+
+    def test_message_only_for_an_idle_window_also_goes_through_the_socket_and_a_busy_one_is_left_to_concord(self):
+        message_only = {"delivered": True, "state": "message_only", "delivery": "delivered", "agent": "vsc-cc1"}
+        mac = self.idle_mac(self.DELIVERED)
+        out = O.run("agent_dispatch", {**ARGS, "agent": "vsc-cc1"}, state(gate=Gate(data=message_only), mac=mac))
+        self.assertEqual((len(mac.started), out["answer"]), (1, "delivered"))
+        busy = self.idle_mac(self.DELIVERED, screen="working")
+        out = O.run("agent_dispatch", {**ARGS, "agent": "vsc-cc1"}, state(gate=Gate(data=message_only), mac=busy))
+        self.assertEqual(
+            (busy.started, out["delivered"]), ([], True)
+        )  # a working window reads it on its next turn; nothing is typed
+
+    def test_a_busy_window_the_socket_route_reaches_is_refused_and_nothing_is_typed(self):
+        mac = self.idle_mac({"state": "refused", "reason": "window_busy"})
+        gate = Gate(data={"delivered": False, "state": "queued_pull", "reason": "queued_for_pull", "agent": "vsc-cc1"})
+        out = O.run("agent_dispatch", {**ARGS, "agent": "vsc-cc1"}, state(gate=gate, mac=mac))
+        self.assertEqual((out["answer"], out["delivered"]), ("refused window_busy", False))
 
     def test_only_a_program_starts_a_new_window(self):
         mac = self.Mac({"state": "started", "surface": "orca", "agent": "orca-cc2"})
