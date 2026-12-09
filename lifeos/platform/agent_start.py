@@ -161,6 +161,8 @@ def make(environ, run=subprocess.run):
                 reason = {16: "window_not_promptable", 17: "window_busy"}.get(code, "session_live")
                 if code == 3 and (first == "refused none_live_window" or (where and not found)):
                     reason = "window_not_live"  # exit 3 is also "no such live window": never say a session is live when none is
+                if code == 3 and first.startswith("refused unregistered "):
+                    reason = "unregistered"  # the window is open but its name was lost: the Mac gives it back, a dispatch never says it is not live
                 return {"state": "refused", "reason": reason, **({"where": _row(found)} if found else {})}
             word = first.split(" ", 1)[1] if first.startswith("refused ") else ""
             return {"state": "failed", "reason": word if WORD.match(word) else (out if code is None else "ssh_failed")}

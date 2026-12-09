@@ -69,6 +69,7 @@ case "$verb" in
     name_ok "$2" || { say "refused unknown_agent"; exit 2; }
     sessions holder "$2" ${3:+"$3"}; exit $? ;;
   wanted) [ "$#" -eq 1 ] || { say "refused bad_request"; exit 2; }; sessions wanted; exit $? ;;  # which fixed slots a fresh chat asked for lately; read-only
+  reattach) [ "$#" -eq 1 ] || { say "refused bad_request"; exit 2; }; sessions reattach; exit $? ;;  # give every open window that lost its name its last one back (read nothing else)
   ids) [ "$#" -eq 1 ] || { say "refused bad_request"; exit 2; }; sessions ids; exit $? ;;  # each live window's recorded Concord id, or `unlinked`; read-only
   natives) [ "$#" -eq 1 ] || { say "refused bad_request"; exit 2; }; sessions natives; exit $? ;;
   free-name)  # free-name <name> <window id>: the orchestrator gives back the name of ONE idle registered window (LIFE-1232); the helper refuses a working one
@@ -121,7 +122,14 @@ text=$(head -c "$limit" | tr -d '\000')
 # A name gives the task to that window only (Jim, Nov 30 2026): it never starts a new one and never falls to another window. A name that is not live is refused.
 if [ -n "$named" ]; then
   current=$(sessions live "$named" | awk -v s="$session" 's == "" || $5 == s')
-  [ -n "$current" ] || { say "refused none_live_window"; exit 3; }
+  if [ -z "$current" ]; then  # an open window that lost its name gets it back now, with nobody typing; one that cannot is refused as unregistered, never as not live
+    sessions reattach "$named" >/dev/null 2>&1 || true
+    current=$(sessions live "$named" | awk -v s="$session" 's == "" || $5 == s')
+  fi
+  if [ -z "$current" ]; then
+    lost=$(sessions unregistered "$named" 2>/dev/null) && { say "refused $lost"; exit 3; }
+    say "refused none_live_window"; exit 3
+  fi
 fi
 # A program first takes an idle or finished window of that program that was started here (LIFE-1191 target G2) instead of opening another tab.
 # Only in Orca, where a program starts hands-free; the window gets the task like a named one.
