@@ -133,3 +133,78 @@ class Restore(unittest.TestCase):
         self.assertEqual(S.restore(), "restore nothing_to_do")
         self.assertEqual(self.opened, [])
         self.assertFalse(os.path.exists(os.path.join(S.REGISTRY, "333")))
+
+
+class LostName(unittest.TestCase):
+    """An open window that lost its registry entry (its name was freed for a slot, or `ps` failed once) gets its last name and Concord line back with nobody typing."""
+
+    BEGAN = "Tue Dec 8 21:30:00 2026"
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp()
+        self.saved = {k: getattr(S, k) for k in ("STATE", "REGISTRY", "agents_json", "started_of", "run", "slot_lock")}
+        S.STATE, S.REGISTRY = self.home, os.path.join(self.home, "registered")
+        os.makedirs(S.REGISTRY)
+        self.began = {"98493": self.BEGAN}
+        S.agents_json = lambda config_dir=None: []
+        S.started_of = lambda pid: self.began.get(str(pid))
+        S.run = lambda argv, *a, **k: ""
+        S.slot_lock = lambda: __import__("contextlib").nullcontext()
+
+    def tearDown(self):
+        for k, v in self.saved.items():
+            setattr(S, k, v)
+
+    def entry(self, pid="98493", agent="app-cc1", folder="registered"):
+        os.makedirs(os.path.join(self.home, folder), exist_ok=True)
+        with open(os.path.join(self.home, folder, pid), "w") as f:
+            f.write(f"{agent}\n{self.BEGAN}\nclaude-app\nconcord claude-code:27e4acba\n")
+
+    def test_a_ps_that_answers_nothing_never_deletes_a_live_entry(self):
+        self.entry()
+        self.began.clear()  # ps failed or timed out once
+        self.assertEqual(S.registered(), {})
+        self.assertTrue(os.path.exists(os.path.join(S.REGISTRY, "98493")))  # kept, so the next pass lists it again
+        self.began["98493"] = self.BEGAN
+        self.assertEqual(S.registered(), {"98493": ("app-cc1", "claude-app", False)})
+
+    def test_a_process_that_really_ended_is_still_forgotten(self):
+        self.entry()
+        self.began["98493"] = "Tue Dec 8 22:00:00 2026"  # same pid, another process
+        self.assertEqual(S.registered(), {})
+        self.assertFalse(os.path.exists(os.path.join(S.REGISTRY, "98493")))
+
+    def test_a_freed_name_of_an_open_window_comes_back_with_its_concord_line_on_the_next_sweep(self):
+        self.entry(
+            folder="registered-retired"
+        )  # what the slot rollover leaves behind: the window is open, its name is not
+        self.assertEqual(S.registered(), {})
+        self.assertEqual(S.restore(), "reattached app-cc1 98493")
+        self.assertEqual(S.registered(), {"98493": ("app-cc1", "claude-app", False)})
+        self.assertIn("concord claude-code:27e4acba", open(os.path.join(S.REGISTRY, "98493")).read())
+        self.assertEqual(S.restore(), "restore nothing_to_do")
+
+    def test_a_closed_window_a_taken_name_and_a_name_a_fresh_chat_waits_for_stay_where_they_are(self):
+        self.entry(folder="registered-retired")
+        self.began.clear()  # the window is gone
+        self.assertEqual(S.reattach(), [])
+        self.began["98493"] = self.BEGAN
+        self.entry("555", "app-cc1")  # another live window holds the name
+        self.began["555"] = self.BEGAN
+        self.assertEqual(S.reattach(), [])
+        os.remove(os.path.join(S.REGISTRY, "555"))
+        os.makedirs(os.path.join(S.STATE, S.WANTED))
+        open(os.path.join(S.STATE, S.WANTED, "app-cc"), "w").write(
+            "1"
+        )  # the name was freed for a chat that is asking now
+        self.assertEqual(S.reattach(), [])
+        self.assertEqual(S.unregistered("app-cc1"), ("none", 1))  # nothing to hand back while the chat waits
+
+    def test_a_dispatch_to_an_open_window_without_a_name_is_unregistered_never_not_live(self):
+        self.entry(folder="registered-retired")
+        os.makedirs(os.path.join(S.STATE, S.WANTED))
+        open(os.path.join(S.STATE, S.WANTED, "app-cc"), "w").write(str(int(__import__("time").time())))
+        self.assertEqual(S.reattach("app-cc1"), [])  # kept free for the waiting chat, so the window cannot take it yet
+        S.wanted_slots = lambda: []
+        self.assertEqual(S.unregistered("app-cc1"), ("unregistered app-cc1 98493", 0))
+        self.assertEqual(S.unregistered("app-cc2"), ("none", 1))
