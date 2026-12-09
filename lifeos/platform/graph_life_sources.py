@@ -38,6 +38,12 @@ JOB_WORDS = (
     "phone screen",
 )  # generic job-search words in an event title
 MIN_NAME = 4  # a shorter name is too likely to appear inside another word or title
+REPEAT_MIN = (
+    3  # one title at one clock time on this many days is a recurring block, though the calendar gave no series id
+)
+_INSTANCE = re.compile(
+    r"^([A-Za-z0-9]+)_[0-9]{8}(T[0-9]{6}Z?)?$"
+)  # a Google recurring instance: `<series id>_<original start>`
 
 
 def _has(haystack, needle):
@@ -175,9 +181,61 @@ def notes_records(notes, today, graph, excluded, by_job, people):
                     graph.edge("CONTACT_FOR", person, target, NOTES_REF, today, "confirmed")
 
 
+def _series(event):
+    """-> the recurring series id of an event, or None: the event's own recurring id, else a Google instance id (`<series>_<start stamp>`)."""
+    for name in ("recurringEventId", "recurring_event_id"):
+        if isinstance(event.get(name), str) and event[name]:
+            return event[name]
+    found = _INSTANCE.match(event["id"])
+    return found.group(1) if found else None
+
+
+def _slot(event):
+    """(normalized title, clock time): the same block repeating on a schedule shares both."""
+    return norm(event.get("summary")), str(event.get("start") or "")[11:16]
+
+
+def _meeting_edges(graph, meeting, day, named_companies, named_people):
+    graph.documented(meeting, CALENDAR_REF, day, "inferred")
+    graph.edge("ABOUT", meeting, "Goal:" + key("goal", GOAL), CALENDAR_REF, day, "inferred")
+    for company in named_companies:
+        graph.edge("ABOUT", meeting, "Company:" + key("co", company), CALENDAR_REF, day, "inferred")
+    for _, person in named_people:
+        graph.edge("ATTENDED", f"Person:{person}", meeting, CALENDAR_REF, day, "inferred")
+
+
+def _series_records(graph, ident, items, today):
+    """ONE Meeting for a recurring series: the next occurrence names it, with its day (`next`) and the occurrences read (`count`)."""
+    items.sort(key=lambda i: str(i[0].get("start") or ""))
+    ahead = [i for i in items if i[1] >= today]
+    meeting = graph.node("Meeting", "meet", ident, (ahead[0] if ahead else items[-1])[0].get("summary"))
+    graph.nodes[meeting].update(count=len(items), **({"next": ahead[0][1]} if ahead else {}))
+    past = [i for i in items if i[1] <= today]
+    # every occurrence still matches its transcript or Granola record, to the one node
+    for event, day, named_companies, _ in items:
+        graph.meetings.append(
+            {
+                "node": meeting,
+                "event": event,
+                "day": day,
+                "companies": {"Company:" + key("co", c) for c in named_companies},
+            }
+        )
+    _meeting_edges(
+        graph,
+        meeting,
+        (past[-1] if past else items[0])[1],  # the evidence is the latest occurrence seen
+        sorted({c for i in items for c in i[2]}),
+        sorted({p for i in items for p in i[3]}),
+    )
+
+
 def calendar_records(events, today, graph, excluded, known, people):
-    """A personal-calendar event that names a pipeline company or a recruiter on file becomes a Meeting. The attendee is inferred from the title."""
+    """A personal-calendar event that names a pipeline company or a recruiter on file becomes a Meeting. The attendee is inferred from the title.
+    A recurring event (one series id, or one title at one clock time on REPEAT_MIN days or more) is ONE Meeting for the series, never one per
+    day; a one-off event stays its own Meeting, keyed by its event id as before."""
     companies = {c for c, _, _ in known}
+    found = []
     for event in events:
         if not isinstance(event, dict) or not isinstance(event.get("id"), str):
             raise SourceError("SOURCE_SHAPE")
@@ -193,21 +251,32 @@ def calendar_records(events, today, graph, excluded, known, people):
             continue
         day = str(event.get("start") or "")[:10]
         day = day if re.match(r"^20[0-9]{2}-[01][0-9]-[0-3][0-9]$", day) else today
-        meeting = graph.node("Meeting", "meet", _id_key("meet", event["id"]), event.get("summary"))
-        graph.meetings.append(
-            {
-                "node": meeting,
-                "event": event,
-                "day": day,
-                "companies": {"Company:" + key("co", c) for c in named_companies},
-            }
-        )
-        graph.documented(meeting, CALENDAR_REF, day, "inferred")
-        graph.edge("ABOUT", meeting, "Goal:" + key("goal", GOAL), CALENDAR_REF, day, "inferred")
-        for company in named_companies:
-            graph.edge("ABOUT", meeting, "Company:" + key("co", company), CALENDAR_REF, day, "inferred")
-        for _, person in named_people:
-            graph.edge("ATTENDED", f"Person:{person}", meeting, CALENDAR_REF, day, "inferred")
+        found.append((event, day, named_companies, named_people))
+    repeats = {}
+    for event, *_ in found:
+        if _series(event) is None and _slot(event)[0]:
+            repeats[_slot(event)] = repeats.get(_slot(event), 0) + 1
+    series = {}
+    for item in found:
+        event, day, named_companies, named_people = item
+        if _series(event) is not None:
+            series.setdefault(_id_key("series", _series(event)), []).append(item)
+        elif repeats.get(_slot(event), 0) >= REPEAT_MIN:
+            series.setdefault(key("series", " ".join(_slot(event))), []).append(item)
+        else:  # a one-off, exactly as before
+            meeting = graph.node("Meeting", "meet", _id_key("meet", event["id"]), event.get("summary"))
+            graph.meetings.append(
+                {
+                    "node": meeting,
+                    "event": event,
+                    "day": day,
+                    "companies": {"Company:" + key("co", c) for c in named_companies},
+                }
+            )
+            _meeting_edges(graph, meeting, day, named_companies, named_people)
+    for ident, items in sorted(series.items()):
+        _series_records(graph, ident, items, today)
+        excluded["calendar_series_occurrences"] += len(items)
 
 
 def _instant(value):
@@ -274,6 +343,7 @@ def life_records(ledger_rows, outreach_rows, calendar_events, today, excluded=No
         "outreach_no_name",
         "calendar_cancelled",
         "calendar_unrelated",
+        "calendar_series_occurrences",
     ):
         excluded[name] = 0
     for name in (
