@@ -98,7 +98,7 @@ class Rename(unittest.TestCase):
 
     def test_an_unknown_agent_is_refused(self):
         ssh, st = make()
-        for agent in ("root", "claude", "oc", "mc01", ""):
+        for agent in ("claude", "codex", "claude-code", "Bad Label!", ""):
             self.assertEqual(reason(st, agent=agent).reason, "unknown_agent", agent)
         self.assertEqual(ssh.calls, [])
         _, st = make((11, "refused unknown_agent app-cc5"))

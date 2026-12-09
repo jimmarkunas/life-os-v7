@@ -181,18 +181,14 @@ class Trust(unittest.TestCase):
 
     def test_arguments_are_checked_before_anything(self):
         for over in (
-            {"agent": "nobody"},
             {"agent": "OC"},
-            {"agent": "oc"},
-            {"agent": "mc01"},
-            {"agent": "mc02"},
-            {"agent": "codex-mac"},
-            {"agent": "orca-cc0"},
-            {"agent": "orca-cc01"},
-            {"agent": "orca-cc100"},
+            {"agent": "claude-code"},
+            {"agent": "chatgpt"},
+            {"agent": "hermes"},
+            {"agent": "orchestrator-claude"},
             {"agent": "ORCA-CC1"},
-            {"agent": "desk-cc1"},
             {"agent": "Claude"},
+            {"agent": "bad label!"},
             {"agent": "claude "},
             {"agent": 5},
             {"ticket": "ABC-1"},

@@ -88,7 +88,7 @@ class ReplyNotify(unittest.TestCase):
 
     def test_a_window_name_is_accepted_and_an_old_agent_name_is_refused_before_concord_starts(self):
         FakeConcord.last = None
-        for old in ("oc", "mc01", "mc02", "codex", "claude"):
+        for old in ("codex", "claude", "claude-code", "chatgpt"):
             self.assertEqual(run(recipient=old), ("bad_request", []))
         self.assertIsNone(FakeConcord.last)
         for name in ("orca-cc1", "app-cc2", "vsc-cx1", "orca-cx99"):
@@ -96,9 +96,8 @@ class ReplyNotify(unittest.TestCase):
 
     def test_bad_input_and_failure(self):
         self.assertEqual(run(event="bad event!")[0], "bad_request")
-        self.assertEqual(run(recipient="nobody")[0], "bad_request")
-        self.assertEqual(run(recipient="orca-cc0")[0], "bad_request")
-        self.assertEqual(run(recipient="desk-cc1")[0], "bad_request")
+        self.assertEqual(run(recipient="Bad Label!")[0], "bad_request")
+        self.assertEqual(run(recipient="hermes")[0], "bad_request")
         self.assertEqual(run(update=lambda a: "ERROR")[0], "failed")
 
 
