@@ -58,6 +58,8 @@ class Router(threading.Thread):
             lose,
             [],
         )
+        # set the moment the turn's text is in the rollout: what a test waits on instead of a clock
+        self.written = threading.Event()
         self.server = socket.socket(socket.AF_UNIX)
         self.server.bind(path)
         self.server.listen(5)
@@ -110,6 +112,7 @@ class Router(threading.Thread):
             text = doc["params"]["turnStart"]["request"]["input"][0]["text"]
             with open(self.rollout, "a") as f:
                 f.write(json.dumps({"type": "event_msg", "payload": {"type": "user_message", "message": text}}) + "\n")
+            self.written.set()
             if self.lose:
                 send(
                     conn,
@@ -295,7 +298,15 @@ class VscodeStart(unittest.TestCase):
         self.addCleanup(timer.cancel)
         self.addCleanup(lambda: router.server and router.server.close())
         self.mod.OWN_WAIT = 5
-        answer, code = self.mod.vscode_start("vsc-cx1", "LIFE-9", "k-7", self.prompt, self.tmp)
+        real = self.mod.rollout_shows
+
+        def after_the_router_wrote(path, nonce, tries=10):
+            # the look at the rollout starts once the router has written the turn, not after a fixed number of polls: a slow runner cannot end it early
+            self.assertTrue(router.written.wait(60), "the router never received the turn")
+            return real(path, nonce, tries)
+
+        with mock.patch.object(self.mod, "rollout_shows", after_the_router_wrote):
+            answer, code = self.mod.vscode_start("vsc-cx1", "LIFE-9", "k-7", self.prompt, self.tmp)
         self.assertEqual(
             (answer, code), (f"delivered vsc-cx1 vscode {self.mod.thread_number(THREAD)} codex_ipc confirmed", 0)
         )
