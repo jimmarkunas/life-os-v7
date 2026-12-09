@@ -142,7 +142,19 @@ class LostName(unittest.TestCase):
 
     def setUp(self):
         self.home = tempfile.mkdtemp()
-        self.saved = {k: getattr(S, k) for k in ("STATE", "REGISTRY", "agents_json", "started_of", "run", "slot_lock")}
+        self.saved = {
+            k: getattr(S, k)
+            for k in (
+                "STATE",
+                "REGISTRY",
+                "agents_json",
+                "started_of",
+                "run",
+                "slot_lock",
+                "pid_exists",
+                "wanted_slots",
+            )
+        }
         S.STATE, S.REGISTRY = self.home, os.path.join(self.home, "registered")
         os.makedirs(S.REGISTRY)
         self.began = {"98493": self.BEGAN}
@@ -162,11 +174,19 @@ class LostName(unittest.TestCase):
 
     def test_a_ps_that_answers_nothing_never_deletes_a_live_entry(self):
         self.entry()
+        S.pid_exists = lambda pid: True  # the process runs; only `ps` answered nothing
         self.began.clear()  # ps failed or timed out once
         self.assertEqual(S.registered(), {})
         self.assertTrue(os.path.exists(os.path.join(S.REGISTRY, "98493")))  # kept, so the next pass lists it again
         self.began["98493"] = self.BEGAN
         self.assertEqual(S.registered(), {"98493": ("app-cc1", "claude-app", False)})
+
+    def test_an_entry_whose_process_no_longer_exists_is_forgotten_even_when_ps_answers_nothing(self):
+        self.entry()
+        S.pid_exists = lambda pid: False
+        self.began.clear()
+        self.assertEqual(S.registered(), {})
+        self.assertFalse(os.path.exists(os.path.join(S.REGISTRY, "98493")))
 
     def test_a_process_that_really_ended_is_still_forgotten(self):
         self.entry()

@@ -362,6 +362,16 @@ def started_of(pid):
     return " ".join(out.split()) if out else None
 
 
+def pid_exists(pid):
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except (PermissionError, ValueError, OverflowError):
+        return True
+    return True
+
+
 def registered():
     """-> {pid: (agent, surface, renamed)} for the windows that said who they are (or were renamed) and are still the same process (its start time still matches).
     `renamed` is true for a window started from here that was later given another name (its marker still carries the first one)."""
@@ -381,8 +391,8 @@ def registered():
         elif name.isdigit():
             now = started_of(name)
             if (
-                now and now != began
-            ):  # that process is gone (or the pid is a new one): forget it. A `ps` that failed or timed out answers nothing: the entry stays
+                now != began and (now or not pid_exists(name))
+            ):  # a `ps` that answered nothing for a process that still exists is a failed read, not an ended window: keep the entry
                 try:
                     os.remove(path)
                 except OSError:
