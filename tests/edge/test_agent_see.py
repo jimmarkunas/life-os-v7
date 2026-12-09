@@ -80,6 +80,13 @@ class SeeAndCancel(Base):
         self.assertEqual(self.out(self.run_script("cancel orca-cc1")), f"cancelled orca-cc1 orca {pid} gone")
         self.assertEqual(self.terminals(), [])
         self.assertEqual(self.out(self.run_script("list")), "none_live")
+        # a tab this program closes names itself in start.log (when, why, window, handle, who ran it)
+        closed = [x for x in (self.state / "start.log").read_text().splitlines() if " tab_close " in x]
+        self.assertEqual(len(closed), 1)
+        self.assertRegex(
+            closed[0],
+            r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d [AP]M C[SD]T tab_close cancel orca-cc1 term_\S+ pid \d+ parent \d+ ",
+        )
         self.assertEqual(self.out(self.run_script("cancel orca-cc1")), "none_live orca-cc1")
 
     def test_an_agent_is_still_found_when_orca_stops_reporting_the_tab_title_and_it_is_ended_by_its_process(self):
