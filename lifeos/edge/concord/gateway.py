@@ -40,7 +40,8 @@ GRANT_FIELDS = {
 TAKEOVER_CLIENTS = (
     "claude",
     "chatgpt",
-)  # the chats Jim talks to: a coding agent's credential can never ask for a takeover
+    "codex",
+)  # the chats Jim talks to, and Codex (Jim, Dec 8 2026 7:32 PM CT: "I need Codex to be able to take over another agent's claim"); the Claude Code credentials can never ask for a takeover
 PRINCIPAL = re.compile(
     r"^(?:claude-code|codex):[0-9a-f]{8}$"
 )  # a session's own Concord id, the only identity the gateway acts as
@@ -895,7 +896,7 @@ def act(mcp, args, enabled):
     """-> {"state", "ticket", ...}: the act-as grant (Jim, Dec 8 2026). The gateway may claim, update and release for exactly ONE window: the one
     the orchestrator has just proved live and named with its own Concord id (`holder`, from the Mac's own records). A claim is the window's own `start_work` over a session that
     speaks as that id; Concord therefore records the window as the claimer, and the update it leaves names the gateway too. Refuses `act_as_disabled` without the grant file.
-    `held_by_other` changes nothing. `takeover` (only for the chat clients) first takes the current holder's claim, whatever its liveness, by the supervisor's
+    `held_by_other` changes nothing. `takeover` (only for the chat clients and Codex) first takes the current holder's claim, whatever its liveness, by the supervisor's
     guarded force-release (Jim-owned task, exact version, nothing pending), tells the old holder to stop, and records old holder, version, receiver and
     "owner-directed takeover". Answers `already_held`, `claimed`, `taken_over`, `held_by_other`, `ownerless`, `pending_handoff`, `not_permitted`, `claim_unconfirmed`."""
     if not enabled:

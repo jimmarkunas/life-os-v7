@@ -177,8 +177,14 @@ class Takeover(unittest.TestCase):
         self.assertIn("STOP", stop["content"])
         self.assertTrue(reply["stop_sent"])
 
-    def test_a_coding_agents_credential_can_never_take_a_claim(self):
-        for client in ("claude-code", "codex"):
+    def test_codex_takes_a_claim_like_the_chats(self):
+        store = Store(owner=OLD)
+        reply = store.run(client="codex", ticket="LIFE-1", holder=WINDOW, key="k", takeover=True)["data"]
+        self.assertEqual(reply["state"], "taken_over")
+        self.assertTrue(reply["stop_sent"])
+
+    def test_the_claude_code_credential_can_never_take_a_claim(self):
+        for client in ("claude-code",):
             store = Store(owner=OLD)
             reply = store.run(client=client, ticket="LIFE-1", holder=WINDOW, key="k", takeover=True)
             self.assertEqual(reply["reason"], "takeover_not_allowed", client)

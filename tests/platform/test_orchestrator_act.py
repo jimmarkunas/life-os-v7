@@ -144,8 +144,15 @@ class Takeover(unittest.TestCase):
         for part in ("Owner-directed takeover", "CT", OLD, "version 7", HOLDER, "idem-1"):
             self.assertIn(part, notes[0][1])
 
-    def test_a_coding_agents_credential_may_not_ask_and_nothing_is_called(self):
-        for caller in ("mac-claude-code", "oracle-claude-code", "codex"):
+    def test_codex_may_ask_like_the_chats_and_it_is_recorded_as_a_takeover(self):
+        gate = Gate(claim={"state": "held_by_other", "ticket": "LIFE-987", "holder": OLD}, act=self.TAKEN)
+        out, notes = go(gate, Mac(), takeover="true", _client="codex")
+        self.assertEqual(gate.ops(), ["agent_claim", "agent_act", "agent_dispatch"])
+        self.assertEqual((out["claim"], out["claim_holder"]), ("taken_over", HOLDER))
+        self.assertIn("Owner-directed takeover", notes[0][1])
+
+    def test_a_claude_code_credential_may_not_ask_and_nothing_is_called(self):
+        for caller in ("mac-claude-code", "oracle-claude-code"):
             gate = Gate(claim={"state": "held_by_other", "holder": OLD})
             with self.assertRaises(O.OrchestratorError) as raised:
                 go(gate, Mac(), takeover="true", _client=caller)

@@ -129,7 +129,8 @@
    },
    "68bf39346fc506c33e84041304b353e37b99c9bae5ace3d6c1dc153ca92e5274": {
     "buzz": "write",
-    "honcho": "read",
+    "honcho": "write",
+    "notion": "write",
     "todoist": "write"
    },
    "9a4acf44b1a911bda415c59376d6bed1c07ab3580f6f9d21f60d3d168a48a6a5": {
@@ -6536,6 +6537,118 @@
     "write"
    ],
    "credential_ref": "chatgpt-agent-token",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-codex-personal-memory_ask-pm",
+   "principal": "codex",
+   "tenant": "personal",
+   "account": "honcho",
+   "tool": "memory_ask",
+   "purpose": "personal-memory",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-codex",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-codex-personal-memory_store-pm",
+   "principal": "codex",
+   "tenant": "personal",
+   "account": "honcho",
+   "tool": "memory_store",
+   "purpose": "personal-memory",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "mcp-credential-codex",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-codex-personal-memory_correct-pm",
+   "principal": "codex",
+   "tenant": "personal",
+   "account": "honcho",
+   "tool": "memory_correct",
+   "purpose": "personal-memory",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "mcp-credential-codex",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-codex-personal-memory_revoke-pm",
+   "principal": "codex",
+   "tenant": "personal",
+   "account": "honcho",
+   "tool": "memory_revoke",
+   "purpose": "personal-memory",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "mcp-credential-codex",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-codex-personal-notion_rows",
+   "principal": "codex",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "notion_rows",
+   "purpose": "source-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-codex",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-codex-personal-notion_block_parent",
+   "principal": "codex",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "notion_block_parent",
+   "purpose": "source-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-codex",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-codex-personal-source_read",
+   "principal": "codex",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "source_read",
+   "purpose": "source-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-codex",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-codex-personal-send_to_jim",
+   "principal": "codex",
+   "tenant": "personal",
+   "account": "agent-inbox",
+   "tool": "send_to_jim",
+   "purpose": "agent-inbox",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "notion-readonly-token",
    "expires": "2027-02-25",
    "revoked": false
   },

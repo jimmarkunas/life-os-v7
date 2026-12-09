@@ -2672,7 +2672,18 @@ class FirstClassMemoryTools(Server):
         self.start(access=self.access())
         self.assertEqual(
             sorted(self.names("codex")),
-            ["buzz_capabilities", "buzz_publish", "buzz_read", "memory_recall", "todoist_projects", "todoist_tasks"],
+            [
+                "buzz_capabilities",
+                "buzz_publish",
+                "buzz_read",
+                "memory_ask",
+                "memory_correct",
+                "memory_recall",
+                "memory_revoke",
+                "memory_store",
+                "todoist_projects",
+                "todoist_tasks",
+            ],
         )
 
     def test_each_client_lists_only_the_memory_tools_it_is_granted(self):
@@ -2705,7 +2716,9 @@ class FirstClassMemoryTools(Server):
         status, out = self.tool(self.tok("codex"), "memory_recall", workspace="Bytalos", query="probe")
         self.assertEqual((status, out["error"]), (200, "access_denied"))
         self.assertNotIn("contract", out)
-        status, out = self.tool(self.tok("codex"), "memory_store", workspace="Personal", text="probe", source="x")
+        status, out = self.tool(
+            self.tok("graph-refresh"), "memory_store", workspace="Personal", text="probe", source="x"
+        )
         self.assertEqual((status, out["error"]), (200, "access_denied"))
         self.assertIn(out["reason"], ("no_grant", "catalog_unknown_capability"))  # refused before any source call
         self.assertNotIn("probe", json.dumps(out))
@@ -2727,7 +2740,10 @@ class FirstClassMemoryTools(Server):
             self.assertTrue(memory, cid)
             self.assertFalse({n for n in data["read"] if n.startswith("memory_")}, cid)
             self.assertTrue(all(e["available"] for e in data["tools"].values()))
-        self.assertEqual(set(self.tool(self.tok("codex"), "buzz_capabilities")[1]["data"]["tools"]), {"memory_recall"})
+        self.assertEqual(
+            set(self.tool(self.tok("codex"), "buzz_capabilities")[1]["data"]["tools"]),
+            {"memory_ask", "memory_correct", "memory_recall", "memory_revoke", "memory_store"},
+        )
 
     def test_tools_list_is_audited_with_counts_only_and_first_class_calls_are_labelled(self):
         self.start(access=self.access())

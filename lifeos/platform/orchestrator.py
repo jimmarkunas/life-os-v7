@@ -507,7 +507,8 @@ RELEASE_STATES = (
 CHAT_CLIENTS = (
     "claude",
     "chatgpt",
-)  # the gateway clients Jim talks to; a coding agent's credential maps to another client and can never ask for a takeover
+    "codex",
+)  # the gateway clients that may ask for a takeover: Jim's chats and, since Dec 8 2026 (Jim, 7:32 PM CT), Codex; the Claude Code credentials map to "claude-code" and can never ask
 
 
 def _kind_matches(agent, holder):
@@ -1210,9 +1211,7 @@ def run(op, args, state):
     if args.get("takeover") not in (None, "true", "false", True, False):
         raise OrchestratorError("invalid_argument")
     takeover = args.get("takeover") in ("true", True)
-    if takeover and (
-        client not in CHAT_CLIENTS or args.get("_client") in ("mac-claude-code", "oracle-claude-code", "codex")
-    ):
+    if takeover and (client not in CHAT_CLIENTS or args.get("_client") in ("mac-claude-code", "oracle-claude-code")):
         raise OrchestratorError(
             "takeover_not_allowed"
         )  # Jim's chats only: a window can never take a claim from another
