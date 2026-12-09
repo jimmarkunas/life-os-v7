@@ -409,7 +409,7 @@ class OneWindowPerTicket(unittest.TestCase):
 
     class Mac:
         def __init__(self, reply):
-            self.reply, self.started = reply, []
+            self.start_reply, self.started = reply, []
 
         def sessions(self):
             return {
@@ -427,7 +427,10 @@ class OneWindowPerTicket(unittest.TestCase):
 
         def start(self, agent, ticket, key, text, surface=None, window=None):
             self.started.append((agent, ticket, surface, window))
-            return dict(self.reply)
+            return dict(self.start_reply)
+
+        def reply(self, agent, key, window=None):
+            return {"state": "replied", "text": "ok"}
 
     OFFLINE = Gate(data={"delivered": False, "state": "not_delivered", "reason": "agent_offline"})
 
@@ -474,33 +477,72 @@ class OneWindowPerTicket(unittest.TestCase):
 
     DELIVERED = {"state": "delivered", "surface": "vscode", "id": "25037", "via": "claude_ipc", "confirmed": True}
 
-    def test_a_dispatch_concord_only_queued_for_an_idle_window_goes_through_its_message_socket(self):
-        mac = self.idle_mac(self.DELIVERED)
-        gate = Gate(data={"delivered": False, "state": "queued_pull", "reason": "queued_for_pull", "agent": "vsc-cc1"})
-        st = state(gate=gate, mac=mac)
-        out = O.run("agent_dispatch", {**ARGS, "agent": "vsc-cc1"}, st)
-        self.assertEqual(mac.started, [("vsc-cc1", "LIFE-987", None, None)])
-        self.assertEqual((out["answer"], out["delivered_to_live_session"], out["confirmed"]), ("delivered", True, True))
-        self.assertEqual(
-            [c[0] for c in gate.calls], ["agent_dispatch"]
-        )  # no sweep of anyone's claims for a window that is present
+    def live(self, reply, screen="idle", replies=("replied",), clock=None):
+        mac = self.idle_mac(reply, screen=screen)
+        answers = list(replies)
+        mac.reply = lambda agent, key, window=None: {"state": answers.pop(0) if len(answers) > 1 else answers[0]}
+        return mac
 
-    def test_message_only_for_an_idle_window_also_goes_through_the_socket_and_a_busy_one_is_left_to_concord(self):
-        message_only = {"delivered": True, "state": "message_only", "delivery": "delivered", "agent": "vsc-cc1"}
-        mac = self.idle_mac(self.DELIVERED)
-        out = O.run("agent_dispatch", {**ARGS, "agent": "vsc-cc1"}, state(gate=Gate(data=message_only), mac=mac))
-        self.assertEqual((len(mac.started), out["answer"]), (1, "delivered"))
-        busy = self.idle_mac(self.DELIVERED, screen="working")
-        out = O.run("agent_dispatch", {**ARGS, "agent": "vsc-cc1"}, state(gate=Gate(data=message_only), mac=busy))
-        self.assertEqual(
-            (busy.started, out["delivered"]), ([], True)
-        )  # a working window reads it on its next turn; nothing is typed
+    def go(self, mac, gate=None, key="idem-live", **st):
+        ticks = iter(range(0, 10000, 3))
+        stt = state(gate=gate or Gate(data={"delivered": True, "state": "message_only", "agent": "vsc-cc1"}), mac=mac)
+        stt.update({"clock": lambda: next(ticks), "sleep": lambda s: None, **st})
+        return O.run("agent_dispatch", {**ARGS, "agent": "vsc-cc1", "idempotency_key": key}, stt), stt
 
-    def test_a_busy_window_the_socket_route_reaches_is_refused_and_nothing_is_typed(self):
-        mac = self.idle_mac({"state": "refused", "reason": "window_busy"})
-        gate = Gate(data={"delivered": False, "state": "queued_pull", "reason": "queued_for_pull", "agent": "vsc-cc1"})
-        out = O.run("agent_dispatch", {**ARGS, "agent": "vsc-cc1"}, state(gate=gate, mac=mac))
-        self.assertEqual((out["answer"], out["delivered"]), ("refused window_busy", False))
+    def test_an_idle_live_window_answers_started_only_when_the_tag_shows_and_the_reply_says_so_and_concord_is_never_asked(
+        self,
+    ):
+        for concord in (
+            {"state": "queued_pull", "reason": "queued_for_pull"},
+            {"delivered": True, "state": "message_only"},
+        ):
+            mac = self.live(self.DELIVERED)
+            out, stt = self.go(mac, Gate(data=concord))
+            self.assertEqual((out["answer"], out["state"], out["delivered"]), ("started", "started", True))
+            self.assertEqual(len(mac.started), 1)
+            self.assertNotIn("agent_dispatch", [c[0] for c in stt["gateway"].calls])  # a queue is never the final route
+
+    def test_no_working_or_replied_within_30_seconds_is_failed_not_confirmed_and_an_unseen_tag_too(self):
+        mac = self.live(self.DELIVERED, replies=("no_reply_yet",))
+        out, _ = self.go(mac)
+        self.assertEqual((out["answer"], out["delivered"]), ("failed:not_confirmed", False))
+        unseen = self.live({**self.DELIVERED, "confirmed": False})
+        out, _ = self.go(unseen)
+        self.assertEqual(out["answer"], "failed:not_confirmed")
+
+    def test_the_same_key_twice_types_once_and_answers_the_first_result_again(self):
+        mac = self.live(self.DELIVERED)
+        st = state(gate=Gate(), mac=mac)
+        first = O.run("agent_dispatch", {**ARGS, "agent": "vsc-cc1", "idempotency_key": "idem-twice"}, st)
+        again = O.run("agent_dispatch", {**ARGS, "agent": "vsc-cc1", "idempotency_key": "idem-twice"}, st)
+        self.assertEqual(
+            (len(mac.started), first["answer"], again["answer"], again["repeat"]), (1, "started", "started", True)
+        )
+
+    def test_a_window_mid_turn_is_held_with_nothing_typed_then_delivered_once_at_its_next_idle_moment(self):
+        mac = self.live(self.DELIVERED, screen="working")
+        later = []
+        out, stt = self.go(mac, spawn=later.append)
+        self.assertEqual((out["answer"], out["delivered"], mac.started), ("held_until_idle", False, []))
+        screens = iter(["working", "working", "idle"])
+        mac.sessions = lambda: {
+            "sessions": [
+                {"agent": "vsc-cc1", "surface": "vscode", "id": "25037", "screen": next(screens), "state": "x"}
+            ]
+        }
+        later[0]()  # the orchestrator's own wait runs: still working twice, then idle
+        self.assertEqual(len(mac.started), 1)
+        self.assertEqual((out["answer"], out["held_then"]), ("started", True))
+        again = O.run("agent_dispatch", {**ARGS, "agent": "vsc-cc1", "idempotency_key": "idem-live"}, stt)
+        self.assertEqual((len(mac.started), again["repeat"]), (1, True))
+
+    def test_a_refusal_the_mac_gives_a_live_window_is_refused_with_its_reason_and_a_busy_one_is_held(self):
+        mac = self.live({"state": "refused", "reason": "window_not_promptable"})
+        out, _ = self.go(mac)
+        self.assertEqual(out["answer"], "refused:window_not_promptable")
+        mac = self.live({"state": "refused", "reason": "window_busy"})
+        out, _ = self.go(mac, spawn=lambda f: None)
+        self.assertEqual(out["answer"], "held_until_idle")
 
     def test_only_a_program_starts_a_new_window(self):
         mac = self.Mac({"state": "started", "surface": "orca", "agent": "orca-cc2"})
@@ -560,20 +602,19 @@ class OneWindowPerTicket(unittest.TestCase):
 
     def test_a_timeout_after_the_mac_delivered_into_the_named_window_answers_delivered_never_opened(self):
         out = self.named(self.TIMEOUT, [self.row()], agent="vsc-cc1")
-        self.assertEqual((out["answer"], out["state"], out["delivered"]), ("delivered", "started", True))
-        self.assertNotIn("started", out)
+        self.assertEqual((out["answer"], out["state"], out["delivered"]), ("started", "started", True))
         self.assertNotIn("Opened", out["say"])
-        self.assertTrue(out["say"].startswith("Delivered to VSC-CC1's existing window"))
 
     def test_a_timeout_with_no_row_on_that_window_is_refused_not_started(self):
         for rows in ([], [self.row(agent="vsc-cx1")], [self.row(key="other")]):
             out = self.named(self.TIMEOUT, rows, agent="vsc-cc1")
-            self.assertEqual((out["answer"], out["state"]), ("refused start_unconfirmed", "start_unconfirmed"), rows)
+            live = rows == [self.row(key="other")]  # a live window: the contract answers failed:not_confirmed
+            want = ("failed:not_confirmed", "failed") if live else ("refused start_unconfirmed", "start_unconfirmed")
+            self.assertEqual((out["answer"], out["state"]), want, rows)
 
     def test_a_window_name_can_never_answer_started_even_if_the_mac_says_started(self):
         out = self.named({"state": "started", "surface": "vscode", "agent": "vsc-cc1"}, [self.row()], agent="vsc-cc1")
-        self.assertEqual(out["answer"], "refused start_unconfirmed")
-        self.assertNotIn("started", out)
+        self.assertEqual(out["answer"], "failed:not_confirmed")
         self.assertNotIn("Opened", out["say"])
         again = O._one_state({"agent": "vsc-cc1", "started": True, "delivered": True, "state": "started"})
         self.assertEqual(again["answer"], "refused start_unconfirmed")
