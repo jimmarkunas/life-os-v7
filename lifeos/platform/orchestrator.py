@@ -452,6 +452,32 @@ def _live_and_readable(agent, ticket, state):
     return any(r.get("agent") == agent and r.get("ticket") == ticket and r.get("screen") != "unreadable" for r in rows)
 
 
+def _idle_window(agent, window, state):
+    """True when the Mac's live list (asked now) has the window `agent` (the one with id `window`, when given) idle or finished: nothing is running, so
+    nothing it is told in Concord will be read until someone types in it."""
+    mac = state.get("mac")
+    try:
+        rows = (mac.sessions().get("sessions") or []) if mac is not None else []
+    except Exception:  # noqa: BLE001 - a list that cannot be read never decides a delivery
+        return False
+    return any(
+        r.get("agent") == agent
+        and (not window or str(r.get("id")) == str(window))
+        and r.get("screen") in ("idle", "finished")
+        for r in rows
+    )
+
+
+def _concord_cannot_wake(agent, data, window, state):
+    """Concord answered for a window the Mac can see: `queued_for_pull` (stored, read only on the window's next turn) or `message_only` for an idle
+    window (the same: nothing wakes it). Either way the window's own message socket, the Mac route, is the one that starts a turn."""
+    if agent in PROGRAMS or state.get("mac") is None:
+        return False
+    if data.get("state") == "queued_pull" or data.get("reason") == "queued_for_pull":
+        return True
+    return data.get("state") == "message_only" and _idle_window(agent, window, state)
+
+
 def _after_timeout(ticket, key, state, name=None):
     """The Mac did not answer the call in time, but it may have finished anyway: ask its live list once for a window on that ticket with that
     dispatch key. A program -> a `started` answer for the window it opened. A window `name` never starts anything (Dec 7 2026: two
@@ -1277,6 +1303,14 @@ def run(op, args, state):
         concord_failed = str(reply["reason"])
         reply = {"ok": True, "data": {"state": "not_delivered", "reason": "agent_offline"}}
     data = _data(reply)
+    pulled = _concord_cannot_wake(agent, data, args.get("window"), state)
+    prebegan = None
+    if pulled and data.get("delivered") is True:
+        # Concord's message reaches an idle window only on its next turn: try the Mac first, and keep Concord's own answer when the Mac cannot deliver
+        prebegan = _begin(agent, ticket, text, key, args.get("surface"), state, args.get("window"))
+        pulled = bool(prebegan and prebegan["state"] == "delivered")
+    if pulled:  # present but idle: Concord only stored the prompt, so the Mac delivers it into the window now (one dispatch key, so one typing)
+        data = {"state": "not_delivered", "reason": "agent_offline"}
     out = {"agent": agent, "ticket": ticket, "state": data.get("state", "unknown")}
     if claimed_for:
         out["claim_holder"] = claimed_for  # Concord already shows this window holding the ticket
@@ -1289,9 +1323,9 @@ def run(op, args, state):
         out["delivered"] = False
         out["not_delivered"] = str(data.get("reason") or "delivery_unknown")[:40]
         if out["not_delivered"] == "agent_offline":
-            if freed := _retry_pending(args, state) + _sweep(args, state):
+            if not pulled and (freed := _retry_pending(args, state) + _sweep(args, state)):
                 out["swept"] = freed
-            began = _begin(agent, ticket, text, key, args.get("surface"), state, args.get("window"))
+            began = prebegan or _begin(agent, ticket, text, key, args.get("surface"), state, args.get("window"))
             if began and began["state"] == "failed" and began.get("reason") == "ssh_timeout":
                 began = _after_timeout(ticket, key, state, None if agent in PROGRAMS else agent)
             if began and began["state"] == "started" and agent not in PROGRAMS:
