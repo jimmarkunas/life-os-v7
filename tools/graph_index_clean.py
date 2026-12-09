@@ -4,6 +4,8 @@
   python tools/graph_index_clean.py --ns prod --apply --expect <digest16> --backup <file>
                                                                   delete exactly the plan with that digest, after writing the rows it deletes to <file> (mode 0600);
                                                                   needs GI3_CLEANUP_APPROVED=1 in this run's environment (the value alone authorizes nothing: Jim's approval is on the ticket)
+  python tools/graph_index_clean.py --ns prod --meeting-copies   read-only: only the old per-day Meeting copies of a recurring series; add
+                                                                  --apply --expect <digest16> --backup <file> to delete them, under the same rules
   python tools/graph_index_clean.py --restore <file>              write a backup's rows back into the namespace they came from, suppressed; refuses to put a build record in the personal graph
 
 --ns is prod (suppressed build kinds), build (suppressed routine kinds) or rebuild (the never-served twin). The fixture and the pilot are refused.
@@ -65,6 +67,7 @@ def main(argv=None, client=None, store=None, now=None, environ=None):
     ap.add_argument("--expect")
     ap.add_argument("--backup")
     ap.add_argument("--restore")
+    ap.add_argument("--meeting-copies", action="store_true")
     args = ap.parse_args(argv)
     writing = args.apply or args.restore
     refused = None
@@ -76,6 +79,8 @@ def main(argv=None, client=None, store=None, now=None, environ=None):
         refused = "CLEANUP_NOT_APPROVED"
     elif args.backup and not args.apply:
         refused = "BACKUP_IS_FOR_APPLY"
+    elif args.meeting_copies and args.ns != "prod":
+        refused = "MEETING_COPIES_ARE_PERSONAL"
     if refused:
         emit(refused=refused)
         return 2
@@ -85,12 +90,12 @@ def main(argv=None, client=None, store=None, now=None, environ=None):
         if args.restore:
             emit(**graph_cleanup.restore(client, store, read_backup(args.restore), now()))
             return 0
-        ns = NAMESPACES[args.ns]
+        ns, target = NAMESPACES[args.ns], graph_cleanup.MEETING_COPIES if args.meeting_copies else None
         if not args.apply:
-            emit(mode="dry-run", **graph_cleanup.report(graph_cleanup.current(client, store, ns)))
+            emit(mode="dry-run", **graph_cleanup.report(graph_cleanup.current(client, store, ns, target)))
             return 0
         result, _ = graph_cleanup.apply(
-            client, store, ns, args.expect, now(), lambda snapshot: write_backup(args.backup, snapshot)
+            client, store, ns, args.expect, now(), lambda snapshot: write_backup(args.backup, snapshot), target
         )
         emit(mode="applied", **result)
         return 0
