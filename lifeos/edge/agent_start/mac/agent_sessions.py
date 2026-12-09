@@ -139,7 +139,7 @@ TEMP_ROOTS = ("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/"
 
 def in_foreign_temp(path):
     """True when `path` sits in a temporary folder that is not this helper's own home: the fake agents the tests start (`<tmp>/agent-bin/claude`, with a
-    marker in their command line) are real processes, so a listing on the Mac would show them as live windows (LIFE-1287 item 4: `k`, `key-1`, LIFE-9).
+    marker in their command line) are real processes, so a listing on the Mac would show them as live windows.
     A test run keeps seeing its own fakes because its home is that temporary folder."""
     path = os.path.realpath(path) + "/"
     own = os.path.realpath(os.path.dirname(os.path.dirname(STATE))) + "/"

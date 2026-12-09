@@ -755,7 +755,7 @@ class MovedToChat(Base):
         self.assertIn(f"orca-cc1 LIFE-1153 orca k1 {proc.pid} ", self.out(self.run_script("list")) + " ")
 
     def test_a_fake_agent_from_another_temporary_folder_is_never_listed_as_a_window(self):
-        """LIFE-1287 item 4: another test's `<tmp>/agent-bin/claude` is a real process with a marker, so a real listing used to show it (`k`, `key-1`, LIFE-9)."""
+        """Another test's `<tmp>/agent-bin/claude` is a real process with a marker, so a real listing used to show it."""
         mine = f"{self.home}/agent-bin/claude"
         other = "/private/tmp/some-other-test/agent-bin/claude"
         mark = "lifeos-agent=%s:LIFE-9:key-1 lifeos-surface=orca"
