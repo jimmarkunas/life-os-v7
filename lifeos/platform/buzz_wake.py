@@ -161,7 +161,8 @@ class Wake:
 
     def target(self, rows, text, to, window=None):
         """Resolve the named window, else the program's only live window; two or more are refused, whatever ticket they hold."""
-        named = {window.lower()} if window else {m.lower() for m in WINDOW.findall(text)}  # a window recipient is exact
+        # a window recipient is exact; in text only a window of the addressed program names the addressee, so a sender's signature does not
+        named = {window.lower()} if window else {m.lower() for m in WINDOW.findall(text) if _of_program(m.lower(), to)}
         mine = [r for r in rows if _of_program(r["agent"], to)]
         hits = [r for r in mine if r["agent"].lower() in named] if named else mine
         return (hits[0]["agent"], hits[0]["window"]) if len(hits) == 1 else (None, None)
