@@ -1,7 +1,7 @@
-"""Wake on an addressed Buzz message: a post addressed to a coding client with a case reaches the live window that works on that case.
+"""Wake on an addressed Buzz message: a post addressed to a coding client with a case reaches the window it names, or the program's only live window.
 
 Triggered by the accepted post itself (the same in-process hook the Buzz watch uses); no timer, no poller, no new or hidden window.
-The window is the one the event or text names; else the addressed program's live window whose ticket is the case; else its only live window; else a refusal that lists the candidates.
+The window is the one the event or text names; else the addressed program's only live window; else a refusal that lists the candidates.
 The delivery is the existing orchestrator `agent_dispatch` (the Mac's socket path): one fixed line that names the read call and the event id only.
 Event text is never relayed. Off unless BUZZ_WAKE=on. Every wake, refusal and hold is audited; a fault never reaches the post.
 """
@@ -116,7 +116,7 @@ class Wake:
             case = e["case"]
             data = orchestrator._data({"ok": True, "data": self.run("agent_status", {"ticket": case})})
             rows = [a for a in data.get("agents") or [] if isinstance(a, dict) and a.get("online") and a.get("window")]
-            agent, window = self.target(rows, case, e.get("text") or "", to, e.get("window"))
+            agent, window = self.target(rows, e.get("text") or "", to, e.get("window"))
             if agent is None:
                 candidates = [r for r in rows if _of_program(r.get("agent", ""), to)]
                 reason = "ambiguous" if len(candidates) > 1 else "no_target"
@@ -159,14 +159,11 @@ class Wake:
         except Exception as failed:  # noqa: BLE001 - a fault is audited by its type, never reaches the post
             self._rec("error", e, type(failed).__name__)
 
-    def target(self, rows, case, text, to, window=None):
-        """Resolve the named window, then the program's live window on this case (its ticket), then the program's only live window."""
+    def target(self, rows, text, to, window=None):
+        """Resolve the named window, else the program's only live window; two or more are refused, whatever ticket they hold."""
         named = {window.lower()} if window else {m.lower() for m in WINDOW.findall(text)}  # a window recipient is exact
         mine = [r for r in rows if _of_program(r["agent"], to)]
-        if named:
-            hits = [r for r in mine if r["agent"].lower() in named]
-        else:
-            hits = [r for r in mine if r.get("ticket") == case] or mine
+        hits = [r for r in mine if r["agent"].lower() in named] if named else mine
         return (hits[0]["agent"], hits[0]["window"]) if len(hits) == 1 else (None, None)
 
     def _await_ack(self, e, to, agent, window, out, pending):
