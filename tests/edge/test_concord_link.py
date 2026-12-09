@@ -188,6 +188,24 @@ class Link(unittest.TestCase):
             self.assertEqual(self.mod.main(["x", "register", "app", "cc", "claude-app", "4242"]), 2)
         self.assertEqual(err.getvalue(), "")
 
+    def test_a_window_that_inherited_another_sessions_id_in_its_environment_is_still_derived_from_its_own_record(self):
+        import datetime
+        import hashlib
+
+        sess = pathlib.Path(self.dir.name) / "sessions"
+        sess.mkdir()
+        mine, stale = "66666666-6666-4666-8666-666666666666", "77777777-7777-4777-8777-777777777777"
+        when = datetime.datetime(2026, 12, 8, 17, 35, 2)
+        (sess / "31341.json").write_text(
+            json.dumps({"pid": 31341, "sessionId": mine, "startedAt": int(when.timestamp() * 1000) + 2000})
+        )
+        self.mod.SESSIONS = str(sess)
+        self.mod.started_of = lambda pid: when.strftime("%a %b %d %X %Y")
+        self.mod.run = lambda argv: f"claude --x CLAUDE_CODE_SESSION_ID={stale} HOME=/h"
+        derived = "claude-code:" + hashlib.sha256(mine.encode()).hexdigest()[:8]
+        self.assertEqual(self.mod.concord_id("31341", "31341", "vsc-cc1"), derived)  # the window's own process
+        self.assertEqual(self.mod.concord_id("31341", "31342", "vsc-cc1"), "-")  # a client that names another session
+
 
 if __name__ == "__main__":
     unittest.main()
