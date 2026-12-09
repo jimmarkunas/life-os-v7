@@ -245,3 +245,85 @@ class LostName(unittest.TestCase):
         S.wanted_slots = lambda: []
         self.assertEqual(S.unregistered("app-cc1"), ("unregistered app-cc1 98493", 0))
         self.assertEqual(S.unregistered("app-cc2"), ("none", 1))
+
+
+class Holds(unittest.TestCase):
+    """A message for a window that is mid-turn is kept on the Mac and delivered at its next idle moment, or ends `failed` with a reason; it is never dropped."""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp()
+        self.saved = {k: getattr(S, k) for k in ("STATE", "sessions", "state_of", "time", "subprocess")}
+        S.STATE = self.home
+        self.rows = []
+        self.working = True
+        self.ran = []
+        self.answer = (0, "delivered app-cc1 claude-app 98493 socket confirmed")
+        S.sessions = lambda: (self.rows, False)
+        S.state_of = lambda row: "working" if self.working else "idle"
+
+        class Fake:
+            @staticmethod
+            def run(argv, input=None, env=None, **k):
+                outer.ran.append((env["SSH_ORIGINAL_COMMAND"], input))
+                return type("R", (), {"returncode": outer.answer[0], "stdout": outer.answer[1] + "\n"})()
+
+            SubprocessError = S.subprocess.SubprocessError
+
+        outer = self
+        S.subprocess = Fake
+
+    def tearDown(self):
+        for k, v in self.saved.items():
+            setattr(S, k, v)
+
+    def row(self, agent, surface, pid):
+        self.rows[:] = [{"agent": agent, "id": pid, "surface": surface, "ticket": "LIFE-1291", "key": "k"}]
+
+    def test_a_claude_app_window_gets_the_held_message_at_idle_and_only_then(self):
+        self.row("app-cc1", "claude-app", "98493")
+        self.assertEqual(S.hold("app-cc1", "LIFE-1291", "key-a", "", "98493", "do it"), ("held key-a", 0))
+        self.assertEqual(
+            S.hold("app-cc1", "LIFE-1291", "key-a", "", "98493", "again"), ("held key-a", 0)
+        )  # a retry holds nothing twice
+        self.assertEqual(S.deliver_holds(), [])  # still mid-turn: nothing typed
+        self.assertEqual(self.ran, [])
+        self.working = False
+        self.assertEqual(S.deliver_holds(), ["delivered key-a"])
+        self.assertEqual(self.ran, [("start app-cc1 LIFE-1291 key-a 98493", "do it")])
+        self.assertEqual(S.hold_read("key-a")["status"], "delivered")
+        self.assertEqual(S.deliver_holds(), [])  # once
+
+    def test_a_vs_code_window_gets_the_held_message_at_idle(self):
+        self.row("vsc-cx1", "vscode", "94796567")
+        self.answer = (0, "delivered vsc-cx1 vscode 94796567 ipc confirmed")
+        S.hold("vsc-cx1", "LIFE-1270", "key-b", "vscode", "94796567", "task")
+        self.working = False
+        self.assertEqual(S.deliver_holds(), ["delivered key-b"])
+        self.assertEqual(self.ran, [("start vsc-cx1 LIFE-1270 key-b vscode 94796567", "task")])
+
+    def test_a_hold_that_cannot_be_delivered_ends_failed_with_the_reason(self):
+        self.row("app-cc1", "claude-app", "98493")
+        S.hold("app-cc1", "LIFE-1291", "key-c", "", "98493", "x")
+        self.working = False
+        self.answer = (16, "refused window_not_promptable")
+        self.assertEqual(S.deliver_holds(), ["failed key-c window_not_promptable"])
+        rec = S.hold_read("key-c")
+        self.assertEqual((rec["status"], rec["reason"], rec["text"]), ("failed", "window_not_promptable", ""))
+
+    def test_a_window_that_never_goes_idle_or_never_comes_back_ends_failed_after_the_wait(self):
+        self.row("app-cc1", "claude-app", "98493")
+        S.hold("app-cc1", "LIFE-1291", "key-d", "", "98493", "x")
+        S.hold("app-cc1", "LIFE-1291", "key-e", "", "55555", "y")
+        for key in ("key-d", "key-e"):
+            rec = S.hold_read(key)
+            rec["created"] -= S.HOLD_LIFE + 1
+            S.hold_write(rec)
+        self.assertEqual(sorted(S.deliver_holds()), ["failed key-d held_timeout", "failed key-e not_live"])
+
+    def test_a_busy_refusal_keeps_it_held_and_the_record_survives_a_restart(self):
+        self.row("app-cc1", "claude-app", "98493")
+        S.hold("app-cc1", "LIFE-1291", "key-f", "", "98493", "x")
+        self.working = False
+        self.answer = (17, "refused window_busy")
+        self.assertEqual(S.deliver_holds(), [])
+        self.assertEqual(S.hold_read("key-f")["status"], "held")  # on disk, not in a thread
