@@ -225,13 +225,24 @@ class LinksToNotionPages(unittest.TestCase):
     def part(self, url, href):
         return {"type": "text", "text": {"content": "OK → renew", "link": {"url": url}}, "href": href}
 
-    def test_a_relative_link_takes_the_absolute_href_and_an_absolute_link_is_kept(self):
+    PAGE = "https://www.notion.so/" + "4" * 32  # the one form Notion's write always accepts for its own pages
+
+    def test_a_link_to_a_notion_page_is_written_as_notion_so_and_its_id_whatever_form_it_is_read_in(self):
         relative = "/Renew-the-Usage-meter-sign-in-" + "4" * 32
-        self.assertEqual(wa._rich([self.part(relative, self.RENEW)])[0]["text"]["link"], {"url": self.RENEW})
+        dashed = "/Renew-" + "-".join("4" * n for n in (8, 4, 4, 4, 12))
+        app = "https://app.notion.com/p/Renew-the-Usage-meter-sign-in-" + "4" * 32 + "?pvs=4"
+        for url, href in ((relative, self.RENEW), (relative, None), (dashed, None), (app, None), (relative, app)):
+            self.assertEqual(wa._rich([self.part(url, href)])[0]["text"]["link"], {"url": self.PAGE}, (url, href))
+
+    def test_any_other_absolute_link_is_kept_and_an_unusable_one_leaves_the_text_only(self):
+        for url in ("https://example.test/a", "https://github.com/x/" + "b" * 32, "https://www.google.com/calendar/e"):
+            self.assertEqual(wa._rich([self.part(url, None)])[0]["text"]["link"], {"url": url})
         self.assertEqual(
-            wa._rich([self.part("https://example.test/a", None)])[0]["text"]["link"], {"url": "https://example.test/a"}
+            wa._rich([self.part("/no-id-here", "https://example.test/b")])[0]["text"]["link"],
+            {"url": "https://example.test/b"},
         )
-        self.assertNotIn("link", wa._rich([self.part(relative, None)])[0]["text"])  # no absolute address: text only
+        for url in ("/no-id-here", "ftp://example.test/a"):
+            self.assertNotIn("link", wa._rich([self.part(url, None)])[0]["text"])
 
     def test_a_table_cell_linking_to_a_notion_page_is_archived_with_an_absolute_link(self):
         n = Notion()
@@ -247,7 +258,7 @@ class LinksToNotionPages(unittest.TestCase):
             for cell in b["table_row"].get("cells") or []
             for p in cell
         ]
-        self.assertIn(self.RENEW, urls)
+        self.assertIn(self.PAGE, urls)
         written = [u for u in urls if u and not u.startswith("http")]
         self.assertEqual(written, [relative])  # only the live report's own cell holds the relative path
 
@@ -376,3 +387,43 @@ class ArchivePageText(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FailureLineNamesTheRefusedField(unittest.TestCase):
+    """A refused write prints Notion's error code and the request field it named (the Dec 8 log said only
+    NOTION_HTTP_400, so the failing field could not be found). Content never travels: only the code and body path."""
+
+    def test_the_failed_line_carries_the_notion_code_and_body_path(self):
+        import contextlib
+        import io
+
+        from lifeos import run as entry
+        from lifeos.platform.notion_client import NotionError
+
+        def refused(limit, live):
+            error = NotionError("NOTION_HTTP_400")
+            error.detail = "validation_error body.children[1].table.children[15]"
+            raise error
+
+        err = io.StringIO()
+        with mock.patch.dict(entry.STAGES, {"report-archive": refused}), contextlib.redirect_stderr(err):
+            self.assertEqual(entry.main(["report-archive", "--limit", "0"]), 1)
+        self.assertIn(
+            "REPORT-ARCHIVE FAILED: NOTION_HTTP_400 validation_error body.children[1].table.children[15]",
+            err.getvalue(),
+        )
+
+    def test_an_error_without_detail_prints_the_code_alone(self):
+        import contextlib
+        import io
+
+        from lifeos import run as entry
+        from lifeos.platform.notion_client import NotionError
+
+        def refused(limit, live):
+            raise NotionError("NOTION_HTTP_400")
+
+        err = io.StringIO()
+        with mock.patch.dict(entry.STAGES, {"report-archive": refused}), contextlib.redirect_stderr(err):
+            self.assertEqual(entry.main(["report-archive", "--limit", "0"]), 1)
+        self.assertIn("REPORT-ARCHIVE FAILED: NOTION_HTTP_400\n", err.getvalue())
