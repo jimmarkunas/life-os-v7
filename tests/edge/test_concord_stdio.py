@@ -62,3 +62,18 @@ class OwnIdTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RefreshTests(unittest.TestCase):
+    def test_a_wrapper_started_before_its_window_was_named_asks_again_at_the_next_write_only(self):
+        unknown = (None, "no registered window owns this process")
+        named = ("claude-code:85373b09", "")
+        write = {"method": "tools/call", "params": {"name": "start_work"}}
+        read = {"method": "tools/call", "params": {"name": "inspect_work"}}
+        calls = []
+        ask = lambda: calls.append(1) or named  # noqa: E731
+        self.assertEqual(w.refreshed(unknown, read, ask), unknown)
+        self.assertEqual(calls, [])
+        self.assertEqual(w.refreshed(unknown, write, ask), named)
+        self.assertEqual(w.refreshed(named, write, ask), named)
+        self.assertEqual(calls, [1])
