@@ -33,4 +33,4 @@ Remove the `concord-oracle` entry from `.mcp.json` (and any per-agent copy). To 
 
 ## No id enforcement (LIFE-1294, Jim, Dec 9 2026)
 
-The Mac wrapper `tools/lifeos_concord_stdio.py` and the Oracle guard `lifeos/edge/concord/oracle/concord_guard.py` do not force or refuse an `agent_id`. A window that is not registered still works. The `.mcp.json` entry runs the same ssh command as before.
+The Mac wrapper `tools/lifeos_concord_stdio.py` fills a writer call's missing `agent_id` with the window's own registry name (`window-<pid>` when it has none) and never refuses; an `agent_id` the caller passes is kept. The Oracle guard `lifeos/edge/concord/oracle/concord_guard.py` does not force or refuse one. A window that is not registered still works. The `.mcp.json` entry runs the same ssh command as before.
