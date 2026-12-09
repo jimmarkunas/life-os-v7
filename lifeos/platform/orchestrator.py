@@ -592,7 +592,15 @@ def _live_dispatch(agent, ticket, text, key, args, state, row, claimed_for):
     )
     _live_final(out, word, reason)
     if word == "held_until_idle":
-        _hold(agent, ticket, text, key, args, state, window, out)
+        kept = {}
+        try:  # the Mac keeps the message on disk and delivers it at idle, so a restart of this service cannot lose it
+            kept = state["mac"].hold(agent, ticket, key, text, args.get("surface"), window) if window else {}
+        except Exception:  # noqa: BLE001 - no durable hold: the in-memory wait below is the fallback
+            kept = {}
+        if kept.get("state") == "held":
+            out["held_on"] = "mac"
+        else:
+            _hold(agent, ticket, text, key, args, state, window, out)
     return out
 
 
@@ -1274,6 +1282,14 @@ def _reply(args, state):
         answer["window"] = out["id"]
     if said in REPLY_REFUSED:
         return {**answer, "state": "refused", "reason": REPLY_REFUSED[said]}
+    if said == "held":
+        return {**answer, "state": "held_until_idle"}
+    if said.startswith("failed_"):
+        return {
+            **answer,
+            "state": "failed",
+            "reason": said[7:],
+        }  # a held message that could not be delivered ends here, with its reason
     if said == "replied":
         if SECRET.search(str(out.get("text") or "")):
             return {**answer, "state": "refused", "reason": "output_has_secret"}  # no part of it, as for status lines
