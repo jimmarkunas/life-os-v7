@@ -134,7 +134,7 @@ class Frames(unittest.TestCase):
             self.assertIn(reply["reason"], ("bad_frame", "bad_request"))
         self.assertIsNone(FakeConcord.last)
 
-    def test_a_coding_agent_acts_as_its_own_orchestrator_name_and_any_other_client_is_refused(self):
+    def test_a_coding_agent_works_as_its_own_orchestrator_name_and_any_other_client_is_refused(self):
         for client in ("claude-code", "codex"):
             go(request("agent_status", client=client))
             self.assertEqual(FakeConcord.last.env["CONCORD_AGENT_ID"], "orchestrator-" + client)
