@@ -15,6 +15,7 @@ import json
 import os
 import re
 import socket
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -476,6 +477,123 @@ def _concord_cannot_wake(agent, data, window, state):
     if data.get("state") == "queued_pull" or data.get("reason") == "queued_for_pull":
         return True
     return data.get("state") == "message_only" and _idle_window(agent, window, state)
+
+
+LIVE_SURFACES = ("vscode", "claude-app")
+LIVE_CONFIRM, HOLD_POLL, HOLD_MAX = 30, 5, 1200
+
+
+def _live_row(agent, window, state):
+    """-> the Mac's live, readable row for the window `agent` on a surface with its own message route (VS Code, the Claude app), or None."""
+    mac = state.get("mac")
+    try:
+        rows = (mac.sessions().get("sessions") or []) if mac is not None else []
+    except Exception:  # noqa: BLE001 - a list that cannot be read never decides a delivery
+        return None
+    for r in rows:
+        if (
+            isinstance(r, dict)
+            and r.get("agent") == agent
+            and r.get("surface") in LIVE_SURFACES
+            and (not window or str(r.get("id")) == str(window))
+            and r.get("screen") != "unreadable"
+            and r.get("readable") is not False
+        ):
+            return r
+    return None
+
+
+def _working(row):
+    return row.get("state") == "working" or row.get("screen") == "working"
+
+
+def _confirmed(agent, key, window, state):
+    """True when `agent_reply` for this key answers working or replied within LIVE_CONFIRM seconds."""
+    clock, sleep = state.get("clock") or time.monotonic, state.get("sleep") or time.sleep
+    deadline = clock() + LIVE_CONFIRM
+    while True:
+        try:
+            got = state["mac"].reply(agent, key, window) if window else state["mac"].reply(agent, key)
+        except Exception:  # noqa: BLE001 - an unreadable answer is not a confirmation
+            got = {}
+        if isinstance(got, dict) and got.get("state") in ("working", "replied"):
+            return True
+        if clock() + REPLY_POLL > deadline:
+            return False
+        sleep(REPLY_POLL)
+
+
+def _deliver_live(agent, ticket, text, key, args, state, window):
+    """-> (word, reason): started | held_until_idle | refused | failed. The tag must be in the transcript AND the reply must say working or replied."""
+    began = _begin(agent, ticket, text, key, args.get("surface"), state, window)
+    if not began:
+        return "failed", "no_mac"
+    if began["state"] == "failed" and began.get("reason") == "ssh_timeout":
+        began = _after_timeout(ticket, key, state, agent)  # the Mac may have delivered anyway: its live list says
+    if began["state"] == "delivered":
+        if began.get("confirmed") and _confirmed(agent, key, window, state):
+            return "started", None
+        return "failed", "not_confirmed"
+    if began["state"] == "refused":
+        reason = str(began.get("reason") or "refused")[:40]
+        return ("held_until_idle", None) if reason == "window_busy" else ("refused", reason)
+    return "failed", (
+        "not_confirmed" if began["state"] in ("unconfirmed", "started") else str(began.get("reason") or "failed")[:40]
+    )
+
+
+def _live_final(out, word, reason=None):
+    """One final answer for a live window: started, held_until_idle, refused:<reason> or failed:<reason>; never delivered or queued."""
+    out["state"], out["delivered"] = word, word == "started"
+    out["answer"] = f"{word}:{reason}" if reason else word
+    out.pop("reason", None)
+    if reason:
+        out["reason"] = reason
+    who = str(out.get("agent") or "the window").upper()
+    out["say"] = {
+        "started": f"Started: {who} shows the task for {out.get('ticket')} and its reply is under way.",
+        "held_until_idle": f"Held: {who} is mid-turn, nothing was typed; it is delivered at its next idle moment.",
+    }.get(word, f"Not started: {reason}. Nothing is running for {out.get('ticket')}.")
+    return out
+
+
+def _hold(agent, ticket, text, key, args, state, window, out):
+    """A window mid-turn gets nothing now: at its next idle moment the same route delivers the same key once and confirms it the same way."""
+
+    def run():
+        clock, sleep = state.get("clock") or time.monotonic, state.get("sleep") or time.sleep
+        deadline = clock() + HOLD_MAX
+        while clock() < deadline:
+            sleep(HOLD_POLL)
+            row = _live_row(agent, window, state)
+            if row is None:
+                _live_final(out, "failed", "not_live")
+                return
+            if _working(row):
+                continue
+            word, reason = _deliver_live(agent, ticket, text, key, args, state, window)
+            if word == "held_until_idle":
+                continue
+            _live_final(out, word, reason)
+            out["held_then"] = True
+            return
+        _live_final(out, "failed", "held_timeout")
+
+    (state.get("spawn") or (lambda f: threading.Thread(target=f, daemon=True).start()))(run)
+
+
+def _live_dispatch(agent, ticket, text, key, args, state, row, claimed_for):
+    out = {"agent": agent, "ticket": ticket}
+    if claimed_for:
+        out["claim_holder"] = claimed_for
+    window = str(row.get("id") or "") or None
+    word, reason = (
+        ("held_until_idle", None) if _working(row) else _deliver_live(agent, ticket, text, key, args, state, window)
+    )
+    _live_final(out, word, reason)
+    if word == "held_until_idle":
+        _hold(agent, ticket, text, key, args, state, window, out)
+    return out
 
 
 def _after_timeout(ticket, key, state, name=None):
@@ -1293,6 +1411,24 @@ def run(op, args, state):
             return out
         if claimed_for:
             dispatch_args["holder"] = claimed_for
+    live = None if agent in PROGRAMS or mode != "normal" else _live_row(agent, args.get("window"), state)
+    if live:  # a live window: its own message route is the only route, Concord's queue is never the answer
+        out = _live_dispatch(agent, ticket, text, key, args, state, live, claimed_for)
+        if taken:
+            out["claim"], out["claim_holder"] = taken["state"], taken.get("holder")
+        elif out["state"] == "started" and not claimed_for:
+            try:
+                done = _act(agent, ticket, key, args, state, client, wire)
+            except Exception as error:  # noqa: BLE001 - the dispatch already started; the reason is said
+                done = {"state": "act_error:" + type(error).__name__[:20]}
+            if done["state"] in ("claimed", "already_held"):
+                out["claim"], out["claim_holder"] = done["state"], done.get("holder")
+            else:
+                out["claim_not_taken"] = done["state"]
+        if len(seen) >= SEEN_MAX:
+            seen.pop(next(iter(seen)))
+        seen[key] = out
+        return out
     if agent in PROGRAMS:  # a new window: nobody has the name yet, so Concord has no one to hand it to
         reply = {"ok": True, "data": {"state": "not_delivered", "reason": "agent_offline"}}
     else:
