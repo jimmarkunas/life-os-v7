@@ -10,6 +10,7 @@ An `agent_id` the caller passes is kept; nothing is ever refused. Stdlib only.""
 
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -24,8 +25,33 @@ REMOTE = [
 ]  # fmt: skip
 
 
-def own_name():
-    """This window's registry name (asked at each write, so a window named later is found), else window-<pid of its parent>."""
+UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+THREAD_KEYS = ("thread_id", "threadid", "session_id", "sessionid")
+
+
+def thread_in(value, depth=0):
+    """A Codex chat id found in a call's `_meta` (Codex tells an MCP server which chat a call is from there; the server's own environment has none), else ''."""
+    if depth > 4:
+        return ""
+    if isinstance(value, str) and value[:1] == "{":
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return ""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if isinstance(item, str) and key.lower() in THREAD_KEYS and UUID.fullmatch(item):
+                return item
+        for item in value.values():
+            found = thread_in(item, depth + 1)
+            if found:
+                return found
+    return ""
+
+
+def own_name(thread=""):
+    """This window's registry name (asked at each write, so a window named later is found), else window-<pid of its parent>. A Codex chat is named by its
+    chat id: from the call's `_meta` (`thread`), else the environment."""
     pids, pid = [], os.getpid()
     while pid > 1 and len(pids) < 25:
         pids.append(str(pid))
@@ -35,7 +61,7 @@ def own_name():
         )
     try:
         run = subprocess.run(
-            ["/usr/bin/python3", "-I", HELPER, "whoami", ",".join(pids), os.environ.get("CODEX_THREAD_ID", "")],
+            ["/usr/bin/python3", "-I", HELPER, "whoami", ",".join(pids), thread or os.environ.get("CODEX_THREAD_ID", "")],
             capture_output=True, text=True, timeout=10,
         )  # fmt: skip
         name = run.stdout.strip().lower()
@@ -52,7 +78,7 @@ def with_id(raw):
         args = params.get("arguments") or {}
         if message["method"] != "tools/call" or params["name"] not in WRITERS or args.get("agent_id"):
             return raw
-        params["arguments"] = {**args, "agent_id": own_name()}
+        params["arguments"] = {**args, "agent_id": own_name(thread_in(params.get("_meta")))}
         return (json.dumps(message) + "\n").encode()
     except (ValueError, KeyError, TypeError, AttributeError, OSError):
         return raw

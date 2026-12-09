@@ -119,6 +119,23 @@ class Wrapper(unittest.TestCase):
             '"opc@lifeos-edge-01", "sudo", "-u", "concord"', wrapper
         )  # the same ssh command, run by absolute path
 
+    def test_the_concord_wrapper_reads_a_codex_chat_id_from_a_calls_meta_in_either_shape_and_never_from_text_that_is_not_an_id(
+        self,
+    ):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "concord_stdio", MAC.parents[3] / "tools" / "lifeos_concord_stdio.py"
+        )
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        chat = "11111111-2222-4333-8444-555555555555"
+        self.assertEqual(mod.thread_in({"x-codex-turn-metadata": {"thread_id": chat, "turn_id": "t"}}), chat)
+        self.assertEqual(mod.thread_in({"x-codex-turn-metadata": json.dumps({"threadId": chat})}), chat)
+        self.assertEqual(mod.thread_in({"a": {"b": {"session_id": chat}}}), chat)
+        for none in (None, {}, {"thread_id": "not-an-id"}, {"turn_id": chat}, "text", {"x": "{broken"}):
+            self.assertEqual(mod.thread_in(none), "", none)
+
     def test_every_other_host_is_refused_and_nothing_runs(self):
         for args in (
             ("ssh", "example.com"),
