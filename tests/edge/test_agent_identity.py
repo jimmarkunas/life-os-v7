@@ -645,6 +645,16 @@ class Attest(Base):
         )
         self.assertEqual(ask("register", "vsc", "cx", "vscode", f"1,{pid}"), (2, "refused shared_codex_host"))
 
+    def test_a_codex_chat_takes_a_name_it_is_told_through_its_own_thread_record_not_refused_as_a_shared_host(self):
+        window, ask = self.shared_host([self.THREAD, self.THREAD3])
+        pid = str(window.pid)
+        self.assertEqual(ask("register", "vsc", "cx", "vscode", f"1,{pid}", self.THREAD3)[1].split()[1], "vsc-cx1")
+        self.assertEqual(ask("take", "vsc-cx2", f"1,{pid}", "vscode", self.THREAD3), (0, "VSC-CX2"))
+        self.assertEqual(ask("whoami", f"1,{pid}", self.THREAD3), (0, "vsc-cx2"))
+        self.assertEqual(
+            ask("take", "vsc-cx2", f"1,{pid}", "vscode", self.THREAD3), (0, "VSC-CX2")
+        )  # a repeat changes nothing
+
     def test_a_legacy_host_entry_and_a_replacement_thread_never_list_one_slot_twice(self):
         window, ask = self.shared_host([self.THREAD, self.THREAD3])
         self.assertEqual(ask("list")[1].count("vsc-cx1"), 1)  # the host row alone
