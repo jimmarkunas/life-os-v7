@@ -1,6 +1,7 @@
 """(synthetic): what a session's screen or transcript says about its state, as the Mac script reads it."""
 
 import json
+import os
 import tempfile
 import unittest
 
@@ -57,3 +58,78 @@ class Transcript(unittest.TestCase):
         self.assertEqual(S.transcript_state(self.write(ended, asked)), "working")
         self.assertEqual(S.transcript_state(self.write(asked, tool)), "working")
         self.assertEqual(S.transcript_state("/no/such/file"), "unknown")
+
+    def test_working_only_while_the_transcript_is_still_being_written_and_an_interrupted_turn_is_idle(self):
+        asked = {"type": "user", "message": {"role": "user", "content": "do it"}}
+        stopped = {
+            "type": "user",
+            "message": {"role": "user", "content": [{"type": "text", "text": "[Request interrupted by user]"}]},
+        }
+        old = self.write(asked)
+        past = os.path.getmtime(old) - S.STALE_SECONDS - 60
+        os.utime(old, (past, past))
+        self.assertEqual(
+            S.transcript_state(old), "idle"
+        )  # a turn that never ended and wrote nothing for ten minutes is not in progress
+        self.assertEqual(S.transcript_state(self.write(asked)), "working")
+        self.assertEqual(S.transcript_state(self.write(asked, stopped)), "idle")
+
+
+SESSION = str(__import__("uuid").UUID(int=0x5E55))
+
+
+class Restore(unittest.TestCase):
+    """A VS Code restart: the named Claude window comes back with the same name and Concord line, and nobody types."""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp()
+        self.saved = {
+            k: getattr(S, k)
+            for k in ("STATE", "REGISTRY", "agents_json", "started_of", "run", "slot_lock", "vscode_running")
+        }
+        S.STATE, S.REGISTRY = self.home, os.path.join(self.home, "registered")
+        os.makedirs(S.REGISTRY)
+        self.opened, self.listed = [], []
+        S.agents_json = lambda config_dir=None: self.listed
+        S.started_of = lambda pid: "Tue Dec 8 21:30:00 2026"
+        S.run = lambda argv, *a, **k: self.opened.append(argv) or ""
+        S.vscode_running = lambda: True
+        S.slot_lock = lambda: __import__("contextlib").nullcontext()
+
+    def tearDown(self):
+        for k, v in self.saved.items():
+            setattr(S, k, v)
+
+    def register(self, pid):
+        with open(os.path.join(S.REGISTRY, pid), "w") as f:
+            f.write("vsc-cc1\nTue Dec 8 21:30:00 2026\nvscode\nconcord claude-code:85373b09\n")
+
+    def test_a_registered_window_is_remembered_then_comes_back_under_a_new_process_with_the_same_name_and_concord_line(
+        self,
+    ):
+        self.register("111")
+        self.listed = [{"pid": 111, "sessionId": SESSION}]
+        self.assertEqual(S.restore(), "restore nothing_to_do")
+        self.assertTrue(os.path.exists(os.path.join(S.STATE, "claude-slots", "vsc-cc1.json")))
+        os.remove(os.path.join(S.REGISTRY, "111"))  # the restart: the old process and its entry are gone
+        self.listed = []
+        self.assertEqual(
+            S.restore(), "reopened vsc-cc1"
+        )  # nothing runs: its chat is reopened with the extension's own link
+        self.assertEqual(self.opened, [[S.OPEN, "vscode://anthropic.claude-code/open?session=" + SESSION]])
+        self.assertEqual(S.restore(), "restore nothing_to_do")  # not again within a minute
+        self.listed = [{"pid": 222, "sessionId": SESSION}]  # the chat is back under a new process
+        self.assertEqual(S.restore(), "reattached vsc-cc1 222")
+        self.assertEqual(S.registered(), {"222": ("vsc-cc1", "vscode", False)})
+        self.assertIn("concord claude-code:85373b09", open(os.path.join(S.REGISTRY, "222")).read())
+
+    def test_nothing_is_reopened_while_vs_code_is_not_running_and_another_window_is_never_touched(self):
+        self.register("111")
+        self.listed = [{"pid": 111, "sessionId": SESSION}]
+        S.restore()
+        os.remove(os.path.join(S.REGISTRY, "111"))
+        self.listed = [{"pid": 333, "sessionId": "other-session"}]
+        S.vscode_running = lambda: False
+        self.assertEqual(S.restore(), "restore nothing_to_do")
+        self.assertEqual(self.opened, [])
+        self.assertFalse(os.path.exists(os.path.join(S.REGISTRY, "333")))
