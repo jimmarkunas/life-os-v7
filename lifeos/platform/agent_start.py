@@ -53,7 +53,7 @@ TAB = re.compile(
 IDS_LINE = re.compile(
     r"^((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) ([A-Za-z0-9_.-]{1,80}) (unlinked|(?:claude-code|codex):[0-9a-f]{8})$"
 )
-REPLY_STATE = re.compile(r"^reply_state=(replied|working|no_reply_yet|dispatch_not_found)$")
+REPLY_STATE = re.compile(r"^reply_state=(replied|working|no_reply_yet|dispatch_not_found|held|failed_[a-z_]{3,30})$")
 REPLY_MAX = 6100  # the Mac cuts a reply at 6,000 characters and says so
 STARTED = re.compile(r"^started ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) orca$")
 
@@ -324,6 +324,26 @@ def make(environ, run=subprocess.run):
                     "recent": [x[:300] for x in lines[2:22]],
                 }
             return {"state": "live", **row, "recent": [x[:300] for x in lines[1:21]]}
+
+        @staticmethod
+        def hold(agent, ticket, key, text, surface=None, window=None):
+            """-> {"state": "held"} once the Mac keeps the message until the window is idle (it delivers it itself, confirms it and records the end), else {"state": "failed", ...}."""
+            if (
+                not valid_agent(agent)
+                or not TICKET.match(ticket)
+                or not KEY.match(key)
+                or surface not in (None, *SURFACES)
+                or (window is not None and not (str(window).isdigit() and len(str(window)) <= 8))
+            ):
+                return {"state": "failed", "reason": "invalid_argument"}
+            code, out = call(
+                ["hold", agent, ticket, key] + ([surface] if surface else []) + ([str(window)] if window else []), text
+            )
+            return (
+                {"state": "held"}
+                if code == 0 and out.startswith("held ")
+                else {"state": "failed", "reason": "hold_failed"}
+            )
 
         @staticmethod
         def reply(agent, key, window=None):

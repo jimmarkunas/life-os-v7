@@ -536,6 +536,23 @@ class OneWindowPerTicket(unittest.TestCase):
         again = O.run("agent_dispatch", {**ARGS, "agent": "vsc-cc1", "idempotency_key": "idem-live"}, stt)
         self.assertEqual((len(mac.started), again["repeat"]), (1, True))
 
+    def test_a_held_message_is_kept_on_the_mac_not_in_a_thread_and_agent_reply_reports_held_then_failed_with_its_reason(
+        self,
+    ):
+        mac = self.live(self.DELIVERED, screen="working")
+        kept = []
+        mac.hold = lambda *a: kept.append(a) or {"state": "held"}
+        later = []
+        out, stt = self.go(mac, spawn=later.append)
+        self.assertEqual((out["answer"], out["held_on"], later, len(kept)), ("held_until_idle", "mac", [], 1))
+        for said, expect in (
+            ({"state": "held"}, {"state": "held_until_idle"}),
+            ({"state": "failed_window_not_promptable"}, {"state": "failed", "reason": "window_not_promptable"}),
+        ):
+            mac.reply = lambda *a, said=said: said
+            got = O._reply({"agent": "vsc-cc1", "dispatch_key": "idem-live"}, stt)
+            self.assertEqual({k: got[k] for k in expect}, expect)
+
     def test_a_refusal_the_mac_gives_a_live_window_is_refused_with_its_reason_and_a_busy_one_is_held(self):
         mac = self.live({"state": "refused", "reason": "window_not_promptable"})
         out, _ = self.go(mac)
