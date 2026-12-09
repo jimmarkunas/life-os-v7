@@ -24,7 +24,7 @@ class Identity(Base):
         self.assertEqual(self.helper("whoami", f"1,{pid}").stdout.decode().strip(), "orca-cc1")
         self.assertEqual(self.helper("whoami", "1").stdout.decode().strip(), "")
 
-    def test_a_window_registers_and_is_listed_by_its_real_name_but_never_cancelled(self):
+    def test_a_window_registers_and_is_listed_by_its_real_name_and_can_be_cancelled(self):
         proc = self.window()
         done = self.helper("register", "app", "cc", "claude-app", f"1,{proc.pid}")
         self.assertEqual((done.returncode, done.stdout.decode().strip()), (0, f"registered app-cc1 {proc.pid}"))
@@ -36,10 +36,8 @@ class Identity(Base):
             self.out(self.run_script("status app-cc1")).splitlines()[1], f"transcript_not_found {proc.pid}"
         )
         done = self.run_script("cancel app-cc1")
-        self.assertEqual(
-            (done.returncode, self.out(done)), (8, f"refused registered_window app-cc1 claude-app {proc.pid}")
-        )
-        self.assertIsNone(proc.poll())  # the window is still there
+        self.assertEqual((done.returncode, self.out(done)), (0, f"cancelled app-cc1 claude-app {proc.pid} gone"))
+        self.assertIsNotNone(proc.wait(timeout=10))
 
     def test_a_register_takes_the_lowest_free_name_at_its_place_and_program(self):
         first, second, third = self.window(), self.window(), self.window()
@@ -418,13 +416,11 @@ class SelfStartedTranscript(Base):
             self.out(self.run_script("status vsc-cc1")).splitlines()[1:], [f"transcript_not_found {proc.pid}"]
         )
 
-    def test_a_window_that_exited_is_gone_and_chat_still_cannot_stop_a_live_one(self):
+    def test_chat_stops_a_live_window_and_it_is_gone(self):
         proc = self.vsc_window([self.said("hello", "2026-12-01T21:00:00.000Z")])
         done = self.run_script("cancel vsc-cc1")
-        self.assertEqual((done.returncode, self.out(done)), (8, f"refused registered_window vsc-cc1 vscode {proc.pid}"))
-        self.assertIsNone(proc.poll())
-        proc.kill()
-        proc.wait()
+        self.assertEqual((done.returncode, self.out(done)), (0, f"cancelled vsc-cc1 vscode {proc.pid} gone"))
+        proc.wait(timeout=10)
         self.assertEqual(self.out(self.run_script("status vsc-cc1")), "none_live vsc-cc1")
 
     def test_a_window_that_lives_in_an_orca_profile_is_found_and_read_by_a_caller_without_its_config_dir(self):

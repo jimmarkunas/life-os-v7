@@ -29,11 +29,11 @@ standard library only; the options only point at other places in tests):
                             turn makes the thread (its first prompt carries the start marker), the Codex extension's own link opens it in VS Code, and
                             the start prompt goes to it through Codex's IPC once a VS Code window has it open (up to 5 minutes); answers
                             `delivered <name> vscode <id> codex_ipc confirmed|unconfirmed` or `refused <reason>`. Such a thread is listed as its own
-                            window, with an 8-digit id made from its thread id, while a VS Code window has it open; it is never cancelled from here
+                            window, with an 8-digit id made from its thread id, while a VS Code window has it open; `cancel` ends that one chat and it stays ended
   reusable <orca> <cc|cx>   the name and id of a live window started from here at that place and program that is idle or finished, or nothing
   whoami <pid,pid,...>      the agent name of the session that owns the closest of these process ids (a session asks with its own ancestors), or nothing
   next <orca|app|vsc> <cc|cx>   the lowest free name at that place and program, for example `orca-cc2` (nothing is free past 99)
-  register <orca|app|vsc> <cc|cx> <surface> <pid,pid,...>   a session Jim started himself asks for its name: it takes the lowest free one at its place and is then listed (key `registered`) but never cancelled from here
+  register <orca|app|vsc> <cc|cx> <surface> <pid,pid,...>   a session Jim started himself asks for its name: it takes the lowest free one at its place and is then listed (key `registered`); `cancel` ends it when it is a claude process
   take <name> <pid,pid,...> <surface> [thread]   Jim says "you are <name>": the closest claude or codex process takes exactly that label (any label is accepted); a live window already holding it is relabeled with the next free number; one line `<NAME>`
   natives                   one json line {name: {category: {state, confirmed}}} of what each live window says it can do with its own tools
   native <pid,pid,...> <cat=state,...>   a window records its own native tools (notion, jira, github, google, todoist, buzz = native | native_denied | none) in its registry entry, with the time confirmed
@@ -474,7 +474,7 @@ def set_native(pids, pairs):
 
 def sessions():
     """-> (rows, unreadable): every live session found, and whether a source could not be read. A window that registered under another name than the
-    marker it was started with, or that was never started from here, is listed as `registered`: seen, never stopped from here."""
+    marker it was started with, or that was never started from here, is listed as `registered`."""
     a, b = orca_rows(), claude_rows()
     seen = {r["id"] for r in a or []}
     rows = (a or []) + [r for r in b or [] if not (r["surface"] == "orca" and r["id"] in seen)]
@@ -1636,10 +1636,67 @@ def retired_thread(agent):
             rec = json.loads(open(path).read())
         except (OSError, ValueError):
             continue
-        thread = rec.get("thread") if isinstance(rec, dict) and rec.get("agent") == agent else None
+        if not isinstance(rec, dict) or rec.get("agent") != agent:
+            continue
+        if rec.get("cancelled"):  # ended on purpose: neither that chat nor an older one comes back under its name
+            return None
+        thread = rec.get("thread")
         if thread and UUID.match(str(thread)) and codex_rollout(thread):
             return thread
     return None
+
+
+def retire_cancelled(agent, thread):
+    """Retire one Codex chat's record marked `cancelled` and drop its name slot, so it is not listed and no restore or start opens it again."""
+    live = os.path.join(STATE, VSCODE_THREADS)
+    gone = os.path.join(live, "retired")
+    rec = next((r for r in thread_records() if r["thread"] == thread), {"agent": agent, "thread": thread})
+    os.makedirs(gone, mode=0o700, exist_ok=True)
+    with open(os.path.join(gone, thread + ".json"), "w") as f:
+        f.write(json.dumps({**rec, "agent": agent, "cancelled": True}))
+    slot = os.path.join(STATE, VSCODE_SLOTS, agent + ".json")
+    for path in [os.path.join(live, thread + ".json")] + ([slot] if slot_thread(agent) == thread else []):
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
+def end_thread(agent, row):
+    """End one Codex chat in VS Code and no other: stop a running turn, tell VS Code that this chat is released (Codex's own `thread-archived`
+    broadcast), then retire its record as cancelled. The Codex process, its other chats and the saved chat itself are left alone."""
+    where, thread = f"{agent} {row['surface']} {row['id']}", row["thread"]
+    path = codex_ipc()
+    sock = ipc_open(path) if path else None
+    if sock is None:
+        return f"cancel_failed {where} still_alive", 9
+    try:
+        with sock:
+            owner = thread_owner(sock, thread)
+            if owner and codex_state(row["path"]) == "working":
+                stop_turn = {"conversationId": thread, "mode": "user-stop"}
+                ipc_request(sock, "thread-follower-interrupt-turn", 4, stop_turn, 25, owner)
+            sock.sendall(
+                ipc_frame(
+                    {
+                        "type": "broadcast",
+                        "method": "thread-archived",
+                        "version": 2,
+                        "sourceClientId": "lifeos-dispatch",
+                        "params": {"hostId": "local", "conversationId": thread},
+                    }
+                )
+            )
+            for _ in range(10):
+                if thread_owner(sock, thread) is None:
+                    break
+                time.sleep(POLL)
+            else:
+                return f"cancel_failed {where} still_alive", 9
+    except OSError:
+        return f"cancel_failed {where} still_alive", 9
+    retire_cancelled(agent, thread)
+    return f"cancelled {where} gone", 0
 
 
 def unretire_thread(agent, thread):
@@ -1950,7 +2007,7 @@ def transcript_last(path):
 
 def tail_of(row):
     """-> the lines `status` prints after the session's line. An Orca tab that can be found: its screen. Any other window with a transcript (one Jim
-    started himself too: read-only, never stopped from here): `last_line_at=<CT or ->`, then its last 20 lines. A window whose transcript cannot be
+    started himself too: read-only): `last_line_at=<CT or ->`, then its last 20 lines. A window whose transcript cannot be
     found or read: the one word `transcript_not_found <id>`, never an empty success."""
     if row["surface"] == "orca" and row.get("handle"):
         return [x[:300] for x in read_tail(row["handle"])][-TAIL:]
@@ -2278,19 +2335,24 @@ def cancel(agent, pid=None):
     rows = [r for r in live(agent) if pid is None or r["id"] == pid]  # a named window, or the agent's first
     if not rows:
         return "none_live " + agent, 0
-    started_here = [r for r in rows if not r.get("registered")]
-    if not started_here:  # a window Jim started himself is closed by Jim in its app, never from here
-        return f"refused registered_window {agent} {rows[0]['surface']} {rows[0]['id']}", 8
-    mine = started_here[0]
+    mine = ([r for r in rows if not r.get("registered")] or rows)[0]
     if mine.get(
         "thread"
-    ):  # a Codex thread in VS Code shares its window's process with the other threads there: Jim closes its tab himself
+    ):  # a Codex thread in VS Code shares its process with the other threads there: only it is ended
+        return end_thread(agent, mine)
+    if mine.get("registered") and not program_is_claude(
+        mine["id"]
+    ):  # a Codex process may host other chats: never signalled
         return f"refused registered_window {agent} {mine['surface']} {mine['id']}", 8
     stop(mine)
     time.sleep(0.3)
     after = [r for r in live(agent) if r["id"] == mine["id"]]
     if after:
         return f"cancel_failed {agent} {mine['surface']} {mine['id']} still_alive", 9
+    try:  # a VS Code Claude name remembers its session: forget it, so nothing re-attaches an ended window
+        os.remove(os.path.join(STATE, CLAUDE_SLOTS, agent + ".json"))
+    except OSError:
+        pass
     return f"cancelled {agent} {mine['surface']} {mine['id']} gone", 0
 
 
