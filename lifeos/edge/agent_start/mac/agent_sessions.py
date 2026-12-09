@@ -134,6 +134,18 @@ PS = "/bin/ps"
 AGENT_PROGRAMS = ("claude", "codex")
 
 
+TEMP_ROOTS = ("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/")
+
+
+def in_foreign_temp(path):
+    """True when `path` sits in a temporary folder that is not this helper's own home: the fake agents the tests start (`<tmp>/agent-bin/claude`, with a
+    marker in their command line) are real processes, so a listing on the Mac would show them as live windows (LIFE-1287 item 4: `k`, `key-1`, LIFE-9).
+    A test run keeps seeing its own fakes because its home is that temporary folder."""
+    path = os.path.realpath(path) + "/"
+    own = os.path.realpath(os.path.dirname(os.path.dirname(STATE))) + "/"
+    return path.startswith(TEMP_ROOTS) and not path.startswith(own)
+
+
 def process_rows():
     """The agents running in Orca tabs, from the process table: their command line carries the whole prompt, so the marker is in it. This is the
     truth about liveness (Orca renames tabs and may stop reporting a title), the tab list only tells which tab to close."""
@@ -147,9 +159,10 @@ def process_rows():
         words = text.split()
         if not found or not surface or surface.group(1) != "orca" or len(words) < 2:
             continue
-        if not any(
-            os.path.basename(w) in AGENT_PROGRAMS for w in words[1:3]
-        ):  # the agent itself, not a shell or a search that mentions it
+        program = next((w for w in words[1:3] if os.path.basename(w) in AGENT_PROGRAMS), None)
+        if program is None:  # the agent itself, not a shell or a search that mentions it
+            continue
+        if in_foreign_temp(program):  # a test's fake agent (LIFE-1287 item 4), never a real window
             continue
         key = found.groups()
         if key in seen:
