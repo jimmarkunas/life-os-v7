@@ -151,7 +151,7 @@ class Base(unittest.TestCase):
             '#!/bin/sh\n[ "$1" = "-o" ] || [ "$1" = "-E" ] && exec /bin/ps "$@"\n/bin/ps -axo pid=,command= | grep -F "$FAKE_HOME/agent-bin/claude"\ntrue\n',
         )
         self.make(
-            "agent-bin/claude", "#!/bin/sh\nwhile :; do sleep 1; done\n"
+            "agent-bin/claude", "#!/bin/sh\ni=0; while [ $i -lt 900 ]; do sleep 1; i=$((i+1)); done\n"
         )  # the fake agent: a process named claude
         self.spawned = []
         self.addCleanup(self.kill_everything)
