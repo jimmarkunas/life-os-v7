@@ -48,6 +48,11 @@ class Fake:
                 t["holder"] = t.pop("assigned")
             t["version"] += 1
             return {}
+        if tool == "finish_work":
+            t = self.tasks[args["task_id"]]
+            assert args["expected_version"] == t["version"] and args["outcome"] == "closed"
+            self.tasks.pop(args["task_id"])
+            return {}
         return {}
 
     def close(self):
@@ -137,8 +142,26 @@ class Link(unittest.TestCase):
         fake = self.use(
             Fake({"window/app-cc1/bbbbbbbb": {"holder": OLD, "owner": "Jim", "version": 1, "pending": False}})
         )
-        self.assertEqual(self.mod.link_concord("app-cc1", "4242")[0], f"linked app-cc1 {NEW} moved=1")
-        self.assertEqual(fake.tasks["window/app-cc1/bbbbbbbb"]["holder"], NEW)
+        self.assertEqual(self.mod.link_concord("app-cc1", "4242")[0], f"linked app-cc1 {NEW} moved=0")
+        self.assertEqual(
+            list(fake.tasks), ["window/app-cc1/aaaaaaaa"]
+        )  # the older window record moved here, then was retired
+
+    def test_a_slot_holding_two_window_records_keeps_only_its_own_and_other_slots_and_claims_stay(self):
+        fake = self.use(
+            Fake(
+                {
+                    "window/app-cc1/bbbbbbbb": {"holder": NEW, "owner": "Jim", "version": 3, "pending": False},
+                    "window/app-cc2/bbbbbbbb": {"holder": NEW, "owner": "Jim", "version": 1, "pending": False},
+                    "window/app-cc1/cccccccc": {"holder": OLD, "owner": "Jim", "version": 1, "pending": False},
+                    "LIFE-7": {"holder": NEW, "owner": "Jim", "version": 1, "pending": False},
+                }
+            )
+        )
+        self.mod.link_concord("app-cc1", "4242")
+        self.assertEqual(
+            sorted(fake.tasks), ["LIFE-7", "window/app-cc1/aaaaaaaa", "window/app-cc2/bbbbbbbb"]
+        )  # both older records of this slot are gone, a claim and another slot's record stay
 
     def test_a_link_run_twice_moves_nothing_the_second_time(self):
         self.use(Fake({}))
