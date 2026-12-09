@@ -1080,6 +1080,9 @@ def _with_windows(data, args, state):
 
 
 FREE_AFTER_SECONDS, FREE_SWEEP_GAP, FREE_MAX = 1800, 300, 3
+FIXED_NAME = re.compile(
+    r"vsc-cc1|vsc-cx1|app-cc[12]"
+)  # the named windows Jim keeps open: never given back by the idle sweep
 LAST_SEEN = re.compile(r"^([A-Z][a-z]{2}) (\d{1,2}), (\d{1,2}):(\d{2}) ([AP])M CT$")
 
 
@@ -1127,7 +1130,10 @@ def free_idle_names(rows, args, state):
         and (
             re.sub(r"[0-9]+$", "", str(r.get("agent"))) in asked
             or (
-                (seen := _last_seen(r.get("last_line_at"), now)) is not None
+                not FIXED_NAME.fullmatch(
+                    str(r.get("agent"))
+                )  # a fixed named window keeps its name until a fresh chat asks for it
+                and (seen := _last_seen(r.get("last_line_at"), now)) is not None
                 and (now - seen).total_seconds() >= FREE_AFTER_SECONDS
             )
         )

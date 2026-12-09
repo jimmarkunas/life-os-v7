@@ -1233,6 +1233,13 @@ def free_name(agent, pid):
     name until it ends) and a name nobody holds are refused with a fixed word. The caller (the orchestrator) has already checked that Concord shows no claim for the window."""
     if not valid_name(agent) or not str(pid).isdigit():
         return "refused bad_request", 2
+    fixed = NAME_RE.match(agent)
+    if (
+        fixed
+        and int(fixed.group(3)) in FIXED_SLOTS.get((fixed.group(1), fixed.group(2)), ())
+        and fixed.group(1) + "-" + fixed.group(2) not in wanted_slots()
+    ):
+        return f"refused fixed_slot {agent}", 16  # a fixed named window keeps its name until a fresh chat asked for it
     rows = [r for r in sessions()[0] if r["agent"] == agent and str(r["id"]) == str(pid)]
     if not rows:
         return f"refused none_live {agent}", 11
@@ -2268,6 +2275,41 @@ def vscode_running():
     return bool(run(["/usr/bin/pgrep", "-f", "Visual Studio Code.app/Contents/MacOS"]))
 
 
+def retired_thread(agent):
+    """-> the thread of the newest record in `vscode-codex/retired/` that held this name and whose rollout still exists, else None."""
+    folder = os.path.join(STATE, VSCODE_THREADS, "retired")
+    try:
+        files = sorted(
+            (os.path.join(folder, n) for n in os.listdir(folder) if n.endswith(".json")),
+            key=os.path.getmtime,
+            reverse=True,
+        )
+    except OSError:
+        return None
+    for path in files:
+        try:
+            rec = json.loads(open(path).read())
+        except (OSError, ValueError):
+            continue
+        thread = rec.get("thread") if isinstance(rec, dict) and rec.get("agent") == agent else None
+        if thread and UUID.match(str(thread)) and codex_rollout(thread):
+            return thread
+    return None
+
+
+def unretire_thread(agent, thread):
+    """Put a retired thread record and its slot back, so the reopened chat is listed under its own name again."""
+    live = os.path.join(STATE, VSCODE_THREADS)
+    old = os.path.join(live, "retired", thread + ".json")
+    if os.path.exists(old) and not os.path.exists(os.path.join(live, thread + ".json")):
+        try:
+            os.replace(old, os.path.join(live, thread + ".json"))
+        except OSError:
+            return
+    if slot_thread(agent) is None:
+        slot_save(agent, thread)
+
+
 def reopen_codex():
     """-> log lines: a named VS Code Codex window (vsc-cx1) whose recorded thread has no owner while Codex's own owner discovery answers (so the thread is
     proven closed) is opened again with the extension's own link for that exact thread, at most once a minute. Never another thread, never a new one."""
@@ -2275,11 +2317,11 @@ def reopen_codex():
     try:
         names = sorted(n for n in os.listdir(folder) if n.endswith(".json"))
     except OSError:
-        return []
+        names = []  # no slot file at all (the sweep took it): the fixed name is still looked up in retired/
     out, rows = [], None
-    for name in names:
-        agent = name[:-5]
-        thread = slot_thread(agent) if valid_name(agent) else None
+    fixed = [f"vsc-cx{n}" for n in FIXED_SLOTS.get(("vsc", "cx"), ())]
+    for agent in sorted({n[:-5] for n in names} | set(fixed)):
+        thread = (slot_thread(agent) or retired_thread(agent)) if valid_name(agent) else None
         if not thread or not UUID.match(thread):
             continue
         rows = sessions()[0] if rows is None else rows
@@ -2295,6 +2337,7 @@ def reopen_codex():
             recent = False
         if recent or not vscode_running():
             continue
+        unretire_thread(agent, thread)
         os.makedirs(os.path.dirname(marker), mode=0o700, exist_ok=True)
         with open(marker, "w") as f:
             f.write(str(time.time()))
