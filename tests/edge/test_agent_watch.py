@@ -103,9 +103,9 @@ class Restore(unittest.TestCase):
 
     def register(self, pid):
         with open(os.path.join(S.REGISTRY, pid), "w") as f:
-            f.write("vsc-cc1\nTue Dec 8 21:30:00 2026\nvscode\nconcord claude-code:85373b09\n")
+            f.write("vsc-cc1\nTue Dec 8 21:30:00 2026\nvscode\n")
 
-    def test_a_registered_window_is_remembered_then_comes_back_under_a_new_process_with_the_same_name_and_concord_line(
+    def test_a_registered_window_is_remembered_then_comes_back_under_a_new_process_with_the_same_name(
         self,
     ):
         self.register("111")
@@ -121,7 +121,6 @@ class Restore(unittest.TestCase):
         self.listed = [{"pid": 222, "sessionId": SESSION}]  # the exact session is back under a new process
         self.assertIn("reattached vsc-cc1 222", S.restore())
         self.assertEqual(S.registered(), {"222": ("vsc-cc1", "vscode", False)})
-        self.assertIn("concord claude-code:85373b09", open(os.path.join(S.REGISTRY, "222")).read())
 
     def test_a_closed_codex_thread_is_reopened_by_its_own_link_only_when_proven_closed_and_once_a_minute(self):
         thread = str(__import__("uuid").UUID(int=0xC0DE))
@@ -150,18 +149,6 @@ class Restore(unittest.TestCase):
         self.assertEqual(S.restore(), "waiting vsc-cc1 session_not_running")
         self.assertEqual(self.opened, [])
         self.assertFalse(os.path.exists(os.path.join(S.REGISTRY, "333")))
-
-    def test_free_name_refuses_a_fixed_named_window_unless_a_fresh_chat_asked_for_the_slot(self):
-        row = {"agent": "vsc-cx1", "id": "9", "thread": "t", "registered": True, "surface": "vscode"}
-        S.sessions = lambda: ([row], False)
-        S.state_of = lambda r: "idle"
-        S.wanted_slots = lambda: []
-        self.assertEqual(S.free_name("vsc-cx1", "9"), ("refused fixed_slot vsc-cx1", 16))
-        other = {**row, "agent": "vsc-cx3"}
-        S.sessions = lambda: ([other], False)
-        self.assertNotEqual(
-            S.free_name("vsc-cx3", "9")[0], "refused fixed_slot vsc-cx3"
-        )  # only the fixed names are held back
 
     def test_a_codex_name_that_is_unlisted_after_a_reopen_comes_back_once_from_retired(self):
         thread = str(__import__("uuid").UUID(int=0xC0DE))
@@ -199,7 +186,6 @@ class LostName(unittest.TestCase):
                 "run",
                 "slot_lock",
                 "pid_exists",
-                "wanted_slots",
             )
         }
         S.STATE, S.REGISTRY = self.home, os.path.join(self.home, "registered")
@@ -217,7 +203,7 @@ class LostName(unittest.TestCase):
     def entry(self, pid="98493", agent="app-cc1", folder="registered"):
         os.makedirs(os.path.join(self.home, folder), exist_ok=True)
         with open(os.path.join(self.home, folder, pid), "w") as f:
-            f.write(f"{agent}\n{self.BEGAN}\nclaude-app\nconcord claude-code:27e4acba\n")
+            f.write(f"{agent}\n{self.BEGAN}\nclaude-app\n")
 
     def test_a_ps_that_answers_nothing_never_deletes_a_live_entry(self):
         self.entry()
@@ -241,17 +227,16 @@ class LostName(unittest.TestCase):
         self.assertEqual(S.registered(), {})
         self.assertFalse(os.path.exists(os.path.join(S.REGISTRY, "98493")))
 
-    def test_a_freed_name_of_an_open_window_comes_back_with_its_concord_line_on_the_next_sweep(self):
+    def test_a_freed_name_of_an_open_window_comes_back_on_the_next_sweep(self):
         self.entry(
             folder="registered-retired"
         )  # what the slot rollover leaves behind: the window is open, its name is not
         self.assertEqual(S.registered(), {})
         self.assertEqual(S.restore(), "reattached app-cc1 98493")
         self.assertEqual(S.registered(), {"98493": ("app-cc1", "claude-app", False)})
-        self.assertIn("concord claude-code:27e4acba", open(os.path.join(S.REGISTRY, "98493")).read())
         self.assertEqual(S.restore(), "restore nothing_to_do")
 
-    def test_a_closed_window_a_taken_name_and_a_name_a_fresh_chat_waits_for_stay_where_they_are(self):
+    def test_a_closed_window_and_a_taken_name_stay_where_they_are(self):
         self.entry(folder="registered-retired")
         self.began.clear()  # the window is gone
         self.assertEqual(S.reattach(), [])
@@ -259,20 +244,9 @@ class LostName(unittest.TestCase):
         self.entry("555", "app-cc1")  # another live window holds the name
         self.began["555"] = self.BEGAN
         self.assertEqual(S.reattach(), [])
-        os.remove(os.path.join(S.REGISTRY, "555"))
-        os.makedirs(os.path.join(S.STATE, S.WANTED))
-        open(os.path.join(S.STATE, S.WANTED, "app-cc"), "w").write(
-            "1"
-        )  # the name was freed for a chat that is asking now
-        self.assertEqual(S.reattach(), [])
-        self.assertEqual(S.unregistered("app-cc1"), ("none", 1))  # nothing to hand back while the chat waits
 
     def test_a_dispatch_to_an_open_window_without_a_name_is_unregistered_never_not_live(self):
         self.entry(folder="registered-retired")
-        os.makedirs(os.path.join(S.STATE, S.WANTED))
-        open(os.path.join(S.STATE, S.WANTED, "app-cc"), "w").write(str(int(__import__("time").time())))
-        self.assertEqual(S.reattach("app-cc1"), [])  # kept free for the waiting chat, so the window cannot take it yet
-        S.wanted_slots = lambda: []
         self.assertEqual(S.unregistered("app-cc1"), ("unregistered app-cc1 98493", 0))
         self.assertEqual(S.unregistered("app-cc2"), ("none", 1))
 

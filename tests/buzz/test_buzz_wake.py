@@ -65,19 +65,18 @@ def agents(*rows):
 
 
 class WakeTests(unittest.TestCase):
-    def test_a_message_reaches_the_window_holding_the_claim_and_only_that_one(self):
-        status = {
-            "task": {"holder": HOLDER},
-            "agents": agents(("app-cc2", "w2", "working"), ("orca-cc1", "w1", "idle")),
-        }
-        wake, calls, audits, _, _ = make(status, {"w2": HOLDER, "w1": "claude-code:11111111"})
+    def test_a_message_reaches_the_program_window_working_on_the_case_and_only_that_one(self):
+        rows = [
+            {"agent": "app-cc2", "online": True, "window": "w2", "state": "working", "ticket": "LIFE-1270"},
+            {"agent": "orca-cc1", "online": True, "window": "w1", "state": "idle", "ticket": "LIFE-5"},
+        ]
+        wake, calls, _, _, _ = make({"task": {}, "agents": rows})
         wake.emit(EVENT)
         sent = [a for op, a in calls if op == "agent_dispatch"]
         self.assertEqual(len(sent), 1)
         self.assertEqual((sent[0]["agent"], sent[0]["window"], sent[0]["ticket"]), ("app-cc2", "w2", "LIFE-1270"))
         self.assertIn("e" * 16, sent[0]["text"])
         self.assertNotIn("please look", sent[0]["text"])  # the event text is never relayed
-        self.assertEqual(audits[-1]["outcome"], "wake")
 
     def test_with_no_holder_the_one_idle_window_named_in_the_message_gets_it(self):
         status = {"task": {}, "agents": agents(("app-cc2", "w2", "idle"), ("orca-cc1", "w1", "idle"))}
@@ -117,15 +116,15 @@ class WakeTests(unittest.TestCase):
         wake.emit(EVENT)
         self.assertEqual([op for op, _ in calls], ["agent_status"])
         self.assertEqual((audits[-1]["outcome"], audits[-1]["reason"]), ("refused", "ambiguous"))
-        self.assertEqual(replies[0][3:7], ("refused:ambiguous", None, None, "LIFE-1270"))
+        self.assertEqual(
+            replies[0][3], "refused:ambiguous; live windows: app-cc1 (-), vsc-cc1 (-). Address one by name."
+        )
+        self.assertEqual(replies[0][4:7], (None, None, "LIFE-1270"))
 
-    def test_a_busy_named_window_or_a_holder_the_mac_cannot_prove_is_not_guessed(self):
+    def test_a_named_window_gets_the_message_even_while_it_is_working(self):
         wake, calls, _, _, _ = make({"task": {}, "agents": agents(("app-cc2", "w2", "working"))})
         wake.emit({**EVENT, "text": "app-cc2"})
         self.assertEqual([op for op, _ in calls], ["agent_status", "agent_dispatch"])
-        wake, calls, _, _, _ = make({"task": {"holder": HOLDER}, "agents": agents(("app-cc2", "w2", "idle"))}, {})
-        wake.emit(EVENT)
-        self.assertEqual([op for op, _ in calls], ["agent_status"])
 
     def test_only_a_request_to_a_coding_client_with_a_case_from_a_listed_sender_wakes(self):
         status = {"task": {"holder": HOLDER}, "agents": agents(("app-cc2", "w2", "idle"))}

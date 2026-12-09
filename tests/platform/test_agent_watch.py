@@ -78,8 +78,6 @@ class TaskEvent(unittest.TestCase):
             reply["data"]["task"],
             {
                 "ticket": "LIFE-1166",
-                "holder": "",
-                "version": None,
                 "status": "active",
                 "kind": "finish",
                 "at": "2026-11-30T23:12:00.000Z",

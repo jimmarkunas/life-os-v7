@@ -113,9 +113,7 @@ class Wrapper(unittest.TestCase):
         self.assertIn('command = "/usr/bin/python3"', block)
         self.assertNotIn('command = "ssh"', text)
         self.assertIn('args = ["-I", "__HOME__/.lifeos/bin/lifeos_concord_stdio.py"]', block)
-        self.assertIn(
-            'enabled_tools = ["start_work", "update_work", "inspect_work", "finish_work", "transfer_work"]', block
-        )
+        self.assertIn('enabled_tools = ["start_work", "update_work", "inspect_work", "finish_work"]', block)
         wrapper = (MAC.parents[3] / "tools" / "lifeos_concord_stdio.py").read_text()
         self.assertIn(
             '"opc@lifeos-edge-01", "sudo", "-u", "concord"', wrapper

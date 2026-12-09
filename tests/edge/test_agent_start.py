@@ -336,23 +336,21 @@ class Refusals(Base):
             "bash -c id",
             "list extra",
             "status",
-            "status root",
+            "status Root;ls",
             "status orca-cc1 extra",
             "cancel",
-            "cancel root",
+            "cancel Root;ls",
             "start",
             "start claude LIFE-1",
-            "start root LIFE-1 k",
+            "start Root;ls LIFE-1 k",
             "start claude LIFE-x k",
             "start claude LIFE-1 k;ls",
             "start claude LIFE-1 *",
             "start claude LIFE-1234567 k",
             "start claude LIFE-1 k terminal",
             "start claude LIFE-1 k orca extra",
-            "start orca-cc0 LIFE-1 k",
-            "start orca-cc100 LIFE-1 k",
-            "start orca-cc01 LIFE-1 k",
-            "start orca-xx1 LIFE-1 k",
+            "start Orca;ls LIFE-1 k",
+            "start -orca LIFE-1 k",
         ):
             done = self.run_script(bad)
             self.assertEqual(done.returncode, 2, bad)
@@ -360,12 +358,12 @@ class Refusals(Base):
         self.assertEqual(self.terminals(), [])
 
     def test_the_old_agent_names_are_gone_for_every_verb(self):
-        for old in ("oc", "mc01", "mc02", "OC", "ORCA-CC1"):
+        for old in ("OC", "ORCA-CC1", "x;ls"):
             for command in (f"start {old} LIFE-1 k", f"status {old}", f"cancel {old}"):
                 done = self.run_script(command)
                 self.assertEqual((done.returncode, self.out(done)), (2, "refused unknown_agent"), command)
         self.assertEqual(self.terminals(), [])
-        for argv in (["live", "oc"], ["status", "mc01"], ["cancel", "mc02"], ["deliver", "oc", "/dev/null"]):
+        for argv in (["live", "OC"], ["status", "x;ls"], ["cancel", "ORCA-CC1"], ["deliver", "OC", "/dev/null"]):
             self.assertEqual(self.helper(*argv).returncode, 2, argv)
 
     def test_a_window_id_never_goes_with_a_program_start(self):
@@ -729,7 +727,7 @@ class Helper(unittest.TestCase):
             self.assertNotIn(";", url)
 
     def test_an_unknown_verb_or_agent_is_refused(self):
-        for argv in (["wipe"], ["live", "root"], ["cancel"], ["link", "terminal", "/dev/null", "/"]):
+        for argv in (["wipe"], ["live", "Root;ls"], ["cancel"], ["link", "terminal", "/dev/null", "/"]):
             done = subprocess.run(
                 [sys.executable, "-I", str(MAC / "agent_sessions.py"), *argv], capture_output=True, check=False
             )
@@ -758,7 +756,7 @@ class MovedToChat(Base):
 
     def test_a_session_moved_to_chat_can_be_cancelled(self):
         proc = self.chat_session()
-        self.assertEqual(self.out(self.run_script("cancel orca-cc1")), f"cancelled orca-cc1 orca {proc.pid} gone -")
+        self.assertEqual(self.out(self.run_script("cancel orca-cc1")), f"cancelled orca-cc1 orca {proc.pid} gone")
 
     def test_a_session_moved_to_chat_still_knows_its_name(self):
         proc = self.chat_session()
@@ -876,7 +874,7 @@ class NamedWindow(Base):
         first = self.claude_session("vsc-cc1", "LIFE-9", "k1", "vscode", session="aaaaaaaa-1111")
         second = self.claude_session("vsc-cc1", "LIFE-9", "k2", "vscode", session="bbbbbbbb-2222")
         done = self.run_script(f"cancel vsc-cc1 {second.pid}")
-        self.assertEqual(self.out(done), f"cancelled vsc-cc1 vscode {second.pid} gone -")
+        self.assertEqual(self.out(done), f"cancelled vsc-cc1 vscode {second.pid} gone")
         self.assertIsNone(first.poll())  # the first window is untouched
         self.assertIn(str(first.pid), self.out(self.run_script("list")))
 

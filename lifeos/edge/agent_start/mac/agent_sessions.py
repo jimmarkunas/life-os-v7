@@ -1589,6 +1589,24 @@ def vscode_running():
     return bool(run(["/usr/bin/pgrep", "-f", "Visual Studio Code.app/Contents/MacOS"]))
 
 
+def retired_names():
+    """-> the window names of the records in `vscode-codex/retired/`."""
+    folder = os.path.join(STATE, VSCODE_THREADS, "retired")
+    found = set()
+    try:
+        files = [os.path.join(folder, n) for n in os.listdir(folder) if n.endswith(".json")]
+    except OSError:
+        return found
+    for path in files:
+        try:
+            rec = json.loads(open(path).read())
+        except (OSError, ValueError):
+            continue
+        if isinstance(rec, dict) and isinstance(rec.get("agent"), str):
+            found.add(rec["agent"])
+    return found
+
+
 def retired_thread(agent):
     """-> the thread of the newest record in `vscode-codex/retired/` that held this name and whose rollout still exists, else None."""
     folder = os.path.join(STATE, VSCODE_THREADS, "retired")
@@ -1631,9 +1649,9 @@ def reopen_codex():
     try:
         names = sorted(n for n in os.listdir(folder) if n.endswith(".json"))
     except OSError:
-        names = []
+        names = []  # no slot file at all: a name is still looked up in retired/
     out, rows = [], None
-    for agent in sorted({n[:-5] for n in names}):
+    for agent in sorted({n[:-5] for n in names} | retired_names()):
         thread = (slot_thread(agent) or retired_thread(agent)) if valid_name(agent) else None
         if not thread or not UUID.match(thread):
             continue

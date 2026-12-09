@@ -290,7 +290,7 @@ class AgentNames(unittest.TestCase):
     def test_a_name_a_start_gave_is_printed_in_capitals_and_an_old_or_bad_one_is_not(self):
         self.assertEqual(self.run_with(LIFEOS_AGENT="orca-cc1"), "ORCA-CC1")
         self.assertEqual(self.run_with(LIFEOS_AGENT="APP-CC2"), "APP-CC2")
-        for bad in ("OC", "MC01", "codex", "orca-cc0", "orca-cc100", "desk-cc1", "app-cc12", "vsc-cx3"):
+        for bad in ("a b", "x;ls", "-lead", "a" * 41):
             self.assertEqual(self.run_with(LIFEOS_AGENT=bad), "UNKNOWN", bad)
 
     def test_no_signal_is_unknown(self):

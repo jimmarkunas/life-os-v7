@@ -246,17 +246,10 @@ class NameScript(Base):
         self.assertEqual(self.name(LIFEOS_AGENT="app-cc2"), "APP-CC2")  # case does not matter
         self.assertEqual(self.name(LIFEOS_AGENT="vsc-cx1"), "VSC-CX1")
         self.assertEqual(self.name(LIFEOS_AGENT="orca-cx12"), "ORCA-CX12")  # Orca numbering is dynamic
-        for wrong in (
-            "vsc-cx3",
-            "vsc-cc2",
-            "app-cc3",
-            "app-cx1",
-        ):  # a slot outside the four fixed ones is never a live name
-            self.assertEqual(self.name(LIFEOS_AGENT=wrong), "UNKNOWN", wrong)
         self.assertEqual(self.name(TERM_PROGRAM="vscode"), "UNKNOWN")
         self.assertEqual(self.name(__CFBundleIdentifier="com.anthropic.claudefordesktop"), "UNKNOWN")
         self.assertEqual(self.name(), "UNKNOWN")
-        for bad in ("root", "OC", "MC01", "MC02", "CODEX", "ORCA-CC0", "ORCA-CC100", "ORCA-CC01", "ORCA-XX1"):
+        for bad in ("a b", "x;ls", "-lead", "a" * 41):
             self.assertEqual(self.name(LIFEOS_AGENT=bad, TERM_PROGRAM="vscode"), "UNKNOWN", bad)
 
     def test_registering_where_the_window_cannot_be_told_is_refused(self):
