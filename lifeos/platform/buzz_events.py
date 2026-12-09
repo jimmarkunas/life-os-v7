@@ -551,6 +551,7 @@ def hook(relay, label, emit):
                         "case": tag.get("c"),
                         "recipient": tag.get("p"),
                         "text": text,
+                        "reply_to": next((t[1] for t in extra if len(t) > 3 and t[0] == "e" and t[3] == "reply"), None),
                     }
                 )
             except Exception:  # noqa: BLE001

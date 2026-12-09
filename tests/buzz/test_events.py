@@ -540,8 +540,19 @@ class Accepted(unittest.TestCase):
                 "case": "LIFE-1",
                 "recipient": None,
                 "text": "done",
+                "reply_to": None,
             },
         )
+
+    def test_hook_includes_the_replied_to_event_for_handoff_ack_tracking(self):
+        got = []
+        r, _ = self.relay(got.append)
+        original = r.post_message("life-os", CHAN, "request", "wake1", etype="handoff_request", case="LIFE-1")
+        r.post_message(
+            "life-os", CHAN, "ack", "wake2", etype="handoff_ack", case="LIFE-1", reply_to=original["event_id"]
+        )
+        self.assertEqual(got[-1]["type"], "handoff_ack")
+        self.assertEqual(got[-1]["reply_to"], original["event_id"])
 
     def test_an_unacked_post_never_calls_it_and_a_hook_fault_never_fails_the_post(self):
         got = []
