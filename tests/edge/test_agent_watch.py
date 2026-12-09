@@ -94,6 +94,7 @@ class Restore(unittest.TestCase):
         S.started_of = lambda pid: "Tue Dec 8 21:30:00 2026"
         S.run = lambda argv, *a, **k: self.opened.append(argv) or ""
         S.vscode_running = lambda: True
+        S.reattach = lambda: []
         S.slot_lock = lambda: __import__("contextlib").nullcontext()
 
     def tearDown(self):
@@ -109,19 +110,35 @@ class Restore(unittest.TestCase):
     ):
         self.register("111")
         self.listed = [{"pid": 111, "sessionId": SESSION}]
-        self.assertEqual(S.restore(), "restore nothing_to_do")
+        S.restore()
         self.assertTrue(os.path.exists(os.path.join(S.STATE, "claude-slots", "vsc-cc1.json")))
         os.remove(os.path.join(S.REGISTRY, "111"))  # the restart: the old process and its entry are gone
         self.listed = []
-        self.assertEqual(
-            S.restore(), "reopened vsc-cc1"
-        )  # nothing runs: its chat is reopened with the extension's own link
-        self.assertEqual(self.opened, [[S.OPEN, "vscode://anthropic.claude-code/open?session=" + SESSION]])
-        self.assertEqual(S.restore(), "restore nothing_to_do")  # not again within a minute
-        self.listed = [{"pid": 222, "sessionId": SESSION}]  # the chat is back under a new process
-        self.assertEqual(S.restore(), "reattached vsc-cc1 222")
+        self.assertIn(
+            "waiting vsc-cc1 session_not_running", S.restore()
+        )  # nothing proves the session: no link, a log line
+        self.assertEqual(self.opened, [])
+        self.listed = [{"pid": 222, "sessionId": SESSION}]  # the exact session is back under a new process
+        self.assertIn("reattached vsc-cc1 222", S.restore())
         self.assertEqual(S.registered(), {"222": ("vsc-cc1", "vscode", False)})
         self.assertIn("concord claude-code:85373b09", open(os.path.join(S.REGISTRY, "222")).read())
+
+    def test_a_closed_codex_thread_is_reopened_by_its_own_link_only_when_proven_closed_and_once_a_minute(self):
+        thread = str(__import__("uuid").UUID(int=0xC0DE))
+        os.makedirs(os.path.join(S.STATE, "vscode-slots"))
+        open(os.path.join(S.STATE, "vscode-slots", "vsc-cx1.json"), "w").write(
+            json.dumps({"agent": "vsc-cx1", "thread": thread})
+        )
+        S.sessions = lambda: ([], False)
+        S.codex_rollout = lambda thread: "/rollout"
+        S.ipc_answers = lambda: False
+        self.assertIn("waiting vsc-cx1 codex_owner_discovery_silent", S.restore())
+        self.assertEqual(self.opened, [])
+        S.ipc_answers = lambda: True
+        self.assertIn("reopened vsc-cx1", S.restore())
+        self.assertEqual(self.opened, [[S.OPEN, "vscode://openai.chatgpt/local/" + thread]])
+        S.restore()
+        self.assertEqual(len(self.opened), 1)  # not again within a minute
 
     def test_nothing_is_reopened_while_vs_code_is_not_running_and_another_window_is_never_touched(self):
         self.register("111")
@@ -130,7 +147,7 @@ class Restore(unittest.TestCase):
         os.remove(os.path.join(S.REGISTRY, "111"))
         self.listed = [{"pid": 333, "sessionId": "other-session"}]
         S.vscode_running = lambda: False
-        self.assertEqual(S.restore(), "restore nothing_to_do")
+        self.assertEqual(S.restore(), "waiting vsc-cc1 session_not_running")
         self.assertEqual(self.opened, [])
         self.assertFalse(os.path.exists(os.path.join(S.REGISTRY, "333")))
 
