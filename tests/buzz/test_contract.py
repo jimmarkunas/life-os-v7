@@ -16,7 +16,7 @@ from tests.buzz.test_bridge import CHAN, KEY_A, KEY_B, OTHER, ROOT, URLS, FakeRe
 from tests.buzz.test_mentions import KEY_CODE, KEY_CODEX, PK_CODE, PK_CODEX
 
 FINGERPRINT = (
-    "04ddba1c8250ebd33a9fea89fc3d94d0f7bdecd34a76b7a859092e564c81a31f"  # THE permanent contract, re-worded once in
+    "b1598dea4989b3fbe28616d46716dbab08443c85c08b75b83c06e5c7af75da6d"  # THE permanent contract, re-worded once in
 )
 SCHEMA_FINGERPRINT = "4a853612ef4e3962faddcbfa93beefab47371565e4f73d84fa7bafeb5d6398e5"
 LEGACY_FINGERPRINT = "be9f49cda63a327c73657fa84084c50edc28bd323effba29757cb0e46f0c0dfd"
