@@ -44,14 +44,24 @@ def violations(files, inventory):
 ORACLE_PATH = "/home/concord/.npm-global/bin/concord-mcp"
 
 
+WRAPPER = "tools/lifeos_concord_stdio.py"
+
+
 def unpinned_mcp_commands(files, inventory):
     """files {path: text}. Concord has one shared store on Oracle: every config's only Concord server is the ssh one that runs the pinned Oracle
-    binary, and no config starts a Mac-local concord-mcp."""
+    binary, and no config starts a Mac-local concord-mcp. The config runs either that ssh command directly or the one Concord wrapper, whose own source holds that
+    ssh command (the wrapper fills the caller's Concord id, Jira comment 17101)."""
     problems = []
     for package in inventory["packages"]:
         for path in package["configs"]:
             commands = re.findall(r'(?:"command"\s*:\s*|^command\s*=\s*)"([^"]+)"', files[path], re.M)
-            if commands != ["ssh"] or files[path].count(ORACLE_PATH) != 1:
+            direct = commands == ["ssh"] and files[path].count(ORACLE_PATH) == 1
+            wrapped = (
+                commands == ["/usr/bin/python3"]
+                and files[path].count("lifeos_concord_stdio.py") == 1
+                and files.get(WRAPPER, "").count(ORACLE_PATH) == 1
+            )
+            if not (direct or wrapped):
                 problems.append(f"{path} calls {commands} instead of the one ssh server running {ORACLE_PATH}")
     return sorted(problems)
 
@@ -111,15 +121,18 @@ class BorrowedCodeTests(unittest.TestCase):
             path: (ROOT / path).read_text() for package in self.inventory["packages"] for path in package["configs"]
         }
         self.assertEqual(list(files), [".mcp.json"])
+        wrapper = (ROOT / WRAPPER).read_text()
+        files[WRAPPER] = wrapper
         self.assertEqual(unpinned_mcp_commands(files, self.inventory), [])
         mcp = files[".mcp.json"]
         self.assertEqual(sorted(json.loads(mcp)["mcpServers"]), ["concord-oracle"])
+        bare = {".mcp.json": mcp, WRAPPER: wrapper.replace(ORACLE_PATH, "concord-mcp")}
         self.assertEqual(
-            len(unpinned_mcp_commands({".mcp.json": mcp.replace(ORACLE_PATH, "concord-mcp")}, self.inventory)), 1
-        )
-        local = mcp.replace('"command": "ssh"', f'"command": "{self.inventory["packages"][0]["path"]}"')
+            len(unpinned_mcp_commands(bare, self.inventory)), 1
+        )  # the wrapper no longer runs the pinned Oracle binary
+        local = mcp.replace('"command": "/usr/bin/python3"', f'"command": "{self.inventory["packages"][0]["path"]}"')
         self.assertEqual(
-            len(unpinned_mcp_commands({".mcp.json": local}, self.inventory)), 1
+            len(unpinned_mcp_commands({".mcp.json": local, WRAPPER: wrapper}, self.inventory)), 1
         )  # fail-then-pass: the old local server
 
     def test_the_package_is_pinned_by_version_and_integrity_and_the_accepted_exceptions_are_written_down(self):

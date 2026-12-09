@@ -40,6 +40,7 @@ standard library only; the options only point at other places in tests):
   holder <name> [id]        the Concord agent id of the one live window of that name (or window id), proved from the Mac's own records, never typed: `claude-code:<8 hex>` or `codex:<8 hex>`, or `refused none_live|ambiguous_window|no_identity|wrong_slot` (the orchestrator claims on this id before it delivers)
   concord-link <name> <id>  link one live window in Concord: start_work as the window's own proved id with owner Jim, move the claims its slot's earlier id held to it (recorded as a takeover), and record the id in its registry entry; `linked <name> <concord id> moved=<n>` or `refused <reason>`
   ids                       one line per live named window: `<name> <window id> <concord id|unlinked>` (a window is linked once `link` recorded its id)
+  concord-self <pid>        the Concord id of the registered window that owns this stdio client, from the process table
   concord-id                the Concord agent id of the session this process runs in, derived from CODEX_THREAD_ID or CLAUDE_CODE_SESSION_ID (nothing typed or recorded)
   natives                   one json line {name: {category: {state, confirmed}}} of what each live window says it can do with its own tools
   native <pid,pid,...> <cat=state,...>   a window records its own native tools (notion, jira, github, google, todoist, buzz = native | native_denied | none) in its registry entry, with the time confirmed
@@ -1854,6 +1855,27 @@ def attest(credential, proxy, start):
     return "refused no_window", 11
 
 
+def concord_self(proxy):
+    """-> (answer, code): the Concord id of the registered window that owns this stdio client, from the Mac's own process table: the closest
+    registered ancestor of `proxy`, its id derived by `concord_id` (never typed, never taken from a call). A refusal word when no single window owns it."""
+    if not str(proxy).isdigit() or not started_of(proxy):
+        return "refused proxy_gone", 12
+    rows, _ = sessions()
+    hop, seen = str(proxy), set()
+    for _ in range(25):
+        hop = _parent(hop)
+        if not hop or hop in seen or hop in ("0", "1"):
+            break
+        seen.add(hop)
+        found = [r for r in rows if r["id"] == hop and valid_name(r["agent"])]
+        if len(found) > 1:
+            return "refused ambiguous_window", 15
+        if found:
+            bound = concord_id(found[0]["id"], proxy, found[0]["agent"])
+            return (bound, 0) if bound != "-" else ("refused no_session_id_for_window", 16)
+    return "refused no_window", 11
+
+
 def concord_id_of_env():
     """-> (answer, code): the Concord agent id of the session this process runs in, derived from the runtime's own session id (`CODEX_THREAD_ID` or
     `CLAUDE_CODE_SESSION_ID`) the way Concord names it: `<kind>:` plus the first 8 hex of the SHA-256 of that id. Nothing is typed or recorded."""
@@ -2777,6 +2799,10 @@ def main(argv):
     if verb == "ids" and len(argv) == 2:
         print("\n".join(ids()) or "none_live")
         return 0
+    if verb == "concord-self" and len(argv) == 3 and arg.isdigit():
+        answer, code = concord_self(arg)
+        print(answer)
+        return code
     if verb == "concord-id" and len(argv) == 2:
         answer, code = concord_id_of_env()
         print(answer)
