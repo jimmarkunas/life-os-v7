@@ -1864,6 +1864,10 @@ def take(name, pids, surface, thread=""):
         return "refused no_claude_process", 2
     rows = sessions()[0]
     mine = next((r for r in rows if r["id"] == pid), None)
+    if UUID.match(thread or "") and thread in codex_thread_ids(
+        pid
+    ):  # a Codex chat: its row is its thread's (id from the thread id, not the host's pid)
+        mine = next((r for r in rows if r.get("thread") == thread), mine)
     if mine is not None and mine["agent"] == name:
         return name.upper(), 0
     if mine is None and (len(codex_thread_ids(pid)) > 1 or (surface == "vscode" and UUID.match(thread or ""))):
