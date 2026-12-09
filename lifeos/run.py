@@ -272,7 +272,8 @@ def main(argv=None):
         print(f"{args.stage}:", json.dumps(over, sort_keys=True))
         return code
     except (StoreError, NotionError, JiraError, OutlookError, GcalError, BridgeError, NetworkError) as error:
-        print(f"{args.stage.upper()} FAILED: {error}", file=sys.stderr)
+        detail = getattr(error, "detail", "")  # Notion's error code and request body path only, never content
+        print(f"{args.stage.upper()} FAILED: {error}{' ' + detail if detail else ''}", file=sys.stderr)
         _timing(args.stage, "failed", began)
         return 1
     stage_timing.note_counts(counts)

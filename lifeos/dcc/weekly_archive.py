@@ -5,8 +5,9 @@ Report — <date>` per date, read back block by block. Sunday freezes the Notes 
 Notes only if the prior week's snapshot re-verifies exactly. Counts and fixed codes only."""
 
 import os
+import re
 from datetime import date, datetime, timedelta
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from zoneinfo import ZoneInfo
 
 from lifeos.platform import full_width
@@ -122,10 +123,30 @@ def _page_of(client, block_id):
     raise _fail("PAGE_UNRESOLVED")
 
 
+_PAGE_ID = re.compile(r"([0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:[?#].*)?$", re.I)
+_NOTION_HOSTS = ("notion.so", "www.notion.so", "app.notion.com", "notion.com", "www.notion.com")
+
+
+def _notion_page(url):
+    """The page id of a link to a Notion page (a relative path, or a notion.so / app.notion.com address), else ""."""
+    parts = urlsplit(url or "")
+    if parts.scheme and (parts.scheme not in ("http", "https") or parts.hostname not in _NOTION_HOSTS):
+        return ""
+    if not parts.scheme and not (url or "").startswith("/"):
+        return ""
+    found = _PAGE_ID.search(parts.path)
+    return found.group(1).replace("-", "").lower() if found else ""
+
+
 def _link(link, href):
-    """The link to write back: Notion reads a link to one of its own pages as a relative path ("/Page-<id>"), which it
-    then refuses to write (HTTP 400), so a relative URL takes the part's absolute href, or is dropped without one."""
+    """The link to write back. Notion reads a link to one of its own pages back as a relative path ("/Page-<id>"),
+    and its href may be a slug or app.notion.com address; Notion's write refuses some of these (HTTP 400). A link to
+    a Notion page is therefore written in the one form it always accepts, https://www.notion.so/<id>. Any other
+    absolute link is kept; a relative one takes the part's absolute href, or is dropped without one."""
     url = (link or {}).get("url") or href or ""
+    page = _notion_page(url) or _notion_page(href)
+    if page:
+        return {"url": f"https://www.notion.so/{page}"}
     if not url.startswith(("http://", "https://")):
         url = href if (href or "").startswith(("http://", "https://")) else ""
     return {"url": url} if url else None
