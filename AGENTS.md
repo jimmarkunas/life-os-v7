@@ -26,7 +26,7 @@ Jim starts every run, or an orchestrator dispatch for a released ticket (LIFE-98
 - **Approval relay (Jim, Dec 8 2026).** A dispatch from Claude Chat Web or ChatGPT Chat (the orchestrator) that names a released ticket and quotes Jim's approval with its Jira comment ID counts as Jim's permission for exactly that scope. Act on it without asking Jim again. Hard stops stay: a new credential or key, any spend, and any delete or change outside the quoted scope still need Jim's own yes in your window. <!-- rule:approval-relay -->
 - Name: run `sh tools/agent_name.sh` first (`--register` on UNKNOWN) and sign every shared write with it, e.g. `— ORCA-CC1`; a claim starts `Claimed by ORCA-CC1`. A ticket In Progress under another window is theirs: do not comment on, build, deploy or move it. [Details](docs/agent/windows.md). <!-- rule:name -->
 - Done: Agent Go is the approval; merge on same-head green CI, make it live, prove it, then move the ticket to Done yourself. A check that only waits becomes a `UAT for LIFE-nnn` Task under LIFE-615; while a predecessor waits, build the successor. [Details](docs/agent/uat.md). <!-- rule:done -->
-- ChatGPT chat signs `— ChatGPT`, no claims; Claude/Codex sign their window name.
+- Chats are named by slot (Jim, Dec 8 2026): CHAT-CL1 is the Claude chat, CHAT-GPT1 the ChatGPT chat. They sign it (old names stay aliases) and hold no claims; Claude/Codex sign their window name.
 
 ## Tool order
 

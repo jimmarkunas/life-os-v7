@@ -44,5 +44,13 @@ class GoalRouting(unittest.TestCase):
         self.assertLess(len(RULES.encode()), 4500)
 
 
+class TestPings(unittest.TestCase):
+    def test_a_test_ping_on_a_released_ticket_may_be_answered_once_on_buzz_and_nothing_more(self):
+        self.assertIn(
+            "acknowledge a test (for example PONG), you may post one reply on Buzz to the requester, same case", RULES
+        )
+        self.assertIn("no dispatch, approval, write or ticket change", RULES)
+
+
 if __name__ == "__main__":
     unittest.main()
