@@ -1555,6 +1555,8 @@ def take_over(client, agent, new, old):
             continue
         if _holder_of_task(_task_of(client.call("inspect_work", {"task_id": task_id}))) != new:
             continue
+        if task_id.startswith(f"window/{agent}/"):
+            continue  # the slot's own earlier window record is not a claim: it is retired, not counted or noted
         moved += 1
         try:
             client.call(
@@ -1570,6 +1572,35 @@ def take_over(client, agent, new, old):
             if error.reason != "refused":
                 raise
     return moved
+
+
+def retire_old_windows(client, agent, new):
+    """-> the number of the slot's older `window/<agent>/...` records closed: a window holds ONE record, so after a re-register the ones an earlier id left (and
+    that the takeover moved here) are finished by the window that now holds them. Anything not held by `new`, or with a handoff pending, is left alone."""
+    own, closed = f"window/{agent}/{new.split(':')[1]}", 0
+    for holder, task_id in _held_by(client.call("inspect_work", {})):
+        if holder != new or task_id == own or not task_id.startswith(f"window/{agent}/"):
+            continue
+        detail = client.call("inspect_work", {"task_id": task_id})
+        task = _task_of(detail)
+        if type(task.get("version")) is not int or _dig(detail, ("pending_handoff",)):
+            continue
+        try:
+            client.call(
+                "finish_work",
+                {
+                    "task_id": task_id,
+                    "expected_version": task["version"],
+                    "outcome": "closed",
+                    "what_changed": f"{agent} re-registered as {new}: this older window record is retired (one record per live window).",
+                    "reason": "retired by the slot's own re-register",
+                },
+            )
+            closed += 1
+        except ConcordFailed as error:
+            if error.reason != "refused":
+                raise
+    return closed
 
 
 CONCORD_WINDOWS = "concord-windows"  # under STATE: for a window started from here (no registry entry): its linked id and the stamp that makes it the same window
@@ -1638,6 +1669,7 @@ def link_concord(agent, pid=None):
         held = _held_by(client.call("inspect_work", {}))
         for old in earlier_ids(agent, new, held):
             moved += take_over(client, agent, new, old)
+        retire_old_windows(client, agent, new)
     except ConcordFailed as error:
         return f"refused concord_{'refused' if error.reason == 'refused' else 'unreachable'} {agent}", 20
     finally:

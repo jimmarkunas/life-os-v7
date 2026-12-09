@@ -647,7 +647,7 @@ class Attest(Base):
         )  # not /bin/sh: macOS hides the environment of its own binaries
         self.make(
             "win/claude",
-            '#!/bin/sh\n"$FAKE_HOME/win/proxy" --credential "$CRED" &\necho $! > "$FAKE_HOME/proxy.pid"\nwhile :; do sleep 1; done\n',
+            '#!/bin/sh\n"$FAKE_HOME/win/proxy" --credential "$CRED" &\necho $! > "$FAKE_HOME/proxy.pid"\ni=0; while [ $i -lt 900 ]; do sleep 1; i=$((i+1)); done\n',
         )
 
     def stdio_window(self, cred="mac-claude-code", register=True):
