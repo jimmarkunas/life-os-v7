@@ -41,6 +41,8 @@ STATIC = {
     "table_row",
 }
 FLATTEN = {"column_list", "column"}
+# Notion reads tables back with fields its create call refuses (merged_cells, Dec 8 2026), so these copy only what it accepts.
+WRITABLE = {"table": ("table_width", "has_column_header", "has_row_header"), "table_row": ("cells",)}
 LIVE = {
     "child_database",
     "link_to_page",
@@ -192,6 +194,8 @@ def freeze(client, block_id, skipped):
             inner.pop("icon", None)  # only emoji icons are copied
         if kind == "table_row":
             inner["cells"] = [_rich(cell) for cell in inner.get("cells") or []]
+        if kind in WRITABLE:
+            inner = {k: v for k, v in inner.items() if k in WRITABLE[kind]}
         node = {"type": kind, kind: inner}
         if block.get("has_children"):
             node["children"] = freeze(client, block["id"], skipped)
