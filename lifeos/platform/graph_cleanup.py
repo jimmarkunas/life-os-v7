@@ -17,7 +17,7 @@ from lifeos.platform.graph_life_key import norm
 
 PROTECTED = (gi.NS_FIXTURE, *gi.PILOT_NAMESPACES)
 SCOPE = {gi.NS_PROD: gi.BUILD_KINDS, gi.NS_BUILD: gi.ROUTINE_KINDS, gi.NS_REBUILD: None}  # None: retire the whole twin
-_LIFE_KINDS = frozenset(("Company", "Role", "Person", "Meeting", "Page", "Goal", "Task"))
+_LIFE_KINDS = frozenset(("Company", "Role", "Person", "Meeting", "Page", "Goal", "Task", "Skill", "Industry"))
 MEETING_COPIES = "meeting-copies"  # the old per-day Meeting copies of a recurring series, personal graph only
 
 

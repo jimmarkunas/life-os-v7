@@ -20,3 +20,8 @@ def key(kind, text):
 def id_key(kind, ident):
     """The same hash for a Notion page id or a calendar event id (dashes and case do not matter)."""
     return hashlib.sha256(f"life-os-graph|{kind}|{str(ident).replace('-', '').lower()}".encode()).hexdigest()[:16]
+
+
+def term(text):
+    """A skill or industry name with `+` and `#` spelled out, so that norm() keeps C, C++ and C# apart."""
+    return str(text or "").replace("+", " plus ").replace("#", " sharp ")

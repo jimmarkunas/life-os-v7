@@ -30,6 +30,7 @@ sys.path.insert(0, str(ROOT))
 
 from lifeos.platform import (  # noqa: E402
     graph_aura,
+    graph_career_sources,
     graph_index as gi,
     graph_jfm_sources,
     graph_life_live,
@@ -154,7 +155,7 @@ NAMESPACES = {
 
 
 def life_records_live(environ, excluded, now):
-    """The personal job-search records (Job Ledger, Recruiter Outreach, personal calendar). Each source is optional: no id or no gateway key leaves it out, counted."""
+    """The personal job-search records (Job Ledger, Recruiter Outreach, personal calendar, Career Evidence). Each source is optional: no id or no gateway key leaves it out, counted."""
     secrets = load_secrets({"notion_token": SOURCE_NAMES["notion_token"]})
     notion = Notion(
         {"NOTION_READONLY_TOKEN": secrets["notion_token"]},
@@ -165,8 +166,9 @@ def life_records_live(environ, excluded, now):
     read = graph_life_live.gateway_read((environ.get("LIFEOS_GATEWAY_KEY") or "").strip())
     pipeline = configured_id("HIRING_PIPELINE_PAGE_ID", environ)  # optional: the opportunity pages' verified recruiters
     notes = (lambda: graph_notes.read_notes(notion, pipeline, excluded)) if pipeline else None
+    career = configured_id("CAREER_EVIDENCE_SOURCE", environ)  # optional: the reviewed Career Evidence rows
     try:
-        return graph_life_live.live_life_records(
+        nodes, edges = graph_life_live.live_life_records(
             notion.query_data_source,
             ledger,
             outreach,
@@ -177,8 +179,16 @@ def life_records_live(environ, excluded, now):
             notes,
             lambda rows: graph_notes.ledger_rounds(notion, rows, excluded),
         )
+        career_nodes, career_edges = graph_career_sources.live_career_records(
+            notion.query_data_source, career, now.date().isoformat(), excluded
+        )
     except NotionError:
         raise graph_sources.SourceError("SOURCE_INCOMPLETE") from None
+    merged = {gi.node_id(n): n for n in career_nodes}
+    merged.update(
+        {gi.node_id(n): n for n in nodes}
+    )  # a company or the goal both sources hold is one node; the job-search name stands
+    return sorted(merged.values(), key=gi.node_id), [*edges, *career_edges]
 
 
 def quarter_pages(notion, parent):
