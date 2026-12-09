@@ -4,6 +4,7 @@ import json
 import unittest
 
 from lifeos.platform import graph_index as gi
+from lifeos.platform.graph_life_key import id_key
 from lifeos.platform.graph_life_sources import GOAL, key, life_records, norm
 from lifeos.platform.graph_sources import SourceError
 
@@ -95,6 +96,7 @@ class Records(unittest.TestCase):
                 "outreach_no_name": 1,
                 "calendar_cancelled": 1,
                 "calendar_unrelated": 1,
+                "calendar_series_occurrences": 0,
             },
         )
 
@@ -162,3 +164,63 @@ class Records(unittest.TestCase):
         nodes, _ = life_records(rows, [], [event("x", "Meeting with the AD team")], TODAY, excluded)
         self.assertEqual(excluded["calendar_unrelated"], 1)
         self.assertNotIn("Meeting", kinds(nodes))
+
+
+def weekly(ident, day, series=None, summary="Weekly Focus Block with Acme Robotics", clock="09:00"):
+    row = event(ident, summary, start=f"{day}T{clock}:00-06:00")
+    return {**row, **({"recurringEventId": series} if series else {})}
+
+
+def meetings(nodes):
+    return [n for n in nodes if n["kind"] == "Meeting"]
+
+
+class Series(unittest.TestCase):
+    """A recurring event is one Meeting for the series, not one per day. Invented titles only."""
+
+    DAYS = ("2026-11-23", "2026-11-25", "2026-11-30", "2026-12-02", "2026-12-04")
+
+    def test_a_recurring_series_is_one_node_with_its_count_and_next_occurrence(self):
+        excluded = {}
+        events = [weekly(f"occ{i}", d, series="seriesone") for i, d in enumerate(self.DAYS)]
+        nodes, edges = life_records(LEDGER, OUTREACH, events, TODAY, excluded)
+        (series,) = meetings(nodes)
+        self.assertEqual(series["meet"], id_key("series", "seriesone"))
+        self.assertEqual((series["count"], series["next"]), (5, "2026-11-30"))
+        self.assertEqual(series["name"], "Weekly Focus Block with Acme Robotics")
+        about = {e["dst"].split(":")[0] for e in edges if e["src"] == f"Meeting:{series['meet']}"}
+        self.assertEqual(about, {"Goal", "Company", "SourceRef"})
+        self.assertEqual(excluded["calendar_series_occurrences"], 5)
+        gi.validate_all(nodes, edges)
+
+    def test_a_google_instance_id_names_its_series_without_a_recurring_id(self):
+        events = [weekly(f"abc123_{d.replace('-', '')}T150000Z", d) for d in self.DAYS[:2]]
+        (series,) = meetings(life_records(LEDGER, OUTREACH, events, TODAY)[0])
+        self.assertEqual((series["meet"], series["count"]), (id_key("series", "abc123"), 2))
+        self.assertNotIn("next", series)  # every occurrence is past
+
+    def test_the_same_title_at_the_same_time_on_three_days_is_one_series(self):
+        events = [weekly(f"blk{i}", d) for i, d in enumerate(self.DAYS[:3])]
+        (series,) = meetings(life_records(LEDGER, OUTREACH, events, TODAY)[0])
+        self.assertEqual((series["count"], series["next"]), (3, "2026-11-30"))
+        self.assertEqual(series["meet"], key("series", "weekly focus block with acme robotics 09:00"))
+
+    def test_a_title_on_two_days_or_at_different_times_stays_one_off_meetings(self):
+        events = [
+            weekly("x1", "2026-11-23"),
+            weekly("x2", "2026-11-25"),
+            weekly("y1", "2026-11-23", summary="Acme Robotics interview", clock="09:00"),
+            weekly("y2", "2026-11-25", summary="Acme Robotics interview", clock="11:00"),
+            weekly("y3", "2026-11-27", summary="Acme Robotics interview", clock="14:00"),
+        ]
+        found = meetings(life_records(LEDGER, OUTREACH, events, TODAY)[0])
+        self.assertEqual(sorted(n["meet"] for n in found), sorted(id_key("meet", e["id"]) for e in events))
+        self.assertFalse(any("count" in n or "next" in n for n in found))
+
+    def test_one_off_meetings_are_exactly_as_before_beside_a_series(self):
+        alone, _, _ = build()
+        events = EVENTS + [weekly(f"occ{i}", d, series="seriesone") for i, d in enumerate(self.DAYS)]
+        nodes, _ = life_records(LEDGER, OUTREACH, events, TODAY)
+        one_offs = [n for n in meetings(nodes) if "count" not in n]
+        self.assertEqual(one_offs, meetings(alone))
+        self.assertEqual(len(meetings(nodes)), len(meetings(alone)) + 1)

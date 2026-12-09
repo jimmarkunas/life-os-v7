@@ -191,9 +191,9 @@ def untraced_work(nodes, edges):
 
 
 def _named(node_id, nodes):
-    """The readable name of a personal node, next to its key, when the load stored one."""
-    name = nodes.get(node_id, {}).get("name")
-    return {"name": name} if name else {}
+    """The readable name of a personal node, next to its key, when the load stored one; a recurring Meeting series adds its next day and count."""
+    node = nodes.get(node_id, {})
+    return {k: node[k] for k in ("name", "next", "count") if node.get(k)}
 
 
 def _resolve(start, entity, nodes):
