@@ -1761,8 +1761,30 @@ def free_label(name):
     return next(f"{base}-{n}" for n in range(2, 1000) if f"{base}-{n}" not in held)
 
 
+def write_thread_name(row, new):
+    """Rewrite the `agent` of this Codex chat's thread record (every other field stays) and make `new` its slot, so every verb shows `new`. True when written."""
+    path = os.path.join(STATE, VSCODE_THREADS, row["thread"] + ".json")
+    try:
+        with open(path, "rb") as f:
+            rec = json.loads(f.read(4096).decode("utf-8", "replace"))
+        if not isinstance(rec, dict) or rec.get("thread") != row["thread"]:
+            return False
+        rec["agent"] = new
+        with open(path + ".tmp", "w") as f:
+            json.dump(rec, f)
+        os.replace(path + ".tmp", path)
+    except (OSError, ValueError):
+        return False
+    slot_save(new, row["thread"])
+    return True
+
+
 def write_name(row, new):
     """Rewrite the one registry entry of this window so every verb and tools/agent_name.sh show `new`; keeps its recorded native tools. True when written."""
+    if row.get(
+        "thread"
+    ):  # a Codex chat in VS Code: its id comes from its thread id (no process to ask `ps` about); its name lives in its thread record
+        return write_thread_name(row, new)
     began = started_of(row["id"])
     if not began:
         return False
