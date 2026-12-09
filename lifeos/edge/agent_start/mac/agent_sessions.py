@@ -1773,8 +1773,9 @@ def concord_id(window_pid, proxy_pid, agent=""):
         r"(?:^| )CLAUDE_CODE_SESSION_ID=([0-9a-f-]{36})(?: |$)",
         run([PS, "-E", "-o", "command=", "-p", str(proxy_pid)]) or "",
     )
-    if seen and set(seen) != {session}:
+    if seen and set(seen) != {session} and str(proxy_pid) != str(window_pid):
         return "-"  # the client's own environment names another session: nothing is derived
+    # (the window process itself may hold a stale session id it inherited from whatever launched it, such as VS Code started from another agent's shell; its own record decides then)
     return "claude-code:" + hashlib.sha256(session.encode()).hexdigest()[:8]
 
 
