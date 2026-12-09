@@ -31,6 +31,12 @@ class FreeName(unittest.TestCase):
         mod.sessions = lambda: (self.rows, False)
         self.state = {"4242": "idle", "88": "finished", "7": "idle"}
         mod.state_of = lambda row: self.state[row["id"]]
+        self.real_wanted = mod.wanted_slots
+        mod.wanted_slots = lambda: [
+            "app-cc",
+            "vsc-cx",
+            "vsc-cc",
+        ]  # a fresh chat asked for these slots: a fixed name is given back only then
         self.base = base
 
     def tearDown(self):
@@ -66,6 +72,7 @@ class FreeName(unittest.TestCase):
         )  # a tab-owned name is never given up this way
 
     def test_a_fixed_slot_with_every_holder_live_leaves_one_marker_and_a_taken_name_clears_it(self):
+        self.mod.wanted_slots = self.real_wanted
         self.mod.mark_wanted("vsc", "cc")
         self.assertEqual(self.mod.wanted_slots(), ["vsc-cc"])
         self.mod.clear_wanted("vsc", "cc")

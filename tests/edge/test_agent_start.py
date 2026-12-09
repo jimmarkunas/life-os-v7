@@ -413,7 +413,9 @@ class Refusals(Base):
         """The orchestrator's free step calls this verb; unrouted, the notice went out and the name stayed held."""
         (self.state / "DISABLED").write_text("")
         done = self.run_script("free-name vsc-cc1 91580")
-        self.assertEqual(self.out(done).split()[:2], ["refused", "none_live"])
+        self.assertEqual(
+            self.out(done).split()[:2], ["refused", "fixed_slot"]
+        )  # a fixed named window keeps its name unless a fresh chat asked
         for command, word in (
             ("free-name", "refused bad_request"),
             ("free-name vsc-cc1", "refused bad_request"),

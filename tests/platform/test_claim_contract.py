@@ -95,6 +95,9 @@ class EverySurface(unittest.TestCase):
                 gate = Gateway(World(), agent, [{"id": holder, "claim": ""}])
                 st = {**state(gate, mac=mac), "clock": lambda: NOW}
                 freed = O.free_idle_names([idle(agent)], {"_client": "mac-claude-code"}, st)
+                if O.FIXED_NAME.fullmatch(agent):  # a fixed named window keeps its name through the idle sweep
+                    self.assertEqual((freed, mac.freed), ([], []))
+                    continue
                 self.assertEqual((freed, mac.freed), ([{"agent": agent, "id": "4242"}], [(agent, "4242")]))
                 keeps = Mac(agent, holder)
                 gate = Gateway(World(), agent, [{"id": holder, "claim": "LIFE-9"}])
