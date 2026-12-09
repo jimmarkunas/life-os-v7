@@ -91,6 +91,13 @@ case "$verb" in
     case "$3" in *[!A-Za-z0-9_.:@-]*|'') say "refused bad_key"; exit 2 ;; esac
     [ "${#3}" -le 128 ] || { say "refused bad_key"; exit 2; }
     sessions reply "$2" "$3" ${4:+"$4"}; exit $? ;;
+  hold)  # hold <name> <ticket> <key> [surface] [window id]: the text on stdin waits on this Mac for a window that is mid-turn; the restore job delivers it at idle
+    [ "$#" -ge 4 ] && [ "$#" -le 6 ] || { say "refused bad_request"; exit 2; }
+    name_ok "$2" || { say "refused unknown_agent"; exit 2; }
+    case "$4" in *[!A-Za-z0-9_.:@-]*|'') say "refused bad_key"; exit 2 ;; esac
+    [ "${#4}" -le 128 ] || { say "refused bad_key"; exit 2; }
+    [ ! -e "$STATE/DISABLED" ] || { say "refused start_disabled"; exit 4; }
+    log "hold $2 $3 $4"; sessions hold "$2" "$3" "$4" ${5:+"$5"} ${6:+"$6"}; exit $? ;;
   start) ;;
   *) say "refused bad_request"; exit 2 ;;
 esac
