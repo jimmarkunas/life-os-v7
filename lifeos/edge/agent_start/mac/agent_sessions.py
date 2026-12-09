@@ -162,7 +162,7 @@ def process_rows():
         program = next((w for w in words[1:3] if os.path.basename(w) in AGENT_PROGRAMS), None)
         if program is None:  # the agent itself, not a shell or a search that mentions it
             continue
-        if in_foreign_temp(program):  # a test's fake agent (LIFE-1287 item 4), never a real window
+        if in_foreign_temp(program):  # a test's fake agent, never a real window
             continue
         key = found.groups()
         if key in seen:
