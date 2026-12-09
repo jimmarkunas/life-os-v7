@@ -112,7 +112,7 @@ class Wake:
             data = orchestrator._data({"ok": True, "data": self.run("agent_status", {"ticket": case})})
             holder = (data.get("task") or {}).get("holder")
             rows = [a for a in data.get("agents") or [] if isinstance(a, dict) and a.get("online") and a.get("window")]
-            agent, window = self.target(rows, holder, e.get("text") or "", to)
+            agent, window = self.target(rows, holder, e.get("text") or "", to, e.get("window"))
             if agent is None:
                 candidates = [r for r in rows if orchestrator._kind_matches(r.get("agent", ""), f"{to}:")]
                 reason = "ambiguous" if len(candidates) > 1 else "no_target"
@@ -154,10 +154,10 @@ class Wake:
         except Exception as failed:  # noqa: BLE001 - a fault is audited by its type, never reaches the post
             self._rec("error", e, type(failed).__name__)
 
-    def target(self, rows, holder, text, to):
+    def target(self, rows, holder, text, to, window=None):
         """Resolve an explicit live window, then the case holder, then the program's sole live window."""
         mac = self.mac()
-        named = {m.lower() for m in WINDOW.findall(text)}
+        named = {window.lower()} if window else {m.lower() for m in WINDOW.findall(text)}  # a window recipient is exact
         if named:
             hits = [r for r in rows if r["agent"].lower() in named and orchestrator._kind_matches(r["agent"], f"{to}:")]
             return (hits[0]["agent"], hits[0]["window"]) if len(hits) == 1 else (None, None)
