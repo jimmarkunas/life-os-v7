@@ -754,6 +754,20 @@ class MovedToChat(Base):
         proc = self.chat_session()
         self.assertIn(f"orca-cc1 LIFE-1153 orca k1 {proc.pid} ", self.out(self.run_script("list")) + " ")
 
+    def test_a_fake_agent_from_another_temporary_folder_is_never_listed_as_a_window(self):
+        """LIFE-1287 item 4: another test's `<tmp>/agent-bin/claude` is a real process with a marker, so a real listing used to show it (`k`, `key-1`, LIFE-9)."""
+        mine = f"{self.home}/agent-bin/claude"
+        other = "/private/tmp/some-other-test/agent-bin/claude"
+        mark = "lifeos-agent=%s:LIFE-9:key-1 lifeos-surface=orca"
+        self.make(
+            "ps",
+            f'#!/bin/sh\n[ "$1" = "-o" ] || [ "$1" = "-E" ] && exec /bin/ps "$@"\n'
+            f'echo "71001 /bin/sh {mine} {mark % "orca-cc1"}"\necho "71002 /bin/sh {other} {mark % "orca-cc9"}"\n',
+        )
+        listed = self.out(self.run_script("list"))
+        self.assertIn("orca-cc1 LIFE-9 orca key-1 71001", listed)
+        self.assertNotIn("orca-cc9", listed)
+
     def test_a_session_moved_to_chat_can_be_cancelled(self):
         proc = self.chat_session()
         self.assertEqual(self.out(self.run_script("cancel orca-cc1")), f"cancelled orca-cc1 orca {proc.pid} gone")
