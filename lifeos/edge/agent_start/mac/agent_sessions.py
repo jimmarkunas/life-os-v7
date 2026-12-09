@@ -2221,8 +2221,26 @@ def kill(pid):
     return False
 
 
+def note_close(why, row_name, handle):
+    """One line in start.log for every tab this program closes (Orca's trace does not say who closed a tab, so the closer names itself): when (CT), why (cancel or tidy), the window, its Orca handle, and the process that ran this program with its parent's command."""
+    try:
+        parent = (
+            subprocess.run([PS, "-o", "command=", "-p", str(os.getppid())], capture_output=True, timeout=5, check=False)
+            .stdout.decode("utf-8", "replace")
+            .strip()[:160]
+        )
+        moment = datetime.datetime.now(zoneinfo.ZoneInfo("America/Chicago")).strftime("%Y-%m-%d %I:%M:%S %p %Z")
+        with open(os.path.join(STATE, "start.log"), "a", encoding="utf-8") as log:
+            log.write(
+                f"{moment} tab_close {why} {row_name} {handle} pid {os.getpid()} parent {os.getppid()} {parent}\n"
+            )
+    except (OSError, subprocess.SubprocessError, ValueError):
+        pass  # a log line never blocks the close
+
+
 def stop(row):
     if row["surface"] == "orca" and row.get("handle"):
+        note_close("cancel", row.get("agent", "-"), row["handle"])
         run([ORCA, "terminal", "close", "--terminal", row["handle"], "--tab", "--json"])
         time.sleep(0.5)
     return kill(
@@ -2336,6 +2354,7 @@ def tidy(rows=None):
             continue
         if (key[1], key[2]) in alive or handle in live_handles:
             continue
+        note_close("tidy", key[0], handle)
         run([ORCA, "terminal", "close", "--terminal", handle, "--tab", "--json"])
         try:
             os.remove(os.path.join(HANDLES, ".".join(key)))
