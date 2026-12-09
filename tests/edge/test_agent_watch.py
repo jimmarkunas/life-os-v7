@@ -151,6 +151,36 @@ class Restore(unittest.TestCase):
         self.assertEqual(self.opened, [])
         self.assertFalse(os.path.exists(os.path.join(S.REGISTRY, "333")))
 
+    def test_free_name_refuses_a_fixed_named_window_unless_a_fresh_chat_asked_for_the_slot(self):
+        row = {"agent": "vsc-cx1", "id": "9", "thread": "t", "registered": True, "surface": "vscode"}
+        S.sessions = lambda: ([row], False)
+        S.state_of = lambda r: "idle"
+        S.wanted_slots = lambda: []
+        self.assertEqual(S.free_name("vsc-cx1", "9"), ("refused fixed_slot vsc-cx1", 16))
+        other = {**row, "agent": "vsc-cx3"}
+        S.sessions = lambda: ([other], False)
+        self.assertNotEqual(
+            S.free_name("vsc-cx3", "9")[0], "refused fixed_slot vsc-cx3"
+        )  # only the fixed names are held back
+
+    def test_a_codex_name_that_is_unlisted_after_a_reopen_comes_back_once_from_retired(self):
+        thread = str(__import__("uuid").UUID(int=0xC0DE))
+        retired = os.path.join(S.STATE, S.VSCODE_THREADS, "retired")
+        os.makedirs(retired)
+        record = {"agent": "vsc-cx1", "ticket": "-", "key": "k", "thread": thread, "started": 1.0}
+        open(os.path.join(retired, thread + ".json"), "w").write(json.dumps(record))
+        S.codex_rollout = lambda t: "/rollout"
+        S.sessions = lambda: ([], False)
+        S.ipc_answers = lambda: True
+        self.assertIn("reopened vsc-cx1", S.restore())
+        self.assertEqual(self.opened, [[S.OPEN, "vscode://openai.chatgpt/local/" + thread]])
+        self.assertTrue(
+            os.path.exists(os.path.join(S.STATE, S.VSCODE_THREADS, thread + ".json"))
+        )  # the record and the slot are back
+        self.assertEqual(S.slot_thread("vsc-cx1"), thread)
+        S.restore()
+        self.assertEqual(len(self.opened), 1)  # once
+
 
 class LostName(unittest.TestCase):
     """An open window that lost its registry entry (its name was freed for a slot, or `ps` failed once) gets its last name and Concord line back with nobody typing."""
