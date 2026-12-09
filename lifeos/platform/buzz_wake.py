@@ -123,7 +123,9 @@ class Wake:
     def deliver(self, e, to):
         try:
             case = e["case"]
-            data = orchestrator._data({"ok": True, "data": self.run("agent_status", {"ticket": case})})
+            data = orchestrator._data(
+                {"ok": True, "data": self.run("agent_status", {})}
+            )  # a ticket with no task is refused
             rows = [a for a in data.get("agents") or [] if isinstance(a, dict) and a.get("online") and a.get("window")]
             agent, window = self.target(rows, e.get("text") or "", to, e.get("window"))
             if agent is None:
