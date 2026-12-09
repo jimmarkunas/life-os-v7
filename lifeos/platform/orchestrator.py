@@ -1080,9 +1080,31 @@ def _with_windows(data, args, state):
 
 
 FREE_AFTER_SECONDS, FREE_SWEEP_GAP, FREE_MAX = 1800, 300, 3
-FIXED_NAME = re.compile(
-    r"vsc-cc1|vsc-cx1|app-cc[12]"
-)  # the named windows Jim keeps open: never given back by the idle sweep
+# The one table of named slots (Jim, Dec 9 2026): two per surface, never given back by the idle sweep; a slot frees only when its window closes.
+FIXED_SLOT_NAMES = (
+    "vsc-cc1",
+    "vsc-cc2",
+    "vsc-cx1",
+    "vsc-cx2",  # VS Code Claude, VS Code Codex
+    "app-cl1",
+    "app-cc1",
+    "app-cc2",  # Claude app chat, Claude app code
+    "chat-cl1",
+    "chat-cl2",
+    "web-cc1",
+    "web-cc2",  # Claude web chat, Claude web code
+    "chat-gpt1",
+    "chat-gpt2",
+    "work-gpt1",
+    "work-gpt2",  # ChatGPT web chat, ChatGPT web work chat
+    "app-gpt1",
+    "app-wgpt1",  # ChatGPT app chat, ChatGPT app work chat
+    "orca-cc1",
+    "orca-cc2",
+    "orca-cx1",
+    "orca-cx2",  # Orca Claude Code, Orca Codex (Orca keeps its dynamic numbering above these)
+)
+FIXED_NAME = re.compile("|".join(FIXED_SLOT_NAMES))
 LAST_SEEN = re.compile(r"^([A-Z][a-z]{2}) (\d{1,2}), (\d{1,2}):(\d{2}) ([AP])M CT$")
 
 

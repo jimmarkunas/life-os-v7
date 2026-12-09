@@ -66,7 +66,7 @@ class Identity(Base):
         self.assertEqual(
             self.helper("register", "vsc", "cc", "vscode", str(d.pid)).stdout.decode().split()[1], "vsc-cc1"
         )
-        self.assertEqual(self.helper("next", "vsc", "cc").stdout.decode().strip(), "refused no_free_name")
+        self.assertEqual(self.helper("next", "vsc", "cc").stdout.decode().strip(), "vsc-cc2")  # two slots per surface
         self.assertEqual(
             self.helper("next", "app", "cx").stdout.decode().strip(), "refused no_free_name"
         )  # no Codex slot in the Claude app
@@ -954,9 +954,10 @@ class Attest(Base):
         self.assertEqual(
             ask("register", "vsc", "cx", "vscode", f"1,{pid}", self.THREAD3)[1].split()[1], name
         )  # a repeat: same name
-        # the one VS Code Codex slot is taken: a second thread is refused, never given a second number
-        self.assertEqual(ask("register", "vsc", "cx", "vscode", f"1,{pid}", self.THREAD), (2, "refused no_free_name"))
-        self.assertEqual(ask("whoami", f"1,{pid}", self.THREAD), (0, ""))
+        # the second fixed slot takes the next thread (two per surface), never a third number
+        second = ask("register", "vsc", "cx", "vscode", f"1,{pid}", self.THREAD)
+        self.assertEqual((second[0], second[1].split()[1]), (0, "vsc-cx2"))
+        self.assertEqual(ask("whoami", f"1,{pid}", self.THREAD), (0, "vsc-cx2"))
         # the host registers no thread, and a thread it does not hold is refused
         self.assertEqual(
             ask("register", "vsc", "cx", "vscode", f"1,{pid}", self.THREAD4), (2, "refused shared_codex_host")
