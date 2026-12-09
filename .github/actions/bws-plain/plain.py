@@ -5,6 +5,7 @@ it (the LIFE-703 outage). So this runs the same helper as a child process with i
 mask line. Only names on ALLOWED are read, every value is validated, and only the validated value is exported to the job environment (GITHUB_ENV). The log carries names and fixed
 codes, never a value. Fail modes: V7_LIVE -> dry run, V7_CLOUD_FIT* -> off, ALERTS_* -> alerts ON with defaults, LIFEOS_ACQ_SSH_PORT -> the job fails with a fixed code.
 """
+
 import datetime as dt
 import json
 import os
@@ -25,20 +26,21 @@ IDS = {  # Bitwarden item ids, project "LIFE OS GitHub Actions", lifeos/github-a
     "V7_CLOUD_FIT_BACKLOG_MAX": "875eafd7-b718-4bcb-bf1c-b503015f916f",
     "V7_CLOUD_FIT_PARALLEL": "d58fac7a-9c4e-4678-8327-b503015f922b",
     "LIFEOS_ACQ_SSH_PORT": "53f91adc-5bb5-4a33-98a8-b5030155ac02",
-    "V7_PIPELINE": "90130d93-3843-44be-8c37-b504015e66e1",              # LIFE-699 (Jim, Nov 16): created that day, same project and naming
+    "V7_PIPELINE": "90130d93-3843-44be-8c37-b504015e66e1",  # LIFE-699 (Jim, Nov 16): created that day, same project and naming
     "GATE_MIN_GAP_MINUTES": "4c76200c-a064-41b4-9594-b504015e855e",
     "V7_STORE_VIA": "f143e760-f52a-499f-a6be-b504015ea555",
     "V7_CLOUD_FIT_BACKLOG_PAGE": "10a984d9-e720-4012-b457-b504015ed0cb",
-    "FOLLOWUP_GCAL_BYTALOS_CALENDAR_ID": "7f144adc-14f8-42b7-898f-b5040184a962",   # LIFE-757 (Jim, Nov 16): plain calendar ids, same project and naming; a Secret ID is an identifier, not a secret
+    "FOLLOWUP_GCAL_BYTALOS_CALENDAR_ID": "7f144adc-14f8-42b7-898f-b5040184a962",  # LIFE-757 (Jim, Nov 16): plain calendar ids, same project and naming; a Secret ID is an identifier, not a secret
     "FOLLOWUP_GCAL_PERSONAL_CALENDAR_ID": "6aac4a8e-309a-4c44-aa8d-b5040184cfe8",
 }
-EXPORT_AS = {"V7_STORE_VIA": "LIFEOS_ACQ_SSH_VIA"}                    # the item is named for the switch; the code reads this variable
+EXPORT_AS = {"V7_STORE_VIA": "LIFEOS_ACQ_SSH_VIA"}  # the item is named for the switch; the code reads this variable
 ALLOWED = frozenset(IDS) | {"LIVE"}
 
 
 def _whole(low, high, default):
     def check(raw):
         return raw if re.fullmatch(r"[0-9]{1,6}", raw) and low <= int(raw) <= high else default
+
     return check
 
 
@@ -60,7 +62,7 @@ def _page(raw):
 
 
 def _muted(raw):
-    if not raw or raw.strip().lower() == "off":                                # the Alert settings app writes "off" for not muted
+    if not raw or raw.strip().lower() == "off":  # the Alert settings app writes "off" for not muted
         return ""
     try:
         dt.datetime.fromisoformat(raw.replace("Z", "+00:00"))
@@ -81,22 +83,40 @@ def _settings(raw):
 
 # name -> (check, value used when Bitwarden cannot be read or the value is refused). check returns the value to export or None (refused).
 RULES = {
-    "V7_LIVE": (_enum({"true", "false"}, None), "false"),                       # fail closed: dry run
-    "V7_CLOUD_FIT": (_enum({"off", "shadow", "canary"}, None), "off"),          # fail closed: no model spend (on is refused in code as well)
-    "V7_CLOUD_FIT_SCHEDULED": (_whole(0, 1000, None), ""),                      # fail closed: unset = no scheduled batch
+    "V7_LIVE": (_enum({"true", "false"}, None), "false"),  # fail closed: dry run
+    "V7_CLOUD_FIT": (
+        _enum({"off", "shadow", "canary"}, None),
+        "off",
+    ),  # fail closed: no model spend (on is refused in code as well)
+    "V7_CLOUD_FIT_SCHEDULED": (_whole(0, 1000, None), ""),  # fail closed: unset = no scheduled batch
     "V7_CLOUD_FIT_BACKLOG_BUDGET": (_whole(0, 100000, None), ""),
-    "V7_CLOUD_FIT_BACKLOG_MAX": (_whole(0, 10000, None), "0"),                  # fail closed: a ceiling of 0 asks nothing
+    "V7_CLOUD_FIT_BACKLOG_MAX": (_whole(0, 10000, None), "0"),  # fail closed: a ceiling of 0 asks nothing
     "V7_CLOUD_FIT_PARALLEL": (_whole(1, 3, None), "1"),
-    "ALERTS_ENABLED": (_enum({"on", "off"}, None), "on"),                       # fail OPEN: the alarm must not depend on the system it alarms about
-    "ALERTS_MUTED_UNTIL": (_muted, ""),                                         # fail open: not muted
-    "ALERT_SETTINGS": (_settings, ""),                                          # fail open: the registry defaults
-    "FOLLOWUP_GCAL_PERSONAL_CALENDAR_ID": (_identifier, ""),                     # fail closed: empty = the Personal calendar is not provisioned
-    "FOLLOWUP_GCAL_BYTALOS_CALENDAR_ID": (_identifier, ""),                      # fail closed: empty = the Bytalos calendar is not provisioned
-    "LIFEOS_ACQ_SSH_PORT": (_whole(1, 65535, None), None),                      # no default: the job fails with a fixed code
-    "V7_PIPELINE": (_enum({"true", "false"}, None), "false"),                   # fail closed: a parked tick starts no Jobs job (D208)
-    "GATE_MIN_GAP_MINUTES": (_whole(10, 50, None), ""),                         # empty: the gate keeps its 50-minute default (lifeos.platform.gate.min_gap)
-    "V7_STORE_VIA": (_enum({"oracle", "direct"}, None), ""),                    # empty: the direct route first; only oracle changes anything
-    "V7_CLOUD_FIT_BACKLOG_PAGE": (_page, ""),                                   # empty: the batch is not narrowed to one pilot job
+    "ALERTS_ENABLED": (
+        _enum({"on", "off"}, None),
+        "on",
+    ),  # fail OPEN: the alarm must not depend on the system it alarms about
+    "ALERTS_MUTED_UNTIL": (_muted, ""),  # fail open: not muted
+    "ALERT_SETTINGS": (_settings, ""),  # fail open: the registry defaults
+    "FOLLOWUP_GCAL_PERSONAL_CALENDAR_ID": (
+        _identifier,
+        "",
+    ),  # fail closed: empty = the Personal calendar is not provisioned
+    "FOLLOWUP_GCAL_BYTALOS_CALENDAR_ID": (
+        _identifier,
+        "",
+    ),  # fail closed: empty = the Bytalos calendar is not provisioned
+    "LIFEOS_ACQ_SSH_PORT": (_whole(1, 65535, None), None),  # no default: the job fails with a fixed code
+    "V7_PIPELINE": (_enum({"true", "false"}, None), "false"),  # fail closed: a parked tick starts no Jobs job (D208)
+    "GATE_MIN_GAP_MINUTES": (
+        _whole(10, 50, None),
+        "",
+    ),  # empty: the gate keeps its 50-minute default (lifeos.platform.gate.min_gap)
+    "V7_STORE_VIA": (
+        _enum({"oracle", "direct"}, None),
+        "",
+    ),  # empty: the direct route first; only oracle changes anything
+    "V7_CLOUD_FIT_BACKLOG_PAGE": (_page, ""),  # empty: the batch is not narrowed to one pilot job
 }
 
 
@@ -122,22 +142,35 @@ def parse_commands(text):
 
 def read_bitwarden(wanted, env, helper, sleep=time.sleep):
     """Return {name: raw value} for the names the helper returned, or None when it could not be read. Its output is never shown."""
-    wanted = [n for n in wanted if n in IDS]            # a pending name has no item yet: it is not asked for
+    wanted = [n for n in wanted if n in IDS]  # a pending name has no item yet: it is not asked for
     if env.get("PLAIN_TEST_UNREADABLE") == "fail" or not wanted or not os.path.exists(helper):
         return None
     for attempt in (1, 2):
         with tempfile.TemporaryDirectory() as tmp:
-            files = {key: os.path.join(tmp, key.lower()) for key in ("GITHUB_OUTPUT", "GITHUB_ENV", "GITHUB_PATH", "GITHUB_STATE", "GITHUB_STEP_SUMMARY")}
+            files = {
+                key: os.path.join(tmp, key.lower())
+                for key in ("GITHUB_OUTPUT", "GITHUB_ENV", "GITHUB_PATH", "GITHUB_STATE", "GITHUB_STEP_SUMMARY")
+            }
             for path in files.values():
                 open(path, "w").close()
-            child = dict(env, **files, INPUT_SET_ENV="false", INPUT_CLOUD_REGION="", INPUT_BASE_URL="", INPUT_IDENTITY_URL="", INPUT_API_URL="",
-                         INPUT_SECRETS="\n".join(f"{IDS[n]} > {n}" for n in wanted))
+            child = dict(
+                env,
+                **files,
+                INPUT_SET_ENV="false",
+                INPUT_CLOUD_REGION="",
+                INPUT_BASE_URL="",
+                INPUT_IDENTITY_URL="",
+                INPUT_API_URL="",
+                INPUT_SECRETS="\n".join(f"{IDS[n]} > {n}" for n in wanted),
+            )
             try:
-                os.chmod(helper, 0o755)              # the vendored index.js does the same before it runs the program
+                os.chmod(helper, 0o755)  # the vendored index.js does the same before it runs the program
             except OSError:
                 pass
             try:
-                run = subprocess.run([helper], env=child, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120, check=False)
+                run = subprocess.run(
+                    [helper], env=child, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120, check=False
+                )
             except (OSError, subprocess.SubprocessError):
                 run = None
             if run is not None and run.returncode == 0:
@@ -165,7 +198,9 @@ def decide(names, live_mode, bitwarden):
             failures.append(name)
         else:
             exports[name] = fallback
-            report[name] = ("BWS_UNREADABLE" if bitwarden is None else "NOT_RETURNED") if raw is None else "REFUSED_USED_DEFAULT"
+            report[name] = (
+                ("BWS_UNREADABLE" if bitwarden is None else "NOT_RETURNED") if raw is None else "REFUSED_USED_DEFAULT"
+            )
     if "LIVE" in names:
         if live_mode in ("true", "false"):
             exports["LIVE"], report["LIVE"] = live_mode, "input"
@@ -193,7 +228,9 @@ def main(env=os.environ):
         print(f"::error::{error}")
         return 1
     wanted = [n for n in names if n != "LIVE"]
-    exports, report, failures = decide(names, env.get("PLAIN_LIVE_MODE", "false"), read_bitwarden(wanted, env, env.get("PLAIN_HELPER", "")))
+    exports, report, failures = decide(
+        names, env.get("PLAIN_LIVE_MODE", "false"), read_bitwarden(wanted, env, env.get("PLAIN_HELPER", ""))
+    )
     with open(env["GITHUB_ENV"], "a") as handle:
         for name, value in exports.items():
             if "\n" in value or "\r" in value:
@@ -201,7 +238,9 @@ def main(env=os.environ):
             handle.write(f"{EXPORT_AS.get(name, name)}={value}\n")
     print("bws-plain: " + " ".join(f"{n}={c}" for n, c in report.items()))
     if failures:
-        print(f"::error::BWS_PLAIN_{'_'.join(sorted(failures))}_{report[failures[0]]}: the value could not be read or was refused; no other source is used")
+        print(
+            f"::error::BWS_PLAIN_{'_'.join(sorted(failures))}_{report[failures[0]]}: the value could not be read or was refused; no other source is used"
+        )
         return 1
     return 0
 

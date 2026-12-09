@@ -63,7 +63,7 @@ class Route(unittest.TestCase):
             self.assertNotIn(op, mcp.NEEDS_COMMUNITY)
         self.assertEqual(
             sorted(O.OPS["agent_dispatch"][1]),
-            ["agent", "idempotency_key", "mode", "surface", "takeover", "text", "ticket", "window"],
+            ["agent", "idempotency_key", "mode", "surface", "text", "ticket", "window"],
         )
 
 
@@ -330,9 +330,7 @@ class Dispatch(unittest.TestCase):
         for program in ("claude", "codex"):
             st = state()
             out = O.run("agent_dispatch", {**ARGS, "agent": program, "idempotency_key": f"idem-{program}"}, st)
-            self.assertNotIn(
-                "agent_dispatch", [c[0] for c in st["gateway"].calls], program
-            )  # only the sweep of dead claims
+            self.assertNotIn("agent_dispatch", [c[0] for c in st["gateway"].calls], program)
             self.assertEqual((out["delivered"], out["not_delivered"]), (False, "agent_offline"), program)
         st = state()
         O.run("agent_dispatch", {**ARGS, "agent": "vsc-cx1", "idempotency_key": "idem-named"}, st)
@@ -663,7 +661,7 @@ class Grants(unittest.TestCase):
         self,
     ):
         access = M.load()
-        rows = [g for g in access.grants if g.tool in O.OPS and g.tool not in O.WEB_OPS]
+        rows = [g for g in access.grants if g.tool in O.OPS]
         holders = ["chatgpt-chat", "claude-chat", "codex", "mac-claude-code", "oracle-claude-code"]
         self.assertEqual(sorted({g.principal for g in rows}), holders)
         self.assertEqual(len(rows), 8 * len(holders))

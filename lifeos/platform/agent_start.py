@@ -11,7 +11,7 @@ import re
 import subprocess
 
 PROGRAMS = ("claude", "codex")  # a program starts a new window; a name (orca-cc1) is one window that already exists
-NAME = re.compile(r"^(?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])$")
+NAME = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,39}$")  # a window name is a plain label
 SURFACES = ("orca", "vscode", "claude-app", "cloud")
 TICKET = re.compile(r"^LIFE-[0-9]{1,6}$")
 KEY = re.compile(r"^[A-Za-z0-9_.:@-]{1,128}$")
@@ -23,39 +23,31 @@ WAIT = 25
 FIELDS = ("agent", "ticket", "surface", "key", "id", "started", "screen", "last_line_at")
 SCREEN = ("working", "idle", "finished", "unknown", "unreadable")
 LINE = re.compile(
-    r"^((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (LIFE-[0-9]{1,6}|-) (orca|vscode|claude-app|other) ([A-Za-z0-9_.:@-]{1,128}) ([A-Za-z0-9_.-]{1,80}) (.{1,40}?)(?: state=(working|idle|finished|unknown|unreadable))?(?: last=(.{1,30}))?$"
+    r"^([a-z0-9][a-z0-9_.-]{0,39}) (LIFE-[0-9]{1,6}|-) (orca|vscode|claude-app|other) ([A-Za-z0-9_.:@-]{1,128}) ([A-Za-z0-9_.-]{1,80}) (.{1,40}?)(?: state=(working|idle|finished|unknown|unreadable))?(?: last=(.{1,30}))?$"
 )
-CANCELLED = re.compile(
-    r"^cancelled ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (orca|vscode|claude-app) ([A-Za-z0-9_.-]{1,80}) gone(?: (-|(?:claude-code|codex):[0-9a-f]{8}))?$"
-)
+CANCELLED = re.compile(r"^cancelled ([a-z0-9][a-z0-9_.-]{0,39}) (orca|vscode|claude-app) ([A-Za-z0-9_.-]{1,80}) gone$")
 FAILED_CANCEL = re.compile(
-    r"^cancel_failed ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (orca|vscode|claude-app) ([A-Za-z0-9_.-]{1,80}) still_alive$"
+    r"^cancel_failed ([a-z0-9][a-z0-9_.-]{0,39}) (orca|vscode|claude-app) ([A-Za-z0-9_.-]{1,80}) still_alive$"
 )
 WAITING = re.compile(
-    r"^waiting_for_jim ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (vscode|claude-app) (VS Code|Claude app): (.{1,120})$"
+    r"^waiting_for_jim ([a-z0-9][a-z0-9_.-]{0,39}) (vscode|claude-app) (VS Code|Claude app): (.{1,120})$"
 )
 REGISTERED = re.compile(
-    r"^refused registered_window ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (orca|vscode|claude-app|other) ([A-Za-z0-9_.-]{1,80})$"
+    r"^refused registered_window ([a-z0-9][a-z0-9_.-]{0,39}) (orca|vscode|claude-app|other) ([A-Za-z0-9_.-]{1,80})$"
 )
 DELIVERED = re.compile(
-    r"^delivered ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (orca|vscode|claude-app|other) ([A-Za-z0-9_.-]{1,80}) (orca|socket|codex_ipc) (confirmed|unconfirmed)$"
+    r"^delivered ([a-z0-9][a-z0-9_.-]{0,39}) (orca|vscode|claude-app|other) ([A-Za-z0-9_.-]{1,80}) (orca|socket|codex_ipc) (confirmed|unconfirmed)$"
 )
 RENAMED = re.compile(
-    r"^renamed ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (orca|vscode|claude-app|other) ([A-Za-z0-9_.-]{1,80}) (notified|unconfirmed|not_delivered|unchanged)$"
+    r"^renamed ([a-z0-9][a-z0-9_.-]{0,39}) ([a-z0-9][a-z0-9_.-]{0,39}) (orca|vscode|claude-app|other) ([A-Za-z0-9_.-]{1,80}) (notified|unconfirmed|not_delivered|unchanged)((?: relabeled [A-Za-z0-9_.-]{1,80} [a-z0-9][a-z0-9_.-]{0,39})*)$"
 )
-TAKEN = re.compile(
-    r"^refused name_taken ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) (orca|vscode|claude-app|other) ([A-Za-z0-9_.-]{1,80})$"
-)
-RENAME_REFUSED = ("bad_pattern", "unknown_agent", "ambiguous_window", "sessions_unreadable", "rename_failed")
+RENAME_REFUSED = ("not_a_label", "unknown_agent", "sessions_unreadable", "rename_failed")
 TAB = re.compile(
     r"^orca_tab (closed|unknown) (term_[A-Za-z0-9-]{1,80}) ([A-Za-z0-9_.:@-]{1,40}) ([A-Za-z0-9_.:@-]{1,40})$"
 )
-IDS_LINE = re.compile(
-    r"^((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) ([A-Za-z0-9_.-]{1,80}) (unlinked|(?:claude-code|codex):[0-9a-f]{8})$"
-)
 REPLY_STATE = re.compile(r"^reply_state=(replied|working|no_reply_yet|dispatch_not_found|held|failed_[a-z_]{3,30})$")
 REPLY_MAX = 6100  # the Mac cuts a reply at 6,000 characters and says so
-STARTED = re.compile(r"^started ((?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])) orca$")
+STARTED = re.compile(r"^started ([a-z0-9][a-z0-9_.-]{0,39}) orca$")
 
 
 def _row(found):
@@ -190,43 +182,6 @@ def make(environ, run=subprocess.run):
             return {"sessions": rows, "partial": code == 10, "orca_tabs": tabs}
 
         @staticmethod
-        def attest(credential, pid, start):
-            """-> {"agent", "id", "surface", "window_start"} when the Mac's own process table and registry say this stdio client (that pid, started at `start`,
-            holding exactly this credential name) belongs to one registered window, else {"refused": <fixed word>}. Read-only; the Mac decides, never the caller."""
-            if not (
-                isinstance(credential, str)
-                and re.fullmatch(r"[a-z][a-z0-9-]{2,40}", credential)
-                and isinstance(pid, int)
-                and 1 < pid < 10**9
-                and isinstance(start, str)
-                and re.fullmatch(r"[A-Za-z0-9:_]{10,40}", start)
-            ):
-                return {"refused": "bad_request"}
-            code, out = call(["attest", credential, str(pid), start])
-            if code is None:
-                return {"refused": out if re.fullmatch(r"[a-z_]{3,30}", str(out)) else "ssh_failed"}
-            first = (out.splitlines() or [""])[0].split()
-            if (
-                code == 0
-                and len(first) in (5, 6)
-                and first[0] == "attested"
-                and NAME.match(first[1])
-                and first[2].isdigit()
-            ):
-                bound = first[5] if len(first) == 6 else "-"  # an older Mac says nothing: no recorded Concord id
-                if not re.fullmatch(r"-|ambiguous|(?:claude-code|codex):[0-9a-f]{8}", bound):
-                    bound = "-"
-                return {
-                    "agent": first[1],
-                    "id": first[2],
-                    "surface": first[3],
-                    "window_start": first[4],
-                    "concord": bound,
-                }
-            word = first[1] if len(first) >= 2 and first[0] == "refused" else "ssh_failed"
-            return {"refused": word if re.fullmatch(r"[a-z_]{3,30}", word) else "bad_reply"}
-
-        @staticmethod
         def natives():
             """-> {agent: {category: {state, confirmed}}} of what each live window recorded about its own tools ), or {} when the Mac cannot say."""
             code, out = call(["natives"])
@@ -235,64 +190,6 @@ def make(environ, run=subprocess.run):
             except ValueError:
                 return {}
             return found if isinstance(found, dict) else {}
-
-        @staticmethod
-        def holder(agent, window=None):
-            """-> {"holder": "claude-code:<8 hex>" | "codex:<8 hex>"} the Concord id the Mac itself proves for the ONE live window `agent` (or window id `window`), else
-            {"refused": <fixed word>} (`none_live`, `ambiguous_window`, `no_identity`, `wrong_slot`, `ssh_failed`, `bad_reply`). The Mac decides; nothing the caller says is trusted."""
-            if not (isinstance(agent, str) and NAME.match(agent)) or (
-                window is not None and not (str(window).isdigit() and len(str(window)) <= 8)
-            ):
-                return {"refused": "invalid_argument"}
-            code, out = call(["holder", agent] + ([str(window)] if window else []))
-            first = (out.splitlines() or [""])[0].split()
-            if code == 0 and len(first) == 1 and re.fullmatch(r"(?:claude-code|codex):[0-9a-f]{8}", first[0]):
-                return {"holder": first[0]}
-            if code is None:
-                return {"refused": "ssh_failed"}
-            word = first[1] if len(first) >= 2 and first[0] == "refused" else "bad_reply"
-            return {"refused": word if re.fullmatch(r"[a-z_]{3,30}", word) else "bad_reply"}
-
-        @staticmethod
-        def ids():
-            """-> {(agent, window id): "claude-code:<8 hex>" | "codex:<8 hex>" | "unlinked"} as the Mac records it: a window is linked once its registration
-            recorded its Concord id; any other is `unlinked`, never a guess. {} when the Mac cannot say (an older script, or ssh failed): the caller shows nothing then, never `unlinked`."""
-            code, out = call(["ids"])
-            if code != 0:
-                return {}
-            found = {}
-            for line in out.splitlines():
-                m = IDS_LINE.match(line)
-                if m:
-                    found[(m.group(1), m.group(2))] = m.group(3)
-            return found
-
-        @staticmethod
-        def wanted():
-            """-> the fixed slots (`vsc-cc`, `vsc-cx`, `app-cc`) a fresh chat asked for in the last 15 minutes (the Mac wrote a marker when every holder was live), or [] (also
-            on any failure). Read-only."""
-            code, out = call(["wanted"])
-            names = (out.splitlines() or [""])[0].split()
-            if code == 0 and names and all(re.fullmatch(r"(?:vsc|app)-c[cx]", n) for n in names):
-                return names
-            return []
-
-        @staticmethod
-        def free_name(agent, window):
-            """-> {"freed": "<agent> <id>"} when the Mac gave back the name of that one idle window, else {"refused": <fixed word>} (`none_live`, `not_idle`,
-            `not_registered`, `free_failed`, `bad_request`, `ssh_failed`, `bad_reply`). The Mac decides again; only a window that is not working is ever freed."""
-            if not (isinstance(agent, str) and NAME.match(agent)) or not (
-                str(window).isdigit() and len(str(window)) <= 8
-            ):
-                return {"refused": "invalid_argument"}
-            code, out = call(["free-name", agent, str(window)])
-            first = (out.splitlines() or [""])[0].split()
-            if code == 0 and len(first) == 3 and first[0] == "freed" and first[1] == agent:
-                return {"freed": f"{first[1]} {first[2]}"}
-            if code is None:
-                return {"refused": "ssh_failed"}
-            word = first[1] if len(first) >= 2 and first[0] == "refused" else "bad_reply"
-            return {"refused": word if re.fullmatch(r"[a-z_]{3,30}", word) else "bad_reply"}
 
         @staticmethod
         def status(agent, window=None):
@@ -393,8 +290,6 @@ def make(environ, run=subprocess.run):
                     "surface": done.group(2),
                     "id": done.group(3),
                     "gone": True,
-                    "holder": done.group(4)
-                    or "-",  # the cancelled session's own Concord id, "-" when the Mac could not prove one
                 }
             held = REGISTERED.match(first)
             if held:
@@ -437,13 +332,7 @@ def make(environ, run=subprocess.run):
                     "surface": done.group(3),
                     "id": done.group(4),
                     "notice": done.group(5),
-                }
-            held = TAKEN.match(first)
-            if held:
-                return {
-                    "state": "refused",
-                    "reason": "name_taken",
-                    "holder": {"agent": held.group(1), "surface": held.group(2), "id": held.group(3)},
+                    **({"relabeled": done.group(6).split()} if done.group(6) else {}),
                 }
             word = first.split(" ", 2)[1] if first.startswith("refused ") else ""
             if word in RENAME_REFUSED:

@@ -446,15 +446,6 @@ class VscodeStart(unittest.TestCase):
         self.mod.retire_stale_threads()
         self.assertEqual([r["thread"] for r in self.mod.thread_records()], [THREAD])
 
-    def test_a_record_naming_a_slot_outside_the_fixed_four_is_history_and_never_read(self):
-        folder = os.path.join(self.mod.STATE, self.mod.VSCODE_THREADS)
-        os.makedirs(folder)
-        with open(os.path.join(folder, THREAD + ".json"), "w") as f:
-            json.dump({"agent": "vsc-cx3", "ticket": "-", "key": "registered", "thread": THREAD, "started": 1.0}, f)
-        self.assertEqual(self.mod.thread_records(), [])
-        self.assertEqual(self.mod.thread_agent(THREAD, [1]), "")
-        self.assertEqual(self.mod.deliver("vsc-cx3", "/nonexistent"), ("refused wrong_slot vsc-cx3", 11))
-
 
 if __name__ == "__main__":
     unittest.main()

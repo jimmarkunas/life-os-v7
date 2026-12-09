@@ -1,6 +1,6 @@
 #!/bin/sh
-# Prints which LIFE OS window this session is, named by where it runs: <PLACE>-<PROG><N>, for example ORCA-CC1, APP-CC2, VSC-CX1 (PLACE ORCA, APP or
-# VSC; PROG CC = Claude Code, CX = Codex; N 1 to 99, given by LIFE OS, never picked by hand), or UNKNOWN when this window has no name yet.
+# Prints which LIFE OS window this session is: a plain label, for example ORCA-CC1, APP-CC2, VSC-CX1 (a window with no name is numbered <PLACE>-<PROG><N>: PLACE ORCA, APP or
+# VSC; PROG CC = Claude Code, CX = Codex), or UNKNOWN when this window has no name yet. Names are labels, not permissions: any label is accepted.
 # The name comes from, in this order:
 #   1. LIFEOS_AGENT, a name a start put in this session's environment (case does not matter);
 #   2. the Mac helper (~/.lifeos/bin/agent_sessions.py whoami): the marker this session was started with, or the name it registered.
@@ -42,19 +42,17 @@ if [ "${1:-}" = "--register" ]; then
   answer=$("$python" -I "$helper" register "$place" "$prog" "$surface" "$pids" "${CODEX_THREAD_ID:-}")
   code=$?
   printf '%s\n' "$answer"
-  # LIFE-1232: the installed helper links the window in Concord by name and prints the `concord: ...` line itself (a failed link leaves it unlinked; run this command again to retry)
-  [ "$code" -eq 0 ] || echo "if every slot is held by a window that is idle and holds no claim, LIFE OS gives that name back at its next session list (a few minutes); run this command again then, or free your own old window with: sh tools/agent_name.sh --free" >&2
   exit $code
 fi
 
 if [ "${1:-}" = "--take" ]; then
-  # One-line takeover (Jim, Dec 9 2026: "you are VSC-CC1"): this window takes exactly that name, takes over the claims the name's earlier id held, clears the claims of closed windows,
-  # and prints one line: `<NAME> <concord id> moved=<n>`. No question is asked; a name another live window holds, or one outside the slots, is refused with one word.
+  # Jim says "you are VSC-CC1": this window takes exactly that label and prints one line, `<NAME>`. Any label is accepted; a live window that already holds it is relabeled with
+  # the next free number. No question is asked.
   [ -n "${2:-}" ] || { echo "usage: sh tools/agent_name.sh --take <NAME>" >&2; exit 2; }
   [ "$place" != unknown ] || { echo "cannot tell where this window runs (Claude app, VS Code or Orca): no name was taken" >&2; exit 2; }
   [ -f "$helper" ] || { echo "no helper at $helper: this machine does not list sessions" >&2; exit 3; }
   want=$(printf '%s' "$2" | tr 'A-Z' 'a-z')
-  "$python" -I "$helper" takeover "$want" "$pids" "$surface" "${CODEX_THREAD_ID:-}"
+  "$python" -I "$helper" take "$want" "$pids" "$surface" "${CODEX_THREAD_ID:-}"
   exit $?
 fi
 
@@ -80,24 +78,6 @@ if [ "${1:-}" = "--ping" ]; then
   exit $code
 fi
 
-if [ "${1:-}" = "--free" ]; then
-  # Give up THIS window's own name (a window Jim opened and registered; one started from LIFE OS keeps its name until it ends). The process keeps running, unnamed, and a
-  # fresh chat then takes the name. Nothing about any other window changes; run `sh tools/agent_name.sh --register` to take a name again.
-  [ -f "$helper" ] || { echo "no helper at $helper: this machine does not list sessions" >&2; exit 3; }
-  "$python" -I "$helper" free-self "$pids" "${CODEX_THREAD_ID:-}"
-  exit $?
-fi
-
-if [ "${1:-}" = "--concord-id" ]; then
-  # Print the Concord agent id of this session, derived (never chosen) from the runtime's own session id the way Concord names it: `<kind>:` plus the first 8 hex of the
-  # SHA-256 of the session id. Pass it as agent_id to every Concord call in any window, Codex or Claude Code: Concord runs over ssh on Oracle and cannot see the session, and a claim made under the plain window name (for example vsc-cc1) is invisible to the id-based rules (LIFE-1287).
-  if [ -n "${CODEX_THREAD_ID:-}" ]; then kind=codex; sid="$CODEX_THREAD_ID"
-  elif [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then kind=claude-code; sid="$CLAUDE_CODE_SESSION_ID"
-  else echo "no session id in this environment" >&2; exit 2; fi
-  printf '%s:%s\n' "$kind" "$(printf '%s' "$sid" | shasum -a 256 | cut -c1-8)"
-  exit 0
-fi
-
 if [ "${1:-}" = "--native" ]; then
   # Record what this window can do with its own installed tools: sh tools/agent_name.sh --native notion=native,jira=native,github=none (native | native_denied | none per category: notion jira github google todoist buzz). Run again when a native call is refused.
   [ -n "${2:-}" ] || { echo "usage: sh tools/agent_name.sh --native notion=native,jira=native" >&2; exit 2; }
@@ -107,12 +87,12 @@ if [ "${1:-}" = "--native" ]; then
 fi
 
 name=UNKNOWN
-# Orca numbers are dynamic; VS Code and the Claude app have four fixed, reusable slots (Jim, Dec 5 2026). Any other name is history, never a live name.
-valid() { case "$1" in ORCA-C[CX][1-9]|ORCA-C[CX][1-9][0-9]|APP-CC1|APP-CC2|VSC-CC1|VSC-CX1) return 0 ;; *) return 1 ;; esac; }
+# A name is a plain label: letters, digits, dot, underscore, dash.
+valid() { case "$1" in ''|*[!A-Z0-9_.-]*|-*|.*|_*) return 1 ;; *) [ "${#1}" -le 40 ] ;; esac; }
 env_name=$(printf '%s' "${LIFEOS_AGENT:-}" | tr 'a-z' 'A-Z')
 if valid "$env_name"; then name="$env_name"; fi
 if [ "$name" = UNKNOWN ] && [ -f "$helper" ]; then
-  known=$("$python" -I "$helper" whoami "$pids" "${CODEX_THREAD_ID:-}" 2>/dev/null | tr 'a-z' 'A-Z' | tr -cd 'A-Z0-9-')
+  known=$("$python" -I "$helper" whoami "$pids" "${CODEX_THREAD_ID:-}" 2>/dev/null | tr 'a-z' 'A-Z' | tr -cd 'A-Z0-9_.-')
   if valid "$known"; then name="$known"; fi
 fi
 echo "$name"

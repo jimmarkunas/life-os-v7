@@ -58,9 +58,7 @@
   "notion_rows": "source-read",
   "notion_block_parent": "source-read",
   "agent_native": "agent-lookup",
-  "chatgpt_trigger": "chatgpt-trigger",
-  "agent_web_claim": "orchestrator-dispatch",
-  "agent_web_release": "orchestrator-dispatch"
+  "chatgpt_trigger": "chatgpt-trigger"
  },
  "communities": {
   "life-os": "personal",
@@ -6691,34 +6689,6 @@
     "write"
    ],
    "credential_ref": "mcp-credential-claude-code-web",
-   "expires": "2027-03-08",
-   "revoked": false
-  },
-  {
-   "id": "g-claude-code-web-personal-agent_web_claim",
-   "principal": "claude-code-web",
-   "tenant": "personal",
-   "account": "orchestrator",
-   "tool": "agent_web_claim",
-   "purpose": "orchestrator-dispatch",
-   "actions": [
-    "write"
-   ],
-   "credential_ref": "concord-gateway-socket",
-   "expires": "2027-03-08",
-   "revoked": false
-  },
-  {
-   "id": "g-claude-code-web-personal-agent_web_release",
-   "principal": "claude-code-web",
-   "tenant": "personal",
-   "account": "orchestrator",
-   "tool": "agent_web_release",
-   "purpose": "orchestrator-dispatch",
-   "actions": [
-    "write"
-   ],
-   "credential_ref": "concord-gateway-socket",
    "expires": "2027-03-08",
    "revoked": false
   }

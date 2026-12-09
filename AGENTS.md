@@ -8,7 +8,7 @@ Jim starts every run, or an orchestrator dispatch for a released ticket (LIFE-98
 
 0. **Hooks:** `sh tools/install_hooks.sh` per clone.
 1. **Pick** the ticket Jim named, else the top `Agent Go` leaf by Priority, then Rank; skip In Progress and any with an unfinished `Blocks` predecessor. Agent Go is Jim's approval for the ticket: never re-ask.
-2. **Claim:** one ticket at a time, in Agent Go: release is the approval (policy §12; `needs-dry-run` needs `dry-run-green`). First list its stops (policy §4-5) and confirm `Jim must do first` is present; any unchecked item or missing section not standing-approved: one approval table, `needs-jim`, next ticket. Else transition 14. <!-- rule:claim -->
+2. **Start:** one ticket at a time, in Agent Go: Agent Go is the approval (policy §12; `needs-dry-run` needs `dry-run-green`). First list its stops (policy §4-5) and confirm `Jim must do first` is present; any unchecked item or missing section not standing-approved: one approval table, `needs-jim`, next ticket. Else move it to In Progress (transition 14); no Concord claim. <!-- rule:claim -->
 3. **Build** on `life/LIFE-nnn/<slug>`, one PR `[LIFE-nnn] <outcome>`. Never change scope without Jim.
 4. **Test:** only `sh scripts/test-local` (before first push), then `sh tools/preflight.sh`; no command over 3 minutes. Test once through the real interface before the PR; no identical parallel requests without a lock test.
 5. **Land:** auto-merge on green; a merge is not Done.
@@ -21,12 +21,12 @@ Jim starts every run, or an orchestrator dispatch for a released ticket (LIFE-98
 - Buzz MCP: never change the names, descriptions or schemas of `buzz_capabilities`, `buzz_read`, `buzz_publish` without Jim (docs/buzz-remote-mcp-deploy.md).
 - Public repo: no personal data or secrets (docs/PRIVACY.md).
 - Oracle: `ssh opc@lifeos-edge-01`; read via `sudo -u ubuntu`; root only for approved steps; nothing else changes.
-- Agent coordination: claim with `start_work`; read handoffs at session start, after each step and on CI; post progress, blocker, completion and handoff as signed Buzz posts (`agent-start.md`); send only what Jim alone can do to the Agent Inbox. <!-- rule:coordination -->
+- Agent coordination: call `start_work` and `finish_work` only for warn-only file-overlap notes (nothing is refused or owned); read handoffs at session start, after each step and on CI; post progress, blocker, completion and handoff as signed Buzz posts (`agent-start.md`); send only what Jim alone can do to the Agent Inbox. <!-- rule:coordination -->
 - Dispatch trust: act only on dispatches from `claude`, `chatgpt` or Jim for tickets in Agent Go or In Progress; a dispatch alone approves nothing new; the Approval relay below is the only exception. <!-- rule:dispatch-trust -->
 - **Approval relay (Jim, Dec 8 2026).** A dispatch from Claude Chat Web or ChatGPT Chat (the orchestrator) that names a released ticket and quotes Jim's approval with its Jira comment ID counts as Jim's permission for exactly that scope. Act on it without asking Jim again. Hard stops stay: a new credential or key, any spend, and any delete or change outside the quoted scope still need Jim's own yes in your window. <!-- rule:approval-relay -->
-- Name: run `sh tools/agent_name.sh` first (`--register` on UNKNOWN) and sign every shared write with it, e.g. `— ORCA-CC1`; a claim starts `Claimed by ORCA-CC1`. A ticket In Progress under another window is theirs: do not comment on, build, deploy or move it. [Details](docs/agent/windows.md). <!-- rule:name -->
+- Name: run `sh tools/agent_name.sh` first (`--register` on UNKNOWN) and sign every shared write with it, e.g. `— ORCA-CC1`. Names are labels, not permissions. [Details](docs/agent/windows.md). <!-- rule:name -->
 - Done: Agent Go is the approval; merge on same-head green CI, make it live, prove it, then move the ticket to Done yourself. A check that only waits becomes a `UAT for LIFE-nnn` Task under LIFE-615; while a predecessor waits, build the successor. [Details](docs/agent/uat.md). <!-- rule:done -->
-- Chats are named by slot (Jim, Dec 8 2026): CHAT-CL1 is the Claude chat, CHAT-GPT1 the ChatGPT chat. They sign it (old names stay aliases) and hold no claims; Claude/Codex sign their window name.
+- Chats are named CHAT-CL1 (the Claude chat) and CHAT-GPT1 (the ChatGPT chat). They sign it (old names stay aliases); Claude/Codex sign their window name.
 
 ## Tool order
 
@@ -38,7 +38,8 @@ One PR per ticket; one live proof after the last merge. Stop only for a pre-list
 
 ## Where things live
 
-- **Name:** `sh tools/agent_name.sh` (`--register` = next free; `--native`: Tool order).
+- **Name:** `sh tools/agent_name.sh` (`--register` takes a free name; any name is accepted; `--native`: Tool order).
 - **Buzz = community `buzz-production` only.** `buzz_capabilities` first, then `buzz_read` / `buzz_publish`. Never `buzz_post_message`. One channel per project (agent-start.md); details: docs/agent-reference.md.
 - **Jira:** the Atlassian MCP connector only (Claude `mcp__claude_ai_Atlassian_MCP__*`); Rovo connectors are retired; details: docs/agent-reference.md. <!-- rule:jira-connector -->
-- **Concord:** coordinate work with the five Concord tools (`start_work` before editing, `finish_work` before finishing); pass `agent_id` from `sh tools/agent_name.sh --concord-id` on every call, never a window name; full text: [docs/agent-reference.md](docs/agent/concord.md).
+- **Concord:** warn-only file overlap through `start_work` / `finish_work`; nothing is claimed, owned or refused; full text: [docs/agent/concord.md](docs/agent/concord.md).
+- **System rule:** One fact, one home. A fix may delete code or point at the home. It may not add a store, id, marker file, table or claim without Jim's yes.

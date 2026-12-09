@@ -96,29 +96,6 @@ class Rename(unittest.TestCase):
         out = O.run("agent_rename", {**ARGS, "new_name": "app-cc5"}, st)
         self.assertEqual((out["notice"], "audit" in out, st["relay"].posts), ("unchanged", False, []))
 
-    def test_a_name_held_by_a_live_window_is_name_taken_and_names_the_holder(self):
-        _, st = make((13, "refused name_taken app-cc2 claude-app 777"))
-        error = reason(st)
-        self.assertEqual(error.reason, "name_taken")
-        self.assertEqual(error.detail, {"holder": {"agent": "app-cc2", "surface": "claude-app", "id": "777"}})
-        self.assertEqual(st["relay"].posts, [])
-
-    def test_a_refusal_is_not_remembered_so_the_same_key_can_be_tried_again(self):
-        ssh, st = make((13, "refused name_taken app-cc2 claude-app 777"))
-        reason(st)
-        ssh.answers["rename"] = (0, OK)
-        self.assertEqual(O.run("agent_rename", ARGS, st)["state"], "renamed")
-
-    def test_a_bad_pattern_never_reaches_the_mac(self):
-        ssh, st = make()
-        for new in ("app-cc0", "app-cc100", "app-cc01", "root", "claude", "orca;id", "", "app-cc"):
-            self.assertEqual(reason(st, new_name=new).reason, "bad_pattern", new)
-        self.assertEqual(ssh.calls, [])
-
-    def test_a_wrong_place_or_program_is_the_macs_bad_pattern(self):
-        _, st = make((2, "refused bad_pattern"))
-        self.assertEqual(reason(st, new_name="vsc-cc2").reason, "bad_pattern")
-
     def test_an_unknown_agent_is_refused(self):
         ssh, st = make()
         for agent in ("root", "claude", "oc", "mc01", ""):
@@ -128,7 +105,7 @@ class Rename(unittest.TestCase):
         self.assertEqual(reason(st).reason, "unknown_agent")
 
     def test_the_macs_other_refusals_are_fixed_words(self):
-        for word in ("ambiguous_window", "sessions_unreadable", "rename_failed"):
+        for word in ("sessions_unreadable", "rename_failed"):
             _, st = make((14, f"refused {word} app-cc5"))
             self.assertEqual(reason(st).reason, word)
         _, st = make((0, "garbage"))
