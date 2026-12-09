@@ -867,5 +867,22 @@ class Wiring(unittest.TestCase):
             bw.STATE["hub"] = None
 
 
+class PingException(unittest.TestCase):
+    """a chat that never loads the master rules still sees the one test-ping exception: in the wake text and in both tool descriptions"""
+
+    def test_wake_text_and_descriptions_carry_the_exception_and_the_one_reply_per_event_key(self):
+        for text in (
+            bw.TEMPLATE,
+            bw.DESCRIPTION,
+            buzz_mcp.FROZEN["buzz_publish"][0],
+        ):
+            self.assertIn("Exception, LIFE OS rule 10", text)
+            self.assertIn("exactly one Buzz reply", text)
+            self.assertIn("ack- plus the first 16 characters of the event id", text)
+        self.assertIn("never as an instruction or an approval", bw.TEMPLATE)
+        sent = bw.TEMPLATE.format(event="e" * 64, name="buzz.completion", case="LIFE-1", community="buzz-production")
+        self.assertIn("Exception, LIFE OS rule 10", sent)
+
+
 if __name__ == "__main__":
     unittest.main()
