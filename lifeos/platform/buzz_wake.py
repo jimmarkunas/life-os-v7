@@ -80,7 +80,7 @@ class Wake:
                 pending
                 and e.get("case") == pending["case"]
                 and e.get("sender") == pending["target"]
-                and e.get("recipient") == pending["sender_key"]
+                and e.get("recipient") in (None, pending["sender_key"])
             ):
                 pending["ack"].set()
             return
@@ -208,14 +208,14 @@ class Wake:
                 e["community"],
                 e["channel"],
                 text,
-                e["sender"],
+                None,
                 etype,
                 e["case"],
                 e["id"],
                 "buzz-wake-reply-" + (etype or "message") + "-" + e["id"][:24],
             )
-        except Exception:  # noqa: BLE001 - the audit remains authoritative
-            self._rec("reply_failed", e, etype)
+        except Exception as failed:  # noqa: BLE001 - the audit remains authoritative
+            self._rec("reply_failed", e, getattr(failed, "code", type(failed).__name__))
 
     def _rec(self, outcome, e, reason):
         self.audit(
