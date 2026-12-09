@@ -680,3 +680,28 @@ class Attest(Base):
         window, ask = self.shared_host([self.THREAD])
         self.assertEqual(ask("whoami", str(window.pid), self.THREAD), (0, "vsc-cx1"))
         self.assertEqual(ask("whoami", str(window.pid)), (0, "vsc-cx1"))
+
+
+class CodexRename(unittest.TestCase):
+    def test_a_codex_chat_is_renamed_by_rewriting_its_thread_record_not_by_asking_ps_about_its_thread_derived_id(self):
+        import importlib.util
+        import tempfile
+
+        spec = importlib.util.spec_from_file_location("agent_sessions_rename", HELPER)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        thread = "11111111-2222-4333-8444-555555555555"
+        with tempfile.TemporaryDirectory() as tmp:
+            mod.STATE = tmp
+            folder = pathlib.Path(tmp) / mod.VSCODE_THREADS
+            folder.mkdir()
+            rec = {"agent": "vsc-cx2", "ticket": "-", "key": "registered", "thread": thread, "started": 1.0}
+            (folder / (thread + ".json")).write_text(json.dumps(rec))
+            row = {"agent": "vsc-cx2", "id": "92196158", "surface": "vscode", "thread": thread}
+            self.assertTrue(mod.write_name(row, "vsc-cx1"))
+            now = json.loads((folder / (thread + ".json")).read_text())
+            self.assertEqual((now["agent"], now["key"], now["thread"]), ("vsc-cx1", "registered", thread))
+            self.assertEqual(mod.slot_thread.__name__, "slot_thread")
+            slot = json.loads((pathlib.Path(tmp) / mod.VSCODE_SLOTS / "vsc-cx1.json").read_text())
+            self.assertEqual(slot["thread"], thread)
+            self.assertFalse(mod.write_name({**row, "thread": "11111111-2222-4333-8444-666666666666"}, "vsc-cx3"))
