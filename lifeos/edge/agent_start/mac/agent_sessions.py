@@ -79,7 +79,7 @@ MARKER = re.compile(r"lifeos-agent=(" + NAME + r"):(LIFE-[0-9]{1,6}):([A-Za-z0-9
 
 # Jim's binding slot correction: VS Code and the Claude app have fixed, reusable slots, not ever-increasing numbers. Orca keeps its
 # own dynamic numbering. A name outside these is never a live routing target (it stays readable as audit history only).
-FIXED_SLOTS = {("vsc", "cc"): (1,), ("vsc", "cx"): (1,), ("app", "cc"): (1, 2), ("app", "cx"): ()}
+FIXED_SLOTS = {("vsc", "cc"): (1, 2), ("vsc", "cx"): (1, 2), ("app", "cc"): (1, 2), ("app", "cx"): ()}
 
 
 def slots_of(place, prog):
@@ -1233,6 +1233,13 @@ def free_name(agent, pid):
     name until it ends) and a name nobody holds are refused with a fixed word. The caller (the orchestrator) has already checked that Concord shows no claim for the window."""
     if not valid_name(agent) or not str(pid).isdigit():
         return "refused bad_request", 2
+    fixed = NAME_RE.match(agent)
+    if (
+        fixed
+        and int(fixed.group(3)) in FIXED_SLOTS.get((fixed.group(1), fixed.group(2)), ())
+        and fixed.group(1) + "-" + fixed.group(2) not in wanted_slots()
+    ):
+        return f"refused fixed_slot {agent}", 16  # a fixed named window keeps its name until a fresh chat asked for it
     rows = [r for r in sessions()[0] if r["agent"] == agent and str(r["id"]) == str(pid)]
     if not rows:
         return f"refused none_live {agent}", 11
@@ -1716,7 +1723,10 @@ def earlier_ids(agent, new, held):
     except OSError:
         pass
     found.update(h for h, t in held if t.startswith(f"window/{agent}/"))
-    return sorted(i for i in found if CONCORD_ID.match(i) and i != new)
+    open_now = {recorded_concord(r) for r in sessions()[0] if valid_name(r["agent"]) and r["agent"] != agent}
+    return sorted(
+        i for i in found if CONCORD_ID.match(i) and i != new and i not in open_now
+    )  # never an id another live window holds
 
 
 def take_over(client, agent, new, old):
@@ -1809,6 +1819,223 @@ def retire_old_windows(client, agent, new):
     return closed
 
 
+DEAD_SWEEP_GAP = 300  # seconds between two automatic dead-claim sweeps (a stamp file under STATE)
+
+
+def claim_lines(client):
+    """-> ['<task> <holder>'] for every active claim Concord shows, in a fixed order (the before and after lists of a sweep)."""
+    return sorted(f"{t} {h}" for h, t in _held_by(client.call("inspect_work", {})))
+
+
+def release_dead(client, me, task_id, holder, why):
+    """-> True when one dead id's claim was released: the sweeping window takes it with the forced, version-checked reassign (as `take_over` does), accepts it, then releases it
+    with the reason, so the task is unowned (`proposed`) and the next window of that name takes it with one line. A task whose human owner is not Jim, or with a handoff pending, is left."""
+    detail = client.call("inspect_work", {"task_id": task_id})
+    task = _task_of(detail)
+    version = task.get("version")
+    if (
+        _holder_of_task(task) != holder
+        or task.get("owner") != CONCORD_OWNER
+        or type(version) is not int
+        or _dig(detail, ("pending_handoff",))
+    ):
+        return False
+    try:
+        if task_id.startswith("window/"):
+            if holder != me:  # a record this window already holds is finished as it is
+                client.call(
+                    "transfer_work",
+                    {
+                        "action": "reassign",
+                        "task_id": task_id,
+                        "to_agent_id": me,
+                        "expected_version": version,
+                        "force": True,
+                        "reason": why,
+                    },
+                )
+                after = _task_of(client.call("inspect_work", {"task_id": task_id}))
+                client.call(
+                    "transfer_work",
+                    {"action": "accept", "task_id": task_id, "expected_version": after["version"], "reason": why},
+                )
+            after = _task_of(client.call("inspect_work", {"task_id": task_id}))
+            client.call(
+                "finish_work",
+                {
+                    "task_id": task_id,
+                    "expected_version": after["version"],
+                    "outcome": "closed",
+                    "what_changed": why,
+                    "reason": why,
+                },
+            )
+            return True
+        client.call(
+            "transfer_work",
+            {
+                "action": "reassign",
+                "task_id": task_id,
+                "to_agent_id": me,
+                "expected_version": version,
+                "force": True,
+                "reason": why,
+            },
+        )
+        after = _task_of(client.call("inspect_work", {"task_id": task_id}))
+        client.call(
+            "transfer_work",
+            {"action": "accept", "task_id": task_id, "expected_version": after["version"], "reason": why},
+        )
+        after = _task_of(client.call("inspect_work", {"task_id": task_id}))
+        client.call(
+            "transfer_work",
+            {"action": "release", "task_id": task_id, "expected_version": after["version"], "reason": why},
+        )
+    except (ConcordFailed, KeyError) as error:
+        if isinstance(error, ConcordFailed) and error.reason != "refused":
+            raise
+        return False
+    return True
+
+
+def dead_ids(client, me):
+    """-> (held claims, sorted dead holder ids) or None when a listed window has no proved id (then nothing is called dead)."""
+    linked = {recorded_concord(r) for r in sessions()[0] if valid_name(r["agent"])}
+    if "" in linked:
+        return None
+    held = _held_by(client.call("inspect_work", {}))
+    return held, sorted({h for h, _t in held if CONCORD_ID.match(h) and h not in linked | {me}})
+
+
+def clear_dead_claims(client, me, name="", only=None):
+    """-> (moved, released, closed) or None: a claim whose holder id is not a live window is moved to the live window of the same name when that is this window, or released
+    (a dead window's own `window/...` record is closed); `only` limits it to those ids. A live window is one the Mac lists with a proved id; if any listed window has none, nothing is called dead (None).
+    Ids that are not `claude-code:`/`codex:` plus 8 hex (the orchestrator, Oracle agents) are never touched."""
+    found = dead_ids(client, me)
+    if found is None:
+        return None
+    held, dead = found
+    if only is not None:
+        dead = [h for h in dead if h in only]
+    moved = released = closed = 0
+    for holder in dead:
+        names = {t.split("/")[1] for h, t in held if h == holder and t.startswith("window/") and t.count("/") == 2}
+        if name and name in names:
+            moved += take_over(client, name, me, holder)
+            closed += retire_old_windows(client, name, me)
+        for h, t in [x for x in _held_by(client.call("inspect_work", {})) if x[0] == holder][:CONCORD_MOVE_MAX]:
+            if release_dead(
+                client,
+                me,
+                t,
+                h,
+                f"Window closed: {h} is not a live window; claim released for the next window of its name.",
+            ):
+                if t.startswith("window/"):
+                    closed += 1
+                else:
+                    released += 1
+    # this window's own record under a name it no longer has (a rename) is closed
+    own = me.split(":")[1]
+    for h, t in _held_by(client.call("inspect_work", {})):
+        if h == me and t.startswith("window/") and name and t != f"window/{name}/{own}" and t.endswith("/" + own):
+            if release_dead(client, me, t, h, f"{name} renamed this window; the old record is closed."):
+                closed += 1
+    return moved, released, closed
+
+
+def sweep_dead(agent, pid=None):
+    """-> (answer lines, code): `clear-claims`: the before list, the sweep, the after list, as the live window `agent` (or `pid`)."""
+    answer, code = holder_of(agent, pid)
+    if code:
+        return [answer], code
+    try:
+        client = concord_open(answer)
+    except ConcordFailed:
+        return [f"refused concord_unreachable {agent}"], 20
+    try:
+        before = claim_lines(client)
+        done = clear_dead_claims(client, answer, agent)
+        after = claim_lines(client)
+    except ConcordFailed:
+        return [f"refused concord_unreachable {agent}"], 20
+    finally:
+        client.close()
+    if done is None:
+        return ["refused unlinked_window: a listed window has no proved id, so nothing is called dead"], 22
+    return ["before"] + before + [f"moved={done[0]} released={done[1]} closed={done[2]}", "after"] + after, 0
+
+
+def sweep_if_due():
+    """-> a log word: at most once per DEAD_SWEEP_GAP, the restore job releases the claims of closed windows as the first live linked window (the claim ends unowned). An id must be
+    dead on two passes in a row before its claims go, so a window that is only restarting (the 30-second restore job re-attaches it) keeps them."""
+    if SANDBOX:  # a test home never reaches the real Concord
+        return ""
+    stamp = os.path.join(STATE, "dead-sweep")
+    try:
+        if time.time() - os.path.getmtime(stamp) < DEAD_SWEEP_GAP:
+            return ""
+    except OSError:
+        pass
+    rows = [r for r in sessions()[0] if valid_name(r["agent"]) and recorded_concord(r)]
+    if not rows:
+        return ""
+    me, agent = recorded_concord(rows[0]), rows[0]["agent"]
+    try:
+        before = set(open(stamp).read().split())
+    except OSError:
+        before = set()
+    client = concord_open(me)
+    try:
+        found = dead_ids(client, me)
+        now = set(found[1]) if found else set()
+        os.makedirs(STATE, mode=0o700, exist_ok=True)
+        with open(stamp, "w") as f:
+            f.write(" ".join(sorted(now)))
+        confirmed = now & before
+        if not confirmed:
+            return f"dead-sweep waiting={len(now)}"
+        moved, released, closed = clear_dead_claims(client, me, "", only=confirmed) or (0, 0, 0)
+    finally:
+        client.close()
+    return f"dead-sweep {agent} released={released} closed={closed}"
+
+
+def takeover(name, pids, surface, thread=""):
+    """-> (one line, code): Jim tells a window "you are VSC-CC1". The closest claude process among `pids` takes exactly that name (renamed when it has another, registered when it has
+    none), links in Concord (which moves the claims of the name's earlier id here and clears dead claims), and answers `<NAME> <concord id> moved=<n>`. A name another live window
+    holds, a name outside the slots, or a window of another place or program is refused with one fixed word. No question is ever asked."""
+    if not valid_name(name):
+        return f"refused wrong_slot {name}", 11
+    place, prog = NAME_RE.match(name).group(1), NAME_RE.match(name).group(2)
+    names = ("codex", "claude") if prog == "cx" else ("claude",)
+    pid = next((p for p in pids.split(",") if any(program_is_claude(p, n) for n in names)), None)
+    began = started_of(pid) if pid else None
+    if not began:
+        return f"refused no_{names[0]}_process", 2
+    rows = sessions()[0]
+    if any(r["agent"] == name and r["id"] != pid for r in rows):
+        return f"refused name_taken {name}", 13
+    mine = next((r for r in rows if r["id"] == pid and valid_name(r["agent"])), None)
+    if mine is not None and mine["agent"] != name:
+        answer, code = rename(mine["agent"], name, pid)
+        if code:
+            return answer, code
+    elif mine is None:
+        if prog == "cx" and (len(codex_thread_ids(pid)) > 1 or (surface == "vscode" and UUID.match(thread or ""))):
+            return "refused shared_codex_host", 2
+        with slot_lock():
+            os.makedirs(REGISTRY, mode=0o700, exist_ok=True)
+            with open(os.path.join(REGISTRY, pid), "w") as f:
+                f.write(f"{name}\n{began}\n{surface}\n")
+    answer, code = link_concord(name, pid)
+    if code:
+        return answer, code
+    words = answer.split()
+    return f"{name.upper()} {words[2]} {words[3]}", 0
+
+
 CONCORD_WINDOWS = "concord-windows"  # under STATE: for a window started from here (no registry entry): its linked id and the stamp that makes it the same window
 
 
@@ -1876,6 +2103,10 @@ def link_concord(agent, pid=None):
         for old in earlier_ids(agent, new, held):
             moved += take_over(client, agent, new, old)
         retire_old_windows(client, agent, new)
+        cleared = clear_dead_claims(
+            client, new, agent
+        )  # the claims of closed windows go back to the pool whenever a window registers
+        moved += cleared[0] if cleared else 0
     except ConcordFailed as error:
         return f"refused concord_{'refused' if error.reason == 'refused' else 'unreachable'} {agent}", 20
     finally:
@@ -2268,6 +2499,41 @@ def vscode_running():
     return bool(run(["/usr/bin/pgrep", "-f", "Visual Studio Code.app/Contents/MacOS"]))
 
 
+def retired_thread(agent):
+    """-> the thread of the newest record in `vscode-codex/retired/` that held this name and whose rollout still exists, else None."""
+    folder = os.path.join(STATE, VSCODE_THREADS, "retired")
+    try:
+        files = sorted(
+            (os.path.join(folder, n) for n in os.listdir(folder) if n.endswith(".json")),
+            key=os.path.getmtime,
+            reverse=True,
+        )
+    except OSError:
+        return None
+    for path in files:
+        try:
+            rec = json.loads(open(path).read())
+        except (OSError, ValueError):
+            continue
+        thread = rec.get("thread") if isinstance(rec, dict) and rec.get("agent") == agent else None
+        if thread and UUID.match(str(thread)) and codex_rollout(thread):
+            return thread
+    return None
+
+
+def unretire_thread(agent, thread):
+    """Put a retired thread record and its slot back, so the reopened chat is listed under its own name again."""
+    live = os.path.join(STATE, VSCODE_THREADS)
+    old = os.path.join(live, "retired", thread + ".json")
+    if os.path.exists(old) and not os.path.exists(os.path.join(live, thread + ".json")):
+        try:
+            os.replace(old, os.path.join(live, thread + ".json"))
+        except OSError:
+            return
+    if slot_thread(agent) is None:
+        slot_save(agent, thread)
+
+
 def reopen_codex():
     """-> log lines: a named VS Code Codex window (vsc-cx1) whose recorded thread has no owner while Codex's own owner discovery answers (so the thread is
     proven closed) is opened again with the extension's own link for that exact thread, at most once a minute. Never another thread, never a new one."""
@@ -2275,11 +2541,11 @@ def reopen_codex():
     try:
         names = sorted(n for n in os.listdir(folder) if n.endswith(".json"))
     except OSError:
-        return []
+        names = []  # no slot file at all (the sweep took it): the fixed name is still looked up in retired/
     out, rows = [], None
-    for name in names:
-        agent = name[:-5]
-        thread = slot_thread(agent) if valid_name(agent) else None
+    fixed = [f"vsc-cx{n}" for n in FIXED_SLOTS.get(("vsc", "cx"), ())]
+    for agent in sorted({n[:-5] for n in names} | set(fixed)):
+        thread = (slot_thread(agent) or retired_thread(agent)) if valid_name(agent) else None
         if not thread or not UUID.match(thread):
             continue
         rows = sessions()[0] if rows is None else rows
@@ -2295,6 +2561,7 @@ def reopen_codex():
             recent = False
         if recent or not vscode_running():
             continue
+        unretire_thread(agent, thread)
         os.makedirs(os.path.dirname(marker), mode=0o700, exist_ok=True)
         with open(marker, "w") as f:
             f.write(str(time.time()))
@@ -2414,6 +2681,16 @@ def rename(old, new, pid=None):
     except OSError:
         return f"refused rename_failed {old}", 15
     row = {**row, "agent": new}
+    cid = recorded_concord(row)
+    if cid:  # the id follows the window to its new name: the old name's file must not keep naming this window, or the next window of that name would take its claims
+        try:
+            os.makedirs(os.path.join(STATE, CONCORD_IDS), mode=0o700, exist_ok=True)
+            with open(os.path.join(STATE, CONCORD_IDS, new), "w") as f:
+                f.write(cid)
+            if open(os.path.join(STATE, CONCORD_IDS, old)).read(64).strip() == cid:
+                os.remove(os.path.join(STATE, CONCORD_IDS, old))
+        except OSError:
+            pass
     text = "Registry renamed you from %s to %s. Sign as %s from now on." % (old.upper(), new.upper(), new.upper())
     nonce = uuid.uuid4().hex[:10]
     text = f"(notice {nonce}) {text}"
@@ -3172,11 +3449,24 @@ def main(argv):
             print(f"concord: {linked}", file=sys.stderr)
         return code
     if verb == "restore" and len(argv) == 2:
-        print(restore())
+        answer = restore()
+        try:
+            swept = sweep_if_due()  # a closed window's claims are released within minutes, with no window involved (the launchd job only; never inside a test)
+        except (ConcordFailed, OSError, ValueError, KeyError) as error:
+            swept = f"dead-sweep failed {type(error).__name__}"
+        print(answer + (f"; {swept}" if swept else ""))
         return 0
     if verb == "wanted" and len(argv) == 2:
         print(" ".join(wanted_slots()) or "none")
         return 0
+    if verb == "clear-claims" and valid_name(arg) and len(argv) in (3, 4) and (len(argv) == 3 or argv[3].isdigit()):
+        lines, code = sweep_dead(arg, argv[3] if len(argv) == 4 else None)
+        print("\n".join(lines))
+        return code
+    if verb == "takeover" and valid_name(arg) and len(argv) in (5, 6):
+        answer, code = takeover(arg, argv[3], argv[4], argv[5] if len(argv) == 6 else "")
+        print(answer)
+        return code
     if verb == "free-self" and pids and len(argv) in (3, 4):
         answer, code = free_self(pids, argv[3] if len(argv) == 4 else "")
         print(answer)
