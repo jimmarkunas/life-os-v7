@@ -6,7 +6,7 @@ from lifeos.buzz import nip98
 
 WINDOW = re.compile(r"^(?:orca|app|vsc)-(cc|cx)[1-9][0-9]?$", re.I)  # a window name as a recipient: its program's alias, tagged with that exact window
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-TOKEN = re.compile(r"^[A-Za-z0-9_.:@-]{1,64}$")
+TOKEN, POST_KEY = (re.compile(rf"^[A-Za-z0-9_.:@-]{{1,{n}}}$") for n in (64, 160))  # a post key is a dispatch key plus "-turn-N"
 ALIAS, HEX = re.compile(r"^[A-Za-z0-9-]{1,32}$"), re.compile(r"^[0-9a-f]{64}$")
 URL = re.compile(r"^https://[a-z0-9-]+\.communities\.buzz\.xyz$")
 COMMUNITIES = ("life-os", "bytalos", "buzz-production")
@@ -222,7 +222,7 @@ class Relay:
         return [self._view(e) for e in self._query(community, flt)]
 
     def post_message(self, community, channel, text, idempotency_key, recipient=None, etype=None, case=None, reply_to=None, flat=False):
-        self._ok(channel, UUID), self._ok(idempotency_key, TOKEN)
+        self._ok(channel, UUID), self._ok(idempotency_key, POST_KEY)
         if not isinstance(text, str) or not 1 <= len(text) <= MAX_TEXT:
             raise BuzzError("invalid_argument")
         if community not in COMMUNITIES or community not in self.urls:
