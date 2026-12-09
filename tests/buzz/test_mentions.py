@@ -259,5 +259,16 @@ class Server(unittest.TestCase):
                 buzz_mcp.from_env({**env, **bad})
 
 
+class ChatNames(unittest.TestCase):
+    def test_the_two_chat_slot_names_are_addressable_recipients_and_the_old_names_stay(self):
+        for name in ("CHAT-CL1", "CHAT-GPT1", "Claude-Chat", "ChatGPT-Chat"):
+            self.assertTrue(
+                buzz_mcp.ALIAS.match(name), name
+            )  # a BUZZ_RECIPIENTS alias; the legacy tool's enum stays as it was
+        pk = "ab" * 32
+        env = {**remote.Config.ENV, "BUZZ_RECIPIENTS": f"CHAT-CL1:bytalos:{pk},CHAT-GPT1:bytalos:{pk}"}
+        self.assertEqual(buzz_mcp.from_env(env)[0]["claude"].recipients[("bytalos", "chat-cl1")], pk)
+
+
 if __name__ == "__main__":
     unittest.main()
