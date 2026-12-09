@@ -484,6 +484,10 @@ class SeededGrants(unittest.TestCase):
             }
             | {("jira-capture", t, "personal-memory", "honcho-memory-token") for t in ("memory_revoke",)}
             | {
+                ("codex", op, "personal-memory", "mcp-credential-codex")
+                for op in ("memory_store", "memory_correct", "memory_revoke")
+            }  # Jim, Dec 8 2026 7:32 PM CT: Codex has everything the ChatGPT connector gave it
+            | {
                 ("openclaw", "buzz_publish", "buzz-publish", "mcp-credential-openclaw")
             }  # OpenClaw's own pilot-only relay identity
             | {
@@ -506,6 +510,7 @@ class SeededGrants(unittest.TestCase):
                     "honcho-alerts",
                     "muse-chat",
                     "duet-chat",
+                    "codex",
                 )
             }  # the Agent Inbox, Personal only
             | {
@@ -529,8 +534,8 @@ class SeededGrants(unittest.TestCase):
         )
         self.assertEqual({g.tenant for g in writes if g.tool == "send_to_jim"}, {"personal"})
         self.assertEqual(
-            len(writes), 24 + 8 * 3 + 8 * 6 + 3 + 10 * 6 + len(NOTION_WRITE_CLIENTS) + 3 * 3 + 3 + 3
-        )  # three more for the web Claude Code slot (one publish, claim and release); three orchestrator writes for each of the three coding-agent credentials (Jim, Dec 2 2026: "Read and dispatch"); one Notion write for each of three clients; three memory writes for each of eight clients; six Todoist writes for each of eight; two Claude Code publish grants and one for Codex; six Google writes for each of ten principals (the four clients and the Hermes librarian, each tenant)
+            len(writes), 24 + 8 * 3 + 8 * 6 + 3 + 10 * 6 + len(NOTION_WRITE_CLIENTS) + 3 * 3 + 3 + 3 + 4
+        )  # four more for Codex (three memory writes and send_to_jim, Jim Dec 8 2026); three more for the web Claude Code slot (one publish, claim and release); three orchestrator writes for each of the three coding-agent credentials (Jim, Dec 2 2026: "Read and dispatch"); one Notion write for each of three clients; three memory writes for each of eight clients; six Todoist writes for each of eight; two Claude Code publish grants and one for Codex; six Google writes for each of ten principals (the four clients and the Hermes librarian, each tenant)
         google = [g for g in access.grants if g.tool in GOOGLE_TOOLS]
         self.assertEqual(
             {
@@ -643,6 +648,7 @@ class SeededGrants(unittest.TestCase):
                     "honcho-alerts",
                     "muse-chat",
                     "duet-chat",
+                    "codex",
                 ]
             ),
         )
@@ -749,7 +755,27 @@ class SeededGrants(unittest.TestCase):
             }  # Jim, Dec 2 2026: "Read and dispatch" for the coding agents
             | {
                 ("codex", "personal", "chatgpt_trigger", ("write",))
-            },  # Jim, Dec 6 2026: agents start a ChatGPT agent conversation
+            }  # Jim, Dec 6 2026: agents start a ChatGPT agent conversation
+            | {
+                (
+                    "codex",
+                    "personal",
+                    op,
+                    ("read",)
+                    if op in ("memory_ask", "notion_rows", "notion_block_parent", "source_read")
+                    else ("write",),
+                )
+                for op in (
+                    "memory_ask",
+                    "memory_store",
+                    "memory_correct",
+                    "memory_revoke",
+                    "notion_rows",
+                    "notion_block_parent",
+                    "source_read",
+                    "send_to_jim",
+                )
+            },  # Jim, Dec 8 2026 7:32 PM CT: full parity with the ChatGPT connector, so Codex can drop it
         )
         self.assertEqual({g.expires.date().isoformat() for g in mine}, {"2027-02-25"})
         row = [c for c in access.credentials if c["id"] == "codex"][0]
