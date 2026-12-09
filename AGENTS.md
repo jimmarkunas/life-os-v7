@@ -41,4 +41,4 @@ One PR per ticket; one live proof after the last merge. Stop only for a pre-list
 - **Name:** `sh tools/agent_name.sh` (`--register` = next free; `--native`: Tool order).
 - **Buzz = community `buzz-production` only.** `buzz_capabilities` first, then `buzz_read` / `buzz_publish`. Never `buzz_post_message`. One channel per project (agent-start.md); details: docs/agent-reference.md.
 - **Jira:** the Atlassian MCP connector only (Claude `mcp__claude_ai_Atlassian_MCP__*`); Rovo connectors are retired; details: docs/agent-reference.md. <!-- rule:jira-connector -->
-- **Concord:** coordinate work with the five Concord tools (`start_work` before editing, `finish_work` before finishing); the full text is in [docs/agent-reference.md](docs/agent/concord.md).
+- **Concord:** coordinate work with the five Concord tools (`start_work` before editing, `finish_work` before finishing); pass `agent_id` from `sh tools/agent_name.sh --concord-id` on every call, never a window name; full text: [docs/agent-reference.md](docs/agent/concord.md).
