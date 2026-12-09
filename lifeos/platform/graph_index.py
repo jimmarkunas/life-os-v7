@@ -64,11 +64,16 @@ KINDS = {
     "Goal": (("goal",), (), None, ()),
     # One JFM task: the key is a 16-character hash of its Jira key, like every personal-graph key.
     "Task": (("task",), (), None, ()),
+    # Career Evidence: a system or tool Jim worked with, and an industry he worked in, keyed like every personal-graph key by a hash of the normalized name.
+    "Skill": (("skill",), (), None, ()),
+    "Industry": (("industry",), (), None, ()),
 }
-# Optional properties: a readable `name` on the personal kinds, and for the JFM Goal and Task a status word, a quarter label and a due date.
+# Optional properties: a readable `name` on the personal kinds, for the JFM Goal and Task a status word, a quarter label and a due date, and on a Career
+# Evidence Role its first and last day.
 # They live only in Aura and the private sources; the repository, a log and a test never hold a real one. Absent is allowed, so a load that has no name stays valid.
 OPTIONAL = {
-    **{k: ("name",) for k in ("Company", "Role", "Person", "Meeting", "Page")},
+    **{k: ("name",) for k in ("Company", "Person", "Meeting", "Page", "Skill", "Industry")},
+    "Role": ("name", "start", "end"),
     "Goal": ("name", "status", "quarter"),
     "Task": ("name", "status", "due"),
 }
@@ -80,7 +85,7 @@ STATUS_KEY = {k: key for k, (_, _, key, _) in KINDS.items() if key}
 # edge type -> the (source kind, destination kind) pairs it may join. The first four are the original slice (no provenance needed); every other type
 # must say where its evidence is from (see PROVENANCE).
 _LIVE = ("Agent", "Tool", "Host", "Project", "Repository")
-_LIFE = ("Company", "Role", "Person", "Meeting", "Page", "Goal", "Task")
+_LIFE = ("Company", "Role", "Person", "Meeting", "Page", "Goal", "Task", "Skill", "Industry")
 EDGE_TYPES = {
     "BLOCKS": (("Ticket", "Ticket"),),
     "CHILD_OF": (("Ticket", "Ticket"),),
@@ -111,12 +116,21 @@ EDGE_TYPES = {
     "DOCUMENTED_IN": tuple(
         (k, "SourceRef") for k in ("Requirement", "Decision", "Project", *_LIVE[:3], "Repository", *_LIFE)
     ),
-    "USES": (("Agent", "Tool"), ("Tool", "Tool"), ("Project", "Tool"), ("Agent", "Host"), ("Tool", "Repository")),
+    "USES": (
+        ("Agent", "Tool"),
+        ("Tool", "Tool"),
+        ("Project", "Tool"),
+        ("Agent", "Host"),
+        ("Tool", "Repository"),
+        ("Role", "Skill"),
+    ),
     "AT": (("Role", "Company"),),
     "CONTACT_FOR": (("Person", "Role"), ("Person", "Company")),
     "ATTENDED": (("Person", "Meeting"),),
     "ABOUT": tuple((a, b) for a in ("Meeting", "Page") for b in ("Company", "Role", "Goal")),
     "PART_OF": (("Task", "Goal"),),
+    "IN_INDUSTRY": (("Role", "Industry"),),
+    "SUPPORTS": (("Role", "Goal"),),
 }
 PROVENANCE_TYPES = (
     "OWNS",
@@ -130,6 +144,8 @@ PROVENANCE_TYPES = (
     "ATTENDED",
     "ABOUT",
     "PART_OF",
+    "IN_INDUSTRY",
+    "SUPPORTS",
 )
 EVIDENCE_OPTIONAL = (
     "IMPLEMENTS",
@@ -150,8 +166,12 @@ _PATTERN = {
     "proof": re.compile(r"^(LIFE-[0-9]{1,6}#[0-9]{1,8}|[a-z0-9][a-z0-9-]*/[A-Za-z0-9._-]+#[0-9]{1,7})$"),
     "src": re.compile(r"^(repo|jira|notion|calendar|granola):[A-Za-z0-9][A-Za-z0-9._/#-]{0,119}$"),
     "ref": re.compile(r"^(repo|jira|notion|calendar|granola):[A-Za-z0-9][A-Za-z0-9._/#-]{0,119}$"),
-    **{name: re.compile(r"^[0-9a-f]{16}$") for name in ("co", "role", "person", "meet", "page", "goal", "task")},
+    **{
+        name: re.compile(r"^[0-9a-f]{16}$")
+        for name in ("co", "role", "person", "meet", "page", "goal", "task", "skill", "industry")
+    },
     "quarter": re.compile(r"^goals-20[0-9]{2}-q[1-4]$"),
+    **{name: re.compile(r"^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$") for name in ("start", "end")},
     "due": re.compile(r"^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"),
     "evidence_at": re.compile(r"^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"),
 }

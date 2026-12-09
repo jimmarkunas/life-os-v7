@@ -36,7 +36,7 @@ ENTITY = re.compile(
 )
 # Jim's job search: a company, person or goal is asked for by name (never stored); the name is hashed here to the node key the load wrote.
 LIFE_ENTITY = re.compile(
-    r"^(Company|Person|Goal|Task|Role|Meeting|Page):[^\x00-\x1f]{2,80}$"
+    r"^(Company|Person|Goal|Task|Role|Meeting|Page|Skill|Industry):[^\x00-\x1f]{2,80}$"
 )  # by exact name, or by key: the 16-character key a link returns, or a Goal or Task's Jira key
 LIFE_KEY = {
     "Company": "co",
@@ -46,6 +46,8 @@ LIFE_KEY = {
     "Role": "role",
     "Meeting": "meet",
     "Page": "page",
+    "Skill": "skill",
+    "Industry": "industry",
 }
 HEX_KEY = re.compile(r"^[0-9a-f]{16}$")
 RELATED_MAX = 200
@@ -120,6 +122,8 @@ def _start(op, args):
             return "Requirement:" + entity
         if LIFE_ENTITY.match(entity):
             kind, name = entity.split(":", 1)
+            if kind in ("Skill", "Industry"):
+                name = name if HEX_KEY.match(name) else graph_life_key.term(name)
             return f"{kind}:{name if HEX_KEY.match(name) else graph_life_key.key(LIFE_KEY[kind], name)}"
         if not ENTITY.match(entity):
             raise GraphError("invalid_argument")
