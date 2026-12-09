@@ -35,8 +35,8 @@ class GeneratedCopies(unittest.TestCase):
         text = (root / af.SOURCE).read_text()
         (root / af.SOURCE).write_text(
             text.replace(
-                "Keep claims small; resolve overlaps before editing.",
-                "Keep claims tight; resolve overlaps before editing.",
+                "Keep scopes small; resolve overlap warnings before editing.",
+                "Keep scopes tight; resolve overlap warnings before editing.",
                 1,
             )
         )
@@ -45,7 +45,7 @@ class GeneratedCopies(unittest.TestCase):
         self.assertEqual(af.drifted(root), [])
         cursor = (root / ".cursor/rules/concord.mdc").read_text()
         self.assertTrue(cursor.startswith("---"))  # the Cursor header outside the block is kept
-        self.assertIn("Keep claims tight; resolve overlaps before editing.", cursor)
+        self.assertIn("Keep scopes tight; resolve overlap warnings before editing.", cursor)
 
     def test_the_source_holds_only_the_common_text_and_each_copy_gets_only_its_own_tools_paragraph(self):
         common = af.source(REAL)
@@ -72,8 +72,8 @@ class GeneratedCopies(unittest.TestCase):
         path = root / ".codex/concord.md"
         path.write_text(
             path.read_text().replace(
-                "Keep claims small; resolve overlaps before editing.",
-                "Keep claims anything; resolve overlaps before editing.",
+                "Keep scopes small; resolve overlap warnings before editing.",
+                "Keep scopes anything; resolve overlap warnings before editing.",
                 1,
             )
         )

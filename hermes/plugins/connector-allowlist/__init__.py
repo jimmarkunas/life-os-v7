@@ -4,6 +4,7 @@ The allowlist is the file `allowlist.txt` next to this module (one name per line
 A plain name (notion) allows that Nous connector; `mcp:NAME` (mcp:todoist) allows the MCP server NAME. It is read on every check, so a change applies without a restart, and any problem with it means
 "no connector is allowed". Stdlib only; the module imports nothing from Hermes.
 """
+
 from __future__ import annotations
 
 import os
@@ -11,7 +12,7 @@ import re
 from typing import Any, Optional
 
 PREFIX = "connectors__"
-MCP_PREFIX = "mcp__"                                  # Hermes names a server's tools mcp__<server>__<tool>
+MCP_PREFIX = "mcp__"  # Hermes names a server's tools mcp__<server>__<tool>
 NAME = re.compile(r"^(mcp:)?[a-z0-9][a-z0-9_-]{0,63}$")
 ALLOWLIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "allowlist.txt")
 
@@ -65,12 +66,12 @@ def check(tool_name: Any, args: Any, allowed: frozenset) -> Optional[dict]:
         return None
     name = tool_name.strip().lower()
     if name.startswith(PREFIX):
-        slug = name[len(PREFIX):].split("__", 1)[0]
+        slug = name[len(PREFIX) :].split("__", 1)[0]
         if slug in allowed:
             return None
         return _block("the connector '%s' is not allowed" % (slug or "?"), allowed)
     if name.startswith(MCP_PREFIX):
-        server = name[len(MCP_PREFIX):].split("__", 1)[0].replace("-", "_")
+        server = name[len(MCP_PREFIX) :].split("__", 1)[0].replace("-", "_")
         if server and ("mcp:" + server) in {a.replace("-", "_") for a in allowed}:
             return None
         return _block("the MCP server '%s' is not allowed" % (server or "?"), allowed)
@@ -89,9 +90,14 @@ def check(tool_name: Any, args: Any, allowed: frozenset) -> Optional[dict]:
 def _on_pre_tool_call(tool_name: str = "", args: Any = None, **_: Any) -> Optional[dict]:
     try:
         return check(tool_name, args, load_allowed())
-    except Exception:                                    # never let a bug in the check become an open door
-        if isinstance(tool_name, str) and (tool_name.lower().startswith((PREFIX, MCP_PREFIX)) or tool_name.lower() == "manage_connections"):
-            return {"action": "block", "message": "connector-allowlist: the check failed, so the connector call was refused."}
+    except Exception:  # never let a bug in the check become an open door
+        if isinstance(tool_name, str) and (
+            tool_name.lower().startswith((PREFIX, MCP_PREFIX)) or tool_name.lower() == "manage_connections"
+        ):
+            return {
+                "action": "block",
+                "message": "connector-allowlist: the check failed, so the connector call was refused.",
+            }
         return None
 
 

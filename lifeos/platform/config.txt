@@ -13,7 +13,6 @@ BUZZ_SELFHOST_AGENT_HERMES_DEVELOPER workflow_only:workflow Handed to the daily 
 BUZZ_SELFHOST_AGENT_OPENCLAW workflow_only:workflow Handed to the daily parity compare step as a masked Bitwarden output (EDGE and OPENCLAW Bitwarden project) so its hash can be compared with Doppler; no code reads it.
 CHATGPT_AGENT_TOKEN secret The Workspace Agent access token for the one ChatGPT agent the governed gateway may trigger (chatgpt_trigger); read from the credentials directory by the gateway only
 CHATGPT_AGENT_TRIGGER_ID input The public API trigger id (agtch_...) of that ChatGPT Workspace Agent; with the token it switches chatgpt_trigger on
-CONCORD_AGENT_ID input The Concord identity a server-side caller (the Concord gateway, the Orca room) sets for its own concord-mcp child; the Oracle guard holds it to a session, orchestrator or human id and refuses a window name
 CONCORD_REAL input Test-only path of the real concord-mcp the Oracle guard starts; unset on Oracle, where it is concord-mcp.real beside the guard
 LIFEOS_JIRA_LITE_CRED input LIFE-999: path of the owner-only Jira credential file the narrow LIFE-only Jira tool server reads on Jim's Mac (set in that server's MCP config, never in the repo)
 T0_TESTS workflow_only:workflow Start time (epoch seconds) of the first test job, for the whole-run 60 s time gate of pr-tests.yml (LIFE-1100)
@@ -185,5 +184,3 @@ GRAN_ALLOWED_OPS input LIFE-1163: comma list of the Granola helper operations on
 LIFEOS_GRAN_SOCKET input LIFE-1163: path of the Granola helper socket the gateway reads meetings through (default /run/lifeos-gran/gateway.sock)
 DOPPLER_WRITE_TOKEN secret The standing Doppler write token (Bitwarden item DOPPLER_WRITE_TOKEN, loaded only by the manual parity-sync workflow); a name only, never a value
 SYNC_NAMES input Set from the parity-sync workflow's names input: the comma list of secrets copied from Bitwarden to Doppler
-CODEX_THREAD_ID input LIFE-1150: the Codex runtime's own thread id in a Codex window's shell environment; the helper derives the window's Concord id from it (never typed)
-CLAUDE_CODE_SESSION_ID input LIFE-1150: Claude Code's own session id in a window's environment; the helper derives the window's Concord id from it (never typed)

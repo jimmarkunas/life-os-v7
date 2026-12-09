@@ -173,36 +173,6 @@ class Start(unittest.TestCase):
         self.assertNotIn("start_item", out)
         self.assertIn("live session", st["notes_posted"][0][1])
 
-    def test_when_concord_cannot_take_the_task_over_the_live_session_on_the_mac_decides(self):
-        for reason in ("child_start_failed", "handoff_unavailable", "handoff_offer_failed", "agent_ambiguous"):
-            st = wired(Ssh({"start": (0, "delivered app-cc2 orca 4242 orca confirmed")}))
-            st["gateway"] = lambda op, client, args, reason=reason: {"ok": False, "reason": reason}
-            out = dispatch(st)
-            self.assertEqual((out["concord_failed"], out["delivered_to_live_session"]), (reason, True), reason)
-
-    def test_a_start_frees_the_claims_of_sessions_that_are_gone_and_says_which(self):
-        ops = []
-
-        def gate(op, client, args):
-            ops.append((op, args))
-            if op == "agent_sweep":
-                return {"ok": True, "data": {"released": ["LIFE-7"]}}
-            return {"ok": True, "data": OFFLINE}
-
-        st = wired(Ssh({"start": (0, "started app-cc2 orca")}))
-        st["gateway"] = gate
-        out = dispatch(st, surface="orca")
-        self.assertEqual(out["swept"], ["LIFE-7"])
-        self.assertIn(("agent_sweep", {"apply": True}), ops)
-
-    def test_a_failing_sweep_never_fails_the_start(self):
-        st = wired(Ssh({"start": (0, "started app-cc2 orca")}))
-        st["gateway"] = lambda op, client, args: (
-            {"ok": False, "reason": "gateway_failed"} if op == "agent_sweep" else {"ok": True, "data": OFFLINE}
-        )
-        out = dispatch(st, agent="claude", surface="orca")
-        self.assertEqual((out["started"], "swept" in out), (True, False))
-
     def test_every_other_refusal_gives_the_inbox_item_with_the_reason_and_starts_nothing(self):
         for code, word in (
             (4, "start_disabled"),
@@ -245,7 +215,7 @@ class Start(unittest.TestCase):
                 dispatch(wired(ssh), **over)
         self.assertEqual(ssh.calls, [])
         mac = A.make(ENV, run=ssh)
-        self.assertEqual(mac.start("root", "LIFE-1", "k", "t")["reason"], "invalid_argument")
+        self.assertEqual(mac.start("Root; ls", "LIFE-1", "k", "t")["reason"], "invalid_argument")
         self.assertEqual(mac.start("orca-cc1", "LIFE-1", "k", "t", "terminal")["reason"], "invalid_argument")
 
     def test_a_program_starts_a_new_window_without_asking_concord_and_the_reply_names_the_window(self):
@@ -297,9 +267,9 @@ class Start(unittest.TestCase):
     def test_old_agent_names_never_reach_ssh_through_the_mac_calls(self):
         ssh = Ssh()
         mac = A.make(ENV, run=ssh)
-        for old in ("oc", "mc01", "mc02", "Claude", "orca-cc0", "orca-cc01", "ORCA-CC1"):
+        for old in ("Claude", "ORCA-CC1", "a b", "x;ls", ""):
             self.assertEqual(mac.start(old, "LIFE-1", "k", "t")["reason"], "invalid_argument", old)
-        for old in ("oc", "mc01", "mc02", "codex", "claude", "orca-cc0"):
+        for old in ("Claude", "ORCA-CC1", "a b", "x;ls"):
             self.assertEqual(mac.status(old), {"error": "invalid_argument"}, old)
             self.assertEqual(mac.cancel(old), {"error": "invalid_argument"}, old)
         for name in ("claude", "codex"):
@@ -331,26 +301,6 @@ class SeeAndCancel(unittest.TestCase):
             self.assertEqual(out["sessions"][0]["surface"], "orca")
             self.assertFalse(out["partial"])
         self.assertEqual(ssh.calls[0][0][-1], "list")
-
-    def test_sessions_show_each_windows_concord_id_and_flag_a_name_with_none_as_unlinked(self):
-        ssh = Ssh(
-            {
-                "list": (0, ROW + "\napp-cc1 LIFE-1127 vscode k2 4242 2026-11-29 05:01:00"),
-                "ids": (0, "app-cc2 term_abc claude-code:aaaaaaaa\napp-cc1 4242 unlinked"),
-            }
-        )
-        out = self.run_op("agent_sessions", ssh, CLIENTS[0])
-        self.assertEqual(
-            [(r["agent"], r["concord"]) for r in out["sessions"]],
-            [("app-cc2", "claude-code:aaaaaaaa"), ("app-cc1", "unlinked")],
-        )
-        self.assertEqual(out["unlinked"], ["app-cc1"])
-        self.assertEqual(ssh.calls[-1][0][-1], "ids")
-
-    def test_an_older_mac_script_that_cannot_list_ids_flags_nothing(self):
-        out = self.run_op("agent_sessions", Ssh({"list": (0, ROW), "ids": (2, "refused bad_request")}), CLIENTS[0])
-        self.assertNotIn("concord", out["sessions"][0])
-        self.assertNotIn("unlinked", out)
 
     def test_the_orca_tabs_the_mac_closed_or_does_not_know_reach_both_chat_clients(self):
         # every agent_sessions call reports what the tidy closed and the tabs nobody knows (closed only on Jim's yes)
@@ -404,190 +354,6 @@ class SeeAndCancel(unittest.TestCase):
             self.assertEqual(st["notes_posted"][0][0], "LIFE-1126")
             self.assertIn("term_abc", st["notes_posted"][0][1])
             self.assertIn("cancel app-cc2", [c[0][-1] for c in ssh.calls])
-
-    HOLDER = "claude-code:d4c2e03c"
-
-    def gate(self, released, calls, task=None):
-        task = {"holder": self.HOLDER, "version": 4} if task is None else task
-
-        def ask(op, client, args):
-            calls.append((op, client, args))
-            if op == "agent_status":
-                return {"ok": True, "data": {"agents": [], "task": task}}
-            return {"ok": True, "data": {"state": released}}
-
-        return ask
-
-    def test_a_confirmed_cancel_frees_only_the_cancelled_sessions_claim_and_says_exactly_what_happened(self):
-        for client in CLIENTS:
-            for released, want in (
-                ("released", "released"),
-                ("not_permitted", "not_permitted"),
-                ("holder_mismatch", "holder_mismatch"),
-                ("version_changed", "version_changed"),
-                ("not_archived", "not_archived"),
-                ("ownerless", "ownerless"),
-                ("pending_handoff", "pending_handoff"),
-                ("???", "unavailable"),
-            ):
-                calls = []
-                ssh = Ssh({"list": (0, ROW), "cancel": (0, f"cancelled app-cc2 orca term_abc gone {self.HOLDER}")})
-                st = wired(ssh)
-                st["gateway"] = self.gate(released, calls)
-                out = O.run("agent_cancel", {"_client": client, "agent": "app-cc2"}, st)
-                self.assertEqual((out["state"], out["claim"]), ("cancelled", want), (client, released))
-                self.assertEqual(calls[0], ("agent_status", client, {"ticket": "LIFE-1126"}))
-                self.assertEqual(  # the cancelled session's own id and the claim's version just read, never the ticket alone
-                    calls[1],
-                    (
-                        "agent_release",
-                        client,
-                        {"ticket": "LIFE-1126", "holder": self.HOLDER, "expected_version": 4, "confirmed_gone": True},
-                    ),
-                )
-                self.assertIn(f"Concord claim: {want}", st["notes_posted"][0][1])
-
-    def test_a_claim_still_held_by_a_live_looking_holder_says_when_it_frees_and_is_retried_by_the_next_cancel(self):
-        calls, answers = [], {"state": "not_archived", "frees_in_seconds": 600}
-
-        def ask(op, client, args):
-            calls.append((op, args))
-            if op == "agent_status":
-                return {"ok": True, "data": {"agents": [], "task": {"holder": self.HOLDER, "version": 4}}}
-            if op == "agent_release":
-                return {"ok": True, "data": dict(answers)}
-            return {"ok": True, "data": {"released": []}}
-
-        ssh = Ssh({"list": (0, ROW), "cancel": (0, f"cancelled app-cc2 orca term_abc gone {self.HOLDER}")})
-        st = wired(ssh)
-        st["gateway"] = ask
-        out = O.run("agent_cancel", {"_client": "claude", "agent": "app-cc2"}, st)
-        self.assertEqual((out["claim"], type(out["claim_frees_at"])), ("not_archived", str))
-        self.assertTrue(out["claim_frees_at"].endswith(" CT"))
-        self.assertIn("Concord frees it about", st["notes_posted"][0][1])
-        self.assertEqual(st["pending_release"], {"LIFE-1126": self.HOLDER})
-        answers.clear()
-        answers.update({"state": "released"})  # Concord now calls the holder away
-        again = wired(Ssh({"list": (0, ROW), "cancel": (0, "cancelled app-cc2 orca term_xyz gone -")}))
-        again["gateway"], again["pending_release"] = ask, st["pending_release"]
-        out = O.run("agent_cancel", {"_client": "claude", "agent": "app-cc2"}, again)
-        self.assertIn("LIFE-1126", out.get("swept", []))
-        self.assertEqual(again["pending_release"], {})
-
-    def reap_gate(self, calls, answer="released"):
-        def ask(op, client, args):
-            calls.append((op, args))
-            if op == "agent_status":
-                return {"ok": True, "data": {"agents": [], "task": {"holder": self.HOLDER, "version": 7}}}
-            if op == "agent_release":
-                return {"ok": True, "data": {"state": answer}}
-            return {"ok": True, "data": {"released": []}}
-
-        return ask
-
-    def test_a_started_window_that_vanished_from_the_mac_list_has_its_claim_freed_and_a_live_one_is_left_alone(self):
-        calls = []
-        st = wired(Ssh({"list": (0, ROW)}))
-        st["gateway"] = self.reap_gate(calls)
-        st["seen"] = {
-            "dead-1": {"started": True, "ticket": "LIFE-1126", "state": "started", "proved_holder": self.HOLDER},
-            "idem-1": {"started": True, "ticket": "LIFE-1127", "state": "started"},  # still listed by the Mac: live
-            "plain": {"started": False, "ticket": "LIFE-1128"},
-        }
-        self.assertEqual(O._sweep({"_client": "claude"}, st), ["LIFE-1126"])
-        self.assertEqual(
-            [c for c in calls if c[0] == "agent_release"],
-            [
-                (
-                    "agent_release",
-                    {"ticket": "LIFE-1126", "holder": self.HOLDER, "expected_version": 7, "session_gone": True},
-                )
-            ],
-        )
-        self.assertEqual(st["reaped"], {"dead-1": True})
-        calls.clear()
-        self.assertEqual(O._sweep({"_client": "claude"}, st), [])  # settled: never asked twice
-        self.assertNotIn("agent_release", [c[0] for c in calls])
-
-    def test_the_sweep_never_releases_a_current_holder_that_is_not_the_window_the_dead_record_is_about(self):
-        other = "claude-code:bb585de5"  # a newer window that claimed the same ticket with its own start_work
-        for rec in (
-            {
-                "started": True,
-                "ticket": "LIFE-1184",
-                "proved_holder": other.replace("bb585de5", "91580abc"),
-            },  # proved a different principal
-            {"started": True, "ticket": "LIFE-1184"},  # never proved
-        ):
-            calls = []
-
-            def ask(op, client, args, calls=calls):
-                calls.append((op, args))
-                if op == "agent_status":
-                    return {"ok": True, "data": {"agents": [], "task": {"holder": other, "version": 9}}}
-                return {"ok": True, "data": {"state": "released", "released": []}}
-
-            st = wired(Ssh({"list": (0, ROW)}))
-            st["gateway"] = ask
-            st["seen"] = {"old-1": dict(rec)}
-            self.assertEqual(O._sweep({"_client": "claude"}, st), [])
-            self.assertNotIn("agent_release", [c[0] for c in calls], rec)
-            self.assertEqual(st["reaped"], {"old-1": True})  # the stale record is retired, never asked about again
-
-    def test_a_claim_is_kept_when_its_holder_is_a_live_window_under_a_newer_dispatch_key(self):
-        calls = []
-        st = wired(Ssh({"list": (0, ROW), "holder": (0, self.HOLDER)}))  # the Mac proves app-cc2 live as HOLDER
-        st["gateway"] = self.reap_gate(calls)
-        st["seen"] = {"dead-1": {"started": True, "ticket": "LIFE-1126", "proved_holder": self.HOLDER}}
-        self.assertEqual(O._sweep({"_client": "claude"}, st), [])
-        self.assertNotIn("agent_release", [c[0] for c in calls])
-        self.assertEqual(st["reaped"], {"dead-1": True})
-        self.assertIn(("agent_sweep", {"apply": True, "keep": [self.HOLDER]}), calls)  # Concord's own sweep is told too
-
-    def test_the_principal_is_learned_while_the_window_is_live_and_a_later_release_names_only_it(self):
-        calls = []
-        st = wired(Ssh({"list": (0, ROW), "holder": (0, self.HOLDER)}))
-        st["gateway"] = self.reap_gate(calls)
-        st["seen"] = {"idem-1": {"started": True, "ticket": "LIFE-1127", "state": "started"}}  # listed by the Mac: live
-        O._sweep({"_client": "claude"}, st)
-        self.assertEqual(st["seen"]["idem-1"].get("proved_holder"), self.HOLDER)
-        self.assertNotIn("agent_release", [c[0] for c in calls])
-
-    def test_nothing_is_reaped_when_the_mac_list_is_missing_partial_or_the_holder_is_still_heartbeating(self):
-        for lists in ({"list": (3, "")}, {"list": (10, ROW)}):
-            calls = []
-            st = wired(Ssh(lists))
-            st["gateway"] = self.reap_gate(calls)
-            st["seen"] = {"dead-1": {"started": True, "ticket": "LIFE-1126", "proved_holder": self.HOLDER}}
-            O._sweep({"_client": "claude"}, st)
-            self.assertNotIn("agent_release", [c[0] for c in calls], lists)
-        calls = []
-        st = wired(Ssh({"list": (0, ROW)}))
-        st["gateway"] = self.reap_gate(calls, "not_archived")  # Concord shows a live heartbeat: kept, retried later
-        st["seen"] = {"dead-1": {"started": True, "ticket": "LIFE-1126", "proved_holder": self.HOLDER}}
-        self.assertEqual(O._sweep({"_client": "claude"}, st), [])
-        self.assertEqual(st.get("reaped"), {})
-
-    def test_no_release_is_asked_when_the_mac_cannot_prove_who_the_cancelled_session_was_or_nothing_is_held(self):
-        for said, task in (
-            ("cancelled app-cc2 orca term_abc gone", None),
-            ("cancelled app-cc2 orca term_abc gone -", None),
-            (f"cancelled app-cc2 orca term_abc gone {self.HOLDER}", {"holder": "", "version": None}),
-        ):
-            calls = []
-            ssh = Ssh({"list": (0, ROW), "cancel": (0, said)})
-            st = wired(ssh)
-            st["gateway"] = self.gate("released", calls, task)
-            out = O.run("agent_cancel", {"_client": "claude", "agent": "app-cc2"}, st)
-            self.assertNotIn("agent_release", [c[0] for c in calls], said)
-            self.assertIn(out["claim"], ("unavailable", "no_claim"))
-
-    def test_a_failing_release_never_fails_the_cancel(self):
-        ssh = Ssh({"list": (0, ROW), "cancel": (0, "cancelled app-cc2 orca term_abc gone")})
-        st = wired(ssh)
-        st["gateway"] = Gate(reply={"ok": False, "reason": "concord_timeout"})
-        out = O.run("agent_cancel", {"_client": "claude", "agent": "app-cc2"}, st)
-        self.assertEqual((out["state"], out["gone"], out["claim"]), ("cancelled", True, "unavailable"))
 
     def test_no_release_is_asked_when_the_session_will_not_stop_or_nothing_runs(self):
         for answers in (

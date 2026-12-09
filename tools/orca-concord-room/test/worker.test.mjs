@@ -181,7 +181,7 @@ test('pull-in issue view is trimmed and carries the description as data', async 
 })
 
 test('link, list and unlink use Orca\'s own workspace references, only in the configured repo', async t => {
-  const repo = await realpath(await mkdtemp(path.join(tmpdir(), 'concord-link-')))
+  const repo = await realpath(await mkdtemp(path.join(tmpdir(), 'concord-room-')))
   await mkdir(path.join(repo, '.concord'))
   t.after(() => rm(repo, { recursive: true, force: true }))
   calls.length = 0
