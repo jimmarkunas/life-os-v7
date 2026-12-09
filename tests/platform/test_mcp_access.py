@@ -431,8 +431,6 @@ class SeededGrants(unittest.TestCase):
                     "agent_session_status",
                     "agent_sessions",
                     "agent_status",
-                    "agent_web_claim",
-                    "agent_web_release",
                     "buzz_capabilities",
                     "buzz_publish",
                     "buzz_read",
@@ -495,10 +493,6 @@ class SeededGrants(unittest.TestCase):
                 for p in ("mac-claude-code", "oracle-claude-code", "codex", "claude-code-web")
             }  # the Claude Code, Codex and web Claude Code credentials' own relay identities
             | {
-                ("claude-code-web", tool, "orchestrator-dispatch", "concord-gateway-socket")
-                for tool in ("agent_web_claim", "agent_web_release")
-            }  # the one web Claude Code slot: claim and release for its own session only
-            | {
                 (p, "send_to_jim", "agent-inbox", "notion-readonly-token")
                 for p in (
                     "mac-claude-code",
@@ -534,8 +528,8 @@ class SeededGrants(unittest.TestCase):
         )
         self.assertEqual({g.tenant for g in writes if g.tool == "send_to_jim"}, {"personal"})
         self.assertEqual(
-            len(writes), 24 + 8 * 3 + 8 * 6 + 3 + 10 * 6 + len(NOTION_WRITE_CLIENTS) + 3 * 3 + 3 + 3 + 4
-        )  # four more for Codex (three memory writes and send_to_jim, Jim Dec 8 2026); three more for the web Claude Code slot (one publish, claim and release); three orchestrator writes for each of the three coding-agent credentials (Jim, Dec 2 2026: "Read and dispatch"); one Notion write for each of three clients; three memory writes for each of eight clients; six Todoist writes for each of eight; two Claude Code publish grants and one for Codex; six Google writes for each of ten principals (the four clients and the Hermes librarian, each tenant)
+            len(writes), 24 + 8 * 3 + 8 * 6 + 3 + 10 * 6 + len(NOTION_WRITE_CLIENTS) + 3 * 3 + 3 + 1 + 4
+        )  # four more for Codex (three memory writes and send_to_jim, Jim Dec 8 2026); one more for the web Claude Code slot (its publish); three orchestrator writes for each of the three coding-agent credentials (Jim, Dec 2 2026: "Read and dispatch"); one Notion write for each of three clients; three memory writes for each of eight clients; six Todoist writes for each of eight; two Claude Code publish grants and one for Codex; six Google writes for each of ten principals (the four clients and the Hermes librarian, each tenant)
         google = [g for g in access.grants if g.tool in GOOGLE_TOOLS]
         self.assertEqual(
             {

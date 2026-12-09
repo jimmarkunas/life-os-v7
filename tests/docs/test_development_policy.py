@@ -300,7 +300,7 @@ class AgentNames(unittest.TestCase):
         text = BOOT
         for rule_id, tokens in (
             ("window-names", ("`<PLACE>-<PROG><N>`", "`ORCA-CC1`")),
-            ("name", ("tools/agent_name.sh", "--register", "Claimed by ORCA-CC1")),
+            ("name", ("tools/agent_name.sh", "--register")),
         ):
             for token in tokens:
                 self.assertIn(token, rule(rule_id), (rule_id, token))

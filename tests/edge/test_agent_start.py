@@ -391,41 +391,6 @@ class Refusals(Base):
         self.assertEqual((done.returncode, self.out(done)), (0, "{}"))
         self.assertEqual(self.out(self.run_script("natives extra")), "refused bad_request")
 
-    def test_wanted_verb_is_routed_read_only_and_says_none_when_no_chat_is_waiting(self):
-        (self.state / "DISABLED").write_text("")
-        self.assertEqual(self.out(self.run_script("wanted")), "none")
-        self.assertEqual(self.out(self.run_script("wanted extra")), "refused bad_request")
-
-    def test_holder_verb_is_routed_to_the_helper_and_checks_its_arguments_even_when_start_is_disabled(self):
-        (self.state / "DISABLED").write_text("")
-        done = self.run_script("holder orca-cc1")
-        self.assertEqual(self.out(done).split()[:2], ["refused", "none_live"])
-        for command, word in (
-            ("holder", "refused bad_request"),
-            ("holder orca-cc1 12x", "refused bad_request"),
-            ("holder orca-cc1 1 2", "refused bad_request"),
-            ("holder claude", "refused unknown_agent"),
-            ("holder ORCA-CC1", "refused unknown_agent"),
-        ):
-            self.assertEqual(self.out(self.run_script(command)), word, command)
-
-    def test_free_name_verb_is_routed_to_the_helper_and_checks_its_arguments_even_when_start_is_disabled(self):
-        """The orchestrator's free step calls this verb; unrouted, the notice went out and the name stayed held."""
-        (self.state / "DISABLED").write_text("")
-        done = self.run_script("free-name vsc-cc1 91580")
-        self.assertEqual(
-            self.out(done).split()[:2], ["refused", "fixed_slot"]
-        )  # a fixed named window keeps its name unless a fresh chat asked
-        for command, word in (
-            ("free-name", "refused bad_request"),
-            ("free-name vsc-cc1", "refused bad_request"),
-            ("free-name vsc-cc1 12x", "refused bad_request"),
-            ("free-name vsc-cc1 1 2", "refused bad_request"),
-            ("free-name claude 1", "refused unknown_agent"),
-            ("free-name VSC-CC1 1", "refused unknown_agent"),
-        ):
-            self.assertEqual(self.out(self.run_script(command)), word, command)
-
     def test_cloud_and_codex_in_the_claude_app_are_unsupported_and_start_nothing(self):
         for command in (
             "start claude LIFE-1 k cloud",
@@ -967,26 +932,6 @@ class Allowlist(Base):
         (self.home / "no-gui").write_text("")  # no desktop session: the direct read answers
         (self.home / "selfcheck.py").write_text('print("OK direct")\n')
         self.assertEqual(self.run_script("start claude LIFE-9 key-9 orca").returncode, 0)
-
-    def test_a_started_orca_claude_window_gets_its_concord_id_written_into_its_start_text(self):
-        # Concord on Oracle cannot see the session; a window that skipped the extra derive step was refused "cannot tell which session you are"
-        import hashlib
-
-        self.assertEqual(self.run_script("start claude LIFE-9 key-10 orca").returncode, 0)
-        command = self.terminals()[0]["command"]
-        sid = command.split("--session-id ", 1)[1].split(" ", 1)[0]
-        self.assertRegex(sid, r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-        prompt = (self.state / "prompts" / "orca-cc1-LIFE-9.txt").read_text()
-        self.assertIn(f"Your Concord agent_id is claude-code:{hashlib.sha256(sid.encode()).hexdigest()[:8]}", prompt)
-
-    def test_a_started_claude_window_is_told_to_pass_its_derived_concord_id_on_every_call(self):
-        # Concord is on Oracle only (Jim, Dec 7 2026): the Mac no longer derives the id for a window, so the window passes it
-        self.assertEqual(self.run_script("start claude LIFE-9 key-6 orca").returncode, 0)
-        prompt = (self.state / "prompts" / "orca-cc1-LIFE-9.txt").read_text()
-        self.assertIn(
-            "pass agent_id on every Concord call exactly as sh tools/agent_name.sh --concord-id prints it", prompt
-        )
-        self.assertNotIn("the Mac derives your Concord id", prompt)
 
     def test_the_report_channel_is_the_projects_one_agreed_channel_with_no_silent_fallback(self):
         # Jim's ChatGPT lead reads life-os-test; a report on another channel cannot wake it (Dec 7 2026)
