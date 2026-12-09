@@ -263,6 +263,27 @@ class LinksToNotionPages(unittest.TestCase):
         self.assertEqual(written, [relative])  # only the live report's own cell holds the relative path
 
 
+class TablesCopyOnlyWhatNotionAccepts(unittest.TestCase):
+    """Notion now reads a table back with merged_cells, which its create call refuses (HTTP 400 on body.children[1]
+    .table.merged_cells): the copy keeps only the width, the header switches and the row cells."""
+
+    def test_read_only_table_fields_are_left_out_of_the_copy(self):
+        n = Notion()
+        table = n.add(
+            n.new(),
+            "table",
+            REPORT,
+            {"table_width": 2, "has_column_header": True, "has_row_header": False, "merged_cells": [], "color": "x"},
+        )
+        n.add(n.new(), "table_row", table, {"cells": [rich_text("a"), rich_text("b")], "merged_cells": []})
+        frozen = wa.freeze(n, REPORT, [])
+        self.assertEqual(frozen[0]["table"], {"table_width": 2, "has_column_header": True, "has_row_header": False})
+        self.assertEqual(list(frozen[0]["children"][0]["table_row"]), ["cells"])
+        self.assertEqual(
+            list(wa._create(frozen[0])["table"]), ["table_width", "has_column_header", "has_row_header", "children"]
+        )
+
+
 class FullWidthAndFailClosed(unittest.TestCase):
     def test_every_page_it_creates_comes_from_the_full_width_template_and_the_filler_is_gone(self):
         n = Notion()
