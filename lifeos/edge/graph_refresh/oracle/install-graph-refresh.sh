@@ -3,6 +3,8 @@
 # its credentials or any other unit.
 #   install TGZ   unpack a release (lifeos, the sync and cleanup tools, vendor, bin) to releases/<name>, switch `current`, install the units; the timer is NOT enabled
 #   set-env       pipe `NAME=value` lines in (JIRA_BASE_URL and LIFEOS_NOTION_PRODUCT_REQUIREMENTS_SOURCE must be there once); merged into what is stored (a name not given stays), 0640 root:ubuntu, never echoed
+#                 optional personal sources, each left out and counted when unset: LIFEOS_NOTION_JOB_LEDGER_SOURCE, LIFEOS_NOTION_RECRUITER_OUTREACH_SOURCE,
+#                 LIFEOS_NOTION_HIRING_PIPELINE_PAGE_ID, LIFEOS_NOTION_CAREER_EVIDENCE_SOURCE, LIFEOS_NOTION_VISION_MASTER_PAGE_ID, LIFEOS_GATEWAY_KEY
 #   run-now       one real refresh now (both loads, then the bounded cleanup), then its status
 #   arm-cleanup   from the next run the cleanup applies (backup first); until then every run is a dry run. disarm-cleanup turns it back to a dry run
 #   enable | disable | verify | status
