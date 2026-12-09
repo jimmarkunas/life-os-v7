@@ -65,10 +65,10 @@ def agents(*rows):
 
 
 class WakeTests(unittest.TestCase):
-    def test_a_message_reaches_the_program_window_working_on_the_case_and_only_that_one(self):
+    def test_a_message_reaches_the_only_live_window_of_the_program_and_only_that_one(self):
         rows = [
             {"agent": "app-cc2", "online": True, "window": "w2", "state": "working", "ticket": "LIFE-1270"},
-            {"agent": "orca-cc1", "online": True, "window": "w1", "state": "idle", "ticket": "LIFE-5"},
+            {"agent": "orca-cx1", "online": True, "window": "w1", "state": "idle", "ticket": "LIFE-5"},
         ]
         wake, calls, _, _, _ = make({"task": {}, "agents": rows})
         wake.emit(EVENT)
