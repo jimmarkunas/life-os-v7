@@ -81,6 +81,13 @@ def rewrite(message, mine):
     return {**message, "params": {**params, "arguments": args}}, None
 
 
+def refreshed(mine, message, ask=None):
+    """-> this window's id: a wrapper that started before its window was named (a restart) asks again at the next write, so no /mcp reconnect is needed."""
+    if mine[0] is None and (message.get("params") or {}).get("name") in WRITERS:
+        return (ask or own_id)()
+    return mine
+
+
 def main():
     mine = own_id()
     child = subprocess.Popen([SSH, *REMOTE], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
@@ -104,6 +111,7 @@ def main():
             except ValueError:
                 message = None
             if isinstance(message, dict):
+                mine = refreshed(mine, message)
                 sent, err = rewrite(message, mine)
                 if err:
                     emit((json.dumps(err) + "\n").encode())

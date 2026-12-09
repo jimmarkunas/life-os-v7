@@ -2154,10 +2154,45 @@ def vscode_running():
     return bool(run(["/usr/bin/pgrep", "-f", "Visual Studio Code.app/Contents/MacOS"]))
 
 
+def reopen_codex():
+    """-> log lines: a named VS Code Codex window (vsc-cx1) whose recorded thread has no owner while Codex's own owner discovery answers (so the thread is
+    proven closed) is opened again with the extension's own link for that exact thread, at most once a minute. Never another thread, never a new one."""
+    folder = os.path.join(STATE, VSCODE_SLOTS)
+    try:
+        names = sorted(n for n in os.listdir(folder) if n.endswith(".json"))
+    except OSError:
+        return []
+    out, rows = [], None
+    for name in names:
+        agent = name[:-5]
+        thread = slot_thread(agent) if valid_name(agent) else None
+        if not thread or not UUID.match(thread):
+            continue
+        rows = sessions()[0] if rows is None else rows
+        if any(r["agent"] == agent for r in rows):
+            continue
+        if not ipc_answers():
+            out.append(f"waiting {agent} codex_owner_discovery_silent")
+            continue
+        marker = os.path.join(STATE, CLAUDE_SLOTS, agent + ".opened")
+        try:
+            recent = time.time() - os.path.getmtime(marker) < REOPEN_AFTER
+        except OSError:
+            recent = False
+        if recent or not vscode_running():
+            continue
+        os.makedirs(os.path.dirname(marker), mode=0o700, exist_ok=True)
+        with open(marker, "w") as f:
+            f.write(str(time.time()))
+        run([OPEN, "vscode://openai.chatgpt/local/" + thread])
+        out.append(f"reopened {agent} {thread_number(thread)}")
+    return out
+
+
 def restore():
     """-> a short word: keep the VS Code Claude windows named after a restart. Each pass remembers the session and Concord line of every registered fixed-slot
     VS Code Claude window (`claude-slots/<name>.json`); a name whose window has no live registry entry is re-attached to the same session when that session
-    runs again (same name, same Concord line), or its chat is reopened with the extension's own `open?session=` link, at most once a minute. Nobody types."""
+    runs again (same name, same Concord line); a Claude chat is never opened by link. A Codex window whose own thread is proven closed is reopened with its own thread link. Nobody types."""
     again = reattach()  # any open window that lost its name gets its last one back, not only a VS Code Claude window
     listed = agents_json()
     if listed is None:
@@ -2211,16 +2246,9 @@ def restore():
                         f.write(f"{agent}\n{began}\n{rec.get('surface') or 'vscode'}\n{rec.get('concord') or ''}\n")
                 done.append(f"reattached {agent} {row['pid']}")
             continue
-        marker = os.path.join(folder, agent + ".opened")
-        try:
-            recent = time.time() - os.path.getmtime(marker) < REOPEN_AFTER
-        except OSError:
-            recent = False
-        if not recent and vscode_running():
-            with open(marker, "w") as f:
-                f.write(str(time.time()))
-            run([OPEN, "vscode://anthropic.claude-code/open?session=" + session])
-            done.append(f"reopened {agent}")
+        # The exact session is not running: never open a chat by link for it (a link can open a blank one beside the real chat). Say so and wait.
+        done.append(f"waiting {agent} session_not_running")
+    done += reopen_codex()
     return "; ".join(again + done) or "restore nothing_to_do"
 
 
