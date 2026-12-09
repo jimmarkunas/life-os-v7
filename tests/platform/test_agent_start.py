@@ -32,7 +32,9 @@ class Ssh:
         words = argv[-1].split()
         if words[0] == "start":
             self.began = words
-        default = (0, "started app-cc2 orca")
+        default = (
+            (0, "on") if words[0] == "claims" else (0, "started app-cc2 orca")
+        )  # these tests are about claims: the Mac's switch is on
         if words[0] == "list" and "list" not in self.answers and self.began:
             # a window the Mac just started is on its live list, readable (the dispatch confirms a start there)
             said = self.answers.get("start", default)[1].split()

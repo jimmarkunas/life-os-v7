@@ -398,6 +398,7 @@ class Refusals(Base):
 
     def test_holder_verb_is_routed_to_the_helper_and_checks_its_arguments_even_when_start_is_disabled(self):
         (self.state / "DISABLED").write_text("")
+        (self.state / "CLAIMS_ON").write_text("")  # the holder proof is a claims feature: the switch is on
         done = self.run_script("holder orca-cc1")
         self.assertEqual(self.out(done).split()[:2], ["refused", "none_live"])
         for command, word in (

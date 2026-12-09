@@ -669,12 +669,27 @@ def _kind_matches(agent, holder):
     return str(holder).startswith("codex:" if re.search(r"-cx[0-9]+$", agent) else "claude-code:")
 
 
+def _claims_on(state):
+    """True when claims are on. The Mac holds the ONE switch (`~/.lifeos/agent-start/CLAIMS_ON`, absent = off; Jim, Dec 9 2026: "No more claims"); a Mac that cannot answer
+    reads as off. A Mac object with no `claims_on` at all is the older kind and keeps the old behaviour. Off, nothing below creates, checks, refuses on, moves or releases a claim."""
+    mac = state.get("mac")
+    asker = getattr(mac, "claims_on", None)
+    if asker is None:
+        return mac is not None
+    try:
+        return bool(asker())
+    except Exception:  # noqa: BLE001 - an unreadable switch is off
+        return False
+
+
 def _act(agent, ticket, key, args, state, client, wire, takeover=False):
     """The act-as grant (Jim, Dec 8 2026): ask the gateway to claim `ticket` for the ONE window the Mac proves, now, in this same dispatch. The proof is the Mac's own
     records (`Mac.holder`: the one live window's Concord id) AND its complete live session list showing that window; a missing, partial or errored list, no live row, or an id
     the Mac cannot prove is `unproven` and changes nothing. -> {"state", ...} with the gateway's own word (`claimed`, `already_held`, `taken_over`, `held_by_other`,
     `act_as_disabled`, `not_permitted`...) or `unproven` / `unavailable`."""
     mac = state.get("mac")
+    if not _claims_on(state):
+        return {"state": "claims_off"}
     if mac is None or not hasattr(mac, "holder"):
         return {"state": "unproven"}
     try:
@@ -717,6 +732,11 @@ def _take_claim(agent, ticket, args, state, client, wire, takeover=False):
     (the dispatch is refused, the holder named, nothing delivered: two windows never work one ticket); `(None, None)` for everything else (a free ticket, an archived holder, an id
     the Mac cannot prove, an unreachable Mac or Concord): the earlier route runs and the answer says `unclaimed`. No claim is ever invented."""
     mac = state.get("mac")
+    if not _claims_on(state):
+        return (
+            None,
+            None,
+        )  # claims are off: a dispatch to a live window is never checked against a holder and never refused for one
     if mac is None or not hasattr(mac, "holder"):
         return None, None
     try:
@@ -744,6 +764,8 @@ def _release_claim_full(args, ticket, state, holder="-"):
     and the claim can be released. The gateway is given the session's id and the claim's current version and decides; a refusal is reported with its
     exact reason, never forced."""
     client = _client_of(args)
+    if not _claims_on(state):
+        return {"state": "claims_off"}
     if not re.fullmatch(r"(?:claude-code|codex):[0-9a-f]{8}", holder or ""):
         return {"state": "unavailable"}
     try:
@@ -906,6 +928,8 @@ def _sweep(args, state):
     """Free the Concord claims of sessions that are gone (Jim-owned only): first those of windows this service started that vanished, then Concord's own
     stale ones -> the ids freed, or [] (best effort, never fails the call)."""
     client = _client_of(args)
+    if not _claims_on(state):
+        return []
     dead = _reap_dead(args, state)
     try:
         keep = sorted(_live_holders(state))

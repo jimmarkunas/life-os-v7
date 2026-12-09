@@ -70,6 +70,7 @@ class Link(unittest.TestCase):
         mod.REGISTRY, mod.STATE = str(base / "registered"), str(base / "state")
         os.makedirs(mod.REGISTRY)
         os.makedirs(mod.STATE)
+        (pathlib.Path(mod.STATE) / mod.CLAIMS_FLAG).write_text("")  # these tests are about the claim moves: claims on
         (base / "registered" / "4242").write_text("app-cc1\nWed\nclaude-app\nnative jira native 2026-12-08T19:55:04Z\n")
         self.rows = [
             {

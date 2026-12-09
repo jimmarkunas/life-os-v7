@@ -254,6 +254,13 @@ def make(environ, run=subprocess.run):
             return {"refused": word if re.fullmatch(r"[a-z_]{3,30}", word) else "bad_reply"}
 
         @staticmethod
+        def claims_on():
+            """-> True only when the Mac's one claims switch (`~/.lifeos/agent-start/CLAIMS_ON`) is on. Off, an older script that does not know the word, and an ssh
+            failure all read as off (Jim, Dec 9 2026: no more claims)."""
+            code, out = call(["claims"])
+            return code == 0 and (out.split() or [""])[0] == "on"
+
+        @staticmethod
         def ids():
             """-> {(agent, window id): "claude-code:<8 hex>" | "codex:<8 hex>" | "unlinked"} as the Mac records it: a window is linked once its registration
             recorded its Concord id; any other is `unlinked`, never a guess. {} when the Mac cannot say (an older script, or ssh failed): the caller shows nothing then, never `unlinked`."""

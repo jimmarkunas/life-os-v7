@@ -748,6 +748,11 @@ class Attest(Base):
 
     def test_the_holder_verb_proves_one_live_windows_concord_id_from_the_macs_own_records_and_guesses_nothing(self):
         window, _proxy = self.stdio_window()
+        flag = (
+            self.home / ".lifeos" / "agent-start" / "CLAIMS_ON"
+        )  # the holder proof is a claims feature: the switch is on
+        flag.parent.mkdir(parents=True, exist_ok=True)
+        flag.write_text("")
         self.assertEqual(
             self.helper("holder", "app-cc1").stdout.decode().strip(), "refused no_identity app-cc1"
         )  # no session record yet
