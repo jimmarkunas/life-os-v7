@@ -378,11 +378,15 @@ def registered():
             continue
         if name.isdigit() and valid_name(agent) and surface in SURFACES and started_of(name) == began:
             found[name] = (agent, surface, "renamed" in rest)
-        elif name.isdigit() and started_of(name) != began:  # that process is gone: forget it
-            try:
-                os.remove(path)
-            except OSError:
-                pass
+        elif name.isdigit():
+            now = started_of(name)
+            if (
+                now and now != began
+            ):  # that process is gone (or the pid is a new one): forget it. A `ps` that failed or timed out answers nothing: the entry stays
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
     return found
 
 
@@ -1288,6 +1292,69 @@ def wanted_slots():
     return out
 
 
+def retired_dir():
+    return os.path.join(os.path.dirname(REGISTRY.rstrip("/")), "registered-retired")
+
+
+def retired_live(only=None):
+    """-> [(pid, agent, began, surface, path)]: entries moved to `registered-retired/` (a freed name, a shared-host label) whose process is still the same one,
+    so its window is open and only its name is missing. Not those whose name another live window holds now, nor a name a fresh chat is waiting for."""
+    live = registered()
+    held = {agent for agent, _s, _r in live.values()}
+    waiting = wanted_slots()
+    found = []
+    try:
+        names = sorted(os.listdir(retired_dir()))
+    except OSError:
+        return found
+    for pid in names:
+        path = os.path.join(retired_dir(), pid)
+        try:
+            agent, began, surface, *_rest = open(path).read().split("\n")[:20]
+        except (OSError, ValueError):
+            continue
+        fixed = NAME_RE.match(agent)
+        if (
+            not pid.isdigit()
+            or pid in live
+            or agent in held
+            or not valid_name(agent)
+            or surface not in SURFACES
+            or (only and agent != only)
+            or (fixed and f"{fixed.group(1)}-{fixed.group(2)}" in waiting)
+            or not began
+            or started_of(pid) != began
+        ):
+            continue
+        found.append((pid, agent, began, surface, path))
+    return found
+
+
+def reattach(only=None):
+    """-> [words]: give every open window that lost its registry entry its last name back, with the same Concord line, no typing. The entry moves back from
+    `registered-retired/`; one name goes to one window, and a name freed for a waiting fresh chat stays free until that chat has taken it or 15 minutes pass."""
+    done = []
+    with slot_lock():
+        taken = set()
+        for pid, agent, _began, _surface, path in retired_live(only):
+            if agent in taken:
+                continue
+            try:
+                os.makedirs(REGISTRY, mode=0o700, exist_ok=True)
+                os.replace(path, os.path.join(REGISTRY, pid))
+            except OSError:
+                continue
+            taken.add(agent)
+            done.append(f"reattached {agent} {pid}")
+    return done
+
+
+def unregistered(name):
+    """-> (answer, code): an open window whose name was lost but cannot be given back now -> `unregistered <name> <id>`, code 0; none -> `none`, code 1."""
+    found = retired_live(name)
+    return (f"unregistered {found[0][1]} {found[0][0]}", 0) if found else ("none", 1)
+
+
 def free_self(pids, thread=""):
     """-> (answer, code): a window gives up its OWN name (`tools/agent_name.sh --free`): the registry entry of the closest of these process ids, or the record of the Codex
     thread `thread`, moves to the `retired` folder beside it (kept as evidence) and the process keeps running unnamed. A window started from here (its tab marker owns the name)
@@ -2081,9 +2148,10 @@ def restore():
     """-> a short word: keep the VS Code Claude windows named after a restart. Each pass remembers the session and Concord line of every registered fixed-slot
     VS Code Claude window (`claude-slots/<name>.json`); a name whose window has no live registry entry is re-attached to the same session when that session
     runs again (same name, same Concord line), or its chat is reopened with the extension's own `open?session=` link, at most once a minute. Nobody types."""
+    again = reattach()  # any open window that lost its name gets its last one back, not only a VS Code Claude window
     listed = agents_json()
     if listed is None:
-        return "restore unreadable"
+        return "; ".join(again) or "restore unreadable"
     by_pid = {str(x.get("pid")): x for x in listed if isinstance(x, dict)}
     by_session = {str(x.get("sessionId")): x for x in listed if isinstance(x, dict) and x.get("sessionId")}
     folder = os.path.join(STATE, CLAUDE_SLOTS)
@@ -2143,7 +2211,7 @@ def restore():
                 f.write(str(time.time()))
             run([OPEN, "vscode://anthropic.claude-code/open?session=" + session])
             done.append(f"reopened {agent}")
-    return "; ".join(done) or "restore nothing_to_do"
+    return "; ".join(again + done) or "restore nothing_to_do"
 
 
 def rename(old, new, pid=None):
@@ -2885,6 +2953,13 @@ def main(argv):
         return code
     if verb == "concord-link" and valid_name(arg) and (len(argv) == 3 or (len(argv) == 4 and argv[3].isdigit())):
         answer, code = link_concord(arg, argv[3] if len(argv) == 4 else None)
+        print(answer)
+        return code
+    if verb == "reattach" and len(argv) in (2, 3) and (len(argv) == 2 or valid_name(arg)):
+        print("; ".join(reattach(arg if len(argv) == 3 else None)) or "none")
+        return 0
+    if verb == "unregistered" and len(argv) == 3 and valid_name(arg):
+        answer, code = unregistered(arg)
         print(answer)
         return code
     if verb == "ids" and len(argv) == 2:
