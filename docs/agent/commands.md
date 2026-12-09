@@ -12,7 +12,7 @@ Read when: running a command, finding code, Jira ids, GitHub from a session. Ind
 
 - **Buzz:** never community `life-os` (hosted, read-only); `bytalos` is never the default; `buzz_publish` operations `message`, `progress`, `blocker`. Channels: `life-os-main`, `life-os-test`, `life-os-llm-council`, `life-369-shared-ai-tools`; ids: `list_channels`; check: `python3 -I ~/.lifeos/bin/buzz_selfcheck.py`.
 - **Memory:** `memory_recall` at task start for logins, vault entries and personal pointers; else say so. Store only Jim's own words (`memory_store`, rules 4a, 4b).
-- **Jira ids:** cloudId `jimmarkunas.atlassian.net`, project `LIFE`, claim = transition `14`, Done = transition `15`. `agent_dispatch` answers `started`, `waiting_for_jim` or `failed` + reason, and `answer`: `delivered`, `started_new_window` or `refused <reason>` (LIFE-1191; a window name never starts a new window).
+- **Jira ids:** cloudId `jimmarkunas.atlassian.net`, project `LIFE`, start = transition `14` (In Progress), Done = transition `15`. `agent_dispatch` answers `started`, `waiting_for_jim` or `failed` + reason, and `answer`: `delivered`, `started_new_window` or `refused <reason>` (LIFE-1191; a window name never starts a new window).
 - **Research tickets:** a `research`/`verdict` ticket has no PR: post findings, then transition 15.
 - **Rate limits:** Never poll or loop on rate-limited APIs (GitHub, Notion REST): use git for repo state, batch single calls.
 - **Format:** run `ruff format lifeos tools` before you commit; CI runs `ruff format --check` on both.

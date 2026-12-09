@@ -1,7 +1,7 @@
-"""Wake on an addressed Buzz message: a post addressed to a coding client with a case reaches the live window that holds that case.
+"""Wake on an addressed Buzz message: a post addressed to a coding client with a case reaches the live window that works on that case.
 
 Triggered by the accepted post itself (the same in-process hook the Buzz watch uses); no timer, no poller, no new or hidden window.
-The holder is the window the Mac proves holds the case's Concord claim; with no holder, the one idle window the message names (for example APP-CC2).
+The window is the one the event or text names; else the addressed program's live window whose ticket is the case; else its only live window; else a refusal that lists the candidates.
 The delivery is the existing orchestrator `agent_dispatch` (the Mac's socket path): one fixed line that names the read call and the event id only.
 Event text is never relayed. Off unless BUZZ_WAKE=on. Every wake, refusal and hold is audited; a fault never reaches the post.
 """
@@ -28,6 +28,11 @@ BURST_MAX, BURST_WINDOW = 12, 600  # at most this many wakes in any 10 minutes: 
 CASE = re.compile(r"^LIFE-[0-9]{1,6}$")
 CLIENT = "mac-claude-code"
 WINDOW = re.compile(r"\b(?:orca|app|vsc)-(?:cc|cx)[1-9][0-9]?\b", re.I)
+
+
+def _of_program(agent, to):
+    """True when the window `agent` runs the program `to` (codex, or claude-code): a Codex window is named ...-cx<N>."""
+    return bool(re.search(r"-cx[0-9]+$", agent)) == (to == "codex")
 
 
 class Wake:
@@ -110,14 +115,14 @@ class Wake:
         try:
             case = e["case"]
             data = orchestrator._data({"ok": True, "data": self.run("agent_status", {"ticket": case})})
-            holder = (data.get("task") or {}).get("holder")
             rows = [a for a in data.get("agents") or [] if isinstance(a, dict) and a.get("online") and a.get("window")]
-            agent, window = self.target(rows, holder, e.get("text") or "", to, e.get("window"))
+            agent, window = self.target(rows, case, e.get("text") or "", to, e.get("window"))
             if agent is None:
-                candidates = [r for r in rows if orchestrator._kind_matches(r.get("agent", ""), f"{to}:")]
+                candidates = [r for r in rows if _of_program(r.get("agent", ""), to)]
                 reason = "ambiguous" if len(candidates) > 1 else "no_target"
+                listed = ", ".join(f"{r['agent']} ({r.get('ticket') or '-'})" for r in candidates[:10]) or "none live"
                 self._rec("refused", e, reason)
-                self._reply(e, to, None, f"refused:{reason}")
+                self._reply(e, to, None, f"refused:{reason}; live windows: {listed}. Address one by name.")
                 return
             window_row = next((r for r in rows if r.get("agent") == agent and r.get("window") == window), {})
             ack = threading.Event()
@@ -154,27 +159,14 @@ class Wake:
         except Exception as failed:  # noqa: BLE001 - a fault is audited by its type, never reaches the post
             self._rec("error", e, type(failed).__name__)
 
-    def target(self, rows, holder, text, to, window=None):
-        """Resolve an explicit live window, then the case holder, then the program's sole live window."""
-        mac = self.mac()
+    def target(self, rows, case, text, to, window=None):
+        """Resolve the named window, then the program's live window on this case (its ticket), then the program's only live window."""
         named = {window.lower()} if window else {m.lower() for m in WINDOW.findall(text)}  # a window recipient is exact
+        mine = [r for r in rows if _of_program(r["agent"], to)]
         if named:
-            hits = [r for r in rows if r["agent"].lower() in named and orchestrator._kind_matches(r["agent"], f"{to}:")]
-            return (hits[0]["agent"], hits[0]["window"]) if len(hits) == 1 else (None, None)
-        if holder and str(holder).startswith(to + ":"):
-            if mac is None:
-                return None, None
-            hits = [
-                r
-                for r in rows
-                if orchestrator._kind_matches(r["agent"], holder)
-                and (mac.holder(r["agent"], r["window"]) or {}).get("holder") == holder
-            ]
-            return (hits[0]["agent"], hits[0]["window"]) if len(hits) == 1 else (None, None)
-        # A different program owns the case; it cannot be selected for this recipient.
-        # Resolve the addressed program's windows below, refusing ambiguity.
-        program = "codex:" if to == "codex" else "claude-code:"
-        hits = [r for r in rows if orchestrator._kind_matches(r["agent"], program)]
+            hits = [r for r in mine if r["agent"].lower() in named]
+        else:
+            hits = [r for r in mine if r.get("ticket") == case] or mine
         return (hits[0]["agent"], hits[0]["window"]) if len(hits) == 1 else (None, None)
 
     def _await_ack(self, e, to, agent, window, out, pending):

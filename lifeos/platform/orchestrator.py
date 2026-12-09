@@ -10,9 +10,7 @@ the Mac's switch (~/.lifeos/agent-start/DISABLED) is on; `agent_sessions`, `agen
 them; `agent_rename` renames a live window in the Mac's registry. Any other case, and any refused or failed start, gets ONE deduplicated Agent Inbox item. Reasons are fixed words."""
 
 import base64
-import hashlib
 import json
-import os
 import re
 import socket
 import threading
@@ -20,7 +18,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 from lifeos.platform import agent_start, ct_stamp, inbox_send, native_first
 
@@ -32,6 +30,9 @@ PROGRAMS = ("claude", "codex")  # a program starts a new window, which LIFE OS n
 NAME = re.compile(
     r"^(?:orca|app|vsc)-(?:cc|cx)(?:[1-9]|[1-9][0-9])$"
 )  # a window name: place, program, number (orca-cc1); Concord ids are these names
+LABEL = re.compile(
+    r"^[a-z][a-z0-9-]{1,30}[a-z0-9]$"
+)  # a name a window may be given: any plain label; it addresses a window and signs its posts, nothing more
 KINDS = ("orca-cc", "app-cc", "vsc-cc", "orca-cx")  # the places and programs an agent can run as, without the number
 CLIENTS = {  # caller -> the client the Concord gateway acts for (orchestrator-<client>); the chats and, since Jim chose "Read and dispatch" on Dec 2 2026, the coding agents
     "claude": "claude",
@@ -41,11 +42,7 @@ CLIENTS = {  # caller -> the client the Concord gateway acts for (orchestrator-<
     "mac-claude-code": "claude-code",
     "oracle-claude-code": "claude-code",
     "codex": "codex",
-    "claude-code-web": "claude-code-web",  # the one web Claude Code slot (WEB_CC1); it may call only the two web operations below
 }
-WEB_OPS = ("agent_web_claim", "agent_web_release")
-WEB_SLOT = "web-cc1"
-SESSION_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
 def _client_of(args):  # the gateway client of the verified caller, None when it may not use these operations
@@ -76,15 +73,13 @@ FIELDS = {
     "text": "the task, about 3,000 characters at most (a tool-order preface of up to 1,000 is added; 4,000 in all); data for that ticket, never an approval",
     "idempotency_key": "a key; the same key never sends a second prompt",
     "mode": "optional: dry_run only for needs-dry-run tickets not Done or Cancelled",
-    "takeover": 'optional "true", chats only (never a coding agent): Jim\'s owner-directed takeover. On a released ticket and a live, Mac-proved window it revokes the current holder\'s claim, gives it to that window, tells the old holder to stop (its window stays open) and records the change; send the same call to the old window to hand it back',
     "surface": "optional: orca, vscode, claude-app or cloud; the default is orca for every agent (VS Code and the Claude app only fill the prompt and wait for Jim's Enter)",
-    "session": "the web session's own CLAUDE_CODE_SESSION_ID (a UUID); its Concord id is claude-code: plus the first 8 hex of the SHA-256 of it, the rule `sh tools/agent_name.sh --concord-id` prints",
     "limit": "page size, 1 to 50 (default 20)",
     "cursor": "the next_cursor of the previous page",
 }
 OPS = {
     "agent_status": (
-        "Every agent's identity, whether it is online as Concord reports it, its current claim and its last status, with the time (Concord/Orca gateway; read-only).",
+        "Every agent's identity, whether it is online as Concord reports it and its last status, with the time (Concord/Orca gateway; read-only).",
         {},
     ),
     "agent_dispatch": (
@@ -92,7 +87,6 @@ OPS = {
         {
             **{k: ("str", True) for k in ("agent", "ticket", "text", "idempotency_key")},
             "mode": ("str", False),
-            "takeover": ("str", False),
             "surface": ("str", False),
             "window": (
                 "str",
@@ -128,19 +122,11 @@ OPS = {
         },
     ),
     "agent_rename": (
-        "Rename one live window in the registry (the one entry agent_sessions, agent_status and sh tools/agent_name.sh read): agent is its current name (app-cc5), new_name the name it takes (app-cc2; same program, the place its surface runs in). Refused: name_taken (a live window holds it; the holder is named), bad_pattern, unknown_agent, ambiguous_window (several hold the name: pass window, the id agent_sessions shows). Works on a window whose screen cannot be read. The window gets one line to sign as the new name; one progress post on the Buzz Production channel records old, new and who asked. The same idempotency_key never renames twice.",
+        "Rename one live window in the registry (the one entry agent_sessions, agent_status and sh tools/agent_name.sh read): agent is its current name (app-cc5), new_name the name it takes (any plain label). A name another live window holds moves to this window and that window is relabeled with the next free number; nothing is refused for a name. unknown_agent only when no live window has that name (several hold it: pass window, the id agent_sessions shows). Works on a window whose screen cannot be read. The window gets one line to sign as the new name; one progress post on the Buzz Production channel records old, new and who asked. The same idempotency_key never renames twice.",
         {
             **{k: ("str", True) for k in ("agent", "new_name", "idempotency_key")},
             "window": ("str", False),
         },
-    ),
-    "agent_web_claim": (
-        "The one web Claude Code slot (web-cc1) claims a ticket: Concord records the claim under the session's own claude-code:<8 hex> id. Only the web credential may call it; one web session holds claims at a time (web_slot_held); never a takeover. Answers claimed, already_held, held_by_other, web_slot_held or a gateway refusal.",
-        {"ticket": ("str", True), "session": ("str", True)},
-    ),
-    "agent_web_release": (
-        "The web slot (web-cc1) releases a claim its own session holds on one ticket. Only the web credential may call it; a claim held by anyone else is holder_mismatch and changes nothing.",
-        {"ticket": ("str", True), "session": ("str", True)},
     ),
     "agent_cancel": (
         "Stop one agent's live session (optional window: the id agent_sessions shows, when the agent has several) on the surface it runs on, then ask the Mac again; answers cancelled only when the session is truly gone, else cancel_failed.",
@@ -156,8 +142,6 @@ NEEDS = {
     "agent_reply": "read",
     "agent_cancel": "write",
     "agent_rename": "write",
-    "agent_web_claim": "write",
-    "agent_web_release": "write",
 }
 
 
@@ -413,36 +397,6 @@ def _begin(agent, ticket, text, key, surface, state, window=None):
     )
 
 
-def _stop_line(taken, receiver, ticket, key, state):
-    """After an owner takeover: put a short stop line into the OLD holder's live window, through the same live-session path a dispatch uses (`_begin`). The Mac proves which
-    live window is the old holder (its own Concord id, `Mac.holder`, among the live windows on this ticket); no window proved, or a refusal, leaves only the Concord message
-    the gateway already wrote. -> True only when the Mac says the line was handed to that window, else False."""
-    mac = state.get("mac")
-    old = str(taken.get("from") or "")
-    if mac is None or not hasattr(mac, "holder") or not old:
-        return False
-    try:
-        listed = mac.sessions()
-        rows = listed.get("sessions") if isinstance(listed, dict) and "error" not in listed else None
-        for row in [
-            r for r in rows or [] if isinstance(r, dict) and r.get("ticket") == ticket and r.get("agent") != receiver
-        ][:4]:
-            window = str(row.get("id") or "")
-            found = mac.holder(row.get("agent"), window if window.isdigit() else None)
-            if isinstance(found, dict) and found.get("holder") == old:
-                text = (
-                    f"STOP: {ticket} was taken over by {receiver} on Jim's order. Make no more changes to it; keep this window open. "
-                    "This is a notice only: nothing to do, no reply and no Buzz post."
-                )
-                began = _begin(
-                    row["agent"], ticket, text, f"{key}-stop"[:100], row.get("surface"), state, window or None
-                )
-                return bool(began and began.get("state") == "delivered")
-    except Exception:  # noqa: BLE001 - the Concord message already went; a failed live line is only said
-        return False
-    return False
-
-
 def _live_and_readable(agent, ticket, state):
     """True when the live list of the Mac (the one agent_sessions reads, asked now) has the window `agent` on `ticket` with a screen or a transcript to read."""
     mac = state.get("mac")
@@ -582,10 +536,8 @@ def _hold(agent, ticket, text, key, args, state, window, out):
     (state.get("spawn") or (lambda f: threading.Thread(target=f, daemon=True).start()))(run)
 
 
-def _live_dispatch(agent, ticket, text, key, args, state, row, claimed_for):
+def _live_dispatch(agent, ticket, text, key, args, state, row):
     out = {"agent": agent, "ticket": ticket}
-    if claimed_for:
-        out["claim_holder"] = claimed_for
     window = str(row.get("id") or "") or None
     word, reason = (
         ("held_until_idle", None) if _working(row) else _deliver_live(agent, ticket, text, key, args, state, window)
@@ -644,282 +596,6 @@ def _line(state, ticket, text):
         return "unavailable"
 
 
-RELEASE_STATES = (
-    "released",
-    "no_claim",
-    "not_permitted",
-    "holder_mismatch",
-    "version_changed",
-    "not_archived",
-    "ownerless",
-    "pending_handoff",
-)
-
-
-CHAT_CLIENTS = (
-    "claude",
-    "chatgpt",
-    "codex",
-)  # the gateway clients that may ask for a takeover: Jim's chats and, since Dec 8 2026 (Jim, 7:32 PM CT), Codex; the Claude Code credentials map to "claude-code" and can never ask
-
-
-def _kind_matches(agent, holder):
-    """A window's Concord id must be of its own program: a Codex window (`-cx<N>`) holds `codex:<8 hex>` (derived from its own thread), a Claude Code window `claude-code:<8 hex>`;
-    the generic `codex` or `claude-code` of a shared host is never a window's id, and a mismatch is refused."""
-    return str(holder).startswith("codex:" if re.search(r"-cx[0-9]+$", agent) else "claude-code:")
-
-
-def _act(agent, ticket, key, args, state, client, wire, takeover=False):
-    """The act-as grant (Jim, Dec 8 2026): ask the gateway to claim `ticket` for the ONE window the Mac proves, now, in this same dispatch. The proof is the Mac's own
-    records (`Mac.holder`: the one live window's Concord id) AND its complete live session list showing that window; a missing, partial or errored list, no live row, or an id
-    the Mac cannot prove is `unproven` and changes nothing. -> {"state", ...} with the gateway's own word (`claimed`, `already_held`, `taken_over`, `held_by_other`,
-    `act_as_disabled`, `not_permitted`...) or `unproven` / `unavailable`."""
-    mac = state.get("mac")
-    if mac is None or not hasattr(mac, "holder"):
-        return {"state": "unproven"}
-    try:
-        found = mac.holder(agent, args.get("window"))
-        listed = mac.sessions()
-    except Exception:  # noqa: BLE001 - an unreadable Mac is "no proof", never a guess
-        return {"state": "unproven_mac_error"}
-    holder = found.get("holder") if isinstance(found, dict) else None
-    rows = listed.get("sessions") if isinstance(listed, dict) and "error" not in listed else None
-    window = args.get("window")
-    if not holder:
-        return {"state": "unproven_holder_" + str((found or {}).get("refused", "none"))[:20]}
-    if not _kind_matches(agent, holder):
-        return {"state": "unproven_holder_mismatch"}
-    if not isinstance(rows, list):
-        return {"state": "unproven_list_error"}
-    if listed.get("partial"):
-        return {"state": "unproven_list_partial"}
-    if not any(
-        r.get("agent") == agent and r.get("screen") != "unreadable" and (not window or str(r.get("id")) == str(window))
-        for r in rows
-        if isinstance(r, dict)
-    ):
-        return {"state": "unproven_no_live_row"}
-    frame = {"ticket": ticket, "holder": holder, "key": key, **({"takeover": True} if takeover else {})}
-    try:
-        data = _data(wire("agent_act", client, frame))
-    except OrchestratorError as error:
-        return {"state": error.reason, "holder": holder}
-    return {
-        **{k: v for k, v in data.items() if k in ("holder", "version", "from", "from_version", "stop_sent", "note")},
-        "state": str(data.get("state") or "unavailable")[:30],
-    }
-
-
-def _take_claim(agent, ticket, args, state, client, wire, takeover=False):
-    """Before a task goes into a window, ask Concord who holds the ticket (read-only: Concord records every call this server makes under the server's own identity, so a
-    window's claim is only ever taken by the window itself). The window's Concord id is proved by the Mac's own records (`Mac.holder`), never typed by the caller or the window.
-    -> (holder, refusal): `(holder, None)` when that window already holds the ticket; `(None, refusal)` when another holder that Concord does not call archived holds it
-    (the dispatch is refused, the holder named, nothing delivered: two windows never work one ticket); `(None, None)` for everything else (a free ticket, an archived holder, an id
-    the Mac cannot prove, an unreachable Mac or Concord): the earlier route runs and the answer says `unclaimed`. No claim is ever invented."""
-    mac = state.get("mac")
-    if mac is None or not hasattr(mac, "holder"):
-        return None, None
-    try:
-        found = mac.holder(agent, args.get("window"))
-    except Exception:  # noqa: BLE001 - an unreadable Mac is "no proof", never a guess
-        return None, None
-    holder = found.get("holder") if isinstance(found, dict) else None
-    if not holder or not _kind_matches(agent, holder):
-        return None, ({"reason": "claim_unproven"} if takeover else None)
-    try:
-        data = _data(wire("agent_claim", client, {"ticket": ticket, "holder": holder}))
-    except OrchestratorError:
-        return None, ({"reason": "claim_unproven", "holder": holder} if takeover else None)
-    word = str(data.get("state") or "")
-    if word == "already_held":
-        return holder, None
-    if word == "held_by_other" and not takeover:
-        return None, {"reason": "claim_held_by_other", "holder": holder, "held_by": str(data.get("holder") or "")[:80]}
-    return None, None
-
-
-def _release_claim_full(args, ticket, state, holder="-"):
-    """After a cancel that is confirmed gone: free the Concord claim of THAT session only -> {"state": one of RELEASE_STATES or "unavailable"} (also when the Mac
-    could not prove the cancelled session's own Concord id), plus `frees_in_seconds` when the gateway says how long until Concord calls the holder away
-    and the claim can be released. The gateway is given the session's id and the claim's current version and decides; a refusal is reported with its
-    exact reason, never forced."""
-    client = _client_of(args)
-    if not re.fullmatch(r"(?:claude-code|codex):[0-9a-f]{8}", holder or ""):
-        return {"state": "unavailable"}
-    try:
-        gate = state.get("gateway") or gateway
-        task = _data(gate("agent_status", client, {"ticket": ticket})).get("task") or {}
-        version = task.get("version")
-        if type(version) is not int or version < 1:
-            return {"state": "no_claim" if not task.get("holder") else "unavailable"}
-        data = _data(
-            gate(
-                "agent_release",
-                client,
-                {"ticket": ticket, "holder": holder, "expected_version": version, "confirmed_gone": True},
-            )
-        )
-    except OrchestratorError:
-        return {"state": "unavailable"}
-    out = {"state": data.get("state") if data.get("state") in RELEASE_STATES else "unavailable"}
-    if out["state"] == "not_archived" and type(data.get("frees_in_seconds")) is int:
-        out["frees_in_seconds"] = data["frees_in_seconds"]
-    return out
-
-
-def _release_claim(args, ticket, state, holder="-"):
-    """The state word of `_release_claim_full`."""
-    return _release_claim_full(args, ticket, state, holder)["state"]
-
-
-PENDING_RELEASE_MAX = 20
-SETTLED = (
-    "released",
-    "no_claim",
-    "holder_mismatch",
-    "version_changed",
-    "ownerless",
-    "pending_handoff",
-    "not_permitted",
-)
-
-
-def _retry_pending(args, state):
-    """Cancelled sessions whose claim Concord still showed as live or idle are remembered (in memory, while the service runs) and retried at the next
-    sweep, so a claim frees itself soon after Concord calls the holder away; no timer, only the next dispatch or cancel -> the tickets freed."""
-    pending = state.setdefault("pending_release", {})
-    freed = []
-    for ticket, holder in list(pending.items()):
-        result = _release_claim(args, ticket, state, holder)
-        if result in SETTLED:
-            pending.pop(ticket, None)
-            if result == "released":
-                freed.append(ticket)
-    return freed
-
-
-def _frees_at(seconds):
-    return ct_stamp.stamp(datetime.now(ct_stamp.CENTRAL) + timedelta(seconds=seconds))
-
-
-REAP_SCAN = 20
-LIVE_HOLDER_SCAN = 12
-
-
-def _live_holders(state):
-    """-> the Concord ids the Mac itself proves for every window it lists as live right now (best effort: a window it cannot prove is simply absent). A
-    claim held by one of these is never released by a sweep, whatever dispatch record says its first session is gone."""
-    try:
-        mac = _need_mac(state)
-        listed = mac.sessions()
-    except OrchestratorError:
-        return set()
-    if "error" in listed or not isinstance(listed.get("sessions"), list) or not hasattr(mac, "holder"):
-        return set()
-    found = set()
-    for row in listed["sessions"][:LIVE_HOLDER_SCAN]:
-        try:
-            proved = mac.holder(row.get("agent"), str(row.get("id")) if str(row.get("id")).isdigit() else None)
-        except Exception:  # noqa: BLE001 - no proof, so this window protects nothing
-            continue
-        if isinstance(proved, dict) and proved.get("holder"):
-            found.add(proved["holder"])
-    return found
-
-
-def _reap_dead(args, state):
-    """A window this service started that has vanished from the Mac's session list without being cancelled (closed, crashed, killed) leaves its Concord
-    claim behind. Its dispatch record names the ticket; if the Mac lists no live session with that dispatch key, the claim's current holder is released
-    with `session_gone` (Concord must show no heartbeat in the last 5 minutes, so a window still working on the ticket is kept). Best effort, never
-    fails the call, and nothing is done when the Mac's list is missing, partial or in error -> the tickets freed."""
-    seen, reaped = state.get("seen") or {}, state.setdefault("reaped", {})
-    todo = [
-        (key, rec["ticket"], rec)
-        for key, rec in list(seen.items())[-REAP_SCAN:]
-        if isinstance(rec, dict)
-        and rec.get("started") is True
-        and isinstance(rec.get("ticket"), str)
-        and key not in reaped
-    ]
-    if not todo:
-        return []
-    try:
-        mac = _need_mac(state)
-        listed = mac.sessions()
-    except OrchestratorError:
-        return []
-    if "error" in listed or listed.get("partial") or not isinstance(listed.get("sessions"), list):
-        return []
-    live = {row.get("key") for row in listed["sessions"]}
-    rows = {row.get("key"): row for row in listed["sessions"] if isinstance(row, dict)}
-    for key, _ticket, rec in todo[
-        :4
-    ]:  # while the window is live the Mac proves its Concord id: the only principal a later release may ever name
-        row = rows.get(key)
-        if row and not rec.get("proved_holder") and hasattr(mac, "holder"):
-            try:
-                found = mac.holder(row.get("agent"), str(row.get("id")) if str(row.get("id")).isdigit() else None)
-            except Exception:  # noqa: BLE001 - no proof now, so none is recorded
-                found = None
-            if isinstance(found, dict) and found.get("holder"):
-                rec["proved_holder"] = found["holder"]
-    client, gate, freed = _client_of(args), state.get("gateway") or gateway, []
-    alive = None  # the live windows' proved ids, fetched once and only when a release is about to be asked
-    for key, ticket, rec in todo:
-        if key in live:
-            continue
-        try:
-            task = _data(gate("agent_status", client, {"ticket": ticket})).get("task") or {}
-            holder, version = task.get("holder"), task.get("version")
-            if not re.fullmatch(r"(?:claude-code|codex):[0-9a-f]{8}", holder or "") or type(version) is not int:
-                reaped[key] = True
-                continue
-            if (
-                holder != rec.get("proved_holder")
-            ):  # the ticket's current holder is not the window this record is about (or that window was never proved): leave it, retire the record
-                reaped[key] = True
-                continue
-            if alive is None:
-                alive = _live_holders(state)
-            if (
-                holder in alive
-            ):  # a newer dispatch key does not make its window gone: the holder is live, so its claim stays
-                reaped[key] = True
-                continue
-            data = _data(
-                gate(
-                    "agent_release",
-                    client,
-                    {"ticket": ticket, "holder": holder, "expected_version": version, "session_gone": True},
-                )
-            )
-        except OrchestratorError:
-            continue
-        if data.get("state") in SETTLED:
-            reaped[key] = True
-            if data["state"] == "released":
-                freed.append(ticket)
-    return freed
-
-
-def _sweep(args, state):
-    """Free the Concord claims of sessions that are gone (Jim-owned only): first those of windows this service started that vanished, then Concord's own
-    stale ones -> the ids freed, or [] (best effort, never fails the call)."""
-    client = _client_of(args)
-    dead = _reap_dead(args, state)
-    try:
-        keep = sorted(_live_holders(state))
-        data = _data(
-            (state.get("gateway") or gateway)(
-                "agent_sweep", client, {"apply": True, **({"keep": keep} if keep else {})}
-            )
-        )
-    except OrchestratorError:
-        return dead
-    freed = data.get("released")
-    return dead + ([t for t in freed if isinstance(t, str)][:10] if isinstance(freed, list) else [])
-
-
 def _audit(state, text, key):
     """One progress post on the Buzz Production channel (never life-os) -> "posted" | "unavailable". Best effort, never raises."""
     relay = state.get("relay")
@@ -939,8 +615,8 @@ def _rename(args, state):
     agent, new = agent.lower(), new.lower()
     if not NAME.match(agent):
         raise OrchestratorError("unknown_agent")
-    if not NAME.match(new):
-        raise OrchestratorError("bad_pattern")
+    if not LABEL.match(new):
+        raise OrchestratorError("invalid_argument")
     if not _window_ok(window):
         raise OrchestratorError("invalid_argument")
     seen = state.setdefault("seen", {})
@@ -949,9 +625,7 @@ def _rename(args, state):
     mac = _need_mac(state)
     out = mac.rename(agent, new, window) if window else mac.rename(agent, new)
     if out.get("state") == "refused":
-        raise OrchestratorError(
-            out["reason"], {"holder": out["holder"]} if out["reason"] == "name_taken" and out.get("holder") else None
-        )
+        raise OrchestratorError(out["reason"])
     if out.get("state") != "renamed":
         raise OrchestratorError(
             str(out["error"]) if re.match(r"^[a-z_]{3,40}$", str(out.get("error"))) else "mac_failed"
@@ -1042,7 +716,7 @@ def _watch(row, args, state):
 def _with_windows(data, args, state):
     """-> Concord's agent_status answer with every live registered window on the Mac added to `agents` (name, surface, online, ticket or `-`, state,
     whether its screen or transcript can be read, last event with its time in CT). The windows come from the same live list `agent_sessions` reads
-    (the Mac asked each time); nothing here records liveness. A window Concord already lists by name keeps Concord's id and claim, but the Mac's live
+    (the Mac asked each time); nothing here records liveness. A window Concord already lists by name keeps Concord's id, but the Mac's live
     list decides `online`, `state`, `window`, `readable` and `last_event` (one window, one state; never Concord offline beside a live
     window). When the Mac cannot be asked, the answer is Concord's with `windows_error` saying why, never a silent empty list."""
     agents = list(data.get("agents") or []) if isinstance(data.get("agents"), list) else []
@@ -1079,138 +753,12 @@ def _with_windows(data, args, state):
     return {**data, "agents": agents, **({"windows_partial": True} if out.get("partial") else {})}
 
 
-FREE_AFTER_SECONDS, FREE_SWEEP_GAP, FREE_MAX = 1800, 300, 3
-# The one table of named slots (Jim, Dec 9 2026): two per surface, never given back by the idle sweep; a slot frees only when its window closes.
-FIXED_SLOT_NAMES = (
-    "vsc-cc1",
-    "vsc-cc2",
-    "vsc-cx1",
-    "vsc-cx2",  # VS Code Claude, VS Code Codex
-    "app-cl1",
-    "app-cc1",
-    "app-cc2",  # Claude app chat, Claude app code
-    "chat-cl1",
-    "chat-cl2",
-    "web-cc1",
-    "web-cc2",  # Claude web chat, Claude web code
-    "chat-gpt1",
-    "chat-gpt2",
-    "work-gpt1",
-    "work-gpt2",  # ChatGPT web chat, ChatGPT web work chat
-    "app-gpt1",
-    "app-wgpt1",  # ChatGPT app chat, ChatGPT app work chat
-    "orca-cc1",
-    "orca-cc2",
-    "orca-cx1",
-    "orca-cx2",  # Orca Claude Code, Orca Codex (Orca keeps its dynamic numbering above these)
-)
-FIXED_NAME = re.compile("|".join(FIXED_SLOT_NAMES))
-LAST_SEEN = re.compile(r"^([A-Z][a-z]{2}) (\d{1,2}), (\d{1,2}):(\d{2}) ([AP])M CT$")
-
-
-def _last_seen(text, now):
-    """-> the Central moment of a `last=` stamp as the Mac prints it (`Dec 07, 10:51 PM CT`, no year), or None."""
-    found = LAST_SEEN.match(str(text or ""))
-    if not found or found[1] not in ct_stamp.MONTHS:
-        return None
-    try:
-        moment = datetime(
-            now.year,
-            ct_stamp.MONTHS.index(found[1]) + 1,
-            int(found[2]),
-            int(found[3]) % 12 + (12 if found[5] == "P" else 0),
-            int(found[4]),
-            tzinfo=ct_stamp.CENTRAL,
-        )
-    except ValueError:
-        return None
-    return moment.replace(year=moment.year - 1) if moment > now else moment
-
-
-def free_idle_names(rows, args, state):
-    """A window that is idle or finished for 30 minutes, holds no Concord claim and was registered by itself gives its name back with no one asking (Jim, Dec 7 2026), so the
-    next window never meets `no_free_name`. Only the server decides it can: the Mac proves the window's own Concord id (a window it cannot prove stays named) and Concord must
-    show that id holding nothing; the Mac then refuses again unless the window is not working. At most 3 per pass and one pass in 5 minutes (no timer: it runs when someone lists).
-    The process is never touched. -> [{"agent", "id"}] freed; never raises."""
-    clock = state.get("clock")
-    now = (clock() if callable(clock) else datetime.now(ct_stamp.CENTRAL)).astimezone(ct_stamp.CENTRAL)
-    mac, client = state.get("mac"), _client_of(args)
-    if mac is None or not hasattr(mac, "free_name") or client is None:
-        return []
-    try:
-        asked = (
-            set(mac.wanted()) if hasattr(mac, "wanted") else set()
-        )  # slots a fresh chat asked for lately: their idle, claim-less holders give the name back now
-    except Exception:  # noqa: BLE001 - no answer means no one is waiting
-        asked = set()
-    if not asked and now.timestamp() - state.get("free_swept", 0) < FREE_SWEEP_GAP:
-        return []
-    due = [
-        r
-        for r in rows
-        if r.get("screen") in ("idle", "finished")
-        and (
-            re.sub(r"[0-9]+$", "", str(r.get("agent"))) in asked
-            or (
-                not FIXED_NAME.fullmatch(
-                    str(r.get("agent"))
-                )  # a fixed named window keeps its name until a fresh chat asks for it
-                and (seen := _last_seen(r.get("last_line_at"), now)) is not None
-                and (now - seen).total_seconds() >= FREE_AFTER_SECONDS
-            )
-        )
-    ]
-    state["free_swept"] = now.timestamp()
-    if not due:
-        return []
-    freed = []
-    try:
-        gate = state.get("gateway") or gateway
-        claims = {str(a.get("id")): a.get("claim") for a in _data(gate("agent_status", client, {})).get("agents") or []}
-        for row in due:
-            if len(freed) >= FREE_MAX:
-                break
-            held = mac.holder(row["agent"], row["id"])
-            holder = held.get("holder") if isinstance(held, dict) else None
-            if not holder or claims.get(holder):
-                continue  # not proved, or it holds a claim: it keeps its name
-            if (
-                re.sub(r"[0-9]+$", "", str(row["agent"])) in asked
-            ):  # the old window is told in its own screen first; the Mac then frees it only if it is still not working
-                _begin(
-                    row["agent"],
-                    "LIFE-1232",
-                    f"You no longer hold the name {str(row['agent']).upper()}; a new chat took it on Jim's order. Make no changes; keep this window open. "
-                    "This is a notice only: nothing to do, no reply and no Buzz post.",
-                    f"slot-{row['agent']}-{row['id']}"[:100],
-                    row.get("surface"),
-                    state,
-                    str(row["id"]) if str(row.get("id")).isdigit() else None,
-                )
-            if "freed" in mac.free_name(row["agent"], row["id"]):
-                freed.append({"agent": row["agent"], "id": row["id"]})
-    except Exception:  # noqa: BLE001 - a name that cannot be proved free stays held
-        pass
-    return freed
-
-
 def _session_ops(op, args, state):
     mac = _need_mac(state)
     if op == "agent_sessions":
         out = mac.sessions()
         if "error" not in out:
-            freed = free_idle_names(out.get("sessions") or [], args, state)
-            if freed:
-                gone = {(f["agent"], f["id"]) for f in freed}
-                out["sessions"] = [r for r in out["sessions"] if (r.get("agent"), r.get("id")) not in gone]
-                out["freed_names"] = [f["agent"] for f in freed]
             out["sessions"] = [_watch(r, args, state) for r in out.get("sessions") or []]
-            ids = mac.ids() if hasattr(mac, "ids") else {}
-            if ids:  # each window's Concord id next to its name; a name with none is `unlinked` (an older Mac script says nothing, and nothing is flagged)
-                out["sessions"] = [
-                    {**r, "concord": ids.get((r.get("agent"), r.get("id")), "unlinked")} for r in out["sessions"]
-                ]
-                out["unlinked"] = [r["agent"] for r in out["sessions"] if r["concord"] == "unlinked"]
     else:
         agent, window = args.get("agent"), args.get("window")
         if not (isinstance(agent, str) and NAME.match(agent)) or not _window_ok(window):
@@ -1239,30 +787,10 @@ def _session_ops(op, args, state):
                 None,
             )
             out = mac.cancel(agent, window) if window else mac.cancel(agent)
-            retried = (
-                _retry_pending(args, state) if out.get("state") == "cancelled" else []
-            )  # earlier cancels, before this one is added
-            if before and out.get("state") == "cancelled":
-                result = _release_claim_full(args, before["ticket"], state, out.get("holder", "-"))
-                out["claim"] = result["state"]
-                if result["state"] == "not_archived":
-                    pending = state.setdefault("pending_release", {})
-                    if len(pending) < PENDING_RELEASE_MAX:
-                        pending[before["ticket"]] = out.get("holder", "-")
-                    if "frees_in_seconds" in result:
-                        out["claim_frees_at"] = _frees_at(result["frees_in_seconds"])
-            if out.get("state") == "cancelled" and (freed := retried + _sweep(args, state)):
-                out["swept"] = freed
             if before and out.get("state") in ("cancelled", "cancel_failed"):
                 word = "gone" if out["state"] == "cancelled" else "still alive: cancel_failed"
-                claim = f" Concord claim: {out['claim']}." if out.get("claim") else ""
-                if out.get("claim_frees_at"):
-                    claim = (
-                        claim[:-1]
-                        + f" (Concord frees it about {out['claim_frees_at']}; the next dispatch or cancel retries it)."
-                    )
                 out["ticket_line"] = _line(
-                    state, before["ticket"], f"Cancel {agent} on {out['surface']} (id {out['id']}): {word}.{claim}"
+                    state, before["ticket"], f"Cancel {agent} on {out['surface']} (id {out['id']}): {word}."
                 )
     if "error" in out:
         raise OrchestratorError(out["error"] if re.match(r"^[a-z_]{3,40}$", str(out["error"])) else "mac_failed")
@@ -1327,60 +855,11 @@ def _reply(args, state):
     raise OrchestratorError("mac_failed")
 
 
-def _web(op, args, state, client, wire):
-    """The web Claude Code slot (Jim, Dec 8 2026, "yes WEB-CC1 key"): the credential `claude-code-web` claims and releases for the ONE session whose own id it names, as that
-    session's `claude-code:<8 hex>` principal. Nothing else: no takeover, no dispatch, no other holder. One web session holds claims at a time; a second is refused
-    `web_slot_held` while the first still holds one (the slot is read back from Concord before it refuses)."""
-    ticket, session = args.get("ticket"), args.get("session")
-    if not (isinstance(ticket, str) and TICKET.match(ticket)) or not (
-        isinstance(session, str) and SESSION_UUID.match(session)
-    ):
-        raise OrchestratorError("invalid_argument")
-    holder = "claude-code:" + hashlib.sha256(session.encode()).hexdigest()[:8]
-    slot = state.setdefault("web_slot", {"holder": None, "tickets": set()})
-    if op == "agent_web_release":
-        task = _data(wire("agent_status", client, {"ticket": ticket})).get("task") or {}
-        version = task.get("version")
-        if task.get("holder") != holder or type(version) is not int or version < 1:
-            return {"state": "holder_mismatch", "ticket": ticket, "window": WEB_SLOT}
-        data = _data(
-            wire(
-                "agent_release",
-                client,
-                {"ticket": ticket, "holder": holder, "expected_version": version, "confirmed_gone": True},
-            )
-        )
-        if data.get("state") == "released":
-            slot["tickets"].discard(ticket)
-        return {"state": str(data.get("state") or "unavailable")[:30], "ticket": ticket, "window": WEB_SLOT}
-    if slot["holder"] and slot["holder"] != holder:
-        for held in list(slot["tickets"]):
-            task = _data(wire("agent_status", client, {"ticket": held})).get("task") or {}
-            if task.get("holder") != slot["holder"]:
-                slot["tickets"].discard(held)
-        if slot["tickets"]:
-            return {"state": "web_slot_held", "ticket": ticket, "window": WEB_SLOT, "held_by": slot["holder"]}
-    data = _data(wire("agent_act", client, {"ticket": ticket, "holder": holder, "key": f"web-{holder[-8:]}-{ticket}"}))
-    word = str(data.get("state") or "unavailable")[:30]
-    if word in ("claimed", "already_held"):
-        slot["holder"] = holder
-        slot["tickets"].add(ticket)
-    return {
-        "state": word,
-        "ticket": ticket,
-        "window": WEB_SLOT,
-        "holder": holder,
-        **{k: data[k] for k in ("version", "note") if k in data},
-    }
-
-
 def run(op, args, state):
     client = _client_of(args)
-    if client is None or (op in WEB_OPS) != (client == "claude-code-web"):
+    if client is None:
         raise OrchestratorError("client_not_allowed")
     wire = state.get("gateway") or gateway
-    if op in WEB_OPS:
-        return _web(op, args, state, client, wire)
     if op == "agent_status":
         reply = wire("agent_status", client, {})
         return _with_windows(_data(reply), args, state)
@@ -1396,15 +875,6 @@ def run(op, args, state):
     if op != "agent_dispatch":
         raise OrchestratorError("unknown_operation")
     agent, ticket, text, key, mode = _check_dispatch(args, state)
-    if args.get("takeover") not in (None, "true", "false", True, False):
-        raise OrchestratorError("invalid_argument")
-    takeover = args.get("takeover") in ("true", True)
-    if takeover and (client not in CHAT_CLIENTS or args.get("_client") in ("mac-claude-code", "oracle-claude-code")):
-        raise OrchestratorError(
-            "takeover_not_allowed"
-        )  # Jim's chats only: a window can never take a claim from another
-    if takeover and (agent in PROGRAMS or mode != "normal"):
-        raise OrchestratorError("invalid_argument")
     seen = state.setdefault("seen", {})
     if key in seen:
         return {**seen[key], "repeat": True}
@@ -1426,49 +896,9 @@ def run(op, args, state):
     dispatch_args = {"agent": agent, "ticket": ticket, "text": text, "idempotency_key": key}
     if mode != "normal":
         dispatch_args["mode"] = mode
-    claimed_for = taken = None
-    if agent not in PROGRAMS and mode == "normal":
-        claimed_for, refused = _take_claim(agent, ticket, args, state, client, wire, takeover)
-        taken = None
-        if (
-            takeover and not refused and not claimed_for
-        ):  # the claim moves first: the new window never starts beside the old holder
-            taken = _act(agent, ticket, key, args, state, client, wire, True)
-            if taken["state"] not in ("taken_over", "claimed"):
-                refused = {"reason": "claim_takeover_" + taken["state"], "holder": taken.get("holder", "")}
-            elif taken["state"] == "taken_over":
-                taken["stop_delivered"] = _stop_line(taken, agent, ticket, key, state)
-        if refused:  # a claim another window holds, or one that cannot be taken, delivers nothing
-            out = _one_state(
-                {
-                    "agent": agent,
-                    "ticket": ticket,
-                    "state": "failed",
-                    "reason": refused["reason"],
-                    "delivered": False,
-                    "not_delivered": refused["reason"],
-                    "claim": refused["reason"][len("claim_") :],
-                    **{k: v for k, v in refused.items() if k in ("holder", "held_by")},
-                }
-            )
-            seen[key] = out
-            return out
-        if claimed_for:
-            dispatch_args["holder"] = claimed_for
     live = None if agent in PROGRAMS or mode != "normal" else _live_row(agent, args.get("window"), state)
     if live:  # a live window: its own message route is the only route, Concord's queue is never the answer
-        out = _live_dispatch(agent, ticket, text, key, args, state, live, claimed_for)
-        if taken:
-            out["claim"], out["claim_holder"] = taken["state"], taken.get("holder")
-        elif out["state"] == "started" and not claimed_for:
-            try:
-                done = _act(agent, ticket, key, args, state, client, wire)
-            except Exception as error:  # noqa: BLE001 - the dispatch already started; the reason is said
-                done = {"state": "act_error:" + type(error).__name__[:20]}
-            if done["state"] in ("claimed", "already_held"):
-                out["claim"], out["claim_holder"] = done["state"], done.get("holder")
-            else:
-                out["claim_not_taken"] = done["state"]
+        out = _live_dispatch(agent, ticket, text, key, args, state, live)
         if len(seen) >= SEEN_MAX:
             seen.pop(next(iter(seen)))
         seen[key] = out
@@ -1492,8 +922,6 @@ def run(op, args, state):
     if pulled:  # present but idle: Concord only stored the prompt, so the Mac delivers it into the window now (one dispatch key, so one typing)
         data = {"state": "not_delivered", "reason": "agent_offline"}
     out = {"agent": agent, "ticket": ticket, "state": data.get("state", "unknown")}
-    if claimed_for:
-        out["claim_holder"] = claimed_for  # Concord already shows this window holding the ticket
     if concord_failed:
         out["concord_failed"] = concord_failed
     if data.get("delivered") is True:
@@ -1503,8 +931,6 @@ def run(op, args, state):
         out["delivered"] = False
         out["not_delivered"] = str(data.get("reason") or "delivery_unknown")[:40]
         if out["not_delivered"] == "agent_offline":
-            if not pulled and (freed := _retry_pending(args, state) + _sweep(args, state)):
-                out["swept"] = freed
             began = prebegan or _begin(agent, ticket, text, key, args.get("surface"), state, args.get("window"))
             if began and began["state"] == "failed" and began.get("reason") == "ssh_timeout":
                 began = _after_timeout(ticket, key, state, None if agent in PROGRAMS else agent)
@@ -1571,37 +997,6 @@ def run(op, args, state):
                     )
                 else:
                     out["start_item"] = _fallback(agent, ticket, state, out.get("start_failed"))
-    if taken:
-        out["claim"] = taken["state"]
-        out["claim_holder"] = taken.get("holder")
-        if taken["state"] == "taken_over":
-            out["takeover"] = {
-                k: taken.get(k) for k in ("from", "from_version", "holder", "version", "stop_sent", "stop_delivered")
-            }
-            out["takeover_line"] = _line(
-                state,
-                ticket,
-                f"Owner-directed takeover at {ct_stamp.stamp()}: {taken.get('from')} (version {taken.get('from_version')}) "
-                f"-> {agent} ({taken.get('holder')}), dispatch {key}. The old holder was told to stop and keeps its window.",
-            )
-    elif (
-        (out.get("delivered") is True or out.get("delivered_to_live_session") is True)
-        and agent not in PROGRAMS
-        and mode == "normal"
-        and not claimed_for
-        and "claim" not in out
-    ):  # the window the task was just delivered to takes its claim through the act-as grant; any refusal leaves it to claim for itself
-        try:
-            done = _act(agent, ticket, key, args, state, client, wire)
-        except Exception as error:  # noqa: BLE001 - the dispatch is already delivered; the reason is said, never dropped
-            done = {"state": "act_error:" + type(error).__name__[:20]}
-        if done["state"] in ("claimed", "already_held"):
-            out["claim"] = done["state"]
-            out["claim_holder"] = done.get("holder")
-        else:
-            out["claim_not_taken"] = done[
-                "state"
-            ]  # the gateway's or the Mac proof's own word: the window then claims for itself
     out = _one_state(out)
     if len(seen) >= SEEN_MAX:
         seen.pop(next(iter(seen)))
@@ -1700,7 +1095,7 @@ def _state_of(out):
     return out
 
 
-CONCORD_HANDOFF_FAILED = ("child_start_failed", "handoff_unavailable", "handoff_offer_failed", "agent_ambiguous")
+CONCORD_HANDOFF_FAILED = ("agent_ambiguous",)
 
 
 def _data(reply):

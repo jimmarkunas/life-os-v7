@@ -229,7 +229,7 @@ class Contract(unittest.TestCase):
             self.assertIn(required, POLICY)
         self.assertNotIn("token limit", POLICY.lower())
 
-    def test_the_schema_lets_a_fresh_agent_recover_scope_from_one_key_without_chat_history(self):
+    def test_the_schema_lets_a_fresh_agent_can_recover_scope_from_one_key_without_chat_history(self):
         for needed in (
             "key",
             "product_origin",
