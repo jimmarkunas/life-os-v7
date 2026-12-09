@@ -28,15 +28,22 @@ class Mac:
 
 
 def make(status, ids=None, dispatch=None, **kw):
-    calls, audits = [], []
+    calls, audits, replies, watchers = [], [], [], []
 
     def run(op, args):
         calls.append((op, args))
         if op == "agent_status":
             return status
-        return dispatch or {"state": "delivered", "delivered": True}
+        return dispatch or {"state": "started", "delivered": True}
 
     pubkeys = {("claude-code", "buzz-production"): PK_CODE, ("chatgpt", "buzz-production"): PK_CHAT}
+
+    def spawn(fn):
+        fn()
+
+    def watch(fn):
+        watchers.append(fn)
+
     wake = bw.Wake(
         ["claude-code"],
         ["chatgpt"],
@@ -45,10 +52,12 @@ def make(status, ids=None, dispatch=None, **kw):
         run,
         audits.append,
         mac=lambda: Mac(ids or {}),
-        spawn=lambda fn: fn(),
+        spawn=spawn,
+        watch=watch,
+        publish=lambda *args: replies.append(args),
         **kw,
     )
-    return wake, calls, audits
+    return wake, calls, audits, replies, watchers
 
 
 def agents(*rows):
@@ -61,7 +70,7 @@ class WakeTests(unittest.TestCase):
             "task": {"holder": HOLDER},
             "agents": agents(("app-cc2", "w2", "working"), ("orca-cc1", "w1", "idle")),
         }
-        wake, calls, audits = make(status, {"w2": HOLDER, "w1": "claude-code:11111111"})
+        wake, calls, audits, _, _ = make(status, {"w2": HOLDER, "w1": "claude-code:11111111"})
         wake.emit(EVENT)
         sent = [a for op, a in calls if op == "agent_dispatch"]
         self.assertEqual(len(sent), 1)
@@ -72,21 +81,39 @@ class WakeTests(unittest.TestCase):
 
     def test_with_no_holder_the_one_idle_window_named_in_the_message_gets_it(self):
         status = {"task": {}, "agents": agents(("app-cc2", "w2", "idle"), ("orca-cc1", "w1", "idle"))}
-        wake, calls, _ = make(status)
+        wake, calls, _, _, _ = make(status)
         wake.emit({**EVENT, "text": "APP-CC2 please take this"})
         self.assertEqual([a["agent"] for op, a in calls if op == "agent_dispatch"], ["app-cc2"])
 
-    def test_no_holder_and_no_name_wakes_nobody(self):
-        wake, calls, audits = make({"task": {}, "agents": agents(("app-cc2", "w2", "idle"))})
+    def test_named_window_takes_precedence_over_a_different_claim_holder(self):
+        status = {
+            "task": {"holder": "codex:35508686"},
+            "agents": agents(("vsc-cc1", "w1", "idle"), ("app-cc1", "w2", "idle")),
+        }
+        wake, calls, _, _, _ = make(status, {"w1": "claude-code:85373b09"})
+        wake.emit({**EVENT, "text": "please vsc-cc1 acknowledge"})
+        sent = [a for op, a in calls if op == "agent_dispatch"]
+        self.assertEqual([(a["agent"], a["window"]) for a in sent], [("vsc-cc1", "w1")])
+
+    def test_one_live_window_is_used_when_there_is_no_holder_or_name(self):
+        wake, calls, audits, _, _ = make({"task": {}, "agents": agents(("app-cc2", "w2", "idle"))})
+        wake.emit(EVENT)
+        self.assertEqual([a["agent"] for op, a in calls if op == "agent_dispatch"], ["app-cc2"])
+
+    def test_ambiguous_live_program_refuses_back_to_sender(self):
+        wake, calls, audits, replies, _ = make(
+            {"task": {}, "agents": agents(("app-cc1", "w1", "idle"), ("vsc-cc1", "w2", "idle"))}
+        )
         wake.emit(EVENT)
         self.assertEqual([op for op, _ in calls], ["agent_status"])
-        self.assertEqual(audits[-1]["outcome"], "no_target")
+        self.assertEqual((audits[-1]["outcome"], audits[-1]["reason"]), ("refused", "ambiguous"))
+        self.assertEqual(replies[0][3:7], ("refused:ambiguous", "chatgpt", None, "LIFE-1270"))
 
     def test_a_busy_named_window_or_a_holder_the_mac_cannot_prove_is_not_guessed(self):
-        wake, calls, _ = make({"task": {}, "agents": agents(("app-cc2", "w2", "working"))})
+        wake, calls, _, _, _ = make({"task": {}, "agents": agents(("app-cc2", "w2", "working"))})
         wake.emit({**EVENT, "text": "app-cc2"})
-        self.assertEqual([op for op, _ in calls], ["agent_status"])
-        wake, calls, _ = make({"task": {"holder": HOLDER}, "agents": agents(("app-cc2", "w2", "idle"))}, {})
+        self.assertEqual([op for op, _ in calls], ["agent_status", "agent_dispatch"])
+        wake, calls, _, _, _ = make({"task": {"holder": HOLDER}, "agents": agents(("app-cc2", "w2", "idle"))}, {})
         wake.emit(EVENT)
         self.assertEqual([op for op, _ in calls], ["agent_status"])
 
@@ -103,13 +130,13 @@ class WakeTests(unittest.TestCase):
             {"sender": "claude-code"},
             {"channel": "other"},
         ):
-            wake, calls, _ = make(status, {"w2": HOLDER})
+            wake, calls, _, _, _ = make(status, {"w2": HOLDER})
             wake.emit({**EVENT, **change})
             self.assertEqual(calls, [], change)
 
     def test_one_event_wakes_once_and_a_burst_is_held_not_dropped_silently(self):
         status = {"task": {"holder": HOLDER}, "agents": agents(("app-cc2", "w2", "idle"))}
-        wake, calls, audits = make(status, {"w2": HOLDER})
+        wake, calls, audits, _, _ = make(status, {"w2": HOLDER})
         wake.emit(EVENT)
         wake.emit(EVENT)
         self.assertEqual(sum(1 for op, _ in calls if op == "agent_dispatch"), 1)
@@ -119,7 +146,7 @@ class WakeTests(unittest.TestCase):
         self.assertEqual(audits[-1]["outcome"], "held")
 
     def test_a_refused_dispatch_is_audited_and_never_raises(self):
-        wake, calls, audits = make(
+        wake, calls, audits, _, _ = make(
             {"task": {"holder": HOLDER}, "agents": agents(("app-cc2", "w2", "idle"))}, {"w2": HOLDER}
         )
 
@@ -131,6 +158,36 @@ class WakeTests(unittest.TestCase):
         wake.run = refuse
         wake.emit(EVENT)
         self.assertEqual((audits[-1]["outcome"], audits[-1]["reason"]), ("refused", "ticket_not_released"))
+
+    def test_handoff_ack_clears_waiter_and_timeout_posts_blocker(self):
+        now = [0]
+        sleep = lambda seconds: now.__setitem__(0, now[0] + seconds)
+        status = {"task": {"holder": HOLDER}, "agents": agents(("app-cc2", "w2", "idle"))}
+        wake, calls, audits, replies, watchers = make(status, {"w2": HOLDER}, clock=lambda: now[0], sleep=sleep)
+        wake.emit(EVENT)
+        self.assertEqual(len(watchers), 1)
+        wake.emit(
+            {
+                "id": "ack",
+                "sender": "claude-code",
+                "community": "buzz-production",
+                "channel": "chan",
+                "type": "handoff_ack",
+                "case": "LIFE-1270",
+                "recipient": PK_CHAT,
+                "reply_to": EVENT["id"],
+                "text": "ack",
+            }
+        )
+        watchers.pop()()
+        self.assertEqual(audits[-1]["outcome"], "ack")
+        self.assertEqual(len(replies), 0)
+
+        wake2, calls2, audits2, replies2, watchers2 = make(status, {"w2": HOLDER}, clock=lambda: now[0], sleep=sleep)
+        wake2.emit(EVENT)
+        watchers2.pop()()
+        self.assertEqual(audits2[-1]["outcome"], "blocker")
+        self.assertEqual(replies2[0][3], "No handoff_ack from app-cc2 (w2) within 60 seconds.")
 
     def test_off_unless_enabled_and_a_bad_setting_disables_it(self):
         self.assertIsNone(bw.wire({}, {}, lambda k: k, {}, lambda r: None))
