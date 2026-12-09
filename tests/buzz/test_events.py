@@ -539,6 +539,7 @@ class Accepted(unittest.TestCase):
                 "type": "completion",
                 "case": "LIFE-1",
                 "recipient": None,
+                "window": None,
                 "text": "done",
                 "reply_to": None,
             },
@@ -547,7 +548,7 @@ class Accepted(unittest.TestCase):
     def test_hook_includes_the_replied_to_event_for_handoff_ack_tracking(self):
         got = []
         r, _ = self.relay(got.append)
-        original = r.post_message("life-os", CHAN, "request", "wake1", etype="handoff_request", case="LIFE-1")
+        original = r.post_message("life-os", CHAN, "request", "wake1", etype="progress", case="LIFE-1")
         r.post_message(
             "life-os", CHAN, "ack", "wake2", etype="handoff_ack", case="LIFE-1", reply_to=original["event_id"]
         )

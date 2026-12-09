@@ -107,7 +107,7 @@ NEEDS_COMMUNITY = set(READ) - {"list_communities", *ROUTES}
 RETRYABLE, EVENTS = ("relay_error", "relay_unreachable", "precheck_unavailable"), {}  # EVENTS["on"]: MCP Events, set by main() only when BUZZ_EVENTS=on and valid
 ERRORS = {"unsupported": ["unknown_operation", "unknown_tool", "page_boundary_unsupported"], "unauthorized": ["insufficient_scope", "community_not_authorized", "recipient_not_authorized", "recipient_not_channel_member", "write_disabled", "client_identity_not_configured", "access_denied", "governance_unavailable"],
           "disabled": ["operation_disabled", "write_disabled", "recipient_not_authorized"], "degraded": list(RETRYABLE) + ["delivery_unknown", "relay_refused", "relay_bad_response"],
-          "caller": ["invalid_argument", "invalid_cursor", "expired_cursor", "idempotency_conflict", "reply_target_not_found", "not_found", "community_required", "unknown_source", "stale_source", "source_unavailable", "output_has_secret", "bad_request", "directory_unavailable", "unknown_agent", "name_taken", "bad_pattern", "ambiguous_window", "ambiguous_alias", "broadcast_refused", "workspace_not_granted", "cross_space_denied"]}
+          "caller": ["invalid_argument", "recipient_required", "invalid_cursor", "expired_cursor", "idempotency_conflict", "reply_target_not_found", "not_found", "community_required", "unknown_source", "stale_source", "source_unavailable", "output_has_secret", "bad_request", "directory_unavailable", "unknown_agent", "name_taken", "bad_pattern", "ambiguous_window", "ambiguous_alias", "broadcast_refused", "workspace_not_granted", "cross_space_denied"]}
 
 
 def _page(res):
