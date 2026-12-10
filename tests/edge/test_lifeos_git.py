@@ -1,5 +1,5 @@
 """(synthetic) the lifeos-git wrapper and its Codex rules file. Dec 5 2026 (Jim): a started Orca Codex window runs in a sandbox that keeps every `.git`
-read-only, so it cannot stage or commit; this wrapper does only that, only in the window's own host-made worktree, with the repository's own hooks."""
+read-only, so it cannot stage, commit or push; the wrapper permits only its own host-made worktree and runs the repository's own hooks."""
 
 import json
 import os
@@ -132,7 +132,6 @@ class Wrapper(unittest.TestCase):
 
     def test_every_other_verb_is_refused(self):
         for verb in (
-            "push",
             "reset",
             "checkout",
             "branch",
@@ -228,8 +227,8 @@ class Wrapper(unittest.TestCase):
         bin_ = "/Users/x/.lifeos/bin/lifeos-git"
         self.assertTrue(check(bin_, "add", "a.txt"))
         self.assertTrue(check(bin_, "commit", "-m", "x"))
+        self.assertTrue(check(bin_, "push"))
         for command in (
-            (bin_, "push"),
             (bin_, "reset", "--hard"),
             (bin_,),
             ("git", "add", "a.txt"),
