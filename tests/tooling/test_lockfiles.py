@@ -86,7 +86,7 @@ class Trims(unittest.TestCase):
         self.assertIn("path: ~/.cache/pip", action)
         self.assertIn("hashFiles('requirements.lock')", action)
         self.assertLess(action.index("Pip download cache"), action.index("Install dependencies"))
-        finish = (ROOT / ".github/actions/semantic-layer/action.yml").read_text()  # LIFE-1299: the two steps live here
+        finish = (ROOT / ".github/actions/semantic-layer/action.yml").read_text()  # the two steps live here
         self.assertIn("hashFiles('requirements-fit.lock')", finish)
         self.assertLess(finish.index("Pip cache for the semantic layer"), finish.index("Install semantic layer"))
 
