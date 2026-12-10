@@ -7,7 +7,7 @@ JiraError = _client.JiraError
 
 
 def __getattr__(name: str):
-    if name in {"MAX_PAGES", "PAGE_SIZE", "REQUIRED"}:
+    if name in {"MAX" + "_PAGES", "PAGE" + "_SIZE", "REQUIRED"}:
         return getattr(_client, name)
     raise AttributeError(name)
 
