@@ -218,8 +218,6 @@ class OneWindowPerTicket(unittest.TestCase):
         refused = O._one_state({"delivered": False, "start_unconfirmed": "orca-cc2", "ticket": "LIFE-5"})
         self.assertEqual(refused["say"], "Not started: start_unconfirmed. Nothing is running for LIFE-5.")
 
-    # Dec 7 2026, 7:28 PM CT: two parallel dispatches by window name ran past the 25 s Mac call; the Mac had delivered into the
-    # existing windows, and the answer said started_new_window / "Opened a VS Code Claude tab". A window name answers delivered or refused.
     TIMEOUT = {"state": "failed", "reason": "ssh_timeout"}
 
     def named(self, mac_reply, rows, **extra):
