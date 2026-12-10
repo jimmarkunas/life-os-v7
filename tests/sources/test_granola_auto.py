@@ -6,7 +6,7 @@ from unittest import mock
 from lifeos.interview import granola_match, granola_write as gw
 from lifeos.interview.models import Ownership
 from lifeos.sources.interview import granola_auto as ga
-from tests.interview.support import FakeNotion, ROUND, UUID
+from tests.interview.support import make_notion, ROUND, UUID
 from tests.kit.shared import SelfCursorDb
 
 ENV = {"NOTION_INTERVIEW_TOKEN": "t", "HIRING_PIPELINE_PAGE_ID": "p", "IMESSAGE_ALERTS_HOST": "oracle.test"}
@@ -141,7 +141,7 @@ class _conn:
 
 class Auto(unittest.TestCase):
     def test_a_matched_meeting_is_written_read_back_catalogued_and_only_then_purged_whole(self):
-        seen, notion, catalog = [], FakeNotion(), Catalog()
+        seen, notion, catalog = [], make_notion(), Catalog()
         out = go(oracle([MEETING], sink=seen), notion, catalog)
         c = out["counts"]
         self.assertEqual(
@@ -156,7 +156,7 @@ class Auto(unittest.TestCase):
 
     def test_a_carried_meeting_is_never_read_or_written_again(self):
         seen, catalog = [], Catalog(done=[ga.key_of(UUID)])
-        out = go(oracle([MEETING], sink=seen), FakeNotion(), catalog)
+        out = go(oracle([MEETING], sink=seen), make_notion(), catalog)
         self.assertEqual(
             (out["code"], out["counts"]["already"], [op for op, _ in seen]),
             ("GRAN_AUTO_NOTHING_NEW", 1, ["sync", "list"]),
@@ -164,7 +164,7 @@ class Auto(unittest.TestCase):
 
     def test_read_only_replay_files_catalog_recognized_match_none_meeting_by_existing_row(self):
         seen, catalog = [], Catalog(done=[ga.key_of(UUID)])
-        notion = FakeNotion()
+        notion = make_notion()
         replay_env = {**ENV, "GRANOLA_READONLY_REPLAY_IDS": UUID, "GRAN_UNMATCHED_TO": "client"}
         row = {
             "id": "filed-page",
@@ -209,7 +209,7 @@ class Auto(unittest.TestCase):
             mock.patch.object(ga.granola_clients, "find", return_value=row),
             mock.patch.object(ga.granola_clients, "write", return_value=("TRANSCRIPT_WRITTEN", {})),
         ):
-            out = go(oracle([MEETING]), FakeNotion(), catalog, live=False, rounds=(), environ=replay_env)
+            out = go(oracle([MEETING]), make_notion(), catalog, live=False, rounds=(), environ=replay_env)
 
         self.assertEqual(out["code"], "GRAN_REPLAY_PARTIAL")
         self.assertGreater(out["counts"]["failed"], 0)
@@ -232,7 +232,7 @@ class Auto(unittest.TestCase):
         ):
             out = go(
                 oracle([MEETING], bad={UUID: "GRAN_NOT_FOUND"}),
-                FakeNotion(),
+                make_notion(),
                 catalog,
                 live=False,
                 rounds=(),
@@ -252,7 +252,7 @@ class Auto(unittest.TestCase):
             mock.patch.object(ga.granola_clients, "find", side_effect=ga.NotionError("MEETINGS_ROW_AMBIGUOUS")),
             mock.patch.object(ga.granola_clients, "write") as writer,
         ):
-            out = go(oracle([MEETING]), FakeNotion(), catalog, live=False, rounds=(), environ=replay_env)
+            out = go(oracle([MEETING]), make_notion(), catalog, live=False, rounds=(), environ=replay_env)
 
         self.assertGreater(out["counts"]["failed"], 0)
         self.assertEqual(out["counts"]["replay_failed"], 1)
@@ -274,7 +274,7 @@ class Auto(unittest.TestCase):
             mock.patch.object(ga.granola_clients, "find", return_value=wrong_row),
             mock.patch.object(ga.granola_clients, "write", return_value=("TRANSCRIPT_NOOP", {})) as writer,
         ):
-            out = go(oracle([MEETING]), FakeNotion(), catalog, live=False, rounds=(), environ=replay_env)
+            out = go(oracle([MEETING]), make_notion(), catalog, live=False, rounds=(), environ=replay_env)
 
         self.assertGreater(out["counts"]["failed"], 0)
         self.assertEqual(out["counts"]["replay"][0]["result"], "GRAN_REPLAY_IDENTITY_MISMATCH")
@@ -303,7 +303,7 @@ class Auto(unittest.TestCase):
                     mock.patch.object(ga.granola_clients, "find", return_value=row),
                     mock.patch.object(ga.granola_clients, "write") as writer,
                 ):
-                    out = go(oracle([MEETING]), FakeNotion(), catalog, live=False, rounds=(), environ=replay_env)
+                    out = go(oracle([MEETING]), make_notion(), catalog, live=False, rounds=(), environ=replay_env)
 
                 self.assertGreater(out["counts"]["failed"], 0)
                 self.assertEqual(out["counts"]["replay"][0]["result"], expected)
@@ -313,7 +313,7 @@ class Auto(unittest.TestCase):
         seen = []
         out = go(
             oracle([MEETING], sink=seen),
-            FakeNotion(),
+            make_notion(),
             Catalog(),
             live=True,
             environ={**ENV, "GRANOLA_READONLY_REPLAY_IDS": UUID},
@@ -325,7 +325,7 @@ class Auto(unittest.TestCase):
         seen = []
         out = go(
             oracle([MEETING], sink=seen),
-            FakeNotion(),
+            make_notion(),
             Catalog(),
             live=False,
             environ={**ENV, "GRANOLA_READONLY_REPLAY_IDS": UUID},
@@ -344,7 +344,7 @@ class Auto(unittest.TestCase):
             with self.subTest(value=value):
                 out = go(
                     oracle([MEETING]),
-                    FakeNotion(),
+                    make_notion(),
                     Catalog(),
                     live=False,
                     environ={**ENV, "GRANOLA_READONLY_REPLAY_IDS": value},
@@ -353,7 +353,7 @@ class Auto(unittest.TestCase):
 
     def test_a_meeting_with_no_round_is_left_on_oracle_untouched_and_counted(self):
         seen, catalog = [], Catalog()
-        out = go(oracle([MEETING, OTHER], sink=seen), FakeNotion(), catalog)
+        out = go(oracle([MEETING, OTHER], sink=seen), make_notion(), catalog)
         c = out["counts"]
         self.assertEqual((c["carried"], c["unmatched"], c["left_on_oracle"], c["purged"]), (1, 1, 1, 1))
         self.assertEqual(c["why"], {"MATCH_NONE": 1})
@@ -362,7 +362,7 @@ class Auto(unittest.TestCase):
 
     def test_an_oracle_without_the_whole_meeting_purge_is_never_asked_to_purge(self):
         seen, catalog = [], Catalog()
-        out = go(oracle([MEETING], caps=("notes",), sink=seen), FakeNotion(), catalog)
+        out = go(oracle([MEETING], caps=("notes",), sink=seen), make_notion(), catalog)
         c = out["counts"]
         self.assertEqual(
             (c["carried"], c["purged"], c["left_on_oracle"], c["why"]), (1, 0, 1, {"GRAN_PURGE_ALL_UNSUPPORTED": 1})
@@ -372,12 +372,12 @@ class Auto(unittest.TestCase):
 
     def test_a_purge_that_does_not_confirm_the_whole_scope_is_not_counted_as_purged(self):
         catalog = Catalog()
-        out = go(oracle([MEETING], scope="utterances"), FakeNotion(), catalog)
+        out = go(oracle([MEETING], scope="utterances"), make_notion(), catalog)
         self.assertEqual((out["counts"]["purged"], out["counts"]["why"]), (0, {"GRAN_PURGE_SCOPE_NOT_CONFIRMED": 1}))
         self.assertEqual(catalog.rows[ga.key_of(UUID)], "carried")
 
     def test_notes_and_summary_become_a_header_above_the_transcript_and_the_page_reads_back(self):
-        notion, catalog = FakeNotion(), Catalog()
+        notion, catalog = make_notion(), Catalog()
         out = go(
             oracle([MEETING], notes={"summary": "We agreed next steps.", "notes": "Line one\n\nLine two"}),
             notion,
@@ -391,7 +391,7 @@ class Auto(unittest.TestCase):
         self.assertTrue(catalog.saved[0][3])
 
     def test_a_dry_run_writes_nothing_catalogs_nothing_and_purges_nothing(self):
-        seen, notion, catalog = [], FakeNotion(), Catalog()
+        seen, notion, catalog = [], make_notion(), Catalog()
         out = go(oracle([MEETING], sink=seen), notion, catalog, live=False)
         self.assertEqual(
             (out["counts"]["carried"], out["counts"]["failed"], out["counts"]["why"], catalog.saved),
@@ -403,7 +403,7 @@ class Auto(unittest.TestCase):
     def test_a_catalog_row_that_cannot_be_read_back_stops_the_purge(self):
         seen, catalog = [], Catalog()
         catalog.has = lambda *a: False
-        out = go(oracle([MEETING], sink=seen), FakeNotion(), catalog)
+        out = go(oracle([MEETING], sink=seen), make_notion(), catalog)
         self.assertEqual(
             (out["counts"]["failed"], out["counts"]["purged"], out["counts"]["why"]), (1, 0, {"GRAN_CATALOG_FAILED": 1})
         )
@@ -418,7 +418,7 @@ class Auto(unittest.TestCase):
             granola_match.Round(f"r{i}", DAY, "Becton Dickinson", "Senior Technical Program Manager", "")
             for i in range(4)
         ]
-        out = go(oracle(extra), FakeNotion(), Catalog(), rounds=rows, limit=1)
+        out = go(oracle(extra), make_notion(), Catalog(), rounds=rows, limit=1)
         self.assertLessEqual(out["counts"]["carried"], 1)
 
 
@@ -439,7 +439,7 @@ def four(bad_days=()):
 
 
 def notion4():
-    notion = FakeNotion()
+    notion = make_notion()
     notion.pages.update({f"r{i}": [] for i in range(4)})
     return notion
 

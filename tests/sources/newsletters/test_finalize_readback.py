@@ -2,6 +2,9 @@
 database).
 """
 
+from tests.fakes.notion import FakeNotion as SharedNotion
+
+
 from datetime import date, datetime
 import unittest
 
@@ -17,11 +20,8 @@ MAIL = (
 )
 
 
-class FakeNotion:
-    """Echoes back what publish sent, the way the Notion API reads a page."""
-
-    def __init__(self, props, blocks):
-        self.props, self.blocks, self.calls = props, blocks, []
+def make_notion(props, blocks):
+    fake = SharedNotion()
 
     def call(self, method, path, body=None):
         self.calls.append(path)
@@ -54,6 +54,11 @@ class FakeNotion:
                 for b in self.blocks[:3]
             ]
         }
+
+    fake.handle('call', call)
+    self = fake
+    self.props, self.blocks, self.calls = props, blocks, []
+    return fake
 
 
 def check(client, key, url, fit):
@@ -88,10 +93,10 @@ class AcceptanceTests(unittest.TestCase):
         }
         props = publish.properties(row)
         blocks = publish.body_blocks(key, {"summary": "About", "responsibilities": "Lead delivery"})
-        self.assertIsNone(check(FakeNotion(props, blocks), key, url, 81))
-        self.assertEqual(check(FakeNotion(props, blocks), "other", url, 81), "key_mismatch")
-        self.assertEqual(check(FakeNotion(props, blocks), key, "https://acme.example/jobs/2", 81), "url_mismatch")
-        self.assertEqual(check(FakeNotion(props, blocks[:1]), key, url, 81), "no_description")
+        self.assertIsNone(check(make_notion(props, blocks), key, url, 81))
+        self.assertEqual(check(make_notion(props, blocks), "other", url, 81), "key_mismatch")
+        self.assertEqual(check(make_notion(props, blocks), key, "https://acme.example/jobs/2", 81), "url_mismatch")
+        self.assertEqual(check(make_notion(props, blocks[:1]), key, url, 81), "no_description")
         self.assertEqual(url_key(url), url_key(url + "/"))
 
     def test_a_uk_newsletter_job_is_excluded_by_market(self):

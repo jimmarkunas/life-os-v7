@@ -1,5 +1,8 @@
 """Career Evidence in the personal graph: invented rows only, no network."""
 
+from tests.fakes.notion import FakeNotion as SharedNotion
+
+
 import json
 import unittest
 from datetime import datetime, timezone
@@ -214,18 +217,22 @@ class Live(unittest.TestCase):
 
         seen = []
 
-        class FakeNotion:
-            def __init__(self, *_a, **_k):
-                pass
+        def make_notion(*_a, **_k):
+            fake = SharedNotion()
 
             def query_data_source(self, source, body):
                 seen.append(source)
                 return {"results": [row("p-1")], "has_more": False}
 
+            fake.handle('query_data_source', query_data_source)
+            self = fake
+            pass
+            return fake
+
         now = datetime(2026, 12, 9, 18, 0, tzinfo=timezone.utc)
         with (
             mock.patch.object(sync, "load_secrets", return_value={"notion_token": "t"}),
-            mock.patch.object(sync, "Notion", FakeNotion),
+            mock.patch.object(sync, "Notion", make_notion),
         ):
             excluded = {}
             nodes, edges = sync.life_records_live({}, excluded, now)

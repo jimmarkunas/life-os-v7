@@ -1,3 +1,5 @@
+from tests.fakes.notion import FakeNotion as SharedNotion
+
 import inspect
 import math
 import re
@@ -140,11 +142,8 @@ class FakeTodoist:
         return self.rows[:limit]
 
 
-class FakeNotion:
-    """Answers POST /search newest first, in pages of `size`."""
-
-    def __init__(self, pages, size=100, me="bot-self"):
-        self.data, self.size, self.calls, self.me = pages, size, [], me
+def make_notion(pages, size=100, me='bot-self'):
+    fake = SharedNotion()
 
     def call(self, method, path, body=None):
         if (method, path) == ("GET", "/users/me"):
@@ -154,6 +153,11 @@ class FakeNotion:
         chunk = self.data[start : start + self.size]
         more = start + self.size < len(self.data)
         return {"results": chunk, "has_more": more, "next_cursor": str(start + self.size) if more else None}
+
+    fake.handle('call', call)
+    self = fake
+    self.data, self.size, self.calls, self.me = pages, size, [], me
+    return fake
 
 
 def page(page_id, edited, title, by="person-1"):
@@ -292,7 +296,7 @@ class Mapping(unittest.TestCase):
         self.assertNotIn("private", repr(run("todoist", client)))
 
     def test_notion_and_interview_rows_cover_every_shared_page(self):
-        client = FakeNotion(
+        client = make_notion(
             [
                 page("22222222-2222-2222-2222-222222222222", "2026-11-16T13:00:00.000Z", "Page two"),
                 page("11111111-1111-1111-1111-111111111111", "2026-11-16T12:00:00.000Z", "Page one"),
@@ -305,7 +309,7 @@ class Mapping(unittest.TestCase):
         self.assertEqual(client.calls[0][2]["sort"], {"direction": "descending", "timestamp": "last_edited_time"})
         out = delta(
             "interview_os",
-            FakeNotion([page("33333333-3333-3333-3333-333333333333", "2026-11-16T14:00:00.000Z", "Interview page")]),
+            make_notion([page("33333333-3333-3333-3333-333333333333", "2026-11-16T14:00:00.000Z", "Interview page")]),
         )
         self.assertEqual((out.status, out.items[0]["title"]), ("ok", "Interview page"))
 
@@ -314,7 +318,7 @@ class Mapping(unittest.TestCase):
             (NOW - timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
             (NOW - timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
         )
-        client = FakeNotion(
+        client = make_notion(
             [
                 page("22222222-2222-2222-2222-222222222222", recent, "Mine", by="person-1"),
                 page("33333333-3333-3333-3333-333333333333", recent, "Robot", by="bot-self"),
@@ -322,18 +326,18 @@ class Mapping(unittest.TestCase):
             ]
         )
         self.assertEqual([r["title"] for r in run("notion", client)], ["Mine"])
-        broken = FakeNotion([page("22222222-2222-2222-2222-222222222222", recent, "Robot", by="bot-self")])
+        broken = make_notion([page("22222222-2222-2222-2222-222222222222", recent, "Robot", by="bot-self")])
         broken.call = lambda method, path, body=None: (
             (_ for _ in ()).throw(RuntimeError("no"))
             if method == "GET"
-            else FakeNotion.call(broken, method, path, body)
+            else SharedNotion.call(broken, method, path, body)
         )
         self.assertEqual(
             [r["title"] for r in run("notion", broken)], ["Robot"]
         )  # an unreadable own id means nothing is skipped
 
     def test_notion_search_stops_at_the_checkpoint(self):
-        client = FakeNotion(
+        client = make_notion(
             [
                 page("22222222-2222-2222-2222-222222222222", "2026-11-16T20:30:00.000Z", "New"),
                 page("11111111-1111-1111-1111-111111111111", "2026-11-16T10:00:00.000Z", "Old"),
@@ -349,8 +353,8 @@ class Mapping(unittest.TestCase):
         rows = [
             page(f"{i:08d}-0000-0000-0000-000000000000", "2026-11-16T20:30:00.000Z", "p") for i in range(F.MAX_ROWS + 5)
         ]
-        self.assertEqual(len(run("notion", FakeNotion(rows, size=100))), F.MAX_ROWS + 1)
-        endless = FakeNotion(
+        self.assertEqual(len(run("notion", make_notion(rows, size=100))), F.MAX_ROWS + 1)
+        endless = make_notion(
             [page("55555555-5555-5555-5555-555555555555", "2026-11-16T20:30:00.000Z", "p")] * (F.MAX_PAGES * 100 + 1),
             size=100,
         )
@@ -404,7 +408,7 @@ class Bounds(unittest.TestCase):
         outlook = FakeOutlook([])
         run("outlook", outlook, since=since)
         self.assertEqual(outlook.calls[0]["since"], start.strftime("%Y-%m-%dT%H:%M:%SZ"))
-        notion = FakeNotion(
+        notion = make_notion(
             [
                 page(
                     "66666666-6666-6666-6666-666666666666",
