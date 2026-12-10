@@ -54,6 +54,7 @@
     "- [agent/rules.md](agent/rules.md): the test-enforced code rules. Current.",
     "- [agent/start.md](agent/start.md): starting, observing or stopping an agent window. Current.",
     "- [agent/sessions.md](agent/sessions.md): checking session state and dispatch replies. Current.",
+    "- [agent/platform-runbook.md](agent/platform-runbook.md): revoking agent-start access and rolling back its existing installation. Current.",
     "- [agent/concord.md](agent/concord.md): the Concord block, source of the per-tool agent files. Current.",
     "- [agent/windows.md](agent/windows.md): window names, signing and the no-crossing rule. Current.",
     "- [agent/uat.md](agent/uat.md): close-out, UAT tickets and building successors while a predecessor waits. Current.",
