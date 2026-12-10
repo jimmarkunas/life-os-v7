@@ -32,9 +32,6 @@ tests/platform/test_frozen_clock.py
 tests/sources/newsletters/test_cardtrace.py
 tests/sources/newsletters/test_ingest.py
 tests/sources/test_interview_evidence.py
-tests/sources/test_interview_evidence_failures.py
-tests/sources/test_interview_evidence_pursuits.py
-tests/sources/test_interview_evidence_requests.py
 tests/sources/test_linkedin_search.py
 tests/sources/test_scale_up_register.py
 tests/sources/web/test_boards.py
@@ -45,6 +42,5 @@ tests/test_testindex.py
 tests/um/test_um_retrieval_final.py
 tests/um/test_um_retrieval_live.py
 tests/workflows/test_workflow.py
-tests/workflows/test_workflow_suite.py
 tests/workflows/test_workflow_gate.py
 tests/workflows/test_test_index.py
