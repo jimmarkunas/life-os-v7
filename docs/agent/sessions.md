@@ -15,7 +15,7 @@ Read for live-window state and replies; see [start.md](start.md) for lifecycle r
 ## Dispatch and reply evidence
 
 <!-- rule:agent-dispatch-evidence -->
-- `agent_dispatch` reports whether work was delivered to a live session, a new window was started, or the route refused the request. A new Orca tab only proves that the tab opened; the window's own start receipt proves that it began work.
+- To ping a window, use `agent_dispatch`; it reports delivery, a new start or refusal. A new Orca tab alone does not prove the window began work.
 - `agent_reply` reads the answer to one dispatch from that window's transcript or its signed Buzz report. Match it by the dispatch key and ticket; do not use a later unrelated turn as evidence.
 - If a delivery is held until a window becomes idle, keep it pending until the route reports delivery or refusal. Do not poll or send a second dispatch under a new key.
 - Reply states distinguish an answer (`replied`), work still running (`working`), no answer (`no_reply_yet`), and a refusal with its reason. Match an answer by dispatch key and ticket.
@@ -23,5 +23,5 @@ Read for live-window state and replies; see [start.md](start.md) for lifecycle r
 ## Boundaries
 
 <!-- rule:agent-session-boundaries -->
-- A Claude window Jim opened remains under his control; Chat can stop it with `agent_cancel`, but cannot accept prompts or infer permission from its name.
+- `agent_cancel` can stop a Claude window Jim opened; it cannot accept prompts or infer permission from its name. Verify each activation request's signed window assertion and approve each step separately.
 - Window names, status, and task claims are labels and coordination evidence only. Jira remains the canonical ticket status; the session list is the canonical live-window view.
