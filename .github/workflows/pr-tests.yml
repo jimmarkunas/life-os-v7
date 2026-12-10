@@ -3,7 +3,7 @@ name: pr-tests
 # Every CI invocation takes 60 s or less, warning at 45 s (LIFE-1100, Jim Nov 27 2026). Every merge to main runs the same graph, so the Close auto-release has a tested main commit within a minute (Jim, Oct 25 2026).
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, labeled, unlabeled]   # LIFE-1300: a label change reruns the net-size step
   merge_group:
     types: [checks_requested]   # LIFE-1096: the merge queue builds each group on its own branch and waits for this workflow's required `unit-tests`; without this trigger the queue would hang
   push:
@@ -12,7 +12,7 @@ permissions:
   contents: read
 concurrency:
   group: life-os-v7-pr-tests-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}   # LIFE-604: a newer push replaces the older check of the same pull request; every merge to main keeps its own group
+  cancel-in-progress: ${{ github.event.action == 'synchronize' }}   # LIFE-604: a newer push replaces the older check; LIFE-1300: a label event queues instead, as a cancelled run on the same commit records a failed `unit-tests`
 jobs:
   # LIFE-1100: each of the 8 `tests` jobs chooses the tests and plans for itself (a selection is planned into 1 to 4 jobs, a FULL pick is 4 of the 32 shards per job, one per vCPU; a job past the plan ends after its plan step), `lint` runs ruff, mypy and Node beside them, and the last job `unit-tests` (the required check, name unchanged)
   # waits for all three and gates the whole run: a job or run over 60 s fails with "TIME GATE ONLY" when every test passed; 45 s warns. At most 8 + lint + second-date jobs run at once per run; GitHub Free allows 20.
@@ -130,6 +130,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python tools/agent_trailer_check.py
+      - name: Net size (LIFE-1300, Jim Dec 10 2026; fails when more lines are added than removed, unless labelled new-capability)
+        if: ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'new-capability') }}
+        run: python3 -m lifeos.platform.net_size --check HEAD^1
       - name: Ruff format check (lifeos, tools and tests at 120 columns)
         run: python -m ruff format --check --no-cache lifeos tools tests
       - name: Ruff correctness rules (LIFE-596; BLOCKING on B023, B904, F811 and B017; every other rule is advisory below)

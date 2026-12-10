@@ -68,14 +68,14 @@ class Regen(unittest.TestCase):
     def test_docstyle_generation_updates_enforced_packages_without_inline_marker(self):
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
-            (root / "lifeos" / "codex_app_server").mkdir(parents=True)
-            (root / "lifeos" / "codex_app_server" / "__init__.py").write_text("")
+            (root / "lifeos" / "sample_package").mkdir(parents=True)
+            (root / "lifeos" / "sample_package" / "__init__.py").write_text("")
             docstyle = root / "docstyle.py"
             docstyle.write_text('ENFORCED = (\n    "lifeos/old",\n)\nEXEMPT = {}\n')
             with mock.patch.object(regen, "ROOT", root), mock.patch.object(regen, "DOCSTYLE", docstyle):
                 generated, packages = regen.docstyle_text()
-        self.assertIn("lifeos/codex_app_server", packages)
-        self.assertIn('"lifeos/codex_app_server"', generated)
+        self.assertIn("lifeos/sample_package", packages)
+        self.assertIn('"lifeos/sample_package"', generated)
         self.assertNotIn('"lifeos/old"', generated)
 
 
