@@ -136,3 +136,5 @@ An Orca session's permissions are the narrow allowlist in the script (an attende
 ### Archived source lines 149
 
 ## Which window made a request (SI-04, Option B; staged, not activated)
+
+Throwaway line to prove the net-size check.
