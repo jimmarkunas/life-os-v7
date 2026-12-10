@@ -7,7 +7,7 @@ v7_megibow_overrides: hashed key -> a decision or a settled contact type.
 from datetime import date, datetime, timezone
 
 from lifeos.megibow import classify as C
-from lifeos.platform.snapshot_store import Store
+from lifeos.platform.store_adapter import Store
 
 WEEKS = Store("v7_megibow_weeks", "week_start", "CHAR(10)")
 OVERRIDES = Store("v7_megibow_overrides", "key_hash", "CHAR(16)")
