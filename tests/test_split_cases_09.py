@@ -150,7 +150,6 @@ class EligibleOwner(unittest.TestCase):
         self.assertEqual({c["agent"]: c["grant"] for c in out["candidates"]}["ghost-agent"], "none")
         self.assertNotIn("ghost-agent", out["eligible"] + out["route"])
 
-
     def sign_in(self, cred="mac-claude-code", pid=4242, n=1):
         token = f"lm1.{cred}." + "A" * 43
         message = {"jsonrpc": "2.0", "id": n, "method": "tools/call", "params": {"name": "buzz_read"}}
@@ -278,7 +277,6 @@ class EligibleOwner(unittest.TestCase):
             ),
             ("no_claim_evidence", "free"),
         )
-
 
     CID = "claude-code:1fa45d5b"
 
