@@ -1,3 +1,5 @@
+from tests.fakes.gmail import FakeGmail as SharedGmail
+
 from tests.fakes.notion import FakeNotion as SharedNotion
 
 import unittest
@@ -97,18 +99,26 @@ def make_notion(review_rows=None):
     return fake
 
 
-class FakeGmail:
-    def __init__(self, records):
-        self.records = records
+def make_gmail(records):
+    fake = SharedGmail()
+    self = fake
+    self.records = records
 
     def list_ids_complete(self, query, limit):
         return list(self.records)
 
+    fake.handle('list_ids_complete', list_ids_complete)
+
     def sent_record(self, i):
         return self.records[i]
 
+    fake.handle('sent_record', sent_record)
+
     def profile_address(self):
-        return "jim@example.com"
+        return 'jim@example.com'
+
+    fake.handle('profile_address', profile_address)
+    return fake
 
 
 class FakeGcal:
@@ -197,7 +207,7 @@ class Card(unittest.TestCase):
 class Stage(unittest.TestCase):
     def test_counts_dedupe_bridged_and_writes_table(self):
         mon = datetime(2026, 10, 5, 15, 0, tzinfo=UTC)
-        gm = FakeGmail(
+        gm = make_gmail(
             {
                 "a": sent("a", "Pat <pat@lensa.com>", mon),
                 "b": sent("b", "pat@lensa.com", mon + timedelta(hours=1)),
@@ -224,7 +234,7 @@ class Stage(unittest.TestCase):
 
     def test_review_row_created_once_and_answer_applied(self):
         mon = datetime(2026, 10, 5, 15, 0, tzinfo=UTC)
-        gm = FakeGmail({"a": sent("a", "lee@jobright.ai", mon, "Career introduction")})
+        gm = make_gmail({"a": sent("a", "lee@jobright.ai", mon, "Career introduction")})
         n = make_notion()
         counts = run(gm, FakeGcal([]), n)
         self.assertEqual((counts["review_open"], counts["status"][C.OUTREACH]), (1, 0))
@@ -258,21 +268,21 @@ class Stage(unittest.TestCase):
         n = make_notion()
         before = dict(n.rows)
         with self.assertRaises(stage.MegibowError):
-            run(FakeGmail({}), Boom([]), n)
+            run(make_gmail({}), Boom([]), n)
         self.assertEqual(n.rows, before)
         self.assertTrue(n.callout.startswith("MegIBOW (DEGRADED at "))
         self.assertIn("incomplete", n.callout)
 
     def test_jims_phone_call_line_is_added_once_and_his_counts_reach_the_week_and_the_totals(self):
         n = make_notion()
-        run(FakeGmail({}), FakeGcal([]), n)
+        run(make_gmail({}), FakeGcal([]), n)
         self.assertEqual(n.appended, ["Phone calls: none"])  # added once, live
-        run(FakeGmail({}), FakeGcal([]), n)
+        run(make_gmail({}), FakeGcal([]), n)
         self.assertEqual(len(n.appended), 1)  # never again
         n.phone = (
             "Phone calls: Oct 5 Recruiter Calls 2; Oct 6 Company Calls 1; Oct 7 Outreach 1; Oct 7 Bogus 4; nonsense"
         )
-        counts = run(FakeGmail({}), FakeGcal([]), n)
+        counts = run(make_gmail({}), FakeGcal([]), n)
         self.assertEqual(counts["manual_unreadable"], 2)  # counted and ignored, never guessed
         self.assertEqual(counts["status"][C.RECRUITER], 2)
         self.assertEqual(counts["status"][C.COMPANY], 1)
@@ -292,7 +302,7 @@ class Stage(unittest.TestCase):
     def test_legacy_totals_seed_cumulative(self):
         n = make_notion()
         n.legacy = "Legacy totals: Outreach 20, Scheduled 13, Networking Calls 11, Recruiter Calls 36, Company Calls 15"
-        run(FakeGmail({}), FakeGcal([]), n)
+        run(make_gmail({}), FakeGcal([]), n)
         self.assertEqual(n.rows["r6"][1], "95")
         self.assertEqual(n.rows["r1"][1], "20")
         n.legacy = "Legacy totals: Outreach 20"
@@ -300,7 +310,7 @@ class Stage(unittest.TestCase):
 
     def test_dry_run_changes_nothing(self):
         n = make_notion()
-        run(FakeGmail({}), FakeGcal([]), n, live=False)
+        run(make_gmail({}), FakeGcal([]), n, live=False)
         self.assertEqual((n.patches, n.created, n.updated), ([], [], []))
 
 
@@ -310,7 +320,7 @@ class FixedBlock(unittest.TestCase):
         n = make_notion()
         with self.assertRaises(Exception) as caught:
             run(
-                FakeGmail([]) if "FakeGmail" in globals() else None,
+                make_gmail([]) if "FakeGmail" in globals() else None,
                 None,
                 n,
                 env={"MEGIBOW_REVIEW_DB_ID": "abc123", "NOTION_JIRA_TOKEN": "t"},

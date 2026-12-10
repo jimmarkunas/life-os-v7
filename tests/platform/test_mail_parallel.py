@@ -9,18 +9,22 @@ from lifeos.platform import mail
 from lifeos.platform.gmail import GmailError
 from lifeos.sources.interview import interview_evidence
 from lifeos.interview.models import ParentQuery, RoundQuery
+from tests.fakes.gmail import FakeGmail as SharedGmail
 
 NOW = datetime(2026, 11, 17, 18, 0, tzinfo=timezone.utc)
 IDS = [f"m{n}" for n in range(12)]
 BAD = {"m4", "m9"}
 
 
-class FakeGmail:
-    def __init__(self):
-        self.lock, self.now, self.max, self.order, self.first_alone = threading.Lock(), 0, 0, [], None
+def make_gmail():
+    fake = SharedGmail()
+    self = fake
+    self.lock, self.now, self.max, self.order, self.first_alone = (threading.Lock(), 0, 0, [], None)
 
     def list_ids_complete(self, query, limit, include_spam=False):
         return list(IDS)
+
+    fake.handle('list_ids_complete', list_ids_complete)
 
     def _enter(self, name):
         with self.lock:
@@ -29,33 +33,40 @@ class FakeGmail:
             self.order.append(name)
             self.now += 1
             self.max = max(self.max, self.now)
-        time.sleep(0.02 if name in ("m0", "m1") else 0.005)
+        time.sleep(0.02 if name in ('m0', 'm1') else 0.005)
         with self.lock:
             self.now -= 1
+
+    fake.handle('_enter', _enter)
 
     def mail_record(self, message_id):
         self._enter(message_id)
         if message_id in BAD:
-            raise GmailError("GMAIL_MESSAGE_INCOMPLETE")
+            raise GmailError('GMAIL_MESSAGE_INCOMPLETE')
         return {
-            "id": message_id,
-            "received_at": "2026-11-17T10:00:00+00:00",
-            "headers": {"from": f"Person <{message_id}@example.test>", "subject": f"Subject {message_id}"},
-            "body_text": f"body {message_id}",
-            "label_ids": ["INBOX"],
-            "thread": "t" + message_id,
+            'id': message_id,
+            'received_at': '2026-11-17T10:00:00+00:00',
+            'headers': {'from': f'Person <{message_id}@example.test>', 'subject': f'Subject {message_id}'},
+            'body_text': f'body {message_id}',
+            'label_ids': ['INBOX'],
+            'thread': 't' + message_id,
         }
+
+    fake.handle('mail_record', mail_record)
 
     def thread_sent(self, thread):
         self._enter(thread)
-        if thread in {"1" * 8 + "b", "1" * 8 + "d"}:
-            raise GmailError("GMAIL_THREAD_INCOMPLETE")
-        return [(datetime(2026, 11, 1, 1, 0, tzinfo=timezone.utc), "Subject " + thread)]
+        if thread in {'1' * 8 + 'b', '1' * 8 + 'd'}:
+            raise GmailError('GMAIL_THREAD_INCOMPLETE')
+        return [(datetime(2026, 11, 1, 1, 0, tzinfo=timezone.utc), 'Subject ' + thread)]
+
+    fake.handle('thread_sent', thread_sent)
+    return fake
 
 
 class ParallelReads(unittest.TestCase):
     def test_parallel_records_equal_the_one_by_one_records_in_order_with_the_same_unreadable_count(self):
-        one, many = FakeGmail(), FakeGmail()
+        one, many = make_gmail(), make_gmail()
         sequential = mail.gmail_records(one, NOW)
         parallel = mail.gmail_records(many, NOW, workers=4)
         self.assertEqual(parallel, sequential)  # records, order and unreadable count
@@ -76,10 +87,10 @@ class ParallelReads(unittest.TestCase):
         old = interview_evidence.MAIL_WORKERS
         try:
             interview_evidence.MAIL_WORKERS = 1
-            one = FakeGmail()
+            one = make_gmail()
             expected = interview_evidence.sent_mail({}, evidence, one, one_report)
             interview_evidence.MAIL_WORKERS = 4
-            many = FakeGmail()
+            many = make_gmail()
             got = interview_evidence.sent_mail({}, evidence, many, many_report)
         finally:
             interview_evidence.MAIL_WORKERS = old
@@ -131,19 +142,17 @@ class SourcesOneByOne(unittest.TestCase):
 
     def test_gmail_records_reports_listed_and_read_counts_with_seconds(self):
         timing = {}
-        records, bad = mail.gmail_records(FakeGmail(), NOW, workers=4, timing=timing)
+        records, bad = mail.gmail_records(make_gmail(), NOW, workers=4, timing=timing)
         self.assertEqual((len(records), bad), (len(IDS) - len(BAD), len(BAD)))
         self.assertEqual((timing["listed"], timing["read"]), (len(IDS), len(IDS)))
         self.assertTrue(timing["list_s"] >= 0 and timing["read_s"] >= 0)
-        self.assertEqual(mail.gmail_records(FakeGmail(), NOW)[0], records)  # the timing changes nothing it returns
+        self.assertEqual(mail.gmail_records(make_gmail(), NOW)[0], records)  # the timing changes nothing it returns
 
 
-class HealingGmail(FakeGmail):
-    """m3 is gone since the listing (404), m5 fails once then reads, m8 never parses, m10 is rate limited every time."""
-
-    def __init__(self):
-        super().__init__()
-        self.calls, self.retries = {}, 7
+def make_healing_gmail():
+    fake = make_gmail()
+    self = fake
+    self.calls, self.retries = {}, 7
 
     def mail_record(self, message_id):
         self.calls[message_id] = self.calls.get(message_id, 0) + 1
@@ -166,13 +175,16 @@ class HealingGmail(FakeGmail):
             "thread": "t",
         }
 
+    fake.handle("mail_record", mail_record)
+    return fake
+
 
 class HealingReads(unittest.TestCase):
     def test_the_default_read_is_unchanged_and_the_healing_read_tries_again_and_drops_the_deleted(self):
-        plain = mail.gmail_records(HealingGmail(), NOW)
+        plain = mail.gmail_records(make_healing_gmail(), NOW)
         self.assertEqual((len(plain[0]), plain[1]), (12 - 4, 4))  # the old behaviour: every failed read is unreadable
         timing = {}
-        gm = HealingGmail()
+        gm = make_healing_gmail()
         records, unreadable = mail.gmail_records(gm, NOW, workers=4, timing=timing, heal=True)
         ids = [r["id"] for r in records]
         self.assertIn("m5", ids)  # the one more try read it
