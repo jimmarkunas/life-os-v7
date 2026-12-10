@@ -4,14 +4,6 @@
   "network.yml::network"
  ],
  "jobs": {
-  "agenda.yml::agenda": {
-   "basis": "kept: only 5 measured runs (fewer than 10), slowest 85 s",
-   "current": 15,
-   "median_seconds": 16,
-   "runs_measured": 5,
-   "slowest_seconds": 85,
-   "target": 15
-  },
   "amazon.yml::amazon": {
    "basis": "kept: the backfill stage reads every historical month and runs for hours by design (D140); the 330-minute limit is pinned on purpose",
    "current": 330,
@@ -19,14 +11,6 @@
    "runs_measured": 28,
    "slowest_seconds": 1037,
    "target": 330
-  },
-  "bills.yml::bills": {
-   "basis": "kept: only 3 measured runs (fewer than 10), slowest 10 s",
-   "current": 15,
-   "median_seconds": 10,
-   "runs_measured": 3,
-   "slowest_seconds": 10,
-   "target": 15
   },
   "boards.yml::boards": {
    "basis": "not measured: new job (LIFE-854, Jim's sizing, lowered Nov 22 2026 after the measured 172 s per 1,036 boards): the catch-up window's 25-minute crawl step plus checkout, the Bitwarden helper wait and the tailnet join",
@@ -60,13 +44,37 @@
    "slowest_seconds": null,
    "target": 10
   },
-  "calendar.yml::calendar": {
+  "cards.yml::agenda": {
+   "basis": "kept: only 5 measured runs (fewer than 10), slowest 85 s",
+   "current": 15,
+   "median_seconds": 16,
+   "runs_measured": 5,
+   "slowest_seconds": 85,
+   "target": 15
+  },
+  "cards.yml::bills": {
+   "basis": "kept: only 3 measured runs (fewer than 10), slowest 10 s",
+   "current": 15,
+   "median_seconds": 10,
+   "runs_measured": 3,
+   "slowest_seconds": 10,
+   "target": 15
+  },
+  "cards.yml::calendar": {
    "basis": "kept: only 6 measured runs (fewer than 10), slowest 18 s",
    "current": 15,
    "median_seconds": 12,
    "runs_measured": 6,
    "slowest_seconds": 18,
    "target": 15
+  },
+  "cards.yml::refuse": {
+   "basis": "one echo and exit: the 5-minute floor",
+   "current": 5,
+   "median_seconds": 0,
+   "runs_measured": 0,
+   "slowest_seconds": 0,
+   "target": 5
   },
   "diag-inbox-view-qa.yml::inbox_view_qa": {
    "basis": "new job (LIFE-711, Nov 16 2026), not yet measured: 10 min like the other diag jobs; keeps its current value",
@@ -420,14 +428,6 @@
    "slowest_seconds": null,
    "target": 5
   },
-  "test-index.yml::test-index": {
-   "basis": "twice the slowest run (305 s) rounded up to whole minutes, 5-minute floor; dispatch-only workflow since Nov 28 2026 (LIFE-1100)",
-   "current": 11,
-   "median_seconds": 247,
-   "runs_measured": 39,
-   "slowest_seconds": 305,
-   "target": 11
-  },
   "pr-tests.yml::tests": {
    "basis": "new job (LIFE-1100): one of 8 parallel test jobs of 4 shards each, 60 s time gate; 5-minute floor; no run measured yet",
    "current": 5,
@@ -523,6 +523,14 @@
    "runs_measured": 40,
    "slowest_seconds": 135,
    "target": 5
+  },
+  "test-index.yml::test-index": {
+   "basis": "twice the slowest run (305 s) rounded up to whole minutes, 5-minute floor; dispatch-only workflow since Nov 28 2026 (LIFE-1100)",
+   "current": 11,
+   "median_seconds": 247,
+   "runs_measured": 39,
+   "slowest_seconds": 305,
+   "target": 11
   },
   "tick-finish.yml::finish": {
    "basis": "kept at Jim's decision (Nov 15 2026, approve, leave prep and finish): the tick's 35-minute budget and the D238 backlog batch to :55; revisit after a week of runs",
