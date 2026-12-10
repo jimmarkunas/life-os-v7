@@ -19,21 +19,9 @@
           for try in 1 2 3; do git -c "http.extraheader=AUTHORIZATION: basic $auth" fetch -q --no-tags --depth=1 origin "$GITHUB_SHA" && break; [ "$try" = 3 ] && exit 1; sleep $((try * 5)); done
           git checkout -q --detach FETCH_HEAD
       - uses: ./.github/actions/python
-      - name: Semantic layer (optional shadow; local embedding model)
+      - name: Semantic layer dependencies
         if: ${{ needs.prep.outputs.pipeline == 'true' || (github.event_name == 'workflow_dispatch' && (inputs.fit || inputs.publish || inputs.quick)) }}
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
-        with:
-          path: .cache/fastembed
-          key: fastembed-bge-small-v1
-      - name: Pip cache for the semantic layer (requirements-fit.lock)
-        if: ${{ needs.prep.outputs.pipeline == 'true' || (github.event_name == 'workflow_dispatch' && (inputs.fit || inputs.publish || inputs.quick)) }}
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
-        with:
-          path: ~/.cache/pip
-          key: pip-fit-${{ runner.os }}-${{ hashFiles('requirements-fit.lock') }}
-      - name: Install semantic layer
-        if: ${{ needs.prep.outputs.pipeline == 'true' || (github.event_name == 'workflow_dispatch' && (inputs.fit || inputs.publish || inputs.quick)) }}
-        run: pip install --require-hashes -r requirements-fit.lock || echo "semantic layer unavailable (scoring unchanged)"
+        uses: ./.github/actions/semantic-layer
       - name: Bitwarden helper from a saved, fingerprint-checked copy
         uses: ./.github/actions/bws-helper
         with:

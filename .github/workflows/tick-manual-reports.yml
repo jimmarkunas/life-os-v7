@@ -59,37 +59,25 @@ jobs:
           for try in 1 2 3; do git -c "http.extraheader=AUTHORIZATION: basic $auth" fetch -q --no-tags --depth=1 origin "$GITHUB_SHA" && break; [ "$try" = 3 ] && exit 1; sleep $((try * 5)); done
           git checkout -q --detach FETCH_HEAD
       - uses: ./.github/actions/python
-      - name: Semantic layer (optional shadow; local embedding model)
-        if: &a1 ${{ inputs.prep_pipeline == 'true' || (github.event_name == 'workflow_dispatch' && (inputs.fit || inputs.publish || inputs.quick)) }}
-        uses: &a2 actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
-        with:
-          path: .cache/fastembed
-          key: fastembed-bge-small-v1
-      - name: Pip cache for the semantic layer (requirements-fit.lock)
-        if: *a1
-        uses: *a2
-        with:
-          path: ~/.cache/pip
-          key: pip-fit-${{ runner.os }}-${{ hashFiles('requirements-fit.lock') }}
-      - name: Install semantic layer
-        if: *a1
-        run: pip install --require-hashes -r requirements-fit.lock || echo "semantic layer unavailable (scoring unchanged)"
+      - name: Semantic layer dependencies
+        if: ${{ inputs.prep_pipeline == 'true' || (github.event_name == 'workflow_dispatch' && (inputs.fit || inputs.publish || inputs.quick)) }}
+        uses: ./.github/actions/semantic-layer
       - name: Bitwarden helper from a saved, fingerprint-checked copy
         uses: ./.github/actions/bws-helper
         with:
           wait_seconds: "600"
       - id: bws_finish
         name: Load the migrated credentials from Bitwarden
-        uses: &a3 ./.github/actions/bws-load
+        uses: &a1 ./.github/actions/bws-load
         with:
-          access_token: &a4 ${{ secrets.LIFEOS_BWS_RUNTIME_TOKEN }}
-          doppler_compare: &a5 ${{ secrets.DOPPLER_TOKEN }}
+          access_token: &a2 ${{ secrets.LIFEOS_BWS_RUNTIME_TOKEN }}
+          doppler_compare: &a3 ${{ secrets.DOPPLER_TOKEN }}
           set_env: false
           set: hourly-manual-reports
       - name: Plain switches from Bitwarden
         uses: ./.github/actions/bws-plain
         with:
-          access_token: *a4
+          access_token: *a2
           names: ALERTS_ENABLED,ALERTS_MUTED_UNTIL,ALERT_SETTINGS,V7_CLOUD_FIT,V7_CLOUD_FIT_SCHEDULED,V7_CLOUD_FIT_BACKLOG_BUDGET,V7_CLOUD_FIT_BACKLOG_MAX,V7_CLOUD_FIT_PARALLEL,V7_CLOUD_FIT_BACKLOG_PAGE,LIFEOS_ACQ_SSH_PORT,V7_STORE_VIA,LIVE
           live_mode: ${{ github.event_name == 'workflow_dispatch' && !inputs.tick && (inputs.live && 'true' || 'false') || 'follow' }}
       - name: Join the tailnet (Cloud-Fit shadow only)
@@ -103,110 +91,110 @@ jobs:
         if: ${{ inputs.prep_pipeline == 'true' || (github.event_name == 'workflow_dispatch' && inputs.quick) }}
         continue-on-error: true
         name: Runtime Configuration source ID from Bitwarden
-        uses: *a3
+        uses: *a1
         with:
-          access_token: *a4
-          doppler_compare: *a5
+          access_token: *a2
+          doppler_compare: *a3
           set_env: false
           set: runtime-config
       - id: review
         continue-on-error: true
         name: Fit review (dispatch only; private Notion page)
-        if: &a6 ${{ github.event_name == 'workflow_dispatch' && inputs.report != '' && inputs.report != 'funnel' && inputs.report != 'boards-preview' && !startsWith(inputs.report, 'board:') }}
+        if: &a4 ${{ github.event_name == 'workflow_dispatch' && inputs.report != '' && inputs.report != 'funnel' && inputs.report != 'boards-preview' && !startsWith(inputs.report, 'board:') }}
         env:
-          V7_RUNTIME_CONFIG_SOURCE_ID: &a7 ${{ steps.bws_runtime_config.outputs.V7_RUNTIME_CONFIG_SOURCE_ID }}
-          REVIEW_COMPANY: &a8 ${{ inputs.report }}
-          FIT_PROFILE_EXTRA_JSON: &a9 ${{ steps.bws_finish.outputs.FIT_PROFILE_EXTRA_JSON }}
-          FIT_PROFILE_JSON: &a10 ${{ steps.bws_finish.outputs.FIT_PROFILE_JSON }}
-          JOBRIGHT_EMAIL: &a11 ${{ steps.bws_finish.outputs.JOBRIGHT_EMAIL }}
-          JOBRIGHT_PASSWORD: &a12 ${{ steps.bws_finish.outputs.JOBRIGHT_PASSWORD }}
-          LIFEOS_ACQ_DB_NAME: &a13 ${{ steps.bws_finish.outputs.LIFEOS_ACQ_DB_NAME }}
-          LIFEOS_ACQ_DB_PASSWORD: &a14 ${{ steps.bws_finish.outputs.LIFEOS_ACQ_DB_PASSWORD }}
-          LIFEOS_ACQ_DB_USER: &a15 ${{ steps.bws_finish.outputs.LIFEOS_ACQ_DB_USER }}
-          LIFEOS_ACQ_SSH_HOST: &a16 ${{ steps.bws_finish.outputs.LIFEOS_ACQ_SSH_HOST }}
-          LIFEOS_ACQ_SSH_JUMP_KEY: &a17 ${{ steps.bws_finish.outputs.LIFEOS_ACQ_SSH_JUMP_KEY }}
-          LIFEOS_ACQ_SSH_JUMP_HOST: &a18 ${{ steps.bws_finish.outputs.LIFEOS_ACQ_SSH_JUMP_HOST }}
-          LIFEOS_ACQ_SSH_JUMP_KNOWN_HOSTS: &a19 ${{ steps.bws_finish.outputs.LIFEOS_ACQ_SSH_JUMP_KNOWN_HOSTS }}
-          LIFEOS_ACQ_SSH_KNOWN_HOSTS: &a20 ${{ steps.bws_finish.outputs.LIFEOS_ACQ_SSH_KNOWN_HOSTS }}
-          LIFEOS_ACQ_SSH_PRIVATE_KEY: &a21 ${{ steps.bws_finish.outputs.LIFEOS_ACQ_SSH_PRIVATE_KEY }}
-          LIFEOS_ACQ_SSH_USER: &a22 ${{ steps.bws_finish.outputs.LIFEOS_ACQ_SSH_USER }}
-          NOTION_API_TOKEN: &a23 ${{ steps.bws_finish.outputs.NOTION_API_TOKEN }}
-          OPEN_JOBS_CONTACT: &a24 ${{ steps.bws_finish.outputs.OPEN_JOBS_CONTACT }}
-          TINYFISH_API_KEY: &a25 ${{ steps.bws_finish.outputs.TINYFISH_API_KEY }}
+          V7_RUNTIME_CONFIG_SOURCE_ID: &a5 ${{ steps.bws_runtime_config.outputs.V7_RUNTIME_CONFIG_SOURCE_ID }}
+          REVIEW_COMPANY: &a6 ${{ inputs.report }}
+          FIT_PROFILE_EXTRA_JSON: &a7 ${{ steps.bws_finish.outputs.FIT_PROFILE_EXTRA_JSON }}
+          FIT_PROFILE_JSON: &a8 ${{ steps.bws_finish.outputs.FIT_PROFILE_JSON }}
+          JOBRIGHT_EMAIL: &a9 ${{ steps.bws_finish.outputs.JOBRIGHT_EMAIL }}
+          JOBRIGHT_PASSWORD: &a10 ${{ steps.bws_finish.outputs.JOBRIGHT_PASSWORD }}
+          LIFEOS_ACQ_DB_NAME: &a11 ${{ steps.bws_finish.outputs.LIFEOS_ACQ_DB_NAME }}
+          LIFEOS_ACQ_DB_PASSWORD: &a12 ${{ steps.bws_finish.outputs.LIFEOS_ACQ_DB_PASSWORD }}
+          LIFEOS_ACQ_DB_USER: &a13 ${{ steps.bws_finish.outputs.LIFEOS_ACQ_DB_USER }}
+          LIFEOS_ACQ_SSH_HOST: &a14 ${{ steps.bws_finish.outputs.LIFEOS_ACQ_SSH_HOST }}
+          LIFEOS_ACQ_SSH_JUMP_KEY: &a15 ${{ steps.bws_finish.outputs.LIFEOS_ACQ_SSH_JUMP_KEY }}
+          LIFEOS_ACQ_SSH_JUMP_HOST: &a16 ${{ steps.bws_finish.outputs.LIFEOS_ACQ_SSH_JUMP_HOST }}
+          LIFEOS_ACQ_SSH_JUMP_KNOWN_HOSTS: &a17 ${{ steps.bws_finish.outputs.LIFEOS_ACQ_SSH_JUMP_KNOWN_HOSTS }}
+          LIFEOS_ACQ_SSH_KNOWN_HOSTS: &a18 ${{ steps.bws_finish.outputs.LIFEOS_ACQ_SSH_KNOWN_HOSTS }}
+          LIFEOS_ACQ_SSH_PRIVATE_KEY: &a19 ${{ steps.bws_finish.outputs.LIFEOS_ACQ_SSH_PRIVATE_KEY }}
+          LIFEOS_ACQ_SSH_USER: &a20 ${{ steps.bws_finish.outputs.LIFEOS_ACQ_SSH_USER }}
+          NOTION_API_TOKEN: &a21 ${{ steps.bws_finish.outputs.NOTION_API_TOKEN }}
+          OPEN_JOBS_CONTACT: &a22 ${{ steps.bws_finish.outputs.OPEN_JOBS_CONTACT }}
+          TINYFISH_API_KEY: &a23 ${{ steps.bws_finish.outputs.TINYFISH_API_KEY }}
         run: python -m lifeos.run fit-review $([ "$LIVE" = "true" ] && echo --live)
       - id: explain
         continue-on-error: true
         name: Explain (dispatch only; company names, counts, hashes)
-        if: *a6
+        if: *a4
         env:
-          V7_RUNTIME_CONFIG_SOURCE_ID: *a7
-          EXPLAIN_COMPANY: *a8
-          FIT_PROFILE_EXTRA_JSON: *a9
-          FIT_PROFILE_JSON: *a10
-          JOBRIGHT_EMAIL: *a11
-          JOBRIGHT_PASSWORD: *a12
-          LIFEOS_ACQ_DB_NAME: *a13
-          LIFEOS_ACQ_DB_PASSWORD: *a14
-          LIFEOS_ACQ_DB_USER: *a15
-          LIFEOS_ACQ_SSH_HOST: *a16
-          LIFEOS_ACQ_SSH_JUMP_KEY: *a17
-          LIFEOS_ACQ_SSH_JUMP_HOST: *a18
-          LIFEOS_ACQ_SSH_JUMP_KNOWN_HOSTS: *a19
-          LIFEOS_ACQ_SSH_KNOWN_HOSTS: *a20
-          LIFEOS_ACQ_SSH_PRIVATE_KEY: *a21
-          LIFEOS_ACQ_SSH_USER: *a22
-          NOTION_API_TOKEN: *a23
-          OPEN_JOBS_CONTACT: *a24
-          TINYFISH_API_KEY: *a25
+          V7_RUNTIME_CONFIG_SOURCE_ID: *a5
+          EXPLAIN_COMPANY: *a6
+          FIT_PROFILE_EXTRA_JSON: *a7
+          FIT_PROFILE_JSON: *a8
+          JOBRIGHT_EMAIL: *a9
+          JOBRIGHT_PASSWORD: *a10
+          LIFEOS_ACQ_DB_NAME: *a11
+          LIFEOS_ACQ_DB_PASSWORD: *a12
+          LIFEOS_ACQ_DB_USER: *a13
+          LIFEOS_ACQ_SSH_HOST: *a14
+          LIFEOS_ACQ_SSH_JUMP_KEY: *a15
+          LIFEOS_ACQ_SSH_JUMP_HOST: *a16
+          LIFEOS_ACQ_SSH_JUMP_KNOWN_HOSTS: *a17
+          LIFEOS_ACQ_SSH_KNOWN_HOSTS: *a18
+          LIFEOS_ACQ_SSH_PRIVATE_KEY: *a19
+          LIFEOS_ACQ_SSH_USER: *a20
+          NOTION_API_TOKEN: *a21
+          OPEN_JOBS_CONTACT: *a22
+          TINYFISH_API_KEY: *a23
         run: python -m lifeos.run explain
       - id: boardcheck
         continue-on-error: true
         name: Board check
         if: ${{ github.event_name == 'workflow_dispatch' && startsWith(inputs.report, 'board:') }}
         env:
-          V7_RUNTIME_CONFIG_SOURCE_ID: *a7
-          BOARD_COMPANY: *a8
-          FIT_PROFILE_EXTRA_JSON: *a9
-          FIT_PROFILE_JSON: *a10
-          JOBRIGHT_EMAIL: *a11
-          JOBRIGHT_PASSWORD: *a12
-          LIFEOS_ACQ_DB_NAME: *a13
-          LIFEOS_ACQ_DB_PASSWORD: *a14
-          LIFEOS_ACQ_DB_USER: *a15
-          LIFEOS_ACQ_SSH_HOST: *a16
-          LIFEOS_ACQ_SSH_JUMP_KEY: *a17
-          LIFEOS_ACQ_SSH_JUMP_HOST: *a18
-          LIFEOS_ACQ_SSH_JUMP_KNOWN_HOSTS: *a19
-          LIFEOS_ACQ_SSH_KNOWN_HOSTS: *a20
-          LIFEOS_ACQ_SSH_PRIVATE_KEY: *a21
-          LIFEOS_ACQ_SSH_USER: *a22
-          NOTION_API_TOKEN: *a23
-          OPEN_JOBS_CONTACT: *a24
-          TINYFISH_API_KEY: *a25
+          V7_RUNTIME_CONFIG_SOURCE_ID: *a5
+          BOARD_COMPANY: *a6
+          FIT_PROFILE_EXTRA_JSON: *a7
+          FIT_PROFILE_JSON: *a8
+          JOBRIGHT_EMAIL: *a9
+          JOBRIGHT_PASSWORD: *a10
+          LIFEOS_ACQ_DB_NAME: *a11
+          LIFEOS_ACQ_DB_PASSWORD: *a12
+          LIFEOS_ACQ_DB_USER: *a13
+          LIFEOS_ACQ_SSH_HOST: *a14
+          LIFEOS_ACQ_SSH_JUMP_KEY: *a15
+          LIFEOS_ACQ_SSH_JUMP_HOST: *a16
+          LIFEOS_ACQ_SSH_JUMP_KNOWN_HOSTS: *a17
+          LIFEOS_ACQ_SSH_KNOWN_HOSTS: *a18
+          LIFEOS_ACQ_SSH_PRIVATE_KEY: *a19
+          LIFEOS_ACQ_SSH_USER: *a20
+          NOTION_API_TOKEN: *a21
+          OPEN_JOBS_CONTACT: *a22
+          TINYFISH_API_KEY: *a23
         run: python -m lifeos.run board-check $([ "$LIVE" = "true" ] && echo --live)
       - id: funnel
         continue-on-error: true
         name: Funnel report (dispatch only, read-only, counts only)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.report == 'funnel' }}
         env: &m1
-          V7_RUNTIME_CONFIG_SOURCE_ID: *a7
-          FIT_PROFILE_EXTRA_JSON: *a9
-          FIT_PROFILE_JSON: *a10
-          JOBRIGHT_EMAIL: *a11
-          JOBRIGHT_PASSWORD: *a12
-          LIFEOS_ACQ_DB_NAME: *a13
-          LIFEOS_ACQ_DB_PASSWORD: *a14
-          LIFEOS_ACQ_DB_USER: *a15
-          LIFEOS_ACQ_SSH_HOST: *a16
-          LIFEOS_ACQ_SSH_JUMP_KEY: *a17
-          LIFEOS_ACQ_SSH_JUMP_HOST: *a18
-          LIFEOS_ACQ_SSH_JUMP_KNOWN_HOSTS: *a19
-          LIFEOS_ACQ_SSH_KNOWN_HOSTS: *a20
-          LIFEOS_ACQ_SSH_PRIVATE_KEY: *a21
-          LIFEOS_ACQ_SSH_USER: *a22
-          NOTION_API_TOKEN: *a23
-          OPEN_JOBS_CONTACT: *a24
-          TINYFISH_API_KEY: *a25
+          V7_RUNTIME_CONFIG_SOURCE_ID: *a5
+          FIT_PROFILE_EXTRA_JSON: *a7
+          FIT_PROFILE_JSON: *a8
+          JOBRIGHT_EMAIL: *a9
+          JOBRIGHT_PASSWORD: *a10
+          LIFEOS_ACQ_DB_NAME: *a11
+          LIFEOS_ACQ_DB_PASSWORD: *a12
+          LIFEOS_ACQ_DB_USER: *a13
+          LIFEOS_ACQ_SSH_HOST: *a14
+          LIFEOS_ACQ_SSH_JUMP_KEY: *a15
+          LIFEOS_ACQ_SSH_JUMP_HOST: *a16
+          LIFEOS_ACQ_SSH_JUMP_KNOWN_HOSTS: *a17
+          LIFEOS_ACQ_SSH_KNOWN_HOSTS: *a18
+          LIFEOS_ACQ_SSH_PRIVATE_KEY: *a19
+          LIFEOS_ACQ_SSH_USER: *a20
+          NOTION_API_TOKEN: *a21
+          OPEN_JOBS_CONTACT: *a22
+          TINYFISH_API_KEY: *a23
         run: python -m lifeos.run funnel
       - id: boards_preview
         continue-on-error: true
@@ -214,18 +202,18 @@ jobs:
         name: Employer boards acceptance preview (dispatch only)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.report == 'boards-preview' }}
         env:
-          FIT_PROFILE_EXTRA_JSON: *a9
-          FIT_PROFILE_JSON: *a10
-          LIFEOS_ACQ_DB_NAME: *a13
-          LIFEOS_ACQ_DB_PASSWORD: *a14
-          LIFEOS_ACQ_DB_USER: *a15
-          LIFEOS_ACQ_SSH_HOST: *a16
-          LIFEOS_ACQ_SSH_JUMP_KEY: *a17
-          LIFEOS_ACQ_SSH_JUMP_HOST: *a18
-          LIFEOS_ACQ_SSH_JUMP_KNOWN_HOSTS: *a19
-          LIFEOS_ACQ_SSH_KNOWN_HOSTS: *a20
-          LIFEOS_ACQ_SSH_PRIVATE_KEY: *a21
-          LIFEOS_ACQ_SSH_USER: *a22
+          FIT_PROFILE_EXTRA_JSON: *a7
+          FIT_PROFILE_JSON: *a8
+          LIFEOS_ACQ_DB_NAME: *a11
+          LIFEOS_ACQ_DB_PASSWORD: *a12
+          LIFEOS_ACQ_DB_USER: *a13
+          LIFEOS_ACQ_SSH_HOST: *a14
+          LIFEOS_ACQ_SSH_JUMP_KEY: *a15
+          LIFEOS_ACQ_SSH_JUMP_HOST: *a16
+          LIFEOS_ACQ_SSH_JUMP_KNOWN_HOSTS: *a17
+          LIFEOS_ACQ_SSH_KNOWN_HOSTS: *a18
+          LIFEOS_ACQ_SSH_PRIVATE_KEY: *a19
+          LIFEOS_ACQ_SSH_USER: *a20
         run: python -m lifeos.run boards-preview --limit 600
       - id: probe
         continue-on-error: true

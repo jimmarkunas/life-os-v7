@@ -75,9 +75,7 @@ jobs:
                   if form:
                       print("::add-mask::" + form)
           PY
-      - uses: ./.github/actions/python
-      - name: Bitwarden helper from a saved, fingerprint-checked copy (LIFE-406; downloads, with a long retry, only when no saved copy exists)
-        uses: ./.github/actions/bws-helper
+      - uses: ./.github/actions/job-start
         with:
           wait_seconds: "200"
       - id: bws_batch
