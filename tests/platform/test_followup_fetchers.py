@@ -1,3 +1,5 @@
+from tests.fakes.gmail import FakeGmail as SharedGmail
+
 from tests.fakes.notion import FakeNotion as SharedNotion
 
 import inspect
@@ -94,35 +96,45 @@ class FakeCal:
         return self.events
 
 
-class FakeGmail:
-    def __init__(self, replies):
-        self.replies, self.queries = replies, []
+def make_gmail(replies):
+    fake = SharedGmail()
+    self = fake
+    self.replies, self.queries = (replies, [])
 
     def list_ids(self, query, limit):
         self.queries.append((query, limit))
         return list(self.replies)
 
+    fake.handle('list_ids', list_ids)
+
     def message_metadata(self, message_id):
         return self.replies[message_id]
 
+    fake.handle('message_metadata', message_metadata)
+    return fake
 
-class TimedGmail:
-    """A mailbox whose listing honours Gmail's after: and before: (epoch seconds), newest first, cut at limit."""
 
-    def __init__(self, times):
-        self.times, self.queries, self.opened = dict(times), [], []
+def make_timed_gmail(times):
+    fake = SharedGmail()
+    self = fake
+    self.times, self.queries, self.opened = (dict(times), [], [])
 
     def list_ids(self, query, limit):
         self.queries.append((query, limit))
-        bounds = dict(part.split(":") for part in query.split())
-        low, high = int(bounds["after"]), int(bounds.get("before", 2**40))
-        found = sorted((t, i) for i, t in self.times.items() if low <= t < high)
+        bounds = dict((part.split(':') for part in query.split()))
+        low, high = (int(bounds['after']), int(bounds.get('before', 2**40)))
+        found = sorted(((t, i) for i, t in self.times.items() if low <= t < high))
         return [i for _, i in reversed(found)][:limit]
+
+    fake.handle('list_ids', list_ids)
 
     def message_metadata(self, message_id):
         self.opened.append(message_id)
         ms = str(self.times[message_id] * 1000)
-        return {"id": message_id, "internalDate": ms, "payload": {"headers": [{"name": "Subject", "value": "s"}]}}
+        return {'id': message_id, 'internalDate': ms, 'payload': {'headers': [{'name': 'Subject', 'value': 's'}]}}
+
+    fake.handle('message_metadata', message_metadata)
+    return fake
 
 
 class FakeOutlook:
@@ -243,7 +255,7 @@ class Mapping(unittest.TestCase):
         self.assertNotIn("private notes", repr(run("calendar", client)))
 
     def test_gmail_uses_metadata_only(self):
-        client = FakeGmail(
+        client = make_gmail(
             {
                 "m1": {
                     "id": "m1",
@@ -367,7 +379,7 @@ class GmailBacklog(unittest.TestCase):
     def mailbox(self, count, span=timedelta(days=6)):
         first = int((NOW - span).timestamp())
         step = int(span.total_seconds()) // count
-        return TimedGmail({f"m{n:04d}": first + n * step for n in range(count)})
+        return make_timed_gmail({f"m{n:04d}": first + n * step for n in range(count)})
 
     def test_backlog_reads_the_oldest_part_and_advances(self):
         gmail = self.mailbox(F.MAX_ROWS + 300)
@@ -390,7 +402,7 @@ class GmailBacklog(unittest.TestCase):
 
     def test_too_many_in_one_second_stays_truncated(self):
         at = int((NOW - timedelta(days=1)).timestamp())
-        gmail = TimedGmail({f"m{n:04d}": at for n in range(F.MAX_ROWS + 1)})
+        gmail = make_timed_gmail({f"m{n:04d}": at for n in range(F.MAX_ROWS + 1)})
         out = delta("gmail", gmail)
         self.assertEqual((out.status, out.reason), ("degraded", "truncated"))
 
@@ -402,7 +414,7 @@ class Bounds(unittest.TestCase):
         jira = FakeJira([{"issues": [], "isLast": True}])
         run("jira", jira, since=since)
         self.assertIn(f"updated >= -{math.ceil((NOW - start).total_seconds() / 60)}m", jira.calls[0][1]["jql"])
-        gmail = FakeGmail({})
+        gmail = make_gmail({})
         run("gmail", gmail, since=since)
         self.assertEqual(gmail.queries[0], (f"after:{int(start.timestamp())}", F.MAX_ROWS + 1))
         outlook = FakeOutlook([])
@@ -491,7 +503,7 @@ class Credentials(Codes):
             env(FOLLOWUP_GCAL_BYTALOS_CALENDAR_ID="b@example.com"), factories={"calendar": lambda *a: FakeCal([])}
         )
         self.assertEqual(fetchers["calendar"](N("calendar", "bytalos"), None), [])
-        gmail_fetchers = build(env(), factories={"gmail": lambda *a: FakeGmail({})})
+        gmail_fetchers = build(env(), factories={"gmail": lambda *a: make_gmail({})})
         self.assertEqual(
             self.code(lambda: gmail_fetchers["gmail"](N("gmail", "bytalos"), None)), "FOLLOWUP_CREDENTIAL_MISSING"
         )  # never falls back to the personal refresh token
@@ -674,15 +686,15 @@ class Workspaces(Codes):
         for value in ("r" * 20, '{"refresh_token": "' + "r" * 20 + '", "tenant": "personal"}'):
             fetchers = build(
                 env(**{E("gmail"): value}),
-                factories={"gmail": lambda cid, cs, refresh: seen.append(refresh) or FakeGmail({})},
+                factories={"gmail": lambda cid, cs, refresh: seen.append(refresh) or make_gmail({})},
             )
             fetchers["gmail"](N("gmail"), None)
         self.assertEqual(seen, ["r" * 20, "r" * 20])
         self.assertEqual(
             self.code(
-                lambda: build(env(**{E("gmail"): "{not json"}), factories={"gmail": lambda *a: FakeGmail({})})["gmail"](
-                    N("gmail"), None
-                )
+                lambda: build(env(**{E("gmail"): "{not json"}), factories={"gmail": lambda *a: make_gmail({})})[
+                    "gmail"
+                ](N("gmail"), None)
             ),
             "FOLLOWUP_CREDENTIAL_MISSING",
         )
@@ -696,7 +708,7 @@ class TgpExcluded(unittest.TestCase):
         return {"id": message_id, "internalDate": "1794860000000", "payload": {"headers": rows}}
 
     def test_gmail_drops_tgp_mail_however_it_arrived(self):
-        client = FakeGmail(
+        client = make_gmail(
             {
                 "ok": self.gmail_reply("ok", From="Pat <pat@example.com>", To="jim@example.com"),
                 "from": self.gmail_reply("from", From="Sam <sam@" + TGP + ">"),

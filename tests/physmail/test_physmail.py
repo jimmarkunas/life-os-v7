@@ -1,3 +1,5 @@
+from tests.fakes.gmail import FakeGmail as SharedGmail
+
 """MAIL-1.2: Physical Mail evidence -> deterministic parse/reconcile -> private derivative state -> Mail Alerts card."""
 
 import copy
@@ -203,16 +205,15 @@ def use_store(test, store, *modules):
         test.addCleanup(patch.stop)
 
 
-class FakeGmail:
-    """Only the two read calls exist: any modify, label or relabel attempt is an AttributeError."""
-
-    def __init__(self, messages, list_error=None, read_error=None):
-        self.messages, self.list_error, self.read_error, self.queries = (
-            {m["id"]: m for m in messages},
-            list_error,
-            read_error,
-            [],
-        )
+def make_gmail(messages, list_error=None, read_error=None):
+    fake = SharedGmail()
+    self = fake
+    self.messages, self.list_error, self.read_error, self.queries = (
+        {m['id']: m for m in messages},
+        list_error,
+        read_error,
+        [],
+    )
 
     def list_ids_complete(self, query, limit):
         self.queries.append((query, limit))
@@ -220,10 +221,15 @@ class FakeGmail:
             raise GmailError(self.list_error)
         return list(self.messages)
 
+    fake.handle('list_ids_complete', list_ids_complete)
+
     def message_record(self, message_id, keep_lines=False):
         if self.read_error == message_id:
-            raise GmailError("GMAIL_MESSAGE_INCOMPLETE")
+            raise GmailError('GMAIL_MESSAGE_INCOMPLETE')
         return copy.deepcopy(self.messages[message_id])
+
+    fake.handle('message_record', message_record)
+    return fake
 
 
 class StageTests(unittest.TestCase):
@@ -232,7 +238,7 @@ class StageTests(unittest.TestCase):
         use_store(self, self.store, stage)
 
     def run_stage(self, messages=(), live=True, env=None, **kw):
-        gmail = kw.pop("gmail", None) or FakeGmail(messages)
+        gmail = kw.pop("gmail", None) or make_gmail(messages)
         counts = stage.run(
             1000,
             live,
@@ -271,7 +277,7 @@ class StageTests(unittest.TestCase):
         counts, _ = self.run_stage([mail("n1", "New Mail (3)")], live=False)
         self.assertEqual((counts["saved"], self.store.saves), (0, 0))
         self.run_stage([mail("n1", "New Mail (3)")])
-        again = FakeGmail([mail("n1", "New Mail (3)")])
+        again = make_gmail([mail("n1", "New Mail (3)")])
         counts, _ = self.run_stage(env={}, gmail=again)
         self.assertEqual((counts["arrivals_new"], counts["saved"]), (0, 1))
         floor = max(NOW - stage.OVERLAP, state.ANCHOR_AT)  # the overlap never reaches back before the anchor
@@ -283,8 +289,8 @@ class StageTests(unittest.TestCase):
         self.run_stage([mail("n1", "New Mail (3)")])
         before = copy.deepcopy(self.store.row)
         for gmail in (
-            FakeGmail([mail("n2", "New Mail (1)")], list_error="GMAIL_LIST_LIMIT_EXCEEDED"),
-            FakeGmail([mail("n2", "New Mail (1)")], read_error="n2"),
+            make_gmail([mail("n2", "New Mail (1)")], list_error="GMAIL_LIST_LIMIT_EXCEEDED"),
+            make_gmail([mail("n2", "New Mail (1)")], read_error="n2"),
         ):
             with self.assertRaises(stage.PhysMailError):
                 self.run_stage(env={}, gmail=gmail)
@@ -300,7 +306,7 @@ class StageTests(unittest.TestCase):
         self.assertEqual(error_code(GmailError("GET https://gmail.googleapis.com/x -> timeout")), "GMAIL_ERROR")
         self.run_stage([mail("n1", "New Mail (3)")])
         with self.assertRaises(stage.PhysMailError) as caught:
-            self.run_stage(env={}, gmail=FakeGmail([mail("n2", "New Mail (1)")], read_error="n2"))
+            self.run_stage(env={}, gmail=make_gmail([mail("n2", "New Mail (1)")], read_error="n2"))
         self.assertEqual(str(caught.exception), "PHYSMAIL_GMAIL_READ_FAILED_GMAIL_MESSAGE_INCOMPLETE")
 
     def test_a_new_arrival_notice_pushes_to_the_phone_once_with_counts_only(self):
@@ -555,7 +561,7 @@ class ConnectionTests(unittest.TestCase):
     def run_stage(self, db, store, gmail=None):
         use_store(self, store, stage)
         with mock.patch.object(stage.db, "connect", db.connect):
-            return stage.run(1000, True, environ={"PHYSICAL_MAIL_ANCHOR": "11"}, gmail=gmail or FakeGmail([]), now=NOW)
+            return stage.run(1000, True, environ={"PHYSICAL_MAIL_ANCHOR": "11"}, gmail=gmail or make_gmail([]), now=NOW)
 
     def test_the_save_uses_a_fresh_connection_and_the_idle_one_is_closed_first(self):
         db, store = self.Db(), self.Store()
@@ -590,7 +596,7 @@ class RuntimePathTests(unittest.TestCase):
 
     def test_the_whole_path_runs_from_gmail_evidence_to_the_read_back_callout_and_ends_fresh(self):
         use_store(self, FakeStore(), stage, card)
-        gmail = FakeGmail(
+        gmail = make_gmail(
             [
                 mail("n1", "New Mail (3)", f"https://app.{events.DOMAIN}/in"),
                 actions("a1", "Mail #4801 scanned", "Mail #4802 forwarded", at="2026-10-05T15:00:00+00:00"),
@@ -656,7 +662,7 @@ class RuntimePathTests(unittest.TestCase):
         use_store(self, store, stage, card)
         with self.assertRaises(stage.PhysMailError):
             stage.run(
-                1000, True, environ={}, gmail=FakeGmail([]), connection=object(), now=NOW
+                1000, True, environ={}, gmail=make_gmail([]), connection=object(), now=NOW
             )  # no anchor, no state: FAIL-CLOSED SIGNAL
         self.assertEqual(store.saves, 0)
         notion = MailRegions()
@@ -697,21 +703,21 @@ SHREDDED, FORWARDED = 5000020, 5000021
 ANCHOR = 21
 
 
-class HtmlGmail(FakeGmail):
-    """Builds each message the way Gmail answers an HTML-only vendor notice and reads it through the real extraction,
-    honouring keep_lines.
-    """
-
-    def __init__(self, notices, **kw):
-        super().__init__([mail(mid, subject, "", at) for mid, subject, _, at in notices], **kw)
-        self.payloads = {mid: payload for mid, _, payload, _ in notices}
-        self.keep = []
+def make_html_gmail(notices, **kw):
+    """Build Gmail's HTML-only vendor notice response and honor keep_lines."""
+    fake = make_gmail([mail(mid, subject, "", at) for mid, subject, _, at in notices], **kw)
+    fake.payloads = {mid: payload for mid, _, payload, _ in notices}
+    fake.keep = []
+    original = fake.handlers["message_record"]
 
     def message_record(self, message_id, keep_lines=False):
-        record = super().message_record(message_id)
+        record = original(self, message_id)
         self.keep.append(keep_lines)
         record["body_text"] = gmail_mod._find_text(self.payloads[message_id], keep_lines)
         return record
+
+    fake.handle("message_record", message_record)
+    return fake
 
 
 def census(first_at="2026-10-19T15:00:00+00:00"):
@@ -1062,7 +1068,7 @@ class RebuildTests(unittest.TestCase):
         return st
 
     def go(self, notices=None, live=True, env=None):
-        gmail = HtmlGmail(notices or census())
+        gmail = make_html_gmail(notices or census())
         counts = stage.run(1000, live, environ=env or {}, gmail=gmail, connection=object(), now=NOW)
         return counts, gmail
 
@@ -1120,7 +1126,7 @@ class RebuildTests(unittest.TestCase):
     def test_an_unreadable_message_or_a_dry_run_changes_nothing(self):
         self.store.row = self.old_row()
         old = copy.deepcopy(self.store.row)
-        gmail = HtmlGmail(census(), read_error="c2")
+        gmail = make_html_gmail(census(), read_error="c2")
         with self.assertRaises(stage.PhysMailError):
             stage.run(1000, True, environ={}, gmail=gmail, connection=object(), now=NOW)
         counts, _ = self.go(live=False)

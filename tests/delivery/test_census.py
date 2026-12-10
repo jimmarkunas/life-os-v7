@@ -1,26 +1,35 @@
+from tests.fakes.gmail import FakeGmail as SharedGmail
+
 import unittest
 
 from lifeos.delivery import census
 
 
-class FakeGmail:
-    def __init__(self, bodies):
-        self.bodies, self.calls = bodies, []
+def make_gmail(bodies):
+    fake = SharedGmail()
+    self = fake
+    self.bodies, self.calls = (bodies, [])
 
     def list_ids_complete(self, query, limit):
         self.calls.append(query)
         return list(self.bodies)
 
+    fake.handle('list_ids_complete', list_ids_complete)
+
     def message_record(self, i):
         body = self.bodies[i]
         if body is None:
-            raise census.GmailError("GMAIL_MESSAGE_INCOMPLETE")
-        return {"body_text": body}
+            raise census.GmailError('GMAIL_MESSAGE_INCOMPLETE')
+        return {'body_text': body}
+
+    fake.handle('message_record', message_record)
 
     def message(self, i):
-        return ("", self.html.get(i, ""), 0)
+        return ('', self.html.get(i, ''), 0)
 
-    html = {}
+    fake.handle('message', message)
+    fake.html = {}
+    return fake
 
 
 class NumbersTests(unittest.TestCase):
@@ -51,7 +60,7 @@ class LinkTests(unittest.TestCase):
         self.assertEqual(census.link_numbers('<a href="https://example.com/orders?id=1234567890123456">x</a>'), [])
 
     def test_a_number_only_in_a_link_is_counted_once_and_labelled(self):
-        gm = FakeGmail({"a": "Your package shipped", "b": "1Z999AA10123456784"})
+        gm = make_gmail({"a": "Your package shipped", "b": "1Z999AA10123456784"})
         gm.html = {
             "a": '<a href="https://example.com/t?tracknum=1Z888BB20123456785">Track</a>',
             "b": '<a href="https://example.com/t?tracknum=1Z999AA10123456784">Track</a>',
@@ -64,7 +73,7 @@ class LinkTests(unittest.TestCase):
 
 class RunTests(unittest.TestCase):
     def test_counts_only_and_no_write(self):
-        gm = FakeGmail(
+        gm = make_gmail(
             {"a": "1Z999AA10123456784", "b": "1Z999AA10123456784 TBA123456789012", "c": "nothing here", "d": None}
         )
         counts = census.run(0, True, gmail=gm)
