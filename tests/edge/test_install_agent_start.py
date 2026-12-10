@@ -89,6 +89,22 @@ class Install(unittest.TestCase):
         self.assertFalse((self.bin / "lifeos-git").exists())
         self.assertFalse((home / "rules/lifeos-git.rules").exists())
 
+    def test_git_rule_install_adds_push_and_rollback_restores_a_preexisting_rule_file(self):
+        home = self.tmp / ".lifeos/agent-start/codex-home"
+        rules_dir = home / "rules"
+        rules_dir.mkdir(parents=True)
+        rules = rules_dir / "lifeos-git.rules"
+        original = 'prefix_rule(pattern = ["/old/.lifeos/bin/lifeos-git", "commit"], decision = "allow")\n'
+        rules.write_text(original)
+        done = self.run_it()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        installed = rules.read_text()
+        self.assertIn('"push"', installed)
+        self.assertEqual((rules_dir / "lifeos-git.rules.rollback").read_text(), original)
+        rolled_back = self.run_it("--rollback")
+        self.assertEqual(rolled_back.returncode, 0, rolled_back.stdout + rolled_back.stderr)
+        self.assertEqual(rules.read_text(), original)
+
     def test_the_started_codex_window_config_is_installed_with_home_filled_in_mode_600_and_rolled_back(self):
         home = self.tmp / ".lifeos/agent-start/codex-home"
         home.mkdir(parents=True)
