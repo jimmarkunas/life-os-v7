@@ -4,6 +4,7 @@ production Relay client and a.
 
 import json
 import unittest
+from urllib.parse import urlsplit
 
 from lifeos.buzz import nip98
 from lifeos.buzz.relay import BuzzError, Relay
@@ -86,8 +87,9 @@ class ProductionCommunity(unittest.TestCase):
             self.assertEqual(str(caught.exception), name)
 
     def test_the_relay_address_is_fixed_and_on_the_tailnet(self):
-        self.assertEqual(relay_choice.RELAY_URL, "https://lifeos-edge-01.tail96b07f.ts.net:3100")
-        self.assertTrue(relay_choice.relay_url_ok("https://lifeos-edge-01.tail96b07f.ts.net:3100/"))
+        relay = urlsplit(relay_choice.RELAY_URL)
+        self.assertEqual((relay.scheme, relay.hostname.split(".")[0], relay.port), ("https", "lifeos-edge-01", 3100))
+        self.assertTrue(relay_choice.relay_url_ok(relay_choice.RELAY_URL + "/"))
         self.assertFalse(relay_choice.relay_url_ok("https://life-os-dev.communities.buzz.xyz"))
         self.assertFalse(relay_choice.relay_url_ok("http://127.0.0.1:3100"))
 

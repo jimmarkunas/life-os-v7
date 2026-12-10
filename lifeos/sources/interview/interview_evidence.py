@@ -260,10 +260,10 @@ def read_mail(
     seconds=None,
     detail=None,
     reuse=None,
-    verify=False,
+    verify_folder=False,
 ):
     """-> (records, count of sources not read in full). Read only. `seconds` and `detail`, when given, are filled with
-    timings and counts; `reuse` ({Gmail message id: record}) makes Gmail read only the rest, and with `verify` it first
+    timings and counts; `reuse` ({Gmail message id: record}) makes Gmail read only the rest, and with `verify_folder` it first
     checks that each held message is still in the same folder."""
     records, down, limit = [], 0, mail.MAX_MESSAGES * -(-days // mail.WINDOW_DAYS)
     gmail_timing = {} if detail is not None else None
@@ -278,7 +278,7 @@ def read_mail(
                 workers=MAIL_WORKERS,
                 timing=gmail_timing,
                 heal=True,
-                **({"reuse": reuse, "verify": verify} if reuse else {}),
+                **({"reuse": reuse, "verify": verify_folder} if reuse else {}),
             ),
         )
     ]
