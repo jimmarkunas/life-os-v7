@@ -7,7 +7,7 @@ from lifeos.inbox import agent_inbox
 from lifeos.inbox.model import InboxError
 from lifeos.megibow import v3
 from lifeos.platform import notion_pages, settings
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 
 
 class Boom(Exception):

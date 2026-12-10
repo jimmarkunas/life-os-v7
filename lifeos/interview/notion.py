@@ -10,7 +10,7 @@ from datetime import datetime
 from urllib.parse import quote
 from lifeos.platform.names import same_company, same_role, split_title, tokens
 from lifeos.platform import notion_pages, notion_text
-from lifeos.platform.notion_client import Client, NotionError, rich_text
+from lifeos.platform.notion_adapter import Client, NotionError, rich_text
 from lifeos.platform.runtime import DeadlineExceeded
 from .models import Child, Ownership, Parent, Scan
 

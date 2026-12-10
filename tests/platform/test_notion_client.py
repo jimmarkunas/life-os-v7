@@ -1,25 +1,25 @@
 import unittest
 
-from lifeos.platform import limits, notion_client
+from lifeos.platform import limits, notion_adapter
 
 
 class ClientTests(unittest.TestCase):
     def test_missing_config_is_a_fixed_code(self):
-        with self.assertRaises(notion_client.NotionError):
-            notion_client.Client({})
+        with self.assertRaises(notion_adapter.NotionError):
+            notion_adapter.Client({})
 
     def test_source_independent_mode_accepts_token_without_default_data_source(self):
-        client = notion_client.Client({"NOTION_API_TOKEN": "synthetic-token"}, allow_missing_source=True)
+        client = notion_adapter.Client({"NOTION_API_TOKEN": "synthetic-token"}, allow_missing_source=True)
         self.assertEqual(client.source, "")
 
     def test_source_independent_mode_still_requires_token(self):
-        with self.assertRaises(notion_client.NotionError) as caught:
-            notion_client.Client({}, allow_missing_source=True)
+        with self.assertRaises(notion_adapter.NotionError) as caught:
+            notion_adapter.Client({}, allow_missing_source=True)
         self.assertEqual(str(caught.exception), "NOTION_CONFIG_MISSING")
 
     def test_source_query_requires_an_explicit_source_in_source_independent_mode(self):
-        client = notion_client.Client({"NOTION_API_TOKEN": "synthetic-token"}, allow_missing_source=True)
-        with self.assertRaises(notion_client.NotionError) as caught:
+        client = notion_adapter.Client({"NOTION_API_TOKEN": "synthetic-token"}, allow_missing_source=True)
+        with self.assertRaises(notion_adapter.NotionError) as caught:
             client.query_data_source()
         self.assertEqual(str(caught.exception), "NOTION_SOURCE_INVALID")
 
@@ -27,18 +27,18 @@ class ClientTests(unittest.TestCase):
 class RateTests(unittest.TestCase):
     def test_calls_are_paced_under_three_per_second(self):
         sleeps, now = [], [0.0]
-        client = notion_client.Client(
+        client = notion_adapter.Client(
             {"NOTION_API_TOKEN": "t", "NOTION_JOB_LEDGER_DATA_SOURCE_ID": "s"},
             clock=lambda: now[0],
             sleep=lambda s: (sleeps.append(s), now.__setitem__(0, now[0] + s)),
         )
-        client._last = now[0]
+        client._client._last = now[0]
         import urllib.request
         from unittest import mock
 
         with mock.patch.object(urllib.request, "urlopen", side_effect=OSError):
             for _ in range(2):
-                with self.assertRaises(notion_client.NotionError):
+                with self.assertRaises(notion_adapter.NotionError):
                     client.call("GET", "/x")
         self.assertTrue(all(s >= 0 for s in sleeps) and sleeps and sleeps[0] >= limits.NOTION_GAP_SECONDS - 0.001)
 
@@ -51,13 +51,13 @@ class RefusedRequest(unittest.TestCase):
         from unittest import mock
         from tests.kit.http import http_error
 
-        client = notion_client.Client(
+        client = notion_adapter.Client(
             {"NOTION_API_TOKEN": "t", "NOTION_JOB_LEDGER_DATA_SOURCE_ID": "s"}, sleep=lambda s: None
         )
         with mock.patch.object(
             urllib.request, "urlopen", lambda request, timeout=0: (_ for _ in ()).throw(http_error(request, 400, body))
         ):
-            with self.assertRaises(notion_client.NotionError) as caught:
+            with self.assertRaises(notion_adapter.NotionError) as caught:
                 client.call("POST", "/data_sources/s/query", {})
         return caught.exception
 
@@ -96,7 +96,7 @@ class RetryTests(unittest.TestCase):
             return Response({"ok": 1})
 
         ticks = iter(range(0, 10_000_000, 100))
-        client = notion_client.Client(
+        client = notion_adapter.Client(
             {"NOTION_API_TOKEN": "t", "NOTION_JOB_LEDGER_DATA_SOURCE_ID": "s"},
             clock=lambda: next(ticks),
             sleep=sleeps.append,
@@ -111,7 +111,7 @@ class RetryTests(unittest.TestCase):
                     if once and rate_retries is not None
                     else send(method, "/blocks/b")
                 )
-            except notion_client.NotionError as error:
+            except notion_adapter.NotionError as error:
                 result = str(error)
         return result, [s for s in sleeps if s > 0.45], len(items), client.calls
 
@@ -170,9 +170,9 @@ class RetryTests(unittest.TestCase):
 
     def test_a_429_slows_the_process_down_for_the_rest_of_the_run(self):
         self.run_calls("GET", (429,), (429,), None)
-        self.assertEqual(self.client._gap, notion_client.limits.NOTION_GAP_SECONDS * 4)
+        self.assertEqual(self.client._client._gap, notion_adapter._client.limits.NOTION_GAP_SECONDS * 4)
         self.run_calls("GET", *[(429,)] * 6, None)
-        self.assertEqual(self.client._gap, notion_client.limits.NOTION_GAP_MAX_SECONDS)
+        self.assertEqual(self.client._client._gap, notion_adapter._client.limits.NOTION_GAP_MAX_SECONDS)
 
 
 if __name__ == "__main__":

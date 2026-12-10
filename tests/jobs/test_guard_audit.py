@@ -1,7 +1,7 @@
 import unittest
 
 from lifeos.jobs import guard, hiring_pipeline as hp
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 
 
 BASE = {"Applied": {"checkbox": False}, "Applied On": {"date": None}, "Saturn Decision": {"select": None}}
@@ -254,7 +254,7 @@ class PageCapTests(unittest.TestCase):
         with (
             mock.patch.object(audit.store, "connect", return_value=Conn()),
             mock.patch.object(audit.store, "ensure_schema"),
-            mock.patch.object(audit.notion_client, "Client", return_value=client),
+            mock.patch.object(audit.notion_adapter, "Client", return_value=client),
             mock.patch.object(audit.ledger, "verify", return_value=audit.ledger.OK),
             mock.patch.object(audit.guard, "protection", return_value=None),
         ):
@@ -306,7 +306,7 @@ class AlreadyTrashedPageTests(unittest.TestCase):
         with (
             mock.patch.object(audit.store, "connect", return_value=Conn()),
             mock.patch.object(audit.store, "ensure_schema"),
-            mock.patch.object(audit.notion_client, "Client", return_value=client),
+            mock.patch.object(audit.notion_adapter, "Client", return_value=client),
             mock.patch.object(audit.ledger, "verify", return_value=audit.ledger.OK),
             mock.patch.object(audit.guard, "protection", return_value=None),
         ):
@@ -369,7 +369,7 @@ class ReadyGateTests(unittest.TestCase):
         with (
             mock.patch.object(audit.store, "connect", return_value=Conn()),
             mock.patch.object(audit.store, "ensure_schema"),
-            mock.patch.object(audit.notion_client, "Client", return_value=client) as made,
+            mock.patch.object(audit.notion_adapter, "Client", return_value=client) as made,
             mock.patch.object(audit.ledger, "verify", return_value=audit.ledger.OK),
             mock.patch.object(audit.guard, "protection", return_value=None),
         ):

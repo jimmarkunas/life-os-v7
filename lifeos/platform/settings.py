@@ -282,7 +282,7 @@ def apply(environ=os.environ, client=None, connect=None):
         return out
     try:
         if client is None:
-            from lifeos.platform.notion_client import Client  # noqa: PLC0415
+            from lifeos.platform.notion_adapter import Client  # noqa: PLC0415
 
             client = Client({"NOTION_API_TOKEN": token, "NOTION_JOB_LEDGER_DATA_SOURCE_ID": "unused"})
         if _from_source(environ, client, connect, out):

@@ -8,7 +8,7 @@ from unittest import mock
 
 from lifeos.hiring import decision as D, models as M
 from lifeos.jobs import hiring_pipeline
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 from tests.hiring import test_decision as TD, test_hiring as T
 
 COMPANY, ROLE, SIBLING_ROLE = "Fabrikam Retail", "Senior Manager, Operations", "Director, Delivery"

@@ -270,7 +270,7 @@ class VacancyIdentity(unittest.TestCase):
             )
         with (
             mock.patch.object(self.j.ledger, "call", call),
-            mock.patch.object(audit.notion_client, "Client", lambda environ: self.j.ledger),
+            mock.patch.object(audit.notion_adapter, "Client", lambda environ: self.j.ledger),
         ):
             counts = audit.run(500, True, gate.ENV)
         return counts, trashed

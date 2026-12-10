@@ -6,7 +6,7 @@ from tests.kit.notion import LANE_OPTIONS, filter_depth, _select_names  # noqa: 
 from urllib.parse import unquote
 
 from lifeos.jobs import ledger
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 
 SOURCE = "00000000000000000000000000000abc"
 
@@ -216,7 +216,7 @@ class LedgerWithFilterLimit:
         self.lane_options = lane_options
 
     def call(self, method, path, body=None):
-        from lifeos.platform.notion_client import NotionError
+        from lifeos.platform.notion_adapter import NotionError
 
         self.log.append((method, path))
         if method == "GET":

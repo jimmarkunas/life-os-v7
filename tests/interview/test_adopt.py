@@ -6,7 +6,7 @@ import unittest
 from lifeos.interview import create, notion, stage
 from lifeos.interview.models import Ownership, ParentQuery, RoundQuery
 from lifeos.interview.template import opportunity_page
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 from tests.interview.test_create import PARENT, ROUND, WritableFake, machine_parent
 from tests.interview.test_notion import ENV, block, page
 

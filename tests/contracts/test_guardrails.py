@@ -9,7 +9,7 @@ from tests import wftext
 
 from lifeos.jobs import audit, guard, ledger, publish, retention
 from lifeos.jobs import lanes
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 from lifeos.sources.web import diff, lister, registry, run as web
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -102,7 +102,7 @@ class AuditBehaviour(unittest.TestCase):
         with (
             mock.patch.object(audit.store, "connect", return_value=conn),
             mock.patch.object(audit.store, "ensure_schema"),
-            mock.patch.object(audit.notion_client, "Client", return_value=Client()),
+            mock.patch.object(audit.notion_adapter, "Client", return_value=Client()),
         ):
             counts = audit.run(10, True, environ={})
         return counts, trashed, [w for w in writes if w in ("UPDATE", "DELETE")]
@@ -313,7 +313,7 @@ class ExcludedPagesAreCleared(unittest.TestCase):
         with (
             mock.patch.object(audit.store, "connect", return_value=conn),
             mock.patch.object(audit.store, "ensure_schema"),
-            mock.patch.object(audit.notion_client, "Client", return_value=Client()),
+            mock.patch.object(audit.notion_adapter, "Client", return_value=Client()),
         ):
             counts = audit.run(10, True, environ={"V7_FIT_GATE": "true"} if gated else {})
         return counts, trashed, [w for w in writes if w.split()[0] in ("UPDATE", "DELETE")]

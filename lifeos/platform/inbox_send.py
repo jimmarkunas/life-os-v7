@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 
 from lifeos.platform import agent_inbox
 from lifeos.platform.inbox_error import InboxError
-from lifeos.platform.notion_client import Client, NotionError
+from lifeos.platform.notion_adapter import Client, NotionError
 
 TENANT = {"Personal": "personal", "Bytalos": "bytalos"}
 FIELDS = {

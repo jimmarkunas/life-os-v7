@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 
 from lifeos.network import surface as N
 from lifeos.platform import hidden, isolate, report_region as R
-from lifeos.platform.notion_client import Client, NotionError
+from lifeos.platform.notion_adapter import Client, NotionError
 from lifeos.recruiters import notion as store, outreach as O
 
 TITLE = "🤝 Outreach"

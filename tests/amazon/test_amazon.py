@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from lifeos.amazon import events, orders, stage
 from lifeos.platform.gmail import Gmail, GmailError
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 from tests.amazon.fakes import AmazonGmail, AmazonNotion, message, notion_page
 
 

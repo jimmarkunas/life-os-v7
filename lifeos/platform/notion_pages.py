@@ -7,7 +7,7 @@ unbounded."""
 from urllib.parse import quote
 
 from lifeos.platform import limits
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 
 
 def pages(fetch, fail, incomplete, repeat=None, capped=None, limit=None, read=None):

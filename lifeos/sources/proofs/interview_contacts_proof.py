@@ -16,7 +16,7 @@ from lifeos.interview.ui_probe import LEDGER_ROW, QA_PARENT, _seed
 from lifeos.jobs import identity
 from lifeos.network import match, surface
 from lifeos.platform import hidden, ledger_body
-from lifeos.platform.notion_client import NotionError, rich_text
+from lifeos.platform.notion_adapter import NotionError, rich_text
 from lifeos.sources.interview import interview_evidence as ev
 from lifeos.sources.proofs import m1m2_proof as base
 

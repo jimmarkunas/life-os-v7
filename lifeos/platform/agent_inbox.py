@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 
 from lifeos.platform import notion_pages
 from lifeos.platform.inbox_error import InboxError
-from lifeos.platform.notion_client import Client, NotionError
+from lifeos.platform.notion_adapter import Client, NotionError
 
 DB_TITLE = "Agent Inbox list"
 PAGE_TITLE = "Agent Inbox"

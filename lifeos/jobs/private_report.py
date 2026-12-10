@@ -6,7 +6,7 @@ only. Dry run unless live. One page per title: an existing page is left untouche
 
 from lifeos.platform.notion_ids import notion_id
 from lifeos.platform import full_width, limits, stored_pages
-from lifeos.platform.notion_client import NotionError, rich_text
+from lifeos.platform.notion_adapter import NotionError, rich_text
 
 ROWS_PER_TABLE = 90
 

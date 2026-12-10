@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 from lifeos.jobs import readback
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 
 T = datetime.datetime(2026, 10, 18, 22, 57, 10)
 

@@ -12,7 +12,7 @@ from html import escape as e
 from lifeos.hiring import close_screen as S, decision as D
 from lifeos.network import surface as N
 from lifeos.platform.fixed_code import fixed
-from lifeos.platform.notion_client import Client, NotionError
+from lifeos.platform.notion_adapter import Client, NotionError
 from lifeos.recruiters import outreach as O
 from lifeos.sources.apps.signed import HTML, gate, handler, invalid, mac as _mac, same as _same, stopper, written
 from lifeos.sources.apps.close_app import TTL, _now

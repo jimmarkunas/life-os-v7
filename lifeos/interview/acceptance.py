@@ -8,7 +8,7 @@ is `ledger_unreadable`."""
 import json
 import os
 from lifeos.platform import names, notion_pages, notion_text
-from lifeos.platform.notion_client import Client, NotionError
+from lifeos.platform.notion_adapter import Client, NotionError
 from . import stage
 from .identity import valid_date
 from .progression import Invite, progress

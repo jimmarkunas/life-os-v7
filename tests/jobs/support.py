@@ -5,7 +5,7 @@ import time
 from lifeos.jobs import private_report as pr
 from lifeos.platform import full_width
 from contextlib import contextmanager
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 
 
 PARENT = pr.REPORTS_PAGE

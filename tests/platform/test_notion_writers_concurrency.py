@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 
 from lifeos.platform import report_region, router
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 from tests.kit.notion import MailRegions
 
 

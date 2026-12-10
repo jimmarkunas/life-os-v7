@@ -14,7 +14,7 @@ from lifeos.platform import graph_life_live as live
 from lifeos.sources.pipeline import graph_notes as pages
 from lifeos.platform.graph_life_sources import NOTES_REF, key, life_records
 from lifeos.platform.graph_sources import SourceError
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 from tests.platform.test_graph_life_sources import TODAY, ledger, outreach
 
 ROOT = "rootpage"

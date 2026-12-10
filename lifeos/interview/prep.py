@@ -6,7 +6,7 @@ collapsed LIFE OS toggle. Older pages keep a "Derived" section.
 
 import hashlib
 import json
-from lifeos.platform.notion_client import NotionError, rich_text
+from lifeos.platform.notion_adapter import NotionError, rich_text
 from lifeos.platform.runtime import DeadlineExceeded
 from . import notion, template
 from .identity import resolve_parent, valid_date
