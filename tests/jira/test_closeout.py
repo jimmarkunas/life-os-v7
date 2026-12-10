@@ -78,8 +78,8 @@ class Closeout(unittest.TestCase):
 
         code, out = run(Router(), "--live", keys=("LIFE-1", "LIFE-2"))
         self.assertEqual(code, 0)
-        self.assertEqual(one.comments, two.comments)
-        self.assertIn("LIFE-2", one.comments[0])
+        self.assertEqual(one.comments["LIFE-1"], two.comments["LIFE-2"])
+        self.assertIn("LIFE-2", one.comments["LIFE-1"][0])
 
     def test_bad_keys_and_shas_are_refused_before_any_call(self):
         out = io.StringIO()
