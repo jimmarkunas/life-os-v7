@@ -5,7 +5,7 @@ Writes go through injected writers and fail closed when unverified.
 
 from datetime import timedelta
 
-from lifeos.platform.jira import JiraError
+from lifeos.platform.jira_adapter import JiraError
 
 from . import reconcile as rc
 from .boards import owned

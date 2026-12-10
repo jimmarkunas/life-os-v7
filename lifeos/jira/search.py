@@ -1,6 +1,6 @@
 """Every issue a JQL matches, read through Jira's enhanced search API (token paging, bounded). Read only. Errors are fixed codes."""
 
-from lifeos.platform.jira import JiraError
+from lifeos.platform.jira_adapter import JiraError
 
 PAGE = 100
 MAX_PAGES = 30

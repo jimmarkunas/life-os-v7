@@ -13,7 +13,7 @@ import urllib.error
 import urllib.request
 
 from lifeos.platform import graph_index as gi, graph_sources as src
-from lifeos.platform.jira import Jira
+from lifeos.platform.jira_adapter import Jira
 from lifeos.platform.notion_adapter import Client as Notion
 from lifeos.platform.notion_ids import configured_id
 

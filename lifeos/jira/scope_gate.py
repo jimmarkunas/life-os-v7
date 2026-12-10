@@ -204,7 +204,7 @@ def epic_closure_reason(jira, key, fields):
 
 
 def main(argv=None, jira=None, out=sys.stdout):
-    from lifeos.platform.jira import Jira  # noqa: PLC0415
+    from lifeos.platform.jira_adapter import Jira  # noqa: PLC0415
 
     ap = argparse.ArgumentParser(
         prog="python -m lifeos.jira.scope_gate", description="Report what keeps a parent or Epic from closing."

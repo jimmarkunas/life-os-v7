@@ -17,7 +17,7 @@ import time
 from lifeos.calendar_bridge.sync import BridgeError
 from lifeos.network.errors import NetworkError
 from lifeos.platform.db import StoreError
-from lifeos.platform.jira import JiraError
+from lifeos.platform.jira_adapter import JiraError
 from lifeos.platform.notion_adapter import NotionError
 from lifeos.platform.gcal import GcalError
 from lifeos.platform.outlook import OutlookError
