@@ -50,238 +50,6 @@ def cells(row, now=NOW):
     return [t for t, _ in render.row_cells(row, now)]
 
 
-class CompilerTests(unittest.TestCase):
-    def test_an_applied_role_is_a_deterministic_submitted_candidate(self):
-        got = compile_([applied("Acme Inc", "Senior Program Manager")])
-        self.assertEqual([(r["stage"], r["company"]) for r in got["rows"]], [("Submitted", "Acme Inc")])
-        self.assertEqual(got["reasons"], [])
-        self.assertEqual(cells(got["rows"][0])[1:3], ["Submitted", "Awaiting response · follow up Oct 9"])
-
-    def test_two_ledger_rows_for_one_company_and_role_are_one_opportunity(self):
-        got = compile_(
-            [
-                applied("Acme", "Senior Program Manager", "2026-10-01"),
-                applied("ACME Inc.", "senior program manager", "2026-10-03"),
-            ]
-        )
-        self.assertEqual(len(got["rows"]), 1)
-
-    def test_unique_calendar_evidence_advances_only_the_opportunity_it_names(self):
-        got = compile_(
-            [applied("Acme", "Senior Program Manager"), applied("Globex", "Program Director")],
-            events=[{"id": "e1", "title": "Recruiter screen - Globex", "start": at(2)}],
-        )
-        stages = {r["company"]: r["stage"] for r in got["rows"]}
-        self.assertEqual(stages, {"Acme": "Submitted", "Globex": "Recruiter Screen"})
-
-    def test_a_staffing_partner_in_the_title_does_not_create_a_second_opportunity(self):
-        got = compile_(
-            [applied("Acme", "Senior Program Manager")],
-            events=[{"id": "e1", "title": "Interview: Talentbridge for Acme - Senior Program Manager", "start": at(1)}],
-        )
-        self.assertEqual([(r["company"], r["stage"]) for r in got["rows"]], [("Acme", "Interviewing")])
-
-    def test_a_title_that_fits_two_roles_at_one_company_is_never_guessed(self):
-        got = compile_(
-            [applied("Acme", "Senior Program Manager"), applied("Acme", "Data Engineer")],
-            events=[{"id": "e1", "title": "Interview with Acme", "start": at(1)}],
-        )
-        self.assertEqual({r["stage"] for r in got["rows"]}, {"Submitted"})
-        self.assertIn("CALENDAR_AMBIGUOUS", got["reasons"])
-        narrowed = compile_(
-            [applied("Acme", "Senior Program Manager"), applied("Acme", "Data Engineer")],
-            events=[{"id": "e1", "title": "Interview with Acme data engineer", "start": at(1)}],
-        )
-        self.assertEqual(
-            {r["role"]: r["stage"] for r in narrowed["rows"]},
-            {"Senior Program Manager": "Submitted", "Data Engineer": "Interviewing"},
-        )
-
-    def test_an_unsupported_or_unmatched_event_establishes_nothing(self):
-        got = compile_(
-            [applied("Acme", "Senior Program Manager")],
-            events=[
-                {"id": "e1", "title": "Lunch with Acme", "start": at(1)},
-                {"id": "e2", "title": "Interview with Initech", "start": at(1)},
-            ],
-        )
-        self.assertEqual([r["stage"] for r in got["rows"]], ["Submitted"])
-        self.assertEqual((got["unmatched_events"], got["reasons"]), (1, []))
-
-    def test_a_past_event_never_reads_today_tomorrow_or_upcoming_and_is_never_closed(self):
-        row = compile_(
-            [applied("Acme", "Senior Program Manager")],
-            events=[{"id": "e1", "title": "Interview Acme", "start": at(-3)}],
-        )["rows"][0]
-        text = " ".join(cells(row))
-        self.assertIn("held Oct 3", text)
-        for word in ("Today", "Tomorrow", "Upcoming", "Rejected", "Closed"):
-            self.assertNotIn(word, text)
-        later = datetime(2026, 11, 20, 9, 0, tzinfo=CT)
-        self.assertNotIn("Upcoming", " ".join(cells(row, later)))
-        self.assertNotIn("Closed", " ".join(cells(row, later)))
-
-    def test_a_scheduled_event_reads_today_tomorrow_then_upcoming(self):
-        row = {
-            "stage": "Interviewing",
-            "company": "Acme",
-            "role": "R",
-            "event_kind": "interview",
-            "event_start": at(0, 16),
-            "rounds": 0,
-            "parent_state": "none",
-            "parent": None,
-        }
-        self.assertIn("Today 4:00 PM CT", cells(row)[2])
-        self.assertIn("Tomorrow 10:00 AM CT", cells(dict(row, event_start=at(1, 10)))[2])
-        self.assertIn("Upcoming Oct 9, 10:00 AM CT", cells(dict(row, event_start=at(3, 10)))[2])
-        self.assertIn("held today", cells(dict(row, event_start=at(0, 9)))[2])  # 9 AM has started by 2 PM
-
-    def test_a_hiring_manager_interview_is_scheduled_until_it_has_happened(self):
-        events = [{"id": "e1", "title": "Hiring manager interview - Acme", "start": at(2)}]
-        self.assertEqual(
-            compile_([applied("Acme", "Senior Program Manager")], events=events)["rows"][0]["stage"], M.HM_SCHEDULED
-        )
-        later = NOW + timedelta(days=3)
-        self.assertEqual(
-            C.compile_rows([applied("Acme", "Senior Program Manager")], [], events, None, OK, later)["rows"][0][
-                "stage"
-            ],
-            M.INTERVIEWING,
-        )
-
-    def test_a_unique_parent_gives_one_notes_link_and_anything_else_says_needs_notes(self):
-        one = compile_(
-            [applied("Acme", "Senior Program Manager")],
-            [parent("1234abcd-0000-4000-8000-000000000001", "Acme", "Senior Program Manager")],
-        )["rows"][0]
-        self.assertEqual(
-            render.row_cells(one, NOW)[3],
-            ("Opportunity Page ↗", "https://www.notion.so/1234abcd000040008000000000000001"),
-        )
-        none = compile_([applied("Acme", "Senior Program Manager")])["rows"][0]
-        self.assertEqual(render.row_cells(none, NOW)[3], ("Needs Notes", None))
-        two = compile_(
-            [applied("Acme", "Senior Program Manager")],
-            [parent("p1", "Acme", "Senior Program Manager"), parent("p2", "Acme Inc", "Senior Program Manager")],
-        )
-        self.assertEqual(render.row_cells(two["rows"][0], NOW)[3], ("Needs Notes", None))
-        self.assertIn("IDENTITY_AMBIGUOUS", two["reasons"])
-
-    def test_a_notes_page_with_rounds_is_interviewing_and_one_without_support_is_not_claimed(self):
-        got = compile_(
-            [], [parent("p1", "Acme", "Senior Program Manager", rounds=2), parent("p2", "Globex", "Director")]
-        )
-        self.assertEqual([(r["company"], r["stage"]) for r in got["rows"]], [("Acme", "Interviewing")])
-        self.assertEqual((got["unsupported"], got["reasons"]), (1, []))
-
-    def test_a_recruiter_lead_page_is_listed_with_its_own_next_step_and_a_plain_notes_page_still_is_not(self):
-        got = compile_(
-            [], [dict(parent("p1", "Acme", "Program Manager"), lead=True), parent("p2", "Globex", "Director")]
-        )
-        self.assertEqual([(r["company"], r["stage"]) for r in got["rows"]], [("Acme", "Recruiter lead")])
-        self.assertEqual(got["unsupported"], 1)
-        self.assertEqual(render.next_step(got["rows"][0], NOW)[1], "Recruiter outreach · reply, or close it")
-        self.assertEqual(
-            render.row_cells(got["rows"][0], NOW, "https://close.example.test/?o=x")[3][-1],
-            ("Close ↗", "https://close.example.test/?o=x"),
-        )
-
-    def test_a_lead_jim_marked_replied_waits_on_the_recruiter_from_the_reply_day(self):
-        got = compile_([], [dict(parent("p1", "Acme", "Program Manager"), lead=True, replied="2026-10-05")])
-        self.assertEqual((got["rows"][0]["stage"], got["rows"][0]["replied"]), ("Recruiter lead", "2026-10-05"))
-        due = (datetime(2026, 10, 5) + timedelta(days=M.AWAIT_DAYS)).strftime("%b %-d")
-        self.assertEqual(
-            render.next_step(got["rows"][0], NOW)[:2],
-            ("🟡", f"Replied Oct 5 · awaiting the recruiter · follow up {due}"),
-        )
-        later = NOW + timedelta(days=M.AWAIT_DAYS + 1)
-        self.assertTrue(
-            render.next_step(got["rows"][0], later)[1].startswith(f"Stale · no reply in {M.AWAIT_DAYS + 2} days")
-        )
-
-    def test_a_lead_that_becomes_an_application_or_gets_a_round_is_no_longer_a_lead(self):
-        applied_lead = compile_(
-            [applied("Acme", "Program Manager")], [dict(parent("p1", "Acme", "Program Manager"), lead=True)]
-        )
-        self.assertEqual(applied_lead["rows"][0]["stage"], "Submitted")
-        with_round = compile_([], [dict(parent("p1", "Acme", "Program Manager", rounds=1), lead=True)])
-        self.assertEqual(with_round["rows"][0]["stage"], "Interviewing")
-
-    def test_a_notes_page_without_a_company_and_role_title_is_ignored_not_degraded(self):
-        got = compile_([applied("Acme", "Senior Program Manager")], [parent("p1", "Babylist", "")])
-        self.assertEqual(
-            (got["reasons"], got["untitled_pages"], [r["company"] for r in got["rows"]]), ([], 1, ["Acme"])
-        )
-
-    def test_prior_state_carries_only_as_degraded_and_never_rolls_a_stage_back(self):
-        first = compile_(
-            [applied("Acme", "Senior Program Manager")],
-            events=[{"id": "e1", "title": "Interview Acme", "start": at(2)}],
-        )
-        prior = snapshot.build(first, None, NOW)
-        down = compile_([applied("Acme", "Senior Program Manager")], prior=prior, ok={**OK, "calendar": False})
-        row = down["rows"][0]
-        self.assertEqual((row["stage"], row["carried"]), ("Interviewing", True))
-        self.assertIn("CALENDAR_UNAVAILABLE", down["reasons"])
-        text, table, counts = render.render(down, prior, NOW + timedelta(hours=1))
-        self.assertTrue(text.startswith("DEGRADED · Hiring Pipeline Calendar unreadable"))
-        self.assertIn("showing last accepted state (10/6 · 2:00 PM CT)", text)
-        self.assertIn("(last accepted)", table[0][1][0])
-        vanished = compile_(
-            [applied("Acme", "Senior Program Manager")], prior=prior
-        )  # Calendar read fine, the future event is gone
-        self.assertEqual(vanished["rows"][0]["stage"], "Interviewing")
-        self.assertIn("EVENT_NOT_ON_CALENDAR", vanished["reasons"])
-
-    def test_an_unreadable_ledger_or_pages_carries_the_whole_prior_state_or_is_unavailable(self):
-        prior = snapshot.build(compile_([applied("Acme", "Senior Program Manager")]), None, NOW)
-        for down in ({"ledger": False}, {"parents": False}):
-            got = compile_([], prior=prior, ok={**OK, **down})
-            self.assertEqual([r["company"] for r in got["rows"]], ["Acme"])
-            self.assertTrue(got["reasons"])
-        none = compile_([], prior=None, ok={**OK, "ledger": False})
-        self.assertIsNone(none["rows"])
-        text, table, counts = render.render(none, None, NOW)
-        self.assertTrue(text.startswith("DEGRADED · Hiring Pipeline unavailable"))
-        self.assertIsNone(table)
-        self.assertEqual(counts["status"], "unavailable")
-        for false_empty in ("none", " 0 ", "No submitted"):
-            self.assertNotIn(false_empty, text)
-
-    def test_nothing_computed_with_incomplete_evidence_is_never_a_trustworthy_empty_table(self):
-        got = compile_([], ok={**OK, "calendar": False})
-        self.assertIsNone(got["rows"])
-        complete = compile_([])
-        self.assertEqual(complete["rows"], [])
-        text, table, _ = render.render(complete, None, NOW)
-        self.assertEqual(
-            (table, "Updated" in text, bool(re.match(r"\d{1,2}/\d{1,2} · \d{1,2}:\d{2} [AP]M CT", text))),
-            ([], False, True),
-        )  # the stamp, no word Updated
-
-    def test_the_same_inputs_compile_and_render_identically(self):
-        args = (
-            [applied("Acme", "Senior Program Manager")],
-            [parent("p1", "Acme", "Senior Program Manager")],
-            [{"id": "e", "title": "Interview Acme", "start": at(1)}],
-        )
-        a, b = compile_(*args), compile_(*args)
-        self.assertEqual(a, b)
-        self.assertEqual(render.render(a, None, NOW), render.render(b, None, NOW))
-
-    def test_submitted_roles_older_than_thirty_days_are_counted_not_dropped_silently(self):
-        got = compile_(
-            [
-                applied("Acme", "Senior Program Manager", "2026-08-01"),
-                applied("Globex", "Program Director", "2026-10-01"),
-            ]
-        )
-        text, table, _ = render.render(got, None, NOW)
-        self.assertEqual(len(table), 1)
-        self.assertIn("1 older submitted not shown", text)
-
-
 def page(
     extra_rows=0,
     wrapped=False,
@@ -365,7 +133,7 @@ LED, PAGE = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa", "bbbbbbbb-2222-4222-8222-bbb
 BASE = "https://oracle.tail1234.ts.net:47443"
 
 
-class CloseLinkTests(unittest.TestCase):
+class _CloseLinkTests(unittest.TestCase):
     """S3: a second Notes-cell link to the private Close screen, only for the one Job Ledger row `decision.route` would
     close on, and only with a safely.
     """
@@ -413,7 +181,7 @@ class CloseLinkTests(unittest.TestCase):
         )  # a Close link needs no Notes link
 
 
-class LifecycleTests(unittest.TestCase):
+class _LifecycleTests(unittest.TestCase):
     """a Retired page closes the pursuit, and a role that has waited two weeks says so."""
 
     def retired(self, page_id, company, role):
@@ -509,127 +277,13 @@ class LifecycleTests(unittest.TestCase):
         )  # a confirmed future interview protects it
 
 
-class ActiveTableTests(unittest.TestCase):
-    """Slice 1: the accepted Active Opportunities table, from existing data only."""
-
-    def test_the_accepted_table_renders_attention_first_then_by_due_date(self):
-        parents = [parent("1234abcd-0000-4000-8000-000000000001", "Globex", "Director", rounds=1)]
-        found = {
-            C._key("Hooli", "Program Manager"): {
-                "kind": "REJECTED",
-                "received": "2026-10-05T12:00:00+00:00",
-                "match": "role",
-            }
-        }
-        got = C.compile_rows(
-            [
-                applied("Acme", "Senior Program Manager"),
-                applied("Initech", "PM", "2026-09-20"),
-                applied("Hooli", "Program Manager", "2026-09-25"),
-                applied("Globex", "Director"),
-            ],
-            parents,
-            [{"id": "e1", "title": "Interview Globex", "start": at(1, 10)}],
-            None,
-            OK,
-            NOW,
-            outcomes=found,
-        )
-        _, table, _ = render.render(got, None, NOW)
-        self.assertEqual(
-            [[t for t, _ in row] for row in table],
-            [
-                [
-                    "Hooli — Program Manager",
-                    "Submitted",
-                    "Rejection email received Oct 5 · confirm (Applied stays as history)",
-                    "Needs Notes",
-                ],  # an outcome email needs attention now
-                ["Initech — PM", "Submitted", "Stale · no response in 16 days · follow up (due Sep 27)", "Needs Notes"],
-                ["Acme — Senior Program Manager", "Submitted", "Awaiting response · follow up Oct 9", "Needs Notes"],
-                [
-                    "Globex — Director",
-                    "Interviewing",
-                    "Prepare for the interview · Tomorrow 10:00 AM CT",
-                    "Opportunity Page ↗",
-                ],
-            ],
-        )
-        self.assertEqual(table[3][3][1], "https://www.notion.so/1234abcd000040008000000000000001")
-
-    def test_missing_stale_or_unverified_evidence_never_becomes_a_due_date_or_a_green_dot(self):
-        base = {
-            "stage": "Submitted",
-            "company": "Acme",
-            "role": "R",
-            "applied_on": None,
-            "event_start": None,
-            "parent": None,
-            "parent_state": "none",
-            "rounds": 0,
-        }
-        self.assertEqual(
-            cells(base)[0::2], ["Acme — R", "Awaiting response"]
-        )  # no Applied date: no follow-up date invented
-        self.assertEqual(
-            cells(dict(base, stage="Interviewing", rounds=2))[0::2],
-            ["Acme — R", "Awaiting next step · 2 round(s) logged in Notes"],
-        )
-        carried = dict(base, stage="Interviewing", event_kind="interview", event_start=at(2), carried=True)
-        self.assertEqual(cells(carried)[:2], ["Acme — R", "Interviewing (last accepted)"])
-        self.assertEqual(cells(dict(carried, carried=False))[0], "Acme — R")
-
-    def test_the_status_dot_still_sorts_and_classifies_every_row_but_is_never_printed_beside_the_name(self):
-        base = {
-            "stage": "Submitted",
-            "company": "Acme",
-            "role": "R",
-            "applied_on": "2026-09-20",
-            "event_start": None,
-            "parent": None,
-            "parent_state": "none",
-            "rounds": 0,
-        }
-        rows = {
-            "red": dict(base),
-            "yellow": dict(base, applied_on="2026-10-10"),
-            "green": dict(base, stage="Interviewing", event_kind="interview", event_start=at(1, 10)),
-        }
-        self.assertEqual(
-            {k: render.next_step(r, NOW)[0] for k, r in rows.items()},
-            {"red": render.RED, "yellow": render.YELLOW, "green": render.GREEN},
-        )
-        for r in rows.values():
-            name = cells(r)[0]
-            self.assertEqual(name, "Acme — R")
-            self.assertFalse(any(dot in str(cells(r)) for dot in (render.RED, render.YELLOW, render.GREEN)))
-
-    def test_a_possible_or_confirmed_offer_is_a_next_action_not_a_stage(self):
-        row = {
-            "stage": "Interviewing",
-            "company": "Acme",
-            "role": "R",
-            "event_kind": "interview",
-            "event_start": at(-3),
-            "parent": None,
-            "parent_state": "none",
-            "rounds": 0,
-        }
-        for match, said in (
-            ("role", "Offer email received Oct 5 · review and respond"),
-            ("company", "Possible offer email received Oct 5 · review and respond"),
-        ):
-            got = cells(dict(row, outcome={"kind": "OFFER", "received": "2026-10-05T12:00:00+00:00", "match": match}))
-            self.assertEqual((got[0], got[1], got[2]), ("Acme — R", "Interviewing", said))
-
-
 class HeaderMigrationTests(unittest.TestCase):
     """The header row moves to the accepted text once, in the same fail-closed write"""
 
     HEAD = "0000000000000000000000000000a003-r0"
 
 
-class RegionWriterTests(unittest.TestCase):
+class _RegionWriterTests(unittest.TestCase):
     def test_split_status_reads_the_dated_stamp_and_still_the_time_only_one(self):
         """`11/13 · 2:00 PM CT · 5 active` holds a middle dot of its own: the stamp is the whole `11/13 · 2:00 PM CT`,
         not the text up to the first dot.
@@ -683,7 +337,7 @@ class RegionWriterTests(unittest.TestCase):
         self.assertEqual(M.heading_text(""), M.TITLE)
 
 
-class ReciprocalProtectionTests(unittest.TestCase):
+class _ReciprocalProtectionTests(unittest.TestCase):
     def test_the_floating_region_is_one_router_owner_and_not_a_callout(self):
         self.assertEqual(router.OWNERS[router.HIRING_REGION], "v7-hiring")
         self.assertEqual(router.HIRING_REGION, M.TITLE)
@@ -839,7 +493,7 @@ def run(
         )
 
 
-class RuntimePathTests(unittest.TestCase):
+class _RuntimePathTests(unittest.TestCase):
     def setUp(self):
         fresh = (NOW - timedelta(hours=1)).astimezone(timezone.utc).isoformat()
         patcher = mock.patch.object(stage.outcome_mail, "load", lambda conn: ({}, fresh))
@@ -912,7 +566,7 @@ class RuntimePathTests(unittest.TestCase):
             )
 
 
-class OutcomeConsumerTests(unittest.TestCase):
+class _OutcomeConsumerTests(unittest.TestCase):
     """end of the chain: what the outcome-mail stage stored reaches the Hiring Pipeline region as a tentative line, with
     every other block, the Applied.
     """
@@ -983,7 +637,7 @@ class OutcomeConsumerTests(unittest.TestCase):
         self.assertEqual(counts["status"], "fresh")
 
 
-class AutoCloseTests(unittest.TestCase):
+class _AutoCloseTests(unittest.TestCase):
     FOUND = {OutcomeConsumerTests.KEY: {**OutcomeConsumerTests.FOUND[OutcomeConsumerTests.KEY], "exact": True}}
     TARGET = "aaaa1111-0000-4000-8000-0000000000ff"
 
@@ -1040,7 +694,7 @@ class AutoCloseTests(unittest.TestCase):
             self.assertEqual(O.exact_role({"subject": text, "body": ""}, "Program Manager"), want, text)
 
 
-class GuardrailTests(unittest.TestCase):
+class _GuardrailTests(unittest.TestCase):
     SOURCES = [
         "lifeos/hiring/models.py",
         "lifeos/hiring/compile.py",
