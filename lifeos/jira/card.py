@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from lifeos.platform import ct_stamp, report_region
 from lifeos.platform.jira import JiraError
-from lifeos.platform.notion_client import Client, NotionError, rich_text
+from lifeos.platform.notion_adapter import Client, NotionError, rich_text
 from .boards import boards
 from . import reconcile, store
 

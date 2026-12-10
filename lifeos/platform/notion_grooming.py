@@ -26,7 +26,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from lifeos.platform import agent_inbox, inbox_send, notion_credential_audit as audit
-from lifeos.platform.notion_client import Client, NotionError
+from lifeos.platform.notion_adapter import Client, NotionError
 
 CT = ZoneInfo("America/Chicago")
 SENDER = "notion-grooming"

@@ -103,7 +103,7 @@ class Batch(Base):
         with (
             mock.patch.object(audit.store, "connect", return_value=self.db),
             mock.patch.object(audit.store, "ensure_schema"),
-            mock.patch.object(audit.notion_client, "Client", return_value=client),
+            mock.patch.object(audit.notion_adapter, "Client", return_value=client),
             mock.patch.object(audit.ledger, "verify", return_value=audit.ledger.OK),
             mock.patch.object(
                 audit.guard,
@@ -476,7 +476,7 @@ class PublishedJobs(Batch):
         self.assertGreaterEqual(str(synced), str(scored))
 
     def test_a_page_the_sync_could_not_write_is_a_named_failure_and_the_score_is_kept(self):
-        from lifeos.platform.notion_client import NotionError
+        from lifeos.platform.notion_adapter import NotionError
 
         self.titled(1, "Program Manager A", status="PUBLISHED", page="page-1")
         with mock.patch.object(

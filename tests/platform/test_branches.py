@@ -372,10 +372,10 @@ class RealClient(unittest.TestCase):
     """every other test used a stand-in."""
 
     def test_the_report_builds_the_real_notion_client_from_the_cards_token_alone(self):
-        from lifeos.platform.notion_client import Client, NotionError
+        from lifeos.platform.notion_adapter import Client, NotionError
 
         client = branches.writer({"NOTION_JIRA_TOKEN": "secret-token"})
         self.assertIsInstance(client, Client)
-        self.assertEqual(client.token, "secret-token")
+        self.assertEqual(client._client.token, "secret-token")
         with self.assertRaises(NotionError):
             branches.writer({})

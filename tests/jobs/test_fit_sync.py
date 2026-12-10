@@ -2,7 +2,7 @@ import unittest
 from unittest import mock
 
 from lifeos.jobs import fit_sync
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 from tests.kit.db import FakeConn
 
 

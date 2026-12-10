@@ -6,7 +6,7 @@ import os
 from urllib.parse import quote
 
 from lifeos.platform.fixed_code import fixed
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 from .stage import AmazonError, _config, _row_from_page, _schema
 
 MAX_ROWS = 100

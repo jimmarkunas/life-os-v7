@@ -38,7 +38,7 @@ __all__ = [
     "mail_seen",
     "names",
     "net_size",
-    "notion_client",
+    "notion_adapter",
     "notion_files",
     "notion_ids",
     "notion_pages",

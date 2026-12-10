@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 from lifeos.platform import db
 from lifeos.platform.fixed_code import fixed
-from lifeos.platform.notion_client import Client, NotionError
+from lifeos.platform.notion_adapter import Client, NotionError
 from lifeos.platform.snapshot_store import Store
 
 LOCAL_TZ = "America/Chicago"

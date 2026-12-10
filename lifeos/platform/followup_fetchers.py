@@ -15,7 +15,7 @@ import re
 import urllib.parse
 
 from lifeos.platform import followup_readers as readers
-from lifeos.platform import gcal, gmail, jira, notion_client, outlook, todoist
+from lifeos.platform import gcal, gmail, jira, notion_adapter, outlook, todoist
 
 SOURCES = ("jira", "calendar", "gmail", "outlook", "todoist", "notion", "interview_os")
 TENANTS = ("personal", "bytalos")
@@ -192,7 +192,7 @@ class ReadOnlyOutlook(outlook.Outlook):
         return super()._request(method, url, params, body, prefer)
 
 
-class ReadOnlyNotion(notion_client.Client):
+class ReadOnlyNotion(notion_adapter.Client):
     def call(self, method, path, body=None):
         if not (
             method == "GET"

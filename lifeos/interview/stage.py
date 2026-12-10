@@ -3,7 +3,7 @@
 import os
 from lifeos.platform import stage_contract
 from lifeos.platform.runtime import RunContext, DeadlineExceeded
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 from . import notion
 from .identity import resolve_parent
 from .models import Ownership, Parent, ParentQuery, State

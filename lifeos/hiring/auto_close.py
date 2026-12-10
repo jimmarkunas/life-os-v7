@@ -11,7 +11,7 @@ import hashlib
 from datetime import datetime, timedelta
 
 from lifeos.platform import names
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 from lifeos.platform import switches
 from . import decision, models as M
 from .outcomes import REJECTED as REJECTION

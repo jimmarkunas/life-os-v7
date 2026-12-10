@@ -14,7 +14,7 @@ from unittest import mock
 from lifeos.outlook import stage as outlook_stage
 from lifeos.platform import followup_fetchers as F
 from lifeos.platform import followup_readers as readers
-from lifeos.platform import gcal, notion_client, todoist
+from lifeos.platform import gcal, notion_adapter, todoist
 from tests.fakes.jira import FakeJira
 
 NOW = datetime(2026, 11, 16, 21, 0, tzinfo=timezone.utc)
@@ -830,7 +830,7 @@ class ReadOnly(unittest.TestCase):
         ):
             with self.assertRaises(F.FetchError, msg=(method, path)):
                 client.call(method, path, {})
-        with mock.patch.object(notion_client.Client, "call", return_value="read"):
+        with mock.patch.object(notion_adapter.Client, "call", return_value="read"):
             self.assertEqual(
                 [
                     client.call("POST", "/search", {}),

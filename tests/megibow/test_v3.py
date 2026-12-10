@@ -7,7 +7,7 @@ from tests.fakes.gmail import FakeGmail as SharedGmail
 
 from lifeos.megibow import classify as C, project as P, render as R, review, v3, warnings as W, weekly
 from lifeos.megibow.windows import CHI, visible_weeks
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 from lifeos.sources.cards import megibow as stage
 
 NOW = datetime(2026, 11, 13, 14, 0, tzinfo=CHI)  # Friday

@@ -60,7 +60,7 @@ class SendToJim(unittest.TestCase):
         S.wire({"NOTION_API_TOKEN": "the-hourly-write-token-123"}, state)  # the pipeline's token is never used
         self.assertIsNone(state["client"])
         S.wire({"NOTION_READONLY_TOKEN": "tok-synthetic-12345"}, state)
-        self.assertEqual(type(state["client"]).__name__, "Client")
+        self.assertEqual(type(state["client"]).__name__, "NotionAdapter")
 
 
 if __name__ == "__main__":

@@ -13,7 +13,7 @@ import os
 import urllib.request
 
 from lifeos.platform import ct_stamp, jobnames, notion_ids
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 
 SOURCE_NAME = "SYSTEM_HEALTH_SOURCE"
 MANAGED_BY = "v7-inbox-writer"

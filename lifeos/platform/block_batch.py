@@ -15,7 +15,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
-from lifeos.platform import full_width, hidden, notion_client, reconstruction, source_lookup
+from lifeos.platform import full_width, hidden, notion_adapter, reconstruction, source_lookup
 
 MOVABLE = frozenset(
     {
@@ -297,7 +297,7 @@ def _rich(parts):
         if part.get("annotations"):
             item["annotations"] = part["annotations"]
         pieces = (
-            notion_client._pieces((item.get("text") or {}).get("content", ""), TEXT_LIMIT) if kind == "text" else []
+            notion_adapter.split_text((item.get("text") or {}).get("content", ""), TEXT_LIMIT) if kind == "text" else []
         )
         if len(pieces) > 1:  # Notion refuses more than 2,000 UTF-16 units in one text element (an emoji counts as two)
             out += [{**item, "text": {**item["text"], "content": piece}} for piece in pieces]
