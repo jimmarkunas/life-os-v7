@@ -38,8 +38,8 @@ SETTINGS_LOADER_ID = "bws_settings"
 SETTINGS_CONSUMER = "${{ steps.bws_settings.outputs.NOTION_JIRA_TOKEN }}"
 RUNTIME_CONFIG_LOADER_ID = "bws_runtime_config"
 RUNTIME_CONFIG_JOBS = {
-    "agenda": {"agenda"},
     "branches": {"report"},
+    "cards": {"agenda"},
     "diag": {"inbox_view_qa", "interview_ui", "sandbox"},
     "domains": {
         "agenda",
@@ -78,8 +78,7 @@ RUNTIME_CONFIG_JOBS = {
 RUNTIME_CONFIG_CONSUMER = "${{ steps.bws_runtime_config.outputs.V7_RUNTIME_CONFIG_SOURCE_ID }}"
 SETTINGS_JOBS = {
     "amazon": {"amazon"},
-    "bills": {"bills"},
-    "calendar": {"calendar"},
+    "cards": {"bills", "calendar"},
     "granola": {"granola"},
     "granola-auto": {"auto"},
     "hermes-stage": {"hermes"},
@@ -514,9 +513,11 @@ PARITY_NAMES = set(
 )  # the daily parity check loads the union of every other set
 LOADED = {
     "branches": {"report": {"NOTION_JIRA_TOKEN"}},
-    "agenda": {"agenda": DB | {"NOTION_JIRA_TOKEN"}},
-    "bills": {"bills": DB | {"NOTION_BILLS_TOKEN"}},
-    "calendar": {"calendar": DB | {"OUTLOOK_CLIENT_ID"}},
+    "cards": {
+        "agenda": DB | {"NOTION_JIRA_TOKEN"},
+        "bills": DB | {"NOTION_BILLS_TOKEN"},
+        "calendar": DB | {"OUTLOOK_CLIENT_ID"},
+    },
     "hourly": {
         "prep": DB | JUMP | TS | HRL_PREP,
         "jobright": DB | JUMP | TS | HRL_LANE,
