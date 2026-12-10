@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
+import yaml
+
 from lifeos.calendar_bridge import sync
 from lifeos.calendar_bridge.sync import BridgeError
 from lifeos.platform import gcal
@@ -330,7 +332,9 @@ class GcalClientTests(unittest.TestCase):
 
 
 class WorkflowTests(unittest.TestCase):
-    text = (ROOT / ".github/workflows/calendar.yml").read_text()
+    whole = (ROOT / ".github/workflows/cards.yml").read_text()
+    # the calendar command is its own job; json keeps the `secrets.X` and `steps.y.outputs.Z` text of the parsed job
+    text = whole.split("\njobs:\n")[0] + json.dumps(yaml.safe_load(whole)["jobs"]["calendar"])
 
     def test_manual_only_with_only_the_calendar_outlook_and_database_secrets(self):
         self.assertNotRegex(self.text, r"\n  (schedule|push|pull_request):")
