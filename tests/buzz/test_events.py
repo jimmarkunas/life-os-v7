@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 
 from lifeos.buzz import mcp as buzz_mcp
+from lifeos.buzz import nip98
 from lifeos.buzz.relay import BuzzError, Relay
 from lifeos.buzz.nip98 import pubkey as PUB
 from lifeos.platform import buzz_events as ev
@@ -333,7 +334,8 @@ class Wake(Base):
     def test_a_forged_sender_tag_cannot_replace_the_configured_sender_name(self):
         got = []
         r, _ = self.relay(got.append)
-        r._post("life-os", CHAN, "done", "key:synthetic", "forged-sender", [["sender", "chatgpt"]])
+        actor = "key:" + nip98.pubkey(KEY_A)[:16]
+        r._post("life-os", CHAN, "done", actor, "forged-sender", [["sender", "chatgpt"]])
         self.assertEqual(got[0]["sender"], "claude-code")
 
     def test_a_blocker_also_wakes(self):
