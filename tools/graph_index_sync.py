@@ -39,7 +39,7 @@ from lifeos.platform import (  # noqa: E402
     graph_sources,
 )
 from lifeos.platform.jira import Jira, JiraError  # noqa: E402
-from lifeos.platform.notion_client import Client as Notion, NotionError  # noqa: E402
+from lifeos.platform.notion_adapter import Client as Notion, NotionError  # noqa: E402
 from lifeos.sources.pipeline import graph_notes  # noqa: E402
 from lifeos.platform.notion_ids import configured_id  # noqa: E402
 

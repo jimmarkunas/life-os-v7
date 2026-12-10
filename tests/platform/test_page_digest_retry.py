@@ -7,7 +7,7 @@ from unittest import mock
 from urllib.parse import unquote
 
 from lifeos.platform import report_region
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 
 
 class Fail(Exception):

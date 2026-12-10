@@ -14,7 +14,7 @@ import re
 
 from lifeos.platform import hidden
 from lifeos.platform.agent_directory import SECRET
-from lifeos.platform.notion_client import Client, NotionError, rich_text
+from lifeos.platform.notion_adapter import Client, NotionError, rich_text
 from lifeos.platform.notion_ids import configured_id
 
 ACTIONS = ("create_page", "append_blocks", "update_properties")

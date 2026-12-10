@@ -12,7 +12,7 @@ import os
 from lifeos.jobs import guard, hiring_pipeline, lanes, ledger, quality, store
 from lifeos.jobs.identity import aggregator_twin, norm, url_key, vacancy_id
 from lifeos.jobs.publish import AGGREGATOR
-from lifeos.platform import limits, notion_client
+from lifeos.platform import limits, notion_adapter
 
 
 _now = store.now
@@ -146,7 +146,7 @@ def run(limit, live, environ=os.environ, ready_only=False):
         counts["by_reason"][why] = counts["by_reason"].get(why, 0) + 1
     if not live or not bad:
         return counts
-    client = notion_client.Client(environ) if any(r[3] for r, _ in bad) else None
+    client = notion_adapter.Client(environ) if any(r[3] for r, _ in bad) else None
     target = ledger.verify(client) if client else ledger.OK
     if target != ledger.OK:
         counts["protected"][target] = len([1 for r, _ in bad if r[3]])
@@ -171,7 +171,7 @@ def run(limit, live, environ=os.environ, ready_only=False):
             try:
                 client.call("PATCH", f"/pages/{page_id}", {"in_trash": True})
                 counts["trashed"] += 1
-            except notion_client.NotionError:
+            except notion_adapter.NotionError:
                 if ledger.page_state(client, page_id) == "gone":
                     counts["already_trashed"] = counts.get("already_trashed", 0) + 1
                 else:

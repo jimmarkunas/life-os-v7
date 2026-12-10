@@ -10,7 +10,7 @@ from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 from lifeos.platform import ct_stamp, due, report_region, router, runs_today
-from lifeos.platform.notion_client import Client, NotionError
+from lifeos.platform.notion_adapter import Client, NotionError
 from lifeos.platform.notion_text import plain
 
 TZ = ZoneInfo("America/Chicago")

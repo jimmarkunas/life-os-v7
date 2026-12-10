@@ -91,7 +91,7 @@ def review(limit, live, connect=store.connect, client=None):
     live); the log carries counts only.
     """
     from lifeos.jobs import private_report
-    from lifeos.platform.notion_client import Client
+    from lifeos.platform.notion_adapter import Client
 
     with connect() as connection, connection.cursor() as cursor:
         cursor.execute(

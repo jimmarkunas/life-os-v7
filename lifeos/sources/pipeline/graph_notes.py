@@ -13,7 +13,7 @@ from lifeos.interview.models import Ownership
 from lifeos.platform.graph_life_sources import STAGES
 from lifeos.platform.graph_notion_sources import _props, _select, _text
 from lifeos.platform.graph_sources import SourceError
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 
 JOB = re.compile(r"v7-render:1;job=([A-Za-z0-9._-]{1,128})")
 HEADING = "Recruiters & Coordinators"

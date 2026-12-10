@@ -2,14 +2,14 @@ import copy
 import unittest
 from lifeos.interview import notion
 from lifeos.interview.models import Ownership
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 from tests.interview.support import ENV, Fake, block, page
 
 
 class NotionTests(unittest.TestCase):
     def test_token_isolation(self):
         self.assertEqual(notion.environment({"NOTION_API_TOKEN": "jobs"})["NOTION_API_TOKEN"], "")
-        self.assertEqual(notion.make_client(ENV).token, "synthetic")
+        self.assertEqual(notion.make_client(ENV)._client.token, "synthetic")
         with self.assertRaises(NotionError):
             notion.make_client({"NOTION_API_TOKEN": "jobs"})
 

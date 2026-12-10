@@ -4,7 +4,7 @@ import json
 import unittest
 
 from lifeos.platform import notion_write as W
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 
 PARENT = "a" * 32
 ROW_SOURCE = "b" * 32

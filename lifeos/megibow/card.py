@@ -7,7 +7,7 @@ written.
 from urllib.parse import quote
 
 from lifeos.platform import readback, report_region
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 
 ROWS, COLS = 7, 10
 

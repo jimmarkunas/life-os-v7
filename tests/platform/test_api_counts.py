@@ -6,7 +6,7 @@ import unittest
 import urllib.error
 from unittest import mock
 
-from lifeos.platform import api_counts, gmail, notion_client, rest, stage_timing
+from lifeos.platform import api_counts, gmail, notion_adapter, rest, stage_timing
 
 
 class Counter(unittest.TestCase):
@@ -47,10 +47,10 @@ class Wired(unittest.TestCase):
         self.assertEqual(api_counts.take(), {"jira": 2})
 
     def test_notion_and_gmail_attempts_count_by_service(self):
-        client = notion_client.Client({"NOTION_API_TOKEN": "t", "NOTION_JOB_LEDGER_DATA_SOURCE_ID": "unused"})
+        client = notion_adapter.Client({"NOTION_API_TOKEN": "t", "NOTION_JOB_LEDGER_DATA_SOURCE_ID": "unused"})
         reply = mock.MagicMock()
         reply.__enter__.return_value.read.return_value = b"{}"
-        with mock.patch.object(notion_client.urllib.request, "urlopen", return_value=reply):
+        with mock.patch.object(notion_adapter._client.urllib.request, "urlopen", return_value=reply):
             client.call("GET", "/users/me")
         self.assertEqual(api_counts.take(), {"notion": 1})
         mail = gmail.Gmail("i", "s", "r")

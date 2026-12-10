@@ -19,7 +19,7 @@ from lifeos.network import match, store, surface
 from lifeos.network.errors import NetworkError
 from lifeos.platform import db, limits
 from lifeos.platform.fixed_code import fixed
-from lifeos.platform.notion_client import Client, NotionError
+from lifeos.platform.notion_adapter import Client, NotionError
 from lifeos.sources.network import network_leads
 
 DEFAULT_PAGES = 300

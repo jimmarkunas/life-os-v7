@@ -11,7 +11,7 @@ from urllib.parse import quote, urlsplit
 from zoneinfo import ZoneInfo
 
 from lifeos.platform import full_width
-from lifeos.platform.notion_client import Client, NotionError, rich_text
+from lifeos.platform.notion_adapter import Client, NotionError, rich_text
 from lifeos.platform.notion_text import block_text
 
 TZ = ZoneInfo("America/Chicago")

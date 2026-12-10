@@ -5,7 +5,7 @@ from lifeos.interview.transcript import normalize_granz
 import json
 import os
 from lifeos.platform import full_width
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 import copy
 
 os.environ["LIFEOS_NOTION_FULL_WIDTH_TEMPLATE"] = "e" * 32  # pages are created from the Full Width template

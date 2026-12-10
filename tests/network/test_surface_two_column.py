@@ -4,7 +4,7 @@ import unittest
 
 from lifeos.network import surface
 from lifeos.platform import ledger_body as body
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 from tests.jobs.fakes_ledger import FakeLedger
 from tests.network.test_surface import KEY1, build, go
 
@@ -169,7 +169,7 @@ class FewerCalls(unittest.TestCase):
 
     def test_only_a_429_refusal_is_retried(self):
         from lifeos.network import surface
-        from lifeos.platform.notion_client import NotionError
+        from lifeos.platform.notion_adapter import NotionError
 
         answers = [NotionError("NOTION_HTTP_429"), {"results": []}]
 

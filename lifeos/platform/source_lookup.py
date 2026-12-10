@@ -18,7 +18,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 
 from lifeos.platform import access_policy, agent_directory, ct_stamp, reconstruction
-from lifeos.platform.notion_client import Client, NotionError
+from lifeos.platform.notion_adapter import Client, NotionError
 from lifeos.platform.notion_ids import configured_id
 
 REPO = "jimmarkunas/life-os-v7"

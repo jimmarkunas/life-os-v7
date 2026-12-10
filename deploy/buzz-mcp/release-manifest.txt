@@ -53,9 +53,11 @@ lifeos/platform/memory_monitor.py
 lifeos/platform/memory_router.py
 lifeos/platform/memory_tools.py
 lifeos/platform/native_first.py
+lifeos/platform/notion_adapter.py
 lifeos/platform/notion_client.py
 lifeos/platform/notion_ids.py
 lifeos/platform/notion_pages.py
+lifeos/platform/notion_port.py
 lifeos/platform/notion_write.py
 lifeos/platform/orchestrator.py
 lifeos/platform/reconstruction.py

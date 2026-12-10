@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from lifeos.interview import create, notion
 from lifeos.jobs import ledger as jobs_ledger
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 from lifeos.interview.models import Child, Ownership, Parent, Scan
 from lifeos import run
 from lifeos.platform.db import StoreError
@@ -1807,7 +1807,7 @@ class NetworkContacts(unittest.TestCase):
 
     def test_an_unreadable_page_is_unreadable_and_flagged_never_none(self):
         from lifeos.interview.models import ParentQuery, RoundQuery
-        from lifeos.platform.notion_client import NotionError
+        from lifeos.platform.notion_adapter import NotionError
 
         evidence = [(ParentQuery("ExampleCo", "Program Manager"), RoundQuery(True, ledger_page_id="row-1"))]
         with patch("lifeos.network.surface.leads_on_page", side_effect=NotionError("X")):

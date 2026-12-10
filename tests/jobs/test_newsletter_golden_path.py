@@ -12,7 +12,7 @@ from lifeos.jobs import enrich, publish, store
 from lifeos.jobs.fit import stage as fit_stage
 from lifeos.jobs.resolve import stage as resolve_stage
 from lifeos.platform.http import Fetched
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 from lifeos.sources.newsletters import config, finalize, ingest, sweep
 from tests.jobs.fit.test_fit import PROFILE as _PROFILE_OBJECT  # noqa: F401 - the same synthetic profile shape
 from tests.jobs.fakes_jobsdb import JobsDB

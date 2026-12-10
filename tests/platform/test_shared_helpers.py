@@ -5,7 +5,7 @@ from datetime import timedelta
 
 from lifeos.platform import clock, notion_pages, notion_text
 from lifeos.platform.fixed_code import fixed
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 
 
 class Boom(Exception):
@@ -153,7 +153,7 @@ class CauseCode(unittest.TestCase):
     def test_a_notion_error_prints_its_own_code_before_the_fixed_code_and_nothing_else_does(self):
         import io
         from contextlib import redirect_stdout
-        from lifeos.platform.notion_client import NotionError
+        from lifeos.platform.notion_adapter import NotionError
 
         for error, printed in (
             (NotionError("NOTION_HTTP_409"), "cause=NOTION_HTTP_409\n"),

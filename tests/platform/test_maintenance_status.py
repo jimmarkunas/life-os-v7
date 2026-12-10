@@ -7,7 +7,7 @@ import datetime as dt
 import unittest
 
 from lifeos.platform import maintenance_status as ms, scheduled_jobs as sj
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 
 UTC = dt.timezone.utc
 NOW = dt.datetime(2026, 12, 4, 18, 0, tzinfo=UTC)

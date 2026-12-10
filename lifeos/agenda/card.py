@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 from lifeos.platform import ct_stamp, db, report_region, router
 from lifeos.platform.fixed_code import fixed
-from lifeos.platform.notion_client import Client, NotionError, rich_text
+from lifeos.platform.notion_adapter import Client, NotionError, rich_text
 from lifeos.platform.report_region import plain
 from . import snapshot as agenda_snapshot
 
