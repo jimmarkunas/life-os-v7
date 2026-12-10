@@ -1121,7 +1121,7 @@ def _state_of(out):
     return out
 
 
-CONCORD_HANDOFF_FAILED = ("agent_ambiguous",)
+CONCORD_HANDOFF_FAILED = ("agent_ambiguous", "concord_refused")
 
 
 def _data(reply):

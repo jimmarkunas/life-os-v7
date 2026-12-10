@@ -441,6 +441,13 @@ class OneWindowPerTicket(unittest.TestCase):
         self.assertEqual((out["answer"], out["delivered"]), ("delivered", True))
         self.assertNotIn("started", out)
 
+    def test_a_concord_that_refuses_the_prompt_hands_the_task_to_the_mac(self):
+        mac = self.Mac({"state": "delivered", "surface": "orca", "id": "321", "via": "orca", "confirmed": True})
+        gate = Gate(reply={"ok": False, "reason": "concord_refused"})
+        out = O.run("agent_dispatch", ARGS, state(gate=gate, mac=mac))
+        self.assertEqual((out["answer"], out["concord_failed"]), ("delivered", "concord_refused"))
+        self.assertEqual(len(mac.started), 1)
+
     def test_a_window_still_working_on_another_ticket_is_refused_window_busy_never_replaced(self):
         out, mac = self.run_with({"state": "refused", "reason": "window_busy"})
         self.assertEqual(len(mac.started), 1)
