@@ -25,12 +25,13 @@ The job timeouts in `.github/workflows` change in one separate workflow pull req
 
 | Workflow | Job | Now (min) | Target (min) | Runs measured | Median (s) | Slowest (s) | Basis |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| `agenda.yml` | `agenda` | 15 | 15 | 5 | 16 | 85 | kept: only 5 measured runs (fewer than 10), slowest 85 s |
 | `amazon.yml` | `amazon` | 330 | 330 | 28 | 60 | 1037 | kept: the backfill stage reads every historical month and runs for hours by design (D140); the 330-minute limit is pinned on purpose |
-| `bills.yml` | `bills` | 15 | 15 | 3 | 10 | 10 | kept: only 3 measured runs (fewer than 10), slowest 10 s |
 | `branches.yml` | `archive` | 5 | 5 | 96 | 14 | 24 | twice the slowest run (24 s) rounded up to whole minutes, 5-minute floor |
 | `branches.yml` | `report` | 10 | 10 | 0 | - | - | not measured: no completed run in the last 100; keeps its current value |
-| `calendar.yml` | `calendar` | 15 | 15 | 6 | 12 | 18 | kept: only 6 measured runs (fewer than 10), slowest 18 s |
+| `cards.yml` | `agenda` | 15 | 15 | 5 | 16 | 85 | kept: only 5 measured runs (fewer than 10), slowest 85 s |
+| `cards.yml` | `bills` | 15 | 15 | 3 | 10 | 10 | kept: only 3 measured runs (fewer than 10), slowest 10 s |
+| `cards.yml` | `calendar` | 15 | 15 | 6 | 12 | 18 | kept: only 6 measured runs (fewer than 10), slowest 18 s |
+| `cards.yml` | `refuse` | 5 | 5 | 0 | 0 | 0 | one echo and exit: the 5-minute floor |
 | `diag-main.yml` | `diag` | 10 | 10 | 33 | 14 | 97 | twice the slowest run (97 s) rounds to 10 min, not below the current 10: unchanged |
 | `diag-inbox-view-qa.yml` | `inbox_view_qa` | 10 | 10 | 0 | - | - | not measured: new job (LIFE-711); keeps its current value |
 | `diag-interview-ui.yml` | `interview_ui` | 5 | 5 | 10 | 240 | 302 | slowest run 302 s reached 90% of the current limit: keeps 5 min and is listed for Jim (the job is at its limit) |

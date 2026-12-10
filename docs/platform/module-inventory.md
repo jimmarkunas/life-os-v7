@@ -118,11 +118,9 @@ Evidence notes: "stages named in workflows" means the stage name from docs/codem
 
 | File | Lines | Triggers | Last commit | Class | Action | Reason |
 |---|---|---|---|---|---|---|
-| agenda.yml | 97 | workflow_dispatch | 2026-11-08 | LIVE | keep; shared Bitwarden load/retry pairs are the merge target | manual only (not dead) |
+| cards.yml | 275 | workflow_dispatch | 2026-12-10 | LIVE | agenda, bills, calendar picked by `command` | manual only (not dead) |
 | amazon.yml | 67 | workflow_dispatch | 2026-11-08 | LIVE | keep; shared Bitwarden load/retry pairs are the merge target | manual only (not dead) |
-| bills.yml | 79 | workflow_dispatch | 2026-11-08 | LIVE | keep; shared Bitwarden load/retry pairs are the merge target | manual only (not dead) |
 | branches.yml | 85 | workflow_dispatch, pull_request, workflow_run | 2026-11-08 | LIVE | keep; shared Bitwarden load/retry pairs are the merge target | runs on every PR/merge |
-| calendar.yml | 77 | workflow_dispatch | 2026-11-08 | LIVE | keep; shared Bitwarden load/retry pairs are the merge target | manual only (not dead) |
 | diag.yml | 269 | workflow_dispatch | 2026-11-08 | LIVE | keep; shared Bitwarden load/retry pairs are the merge target | manual only (not dead) |
 | domains.yml | 1,747 | workflow_dispatch, workflow_run | 2026-11-08 | LIVE | keep; shared Bitwarden load/retry pairs are the merge target | manual only (not dead) |
 | fit-edge-test.yml | 73 | workflow_dispatch | 2026-11-08 | LIVE | keep; shared Bitwarden load/retry pairs are the merge target | manual only (not dead) |
