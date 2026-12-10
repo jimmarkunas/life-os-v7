@@ -108,6 +108,17 @@ class RealRepository(unittest.TestCase):
         self.assertIn("- lifeos/: added 2, removed 1, net +1", out.getvalue())
         self.assertIn(net_size.REMINDER, out.getvalue())
 
+    def test_the_check_fails_growth_and_passes_a_shrinking_change(self):
+        here = os.getcwd()
+        os.chdir(self.cwd)
+        self.addCleanup(os.chdir, here)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(net_size.main(["--check", "main"]), 1)
+            git(self.cwd, "checkout", "-q", "-b", "smaller", "main")
+            write(self.cwd, "lifeos/a.py", ["one"])
+            git(self.cwd, "commit", "-q", "-a", "-m", "smaller")
+            self.assertEqual(net_size.main(["--check", "main"]), 0)
+
     def test_a_missing_base_fails_with_a_fixed_message_and_no_traceback(self):
         out = io.StringIO()
         here = os.getcwd()
