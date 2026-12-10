@@ -27,6 +27,8 @@ Every markdown file under `docs/`, grouped by area, with what it is for and whet
 - [agent/commands.md](agent/commands.md): code map and commands. Current.
 - [agent/epic-rules.md](agent/epic-rules.md): the nine epic delivery rules. Current.
 - [agent/rules.md](agent/rules.md): the test-enforced code rules. Current.
+- [agent/start.md](agent/start.md): starting, observing or stopping an agent window. Current.
+- [agent/sessions.md](agent/sessions.md): checking session state and dispatch replies. Current.
 - [agent/concord.md](agent/concord.md): the Concord block, source of the per-tool agent files. Current.
 - [agent/windows.md](agent/windows.md): window names, signing and the no-crossing rule. Current.
 - [agent/uat.md](agent/uat.md): close-out, UAT tickets and building successors while a predecessor waits. Current.
@@ -62,7 +64,7 @@ Every markdown file under `docs/`, grouped by area, with what it is for and whet
 - [platform/bitwarden-layout.md](platform/bitwarden-layout.md): the three-project Bitwarden layout. Current.
 - [platform/boards-in-tick.md](platform/boards-in-tick.md): the `BOARDS_IN_TICK` switch and employer boards in the hourly tick. Current.
 - [platform/branch-protection.md](platform/branch-protection.md): what GitHub enforces on `main`. Current.
-- [platform/agent-start.md](platform/agent-start.md): how the orchestrator starts an offline agent on Jim's Mac through one restricted ssh key, and the kill switches. Current.
+- [platform/agent-start.md](platform/agent-start.md): route from the retired agent-start contract to current agent topic files. Historical pointer.
 - [platform/graph-index-ontology.md](platform/graph-index-ontology.md): what the derived Aura graph may hold, and the checkpoint a reader must check. Current.
 - [platform/capability-catalog.md](platform/capability-catalog.md): capability catalog and agent identity contract. Current.
 - [platform/calendar-governed-design.md](platform/calendar-governed-design.md): feasibility and exact design for create-only governed Calendar booking (LIFE-1137), design only. Current.
@@ -100,6 +102,7 @@ Every markdown file under `docs/`, grouped by area, with what it is for and whet
 - [workflows.md](workflows.md): generated why-lines for every workflow step; edit the sources, not this file. Current, generated.
 - [superpowers/specs/2026-11-30-notion-credential-audit-design.md](superpowers/specs/2026-11-30-notion-credential-audit-design.md): approved design for the value-blind reusable Notion credential scanner. Current.
 - [superpowers/plans/2026-11-30-notion-credential-audit.md](superpowers/plans/2026-11-30-notion-credential-audit.md): implementation and verification sequence for LIFE-1161. Current.
+- [changelog.md](changelog.md): dated notes moved from superseded contracts. Historical.
 
 ## Jira and V3
 
