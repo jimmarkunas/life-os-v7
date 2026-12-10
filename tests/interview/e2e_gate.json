@@ -10,26 +10,26 @@
       "live": "PENDING",
       "missing": "applied-job requests, requests for a keyed V7 pursuit page with no Applied row, and inbound recruiter leads (role named, from mail) are built and unit-proven, each lead carrying its own source message and ATS link; lead writes need the separate INTERVIEW_LEADS switch (off until the live proof); no real-source run has been read back yet",
       "tests": [
-        "tests.sources.test_interview_evidence.Facts.test_the_page_names_its_job_and_its_one_request_message",
-        "tests.sources.test_interview_evidence.Facts.test_no_request_link_two_different_ones_or_two_render_lines_are_not_guessed",
-        "tests.sources.test_interview_evidence.SchedulingRequests.test_an_automated_request_for_an_applied_job_creates_the_pending_interview_1",
-        "tests.sources.test_interview_evidence.SchedulingRequests.test_rejections_offers_other_companies_and_other_mail_are_not_requests",
-        "tests.sources.test_interview_evidence.SchedulingRequests.test_two_applied_rows_the_text_cannot_tell_apart_are_ambiguous_and_nothing_is_written",
-        "tests.sources.test_interview_evidence.SchedulingRequests.test_a_requisition_the_apply_url_does_not_carry_blocks_the_link",
-        "tests.sources.test_interview_evidence.SchedulingRequests.test_unread_mail_is_degraded_and_never_a_quiet_zero",
-        "tests.sources.test_interview_evidence.LeadRequisition.test_no_requisition_is_review_with_no_row_no_page_and_no_failure",
-        "tests.sources.test_interview_evidence.LeadRequisition.test_an_exact_requisition_is_one_row_and_its_replay_writes_nothing_more",
-        "tests.sources.test_interview_evidence.LeadRequisition.test_two_requisitions_at_one_company_are_two_jobs_and_never_merged",
-        "tests.sources.test_interview_evidence.LeadRequisition.test_an_existing_row_holding_the_requisition_key_is_reused_not_created_again",
-        "tests.sources.test_interview_evidence.LeadRequisition.test_a_row_for_the_same_title_under_another_key_is_an_identity_conflict_and_nothing_is_written",
-        "tests.sources.test_interview_evidence.LeadRequisition.test_an_unreadable_ledger_is_degraded_and_writes_nothing",
-        "tests.sources.test_interview_evidence.LeadCorrelation.test_distinct_leads_with_different_ats_links_each_get_exactly_their_own",
-        "tests.sources.test_interview_evidence.LeadCorrelation.test_the_newest_message_in_the_mailbox_does_not_lend_its_link_to_an_older_lead",
-        "tests.sources.test_interview_evidence.LeadCorrelation.test_the_result_is_counts_only_with_a_ready_page_a_lead_a_conversion_and_a_request_in_one_run",
-        "tests.sources.test_interview_evidence.LeadCorrelation.test_leads_stay_off_until_the_second_switch_is_on_even_when_the_writer_is_live",
-        "tests.sources.test_interview_evidence.Pursuits.test_a_request_for_a_keyed_pursuit_page_is_its_interview_1_scheduling_pending",
-        "tests.sources.test_interview_evidence.Pursuits.test_the_replay_and_a_second_request_for_a_pursuit_that_already_has_its_round_write_nothing",
-        "tests.sources.test_interview_evidence.Pursuits.test_a_request_naming_another_company_never_lands_on_this_page"
+        "tests.sources.test_interview_evidence_pursuits.Facts.test_the_page_names_its_job_and_its_one_request_message",
+        "tests.sources.test_interview_evidence_pursuits.Facts.test_no_request_link_two_different_ones_or_two_render_lines_are_not_guessed",
+        "tests.sources.test_interview_evidence_requests.SchedulingRequests.test_an_automated_request_for_an_applied_job_creates_the_pending_interview_1",
+        "tests.sources.test_interview_evidence_requests.SchedulingRequests.test_rejections_offers_other_companies_and_other_mail_are_not_requests",
+        "tests.sources.test_interview_evidence_requests.SchedulingRequests.test_two_applied_rows_the_text_cannot_tell_apart_are_ambiguous_and_nothing_is_written",
+        "tests.sources.test_interview_evidence_requests.SchedulingRequests.test_a_requisition_the_apply_url_does_not_carry_blocks_the_link",
+        "tests.sources.test_interview_evidence_requests.SchedulingRequests.test_unread_mail_is_degraded_and_never_a_quiet_zero",
+        "tests.sources.test_interview_evidence_requests.LeadRequisition.test_no_requisition_is_review_with_no_row_no_page_and_no_failure",
+        "tests.sources.test_interview_evidence_requests.LeadRequisition.test_an_exact_requisition_is_one_row_and_its_replay_writes_nothing_more",
+        "tests.sources.test_interview_evidence_requests.LeadRequisition.test_two_requisitions_at_one_company_are_two_jobs_and_never_merged",
+        "tests.sources.test_interview_evidence_requests.LeadRequisition.test_an_existing_row_holding_the_requisition_key_is_reused_not_created_again",
+        "tests.sources.test_interview_evidence_requests.LeadRequisition.test_a_row_for_the_same_title_under_another_key_is_an_identity_conflict_and_nothing_is_written",
+        "tests.sources.test_interview_evidence_requests.LeadRequisition.test_an_unreadable_ledger_is_degraded_and_writes_nothing",
+        "tests.sources.test_interview_evidence_pursuits.LeadCorrelation.test_distinct_leads_with_different_ats_links_each_get_exactly_their_own",
+        "tests.sources.test_interview_evidence_pursuits.LeadCorrelation.test_the_newest_message_in_the_mailbox_does_not_lend_its_link_to_an_older_lead",
+        "tests.sources.test_interview_evidence_pursuits.LeadCorrelation.test_the_result_is_counts_only_with_a_ready_page_a_lead_a_conversion_and_a_request_in_one_run",
+        "tests.sources.test_interview_evidence_pursuits.LeadCorrelation.test_leads_stay_off_until_the_second_switch_is_on_even_when_the_writer_is_live",
+        "tests.sources.test_interview_evidence_pursuits.Pursuits.test_a_request_for_a_keyed_pursuit_page_is_its_interview_1_scheduling_pending",
+        "tests.sources.test_interview_evidence_pursuits.Pursuits.test_the_replay_and_a_second_request_for_a_pursuit_that_already_has_its_round_write_nothing",
+        "tests.sources.test_interview_evidence_pursuits.Pursuits.test_a_request_naming_another_company_never_lands_on_this_page"
       ]
     },
     "E02": {
@@ -38,7 +38,7 @@
       "missing": "",
       "tests": [
         "tests.interview.test_ui3c.Layout.test_ledger_facts_only_from_the_exact_row",
-        "tests.sources.test_interview_evidence.Refresh.test_wrong_or_missing_evidence_fails_that_page_visibly_and_writes_nothing",
+        "tests.sources.test_interview_evidence_failures.Refresh.test_wrong_or_missing_evidence_fails_that_page_visibly_and_writes_nothing",
         "tests.interview.test_create.CreationTests.test_parent_fail_closed_gates",
         "tests.hiring.test_hiring.CompilerTests.test_two_ledger_rows_for_one_company_and_role_are_one_opportunity"
       ]
@@ -50,11 +50,11 @@
       "tests": [
         "tests.sources.test_interview_journey.Journey.test_recruiter_lead_to_interview_scheduled_rescheduled_cancelled_on_one_page",
         "tests.sources.test_interview_journey.Journey.test_a_request_naming_another_requisition_for_the_same_job_creates_nothing",
-        "tests.sources.test_interview_evidence.Refresh.test_an_existing_scheduling_pending_page_is_refreshed_from_its_own_facts",
+        "tests.sources.test_interview_evidence_failures.Refresh.test_an_existing_scheduling_pending_page_is_refreshed_from_its_own_facts",
         "tests.interview.test_ui3c.Reconcile.test_replay_writes_nothing_and_a_source_change_updates_the_same_page",
         "tests.interview.test_create.CreationTests.test_parent_round_replay_vertical_slice_and_skeletons",
-        "tests.sources.test_interview_evidence.Conversion.test_a_machine_skeleton_page_is_upgraded_not_reported_as_a_gap",
-        "tests.sources.test_interview_evidence.Conversion.test_an_adopt_line_converts_any_page_but_a_page_nobody_named_without_one_is_never_touched"
+        "tests.sources.test_interview_evidence_pursuits.Conversion.test_a_machine_skeleton_page_is_upgraded_not_reported_as_a_gap",
+        "tests.sources.test_interview_evidence_pursuits.Conversion.test_an_adopt_line_converts_any_page_but_a_page_nobody_named_without_one_is_never_touched"
       ]
     },
     "E04": {
@@ -91,12 +91,12 @@
       "live": "PENDING",
       "missing": "",
       "tests": [
-        "tests.sources.test_interview_evidence.Ordinal.test_only_an_explicit_single_round_number_counts",
-        "tests.sources.test_interview_evidence.CalendarRounds.test_an_event_that_states_its_round_adds_that_round_before_the_refresh",
-        "tests.sources.test_interview_evidence.CalendarRounds.test_an_event_without_a_round_number_is_incomplete_and_never_numbered_from_the_pages",
-        "tests.sources.test_interview_evidence.CalendarRounds.test_an_unnumbered_event_for_a_round_page_that_exists_adds_nothing_and_is_not_a_failure",
-        "tests.sources.test_interview_evidence.CalendarRounds.test_two_accepted_times_for_one_pending_round_choose_neither",
-        "tests.sources.test_interview_evidence.CalendarRounds.test_events_that_are_not_interviews_or_not_this_job_or_not_accepted_are_ignored",
+        "tests.sources.test_interview_evidence_failures.Ordinal.test_only_an_explicit_single_round_number_counts",
+        "tests.sources.test_interview_evidence_failures.CalendarRounds.test_an_event_that_states_its_round_adds_that_round_before_the_refresh",
+        "tests.sources.test_interview_evidence_failures.CalendarRounds.test_an_event_without_a_round_number_is_incomplete_and_never_numbered_from_the_pages",
+        "tests.sources.test_interview_evidence_failures.CalendarRounds.test_an_unnumbered_event_for_a_round_page_that_exists_adds_nothing_and_is_not_a_failure",
+        "tests.sources.test_interview_evidence_failures.CalendarRounds.test_two_accepted_times_for_one_pending_round_choose_neither",
+        "tests.sources.test_interview_evidence_failures.CalendarRounds.test_events_that_are_not_interviews_or_not_this_job_or_not_accepted_are_ignored",
         "tests.interview.test_create.CreationTests.test_same_run_duplicate_evidence_defers_round"
       ]
     },
@@ -105,13 +105,13 @@
       "live": "PENDING",
       "missing": "confirm, reschedule and cancel move the same round page in place by its own recorded Calendar event reference (identity line v1, machine blocks only, Live/Raw Notes digest, rollback) and are unit-proven; rounds written before the event reference existed (or under an older template) are never moved or cancelled; no real Calendar event has been read back",
       "tests": [
-        "tests.sources.test_interview_evidence.CalendarRounds.test_the_same_round_number_on_another_date_conflicts_and_creates_nothing",
-        "tests.sources.test_interview_evidence.CalendarRounds.test_an_invite_for_the_pending_interview_1_dates_that_same_page",
-        "tests.sources.test_interview_evidence.CalendarRounds.test_two_accepted_times_for_one_pending_round_choose_neither",
-        "tests.sources.test_interview_evidence.CalendarRounds.test_a_confirm_carries_the_events_reference_never_its_id",
-        "tests.sources.test_interview_evidence.CalendarRounds.test_the_same_event_at_a_new_time_reschedules_its_own_round",
-        "tests.sources.test_interview_evidence.CalendarRounds.test_another_event_at_a_new_time_never_moves_a_round",
-        "tests.sources.test_interview_evidence.CalendarRounds.test_a_cancelled_event_cancels_only_the_round_that_recorded_it",
+        "tests.sources.test_interview_evidence_failures.CalendarRounds.test_the_same_round_number_on_another_date_conflicts_and_creates_nothing",
+        "tests.sources.test_interview_evidence_failures.CalendarRounds.test_an_invite_for_the_pending_interview_1_dates_that_same_page",
+        "tests.sources.test_interview_evidence_failures.CalendarRounds.test_two_accepted_times_for_one_pending_round_choose_neither",
+        "tests.sources.test_interview_evidence_failures.CalendarRounds.test_a_confirm_carries_the_events_reference_never_its_id",
+        "tests.sources.test_interview_evidence_failures.CalendarRounds.test_the_same_event_at_a_new_time_reschedules_its_own_round",
+        "tests.sources.test_interview_evidence_failures.CalendarRounds.test_another_event_at_a_new_time_never_moves_a_round",
+        "tests.sources.test_interview_evidence_failures.CalendarRounds.test_a_cancelled_event_cancels_only_the_round_that_recorded_it",
         "tests.interview.test_confirm.Confirm.test_a_changed_live_note_during_the_write_is_reported",
         "tests.interview.test_confirm.Confirm.test_a_dry_run_plans_one_write_and_changes_nothing",
         "tests.interview.test_confirm.Confirm.test_a_failed_write_rolls_the_machine_blocks_back_and_leaves_the_round_pending",
@@ -164,8 +164,8 @@
         "tests.sources.test_interview_journey.Journey.test_e10_an_unreadable_recruiters_source_is_degraded_never_no_recruiter",
         "tests.sources.test_interview_journey.Journey.test_e10_without_the_recruiters_token_in_this_step_nothing_is_asked_and_the_page_says_not_connected",
         "tests.interview.test_ui3c.Layout.test_e10_the_jobs_network_leads_fill_linkedin_contacts_and_unknown_is_degraded",
-        "tests.sources.test_interview_evidence.NetworkContacts.test_each_requests_job_page_leads_are_carried_and_read_once",
-        "tests.sources.test_interview_evidence.NetworkContacts.test_an_unreadable_page_is_unreadable_and_flagged_never_none"
+        "tests.sources.test_interview_evidence_pursuits.NetworkContacts.test_each_requests_job_page_leads_are_carried_and_read_once",
+        "tests.sources.test_interview_evidence_pursuits.NetworkContacts.test_an_unreadable_page_is_unreadable_and_flagged_never_none"
       ]
     },
     "E11": {
@@ -213,10 +213,10 @@
       "live": "PENDING",
       "missing": "The retired system's old-writer retirement is merged (its PR #57, 83a9a5a; main's contract says INTERVIEW_CANON_WRITE_AUTHORIZED: false and the old runtime acts only on true). INTERVIEW_OS_WRITER is a repository variable CI cannot read, and no live V7 write has been read back yet",
       "tests": [
-        "tests.sources.test_interview_evidence.Refresh.test_nothing_is_written_without_jims_switch",
-        "tests.sources.test_interview_evidence.Registered.test_the_interview_stage_is_this_path_and_the_manual_ones_are_untouched",
-        "tests.workflows.test_workflow.DomainsWorkflowTests.test_a_failing_domain_step_is_a_warning_never_a_failed_run",
-        "tests.workflows.test_workflow.BitwardenConsumerTests.test_every_loader_is_the_local_action_with_the_exact_ids_and_nothing_that_could_bypass_it"
+        "tests.sources.test_interview_evidence_failures.Refresh.test_nothing_is_written_without_jims_switch",
+        "tests.sources.test_interview_evidence_pursuits.Registered.test_the_interview_stage_is_this_path_and_the_manual_ones_are_untouched",
+        "tests.workflows.test_workflow_domains.DomainsWorkflowTests.test_a_failing_domain_step_is_a_warning_never_a_failed_run",
+        "tests.workflows.test_workflow_domains.BitwardenConsumerTests.test_every_loader_is_the_local_action_with_the_exact_ids_and_nothing_that_could_bypass_it"
       ]
     },
     "E16": {
