@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 
 from lifeos.buzz import mcp as buzz_mcp
+from lifeos.buzz import nip98
 from lifeos.buzz.relay import BuzzError, Relay
 from lifeos.buzz.nip98 import pubkey as PUB
 from lifeos.platform import buzz_events as ev
@@ -518,6 +519,13 @@ class Accepted(unittest.TestCase):
         r = Relay(URLS, {"life-os": KEY_A}, [("life-os", CHAN)], transport=send)
         ev.hook(r, "claude-code", hook)
         return r, send
+
+    def test_a_forged_sender_tag_cannot_replace_the_configured_sender_name(self):
+        got = []
+        r, _ = self.relay(got.append)
+        actor = "key:" + nip98.pubkey(KEY_A)[:16]
+        r._post("life-os", CHAN, "done", actor, "forged-sender", [["sender", "chatgpt"]])
+        self.assertEqual(got[0]["sender"], "claude-code")
 
     def test_a_completion_calls_the_hook_once_after_the_ack_and_a_retry_does_not(self):
         got = []
