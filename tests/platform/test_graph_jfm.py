@@ -13,6 +13,7 @@ import unittest
 from lifeos.platform import graph_index as gi, graph_jfm_sources as jfm, graph_life_sources as ls
 from lifeos.platform.graph_sources import SourceError
 from tests.platform.test_graph_cleanup import Spaces, T0, edge, node, prove, put
+from tests.fakes.jira import FakeJira
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -30,15 +31,9 @@ TODAY = "2026-12-08"
 EPIC_NAME, TASK_NAME, PAGE_TITLE = "Learn the cello", "Buy a metronome", "Q1 2027 Plan"
 
 
-class FakeJira:
-    def __init__(self, epics, tasks, fail=False):
-        self.epics, self.tasks, self.fail = epics, tasks, fail
-
-    def get(self, path, params):
-        if self.fail:
-            raise SourceError("SOURCE_INCOMPLETE")
-        found = self.epics if "issuetype = Epic" in params["jql"] else self.tasks
-        return {"issues": found, "isLast": True}
+def fake_jira(epics, tasks, fail=False):
+    errors = {"project = LIFE": SourceError("SOURCE_INCOMPLETE")} if fail else {}
+    return FakeJira(issues=tasks, searches={"issuetype = Epic": epics}, errors=errors)
 
 
 def epic(n, labels=("goals-2027-q1",), status="In Progress", name=EPIC_NAME):
@@ -55,7 +50,7 @@ def task(n, parent, due="2027-01-15", name=TASK_NAME):
 class Jfm(unittest.TestCase):
     def records(self, jira=None, pages=None):
         excluded = {}
-        jira = jira or FakeJira([epic(1), epic(2, labels=())], [task(3, 1), task(4, 1, due=None), task(5, 2)])
+        jira = jira or fake_jira([epic(1), epic(2, labels=())], [task(3, 1), task(4, 1, due=None), task(5, 2)])
         nodes, edges = jfm.jfm_records(jira, TODAY, excluded, pages)
         return nodes, edges, excluded
 
@@ -91,11 +86,11 @@ class Jfm(unittest.TestCase):
 
     def test_an_unreadable_source_or_a_bad_shape_loads_nothing(self):
         with self.assertRaises(SourceError):
-            jfm.jfm_records(FakeJira([], [], fail=True), TODAY, {})
+            jfm.jfm_records(fake_jira([], [], fail=True), TODAY, {})
         with self.assertRaises(SourceError):
-            jfm.jfm_records(FakeJira([{"key": "LIFE-1", "fields": {}}], []), TODAY, {})
+            jfm.jfm_records(fake_jira([{"key": "LIFE-1", "fields": {}}], []), TODAY, {})
         with self.assertRaises(SourceError):
-            jfm.jfm_records(FakeJira([epic(1)], [task(3, 9)]), TODAY, {})  # a child of an epic that was not read
+            jfm.jfm_records(fake_jira([epic(1)], [task(3, 9)]), TODAY, {})  # a child of an epic that was not read
 
     def test_a_name_is_optional_one_line_and_bounded(self):
         base = {"kind": "Company", "co": "a" * 16, "suppressed": False}
@@ -136,7 +131,7 @@ class Jfm(unittest.TestCase):
 
 class SyncLoad(unittest.TestCase):
     def test_the_prod_load_adds_jfm_beside_the_other_records_and_prints_counts_only(self):
-        nodes, edges = jfm.jfm_records(FakeJira([epic(1)], [task(3, 1)]), TODAY, {})
+        nodes, edges = jfm.jfm_records(fake_jira([epic(1)], [task(3, 1)]), TODAY, {})
         client, store = gi.MemoryClient(), gi.MemoryStore()
         out = io.StringIO()
         with redirect_stdout(out):

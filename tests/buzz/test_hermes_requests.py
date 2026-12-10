@@ -7,20 +7,15 @@ from lifeos.buzz.relay import Relay
 from lifeos.platform.jira import JiraError
 from lifeos import hermes_requests as hr
 from tests.buzz.test_bridge import CHAN, KEY_A, URLS, FakeRelay
+from tests.fakes.jira import FakeJira
 
 KEY_HERMES, KEY_ADMIN = bytes([21]) * 32, bytes([40]) * 32
 PK_HERMES = nip98.pubkey(KEY_HERMES)
 
 
-class FakeJira:
-    def __init__(self, keys=(), fail=False):
-        self.keys, self.fail, self.calls = list(keys), fail, 0
-
-    def get(self, path, params=None):
-        self.calls += 1
-        if self.fail:
-            raise JiraError("JIRA_NETWORK")
-        return {"issues": [{"key": k} for k in self.keys], "isLast": True}
+def fake_jira(keys=(), fail=False):
+    errors = {"": JiraError("JIRA_NETWORK")} if fail else {}
+    return FakeJira(issues=keys, errors=errors)
 
 
 def setup(live=True, may_address=True):
@@ -57,26 +52,27 @@ class Planning(unittest.TestCase):
             "life-os", CHAN, "seed", "seed1", recipient="hermes", etype="handoff_request", case=hr.case_of("LIFE-1")
         )  # one request already exists
         before = len(writes(fake))
-        counts = run(FakeJira(["LIFE-1", "LIFE-2", "LIFE-3"]), relay, live=False)
+        counts = run(fake_jira(["LIFE-1", "LIFE-2", "LIFE-3"]), relay, live=False)
         self.assertEqual((counts["eligible"], counts["already"], counts["planned"], counts["posted"]), (3, 1, 2, 0))
         self.assertEqual(len(writes(fake)), before)
 
     def test_no_eligible_issue_posts_nothing_and_never_reads_buzz(self):
         fake, relay = setup()
-        counts = run(FakeJira([]), relay, live=True)
+        jira = fake_jira([])
+        counts = run(jira, relay, live=True)
         self.assertEqual((counts["eligible"], counts["planned"], counts["posted"]), (0, 0, 0))
-        self.assertEqual(fake.calls, [])
+        self.assertEqual(jira.calls, [])
 
     def test_keys_that_are_not_life_issues_are_counted_and_ignored(self):
         fake, relay = setup()
-        counts = run(FakeJira(["LIFE-7", "ABC-1", "LIFE-x", "life-9"]), relay, live=False)
+        counts = run(fake_jira(["LIFE-7", "ABC-1", "LIFE-x", "life-9"]), relay, live=False)
         self.assertEqual((counts["eligible"], counts["invalid"], counts["planned"]), (1, 3, 1))
 
 
 class Posting(unittest.TestCase):
     def test_live_posts_once_per_issue_and_a_second_run_posts_nothing(self):
         fake, relay = setup()
-        jira = FakeJira(["LIFE-10", "LIFE-2"])
+        jira = fake_jira(["LIFE-10", "LIFE-2"])
         first = run(jira, relay, live=True)
         self.assertEqual((first["posted"], first["verified"], first["failed"]), (2, 2, 0))
         sent = kind9(fake)
@@ -91,14 +87,14 @@ class Posting(unittest.TestCase):
 
     def test_the_request_text_is_a_fixed_template_with_the_issue_key_only(self):
         fake, relay = setup()
-        run(FakeJira(["LIFE-5"]), relay, live=True)
+        run(fake_jira(["LIFE-5"]), relay, live=True)
         (ev,) = kind9(fake)
         self.assertEqual(ev["content"], hr.TEXT.format(case="LIFE-5-AGENTGO", key="LIFE-5", status="Agent Go"))
         self.assertIn(["c", "LIFE-5-AGENTGO"], ev["tags"])
 
     def test_the_limit_defers_the_rest(self):
         fake, relay = setup()
-        counts = run(FakeJira(["LIFE-1", "LIFE-2", "LIFE-3"]), relay, live=True, limit=2)
+        counts = run(fake_jira(["LIFE-1", "LIFE-2", "LIFE-3"]), relay, live=True, limit=2)
         self.assertEqual((counts["posted"], counts["deferred"]), (2, 1))
 
     def test_a_replayed_post_is_already_delivered(self):
@@ -128,14 +124,14 @@ class Refusals(unittest.TestCase):
     def test_a_refused_recipient_stops_with_a_fixed_code_and_posts_nothing(self):
         fake, relay = setup(may_address=False)
         with self.assertRaises(hr.HermesError) as c:
-            run(FakeJira(["LIFE-1", "LIFE-2"]), relay, live=True)
+            run(fake_jira(["LIFE-1", "LIFE-2"]), relay, live=True)
         self.assertEqual(str(c.exception), "HERMES_BUZZ_RECIPIENT_NOT_AUTHORIZED")
         self.assertEqual(kind9(fake), [])
 
     def test_a_dry_run_relay_has_no_write_permission(self):
         fake, relay = setup(live=False)
         with self.assertRaises(hr.HermesError) as c:
-            run(FakeJira(["LIFE-1"]), relay, live=True)
+            run(fake_jira(["LIFE-1"]), relay, live=True)
         self.assertEqual(str(c.exception), "HERMES_BUZZ_WRITE_DISABLED")
         self.assertEqual(kind9(fake), [])
 
@@ -143,21 +139,21 @@ class Refusals(unittest.TestCase):
         fake, relay = setup()
         fake.drop_ack = True
         with self.assertRaises(hr.HermesError) as c:
-            run(FakeJira(["LIFE-1"]), relay, live=True)
+            run(fake_jira(["LIFE-1"]), relay, live=True)
         self.assertEqual(str(c.exception), "HERMES_BUZZ_DELIVERY_UNKNOWN")
 
     def test_an_unreadable_relay_plans_nothing(self):
         fake, relay = setup()
         fake.fail_query = True
         with self.assertRaises(hr.HermesError) as c:
-            run(FakeJira(["LIFE-1"]), relay, live=True)
+            run(fake_jira(["LIFE-1"]), relay, live=True)
         self.assertEqual(str(c.exception), "HERMES_BUZZ_RELAY_ERROR")
         self.assertEqual(writes(fake), [])
 
     def test_a_jira_failure_is_its_own_fixed_code_and_never_reaches_buzz(self):
         fake, relay = setup()
         with self.assertRaises(JiraError) as c:
-            run(FakeJira(fail=True), relay, live=True)
+            run(fake_jira(fail=True), relay, live=True)
         self.assertEqual(str(c.exception), "JIRA_NETWORK")
         self.assertEqual(fake.calls, [])
 

@@ -6,31 +6,10 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from lifeos.jira import closeout
+from tests.fakes.jira import FakeJira
 
 SHA = "a" * 40
 NOW = datetime(2026, 11, 16, 15, 4, tzinfo=ZoneInfo("America/Chicago"))
-
-
-def doc(text):
-    return {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": text}]}]}
-
-
-class FakeJira:
-    def __init__(self, status="In Progress", comments=(), sticky=False):
-        self.status, self.comments, self.sticky, self.writes = status, list(comments), sticky, []
-
-    def get(self, path, params=None):
-        if path.endswith("/comment"):
-            return {"comments": [{"body": doc(c)} for c in reversed(self.comments)]}
-        return {"fields": {"status": {"name": self.status}}}
-
-    def post(self, path, payload, retry=False):
-        self.writes.append(path.rsplit("/", 1)[-1])
-        if path.endswith("/comment"):
-            self.comments.append("\n".join(p["content"][0]["text"] for p in payload["body"]["content"]))
-        elif not self.sticky:
-            self.status = "Done"
-        return {}
 
 
 def run(jira, *extra, keys=("LIFE-1",)):
@@ -55,20 +34,20 @@ class Closeout(unittest.TestCase):
         self.assertNotIn("UTC", text)
 
     def test_a_dry_run_reads_and_writes_nothing(self):
-        jira = FakeJira()
+        jira = FakeJira(status="In Progress")
         code, out = run(jira)
         self.assertEqual((code, jira.writes), (0, []))
         self.assertIn("LIFE-1 dry_run", out)
 
     def test_live_comments_moves_to_done_and_reads_both_back(self):
-        jira = FakeJira()
+        jira = FakeJira(status="In Progress")
         code, out = run(jira, "--live")
         self.assertEqual((code, jira.writes), (0, ["comment", "transitions"]))
         self.assertIn("LIFE-1 closed", out)
         self.assertEqual(jira.status, "Done")
 
     def test_a_second_run_writes_nothing(self):
-        jira = FakeJira()
+        jira = FakeJira(status="In Progress")
         run(jira, "--live")
         before = list(jira.writes)
         code, out = run(jira, "--live")
@@ -76,18 +55,18 @@ class Closeout(unittest.TestCase):
         self.assertIn("already_done", out)
 
     def test_a_receipt_already_posted_is_not_posted_again(self):
-        jira = FakeJira(comments=[closeout.receipt(["LIFE-1"], 9, SHA, 55, {}, NOW)])
+        jira = FakeJira(status="In Progress", comments=[closeout.receipt(["LIFE-1"], 9, SHA, 55, {}, NOW)])
         run(jira, "--live")
         self.assertEqual(jira.writes, ["transitions"])
 
     def test_a_transition_that_does_not_stick_is_partial_and_exits_nonzero(self):
-        jira = FakeJira(sticky=True)
+        jira = FakeJira(status="In Progress", sticky=True)
         code, out = run(jira, "--live")
         self.assertEqual(code, 1)
         self.assertIn("partial: status reads In Progress", out)
 
     def test_a_batch_closes_every_ticket_with_the_same_receipt(self):
-        one, two = FakeJira(), FakeJira()
+        one, two = FakeJira(status="In Progress"), FakeJira(status="In Progress")
         jiras = {"LIFE-1": one, "LIFE-2": two}
 
         class Router:
