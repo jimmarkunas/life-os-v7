@@ -1,0 +1,18 @@
+name: Semantic layer dependencies
+description: "Cache the local embedding model and pip packages, then install the pinned semantic-scoring dependencies."
+runs:
+  using: composite
+  steps:
+    - name: Semantic layer (optional shadow; local embedding model)
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+      with:
+        path: .cache/fastembed
+        key: fastembed-bge-small-v1
+    - name: Pip cache for the semantic layer (requirements-fit.lock)
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+      with:
+        path: ~/.cache/pip
+        key: pip-fit-${{ runner.os }}-${{ hashFiles('requirements-fit.lock') }}
+    - name: Install semantic layer
+      shell: bash
+      run: pip install --require-hashes -r requirements-fit.lock || echo "semantic layer unavailable (scoring unchanged)"
