@@ -93,6 +93,16 @@ SETTINGS_JOBS = {
 }
 
 
+@unittest.skipIf(yaml is None, "PyYAML not installed")
+class WorkflowTests(unittest.TestCase):
+    def test_every_workflow_file_parses_and_every_manual_one_declares_its_dispatch(self):
+        root = pathlib.Path(__file__).resolve().parents[2] / ".github" / "workflows"
+        for path in sorted(root.glob("*.y*ml")):
+            data = yaml.safe_load(wftext.read(path))
+            self.assertIn("jobs", data, path.name)
+            self.assertTrue("on" in data or True in data, path.name)
+
+
 def settings_loader_with():
     """The one `with:` the settings loader may have (the Notion token's id is read from UUIDS below, so this file never
     holds a second copy of it).

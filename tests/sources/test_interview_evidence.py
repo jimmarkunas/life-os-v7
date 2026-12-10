@@ -255,6 +255,21 @@ class DailyCounts:
         return [(day, name, value) for (day, name), value in self.rows.items() if day >= self.since]
 
 
+class OriginalOrdinal(unittest.TestCase):
+    def test_only_an_explicit_single_round_number_counts(self):
+        for title, want in (
+            ("ExampleCo Interview 2", 2),
+            ("Round 3 - ExampleCo", 3),
+            ("ExampleCo 2nd interview", 2),
+            ("ExampleCo interview", None),
+            ("Interview 2 and Round 3", None),
+            ("Interview 2026", None),
+            ("", None),
+            (None, None),
+        ):
+            self.assertEqual(ev.ordinal(title), want, title)
+
+
 LIVE = {**ENV, "INTERVIEW_OS_WRITER": "v7", "INTERVIEW_LEADS": "on"}
 REQ_TEXT, REQ_KEY = "Requisition 123456.", "recruiter-exampleco-123456"
 
