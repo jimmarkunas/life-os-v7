@@ -16,4 +16,5 @@ V7 is the active LIFE OS implementation. The retired systems are read-only refer
 | [agent/rules.md](agent/rules.md) | changing code |
 | [agent/start.md](agent/start.md) | starting, observing or stopping an agent window |
 | [agent/sessions.md](agent/sessions.md) | checking session state and dispatch replies |
+| [agent/platform-runbook.md](agent/platform-runbook.md) | revoking agent-start access and rolling back its existing installation |
 | [agent/concord.md](agent/concord.md) | the Concord workflow text (source of the per-tool files) |
