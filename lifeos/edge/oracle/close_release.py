@@ -23,6 +23,8 @@ EDGE = (
     "lifeos/imessage/__init__.py",
     "lifeos/imessage/alerts_endpoint.py",
     "lifeos/platform/__init__.py",
+    "lifeos/platform/notion_adapter.py",
+    "lifeos/platform/notion_port.py",
     "lifeos/platform/notion_client.py",
     "lifeos/platform/limits.py",
     "lifeos/platform/api_counts.py",

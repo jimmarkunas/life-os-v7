@@ -93,7 +93,7 @@ def dice(fetcher=fetch):
 def hiring(environ=os.environ):
     """Whether the runner can read the Hiring Pipeline page, and the shape of its tree (counts only)."""
     from lifeos.jobs import hiring_pipeline  # noqa: PLC0415
-    from lifeos.platform.notion_client import Client  # noqa: PLC0415
+    from lifeos.platform.notion_adapter import Client  # noqa: PLC0415
 
     page_id = (environ.get("HIRING_PIPELINE_PAGE_ID") or "").strip()
     if not page_id:
@@ -112,7 +112,7 @@ def hiring(environ=os.environ):
 def ledger_target(environ=os.environ):
     """Whether the configured data source passes the Job Ledger target check. Failing property names are schema, not content."""
     from lifeos.jobs import ledger  # noqa: PLC0415
-    from lifeos.platform.notion_client import Client, NotionError  # noqa: PLC0415
+    from lifeos.platform.notion_adapter import Client, NotionError  # noqa: PLC0415
 
     client = Client(environ)
     status = ledger.verify(client)

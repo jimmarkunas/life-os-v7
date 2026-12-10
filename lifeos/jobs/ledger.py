@@ -7,7 +7,7 @@ once per client. Wrong or unreadable target = no write.
 from datetime import timezone
 from zoneinfo import ZoneInfo
 
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 
 REQUIRED = {
     "Job": "title",

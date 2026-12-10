@@ -17,6 +17,7 @@ import regen  # noqa: E402
 
 PARTS = ROOT / ".github/workflows-src/hourly"
 GENERATED = ROOT / ".github/workflows/hourly.yml"
+SEMANTIC_ACTION = ROOT / ".github/actions/semantic-layer/action.yml"
 
 
 def check():
@@ -27,6 +28,49 @@ def check():
 
 
 class HourlyParts(unittest.TestCase):
+    def test_semantic_dependency_composite_expands_to_the_same_cache_and_install_steps(self):
+        import yaml
+
+        action = yaml.safe_load(SEMANTIC_ACTION.read_text())
+        steps = action["runs"]["steps"]
+        self.assertEqual(
+            [step["name"] for step in steps],
+            [
+                "Semantic layer (optional shadow; local embedding model)",
+                "Pip cache for the semantic layer (requirements-fit.lock)",
+                "Install semantic layer",
+            ],
+        )
+        self.assertEqual(
+            [step["uses"] for step in steps[:2]], ["actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830"] * 2
+        )
+        self.assertEqual(steps[0]["with"], {"path": ".cache/fastembed", "key": "fastembed-bge-small-v1"})
+        self.assertEqual(
+            steps[1]["with"],
+            {"path": "~/.cache/pip", "key": "pip-fit-${{ runner.os }}-${{ hashFiles('requirements-fit.lock') }}"},
+        )
+        self.assertEqual(steps[2]["shell"], "bash")
+        self.assertEqual(
+            steps[2]["run"],
+            'pip install --require-hashes -r requirements-fit.lock || echo "semantic layer unavailable (scoring unchanged)"',
+        )
+
+        calls = []
+        for path, text in regen.hourly_files().items():
+            if not path.name.startswith("tick-"):
+                continue
+            for job in (yaml.safe_load(text).get("jobs") or {}).values():
+                calls.extend(
+                    step for step in job.get("steps") or [] if step.get("uses") == "./.github/actions/semantic-layer"
+                )
+        self.assertEqual(len(calls), 7)
+        self.assertEqual(
+            {step["if"] for step in calls},
+            {
+                "${{ inputs.prep_pipeline == 'true' || (github.event_name == 'workflow_dispatch' && (inputs.fit || inputs.publish || inputs.quick)) }}"
+            },
+        )
+
     def test_the_generated_files_are_the_parts_joined_and_cut_without_comments(self):
         made = regen.hourly_files()
         self.assertIn(GENERATED, made)

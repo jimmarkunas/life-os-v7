@@ -303,7 +303,7 @@ def write_region(client, page_id, text_lines, live):
 
 
 def writer(environ):
-    from lifeos.platform.notion_client import Client  # noqa: PLC0415 - only a Notion run needs it
+    from lifeos.platform.notion_adapter import Client  # noqa: PLC0415 - only a Notion run needs it
 
     return Client(
         {

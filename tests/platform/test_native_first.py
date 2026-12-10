@@ -1,7 +1,7 @@
 import unittest
 
 from lifeos.platform import native_first as nf
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 
 SRC = "a" * 32
 TOP = "b" * 32

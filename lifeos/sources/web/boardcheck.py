@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 from lifeos.jobs import identity, ledger, store
 from lifeos.jobs.review import _block
-from lifeos.platform.notion_client import Client, NotionError, rich_text
+from lifeos.platform.notion_adapter import Client, NotionError, rich_text
 from lifeos.sources.web import lister, registry, suppress
 
 TZ = ZoneInfo("America/Chicago")

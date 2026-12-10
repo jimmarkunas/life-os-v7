@@ -12,7 +12,7 @@ from urllib.parse import quote
 from lifeos.platform import ledger_body as body
 from lifeos.network import match
 from lifeos.platform import hidden
-from lifeos.platform.notion_client import NotionError, rich_text
+from lifeos.platform.notion_adapter import NotionError, rich_text
 from lifeos.platform.notion_pages import children as notion_children
 
 # older block (a toggle showing its marker and ids): still read, retired once

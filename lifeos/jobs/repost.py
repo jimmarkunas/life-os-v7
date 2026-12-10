@@ -9,7 +9,7 @@ write per resighted/flagged page.
 from datetime import timedelta
 
 from lifeos.jobs import ledger, store
-from lifeos.platform import notion_client
+from lifeos.platform import notion_adapter
 
 WINDOW_DAYS = 60
 GHOST_SEEN = 3
@@ -59,7 +59,7 @@ def sync_props(last_seen, ghost):
     props = {"Last Seen": {"date": {"start": ledger.ct_day(last_seen).isoformat()}}}
     if ghost:
         props["Review Reason"] = {
-            "rich_text": notion_client.rich_text("possible ghost: reposted or long-open without a real date")
+            "rich_text": notion_adapter.rich_text("possible ghost: reposted or long-open without a real date")
         }
     return props
 
@@ -80,12 +80,12 @@ def sync_last_seen(limit=SYNC_PER_RUN, live=False, environ=None):
     counts["due"] = len(rows)
     if not live or not rows:
         return counts
-    client = notion_client.Client(environ) if environ is not None else notion_client.Client()
+    client = notion_adapter.Client(environ) if environ is not None else notion_adapter.Client()
     for job_id, page_id, seen, first_seen, last_seen, posted in rows:
         ghost = is_ghost(seen, first_seen, posted, now)
         try:
             client.call("PATCH", f"/pages/{page_id}", {"properties": sync_props(last_seen, ghost)})
-        except notion_client.NotionError:
+        except notion_adapter.NotionError:
             counts["failed"] += 1
             if counts["failed"] >= 3:
                 break

@@ -7,7 +7,7 @@ repository)."""
 import re
 
 from lifeos.platform.fixed_code import fixed
-from lifeos.platform.notion_client import NotionError, rich_text
+from lifeos.platform.notion_adapter import NotionError, rich_text
 from . import classify as C, notion as store, qualify as Q
 
 NOT_STATED = "Not stated"

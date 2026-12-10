@@ -9,7 +9,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 from lifeos.platform import ct_stamp
 from lifeos.platform.names import split_title
-from lifeos.platform.notion_client import NotionError, rich_text
+from lifeos.platform.notion_adapter import NotionError, rich_text
 from . import held, notion
 
 TITLE = "Interviews"

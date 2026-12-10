@@ -8,7 +8,7 @@ from datetime import datetime
 from urllib.parse import quote
 
 from lifeos.platform.fixed_code import fixed
-from lifeos.platform.notion_client import NotionError, rich_text
+from lifeos.platform.notion_adapter import NotionError, rich_text
 from lifeos.platform.notion_pages import query
 from . import notion as store
 from .identity import norm, week_ending
