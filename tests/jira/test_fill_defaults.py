@@ -14,6 +14,8 @@ from lifeos.sources.devtools import readiness
 from tests.jira.test_readiness_record import DESC
 from tests.fakes.jira import FakeJira
 
+COMPONENTS = ("Platform / Core OS", "Interview OS")
+
 
 def epic(key, labels=(), components=("Platform / Core OS",), status="new", summary=None):
     return {
@@ -62,12 +64,11 @@ def fake_jira(epics, tickets, fail_put=False, releases=None, components=None):
             return [{"name": name} for name in fake.components]
         if path.endswith("/search/jql"):
             epics_only = params["jql"] == "project = LIFE AND issuetype = Epic"
-            rows = [
-                item
-                for item in fake.items.values()
-                if (item["fields"]["issuetype"]["name"] == "Epic") == epics_only
-                and (epics_only or fake.missing(item["fields"]))
-            ]
+            rows = (
+                [item for item in fake.items.values() if item["fields"]["issuetype"]["name"] == "Epic"]
+                if epics_only
+                else [item for item in fake.items.values() if fake.missing(item["fields"])]
+            )
             return {"issues": [dict(item) for item in rows], "isLast": True}
         return dict(fake.items[path.rsplit("/", 1)[-1]])
 
@@ -104,7 +105,6 @@ def fake_jira(epics, tickets, fail_put=False, releases=None, components=None):
             "get": get,
             "request": request,
             "post": post,
-            "writes": lambda fake: [entry for entry in fake.log if entry[0] != "COMMENT"],
         },
         items=items,
         fail_put=fail_put,
@@ -165,7 +165,7 @@ class Rules(unittest.TestCase):
             [ticket("LIFE-901", parent="LIFE-10", components=["Interview OS"], versions=["Interview OS 1.0.0"])],
         )
         out = fd.run(0, True, jira=fake)
-        self.assertEqual((out["changed"], fake.writes()), (0, []))
+        self.assertEqual((out["changed"], [entry for entry in fake.log if entry[0] != "COMMENT"]), (0, []))
 
     def test_component_and_fix_version_come_from_the_parent_and_the_sweep_comments_once(self):
         fake = fake_jira(world(), [ticket("LIFE-901", parent="LIFE-10")])
@@ -303,18 +303,20 @@ class Releases(unittest.TestCase):
         return [ticket("LIFE-930", parent="LIFE-10", components=("Gateway",)), ticket("LIFE-931", parent="LIFE-10")]
 
     def test_a_component_with_no_version_is_named_and_fails_the_stage_after_the_rest_is_filled(self):
-        fake = fake_jira(world(), self.gateway(), releases=[f"{c} 1.0.0" for c in FakeJira.COMPONENTS])
+        fake = fake_jira(world(), self.gateway(), releases=[f"{c} 1.0.0" for c in COMPONENTS])
         with self.assertRaises(fd.MissingRelease) as raised:
             fd.run(0, True, jira=fake)
         self.assertEqual(str(raised.exception), "JIRA_RELEASE_MISSING")
         self.assertEqual(fd.components_without_release(fake), ["Gateway"])
-        self.assertEqual([x[1] for x in fake.writes()], ["LIFE-931"])  # the other ticket was still filled
+        self.assertEqual(
+            [x[1] for x in fake.log if x[0] != "COMMENT"], ["LIFE-931"]
+        )  # the other ticket was still filled
 
     def test_a_ticket_whose_version_does_not_exist_is_never_written(self):
-        fake = fake_jira(world(), self.gateway(), releases=[f"{c} 1.0.0" for c in FakeJira.COMPONENTS])
+        fake = fake_jira(world(), self.gateway(), releases=[f"{c} 1.0.0" for c in COMPONENTS])
         out = fd.fill_many(fake, fd.GAPS, True, False)
         self.assertEqual((out["changed"], out["failed"]), (1, 0))
-        self.assertNotIn("LIFE-930", [x[1] for x in fake.writes()])
+        self.assertNotIn("LIFE-930", [x[1] for x in fake.log if x[0] != "COMMENT"])
 
     def test_every_component_with_its_version_is_clean(self):
         fake = fake_jira(world(), [ticket("LIFE-932", parent="LIFE-10")])
@@ -366,7 +368,7 @@ class Container(unittest.TestCase):
             [ticket("LIFE-952"), ticket("LIFE-953")],
         )
         fd.run(0, False, jira=fake)
-        self.assertEqual(fake.writes(), [])
+        self.assertEqual([entry for entry in fake.log if entry[0] != "COMMENT"], [])
         fd.run(0, True, jira=fake)
         self.assertEqual([x for x in fake.log if x[0] == "CREATE"], [("CREATE", "LIFE-901", "LIFE one-off tasks")])
         self.assertEqual({fake.items[k]["fields"]["parent"]["key"] for k in ("LIFE-952", "LIFE-953")}, {"LIFE-901"})

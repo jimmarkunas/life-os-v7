@@ -61,7 +61,7 @@ class Planning(unittest.TestCase):
         jira = fake_jira([])
         counts = run(jira, relay, live=True)
         self.assertEqual((counts["eligible"], counts["planned"], counts["posted"]), (0, 0, 0))
-        self.assertEqual(jira.calls, [])
+        self.assertEqual(fake.calls, [])
 
     def test_keys_that_are_not_life_issues_are_counted_and_ignored(self):
         fake, relay = setup()

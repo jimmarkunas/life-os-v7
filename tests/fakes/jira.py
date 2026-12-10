@@ -20,21 +20,52 @@ class FakeJira:
         for key, sprint_id, issue_status in members:
             self.members.setdefault(sprint_id, {})[key] = issue_status
 
+    def _call(self, name, *args, **kwargs):
+        self.calls.append((name, args, kwargs))
+        handler = self.handlers.get(name)
+        return handler(self, *args, **kwargs) if handler else getattr(self, f"_{name}")(*args, **kwargs)
+
+    def get(self, path, params=None):
+        return self._call("get", path, params)
+
+    def post(self, path, payload, retry=False):
+        return self._call("post", path, payload, retry=retry)
+
+    def put(self, path, payload, retry=False):
+        return self._call("put", path, payload, retry=retry)
+
+    def request(self, method, path, params=None, payload=None, retry=False):
+        return self._call("request", method, path, params=params, payload=payload, retry=retry)
+
+    def sprints(self, board_id, state):
+        return self._call("sprints", board_id, state)
+
+    def sprint(self, sprint_id):
+        return self._call("sprint", sprint_id)
+
+    def sprint_issues(self, sprint_id, jql, fields):
+        return self._call("sprint_issues", sprint_id, jql, fields)
+
+    def create_sprint(self, board_id, name, start, end):
+        return self._call("create_sprint", board_id, name, start, end)
+
+    def move_issues(self, sprint_id, keys):
+        return self._call("move_issues", sprint_id, keys)
+
+    def set_sprint_state(self, sprint_id, state):
+        return self._call("set_sprint_state", sprint_id, state)
+
     def __getattr__(self, name):
         if name not in self.handlers and name not in {"get", "post", "put"} and not self._has_board:
             raise AttributeError(name)
 
         def call(*args, **kwargs):
-            self.calls.append((name, args, kwargs))
-            handler = self.handlers.get(name)
-            return handler(self, *args, **kwargs) if handler else getattr(self, f"_{name}")(*args, **kwargs)
+            return self._call(name, *args, **kwargs)
 
         return call
 
     def board(self, board_id):
-        self.calls.append(("board", (board_id,), {}))
-        handler = self.handlers.get("board")
-        return handler(self, board_id) if handler else self._board(board_id)
+        return self._call("board", board_id)
 
     def _get(self, path, params=None):
         if path.endswith("/search/jql"):

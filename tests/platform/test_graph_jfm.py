@@ -32,7 +32,7 @@ EPIC_NAME, TASK_NAME, PAGE_TITLE = "Learn the cello", "Buy a metronome", "Q1 202
 
 
 def fake_jira(epics, tasks, fail=False):
-    errors = {"project = LIFE": SourceError("SOURCE_INCOMPLETE")} if fail else {}
+    errors = {"project = JFM": SourceError("SOURCE_INCOMPLETE")} if fail else {}
     return FakeJira(issues=tasks, searches={"issuetype = Epic": epics}, errors=errors)
 
 
