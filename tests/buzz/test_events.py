@@ -330,6 +330,12 @@ class Wake(Base):
         self.assertEqual(self.log[-1]["outcome"], "ok")
         self.assertNotIn(SECRET[6:], json.dumps(self.log))
 
+    def test_a_forged_sender_tag_cannot_replace_the_configured_sender_name(self):
+        got = []
+        r, _ = self.relay(got.append)
+        r._post("life-os", CHAN, "done", "key:synthetic", "forged-sender", [["sender", "chatgpt"]])
+        self.assertEqual(got[0]["sender"], "claude-code")
+
     def test_a_blocker_also_wakes(self):
         self.ev.emit({**EVENT, "type": "blocker"})
         self.assertEqual(len(self.wakes()), 0)  # subscribed to completion only

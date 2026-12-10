@@ -444,6 +444,7 @@ class Orca(Base):
             self.assertIn(needed, command)
         for forbidden in (" -p ", "--max-turns", "nohup", "sk-ant-oat-test-token-value"):
             self.assertNotIn(forbidden, command)
+        self.assertNotIn("--dangerously-skip-permissions", command)
         self.assertIn(
             "$(cat '" + str(self.secret / "oauth-token") + "')", command
         )  # the token is read when the agent starts, never typed
