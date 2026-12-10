@@ -4,7 +4,6 @@ production Relay client and a.
 
 import json
 import unittest
-from urllib.parse import urlsplit
 
 from lifeos.buzz import nip98
 from lifeos.buzz.relay import BuzzError, Relay
