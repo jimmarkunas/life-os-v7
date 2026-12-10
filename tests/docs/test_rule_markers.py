@@ -19,6 +19,13 @@ IDS = (
     "uat-ticket",
     "build-done",
     "waiting-ticket",
+    "agent-visible-sessions",
+    "agent-session-controls",
+    "agent-start-stop-controls",
+    "agent-live-state",
+    "agent-dispatch-evidence",
+    "agent-session-boundaries",
+    "agent-edge-session-security",
 )
 
 
