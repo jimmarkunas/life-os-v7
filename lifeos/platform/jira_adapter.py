@@ -18,4 +18,4 @@ class JiraAdapter(_client.Jira, JiraPort):
 
 Jira = JiraAdapter
 
-__all__ = ["Jira", "JiraAdapter", "JiraError", "JiraPort", "MAX_PAGES", "PAGE_SIZE", "REQUIRED"]
+__all__ = ["Jira", "JiraAdapter", "JiraError", "JiraPort"]
