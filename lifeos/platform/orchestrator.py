@@ -421,13 +421,18 @@ def _begin(agent, ticket, text, key, surface, state, window=None):
 
 
 def _live_and_readable(agent, ticket, state):
-    """True when the live list of the Mac (the one agent_sessions reads, asked now) has the window `agent` on `ticket` with a screen or a transcript to read."""
+    """True only when the receiver's live state says it is working on this ticket."""
     mac = state.get("mac")
     try:
         rows = (mac.sessions().get("sessions") or []) if mac is not None else []
     except Exception:  # noqa: BLE001 - a start that cannot be confirmed is said so
         return False
-    return any(r.get("agent") == agent and r.get("ticket") == ticket and r.get("screen") != "unreadable" for r in rows)
+    return any(
+        str(r.get("agent") or "").casefold() == agent.casefold()
+        and r.get("ticket") == ticket
+        and r.get("screen") == "working"
+        for r in rows
+    )
 
 
 def _idle_window(agent, window, state):
@@ -976,8 +981,8 @@ def run(op, args, state):
                     out["ticket_line"] = _line(
                         state,
                         ticket,
-                        f"Opened {_where(began['surface'])} for {named}, dispatch {key}. Not yet confirmed working: "
-                        f"that window's own 'Started by orchestrator' comment is the proof.",
+                        f"Opened {_where(began['surface'])} for {named}, dispatch {key}. Receiver proof: "
+                        f"its working state.",
                     )
                 else:  # the Mac said started, but the live list does not show a readable window: never `started` without it (one ask, no retry)
                     out["start_unconfirmed"] = named
@@ -1077,10 +1082,7 @@ def _say(out):
         )
     if out.get("waiting_for_jim"):
         return f"Opened {_where(out.get('surface'))} for {who} with the prompt filled in. It starts only when Jim presses Enter."
-    return (
-        f"Opened {_where(out.get('surface'))} for {who} on {ticket}. Not yet confirmed working: the proof is {who}'s own Jira "
-        f"comment starting 'Started by orchestrator'."
-    )
+    return f"Opened {_where(out.get('surface'))} for {who} on {ticket}. Receiver proof: its working state."
 
 
 def _state_of(out):
