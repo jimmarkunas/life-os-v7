@@ -3,6 +3,8 @@
 import unittest
 from datetime import date, datetime, timedelta, timezone
 
+from tests.fakes.gmail import FakeGmail as SharedGmail
+
 from lifeos.megibow import classify as C, project as P, render as R, review, v3, warnings as W, weekly
 from lifeos.megibow.windows import CHI, visible_weeks
 from lifeos.platform.notion_client import NotionError
@@ -570,18 +572,25 @@ class Matt(unittest.TestCase):
 ENV = {"MEGIBOW_BLOCK_ID": "jim", "MEGIBOW_REVIEW_DB_ID": "abc123", "NOTION_JIRA_TOKEN": "t"}
 
 
-class Gmail:
-    def __init__(self, records):
-        self.records = records
+def make_gmail(records):
+    fake = SharedGmail()
+    fake.records = records
 
     def list_ids_complete(self, query, limit):
         return list(self.records)
 
+    fake.handle('list_ids_complete', list_ids_complete)
+
     def sent_record(self, i):
         return self.records[i]
 
+    fake.handle('sent_record', sent_record)
+
     def profile_address(self):
-        return "jim@example.com"
+        return 'jim@example.com'
+
+    fake.handle('profile_address', profile_address)
+    return fake
 
 
 class Gcal:
@@ -594,7 +603,7 @@ def sent(i, when):
 
 
 def run(page, env=ENV, gcal=None):
-    gm = Gmail(
+    gm = make_gmail(
         {
             "a": sent("a", datetime(2026, 11, 10, 15, 0, tzinfo=timezone.utc)),
             "b": sent("b", datetime(2026, 11, 3, 15, 0, tzinfo=timezone.utc)),

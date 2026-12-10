@@ -14,6 +14,7 @@ from unittest import mock
 
 from lifeos.jobs import identity, store
 from lifeos.sources.newsletters import cardtrace, ingest
+from tests.fakes.gmail import FakeGmail as SharedGmail
 from tests.jobs.support import Mailbox, alert
 from tests.jobs.fakes_jobsdb import JobsDB
 
@@ -22,11 +23,14 @@ REF = hashlib.sha256(MID.encode()).hexdigest()
 NOW = datetime.now(timezone.utc).replace(tzinfo=None)
 
 
-class FailingGmail:
-    message = None
+def failing_gmail():
+    fake = SharedGmail(message=None)
 
     def list_ids(self, query, limit=5000):
         raise cardtrace.GmailError("boom with a secret subject")
+
+    fake.handle("list_ids", list_ids)
+    return fake
 
 
 class CardTraceTests(unittest.TestCase):
@@ -164,7 +168,7 @@ class CardTraceTests(unittest.TestCase):
             self.trace("0" * 64)
         self.assertEqual(str(raised.exception), "NEWSLETTER_TRACE_MESSAGE_NOT_FOUND")
         with self.assertRaises(store.StoreError) as raised:
-            self.trace(gmail=FailingGmail())
+            self.trace(gmail=failing_gmail())
         self.assertEqual(str(raised.exception), "NEWSLETTER_TRACE_GMAIL_FAILED")
         self.box.messages[MID] = ("someone@example.com", "<p>hi</p>", time.time())
         with self.assertRaises(store.StoreError) as raised:
