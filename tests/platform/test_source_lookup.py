@@ -1,5 +1,8 @@
 """(synthetic fixtures): canonical source lookup."""
 
+from tests.fakes.notion import FakeNotion as SharedNotion
+
+
 import json
 import unittest
 import urllib.error
@@ -272,11 +275,8 @@ class GitHubFailureClasses(unittest.TestCase):
         self.assertTrue(all(line.startswith("github_read_failed class=") for line in lines))
 
 
-class FakeNotion:
-    """A Notion client that records every call and serves one page, its blocks and a two-row directory."""
-
-    def __init__(self, fail=None):
-        self.calls, self.fail = [], fail
+def make_notion(fail=None):
+    fake = SharedNotion()
 
     def get_page(self, page_id):
         self.calls.append(("GET", f"/pages/{page_id}"))
@@ -290,6 +290,8 @@ class FakeNotion:
             },
         }
 
+    fake.handle('get_page', get_page)
+
     def call(self, method, path, body=None):
         self.calls.append((method, path))
         return {
@@ -299,6 +301,8 @@ class FakeNotion:
                 {"type": "heading_1", "heading_1": {"rich_text": [{"plain_text": "Head"}]}},
             ]
         }
+
+    fake.handle('call', call)
 
     def query_data_source(self, source_id, body):
         self.calls.append(("QUERY", source_id))
@@ -333,10 +337,15 @@ class FakeNotion:
         }
         return {"results": [page(r) for r in F.rows()[:3]] + [{"archived": True, "properties": {}}], "has_more": False}
 
+    fake.handle('query_data_source', query_data_source)
+    self = fake
+    self.calls, self.fail = [], fail
+    return fake
+
 
 class LiveNotion(unittest.TestCase):
     def test_a_page_is_read_with_title_text_and_last_edited_time_using_reads_only(self):
-        client = FakeNotion()
+        client = make_notion()
         out = S.read_source({"source": "notion", "page_id": PAGE}, {"notion": S.notion_fetch(client)}, NOW)
         self.assertEqual(
             (out["title"], out["content"], out["revision"]["last_edited_time"]),
@@ -353,12 +362,12 @@ class LiveNotion(unittest.TestCase):
             ("NOTION_NETWORK", "source_unavailable"),
         ):
             self.assertEqual(
-                refused({"source": "notion", "page_id": PAGE}, {"notion": S.notion_fetch(FakeNotion(fail=code))}),
+                refused({"source": "notion", "page_id": PAGE}, {"notion": S.notion_fetch(make_notion(fail=code))}),
                 reason,
             )
 
     def test_directory_rows_become_native_rows_and_a_lookup_shows_the_directory_status(self):
-        client = FakeNotion()
+        client = make_notion()
         rows = S.directory_rows(client, "00000000-0000-0000-0000-00000000010a")()
         self.assertEqual(len(rows), 3)  # the archived row is dropped
         self.assertEqual(rows[0]["Space"], ["Personal"])

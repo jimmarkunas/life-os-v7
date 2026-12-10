@@ -4,7 +4,7 @@ from unittest import mock
 
 from lifeos.interview import granola_bridge as gb, granola_match, granola_oracle as go
 from lifeos.interview.models import Ownership
-from tests.interview.test_granola_write import FakeNotion, ROUND, UUID, envelope
+from tests.interview.test_granola_write import make_notion, ROUND, UUID, envelope
 
 ENV = {"NOTION_INTERVIEW_TOKEN": "t", "HIRING_PIPELINE_PAGE_ID": "p", "IMESSAGE_ALERTS_HOST": "oracle.test"}
 DAY = "2026-10-13"
@@ -113,7 +113,7 @@ class Client(unittest.TestCase):
 
 class Bridge(unittest.TestCase):
     def test_the_happy_path_writes_reads_back_then_purges_once(self):
-        seen, notion = [], FakeNotion()
+        seen, notion = [], make_notion()
         out = go_run(oracle([MEETING], sink=seen), notion)
         self.assertEqual(
             (out["code"], out["counts"]["readback_ok"], out["counts"]["purged"], out["counts"]["linked"]),
@@ -122,7 +122,7 @@ class Bridge(unittest.TestCase):
         self.assertEqual(seen, ["sync", "list", "show", "purge"])
 
     def test_a_replay_finds_the_same_page_and_still_purges(self):
-        notion = FakeNotion()
+        notion = make_notion()
         go_run(oracle([MEETING]), notion)
         seen = []
         out = go_run(oracle([MEETING], sink=seen), notion)
@@ -131,7 +131,7 @@ class Bridge(unittest.TestCase):
 
     def test_a_dry_run_plans_and_never_purges(self):
         seen = []
-        out = go_run(oracle([MEETING], sink=seen), FakeNotion(), live=False)
+        out = go_run(oracle([MEETING], sink=seen), make_notion(), live=False)
         self.assertEqual(out["code"], "TRANSCRIPT_PLANNED")
         self.assertNotIn("purge", seen)
 
@@ -141,20 +141,20 @@ class Bridge(unittest.TestCase):
             [MEETING, dict(MEETING, id="00000000-0000-0000-0000-000000001031", start="2026-10-13T19:00:00Z")],
         ):
             seen = []
-            out = go_run(oracle(meetings, sink=seen), FakeNotion())
+            out = go_run(oracle(meetings, sink=seen), make_notion())
             self.assertEqual(out["code"], "GRAN_PIN_NOT_ONE_MEETING")
             self.assertNotIn("show", seen)
 
     def test_no_matching_round_is_a_fixed_code_and_nothing_is_fetched(self):
         seen = []
-        out = go_run(oracle([MEETING], sink=seen), FakeNotion(), rounds=())
+        out = go_run(oracle([MEETING], sink=seen), make_notion(), rounds=())
         self.assertEqual(out["code"], "MATCH_NONE")
         self.assertEqual(seen, ["sync", "list"])
 
     def test_a_stop_at_the_match_carries_diagnostic_counts_not_text(self):
         out = go_run(
             oracle([MEETING]),
-            FakeNotion(),
+            make_notion(),
             rounds=(granola_match.Round("other", DAY, "Elsewhere Inc", "Unrelated Role", ""),),
         )
         self.assertEqual(out["code"], "MATCH_NONE")
@@ -224,28 +224,28 @@ class Bridge(unittest.TestCase):
         self.assertEqual(ctx.exception.code, "GRAN_PIPELINE_INCOMPLETE")
 
     def test_a_contract_failure_writes_and_purges_nothing(self):
-        seen, notion = [], FakeNotion()
+        seen, notion = [], make_notion()
         out = go_run(oracle([MEETING], transcript=json.dumps({"transcript": []}), sink=seen), notion)
         self.assertEqual(out["code"], "TRANSCRIPT_NO_TRANSCRIPT_SEGMENTS")
         self.assertNotIn("purge", seen)
         self.assertFalse([c for c in notion.calls if c[0] in ("POST", "PATCH")])
 
     def test_an_oracle_refusal_stops_with_its_code(self):
-        out = go_run(oracle([MEETING], fail=("sync", "GRAN_AUTH_EXPIRED")), FakeNotion())
+        out = go_run(oracle([MEETING], fail=("sync", "GRAN_AUTH_EXPIRED")), make_notion())
         self.assertEqual(out["code"], "GRAN_AUTH_EXPIRED")
 
     def test_a_readback_mismatch_never_purges(self):
         seen = []
-        out = go_run(oracle([MEETING], sink=seen), FakeNotion(drop_last=True))
+        out = go_run(oracle([MEETING], sink=seen), make_notion(drop_last=True))
         self.assertEqual(out["code"], "TRANSCRIPT_READBACK_MISMATCH")
         self.assertNotIn("purge", seen)
 
     def test_the_pin_is_required_and_must_be_a_real_day(self):
         for bad in ("", None, "2026-13-40", "yesterday"):
-            self.assertEqual(go_run(oracle([MEETING]), FakeNotion(), only_day=bad)["code"], "GRAN_PIN_INVALID")
+            self.assertEqual(go_run(oracle([MEETING]), make_notion(), only_day=bad)["code"], "GRAN_PIN_INVALID")
 
     def test_counts_never_carry_text(self):
-        out = go_run(oracle([MEETING]), FakeNotion())
+        out = go_run(oracle([MEETING]), make_notion())
         self.assertNotIn("Becton", json.dumps(out))
         self.assertNotIn("hello", json.dumps(out))
 

@@ -1,5 +1,8 @@
 """(synthetic) Governed Notion writes against an in-memory fake Notion."""
 
+from tests.fakes.notion import FakeNotion as SharedNotion
+
+
 import json
 import unittest
 
@@ -15,14 +18,8 @@ ENV = {
 }
 
 
-class FakeNotion:
-    """The Notion calls the module makes, held in memory. `lose_reply` applies the next POST /pages then fails it."""
-
-    def __init__(self):
-        self.pages, self.children, self.calls, self.n, self.lose_reply = {}, {}, [], 0, False
-        self.pages[PARENT] = self._page(PARENT, {"type": "workspace", "workspace": True}, "Tests")
-        self.pages[OUTSIDE] = self._page(OUTSIDE, {"type": "workspace", "workspace": True}, "Outside")
-        self.children[PARENT] = []
+def make_notion():
+    fake = SharedNotion()
 
     def _page(self, ident, parent, title, extra=None):
         return {
@@ -32,11 +29,15 @@ class FakeNotion:
             "properties": {"Name": {"type": "title", "title": [{"plain_text": title}]}, **(extra or {})},
         }
 
+    fake.handle('_page', _page)
+
     def get_page(self, page_id):
         page = self.pages.get(page_id.replace("-", ""))
         if page is None:
             raise NotionError("NOTION_HTTP_404")
         return page
+
+    fake.handle('get_page', get_page)
 
     def _store(self, body):
         self.n += 1
@@ -60,7 +61,8 @@ class FakeNotion:
             )
         return {"id": ident}
 
-    @staticmethod
+    fake.handle('_store', _store)
+
     def _shape(block):
         kind = block["type"]
         rich = [
@@ -68,6 +70,8 @@ class FakeNotion:
             for r in block[kind]["rich_text"]
         ]
         return {"object": "block", "type": kind, kind: {"rich_text": rich}}
+
+    fake.handle('_shape', lambda _fake, *args, _fn=_shape, **kwargs: _fn(*args, **kwargs))
 
     def call_once(self, method, path, body=None, **_):
         self.calls.append((method, path, body))
@@ -82,6 +86,8 @@ class FakeNotion:
             return {}
         raise AssertionError((method, path))
 
+    fake.handle('call_once', call_once)
+
     def call(self, method, path, body=None):
         self.calls.append((method, path, body))
         if method == "GET" and path.startswith("/blocks/"):
@@ -89,6 +95,8 @@ class FakeNotion:
         if method == "GET" and path.startswith("/data_sources/"):
             return {"properties": {"Name": {"type": "title"}}}
         raise AssertionError((method, path))
+
+    fake.handle('call', call)
 
     def query_data_source(self, source_id, body):
         self.calls.append(("QUERY", source_id, body))
@@ -102,6 +110,8 @@ class FakeNotion:
             ]
         }
 
+    fake.handle('query_data_source', query_data_source)
+
     def update_page_properties(self, page_id, properties):
         self.calls.append(("UPDATE", page_id, properties))
         for name, value in properties.items():
@@ -111,9 +121,17 @@ class FakeNotion:
                 [{"plain_text": r["text"]["content"]} for r in data] if kind in W.TEXT_PROPS else data
             )
 
+    fake.handle('update_page_properties', update_page_properties)
+    self = fake
+    self.pages, self.children, self.calls, self.n, self.lose_reply = {}, {}, [], 0, False
+    self.pages[PARENT] = self._page(PARENT, {"type": "workspace", "workspace": True}, "Tests")
+    self.pages[OUTSIDE] = self._page(OUTSIDE, {"type": "workspace", "workspace": True}, "Outside")
+    self.children[PARENT] = []
+    return fake
+
 
 def state():
-    fake = FakeNotion()
+    fake = make_notion()
     return fake, {"client": fake, "parents": W.parents_from_env(ENV)}
 
 
@@ -130,7 +148,7 @@ class Config(unittest.TestCase):
         self.assertEqual(W.parents_from_env({}), {})
 
     def test_unconfigured_refuses(self):
-        for st in ({"client": None, "parents": {}}, {"client": FakeNotion(), "parents": {}}):
+        for st in ({"client": None, "parents": {}}, {"client": make_notion(), "parents": {}}):
             with self.assertRaises(W.NotionWriteError) as caught:
                 run(st, action="create_page", parent="tests", title="t")
             self.assertEqual(caught.exception.reason, "not_configured")
