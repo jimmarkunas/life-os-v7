@@ -22,8 +22,10 @@ case "$verb" in add|commit|push) ;; *) refuse "verb_not_allowed" ;; esac
 # The remote and ref for push are fixed below; caller-supplied arguments could add a refspec or unsafe option.
 [ "$verb" != push ] || [ "$#" -eq 0 ] || refuse "push_arguments_not_allowed"
 # the environment may not redirect git to another repository, index, config or hook set
+# LIFE-1303 (Jim, Dec 10 2026): an Orca Codex window carries GIT_PAGER; push drops that one variable, so git never runs it, and refuses all others.
+if [ "$verb" = push ]; then unset GIT_PAGER; fi
 for v in $(env | sed -n 's/^\(GIT_[A-Za-z_]*\)=.*/\1/p'); do
-  # Push refuses every GIT_* variable, including normally harmless editor/pager settings. add/commit retain the existing safe Codex variables.
+  # Push refuses every other GIT_* variable, including a normally harmless editor setting. add/commit retain the existing safe Codex variables.
   if [ "$verb" = push ]; then refuse "git_environment_not_allowed"; fi
   case "$v" in GIT_AUTHOR_NAME|GIT_AUTHOR_EMAIL|GIT_COMMITTER_NAME|GIT_COMMITTER_EMAIL|GIT_TERMINAL_PROMPT|GIT_EDITOR|GIT_PAGER|GIT_ASKPASS) ;; *) refuse "git_environment_not_allowed" ;; esac
 done
