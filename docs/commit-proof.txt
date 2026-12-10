@@ -1,1 +1,2 @@
 VSC-CX1 commit proof
+Hooks enabled commit proof
