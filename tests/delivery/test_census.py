@@ -7,8 +7,7 @@ from lifeos.delivery import census
 
 def make_gmail(bodies):
     fake = SharedGmail()
-    self = fake
-    self.bodies, self.calls = (bodies, [])
+    fake.bodies, fake.calls = (bodies, [])
 
     def list_ids_complete(self, query, limit):
         self.calls.append(query)

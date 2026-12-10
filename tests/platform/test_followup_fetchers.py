@@ -98,8 +98,7 @@ class FakeCal:
 
 def make_gmail(replies):
     fake = SharedGmail()
-    self = fake
-    self.replies, self.queries = (replies, [])
+    fake.replies, fake.queries = (replies, [])
 
     def list_ids(self, query, limit):
         self.queries.append((query, limit))
@@ -116,8 +115,7 @@ def make_gmail(replies):
 
 def make_timed_gmail(times):
     fake = SharedGmail()
-    self = fake
-    self.times, self.queries, self.opened = (dict(times), [], [])
+    fake.times, fake.queries, fake.opened = (dict(times), [], [])
 
     def list_ids(self, query, limit):
         self.queries.append((query, limit))
@@ -167,8 +165,7 @@ def make_notion(pages, size=100, me='bot-self'):
         return {"results": chunk, "has_more": more, "next_cursor": str(start + self.size) if more else None}
 
     fake.handle('call', call)
-    self = fake
-    self.data, self.size, self.calls, self.me = pages, size, [], me
+    fake.data, fake.size, fake.calls, fake.me = pages, size, [], me
     return fake
 
 

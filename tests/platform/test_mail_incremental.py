@@ -19,8 +19,7 @@ NOW = datetime(2026, 11, 23, 3, 0, tzinfo=UTC)
 
 def make_gmail(listing, received, bad=()):
     fake = SharedGmail()
-    self = fake
-    self.listing, self.received, self.bad, self.reads, self.retries = (list(listing), received, set(bad), [], 0)
+    fake.listing, fake.received, fake.bad, fake.reads, fake.retries = (list(listing), received, set(bad), [], 0)
 
     def list_ids_complete(self, query, limit, include_spam=False):
         self.queries = getattr(self, 'queries', []) + [query]

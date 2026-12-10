@@ -281,8 +281,7 @@ class ShownTests(unittest.TestCase):
 
 def make_gmail(records, broken=False, unreadable=()):
     fake = SharedGmail()
-    self = fake
-    self.records, self.broken, self.queries, self.unreadable = (records, broken, [], set(unreadable))
+    fake.records, fake.broken, fake.queries, fake.unreadable = (records, broken, [], set(unreadable))
 
     def list_ids_complete(self, query, limit, include_spam=False):
         self.queries.append(query)

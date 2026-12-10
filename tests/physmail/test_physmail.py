@@ -207,8 +207,7 @@ def use_store(test, store, *modules):
 
 def make_gmail(messages, list_error=None, read_error=None):
     fake = SharedGmail()
-    self = fake
-    self.messages, self.list_error, self.read_error, self.queries = (
+    fake.messages, fake.list_error, fake.read_error, fake.queries = (
         {m['id']: m for m in messages},
         list_error,
         read_error,
