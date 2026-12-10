@@ -13,7 +13,7 @@ from lifeos.interview.ui_probe import QA_PARENT
 from lifeos.jobs import ledger as jobs_ledger
 from lifeos.platform import ledger_claim
 from lifeos.platform.names import split_title
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 from lifeos.sources.interview import interview_evidence as ev
 
 CONFIRM = "QA"

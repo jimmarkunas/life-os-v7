@@ -16,7 +16,7 @@ import urllib.request
 from urllib.parse import parse_qsl
 
 from lifeos.imessage import alerts_endpoint as ep
-from lifeos.platform.notion_client import Client
+from lifeos.platform.notion_adapter import Client
 
 POLICY = "/etc/lifeos-close/policy.json"
 API = "https://api.github.com/repos/jimmarkunas/life-os-v7/actions"

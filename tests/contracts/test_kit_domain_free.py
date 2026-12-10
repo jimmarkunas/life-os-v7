@@ -44,7 +44,7 @@ class KitIsDomainFree(unittest.TestCase):
         self.assertEqual(domain_imports("import lifeos.recruiters.notion as n"), ["lifeos.recruiters.notion"])
         self.assertEqual(
             domain_imports(
-                "from lifeos.platform.notion_client import NotionError\nfrom lifeos.platform import ledger_body\nimport json"
+                "from lifeos.platform.notion_adapter import NotionError\nfrom lifeos.platform import ledger_body\nimport json"
             ),
             [],
         )

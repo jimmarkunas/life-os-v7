@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from lifeos.inbox import agent_inbox, send_to_jim
 from lifeos.inbox.model import InboxError
 from lifeos.platform import switches
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 
 MODES = ("proof", "recount")
 FULL_EVERY = timedelta(hours=6)  # unchanged counts still get a full page check this often, to repair hand edits

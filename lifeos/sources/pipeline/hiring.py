@@ -26,7 +26,7 @@ from lifeos.hiring import (
 from lifeos.jobs import hiring_pipeline, ledger
 from lifeos.platform import db, notion_pages
 from lifeos.platform.gcal import GoogleCalendar
-from lifeos.platform.notion_client import Client, NotionError
+from lifeos.platform.notion_adapter import Client, NotionError
 from lifeos.platform.notion_text import plain
 
 TZ = ZoneInfo("America/Chicago")

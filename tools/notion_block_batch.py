@@ -17,7 +17,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
 from lifeos.platform import block_batch, full_width, manifest_upgrade  # noqa: E402
-from lifeos.platform.notion_client import Client  # noqa: E402
+from lifeos.platform.notion_adapter import Client  # noqa: E402
 
 
 def main(argv=None, environ=os.environ, client=None):

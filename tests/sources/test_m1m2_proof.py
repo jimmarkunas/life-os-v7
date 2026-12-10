@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from unittest.mock import patch
 from lifeos.hiring import models as HM
 from lifeos.jobs import enrich
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 from lifeos.sources.interview import interview_evidence as ev
 from lifeos.sources.proofs import m1m2_proof as proof
 from lifeos.interview.ui_probe import QA_PARENT

@@ -7,7 +7,7 @@ from urllib.parse import quote
 from lifeos.platform import clock, notion_pages, stage_contract
 from lifeos.platform.fixed_code import fixed
 from lifeos.platform.gmail import Gmail, GmailError, error_code
-from lifeos.platform.notion_client import Client, NotionError, rich_text
+from lifeos.platform.notion_adapter import Client, NotionError, rich_text
 from . import events, orders
 
 # The sender allowlist is the only mailbox filter: neither the Inbox nor the Amazon label marks a message processed.

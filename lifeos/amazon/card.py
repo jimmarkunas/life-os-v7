@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 from lifeos.platform import ct_stamp, notion_pages, report_region, router
 from lifeos.platform.fixed_code import fixed
 from lifeos.platform.gmail import Gmail, GmailError
-from lifeos.platform.notion_client import Client, NotionError, rich_text
+from lifeos.platform.notion_adapter import Client, NotionError, rich_text
 from . import packages as packages_mod, stage
 
 TZ = ZoneInfo("America/Chicago")

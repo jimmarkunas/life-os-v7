@@ -10,7 +10,7 @@ from datetime import date, timedelta
 import os
 
 from lifeos.jobs import hiring_pipeline, lanes, ledger, progression, store, tombstone
-from lifeos.platform import limits, notion_client
+from lifeos.platform import limits, notion_adapter
 
 RETIRE_DAYS = 30
 DESC_DAYS = 90
@@ -109,9 +109,9 @@ def candidates(client, now, lane):
         try:
             data = client.call("POST", f"/data_sources/{client.source}/query", body)
         # name the lane and detail: a bare HTTP 400 hides the request
-        except notion_client.NotionError as error:
+        except notion_adapter.NotionError as error:
             tag = lane if lane in KNOWN_LANES else "other"
-            raise notion_client.NotionError(
+            raise notion_adapter.NotionError(
                 " ".join(part for part in (str(error), f"lane={tag}", error.detail) if part)
             ) from None
         for page in data.get("results", []):
@@ -135,7 +135,7 @@ def purge_notion(live, now, environ=None):
         "handoff": "not_configured",
         "target": ledger.OK,
     }
-    client = notion_client.Client(environ) if environ is not None else notion_client.Client()
+    client = notion_adapter.Client(environ) if environ is not None else notion_adapter.Client()
     counts["target"] = ledger.verify(client)
     if counts["target"] != ledger.OK:
         return counts
@@ -191,7 +191,7 @@ def purge_notion(live, now, environ=None):
         writes += 1
         try:
             client.call("PATCH", f"/pages/{page_id}", {"in_trash": True})
-        except notion_client.NotionError:
+        except notion_adapter.NotionError:
             counts["failed"] += 1
             if counts["failed"] >= 3:
                 break
@@ -246,7 +246,7 @@ def run(live, environ=None, now=None, force=None):
                 _mark(cursor, TRY_KEY, now)
     result = {"database": purge_database(live, now), "notion": purge_notion(live, now, environ)}
     if incomplete(result["notion"]):
-        raise notion_client.NotionError(
+        raise notion_adapter.NotionError(
             f"PURGE_INCOMPLETE target={result['notion'].get('target')} handoff={result['notion'].get('handoff')}"
         )
     if live:

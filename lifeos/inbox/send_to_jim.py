@@ -16,7 +16,7 @@ import sys
 from lifeos.inbox import agent_inbox
 from lifeos.inbox.model import InboxError
 from lifeos.platform import inbox_send, mcp_access
-from lifeos.platform.notion_client import Client, NotionError
+from lifeos.platform.notion_adapter import Client, NotionError
 
 FIELDS = inbox_send.FIELDS
 TOOL = {

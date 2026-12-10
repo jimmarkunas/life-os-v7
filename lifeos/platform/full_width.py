@@ -7,7 +7,7 @@ and the template's empty filler paragraph is gone.
 import time
 from urllib.parse import quote
 
-from lifeos.platform.notion_client import rich_text
+from lifeos.platform.notion_adapter import rich_text
 from lifeos.platform.notion_ids import configured_id, notion_id
 
 WAIT, FILLER_MAX, BATCH = 8, 3, 90

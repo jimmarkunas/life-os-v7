@@ -14,7 +14,7 @@ import unittest
 from datetime import datetime
 
 from lifeos.interview.ui_probe import LEDGER_ROW, QA_PARENT
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 from lifeos.sources.proofs import interview_contacts_proof as proof
 from lifeos.sources.interview import interview_evidence as ev
 from tests.interview.support import ENV
