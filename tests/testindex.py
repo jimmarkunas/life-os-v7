@@ -146,7 +146,9 @@ def load(path=INDEX):
 
 
 def contract_modules(root=ROOT):
-    return test_modules(root, "tests/contracts")
+    """Repo-wide contracts always run in local quick selection and PR CI."""
+    docs_guard = "tests.docs.test_net_size_rule"
+    return sorted(set(test_modules(root, "tests/contracts")) | {docs_guard})
 
 
 @functools.lru_cache(maxsize=4)

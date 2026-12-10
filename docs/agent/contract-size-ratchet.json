@@ -1,0 +1,19 @@
+{
+  "file_budgets": {
+    "AGENTS.md": 5427,
+    "docs/agent/buzz.md": 3029,
+    "docs/agent/commands.md": 4536,
+    "docs/agent/concord.md": 1515,
+    "docs/agent/delivery.md": 1077,
+    "docs/agent/edge.md": 1959,
+    "docs/agent/epic-rules.md": 2198,
+    "docs/agent/rules.md": 1349,
+    "docs/agent/sessions.md": 2455,
+    "docs/agent/start.md": 2717,
+    "docs/agent/tickets.md": 1185,
+    "docs/agent/tool-order.md": 470,
+    "docs/agent/uat.md": 1668,
+    "docs/agent/windows.md": 1892
+  },
+  "total_start_bytes": 9963
+}

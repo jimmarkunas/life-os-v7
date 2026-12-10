@@ -14,4 +14,6 @@ V7 is the active LIFE OS implementation. The retired systems are read-only refer
 | [agent/commands.md](agent/commands.md) | running a command, finding code, Jira ids, GitHub from a session |
 | [agent/epic-rules.md](agent/epic-rules.md) | planning or closing an epic |
 | [agent/rules.md](agent/rules.md) | changing code |
+| [agent/start.md](agent/start.md) | starting, observing or stopping an agent window |
+| [agent/sessions.md](agent/sessions.md) | checking session state and dispatch replies |
 | [agent/concord.md](agent/concord.md) | the Concord workflow text (source of the per-tool files) |
