@@ -38,6 +38,10 @@ done
 
 if [ "${1:-}" = "--register" ]; then
   [ "$place" != unknown ] || { echo "cannot tell where this window runs (Claude app, VS Code or Orca): no name was taken" >&2; exit 2; }
+  # a window started with its name (LIFEOS_AGENT) already has it: say so without reading processes, which Codex's sandbox forbids
+  given=$(printf '%s' "${LIFEOS_AGENT:-}" | tr 'A-Z' 'a-z')
+  case "$given" in ''|*[!a-z0-9_.-]*) ;; *) echo "registered $given -"; exit 0 ;; esac
+  /bin/ps -o ppid= -p $$ >/dev/null 2>&1 || { echo "refused ps_blocked: this sandbox does not let a command read processes, so no name can be taken from inside it" >&2; exit 2; }
   [ -f "$helper" ] || { echo "no helper at $helper: this machine does not list sessions" >&2; exit 3; }
   answer=$("$python" -I "$helper" register "$place" "$prog" "$surface" "$pids" "${CODEX_THREAD_ID:-}")
   code=$?

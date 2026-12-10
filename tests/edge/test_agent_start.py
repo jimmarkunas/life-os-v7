@@ -622,7 +622,9 @@ class CodexWorktree(Base):
         command = self.terminals()[0]["command"]
         self.assertIn(f"cd '{wt}' && LIFEOS_WORKTREE='{wt}' CODEX_HOME=", command)
         self.assertIn("--sandbox workspace-write", command)  # the sandbox is exactly what it was
+        self.assertIn("LIFEOS_AGENT='ORCA-CX1' ", command)  # the name travels with it: its sandbox cannot run ps
         prompt = (self.state / "prompts" / "orca-cx1-LIFE-5.txt").read_text()
+        self.assertIn("task id LIFE-5/ORCA-CX1", prompt)  # its own lane, so other windows can work the same ticket
         self.assertIn(f"{wt} on branch life/LIFE-5/orca-cx1", prompt)
         self.assertIn(f"{MAC}/lifeos-git add", prompt)
         self.assertEqual(self.git("status", "--porcelain"), "")  # the primary checkout's own files were not touched

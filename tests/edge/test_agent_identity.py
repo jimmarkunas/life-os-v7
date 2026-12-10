@@ -228,6 +228,9 @@ class Rename(Base):
 
 class NameScript(Base):
     def name(self, **env):
+        return self.name_for([], **env)
+
+    def name_for(self, args, **env):
         base = {
             "PATH": "/usr/bin:/bin",
             "HOME": str(self.home),
@@ -235,7 +238,7 @@ class NameScript(Base):
             "LIFEOS_AGENT_HELPER": str(MAC / "agent_sessions.py"),
         }
         done = subprocess.run(
-            ["/bin/sh", str(NAME_SH)], env={**base, **env}, capture_output=True, timeout=30, check=False
+            ["/bin/sh", str(NAME_SH), *args], env={**base, **env}, capture_output=True, timeout=30, check=False
         )
         return done.stdout.decode().strip()
 
@@ -249,6 +252,11 @@ class NameScript(Base):
         self.assertEqual(self.name(), "UNKNOWN")
         for bad in ("a b", "x;ls", "-lead", "a" * 41):
             self.assertEqual(self.name(LIFEOS_AGENT=bad, TERM_PROGRAM="vscode"), "UNKNOWN", bad)
+
+    def test_a_window_started_with_its_name_registers_without_reading_processes(self):
+        self.assertEqual(
+            self.name_for(["--register"], LIFEOS_AGENT="ORCA-CX2", TERM_PROGRAM="vscode"), "registered orca-cx2 -"
+        )
 
     def test_registering_where_the_window_cannot_be_told_is_refused(self):
         bad = subprocess.run(
