@@ -45,6 +45,11 @@ One Task and one PR for the whole outcome. Label it `package`. Sections, each no
 
 One `Given ... when ... then ...` line or bullet per behavior. A tick without cited proof is not Done. Include the lifecycle risks that apply (legitimate edit to a mutable source, stale or missing data, repeat run, recovery, consumers; policy section 2), or `N/A` with the reason.
 
+Testing, on every build ticket:
+- A window whose sandbox can run the full suite runs `CI=1 sh tools/test.sh --all` before it pushes.
+- A window that cannot opens its PR right after its first push, so CI is its full check.
+- A PR that deletes or splits test files shows in its receipt that every touched test file still runs a test.
+
 ## Not in scope
 
 ## Rollback
