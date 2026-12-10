@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from lifeos.buzz import nip98
 from lifeos.buzz.auth import SCOPES, AuthError, Verifier
-from lifeos.platform.buzz_adapter import ALIAS, COMMUNITIES, COUNCIL_TYPES, CURSOR_TTL, ETYPES, HEX, MAX_TEXT, RELAY_MAX, URL, BuzzError, Relay
+from lifeos.buzz.adapter import ALIAS, COMMUNITIES, COUNCIL_TYPES, CURSOR_TTL, ETYPES, HEX, MAX_TEXT, RELAY_MAX, URL, BuzzError, Relay
 
 # openclaw, claude-code and codex: the private buzz-production community only; muse: Meta-hosted, own key and grants; duet: the Claude Duet app
 PRIVATE_ONLY = ("openclaw", "claude-code", "codex"); IDENTITIES = ("claude", "chatgpt", "muse", "duet") + PRIVATE_ONLY
