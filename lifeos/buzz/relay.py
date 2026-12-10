@@ -3,7 +3,6 @@
 A write needs its exact (community, channel) in `writes`. Raises BuzzError with a fixed code."""
 import base64, hashlib, hmac, json, re, threading, time, urllib.error, urllib.request
 from lifeos.buzz import nip98
-from lifeos.platform.buzz_port import BuzzPort
 
 WINDOW = re.compile(r"^(?:orca|app|vsc)-(cc|cx)[1-9][0-9]?$", re.I)  # a window name as a recipient: its program's alias, tagged with that exact window
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -35,7 +34,7 @@ def urllib_transport(method, url, headers, body, timeout=15):
         return e.code, e.read()
 
 
-class Relay(BuzzPort):
+class Relay:
     def __init__(self, urls, keys, writes=(), transport=urllib_transport, recipients=None, may_address=False, clock=time.time):
         self.urls, self.keys, self.writes, self.send, self.sent = urls, keys, set(writes), transport, {}
         # {(community, lowercase alias): hex pubkey}; owner-approved; addressing is off unless this sender is allowed
