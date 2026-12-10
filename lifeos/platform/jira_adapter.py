@@ -3,10 +3,13 @@
 from lifeos.platform import jira as _client
 from lifeos.platform.jira_port import JiraPort
 
-MAX_PAGES = _client.MAX_PAGES
-PAGE_SIZE = _client.PAGE_SIZE
-REQUIRED = _client.REQUIRED
 JiraError = _client.JiraError
+
+
+def __getattr__(name: str):
+    if name in {"MAX_PAGES", "PAGE_SIZE", "REQUIRED"}:
+        return getattr(_client, name)
+    raise AttributeError(name)
 
 
 class JiraAdapter(_client.Jira, JiraPort):
