@@ -9,7 +9,7 @@ from collections import Counter
 from urllib.parse import unquote
 from datetime import datetime, timedelta, timezone
 
-from lifeos.platform.gmail import Gmail, GmailError
+from lifeos.platform.gmail_adapter import Gmail, GmailError
 
 QUERY = "{subject:tracking subject:shipped subject:shipment subject:delivery subject:delivered subject:\"on its way\" subject:\"out for delivery\"}"
 DEFAULT_LIMIT = 2000

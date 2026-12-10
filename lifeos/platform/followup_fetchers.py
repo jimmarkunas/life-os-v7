@@ -15,7 +15,7 @@ import re
 import urllib.parse
 
 from lifeos.platform import followup_readers as readers
-from lifeos.platform import gcal, gmail, jira, notion_adapter, outlook, todoist
+from lifeos.platform import gcal, gmail_adapter as gmail, jira, notion_adapter, outlook, todoist
 
 SOURCES = ("jira", "calendar", "gmail", "outlook", "todoist", "notion", "interview_os")
 TENANTS = ("personal", "bytalos")
