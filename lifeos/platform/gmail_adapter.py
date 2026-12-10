@@ -22,6 +22,6 @@ class GmailAdapter(_client.Gmail, GmailPort):
 Gmail = GmailAdapter
 
 __all__ = [
-    "API", "TOKEN_URL", "MAX_LIST_PAGES", "Gmail", "GmailAdapter", "GmailError", "GmailPort",
+    "Gmail", "GmailAdapter", "GmailError", "GmailPort",
     "error_code", "is_rate_limit", "_find_text",
 ]
