@@ -11,7 +11,7 @@ Use this procedure only for the existing, approved remote agent-start installati
 ## Revoke a Claude session token
 
 1. Keep new starts disabled while revoking the token.
-2. On the Mac, unlock and remove `~/.lifeos/agent-start/secret/oauth-token` using the local credential procedure; do not display its contents.
+2. On the Mac, run `chflags nouchg ~/.lifeos/agent-start/secret/oauth-token && rm ~/.lifeos/agent-start/secret/oauth-token`; do not display its contents.
 3. Revoke that token in the provider account's security settings. Verify a new session reports that no token is available. Existing sessions may need to be closed separately.
 
 ## Roll back an installation
