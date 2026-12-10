@@ -10,5 +10,6 @@ This file only routes readers to the current topic contracts.
 - [Tool selection](../agent/tool-order.md)
 - [Mac and edge operations](../agent/edge.md)
 - A started Orca Codex window can run `~/.lifeos/bin/lifeos-git push` with no arguments to push only its registered branch to `origin` (it drops `GIT_PAGER` and refuses any other `GIT_*` variable); creating a pull request remains outside this route.
+- It can run `~/.lifeos/bin/lifeos-test` (no arguments) to run the full suite, boxed by the wrapper: loopback only, writes to its worktree and temp, no credential folders, Keychain or app launch.
 
 Historical dated and ticket-specific notes from the former contract are in [the documentation changelog](../changelog.md#life-1299-contract-split-source-notes).
