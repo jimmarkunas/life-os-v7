@@ -3,7 +3,7 @@
 Stdlib only. Output: a verified identity (subject, label, communities) or an AuthError with a fixed code. Client
 (client_id/azp) and user (`sub`) must both be allowlisted; the label comes only from the verified `sub`."""
 import base64, hashlib, hmac, json, threading, time, urllib.request
-from lifeos.buzz.relay import _NoRedirect
+from lifeos.platform.buzz_adapter import _NoRedirect
 
 DIGEST_INFO = bytes.fromhex("3031300d060960864801650304020105000420")
 SCOPES = ("buzz:read", "buzz:write")
