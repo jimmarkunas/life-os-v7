@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 from lifeos.accountability import region
 from lifeos.accountability.read import PEOPLE, site_url
 from lifeos.accountability.render import degraded_stamp
-from lifeos.platform.jira import Jira, JiraError
+from lifeos.platform.jira_adapter import Jira, JiraError
 from lifeos.platform.notion_adapter import Client
 
 CHI = ZoneInfo("America/Chicago")

@@ -9,7 +9,7 @@ import time
 from datetime import datetime, time as clock, timedelta
 from zoneinfo import ZoneInfo
 
-from lifeos.platform.jira import JiraError
+from lifeos.platform.jira_adapter import JiraError
 from . import reconcile, recurrence
 from .boards import boards, owned
 
@@ -574,7 +574,7 @@ def run(
     mej_selective=None,
     automation=None,
 ):
-    from lifeos.platform.jira import Jira
+    from lifeos.platform.jira_adapter import Jira
 
     configured = boards(environ)
     client = client or Jira.from_env(environ)

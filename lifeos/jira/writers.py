@@ -13,8 +13,8 @@ import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from lifeos.platform import jira as jira_module
-from lifeos.platform.jira import Jira, JiraError
+from lifeos.platform import jira_adapter as jira_module
+from lifeos.platform.jira_adapter import Jira, JiraError
 
 from . import reconcile as rc
 from .boards import boards
