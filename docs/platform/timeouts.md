@@ -63,9 +63,11 @@ The job timeouts in `.github/workflows` change in one separate workflow pull req
 | `domain-run.yml` | `report` | 5 | 5 | 8 | 8 | 10 | kept: only 8 measured runs (fewer than 10), slowest 10 s |
 | `domain-weekly-review.yml` | `weekly_review` | 10 | 10 | 0 | - | - | new job (LIFE-945): not measured yet; 10 min like the other card jobs, the stage budget is 600 s |
 | `fit-edge-test.yml` | `fit_edge` | 5 | 5 | 12 | 27 | 76 | twice the slowest run (76 s) rounds to 5 min, not below the current 5: unchanged |
-| `granola-auto.yml` | `auto` | 20 | 20 | 10 | 43 | 109 | twice the slowest run (109 s) rounds to 20 min, not below the current 20: unchanged |
-| `granola.yml` | `granola` | 15 | 15 | 4 | 28 | 41 | kept: only 4 measured runs (fewer than 10), slowest 41 s |
 | `hermes-stage.yml` | `hermes` | 10 | 10 | 5 | 10 | 12 | kept: only 5 measured runs (fewer than 10), slowest 12 s |
+| `jobs.yml` | `auto` | 20 | 20 | 10 | 43 | 109 | twice the slowest run (109 s) rounds to 20 min, not below the current 20: unchanged |
+| `jobs.yml` | `granola` | 15 | 15 | 4 | 28 | 41 | kept: only 4 measured runs (fewer than 10), slowest 41 s |
+| `jobs.yml` | `manual` | 15 | 15 | 4 | 47 | 71 | kept: only 4 measured runs (fewer than 10), slowest 71 s |
+| `jobs.yml` | `refuse` | 5 | 5 | 0 | 0 | 0 | one echo and exit: the 5-minute floor |
 | `tick-finish.yml` | `finish` | 58 | 58 | 100 | 116 | 815 | kept at Jim's decision (Nov 15 2026, approve, leave prep and finish): the tick's 35-minute budget and the D238 backlog batch to :55; revisit after a week of runs |
 | `tick-manual-acquire.yml` | `manual_acquire` | 58 | 58 | 0 | - | - | cut from the finish job: the manual stages that ran in it, the same 58-minute limit; not measured as its own job yet |
 | `tick-manual-fit.yml` | `manual_fit` | 58 | 58 | 0 | - | - | cut from the finish job: the manual stages that ran in it, the same 58-minute limit; not measured as its own job yet |
@@ -81,7 +83,6 @@ The job timeouts in `.github/workflows` change in one separate workflow pull req
 | `hourly.yml` | `report` | 5 | 5 | 100 | 2 | 16 | twice the slowest run (16 s) rounds to 5 min, not below the current 5: unchanged |
 | `tick-unit-tests.yml` | `unit-tests` | 20 | 20 | 0 | - | - | new job (LIFE-856 change 1): the unit tests took 125 to 235 s inside `prep` (slowest prep run 235 s); 20 minutes keeps generous room; revisit after a week of runs |
 | `interview-proof.yml` | `proof` | 30 | 30 | 18 | 506 | 1614 | twice the slowest run (1614 s) rounds to 54 min, not below the current 30: unchanged |
-| `manual-job.yml` | `manual` | 15 | 15 | 4 | 47 | 71 | kept: only 4 measured runs (fewer than 10), slowest 71 s |
 | `mariadb-race.yml` | `race` | 10 | 10 | 0 | - | - | new job (LIFE-903): a MariaDB container start (about 30 s), pip install and a 10 s race; 10-minute guard, no run measured yet |
 | `network.yml` | `network` | 30 | 30 | 100 | 539 | 1818 | slowest run 1818 s reached 90% of the current limit: keeps 30 min and is listed for Jim (the job is at its limit) |
 | `notion-block-batch.yml` | `batch` | 20 | 20 | 0 | - | - | new job (LIFE-1199): one governed page split by hand; the slowest steps are the Bitwarden helper (200 s wait) and a 25-part copy and proof; no run measured yet |

@@ -127,7 +127,7 @@ CREDENTIALS = [
         'label': 'Notion Interview token (NOTION_INTERVIEW_TOKEN)',
         'provider': 'Notion',
         'used_for': 'the interview pipeline pages',
-        'read_in': 'workflows diag.yml, domains.yml, granola-auto.yml',
+        'read_in': 'workflows diag.yml, domains.yml, jobs.yml',
         'how_read': 'Notion internal integration secrets have no expiry',
     },
     {
@@ -268,7 +268,7 @@ CREDENTIALS = [
         'label': 'Tailscale OAuth client secret (TAILSCALE_OAUTH_CLIENT_SECRET)',
         'provider': 'Tailscale',
         'used_for': 'lets workflow runners join the private network',
-        'read_in': 'workflows domains.yml, fit-edge-test.yml, granola-auto.yml',
+        'read_in': 'workflows domains.yml, fit-edge-test.yml, jobs.yml',
         'how_read': 'a Tailscale OAuth client has no expiry date',
     },
     {
