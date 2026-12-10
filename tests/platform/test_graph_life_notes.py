@@ -1,6 +1,9 @@
 """The personal graph learns the verified recruiters of the machine-owned opportunity pages: explicit job key and the page's own verified table only, fabricated pages
 and rows, no network. Ambiguous or missing identity joins, placeholders, protected notes and other pages are left out and counted."""
 
+from tests.fakes.notion import FakeNotion as SharedNotion
+
+
 import json
 from types import SimpleNamespace
 import unittest
@@ -26,11 +29,8 @@ def block(ident, kind, text="", children=False, **extra):
     return {"id": ident, "type": kind, kind: {"rich_text": rt(text), **extra}, "has_children": children}
 
 
-class FakeNotion:
-    """A fabricated page tree: path -> blocks; calls are counted."""
-
-    def __init__(self):
-        self.tree, self.calls, self.fail = {}, 0, None
+def make_notion():
+    fake = SharedNotion()
 
     def call(self, method, path, body=None):
         self.calls += 1
@@ -41,6 +41,8 @@ class FakeNotion:
             return {"parent": {"page_id": ROOT}}
         ident = base.split("/")[2]
         return {"results": self.tree.get(ident, []), "has_more": False}
+
+    fake.handle('call', call)
 
     def opportunity(self, ident, title, job, people, section="act", machine=True, protected_people=None):
         self.tree.setdefault(section, []).append(
@@ -73,12 +75,18 @@ class FakeNotion:
         self.tree[ident] = top + [notes, sneaky]
         return self
 
+    fake.handle('opportunity', opportunity)
+
     def root(self):
         self.tree[ROOT] = [
             {"id": "act", "type": "child_page", "child_page": {"title": "Active Opportunities"}, "has_children": True},
             {"id": "ret", "type": "child_page", "child_page": {"title": "Retired Opportunities"}, "has_children": True},
         ]
         return self
+
+    fake.handle('root', root)
+    fake.tree, fake.calls, fake.fail = {}, 0, None
+    return fake
 
 
 def ledger_row(page_id, company, job, stable):
@@ -89,7 +97,7 @@ def ledger_row(page_id, company, job, stable):
 
 class Reader(unittest.TestCase):
     def test_the_verified_table_names_and_the_job_key_come_out_and_nothing_else(self):
-        fake = FakeNotion().root().opportunity("p1", "Acme — Director", "KEY1", ["Dana Recruiter", "Pat Coord"])
+        fake = make_notion().root().opportunity("p1", "Acme — Director", "KEY1", ["Dana Recruiter", "Pat Coord"])
         self.assertEqual(
             pages.read_notes(fake, ROOT), [{"job": "KEY1", "people": ["Dana Recruiter", "Pat Coord"], "rounds": []}]
         )
@@ -98,7 +106,7 @@ class Reader(unittest.TestCase):
         self,
     ):
         fake = (
-            FakeNotion()
+            make_notion()
             .root()
             .opportunity("p1", "A — B", "KEY1", ["Dana Recruiter"], protected_people=["Hidden Person"])
         )
@@ -111,7 +119,7 @@ class Reader(unittest.TestCase):
         self.assertNotIn("Hidden Person", json.dumps(found))
 
     def test_an_unreadable_or_incomplete_scan_is_source_incomplete_never_a_partial_load(self):
-        fake = FakeNotion().root().opportunity("p1", "A — B", "KEY1", ["Dana Recruiter"])
+        fake = make_notion().root().opportunity("p1", "A — B", "KEY1", ["Dana Recruiter"])
         fake.fail = "/blocks/p1-t"
         with self.assertRaises(SourceError) as caught:
             pages.read_notes(fake, ROOT)
@@ -122,7 +130,7 @@ class Rounds(unittest.TestCase):
     """Only a dated round whose Full Transcript page is accepted yields a round; the page's own structured state decides, nothing is inferred."""
 
     def rounds(self, scan, states):
-        fake = FakeNotion().root().opportunity("p1", "A — B", "KEY1", ["Dana Recruiter"])
+        fake = make_notion().root().opportunity("p1", "A — B", "KEY1", ["Dana Recruiter"])
         excluded = {}
         with (
             mock.patch.object(pages.inotion, "child_scan", return_value=scan),

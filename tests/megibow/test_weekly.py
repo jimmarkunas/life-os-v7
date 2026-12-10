@@ -146,7 +146,7 @@ def sheet_rows(changes=None):
 
 
 def run(page, now=T.NOW, mail=True):
-    gm = T.Gmail(
+    gm = T.make_gmail(
         {
             "a": T.sent("a", datetime(2026, 11, 10, 15, 0, tzinfo=timezone.utc)),
             "b": T.sent("b", datetime(2026, 11, 3, 15, 0, tzinfo=timezone.utc)),

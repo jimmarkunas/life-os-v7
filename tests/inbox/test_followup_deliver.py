@@ -1,5 +1,8 @@
 """Followup open loops delivered to the Agent Inbox as items."""
 
+from tests.fakes.notion import FakeNotion as SharedNotion
+
+
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
@@ -74,9 +77,8 @@ def _plain(prop):
     return value or ""
 
 
-class FakeNotion:
-    def __init__(self):
-        self.pages, self.writes = [], []
+def make_notion():
+    fake = SharedNotion()
 
     def call(self, method, path, body=None):
         if path.startswith("/blocks/"):  # the page body of a row (none kept here)
@@ -87,6 +89,8 @@ class FakeNotion:
                 "has_more": False,
             }
         raise AssertionError(f"unexpected call {method} {path}")
+
+    fake.handle('call', call)
 
     def call_once(self, method, path, body=None):
         self.writes.append((method, path, body))
@@ -101,6 +105,8 @@ class FakeNotion:
             page = next(p for p in self.pages if f"/pages/{p['id']}" == path)
             page["properties"].update({k: _store(v) for k, v in body["properties"].items()})
         return {}
+
+    fake.handle('call_once', call_once)
 
     def query_data_source(self, source, body):
         assert source == SOURCE
@@ -122,18 +128,26 @@ class FakeNotion:
                 hits.append(page)
         return {"results": hits[: body.get("page_size", 100)], "has_more": False}
 
+    fake.handle('query_data_source', query_data_source)
+
     def row(self, key=None):
         found = [p for p in self.pages if key is None or _plain(p["properties"]["Key"]) == key]
         return {k: _plain(v) for k, v in found[0]["properties"].items()} if found else None
+
+    fake.handle('row', row)
 
     def set_status(self, key, status):
         page = next(p for p in self.pages if _plain(p["properties"]["Key"]) == key)
         page["properties"]["Status"] = {"type": "select", "select": {"name": status}}
 
+    fake.handle('set_status', set_status)
+    fake.pages, fake.writes = [], []
+    return fake
+
 
 class Delivery(unittest.TestCase):
     def setUp(self):
-        self.n, self.key = FakeNotion(), D.key_of(TID)
+        self.n, self.key = make_notion(), D.key_of(TID)
 
     def go(self, *payloads, now=NOW):
         return D.deliver(list(payloads), now=now, client=self.n)
@@ -187,7 +201,7 @@ class Delivery(unittest.TestCase):
     def test_a_row_jim_already_decided_is_never_edited_or_reopened_or_duplicated(self):
         for status in ("Done", "Dismissed", "Promoted"):
             with self.subTest(status=status):
-                n = FakeNotion()
+                n = make_notion()
                 D.deliver([payload([thread()])], now=NOW, client=n)
                 self.n = n
                 n.set_status(self.key, status)
