@@ -707,6 +707,8 @@ class CodexWorktree(Base):
             "GIT_CONFIG_COUNT",
             "GIT_EXEC_PATH",
             "GIT_EDITOR",
+            "GIT_TRACE2",
+            "GIT_CONFIG_KEY_0",
         ):
             with self.subTest(variable=variable):
                 log.unlink(missing_ok=True)
