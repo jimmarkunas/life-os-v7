@@ -648,9 +648,9 @@ class PullRequestTestsWorkflow(unittest.TestCase):
         second = settings("push", ref="refs/heads/main", sha="bbb", event={})
         self.assertNotEqual(first[0], second[0])
         self.assertEqual((first[1], second[1]), ("false", "false"))
-        pr_one = settings("pull_request", ref="refs/pull/7/merge", sha="ccc", event={"pull_request": {"number": 7}})
-        pr_two = settings("pull_request", ref="refs/pull/7/merge", sha="ddd", event={"pull_request": {"number": 7}})
-        self.assertEqual((pr_one[0], pr_one[1]), (pr_two[0], "true"))
+        pr_one = settings("pull_request", sha="ccc", event={"action": "synchronize", "pull_request": {"number": 7}})
+        pr_two = settings("pull_request", sha="ddd", event={"action": "labeled", "pull_request": {"number": 7}})
+        self.assertEqual((pr_one[0], pr_one[1], pr_two[1]), (pr_two[0], "true", "false"))
         other_pr = settings("pull_request", ref="refs/pull/8/merge", sha="eee", event={"pull_request": {"number": 8}})
         self.assertNotEqual(pr_one[0], other_pr[0])
 
