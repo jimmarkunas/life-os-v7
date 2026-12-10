@@ -36,7 +36,7 @@ class Ssh:
         if words[0] == "list" and "list" not in self.answers and self.began:
             # a window the Mac just started is on its live list, readable (the dispatch confirms a start there)
             said = self.answers.get("start", default)[1].split()
-            default = (0, f"{said[1]} {self.began[2]} orca {self.began[3]} 4242 Nov 29, 05:00 AM CT state=unknown")
+            default = (0, f"{said[1]} {self.began[2]} orca {self.began[3]} 4242 Nov 29, 05:00 AM CT state=working")
         code, out = self.answers.get(words[0], default)
         return subprocess.CompletedProcess(argv, code, out.encode(), b"")
 
@@ -430,9 +430,11 @@ class StartConfirmed(unittest.TestCase):
         self.assertNotIn("start_unconfirmed", out)
         self.assertIn("Opened an Orca terminal tab (not a chat) for app-cc2", st["notes_posted"][0][1])
 
-    def test_a_window_moved_to_the_chat_view_after_the_start_is_still_confirmed_from_its_transcript(self):
+    def test_an_idle_receiver_without_its_own_comment_is_not_confirmed(self):
         out, _, _ = self.run_dispatch((0, self.LISTED.replace("state=working", "state=idle")))
-        self.assertEqual((out["state"], out["window"]), ("started", "app-cc2"))
+        self.assertEqual(
+            (out["state"], out["window"], out["answer"]), ("start_unconfirmed", "app-cc2", "refused start_unconfirmed")
+        )
 
     def test_a_window_the_live_list_does_not_show_is_start_unconfirmed_with_its_name_never_started(self):
         for listing in ((0, "none_live"), (0, "orca-cc5 LIFE-1 orca k 9 - state=idle"), (255, "")):
@@ -471,7 +473,7 @@ class TimeoutChecked(unittest.TestCase):
         return dispatch(st, agent="claude", surface="orca"), st
 
     def test_a_window_that_opened_anyway_is_started_with_its_name(self):
-        out, st = self.run_dispatch((0, "orca-cc1 LIFE-987 orca idem-1 48978 - state=finished"))
+        out, st = self.run_dispatch((0, "orca-cc1 LIFE-987 orca idem-1 48978 - state=working"))
         self.assertEqual((out["state"], out["window"], out["answer"]), ("started", "orca-cc1", "started_new_window"))
         self.assertNotIn("start_failed", out)
         self.assertNotIn("start_item", out)
