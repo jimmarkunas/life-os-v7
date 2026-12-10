@@ -8,7 +8,7 @@ Every commit and every pull request description carries one line `Agent: ORCA-CC
 
 ## Signature and identity (Jim, Nov 29 2026, LIFE-1130)
 
-Every Buzz post, Jira comment, claim comment, pull request description and any other message an agent writes for others ends with its full name: `— ORCA-CC1`, `— APP-CC2` or `— VSC-CX1`. All Claude sessions share one Buzz key, so the signature is what tells them apart. `sh tools/agent_name.sh` prints the window's name, or UNKNOWN (then `sh tools/agent_name.sh --register` takes the next free name for the window's place and program); the agent uses that name in every signature and in the `Agent:` trailer.
+Every Buzz post, Jira comment, pull request description and any other message an agent writes for others ends with its full name: `— ORCA-CC1`, `— APP-CC2` or `— VSC-CX1`. All Claude sessions share one Buzz key, so the signature is what tells them apart. `sh tools/agent_name.sh` prints the window's name, or UNKNOWN (then `sh tools/agent_name.sh --register` takes the next free name for the window's place and program); the agent uses that name in every signature and in the `Agent:` trailer.
 
 ## Buzz connector for Claude Code (Jim, Nov 29 2026, LIFE-1130)
 
