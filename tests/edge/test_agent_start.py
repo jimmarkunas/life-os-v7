@@ -713,6 +713,9 @@ class CodexWorktree(Base):
                 done = self.run_lifeos_git("push", env={**base, variable: "/tmp/redirect"})
                 self.assert_push_refused(done, "git_environment_not_allowed", log)
                 self.assertFalse(log.exists(), f"git ran with {variable}")
+        done = self.run_lifeos_git("push", env={**base, "GIT_PAGER": "less", "GIT_DIR": "/tmp/redirect"})
+        self.assert_push_refused(done, "git_environment_not_allowed", log)
+        self.assertFalse(log.exists(), "GIT_PAGER must not carry another variable through")
 
     def test_lifeos_git_push_refuses_a_replaced_git_executable_before_running_it(self):
         self.assertEqual(self.start().returncode, 0)
@@ -769,7 +772,7 @@ class CodexWorktree(Base):
         hook = hooks / "pre-push"
         hook.write_text('#!/bin/sh\necho "$1" > "$PUSH_HOOK_LOG"\n')
         hook.chmod(0o755)
-        done = self.run_lifeos_git("push", env=self.lifeos_git_env(self.wt(), PUSH_HOOK_LOG=str(log)))
+        done = self.run_lifeos_git("push", env=self.lifeos_git_env(self.wt(), PUSH_HOOK_LOG=str(log), GIT_PAGER="less"))
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertEqual(log.read_text().strip(), "origin")
         branch = "life/LIFE-5/orca-cx1"
