@@ -38,6 +38,8 @@ class NotionAdapter(NotionPort):
     def call_once(
         self, method: str, path: str, body: Any = None, version: str | None = None, rate_retries: int | None = None
     ) -> Any:
+        if version is None and rate_retries is None:
+            return self._client.call_once(method, path, body)
         return self._client.call_once(method, path, body, version, rate_retries)
 
     def query_data_source(self, source_id: str | None = None, body: dict[str, Any] | None = None) -> Any:
