@@ -9,7 +9,7 @@ import os
 from email.utils import getaddresses
 
 from lifeos.platform import isolate
-from lifeos.platform.gmail import Gmail, GmailError
+from lifeos.platform.gmail_adapter import Gmail, GmailError
 
 _AT = chr(64)  # built apart so no address literal enters the repository text
 SENDER = "no-reply" + _AT + "anytimemailbox" + ".com"
