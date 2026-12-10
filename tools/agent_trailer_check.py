@@ -26,7 +26,9 @@ TIME = re.compile(
 TRAILER = re.compile(r"^Agent: ((?:ORCA|APP|VSC|WEB)-(?:CC|CX)(?:[1-9]|[1-9][0-9])|Jim)[ \t]*$", re.MULTILINE)
 # From this moment (Nov 30 2026, 7:00 PM CT) the description also needs the agent's own `Tokens:` line (LIFE-1170).
 TOKENS_FROM = "2026-12-01T01:00:00Z"
-TOKENS = re.compile(r"^Tokens: (?:\d[\d,]* \(cache read \d[\d,]*\)|n/a \S.*)$", re.MULTILINE)
+TOKENS = re.compile(
+    r"^Tokens: (?:\d[\d,]* \(cache read \d[\d,]*\)(?: \(agent-reported, unverified\))?|n/a \S.*)$", re.MULTILINE
+)
 NAMES = "ORCA-CC1, APP-CC2, VSC-CX1 and so on, or Jim"
 # Codes Jim keeps only in Notion: the repository holds just their SHA-256 (docs/PRIVACY.md), and a description, title or
 # commit message carrying one fails too. The text is public once posted, so the failure names only where it is.

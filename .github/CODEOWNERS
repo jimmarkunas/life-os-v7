@@ -1,6 +1,20 @@
 # LIFE-1299: Jim owns the bootstrap contract and its guardrails.
 /AGENTS.md @jimmarkunas
 /docs/agent/ @jimmarkunas
-/tests/docs/test_net_size_rule.py @jimmarkunas
 /tests/testindex.py @jimmarkunas
 /docs/agent/contract-size-ratchet.json @jimmarkunas
+/CLAUDE.md @jimmarkunas
+/.github/CODEOWNERS @jimmarkunas
+/docs/life-os-development-policy.md @jimmarkunas
+/docs/life-os-production-contract.md @jimmarkunas
+/docs/production-contract/ @jimmarkunas
+/docs/policy/ @jimmarkunas
+# Guard and security tests, and the lists they trust.
+/tests/docs/ @jimmarkunas
+/tests/contracts/test_guardrails.py @jimmarkunas
+/tests/contracts/test_privacy.py @jimmarkunas
+/tests/contracts/test_public_repo_guard.py @jimmarkunas
+/tests/contracts/test_no_secret_inputs.py @jimmarkunas
+/tests/contracts/test_secret_least_privilege.py @jimmarkunas
+/tests/contracts/private_text_hashes.txt @jimmarkunas
+/tests/contracts/secret_allowlist.json @jimmarkunas

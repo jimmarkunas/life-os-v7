@@ -95,6 +95,7 @@ class Trailer(unittest.TestCase):
             "Tokens: 12,345,678 (cache read 12,000,000)",
             "Tokens: 9 (cache read 0)",
             "Tokens: n/a Codex window",
+            "Tokens: 9 (cache read 0) (agent-reported, unverified)",
         ):
             self.assertEqual(go(ok + "\n" + good, [("a" * 40, OK)], created=late)[0], 0, good)
         for bad in ("Tokens: lots", "Tokens: 5", "Tokens:", "Tokens: n/a"):
