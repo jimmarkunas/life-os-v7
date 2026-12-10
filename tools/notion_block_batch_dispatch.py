@@ -83,7 +83,7 @@ def main(event_path=None, runner_temp=None, run=notion_block_batch.main, out=sys
             out.write('{"error": "bad_input"}\n')
             return 2
         if client is None:
-            from lifeos.platform.notion_client import Client  # noqa: PLC0415
+            from lifeos.platform.notion_adapter import Client  # noqa: PLC0415
 
             client = Client(os.environ, token_name="NOTION_API_TOKEN", allow_missing_source=True)
         return nested(inputs, client, out)

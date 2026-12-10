@@ -2,7 +2,7 @@ import unittest
 from unittest import mock
 
 from lifeos.interview import granola_match
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 from lifeos.sources.interview import granola_auto as ga
 from lifeos.sources.interview import granola_clients as gc
 from tests.interview.support import UUID, envelope

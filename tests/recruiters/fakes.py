@@ -1,6 +1,6 @@
 """Synthetic Recruiters fakes: an in-memory Recruiters data source, and Gmail/Outlook clients that raise on any mutation."""
 
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 from lifeos.recruiters import notion as store
 
 CELL = lambda t: [{"type": "text", "plain_text": t, "text": {"content": t}}]

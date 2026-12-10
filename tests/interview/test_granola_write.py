@@ -5,7 +5,7 @@ from unittest import mock
 
 from lifeos.interview import create, granola_write as gw
 from lifeos.interview.transcript import normalize_granz
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 from tests.interview.support import FakeNotion, ROUND, UUID, envelope
 
 

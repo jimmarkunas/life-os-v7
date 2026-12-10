@@ -43,7 +43,7 @@ class FilterShape(unittest.TestCase):
     def test_the_fake_ledger_refuses_what_notion_refuses(self):
         three_deep = {"and": [{"or": [{"and": [{"property": "x", "checkbox": {"equals": True}}]}]}]}
         self.assertEqual(filter_depth(three_deep), 3)
-        with self.assertRaises(retention.notion_client.NotionError):
+        with self.assertRaises(retention.notion_adapter.NotionError):
             LedgerWithFilterLimit().call("POST", "/data_sources/ledger/query", {"filter": three_deep})
 
     def test_the_filter_still_asks_for_every_protection(self):
@@ -66,7 +66,7 @@ class Purge(unittest.TestCase):
         client = client or LedgerWithFilterLimit(pages)
         with (
             database(rows, lanes, boards),
-            mock.patch.object(retention.notion_client, "Client", lambda environ=None: client),
+            mock.patch.object(retention.notion_adapter, "Client", lambda environ=None: client),
         ):
             return client, retention.purge_notion(live, NOW, environ={"HIRING_PIPELINE_PAGE_ID": ""})
 
@@ -204,14 +204,14 @@ class Purge(unittest.TestCase):
         class Refuses(LedgerWithFilterLimit):
             def call(self, method, path, body=None):
                 if method == "POST":
-                    error = retention.notion_client.NotionError("NOTION_HTTP_400")
+                    error = retention.notion_adapter.NotionError("NOTION_HTTP_400")
                     error.detail = "validation_error body.filter.and[3]"
                     raise error
                 return super().call(method, path, body)
 
         client = Refuses()
-        with database({}), mock.patch.object(retention.notion_client, "Client", lambda environ=None: client):
-            with self.assertRaises(retention.notion_client.NotionError) as caught:
+        with database({}), mock.patch.object(retention.notion_adapter, "Client", lambda environ=None: client):
+            with self.assertRaises(retention.notion_adapter.NotionError) as caught:
                 retention.purge_notion(False, NOW, environ={"HIRING_PIPELINE_PAGE_ID": ""})
         self.assertEqual(str(caught.exception), "NOTION_HTTP_400 lane=US Remote validation_error body.filter.and[3]")
 
@@ -244,7 +244,7 @@ class CatchUp(unittest.TestCase):
         ):
             try:
                 result = retention.run(live, now=NOW, force=force)
-            except retention.notion_client.NotionError as error:
+            except retention.notion_adapter.NotionError as error:
                 result = str(error)
         return result, calls, log
 
@@ -266,11 +266,11 @@ class CatchUp(unittest.TestCase):
                 retention,
                 "purge_notion",
                 lambda live, now, environ=None: (_ for _ in ()).throw(
-                    retention.notion_client.NotionError("NOTION_HTTP_400")
+                    retention.notion_adapter.NotionError("NOTION_HTTP_400")
                 ),
             ),
         ):
-            with self.assertRaises(retention.notion_client.NotionError):
+            with self.assertRaises(retention.notion_adapter.NotionError):
                 retention.run(True, now=NOW, force=False)
         self.assertEqual(log, [retention.TRY_KEY])
         result, calls, log = self.run_stage({retention.OK_KEY: NOW - HOURS(24 * 8), retention.TRY_KEY: NOW - HOURS(2)})

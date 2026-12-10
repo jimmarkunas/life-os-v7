@@ -14,7 +14,7 @@ from lifeos.platform.notion_ids import notion_id
 from lifeos.interview import create, granola_write, notion
 from lifeos.interview.granola_match import central_day
 from lifeos.platform import block_batch, hidden
-from lifeos.platform.notion_client import NotionError, rich_text
+from lifeos.platform.notion_adapter import NotionError, rich_text
 
 DATA_SOURCE = notion_id("DATA_SOURCE")
 TITLE, DATE, STATUS, FILE_AS, FILED_TO, KEY, LINES = (

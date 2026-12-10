@@ -3,7 +3,7 @@ import unittest
 from datetime import date, datetime, timezone
 
 from lifeos.bills import paid, snapshot, state
-from lifeos.platform import notion_client
+from lifeos.platform import notion_adapter
 from tests.kit.db import BillsPaidDB, BillsSnapshotDB
 from tests.kit.notion import DataSourcePages, PaidBillTracker
 
@@ -136,7 +136,7 @@ class BillStateTests(unittest.TestCase):
 
 class NotionClientBillsTests(unittest.TestCase):
     def test_separate_credentials_and_query_helper_use_common_call_path(self):
-        client = notion_client.Client(
+        client = notion_adapter.Client(
             {"NOTION_BILLS_TOKEN": "synthetic-token", "NOTION_BILLS_DATA_SOURCE_ID": "abc-123"},
             token_name="NOTION_BILLS_TOKEN",
             source_name="NOTION_BILLS_DATA_SOURCE_ID",
@@ -408,7 +408,7 @@ class PaidProcessorTests(unittest.TestCase):
         self.assertNotIn("12.34", str(caught.exception))
 
     def test_page_update_helper_uses_single_non_retried_patch_and_only_requested_property(self):
-        client = notion_client.Client(
+        client = notion_adapter.Client(
             {"NOTION_BILLS_TOKEN": "synthetic-token", "NOTION_BILLS_DATA_SOURCE_ID": PaidBillTracker.SOURCE},
             token_name="NOTION_BILLS_TOKEN",
             source_name="NOTION_BILLS_DATA_SOURCE_ID",

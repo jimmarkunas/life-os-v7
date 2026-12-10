@@ -2,7 +2,7 @@ import datetime
 import unittest
 
 from lifeos.jobs import identity, publish
-from lifeos.platform import limits, notion_client
+from lifeos.platform import limits, notion_adapter
 from tests.kit import shared
 
 
@@ -39,18 +39,18 @@ class BodyTests(unittest.TestCase):
 
     def test_the_limit_counts_utf16_units_not_python_characters(self):
         text = "a" * 1997 + "\U0001f600" * 3
-        parts = [p["text"]["content"] for p in notion_client.rich_text(text)]
+        parts = [p["text"]["content"] for p in notion_adapter.rich_text(text)]
         self.assertEqual("".join(parts), text)  # nothing lost or reordered
         self.assertTrue(
             len(parts) == 2 and all(len(c.encode("utf-16-le")) // 2 <= limits.NOTION_MAX_RICH_TEXT_CHARS for c in parts)
         )
         self.assertEqual(
-            [len(p["text"]["content"]) for p in notion_client.rich_text("x" * 4500)], [2000, 2000, 500]
+            [len(p["text"]["content"]) for p in notion_adapter.rich_text("x" * 4500)], [2000, 2000, 500]
         )  # plain text splits as before
-        self.assertEqual(notion_client.rich_text(""), [{"type": "text", "text": {"content": ""}}])
+        self.assertEqual(notion_adapter.rich_text(""), [{"type": "text", "text": {"content": ""}}])
 
     def test_long_text_is_split_under_the_rich_text_limit(self):
-        parts = notion_client.rich_text("x" * 4500)
+        parts = notion_adapter.rich_text("x" * 4500)
         self.assertEqual([len(p["text"]["content"]) for p in parts], [2000, 2000, 500])
         self.assertTrue(all(len(p["text"]["content"]) <= limits.NOTION_MAX_RICH_TEXT_CHARS for p in parts))
 
@@ -802,11 +802,11 @@ class ReseedUnderVacancyKeys(unittest.TestCase):
 
         def failing(method, path, body=None):
             if method == "POST" and path.endswith("/query"):
-                raise notion_client.NotionError("http_502")
+                raise notion_adapter.NotionError("http_502")
             return real(method, path, body)
 
         self.ledger.call = failing
-        with self.assertRaises(notion_client.NotionError):
+        with self.assertRaises(notion_adapter.NotionError):
             publish.run(0, True, self.env)
         self.assertEqual(
             self.db.raw.execute("SELECT url_hash, source FROM v7_ledger_urls ORDER BY url_hash").fetchall(), rows
@@ -845,7 +845,7 @@ class BatchedKeyLookup(unittest.TestCase):
 
     def test_adopted_is_existing_page_for_a_batched_answer(self):
         from lifeos.jobs import publish
-        from lifeos.platform.notion_client import NotionError
+        from lifeos.platform.notion_adapter import NotionError
 
         self.assertIsNone(publish.adopted([]))
         self.assertEqual(publish.adopted([{"id": "p1"}]), "p1")

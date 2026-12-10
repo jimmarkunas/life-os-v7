@@ -14,7 +14,7 @@ import urllib.request
 
 from lifeos.platform import graph_index as gi, graph_sources as src
 from lifeos.platform.jira import Jira
-from lifeos.platform.notion_client import Client as Notion
+from lifeos.platform.notion_adapter import Client as Notion
 from lifeos.platform.notion_ids import configured_id
 
 TTL_SECONDS = 300

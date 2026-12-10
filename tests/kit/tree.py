@@ -4,7 +4,7 @@ PATCH a block's own content.
 
 from copy import deepcopy
 
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 
 
 def rich(text, link=None):

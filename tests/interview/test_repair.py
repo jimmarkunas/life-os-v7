@@ -6,7 +6,7 @@ import copy
 import unittest
 from lifeos.interview import create, notion, template
 from lifeos.interview.models import RoundQuery
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 from tests.interview.support import block, opportunity, texts as page_texts, written
 from tests.interview.test_confirm import DATE, LATER, move, pending_round, snapshot
 from tests.interview.test_confirm import texts as top_texts

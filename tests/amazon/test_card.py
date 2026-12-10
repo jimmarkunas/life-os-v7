@@ -55,7 +55,7 @@ class Reader(AmazonNotion):
     def query_data_source(self, source_id, body):
         self.bodies.append(body)
         if self.fail:
-            from lifeos.platform.notion_client import NotionError
+            from lifeos.platform.notion_adapter import NotionError
 
             raise NotionError("NOTION_HTTP_500")
         return {"results": copy.deepcopy(self.pages), "has_more": False}

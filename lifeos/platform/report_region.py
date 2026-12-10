@@ -13,7 +13,7 @@ from itertools import groupby
 from urllib.parse import quote, unquote
 
 from lifeos.platform import readback, router
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 
 HEADINGS = ("heading_2", "heading_3", "heading_4")
 TEXT_KINDS = ("paragraph", "bulleted_list_item", "numbered_list_item", "to_do")

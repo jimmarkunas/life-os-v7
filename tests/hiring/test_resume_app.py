@@ -16,7 +16,7 @@ from unittest import mock
 
 from lifeos.edge import close_gate
 from lifeos.platform import gdrive, notion_files
-from lifeos.platform.notion_client import NotionError
+from lifeos.platform.notion_adapter import NotionError
 from lifeos.sources.apps import close_app
 from lifeos.sources.apps import resume_app
 

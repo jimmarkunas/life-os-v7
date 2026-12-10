@@ -7,7 +7,7 @@ import secrets
 import urllib.error
 import urllib.request
 
-from lifeos.platform.notion_client import API, VERSION, NotionError
+from lifeos.platform.notion_adapter import API, VERSION, NotionError
 
 MAX_SINGLE_PART = 20 * 1024 * 1024  # Notion's single-part limit
 
