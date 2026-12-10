@@ -1,0 +1,31 @@
+#!/bin/sh
+# LIFE-1300 (Jim, Dec 10 2026, comment 17378): the one way a started Orca Codex window runs the full test suite. It takes no arguments and runs
+# `CI=1 sh tools/test.sh --all` in this window's own registered worktree. One exec-policy rule lets it start outside the Codex sandbox, so it puts the run in
+# its own box first: the tests are the window's own code. In the box: no network but loopback, writes only to the worktree (never its .git) and temp,
+# no credential folders, no Keychain or any other system service, no app launch, background job or Apple event, and no other program's socket or process.
+set -eu
+refuse() { echo "lifeos-test: refused $1" >&2; exit 2; }
+[ $# -eq 0 ] || refuse "arguments_not_allowed"
+unset GIT_PAGER  # an Orca Codex window carries it (LIFE-1303)
+[ -z "$(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p')" ] || refuse "git_environment_not_allowed"
+[ -n "${LIFEOS_WORKTREE:-}" ] || refuse "no_worktree_for_this_window"
+W=$(cd "$LIFEOS_WORKTREE" 2>/dev/null && pwd -P) || refuse "worktree_missing"
+H=$(cd "$HOME" && pwd -P)
+case "$W" in */.claude/worktrees/*) ;; *) refuse "primary_checkout_is_not_a_window_worktree" ;; esac
+case "$W$H" in *\"*|*\\*) refuse "path_not_allowed" ;; esac
+reg="$H/.lifeos/agent-start/worktrees/$(basename "$W")"
+[ -f "$reg" ] && [ ! -L "$reg" ] || refuse "worktree_not_registered"
+[ "$(sed -n 's/^path=//p' "$reg" | head -n 1)" = "$W" ] || refuse "registry_path_mismatch"
+[ -f "$W/.git" ] && [ ! -L "$W/.git" ] || refuse "primary_checkout_is_not_a_window_worktree"
+cd "$W"
+box="(version 1)(allow default)
+(deny file-write*)(allow file-write* (subpath \"$W\") (subpath \"/private/tmp\") (subpath \"/private/var/tmp\") (subpath \"/private/var/folders\") (subpath \"/dev\"))
+(deny file-write* (subpath \"$W/.git\"))
+(deny file-read* (subpath \"$H/.ssh\") (subpath \"$H/.codex\") (subpath \"$H/.claude\") (subpath \"$H/.lifeos\") (subpath \"$H/.config\") (subpath \"$H/.doppler\") (subpath \"$H/.aws\") (subpath \"$H/.gnupg\") (subpath \"$H/Library\"))
+(deny network*)(allow network* (local ip \"localhost:*\"))(allow network-outbound (remote ip \"localhost:*\"))
+(allow network* (subpath \"/private/var/folders\") (subpath \"/private/tmp\") (subpath \"$W\"))
+(deny network* (remote unix-socket (regex #\"^/private/tmp/com\\.apple\\.\")))
+(deny mach-lookup)(allow mach-lookup (global-name \"com.apple.system.opendirectoryd.libinfo\") (global-name \"com.apple.system.opendirectoryd.membership\"))
+(deny job-creation)(deny lsopen)(deny appleevent-send)(deny signal)(allow signal (target same-sandbox))
+(allow process-exec (literal \"/bin/ps\") (with no-sandbox))"
+exec /usr/bin/sandbox-exec -p "$box" /usr/bin/env -i HOME="$H" USER="$(id -un)" LOGNAME="$(id -un)" PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin LANG=en_US.UTF-8 CI=1 /bin/sh tools/test.sh --all

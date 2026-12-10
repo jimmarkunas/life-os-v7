@@ -2,6 +2,8 @@
 # ~/.lifeos/agent-start/codex-home/rules/lifeos-git.rules with __HOME__ replaced. An allowed command runs outside the workspace-write sandbox, which keeps
 # every `.git` read-only: these two literal prefixes are the only git writes a window gets, and the wrapper itself refuses anything but this window's own
 # worktree, its registered branch and the repository's own hooks. A bare `git add` or `git commit` matches nothing and keeps the sandbox.
+# LIFE-1300: the full test suite, which boxes itself (see lifeos-test) and refuses every argument.
+prefix_rule(pattern = ["__HOME__/.lifeos/bin/lifeos-test"], decision = "allow")
 prefix_rule(pattern = ["__HOME__/.lifeos/bin/lifeos-git", "add"], decision = "allow")
 prefix_rule(pattern = ["__HOME__/.lifeos/bin/lifeos-git", "commit"], decision = "allow")
 prefix_rule(pattern = ["__HOME__/.lifeos/bin/lifeos-git", "push"], decision = "allow")

@@ -228,6 +228,7 @@ class Wrapper(unittest.TestCase):
         self.assertTrue(check(bin_, "add", "a.txt"))
         self.assertTrue(check(bin_, "commit", "-m", "x"))
         self.assertTrue(check(bin_, "push"))
+        self.assertTrue(check("/Users/x/.lifeos/bin/lifeos-test"))
         for command in (
             (bin_, "reset", "--hard"),
             (bin_,),
@@ -238,6 +239,22 @@ class Wrapper(unittest.TestCase):
             ("sh", bin_, "commit"),
         ):
             self.assertFalse(check(*command), command)
+
+
+class SuiteWrapper(unittest.TestCase):
+    def test_it_refuses_arguments_git_variables_and_any_unregistered_directory(self):
+        home = tempfile.mkdtemp()
+        base = {"PATH": "/usr/bin:/bin", "HOME": home}
+        for args, extra, code in (
+            (["tests.x"], {}, "arguments_not_allowed"),
+            ([], {"GIT_DIR": "/x"}, "git_environment_not_allowed"),
+            ([], {"GIT_PAGER": "cat"}, "no_worktree_for_this_window"),
+            ([], {"LIFEOS_WORKTREE": home}, "primary_checkout_is_not_a_window_worktree"),
+        ):
+            done = subprocess.run(
+                ["/bin/sh", str(MAC / "lifeos-test"), *args], env={**base, **extra}, capture_output=True, text=True
+            )
+            self.assertEqual((done.returncode, done.stderr), (2, f"lifeos-test: refused {code}\n"))
 
 
 if __name__ == "__main__":
