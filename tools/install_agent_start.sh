@@ -29,7 +29,9 @@ if [ "${1:-}" = --rollback ]; then
   if [ -f "$BIN/lifeos_concord_stdio.py.rollback" ]; then cp -p "$BIN/lifeos_concord_stdio.py.rollback" "$BIN/lifeos_concord_stdio.py"; echo "rolled_back lifeos_concord_stdio.py"; fi  # LIFE-1287: never removed: every window's Concord server runs it
   if [ -f "$BIN/atlassian_lite_mcp.py.rollback" ]; then cp -p "$BIN/atlassian_lite_mcp.py.rollback" "$BIN/atlassian_lite_mcp.py"; echo "rolled_back atlassian_lite_mcp.py"; fi  # LIFE-1252: never removed: every started window runs it
   CFG="$HOME/.lifeos/agent-start/codex-home/config.toml"; if [ -f "$CFG.rollback" ]; then cp -p "$CFG.rollback" "$CFG"; echo "rolled_back config.toml"; fi
-  rm -f "$RULES_DIR/lifeos-git.rules"; rm -f "$HOME/.lifeos/agent-start/codex-home/shim/ssh"; rm -f "$HOME"/.lifeos/agent-start/codex-home/zdot/.z*; { rmdir "$HOME/.lifeos/agent-start/codex-home/zdot" 2>/dev/null || true; }; rm -f "$RULES_DIR/lifeos-ssh.rules" && echo "removed lifeos-ssh.rules"
+  if [ -f "$RULES_DIR/lifeos-git.rules.rollback" ]; then cp -p "$RULES_DIR/lifeos-git.rules.rollback" "$RULES_DIR/lifeos-git.rules"; echo "rolled_back lifeos-git.rules"
+  else rm -f "$RULES_DIR/lifeos-git.rules"; echo "removed lifeos-git.rules"; fi
+  rm -f "$HOME/.lifeos/agent-start/codex-home/shim/ssh"; rm -f "$HOME"/.lifeos/agent-start/codex-home/zdot/.z*; { rmdir "$HOME/.lifeos/agent-start/codex-home/zdot" 2>/dev/null || true; }; rm -f "$RULES_DIR/lifeos-ssh.rules" && echo "removed lifeos-ssh.rules"
   exit 0
 fi
 [ $# -eq 0 ] || { echo "install_agent_start: only --rollback is an option"; exit 2; }
@@ -80,7 +82,11 @@ echo "installed lifeos_concord_stdio.py $(shasum -a 256 "$CW" 2>/dev/null | cut 
 if [ -d "$HOME/.lifeos/agent-start/codex-home" ]; then
   mkdir -p "$RULES_DIR"
   sed "s#__HOME__#$HOME#g" "$SRC/lifeos-ssh.rules.tmpl" > "$RULES_DIR/.lifeos-ssh.rules.new" && mv -f "$RULES_DIR/.lifeos-ssh.rules.new" "$RULES_DIR/lifeos-ssh.rules"
-  sed "s#__HOME__#$HOME#g" "$SRC/lifeos-git.rules.tmpl" > "$RULES_DIR/.lifeos-git.rules.new" && mv -f "$RULES_DIR/.lifeos-git.rules.new" "$RULES_DIR/lifeos-git.rules"  # LIFE-1233: stage and commit in the window's own worktree only
+  sed "s#__HOME__#$HOME#g" "$SRC/lifeos-git.rules.tmpl" > "$RULES_DIR/.lifeos-git.rules.new"
+  if [ -f "$RULES_DIR/lifeos-git.rules" ] && ! cmp -s "$RULES_DIR/.lifeos-git.rules.new" "$RULES_DIR/lifeos-git.rules"; then
+    cp -p "$RULES_DIR/lifeos-git.rules" "$RULES_DIR/lifeos-git.rules.rollback"
+  fi
+  mv -f "$RULES_DIR/.lifeos-git.rules.new" "$RULES_DIR/lifeos-git.rules"  # LIFE-1303: only the wrapper push prefix is added
   # LIFE-1172: rule prefixes cannot see an attached option (ssh lifeos-edge-01 -oProxyCommand=x), so a dispatched Codex window finds `ssh` first on PATH as a shim that only calls the wrapper
   mkdir -p "$HOME/.lifeos/agent-start/codex-home/shim"
   # Codex runs each command in `zsh -lc`, and the login shell's path_helper moves the shim behind /usr/bin: a ZDOTDIR whose startup files load Jim's own and then put the shim first again keeps it first
