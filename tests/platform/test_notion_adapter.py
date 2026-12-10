@@ -19,7 +19,9 @@ class NotionAdapterTests(unittest.TestCase):
 
             return handler
 
-        fake.handle("call", record("call", lambda method, path, body=None: {"id": "page-id"} if path == "/pages" else "call"))
+        fake.handle(
+            "call", record("call", lambda method, path, body=None: {"id": "page-id"} if path == "/pages" else "call")
+        )
         fake.handle("call_once", record("call_once", "call_once"))
         with mock.patch.object(notion_adapter._client, "Client", return_value=fake):
             client = notion_adapter.NotionAdapter({"NOTION_API_TOKEN": "synthetic-token"})
