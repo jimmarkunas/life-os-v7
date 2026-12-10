@@ -1,4 +1,4 @@
-"""One job named by hand. Manual only (manual-job.yml); a dry run unless live.
+"""One job named by hand. Manual only (jobs.yml, command manual-job); a dry run unless live.
 
 MANUAL_JOB_URL / _COMPANY / _TITLE name the job. Two idempotent halves: Jobs OS takes the posting link like a
 recruiter's

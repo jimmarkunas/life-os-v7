@@ -324,22 +324,6 @@
    "slowest_seconds": 76,
    "target": 5
   },
-  "granola-auto.yml::auto": {
-   "basis": "twice the slowest run (109 s) rounds to 20 min, not below the current 20: unchanged",
-   "current": 20,
-   "median_seconds": 43,
-   "runs_measured": 10,
-   "slowest_seconds": 109,
-   "target": 20
-  },
-  "granola.yml::granola": {
-   "basis": "kept: only 4 measured runs (fewer than 10), slowest 41 s",
-   "current": 15,
-   "median_seconds": 28,
-   "runs_measured": 4,
-   "slowest_seconds": 41,
-   "target": 15
-  },
   "hermes-stage.yml::hermes": {
    "basis": "kept: only 5 measured runs (fewer than 10), slowest 12 s",
    "current": 10,
@@ -364,13 +348,37 @@
    "slowest_seconds": 1614,
    "target": 30
   },
-  "manual-job.yml::manual": {
+  "jobs.yml::auto": {
+   "basis": "twice the slowest run (109 s) rounds to 20 min, not below the current 20: unchanged",
+   "current": 20,
+   "median_seconds": 43,
+   "runs_measured": 10,
+   "slowest_seconds": 109,
+   "target": 20
+  },
+  "jobs.yml::granola": {
+   "basis": "kept: only 4 measured runs (fewer than 10), slowest 41 s",
+   "current": 15,
+   "median_seconds": 28,
+   "runs_measured": 4,
+   "slowest_seconds": 41,
+   "target": 15
+  },
+  "jobs.yml::manual": {
    "basis": "kept: only 4 measured runs (fewer than 10), slowest 71 s",
    "current": 15,
    "median_seconds": 47,
    "runs_measured": 4,
    "slowest_seconds": 71,
    "target": 15
+  },
+  "jobs.yml::refuse": {
+   "basis": "one echo and exit: the 5-minute floor",
+   "current": 5,
+   "median_seconds": 0,
+   "runs_measured": 0,
+   "slowest_seconds": 0,
+   "target": 5
   },
   "mariadb-race.yml::race": {
    "basis": "new job (LIFE-903): a MariaDB container start (about 30 s), pip install and a 10 s race; 10-minute guard, no run measured yet",
