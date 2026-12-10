@@ -131,7 +131,6 @@ class EligibleOwner(unittest.TestCase):
         self.assertNotIn("codex", out["eligible"] + out["route"])
 
     def test_window_names_are_never_matched_to_principals_by_similarity(self):
-        # the live status lists windows by their own names; a principal with only window rows is unknown, so nothing is routed
         windows = self.rows(**{"vsc-cc3": {"claim": "", "online": True}, "orca-cc1": {"claim": "", "online": True}})
         out = self.ask(caller="claude", claims=lambda a: windows)
         self.assertEqual((out["eligible"], out["route"], out["status"]), ([], [], "DEGRADED"))
@@ -151,7 +150,6 @@ class EligibleOwner(unittest.TestCase):
         self.assertEqual({c["agent"]: c["grant"] for c in out["candidates"]}["ghost-agent"], "none")
         self.assertNotIn("ghost-agent", out["eligible"] + out["route"])
 
-    # --- a window the Mac itself confirmed for the caller's credential (a signed claim, then the Mac's own process table) ---
 
     def sign_in(self, cred="mac-claude-code", pid=4242, n=1):
         token = f"lm1.{cred}." + "A" * 43
@@ -281,7 +279,6 @@ class EligibleOwner(unittest.TestCase):
             ("no_claim_evidence", "free"),
         )
 
-    # --- a window bound to its own per-session Concord agent id ---
 
     CID = "claude-code:1fa45d5b"
 

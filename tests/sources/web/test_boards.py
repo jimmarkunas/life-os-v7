@@ -429,7 +429,7 @@ class _QuietRunRow(unittest.TestCase):
             return False
 
         def cursor(self):
-            return QuietRunRow.Cur(self.log)
+            return _QuietRunRow.Cur(self.log)
 
     def commit(self, source, counts):
         from unittest import mock
@@ -484,7 +484,7 @@ class _HeldConnection(unittest.TestCase):
             return False
 
         def cursor(self):
-            return HeldConnection.Cur()
+            return _HeldConnection.Cur()
 
         def ping(self, reconnect=False):
             self.owner.pings += 1
@@ -499,7 +499,7 @@ class _HeldConnection(unittest.TestCase):
     def uses(self, repo, owner, n):
         from unittest import mock
 
-        with mock.patch.object(run.store, "connect", side_effect=lambda: HeldConnection.Conn(owner)):
+        with mock.patch.object(run.store, "connect", side_effect=lambda: _HeldConnection.Conn(owner)):
             for _ in range(n):
                 repo.items("x")
 
@@ -519,7 +519,7 @@ class _HeldConnection(unittest.TestCase):
         from unittest import mock
 
         repo, owner = self.repo_and_owner()
-        with repo.holding(), mock.patch.object(run.store, "connect", side_effect=lambda: HeldConnection.Conn(owner)):
+        with repo.holding(), mock.patch.object(run.store, "connect", side_effect=lambda: _HeldConnection.Conn(owner)):
             repo.items("x")
             with self.assertRaises(RuntimeError), repo._connection():
                 raise RuntimeError("lost")
@@ -530,7 +530,7 @@ class _HeldConnection(unittest.TestCase):
         from unittest import mock
 
         repo, owner = self.repo_and_owner()
-        with repo.holding(), mock.patch.object(run.store, "connect", side_effect=lambda: HeldConnection.Conn(owner)):
+        with repo.holding(), mock.patch.object(run.store, "connect", side_effect=lambda: _HeldConnection.Conn(owner)):
             repo.items("x")
             repo.detach()
             repo.items("x")
@@ -540,7 +540,7 @@ class _HeldConnection(unittest.TestCase):
         from unittest import mock
 
         repo, owner = self.repo_and_owner()
-        with repo.holding(), mock.patch.object(run.store, "connect", side_effect=lambda: HeldConnection.Conn(owner)):
+        with repo.holding(), mock.patch.object(run.store, "connect", side_effect=lambda: _HeldConnection.Conn(owner)):
             repo.items("x")
             repo.items("x")
             self.assertEqual(owner.pings, 0)
@@ -684,16 +684,16 @@ class _MissedJobs(unittest.TestCase):
                 self.assertEqual(self.screen(title, where, text), want)
 
     def test_fit_reads_the_same_statements_so_the_lane_does_not_park_them_on_review(self):
-        from lifeos.jobs import lanes
+        from lifeos.jobs import lanes as job_lanes
 
         self.assertEqual(
-            lanes.work_mode_for_fit(
+            job_lanes.work_mode_for_fit(
                 "United States", "Technical Program Manager (TPM)", "(Remote but must be based in the continental US)"
             ),
             "remote",
         )
         self.assertEqual(
-            lanes.work_mode_for_fit("United States", "Lead Technical Program Manager", "x " * 4000 + "#LI-REMOTE"),
+            job_lanes.work_mode_for_fit("United States", "Lead Technical Program Manager", "x " * 4000 + "#LI-REMOTE"),
             "remote",
         )
         self.assertEqual(

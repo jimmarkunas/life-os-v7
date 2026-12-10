@@ -368,7 +368,7 @@ class _SessionRequired(Base):
 
     def test_the_tool_path_refuses_a_call_with_no_host_session(self):
         bw.STATE["hub"] = self.hub
-        out = Gateway.call(self, {"action": "open", "case": "LIFE-1"}, {**WHO, "session": None})
+        out = _Gateway.call(self, {"action": "open", "case": "LIFE-1"}, {**WHO, "session": None})
         self.assertTrue(out["isError"])
         self.assertEqual(json.loads(out["content"][0]["text"])["error"], "session_required")
 

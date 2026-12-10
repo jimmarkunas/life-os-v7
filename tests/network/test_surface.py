@@ -702,10 +702,10 @@ class _SkipMissReasons(unittest.TestCase):
     """a page read in full says why it was not skipped, in a fixed word and a number"""
 
     ON = {}
-    PROOF = UnchangedPagesAreSkipped.PROOF
+    PROOF = _UnchangedPagesAreSkipped.PROOF
 
     def settled(self):
-        return UnchangedPagesAreSkipped.settled(self)
+        return _UnchangedPagesAreSkipped.settled(self)
 
     def test_an_unproven_page_is_counted_as_not_proven(self):
         conn, ledger = build(), ledger_for()

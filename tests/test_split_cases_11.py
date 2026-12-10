@@ -186,7 +186,6 @@ class OneWindowPerTicket(unittest.TestCase):
         }
         out = O.run("agent_dispatch", {**ARGS, "agent": "claude"}, state(mac=mac))
         self.assertEqual((out["answer"], out["window"]), ("started_new_window", "orca-cc2"))
-        # Dec 3 2026: the answer says exactly what opened, a terminal tab and not a chat, and that working is not yet confirmed
         self.assertEqual(
             out["say"],
             "Opened an Orca terminal tab (not a chat) for ORCA-CC2 on LIFE-987. Receiver proof: its working state.",

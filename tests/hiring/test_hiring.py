@@ -638,7 +638,7 @@ class _OutcomeConsumerTests(unittest.TestCase):
 
 
 class _AutoCloseTests(unittest.TestCase):
-    FOUND = {OutcomeConsumerTests.KEY: {**OutcomeConsumerTests.FOUND[OutcomeConsumerTests.KEY], "exact": True}}
+    FOUND = {_OutcomeConsumerTests.KEY: {**_OutcomeConsumerTests.FOUND[_OutcomeConsumerTests.KEY], "exact": True}}
     TARGET = "aaaa1111-0000-4000-8000-0000000000ff"
 
     def go(
