@@ -135,4 +135,3 @@ An Orca session's permissions are the narrow allowlist in the script (an attende
 - **Notion fallbacks:** `notion_rows` (rows of the allow-listed Runtime Configuration database; the id lives in the environment as `LIFEOS_NOTION_RUNTIME_CONFIGURATION_SOURCE`, never in the repo) and `notion_block_parent` (a block's parent chain up to the top page, at most 6 hops and 20 blocks per call; the stable names are `<NAME>_BLOCK_ID`, read from the environment or else from the one active Runtime Configuration row of that Name, LIFE-1186).
 ### Archived source lines 149
 
-## Which window made a request (SI-04, Option B; staged, not activated)
