@@ -35,6 +35,7 @@ def wire(env, relays, decode):
     channels = [c.strip().lower() for c in (env.get("BUZZ_PRODUCTION_CHANNEL") or "").split(",") if c.strip()]
     if not channels or not all(UUID.match(c) for c in channels):
         raise ValueError("BUZZ_PRODUCTION_CHANNEL")
+    url = relay_choice.relay_url(env)
     keys, wired = (
         {
             "claude": env.get("BUZZ_KEY_CLAUDE_PRODUCTION"),
@@ -49,7 +50,7 @@ def wire(env, relays, decode):
     for identity, relay in relays.items():
         value = keys.get(identity)
         if value:
-            relay.urls[COMMUNITY], relay.keys[COMMUNITY] = relay_choice.RELAY_URL, decode(value)
+            relay.urls[COMMUNITY], relay.keys[COMMUNITY] = url, decode(value)
             relay.writes.update((COMMUNITY, c) for c in channels)
             wired.append(identity)
     return tuple(wired)

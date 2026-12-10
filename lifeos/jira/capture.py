@@ -29,7 +29,6 @@ from lifeos.platform.snapshot_store import Store
 PROJECT = "LIFE"
 WINDOW_HOURS = 2
 MAX_ISSUES, WRITE_CAP, TEXT_MAX = 40, 30, 500
-URL_DEFAULT = "https://lifeos-buzz.tail96b07f.ts.net/mcp"
 SOURCE = "jira-decision"
 TAG = re.compile(r"\[approvals\]", re.I)
 MARK = re.compile(r"\[(?:memory-ok|decision)\]", re.I)
@@ -335,7 +334,12 @@ def run(limit, live, environ=os.environ, jira=None, now=None, connect=None, memo
     token = (environ.get("LIFEOS_MCP_JIRA_CAPTURE") or "").strip()
     if live and memory is None and not token:
         return {**total, "why": {"capture_not_configured": 1}}
-    memory = memory or Memory((environ.get("LIFEOS_MCP_URL") or URL_DEFAULT).strip(), token)
+    url = (environ.get("LIFEOS_MCP_URL") or "").strip()
+    if memory is None and not url:
+        if live:
+            raise JiraError("JIRA_CAPTURE_FAILED:LIFEOS_MCP_URL_not_set")
+        url = "https://unset.invalid"  # a dry run never calls memory
+    memory = memory or Memory(url, token)
     jira = jira or Jira.from_env(environ)
     issues = search(jira, f"project = {PROJECT} AND updated >= -{WINDOW_HOURS}h ORDER BY updated DESC", "summary")[
         :MAX_ISSUES

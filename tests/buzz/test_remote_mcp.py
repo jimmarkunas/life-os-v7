@@ -1920,6 +1920,7 @@ class Credentials(Server):
             {
                 **self.PRODUCTION_BASE,
                 "BUZZ_RELAY": "production",
+                "RELAY_URL": "wss://relay.example.ts.net:3100",
                 "BUZZ_PRODUCTION_CHANNEL": CHAN,
                 "BUZZ_KEY_OPENCLAW_PRODUCTION": "07" * 32,
             }
@@ -1932,6 +1933,7 @@ class Credentials(Server):
                 {
                     **self.PRODUCTION_BASE,
                     "BUZZ_RELAY": "production",
+                    "RELAY_URL": "wss://relay.example.ts.net:3100",
                     "BUZZ_PRODUCTION_CHANNEL": CHAN,
                     "BUZZ_KEY_OPENCLAW_PRODUCTION": "07" * 32,
                 },

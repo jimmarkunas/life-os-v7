@@ -110,6 +110,7 @@ class SelfhostProbe(unittest.TestCase):
             "FAKE_SECRETS": str(tmp / "secrets.json"),
             "STORE_CREDENTIALS_ENV": str(tmp / "env"),
             "STORE_CREDENTIALS_USER": "nobody-not-used",
+            "RELAY_URL": "https://relay.example.ts.net:3100",
         }
         done = subprocess.run(
             [sys.executable, str(SCRIPT), *mode, f"http://127.0.0.1:{relay.server_address[1]}"],
@@ -376,7 +377,10 @@ elif a[:2] == ["users", "get"]:
 """)
         fake.chmod(0o755)
         secrets = [{"key": "lifeos/edge/BUZZ_SELFHOST_AGENT_CLAUDE_CODE", "value": KEY_HEX}]
-        extra = {"SELFHOST_PROBE_BUZZ": str(fake), "FAKE_PROFILE": str(tmp / "profile.json")}
+        extra = {
+            "SELFHOST_PROBE_BUZZ": str(fake),
+            "FAKE_PROFILE": str(tmp / "profile.json"),
+        }
         os.environ.update(extra)
         self.addCleanup(lambda: [os.environ.pop(k, None) for k in extra])
         done, _ = self.run_probe(
