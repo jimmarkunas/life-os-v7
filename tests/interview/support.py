@@ -1,5 +1,8 @@
 """test helpers that more than one test module (often in another domain) uses."""
 
+from tests.fakes.notion import FakeNotion as SharedNotion
+
+
 from lifeos.interview import create, notion, prep, template, ui_probe, view
 from lifeos.interview.transcript import normalize_granz
 import json
@@ -99,11 +102,8 @@ def envelope(n=3):
     return normalize_granz(UUID, json.dumps({"transcript": rows}))
 
 
-class FakeNotion:
-    def __init__(self, existing=(), fail_on=None, drop_last=False):
-        self.pages = {ROUND: list(existing)}
-        self.calls, self.fail_on, self.drop_last = [], fail_on, drop_last
-        self.templated, self.archived = [], []
+def make_notion(existing=(), fail_on=None, drop_last=False):
+    fake = SharedNotion()
 
     def call(self, method, path, body=None):
         self.calls.append((method, path))
@@ -146,6 +146,12 @@ class FakeNotion:
                 "next_cursor": None,
             }
         raise AssertionError((method, path))
+
+    fake.handle('call', call)
+    fake.pages = {ROUND: list(existing)}
+    fake.calls, fake.fail_on, fake.drop_last = [], fail_on, drop_last
+    fake.templated, fake.archived = [], []
+    return fake
 
 
 class WritableFake(Fake):

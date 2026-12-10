@@ -4,33 +4,23 @@ from pathlib import Path
 from unittest import mock
 
 from lifeos.platform import notion_adapter
-
-
-class StubNotionClient:
-    """Minimal in-test stand-in until the shared Notion fake lands."""
-
-    def __init__(self):
-        self.source = "source"
-        self.calls = 0
-        self.seen = []
-
-    def _record(self, name, *args):
-        self.seen.append((name, args))
-        self.calls += 1
-        return name
-
-    def call(self, method, path, body=None):
-        self._record("call", method, path, body)
-        return {"id": "page-id"} if method == "POST" and path == "/pages" else "call"
-
-    def call_once(self, method, path, body=None, version=None, rate_retries=None):
-        self._record("call_once", method, path, body, version, rate_retries)
-        return "call_once"
+from tests.fakes.notion import FakeNotion
 
 
 class NotionAdapterTests(unittest.TestCase):
     def test_port_methods_delegate_to_the_one_http_client_adapter_wraps(self):
-        fake = StubNotionClient()
+        fake = FakeNotion(source="source", calls=0, seen=[])
+
+        def record(name, result):
+            def handler(client, *args, **kwargs):
+                client.seen.append((name, (*args, *kwargs.values())))
+                client.calls += 1
+                return result(*args) if callable(result) else result
+
+            return handler
+
+        fake.handle("call", record("call", lambda method, path, body=None: {"id": "page-id"} if path == "/pages" else "call"))
+        fake.handle("call_once", record("call_once", "call_once"))
         with mock.patch.object(notion_adapter._client, "Client", return_value=fake):
             client = notion_adapter.NotionAdapter({"NOTION_API_TOKEN": "synthetic-token"})
 

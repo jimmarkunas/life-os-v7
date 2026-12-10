@@ -1,5 +1,8 @@
 """(synthetic fixtures): the governed block-native batch moves blocks as objects and proves the rebuild."""
 
+from tests.fakes.notion import FakeNotion as SharedNotion
+
+
 import json
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -23,147 +26,8 @@ def rt(text, **note):
     return part
 
 
-class FakeNotion:
-    """An in-memory Notion: pages, blocks, ordered children, append, archive and restore, with a write-failure injector."""
-
-    def __init__(self):
-        self.blocks, self.kids, self.trash, self.pages, self.writes, self.clock = {}, {}, {}, {}, [], 0
-        self.fail_on = None
-        self.counter = 0
-        self.owner = {}
-        self.filler = False
-        self.restore_to = "place"
-
-    def new_id(self):
-        self.counter += 1
-        return f"22222222-0000-0000-0000-{self.counter:012d}"
-
-    def page(self, page_id, title="Row", props=None):
-        self.pages[page_id] = {
-            "title": title,
-            "props": props or {"Requirement ID": "REQ-84", "Status": "Researching"},
-            "edited": 0,
-        }
-        self.kids.setdefault(page_id.replace("-", ""), [])
-        return page_id
-
-    @staticmethod
-    def _fill(parts):
-        for part in parts or []:
-            if "plain_text" not in part:
-                part["plain_text"] = (part.get("text") or {}).get("content", "")
-                part["href"] = ((part.get("text") or {}).get("link") or {}).get("url")
-
-    def add(self, parent, block, kids=()):
-        body = block.get(block["type"]) or {}
-        self._fill(body.get("rich_text"))
-        for cell in body.get("cells") or []:
-            self._fill(cell)
-        block = dict(block, id=self.new_id(), has_children=bool(kids))
-        self.blocks[block["id"]] = block
-        key = parent.replace("-", "")
-        self.owner[block["id"].replace("-", "")] = self.owner.get(key, key)
-        self.kids.setdefault(key, []).append(block["id"])
-        for kid in kids:
-            self.add(block["id"], kid)
-        return block["id"]
-
-    def touch(self, parent):
-        key = str(parent or "").replace("-", "")
-        root = self.owner.get(key, key)
-        for name, page in self.pages.items():
-            if name.replace("-", "") == root:
-                page["edited"] += 1
-
-    def get_page(self, page_id):
-        page = self.pages[self._pid(page_id)]
-        stamp = (
-            (datetime(2026, 12, 1, tzinfo=timezone.utc) + timedelta(minutes=page["edited"]))
-            .isoformat()
-            .replace("+00:00", ".000Z")
-        )
-        return {
-            "last_edited_time": stamp,
-            "properties": {"Name": {"type": "title", "title": [{"plain_text": page["title"]}]}},
-        }
-
-    def _pid(self, page_id):
-        for key in self.pages:
-            if key.replace("-", "") == str(page_id).replace("-", ""):
-                return key
-        raise S.NotionError("NOTION_HTTP_404")
-
-    def call_once(self, method, path, body=None):
-        return self.call(method, path, body)
-
-    def call(self, method, path, body=None):
-        if method == "GET" and "/children" in path and getattr(self, "omit_cursor", False):
-            return {"results": [], "has_more": True, "next_cursor": None}
-        key = (method, path.split("?")[0].rsplit("/", 1)[-1] if method == "GET" else path.split("/")[1])
-        if method != "GET":
-            self.writes.append((method, path))
-            if self.fail_on and self.fail_on(method, path, len(self.writes)):
-                raise S.NotionError("NOTION_NETWORK")
-        if method == "GET" and "/children" in path:
-            parent = path.split("/")[2]
-            ids = [i for i in self.kids.get(parent.replace("-", ""), []) if i not in self.trash]
-            start = int(path.split("start_cursor=")[1]) if "start_cursor=" in path else 0
-            chunk = ids[start : start + 100]
-            return {
-                "results": [self._view(i) for i in chunk],
-                "has_more": start + 100 < len(ids),
-                "next_cursor": str(start + 100) if start + 100 < len(ids) else None,
-            }
-        if method == "PATCH" and path.endswith("/children"):
-            parent = path.split("/")[2]
-            made = []
-            for block in body["children"]:
-                kids = block.get(block["type"], {}).pop("children", [])
-                made.append({"id": self.add(parent, {k: v for k, v in block.items()}, kids)})
-            self.touch(parent)
-            return {"results": made}
-        if method == "DELETE":
-            block = path.split("/")[2]
-            self.trash[self._full(block)] = True
-            self.touch(block)
-            return {}
-        if method == "PATCH" and path.startswith("/blocks/") and body.get("in_trash") is False:
-            full = self._full(path.split("/")[2])
-            self.trash.pop(full, None)
-            for ids in self.kids.values():  # where Notion puts the block back: its old place, the end or the front
-                if full in ids and self.restore_to in ("end", "front"):
-                    ids.remove(full)
-                    ids.insert(len(ids) if self.restore_to == "end" else 0, full)
-            self.touch(path.split("/")[2])
-            return {}
-        if method == "PATCH" and path.startswith("/pages/"):
-            self.trash[self._pid(path.split("/")[2])] = True
-            return {}
-        raise AssertionError((method, path))
-
-    def _full(self, block):
-        for key in self.blocks:
-            if key.replace("-", "") == block.replace("-", ""):
-                return key
-        raise AssertionError(block)
-
-    def _view(self, block_id):
-        block = dict(self.blocks[block_id])
-        block["has_children"] = bool(self.kids.get(block_id.replace("-", "")))
-        return block
-
-    def make_page(self, client, parent, title):
-        page = self.new_id()
-        self.pages[page] = {"title": title, "props": {}, "edited": 0}
-        self.kids[page.replace("-", "")] = []
-        self.owner[page.replace("-", "")] = page.replace("-", "")
-        if self.filler:  # the Full Width template can leave one blank first block
-            self.add(page, {"type": "paragraph", "paragraph": {"rich_text": [], "color": "default"}})
-        block = {"type": "child_page", "child_page": {"title": title}}
-        self.blocks[page] = dict(block, id=page, has_children=True)
-        self.kids.setdefault(parent.replace("-", ""), []).append(page)
-        self.touch(parent)
-        return page
+def make_notion():
+    return SharedNotion()
 
 
 def para(text, **note):
@@ -171,7 +35,7 @@ def para(text, **note):
 
 
 def build():
-    f = FakeNotion()
+    f = make_notion()
     f.page(MASTER)
     marker = {"type": "paragraph", "paragraph": {"rich_text": [rt("v7-transcript:1;accepted=" + "a" * 64)]}}
     ids = {"marker": f.add(MASTER, marker), "source": f.add(MASTER, para("Source: Granola transcript via LIFE OS."))}
@@ -667,7 +531,7 @@ class LiveRead(unittest.TestCase):
 
 class HeadingFour(unittest.TestCase):
     def test_a_heading_4_moves_like_the_other_headings(self):
-        f = FakeNotion()
+        f = make_notion()
         f.page(MASTER)
         for n in range(4):
             f.add(MASTER, {"type": "heading_4", "heading_4": {"rich_text": [rt(f"Part {n}")], "is_toggleable": False}})

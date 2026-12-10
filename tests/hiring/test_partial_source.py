@@ -151,14 +151,14 @@ class PartialSourceTests(unittest.TestCase):
                 0,
                 True,
                 environ={},
-                gmail=base.FakeGmail(list(self.REC)),
+                gmail=base.make_gmail(list(self.REC)),
                 outlook_accounts=[("work", None)],
                 connection=object(),
                 now=NOW,
             )
             self.assertEqual((first["status"], store.saves, store.row["unread"]), ("partial", 1, ["Outlook work"]))
             for hours, status in ((1, "not_due"), (11, "not_due"), (13, "partial")):
-                gmail = base.FakeGmail(list(self.REC))
+                gmail = base.make_gmail(list(self.REC))
                 counts = outcomes.run(
                     0,
                     True,

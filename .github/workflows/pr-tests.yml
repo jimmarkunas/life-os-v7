@@ -12,7 +12,7 @@ permissions:
   contents: read
 concurrency:
   group: life-os-v7-pr-tests-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}   # LIFE-604: a newer push replaces the older check of the same pull request; every merge to main keeps its own group
+  cancel-in-progress: ${{ github.event.action == 'synchronize' }}   # LIFE-604: a newer push replaces the older check; LIFE-1300: a label event queues instead, as a cancelled run on the same commit records a failed `unit-tests`
 jobs:
   # LIFE-1100: each of the 8 `tests` jobs chooses the tests and plans for itself (a selection is planned into 1 to 4 jobs, a FULL pick is 4 of the 32 shards per job, one per vCPU; a job past the plan ends after its plan step), `lint` runs ruff, mypy and Node beside them, and the last job `unit-tests` (the required check, name unchanged)
   # waits for all three and gates the whole run: a job or run over 60 s fails with "TIME GATE ONLY" when every test passed; 45 s warns. At most 8 + lint + second-date jobs run at once per run; GitHub Free allows 20.

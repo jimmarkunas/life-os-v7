@@ -6,7 +6,8 @@ from unittest import mock
 from lifeos.interview import create, granola_write as gw
 from lifeos.interview.transcript import normalize_granz
 from lifeos.platform.notion_adapter import NotionError
-from tests.interview.support import FakeNotion, ROUND, UUID, envelope
+from tests.fakes.notion import FakeNotion as SharedNotion
+from tests.interview.support import make_notion, ROUND, UUID, envelope
 
 
 class Lines(unittest.TestCase):
@@ -26,13 +27,13 @@ class Lines(unittest.TestCase):
 
 class Write(unittest.TestCase):
     def test_not_live_plans_and_writes_nothing(self):
-        client = FakeNotion()
+        client = make_notion()
         code, counts = gw.write(client, ROUND, envelope(), False)
         self.assertEqual((code, counts["blocks_planned"]), ("TRANSCRIPT_PLANNED", 5))
         self.assertFalse([c for c in client.calls if c[0] in ("POST", "PATCH")])
 
     def test_absent_page_is_created_and_read_back(self):
-        client = FakeNotion()
+        client = make_notion()
         code, counts = gw.write(client, ROUND, envelope(), True)
         self.assertEqual((code, counts["readback_ok"], counts["blocks_written"]), ("TRANSCRIPT_WRITTEN", 1, 5))
         (page,) = client.templated  # made from the Full Width template
@@ -41,13 +42,13 @@ class Write(unittest.TestCase):
         )  # and the template's empty paragraph is gone
 
     def test_more_than_one_batch_is_appended(self):
-        client = FakeNotion()
+        client = make_notion()
         code, counts = gw.write(client, ROUND, envelope(250), True)
         self.assertEqual((code, counts["blocks_written"]), ("TRANSCRIPT_WRITTEN", 252))
         self.assertEqual(len([c for c in client.calls if c[0] == "PATCH"]), 3)  # 252 blocks in batches of 90
 
     def test_a_replay_is_a_noop(self):
-        client = FakeNotion()
+        client = make_notion()
         gw.write(client, ROUND, envelope(), True)
         before = len(client.calls)
         code, _ = gw.write(client, ROUND, envelope(), True)
@@ -55,7 +56,7 @@ class Write(unittest.TestCase):
         self.assertFalse([c for c in client.calls[before:] if c[0] in ("POST", "PATCH")])
 
     def test_a_changed_transcript_is_not_rewritten(self):
-        client = FakeNotion()
+        client = make_notion()
         gw.write(client, ROUND, envelope(2), True)
         self.assertEqual(gw.write(client, ROUND, envelope(3), True)[0], "TRANSCRIPT_CHANGED_NOT_REWRITTEN")
 
@@ -68,7 +69,7 @@ class Write(unittest.TestCase):
         ]
 
     def test_an_existing_page_that_is_not_ours_is_never_touched(self):
-        client = FakeNotion(
+        client = make_notion(
             [{"id": "x", "type": "child_page", "child_page": {"title": "Notes"}}]
         )  # found by its machine marker, not its title
         client.pages["x"] = self.marked("v7-transcript:1;draft-not-accepted")
@@ -76,7 +77,7 @@ class Write(unittest.TestCase):
         self.assertFalse([c for c in client.calls if c[0] in ("POST", "PATCH")])
 
     def test_a_hand_made_page_without_the_marker_is_free_form_and_not_recognised(self):
-        client = FakeNotion([{"id": "x", "type": "child_page", "child_page": {"title": "Full Transcript"}}])
+        client = make_notion([{"id": "x", "type": "child_page", "child_page": {"title": "Full Transcript"}}])
         client.pages["x"] = self.marked("Jim wrote this")
         code, _ = gw.write(client, ROUND, envelope(), True)
         self.assertNotEqual(code, "TRANSCRIPT_PAGE_UNVERIFIED")
@@ -84,16 +85,20 @@ class Write(unittest.TestCase):
 
     def test_two_transcript_pages_are_ambiguous(self):
         two = [{"id": f"x{i}", "type": "child_page", "child_page": {"title": "Full Transcript"}} for i in range(2)]
-        client = FakeNotion(two)
+        client = make_notion(two)
         for i in range(2):
             client.pages[f"x{i}"] = self.marked("v7-transcript:1;accepted=aaaa")
         self.assertEqual(gw.write(client, ROUND, envelope(), True)[0], "TRANSCRIPT_PAGE_AMBIGUOUS")
 
     def test_a_failed_write_is_a_fixed_code(self):
-        self.assertEqual(gw.write(FakeNotion(fail_on="POST"), ROUND, envelope(), True)[0], "TRANSCRIPT_WRITE_FAILED")
+        self.assertEqual(gw.write(make_notion(fail_on="POST"), ROUND, envelope(), True)[0], "TRANSCRIPT_WRITE_FAILED")
 
     def test_a_failed_append_archives_the_stub_and_a_missing_template_makes_no_page(self):
-        class AppendFails(FakeNotion):
+        class AppendFails(SharedNotion):
+            def __init__(self):
+                base = make_notion()
+                super().__init__(**base.__dict__)
+
             def call(self, method, path, body=None):
                 if method == "PATCH" and path.endswith("/children"):
                     raise NotionError("NOTION_NETWORK")
@@ -102,11 +107,11 @@ class Write(unittest.TestCase):
         client = AppendFails()
         self.assertEqual(gw.write(client, ROUND, envelope(), True)[0], "TRANSCRIPT_WRITE_FAILED")
         self.assertEqual(client.archived, client.templated)  # the blank page made from the template is set aside
-        none = FakeNotion()
+        none = make_notion()
         with mock.patch.dict(os.environ, {"LIFEOS_NOTION_FULL_WIDTH_TEMPLATE": ""}):
             self.assertEqual(gw.write(none, ROUND, envelope(), True)[0], "TRANSCRIPT_WRITE_FAILED")
         self.assertEqual(none.templated, [])
 
     def test_a_short_read_back_is_a_mismatch_not_a_success(self):
-        code, counts = gw.write(FakeNotion(drop_last=True), ROUND, envelope(), True)
+        code, counts = gw.write(make_notion(drop_last=True), ROUND, envelope(), True)
         self.assertEqual((code, counts["readback_failed"]), ("TRANSCRIPT_READBACK_MISMATCH", 1))

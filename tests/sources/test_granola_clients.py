@@ -447,7 +447,7 @@ class Compacted(unittest.TestCase):
         from lifeos.platform import block_batch as B
         from tests.platform import test_block_batch as T
 
-        f = T.FakeNotion()
+        f = T.make_notion()
         f.page(T.MASTER)
         marker = {
             "type": "paragraph",
