@@ -18,9 +18,9 @@ import os
 import re
 
 from lifeos.buzz import nip98
-from lifeos.buzz.relay import HEX, URL, UUID, BuzzError, Relay
+from lifeos.platform.buzz_adapter import HEX, URL, UUID, BuzzError, Relay
 from lifeos.jira.search import search
-from lifeos.platform.jira import Jira, JiraError
+from lifeos.platform.jira_adapter import Jira, JiraError
 
 COMMUNITY, ALIAS, ETYPE = "life-os", "hermes", "handoff_request"
 LABEL, STATUS = "hermes", "Agent Go"
