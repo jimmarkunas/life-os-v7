@@ -8,7 +8,7 @@ import os
 from datetime import datetime, timezone
 
 from lifeos.platform import mail_checkpoint
-from lifeos.platform.gmail import Gmail, GmailError
+from lifeos.platform.gmail_adapter import Gmail, GmailError
 from . import events
 from .stage import AmazonError, SENDERS_QUERY, _config, _query_order, _schema, tally
 

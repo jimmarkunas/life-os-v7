@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 
 from lifeos.platform import alerts, db
 from lifeos.platform.fixed_code import fixed
-from lifeos.platform.gmail import Gmail, GmailError, error_code
+from lifeos.platform.gmail_adapter import Gmail, GmailError, error_code
 from lifeos.platform.snapshot_store import Store
 from . import events, state as state_mod
 
