@@ -13,6 +13,7 @@ Tokens: N (cache read N)
 ## Net size (python -m lifeos.platform.net_size)
 
 Paste the command's output. If lifeos/ net is above zero: what this removes, or why nothing can be removed.
+The required `net-size` check fails when all lines added exceed all lines removed; the label `new-capability` (a genuine new feature) exempts the PR.
 
 ## Sustainability (policy section 2)
 

@@ -178,7 +178,10 @@ def dispatch_preface(agent, rows):
             fallback.append(f"{category} ({state})")
     lines = [
         "TOOL ORDER (AGENTS.md, Tool order): 1) your own built-in tools, 2) tools installed in your environment, 3) the shared gateway last."
-        " Gateway `extra` operations (memory, graph, ask_sources, agent dispatch/status, Agent Inbox, notion_block_parent) have no native twin: call them directly."
+        " Gateway `extra` operations (memory, graph, ask_sources, agent dispatch/status, Agent Inbox, notion_block_parent) have no native twin: call them directly.",
+        "TESTS: (a) if your sandbox can run the full suite, run `CI=1 sh tools/test.sh --all` before you push.",
+        "(b) If it cannot, open your PR right after the first push, so CI is your full check.",
+        "(c) A PR that deletes or splits test files shows in its receipt that every touched test file still runs a test.",
     ]
     if own:
         lines.append("Your tier 1/2 tools, from the capability record: " + "; ".join(own) + ". Use them first.")

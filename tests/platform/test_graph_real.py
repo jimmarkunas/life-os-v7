@@ -12,6 +12,7 @@ import unittest
 import urllib.error
 
 from lifeos.platform import graph_aura as aura, graph_index as gi, graph_sources as src, graph_tools as gt
+from tests.fakes.jira import FakeJira
 
 ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location("graph_index_sync", ROOT / "tools" / "graph_index_sync.py")
@@ -40,15 +41,6 @@ def blocks(outward=None, inward=None):
     }
 
 
-class FakeJira:
-    def __init__(self, issues):
-        self.issues = issues
-
-    def get(self, path, params):
-        assert path == "/rest/api/3/search/jql" and params["jql"].startswith("project = LIFE")
-        return {"issues": self.issues, "isLast": True}
-
-
 def pr(number, title, state="closed", merged=False):
     return {"number": number, "title": title, "state": state, "merged_at": "2026-11-01T00:00:00Z" if merged else None}
 
@@ -64,11 +56,9 @@ ISSUES = [
 ]
 
 
-class ReceiptJira(FakeJira):
-    """answers the receipt search with comments on two tickets (one receipt, one plain comment, one bad id), the ticket search as before"""
-
-    def get(self, path, params):
-        if '"receipt"' in params["jql"]:
+def fake_jira(issues, receipts=False):
+    def get(fake, path, params):
+        if receipts and '"receipt"' in params["jql"]:
 
             def doc(text):
                 return {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": text}]}]}
@@ -77,7 +67,7 @@ class ReceiptJira(FakeJira):
                 {
                     "id": "15",
                     "created": "2026-11-29T10:00:00.000-0600",
-                    "body": doc("[receipt] MC02: merged, live, proved. Secret words here."),
+                    "body": doc("[receipt] agent: merged, live, proved. Secret words here."),
                 },
                 {"id": "16", "created": "2026-11-29T11:00:00.000-0600", "body": doc("just a comment")},
                 {
@@ -95,13 +85,16 @@ class ReceiptJira(FakeJira):
                 ],
                 "isLast": True,
             }
-        return super().get(path, params)
+        assert path == "/rest/api/3/search/jql" and params["jql"].startswith("project = LIFE")
+        return {"issues": issues, "isLast": True}
+
+    return FakeJira(handlers={"get": get})
 
 
 class Receipts(unittest.TestCase):
     def test_a_receipt_comment_is_a_confirmed_proof_of_its_ticket_with_only_its_id_and_day(self):
         excluded = {}
-        nodes, edges = src.receipt_records(ReceiptJira(ISSUES), {"LIFE-1", "LIFE-2"}, excluded)
+        nodes, edges = src.receipt_records(fake_jira(ISSUES, receipts=True), {"LIFE-1", "LIFE-2"}, excluded)
         self.assertEqual([n["proof"] for n in nodes], ["LIFE-1#15", "LIFE-1#17"])
         self.assertEqual(
             [(e["src"], e["dst"], e["basis"], e["ref"], e["evidence_at"]) for e in edges],
@@ -117,7 +110,9 @@ class Receipts(unittest.TestCase):
         gi.validate_all(nodes + [{"kind": "Ticket", "key": "LIFE-1", "status": "Done"}], edges)
 
     def test_the_real_load_carries_them_beside_the_pull_request_proofs(self):
-        nodes, edges, excluded = src.real_records(ReceiptJira(ISSUES), paged([pr(10, "[LIFE-1] x", "closed", True)]))
+        nodes, edges, excluded = src.real_records(
+            fake_jira(ISSUES, receipts=True), paged([pr(10, "[LIFE-1] x", "closed", True)])
+        )
         proofs = sorted(n["proof"] for n in nodes if n["kind"] == "Proof")
         self.assertEqual(proofs, ["LIFE-1#15", "LIFE-1#17", "jimmarkunas/life-os-v7#10"])
         self.assertIn("receipts_skipped", excluded)
