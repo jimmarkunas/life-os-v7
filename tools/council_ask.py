@@ -16,7 +16,6 @@ import os
 import subprocess
 import sys
 
-RELAY = "https://relay.example.invalid:3100"
 CHANNEL_NAME = "life-os-llm-council"
 AGENTS = (
     (
@@ -42,7 +41,12 @@ def marker(key):
 
 
 def buzz(*args):
-    env = dict(os.environ, BUZZ_RELAY_URL=RELAY)
+    relay = os.environ.get("RELAY_URL", "").strip().replace("wss://", "https://", 1)
+    if not relay.startswith("https://"):
+        sys.exit(
+            "council_ask: RELAY_URL is not set; set it to the private Buzz relay address (https://<tailnet-host>:3100)"
+        )
+    env = dict(os.environ, BUZZ_RELAY_URL=relay)
     done = subprocess.run([os.environ.get("BUZZ_BIN", BUZZ), *args], capture_output=True, text=True, env=env)
     if done.returncode:
         sys.exit(f"council_ask: buzz failed ({done.returncode}): {(done.stderr or done.stdout).strip()[-400:]}")
