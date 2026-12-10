@@ -8,7 +8,7 @@ An Epic in Scoping gets one scoping list before any child exists: a table of one
 
 ## 2. One author
 
-One scoping author per Epic, claimed in Concord; others do not scope the same Epic in parallel. A ticket cancelled within 24 hours of its creation is named, with its author and one reason line, in the Epic comment.
+One scoping author per Epic; others do not scope the same Epic in parallel. A ticket cancelled within 24 hours of its creation is named, with its author and one reason line, in the Epic comment.
 
 ## 3. Edit, never cancel and recreate
 
