@@ -69,9 +69,13 @@ class WorkflowParts(unittest.TestCase):
         found = {str(p.relative_to(ROOT)): comment_refs(p.read_text()) for p in sorted(SRC.glob("*/*.yml"))}
         self.assertEqual({k: v for k, v in found.items() if v}, {})
 
-    def test_the_why_file_is_the_one_place_that_may_name_tickets_and_it_is_what_builds_the_doc(self):
-        self.assertTrue(TICKET.search((SRC / "why.yml").read_text()))
-        self.assertEqual(sorted(p.name for p in SRC.glob("*.yml")), ["why.yml"])
+    def test_workflow_history_lives_in_the_changelog_and_builds_the_generated_doc(self):
+        self.assertFalse((SRC / "why.yml").exists())
+        history = wfsrc.workflow_history_text((ROOT / "docs/changelog.md").read_text())
+        self.assertTrue(TICKET.search(history))
+        rows = wfsrc.why_file_rows(history)
+        self.assertTrue(rows)
+        self.assertIn(rows[0][4], (ROOT / "docs/workflows.md").read_text())
 
     def test_the_checker_finds_a_ticket_in_a_comment_but_not_in_a_script_or_a_value(self):
         text = "a:\n  # LIFE-1 says so\n  b: 1  # and LIFE-2\n  run: |\n    echo x  # LIFE-3\n  description: \"LIFE-4 # LIFE-5\"\n"
