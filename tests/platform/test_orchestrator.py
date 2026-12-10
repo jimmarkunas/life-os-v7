@@ -415,6 +415,7 @@ class OneWindowPerTicket(unittest.TestCase):
                         "key": "k",
                         "id": "321",
                         "started": "x",
+                        "screen": "working",
                     }
                 ]
             }
@@ -573,6 +574,7 @@ class OneWindowPerTicket(unittest.TestCase):
                     "key": "idem-1",
                     "id": "9",
                     "started": "x",
+                    "screen": "working",
                 }
             ]
         }
@@ -581,10 +583,17 @@ class OneWindowPerTicket(unittest.TestCase):
         # Dec 3 2026: the answer says exactly what opened, a terminal tab and not a chat, and that working is not yet confirmed
         self.assertEqual(
             out["say"],
-            "Opened an Orca terminal tab (not a chat) for ORCA-CC2 on LIFE-987. Not yet confirmed working: the proof is "
-            "ORCA-CC2's own Jira comment starting 'Started by orchestrator'.",
+            "Opened an Orca terminal tab (not a chat) for ORCA-CC2 on LIFE-987. Receiver proof: its working state.",
         )
         self.assertNotIn("chat)", out["say"].replace("(not a chat)", ""))
+
+    def test_a_readable_idle_window_is_not_receiver_proof(self):
+        mac = self.Mac({})
+        mac.sessions = lambda: {"sessions": [{"agent": "ORCA-CC2", "ticket": "LIFE-987", "screen": "idle"}]}
+        st = state(mac=mac)
+        self.assertFalse(O._live_and_readable("orca-cc2", "LIFE-987", st))
+        mac.sessions = lambda: {"sessions": [{"agent": "ORCA-CC2", "ticket": "LIFE-987", "screen": "working"}]}
+        self.assertTrue(O._live_and_readable("orca-cc2", "LIFE-987", st))
 
     def test_concord_delivery_and_every_refusal_share_the_one_answer_shape(self):
         out = O.run("agent_dispatch", ARGS, state())
@@ -655,7 +664,9 @@ class OneWindowPerTicket(unittest.TestCase):
                 self.assertNotEqual(out["answer"], "started_new_window")
 
     def test_a_program_after_a_timeout_still_starts_and_says_so(self):
-        out = self.named(self.TIMEOUT, [self.row(agent="orca-cc2", surface="orca")], agent="claude")
+        out = self.named(
+            self.TIMEOUT, [{**self.row(agent="orca-cc2", surface="orca"), "screen": "working"}], agent="claude"
+        )
         self.assertEqual((out["answer"], out["window"]), ("started_new_window", "orca-cc2"))
 
 
