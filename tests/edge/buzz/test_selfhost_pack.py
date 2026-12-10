@@ -37,6 +37,7 @@ class SelfhostPack(unittest.TestCase):
         self.creds, self.run_dir, self.relay = self.tmp / "creds", self.tmp / "run", self.tmp / "relay.cred"
 
     def sh(self, *args, free=20, ports="", health="up", tailnet="", wildcard=""):
+        (self.run_dir.parent / "config.env").write_text("RELAY_URL=https://relay.example.ts.net:3100\n")
         env = {
             **os.environ,
             "PATH": f"{self.tmp / 'bin'}:{os.environ['PATH']}",
@@ -50,6 +51,7 @@ class SelfhostPack(unittest.TestCase):
             "SELFHOST_CRED_DIR": str(self.creds),
             "SELFHOST_RELAY_CRED": str(self.relay),
             "SELFHOST_RUN_DIR": str(self.run_dir),
+            "SELFHOST_SERVICE_ENV": str(self.run_dir.parent / "config.env"),
         }
         return subprocess.run(["sh", str(SCRIPT), *args], capture_output=True, text=True, env=env, cwd=self.tmp)
 
@@ -130,6 +132,10 @@ class SelfhostPack(unittest.TestCase):
         done = self.sh("render-env")
         self.assertEqual((done.stdout.strip(), done.returncode), ("render_env ok", 0))
         env = dict(line.split("=", 1) for line in (self.run_dir / "env").read_text().splitlines())
+        self.assertEqual(
+            (env["RELAY_URL"], env["BUZZ_CORS_ORIGINS"].split(",")[0]),
+            ("wss://relay.example.ts.net:3100", "https://relay.example.ts.net:3100"),
+        )
         self.assertEqual(
             (
                 env["BUZZ_RELAY_PRIVATE_KEY"],

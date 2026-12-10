@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """LIFE-870: prove membership, authentication, post and read on the private Buzz Production relay with our own client, without any agent seeing a key.
 
-  sudo /opt/lifeos-buzz-mcp/current/bin/selfhost-probe [channel] [relay URL, default https://lifeos-edge-01.tail96b07f.ts.net:3100]
+  sudo /opt/lifeos-buzz-mcp/current/bin/selfhost-probe [channel] [relay URL, default: RELAY_URL from the environment or the service config.env]
   `members <channel>` (public keys on stdin, one per line) has the owner add each key as a relay member and to that channel (LIFE-927); `channel` skips the probe steps: the owner adds the Claude Buzz Production member and creates the one durable channel (LIFE-870); it prints `production_channel <uuid>` (a public id).
 
 Runs as the vault owner (ubuntu, with that user's own env file; like store-credential it re-runs itself from root). It reads the relay OWNER and AGENT (Claude) keys from Bitwarden into memory only, signs in this process, and drives
@@ -51,9 +51,23 @@ def vault_keys():
     return got.get(OWNER), got.get(AGENT)
 
 
+def configured_relay():
+    """The private relay's https address from RELAY_URL: the environment, else the service's config.env (readable by root, before the re-run); "" when unset."""
+    value = os.environ.get("RELAY_URL", "")
+    if not value:
+        try:
+            for line in open(os.environ.get("SELFHOST_SERVICE_ENV", "/etc/lifeos-buzz-mcp/config.env")):
+                if line.startswith("RELAY_URL="):
+                    value = line.partition("=")[2]
+        except OSError:
+            pass
+    value = value.strip().strip("'\"").rstrip("/")
+    return "https://" + value[6:] if value.startswith("wss://") else value
+
+
+RELAY_URL = configured_relay()
 DUET = {"life-os": ("lifeos/edge/BUZZ_KEY_DUET_LIFE_OS", "https://life-os-dev.communities.buzz.xyz"), "bytalos": ("lifeos/edge/BUZZ_KEY_DUET_BYTALOS", "https://bytalos.communities.buzz.xyz"),
-        "buzz-production": ("lifeos/edge/BUZZ_SELFHOST_AGENT_DUET", "https://lifeos-edge-01.tail96b07f.ts.net:3100")}      # LIFE-922: Duet's own member key and relay per community (public relay addresses, no secret)
-RELAY_URL = "https://lifeos-edge-01.tail96b07f.ts.net:3100"
+        "buzz-production": ("lifeos/edge/BUZZ_SELFHOST_AGENT_DUET", RELAY_URL)}      # LIFE-922: Duet's own member key and relay per community (public relay addresses, no secret)
 PROFILES = {"duet": ("Duet", DUET),
             "claude-code": ("Claude Code", {"buzz-production": ("lifeos/edge/BUZZ_SELFHOST_AGENT_CLAUDE_CODE", RELAY_URL)}),
             "codex": ("Codex", {"buzz-production": ("lifeos/edge/BUZZ_SELFHOST_AGENT_CODEX", RELAY_URL)}),
@@ -68,6 +82,9 @@ def agent_profile(who, community, image, say):
     label, communities = PROFILES[who]
     name_key, url = communities[community]
     tag = who.replace("-", "_") + "_" + community
+    if not url:
+        say(tag, False, "RELAY_URL is not set")
+        return
     secret = vault_named((name_key,)).get(name_key)
     data = open(image, "rb").read() if os.path.isfile(image) else b""
     if secret is None or not data.startswith(b"\x89PNG") or len(data) > 2_000_000:
@@ -307,9 +324,9 @@ def main(argv):
     production_channel = argv.pop(0) if members and argv else None
     channel_only = argv[:1] == ["channel"]                                           # `selfhost-probe channel`: add the Claude Buzz Production member and create the one durable channel (LIFE-870); prints its id
     argv = argv[1:] if channel_only else argv
-    base = (argv[0] if argv else "https://lifeos-edge-01.tail96b07f.ts.net:3100").rstrip("/")
+    base = (argv[0] if argv else RELAY_URL).rstrip("/")
     if os.geteuid() == 0 and pwd.getpwnam(RUNAS).pw_uid != 0:                       # re-run as the vault owner; root never sees the keys
-        os.execvp("sudo", ["sudo", "-u", RUNAS, "-H", "env", "PYTHONDONTWRITEBYTECODE=1", sys.executable, "-I", os.path.abspath(__file__), *sys.argv[1:]])
+        os.execvp("sudo", ["sudo", "-u", RUNAS, "-H", "env", "PYTHONDONTWRITEBYTECODE=1", f"RELAY_URL={RELAY_URL}", sys.executable, "-I", os.path.abspath(__file__), *sys.argv[1:]])
     failed = []
 
     def say(step, ok, detail=""):
@@ -329,6 +346,9 @@ def main(argv):
             return 1
         hosted(base, hosted_what, pubs, say)
         return 1 if failed else 0
+    if not base:
+        print("relay fail (RELAY_URL is not set and no relay URL was given)")
+        return 1
     try:
         owner, agent = vault_keys()
     except OSError:

@@ -43,7 +43,9 @@ class Council(unittest.TestCase):
         fake.write_text(FAKE)
         fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
         self.state = pathlib.Path(d.name) / "state.json"
-        self.env = dict(os.environ, BUZZ_BIN=str(fake), FAKE_STATE=str(self.state))
+        self.env = dict(
+            os.environ, BUZZ_BIN=str(fake), FAKE_STATE=str(self.state), RELAY_URL="wss://relay.example.ts.net:3100"
+        )
 
     def run_tool(self, *args):
         return subprocess.run([sys.executable, str(TOOL), *args], capture_output=True, text=True, env=self.env)
@@ -61,7 +63,7 @@ class Council(unittest.TestCase):
             a = call["args"]
             self.assertEqual(a[a.index("--channel") + 1], "chan-1")
             self.assertEqual(a[a.index("--mention") + 1], pubkey)
-            self.assertEqual(call["relay"], council_ask.RELAY)
+            self.assertEqual(call["relay"], "https://relay.example.ts.net:3100")
             text = a[a.index("--content") + 1]
             self.assertTrue(text.startswith(f"@{name} [council:k1] Pause Hermes?"))
             self.assertIn("300 words", text)
@@ -93,7 +95,10 @@ class Council(unittest.TestCase):
             done = self.run_tool("ask", "--key", "k4", "--question", "q", flag, "x")
             self.assertNotEqual(done.returncode, 0)
         self.assertFalse(self.state.exists())
-        self.assertIn("lifeos-edge-01", council_ask.RELAY)
+        self.env.pop("RELAY_URL")
+        unset = self.run_tool("read", "--key", "k4")
+        self.assertNotEqual(unset.returncode, 0)
+        self.assertIn("RELAY_URL is not set", unset.stderr)
 
     def test_the_tool_adds_no_timer_loop_or_daemon(self):
         src = TOOL.read_text()

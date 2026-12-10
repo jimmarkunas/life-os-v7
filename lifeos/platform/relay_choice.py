@@ -4,8 +4,6 @@ hosted (the default, also when empty) serves only the community relays; anything
 falls back to a different relay.
 """
 
-# tailnet only; the relay does not accept loopback
-RELAY_URL = "https://lifeos-edge-01.tail96b07f.ts.net:3100"
 MODES = ("hosted", "production")
 
 
@@ -17,5 +15,11 @@ def mode(environ):
     return value
 
 
-def relay_url_ok(url):
-    return url.rstrip("/") == RELAY_URL
+def relay_url(environ):
+    """-> the private relay's https address from RELAY_URL (its own wss:// form is accepted); ValueError when it is unset or neither."""
+    url = (environ.get("RELAY_URL") or "").strip().rstrip("/")
+    if url.startswith("wss://"):
+        url = "https://" + url[len("wss://") :]
+    if not url.startswith("https://"):
+        raise ValueError("RELAY_URL")
+    return url
