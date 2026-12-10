@@ -30,6 +30,7 @@ SECRET_SHAPES = {
     "bearer literal": re.compile(r"Bearer\s+[A-Za-z0-9._-]{30,}"),
     "phone number": re.compile(r"(?<!\d)(?:\+?1[ .-]?)?\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}(?!\d)"),
     "google client id": re.compile(r"\b\d{9,}-[a-z0-9]{20,}\.apps\.googleusercontent\.com"),
+    "synthetic API key": re.compile(r"\bsk-test-[A-Za-z0-9_-]{20,}\b"),
 }
 # live Notion page and data-source ids stay out of the repo
 NOTION_URL = re.compile(
@@ -156,6 +157,16 @@ def unapproved_email_counts(files):
     return counts
 
 
+def secret_shape_findings(files):
+    """-> file and rule labels for secret-like values; only the explicit sk-test fixture shape is allowed in tests."""
+    bad = []
+    for name, text in files:
+        for label, pattern in SECRET_SHAPES.items():
+            if pattern.search(text) and not (label == "synthetic API key" and name.startswith("tests/")):
+                bad.append((name, label))
+    return bad
+
+
 class PrivacyGuard(unittest.TestCase):
     def test_no_unapproved_emails(self):
         # The failure message names only files and counts.
@@ -198,8 +209,16 @@ class PrivacyGuard(unittest.TestCase):
             self.assertNotIn(personal, ALLOWED_EMAIL_DOMAINS)
 
     def test_no_secret_shaped_strings(self):
-        bad = [(n, label) for n, t in tracked_text_files() for label, rx in SECRET_SHAPES.items() if rx.search(t)]
-        self.assertEqual(bad, [], "secret-shaped string committed (see docs/PRIVACY.md)")
+        self.assertEqual(
+            secret_shape_findings(tracked_text_files()), [], "secret-shaped string committed (see docs/PRIVACY.md)"
+        )
+
+    def test_only_test_fixtures_may_use_the_explicit_synthetic_api_key_shape(self):
+        fake = "sk-test-" + "fixture_0123456789_abcdefghijklmnop"
+        self.assertEqual(secret_shape_findings([("tests/fixture.py", fake)]), [])
+        self.assertEqual(
+            secret_shape_findings([("lifeos/fixture.py", fake)]), [("lifeos/fixture.py", "synthetic API key")]
+        )
 
     def test_no_live_notion_ids(self):
         bad = []

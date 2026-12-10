@@ -31,9 +31,7 @@ class Install(unittest.TestCase):
         open(self.ss_file, "w").write(
             "State Recv-Q Send-Q Local Address:Port Peer\nLISTEN 0 5 127.0.0.1:8787 0.0.0.0:*\n"
         )
-        open(self.serve_file, "w").write(
-            "https://lifeos-edge-01.tail96b07f.ts.net (tailnet only)\n|-- / proxy http://127.0.0.1:18789\n"
-        )
+        open(self.serve_file, "w").write("https://lifeos-edge-01 (tailnet only)\n|-- / proxy http://127.0.0.1:18789\n")
         self.fake("systemctl", 'echo "systemctl $*" >> "$FAKE_LOG"\n[ "$1" = is-active ] && echo active\nexit 0')
         self.fake(
             "tailscale", 'echo "tailscale $*" >> "$FAKE_LOG"\n[ "$1 $2" = "serve status" ] && cat "$FAKE_SERVE"\nexit 0'
@@ -158,7 +156,7 @@ class Install(unittest.TestCase):
         self.assertIn("already in use", out)
         open(self.ss_file, "w").write("State\n")
         open(self.serve_file, "a").write(
-            "https://lifeos-edge-01.tail96b07f.ts.net:8443 (tailnet only)\n|-- / proxy http://127.0.0.1:9999\n"
+            "https://lifeos-edge-01:8443 (tailnet only)\n|-- / proxy http://127.0.0.1:9999\n"
         )
         status, out = self.run_script("dry", "--src", self.src)
         self.assertEqual(status, 1, out)
@@ -167,7 +165,7 @@ class Install(unittest.TestCase):
     def test_status_reports_the_service_the_page_and_the_publication(self):
         self.assertEqual(self.run_script("install", "--src", self.src)[0], 0)
         open(self.serve_file, "a").write(
-            "https://lifeos-edge-01.tail96b07f.ts.net:8443 (tailnet only)\n|-- / proxy http://127.0.0.1:8788\n"
+            "https://lifeos-edge-01:8443 (tailnet only)\n|-- / proxy http://127.0.0.1:8788\n"
         )
         status, out = self.run_script("status")
         self.assertEqual(status, 0, out)
