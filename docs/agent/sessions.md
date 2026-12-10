@@ -1,6 +1,6 @@
 # Session state and replies
 
-Read when monitoring a live window or checking whether one dispatch reached its agent. The [start and stop rules](start.md) describe the session lifecycle.
+Read for live-window state and replies; see [start.md](start.md) for lifecycle rules.
 
 ## Live state
 
@@ -23,5 +23,5 @@ Read when monitoring a live window or checking whether one dispatch reached its 
 ## Boundaries
 
 <!-- rule:agent-session-boundaries -->
-- A session started by Jim remains under Jim's control. Chat cannot stop it, accept its permission prompts, or treat its name as authorization.
+- A Claude window Jim opened remains under his control; Chat can stop it with `agent_cancel`, but cannot accept prompts or infer permission from its name.
 - Window names, status, and task claims are labels and coordination evidence only. Jira remains the canonical ticket status; the session list is the canonical live-window view.
