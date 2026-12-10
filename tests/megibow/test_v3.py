@@ -574,8 +574,7 @@ ENV = {"MEGIBOW_BLOCK_ID": "jim", "MEGIBOW_REVIEW_DB_ID": "abc123", "NOTION_JIRA
 
 def make_gmail(records):
     fake = SharedGmail()
-    self = fake
-    self.records = records
+    fake.records = records
 
     def list_ids_complete(self, query, limit):
         return list(self.records)

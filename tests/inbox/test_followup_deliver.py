@@ -141,8 +141,7 @@ def make_notion():
         page["properties"]["Status"] = {"type": "select", "select": {"name": status}}
 
     fake.handle('set_status', set_status)
-    self = fake
-    self.pages, self.writes = [], []
+    fake.pages, fake.writes = [], []
     return fake
 
 

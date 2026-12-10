@@ -89,20 +89,18 @@ def make_notion(review_rows=None):
         self.updated.append((page_id, props))
 
     fake.handle('update_page_properties', update_page_properties)
-    self = fake
-    self.callout = "old"
-    self.rows = {f"r{i}": [["x"] * 10][0] for i in range(7)}
-    self.patches, self.created, self.updated = [], [], []
-    self.review_rows = review_rows or []
-    self.shape_ok = True
-    self.legacy = ""
+    fake.callout = "old"
+    fake.rows = {f"r{i}": [["x"] * 10][0] for i in range(7)}
+    fake.patches, fake.created, fake.updated = [], [], []
+    fake.review_rows = review_rows or []
+    fake.shape_ok = True
+    fake.legacy = ""
     return fake
 
 
 def make_gmail(records):
     fake = SharedGmail()
-    self = fake
-    self.records = records
+    fake.records = records
 
     def list_ids_complete(self, query, limit):
         return list(self.records)

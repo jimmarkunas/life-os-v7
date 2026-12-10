@@ -122,11 +122,10 @@ def make_notion():
             )
 
     fake.handle('update_page_properties', update_page_properties)
-    self = fake
-    self.pages, self.children, self.calls, self.n, self.lose_reply = {}, {}, [], 0, False
-    self.pages[PARENT] = self._page(PARENT, {"type": "workspace", "workspace": True}, "Tests")
-    self.pages[OUTSIDE] = self._page(OUTSIDE, {"type": "workspace", "workspace": True}, "Outside")
-    self.children[PARENT] = []
+    fake.pages, fake.children, fake.calls, fake.n, fake.lose_reply = {}, {}, [], 0, False
+    fake.pages[PARENT] = fake._page(PARENT, {"type": "workspace", "workspace": True}, "Tests")
+    fake.pages[OUTSIDE] = fake._page(OUTSIDE, {"type": "workspace", "workspace": True}, "Outside")
+    fake.children[PARENT] = []
     return fake
 
 

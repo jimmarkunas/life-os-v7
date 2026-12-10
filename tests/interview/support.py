@@ -148,10 +148,9 @@ def make_notion(existing=(), fail_on=None, drop_last=False):
         raise AssertionError((method, path))
 
     fake.handle('call', call)
-    self = fake
-    self.pages = {ROUND: list(existing)}
-    self.calls, self.fail_on, self.drop_last = [], fail_on, drop_last
-    self.templated, self.archived = [], []
+    fake.pages = {ROUND: list(existing)}
+    fake.calls, fake.fail_on, fake.drop_last = [], fail_on, drop_last
+    fake.templated, fake.archived = [], []
     return fake
 
 

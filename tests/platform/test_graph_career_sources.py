@@ -225,8 +225,6 @@ class Live(unittest.TestCase):
                 return {"results": [row("p-1")], "has_more": False}
 
             fake.handle('query_data_source', query_data_source)
-            self = fake
-            pass
             return fake
 
         now = datetime(2026, 12, 9, 18, 0, tzinfo=timezone.utc)

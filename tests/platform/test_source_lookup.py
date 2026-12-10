@@ -338,8 +338,7 @@ def make_notion(fail=None):
         return {"results": [page(r) for r in F.rows()[:3]] + [{"archived": True, "properties": {}}], "has_more": False}
 
     fake.handle('query_data_source', query_data_source)
-    self = fake
-    self.calls, self.fail = [], fail
+    fake.calls, fake.fail = [], fail
     return fake
 
 

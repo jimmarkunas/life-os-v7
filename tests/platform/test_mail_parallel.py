@@ -18,8 +18,7 @@ BAD = {"m4", "m9"}
 
 def make_gmail():
     fake = SharedGmail()
-    self = fake
-    self.lock, self.now, self.max, self.order, self.first_alone = (threading.Lock(), 0, 0, [], None)
+    fake.lock, fake.now, fake.max, fake.order, fake.first_alone = (threading.Lock(), 0, 0, [], None)
 
     def list_ids_complete(self, query, limit, include_spam=False):
         return list(IDS)
@@ -151,8 +150,7 @@ class SourcesOneByOne(unittest.TestCase):
 
 def make_healing_gmail():
     fake = make_gmail()
-    self = fake
-    self.calls, self.retries = {}, 7
+    fake.calls, fake.retries = {}, 7
 
     def mail_record(self, message_id):
         self.calls[message_id] = self.calls.get(message_id, 0) + 1

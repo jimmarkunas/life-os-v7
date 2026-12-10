@@ -56,8 +56,7 @@ def make_notion(props, blocks):
         }
 
     fake.handle('call', call)
-    self = fake
-    self.props, self.blocks, self.calls = props, blocks, []
+    fake.props, fake.blocks, fake.calls = props, blocks, []
     return fake
 
 

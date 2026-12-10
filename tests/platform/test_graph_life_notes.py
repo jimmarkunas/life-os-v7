@@ -85,8 +85,7 @@ def make_notion():
         return self
 
     fake.handle('root', root)
-    self = fake
-    self.tree, self.calls, self.fail = {}, 0, None
+    fake.tree, fake.calls, fake.fail = {}, 0, None
     return fake
 
 

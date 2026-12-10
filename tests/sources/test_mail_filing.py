@@ -11,8 +11,7 @@ VENDOR = filing.SENDER
 
 def make_gmail(senders, fail=None, stuck=None):
     fake = SharedGmail()
-    self = fake
-    self.senders, self.fail, self.stuck, self.labels, self.calls, self.created = (
+    fake.senders, fake.fail, fake.stuck, fake.labels, fake.calls, fake.created = (
         senders,
         fail,
         stuck,
