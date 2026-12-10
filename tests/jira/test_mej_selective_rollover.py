@@ -8,7 +8,8 @@ from zoneinfo import ZoneInfo
 
 from lifeos.jira import rollover
 from lifeos.platform.jira import Jira, JiraError
-from tests.jira.test_jira import FakeJira, at, sprint, week
+from tests.fakes.jira import FakeJira
+from tests.jira.test_jira import at, sprint, week
 from tests.kit.http import Response
 
 TZ = ZoneInfo("America/Chicago")
@@ -28,7 +29,7 @@ class MejFake(FakeJira):
 
     def __init__(self, sprints, issues=(), subtasks=None, types=None, **kw):
         knobs = {k: kw.pop(k) for k in self.KNOBS if k in kw}
-        super().__init__(sprints, issues, subtasks=subtasks, **kw)
+        super().__init__(sprints=sprints, sprint_members=issues, subtasks=subtasks, **kw)
         self.types = dict(types or {})  # key -> "Task" | "Story" | "Epic"
         self.backlog = set()
         self.backlog_lag = 0

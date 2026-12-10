@@ -12,6 +12,9 @@ from lifeos.jira import fill_defaults as fd, readiness_record as rr
 from lifeos.platform.jira import JiraError
 from lifeos.sources.devtools import readiness
 from tests.jira.test_readiness_record import DESC
+from tests.fakes.jira import FakeJira
+
+COMPONENTS = ("Platform / Core OS", "Interview OS")
 
 
 def epic(key, labels=(), components=("Platform / Core OS",), status="new", summary=None):
@@ -43,57 +46,50 @@ def ticket(key, kind="Task", summary="A ticket", labels=(), parent=None, compone
     }
 
 
-class FakeJira:
-    """Epics and tickets by key"""
+def fake_jira(epics, tickets, fail_put=False, releases=None, components=None):
+    items = {x["key"]: x for x in [*epics, *tickets]}
+    held = {c["name"] for x in items.values() for c in x["fields"]["components"]}
+    defaults = ("Platform / Core OS", "Interview OS")
+    components = list({*defaults, *held} if components is None else components)
+    releases = [f"{c} 1.0.0" for c in {*defaults, *held}] if releases is None else list(releases)
 
-    COMPONENTS = ("Platform / Core OS", "Interview OS")
+    def missing(fake, fields):
+        epicish = (fields["issuetype"] or {}).get("name") == "Epic"
+        return not fields["components"] or not fields["fixVersions"] or (not epicish and not fields["parent"])
 
-    def __init__(self, epics, tickets, fail_put=False, releases=None, components=None):
-        self.items = {x["key"]: x for x in [*epics, *tickets]}
-        self.fail_put, self.log, self.next = fail_put, [], 900
-        held = {c["name"] for x in self.items.values() for c in x["fields"]["components"]}
-        self.components = list({*self.COMPONENTS, *held} if components is None else components)
-        self.releases = [f"{c} 1.0.0" for c in {*self.COMPONENTS, *held}] if releases is None else list(releases)
-
-    def missing(self, f):
-        epicish = (f["issuetype"] or {}).get("name") == "Epic"
-        return not f["components"] or not f["fixVersions"] or (not epicish and not f["parent"])
-
-    def get(self, path, params=None):
+    def get(fake, path, params=None):
         if path.endswith("/versions"):
-            return [{"name": n} for n in self.releases]
+            return [{"name": name} for name in fake.releases]
         if path.endswith("/components"):
-            return [{"name": n} for n in self.components]
+            return [{"name": name} for name in fake.components]
         if path.endswith("/search/jql"):
-            jql = params["jql"]
-            epics = jql == "project = LIFE AND issuetype = Epic"
-            pick = (
-                [x for x in self.items.values() if x["fields"]["issuetype"]["name"] == "Epic"]
-                if epics
-                else [x for x in self.items.values() if self.missing(x["fields"])]
+            epics_only = params["jql"] == "project = LIFE AND issuetype = Epic"
+            rows = (
+                [item for item in fake.items.values() if item["fields"]["issuetype"]["name"] == "Epic"]
+                if epics_only
+                else [item for item in fake.items.values() if fake.missing(item["fields"])]
             )
-            return {"issues": [dict(x) for x in pick], "isLast": True}
-        return dict(self.items[path.rsplit("/", 1)[-1]])
+            return {"issues": [dict(item) for item in rows], "isLast": True}
+        return dict(fake.items[path.rsplit("/", 1)[-1]])
 
-    def request(self, method, path, params=None, payload=None, retry=None):
-        if self.fail_put:
+    def request(fake, method, path, params=None, payload=None, retry=None):
+        if fake.fail_put:
             raise JiraError("JIRA_HTTP_500")
         key = path.rsplit("/", 1)[-1]
-        self.log.append(("PUT", key, payload))
-        f = self.items[key]["fields"]
-        for name, value in payload["fields"].items():
-            f[name] = value if name != "parent" else value
+        fake.log.append(("PUT", key, payload))
+        fake.items[key]["fields"].update(payload["fields"])
         return {}
 
-    def post(self, path, payload, retry=False):
+    def post(fake, path, payload, retry=False):
         if path.endswith("/comment"):
-            self.log.append(("COMMENT", path.split("/")[-2], payload["body"]["content"][0]["content"][0]["text"]))
+            text = payload["body"]["content"][0]["content"][0]["text"]
+            fake.log.append(("COMMENT", path.split("/")[-2], text))
             return {}
-        self.next += 1
-        made = f"LIFE-{self.next}"
-        self.log.append(("CREATE", made, payload["fields"]["summary"]))
-        self.items[made] = {
-            "key": made,
+        fake.next += 1
+        key = f"LIFE-{fake.next}"
+        fake.log.append(("CREATE", key, payload["fields"]["summary"]))
+        fake.items[key] = {
+            "key": key,
             "fields": {
                 **payload["fields"],
                 "issuetype": {"name": "Epic"},
@@ -101,10 +97,22 @@ class FakeJira:
                 "status": {"statusCategory": {"key": "new"}},
             },
         }
-        return {"key": made}
+        return {"key": key}
 
-    def writes(self):
-        return [x for x in self.log if x[0] != "COMMENT"]
+    return FakeJira(
+        handlers={
+            "missing": missing,
+            "get": get,
+            "request": request,
+            "post": post,
+        },
+        items=items,
+        fail_put=fail_put,
+        log=[],
+        next=900,
+        components=components,
+        releases=releases,
+    )
 
 
 def world():
@@ -124,7 +132,7 @@ class Creation(unittest.TestCase):
     """a new ticket must name its parent epic and takes its Component and Fix Version from it."""
 
     def test_component_and_version_come_from_the_parent_epic(self):
-        jira, sent = FakeJira(world(), []), []
+        jira, sent = fake_jira(world(), []), []
         jira.post = lambda path, payload, retry=False: sent.append(payload["fields"]) or {"key": "LIFE-901"}
         fd.create_issue(jira, "New work", "Task", "LIFE-10")
         fields = sent[0]
@@ -133,34 +141,34 @@ class Creation(unittest.TestCase):
         self.assertEqual(fields["fixVersions"], [{"name": "Interview OS 1.0.0"}])
 
     def test_no_parent_is_a_one_line_refusal_and_nothing_is_written(self):
-        jira = FakeJira(world(), [])
+        jira = fake_jira(world(), [])
         for parent in (None, "", "  "):
             with self.assertRaisesRegex(fd.ParentRequired, "^JIRA_PARENT_REQUIRED$"):
                 fd.create_issue(jira, "New work", "Task", parent)
         self.assertEqual(jira.log, [])
 
     def test_a_parent_that_is_not_an_epic_is_refused(self):
-        jira = FakeJira(world(), [ticket("LIFE-50")])
+        jira = fake_jira(world(), [ticket("LIFE-50")])
         with self.assertRaisesRegex(fd.ParentRequired, "^JIRA_PARENT_NOT_AN_EPIC$"):
             fd.create_issue(jira, "New work", "Task", "LIFE-50")
 
     def test_an_epic_needs_no_parent(self):
-        jira = FakeJira(world(), [])
+        jira = fake_jira(world(), [])
         key = fd.create_issue(jira, "New epic", "Epic", None)
         self.assertEqual(jira.items[key]["fields"]["components"], [{"name": fd.DEFAULT_COMPONENT}])
 
 
 class Rules(unittest.TestCase):
     def test_a_complete_ticket_is_left_alone(self):
-        fake = FakeJira(
+        fake = fake_jira(
             world(),
             [ticket("LIFE-901", parent="LIFE-10", components=["Interview OS"], versions=["Interview OS 1.0.0"])],
         )
         out = fd.run(0, True, jira=fake)
-        self.assertEqual((out["changed"], fake.writes()), (0, []))
+        self.assertEqual((out["changed"], [entry for entry in fake.log if entry[0] != "COMMENT"]), (0, []))
 
     def test_component_and_fix_version_come_from_the_parent_and_the_sweep_comments_once(self):
-        fake = FakeJira(world(), [ticket("LIFE-901", parent="LIFE-10")])
+        fake = fake_jira(world(), [ticket("LIFE-901", parent="LIFE-10")])
         out = fd.run(0, True, jira=fake)
         self.assertEqual(out["changed"], 1)
         fields = fake.items["LIFE-901"]["fields"]
@@ -174,7 +182,7 @@ class Rules(unittest.TestCase):
         )
 
     def test_a_bug_with_no_parent_goes_under_life_615_and_gets_its_component(self):
-        fake = FakeJira(world(), [ticket("LIFE-902", kind="Bug")])
+        fake = fake_jira(world(), [ticket("LIFE-902", kind="Bug")])
         fd.run(0, True, jira=fake)
         fields = fake.items["LIFE-902"]["fields"]
         self.assertEqual(fields["parent"], {"key": "LIFE-615"})
@@ -187,7 +195,7 @@ class Rules(unittest.TestCase):
         )
 
     def test_titles_and_labels_pick_the_epic_and_the_retired_los_label_no_longer_routes(self):
-        fake = FakeJira(
+        fake = fake_jira(
             world(),
             [
                 ticket("LIFE-903", labels=["los-118"]),
@@ -202,16 +210,16 @@ class Rules(unittest.TestCase):
         )  # it falls to the container epic
 
     def test_no_match_goes_to_the_container_epic_and_it_is_created_once_when_absent(self):
-        fake = FakeJira(world(), [ticket("LIFE-906")])
+        fake = fake_jira(world(), [ticket("LIFE-906")])
         fd.run(0, True, jira=fake)
         self.assertEqual(fake.items["LIFE-906"]["fields"]["parent"], {"key": "LIFE-700"})
-        bare = FakeJira([e for e in world() if e["key"] != "LIFE-700"], [ticket("LIFE-907"), ticket("LIFE-908")])
+        bare = fake_jira([e for e in world() if e["key"] != "LIFE-700"], [ticket("LIFE-907"), ticket("LIFE-908")])
         fd.run(0, True, jira=bare)
         self.assertEqual([x for x in bare.log if x[0] == "CREATE"], [("CREATE", "LIFE-901", "LIFE one-off tasks")])
         self.assertEqual({bare.items[k]["fields"]["parent"]["key"] for k in ("LIFE-907", "LIFE-908")}, {"LIFE-901"})
 
     def test_set_values_are_never_overwritten(self):
-        fake = FakeJira(
+        fake = fake_jira(
             world(),
             [
                 ticket("LIFE-909", parent="LIFE-10", components=["Jobs OS"]),
@@ -229,7 +237,7 @@ class Rules(unittest.TestCase):
     def test_an_epic_gets_only_component_and_fix_version(self):
         bare = epic("LIFE-911", components=())
         bare["fields"]["fixVersions"] = []
-        fake = FakeJira(world(), [])
+        fake = fake_jira(world(), [])
         fake.items["LIFE-911"] = bare
         fd.run(0, True, jira=fake)
         fields = fake.items["LIFE-911"]["fields"]
@@ -240,10 +248,10 @@ class Rules(unittest.TestCase):
 
     def test_a_second_run_changes_nothing_and_a_dry_run_writes_nothing(self):
         data = [ticket("LIFE-912", parent="LIFE-10"), ticket("LIFE-913", kind="Bug"), ticket("LIFE-914")]
-        dry = FakeJira(world(), data)
+        dry = fake_jira(world(), data)
         out = fd.run(0, False, jira=dry)
         self.assertEqual((out["would_change"], out["changed"], dry.log), (3, 0, []))
-        live = FakeJira(world(), data)
+        live = fake_jira(world(), data)
         self.assertEqual(fd.run(0, True, jira=live)["changed"], 3)
         before = len(live.log)
         again = fd.run(0, True, jira=live)
@@ -251,10 +259,10 @@ class Rules(unittest.TestCase):
 
     def test_a_write_failure_fails_the_stage_only_when_nothing_could_be_written(self):
         with self.assertRaises(fd.FillFailed):
-            fd.run(0, True, jira=FakeJira(world(), [ticket("LIFE-915", parent="LIFE-10")], fail_put=True))
+            fd.run(0, True, jira=fake_jira(world(), [ticket("LIFE-915", parent="LIFE-10")], fail_put=True))
 
     def test_backfill_reports_the_gap_counts_before_and_after(self):
-        fake = FakeJira(world(), [ticket(f"LIFE-{n}", parent="LIFE-10") for n in range(920, 925)])
+        fake = fake_jira(world(), [ticket(f"LIFE-{n}", parent="LIFE-10") for n in range(920, 925)])
         out = fd.backfill(fake, True, sleep=lambda s: None)
         self.assertEqual((out["gaps_before"], out["changed"], out["gaps_after"]), (5, 5, 0))
         self.assertEqual([x for x in fake.log if x[0] == "COMMENT"], [])
@@ -295,21 +303,23 @@ class Releases(unittest.TestCase):
         return [ticket("LIFE-930", parent="LIFE-10", components=("Gateway",)), ticket("LIFE-931", parent="LIFE-10")]
 
     def test_a_component_with_no_version_is_named_and_fails_the_stage_after_the_rest_is_filled(self):
-        fake = FakeJira(world(), self.gateway(), releases=[f"{c} 1.0.0" for c in FakeJira.COMPONENTS])
+        fake = fake_jira(world(), self.gateway(), releases=[f"{c} 1.0.0" for c in COMPONENTS])
         with self.assertRaises(fd.MissingRelease) as raised:
             fd.run(0, True, jira=fake)
         self.assertEqual(str(raised.exception), "JIRA_RELEASE_MISSING")
         self.assertEqual(fd.components_without_release(fake), ["Gateway"])
-        self.assertEqual([x[1] for x in fake.writes()], ["LIFE-931"])  # the other ticket was still filled
+        self.assertEqual(
+            [x[1] for x in fake.log if x[0] != "COMMENT"], ["LIFE-931"]
+        )  # the other ticket was still filled
 
     def test_a_ticket_whose_version_does_not_exist_is_never_written(self):
-        fake = FakeJira(world(), self.gateway(), releases=[f"{c} 1.0.0" for c in FakeJira.COMPONENTS])
+        fake = fake_jira(world(), self.gateway(), releases=[f"{c} 1.0.0" for c in COMPONENTS])
         out = fd.fill_many(fake, fd.GAPS, True, False)
         self.assertEqual((out["changed"], out["failed"]), (1, 0))
-        self.assertNotIn("LIFE-930", [x[1] for x in fake.writes()])
+        self.assertNotIn("LIFE-930", [x[1] for x in fake.log if x[0] != "COMMENT"])
 
     def test_every_component_with_its_version_is_clean(self):
-        fake = FakeJira(world(), [ticket("LIFE-932", parent="LIFE-10")])
+        fake = fake_jira(world(), [ticket("LIFE-932", parent="LIFE-10")])
         self.assertEqual(fd.components_without_release(fake), [])
         self.assertEqual(fd.run(0, True, jira=fake)["changed"], 1)
 
@@ -344,13 +354,13 @@ class Container(unittest.TestCase):
 
     def test_the_title_alone_is_enough_and_a_created_container_carries_no_label(self):
         self.assertEqual(fd.find_container({"LIFE-730": epic("LIFE-730", summary="LIFE one-off tasks")}), "LIFE-730")
-        fake = FakeJira([epic("LIFE-615", summary="Bugs")], [ticket("LIFE-960")])
+        fake = fake_jira([epic("LIFE-615", summary="Bugs")], [ticket("LIFE-960")])
         fd.run(0, True, jira=fake)
         self.assertEqual([x for x in fake.log if x[0] == "CREATE"], [("CREATE", "LIFE-901", "LIFE one-off tasks")])
         self.assertEqual(fake.items["LIFE-901"]["fields"].get("labels") or [], [])
 
     def test_a_dry_run_names_a_new_container_and_a_live_run_creates_it_once(self):
-        fake = FakeJira(
+        fake = fake_jira(
             [
                 epic("LIFE-581", labels=["epic-container"], status="done", summary="V7 scalability"),
                 epic("LIFE-615", labels=["epic-container"], summary="Bugs"),
@@ -358,7 +368,7 @@ class Container(unittest.TestCase):
             [ticket("LIFE-952"), ticket("LIFE-953")],
         )
         fd.run(0, False, jira=fake)
-        self.assertEqual(fake.writes(), [])
+        self.assertEqual([entry for entry in fake.log if entry[0] != "COMMENT"], [])
         fd.run(0, True, jira=fake)
         self.assertEqual([x for x in fake.log if x[0] == "CREATE"], [("CREATE", "LIFE-901", "LIFE one-off tasks")])
         self.assertEqual({fake.items[k]["fields"]["parent"]["key"] for k in ("LIFE-952", "LIFE-953")}, {"LIFE-901"})
@@ -366,7 +376,7 @@ class Container(unittest.TestCase):
 
 class ReadinessFill(unittest.TestCase):
     def client(self, fail=False):
-        fake = FakeJira(world(), [ticket("LIFE-901", parent="LIFE-10")], fail_put=fail)
+        fake = fake_jira(world(), [ticket("LIFE-901", parent="LIFE-10")], fail_put=fail)
         original = fake.get
 
         def get(path, params=None):

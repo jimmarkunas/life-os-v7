@@ -7,7 +7,8 @@ from pathlib import Path
 import unittest
 
 from lifeos.platform import graph_canonical as canon, graph_index as gi, graph_tools as gt, mcp_access
-from tests.platform.test_graph_real import ISSUES, FakeJira, issue, page, pr
+from tests.fakes.jira import FakeJira
+from tests.platform.test_graph_real import ISSUES, issue, page, pr
 
 ROOT = Path(__file__).resolve().parents[2]
 T0 = datetime(2026, 12, 4, 12, 0, 0)

@@ -7,14 +7,14 @@ from unittest.mock import patch
 
 from lifeos import run as entry
 from lifeos.jira import rollover
-from tests.jira.test_jira import ENV, FakeJira, at, week
+from tests.jira.test_jira import ENV, at, fake_jira, week
 
 WRITES = {"create", "move", "closed", "active", "backlog"}
 
 
 class Modes(unittest.TestCase):
     def client(self):
-        return FakeJira(week(), [("A-1", 1, "To Do"), ("A-2", 1, "Done")])
+        return fake_jira(week(), [("A-1", 1, "To Do"), ("A-2", 1, "Done")])
 
     def test_synthetic_mode_never_builds_a_real_client(self):
         with patch("lifeos.platform.jira.Jira.from_env", side_effect=AssertionError("a real client was built")):

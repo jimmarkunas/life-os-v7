@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from lifeos.accountability import read, render
 from lifeos.jira.snapshot import project_snapshot
 from lifeos.platform.jira import JiraError
+from tests.fakes.jira import FakeJira
 
 
 def issue(key, status="To Do", due=None, kind="Task"):
@@ -21,27 +22,16 @@ def issue(key, status="To Do", due=None, kind="Task"):
     }
 
 
-class FakeJira:
-    def __init__(self):
-        self.queries = []
-
-    def get(self, path, params):
-        jql = params["jql"]
-        self.queries.append(jql)
-        if "statusCategory = Done" in jql:
-            rows = [issue("MEJ-300", "Done")]
-        elif "sprint in openSprints()" in jql:
-            rows = [issue("MEJ-100", "To Do", "2026-11-20")]
-        elif 'duedate <= "2026-11-22"' in jql:
-            rows = [issue("MEJ-100", "To Do", "2026-11-20"), issue("MEJ-200", "blocked", "2026-11-10")]
-        else:
-            raise AssertionError(f"Unexpected Jira query: {jql}")
-        return {"issues": rows, "isLast": True}
+WEEK_SEARCHES = {
+    "statusCategory = Done": [issue("MEJ-300", "Done")],
+    "sprint in openSprints()": [issue("MEJ-100", "To Do", "2026-11-20")],
+    'duedate <= "2026-11-22"': [issue("MEJ-100", "To Do", "2026-11-20"), issue("MEJ-200", "blocked", "2026-11-10")],
+}
 
 
 class WeekFocus(unittest.TestCase):
     def test_mej_sprint_commitments_separate_from_due_backlog_and_done(self):
-        fake = FakeJira()
+        fake = FakeJira(searches=WEEK_SEARCHES)
         got = read.week(fake, "MEJ", date(2026, 11, 18), mej_task_focus=True)
         self.assertEqual([r["key"] for r in got["open"]], ["MEJ-100"])
         self.assertEqual([r["key"] for r in got["outside"]], ["MEJ-200"])
@@ -56,30 +46,15 @@ class WeekFocus(unittest.TestCase):
         self.assertEqual(len([p for p in parts if p[1] == "https://example.invalid/browse/MEJ-100"]), 1)
 
     def test_mej_invalid_sprint_query_fails_closed_without_faking_commitments(self):
-        class InvalidSprint(FakeJira):
-            def get(self, path, params):
-                if "sprint in openSprints()" in params["jql"]:
-                    self.queries.append(params["jql"])
-                    raise JiraError("ACCOUNTABILITY_JIRA_HTTP_400")
-                return super().get(path, params)
-
-        fake = InvalidSprint()
+        fake = FakeJira(
+            searches=WEEK_SEARCHES, errors={"sprint in openSprints()": JiraError("ACCOUNTABILITY_JIRA_HTTP_400")}
+        )
         with self.assertRaises(JiraError):
             read.week(fake, "MEJ", date(2026, 11, 18), mej_task_focus=True)
         self.assertFalse(any('statusCategory = "In Progress"' in q for q in fake.queries))
 
     def test_jfm_keeps_the_legacy_weekly_query_and_summary_shape(self):
-        class JimFake(FakeJira):
-            def get(self, path, params):
-                jql = params["jql"]
-                self.queries.append(jql)
-                if "statusCategory = Done" in jql:
-                    rows = []
-                else:
-                    rows = [issue("JFM-100")]
-                return {"issues": rows, "isLast": True}
-
-        fake = JimFake()
+        fake = FakeJira(issues=[issue("JFM-100")], searches={"statusCategory = Done": []})
         got = read.week(fake, "JFM", date(2026, 11, 18))
         self.assertNotIn("outside", got)
         self.assertNotIn("issuetype != Sub-task", fake.queries[0])
