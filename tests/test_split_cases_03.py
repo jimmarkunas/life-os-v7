@@ -476,20 +476,17 @@ class Orca(Base):
         self.assertEqual(self.terminals(), [])
 
     def test_the_forced_ssh_session_reaches_orca_directly_and_asuser_is_only_the_fallback(self):
-        # from the forced ssh command `launchctl asuser` is not permitted (two no_gui_session refusals with Jim logged in): it must not be needed
         (self.home / "no-gui").write_text("")  # asuser always fails here
         done = self.run_script("start claude LIFE-1 k orca")
         self.assertEqual((done.returncode, self.out(done)), (0, "started orca-cc1 orca"))
         calls = (self.home / "orca-calls.log").read_text().splitlines()
         self.assertTrue(all(line.endswith("via_asuser=0") for line in calls), calls)
-        # and where Orca can only be reached through the desktop session, the fallback does it
         (self.home / "no-gui").unlink()
         (self.home / "orca-needs-asuser").write_text("")
         self.end_agents()
         done = self.run_script("start claude LIFE-2 k2 orca")
         self.assertEqual((done.returncode, self.out(done)), (0, "started orca-cc1 orca"))
         self.assertTrue((self.home / "orca-calls.log").read_text().splitlines()[-1].endswith("via_asuser=1"))
-        # both routes failing says so, with the real error in the log
         (self.home / "no-gui").write_text("")
         self.end_agents()
         done = self.run_script("start claude LIFE-3 k3 orca")

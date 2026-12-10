@@ -49,7 +49,7 @@ def state(gate=None, ticket="Agent Go", inbox=True, mac=None, notes=None):
     }
 
 
-class Route(unittest.TestCase):
+class _Route(unittest.TestCase):
     def test_reads_are_read_and_the_dispatch_is_a_write_on_the_orchestrator_account_through_the_buzz_service(self):
         self.assertEqual(O.route("agent_status", {}, "x"), ("personal", "read", "orchestrator", "buzz"))
         self.assertEqual(O.route("agent_messages", {}, "x"), ("personal", "read", "orchestrator", "buzz"))
@@ -67,7 +67,7 @@ class Route(unittest.TestCase):
         )
 
 
-class Socket(unittest.TestCase):
+class _Socket(unittest.TestCase):
     def test_the_path_is_a_constant_and_a_missing_socket_is_gateway_unavailable(self):
         self.assertEqual(O.SOCKET, "/run/lifeos-concord-gateway/orchestrator.sock")
 
@@ -150,7 +150,7 @@ class Socket(unittest.TestCase):
         self.assertEqual(str(raised.exception), "gateway_unavailable")
 
 
-class Trust(unittest.TestCase):
+class _Trust(unittest.TestCase):
     def refused(self, reason, **over):
         st = over.pop("st", None) or state()
         with self.assertRaises(O.OrchestratorError) as raised:
@@ -266,7 +266,7 @@ class Trust(unittest.TestCase):
         self.refused("invalid_argument", mode="unsafe")
 
 
-class OneState(unittest.TestCase):
+class _OneState(unittest.TestCase):
     """the answer carries one state, never delivered together with not_delivered."""
 
     def test_each_outcome_maps_to_exactly_one_state(self):
@@ -314,7 +314,7 @@ class OneState(unittest.TestCase):
                 self.assertIs(out["delivered"], False, given)
 
 
-class Dispatch(unittest.TestCase):
+class _Dispatch(unittest.TestCase):
     def test_a_repeat_with_the_same_key_never_reaches_the_gateway_twice(self):
         st = state()
         first = O.run("agent_dispatch", ARGS, st)
@@ -396,7 +396,7 @@ class Dispatch(unittest.TestCase):
             self.assertEqual(raised.exception.reason, want)
 
 
-class Grants(unittest.TestCase):
+class _Grants(unittest.TestCase):
     def test_the_chats_and_the_coding_agents_hold_the_orchestrator_tools_personal_only_and_the_catalog_names_them(
         self,
     ):
@@ -434,7 +434,7 @@ class Grants(unittest.TestCase):
         )
 
 
-class NativePreface(unittest.TestCase):
+class _NativePreface(unittest.TestCase):
     def test_a_window_with_a_record_gets_the_tier_order_and_its_own_tools(self):
         class Mac:
             def natives(self):
@@ -473,7 +473,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class QueuedIsNotOffline(unittest.TestCase):
+class _QueuedIsNotOffline(unittest.TestCase):
     """a present but idle agent has the prompt stored for pull"""
 
     def test_queued_for_pull_creates_no_start_item(self):
@@ -487,7 +487,7 @@ class QueuedIsNotOffline(unittest.TestCase):
         self.assertNotIn("start_item", out)
 
 
-class JiraTicketState(unittest.TestCase):
+class _JiraTicketState(unittest.TestCase):
     """the bridge's own read-only Jira lookup of one issue's status"""
 
     class Reply:

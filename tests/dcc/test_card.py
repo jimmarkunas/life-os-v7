@@ -233,7 +233,7 @@ class _SlowerCardTests(unittest.TestCase):
     ):
         self.assertEqual(card.fresh_minutes("Bills", self.TABLE), 450)  # the real table is hourly now (90)
         self.assertEqual(card.fresh_minutes("Bills"), 90)
-        areas = ComposeTests().areas(
+        areas = _ComposeTests().areas(
             Bills={
                 "status": "Updated 5:07 PM CT · 0 due through one week from now · 26 bills due · 26 overdue · Bill Tracker",
                 "lines": [],

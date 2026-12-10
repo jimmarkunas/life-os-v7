@@ -1027,7 +1027,6 @@ class ParallelLanes(Batch):
         self.assertEqual(self.batch(10, Endpoint(measured))["cloud_calls"], 0)  # a second batch asks nobody again
 
     def test_oracle_refusing_every_job_for_size_stops_after_three_and_degrades_the_run(self):
-        # review of #525: an Oracle limit fault must not quietly mark the whole backlog DEGRADED while the run stays.
         for i in range(1, 8):
             self.titled(i, f"Program Manager {i}", score=90 - i)
         endpoint = Endpoint(lambda data: reply(data, status="OVERSIZE", judgment_raw=None))

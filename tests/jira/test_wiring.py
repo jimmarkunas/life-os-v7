@@ -413,6 +413,8 @@ class _Stage(unittest.TestCase):
             with self.assertRaises(JiraError) as error:
                 jw.live_writers(client, env).need("create_sprint")
             self.assertEqual(str(error.exception), "JIRA_RECONCILE_WRITER_UNVERIFIED")
+        from tests.test_split_cases_03 import Writers
+
         self.assertTrue(
             callable(jw.live_writers(Writers.Client(), {"JIRA_WRITERS_VERIFIED": " YES "}).need("create_clone"))
         )
