@@ -232,10 +232,10 @@ class WorkflowTests(unittest.TestCase):
             sorted(mappings),
             sorted(
                 [
-                    "08245c07-728f-438e-940b-b4db015a6967 > GMAIL_OAUTH_CLIENT_SECRET",
-                    "672a44e9-235f-4121-a99d-b4db015a6987 > GMAIL_OAUTH_REFRESH_TOKEN",
-                    "46fe195b-82e2-416e-8272-b4db015eea12 > NOTION_AMAZON_TOKEN",
-                    "8657d1ed-2cde-4298-bd62-b50301523e01 > GMAIL_OAUTH_CLIENT_ID",
+                    f"{UUIDS['GMAIL_OAUTH_CLIENT_SECRET']} > GMAIL_OAUTH_CLIENT_SECRET",
+                    f"{UUIDS['GMAIL_OAUTH_REFRESH_TOKEN']} > GMAIL_OAUTH_REFRESH_TOKEN",
+                    f"{UUIDS['NOTION_AMAZON_TOKEN']} > NOTION_AMAZON_TOKEN",
+                    f"{UUIDS['GMAIL_OAUTH_CLIENT_ID']} > GMAIL_OAUTH_CLIENT_ID",
                     UUIDS["NOTION_JIRA_TOKEN"] + " > NOTION_JIRA_TOKEN",
                     UUIDS["V7_RUNTIME_CONFIG_SOURCE_ID"] + " > V7_RUNTIME_CONFIG_SOURCE_ID",
                 ]
@@ -287,13 +287,13 @@ class WorkflowTests(unittest.TestCase):
             )
         )
         moved = {
-            "LIFEOS_ACQ_DB_NAME": "d71bbaed-6a6c-49b5-8a1f-b4db015ecfda",
-            "LIFEOS_ACQ_DB_PASSWORD": "00d82e0d-be10-4c8c-bdbe-b4db015ed389",
-            "LIFEOS_ACQ_DB_USER": "9422b842-3bb0-4153-bb8d-b4db015ed746",
-            "LIFEOS_ACQ_SSH_HOST": "6f1c86f6-c48f-4e77-b65d-b4db015edb15",
-            "LIFEOS_ACQ_SSH_KNOWN_HOSTS": "b65dd2fc-2573-4bda-9e80-b4db015edec6",
-            "LIFEOS_ACQ_SSH_PRIVATE_KEY": "7ada9cea-8711-4b37-bef9-b4db015ee298",
-            "LIFEOS_ACQ_SSH_USER": "6b3e12b9-1987-4073-bda2-b4db015ee653",
+            "LIFEOS_ACQ_DB_NAME": UUIDS["LIFEOS_ACQ_DB_NAME"],
+            "LIFEOS_ACQ_DB_PASSWORD": UUIDS["LIFEOS_ACQ_DB_PASSWORD"],
+            "LIFEOS_ACQ_DB_USER": UUIDS["LIFEOS_ACQ_DB_USER"],
+            "LIFEOS_ACQ_SSH_HOST": UUIDS["LIFEOS_ACQ_SSH_HOST"],
+            "LIFEOS_ACQ_SSH_KNOWN_HOSTS": UUIDS["LIFEOS_ACQ_SSH_KNOWN_HOSTS"],
+            "LIFEOS_ACQ_SSH_PRIVATE_KEY": UUIDS["LIFEOS_ACQ_SSH_PRIVATE_KEY"],
+            "LIFEOS_ACQ_SSH_USER": UUIDS["LIFEOS_ACQ_SSH_USER"],
         }
         stage = diag[True]["workflow_dispatch"]["inputs"]["stage"]
         job = diag["jobs"]["diag"]
@@ -357,9 +357,9 @@ class WorkflowTests(unittest.TestCase):
         report_text, qa_text = report_text.split("\n  # LIFE-791:")
         uuid = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
         gmail = {
-            "GMAIL_OAUTH_CLIENT_SECRET": "08245c07-728f-438e-940b-b4db015a6967",
-            "GMAIL_OAUTH_REFRESH_TOKEN": "672a44e9-235f-4121-a99d-b4db015a6987",
-            "GMAIL_OAUTH_CLIENT_ID": "8657d1ed-2cde-4298-bd62-b50301523e01",
+            "GMAIL_OAUTH_CLIENT_SECRET": UUIDS["GMAIL_OAUTH_CLIENT_SECRET"],
+            "GMAIL_OAUTH_REFRESH_TOKEN": UUIDS["GMAIL_OAUTH_REFRESH_TOKEN"],
+            "GMAIL_OAUTH_CLIENT_ID": UUIDS["GMAIL_OAUTH_CLIENT_ID"],
         }
         self.assertEqual(
             sorted(re.findall(rf"^\s*({uuid}\s*>\s*\w+)\s*$", head, re.M)),
@@ -376,7 +376,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(
             re.findall(rf"^\s*({uuid}\s*>\s*\w+)\s*$", sandbox_text, re.M),
             [
-                "53dc3d04-dbb2-45fe-8185-b4db015eedcb > NOTION_API_TOKEN",
+                f"{UUIDS['NOTION_API_TOKEN']} > NOTION_API_TOKEN",
                 f"{UUIDS['V7_RUNTIME_CONFIG_SOURCE_ID']} > V7_RUNTIME_CONFIG_SOURCE_ID",
             ],
         )
@@ -435,7 +435,7 @@ class WorkflowTests(unittest.TestCase):
             sorted(
                 [
                     f"{uuid_} > {name}"
-                    for name, uuid_ in {**moved, "NOTION_API_TOKEN": "53dc3d04-dbb2-45fe-8185-b4db015eedcb"}.items()
+                    for name, uuid_ in {**moved, "NOTION_API_TOKEN": UUIDS["NOTION_API_TOKEN"]}.items()
                 ]
             ),
         )
@@ -455,7 +455,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(
             re.findall(rf"^\s*({uuid}\s*>\s*\w+)\s*$", ui_text, re.M),
             [
-                "092b44ae-32cb-453b-8cc2-b4db015ef571 > NOTION_INTERVIEW_TOKEN",
+                f"{UUIDS['NOTION_INTERVIEW_TOKEN']} > NOTION_INTERVIEW_TOKEN",
                 f"{UUIDS['V7_RUNTIME_CONFIG_SOURCE_ID']} > V7_RUNTIME_CONFIG_SOURCE_ID",
             ],
         )  # plus the address, in its own loader
@@ -466,7 +466,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(
             re.findall(rf"^\s*({uuid}\s*>\s*\w+)\s*$", qa_text, re.M),
             [
-                "53dc3d04-dbb2-45fe-8185-b4db015eedcb > NOTION_API_TOKEN",
+                f"{UUIDS['NOTION_API_TOKEN']} > NOTION_API_TOKEN",
                 f"{UUIDS['V7_RUNTIME_CONFIG_SOURCE_ID']} > V7_RUNTIME_CONFIG_SOURCE_ID",
             ],
         )  # plus the address, in its own loader
