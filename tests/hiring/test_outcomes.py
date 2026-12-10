@@ -1,3 +1,5 @@
+from tests.fakes.gmail import FakeGmail as SharedGmail
+
 """rejection and offer mail for the companies in the Hiring Pipeline is found by fixed wording, matched to one
 opportunity or not at all, and shown as a.
 """
@@ -277,28 +279,33 @@ class ShownTests(unittest.TestCase):
         self.assertEqual((result["rows"], result["closed"]), ([], 1))
 
 
-class FakeGmail:
-    def __init__(self, records, broken=False, unreadable=()):
-        self.records, self.broken, self.queries, self.unreadable = records, broken, [], set(unreadable)
+def make_gmail(records, broken=False, unreadable=()):
+    fake = SharedGmail()
+    fake.records, fake.broken, fake.queries, fake.unreadable = (records, broken, [], set(unreadable))
 
     def list_ids_complete(self, query, limit, include_spam=False):
         self.queries.append(query)
         if self.broken:
-            raise GmailError("GMAIL_LISTING_INCOMPLETE")
-        return [r["id"] for r in self.records]
+            raise GmailError('GMAIL_LISTING_INCOMPLETE')
+        return [r['id'] for r in self.records]
+
+    fake.handle('list_ids_complete', list_ids_complete)
 
     def mail_record(self, message_id):
         if message_id in self.unreadable:
-            raise GmailError("GMAIL_MESSAGE_UNREADABLE")
-        r = next(x for x in self.records if x["id"] == message_id)
+            raise GmailError('GMAIL_MESSAGE_UNREADABLE')
+        r = next((x for x in self.records if x['id'] == message_id))
         return {
-            "id": r["id"],
-            "received_at": r["received"],
-            "headers": {"from": f"{r['sender_name']} <{r['sender_address']}>", "subject": r["subject"]},
-            "body_text": r["body"],
-            "label_ids": [],
-            "thread": r["id"],
+            'id': r['id'],
+            'received_at': r['received'],
+            'headers': {'from': f"{r['sender_name']} <{r['sender_address']}>", 'subject': r['subject']},
+            'body_text': r['body'],
+            'label_ids': [],
+            'thread': r['id'],
         }
+
+    fake.handle('mail_record', mail_record)
+    return fake
 
 
 class RunTests(unittest.TestCase):
@@ -323,7 +330,7 @@ class RunTests(unittest.TestCase):
 
     def go(self, records=(), live=True, store=None, prior=PRIOR, broken=False, accounts=None):
         store = store or FakeStore()
-        gmail = FakeGmail(list(records), broken)
+        gmail = make_gmail(list(records), broken)
         with (
             mock.patch.object(outcomes, "STORE", store),
             mock.patch.object(outcomes, "_exists", lambda c: True),
@@ -554,7 +561,7 @@ class EntryPointTests(unittest.TestCase):
             tables.rows.setdefault(("v7_hiring_pipeline", 1), json.dumps(self.PIPELINE))
         conn, fake, out, err = (
             FakeConn(handler=tables.handler),
-            FakeGmail(list(records), broken, unreadable),
+            make_gmail(list(records), broken, unreadable),
             io.StringIO(),
             io.StringIO(),
         )

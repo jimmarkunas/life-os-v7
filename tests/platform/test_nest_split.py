@@ -6,12 +6,16 @@ from lifeos.platform import block_batch as B
 from lifeos.platform import nest_split as N
 from lifeos.platform import reconstruction as R
 from lifeos.platform import source_lookup as S
-from tests.platform.test_block_batch import FakeNotion, para, rt
+from tests.fakes.notion import FakeNotion as SharedNotion
+from tests.platform.test_block_batch import make_notion, para, rt
 
 PAGE = "33333333-0000-0000-0000-000000000001"
 
 
-class EditingNotion(FakeNotion):
+class EditingNotion(SharedNotion):
+    def __init__(self):
+        super().__init__(**make_notion().__dict__)
+
     """The batch's fake Notion, plus in-place block edits (a heading's toggle, a code block's text)."""
 
     def call(self, method, path, body=None):

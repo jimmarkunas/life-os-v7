@@ -48,7 +48,7 @@ class TextScanTests(unittest.TestCase):
         self.assertNotIn("synthetic-signed-value", serialized)
 
 
-class FakeNotionClient:
+class NotionClientFixture:
     def __init__(self, pages=None, data_sources=None, blocks=None, rows=None, search_status=None):
         self.pages = pages or {}
         self.data_sources = data_sources or []
@@ -87,7 +87,7 @@ class AuditTests(unittest.TestCase):
                 "Notes": {"type": "rich_text", "rich_text": [{"plain_text": f"password={marker}"}]},
             },
         }
-        client = FakeNotionClient(
+        client = NotionClientFixture(
             pages={page["id"]: page},
             blocks={page["id"]: [{"id": "synthetic-block-1", "type": "paragraph", "paragraph": {"rich_text": []}}]},
         )
@@ -115,7 +115,7 @@ class AuditTests(unittest.TestCase):
                 "Notes": {"type": "rich_text", "rich_text": [{"plain_text": "api_key=synthetic-never-real-value-929"}]},
             },
         }
-        client = FakeNotionClient(pages={page["id"]: page}, blocks={page["id"]: []})
+        client = NotionClientFixture(pages={page["id"]: page}, blocks={page["id"]: []})
         output = StringIO()
 
         audit.main(client=client, stdout=output)
@@ -134,7 +134,7 @@ class AuditTests(unittest.TestCase):
                 "Notes": {"type": "rich_text", "rich_text": [{"plain_text": "password=value"}]},
             },
         }
-        report = audit.audit_workspace(FakeNotionClient(pages={page_id: page}, blocks={page_id: []}))
+        report = audit.audit_workspace(NotionClientFixture(pages={page_id: page}, blocks={page_id: []}))
         finding = report.findings[0]
 
         self.assertEqual(finding.source_title, "[page title withheld]")
@@ -152,7 +152,7 @@ class AuditTests(unittest.TestCase):
                 property_marker: {"type": "rich_text", "rich_text": [{"plain_text": f"password={value_marker}"}]},
             },
         }
-        client = FakeNotionClient(pages={page["id"]: page}, blocks={page["id"]: []})
+        client = NotionClientFixture(pages={page["id"]: page}, blocks={page["id"]: []})
 
         report = audit.audit_workspace(client)
 
@@ -175,7 +175,7 @@ class AuditTests(unittest.TestCase):
             },
         }
         source = {"id": "synthetic-data-source", "object": "data_source"}
-        client = FakeNotionClient(
+        client = NotionClientFixture(
             pages={parent["id"]: parent, row["id"]: row},
             data_sources=[source],
             rows={source["id"]: [row]},
@@ -225,7 +225,7 @@ class AuditTests(unittest.TestCase):
             "url": "https://www.notion.so/synthetic-page-4",
             "properties": {"Name": {"type": "title", "title": [{"plain_text": "Safe title"}]}},
         }
-        client = FakeNotionClient(
+        client = NotionClientFixture(
             pages={page["id"]: page},
             blocks={page["id"]: []},
             search_status={"type": "complete", "incomplete_reason": "query_result_limit_reached"},
@@ -290,7 +290,7 @@ class ParallelTests(unittest.TestCase):
             for n in range(1, count + 1)
         }
         blocks = {pid: [{"id": f"b{pid}", "type": "paragraph", "paragraph": {"rich_text": []}}] for pid in pages}
-        return FakeNotionClient(pages=pages, blocks=blocks)
+        return NotionClientFixture(pages=pages, blocks=blocks)
 
     def test_several_workers_find_the_same_pages_blocks_and_findings_as_one(self):
         one = audit.audit_workspace(self.tree(), workers=1)
@@ -324,7 +324,7 @@ class ParallelTests(unittest.TestCase):
         self.assertIn("trashed_and_archived_page_content_not_read", c.unverified)
 
     def test_a_pool_spreads_calls_over_every_token_and_counts_them_all(self):
-        class Lane(FakeNotionClient):
+        class Lane(NotionClientFixture):
             calls = 0
 
             def call(self, method, path, body=None):
@@ -374,7 +374,7 @@ class IncrementalTests(unittest.TestCase):
             for n in range(1, 7)
         }
         blocks = {pid: [{"id": f"b{pid}", "type": "paragraph", "paragraph": {"rich_text": []}}] for pid in pages}
-        return FakeNotionClient(pages=pages, blocks=blocks)
+        return NotionClientFixture(pages=pages, blocks=blocks)
 
     def test_a_second_run_reads_only_pages_edited_since_and_keeps_the_findings_of_the_rest(self):
         state = {"pages": {}}
@@ -431,7 +431,7 @@ class ManifestTests(unittest.TestCase):
         }
         blocks = {pid: [nested] for pid in pages}
         blocks["n1"] = [{"id": "n2", "type": "paragraph", "paragraph": {"rich_text": [{"plain_text": "world"}]}}]
-        report = audit.audit_workspace(FakeNotionClient(pages=pages, blocks=blocks), workers=2)
+        report = audit.audit_workspace(NotionClientFixture(pages=pages, blocks=blocks), workers=2)
         record = report.manifest["pages"][f"{1:032x}"]
         self.assertEqual(record["parent"], ["page_id", "a" * 32])
         self.assertEqual((record["blocks"], record["depth"]), (2, 2))
