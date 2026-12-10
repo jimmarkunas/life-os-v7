@@ -11,6 +11,7 @@ from lifeos.outlook import stage as outlook_stage
 from lifeos.platform import followup_fetchers as F
 from lifeos.platform import followup_readers as readers
 from lifeos.platform import gcal, notion_client, todoist
+from tests.fakes.jira import FakeJira
 
 NOW = datetime(2026, 11, 16, 21, 0, tzinfo=timezone.utc)
 ACCOUNT = "jim@example.com"
@@ -74,13 +75,8 @@ def env(**extra):
     return {k: v for k, v in base.items() if v is not None}
 
 
-class FakeJira:
-    def __init__(self, pages):
-        self.pages, self.calls = list(pages), []
-
-    def get(self, path, params=None):
-        self.calls.append((path, params))
-        return self.pages.pop(0)
+def fake_jira(pages):
+    return FakeJira(pages=pages)
 
 
 class FakeCal:
@@ -185,7 +181,7 @@ def delta(source, client, since=None):
 
 class Mapping(unittest.TestCase):
     def test_jira_rows_pass_the_normalizer(self):
-        client = FakeJira(
+        client = fake_jira(
             [
                 {
                     "issues": [
@@ -203,10 +199,10 @@ class Mapping(unittest.TestCase):
             (out.status, [(i["native_id"], i["link"], i["title"], i["observed_at"]) for i in out.items]),
             ("ok", [("LIFE-7", JIRA_BASE + "/browse/LIFE-7", "Sample ticket", "2026-11-16T20:00:40.594000+00:00")]),
         )
-        self.assertEqual(client.calls[0][0], "/rest/api/3/search/jql")
+        self.assertEqual(client.calls[0][1][0], "/rest/api/3/search/jql")
 
     def test_jira_follows_the_page_token(self):
-        client = FakeJira(
+        client = fake_jira(
             [
                 {
                     "issues": [{"key": "LIFE-1", "fields": {"updated": "2026-11-16T10:00:00.000+0000"}}],
@@ -218,7 +214,7 @@ class Mapping(unittest.TestCase):
         )
         rows = run("jira", client)
         self.assertEqual([r["key"] for r in rows], ["LIFE-1", "LIFE-2"])
-        self.assertEqual(client.calls[1][1]["nextPageToken"], "tok")
+        self.assertEqual(client.calls[1][1][1]["nextPageToken"], "tok")
 
     def test_calendar_rows_and_no_attendees_or_description(self):
         client = FakeCal(
@@ -395,9 +391,9 @@ class Bounds(unittest.TestCase):
     def test_since_is_honored(self):
         since = NOW - timedelta(hours=2)
         start = since - F.MARGIN
-        jira = FakeJira([{"issues": [], "isLast": True}])
+        jira = fake_jira([{"issues": [], "isLast": True}])
         run("jira", jira, since=since)
-        self.assertIn(f"updated >= -{math.ceil((NOW - start).total_seconds() / 60)}m", jira.calls[0][1]["jql"])
+        self.assertIn(f"updated >= -{math.ceil((NOW - start).total_seconds() / 60)}m", jira.calls[0][1][1]["jql"])
         gmail = FakeGmail({})
         run("gmail", gmail, since=since)
         self.assertEqual(gmail.queries[0], (f"after:{int(start.timestamp())}", F.MAX_ROWS + 1))
@@ -416,9 +412,9 @@ class Bounds(unittest.TestCase):
         self.assertEqual(run("notion", notion, since=since), [])
 
     def test_a_first_read_looks_back_a_week(self):
-        jira = FakeJira([{"issues": [], "isLast": True}])
+        jira = fake_jira([{"issues": [], "isLast": True}])
         run("jira", jira)
-        self.assertIn(f"updated >= -{F.LOOKBACK_DAYS * 24 * 60}m", jira.calls[0][1]["jql"])
+        self.assertIn(f"updated >= -{F.LOOKBACK_DAYS * 24 * 60}m", jira.calls[0][1][1]["jql"])
 
     def test_the_row_cap_makes_the_reader_see_a_truncated_answer(self):
         tasks = [{"id": f"t{n}", "content": "x", "updated_at": "2026-11-16T17:00:00Z"} for n in range(700)]
@@ -435,11 +431,11 @@ class Bounds(unittest.TestCase):
             }
         ] * (F.MAX_PAGES + 2)
         with self.assertRaises(F.FetchError) as caught:
-            run("jira", FakeJira(pages))
+            run("jira", fake_jira(pages))
         self.assertEqual(str(caught.exception), "FOLLOWUP_LISTING_INCOMPLETE")
 
     def test_a_broken_listing_is_incomplete_not_empty(self):
-        for source, client in (("jira", FakeJira([{"oops": 1}])),):
+        for source, client in (("jira", fake_jira([{"oops": 1}])),):
             with self.assertRaises(F.FetchError) as caught:
                 run(source, client)
             self.assertEqual(str(caught.exception), "FOLLOWUP_LISTING_INCOMPLETE")
@@ -577,14 +573,14 @@ class Credentials(Codes):
 class Workspaces(Codes):
     def test_jira_reads_only_the_workspaces_own_projects(self):
         for tenant, keys in (("personal", "JFM, LIFE"), ("bytalos", "BAD, BPP")):
-            client = FakeJira([{"issues": [], "isLast": True}])
+            client = fake_jira([{"issues": [], "isLast": True}])
             run("jira", client, tenant=tenant, environ=env())
             self.assertTrue(
-                client.calls[0][1]["jql"].startswith(f"project in ({keys}) AND "), client.calls[0][1]["jql"]
+                client.calls[0][1][1]["jql"].startswith(f"project in ({keys}) AND "), client.calls[0][1][1]["jql"]
             )
 
     def test_a_jira_key_outside_the_workspace_is_never_returned(self):
-        client = FakeJira(
+        client = fake_jira(
             [
                 {
                     "issues": [
@@ -601,9 +597,9 @@ class Workspaces(Codes):
     def test_a_retired_los_key_is_never_returned_and_the_other_personal_projects_are(self):
         """LOS is retired."""
         row = lambda k: {"key": k, "fields": {"updated": "2026-11-16T10:00:00.000+0000"}}
-        client = FakeJira([{"issues": [row("LIFE-1"), row("JFM-2"), row("LOS-3"), row("BAD-4")], "isLast": True}])
+        client = fake_jira([{"issues": [row("LIFE-1"), row("JFM-2"), row("LOS-3"), row("BAD-4")], "isLast": True}])
         self.assertEqual([r["key"] for r in run("jira", client)], ["LIFE-1", "JFM-2"])
-        self.assertNotIn("LOS", client.calls[0][1]["jql"])
+        self.assertNotIn("LOS", client.calls[0][1][1]["jql"])
 
     def test_the_two_jira_workspaces_share_the_existing_secrets(self):
         self.assertEqual((E("jira", "personal"), E("jira", "bytalos")), ("JIRA_API_TOKEN", "JIRA_API_TOKEN"))
@@ -624,7 +620,7 @@ class Workspaces(Codes):
         seen = []
         build(
             env(),
-            factories={"jira": lambda *a: seen.append(a) or FakeJira([{"issues": [], "isLast": True}])},
+            factories={"jira": lambda *a: seen.append(a) or fake_jira([{"issues": [], "isLast": True}])},
             clock=lambda: NOW,
         )["jira"](N("jira", "bytalos"), None)
         self.assertEqual(seen, [(JIRA_BASE, ACCOUNT, "t" * 20)])

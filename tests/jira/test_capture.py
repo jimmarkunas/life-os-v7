@@ -6,6 +6,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 
 from lifeos.jira import capture as C
+from tests.fakes.jira import FakeJira
 
 NOW = datetime(2026, 11, 26, 15, 0, tzinfo=timezone.utc)
 
@@ -25,16 +26,8 @@ def adf(*paragraphs):
     }
 
 
-class FakeJira:
-    def __init__(self, comments=None, issues=("LIFE-1",)):
-        self.comments, self.issues, self.calls = comments or {}, issues, []
-
-    def get(self, path, params=None):
-        self.calls.append((path, params))
-        if path == "/rest/api/3/search/jql":
-            return {"issues": [{"key": k} for k in self.issues], "isLast": True}
-        key = path.split("/")[5]
-        return {"comments": self.comments.get(key, [])}
+def fake_jira(comments=None, issues=("LIFE-1",)):
+    return FakeJira(issues=issues, comments=comments)
 
 
 class FakeMemory:
@@ -117,7 +110,7 @@ class CaptureTests(unittest.TestCase):
 
     def test_a_decision_is_stored_once_with_its_ticket_and_comment_and_a_repeat_does_nothing(self):
         jira, memory, state = (
-            FakeJira({"LIFE-1": [comment(11, "[approvals] Jim chat: 988 wireframe ok")]}),
+            fake_jira({"LIFE-1": [comment(11, "[approvals] Jim chat: 988 wireframe ok")]}),
             FakeMemory(),
             FakeState(),
         )
@@ -131,17 +124,17 @@ class CaptureTests(unittest.TestCase):
 
     def test_an_edited_comment_corrects_its_item_and_a_deleted_one_revokes_it(self):
         memory, state = FakeMemory(), FakeState()
-        self.run_once(FakeJira({"LIFE-1": [comment(11, "[approvals] original")]}), memory, state)
-        edited = self.run_once(FakeJira({"LIFE-1": [comment(11, "[approvals] edited")]}), memory, state)
+        self.run_once(fake_jira({"LIFE-1": [comment(11, "[approvals] original")]}), memory, state)
+        edited = self.run_once(fake_jira({"LIFE-1": [comment(11, "[approvals] edited")]}), memory, state)
         self.assertEqual((edited["corrected"], memory.log[-1][0], memory.log[-1][1]), (1, "correct", "m1"))
-        gone = self.run_once(FakeJira({"LIFE-1": []}), memory, state)
+        gone = self.run_once(fake_jira({"LIFE-1": []}), memory, state)
         self.assertEqual((gone["revoked"], memory.log[-1]), (1, ("revoke", "m2")))
         self.assertEqual(state.comment(11)["state"], "revoked")
-        self.assertEqual(self.run_once(FakeJira({"LIFE-1": []}), memory, state)["revoked"], 0)  # not revoked twice
+        self.assertEqual(self.run_once(fake_jira({"LIFE-1": []}), memory, state)["revoked"], 0)  # not revoked twice
 
     def test_a_sensitive_decision_is_counted_never_stored_and_not_retried_every_hour(self):
         memory, state = FakeMemory(refuse=("SECRETWORD",)), FakeState()
-        jira = FakeJira({"LIFE-1": [comment(11, "[approvals] the card is SECRETWORD")]})
+        jira = fake_jira({"LIFE-1": [comment(11, "[approvals] the card is SECRETWORD")]})
         total = self.run_once(jira, memory, state)
         self.assertEqual(
             (total["filtered"], total["stored"], state.comment(11)["state"], state.comment(11)["memory_id"]),
@@ -160,23 +153,23 @@ class CaptureTests(unittest.TestCase):
         notes = [comment(n, f"Claimed by MC02 number {n}") for n in range(20, 25)]
         decisions = [comment(100 + n, f"[approvals] Jim chat: item {n}") for n in range(C.WRITE_CAP + 5)]
         memory, state = FakeMemory(), FakeState()
-        total = self.run_once(FakeJira({"LIFE-1": notes + decisions}), memory, state)
+        total = self.run_once(fake_jira({"LIFE-1": notes + decisions}), memory, state)
         self.assertEqual(
             (total["decisions"], total["stored"], total["deferred"], len(memory.log)),
             (C.WRITE_CAP + 5, C.WRITE_CAP, 5, C.WRITE_CAP),
         )
-        second = self.run_once(FakeJira({"LIFE-1": notes + decisions}), memory, state)
+        second = self.run_once(fake_jira({"LIFE-1": notes + decisions}), memory, state)
         self.assertEqual(
             (second["stored"], second["unchanged"]), (5, C.WRITE_CAP)
         )  # the deferred five land on the next hour
 
     def test_a_dry_run_writes_nothing_anywhere(self):
         memory = FakeMemory()
-        total = self.run_once(FakeJira({"LIFE-1": [comment(11, "[approvals] Jim chat: x")]}), memory, None, live=False)
+        total = self.run_once(fake_jira({"LIFE-1": [comment(11, "[approvals] Jim chat: x")]}), memory, None, live=False)
         self.assertEqual((total["would_write"], total["stored"], memory.log), (1, 0, []))
 
     def test_without_the_credential_a_live_run_is_a_fixed_word_and_reads_nothing(self):
-        jira = FakeJira({"LIFE-1": [comment(11, "[approvals] x")]})
+        jira = fake_jira({"LIFE-1": [comment(11, "[approvals] x")]})
         out = C.run(5, True, environ={}, jira=jira)
         self.assertEqual((out["why"], out["stored"], jira.calls), ({"capture_not_configured": 1}, 0, []))
 
@@ -194,7 +187,7 @@ class CaptureTests(unittest.TestCase):
             def __exit__(self, *exc):
                 return False
 
-        jira = FakeJira({"LIFE-1": [comment(11, "[approvals] first"), comment(12, "[approvals] second")]})
+        jira = fake_jira({"LIFE-1": [comment(11, "[approvals] first"), comment(12, "[approvals] second")]})
         memory = FakeMemory()
         with patch.object(C, "State", lambda connection: FailedState()):
             out = C.run(
@@ -204,9 +197,9 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual((out["stored"], len(memory.log)), (1, 1))
 
     def test_only_the_life_project_and_the_last_two_hours_are_read(self):
-        jira = FakeJira()
+        jira = fake_jira()
         C.run(5, False, environ={}, jira=jira, memory=FakeMemory(), connect=None)
-        jql = jira.calls[0][1]["jql"]
+        jql = jira.calls[0][1][1]["jql"]
         self.assertEqual(jql, "project = LIFE AND updated >= -2h ORDER BY updated DESC")
 
 
@@ -224,7 +217,7 @@ class MemoryOkGateTests(unittest.TestCase):
             )
         }
         total["why"] = {}
-        C.capture_issue(FakeJira({"LIFE-1": comments}), "LIFE-1", memory, state, True, NOW, total, gate)
+        C.capture_issue(fake_jira({"LIFE-1": comments}), "LIFE-1", memory, state, True, NOW, total, gate)
         return total
 
     def test_the_switch_reads_the_environment_and_is_off_by_default(self):
@@ -319,7 +312,7 @@ class MemoryOkGateTests(unittest.TestCase):
 
         for extra, stored in (({"MEMORY_OK_GATE": "on"}, 0), ({}, 1)):
             memory = FakeMemory()
-            jira = FakeJira({"LIFE-1": [fresh(11, "[approvals] Jim chat: x")]})
+            jira = fake_jira({"LIFE-1": [fresh(11, "[approvals] Jim chat: x")]})
             env = {"LIFEOS_MCP_JIRA_CAPTURE": "configured", **extra}
             with patch.object(C, "State", lambda connection: FakeState()):
                 out = C.run(5, True, environ=env, jira=jira, now=NOW, connect=Connection, memory=memory)
@@ -464,7 +457,7 @@ class MemoryWriteOffTests(unittest.TestCase):
     def test_the_shipped_capture_step_reads_and_writes_nothing(self):
         C.MEMORY_WRITE = False
         try:
-            jira = FakeJira()
+            jira = fake_jira()
             out = C.run(5, True, environ={"LIFEOS_MCP_JIRA_CAPTURE": "x"}, jira=jira, now=NOW)
         finally:
             C.MEMORY_WRITE = True

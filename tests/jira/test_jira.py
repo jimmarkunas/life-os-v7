@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 from lifeos.jira import rollover, snapshot, store
 from lifeos.jira.boards import boards
 from lifeos.platform.jira import Jira, JiraError
+from tests.fakes.jira import FakeJira
 from tests.kit.http import Response, http_error  # noqa: F401
 
 TZ = ZoneInfo("America/Chicago")
@@ -31,69 +32,8 @@ def sprint(sid, state, start, end, name="Synthetic Sprint"):
     return {"id": sid, "state": state, "name": name, "startDate": start.isoformat(), "endDate": end.isoformat()}
 
 
-class FakeJira:
-    """A tiny Jira: sprints, issues per sprint, and a log of every mutating call."""
-
-    def __init__(self, sprints, issues=(), scrum=True, lag=0, subtasks=None):
-        self.subtasks = dict(subtasks or {})  # sub-task key -> parent key
-        self.sprints_by_id = {s["id"]: dict(s) for s in sprints}
-        self.members = {}
-        for key, sid, status in issues:
-            self.members.setdefault(sid, {})[key] = status
-        self.scrum, self.lag, self.log, self.next_id = scrum, lag, [], 900
-
-    def board(self, board_id):
-        return {"type": "scrum" if self.scrum else "kanban", "name": "Synthetic Board"}
-
-    def sprints(self, board_id, state):
-        return [dict(s) for s in self.sprints_by_id.values() if s["state"] == state]
-
-    def sprint(self, sprint_id):
-        return dict(self.sprints_by_id[sprint_id])
-
-    def sprint_issues(self, sprint_id, jql, fields):
-        done = "!= Done" in jql
-        return [
-            {
-                "key": k,
-                "fields": (
-                    {"issuetype": {"subtask": True}, "parent": {"key": self.subtasks[k]}} if k in self.subtasks else {}
-                ),
-            }
-            for k, st in self.members.get(sprint_id, {}).items()
-            if (st != "Done") or not done
-        ]
-
-    def create_sprint(self, board_id, name, start, end):
-        self.next_id += 1
-        self.sprints_by_id[self.next_id] = {
-            "id": self.next_id,
-            "state": "future",
-            "name": name,
-            "startDate": start.isoformat(),
-            "endDate": end.isoformat(),
-        }
-        self.log.append("create")
-        return {"id": self.next_id}
-
-    def move_issues(self, sprint_id, keys):
-        self.log.append("move")
-        if self.lag > 0:
-            self.lag -= 1
-            return
-        moving = {}
-        keys = list(keys) + [
-            child for child, parent in self.subtasks.items() if parent in keys
-        ]  # Jira moves a parent's sub-tasks with it
-        for sid, items in self.members.items():
-            for key in keys:
-                if key in items and sid != sprint_id:
-                    moving[key] = items.pop(key)
-        self.members.setdefault(sprint_id, {}).update(moving)
-
-    def set_sprint_state(self, sprint_id, state):
-        self.log.append(state)
-        self.sprints_by_id[sprint_id]["state"] = state
+def fake_jira(sprints, issues=(), scrum=True, lag=0, subtasks=None):
+    return FakeJira(sprints=sprints, sprint_members=issues, scrum=scrum, lag=lag, subtasks=subtasks)
 
 
 def week(extra=()):
@@ -105,6 +45,19 @@ def run(client, live, now, sleep=lambda s: None):
 
 
 class ClientTests(unittest.TestCase):
+    def test_shared_fake_matches_the_recorded_jira_search_shape(self):
+        recorded = json.loads((ROOT / "tests/fixtures/jira_search_response.json").read_text())["response"]
+        answer = FakeJira(issues=[{"id": "0", "key": "DEMO-1"}]).get(
+            "/rest/api/3/search/jql", {"jql": "project = DEMO"}
+        )
+        shape = lambda r: (
+            tuple(r),
+            tuple(r["issues"][0]),
+            tuple(map(type, r["issues"][0].values())),
+            type(r["isLast"]),
+        )
+        self.assertEqual(shape(answer), shape(recorded))
+
     def test_config_errors_are_fixed_codes(self):
         with self.assertRaises(JiraError) as error:
             Jira.from_env({"JIRA_EMAIL": "x"})
@@ -180,7 +133,7 @@ class ClientTests(unittest.TestCase):
 
 class RolloverTests(unittest.TestCase):
     def test_dry_run_plans_and_writes_nothing(self):
-        client = FakeJira(week(), [("K-1", 1, "To Do"), ("K-2", 1, "Done")])
+        client = fake_jira(week(), [("K-1", 1, "To Do"), ("K-2", 1, "Done")])
         result = run(client, False, at(5, 7))
         self.assertEqual(
             (result["would_create"], result["would_carry"], result["writes"], result["failed"]), (1, 1, 0, 0)
@@ -188,12 +141,12 @@ class RolloverTests(unittest.TestCase):
         self.assertEqual(client.log, [])
 
     def test_dry_run_reuses_an_existing_future_sprint_for_the_target_week(self):
-        client = FakeJira(week([sprint(2, "future", at(5), datetime(2026, 10, 11, 23, 59, 59, tzinfo=TZ))]))
+        client = fake_jira(week([sprint(2, "future", at(5), datetime(2026, 10, 11, 23, 59, 59, tzinfo=TZ))]))
         result = run(client, False, at(5, 7))
         self.assertEqual((result["reuse"], result["would_create"]), (1, 0))
 
     def test_live_rollover_carries_forward_then_closes_then_starts_and_verifies(self):
-        client = FakeJira(week(), [("K-1", 1, "To Do"), ("K-2", 1, "In Progress"), ("K-3", 1, "Done")])
+        client = fake_jira(week(), [("K-1", 1, "To Do"), ("K-2", 1, "In Progress"), ("K-3", 1, "Done")])
         result = run(client, True, at(5, 6))
         self.assertEqual(client.log, ["create", "move", "closed", "active"])
         self.assertEqual(
@@ -206,7 +159,7 @@ class RolloverTests(unittest.TestCase):
         self.assertEqual(sorted(client.members[client.next_id]), ["K-1", "K-2"])
 
     def test_live_refuses_to_close_a_sprint_before_it_ends(self):
-        client = FakeJira(week(), [("K-1", 1, "To Do")])
+        client = fake_jira(week(), [("K-1", 1, "To Do")])
         with self.assertRaises(JiraError) as error:
             run(client, True, datetime(2026, 10, 4, 12, 0, tzinfo=TZ))
         self.assertIn("JIRA_EARLY_ROLLOVER", str(error.exception))
@@ -214,11 +167,11 @@ class RolloverTests(unittest.TestCase):
 
     def test_ambiguous_or_unexpected_boards_fail_closed_with_no_writes(self):
         cases = (
-            FakeJira(week([sprint(2, "active", at(28), at(4))])),  # two active sprints
-            FakeJira([], []),  # nothing to roll
-            FakeJira(week(), scrum=False),  # not a scrum board
-            FakeJira([sprint(1, "active", at(29), datetime(2026, 10, 7, 23, 59, 59, tzinfo=TZ))]),  # ends Wednesday
-            FakeJira(
+            fake_jira(week([sprint(2, "active", at(28), at(4))])),  # two active sprints
+            fake_jira([], []),  # nothing to roll
+            fake_jira(week(), scrum=False),  # not a scrum board
+            fake_jira([sprint(1, "active", at(29), datetime(2026, 10, 7, 23, 59, 59, tzinfo=TZ))]),  # ends Wednesday
+            fake_jira(
                 week(
                     [
                         sprint(2, "future", at(5), datetime(2026, 10, 11, 23, 59, 59, tzinfo=TZ)),
@@ -233,7 +186,7 @@ class RolloverTests(unittest.TestCase):
             self.assertEqual(client.log, [])
 
     def test_catch_up_activates_the_just_ended_future_sprint_before_closing(self):
-        client = FakeJira(
+        client = fake_jira(
             [sprint(1, "future", datetime(2026, 9, 28, tzinfo=TZ), datetime(2026, 10, 4, 23, 59, 59, tzinfo=TZ))],
             [("K-1", 1, "To Do")],
         )
@@ -242,13 +195,13 @@ class RolloverTests(unittest.TestCase):
         self.assertEqual(result["closed"], 1)
 
     def test_carry_forward_lag_replans_once_and_never_closes_before_it_is_verified(self):
-        client = FakeJira(week(), [("K-1", 1, "To Do")], lag=1)
+        client = fake_jira(week(), [("K-1", 1, "To Do")], lag=1)
         slept = []
         result = run(client, True, at(5, 6), sleep=slept.append)
         self.assertEqual(slept, [15])
         self.assertLess(client.log.index("move"), client.log.index("closed"))
         self.assertEqual(result["closed"], 1)
-        stuck = FakeJira(week(), [("K-1", 1, "To Do")], lag=5)
+        stuck = fake_jira(week(), [("K-1", 1, "To Do")], lag=5)
         with self.assertRaises(JiraError) as error:
             run(stuck, True, at(5, 6))
         self.assertIn("JIRA_CARRY_VERIFY_FAILED", str(error.exception))
@@ -256,7 +209,7 @@ class RolloverTests(unittest.TestCase):
 
     def test_a_subtask_whose_parent_is_done_is_stranded_not_carried(self):
         issues = [("K-1", 1, "To Do"), ("K-9", 1, "Done"), ("K-10", 1, "To Do")]
-        client = FakeJira(week(), issues, subtasks={"K-10": "K-9"})
+        client = fake_jira(week(), issues, subtasks={"K-10": "K-9"})
         dry = run(client, False, at(5, 7))
         self.assertEqual((dry["would_carry"], dry["would_strand"], dry["failed"]), (1, 1, 0))
         result = run(client, True, at(5, 6))
@@ -267,7 +220,7 @@ class RolloverTests(unittest.TestCase):
         self.assertEqual(sorted(client.members[client.next_id]), ["K-1"])
 
     def test_a_subtask_whose_parent_is_unfinished_is_carried_with_it(self):
-        client = FakeJira(week(), [("K-1", 1, "In Progress"), ("K-2", 1, "To Do")], subtasks={"K-2": "K-1"})
+        client = fake_jira(week(), [("K-1", 1, "In Progress"), ("K-2", 1, "To Do")], subtasks={"K-2": "K-1"})
         result = run(client, True, at(5, 6))
         self.assertEqual((result["carried"], result["stranded"], result["closed"]), (2, 0, 1))
         self.assertEqual(sorted(client.members[client.next_id]), ["K-1", "K-2"])
@@ -287,7 +240,7 @@ class RolloverTests(unittest.TestCase):
         )
 
     def test_output_is_counts_and_codes_only(self):
-        client = FakeJira(week(), [("PRIVATE-1", 1, "To Do")])
+        client = fake_jira(week(), [("PRIVATE-1", 1, "To Do")])
         client.sprints_by_id[1]["name"] = "Private Sprint Name"
         text = json.dumps(run(client, False, at(5, 7)))
         for private in ("PRIVATE-1", "Private Sprint Name", "AAA"):
@@ -295,6 +248,9 @@ class RolloverTests(unittest.TestCase):
 
     def test_one_failing_project_does_not_stop_the_others(self):
         class Two(FakeJira):
+            def __init__(self, sprints, issues):
+                super().__init__(sprints=sprints, sprint_members=issues)
+
             def board(self, board_id):
                 if board_id == 22:
                     raise JiraError("JIRA_HTTP_404")
@@ -314,7 +270,7 @@ class RolloverTests(unittest.TestCase):
         next_one = sprint(
             2, "future", datetime(2026, 10, 26, tzinfo=TZ), datetime(2026, 11, 8, 23, 30, tzinfo=TZ), "AAA Sprint 2"
         )
-        client = FakeJira([current, next_one], [("K-1", 1, "To Do"), ("K-2", 1, "Done")])
+        client = fake_jira([current, next_one], [("K-1", 1, "To Do"), ("K-2", 1, "Done")])
         now = datetime(2026, 10, 26, 6, tzinfo=TZ)
         dry = run(client, False, now)
         self.assertEqual((dry["reuse"], dry["would_create"], dry["would_carry"]), (1, 0, 1))
@@ -332,7 +288,7 @@ class RolloverTests(unittest.TestCase):
         next_one = sprint(
             2, "future", datetime(2026, 10, 26, tzinfo=TZ), datetime(2026, 11, 8, 23, 30, tzinfo=TZ), "AAA Sprint 2"
         )
-        client = FakeJira([current, next_one], [("K-1", 1, "To Do")])
+        client = fake_jira([current, next_one], [("K-1", 1, "To Do")])
         for day in (13, 19, 25):
             result = rollover.run(1, True, environ=ENV, client=client, now=at(day, 12), auto=True)
             self.assertEqual(result["not_due"], 1)
@@ -342,7 +298,7 @@ class RolloverTests(unittest.TestCase):
         last = sprint(
             8, "active", datetime(2027, 1, 18, tzinfo=TZ), datetime(2027, 1, 31, 23, 30, tzinfo=TZ), "AAA Sprint 8"
         )
-        client = FakeJira([last])
+        client = fake_jira([last])
         with self.assertRaisesRegex(JiraError, "JIRA_TARGET_NOT_STAGED"):
             run(client, True, datetime(2027, 2, 1, 6, tzinfo=TZ))
         self.assertEqual(client.log, [])
@@ -351,7 +307,7 @@ class RolloverTests(unittest.TestCase):
         first = sprint(
             2, "future", datetime(2026, 10, 26, tzinfo=TZ), datetime(2026, 11, 8, 23, 30, tzinfo=TZ), "AAA Sprint 2"
         )
-        client = FakeJira([first], [("K-1", 2, "To Do")])
+        client = fake_jira([first], [("K-1", 2, "To Do")])
         now = datetime(2026, 10, 28, 8, tzinfo=TZ)
         dry = run(client, False, now)
         self.assertEqual((dry["would_start"], dry["writes"]), (1, 0))
@@ -369,7 +325,7 @@ class RolloverTests(unittest.TestCase):
         second = sprint(
             2, "future", datetime(2026, 10, 26, tzinfo=TZ), datetime(2026, 11, 8, 23, 30, tzinfo=TZ), "AAA Sprint 2"
         )
-        client = FakeJira([first, second], [("K-1", 1, "To Do"), ("K-2", 2, "To Do")])
+        client = fake_jira([first, second], [("K-1", 1, "To Do"), ("K-2", 2, "To Do")])
         with self.assertRaisesRegex(JiraError, "JIRA_NO_ROLLOVER_CANDIDATE"):
             run(client, True, datetime(2026, 10, 28, 11, tzinfo=TZ))
         self.assertEqual(client.log, [])
@@ -380,7 +336,7 @@ class RolloverTests(unittest.TestCase):
         first = sprint(
             1, "active", datetime(2026, 10, 12, tzinfo=TZ), datetime(2026, 10, 22, 23, 30, tzinfo=TZ), "AAA Sprint 1"
         )
-        client = FakeJira([first])
+        client = fake_jira([first])
         with self.assertRaisesRegex(JiraError, "JIRA_UNSUPPORTED_CADENCE"):
             run(client, True, datetime(2026, 10, 26, 8, tzinfo=TZ))
         self.assertEqual(client.log, [])
@@ -390,7 +346,7 @@ class ScheduledRolloverTests(unittest.TestCase):
     """Scheduled runs act only once the sprint has ended and it is Monday 00:00 local"""
 
     def go(self, now, client=None, live=True):
-        client = client or FakeJira(week(), issues=[("AAA-1", 1, "To Do"), ("AAA-2", 1, "Done")])
+        client = client or fake_jira(week(), issues=[("AAA-1", 1, "To Do"), ("AAA-2", 1, "Done")])
         return rollover.run(1, live, environ=ENV, client=client, now=now, sleep=lambda s: None, auto=True), client
 
     def test_mid_week_and_sunday_night_do_nothing_and_do_not_fail(self):
@@ -421,7 +377,7 @@ class SharedBoardTests(unittest.TestCase):
         theirs = sprint(
             7, "active", datetime(2026, 9, 28, tzinfo=TZ), datetime(2026, 10, 4, 23, 59, 59, tzinfo=TZ), "BBB Sprint"
         )
-        return FakeJira([mine, theirs], issues=[("AAA-1", 1, "To Do"), ("BBB-9", 1, "To Do"), ("BBB-2", 7, "To Do")])
+        return fake_jira([mine, theirs], issues=[("AAA-1", 1, "To Do"), ("BBB-9", 1, "To Do"), ("BBB-2", 7, "To Do")])
 
     def test_own_sprint_is_chosen_and_cross_assigned_items_are_carried(self):
         client = self.shared()
@@ -444,13 +400,16 @@ class SharedBoardTests(unittest.TestCase):
         self.assertEqual((out["skipped_readonly"], out["writes"], client.log), (1, 0, []))
 
     def test_unlabelled_extra_sprint_still_fails_closed(self):
-        client = FakeJira(week([sprint(5, "active", at(0), at(6), "Other")]))
+        client = fake_jira(week([sprint(5, "active", at(0), at(6), "Other")]))
         with self.assertRaises(JiraError):
             run(client, False, at(7, 8))
 
 
 class SnapshotTests(unittest.TestCase):
     class Board(FakeJira):
+        def __init__(self, sprints, scrum=True):
+            super().__init__(sprints=sprints, scrum=scrum)
+
         def board_issues(self, board_id, jql, fields):
             def issue(key, status="To Do", category="new", parent=None):
                 return {
@@ -643,7 +602,7 @@ class DstReuseTests(unittest.TestCase):
             1, "active", datetime(2026, 10, 26, tzinfo=TZ), datetime(2026, 11, 1, 23, 30, tzinfo=TZ), "AAA Sprint 1"
         )
         legacy = {"id": 2, "state": "future", "name": "AAA Sprint 2", "startDate": start_utc, "endDate": end_utc}
-        client = FakeJira([first])
+        client = fake_jira([first])
         client.sprints_by_id[2] = legacy
         return client
 

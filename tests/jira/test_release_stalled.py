@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 
 from lifeos.jira import release, stalled
 from lifeos.platform.jira import JiraError
+from tests.fakes.jira import FakeJira
 
 DONE_WHEN = {
     "type": "doc",
@@ -72,59 +73,23 @@ def issue(key, description=DONE_WHEN, labels=("ready",), blockers=(), parent="LI
     }
 
 
-class FakeJira:
-    def __init__(self, epics, children, fail_post=False, comments=None, found=None):
-        self.epics, self.children, self.fail_post, self.posts, self.comments, self.found = (
-            epics,
-            children,
-            fail_post,
-            [],
-            comments or {},
-            found or [],
-        )
-
-    def get(self, path, params=None):
-        if path.endswith("/search/jql"):
-            jql = params["jql"]
-            if "issuetype = Epic AND labels" in jql:
-                return {"issues": [{"key": k} for k in self.epics], "isLast": True}
-            if "parent in" in jql:
-                return {"issues": self.children, "isLast": True}
-            return {"issues": self.found, "isLast": True}
-        key = path.split("/")[-2]
-        return (
-            {
-                "comments": [
-                    {
-                        "body": {
-                            "type": "doc",
-                            "content": [
-                                {"type": "paragraph", "content": [{"type": "text", "text": self.comments[key]}]}
-                            ],
-                        }
-                    }
-                ]
-            }
-            if key in self.comments
-            else {"comments": []}
-        )
-
-    def put(self, path, payload, retry=False):
-        self.posts.append((path, payload))
-        return {}
-
-    def post(self, path, payload, retry=False):
-        if self.fail_post:
-            raise JiraError("JIRA_HTTP_500")
-        self.posts.append((path, payload))
-        return {}
+def fake_jira(epics, children, fail_post=False, comments=None, found=None):
+    return FakeJira(
+        issues=found or [],
+        searches={
+            "issuetype = Epic AND labels": [{"key": key} for key in epics],
+            "parent in": children,
+        },
+        fail_post=fail_post,
+        comments=comments or {},
+    )
 
 
 class Release(unittest.TestCase):
     def test_a_wait_only_build_ticket_is_refused_with_the_uat_message_once(self):
         kid = issue("LIFE-12")
         kid["fields"]["summary"] = "Watch the nightly runs for 7 days"
-        fake = FakeJira(["LIFE-10"], [kid])
+        fake = fake_jira(["LIFE-10"], [kid])
         dry = release.run(0, False, jira=fake)
         self.assertEqual((dry["skipped"], fake.posts), ({"wait_only_not_uat": 1}, []))  # a dry run says nothing
         out = release.run(0, True, jira=fake)
@@ -133,12 +98,12 @@ class Release(unittest.TestCase):
         self.assertTrue(path.endswith("/issue/LIFE-12/comment"))
         said = payload["body"]["content"][0]["content"][0]["text"]
         self.assertEqual(said, "[agent-v7] File as UAT for LIFE-12 under the Bug Epic.")
-        again = FakeJira(["LIFE-10"], [kid], comments={"LIFE-12": said})
+        again = fake_jira(["LIFE-10"], [kid], comments={"LIFE-12": said})
         out = release.run(0, True, jira=again)
         self.assertEqual((out["messaged"], again.posts), (0, []))  # said once, never twice
 
     def test_a_ready_child_of_an_approved_epic_is_moved_once_with_one_comment(self):
-        fake = FakeJira(["LIFE-10"], [issue("LIFE-11")])
+        fake = fake_jira(["LIFE-10"], [issue("LIFE-11")])
         out = release.run(0, True, jira=fake)
         self.assertEqual((out["released"], out["epics"]), (1, 1))
         self.assertEqual(
@@ -147,7 +112,7 @@ class Release(unittest.TestCase):
         self.assertEqual(fake.posts[0][1], {"transition": {"id": "17"}})
 
     def test_a_ticket_naming_a_protected_step_is_held_for_jim_not_released_and_a_dry_run_changes_nothing(self):
-        fake = FakeJira(["LIFE-10"], [issue("LIFE-11", description=NEEDS_API_KEY)])
+        fake = fake_jira(["LIFE-10"], [issue("LIFE-11", description=NEEDS_API_KEY)])
         dry = release.run(0, False, jira=fake)
         self.assertEqual((dry["skipped"], dry["would_release"], fake.posts), ({"protected": 1}, 0, []))
         out = release.run(0, True, jira=fake)
@@ -164,7 +129,7 @@ class Release(unittest.TestCase):
             issue("LIFE-14", description=OPEN_JIM_FIRST),
             issue("LIFE-15", blockers=[("LIFE-5", True)]),
         ]
-        fake = FakeJira(["LIFE-10"], children)
+        fake = fake_jira(["LIFE-10"], children)
         out = release.run(0, True, jira=fake)
         self.assertEqual(
             out["skipped"], {"blocked_by_open": 1, "no_done_when": 1, "not_ready_label": 1, "jim_first_open": 1}
@@ -183,12 +148,12 @@ class Release(unittest.TestCase):
             (["ready", "needs-jim"], "two_readiness_labels"),
             (["ready", "needs-prep"], "two_readiness_labels"),
         ):
-            out = release.run(0, True, jira=FakeJira(["LIFE-10"], [issue("LIFE-11", labels=labels)]))
+            out = release.run(0, True, jira=fake_jira(["LIFE-10"], [issue("LIFE-11", labels=labels)]))
             self.assertEqual((out["released"], out["skipped"]), (0, {reason: 1}), labels)
         out = release.run(
             0,
             True,
-            jira=FakeJira(["LIFE-10"], [issue("LIFE-12", labels=["ready", "lane-platform", "agent-claude-code"])]),
+            jira=fake_jira(["LIFE-10"], [issue("LIFE-12", labels=["ready", "lane-platform", "agent-claude-code"])]),
         )
         self.assertEqual(out["released"], 1)
 
@@ -204,7 +169,7 @@ class Release(unittest.TestCase):
             issue("LIFE-15", epic="Ready"),
             issue("LIFE-16", epic="In Progress"),
         ]
-        out = release.run(0, False, jira=FakeJira(["LIFE-10"], kids))
+        out = release.run(0, False, jira=fake_jira(["LIFE-10"], kids))
         self.assertEqual(
             (out["would_release"], out["skipped"]), (3, {"epic_scoping": 1, "epic_status_unread": 1, "over_limit": 1})
         )  # four are eligible, RELEASE_LIMIT is three
@@ -226,7 +191,7 @@ class Release(unittest.TestCase):
 
     def test_an_unfinished_blocking_link_always_stops_a_release_even_without_any_label(self):
         """blocking is by Blocks links only."""
-        fake = FakeJira(
+        fake = fake_jira(
             ["LIFE-10"],
             [
                 issue("LIFE-13", blockers=[("LIFE-5", False)]),
@@ -238,20 +203,20 @@ class Release(unittest.TestCase):
 
     def test_at_most_three_a_run_in_rank_order_and_a_dry_run_writes_nothing(self):
         children = [issue(f"LIFE-{n}") for n in range(20, 26)]
-        live = FakeJira(["LIFE-10"], children)
+        live = fake_jira(["LIFE-10"], children)
         out = release.run(0, True, jira=live)
         self.assertEqual((out["released"], out["skipped"]), (3, {"over_limit": 3}))
         self.assertEqual(
             [p.split("/")[-2] for p, _ in live.posts if p.endswith("transitions")], ["LIFE-20", "LIFE-21", "LIFE-22"]
         )
-        dry = FakeJira(["LIFE-10"], children)
+        dry = fake_jira(["LIFE-10"], children)
         out = release.run(0, False, jira=dry)
         self.assertEqual((out["released"], out["would_release"], dry.posts), (0, 3, []))
 
     def test_no_approved_epic_means_nothing_happens_and_a_write_failure_fails_the_step(self):
-        self.assertEqual(release.run(0, True, jira=FakeJira([], [issue("LIFE-11")]))["epics"], 0)
+        self.assertEqual(release.run(0, True, jira=fake_jira([], [issue("LIFE-11")]))["epics"], 0)
         with self.assertRaises(JiraError):
-            release.run(0, True, jira=FakeJira(["LIFE-10"], [issue("LIFE-11")], fail_post=True))
+            release.run(0, True, jira=fake_jira(["LIFE-10"], [issue("LIFE-11")], fail_post=True))
 
     def test_a_done_when_line_is_recognised_in_a_label_style_or_a_heading_style_body(self):
         inline = {
@@ -281,7 +246,7 @@ class Stalled(unittest.TestCase):
             self.issue("LIFE-5", "Agent Go", 200),
             self.issue("LIFE-6", "In Progress", 300, labels=["needs-jim"]),
         ]
-        fake = FakeJira([], [], comments={"LIFE-3": "[waiting on] Jim: approve the label"}, found=found)
+        fake = fake_jira([], [], comments={"LIFE-3": "[waiting on] Jim: approve the label"}, found=found)
         out = stalled.run(0, False, jira=fake, now=self.NOW)
         self.assertEqual((out["stalled"], out["keys"]), (2, ["LIFE-1", "LIFE-5"]))
 
