@@ -18,7 +18,7 @@ import os
 import re
 
 from lifeos.buzz import nip98
-from lifeos.buzz.adapter import HEX, URL, UUID, BuzzError, Relay
+from lifeos.buzz.relay import HEX, URL, UUID, BuzzError, Relay
 from lifeos.jira.search import search
 from lifeos.platform.jira_adapter import Jira, JiraError
 
