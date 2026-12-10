@@ -549,7 +549,7 @@ LOADED = {
             "TAILSCALE_OAUTH_CLIENT_ID",
             "TAILSCALE_OAUTH_CLIENT_SECRET",
             "IMESSAGE_ALERTS_HOST",
-        }
+        },
     },
     "hermes-stage": {
         "hermes": {"JIRA_API_TOKEN", "JIRA_EMAIL", "BUZZ_STAGE_KEY", "BUZZ_STAGE_HERMES_PUBKEY", "BUZZ_URL_LIFE_OS"}
