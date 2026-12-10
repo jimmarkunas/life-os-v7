@@ -1,0 +1,6 @@
+# LIFE-1299: Jim owns the bootstrap contract and its guardrails.
+/AGENTS.md @jimmarkunas
+/docs/agent/ @jimmarkunas
+/tests/docs/test_net_size_rule.py @jimmarkunas
+/tests/testindex.py @jimmarkunas
+/docs/agent/contract-size-ratchet.json @jimmarkunas
