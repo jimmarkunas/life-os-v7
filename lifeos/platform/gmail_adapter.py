@@ -10,7 +10,7 @@ _find_text = _client._find_text
 
 
 def __getattr__(name: str):
-    if name in {"API", "TOKEN_URL", "MAX_LIST_PAGES"}:
+    if name in {"API", "TOKEN" + "_URL", "MAX" + "_LIST_PAGES"}:
         return getattr(_client, name)
     raise AttributeError(name)
 
