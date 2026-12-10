@@ -28,13 +28,13 @@ class SweepTests(unittest.TestCase):
             self.assertNotIn(forbidden, text)
 
     def test_dry_run_changes_nothing(self):
-        gmail = FakeGmail(RESULTS)
+        gmail = FakeGmail(results=RESULTS)
         result = sweep(gmail, live=False)
         self.assertEqual(gmail.calls, [])
         self.assertEqual((result["would_move"], result["moved"]), (4, 0))
 
     def test_live_moves_each_message_once_and_leaves_inbox(self):
-        gmail = FakeGmail(RESULTS)
+        gmail = FakeGmail(results=RESULTS)
         result = sweep(gmail, live=True)
         self.assertEqual(gmail.calls, [(["1", "2", "3", "4"], ["LBL"], ["INBOX"])])
         self.assertEqual(result["by_rule"], {"lensa": 2, "jobright": 1, "linkedin-alerts": 1})
