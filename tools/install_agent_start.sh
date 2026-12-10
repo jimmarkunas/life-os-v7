@@ -12,14 +12,14 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$ROOT/lifeos/edge/agent_start/mac"
 BIN="${LIFEOS_AGENT_START_BIN:-$HOME/.lifeos/bin}"
-FILES="start-agent agent_sessions.py token-guard-settings.json lifeos-ssh buzz_selfcheck.py lifeos-git"
+FILES="start-agent agent_sessions.py token-guard-settings.json lifeos-ssh buzz_selfcheck.py lifeos-git lifeos-test"
 RULES_DIR="$HOME/.lifeos/agent-start/codex-home/rules"  # LIFE-1172: Codex reads its exec-policy rules from <CODEX_HOME>/rules/*.rules
 
 [ -d "$BIN" ] || { echo "install_agent_start: refused no_bin ($BIN is not set up; see docs/platform/agent-start.md)"; exit 2; }
 
 if [ "${1:-}" = --rollback ]; then
   for f in $FILES; do  # the token guard settings file (LIFE-1170) and lifeos-ssh (LIFE-1172) are new: with no earlier copy, rolling back removes them
-    [ -f "$BIN/$f.rollback" ] || [ "$f" = token-guard-settings.json ] || [ "$f" = lifeos-ssh ] || [ "$f" = buzz_selfcheck.py ] || [ "$f" = lifeos-git ] || { echo "install_agent_start: refused no_rollback $f"; exit 2; }
+    [ -f "$BIN/$f.rollback" ] || [ "$f" = token-guard-settings.json ] || [ "$f" = lifeos-ssh ] || [ "$f" = buzz_selfcheck.py ] || [ "$f" = lifeos-git ] || [ "$f" = lifeos-test ] || { echo "install_agent_start: refused no_rollback $f"; exit 2; }
   done
   for f in $FILES; do
     if [ -f "$BIN/$f.rollback" ]; then cp -p "$BIN/$f.rollback" "$BIN/$f"; echo "rolled_back $f"
