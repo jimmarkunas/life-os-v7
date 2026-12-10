@@ -74,8 +74,7 @@
     "- [production-contract/04-lanes.md](production-contract/04-lanes.md): a part of the Production Contract; the index is life-os-production-contract.md. Current.",
     "- [production-contract/05-jira.md](production-contract/05-jira.md): a part of the Production Contract; the index is life-os-production-contract.md. Current.",
     "- [production-contract/06-job-engine.md](production-contract/06-job-engine.md): a part of the Production Contract; the index is life-os-production-contract.md. Current.",
-    "- [production-contract/07-reports.md](production-contract/07-reports.md): a part of the Production Contract; the index is life-os-production-contract.md. Current.",
-    "- [archive/development-policy-2026-11-20.md](archive/development-policy-2026-11-20.md): the 11-part policy before Nov 21, 2026; no authority. Historical."
+    "- [production-contract/07-reports.md](production-contract/07-reports.md): a part of the Production Contract; the index is life-os-production-contract.md. Current."
    ]
   },
   {
@@ -103,7 +102,6 @@
     "- [platform/health-model.md](platform/health-model.md): what pages the phone, what only shows on the report. Current.",
     "- [platform/ledger-claim.md](platform/ledger-claim.md): the claim every Job Ledger row creation takes first. Current.",
     "- [platform/lint-baseline.md](platform/lint-baseline.md): advisory Ruff starting counts. Historical baseline.",
-    "- [platform/memory-gateway-plan.md](platform/memory-gateway-plan.md): the plan to finish unified memory and the LIFE OS gateway, phases 1 to 4 with rules, smoke matrix and owner decisions. Current.",
     "- [platform/mcp-grants-proposed.md](platform/mcp-grants-proposed.md): Buzz publish grants for the chat clients. Current, active despite the filename.",
     "- [platform/module-inventory.md](platform/module-inventory.md): inventory of `lifeos/` and the repo as of Nov 9. Historical.",
     "- [platform/monitoring-finish.md](platform/monitoring-finish.md): monitoring wrap-up as of Nov 10. Historical.",
@@ -117,7 +115,6 @@
     "- [platform/runtime-profile.md](platform/runtime-profile.md): where the hourly and domains workflows spend time, Nov 10. Historical measurement.",
     "- [platform/scheduled-checks.md](platform/scheduled-checks.md): scheduled-check failure paging and the test clock. Current.",
     "- [platform/shared-layer-matrix.md](platform/shared-layer-matrix.md): which pieces are shared across lanes. Historical.",
-    "- [platform/simplify-plan.md](platform/simplify-plan.md): measured baseline and plan to simplify, Nov 16. Historical plan.",
     "- [platform/stage-isolation.md](platform/stage-isolation.md): one bad item never fails a stage. Current.",
     "- [platform/stage-timing.md](platform/stage-timing.md): `stage_timing` receipts per stage. Current.",
     "- [platform/switch-exits.md](platform/switch-exits.md): every live switch with its default and exit condition. Current.",
@@ -129,7 +126,6 @@
     "- [platform/weekly-review.md](platform/weekly-review.md): the Weekly LIFE OS Review, V7 as sole writer. Current.",
     "- [workflows.md](workflows.md): generated why-lines for every workflow step; edit the sources, not this file. Current, generated.",
     "- [superpowers/specs/2026-11-30-notion-credential-audit-design.md](superpowers/specs/2026-11-30-notion-credential-audit-design.md): approved design for the value-blind reusable Notion credential scanner. Current.",
-    "- [superpowers/plans/2026-11-30-notion-credential-audit.md](superpowers/plans/2026-11-30-notion-credential-audit.md): implementation and verification sequence for LIFE-1161. Current.",
     "- [changelog.md](changelog.md): dated notes moved from superseded contracts. Historical."
    ]
   },
@@ -138,8 +134,6 @@
    "lines": [
     "- [jira/review-checklist.md](jira/review-checklist.md): epic review checklist. Current.",
     "- [MASTER_ROADMAP.md](MASTER_ROADMAP.md): Oct 13 technical WBS and acceptance evidence, not a planning authority; Jira is. Historical.",
-    "- [ROADMAP.md](ROADMAP.md): early V7 roadmap and Codex prompts. Historical.",
-    "- [PLAN.md](PLAN.md): the original Job Newsletter pipeline plan (Phase 1). Historical.",
     "- [SCHEDULER_AUTHORITY_DELTA.md](SCHEDULER_AUTHORITY_DELTA.md): the Oct 4 scheduler authority conflict and fix. Historical."
    ]
   },
@@ -195,10 +189,6 @@
   {
    "title": "Proposals",
    "lines": [
-    "- [delivery-flow-v2-proposal.md](delivery-flow-v2-proposal.md): why delivery hurts and a simpler flow; proposal, not built. Findings historical.",
-    "- [BIG_FEATURES_ROADMAP.md](BIG_FEATURES_ROADMAP.md): one-sequence roadmap of big features; proposal, nothing built.",
-    "- [DELIVERY_TRACKING_SCOPE.md](DELIVERY_TRACKING_SCOPE.md): delivery tracking scope; proposal, nothing built.",
-    "- [MEGIBOW_SCOPE.md](MEGIBOW_SCOPE.md): Automated MegIBOW scope; proposal, nothing built."
    ]
   },
   {
