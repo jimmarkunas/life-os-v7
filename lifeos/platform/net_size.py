@@ -1,6 +1,7 @@
 """Net size of a branch by area, so every pull request can say how many lines it adds and removes.
 
     python -m lifeos.platform.net_size [base]        (default base: origin/main; compares base...HEAD)
+    python -m lifeos.platform.net_size --check base   (the net-size check: exit 1 when the change adds more lines than it removes)
 
 Prints lines added, removed and net for lifeos/, tests/, docs/, workflows and other. Counts only; stdlib only."""
 
@@ -94,7 +95,10 @@ def diff(base, cwd=None, run=subprocess.run):
 
 
 def main(argv=None):
-    args = sys.argv[1:] if argv is None else argv
+    args = list(sys.argv[1:] if argv is None else argv)
+    check = "--check" in args
+    if check:
+        args.remove("--check")
     base = args[0] if args else "origin/main"
     try:
         text = diff(base)
@@ -105,6 +109,12 @@ def main(argv=None):
     print(render(rows))
     for line in ceiling_warnings(rows):
         print(line)
+    net = sum(added - removed for added, removed, _ in rows)
+    if check and net > 0:
+        print(
+            f"net-size: this adds {net} more lines than it removes. Remove at least {net}, or label a genuine new feature new-capability."
+        )
+        return 1
     return 0
 
 
