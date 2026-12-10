@@ -13,7 +13,7 @@ Before OpenClaw, Oracle, channel, local-model, assistant, meeting-capture or AI-
 ## Started agent runtime
 
 <!-- rule:agent-edge-session-security -->
-- Remote starts use the restricted forced-command key from the [platform runbook](platform-runbook.md); it allows agent-start only, not shell or forwarding.
+- SSH uses the runbook's restricted forced-command key: Oracle only, no shell or forwarding; the only options are `-o BatchMode=yes` and `-o ConnectTimeout=10`.
 - Session credentials stay on the Mac in their private configuration directory. Startup checks ownership and permissions before use; credentials do not enter arguments, logs, repository files, Jira or agent conversations.
 - Claude's session token and Jira service credentials are separate. A started session reaches Jira through the local narrow MCP service, limited to LIFE tickets and its declared read, search, comment and transition operations.
 - A started Codex window uses a dedicated home with only required service configuration. Jim's interactive Codex settings are not copied into that window.
