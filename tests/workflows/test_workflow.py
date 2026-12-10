@@ -79,10 +79,8 @@ RUNTIME_CONFIG_CONSUMER = "${{ steps.bws_runtime_config.outputs.V7_RUNTIME_CONFI
 SETTINGS_JOBS = {
     "amazon": {"amazon"},
     "cards": {"bills", "calendar"},
-    "granola": {"granola"},
-    "granola-auto": {"auto"},
+    "jobs": {"granola", "auto", "manual"},
     "hermes-stage": {"hermes"},
-    "manual-job": {"manual"},
     "profile-sync": {"settings", "sync"},
     "notion-block-batch": {"batch"},
     "recruiters": {"recruiters"},
@@ -537,24 +535,22 @@ LOADED = {
     "outlook": {"outlook": DB | {"OUTLOOK_CLIENT_ID"}},
     "profile-sync": {"sync": DB | {"NOTION_FIT_SYNC_TOKEN"}},
     "notion-block-batch": {"batch": {"NOTION_API_TOKEN"}},
-    "granola-auto": {
+    "jobs": {
+        "manual": DB | {"NOTION_INTERVIEW_TOKEN"},
         "auto": DB - {"LIFEOS_ACQ_SSH_PORT"}
         | {
             "NOTION_INTERVIEW_TOKEN",
             "TAILSCALE_OAUTH_CLIENT_ID",
             "TAILSCALE_OAUTH_CLIENT_SECRET",
             "IMESSAGE_ALERTS_HOST",
-        }
-    },
-    "granola": {
+        },
         "granola": {
             "NOTION_INTERVIEW_TOKEN",
             "TAILSCALE_OAUTH_CLIENT_ID",
             "TAILSCALE_OAUTH_CLIENT_SECRET",
             "IMESSAGE_ALERTS_HOST",
-        }
+        },
     },
-    "manual-job": {"manual": DB | {"NOTION_INTERVIEW_TOKEN"}},
     "hermes-stage": {
         "hermes": {"JIRA_API_TOKEN", "JIRA_EMAIL", "BUZZ_STAGE_KEY", "BUZZ_STAGE_HERMES_PUBKEY", "BUZZ_URL_LIFE_OS"}
     },
