@@ -24,7 +24,7 @@ from datetime import datetime, timedelta, timezone
 from lifeos.jira.search import search
 from lifeos.platform import db
 from lifeos.platform.jira import Jira, JiraError
-from lifeos.platform.snapshot_store import Store
+from lifeos.platform.store_adapter import Store
 
 PROJECT = "LIFE"
 WINDOW_HOURS = 2
