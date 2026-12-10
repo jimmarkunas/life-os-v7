@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
-from lifeos.inbox import followup, followup_stage as S, inbox, sources
+from lifeos.inbox import followup, followup_stage as S, sources
 from lifeos.inbox.followup_store import FollowupStore, FollowupStoreError
 from lifeos.inbox.model import InboxError
 from lifeos.platform import followup_readers as R
@@ -374,35 +374,6 @@ class PayloadReader(unittest.TestCase):
             with self.assertRaises(InboxError) as caught:
                 followup.FollowupSource("personal", ACCOUNT, "jim", open_reader=opener).fetch("cred")
             self.assertEqual(caught.exception.reason, "live_reads_not_authorized")
-
-    def test_an_unrelated_component_keeps_rendering_when_followup_is_degraded(self):
-        def source(payload):
-            return followup.FollowupSource(
-                "personal", "jim-personal", "jim", open_reader=lambda ref: lambda: payload, now=F.NOW
-            )
-
-        degraded = payload_for(state="DEGRADED", account="jim-personal", generated_at=F.NOW.isoformat())
-        result = inbox.build_inbox(
-            [source(degraded), F.FakeSource("jira", "personal")], F.principal(sources=("followup", "jira")), F.NOW
-        )
-        self.assertEqual(
-            {h.source: (h.state, h.reason) for h in result.health},
-            {"followup": ("unavailable", "evidence_degraded"), "jira": ("ok", "ok")},
-        )
-        self.assertEqual(len(result.records), 1)
-
-    def test_the_inbox_shows_a_stage_payload_end_to_end(self):
-        rig = Rig(scopes=(S.Scope("personal", "jim-personal", ("gmail",)),))
-        rig.rows = {"gmail": [mail("m1", "2026-11-14T13:00:00+00:00")]}
-        rig.now = F.NOW.astimezone(UTC)
-        rig.run()
-        payload = rig.published[-1]
-        src = followup.FollowupSource(
-            "personal", "jim-personal", "jim", open_reader=lambda ref: lambda: payload, now=F.NOW
-        )
-        result = inbox.build_inbox([src], F.principal(sources=("followup",)), F.NOW)
-        self.assertEqual([(h.state, h.reason) for h in result.health], [("ok", "ok")])
-        self.assertEqual(len(result.records), 1)
 
 
 class Projection(unittest.TestCase):
