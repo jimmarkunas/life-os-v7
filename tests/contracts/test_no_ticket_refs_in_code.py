@@ -65,6 +65,9 @@ def comment_refs(text):
 
 
 class WorkflowParts(unittest.TestCase):
+    def test_no_top_level_workflow_sources_exist(self):
+        self.assertEqual(list(SRC.glob("*.yml")), [])
+
     def test_no_comment_in_a_workflow_part_names_a_ticket(self):
         found = {str(p.relative_to(ROOT)): comment_refs(p.read_text()) for p in sorted(SRC.glob("*/*.yml"))}
         self.assertEqual({k: v for k, v in found.items() if v}, {})

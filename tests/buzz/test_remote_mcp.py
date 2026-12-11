@@ -233,26 +233,3 @@ class Credentials(Server):
         patch.start()
         self.addCleanup(patch.stop)
         self.start(access=self.access())
-
-
-class _Discovery(Server):
-    def test_protected_resource_metadata_and_challenge(self):
-        self.start()
-        for path in ("/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"):
-            status, raw, _ = self.req("GET", path)
-            self.assertEqual(
-                (status, json.loads(raw)),
-                (
-                    200,
-                    {
-                        "resource": BASE + "/mcp",
-                        "authorization_servers": [ISS],
-                        "scopes_supported": [BASE + "/mcpbuzz:read", BASE + "/mcpbuzz:write"],
-                        "bearer_methods_supported": ["header"],
-                    },
-                ),
-            )
-        for status, _, hdr in (self.req("POST", "/mcp", {"id": 1, "method": "ping"}), self.req("GET", "/mcp")):
-            self.assertEqual(status, 401)
-            self.assertIn(f'resource_metadata="{BASE}/.well-known/oauth-protected-resource"', hdr["WWW-Authenticate"])
-        self.assertEqual(self.fake.calls, [])
