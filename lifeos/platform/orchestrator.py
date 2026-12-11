@@ -106,7 +106,7 @@ OPS = {
         {"ticket": ("str", False)},
     ),
     "agent_dispatch": (
-        "Send one task to one agent through Concord: a program (claude or codex) starts a new window that LIFE OS names (the lowest free orca-cc1, orca-cc2 and so on), a window name (orca-cc1) gives the task to that window only and is refused, never started, when it is not live. Normal mode requires a released ticket; dry_run requires needs-dry-run and a status other than Done or Cancelled. If the agent is offline its session is started on Jim's Mac in a window he can see (never headless); an attended surface answers waiting_for_jim. Never approves anything. Tell Jim the answer's `say` sentence word for word: an Orca start opens a terminal tab, never a chat, and proves only that the tab opened; the agent is working only once its own 'Started by orchestrator' comment is on the ticket.",
+        "Send one task to one agent through Concord: a program (claude or codex) starts a new window that LIFE OS names (the lowest free orca-cc1, orca-cc2 and so on), a window name (orca-cc1) gives the task to that window only and is refused, never started, when it is not live. Normal mode requires a released ticket; dry_run requires needs-dry-run and a status other than Done or Cancelled. If the agent is offline its session is started on Jim's Mac in a window he can see (never headless); an attended surface answers waiting_for_jim. Never approves anything. Tell Jim the answer's `say` sentence word for word: an Orca start opens an Orca chat and proves only that the chat opened; the agent is working only once its own 'Started by orchestrator' comment is on the ticket.",
         {
             **{k: ("str", True) for k in ("agent", "ticket", "text", "idempotency_key")},
             "mode": ("str", False),
@@ -1057,9 +1057,9 @@ def _one_state(out):
 
 
 def _where(surface):
-    """-> what a start really opens on that surface: Orca gets a terminal tab, never a chat (a chat start loses the permission and ssh guards)."""
+    """-> what a start really opens on that surface: Orca gets a chat (Jim, Dec 11 2026)."""
     return {
-        "orca": "an Orca terminal tab (not a chat)",
+        "orca": "an Orca chat",
         "vscode": "a VS Code Claude tab",
         "claude-app": "a Claude app session",
     }.get(str(surface), "a window on " + str(surface))

@@ -188,7 +188,7 @@ class OneWindowPerTicket(unittest.TestCase):
         self.assertEqual((out["answer"], out["window"]), ("started_new_window", "orca-cc2"))
         self.assertEqual(
             out["say"],
-            "Opened an Orca terminal tab (not a chat) for ORCA-CC2 on LIFE-987. Receiver proof: its working state.",
+            "Opened an Orca chat for ORCA-CC2 on LIFE-987. Receiver proof: its working state.",
         )
         self.assertNotIn("chat)", out["say"].replace("(not a chat)", ""))
 
