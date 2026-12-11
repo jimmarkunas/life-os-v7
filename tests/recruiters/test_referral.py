@@ -153,7 +153,7 @@ class Projection(unittest.TestCase):
 
 
 class EntryPoint(unittest.TestCase):
-    BASE = "https://close.example.ts.net:47443"
+    BASE = "https://close.example.invalid:47443"
 
     def test_link_is_exact_job_https_only_and_absent_without_an_origin(self):
         self.assertEqual(JP.action_link(self.BASE + "/", "aaaa-aaaa"), f"{self.BASE}/referral?j=aaaaaaaa")
@@ -172,7 +172,7 @@ class EntryPoint(unittest.TestCase):
 
 
 class MarkAsSentInTheTable(unittest.TestCase):
-    BASE = "https://close.example.ts.net:47443"
+    BASE = "https://close.example.invalid:47443"
 
     def test_the_link_is_the_exact_job_https_only_and_absent_without_an_origin(self):
         self.assertEqual(JP.sent_link(self.BASE + "/", "aaaa-aaaa"), f"{self.BASE}/sent?j=aaaaaaaa")

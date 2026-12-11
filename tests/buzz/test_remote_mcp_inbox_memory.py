@@ -146,7 +146,7 @@ class CredentialCases(Credentials):
             {
                 **self.PRODUCTION_BASE,
                 "BUZZ_RELAY": "production",
-                "RELAY_URL": "wss://relay.example.ts.net:3100",
+                "RELAY_URL": "wss://relay.example.invalid:3100",
                 "BUZZ_PRODUCTION_CHANNEL": CHAN,
                 "BUZZ_KEY_OPENCLAW_PRODUCTION": "07" * 32,
             }
@@ -159,7 +159,7 @@ class CredentialCases(Credentials):
                 {
                     **self.PRODUCTION_BASE,
                     "BUZZ_RELAY": "production",
-                    "RELAY_URL": "wss://relay.example.ts.net:3100",
+                    "RELAY_URL": "wss://relay.example.invalid:3100",
                     "BUZZ_PRODUCTION_CHANNEL": CHAN,
                     "BUZZ_KEY_OPENCLAW_PRODUCTION": "07" * 32,
                 },
