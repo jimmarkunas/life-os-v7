@@ -18,7 +18,7 @@ case "${1:-}" in
     install -d -m 755 "$OPT/releases/$name"
     tar -xzf "$tgz" -C "$OPT/releases/$name" --no-same-owner
     chmod -R go+rX,go-w "$OPT/releases/$name"
-    for f in bin/notion-grooming-run lifeos/platform/notion_grooming.py lifeos/platform/notion_credential_audit.py; do [ -f "$OPT/releases/$name/$f" ] || die "the release lacks $f"; done
+    for f in bin/notion-grooming-run lifeos/platform/notion/notion_grooming.py lifeos/platform/notion/notion_credential_audit.py; do [ -f "$OPT/releases/$name/$f" ] || die "the release lacks $f"; done
     chmod 755 "$OPT/releases/$name/bin/notion-grooming-run"
     for u in lifeos-notion-grooming.service lifeos-notion-grooming-failed.service lifeos-notion-grooming.timer; do
       install -m 644 "$OPT/releases/$name/deploy/$u" "$UNITS/$u"

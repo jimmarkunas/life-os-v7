@@ -7,7 +7,7 @@ mode plan (the default) reads and writes nothing; apply stages the child pages; 
 proves the rebuild (tools/notion_block_batch.py). unwrap opens a one-toggle page (dry run unless confirm is APPLY); reorganize splits a
 reconstructed master's kept text further and rebuilds its manifest (cuts, drop, prefix; dry run unless APPLY);
 mark-logical marks a split section logical in its parent (parent_id; dry run unless confirm is APPLY)
-(lifeos/platform/nest_split.py). Every Notion id in the result is printed as <id>; states, counts and
+(lifeos/platform/notion/nest_split.py). Every Notion id in the result is printed as <id>; states, counts and
 hashes stay."""
 
 import contextlib
@@ -45,8 +45,8 @@ def redact(text):
 
 
 def nested(inputs, client, out):
-    """unwrap / mark-logical (lifeos/platform/nest_split.py) -> exit code."""
-    from lifeos.platform import block_batch, nest_split  # noqa: PLC0415
+    """unwrap / mark-logical (lifeos/platform/notion/nest_split.py) -> exit code."""
+    from lifeos.platform.notion import block_batch, nest_split  # noqa: PLC0415
 
     page, mode = str(inputs.get("page_id") or "").strip(), str(inputs.get("mode")).strip()
     apply = str(inputs.get("confirm") or "").strip() == "APPLY"
@@ -83,7 +83,7 @@ def main(event_path=None, runner_temp=None, run=notion_block_batch.main, out=sys
             out.write('{"error": "bad_input"}\n')
             return 2
         if client is None:
-            from lifeos.platform.notion_adapter import Client  # noqa: PLC0415
+            from lifeos.platform.notion.notion_adapter import Client  # noqa: PLC0415
 
             client = Client(os.environ, token_name="NOTION_API_TOKEN", allow_missing_source=True)
         return nested(inputs, client, out)

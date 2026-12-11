@@ -1,7 +1,7 @@
 import unittest
 
 from lifeos.jobs import guard, hiring_pipeline as hp
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform.notion.notion_adapter import NotionError
 
 
 BASE = {"Applied": {"checkbox": False}, "Applied On": {"date": None}, "Saturn Decision": {"select": None}}

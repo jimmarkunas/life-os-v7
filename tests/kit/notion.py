@@ -119,11 +119,11 @@ class PaidBillTracker:
         self.event_log.append(("read", page_id))
         if self.fail_read_after_update and self.updated:
             self.fail_read_after_update = False
-            from lifeos.platform.notion_adapter import NotionError
+            from lifeos.platform.notion.notion_adapter import NotionError
 
             raise NotionError("NOTION_NETWORK")
         if page_id not in self.pages:
-            from lifeos.platform.notion_adapter import NotionError
+            from lifeos.platform.notion.notion_adapter import NotionError
 
             raise NotionError("NOTION_HTTP_404")
         import copy
@@ -218,7 +218,7 @@ class AgendaRegions:
                 block = next((item for item in blocks if item["id"] == block_id), None)
                 if block:
                     return self._api_copy(block)
-            from lifeos.platform.notion_adapter import NotionError
+            from lifeos.platform.notion.notion_adapter import NotionError
 
             raise NotionError("NOTION_HTTP_404")
         if method == "DELETE":

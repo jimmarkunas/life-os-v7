@@ -4,8 +4,8 @@ asked for by exact name or by key. Invented names only."""
 from datetime import datetime, timedelta
 import unittest
 
-from lifeos.platform import graph_index as gi, graph_tools as gt
-from lifeos.platform.graph_life_key import id_key
+from lifeos.platform.graph import graph_index as gi, graph_tools as gt
+from lifeos.platform.graph.graph_life_key import id_key
 
 T0 = datetime(2026, 11, 28, 12, 0, 0)
 REF = "jira:JFM"

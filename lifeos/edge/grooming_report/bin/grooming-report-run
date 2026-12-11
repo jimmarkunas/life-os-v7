@@ -79,7 +79,7 @@ def step_report(clock=now, parts=None, inbox=None):
 
 def inbox_writer(tool):
     """The existing Agent Inbox writer, by name from the Bitwarden project already read (the integration that writes the Agent Inbox and nothing else)."""
-    from lifeos.platform.notion_adapter import Client  # noqa: PLC0415
+    from lifeos.platform.notion.notion_adapter import Client  # noqa: PLC0415
 
     token = tool.load_secrets({"token": INBOX_NAME}, BWS_ENV)["token"]
     return Client({"NOTION_READONLY_TOKEN": token, "NOTION_INBOX_VIEW_SOURCE": "0" * 32}, token_name="NOTION_READONLY_TOKEN", source_name="NOTION_INBOX_VIEW_SOURCE")

@@ -1,7 +1,7 @@
 import unittest
 
 from lifeos.jobs import hiring_pipeline as hp
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform.notion.notion_adapter import NotionError
 
 
 def page(pid, title, children=False):

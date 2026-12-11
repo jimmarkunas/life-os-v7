@@ -7,7 +7,7 @@ import re
 import sys
 
 from lifeos.accountability import read, render
-from lifeos.platform.jira_adapter import JiraError
+from lifeos.platform.jira.jira_adapter import JiraError
 
 CODE = re.compile(r"^[A-Z][A-Z0-9_]{2,80}$")
 NOT_APPROVED = "ACCOUNTABILITY_MEJ_MEMBERSHIP_NOT_APPROVED"

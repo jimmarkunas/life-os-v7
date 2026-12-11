@@ -14,8 +14,9 @@ import os
 import sys
 import urllib.request
 
-from lifeos.platform import report_region, scheduled_jobs as sj
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform import scheduled_jobs as sj
+from lifeos.platform.notion import report_region
+from lifeos.platform.notion.notion_adapter import NotionError
 
 REFRESH_MINUTES = 360
 UNREAD_GRACE_MINUTES = (

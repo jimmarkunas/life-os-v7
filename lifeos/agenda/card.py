@@ -7,10 +7,11 @@ from datetime import datetime, timedelta
 from urllib.parse import quote, urlparse
 from zoneinfo import ZoneInfo
 
-from lifeos.platform import ct_stamp, db, report_region, router
+from lifeos.platform import ct_stamp, db, router
+from lifeos.platform.notion import report_region
 from lifeos.platform.fixed_code import fixed
-from lifeos.platform.notion_adapter import Client, NotionError, rich_text
-from lifeos.platform.report_region import plain
+from lifeos.platform.notion.notion_adapter import Client, NotionError, rich_text
+from lifeos.platform.notion.report_region import plain
 from . import snapshot as agenda_snapshot
 
 LOCAL_TZ = "America/Chicago"

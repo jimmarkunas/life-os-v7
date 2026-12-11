@@ -7,7 +7,7 @@ import os
 from datetime import datetime, timedelta, timezone
 
 from lifeos.jira.search import search
-from lifeos.platform.jira_adapter import Jira
+from lifeos.platform.jira.jira_adapter import Jira
 
 IN_PROGRESS_MINUTES, AGENT_GO_MINUTES = 30, 120
 WAITING = "[waiting on]"

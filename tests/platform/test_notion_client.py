@@ -1,6 +1,7 @@
 import unittest
 
-from lifeos.platform import limits, notion_adapter
+from lifeos.platform import limits
+from lifeos.platform.notion import notion_adapter
 
 
 class ClientTests(unittest.TestCase):

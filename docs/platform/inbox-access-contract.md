@@ -27,7 +27,7 @@ Owner of every row below is Jim: a named account, a scoped credential in the cen
 
 | Source | Personal | Bytalos | Reusable code today | STOP prerequisite |
 |---|---|---|---|---|
-| Jira | needs a named account and read scope | needs a named account and read scope | `lifeos/platform/jira.py` | Jim names the account per workspace; unverified whether a separate Bytalos identity exists |
+| Jira | needs a named account and read scope | needs a named account and read scope | `lifeos/platform/jira/jira.py` | Jim names the account per workspace; unverified whether a separate Bytalos identity exists |
 | Calendar | needs a named Google account | needs a named Google account | `lifeos/platform/gcal.py` | same; a read-only scope, no write |
 | Todoist | selected Personal tasks | not part of the contract | Oracle wrapper (read); no V7 client | Jim approves the account and the Personal-only scope |
 | Asana | none planned | permitted programme work only | none | OAuth and scope approval; client or TGP projects excluded and ambiguous ones refused |

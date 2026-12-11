@@ -6,9 +6,9 @@ never content or ids.
 
 import difflib
 import os
-from lifeos.platform import full_width
-from lifeos.platform.notion_ids import notion_id
-from lifeos.platform.notion_adapter import Client, NotionError
+from lifeos.platform.notion import full_width
+from lifeos.platform.notion.notion_ids import notion_id
+from lifeos.platform.notion.notion_adapter import Client, NotionError
 from . import create, notion, template, view
 from .models import ParentQuery, RoundQuery
 

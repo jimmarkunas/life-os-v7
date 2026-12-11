@@ -52,7 +52,7 @@ jobs:
           BOARDS_EVENT: ${{ github.event_name }}
           BOARDS_MODE_INPUT: ${{ inputs.mode }}
           BOARDS_AUTO: ${{ inputs.auto }}
-        run: python3 -m lifeos.platform.boards_window
+        run: python3 -m lifeos.platform.gate.boards_window
   boards:
     needs: window
     if: ${{ needs.window.outputs.run == 'true' }}

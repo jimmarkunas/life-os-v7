@@ -143,12 +143,12 @@ Every call that leaves the process carries an explicit timeout. `tests/contracts
 | `lifeos/imessage/openclaw_imessage.py` | `create_connection` | `TIMEOUT` |
 | `lifeos/imessage/stage.py` | `create_connection` | `15` |
 | `lifeos/oraclecloud/card.py` | `create_connection` | `WAIT` |
-| `lifeos/platform/buzz_events.py` | `create_connection` | `self.timeout` |
+| `lifeos/platform/buzz/buzz_events.py` | `create_connection` | `self.timeout` |
 | `lifeos/platform/db.py` | `subprocess.run(net)` | `30 if jump else 20` |
-| `lifeos/platform/gate.py` | `urlopen` | `30` |
+| `lifeos/platform/gate/gate.py` | `urlopen` | `30` |
 | `lifeos/platform/gcal.py` | `urlopen` | `self._timeout` |
 | `lifeos/platform/gmail.py` | `urlopen` | `self._timeout` |
-| `lifeos/platform/notion_client.py` | `urlopen` | `30` |
+| `lifeos/platform/notion/notion_client.py` | `urlopen` | `30` |
 | `lifeos/platform/outlook.py` | `urlopen` | `timeout` |
 | `lifeos/platform/rest.py` | `urlopen` | `timeout` |
 | `lifeos/platform/scheduled_jobs.py` | `urlopen` | `30` |
@@ -297,11 +297,11 @@ The table below is rendered from `lifeos/platform/stages.json` (LIFE-768): edit 
 
 ## Stuck-run reaper
 
-LIFE-580 made the gate and the ticker ignore a tick run that is queued or running for more than 40 minutes, so one stuck run cannot stop every later tick, and opened one incident (`tick_run_stuck`, INFO, state key in the alert registry). LIFE-691 adds the cancel: the watchdog (`lifeos/platform/gate.py`, run by the GitHub watchdog and by the Oracle ticker) asks GitHub to cancel each stuck tick run (`POST /actions/runs/<id>/cancel`).
+LIFE-580 made the gate and the ticker ignore a tick run that is queued or running for more than 40 minutes, so one stuck run cannot stop every later tick, and opened one incident (`tick_run_stuck`, INFO, state key in the alert registry). LIFE-691 adds the cancel: the watchdog (`lifeos/platform/gate/gate.py`, run by the GitHub watchdog and by the Oracle ticker) asks GitHub to cancel each stuck tick run (`POST /actions/runs/<id>/cancel`).
 * GitHub accepts the cancel and the run ends: no alert; the stuck incident never opens.
 * The watchdog token stays `actions: read` (decided Nov 15 2026, no permissions change); until Jim grants more, GitHub refuses the cancel and the incident below is the signal.
 * GitHub refuses (as it did on Nov 11 2026), or the run is still active 20 minutes after the stuck limit (a cancel the next watchdog cycle should have finished): the one `tick_run_stuck` incident opens, once, through the alert gateway; the skip rule keeps later ticks running.
 * The incident closes when no tick run is stuck.
 
-The Oracle ticker runs its own installed copy of `lifeos/platform/gate.py`, so the cancel takes effect there after the ticker install (docs/SETUP.md step 37).
+The Oracle ticker runs its own installed copy of `lifeos/platform/gate/gate.py`, so the cancel takes effect there after the ticker install (docs/SETUP.md step 37).
 

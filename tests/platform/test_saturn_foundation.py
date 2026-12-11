@@ -8,7 +8,7 @@ import re
 import unittest
 
 from lifeos.platform import memory_router as r
-from lifeos.platform.notion_ids import configured_id, notion_id
+from lifeos.platform.notion.notion_ids import configured_id, notion_id
 
 REF = json.loads((Path(__file__).resolve().parents[2] / "docs/platform/saturn-foundation.json").read_text())
 ASK = "What does the doctrine say about my goals?"

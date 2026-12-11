@@ -13,7 +13,8 @@ from tests import wftext  # noqa: E402
 
 from lifeos.hiring import compile as C, models as M, render, snapshot
 from lifeos.jobs import hiring_pipeline, ledger
-from lifeos.platform import report_region as R, router
+from lifeos.platform import router
+from lifeos.platform.notion import report_region as R
 from lifeos.sources.pipeline import hiring as stage
 from tests.kit.tree import Tree, rich
 from tests.hiring.support import FakeStore, writes

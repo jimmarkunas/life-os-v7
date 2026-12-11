@@ -14,7 +14,7 @@ from pathlib import Path
 import random
 import unittest
 
-from lifeos.platform import graph_index as gi
+from lifeos.platform.graph import graph_index as gi
 from tests.platform.test_graph_ontology import edges as all_edges, nodes as all_nodes
 
 ROOT = Path(__file__).resolve().parents[2]

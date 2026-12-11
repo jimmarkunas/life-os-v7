@@ -15,8 +15,9 @@ from datetime import datetime
 from unittest import mock
 
 from lifeos.edge import close_gate
-from lifeos.platform import gdrive, notion_files
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform import gdrive
+from lifeos.platform.notion import notion_files
+from lifeos.platform.notion.notion_adapter import NotionError
 from lifeos.sources.apps import close_app
 from lifeos.sources.apps import resume_app
 
@@ -290,7 +291,7 @@ class BuildResume(unittest.TestCase):
         self.assertEqual([b["file"]["name"] for b in r.page.appended], [FILENAME, "Jane_Doe_Resume_Acme_TPM_V9b.docx"])
 
     def test_the_route_and_its_modules_are_in_the_release(self):
-        for module in ("lifeos/sources/apps/resume_app.py", "lifeos/platform/notion_files.py"):
+        for module in ("lifeos/sources/apps/resume_app.py", "lifeos/platform/notion/notion_files.py"):
             self.assertIn(module, close_app.CLOSURE)
 
 

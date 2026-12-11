@@ -114,7 +114,7 @@ class Governed(unittest.TestCase):
     def test_each_granted_credential_passes_the_gate_and_others_do_not(self):
         from datetime import datetime, timezone
 
-        from lifeos.platform import mcp_access as M
+        from lifeos.platform.gate import mcp_access as M
 
         access, when = M.load(), datetime(2026, 12, 6, tzinfo=timezone.utc)
         for credential, allowed in (

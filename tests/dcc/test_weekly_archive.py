@@ -8,8 +8,8 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from lifeos.dcc import weekly_archive as wa
-from lifeos.platform import full_width
-from lifeos.platform.notion_adapter import rich_text
+from lifeos.platform.notion import full_width
+from lifeos.platform.notion.notion_adapter import rich_text
 
 CT = ZoneInfo("America/Chicago")
 ARCHIVE, REPORT, CARD = "a" * 32, "b" * 32, "c" * 32
@@ -419,7 +419,7 @@ class FailureLineNamesTheRefusedField(unittest.TestCase):
         import io
 
         from lifeos import run as entry
-        from lifeos.platform.notion_adapter import NotionError
+        from lifeos.platform.notion.notion_adapter import NotionError
 
         def refused(limit, live):
             error = NotionError("NOTION_HTTP_400")
@@ -439,7 +439,7 @@ class FailureLineNamesTheRefusedField(unittest.TestCase):
         import io
 
         from lifeos import run as entry
-        from lifeos.platform.notion_adapter import NotionError
+        from lifeos.platform.notion.notion_adapter import NotionError
 
         def refused(limit, live):
             raise NotionError("NOTION_HTTP_400")

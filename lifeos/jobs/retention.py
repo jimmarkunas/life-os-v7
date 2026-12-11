@@ -10,7 +10,8 @@ from datetime import date, timedelta
 import os
 
 from lifeos.jobs import hiring_pipeline, lanes, ledger, progression, store, tombstone
-from lifeos.platform import limits, notion_adapter
+from lifeos.platform import limits
+from lifeos.platform.notion import notion_adapter
 
 RETIRE_DAYS = 30
 DESC_DAYS = 90

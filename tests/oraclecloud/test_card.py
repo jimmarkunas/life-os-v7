@@ -7,7 +7,7 @@ from unittest import mock
 
 from lifeos.imessage import alerts_endpoint as ep
 from lifeos.oraclecloud import card, system_table as st
-from lifeos.platform import notion_adapter, report_region
+from lifeos.platform.notion import notion_adapter, report_region
 from tests.imessage.support import RUNNER, OTHER, v2, whois
 from tests.oraclecloud.support import SystemPage, plain_row
 

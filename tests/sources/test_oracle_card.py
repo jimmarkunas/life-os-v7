@@ -11,7 +11,8 @@ from unittest import mock
 
 from lifeos.jobs.fit import edge
 from lifeos.oraclecloud import card, system_table as st
-from lifeos.platform import connections, report_region
+from lifeos.platform import connections
+from lifeos.platform.notion import report_region
 from lifeos.sources.cards import oracle_card
 from tests.oraclecloud.support import SystemPage, default_rows
 from tests.platform.test_connections import GOOD, database

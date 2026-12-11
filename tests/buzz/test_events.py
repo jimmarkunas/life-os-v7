@@ -14,7 +14,7 @@ from lifeos.buzz import mcp as buzz_mcp
 from lifeos.buzz import nip98
 from lifeos.buzz.relay import BuzzError, Relay
 from lifeos.buzz.nip98 import pubkey as PUB
-from lifeos.platform import buzz_events as ev
+from lifeos.platform.buzz import buzz_events as ev
 from lifeos.platform import memory_tools
 from tests.buzz.test_remote_mcp import USERS as HTTP_USERS
 from tests.buzz.test_remote_mcp import Server, token

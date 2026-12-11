@@ -10,8 +10,8 @@ import stat
 import tempfile
 import unittest
 
-from lifeos.platform import graph_index as gi, graph_jfm_sources as jfm, graph_life_sources as ls
-from lifeos.platform.graph_sources import SourceError
+from lifeos.platform.graph import graph_index as gi, graph_jfm_sources as jfm, graph_life_sources as ls
+from lifeos.platform.graph.graph_sources import SourceError
 from tests.platform.test_graph_cleanup import Spaces, T0, edge, node, prove, put
 from tests.fakes.jira import FakeJira
 

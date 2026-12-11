@@ -9,7 +9,7 @@ import sys
 from html import escape as e
 
 from lifeos.hiring import close_screen as S, decision as D
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform.notion.notion_adapter import NotionError
 
 HTML = "text/html; charset=utf-8"
 STEPS = ("cancel", "edit", "review", "confirm")

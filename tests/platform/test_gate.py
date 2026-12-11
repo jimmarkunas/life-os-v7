@@ -4,7 +4,7 @@ import unittest
 from unittest import mock
 from tests import wftext  # noqa: E402
 
-from lifeos.platform import gate
+from lifeos.platform.gate import gate
 
 _environ = mock.patch.dict(os.environ)
 _no_logs = mock.patch.object(
@@ -222,7 +222,7 @@ class _Tick(unittest.TestCase):
             "inputs.tick", text.split("      - id: pipeline\n")[1].split("\n      - ")[0]
         )  # the prep job's Pipeline decision step
         self.assertIn("TICK: ${{ inputs.tick }}", text)
-        self.assertIn('os.environ.get("TICK")', (root / "lifeos/platform/gate.py").read_text())
+        self.assertIn('os.environ.get("TICK")', (root / "lifeos/platform/gate/gate.py").read_text())
 
 
 def ago(hours, conclusion="failure", title="tick", rid=1):

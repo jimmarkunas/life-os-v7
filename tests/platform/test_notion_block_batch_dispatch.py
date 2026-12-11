@@ -88,7 +88,7 @@ class Nested(unittest.TestCase):
             seen.update(apply=apply, max_chars=max_chars, cuts=cuts, drop=drop, prefix=prefix)
             return {"page_id": page, "state": "planned"}
 
-        from lifeos.platform import nest_split
+        from lifeos.platform.notion import nest_split
         from unittest import mock
 
         with mock.patch.object(nest_split, "reorganize", fake):

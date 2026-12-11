@@ -166,7 +166,7 @@ jobs:
           LIFEOS_ACQ_SSH_PRIVATE_KEY: &a14 ${{ steps.bws_prep.outputs.LIFEOS_ACQ_SSH_PRIVATE_KEY }}
           LIFEOS_ACQ_SSH_USER: &a15 ${{ steps.bws_prep.outputs.LIFEOS_ACQ_SSH_USER }}
           NOTION_API_TOKEN: &a16 ${{ steps.bws_prep.outputs.NOTION_API_TOKEN }}
-        run: python3 -m lifeos.platform.gate
+        run: python3 -m lifeos.platform.gate.gate
       - name: Start the early domains run now
         if: ${{ (github.event_name == 'schedule' || inputs.tick) && github.run_attempt == 1 && !cancelled() }}
         continue-on-error: true

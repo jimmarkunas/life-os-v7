@@ -11,7 +11,8 @@ try:
 except ImportError:
     yaml = None
 
-from lifeos.platform import chain_clocks as cc, gate
+from lifeos.platform import chain_clocks as cc
+from lifeos.platform.gate import gate
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 T0 = dt.datetime(2026, 11, 22, 18, 0, 0, tzinfo=dt.timezone.utc)  # 12:00:00 PM CT

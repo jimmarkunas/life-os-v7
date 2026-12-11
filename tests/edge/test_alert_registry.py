@@ -143,13 +143,13 @@ class TheCodeUsesOnlyRegisteredAlerts(unittest.TestCase):
         for name, key in literal:
             with self.subTest(file=name, key=key):
                 self.assertIsNotNone(registry.lookup(key), f"{key} is not in lifeos/platform/alert_registry.py")
-        self.assertEqual(sorted(name for name, key in push_calls if key is None), ["lifeos/platform/gate.py"])
+        self.assertEqual(sorted(name for name, key in push_calls if key is None), ["lifeos/platform/gate/gate.py"])
 
     def test_no_module_but_the_gateway_references_alerts_ntfy(self):
         self.assertEqual(sorted(set(repo_findings()[2])), [])
 
     def test_the_incident_pushes_in_the_gate_carry_registered_keys_and_agree_on_severity(self):
-        tree = ast.parse(sources()["lifeos/platform/gate.py"])
+        tree = ast.parse(sources()["lifeos/platform/gate/gate.py"])
         rows = [
             tuple(e.value for e in n.elts)
             for n in ast.walk(tree)

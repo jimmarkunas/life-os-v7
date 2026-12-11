@@ -60,7 +60,7 @@ class EveryPackage(unittest.TestCase):
 
     def test_a_file_outside_the_exempt_list_is_not_exempt(self):
         self.assertTrue(
-            docstyle.exempt("lifeos/edge/runner/runner.py") and docstyle.exempt(ROOT / "lifeos/platform/gate.py")
+            docstyle.exempt("lifeos/edge/runner/runner.py") and docstyle.exempt(ROOT / "lifeos/platform/gate/gate.py")
         )
         self.assertFalse(
             docstyle.exempt("lifeos/platform/gate_other.py")

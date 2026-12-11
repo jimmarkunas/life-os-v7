@@ -12,8 +12,8 @@ from datetime import datetime, timezone
 from unittest import mock
 
 from lifeos.inbox import send_to_jim
-from lifeos.platform import authorization_gate as G
-from lifeos.platform import mcp_access as M
+from lifeos.platform.gate import authorization_gate as G
+from lifeos.platform.gate import mcp_access as M
 from tests.inbox.test_agent_inbox import FakeClient
 from tests.inbox.test_agent_inbox import ok_item as inbox_item
 from tests.platform.mcp_access_fixture import CATALOG, DOC, NOW, build, open_access
@@ -174,7 +174,7 @@ class _SendToJim(unittest.TestCase):
     def test_an_unregistered_os_user_and_unreadable_data_refuse_every_call(self):
         replies, receipts, client = call(tool_call(ok_item()), build(), facts={"os_user": "stranger"})
         self.assertEqual((reason(replies), client.rows, receipts), ("identity_unknown", [], []))
-        with mock.patch("lifeos.platform.mcp_access.load", side_effect=M.AccessError("governance_unavailable")):
+        with mock.patch("lifeos.platform.gate.mcp_access.load", side_effect=M.AccessError("governance_unavailable")):
             replies, _, client = call(tool_call(ok_item()), None)
         self.assertEqual((reason(replies), client.rows), ("governance_unavailable", []))
 

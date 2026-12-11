@@ -4,7 +4,7 @@ idempotency key never renames or posts twice, a window whose screen cannot be re
 import unittest
 
 from lifeos.buzz import mcp
-from lifeos.platform import mcp_access as M
+from lifeos.platform.gate import mcp_access as M
 from lifeos.platform import orchestrator as O
 from tests.platform.test_agent_start import Ssh, wired
 

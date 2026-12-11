@@ -10,7 +10,7 @@ import os
 import tempfile
 import unittest
 
-from lifeos.platform import graph_aura, graph_cleanup as gc, graph_index as gi
+from lifeos.platform.graph import graph_aura, graph_cleanup as gc, graph_index as gi
 
 _spec = importlib.util.spec_from_file_location(
     "graph_index_clean", Path(__file__).resolve().parents[2] / "tools" / "graph_index_clean.py"

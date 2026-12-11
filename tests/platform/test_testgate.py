@@ -8,7 +8,7 @@ import tempfile
 import unittest
 import urllib.error
 
-from lifeos.platform import testgate as tg
+from lifeos.platform.gate import testgate as tg
 
 SHA = "a" * 40
 NOW = dt.datetime(2026, 11, 11, 7, 0, tzinfo=dt.timezone.utc)

@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 from lifeos.interview import notion, stage
 from lifeos.interview.models import ParentQuery, RoundQuery
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform.notion.notion_adapter import NotionError
 from tests.interview.test_create import WritableFake
 from tests.interview.test_notion import ENV, block
 

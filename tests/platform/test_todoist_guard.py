@@ -7,7 +7,8 @@ import unittest
 from datetime import datetime, timezone
 from unittest import mock
 
-from lifeos.platform import mcp_access, todoist_governed as T, todoist_guard as G
+from lifeos.platform import todoist_governed as T, todoist_guard as G
+from lifeos.platform.gate import mcp_access
 
 NOON = datetime(2026, 11, 28, 18, 0, tzinfo=timezone.utc).timestamp()  # noon CT
 DAY = 86400
@@ -327,14 +328,14 @@ class Wiring(unittest.TestCase):
 
     def test_with_the_switch_on_and_the_inbox_the_guard_is_attached(self):
         state = {}
-        with mock.patch("lifeos.platform.agent_inbox.locate", return_value="src"):
+        with mock.patch("lifeos.platform.inbox.agent_inbox.locate", return_value="src"):
             G.wire({"TODOIST_GUARD": "on", "STATE_DIRECTORY": "/tmp/x:/y"}, state, mock.Mock(), {"client": object()})
         self.assertIsInstance(state["guard"], G.Guard)
         self.assertEqual(state["guard"].state_dir, "/tmp/x")
 
     def test_a_missing_inbox_leaves_the_guard_off_and_says_why(self):
         state = {}
-        with mock.patch("lifeos.platform.agent_inbox.locate", side_effect=RuntimeError("nope")):
+        with mock.patch("lifeos.platform.inbox.agent_inbox.locate", side_effect=RuntimeError("nope")):
             G.wire({"TODOIST_GUARD": "on"}, state, mock.Mock(), {"client": object()})
         self.assertEqual((state["guard"], state["guard_error"]), (None, "inbox_not_found"))
 

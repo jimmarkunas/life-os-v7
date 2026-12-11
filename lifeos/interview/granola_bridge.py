@@ -8,7 +8,7 @@ text leaves this module."""
 import os
 
 from lifeos.platform.fixed_code import fixed
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform.notion.notion_adapter import NotionError
 from lifeos.platform.names import split_title
 from lifeos.platform.runtime import DeadlineExceeded, RunContext
 

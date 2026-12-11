@@ -6,7 +6,8 @@ import json
 from pathlib import Path
 import unittest
 
-from lifeos.platform import graph_canonical as canon, graph_index as gi, graph_tools as gt, mcp_access
+from lifeos.platform.gate import mcp_access
+from lifeos.platform.graph import graph_canonical as canon, graph_index as gi, graph_tools as gt
 from tests.fakes.jira import FakeJira
 from tests.platform.test_graph_real import ISSUES, issue, page, pr
 

@@ -1,6 +1,6 @@
 """Notion evidence and reusable protected read-back primitives."""
 
-from lifeos.platform.notion_ids import notion_id
+from lifeos.platform.notion.notion_ids import notion_id
 import hashlib
 import json
 import os
@@ -9,8 +9,8 @@ import time
 from datetime import datetime
 from urllib.parse import quote
 from lifeos.platform.names import same_company, same_role, split_title, tokens
-from lifeos.platform import notion_pages, notion_text
-from lifeos.platform.notion_adapter import Client, NotionError, rich_text
+from lifeos.platform.notion import notion_pages, notion_text
+from lifeos.platform.notion.notion_adapter import Client, NotionError, rich_text
 from lifeos.platform.runtime import DeadlineExceeded
 from .models import Child, Ownership, Parent, Scan
 

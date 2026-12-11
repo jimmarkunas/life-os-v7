@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from lifeos.accountability import common, goals, index, preview, read, region, render
-from lifeos.platform.jira import JiraError
+from lifeos.platform.jira.jira import JiraError
 from tests.accountability import fakes as F
 from tests.accountability.treefake import TreeNotion
 

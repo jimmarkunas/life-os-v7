@@ -10,8 +10,8 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from lifeos.platform import manifest_upgrade as U
-from lifeos.platform import reconstruction as R
+from lifeos.platform.notion import manifest_upgrade as U
+from lifeos.platform.notion import reconstruction as R
 from lifeos.platform import source_lookup as S
 from tools import notion_block_batch
 

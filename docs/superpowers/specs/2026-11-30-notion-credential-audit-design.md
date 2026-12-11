@@ -25,7 +25,7 @@ Build a reusable deterministic Python component for credential detection in Noti
 
 - Credential values must never enter AI context, logs, memory, Jira, Buzz, Concord, Honcho, AuraDB, repository artifacts, or reports.
 - Do not use AI-powered Notion search or page-fetch tools.
-- Reuse `lifeos/platform/notion_client.py` and `lifeos/platform/notion_pages.py`; do not create a second Notion transport.
+- Reuse `lifeos/platform/notion/notion_client.py` and `lifeos/platform/notion/notion_pages.py`; do not create a second Notion transport.
 - Search results are discovery hints, not proof of complete inventory. LIFE-1155 recorded an incomplete 1,360-page/135-reference baseline, and current Notion documentation says Search cannot provide a complete inventory. Unseen roots, archived/trash entries, inaccessible data sources, and unsupported attachments must remain `UNVERIFIED`.
 - The optional default data-source ID may be absent. Search and page retrieval must still work; data-source queries must pass an explicit discovered ID.
 - Use API reads and the existing rate limiter. Do not use metered MCP row/SQL queries.

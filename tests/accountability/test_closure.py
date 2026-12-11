@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 from lifeos.accountability import closure, read
 from lifeos.jira import reconcile as rc
-from lifeos.platform.jira import JiraError
+from lifeos.platform.jira.jira import JiraError
 from tests.accountability.fakes import child
 
 FIRST, LAST = date(2026, 10, 7), date(2027, 1, 5)

@@ -17,8 +17,8 @@ import time
 from lifeos.calendar_bridge.sync import BridgeError
 from lifeos.network.errors import NetworkError
 from lifeos.platform.db import StoreError
-from lifeos.platform.jira_adapter import JiraError
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform.jira.jira_adapter import JiraError
+from lifeos.platform.notion.notion_adapter import NotionError
 from lifeos.platform.gcal import GcalError
 from lifeos.platform.outlook import OutlookError
 from lifeos.platform import api_counts, budget, isolate, source_registry as registry, stage_timing

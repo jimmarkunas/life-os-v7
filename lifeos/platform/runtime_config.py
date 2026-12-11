@@ -153,7 +153,7 @@ def reset_once():
 
 
 def _client_for(token):
-    from lifeos.platform.notion_adapter import Client  # noqa: PLC0415
+    from lifeos.platform.notion.notion_adapter import Client  # noqa: PLC0415
 
     return Client({"NOTION_API_TOKEN": token, "NOTION_JOB_LEDGER_DATA_SOURCE_ID": "unused"})
 

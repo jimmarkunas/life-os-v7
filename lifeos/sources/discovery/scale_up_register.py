@@ -50,7 +50,7 @@ def run(limit, live, fetcher=fetch, client=None):
     if why or len(entries) < 10:
         return {"status": f"FAILED:{why or 'too_few'}", "register_scale_up": len(entries)}
     counts, missing = compare(entries, held_keys())
-    from lifeos.platform.notion_adapter import Client
+    from lifeos.platform.notion.notion_adapter import Client
 
     rows = [[" ".join(v.split()) for v in e] for e in sorted(missing)]
     report = private_report.publish(

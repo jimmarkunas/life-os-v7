@@ -9,7 +9,9 @@ is the operation's own data (or its fixed error), without the Buzz envelope. Des
 import json
 import os
 
-from lifeos.platform import buzz_watch, day_snapshot, memory_honcho, mcp_access
+from lifeos.platform import day_snapshot, memory_honcho
+from lifeos.platform.buzz import buzz_watch
+from lifeos.platform.gate import mcp_access
 
 TYPES = {"str": "string", "int": "integer"}
 READ_ONLY = ("memory_recall", "memory_ask")

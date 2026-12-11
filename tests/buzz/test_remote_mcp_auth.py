@@ -37,7 +37,8 @@ class CredentialCases(Credentials):
                 ("allow", "personal", "buzz_capabilities", "buzz-read", "ok"),
             )
             self.assertEqual(
-                allow["principal_fp"], __import__("lifeos.platform.authorization_gate", fromlist=["x"]).fingerprint(cid)
+                allow["principal_fp"],
+                __import__("lifeos.platform.gate.authorization_gate", fromlist=["x"]).fingerprint(cid),
             )
         self.assertNotIn("mac-claude-code", json.dumps(self.receipts))
 
@@ -158,7 +159,7 @@ class CredentialCases(Credentials):
                 buzz_mcp.INBOX, {"client": object(), "now": lambda: datetime(2026, 11, 23, 12, 0, tzinfo=timezone.utc)}
             ),
             mock.patch(
-                "lifeos.platform.inbox_send.deliver",
+                "lifeos.platform.inbox.inbox_send.deliver",
                 lambda item, client, now=None: sent.append(item) or {"ok": True, "created": True, "id": "x"},
             ),
         ):
@@ -216,7 +217,8 @@ class CredentialCases(Credentials):
                 buzz_mcp.INBOX, {"client": object(), "now": lambda: datetime(2026, 11, 23, 12, 0, tzinfo=timezone.utc)}
             ),
             mock.patch(
-                "lifeos.platform.inbox_send.deliver", lambda item, client, now=None: sent.append(item) or {"ok": True}
+                "lifeos.platform.inbox.inbox_send.deliver",
+                lambda item, client, now=None: sent.append(item) or {"ok": True},
             ),
         ):
             status, out = self.tool(

@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 from lifeos.jira import rollover, snapshot, store
 from lifeos.jira.boards import boards
-from lifeos.platform.jira import Jira, JiraError
+from lifeos.platform.jira.jira import Jira, JiraError
 from tests.fakes.jira import FakeJira
 from tests.kit.http import Response, http_error  # noqa: F401
 

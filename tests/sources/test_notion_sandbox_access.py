@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from lifeos import run as runner
-from lifeos.platform.notion_adapter import Client, NotionError
+from lifeos.platform.notion.notion_adapter import Client, NotionError
 from lifeos.sources.proofs import notion_sandbox_access as S
 
 

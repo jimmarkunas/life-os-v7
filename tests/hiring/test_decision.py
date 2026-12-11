@@ -9,7 +9,7 @@ from unittest import mock
 
 from lifeos.hiring import decision as D, models as M, render
 from lifeos.jobs import ledger
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform.notion.notion_adapter import NotionError
 from tests.hiring import test_hiring as T
 from tests.kit.tree import rich
 

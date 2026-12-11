@@ -110,7 +110,7 @@ def notion_scan(client, friday, scan=None):
     can reach and that were edited in the review week, or None when it could not run. Metadata counts only; no page
     text, title or id is kept. The scan cannot prove the workspace complete, so it can only add a FAIL, never a PASS."""
     if scan is None:
-        from lifeos.platform.notion_credential_audit import audit_workspace as scan  # noqa: PLC0415
+        from lifeos.platform.notion.notion_credential_audit import audit_workspace as scan  # noqa: PLC0415
     since = (friday - timedelta(days=6)).isoformat() + "T00:00:00.000Z"
     try:
         report = scan(

@@ -9,7 +9,7 @@ write per resighted/flagged page.
 from datetime import timedelta
 
 from lifeos.jobs import ledger, store
-from lifeos.platform import notion_adapter
+from lifeos.platform.notion import notion_adapter
 
 WINDOW_DAYS = 60
 GHOST_SEEN = 3

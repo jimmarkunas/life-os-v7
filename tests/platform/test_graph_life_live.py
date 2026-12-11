@@ -3,8 +3,8 @@
 from datetime import datetime, timezone
 import unittest
 
-from lifeos.platform import graph_life_live as live
-from lifeos.platform.graph_sources import SourceError
+from lifeos.platform.graph import graph_life_live as live
+from lifeos.platform.graph.graph_sources import SourceError
 from tests.platform.test_graph_life_sources import LEDGER, OUTREACH, TODAY
 
 NOW = datetime(2026, 11, 30, 18, 0, tzinfo=timezone.utc)
@@ -58,7 +58,7 @@ class Load(unittest.TestCase):
     def test_the_personal_load_holds_the_job_search_records_and_no_build_record(self):
         from datetime import timedelta
 
-        from lifeos.platform import graph_index as gi, graph_life_sources as life
+        from lifeos.platform.graph import graph_index as gi, graph_life_sources as life
         from tests.platform.test_graph_index import T0
         from tests.platform.test_graph_real import records, run_cli
 

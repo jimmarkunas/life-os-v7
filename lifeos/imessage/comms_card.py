@@ -19,9 +19,10 @@ from lifeos.imessage.alerts_endpoint import (
     TG_COUNTS,
     _keystream,
 )  # the Oracle endpoint file is stdlib-only, so the runner imports from it and never the other way
-from lifeos.platform import ct_stamp, report_region, router
+from lifeos.platform import ct_stamp, router
+from lifeos.platform.notion import report_region
 from lifeos.platform.fixed_code import fixed
-from lifeos.platform.notion_adapter import Client, NotionError, rich_text
+from lifeos.platform.notion.notion_adapter import Client, NotionError, rich_text
 
 TITLE = router.COMMS_REGION
 MODULE = router.OWNERS[TITLE]

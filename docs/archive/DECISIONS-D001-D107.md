@@ -167,14 +167,14 @@ GitHub Actions cron (`hourly.yml`, driving `lifeos.run`) is the sole recurring s
 - Deferred: merging a duplicate observation's stronger evidence (URL, provider, lane) into the original, until live runs show it is needed.
 
 ## D30 — Scheduled triggers are unreliable, so there are three per hour and a gate (2026-10-01)
-GitHub fired 2 of ~11 scheduled runs in one stretch. Still one scheduler (D25): `hourly.yml` now has crons at :07, :27 and :47. `lifeos.platform.gate` (first step of `prep`) cancels a scheduled
+GitHub fired 2 of ~11 scheduled runs in one stretch. Still one scheduler (D25): `hourly.yml` now has crons at :07, :27 and :47. `lifeos.platform.gate.gate` (first step of `prep`) cancels a scheduled
 run when another run started in the last 50 minutes, so the effective cadence stays about hourly and the TinyFish allowance (500/hour) is not doubled; a dropped slot is covered by the next.
 The same step opens ONE GitHub issue (label `pipeline-stale`) when no run has succeeded for 150 minutes and closes it on recovery; alert failures never stop the pipeline. Dispatch runs are never gated.
 
 ## D31 — An outside timer may TICK the same workflow; GitHub Actions still does all the work (Jim, 2026-10-01)
 After D30, GitHub fired no scheduled run for 5+ hours (it fired 2 of ~11 earlier). D25 is amended: the only thing allowed outside GitHub is a dumb timer that calls the workflow's
 `workflow_dispatch` with `tick=true` (a free cron service, any provider; it holds a Actions-only token for this one repo and no logic or data). A tick behaves exactly like a scheduled run: same gate
-(`lifeos.platform.gate` skips it if a run started in the last 50 minutes), `PIPELINE` from `V7_PIPELINE`, `LIVE` from `V7_LIVE`. All pipeline code, state and secrets stay in this repo and GitHub Actions.
+(`lifeos.platform.gate.gate` skips it if a run started in the last 50 minutes), `PIPELINE` from `V7_PIPELINE`, `LIVE` from `V7_LIVE`. All pipeline code, state and secrets stay in this repo and GitHub Actions.
 Still no LLM-hosted scheduler. The timer can be replaced by any other HTTP cron without a code change.
 
 ## D32 — Scale-Up web acquisition is scheduled; the unused v7_runs table is retired (Jim, 2026-10-01)
@@ -293,7 +293,7 @@ Tried and rejected on the runner (probe, same day): Futuristic still refuses a C
 
 ## D52 — A watchdog outside the pipeline raises the stale-pipeline alert (2026-10-02)
 The gate only runs when an hourly run starts, so a total stall (no GitHub schedule and no timer tick) was silent: on 2026-10-01 the outside timer was set to once a day and nothing ran for about 3 hours with no alert.
-`watchdog.yml` (twice an hour, no secrets, `issues: write` only) runs `python -m lifeos.platform.gate --watch`: it opens the `pipeline-stale` issue when no hourly run has succeeded for 150 minutes and closes it when one has. It is an alarm, not a scheduler: it never runs the pipeline (D25/D30 stand), and a contract test pins that.
+`watchdog.yml` (twice an hour, no secrets, `issues: write` only) runs `python -m lifeos.platform.gate.gate --watch`: it opens the `pipeline-stale` issue when no hourly run has succeeded for 150 minutes and closes it when one has. It is an alarm, not a scheduler: it never runs the pipeline (D25/D30 stand), and a contract test pins that.
 
 ## D53 — One alerts layer in the platform, with a phone push (2026-10-02)
 `lifeos/platform/alerts.py` is the single place that decides what is worth telling a person: an `Alert` (stable key, severity PAGE or INFO, counts-only text, one next step), `reconcile` (open once, remind every 6 h for PAGE and 24 h for INFO, resolve once) and sinks (phone push through ntfy). Text is redacted before it leaves; nothing but counts ever reaches a public log or a push.

@@ -14,7 +14,7 @@ from urllib.parse import quote
 from lifeos.megibow import classify as C, project as P
 from lifeos.megibow.windows import monday
 from lifeos.platform import readback
-from lifeos.platform.notion_adapter import NotionError, rich_text
+from lifeos.platform.notion.notion_adapter import NotionError, rich_text
 
 JIM_SOURCE_TITLE = "Jim — MegIBOW weekly"
 OVERRIDE = {

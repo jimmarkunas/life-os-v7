@@ -86,7 +86,7 @@ The ticket preferred a GitHub concurrency group around the Notion write step. Th
 
 ## The daily write-conflict count and the rule (LIFE-688)
 
-The daily check-in (the GitHub watchdog's once-a-day push, `lifeos/platform/gate.py`) carries one line:
+The daily check-in (the GitHub watchdog's once-a-day push, `lifeos/platform/gate/gate.py`) carries one line:
 
 `Notion write conflicts in the last 24 h: N (hiring a, recruiters b); rate limits: M.`
 
@@ -113,5 +113,5 @@ Not a Daily Report writer. Agents and people write rows into one database (the i
 ## Agent Inbox tiles on the merged page (LIFE-938)
 | module | region | owner | job.stage | how it finds its block | guard |
 |---|---|---|---|---|---|
-| lifeos/platform/agent_inbox.py `recount_page` | the Now and Today box and the This week, FYI and Snoozed tiles | agent-inbox | domains `agent-inbox` and every `send_to_jim` | the one live page titled `Daily LIFE OS Report (Hourly)` whose top blocks hold the four-column tile row (else the old `Agent Inbox` page); no id is committed | patches only the box's own children and the three tile numbers, only when they differ; a changed row shape is the fixed refusal `tiles_shape_changed`; none or two pages is `page_not_found` or `page_ambiguous` |
+| lifeos/platform/inbox/agent_inbox.py `recount_page` | the Now and Today box and the This week, FYI and Snoozed tiles | agent-inbox | domains `agent-inbox` and every `send_to_jim` | the one live page titled `Daily LIFE OS Report (Hourly)` whose top blocks hold the four-column tile row (else the old `Agent Inbox` page); no id is committed | patches only the box's own children and the three tile numbers, only when they differ; a changed row shape is the fixed refusal `tiles_shape_changed`; none or two pages is `page_not_found` or `page_ambiguous` |
 

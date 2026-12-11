@@ -171,7 +171,7 @@ class RealInputs(unittest.TestCase):
     def test_any_jira_failure_leaves_the_board_empty_not_guessed(self):
         class Down(World):
             def get(self, path, params):
-                raise __import__("lifeos.platform.jira", fromlist=["JiraError"]).JiraError("JIRA_DOWN")
+                raise __import__("lifeos.platform.jira.jira", fromlist=["JiraError"]).JiraError("JIRA_DOWN")
 
         self.assertEqual(read_board(Down()), {})
 

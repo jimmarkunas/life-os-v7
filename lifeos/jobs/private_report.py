@@ -4,9 +4,10 @@ The table is written to Notion as a child of the owner's private Reports page; t
 only. Dry run unless live. One page per title: an existing page is left untouched (delete it to write a fresh one).
 """
 
-from lifeos.platform.notion_ids import notion_id
-from lifeos.platform import full_width, limits, stored_pages
-from lifeos.platform.notion_adapter import NotionError, rich_text
+from lifeos.platform.notion.notion_ids import notion_id
+from lifeos.platform import limits
+from lifeos.platform.notion import full_width, stored_pages
+from lifeos.platform.notion.notion_adapter import NotionError, rich_text
 
 ROWS_PER_TABLE = 90
 

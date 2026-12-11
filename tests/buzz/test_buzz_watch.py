@@ -9,7 +9,7 @@ import unittest
 
 from lifeos.buzz import mcp as buzz_mcp
 from lifeos.buzz.relay import Relay
-from lifeos.platform import buzz_watch as bw
+from lifeos.platform.buzz import buzz_watch as bw
 from lifeos.platform import memory_tools
 from lifeos.platform import orchestrator as O
 
