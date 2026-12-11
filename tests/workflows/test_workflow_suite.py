@@ -545,7 +545,7 @@ class PullRequestTestsWorkflow(unittest.TestCase):
         for word in ("secrets.", "bitwarden", "NOTION_", "GMAIL_", "--live"):
             self.assertNotIn(word, text)
         self.assertEqual(sorted(set(re.findall(r"LIFEOS_[A-Z_]+", text))), ["LIFEOS_TEST_NOW"])
-        self.assertEqual([j for j in doc["jobs"]], ["tests", "lint", "unit-tests", "unit-tests-second-date"])
+        self.assertEqual([j for j in doc["jobs"]], ["secret-scan", "tests", "lint", "unit-tests", "unit-tests-second-date"])
 
     def test_the_second_date_job_runs_date_sensitive_tests_on_pull_requests_and_everything_on_main(self):
         """today's date changing changes no test result (a pull request runs the listed modules only)."""

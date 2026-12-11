@@ -436,6 +436,14 @@
    "slowest_seconds": null,
    "target": 5
   },
+  "pr-tests.yml::secret-scan": {
+   "basis": "new job (LIFE-1300 item 39): scans added diff lines with the privacy contract patterns; 5-minute floor, not measured",
+   "current": 5,
+   "median_seconds": null,
+   "runs_measured": 0,
+   "slowest_seconds": null,
+   "target": 5
+  },
   "pr-tests.yml::tests": {
    "basis": "new job (LIFE-1100): one of 8 parallel test jobs of 4 shards each, 60 s time gate; 5-minute floor; no run measured yet",
    "current": 5,
