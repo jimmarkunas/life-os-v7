@@ -8,7 +8,6 @@ import re
 import urllib.parse
 
 from lifeos.platform import mail
-from lifeos.platform import gmail_adapter as G
 from lifeos.platform.gmail_adapter import GmailError
 from lifeos.platform.outlook import OutlookError
 
@@ -18,7 +17,7 @@ ITEM = re.compile(r"[?&]ItemID=(?P<id>[^&#]+)", re.I)
 
 
 def _gmail_message(gm, thread_id):
-    result = gm._request("GET", f"{G.API}/threads/{urllib.parse.quote(thread_id, safe='')}?format=minimal")
+    result = gm.thread_messages(thread_id)
     messages = result.get("messages") if isinstance(result, dict) else None
     if not isinstance(messages, list):
         return None
