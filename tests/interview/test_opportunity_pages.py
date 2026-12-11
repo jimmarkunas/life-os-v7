@@ -313,7 +313,7 @@ class Layout(unittest.TestCase):
             self.assertNotIn("File link not yet verified", shown)
 
     def test_e14_the_page_links_manage_on_the_close_screen_only_once_it_exists(self):
-        base = "https://close.example.ts.net:47443"
+        base = "https://close.example.invalid:47443"
         with_page = dataclasses.replace(
             opportunity(compensation="$90/hr"), page_id="a" * 8 + "-" + "b" * 24, close_base=base
         )
