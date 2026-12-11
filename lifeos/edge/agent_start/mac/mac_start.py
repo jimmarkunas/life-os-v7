@@ -18,8 +18,8 @@ OWN_WAIT = 300  # seconds VS Code may take to open the thread (a VS Code window 
 
 def vscode_start(agent, ticket, key, prompt_file, folder):
     """Start a Codex window in VS Code for one dispatch -> (answer, exit code). One short read-only seed turn (`codex exec`) makes a new thread in
-    Jim's own Codex home whose first prompt carries the start marker; VS Code opens it through the Codex extension's own link
-    (`vscode://openai.chatgpt/local/<thread>`); once a VS Code window has it open, the start prompt goes to that window as a turn through Codex's
+    Jim's own Codex home whose first prompt carries the start marker. Nothing opens VS Code or the thread (a link makes VS Code take Jim's focus, Dec 11
+    2026): Jim opens the thread when he chooses, and once a VS Code window has it open, the start prompt goes to that window as a turn through Codex's
     IPC, as delivery does, and the one-time tag in the thread's rollout confirms it. No keys are typed and no credential is new."""
     try:
         with open(prompt_file, "rb") as f:
@@ -76,8 +76,6 @@ def vscode_start(agent, ticket, key, prompt_file, folder):
             json.dump({"agent": agent, "ticket": ticket, "key": key, "thread": thread, "started": time.time()}, f)
     except OSError:
         return "refused no_state", 2
-    if mac_base.run([mac_base.OPEN, "-g", "vscode://openai.chatgpt/local/" + thread]) is None:
-        return f"refused no_gui_session {where}", 7
     sock, wait = (
         None,
         time.time() + OWN_WAIT,
@@ -115,109 +113,12 @@ def vscode_start(agent, ticket, key, prompt_file, folder):
 
 
 CLAUDE_SLOTS = "claude-slots"  # under STATE: one file per numbered VS Code Claude name (vsc-cc1): the session it runs; it outlives a VS Code restart
-REOPEN_AFTER = 60  # seconds between two reopen attempts of the same window
-
-
-def vscode_running():
-    return bool(mac_base.run(["/usr/bin/pgrep", "-f", "Visual Studio Code.app/Contents/MacOS"]))
-
-
-def retired_names():
-    """-> the window names of the records in `vscode-codex/retired/`."""
-    folder = os.path.join(mac_base.STATE, mac_name.VSCODE_THREADS, "retired")
-    found = set()
-    try:
-        files = [os.path.join(folder, n) for n in os.listdir(folder) if n.endswith(".json")]
-    except OSError:
-        return found
-    for path in files:
-        try:
-            rec = json.loads(open(path).read())
-        except (OSError, ValueError):
-            continue
-        if isinstance(rec, dict) and isinstance(rec.get("agent"), str):
-            found.add(rec["agent"])
-    return found
-
-
-def retired_thread(agent):
-    """-> the thread of the newest record in `vscode-codex/retired/` that held this name and whose rollout still exists, else None."""
-    folder = os.path.join(mac_base.STATE, mac_name.VSCODE_THREADS, "retired")
-    try:
-        files = sorted(
-            (os.path.join(folder, n) for n in os.listdir(folder) if n.endswith(".json")),
-            key=os.path.getmtime,
-            reverse=True,
-        )
-    except OSError:
-        return None
-    for path in files:
-        try:
-            rec = json.loads(open(path).read())
-        except (OSError, ValueError):
-            continue
-        if not isinstance(rec, dict) or rec.get("agent") != agent:
-            continue
-        if rec.get("cancelled"):  # ended on purpose: neither that chat nor an older one comes back under its name
-            return None
-        thread = rec.get("thread")
-        if thread and mac_base.UUID.match(str(thread)) and mac_list.codex_rollout(thread):
-            return thread
-    return None
-
-
-def unretire_thread(agent, thread):
-    """Put a retired thread record and its slot back, so the reopened chat is listed under its own name again."""
-    live = os.path.join(mac_base.STATE, mac_name.VSCODE_THREADS)
-    old = os.path.join(live, "retired", thread + ".json")
-    if os.path.exists(old) and not os.path.exists(os.path.join(live, thread + ".json")):
-        try:
-            os.replace(old, os.path.join(live, thread + ".json"))
-        except OSError:
-            return
-    if mac_name.slot_thread(agent) is None:
-        mac_name.slot_save(agent, thread)
-
-
-def reopen_codex():
-    """-> log lines: a named VS Code Codex window (vsc-cx1) whose recorded thread has no owner while Codex's own owner discovery answers (so the thread is
-    proven closed) is opened again with the extension's own link for that exact thread, at most once a minute. Never another thread, never a new one."""
-    folder = os.path.join(mac_base.STATE, mac_name.VSCODE_SLOTS)
-    try:
-        names = sorted(n for n in os.listdir(folder) if n.endswith(".json"))
-    except OSError:
-        names = []  # no slot file at all: a name is still looked up in retired/
-    out, rows = [], None
-    for agent in sorted({n[:-5] for n in names} | retired_names()):
-        thread = (mac_name.slot_thread(agent) or retired_thread(agent)) if mac_base.valid_name(agent) else None
-        if not thread or not mac_base.UUID.match(thread):
-            continue
-        rows = mac_list.sessions()[0] if rows is None else rows
-        if any(r["agent"] == agent for r in rows):
-            continue
-        if not mac_name.ipc_answers():
-            out.append(f"waiting {agent} codex_owner_discovery_silent")
-            continue
-        marker = os.path.join(mac_base.STATE, CLAUDE_SLOTS, agent + ".opened")
-        try:
-            recent = time.time() - os.path.getmtime(marker) < REOPEN_AFTER
-        except OSError:
-            recent = False
-        if recent or not vscode_running():
-            continue
-        unretire_thread(agent, thread)
-        os.makedirs(os.path.dirname(marker), mode=0o700, exist_ok=True)
-        with open(marker, "w") as f:
-            f.write(str(time.time()))
-        mac_base.run([mac_base.OPEN, "vscode://openai.chatgpt/local/" + thread])
-        out.append(f"reopened {agent} {mac_list.thread_number(thread)}")
-    return out
 
 
 def restore():
     """-> a short word: keep the VS Code Claude windows named after a restart. Each pass remembers the session of every registered numbered
     VS Code Claude window (`claude-slots/<name>.json`); a name whose window has no live registry entry is re-attached to the same session when that session
-    runs again (same name); a Claude chat is never opened by link. A Codex window whose own thread is proven closed is reopened with its own thread link. Nobody types."""
+    runs again (same name); a Claude chat is never opened by link. Nobody types."""
     delivered = mac_wake.deliver_holds()  # a held message goes to its window the moment the window is idle
     again = (
         delivered + mac_name.reattach()
@@ -270,7 +171,6 @@ def restore():
             continue
         # The exact session is not running: never open a chat by link for it (a link can open a blank one beside the real chat). Say so and wait.
         done.append(f"waiting {agent} session_not_running")
-    done += reopen_codex()
     return "; ".join(again + done) or "restore nothing_to_do"
 
 
