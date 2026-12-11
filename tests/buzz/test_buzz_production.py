@@ -44,13 +44,13 @@ class ProductionCommunity(unittest.TestCase):
         rs = relays(calls)
         env = {
             "BUZZ_RELAY": "production",
-            "RELAY_URL": "wss://relay.example.ts.net:3100",
+            "RELAY_URL": "wss://relay.example.invalid:3100",
             "BUZZ_PRODUCTION_CHANNEL": CHANNEL.upper(),
             "BUZZ_KEY_CLAUDE_PRODUCTION": CLAUDE_KEY,
         }
         self.assertEqual(buzz_production.wire(env, rs, nip98.secret_from), ("claude",))
         rs["claude"].get_messages("buzz-production", CHANNEL)
-        self.assertEqual(calls[0][0], "https://relay.example.ts.net:3100/query")
+        self.assertEqual(calls[0][0], "https://relay.example.invalid:3100/query")
         self.assertTrue(calls[0][1].startswith("Nostr "))
         self.assertEqual(rs["claude"].writes, {("buzz-production", CHANNEL)})
         with self.assertRaises(BuzzError) as caught:
@@ -64,7 +64,7 @@ class ProductionCommunity(unittest.TestCase):
         rs = relays([])
         env = {
             "BUZZ_RELAY": "production",
-            "RELAY_URL": "wss://relay.example.ts.net:3100",
+            "RELAY_URL": "wss://relay.example.invalid:3100",
             "BUZZ_PILOT_CHANNEL": CHANNEL,
             "BUZZ_KEY_CLAUDE_PILOT": CLAUDE_KEY,
         }
@@ -81,7 +81,7 @@ class ProductionCommunity(unittest.TestCase):
             (
                 {
                     "BUZZ_RELAY": "production",
-                    "RELAY_URL": "wss://relay.example.ts.net:3100",
+                    "RELAY_URL": "wss://relay.example.invalid:3100",
                     "BUZZ_PRODUCTION_CHANNEL": "not-a-uuid",
                     "BUZZ_KEY_CLAUDE_PRODUCTION": CLAUDE_KEY,
                 },
@@ -94,7 +94,7 @@ class ProductionCommunity(unittest.TestCase):
 
     def test_the_relay_address_comes_from_relay_url_and_a_missing_one_is_named(self):
         self.assertEqual(
-            relay_choice.relay_url({"RELAY_URL": "wss://r.example.ts.net:3100/"}), "https://r.example.ts.net:3100"
+            relay_choice.relay_url({"RELAY_URL": "wss://r.example.invalid:3100/"}), "https://r.example.invalid:3100"
         )
         for bad in ({}, {"RELAY_URL": "https://"}, {"RELAY_URL": "http://127.0.0.1:3100"}):
             with self.assertRaises(ValueError) as caught:
@@ -111,7 +111,7 @@ class SeveralChannels(unittest.TestCase):
         wired = buzz_production.wire(
             {
                 "BUZZ_RELAY": "production",
-                "RELAY_URL": "wss://relay.example.ts.net:3100",
+                "RELAY_URL": "wss://relay.example.invalid:3100",
                 "BUZZ_PRODUCTION_CHANNEL": f"{CHANNEL}, {second.upper()}",
                 "BUZZ_KEY_CLAUDE_PRODUCTION": CLAUDE_KEY,
             },
@@ -125,7 +125,7 @@ class SeveralChannels(unittest.TestCase):
             buzz_production.wire(
                 {
                     "BUZZ_RELAY": "production",
-                    "RELAY_URL": "wss://relay.example.ts.net:3100",
+                    "RELAY_URL": "wss://relay.example.invalid:3100",
                     "BUZZ_PRODUCTION_CHANNEL": f"{CHANNEL},nope",
                     "BUZZ_KEY_CLAUDE_PRODUCTION": CLAUDE_KEY,
                 },
