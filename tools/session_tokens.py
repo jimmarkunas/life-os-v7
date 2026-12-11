@@ -7,6 +7,7 @@
 
 Only the four `message.usage` counters are summed (input, output, cache write, cache read) over every transcript line that has them, plus the session's
 sub-agent transcripts; no text is read out, kept or printed. This is exactly LIFE-1166's method (checked: it reproduces that report's Claude total within 0.01%).
+A Codex rollout is counted from its last `total_token_usage` line.
 Python 3.9 or newer, standard library only.
 """
 
@@ -31,8 +32,10 @@ def config_dir(environ=None):
 def count(lines):
     """-> {input, output, cache_write, cache_read, total, messages} from transcript lines (JSON text): every line that carries a
     `message.usage` is summed as written, the way LIFE-1166 counted (a message on several lines counts on each; bad lines are skipped)."""
-    sums, messages = [0, 0, 0, 0], 0
+    sums, messages, codex = [0, 0, 0, 0], 0, None
     for line in lines:
+        if '"total_token_usage"' in line:  # a Codex rollout: a running total, so the last one wins
+            codex = _codex_total(line) or codex
         if '"usage"' not in line:
             continue
         try:
@@ -47,6 +50,14 @@ def count(lines):
         for i, key in enumerate(FIELDS):
             value = usage.get(key)
             sums[i] += value if isinstance(value, int) and value > 0 else 0
+    if codex:
+        cached = codex.get("cached_input_tokens", 0)
+        sums = [
+            codex.get("input_tokens", 0) - cached,
+            codex.get("output_tokens", 0),
+            codex.get("cache_write_input_tokens", 0),
+            cached,
+        ]
     return {
         "input": sums[0],
         "output": sums[1],
@@ -55,6 +66,14 @@ def count(lines):
         "total": sum(sums),
         "messages": messages,
     }
+
+
+def _codex_total(line):
+    """-> the running total of one Codex `token_count` line, or None."""
+    try:
+        return json.loads(line)["payload"]["info"]["total_token_usage"] or None
+    except (ValueError, KeyError, TypeError):
+        return None
 
 
 def count_file(path):
