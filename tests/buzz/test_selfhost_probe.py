@@ -108,7 +108,7 @@ class SelfhostProbe(unittest.TestCase):
             "FAKE_SECRETS": str(tmp / "secrets.json"),
             "STORE_CREDENTIALS_ENV": str(tmp / "env"),
             "STORE_CREDENTIALS_USER": "nobody-not-used",
-            "RELAY_URL": "https://relay.example.ts.net:3100",
+            "RELAY_URL": "https://relay.example.invalid:3100",
         }
         done = subprocess.run(
             [sys.executable, str(SCRIPT), *mode, f"http://127.0.0.1:{relay.server_address[1]}"],
