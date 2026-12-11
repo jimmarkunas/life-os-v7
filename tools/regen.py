@@ -278,12 +278,14 @@ def commit_generated(changes):
     paths = [str(path.relative_to(ROOT)) for path in targets()]
     added = git("add", "--", *paths)
     key = re.search(r"LIFE-\d+", git("rev-parse", "--abbrev-ref", "HEAD").stdout)
+    agent = subprocess.getoutput("sh tools/agent_name.sh").splitlines()[0].replace("UNKNOWN", "Jim")
     done = git(
         "commit",
         "-q",
         "-m",
         f"[{key.group(0) if key else 'regen'}] Registry rows written by tools/regen.py for a new or changed stage (run by preflight)\n\n"
-        + "\n".join(changes),
+        + "\n".join(changes)
+        + f"\n\nAgent: {agent}",
         "--",
         *paths,
     )
