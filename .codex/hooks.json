@@ -1,5 +1,6 @@
 {
   "hooks": {
+    "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "f=\"$(git rev-parse --show-toplevel)/tools/codex_deny.py\"; if [ -n \"$ORCA_STRUCTURED_SESSION\" ] && [ -f \"$f\" ]; then exec python3 \"$f\"; fi; exit 0"}]}],
     "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "[ -n \"$ORCA_STRUCTURED_SESSION\" ] && python3 \"$(git rev-parse --show-toplevel)/tools/session_tokens.py\" --hook; exit 0"}]}],
     "PostToolUse": [{"hooks": [{"type": "command", "command": "[ -n \"$ORCA_STRUCTURED_SESSION\" ] && python3 \"$(git rev-parse --show-toplevel)/tools/session_tokens.py\" --hook; exit 0"}]}]
   }
