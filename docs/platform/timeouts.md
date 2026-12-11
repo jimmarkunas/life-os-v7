@@ -90,6 +90,7 @@ The job timeouts in `.github/workflows` change in one separate workflow pull req
 | `parity-sync.yml` | `sync` | 20 | 20 | 0 | n/a | n/a | new manual job: one Bitwarden load and one Doppler write with read-back, no measured runs yet; three times the Bitwarden helper wait (400 s), the rule for jobs that use it |
 | `parity.yml` | `parity` | 20 | 20 | 0 | n/a | n/a | new job: one Bitwarden load and one Doppler read, no measured runs yet; three times the Bitwarden helper wait (400 s), the rule for jobs that use it |
 | `pr-tests.yml` | `lint` | 5 | 5 | 0 | - | - | new job (LIFE-1100): ruff, mypy and the Node tests, each under 5 s; 5-minute floor; no run measured yet |
+| `pr-tests.yml` | `secret-scan` | 5 | 5 | 0 | - | - | new job (LIFE-1300 item 39): scans added diff lines with the privacy contract patterns; 5-minute floor; no run measured yet |
 | `test-index.yml` | `test-index` | 11 | 11 | 39 | 247 | 305 | twice the slowest run (305 s) rounded up to whole minutes, 5-minute floor |
 | `pr-tests.yml` | `tests` | 5 | 5 | 0 | - | - | new job (LIFE-1100): one of 8 parallel test jobs of 4 shards each, 60 s time gate; 5-minute floor; no run measured yet |
 | `pr-tests.yml` | `unit-tests` | 5 | 5 | 99 | 105 | 136 | twice the slowest run (136 s) rounded up to whole minutes, 5-minute floor |
