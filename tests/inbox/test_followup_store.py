@@ -3,14 +3,14 @@
 import unittest
 import unittest.mock
 from contextlib import contextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from lifeos.inbox import followup_store as S
 from lifeos.inbox.ledger import digest
-from tests.inbox import fixtures as F
 from tests.kit.mysqlite import MySQLite
 
-NOW = F.NOW
+NOW = datetime(2026, 11, 14, 14, 0, tzinfo=ZoneInfo("America/Chicago"))
 ACCOUNT = "jim@example.com"
 
 
