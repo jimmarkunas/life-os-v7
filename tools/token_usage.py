@@ -2,6 +2,8 @@
 
     python3 tools/token_usage.py LIFE-1278        one ticket's row, as JSON: the Notion properties to upsert
     python3 tools/token_usage.py --all            every ticket's row, as a JSON object keyed by ticket
+    add --since DATE and/or --until DATE (ISO, UTC unless an offset is given) to count only records in that range;
+    `python3 tools/repo_metrics.py --usage [LIFE-n] [--since D] [--until D]` prints the same counts as a table.
 
 Claude: ~/.claude/projects/*life-os-v7*/**/*.jsonl; assistant `message.usage` counted once per message id; the ticket is the LIFE number in the
 line's `gitBranch` (a session without one goes to its majority ticket, else "Unattributed"). Est. cost is the API list-price equivalent, not what
@@ -12,6 +14,7 @@ Only counters, branch names and LIFE numbers are read; no message text is kept o
 """
 
 import collections
+import datetime as dt
 import glob
 import json
 import os
@@ -131,6 +134,8 @@ def codex_session(lines):
     return dict(
         ticket=votes.most_common(1)[0][0] if votes else UNATTRIBUTED,
         tokens=last.get("total_tokens") or 0,
+        input=last.get("input_tokens") or 0,
+        output=last.get("output_tokens") or 0,
         window=window,
         peak=peak,
     )
@@ -144,8 +149,10 @@ def codex_tickets(sessions):
         peaks[s["window"]] = max(peaks.get(s["window"], 0.0), s["peak"])
     out = {}
     for s in sessions:
-        r = out.setdefault(s["ticket"], dict(tokens=0, sessions=0, pct=0.0))
+        r = out.setdefault(s["ticket"], dict(tokens=0, input=0, output=0, sessions=0, pct=0.0))
         r["tokens"] += s["tokens"]
+        r["input"] += s["input"]
+        r["output"] += s["output"]
         r["sessions"] += 1
         if totals[s["window"]]:
             r["pct"] += peaks[s["window"]] / 100.0 * s["tokens"] / totals[s["window"]]
@@ -157,15 +164,39 @@ def read_lines(path):
         return fh.readlines()
 
 
-def collect(home=None):
+def stamp(value):
+    """-> 'YYYY-MM-DDTHH:MM:SS' in UTC from an ISO date or time (a transcript stamp or a --since/--until), or None."""
+    if not value:
+        return None
+    moment = dt.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    if moment.tzinfo:
+        moment = moment.astimezone(dt.timezone.utc)
+    return moment.strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def collect(home=None, since=None, until=None):
+    """-> (Claude by ticket, Codex by ticket), counting only records stamped from `since` up to `until` (both optional).
+    A Codex session counts whole when its first record is in range (it has no per-message counts)."""
     home = home or os.path.expanduser("~")
+    lo, hi = stamp(since) or "", stamp(until) or "9"
+
+    def inside(line):
+        try:
+            when = stamp(json.loads(line).get("timestamp"))
+        except (ValueError, AttributeError):
+            return False
+        return bool(when) and lo <= when < hi
+
     claude = {}
     for path in glob.glob(os.path.join(home, ".claude", "projects", "*life-os-v7*", "**", "*.jsonl"), recursive=True):
-        claude[path] = read_lines(path)
+        claude[path] = [x for x in read_lines(path) if inside(x)] if (since or until) else read_lines(path)
     codex = []
     for root in ("sessions", "archived_sessions"):
         for path in glob.glob(os.path.join(home, ".codex", root, "**", "*.jsonl"), recursive=True):
-            s = codex_session(read_lines(path))
+            lines = read_lines(path)
+            if (since or until) and not (lines and inside(lines[0])):
+                continue
+            s = codex_session(lines)
             if s:
                 codex.append(s)
     return claude_sessions(claude), codex_tickets(codex)
@@ -200,19 +231,39 @@ def rows(claude, codex):
     return out
 
 
+def table(claude, codex, only=None):
+    """-> printable lines per ticket: Claude input, output, list-price cost; Codex input, output (no price here)."""
+    out = ["Ticket | Claude input | Claude output | Claude list-price USD | Codex input | Codex output | Codex cost"]
+    for t in sorted(set(claude) | set(codex)):
+        if only and t != only:
+            continue
+        c, x = claude.get(t), codex.get(t)
+        cells = ("{:,}".format(c["input"]), "{:,}".format(c["output"]), "{:.2f}".format(c["cost"])) if c else ()
+        more = ("{:,}".format(x["input"]), "{:,}".format(x["output"]), "not priced") if x else ()
+        out.append(" | ".join((t, *(cells or ("none",) * 3), *(more or ("none",) * 3))))
+    return out
+
+
 def main(argv):
-    if len(argv) != 2 or not (argv[1] == "--all" or TICKET.fullmatch(argv[1])):
+    args = list(argv[1:])
+    span = {}
+    for flag in ("--since", "--until"):
+        if flag in args:
+            i = args.index(flag)
+            span[flag[2:]] = args[i + 1] if i + 1 < len(args) else ""
+            del args[i : i + 2]
+    if len(args) != 1 or not (args[0] == "--all" or TICKET.fullmatch(args[0])) or "" in span.values():
         print(__doc__)
         return 2
-    table = rows(*collect())
-    if argv[1] == "--all":
-        print(json.dumps(table, indent=1))
+    table_rows = rows(*collect(**span))
+    if args[0] == "--all":
+        print(json.dumps(table_rows, indent=1))
         return 0
-    key = "LIFE-" + TICKET.fullmatch(argv[1]).group(1)
-    if key not in table:
+    key = "LIFE-" + TICKET.fullmatch(args[0]).group(1)
+    if key not in table_rows:
         print("no Claude or Codex usage found for " + key, file=sys.stderr)
         return 1
-    print(json.dumps(table[key], indent=1))
+    print(json.dumps(table_rows[key], indent=1))
     return 0
 
 
