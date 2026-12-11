@@ -18,8 +18,8 @@ from tests import wftext  # noqa: E402
 from lifeos import run as lifeos_run
 from lifeos.jobs.fit import cloud
 from tests.jobs.fit.test_backlog import Batch
-from tests.jobs.fit import test_cloud
 from tests.jobs.fit.test_cloud import Base
+from tests.jobs.fit import test_cloud_fit_tables as cloud_fit_tables
 from tests.jobs.fit.test_edge import RECEIPT, Endpoint, refusal, reply
 
 try:
@@ -113,9 +113,9 @@ class CachedTokensConvention(unittest.TestCase):
 
 class CanaryStopsWithoutUsage(Base):
     CANARY, stage_run, visible = (
-        test_cloud.CloudFitCanary.CANARY,
-        test_cloud.CloudFitCanary.stage_run,
-        test_cloud.CloudFitCanary.visible,
+        cloud_fit_tables.CloudFitCanary.CANARY,
+        cloud_fit_tables.CloudFitCanary.stage_run,
+        cloud_fit_tables.CloudFitCanary.visible,
     )  # its helpers, not its tests
 
     def test_a_canary_answer_without_usable_counts_is_kept_but_the_tick_reports_usage_unavailable(self):

@@ -674,12 +674,14 @@ class Attest(Base):
     ):
         import importlib.util
 
+        for name in [n for n in sys.modules if n.startswith("mac_")]:  # its own settings
+            del sys.modules[name]
         spec = importlib.util.spec_from_file_location("agent_sessions_attr", HELPER)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        mod.STATE = str(self.home / "state")
+        mod.mac_base.STATE = str(self.home / "state")
         stamps = {"64582": "Sat Dec 5 13:00:00 2026"}
-        mod.started_of = lambda pid: stamps.get(str(pid))
+        mod.mac_base.started_of = lambda pid: stamps.get(str(pid))
         row = {"id": "64582", "agent": "orca-cx1", "ticket": "LIFE-1176", "key": "first"}
         mod.note_attribution(row, "LIFE-1140", "second")
         rows = [dict(row)]
@@ -701,13 +703,15 @@ class CodexRename(unittest.TestCase):
         import importlib.util
         import tempfile
 
+        for name in [n for n in sys.modules if n.startswith("mac_")]:  # its own settings
+            del sys.modules[name]
         spec = importlib.util.spec_from_file_location("agent_sessions_rename", HELPER)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         thread = "11111111-2222-4333-8444-555555555555"
         with tempfile.TemporaryDirectory() as tmp:
-            mod.STATE = tmp
-            folder = pathlib.Path(tmp) / mod.VSCODE_THREADS
+            mod.mac_base.STATE = tmp
+            folder = pathlib.Path(tmp) / mod.mac_name.VSCODE_THREADS
             folder.mkdir()
             rec = {"agent": "vsc-cx2", "ticket": "-", "key": "registered", "thread": thread, "started": 1.0}
             (folder / (thread + ".json")).write_text(json.dumps(rec))
@@ -716,6 +720,6 @@ class CodexRename(unittest.TestCase):
             now = json.loads((folder / (thread + ".json")).read_text())
             self.assertEqual((now["agent"], now["key"], now["thread"]), ("vsc-cx1", "registered", thread))
             self.assertEqual(mod.slot_thread.__name__, "slot_thread")
-            slot = json.loads((pathlib.Path(tmp) / mod.VSCODE_SLOTS / "vsc-cx1.json").read_text())
+            slot = json.loads((pathlib.Path(tmp) / mod.mac_name.VSCODE_SLOTS / "vsc-cx1.json").read_text())
             self.assertEqual(slot["thread"], thread)
             self.assertFalse(mod.write_name({**row, "thread": "11111111-2222-4333-8444-666666666666"}, "vsc-cx3"))

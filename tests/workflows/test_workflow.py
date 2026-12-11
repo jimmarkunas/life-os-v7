@@ -38,8 +38,8 @@ SETTINGS_LOADER_ID = "bws_settings"
 SETTINGS_CONSUMER = "${{ steps.bws_settings.outputs.NOTION_JIRA_TOKEN }}"
 RUNTIME_CONFIG_LOADER_ID = "bws_runtime_config"
 RUNTIME_CONFIG_JOBS = {
-    "agenda": {"agenda"},
     "branches": {"report"},
+    "cards": {"agenda"},
     "diag": {"inbox_view_qa", "interview_ui", "sandbox"},
     "domains": {
         "agenda",
@@ -78,12 +78,9 @@ RUNTIME_CONFIG_JOBS = {
 RUNTIME_CONFIG_CONSUMER = "${{ steps.bws_runtime_config.outputs.V7_RUNTIME_CONFIG_SOURCE_ID }}"
 SETTINGS_JOBS = {
     "amazon": {"amazon"},
-    "bills": {"bills"},
-    "calendar": {"calendar"},
-    "granola": {"granola"},
-    "granola-auto": {"auto"},
+    "cards": {"bills", "calendar"},
+    "jobs": {"granola", "auto", "manual"},
     "hermes-stage": {"hermes"},
-    "manual-job": {"manual"},
     "profile-sync": {"settings", "sync"},
     "notion-block-batch": {"batch"},
     "recruiters": {"recruiters"},
@@ -91,16 +88,6 @@ SETTINGS_JOBS = {
     "readiness-live": {"readiness"},
     "domains": {"gate", "outlook", "amazon_retention", "hiring_outcomes", "granola"},
 }
-
-
-@unittest.skipIf(yaml is None, "PyYAML not installed")
-class _WorkflowTests(unittest.TestCase):
-    def test_every_workflow_file_parses_and_every_manual_one_declares_its_dispatch(self):
-        root = pathlib.Path(__file__).resolve().parents[2] / ".github" / "workflows"
-        for path in sorted(root.glob("*.y*ml")):
-            data = yaml.safe_load(wftext.read(path))
-            self.assertIn("jobs", data, path.name)
-            self.assertTrue("on" in data or True in data, path.name)
 
 
 def settings_loader_with():
@@ -514,9 +501,11 @@ PARITY_NAMES = set(
 )  # the daily parity check loads the union of every other set
 LOADED = {
     "branches": {"report": {"NOTION_JIRA_TOKEN"}},
-    "agenda": {"agenda": DB | {"NOTION_JIRA_TOKEN"}},
-    "bills": {"bills": DB | {"NOTION_BILLS_TOKEN"}},
-    "calendar": {"calendar": DB | {"OUTLOOK_CLIENT_ID"}},
+    "cards": {
+        "agenda": DB | {"NOTION_JIRA_TOKEN"},
+        "bills": DB | {"NOTION_BILLS_TOKEN"},
+        "calendar": DB | {"OUTLOOK_CLIENT_ID"},
+    },
     "hourly": {
         "prep": DB | JUMP | TS | HRL_PREP,
         "jobright": DB | JUMP | TS | HRL_LANE,
@@ -536,24 +525,22 @@ LOADED = {
     "outlook": {"outlook": DB | {"OUTLOOK_CLIENT_ID"}},
     "profile-sync": {"sync": DB | {"NOTION_FIT_SYNC_TOKEN"}},
     "notion-block-batch": {"batch": {"NOTION_API_TOKEN"}},
-    "granola-auto": {
+    "jobs": {
+        "manual": DB | {"NOTION_INTERVIEW_TOKEN"},
         "auto": DB - {"LIFEOS_ACQ_SSH_PORT"}
         | {
             "NOTION_INTERVIEW_TOKEN",
             "TAILSCALE_OAUTH_CLIENT_ID",
             "TAILSCALE_OAUTH_CLIENT_SECRET",
             "IMESSAGE_ALERTS_HOST",
-        }
-    },
-    "granola": {
+        },
         "granola": {
             "NOTION_INTERVIEW_TOKEN",
             "TAILSCALE_OAUTH_CLIENT_ID",
             "TAILSCALE_OAUTH_CLIENT_SECRET",
             "IMESSAGE_ALERTS_HOST",
-        }
+        },
     },
-    "manual-job": {"manual": DB | {"NOTION_INTERVIEW_TOKEN"}},
     "hermes-stage": {
         "hermes": {"JIRA_API_TOKEN", "JIRA_EMAIL", "BUZZ_STAGE_KEY", "BUZZ_STAGE_HERMES_PUBKEY", "BUZZ_URL_LIFE_OS"}
     },

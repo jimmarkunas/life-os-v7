@@ -4,6 +4,7 @@ install"). It copies only start-agent and agent_sessions.py, keeps each previous
 import os
 import pathlib
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -47,6 +48,8 @@ class Install(unittest.TestCase):
         self.assertEqual((self.bin / "atlassian_lite_mcp.py.rollback").read_text(), "untouched\n")
         self.assertIn("installed buzz_selfcheck.py", done.stdout)
         self.assertEqual((self.bin / "buzz_selfcheck.py").read_text(), (SRC / "buzz_selfcheck.py").read_text())
+        helper = [sys.executable, "-I", str(self.bin / "agent_sessions.py"), "link", "vscode", str(SCRIPT), "/x"]
+        subprocess.run(helper, capture_output=True, check=True, timeout=60)  # every module it imports was installed
 
     def test_installs_the_ssh_wrapper_and_the_codex_rules_with_home_filled_in_and_rollback_removes_them(self):
         (self.tmp / ".lifeos/agent-start/codex-home").mkdir(parents=True)
@@ -104,6 +107,38 @@ class Install(unittest.TestCase):
         rolled_back = self.run_it("--rollback")
         self.assertEqual(rolled_back.returncode, 0, rolled_back.stdout + rolled_back.stderr)
         self.assertEqual(rules.read_text(), original)
+
+    def test_pr_only_install_changes_only_the_wrapper_and_one_allow_rule(self):
+        bin_dir = self.tmp / ".lifeos/bin"
+        bin_dir.mkdir(parents=True)
+        rules_dir = self.tmp / ".lifeos/agent-start/codex-home/rules"
+        rules_dir.mkdir(parents=True)
+        rules = rules_dir / "lifeos-git.rules"
+        original = 'prefix_rule(pattern = ["/old/.lifeos/bin/lifeos-test"], decision = "allow")\n'
+        rules.write_text(original)
+        env = {
+            **os.environ,
+            "LIFEOS_AGENT_START_BIN": str(bin_dir),
+            "LIFEOS_INSTALL_SKIP_GIT_CHECK": "1",
+            "HOME": str(self.tmp),
+        }
+        result = subprocess.run(["sh", str(SCRIPT), "--install-lifeos-pr"], capture_output=True, text=True, env=env)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        installed = bin_dir / "lifeos-pr"
+        self.assertEqual(installed.read_text(), (SRC / "lifeos-pr").read_text())
+        self.assertEqual(oct(installed.stat().st_mode & 0o777), "0o700")
+        self.assertEqual(
+            rules.read_text(),
+            original + f'prefix_rule(pattern = ["{self.tmp}/.lifeos/bin/lifeos-pr"], decision = "allow")\n',
+        )
+        # Re-running is idempotent and does not add a second permission line.
+        self.assertEqual(
+            subprocess.run(
+                ["sh", str(SCRIPT), "--install-lifeos-pr"], capture_output=True, text=True, env=env
+            ).returncode,
+            0,
+        )
+        self.assertEqual(rules.read_text().count("lifeos-pr"), 1)
 
     def test_the_started_codex_window_config_is_installed_with_home_filled_in_mode_600_and_rolled_back(self):
         home = self.tmp / ".lifeos/agent-start/codex-home"

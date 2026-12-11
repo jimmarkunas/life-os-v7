@@ -119,7 +119,7 @@ CREDENTIALS = [
         'label': 'Notion Bills token (NOTION_BILLS_TOKEN)',
         'provider': 'Notion',
         'used_for': 'the bills card',
-        'read_in': 'workflows bills.yml, domains.yml',
+        'read_in': 'workflows cards.yml, domains.yml',
         'how_read': 'Notion internal integration secrets have no expiry',
     },
     {
@@ -127,7 +127,7 @@ CREDENTIALS = [
         'label': 'Notion Interview token (NOTION_INTERVIEW_TOKEN)',
         'provider': 'Notion',
         'used_for': 'the interview pipeline pages',
-        'read_in': 'workflows diag.yml, domains.yml, granola-auto.yml',
+        'read_in': 'workflows diag.yml, domains.yml, jobs.yml',
         'how_read': 'Notion internal integration secrets have no expiry',
     },
     {
@@ -135,7 +135,7 @@ CREDENTIALS = [
         'label': 'Notion Jira token (NOTION_JIRA_TOKEN)',
         'provider': 'Notion',
         'used_for': 'the Jira and agenda cards',
-        'read_in': 'workflows agenda.yml, branches.yml, domains.yml',
+        'read_in': 'workflows branches.yml, cards.yml, domains.yml',
         'how_read': 'Notion internal integration secrets have no expiry',
     },
     {
@@ -202,7 +202,7 @@ CREDENTIALS = [
         'label': 'Calendar service account key (GCAL_SERVICE_ACCOUNT_JSON), RETIRED: calendar is keyless since LIFE-1023',
         'provider': 'Google',
         'used_for': 'reads the calendars',
-        'read_in': 'workflows agenda.yml, calendar.yml, domains.yml',
+        'read_in': 'workflows cards.yml, domains.yml',
         'expiry_source': 'no_expiry',
         'source_label': 'No fixed expiry (key set to never expire)',
         'how_read': "Jim read it from the provider's own page on Nov 10 2026 (dates only). Google Cloud, IAM, Service accounts, Keys: the key shows expiration Dec 31 9999, so it never expires; nothing to warn on.",
@@ -230,7 +230,7 @@ CREDENTIALS = [
         'label': 'Outlook sign-in token',
         'provider': 'Microsoft',
         'used_for': 'reads the Outlook calendar and mail (a personal and a work mailbox)',
-        'read_in': 'workflows calendar.yml, outlook.yml, domains.yml (OUTLOOK_CLIENT_ID); lifeos/outlook. Bitwarden secret names: project OPENCLAW: openclaw/outlook/clientId; '
+        'read_in': 'workflows cards.yml, outlook.yml, domains.yml (OUTLOOK_CLIENT_ID); lifeos/outlook. Bitwarden secret names: project OPENCLAW: openclaw/outlook/clientId; '
         'project OUTLOOK: openclaw/outlook/personal/mailboxFingerprint, openclaw/outlook/personal/refreshToken, openclaw/outlook/work/mailboxFingerprint, '
         'openclaw/outlook/work/refreshToken',
         'expiry_source': 'no_expiry',
@@ -268,7 +268,7 @@ CREDENTIALS = [
         'label': 'Tailscale OAuth client secret (TAILSCALE_OAUTH_CLIENT_SECRET)',
         'provider': 'Tailscale',
         'used_for': 'lets workflow runners join the private network',
-        'read_in': 'workflows domains.yml, fit-edge-test.yml, granola-auto.yml',
+        'read_in': 'workflows domains.yml, fit-edge-test.yml, jobs.yml',
         'how_read': 'a Tailscale OAuth client has no expiry date',
     },
     {
@@ -431,6 +431,7 @@ PATTERNS = [
     {'file': 'lifeos/oraclecloud/card.py', 'match': ['*_BLOCK_ID']},
     {'file': 'lifeos/physmail/card.py', 'match': ['*_BLOCK_ID']},
     {'file': 'lifeos/platform/db.py', 'match': ['LIFEOS_ACQ_*']},
+    {'file': 'lifeos/platform/window_keys.py', 'match': ['BUZZ_KEY_WINDOW_*']},
     {
         'file': 'lifeos/platform/doppler_compare.py',
         'match': [

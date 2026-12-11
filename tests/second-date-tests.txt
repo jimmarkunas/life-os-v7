@@ -48,3 +48,6 @@ tests/workflows/test_workflow.py
 tests/workflows/test_workflow_suite.py
 tests/workflows/test_workflow_gate.py
 tests/workflows/test_test_index.py
+tests/jobs/test_pipeline_execution.py
+tests/platform/test_orchestrator_windows.py
+tests/sources/web/test_board_updates.py

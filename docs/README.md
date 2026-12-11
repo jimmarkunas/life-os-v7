@@ -19,6 +19,7 @@ Every markdown file under `docs/`, grouped by area, with what it is for and whet
 - [notion-query-conservation-policy.md](notion-query-conservation-policy.md): how agents and runs read Notion cheaply; metered queries need Jim's yes per query. Current.
 - [life-os-production-contract.md](life-os-production-contract.md): the Production Contract, authority for schedules and runtime; canonical here since Nov 27 2026 (v2.15.19, moved unchanged from the retired system's repository). Current.
 - [agent-reference.md](agent-reference.md): index of the agent topic files that AGENTS.md points to. Current.
+- [agent-howtos.md](agent-howtos.md): short how-tos any agent or chat can read through the gateway. Current.
 - [agent/tool-order.md](agent/tool-order.md): choosing which tool to use for a source. Current.
 - [agent/delivery.md](agent/delivery.md): opening, proving or closing a PR. Current.
 - [agent/tickets.md](agent/tickets.md): readiness, ticket writing and reporting. Current.
@@ -76,7 +77,6 @@ Every markdown file under `docs/`, grouped by area, with what it is for and whet
 - [platform/ledger-claim.md](platform/ledger-claim.md): the claim every Job Ledger row creation takes first. Current.
 - [platform/lint-baseline.md](platform/lint-baseline.md): advisory Ruff starting counts. Historical baseline.
 - [platform/mcp-grants-proposed.md](platform/mcp-grants-proposed.md): Buzz publish grants for the chat clients. Current, active despite the filename.
-- [platform/module-inventory.md](platform/module-inventory.md): inventory of `lifeos/` and the repo as of Nov 9. Historical.
 - [platform/monitoring-finish.md](platform/monitoring-finish.md): monitoring wrap-up as of Nov 10. Historical.
 - [platform/notion-rate-limits.md](platform/notion-rate-limits.md): Notion API limits and the one rule, tied to `limits.py`. Current.
 - [platform/notion-grooming.md](platform/notion-grooming.md): the Notion grooming scanner (exceptions to the Agent Inbox; no schedule). Current.

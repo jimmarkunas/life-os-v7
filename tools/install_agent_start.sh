@@ -4,7 +4,7 @@
 # LIFE-1233 adds the lifeos-git wrapper (a started Codex window stages and commits only in its own host-made worktree) and its rules file lifeos-git.rules, rolled back on their own.
 # LIFE-1172 adds the lifeos-ssh wrapper and its Codex rules file (lifeos-ssh.rules, written only when the Codex home exists).
 # Installs the agent-start Mac scripts from THIS checkout into ~/.lifeos/bin, the one install path a dispatched agent may run
-# (Jim, Nov 30 2026: "Allow agent-start install"). Only these three files, only from main, each previous copy kept as <file>.rollback.
+# (Jim, Nov 30 2026: "Allow agent-start install"). Only the files in FILES, only from main, each previous copy kept as <file>.rollback.
 #   sh tools/install_agent_start.sh            install, then print `installed <file> <sha>` per file and the live session list
 #   sh tools/install_agent_start.sh --rollback put the .rollback copies back
 # Refuses on anything but a clean checkout of origin/main, so only reviewed, merged code reaches the Mac.
@@ -12,14 +12,53 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$ROOT/lifeos/edge/agent_start/mac"
 BIN="${LIFEOS_AGENT_START_BIN:-$HOME/.lifeos/bin}"
-FILES="start-agent agent_sessions.py token-guard-settings.json lifeos-ssh buzz_selfcheck.py lifeos-git lifeos-test"
+FILES="start-agent mac_base.py mac_list.py mac_report.py mac_name.py mac_wake.py mac_start.py mac_cancel.py agent_sessions.py token-guard-settings.json lifeos-ssh buzz_selfcheck.py lifeos-git lifeos-test"
 RULES_DIR="$HOME/.lifeos/agent-start/codex-home/rules"  # LIFE-1172: Codex reads its exec-policy rules from <CODEX_HOME>/rules/*.rules
+
+# LIFE-1300: this opt-in path installs only lifeos-pr and its one allow rule. The default
+# installer refreshes unrelated agent-start files and settings, so it is not used for this capability.
+if [ "${1:-}" = --install-lifeos-pr ]; then
+  [ $# -eq 1 ] || { echo "install_agent_start: refused arguments_not_allowed"; exit 2; }
+  [ -d "$BIN" ] || { echo "install_agent_start: refused no_bin ($BIN is not set up)"; exit 2; }
+  [ -d "$RULES_DIR" ] && [ -f "$RULES_DIR/lifeos-git.rules" ] || { echo "install_agent_start: refused no_existing_orca_rules"; exit 2; }
+  if [ -z "${LIFEOS_INSTALL_SKIP_GIT_CHECK:-}" ]; then
+    git -C "$ROOT" fetch -q origin main
+    for f in lifeos-pr lifeos-git.rules.tmpl; do
+      [ -z "$(git -C "$ROOT" status --porcelain -- "$SRC/$f")" ] \
+        && [ "$(git -C "$ROOT" rev-parse "HEAD:lifeos/edge/agent_start/mac/$f")" = "$(git -C "$ROOT" rev-parse "origin/main:lifeos/edge/agent_start/mac/$f")" ] \
+        || { echo "install_agent_start: refused not_main ($f differs from origin/main)"; exit 3; }
+    done
+  fi
+  rule_template=$(grep 'lifeos-pr' "$SRC/lifeos-git.rules.tmpl")
+  pr_rule=$(printf '%s\n' "$rule_template" | sed "s#__HOME__#$HOME#g")
+  [ -n "$pr_rule" ] || { echo "install_agent_start: refused no_pr_rule"; exit 3; }
+  if grep -F 'lifeos-pr' "$RULES_DIR/lifeos-git.rules" >/dev/null; then
+    grep -Fqx "$pr_rule" "$RULES_DIR/lifeos-git.rules" || { echo "install_agent_start: refused rule_conflict"; exit 3; }
+    append_pr_rule=0
+  else
+    append_pr_rule=1
+  fi
+  if [ -e "$BIN/lifeos-pr" ] && ! cmp -s "$SRC/lifeos-pr" "$BIN/lifeos-pr"; then
+    echo "install_agent_start: refused wrapper_exists"; exit 3
+  fi
+  if [ ! -e "$BIN/lifeos-pr" ]; then
+    cp "$SRC/lifeos-pr" "$BIN/.lifeos-pr.new" && chmod 700 "$BIN/.lifeos-pr.new" && mv -f "$BIN/.lifeos-pr.new" "$BIN/lifeos-pr"
+  fi
+  if [ "$append_pr_rule" = 1 ]; then
+    cp -p "$RULES_DIR/lifeos-git.rules" "$RULES_DIR/.lifeos-git.rules.new"
+    printf '%s\n' "$pr_rule" >> "$RULES_DIR/.lifeos-git.rules.new"
+    mv -f "$RULES_DIR/.lifeos-git.rules.new" "$RULES_DIR/lifeos-git.rules"
+  fi
+  echo "installed lifeos-pr $(shasum -a 256 "$BIN/lifeos-pr" 2>/dev/null | cut -c1-12 || sha256sum "$BIN/lifeos-pr" | cut -c1-12)"
+  echo "installed lifeos-pr allow rule"
+  exit 0
+fi
 
 [ -d "$BIN" ] || { echo "install_agent_start: refused no_bin ($BIN is not set up; see docs/platform/agent-start.md)"; exit 2; }
 
 if [ "${1:-}" = --rollback ]; then
   for f in $FILES; do  # the token guard settings file (LIFE-1170) and lifeos-ssh (LIFE-1172) are new: with no earlier copy, rolling back removes them
-    [ -f "$BIN/$f.rollback" ] || [ "$f" = token-guard-settings.json ] || [ "$f" = lifeos-ssh ] || [ "$f" = buzz_selfcheck.py ] || [ "$f" = lifeos-git ] || [ "$f" = lifeos-test ] || { echo "install_agent_start: refused no_rollback $f"; exit 2; }
+    [ -f "$BIN/$f.rollback" ] || [ "$f" = token-guard-settings.json ] || [ "$f" = lifeos-ssh ] || [ "$f" = buzz_selfcheck.py ] || [ "$f" = lifeos-git ] || [ "$f" = lifeos-test ] || [ "${f#mac_}" != "$f" ] || { echo "install_agent_start: refused no_rollback $f"; exit 2; }
   done
   for f in $FILES; do
     if [ -f "$BIN/$f.rollback" ]; then cp -p "$BIN/$f.rollback" "$BIN/$f"; echo "rolled_back $f"

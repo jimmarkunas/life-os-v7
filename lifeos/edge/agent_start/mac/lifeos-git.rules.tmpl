@@ -4,6 +4,7 @@
 # worktree, its registered branch and the repository's own hooks. A bare `git add` or `git commit` matches nothing and keeps the sandbox.
 # LIFE-1300: the full test suite, which boxes itself (see lifeos-test) and refuses every argument.
 prefix_rule(pattern = ["__HOME__/.lifeos/bin/lifeos-test"], decision = "allow")
+prefix_rule(pattern = ["__HOME__/.lifeos/bin/lifeos-pr"], decision = "allow")
 prefix_rule(pattern = ["__HOME__/.lifeos/bin/lifeos-git", "add"], decision = "allow")
 prefix_rule(pattern = ["__HOME__/.lifeos/bin/lifeos-git", "commit"], decision = "allow")
 prefix_rule(pattern = ["__HOME__/.lifeos/bin/lifeos-git", "push"], decision = "allow")

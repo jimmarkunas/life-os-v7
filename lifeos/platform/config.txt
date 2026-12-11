@@ -15,6 +15,7 @@ CHATGPT_AGENT_TOKEN secret The Workspace Agent access token for the one ChatGPT 
 CHATGPT_AGENT_TRIGGER_ID input The public API trigger id (agtch_...) of that ChatGPT Workspace Agent; with the token it switches chatgpt_trigger on
 CONCORD_REAL input Test-only path of the real concord-mcp the Oracle guard starts; unset on Oracle, where it is concord-mcp.real beside the guard
 LIFEOS_JIRA_LITE_CRED input LIFE-999: path of the owner-only Jira credential file the narrow LIFE-only Jira tool server reads on Jim's Mac (set in that server's MCP config, never in the repo)
+ORCA_AGENT_SESSION_ID input Orca sets it in a chat's environment; the Mac helper names that chat by it
 RELAY_URL input The private Buzz Production relay's one address (https or wss); the gateway, the relay's env and the Buzz tools read it, and refuse by name when it is unset (LIFE-1299)
 T0_TESTS workflow_only:workflow Start time (epoch seconds) of the first test job, for the whole-run 60 s time gate of pr-tests.yml (LIFE-1100)
 T0_LINT workflow_only:workflow Start time (epoch seconds) of the lint job, for the whole-run 60 s time gate of pr-tests.yml (LIFE-1100)
@@ -185,3 +186,13 @@ GRAN_ALLOWED_OPS input LIFE-1163: comma list of the Granola helper operations on
 LIFEOS_GRAN_SOCKET input LIFE-1163: path of the Granola helper socket the gateway reads meetings through (default /run/lifeos-gran/gateway.sock)
 DOPPLER_WRITE_TOKEN secret The standing Doppler write token (Bitwarden item DOPPLER_WRITE_TOKEN, loaded only by the manual parity-sync workflow); a name only, never a value
 SYNC_NAMES input Set from the parity-sync workflow's names input: the comma list of secrets copied from Bitwarden to Doppler
+BUZZ_KEY_WINDOW_VSC_CC1_PRODUCTION secret One window's own member key on the private Buzz Production relay, a systemd credential; unset means that window signs with its program's shared key (LIFE-1300)
+BUZZ_KEY_WINDOW_VSC_CC2_PRODUCTION secret One window's own member key on the private Buzz Production relay, a systemd credential; unset means that window signs with its program's shared key (LIFE-1300)
+BUZZ_KEY_WINDOW_VSC_CX1_PRODUCTION secret One window's own member key on the private Buzz Production relay, a systemd credential; unset means that window signs with its program's shared key (LIFE-1300)
+BUZZ_KEY_WINDOW_APP_CC1_PRODUCTION secret One window's own member key on the private Buzz Production relay, a systemd credential; unset means that window signs with its program's shared key (LIFE-1300)
+BUZZ_KEY_WINDOW_APP_CC2_PRODUCTION secret One window's own member key on the private Buzz Production relay, a systemd credential; unset means that window signs with its program's shared key (LIFE-1300)
+BUZZ_KEY_WINDOW_ORCA_CC1_PRODUCTION secret One window's own member key on the private Buzz Production relay, a systemd credential; unset means that window signs with its program's shared key (LIFE-1300)
+BUZZ_KEY_WINDOW_ORCA_CX1_PRODUCTION secret One window's own member key on the private Buzz Production relay, a systemd credential; unset means that window signs with its program's shared key (LIFE-1300)
+BUZZ_KEY_WINDOW_ORCA_CX2_PRODUCTION secret One window's own member key on the private Buzz Production relay, a systemd credential; unset means that window signs with its program's shared key (LIFE-1300)
+BUZZ_KEY_WINDOW_ORCA_CX3_PRODUCTION secret One window's own member key on the private Buzz Production relay, a systemd credential; unset means that window signs with its program's shared key (LIFE-1300)
+BUZZ_KEY_WINDOW_ORCA_CX4_PRODUCTION secret One window's own member key on the private Buzz Production relay, a systemd credential; unset means that window signs with its program's shared key (LIFE-1300)
