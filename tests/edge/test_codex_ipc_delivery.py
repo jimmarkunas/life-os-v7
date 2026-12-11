@@ -66,11 +66,12 @@ class Router(threading.Thread):
         )
         # set the moment the turn's text is in the rollout: what a test waits on instead of a clock
         self.written = threading.Event()
+        self.path = path
         self.server = socket.socket(socket.AF_UNIX)
-        self.server.bind(path)
-        self.server.listen(5)
 
     def run(self):
+        self.server.bind(self.path)
+        self.server.listen(5)
         while True:
             try:
                 conn, _ = self.server.accept()
@@ -298,21 +299,18 @@ class VscodeStart(unittest.TestCase):
         self.assertTrue(A.LINE.match(listed), listed)
 
     def test_a_router_socket_that_appears_a_few_seconds_after_a_restart_is_waited_for(self):
-        router = Router(os.path.join(self.mod.mac_base.CODEX, "ipc", "ipc.sock"), self.rollout)
-        timer = threading.Timer(0.3, router.start)
-        timer.start()
-        self.addCleanup(timer.cancel)
+        router, start = Router(os.path.join(self.mod.mac_base.CODEX, "ipc", "ipc.sock"), self.rollout), threading.Event()
+        threading.Thread(target=lambda: (start.wait(), router.start()), daemon=True).start()
         self.addCleanup(lambda: router.server and router.server.close())
-        self.mod.mac_start.OWN_WAIT = 5
-        real = self.mod.mac_wake.rollout_shows
-
-        def after_the_router_wrote(path, nonce, tries=10):
-            # the look at the rollout starts once the router has written the turn, not after a fixed number of polls: a slow runner cannot end it early
-            self.assertTrue(router.written.wait(60), "the router never received the turn")
-            return real(path, nonce, tries)
-
-        with mock.patch.object(self.mod.mac_wake, "rollout_shows", after_the_router_wrote):
+        real = self.mod.mac_wake.codex_ipc
+        def socket_after_restart():
+            path = real()
+            if path is None:
+                start.set()
+            return path
+        with mock.patch.object(self.mod.mac_wake, "codex_ipc", socket_after_restart):
             answer, code = self.mod.vscode_start("vsc-cx1", "LIFE-9", "k-7", self.prompt, self.tmp)
+        self.assertTrue(router.written.wait(5), "the router never received the turn")
         self.assertEqual(
             (answer, code), (f"delivered vsc-cx1 vscode {self.mod.thread_number(THREAD)} codex_ipc confirmed", 0)
         )
