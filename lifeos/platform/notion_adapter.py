@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from lifeos.platform import limits, notion_client as _client
+from lifeos.platform import notion_client as _client
 from lifeos.platform.notion_port import NotionPort
 
 API = _client.API
@@ -43,45 +43,19 @@ class NotionAdapter(NotionPort):
         return self._client.call_once(method, path, body, version, rate_retries)
 
     def query_data_source(self, source_id: str | None = None, body: dict[str, Any] | None = None) -> Any:
-        source = (source_id or self.source).strip().replace("collection://", "")
-        if not source or any(
-            ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-" for ch in source
-        ):
-            raise NotionError("NOTION_SOURCE_INVALID")
-        return self.call("POST", f"/data_sources/{source}/query", body or {"page_size": limits.NOTION_PAGE_SIZE})
+        return _client.Client.query_data_source(self, source_id, body)
 
     def get_page(self, page_id: Any) -> Any:
-        return self.call("GET", f"/pages/{self._page_id(page_id)}")
+        return _client.Client.get_page(self, page_id)
 
     def update_page_properties(self, page_id: Any, properties: dict[str, Any]) -> Any:
-        if not isinstance(properties, dict) or not properties:
-            raise NotionError("NOTION_PROPERTIES_INVALID")
-        return self.call_once("PATCH", f"/pages/{self._page_id(page_id)}", {"properties": properties})
+        return _client.Client.update_page_properties(self, page_id, properties)
 
     def update_block(self, block_id: Any, kind: str, rich: list[dict[str, Any]]) -> Any:
-        if kind not in ("heading_1", "heading_2", "heading_3", "paragraph", "callout") or not isinstance(rich, list):
-            raise NotionError("NOTION_PROPERTIES_INVALID")
-        return self.call_once("PATCH", f"/blocks/{self._page_id(block_id)}", {kind: {"rich_text": rich}})
+        return _client.Client.update_block(self, block_id, kind, rich)
 
     def create(self, props: dict[str, Any], blocks: list[dict[str, Any]]) -> str:
-        first = blocks[: limits.NOTION_MAX_CHILD_BLOCKS]
-        rest = blocks[limits.NOTION_MAX_CHILD_BLOCKS :]
-        page = self.call(
-            "POST",
-            "/pages",
-            {
-                "parent": {"type": "data_source_id", "data_source_id": self.source},
-                "properties": props,
-                "children": first,
-            },
-        )
-        for start in range(0, len(rest), limits.NOTION_MAX_CHILD_BLOCKS):
-            self.call(
-                "PATCH",
-                f"/blocks/{page['id']}/children",
-                {"children": rest[start : start + limits.NOTION_MAX_CHILD_BLOCKS]},
-            )
-        return page["id"]
+        return _client.Client.create(self, props, blocks)
 
 
 # Keep the established constructor spelling for existing callers.
