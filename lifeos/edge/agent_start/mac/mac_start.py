@@ -76,7 +76,7 @@ def vscode_start(agent, ticket, key, prompt_file, folder):
             json.dump({"agent": agent, "ticket": ticket, "key": key, "thread": thread, "started": time.time()}, f)
     except OSError:
         return "refused no_state", 2
-    if mac_base.run([mac_base.OPEN, "vscode://openai.chatgpt/local/" + thread]) is None:
+    if mac_base.run([mac_base.OPEN, "-g", "vscode://openai.chatgpt/local/" + thread]) is None:
         return f"refused no_gui_session {where}", 7
     sock, wait = (
         None,

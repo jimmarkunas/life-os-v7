@@ -255,7 +255,7 @@ class VscodeStart(unittest.TestCase):
             "codex", f'printf "%s" "$5" > {self.seed}\necho \'{{"type":"thread.started","thread_id":"{THREAD}"}}\'\n'
         )
         self.opened = os.path.join(self.tmp, "opened.txt")
-        m.OPEN = self.script("open", f'echo "$1" >> {self.opened}\n')
+        m.OPEN = self.script("open", f'[ "$1" = "-g" ] || exit 8; shift; echo "$1" >> {self.opened}\n')
         self.prompt = os.path.join(self.tmp, "prompt.txt")
         with open(self.prompt, "w") as f:
             f.write("You were started (dispatch key k-7) as VSC-CX2.")

@@ -337,7 +337,7 @@ case "$surface" in
     else app="Claude app"; running='Claude.app/Contents/MacOS'; click="confirm the folder dialog, then press Enter"; fi
     "$PGREP" -f "$running" > /dev/null 2>&1 || { log "refused app_not_running $agent $ticket $surface"; say "refused app_not_running"; exit 7; }
     url=$(sessions link "$surface" "$promptfile" "$REPO") || { say "refused bad_request"; exit 2; }
-    gui "$OPEN" "$url" > /dev/null 2>&1 || { log "refused no_gui_session $agent $ticket"; say "refused no_gui_session"; exit 7; }
+    gui "$OPEN" -g "$url" > /dev/null 2>&1 || { log "refused no_gui_session $agent $ticket"; say "refused no_gui_session"; exit 7; }
     log "waiting_for_jim $agent $ticket key $key surface $surface"
     say "waiting_for_jim $agent $surface $app: $click"
     exit 0 ;;
