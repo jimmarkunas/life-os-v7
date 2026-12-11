@@ -1,11 +1,12 @@
 """(synthetic): the bounded Followup projection."""
 
 import unittest
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from lifeos.inbox import followup
 from lifeos.inbox.model import InboxError
-from tests.inbox import fixtures as F
 
 
 def ev(kind, key, owner="jim", **kw):
@@ -24,7 +25,7 @@ def ev(kind, key, owner="jim", **kw):
 
 
 class FollowupProjection(unittest.TestCase):
-    now = F.NOW
+    now = datetime(2026, 11, 14, 14, 0, tzinfo=ZoneInfo("America/Chicago"))
 
     def project(self, evidence, workspace="personal"):
         return followup.project(evidence, self.now, workspace)

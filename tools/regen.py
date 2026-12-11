@@ -22,6 +22,7 @@ import functools
 import json
 import pathlib
 import re
+import shlex
 import subprocess
 import sys
 
@@ -283,7 +284,8 @@ def commit_generated(changes):
         "-q",
         "-m",
         f"[{key.group(0) if key else 'regen'}] Registry rows written by tools/regen.py for a new or changed stage (run by preflight)\n\n"
-        + "\n".join(changes),
+        + "\n".join(changes)
+        + f"\n\nAgent: {subprocess.getoutput(f"sh {shlex.quote(str(ROOT / 'tools/agent_name.sh'))}").splitlines()[0].replace('UNKNOWN', 'Jim')}",
         "--",
         *paths,
     )
@@ -295,8 +297,7 @@ def commit_generated(changes):
 
 
 def main(argv):
-    check = "--check" in argv
-    commit = "--commit" in argv
+    check, commit = "--check" in argv, "--commit" in argv
     if commit and (check or git("status", "--porcelain").stdout.strip()):
         print("regen: --commit needs a clean tree and no --check")
         return 2

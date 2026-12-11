@@ -37,10 +37,10 @@
       "live": "PENDING",
       "missing": "",
       "tests": [
-        "tests.test_split_cases_01.Layout.test_ledger_facts_only_from_the_exact_row",
+        "tests.interview.test_opportunity_pages.Layout.test_ledger_facts_only_from_the_exact_row",
         "tests.sources.test_interview_evidence_failures.Refresh.test_wrong_or_missing_evidence_fails_that_page_visibly_and_writes_nothing",
         "tests.interview.test_create.CreationTests.test_parent_fail_closed_gates",
-        "tests.test_split_cases_01.CompilerTests.test_two_ledger_rows_for_one_company_and_role_are_one_opportunity"
+        "tests.interview.test_opportunity_pages.CompilerTests.test_two_ledger_rows_for_one_company_and_role_are_one_opportunity"
       ]
     },
     "E03": {
@@ -62,8 +62,8 @@
       "live": "PENDING",
       "missing": "",
       "tests": [
-        "tests.test_split_cases_01.Layout.test_both_pages_are_the_approved_trees",
-        "tests.test_split_cases_01.Layout.test_new_pages_are_created_from_the_full_width_template_then_filled",
+        "tests.interview.test_opportunity_pages.Layout.test_both_pages_are_the_approved_trees",
+        "tests.interview.test_opportunity_pages.Layout.test_new_pages_are_created_from_the_full_width_template_then_filled",
         "tests.interview.test_ui3c._ReadbackValues.test_a_changed_paragraph_or_table_cell_fails_although_the_structure_matches"
       ]
     },
@@ -72,7 +72,7 @@
       "live": "PENDING",
       "missing": "",
       "tests": [
-        "tests.test_split_cases_01.Layout.test_d15_order_and_no_invented_primary_action",
+        "tests.interview.test_opportunity_pages.Layout.test_d15_order_and_no_invented_primary_action",
         "tests.interview.test_ui3c._ReadbackValues.test_the_opportunity_outcome_is_never_asserted_and_the_action_says_what_it_rests_on",
         "tests.hiring.test_mark_complete.EdgeScreen.test_the_link_shows_the_action_and_confirm_records_one_line_in_the_fold_read_back",
         "tests.hiring.test_mark_complete.EdgeScreen.test_a_replayed_confirm_is_already_recorded_and_writes_nothing",
@@ -83,7 +83,7 @@
         "tests.hiring.test_mark_complete.Writer.test_a_line_the_close_screen_appended_is_carried_and_the_page_shows_the_action_done",
         "tests.hiring.test_mark_complete.LeadRefresh.test_a_lead_page_gains_its_link_and_a_replay_writes_nothing",
         "tests.jobs.test_hiring_pipeline.Pipeline.test_a_lead_is_replied_only_by_a_done_line_for_its_own_reply_action",
-        "tests.test_split_cases_01.CompilerTests.test_a_lead_jim_marked_replied_waits_on_the_recruiter_from_the_reply_day"
+        "tests.interview.test_opportunity_pages.CompilerTests.test_a_lead_jim_marked_replied_waits_on_the_recruiter_from_the_reply_day"
       ]
     },
     "E06": {
@@ -133,8 +133,8 @@
       "live": "PENDING",
       "missing": "",
       "tests": [
-        "tests.test_split_cases_01.Layout.test_both_pages_are_the_approved_trees",
-        "tests.test_split_cases_01.Layout.test_staged_writes_respect_notion_nesting_and_read_back_identical",
+        "tests.interview.test_opportunity_pages.Layout.test_both_pages_are_the_approved_trees",
+        "tests.interview.test_opportunity_pages.Layout.test_staged_writes_respect_notion_nesting_and_read_back_identical",
         "tests.interview.test_ui3c._PreparationTab.test_prepare_tab_written_once_then_matched_and_notes_untouched"
       ]
     },
@@ -154,16 +154,16 @@
       "live": "PENDING",
       "missing": "Calendar is connected per round by its recorded invite reference (accepted / cancelled reach the opportunity page); recruiter threads are linked from the Recruiters database by the exact request message (the Interview step has the Recruiters token since #477); the submitted résumé is read from the exact Job Ledger row's human-owned Submitted Résumé field (never the built Resume column; past applications stay not recorded); the accepted invite's joining details are on its round page (#481) and the opportunity page counts the round pages that record them; other sent materials are not connected; LinkedIn contacts are the job page's own Network Leads (not yet read back live); the pages say so",
       "tests": [
-        "tests.test_split_cases_01.Layout.test_values_come_from_the_view_and_missing_sources_say_so",
-        "tests.test_split_cases_01.Layout.test_e10_a_round_s_recorded_calendar_state_reaches_the_opportunity_page",
-        "tests.test_split_cases_01.Layout.test_e10_the_submitted_resume_comes_only_from_the_exact_row_s_submitted_resume_field",
-        "tests.test_split_cases_01.Layout.test_e10_only_a_dated_round_page_s_own_logistics_is_read_and_an_unreadable_one_stays_not_verified",
+        "tests.interview.test_opportunity_pages.Layout.test_values_come_from_the_view_and_missing_sources_say_so",
+        "tests.interview.test_opportunity_pages.Layout.test_e10_a_round_s_recorded_calendar_state_reaches_the_opportunity_page",
+        "tests.interview.test_opportunity_pages.Layout.test_e10_the_submitted_resume_comes_only_from_the_exact_row_s_submitted_resume_field",
+        "tests.interview.test_opportunity_pages.Layout.test_e10_only_a_dated_round_page_s_own_logistics_is_read_and_an_unreadable_one_stays_not_verified",
         "tests.sources.test_interview_journey.Journey.test_recruiter_lead_to_interview_scheduled_rescheduled_cancelled_on_one_page",
-        "tests.test_split_cases_01.Layout.test_e10_recruiter_threads_linked_by_the_exact_request_show_on_the_opportunity_and_unknown_is_degraded",
+        "tests.interview.test_opportunity_pages.Layout.test_e10_recruiter_threads_linked_by_the_exact_request_show_on_the_opportunity_and_unknown_is_degraded",
         "tests.sources.test_interview_journey.Journey.test_e10_the_recruiter_of_the_exact_request_message_is_linked_and_a_same_name_row_elsewhere_is_not",
         "tests.sources.test_interview_journey.Journey.test_e10_an_unreadable_recruiters_source_is_degraded_never_no_recruiter",
         "tests.sources.test_interview_journey.Journey.test_e10_without_the_recruiters_token_in_this_step_nothing_is_asked_and_the_page_says_not_connected",
-        "tests.test_split_cases_01.Layout.test_e10_the_jobs_network_leads_fill_linkedin_contacts_and_unknown_is_degraded",
+        "tests.interview.test_opportunity_pages.Layout.test_e10_the_jobs_network_leads_fill_linkedin_contacts_and_unknown_is_degraded",
         "tests.sources.test_interview_evidence_pursuits.NetworkContacts.test_each_requests_job_page_leads_are_carried_and_read_once",
         "tests.sources.test_interview_evidence_pursuits.NetworkContacts.test_an_unreadable_page_is_unreadable_and_flagged_never_none"
       ]
@@ -188,9 +188,9 @@
       "live": "PENDING",
       "missing": "",
       "tests": [
-        "tests.test_split_cases_01.CompilerTests.test_prior_state_carries_only_as_degraded_and_never_rolls_a_stage_back",
-        "tests.test_split_cases_01.CompilerTests.test_an_unreadable_ledger_or_pages_carries_the_whole_prior_state_or_is_unavailable",
-        "tests.test_split_cases_01.CompilerTests.test_nothing_computed_with_incomplete_evidence_is_never_a_trustworthy_empty_table",
+        "tests.interview.test_opportunity_pages.CompilerTests.test_prior_state_carries_only_as_degraded_and_never_rolls_a_stage_back",
+        "tests.interview.test_opportunity_pages.CompilerTests.test_an_unreadable_ledger_or_pages_carries_the_whole_prior_state_or_is_unavailable",
+        "tests.interview.test_opportunity_pages.CompilerTests.test_nothing_computed_with_incomplete_evidence_is_never_a_trustworthy_empty_table",
         "tests.hiring.test_hiring._OutcomeConsumerTests.test_outcome_mail_not_saved_for_eighteen_hours_or_never_saved_is_degraded_and_a_fresh_save_clears_it"
       ]
     },
@@ -205,7 +205,7 @@
         "tests.hiring.test_hand_set.ManageLedgerFlow.test_confirm_writes_one_line_on_the_row_reads_it_back_and_asks_for_the_pipeline_redraw",
         "tests.hiring.test_hand_set.Pipeline.test_newer_calendar_or_mail_evidence_clears_the_hold_and_the_row_says_why",
         "tests.hiring.test_hand_set.OpportunityPage.test_mark_complete_on_its_key_clears_it_on_the_page_and_on_manage",
-        "tests.test_split_cases_01.Layout.test_e14_the_page_links_manage_on_the_close_screen_only_once_it_exists"
+        "tests.interview.test_opportunity_pages.Layout.test_e14_the_page_links_manage_on_the_close_screen_only_once_it_exists"
       ]
     },
     "E15": {

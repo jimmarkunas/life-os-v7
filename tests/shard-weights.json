@@ -1,5 +1,4 @@
 {
- "v": 1,
  "seconds": {
   "tests.accountability.test_closure": 0.01,
   "tests.accountability.test_mej_goal_links": 0.01,
@@ -43,7 +42,6 @@
   "tests.buzz.test_mentions": 9.86,
   "tests.buzz.test_modern": 3.22,
   "tests.buzz.test_place_credentials": 0.93,
-  "tests.buzz.test_remote_mcp": 0.1,
   "tests.buzz.test_remote_mcp_auth": 1.26,
   "tests.buzz.test_remote_mcp_gate": 1.35,
   "tests.buzz.test_remote_mcp_google": 1.01,
@@ -482,7 +480,6 @@
   "tests.sources.test_granola_auto": 0.01,
   "tests.sources.test_granola_clients": 0.06,
   "tests.sources.test_interview_contacts_proof": 0.36,
-  "tests.sources.test_interview_evidence": 0.01,
   "tests.sources.test_interview_evidence_failures": 0.29,
   "tests.sources.test_interview_evidence_pursuits": 0.35,
   "tests.sources.test_interview_evidence_requests": 0.5,
@@ -517,20 +514,6 @@
   "tests.test_profile_runs": 0.01,
   "tests.test_profile_tickets": 0.01,
   "tests.test_run": 0.21,
-  "tests.test_split_cases_01": 2.04,
-  "tests.test_split_cases_02": 0.07,
-  "tests.test_split_cases_03": 17.88,
-  "tests.test_split_cases_04": 8.0,
-  "tests.test_split_cases_05": 2.66,
-  "tests.test_split_cases_06": 0.27,
-  "tests.test_split_cases_07": 6.86,
-  "tests.test_split_cases_08": 0.22,
-  "tests.test_split_cases_09": 2.79,
-  "tests.test_split_cases_10": 0.29,
-  "tests.test_split_cases_11": 1.27,
-  "tests.test_split_cases_12": 1.1,
-  "tests.test_split_cases_13": 0.01,
-  "tests.test_split_cases_codex_worktree": 10.06,
   "tests.test_testindex": 5.08,
   "tests.tooling.test_api_receipt": 0.01,
   "tests.tooling.test_bws_helper": 0.94,
@@ -580,7 +563,6 @@
   "tests.workflows.test_test_index": 0.01,
   "tests.workflows.test_wf_aliases": 1.11,
   "tests.workflows.test_wfgraph": 0.94,
-  "tests.workflows.test_workflow": 0.76,
   "tests.workflows.test_workflow_domains": 1.64,
   "tests.workflows.test_workflow_gate": 0.92,
   "tests.workflows.test_workflow_ids_not_copied": 0.28,
@@ -588,5 +570,6 @@
   "tests.workflows.test_workflow_runner": 0.67,
   "tests.workflows.test_workflow_split": 3.53,
   "tests.workflows.test_workflow_suite": 2.64
- }
+ },
+ "v": 1
 }

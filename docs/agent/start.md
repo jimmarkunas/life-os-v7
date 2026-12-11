@@ -13,7 +13,7 @@ Read when starting or stopping a session. See [AGENTS.md](../../AGENTS.md) for t
 
 - Use the approved start models: Sonnet 5.5 for Claude Code and Luna 6.1 at medium effort for Codex. Choose the least costly model that can do the task; never change the surface Jim selected.
 - Claude Code starts with auto-compaction at 40%. At 150 million session tokens, post a handoff and end the session.
-- In a started Codex window, use `lifeos-git` for stage, commit and push. It is pinned to that window's registered worktree and branch and refuses `--no-verify`; PR and merge actions still need the ticket's scope.
+- In a started Codex window, use `lifeos-git` for stage, commit and push. It is pinned to a registered worktree (`LIFEOS_WORKTREE`, else the folder it runs in) and its branch and refuses `--no-verify`; PR and merge actions still need the ticket's scope.
 
 ## Session controls
 

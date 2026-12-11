@@ -163,11 +163,17 @@ class Wrapper(unittest.TestCase):
         }  # naming the primary checkout as the window's worktree does not make it one
         self.refused(self.run_it("add", "a.txt", cwd=self.repo, env=env), "worktree_not_registered")
 
-    def test_a_window_without_its_environment_or_registry_entry_or_branch_is_refused(self):
+    def test_a_folder_without_a_registry_entry_or_branch_is_refused_with_or_without_the_variable(self):
         env = {k: v for k, v in self.env.items() if k != "LIFEOS_WORKTREE"}
-        self.refused(self.run_it("add", "a.txt", env=env), "no_worktree_for_this_window")
+        self.assertEqual(self.run_it("add", "a.txt", env=env).returncode, 0)  # unset: the folder it runs in
+        self.refused(self.run_it("add", "a.txt", cwd=self.tmp, env=env), "no_worktree_for_this_window")
+        self.refused(self.run_it("add", "a.txt", cwd=self.repo, env=env), "worktree_not_registered")
+        git(self.repo, "checkout", "-q", "-b", "life/LIFE-9/p")
+        self.register(self.repo, "life/LIFE-9/p")
+        self.refused(self.run_it("add", "a.txt", cwd=self.repo, env=env), "primary_checkout_is_not_a_window_worktree")
         (self.state / "worktrees" / self.wt.name).unlink()
-        self.refused(self.run_it("add", "a.txt"), "worktree_not_registered")
+        for each in (self.env, env):
+            self.refused(self.run_it("add", "a.txt", env=each), "worktree_not_registered")
         self.register(self.wt, "life/LIFE-9/orca-cx1")
         git(self.wt, "checkout", "-q", "-b", "life/LIFE-9/other")
         self.refused(self.run_it("add", "a.txt"), "branch_is_not_the_registered_one")
@@ -231,7 +237,10 @@ class Wrapper(unittest.TestCase):
         self.assertTrue(check("/Users/x/.lifeos/bin/lifeos-test"))
         for command in (
             (bin_, "reset", "--hard"),
+            (bin_, "merge"),
+            (bin_, "pull"),
             (bin_,),
+            ("git", "push"),
             ("git", "add", "a.txt"),
             ("git", "commit", "-m", "x"),
             ("/usr/bin/git", "commit", "-m", "x"),
@@ -245,6 +254,17 @@ class SuiteWrapper(unittest.TestCase):
     def test_it_refuses_arguments_git_variables_and_any_unregistered_directory(self):
         home = tempfile.mkdtemp()
         base = {"PATH": "/usr/bin:/bin", "HOME": home}
+        repo, box = pathlib.Path(home) / "r", pathlib.Path(home) / "r/.claude/worktrees/w"
+        for path in (repo, box):  # variable unset: the folder it runs in is the worktree it checks
+            git(home, "init", "-q", str(path))
+        for path, code in (
+            (repo, "primary_checkout_is_not_a_window_worktree"),
+            (box, "worktree_not_registered"),
+        ):
+            done = subprocess.run(
+                ["/bin/sh", str(MAC / "lifeos-test")], cwd=path, env=base, capture_output=True, text=True
+            )
+            self.assertEqual((done.returncode, done.stderr), (2, f"lifeos-test: refused {code}\n"))
         for args, extra, code in (
             (["tests.x"], {}, "arguments_not_allowed"),
             ([], {"GIT_DIR": "/x"}, "git_environment_not_allowed"),
@@ -252,7 +272,11 @@ class SuiteWrapper(unittest.TestCase):
             ([], {"LIFEOS_WORKTREE": home}, "primary_checkout_is_not_a_window_worktree"),
         ):
             done = subprocess.run(
-                ["/bin/sh", str(MAC / "lifeos-test"), *args], env={**base, **extra}, capture_output=True, text=True
+                ["/bin/sh", str(MAC / "lifeos-test"), *args],
+                cwd=home,
+                env={**base, **extra},
+                capture_output=True,
+                text=True,
             )
             self.assertEqual((done.returncode, done.stderr), (2, f"lifeos-test: refused {code}\n"))
 

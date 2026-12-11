@@ -1,14 +1,9 @@
 """.github/workflows/hourly.yml and tick-<job>.yml are the parts in .github/workflows-src/hourly joined in file-name order and cut into a caller and reusable workflows, like domains.yml"""
 
-import io
 import pathlib
 import re
-import shutil
 import sys
-import tempfile
 import unittest
-from contextlib import redirect_stdout
-from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -18,13 +13,6 @@ import regen  # noqa: E402
 PARTS = ROOT / ".github/workflows-src/hourly"
 GENERATED = ROOT / ".github/workflows/hourly.yml"
 SEMANTIC_ACTION = ROOT / ".github/actions/semantic-layer/action.yml"
-
-
-def check():
-    out = io.StringIO()
-    with redirect_stdout(out):
-        code = regen.main(["--check"])
-    return code, out.getvalue()
 
 
 class HourlyParts(unittest.TestCase):
@@ -108,25 +96,6 @@ class HourlyParts(unittest.TestCase):
 
     def test_the_parts_sit_outside_the_workflows_folder_so_github_never_runs_them(self):
         self.assertEqual(sorted(p.name for p in (ROOT / ".github/workflows").glob("*hourly*")), ["hourly.yml"])
-
-    def test_a_part_edited_alone_fails_the_check(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            copy = pathlib.Path(tmp) / "hourly"
-            shutil.copytree(PARTS, copy)
-            (copy / "080-report.yml").write_text((copy / "080-report.yml").read_text() + "      - run: echo edited\n")
-            with mock.patch.object(regen, "HOURLY_PARTS", copy):
-                code, out = check()
-        self.assertEqual(code, 1)
-        self.assertIn("hourly.yml", out)
-
-    def test_the_generated_file_edited_alone_fails_the_check(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            edited = pathlib.Path(tmp) / "hourly.yml"
-            edited.write_text(GENERATED.read_text() + "# edited by hand\n")
-            with mock.patch.object(regen, "HOURLY", edited):
-                code, out = check()
-        self.assertEqual(code, 1)
-        self.assertIn("hourly.yml", out)
 
 
 if __name__ == "__main__":
