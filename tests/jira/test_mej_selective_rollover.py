@@ -111,10 +111,6 @@ def run(client, live, now, selective="unset", sleep=None, env=ENV, auto=False):
     return rollover.run(1, live, environ=env, client=client, now=now, sleep=slept, auto=auto, mej_selective=cfg)
 
 
-def sprint_week():
-    return week()
-
-
 def fresh(types=None, subtasks=None, extra=(), **kw):
     """Source sprint 1 with an approved Task (M-1) and its child (M-2), an unapproved Task (M-3) and its child (M-4), a
     finite weekly occurrence (M-5) and a.

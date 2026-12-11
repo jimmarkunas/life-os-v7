@@ -122,13 +122,6 @@ class Harness:
 STAGED = "ee" * 16
 
 
-def staged_harness(**kw):
-    """An interview pursuit's row: Stage set, Applied not ticked.: it closes on the row like any application."""
-    h = Harness([(STAGED, COMPANY, ROLE)], **kw)
-    h.world.source.pages[STAGED] = TD.Source.make(STAGED, COMPANY, ROLE, applied=False, stage="Interviewing")
-    return h
-
-
 class Contract(unittest.TestCase):
     def test_the_closure_literal_covers_every_import_and_the_release_verifier_stages_and_imports_it(self):
         app = (ROOT / rel.APP).read_bytes()
