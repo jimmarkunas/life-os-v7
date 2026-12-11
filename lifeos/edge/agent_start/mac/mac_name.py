@@ -235,7 +235,9 @@ def window_of(credential, pid, start, thread=""):
     if not seen or "_".join(seen.split()) != start:
         return ""
     words = (run([ps, "-o", "command=", "-p", str(pid)]) or "").split()
-    if not any(w.endswith("lifeos_mcp_stdio.py") for w in words) or ("--credential", credential) not in zip(words, words[1:]):
+    if not any(w.endswith("lifeos_mcp_stdio.py") for w in words) or ("--credential", credential) not in zip(
+        words, words[1:]
+    ):
         return ""
     chain, at = [], str(pid)
     while at.isdigit() and int(at) > 1 and len(chain) < 25:
