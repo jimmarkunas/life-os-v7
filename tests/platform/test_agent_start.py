@@ -435,7 +435,7 @@ class StartConfirmed(unittest.TestCase):
         self.assertEqual(
             (out["state"], out["window"], out["answer"]), ("start_unconfirmed", "app-cc2", "refused start_unconfirmed")
         )
-        self.assertTrue(out["say"].startswith("The Mac says it started APP-CC2"), out["say"])
+        self.assertIn("APP-CC2 may have the task", out["say"])
 
     def test_a_window_the_live_list_does_not_show_is_start_unconfirmed_with_its_name_never_started(self):
         for listing in ((0, "none_live"), (0, "orca-cc5 LIFE-1 orca k 9 - state=idle"), (255, "")):
@@ -484,5 +484,5 @@ class TimeoutChecked(unittest.TestCase):
             out, st = self.run_dispatch(listing)
             self.assertEqual((out["state"], out["delivered"]), ("start_unconfirmed", False), listing)
             self.assertNotIn("start_item", out)
-            self.assertEqual(out["answer"], "refused start_unconfirmed")
+            self.assertEqual((out["answer"], "Check agent_sessions" in out["say"]), ("refused start_unconfirmed", True))
             self.assertIn("not confirmed", st["notes_posted"][0][1])
