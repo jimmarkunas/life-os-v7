@@ -665,7 +665,7 @@ class _FedexTests(unittest.TestCase):
         )
 
     def test_a_followed_shipment_updates_its_piece_and_delivery_removes_it_from_the_list_for_good(self):
-        from tests.test_split_cases_07 import ItemLevelTests
+        from tests.physmail.test_mail_reconciliation import ItemLevelTests
 
         st = ItemLevelTests().full()
         st, _ = state.record_tracking(st, FORWARDED, {"carrier": "FedEx", "number": self.NUMBER}, "operator", NOW)
@@ -686,7 +686,7 @@ class _FedexTests(unittest.TestCase):
         self.assertEqual(text[-1], "Last 7 days: 10 recycled, 1 shredded, 1 delivered")
         again, _ = state.apply(st, [done, late], NOW)
         self.assertEqual(again, st)  # idempotent
-        from tests.test_split_cases_07 import ItemLevelTests
+        from tests.physmail.test_mail_reconciliation import ItemLevelTests
 
         other, _ = state.apply(ItemLevelTests().full(), [way], NOW)
         self.assertTrue(

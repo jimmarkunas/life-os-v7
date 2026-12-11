@@ -1,5 +1,6 @@
 from tests.jobs.test_publish import *  # noqa: F403,F405
 from tests.jobs.test_lanes import *  # noqa: F403,F405
+from tests.jobs.test_tick import *  # noqa: F403,F405
 
 
 class PublicationOrderTests(unittest.TestCase):
@@ -359,3 +360,384 @@ class ContradictoryWorkMode(unittest.TestCase):
             (decision.status, decision.reason), (EXCLUDE, 'not remote: onsite required ("must work onsite")')
         )
         self.assertEqual(lanes.detect_work_mode("Remote - US", "", "Great team. #LI-Hybrid"), "hybrid")
+
+
+class SideBySide(unittest.TestCase):
+    """consecutive independent stages run as threads of the one process when TICK_CONCURRENCY=on"""
+
+    def gate(self):
+        import threading
+
+        state = {"now": 0, "max": 0, "lock": threading.Lock(), "log": []}
+
+        def stage(name, pause=0.05, error=None, result=0):
+            def run(limit, live):
+                import time
+
+                with state["lock"]:
+                    state["now"] += 1
+                    state["max"] = max(state["max"], state["now"])
+                    state["log"].append(("start", name))
+                try:
+                    time.sleep(pause)
+                    if error:
+                        raise error
+                    return result
+                finally:
+                    with state["lock"]:
+                        state["now"] -= 1
+                        state["log"].append(("end", name))
+
+            return run
+
+        return state, stage
+
+    def run_tick(self, plan, stages, **conc):
+        import io
+        from contextlib import redirect_stderr, redirect_stdout
+
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(io.StringIO()):
+            result = tick.tick(
+                False,
+                plan=plan,
+                stages=stages,
+                concurrency={"caps": {"linkedin": 1, "tinyfish": 1, "ats": 8}, "parallel": 4, **conc},
+            )
+        return result, out.getvalue()
+
+    def test_concurrency_is_always_on_and_a_bad_cap_falls_back_to_the_safe_default(self):
+        """approval 5: the TICK_CONCURRENCY switch is gone"""
+        for environ in ({}, {"TICK_CONCURRENCY": "off"}, {"TICK_CONCURRENCY": ""}):
+            self.assertEqual(
+                tick.concurrency_from_env(environ),
+                {"caps": {"linkedin": 1, "tinyfish": 1, "jobright": 1, "dice": 1, "ats": 8}, "parallel": 4},
+                environ,
+            )
+        odd = tick.concurrency_from_env(
+            {
+                "TICK_CAP_LINKEDIN": "0",
+                "TICK_CAP_TINYFISH": "99",
+                "TICK_CAP_ATS": "x",
+                "TICK_CAP_DICE": "3",
+                "TICK_MAX_PARALLEL": "2",
+            }
+        )
+        self.assertEqual(
+            (
+                odd["caps"]["linkedin"],
+                odd["caps"]["tinyfish"],
+                odd["caps"]["ats"],
+                odd["caps"]["dice"],
+                odd["parallel"],
+            ),
+            (1, 1, 8, 3, 2),
+        )  # junk never raises a cap
+
+    def test_stages_of_one_group_run_side_by_side_and_a_service_cap_of_one_keeps_two_stages_in_turn(self):
+        state, stage = self.gate()
+        plan = (
+            Step("a", 20, group="G", providers=("jobright",)),
+            Step("b", 20, group="G", providers=("dice",)),
+            Step("c", 20, group="G", providers=("ats",)),
+        )
+        result, _ = self.run_tick(plan, {n: stage(n) for n in "abc"}, caps={"jobright": 1, "dice": 1, "ats": 8})
+        self.assertEqual((result, state["max"]), ({"a": "ok", "b": "ok", "c": "ok"}, 3))
+        state, stage = self.gate()
+        plan = (
+            Step("a", 20, group="G", providers=("linkedin",)),
+            Step("b", 20, group="G", providers=("linkedin",)),
+            Step("c", 20, group="G"),
+        )
+        result, _ = self.run_tick(plan, {n: stage(n) for n in "abc"})
+        self.assertEqual(
+            (result, state["max"]), ({"a": "ok", "b": "ok", "c": "ok"}, 2)
+        )  # a and b share LinkedIn (cap 1): never both
+
+    def test_an_early_step_starts_with_the_run_overlaps_the_fast_path_and_is_done_before_what_followed_its_group(self):
+        """`boards` starts at the beginning in its own thread"""
+        import threading
+
+        log, lock = [], threading.Lock()
+        seen = {
+            "fast_done": threading.Event(),
+            "boards_started": threading.Event(),
+            "boards_saw_fast": [],
+            "fast_saw_boards": [],
+        }
+
+        def note(event, name):
+            with lock:
+                log.append((event, name))
+
+        def fast(limit, live):
+            note("start", "fast")
+            seen["fast_saw_boards"].append(seen["boards_started"].wait(5))
+            seen["fast_done"].set()
+            note("end", "fast")
+            return 0
+
+        def boards(limit, live):
+            note("start", "boards")
+            seen["boards_started"].set()
+            seen["boards_saw_fast"].append(seen["fast_done"].wait(5))
+            note("end", "boards")
+            return {"ok": 1}
+
+        def other(limit, live):
+            note("start", "other")
+            note("end", "other")
+            return 0
+
+        def after(limit, live):
+            note("start", "after")
+            note("end", "after")
+            return 0
+
+        plan = (
+            Step("fast", 20),
+            Step("boards", 20, bulk=True, group="B", providers=("ats",), early=True),
+            Step("other", 20, bulk=True, group="B", providers=("ats",)),
+            Step("after", 20),
+        )
+        result, _ = self.run_tick(plan, {"fast": fast, "boards": boards, "other": other, "after": after})
+        self.assertEqual(
+            result, {"fast": "ok", "boards": "ok", "other": "ok", "after": "ok"}
+        )  # the same results, in plan order
+        self.assertEqual(
+            (seen["boards_saw_fast"], seen["fast_saw_boards"]), ([True], [True])
+        )  # each was running while the other ran: they overlap
+        self.assertLess(
+            log.index(("start", "boards")), log.index(("end", "fast"))
+        )  # it started before the fast path ended
+        self.assertLess(log.index(("end", "boards")), log.index(("start", "after")))
+        self.assertLess(
+            log.index(("start", "other")), log.index(("start", "after"))
+        )  # and the rest of the group still runs before it
+
+    def test_an_early_step_keeps_its_own_outcome_timings_and_budget_and_a_failure_is_one_red_stage(self):
+        for error, expected in ((None, "ok"), (RuntimeError("x"), "failed")):
+
+            def boards(limit, live, error=error):
+                if error:
+                    raise error
+                return {"ok": 1}
+
+            plan = (
+                Step("fast", 20),
+                Step("boards", 20, bulk=True, group="B", providers=("ats",), early=True),
+                Step("after", 20),
+            )
+            seen = []
+            result, _ = self.run_tick(
+                plan,
+                {
+                    "fast": lambda limit, live: 0,
+                    "boards": boards,
+                    "after": lambda limit, live, seen=seen: seen.append(limit) or 0,
+                },
+            )
+            self.assertEqual(
+                result, {"fast": "ok", "boards": expected, "after": "ok"}
+            )  # a failing early step never stops the next stage
+            self.assertEqual(seen, [40])
+
+    def test_an_early_step_with_until_overlaps_the_fast_path_and_is_waited_for_just_before_the_step_it_names(self):
+        import threading
+
+        log, lock, gate = [], threading.Lock(), threading.Event()
+
+        def note(event, name):
+            with lock:
+                log.append((event, name))
+
+        def slow(limit, live):
+            note("start", "slow")
+            gate.wait(5)
+            note("end", "slow")
+            return {"ok": 1}
+
+        def publish(limit, live):
+            note("start", "publish")
+            gate.set()  # the slow early step only ends after publish has started: they overlap
+            note("end", "publish")
+            return 0
+
+        def enrich(limit, live):
+            note("start", "enrich")
+            return 0
+
+        plan = (
+            Step("slow", 20, group="A", providers=("ats",), early=True, until="enrich"),
+            Step("quick", 20, group="A"),
+            Step("publish", 20),
+            Step("enrich", 20),
+        )
+        stages = {"slow": slow, "quick": lambda limit, live: 0, "publish": publish, "enrich": enrich}
+        result, _ = self.run_tick(plan, stages)
+        self.assertEqual(result, {"slow": "ok", "quick": "ok", "publish": "ok", "enrich": "ok"})
+        self.assertLess(log.index(("start", "publish")), log.index(("end", "slow")))  # publish no longer waits for it
+        self.assertLess(log.index(("end", "slow")), log.index(("start", "enrich")))  # enrich always does
+
+    def test_boards_tick_overlaps_publish_but_enrich_and_every_other_stage_keeps_its_place(self):
+        """Jim, Nov 28 2026: publish may start before boards-tick ends; enrich waits for it. The drain pass publishes later."""
+        names = [s.name for s in tick.PLAN]
+        step = next(s for s in tick.PLAN if s.name == "boards-tick")
+        self.assertEqual((step.early, step.until, step.group), (True, "enrich", "A"))
+        self.assertLess(names.index("boards-tick"), names.index("audit-ready"))
+        self.assertLess(names.index("publish"), names.index("enrich"))
+        self.assertLess(
+            names.index("finalize"), names.index("drain-publish")
+        )  # the drain pass still publishes what it left
+        self.assertEqual(
+            names,
+            [
+                "resolve-jobright",
+                "resolve-linkedin",
+                "linkedin-search",
+                "resolve-dice",
+                "web",
+                "boards-tick",
+                "audit-ready",
+                "publish",
+                "enrich",
+                "fit",
+                "audit-fresh",
+                "publish-fresh",
+                "audit",
+                "expire-holds",
+                "finalize",
+                "web-scale-up",
+                "web-titlewatch",
+                "discover-jobs",
+                "sponsors",
+                "boards-backfill",
+                "drain-audit-ready",
+                "drain-publish",
+                "drain-enrich",
+                "drain-fit",
+            ],
+        )  # the stage order, before and after: unchanged; only when boards-tick is waited for changed
+
+    def test_an_until_step_that_is_never_reached_is_still_joined_at_the_end_of_the_run(self):
+        plan = (Step("slow", 20, group="A", early=True, until="gone"), Step("quick", 20, group="A"), Step("last", 20))
+        result, _ = self.run_tick(plan, {n: (lambda limit, live: 0) for n in ("slow", "quick", "last")})
+        self.assertEqual(result, {"slow": "ok", "quick": "ok", "last": "ok"})
+
+    def test_early_changes_nothing_when_concurrency_is_off_and_the_real_plan_has_one_early_step(self):
+        calls = []
+        plan = (Step("fast", 20), Step("boards", 20, bulk=True, group="B", early=True), Step("after", 20))
+        stages = {n: (lambda limit, live, n=n: calls.append(n) or 0) for n in ("fast", "boards", "after")}
+        tick.tick(False, plan=plan, stages=stages)  # concurrency=None: the old sequential order
+        self.assertEqual(calls, ["fast", "boards", "after"])
+        self.assertEqual([s.name for s in tick.PLAN if s.early], ["boards-tick", "web-titlewatch", "discover-jobs"])
+
+    def test_the_stage_thread_limit_is_honoured(self):
+        state, stage = self.gate()
+        plan = tuple(Step(n, 20, group="G") for n in "abcd")
+        self.run_tick(plan, {n: stage(n) for n in "abcd"}, parallel=2)
+        self.assertEqual(state["max"], 2)
+
+    def test_a_stage_that_fails_is_one_red_stage_and_the_others_finish(self):
+        state, stage = self.gate()
+        plan = (Step("a", 20, group="G"), Step("b", 20, group="G"), Step("c", 20, group="G"))
+        result, out = self.run_tick(plan, {"a": stage("a", error=RuntimeError("x")), "b": stage("b"), "c": stage("c")})
+        self.assertEqual(result, {"a": "failed", "b": "ok", "c": "ok"})
+        self.assertEqual(
+            sorted(line.split(":")[0] for line in out.splitlines() if line.startswith("stage ")),
+            ["stage a", "stage b", "stage c"],
+        )
+
+    def test_a_stage_over_its_own_budget_is_stopped_and_counted_while_the_others_carry_on(self):
+        import time
+
+        state, stage = self.gate()
+
+        def stuck(limit, live):
+            while True:
+                time.sleep(0.01)
+
+        plan = (Step("slow", 1, group="G"), Step("b", 20, group="G"))
+        began = time.monotonic()
+        result, _ = self.run_tick(plan, {"slow": stuck, "b": stage("b", pause=0.1)})
+        self.assertEqual(result, {"slow": "timeout", "b": "ok"})
+        self.assertLess(time.monotonic() - began, 5)
+
+    def test_the_results_equal_a_sequential_run_and_the_order_between_groups_and_plain_steps_is_kept(self):
+        state, stage = self.gate()
+        plan = (
+            Step("a1", 20, group="A"),
+            Step("a2", 20, group="A"),
+            Step("plain", 20),
+            Step("b1", 20, group="B"),
+            Step("b2", 20, group="B"),
+        )
+        stages = {n: stage(n, result=0) for n in ("a1", "a2", "plain", "b1", "b2")}
+        concurrent, _ = self.run_tick(plan, stages)
+        import io
+        from contextlib import redirect_stdout
+
+        with redirect_stdout(io.StringIO()):
+            sequential = tick.tick(False, plan=plan, stages=stages)
+        self.assertEqual(concurrent, sequential)
+        self.assertEqual(
+            list(concurrent), ["a1", "a2", "plain", "b1", "b2"]
+        )  # plan order, whatever order they finished in
+        first = state["log"][:10]
+        starts = [n for kind, n in first if kind == "start"]
+        self.assertEqual(starts[2], "plain")  # plain starts only after both A stages ended
+        self.assertTrue({("end", "a1"), ("end", "a2")} <= set(first[:5]))
+
+    def test_a_bulk_group_stage_is_skipped_when_the_run_has_no_time_left(self):
+        state, stage = self.gate()
+        plan = (Step("b1", 20, bulk=True, group="B"), Step("b2", 20, bulk=True, group="B"))
+        import io
+        from contextlib import redirect_stdout
+
+        with redirect_stdout(io.StringIO()):
+            result = tick.tick(
+                False,
+                plan=plan,
+                stages={"b1": stage("b1"), "b2": stage("b2")},
+                budget=30,
+                concurrency={"caps": {}, "parallel": 4},
+            )
+        self.assertEqual(result, {"b1": "skipped", "b2": "skipped"})
+
+    def test_off_means_the_old_sequential_path_even_for_grouped_steps(self):
+        state, stage = self.gate()
+        plan = (Step("a", 20, group="G"), Step("b", 20, group="G"))
+        import io
+        from contextlib import redirect_stdout
+
+        with redirect_stdout(io.StringIO()):
+            tick.tick(False, plan=plan, stages={"a": stage("a"), "b": stage("b")})
+        self.assertEqual(state["max"], 1)
+
+    def test_the_real_plan_groups_only_the_independent_stages_and_keeps_publish_after_the_inputs(self):
+        names = [s.name for s in tick.PLAN]
+        group = lambda g: [s.name for s in tick.PLAN if s.group == g]  # noqa: E731
+        self.assertEqual({s.group for s in tick.PLAN} - {""}, {"A", "B"})
+        caps = tick.concurrency_from_env({})["caps"]
+        self.assertEqual(
+            {p for s in tick.PLAN for p in s.providers} - set(caps), set()
+        )  # every outside service a step names has a cap
+        for g in ("A", "B"):  # a group is one unbroken run of the plan
+            where = [names.index(n) for n in group(g)]
+            self.assertEqual(where, list(range(where[0], where[0] + len(where))))
+        for name in (
+            "audit-ready",
+            "publish",
+            "enrich",
+            "fit",
+            "publish-fresh",
+            "audit",
+            "finalize",
+            "drain-publish",
+            "drain-enrich",
+            "drain-fit",
+        ):
+            self.assertEqual(next(s for s in tick.PLAN if s.name == name).group, "")
+        self.assertEqual(next(s for s in tick.PLAN if s.name == "discover-jobs").providers, ("tinyfish", "linkedin"))
+        for pair in (("resolve-linkedin", "linkedin-search"),):
+            self.assertTrue(all("linkedin" in next(s for s in tick.PLAN if s.name == n).providers for n in pair))

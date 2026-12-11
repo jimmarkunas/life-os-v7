@@ -65,7 +65,7 @@ def make(environ, run=subprocess.run):
         return None
     identity = directory.rstrip("/") + "/agent_start_key"
 
-    def call(words, text=""):
+    def call(words, text="", wait=WAIT):
         argv = [
             SSH,
             "-F",
@@ -88,7 +88,7 @@ def make(environ, run=subprocess.run):
             " ".join(words),
         ]
         try:
-            done = run(argv, input=str(text or "")[:4000].encode(), capture_output=True, timeout=WAIT, check=False)
+            done = run(argv, input=str(text or "")[:4000].encode(), capture_output=True, timeout=wait, check=False)
         except subprocess.TimeoutExpired:
             return None, "ssh_timeout"
         except OSError:
@@ -180,6 +180,12 @@ def make(environ, run=subprocess.run):
                         else {"tab": handle, "age": a, "title": b}
                     )
             return {"sessions": rows, "partial": code == 10, "orca_tabs": tabs}
+
+        @staticmethod
+        def window_of(credential, pid, start, thread=""):
+            """-> the window name the Mac gives the bridge process that signed a request, or "" (unknown, unreachable, refused). A short wait: a post never hangs on it."""
+            code, out = call(["window", credential, str(pid), start] + ([thread] if thread else []), wait=6)
+            return out if code == 0 and NAME.match(out) else ""
 
         @staticmethod
         def natives():
