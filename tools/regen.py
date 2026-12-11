@@ -283,7 +283,8 @@ def commit_generated(changes):
         "-q",
         "-m",
         f"[{key.group(0) if key else 'regen'}] Registry rows written by tools/regen.py for a new or changed stage (run by preflight)\n\n"
-        + "\n".join(changes),
+        + "\n".join(changes)
+        + f"\n\nAgent: {subprocess.getoutput('sh tools/agent_name.sh').splitlines()[0].replace('UNKNOWN', 'Jim')}",
         "--",
         *paths,
     )
