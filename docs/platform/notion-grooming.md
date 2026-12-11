@@ -1,6 +1,6 @@
 # Notion grooming scanner (LIFE-1162)
 
-`lifeos/platform/notion_grooming.py` turns the credential scanner's metadata-only manifest into exceptions for Jim. It is deterministic and uses no LLM. It is read-only on Notion. Its only write is one Agent Inbox item per Central date (key `notion-grooming-<date>`, from `notion-grooming`), sent through `inbox_send.deliver`, the send_to_jim path, with no new token.
+`lifeos/platform/notion/notion_grooming.py` turns the credential scanner's metadata-only manifest into exceptions for Jim. It is deterministic and uses no LLM. It is read-only on Notion. Its only write is one Agent Inbox item per Central date (key `notion-grooming-<date>`, from `notion-grooming`), sent through `inbox_send.deliver`, the send_to_jim path, with no new token.
 
 **Status:** live on Oracle. One systemd timer runs it daily at 9:23 PM CT (Production Contract, "Notion grooming scan"; Jim, Dec 4 2026). Package and installer: `lifeos/edge/notion_grooming/`.
 
@@ -19,7 +19,7 @@ Every run summary lists `not_checked`: full width (not in the public API), descr
 
 ## Run
 
-- `python -m lifeos.platform.notion_grooming --manifest FILE` judges a saved manifest. It makes zero Notion reads and writes nothing.
+- `python -m lifeos.platform.notion.notion_grooming --manifest FILE` judges a saved manifest. It makes zero Notion reads and writes nothing.
 - With no `--manifest`, it first runs the incremental credential scan (`NOTION_SCAN_TOKEN_*`, `NOTION_AUDIT_STATE`, optional `NOTION_AUDIT_MANIFEST`). A page recorded before title fingerprints existed is read once more. Only pages edited since the last complete run are read again, but the whole trash list is fetched every run (metadata only), because trashing a page does not change its last-edited time. A page restored from the trash without being edited stays marked trashed until it is next edited or a `--full` run. A trashed database is listed but its rows are not queried (Notion refuses them). A page that could not be read last time is read again on the next run, edited or not. A page nested in a block (toggle, column, callout) is linked to the page that block sits in, read once and saved, so protection above it applies.
 - `--titles` reads the live titles of the listed rows only, after the credential filter. `--live` writes the item, using `NOTION_API_TOKEN` (the Agent Inbox writer) and `NOTION_GROOMING_STATE`.
 

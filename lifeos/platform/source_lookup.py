@@ -17,9 +17,11 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
-from lifeos.platform import access_policy, agent_directory, ct_stamp, reconstruction
-from lifeos.platform.notion_adapter import Client, NotionError
-from lifeos.platform.notion_ids import configured_id
+from lifeos.platform import agent_directory, ct_stamp
+from lifeos.platform.gate import access_policy
+from lifeos.platform.notion import reconstruction
+from lifeos.platform.notion.notion_adapter import Client, NotionError
+from lifeos.platform.notion.notion_ids import configured_id
 
 REPO = "jimmarkunas/life-os-v7"
 # older than this is stale unless the caller passes a different limit

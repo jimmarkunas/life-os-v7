@@ -8,7 +8,7 @@ contradictory leaves that board empty, which the check reports as a hard failure
 from datetime import date
 
 from lifeos.accountability import closure, promotion, read, week
-from lifeos.platform.jira_adapter import JiraError
+from lifeos.platform.jira.jira_adapter import JiraError
 
 ONE_PAGE = 50
 

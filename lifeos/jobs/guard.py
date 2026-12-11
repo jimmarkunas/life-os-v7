@@ -6,7 +6,7 @@ closed). Reasons are fixed codes.
 """
 
 from lifeos.jobs import hiring_pipeline
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform.notion.notion_adapter import NotionError
 
 APPLIED, APPLIED_ON, SATURN, HIRING, UNREADABLE = (
     "applied",

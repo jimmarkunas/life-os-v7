@@ -162,7 +162,7 @@ class Checks(unittest.TestCase):
         self.assertEqual(self.run_check("tenant_isolation", {"a.py": "1\n"})["counts"]["pairs"], 6)
 
     def test_a_gate_that_lets_a_denied_call_through_is_a_fail(self):
-        from lifeos.platform import authorization_gate as gate
+        from lifeos.platform.gate import authorization_gate as gate
 
         real = gate.execute
 

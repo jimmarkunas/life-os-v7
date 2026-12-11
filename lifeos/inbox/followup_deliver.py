@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 from lifeos.inbox import agent_inbox
 from lifeos.inbox.model import InboxError
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform.notion.notion_adapter import NotionError
 
 SENDER = "Followup"
 KEY_PREFIX = "followup-"

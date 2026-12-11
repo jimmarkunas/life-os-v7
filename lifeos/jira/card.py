@@ -11,9 +11,10 @@ from datetime import date, datetime, timedelta
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
-from lifeos.platform import ct_stamp, report_region
-from lifeos.platform.jira_adapter import JiraError
-from lifeos.platform.notion_adapter import Client, NotionError, rich_text
+from lifeos.platform import ct_stamp
+from lifeos.platform.notion import report_region
+from lifeos.platform.jira.jira_adapter import JiraError
+from lifeos.platform.notion.notion_adapter import Client, NotionError, rich_text
 from .boards import boards
 from . import reconcile, store
 

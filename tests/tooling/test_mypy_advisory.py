@@ -102,7 +102,7 @@ class TenModulesAreTyped(unittest.TestCase):
     def test_every_public_function_in_the_ten_modules_is_fully_annotated(self):
         gaps = {}
         for module in TYPED:
-            tree = ast.parse((ROOT / "lifeos" / "platform" / f"{module}.py").read_text())
+            tree = ast.parse(next((ROOT / "lifeos" / "platform").rglob(f"{module}.py")).read_text())
             for node in public_functions(tree):
                 if node.name == "__init__":
                     continue
@@ -117,7 +117,7 @@ class TenModulesAreTyped(unittest.TestCase):
 
     def test_the_annotations_use_only_standard_library_modules_so_the_shipped_oracle_trees_stay_complete(self):
         for module in TYPED:
-            tree = ast.parse((ROOT / "lifeos" / "platform" / f"{module}.py").read_text())
+            tree = ast.parse(next((ROOT / "lifeos" / "platform").rglob(f"{module}.py")).read_text())
             for node in ast.walk(tree):
                 if isinstance(node, ast.ImportFrom) and node.module in ("typing", "collections.abc", "__future__"):
                     continue
@@ -139,12 +139,12 @@ class BlockingSet(unittest.TestCase):
         self.assertEqual(len(self.LISTED), 42)
         self.assertEqual(self.LISTED, sorted(set(self.LISTED)))
         for path in self.LISTED:
-            self.assertRegex(path, r"^lifeos/platform/[a-z_0-9]+\.py$")
+            self.assertRegex(path, r"^lifeos/platform/([a-z_0-9]+/)?[a-z_0-9]+\.py$")
             self.assertTrue((ROOT / path).is_file(), path)
         self.assertNotIn("lifeos/platform/codes.py", self.LISTED)
         for name in TYPED:
             self.assertIn(
-                f"lifeos/platform/{name}.py", self.LISTED, name
+                next((ROOT / "lifeos" / "platform").rglob(f"{name}.py")).relative_to(ROOT).as_posix(), self.LISTED, name
             )  # the ten fully annotated modules are all blocking
 
     def test_the_blocking_step_fails_the_job_runs_exactly_the_list_and_comes_after_the_unit_tests(self):

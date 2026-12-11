@@ -9,7 +9,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 from lifeos.platform import ledger_claim
 from lifeos.platform.names import core, norm, same_company, same_role, split_title
-from lifeos.platform.notion_adapter import NotionError, rich_text
+from lifeos.platform.notion.notion_adapter import NotionError, rich_text
 from lifeos.platform.runtime import DeadlineExceeded
 from . import notion, view as views
 from .identity import creation_eligibility, resolve_child, resolve_parent, valid_date

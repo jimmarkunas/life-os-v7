@@ -7,9 +7,10 @@ import os
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from lifeos.platform import ct_stamp, db, report_region, router
+from lifeos.platform import ct_stamp, db, router
+from lifeos.platform.notion import report_region
 from lifeos.platform.fixed_code import fixed
-from lifeos.platform.notion_adapter import Client, NotionError, rich_text
+from lifeos.platform.notion.notion_adapter import Client, NotionError, rich_text
 from . import snapshot as bills_snapshot, state
 
 TZ = ZoneInfo(bills_snapshot.LOCAL_TZ)

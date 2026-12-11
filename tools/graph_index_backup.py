@@ -17,7 +17,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from lifeos.platform import graph_aura, graph_index as gi  # noqa: E402
+from lifeos.platform.graph import graph_aura, graph_index as gi  # noqa: E402
 
 SERVED = (gi.NS_FIXTURE, gi.NS_PROD, gi.NS_REBUILD, gi.NS_BUILD)
 

@@ -9,7 +9,7 @@ server/discover, tools/list, tools/call, ping, events/list, events/subscribe, ev
 
 import base64
 
-from lifeos.platform import buzz_watch
+from lifeos.platform.buzz import buzz_watch
 
 MODERN = "2026-07-28"
 META = "io.modelcontextprotocol/protocolVersion"

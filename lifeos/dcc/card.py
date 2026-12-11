@@ -9,9 +9,11 @@ from datetime import datetime, timedelta
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
-from lifeos.platform import ct_stamp, due, report_region, router, runs_today
-from lifeos.platform.notion_adapter import Client, NotionError
-from lifeos.platform.notion_text import plain
+from lifeos.platform import ct_stamp, router, runs_today
+from lifeos.platform.gate import due
+from lifeos.platform.notion import report_region
+from lifeos.platform.notion.notion_adapter import Client, NotionError
+from lifeos.platform.notion.notion_text import plain
 
 TZ = ZoneInfo("America/Chicago")
 TITLE = router.DCC_REGION

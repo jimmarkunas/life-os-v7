@@ -162,7 +162,7 @@ class PlaceCredentials(unittest.TestCase):
         """
         import re
 
-        wiring = (SCRIPT.parents[2] / "lifeos/platform/buzz_production.py").read_text()
+        wiring = (SCRIPT.parents[2] / "lifeos/platform/buzz/buzz_production.py").read_text()
         script = SCRIPT.read_text()
         creds = re.search(r'^CREDS="([^"]*)"', script, re.M).group(1).split()
         names = re.findall(r'env\.get\("BUZZ_KEY_(\w+)_PRODUCTION"\)', wiring)

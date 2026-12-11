@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 from lifeos import run as entry
 from lifeos.jira import reconcile as rc, rollover
-from lifeos.platform.jira import JiraError
+from lifeos.platform.jira.jira import JiraError
 
 TZ = ZoneInfo("America/Chicago")
 ENV_OFF = {"JIRA_BOARDS": "JFM:5,MEJ:38"}
@@ -474,7 +474,7 @@ class Stage(unittest.TestCase):
 
     def test_off_by_default_nothing_is_read_or_written(self):
         board = self.board()
-        with patch("lifeos.platform.jira.Jira.from_env", side_effect=AssertionError("built a client")):
+        with patch("lifeos.platform.jira.jira.Jira.from_env", side_effect=AssertionError("built a client")):
             self.assertEqual(rc.run(5, True, environ=ENV_OFF, client=board, now=at(2026, 11, 25)), {"enabled": 0})
         self.assertEqual(
             rc.run(5, False, environ={**ENV_OFF, "MEJ_SPRINT_AUTOMATION": "yes"}, client=board, now=at(2026, 11, 25)),

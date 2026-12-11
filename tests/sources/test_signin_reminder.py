@@ -3,7 +3,7 @@
 import unittest
 from datetime import datetime, timezone
 
-from lifeos.platform import agent_inbox
+from lifeos.platform.inbox import agent_inbox
 from lifeos.sources.cards import oracle_card, signin_reminder
 
 NOW = datetime(2026, 11, 27, 0, 0, tzinfo=timezone.utc)

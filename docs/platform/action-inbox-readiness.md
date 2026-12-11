@@ -6,7 +6,7 @@ Origin LOS-86 / REQ-7. Everything below is synthetic or read-only inspection; no
 
 | Component | Where | Class | Reuse / gap |
 |---|---|---|---|
-| Per-agent service policy (read/write/delete/bulk, fail closed, audit line) | `lifeos/platform/access_policy.py`, `tests/platform/test_access_policy.py` (LIFE-403 / LIFE-374) | Implemented and verified (unit tests); synthetic only, no live caller | Pattern reused. Keys agents by 64-hex Buzz key and six services (jira, notion, github, gmail, drive, calendar); no Todoist, Asana, Followup or Concord service, no workspace or account dimension |
+| Per-agent service policy (read/write/delete/bulk, fail closed, audit line) | `lifeos/platform/gate/access_policy.py`, `tests/platform/test_access_policy.py` (LIFE-403 / LIFE-374) | Implemented and verified (unit tests); synthetic only, no live caller | Pattern reused. Keys agents by 64-hex Buzz key and six services (jira, notion, github, gmail, drive, calendar); no Todoist, Asana, Followup or Concord service, no workspace or account dimension |
 | Host secrets broker | `lifeos/edge/secrets/lifeos_secret_use.py` (LIFE-306) | Implemented but unverified in this review (root-only host program, not run) | Credentials never leave it; the Inbox stores only a credential NAME. Honest limit in its own header: agent account has passwordless root |
 | Bitwarden boundary | `docs/SETUP.md`, central secrets service | Scoped only | No grant was read or changed |
 | Composio / Google four-route fixtures | Jira LIFE-379/380/381 (Done) | Synthetic only; no Composio module in V7 (only a consent test) | Missing in code |
@@ -14,7 +14,7 @@ Origin LOS-86 / REQ-7. Everything below is synthetic or read-only inspection; no
 | Concord | external MCP (`mcp__concord__*`), `tools/orca-concord-room`, `lifeos/platform/agent_files.py` (instruction block only) | Implemented (Mac/Orca LIVE per module inventory); no V7 Python read client | Missing: a Concord read adapter |
 | Buzz relay / MCP | `lifeos/buzz/` | Implemented and verified (LIVE) | Optional correlation ids only |
 | Source registry / stage infra | `lifeos/platform/source_registry.json`, `lifeos/run.py` | Implemented and verified | Not needed by the contract; the live read stage will register here |
-| Jira, Google Calendar read clients | `lifeos/platform/jira.py`, `gcal.py` | Implemented and verified | Reusable for the real Jira/Calendar reads |
+| Jira, Google Calendar read clients | `lifeos/platform/jira/jira.py`, `gcal.py` | Implemented and verified | Reusable for the real Jira/Calendar reads |
 | Todoist, Asana, Followup OS clients | none (only mentions in docs) | Missing | Needed for real reads |
 | Exact-authorization policy | none in code (policy text only) | Missing | `lifeos/inbox/policy.py` adds a small single-use, bound, signed authorization; needs Jim's review before any live write |
 | Retired | LIFE-401/403 "universal layer", LIFE-369 Epic | Retired / Cancelled | Not reopened |

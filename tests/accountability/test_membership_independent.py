@@ -5,7 +5,7 @@ import unittest
 from datetime import date
 
 from lifeos.accountability import preview, read
-from lifeos.platform.jira import JiraError
+from lifeos.platform.jira.jira import JiraError
 from tests.accountability.test_mej_goal_links import FIRST, LAST, Jira, child, status_change
 
 GOAL = "MEJ-1"

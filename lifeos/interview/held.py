@@ -5,7 +5,7 @@ Once the page reads Held, this module replaces exactly that sentence, and nothin
 follow-up: the Recommended Follow-Up action, else a real `Follow-up owed / due` value, else `None`. Any other Next
 action is never touched, so a second run writes nothing."""
 
-from lifeos.platform.notion_adapter import NotionError, rich_text
+from lifeos.platform.notion.notion_adapter import NotionError, rich_text
 from . import notion
 from .template import VERIFY_SCHEDULING
 

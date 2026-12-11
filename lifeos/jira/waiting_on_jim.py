@@ -14,9 +14,9 @@ from zoneinfo import ZoneInfo
 
 from lifeos.jira import release, scope_gate
 from lifeos.jira.search import search
-from lifeos.platform import agent_inbox, inbox_send
-from lifeos.platform.jira_adapter import Jira
-from lifeos.platform.notion_adapter import Client
+from lifeos.platform.inbox import agent_inbox, inbox_send
+from lifeos.platform.jira.jira_adapter import Jira
+from lifeos.platform.notion.notion_adapter import Client
 
 CT = ZoneInfo("America/Chicago")
 SENDER = "jira-decisions"

@@ -6,7 +6,8 @@ import unittest
 import urllib.error
 from unittest import mock
 
-from lifeos.platform import api_counts, gmail, notion_adapter, rest, stage_timing
+from lifeos.platform import api_counts, gmail, rest, stage_timing
+from lifeos.platform.notion import notion_adapter
 
 
 class Counter(unittest.TestCase):

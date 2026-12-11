@@ -4,7 +4,7 @@ import unittest
 
 from lifeos.buzz import nip98
 from lifeos.buzz.relay import SIGNING, BuzzError, Relay
-from lifeos.platform import window_keys as wk
+from lifeos.platform.buzz import window_keys as wk
 
 SHARED, OWN = bytes([7]) * 32, bytes([9]) * 32
 C, CHAN = wk.COMMUNITY, "11111111-2222-3333-4444-555555555555"

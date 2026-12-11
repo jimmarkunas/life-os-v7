@@ -15,8 +15,9 @@ import sys
 
 from lifeos.inbox import agent_inbox
 from lifeos.inbox.model import InboxError
-from lifeos.platform import inbox_send, mcp_access
-from lifeos.platform.notion_adapter import Client, NotionError
+from lifeos.platform.gate import mcp_access
+from lifeos.platform.inbox import inbox_send
+from lifeos.platform.notion.notion_adapter import Client, NotionError
 
 FIELDS = inbox_send.FIELDS
 TOOL = {
@@ -76,7 +77,7 @@ def governed(arguments, environ, client, access, facts, audit, now):
         # is refused.
         sender = who["id"]
         if arguments.get("from") not in (None, sender):
-            from lifeos.platform.authorization_gate import fingerprint
+            from lifeos.platform.gate.authorization_gate import fingerprint
 
             audit(
                 {

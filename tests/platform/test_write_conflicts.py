@@ -7,7 +7,7 @@ import unittest
 import zipfile
 from unittest import mock
 
-from lifeos.platform import gate
+from lifeos.platform.gate import gate
 
 NOW = dt.datetime(2026, 11, 15, 13, 17, tzinfo=dt.timezone.utc)
 

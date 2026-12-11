@@ -2,7 +2,7 @@ import copy
 import unittest
 from lifeos.interview import notion
 from lifeos.interview.models import Ownership
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform.notion.notion_adapter import NotionError
 from tests.interview.support import ENV, Fake, block, page
 
 

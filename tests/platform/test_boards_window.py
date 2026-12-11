@@ -5,7 +5,8 @@ import pathlib
 import re
 import unittest
 
-from lifeos.platform import boards_window as bw, limits
+from lifeos.platform import limits
+from lifeos.platform.gate import boards_window as bw
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 UTC = dt.timezone.utc

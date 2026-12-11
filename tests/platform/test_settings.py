@@ -84,7 +84,7 @@ def connect():
 class LastAccepted(unittest.TestCase):
     def setUp(self):
         self.store = FakeStore()
-        patcher = mock.patch("lifeos.platform.stored_pages.STORE", self.store)
+        patcher = mock.patch("lifeos.platform.notion.stored_pages.STORE", self.store)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -112,7 +112,7 @@ class LastAccepted(unittest.TestCase):
             return True
 
         with (
-            mock.patch("lifeos.platform.notion_adapter.Client", return_value=object()),
+            mock.patch("lifeos.platform.notion.notion_adapter.Client", return_value=object()),
             mock.patch.object(settings, "_from_source", side_effect=source),
             mock.patch.object(settings, "_store_connect") as store_connect,
         ):
@@ -270,7 +270,7 @@ class ShadowRule(unittest.TestCase):
             "GRANOLA_AUTO": "",
             "AMAZON_CARD_BLOCK_ID": "00000000000000000000000000000109",
         }
-        with mock.patch("lifeos.platform.notion_adapter.Client", factory):
+        with mock.patch("lifeos.platform.notion.notion_adapter.Client", factory):
             out = settings.apply(env)
         self.assertEqual(
             (out["status"], env["GRANOLA_AUTO"], seen, out["read_only_token"]),
@@ -293,7 +293,7 @@ class ShadowRule(unittest.TestCase):
             "NOTION_API_TOKEN": "a",
             "AMAZON_CARD_BLOCK_ID": "00000000000000000000000000000109",
         }
-        with mock.patch("lifeos.platform.notion_adapter.Client", factory):
+        with mock.patch("lifeos.platform.notion.notion_adapter.Client", factory):
             out = settings.apply(env, connect=connect)
         self.assertEqual((seen, "read_only_token" in out), (["a"], False))
 
@@ -348,7 +348,7 @@ class OldPageRetired(unittest.TestCase):
 
     def setUp(self):
         self.store = FakeStore()
-        patcher = mock.patch("lifeos.platform.stored_pages.STORE", self.store)
+        patcher = mock.patch("lifeos.platform.notion.stored_pages.STORE", self.store)
         patcher.start()
         self.addCleanup(patcher.stop)
 

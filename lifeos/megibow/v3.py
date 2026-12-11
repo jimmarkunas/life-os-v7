@@ -13,8 +13,9 @@ from urllib.parse import quote
 
 from lifeos.megibow import classify as C, project as P, warnings as W
 from lifeos.megibow.windows import chicago, elapsed_business_days, monday, visible_weeks
-from lifeos.platform import notion_pages, readback, report_region
-from lifeos.platform.notion_adapter import NotionError, rich_text
+from lifeos.platform import readback
+from lifeos.platform.notion import notion_pages, report_region
+from lifeos.platform.notion.notion_adapter import NotionError, rich_text
 
 DASH = "–"
 ROWS, COLS = 7, 10

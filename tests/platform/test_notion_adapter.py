@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from lifeos.platform import notion_adapter
+from lifeos.platform.notion import notion_adapter
 from tests.fakes.notion import FakeNotion
 
 
@@ -49,14 +49,14 @@ class NotionAdapterTests(unittest.TestCase):
                 tree = ast.parse(path.read_text())
                 for node in ast.walk(tree):
                     if isinstance(node, ast.ImportFrom) and (
-                        node.module == "lifeos.platform.notion_client"
+                        node.module == "lifeos.platform.notion.notion_client"
                         or (
-                            node.module == "lifeos.platform"
+                            node.module == "lifeos.platform.notion"
                             and any(alias.name == "notion_client" for alias in node.names)
                         )
                     ):
                         imports.append(path.relative_to(root).as_posix())
-        self.assertEqual(imports, ["lifeos/platform/notion_adapter.py"])
+        self.assertEqual(imports, ["lifeos/platform/notion/notion_adapter.py"])
 
 
 if __name__ == "__main__":

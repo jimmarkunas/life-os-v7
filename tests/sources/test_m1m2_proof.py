@@ -4,7 +4,7 @@ it, on production-shaped fakes.
 
 import os
 from lifeos.interview import notion as _notion
-from lifeos.platform import full_width as _full_width
+from lifeos.platform.notion import full_width as _full_width
 
 os.environ["LIFEOS_NOTION_FULL_WIDTH_TEMPLATE"] = "e" * 32  # pages come from the Full Width template
 _notion.TEMPLATE_WAIT = _full_width.WAIT = 0
@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from unittest.mock import patch
 from lifeos.hiring import models as HM
 from lifeos.jobs import enrich
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform.notion.notion_adapter import NotionError
 from lifeos.sources.interview import interview_evidence as ev
 from lifeos.sources.proofs import m1m2_proof as proof
 from lifeos.interview.ui_probe import QA_PARENT

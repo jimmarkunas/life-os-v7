@@ -9,12 +9,12 @@ from types import SimpleNamespace
 import unittest
 from unittest import mock
 
-from lifeos.platform import graph_index as gi
-from lifeos.platform import graph_life_live as live
+from lifeos.platform.graph import graph_index as gi
+from lifeos.platform.graph import graph_life_live as live
 from lifeos.sources.pipeline import graph_notes as pages
-from lifeos.platform.graph_life_sources import NOTES_REF, key, life_records
-from lifeos.platform.graph_sources import SourceError
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform.graph.graph_life_sources import NOTES_REF, key, life_records
+from lifeos.platform.graph.graph_sources import SourceError
+from lifeos.platform.notion.notion_adapter import NotionError
 from tests.platform.test_graph_life_sources import TODAY, ledger, outreach
 
 ROOT = "rootpage"

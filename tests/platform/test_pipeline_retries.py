@@ -9,7 +9,8 @@ import urllib.error
 from pathlib import Path
 from unittest import mock
 
-from lifeos.platform import gate, stage_timing
+from lifeos.platform import stage_timing
+from lifeos.platform.gate import gate
 from lifeos.platform.gmail import GmailError, error_code, is_rate_limit
 from lifeos.sources.newsletters import finalize, ingest
 

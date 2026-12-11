@@ -4,7 +4,7 @@ Two things used to rot without anyone being told: a scheduled workflow that kept
 
 ## Scheduled workflows
 
-Every workflow with a `cron:` trigger is in this table. `tests/contracts/test_scheduled_checks.py` fails if a scheduled workflow is missing from it, or from the central check in `lifeos/platform/gate.py`.
+Every workflow with a `cron:` trigger is in this table. `tests/contracts/test_scheduled_checks.py` fails if a scheduled workflow is missing from it, or from the central check in `lifeos/platform/gate/gate.py`.
 
 | Workflow | Cadence | What it checks | Failure alert |
 |---|---|---|---|

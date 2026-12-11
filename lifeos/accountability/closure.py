@@ -5,7 +5,7 @@ closed before the manual/automatic split was tracked). Missing or contradictory 
 accountability stages report as a DEGRADED region.
 """
 
-from lifeos.platform.jira_adapter import JiraError
+from lifeos.platform.jira.jira_adapter import JiraError
 
 AUTO_LABEL = "auto-closed"
 SUPERSEDED_LABEL = "superseded"

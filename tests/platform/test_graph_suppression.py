@@ -8,7 +8,8 @@ import copy
 from datetime import datetime, timedelta
 import unittest
 
-from lifeos.platform import graph_cleanup as cleanup, graph_index as gi, graph_tools as gt, mcp_access
+from lifeos.platform.gate import mcp_access
+from lifeos.platform.graph import graph_cleanup as cleanup, graph_index as gi, graph_tools as gt
 from tests.platform.test_graph_tools import PerNamespace
 
 T0 = datetime(2026, 12, 4, 12, 0, 0)

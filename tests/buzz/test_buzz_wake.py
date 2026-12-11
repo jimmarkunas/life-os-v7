@@ -2,7 +2,7 @@
 
 import unittest
 
-from lifeos.platform import buzz_wake as bw
+from lifeos.platform.buzz import buzz_wake as bw
 from lifeos.platform import orchestrator as O
 
 PK_CODE, PK_CHAT = "aa" * 32, "bb" * 32

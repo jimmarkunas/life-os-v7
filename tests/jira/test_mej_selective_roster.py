@@ -3,7 +3,7 @@
 import unittest
 
 from lifeos.jira.rollover import preview_mej_selective_carry
-from lifeos.platform.jira import JiraError
+from lifeos.platform.jira.jira import JiraError
 
 
 def issue(key, kind="Task", parent=None):

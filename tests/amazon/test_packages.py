@@ -4,7 +4,8 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from lifeos.amazon import card, packages
-from lifeos.platform import gmail as gmail_mod, report_region
+from lifeos.platform import gmail as gmail_mod
+from lifeos.platform.notion import report_region
 from lifeos.platform.gmail import GmailError
 from tests.amazon.test_card import ENV, ROWS, Reader
 from tests.amazon.fakes import AmazonGmail

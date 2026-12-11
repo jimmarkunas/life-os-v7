@@ -8,7 +8,7 @@ import datetime as dt
 import json
 from pathlib import Path
 
-from lifeos.platform import due
+from lifeos.platform.gate import due
 from lifeos.platform.mail_seen import FULL_SCAN, NEW_MAIL
 
 STEP = "recruiters_mail"

@@ -134,7 +134,7 @@ class Review(unittest.TestCase):
         from tests.jobs.test_private_report import FakeClient, FakeStore
         from unittest import mock
         from lifeos.jobs import private_report
-        from lifeos.platform import stored_pages
+        from lifeos.platform.notion import stored_pages
 
         self.enterContext(mock.patch.object(stored_pages, "STORE", FakeStore()))
         cursor, client = Cursor(self.ROWS), FakeClient()

@@ -1,5 +1,5 @@
 {
-  "provenance": "Hand-built from the public Notion API reference (Retrieve block children, Update a block, Delete a block, Append block children) and the fields lifeos/platform/notion_client.py reads. No live call was made (no credential is used by tests). Every id and text is an obviously fake value; field names and nesting follow the documented responses. Refresh by replacing a response with a scrubbed live one.",
+  "provenance": "Hand-built from the public Notion API reference (Retrieve block children, Update a block, Delete a block, Append block children) and the fields lifeos/platform/notion/notion_client.py reads. No live call was made (no credential is used by tests). Every id and text is an obviously fake value; field names and nesting follow the documented responses. Refresh by replacing a response with a scrubbed live one.",
   "list_children": {
     "object": "list",
     "results": [

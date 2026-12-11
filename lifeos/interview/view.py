@@ -6,8 +6,8 @@ The submitted resume comes only from the row's human-owned Submitted Résumé fi
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
-from lifeos.platform import notion_text
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform.notion import notion_text
+from lifeos.platform.notion.notion_adapter import NotionError
 from .identity import valid_date
 
 UNCONNECTED = (

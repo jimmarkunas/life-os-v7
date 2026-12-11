@@ -1,6 +1,6 @@
 name: readiness-live
 # LIFE-324 (Jim, Nov 6, 2026: option 2 after the Oracle live check on LIFE-313 was BLOCKED: no host job holds the Jira values). MANUAL run only, no schedule, no timer, no loop: it proves that
-# `python -m lifeos.sources.devtools.readiness issue-key KEY` works against live Jira through the real HTTP client (lifeos/platform/jira.py). Read-only: one GET per command, no Jira write.
+# `python -m lifeos.sources.devtools.readiness issue-key KEY` works against live Jira through the real HTTP client (lifeos/platform/jira/jira.py). Read-only: one GET per command, no Jira write.
 # It holds the same Jira credentials the hermes-stage job holds (from Bitwarden, same ids, same pinned action) and nothing else. It prints the readiness result, the exit codes and a leak check,
 # never a credential value; if any of the three values appears in the command output the job fails BEFORE anything is printed.
 on:

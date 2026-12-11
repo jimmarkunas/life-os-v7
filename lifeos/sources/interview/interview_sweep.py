@@ -12,7 +12,7 @@ import re
 from lifeos.interview import create, notion, view as views
 from lifeos.interview.models import Parent, ParentQuery, RoundQuery
 from lifeos.platform.names import split_title
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform.notion.notion_adapter import NotionError
 from lifeos.platform.runtime import DeadlineExceeded, RunContext
 
 MODES = ("inventory", "all")

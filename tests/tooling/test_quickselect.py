@@ -18,11 +18,11 @@ class QuickSelect(unittest.TestCase):
         self.assertTrue({m for m in testindex.REPO_WIDE if m in testindex.module_set()} <= got)
 
     def test_a_changed_platform_module_adds_its_named_tests_and_importers_but_not_everything(self):
-        got = set(quickselect.quick_targets(["lifeos/platform/jira.py"]))
+        got = set(quickselect.quick_targets(["lifeos/platform/jira/jira.py"]))
         everything = testindex.module_set()
         self.assertTrue(
             any("jira" in m for m in got - set(testindex.contract_modules()) - set(testindex.REPO_WIDE)),
-            "a test that names lifeos.platform.jira must be picked",
+            "a test that names lifeos.platform.jira.jira must be picked",
         )
         self.assertLess(len(got), len(everything) // 2, "a shared-path change must not escalate to the whole suite")
 
@@ -43,7 +43,7 @@ class QuickSelect(unittest.TestCase):
         )
 
     def test_partition_covers_each_module_exactly_once(self):
-        modules = quickselect.quick_targets(["lifeos/platform/jira.py", "lifeos/inbox/model.py"])
+        modules = quickselect.quick_targets(["lifeos/platform/jira/jira.py", "lifeos/inbox/model.py"])
         for n in (1, 3, 8):
             groups = quickselect.partition(modules, n)
             flat = [m for g in groups for m in g]

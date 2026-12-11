@@ -122,7 +122,7 @@ jobs:
         env:
           GITHUB_TOKEN: &a1 ${{ github.token }}
           DOMAINS_PHASE: ${{ inputs.phase }}
-        run: python3 -m lifeos.platform.due
+        run: python3 -m lifeos.platform.gate.due
       - id: cover
         name: Is the early run of this tick already started
         if: &a2 ${{ github.event_name == 'workflow_run' }}
@@ -130,7 +130,7 @@ jobs:
         env:
           GITHUB_TOKEN: *a1
           TICK_STARTED: ${{ github.event.workflow_run.run_started_at }}
-        run: python3 -m lifeos.platform.phase
+        run: python3 -m lifeos.platform.gate.phase
       - id: ran
         name: Did the tick's hourly finish job run
         if: *a2
@@ -138,7 +138,7 @@ jobs:
         env:
           GITHUB_TOKEN: *a1
           TICK_RUN: ${{ github.event.workflow_run.id }}
-        run: python3 -m lifeos.platform.pipeline_ran
+        run: python3 -m lifeos.platform.gate.pipeline_ran
       - name: Bitwarden helper from a saved, fingerprint-checked copy
         continue-on-error: true
         uses: ./.github/actions/bws-helper

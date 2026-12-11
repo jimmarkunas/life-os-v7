@@ -12,7 +12,7 @@ MODULES = ("notion_client", "gmail", "db")
 
 
 def functions(module):
-    tree = ast.parse((ROOT / "lifeos" / "platform" / f"{module}.py").read_text())
+    tree = ast.parse(next((ROOT / "lifeos" / "platform").rglob(f"{module}.py")).read_text())
     return tree, [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
 
 

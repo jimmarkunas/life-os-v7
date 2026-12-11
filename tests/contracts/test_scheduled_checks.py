@@ -6,7 +6,8 @@ import pathlib
 import re
 import unittest
 
-from lifeos.platform import alert_registry, gate
+from lifeos.platform import alert_registry
+from lifeos.platform.gate import gate
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 DOC = (ROOT / "docs" / "platform" / "scheduled-checks.md").read_text(encoding="utf-8")

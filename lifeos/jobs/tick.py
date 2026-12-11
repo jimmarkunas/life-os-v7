@@ -434,7 +434,7 @@ def main(argv=None):
             flush=True,
         )
     collect_shadow = shadow_in_background()
-    from lifeos.platform import due  # noqa: PLC0415
+    from lifeos.platform.gate import due  # noqa: PLC0415
 
     full = planned()
     plan, left_out = due.split_plan(full)

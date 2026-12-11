@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 from lifeos.accountability import read, render
 from lifeos.jira.snapshot import project_snapshot
-from lifeos.platform.jira import JiraError
+from lifeos.platform.jira.jira import JiraError
 from tests.fakes.jira import FakeJira
 
 

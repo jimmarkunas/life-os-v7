@@ -24,10 +24,11 @@ from lifeos.hiring import (
     snapshot,
 )
 from lifeos.jobs import hiring_pipeline, ledger
-from lifeos.platform import db, notion_pages
+from lifeos.platform import db
+from lifeos.platform.notion import notion_pages
 from lifeos.platform.gcal import GoogleCalendar
-from lifeos.platform.notion_adapter import Client, NotionError
-from lifeos.platform.notion_text import plain
+from lifeos.platform.notion.notion_adapter import Client, NotionError
+from lifeos.platform.notion.notion_text import plain
 
 TZ = ZoneInfo("America/Chicago")
 CALENDAR_PAGES = 40

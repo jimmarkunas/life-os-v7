@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 from lifeos.platform import mail, names
 from lifeos.platform.fixed_code import fixed
 from lifeos.platform.gmail_adapter import Gmail, GmailError
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform.notion.notion_adapter import NotionError
 from lifeos.platform.store_adapter import Store
 from . import models as M, snapshot as hiring_snapshot
 

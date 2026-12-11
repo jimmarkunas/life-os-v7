@@ -127,7 +127,7 @@ class IsolatedTree(unittest.TestCase):
         )  # the real isolated import + dry client construction
 
     def test_a_tree_without_the_notion_transport_or_limits_is_incomplete(self):
-        for missing in ("lifeos/platform/limits.py", "lifeos/platform/notion_client.py"):
+        for missing in ("lifeos/platform/limits.py", "lifeos/platform/notion/notion_client.py"):
             d = tempfile.mkdtemp()
             for p, data in self.real().items():
                 if p != missing:

@@ -43,7 +43,7 @@ class Register(unittest.TestCase):
         from unittest import mock
         from tests.jobs.support import FakeClient, FakeStore, connect
         from lifeos.jobs import private_report, store
-        from lifeos.platform import stored_pages
+        from lifeos.platform.notion import stored_pages
 
         self.enterContext(mock.patch.object(stored_pages, "STORE", FakeStore()))
         self.enterContext(mock.patch.object(store, "connect", connect))

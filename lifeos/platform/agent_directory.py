@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from lifeos.platform import access_policy
+from lifeos.platform.gate import access_policy
 
 LOG = logging.getLogger("lifeos.agent_directory")
 CENTRAL = ZoneInfo("America/Chicago")

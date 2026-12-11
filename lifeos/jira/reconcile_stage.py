@@ -14,7 +14,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from lifeos.platform import alerts, db
-from lifeos.platform.jira_adapter import Jira, JiraError
+from lifeos.platform.jira.jira_adapter import Jira, JiraError
 
 from . import reconcile, recurrence, store, writers
 

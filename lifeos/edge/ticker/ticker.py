@@ -3,7 +3,7 @@
 `tick` POSTs workflow_dispatch for hourly.yml (tick=true) and dispatches nothing (TICK_SKIPPED) when another tick
 started within the workflow gate's gap. `safety` POSTs workflow_dispatch for safety.yml (stage all) on Mondays at 8:17 AM
 Central, because GitHub's own cron started it 8 to 14 hours late, and dispatches nothing (SAFETY_SKIPPED)
-while a safety run is queued or running. `watch` runs the watchdog's incident checks (lifeos.platform.gate.watch)
+while a safety run is queued or running. `watch` runs the watchdog's incident checks (lifeos.platform.gate.gate.watch)
 plus quiet incidents for the Hermes disk, a stalled Close release, install drift and the Close release proof; the
 alert switches are read each run from Bitwarden via the `bwsalerts` credential (an unreadable store stops the run
 with a fixed code). `dry` checks credentials and variables and does nothing else. Credentials come only from
@@ -83,7 +83,7 @@ def too_soon(token, opener=urllib.request.urlopen, now=None):
     is False.
     """
     import datetime as dt  # noqa: PLC0415
-    from lifeos.platform import gate  # noqa: PLC0415
+    from lifeos.platform.gate import gate  # noqa: PLC0415
 
     status, body = _status(_request(f"repos/{REPO}/actions/workflows/hourly.yml/runs?per_page=15", token), opener)
     if status != 200 or not isinstance(body, dict) or not isinstance(body.get("workflow_runs"), list):
@@ -310,7 +310,7 @@ def disk_incident(path=DISK_PATH, limit=DISK_LIMIT, usage=shutil.disk_usage, syn
     if percent is None:
         return None
     if sync is None:
-        from lifeos.platform import gate  # noqa: PLC0415
+        from lifeos.platform.gate import gate  # noqa: PLC0415
 
         sync = gate.sync_incident
     return sync(
@@ -334,7 +334,7 @@ def stall_incident(path=STALL_FILE, exists=os.path.exists, sync=None):
     is gone.
     """
     if sync is None:
-        from lifeos.platform import gate  # noqa: PLC0415
+        from lifeos.platform.gate import gate  # noqa: PLC0415
 
         sync = gate.sync_incident
     stalled = bool(exists(path))
@@ -360,7 +360,7 @@ def proof_unreadable_incident(path=PROOF_FILE, exists=os.path.exists, sync=None)
     release-paused flag.
     """
     if sync is None:
-        from lifeos.platform import gate  # noqa: PLC0415
+        from lifeos.platform.gate import gate  # noqa: PLC0415
 
         sync = gate.sync_incident
     unreadable = bool(exists(path))
@@ -439,7 +439,7 @@ def drift_incident(token, opener=urllib.request.urlopen, sync=None, read=None, u
     if signal is not None:
         counts, drifted = drift.summary(rows)
         if sync is None:
-            from lifeos.platform import gate  # noqa: PLC0415
+            from lifeos.platform.gate import gate  # noqa: PLC0415
 
             sync = gate.sync_incident
         sync(
@@ -463,7 +463,8 @@ def drift_incident(token, opener=urllib.request.urlopen, sync=None, read=None, u
 def release_proof(token, opener=urllib.request.urlopen, api=None, read=None, sync=None, logs=None, now=None):
     """One dry proof run per Close release (platform/release_proof.py); pages when a proof fails. Never raises."""
     import datetime as dt  # noqa: PLC0415
-    from lifeos.platform import gate, release_proof as proof  # noqa: PLC0415
+    from lifeos.platform import release_proof as proof  # noqa: PLC0415
+    from lifeos.platform.gate import gate  # noqa: PLC0415
 
     api = api or gate._api
     now = now or dt.datetime.now(dt.timezone.utc)
@@ -557,7 +558,7 @@ def todoist_incident(results, sync=None):
     """One quiet issue + push while either Todoist app's refresher reports anything but ok; closes itself when both are ok.
     The body holds fixed words only (`read:reauth_required`), never a token or a value."""
     if sync is None:
-        from lifeos.platform import gate  # noqa: PLC0415
+        from lifeos.platform.gate import gate  # noqa: PLC0415
 
         sync = gate.sync_incident
     bad = sorted(f"{app}:{code}" for app, code in results.items() if code not in TODOIST_OK)
@@ -598,7 +599,7 @@ def watch(token, topic, opener=urllib.request.urlopen, run=None, environ=None, d
     environ.update(found)
     environ.update({"GITHUB_TOKEN": token, "GITHUB_REPOSITORY": REPO, "NTFY_TOPIC": topic})
     if run is None:
-        from lifeos.platform import gate  # noqa: PLC0415
+        from lifeos.platform.gate import gate  # noqa: PLC0415
 
         run = gate.watch
         disk = disk or disk_incident

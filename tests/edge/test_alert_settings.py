@@ -156,7 +156,7 @@ class WorkflowsPassTheSwitchAndTheSettings(unittest.TestCase):
             p
             for p in sorted(root.glob("*.yml"))
             if "platform.alerts push" in wftext.text(p)
-            or "platform.gate" in wftext.text(p)
+            or "platform.gate.gate" in wftext.text(p)
             or "NTFY_TOPIC" in wftext.text(p)
         ]
         self.assertGreaterEqual(len(senders), 4)

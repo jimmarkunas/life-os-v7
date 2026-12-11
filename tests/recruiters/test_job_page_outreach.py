@@ -5,8 +5,8 @@ from datetime import timedelta
 from unittest import mock
 
 from lifeos.network import surface
-from lifeos.platform import report_region as R
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform.notion import report_region as R
+from lifeos.platform.notion.notion_adapter import NotionError
 from lifeos.sources.pipeline import job_page_outreach as P
 from tests.hiring.support import writes
 from tests.recruiters.fakes import FakeRecruiters
