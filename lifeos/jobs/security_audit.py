@@ -255,8 +255,8 @@ FIXTURE_NOW = dt.datetime(2026, 11, 21, 12, 0, tzinfo=dt.timezone.utc)
 
 
 def _fixture():
-    from lifeos.platform import access_policy as policy_module  # noqa: PLC0415
-    from lifeos.platform import authorization_gate as gate  # noqa: PLC0415
+    from lifeos.platform.gate import access_policy as policy_module  # noqa: PLC0415
+    from lifeos.platform.gate import authorization_gate as gate  # noqa: PLC0415
     from lifeos.platform import capability_catalog as catalog_module  # noqa: PLC0415
 
     actions = ("read", "write", "send", "delete", "permission", "production")

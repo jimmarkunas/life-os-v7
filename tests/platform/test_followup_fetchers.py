@@ -14,7 +14,8 @@ from unittest import mock
 from lifeos.outlook import stage as outlook_stage
 from lifeos.platform import followup_fetchers as F
 from lifeos.platform import followup_readers as readers
-from lifeos.platform import gcal, notion_adapter, todoist
+from lifeos.platform import gcal, todoist
+from lifeos.platform.notion import notion_adapter
 from tests.fakes.jira import FakeJira
 
 NOW = datetime(2026, 11, 16, 21, 0, tzinfo=timezone.utc)

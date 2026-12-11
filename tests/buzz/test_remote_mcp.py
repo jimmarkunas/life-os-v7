@@ -6,7 +6,8 @@ import base64, hashlib, json, os, pathlib, random, shlex, shutil, socket, subpro
 from http.server import ThreadingHTTPServer
 
 from lifeos.buzz import mcp as buzz_mcp
-from lifeos.platform import authorization_gate as G, call_limit, memory_honcho, memory_tools
+from lifeos.platform import call_limit, memory_honcho, memory_tools
+from lifeos.platform.gate import authorization_gate as G
 
 from lifeos.buzz import nip98
 from lifeos.buzz.auth import AuthError, Verifier
@@ -157,7 +158,7 @@ class Credentials(Server):
 
     def access(self, edit=None, no_identity=False, cat_edit=None):
         import copy
-        from lifeos.platform import mcp_access
+        from lifeos.platform.gate import mcp_access
         from tests.platform.mcp_access_fixture import CATALOG, DOC
 
         doc, cat = copy.deepcopy(DOC), copy.deepcopy(CATALOG)

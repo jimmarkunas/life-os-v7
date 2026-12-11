@@ -61,7 +61,7 @@ jobs:
           access_token: ${{ secrets.LIFEOS_BWS_RUNTIME_TOKEN }}
           names: ALERTS_ENABLED,ALERTS_MUTED_UNTIL,ALERT_SETTINGS
       - name: Stale-pipeline check (counts only; no job data; the only secret is the push topic)
-        run: python3 -m lifeos.platform.gate --watch
+        run: python3 -m lifeos.platform.gate.gate --watch
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Test push (dispatch only)

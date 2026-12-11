@@ -6,8 +6,8 @@ import copy
 import unittest
 
 from lifeos.amazon import card as amazon_card
-from lifeos.platform import report_region
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform.notion import report_region
+from lifeos.platform.notion.notion_adapter import NotionError
 from tests.amazon.test_card import ENV, NOW, ROWS, Reader
 from tests.kit.notion import AmazonRegions
 from tests.platform.test_report_region_in_place import Fail, Watched, write

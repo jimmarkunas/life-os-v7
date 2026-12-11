@@ -2,7 +2,7 @@ import unittest
 from unittest import mock
 
 from lifeos.interview import granola_match
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform.notion.notion_adapter import NotionError
 from lifeos.sources.interview import granola_auto as ga
 from lifeos.sources.interview import granola_clients as gc
 from tests.interview.support import UUID, envelope
@@ -261,7 +261,7 @@ def compact(notion, row_id, parts=2, damage=None, filler=0, counts=False):
     a navigation note and a reconstruction manifest. `damage` may change the pieces before they are written."""
     import json
 
-    from lifeos.platform import block_batch as B
+    from lifeos.platform.notion import block_batch as B
 
     row = notion.rows[row_id]
     blocks = row["children"]
@@ -444,7 +444,7 @@ class Compacted(unittest.TestCase):
         self.assertNotEqual(code, "TRANSCRIPT_NOOP")
 
     def test_a_row_compacted_by_the_real_batch_reads_back_like_the_row_before(self):
-        from lifeos.platform import block_batch as B
+        from lifeos.platform.notion import block_batch as B
         from tests.platform import test_block_batch as T
 
         f = T.make_notion()

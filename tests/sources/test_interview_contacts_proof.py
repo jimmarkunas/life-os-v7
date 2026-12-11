@@ -4,7 +4,7 @@ dispatch runs it (confirm = E10), on.
 
 import os
 from lifeos.interview import notion as _notion
-from lifeos.platform import full_width as _full_width
+from lifeos.platform.notion import full_width as _full_width
 
 os.environ["LIFEOS_NOTION_FULL_WIDTH_TEMPLATE"] = "e" * 32  # pages come from the Full Width template
 _notion.TEMPLATE_WAIT = _full_width.WAIT = 0
@@ -14,7 +14,7 @@ import unittest
 from datetime import datetime
 
 from lifeos.interview.ui_probe import LEDGER_ROW, QA_PARENT
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform.notion.notion_adapter import NotionError
 from lifeos.sources.proofs import interview_contacts_proof as proof
 from lifeos.sources.interview import interview_evidence as ev
 from tests.interview.support import ENV

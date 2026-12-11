@@ -3,8 +3,9 @@ from contextlib import contextmanager
 from unittest import mock
 
 from lifeos.jobs import private_report as pr
-from lifeos.platform import snapshot_store, stored_pages
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform import snapshot_store
+from lifeos.platform.notion import stored_pages
+from lifeos.platform.notion.notion_adapter import NotionError
 from tests.jobs.support import FakeClient, FakeStore, PARENT, connect
 
 

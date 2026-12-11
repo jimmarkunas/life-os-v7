@@ -17,9 +17,9 @@ from lifeos.interview.ui_probe import QA_PARENT
 from lifeos.jobs import enrich, identity, lanes, ledger as jobs_ledger, publish, quality
 from lifeos.jobs.fit.profile import Profile
 from lifeos.jobs.fit.score import evaluate
-from lifeos.platform import full_width, report_region as R
+from lifeos.platform.notion import full_width, report_region as R
 from lifeos.platform.names import split_title
-from lifeos.platform.notion_adapter import NotionError, rich_text
+from lifeos.platform.notion.notion_adapter import NotionError, rich_text
 from lifeos.recruiters import notion as rstore, outreach
 from lifeos.recruiters.identity import week_ending
 from lifeos.sources.pipeline import hiring as pipeline

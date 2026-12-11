@@ -13,17 +13,17 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from lifeos.jobs import hiring_pipeline
-from lifeos.platform.notion_adapter import Client, NotionError, rich_text
-from lifeos.platform.notion_text import block_text as _plain
+from lifeos.platform.notion.notion_adapter import Client, NotionError, rich_text
+from lifeos.platform.notion.notion_text import block_text as _plain
 from lifeos.hiring import close_screen as S, decision as D
 from lifeos.sources.apps.signed import HTML, handler, invalid, live, mac as _mac, norm, same as _same, stopper, unverified      # noqa: F401 (_same: manage_app reads it as C._same)
 
 CLOSURE = ("lifeos/hiring/close_screen.py", "lifeos/hiring/decision.py", "lifeos/hiring/models.py", "lifeos/jobs/__init__.py", "lifeos/jobs/hiring_pipeline.py", "lifeos/platform/names.py",
            "lifeos/sources/apps/close_app.py", "lifeos/sources/apps/__init__.py", "lifeos/sources/apps/signed.py", "lifeos/sources/apps/outreach_app.py", "lifeos/recruiters/__init__.py", "lifeos/recruiters/outreach.py", "lifeos/recruiters/notion.py", "lifeos/recruiters/identity.py", 
            "lifeos/network/__init__.py", "lifeos/network/surface.py", "lifeos/network/match.py", "lifeos/platform/hidden.py", "lifeos/platform/ledger_body.py",
-           "lifeos/sources/apps/resume_app.py", "lifeos/platform/notion_files.py", "lifeos/platform/gdrive.py", "lifeos/platform/google_consent.py",
+           "lifeos/sources/apps/resume_app.py", "lifeos/platform/notion/notion_files.py", "lifeos/platform/gdrive.py", "lifeos/platform/google_consent.py",
            "lifeos/sources/apps/manage_app.py", "lifeos/sources/apps/alerts_app.py", "lifeos/platform/alerts.py", "lifeos/platform/alert_registry.py", "lifeos/platform/alert_settings.py", "lifeos/platform/alert_store.py", "lifeos/platform/redact.py",
-           "lifeos/platform/credentials.py", "lifeos/platform/credential_list.py", "lifeos/platform/fixed_code.py", "lifeos/platform/notion_text.py", "lifeos/platform/notion_pages.py", "lifeos/platform/api_counts.py", "lifeos/platform/notion_adapter.py", "lifeos/platform/notion_port.py", "lifeos/platform/notion_client.py")
+           "lifeos/platform/credentials.py", "lifeos/platform/credential_list.py", "lifeos/platform/fixed_code.py", "lifeos/platform/notion/notion_text.py", "lifeos/platform/notion/notion_pages.py", "lifeos/platform/api_counts.py", "lifeos/platform/notion/notion_adapter.py", "lifeos/platform/notion/notion_port.py", "lifeos/platform/notion/notion_client.py")
 ROUTES = {"/sent": ("apps.outreach_app", "handle"), "/referral": ("apps.outreach_app", "handle_status"),
           "/resume": ("apps.resume_app", "handle"), "/manage": ("apps.manage_app", "handle"), "/manage.css": ("apps.manage_app", "handle_css"), "/manage-picker.js": ("apps.manage_app", "handle_js"), "/alerts": ("apps.alerts_app", "handle"), "/alerts.css": ("apps.alerts_app", "handle_css")}
 KIND = "ledger"

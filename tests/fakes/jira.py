@@ -1,4 +1,4 @@
-from lifeos.platform.jira import JiraError
+from lifeos.platform.jira.jira import JiraError
 
 
 class FakeJira:

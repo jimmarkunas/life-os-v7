@@ -312,8 +312,8 @@ class RealClientGet(unittest.TestCase):
 
         out = io.BytesIO()
         with (
-            mock.patch("lifeos.platform.notion_adapter._client.urllib.request.urlopen", self.urlopen),
-            mock.patch("lifeos.platform.notion_adapter._client.time.sleep"),
+            mock.patch("lifeos.platform.notion.notion_adapter._client.urllib.request.urlopen", self.urlopen),
+            mock.patch("lifeos.platform.notion.notion_adapter._client.time.sleep"),
         ):
             gate.main(
                 app,

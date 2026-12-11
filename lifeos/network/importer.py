@@ -7,7 +7,7 @@ import os
 from datetime import date
 
 from lifeos.platform import db
-from lifeos.platform.notion_adapter import Client
+from lifeos.platform.notion.notion_adapter import Client
 
 from lifeos.network import identity, parse, source, store
 from lifeos.network.errors import NetworkError

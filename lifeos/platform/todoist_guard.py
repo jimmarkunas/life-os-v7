@@ -325,7 +325,7 @@ def wire(environ, state, inbox_send, inbox_state):
     state["guard"] = None
     if (environ.get("TODOIST_GUARD") or "").strip() != "on" or inbox_state.get("client") is None:
         return
-    from lifeos.platform import agent_inbox  # noqa: PLC0415 - installed beside this module
+    from lifeos.platform.inbox import agent_inbox  # noqa: PLC0415 - installed beside this module
 
     client = inbox_state["client"]
 

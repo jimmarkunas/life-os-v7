@@ -12,7 +12,8 @@ import os
 from lifeos.jobs import guard, hiring_pipeline, lanes, ledger, quality, store
 from lifeos.jobs.identity import aggregator_twin, norm, url_key, vacancy_id
 from lifeos.jobs.publish import AGGREGATOR
-from lifeos.platform import limits, notion_adapter
+from lifeos.platform import limits
+from lifeos.platform.notion import notion_adapter
 
 
 _now = store.now

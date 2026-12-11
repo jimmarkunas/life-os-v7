@@ -5,7 +5,7 @@ import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from lifeos.platform.jira_adapter import JiraError
+from lifeos.platform.jira.jira_adapter import JiraError
 from .boards import boards, owned
 from . import store
 
@@ -123,7 +123,7 @@ def project_snapshot(
 
 
 def run(limit, live, environ=os.environ, client=None, now=None, connect=None):
-    from lifeos.platform.jira_adapter import Jira
+    from lifeos.platform.jira.jira_adapter import Jira
 
     configured = boards(environ)
     client = client or Jira.from_env(environ)
@@ -184,7 +184,7 @@ def run(limit, live, environ=os.environ, client=None, now=None, connect=None):
 def probe(limit, live, environ=os.environ, client=None):
     """Read-only layout check, counts only: per board, its active and future sprint counts and, per active sprint, how
     many issues each project has in it."""
-    from lifeos.platform.jira_adapter import Jira
+    from lifeos.platform.jira.jira_adapter import Jira
 
     configured = boards(environ)
     client = client or Jira.from_env(environ)

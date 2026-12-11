@@ -11,7 +11,7 @@ import os
 
 from lifeos.jobs import ledger, store
 from lifeos.jobs.funnel import reason_code
-from lifeos.platform.notion_adapter import Client, NotionError, rich_text
+from lifeos.platform.notion.notion_adapter import Client, NotionError, rich_text
 
 MAX_ROWS = 600
 

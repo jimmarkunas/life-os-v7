@@ -15,7 +15,7 @@
         id: testgate
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python -m lifeos.platform.testgate
+        run: python -m lifeos.platform.gate.testgate
       - name: Test-only dependency
         if: ${{ steps.testgate.outputs.skip != 'true' }}
         run: pip install --require-hashes -r requirements-yaml.lock || echo "pyyaml unavailable; the workflow contract tests will skip"

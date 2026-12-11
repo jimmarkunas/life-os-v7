@@ -2,7 +2,7 @@
 
 import unittest
 
-from lifeos.platform import graph_life_sources as life, graph_tools
+from lifeos.platform.graph import graph_life_sources as life, graph_tools
 
 
 class Entities(unittest.TestCase):

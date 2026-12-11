@@ -2,7 +2,7 @@ import json
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from lifeos.platform import access_policy as A
+from lifeos.platform.gate import access_policy as A
 from lifeos.platform import shared_read as S
 
 NOW = datetime(2026, 11, 16, 18, 0, tzinfo=timezone.utc)

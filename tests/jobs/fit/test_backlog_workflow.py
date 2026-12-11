@@ -176,10 +176,10 @@ LOADERS = ("bitwarden/sm-action",)
 ALLOWED_RUNS = (
     "tick=${{ (github.event_name == 'schedule'",
     "git init -q .",
-    "python3 -m lifeos.platform.gate",
+    "python3 -m lifeos.platform.gate.gate",
     "pip install --require-hashes -r requirements-yaml.lock",
     "python -m unittest discover",
-    "python -m lifeos.platform.testgate",
+    "python -m lifeos.platform.gate.testgate",
     "python -m unittest tests.test_testindex.CommittedIndexIsFresh",
     "python -m lifeos.run fit-cloud-backlog",
     "failed=\"\"",
@@ -228,8 +228,8 @@ class CloudBacklogRunsAlone(unittest.TestCase):
                 )  # every command that runs is one of these
             env = step.get("env") or {}
             if "TINYFISH_API_KEY" in env or any(k.startswith("GMAIL_") for k in env):
-                self.assertIn("python3 -m lifeos.platform.gate", run, step.get("name"))
-        gate = (WORKFLOW.parents[2] / "lifeos" / "platform" / "gate.py").read_text()
+                self.assertIn("python3 -m lifeos.platform.gate.gate", run, step.get("name"))
+        gate = (WORKFLOW.parents[2] / "lifeos" / "platform" / "gate" / "gate.py").read_text()
         self.assertNotIn("TINYFISH", gate)
         self.assertNotRegex(gate, r"GMAIL_OAUTH")
 

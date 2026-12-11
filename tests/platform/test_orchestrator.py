@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 
 from lifeos.buzz import mcp
 from lifeos.buzz.relay import BuzzError
-from lifeos.platform import mcp_access as M
+from lifeos.platform.gate import mcp_access as M
 from lifeos.platform import orchestrator as O
 from tests.inbox.test_agent_inbox import FakeClient
 

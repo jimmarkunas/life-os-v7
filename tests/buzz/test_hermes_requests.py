@@ -4,7 +4,7 @@ import unittest
 
 from lifeos.buzz import nip98
 from lifeos.buzz.relay import Relay
-from lifeos.platform.jira import JiraError
+from lifeos.platform.jira.jira import JiraError
 from lifeos import hermes_requests as hr
 from tests.buzz.test_bridge import CHAN, KEY_A, URLS, FakeRelay
 from tests.fakes.jira import FakeJira

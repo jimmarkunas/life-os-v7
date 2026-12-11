@@ -28,7 +28,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from lifeos.platform import (  # noqa: E402
+from lifeos.platform.graph import (
     graph_aura,
     graph_career_sources,
     graph_index as gi,
@@ -38,10 +38,10 @@ from lifeos.platform import (  # noqa: E402
     graph_repo_sources,
     graph_sources,
 )
-from lifeos.platform.jira import Jira, JiraError  # noqa: E402
-from lifeos.platform.notion_adapter import Client as Notion, NotionError  # noqa: E402
+from lifeos.platform.jira.jira import Jira, JiraError  # noqa: E402
+from lifeos.platform.notion.notion_adapter import Client as Notion, NotionError  # noqa: E402
 from lifeos.sources.pipeline import graph_notes  # noqa: E402
-from lifeos.platform.notion_ids import configured_id  # noqa: E402
+from lifeos.platform.notion.notion_ids import configured_id  # noqa: E402
 
 NAMES = {
     "uri": "lifeos/edge/NEO4J_AURA_FREE_URI",

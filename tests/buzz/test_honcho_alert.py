@@ -23,7 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
-from lifeos.platform import agent_inbox
+from lifeos.platform.inbox import agent_inbox
 from tests.inbox.test_agent_inbox import FakeClient
 
 SCRIPT = Path(__file__).resolve().parents[2] / "deploy/buzz-mcp/honcho-alert"

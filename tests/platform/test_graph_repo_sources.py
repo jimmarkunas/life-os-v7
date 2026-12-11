@@ -8,7 +8,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from lifeos.platform import graph_index as gi, graph_repo_sources as rs
+from lifeos.platform.graph import graph_index as gi, graph_repo_sources as rs
 from tests.platform.test_graph_index import T0, sync
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -33,7 +33,7 @@ def cap(
     status="working",
     host="mac-worktree",
     as_of="2026-11-20",
-    source="lifeos/platform/access_policy.py",
+    source="lifeos/platform/gate/access_policy.py",
 ):
     return {
         "principal": principal,
@@ -86,7 +86,7 @@ class Records(unittest.TestCase):
         used = next(e for e in edges if (e["type"], e["dst"]) == ("USES", "Tool:jira"))
         self.assertEqual(
             (used["ws"], used["evidence_at"], used["basis"], used["ref"]),
-            ("Personal", "2026-11-20", "confirmed", "repo:lifeos/platform/access_policy.py"),
+            ("Personal", "2026-11-20", "confirmed", "repo:lifeos/platform/gate/access_policy.py"),
         )
 
     def test_other_workspaces_unproven_capabilities_and_odd_names_are_left_out_and_counted(self):

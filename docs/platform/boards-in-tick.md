@@ -4,7 +4,7 @@ One crawler owns the employer boards at a time. The `BOARDS_IN_TICK` switch (`li
 
 ## How the two stand down
 
-- Tick owns: the window gate (`lifeos.platform.boards_window`) skips every scheduled or tick-started run (`tick_owns`), and the tick's dispatch starts no window. A manual `boards.yml` run is still a manual run.
+- Tick owns: the window gate (`lifeos.platform.gate.boards_window`) skips every scheduled or tick-started run (`tick_owns`), and the tick's dispatch starts no window. A manual `boards.yml` run is still a manual run.
 - Windows own: the `boards-tick` step prints `owner: windows, skipped` and opens no store session.
 - Overlap guard: while the tick owns the boards it still skips the pass when any `boards.yml` run is queued or running, or when that cannot be read (`window_running`, fail closed). So a flip made while a window runs never gives two crawlers.
 

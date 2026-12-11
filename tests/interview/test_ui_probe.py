@@ -5,7 +5,7 @@ test_ui3c.QaAcceptanceRun).
 import unittest
 import unittest.mock
 from lifeos.interview import ui_probe as P
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform.notion.notion_adapter import NotionError
 
 LIVE = {"PROBE_CONFIRM": "QA", "NOTION_INTERVIEW_TOKEN": "synthetic"}
 

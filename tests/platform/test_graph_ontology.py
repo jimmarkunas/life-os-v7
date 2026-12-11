@@ -3,7 +3,7 @@ say where their evidence is from. Ids and source references only, never a title,
 
 import unittest
 
-from lifeos.platform import graph_index as gi
+from lifeos.platform.graph import graph_index as gi
 from tests.platform.test_graph_index import T0, FakeDriver
 
 NS = gi.NS_PROD  # the fixture namespace refuses a different second load; the served namespace is additive

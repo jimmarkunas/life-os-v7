@@ -69,7 +69,7 @@ def app_boundary_breaks(path):
             yield path.name, target
 
 
-PORTED = {f"lifeos.platform.{m}" for m in ("notion_client", "gmail", "jira", "snapshot_store")}
+PORTED = {f"lifeos.platform.{m}" for m in ("notion.notion_client", "gmail", "jira.jira", "snapshot_store")}
 
 
 def port_bypasses(path):
@@ -95,9 +95,7 @@ class BoundaryTests(unittest.TestCase):
         tests = (ROOT.parent / "tests").rglob("*.py")
         long = {p.name: n for p in tests if (n := len(p.read_text().splitlines())) >= 800}
         self.assertEqual((bypass, long), ({}, {}))
-        fake = (
-            "from lifeos.platform import gmail\nimport lifeos.platform.jira\nfrom ..platform.notion_client import API\n"
-        )
+        fake = "from lifeos.platform import gmail\nimport lifeos.platform.jira.jira\nfrom ..platform.notion.notion_client import API\n"
         with mock.patch.object(Path, "read_text", return_value=fake):
             self.assertEqual(len(port_bypasses(ROOT / "jobs" / "fake.py")), 3)
 

@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 from lifeos import run as entry
 from lifeos.accountability import promotion_call
 from lifeos.jira import card, reconcile as rc, reconcile_stage as stage, recurrence, rollover, writers as jw
-from lifeos.platform.jira import JiraError
+from lifeos.platform.jira.jira import JiraError
 
 TZ = ZoneInfo("America/Chicago")
 OFF = {"JIRA_BOARDS": "JFM:5"}
@@ -342,7 +342,7 @@ class _Stage(unittest.TestCase):
 
     def test_off_by_default_nothing_is_built_or_read(self):
         with (
-            patch("lifeos.platform.jira.Jira.from_env", side_effect=AssertionError("built a client")),
+            patch("lifeos.platform.jira.jira.Jira.from_env", side_effect=AssertionError("built a client")),
             patch("lifeos.platform.db.connect", side_effect=AssertionError("opened the database")),
         ):
             self.assertEqual(stage.run(5, True, environ=OFF), {"enabled": 0})
@@ -578,7 +578,7 @@ class _Paging(unittest.TestCase):
     """Jira.pages follows startAt, total and isLast for the Agile issue and value endpoints and reports counts."""
 
     def client(self, total, size=50):
-        from lifeos.platform.jira import Jira
+        from lifeos.platform.jira.jira import Jira
 
         client = Jira("https://example.invalid", "a@b", "t")
         client.seen = []

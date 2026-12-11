@@ -9,7 +9,7 @@ from tests import wftext
 
 from lifeos.jobs import audit, guard, ledger, publish, retention
 from lifeos.jobs import lanes
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform.notion.notion_adapter import NotionError
 from lifeos.sources.web import diff, lister, registry, run as web
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -265,7 +265,7 @@ class QuarantineAndSchedulerAndRegistries(unittest.TestCase):
         watchdog = (ROOT / ".github/workflows/watchdog.yml").read_text()
         self.assertNotIn("lifeos.run", watchdog)
         self.assertLess(
-            watchdog.index("bws-load"), watchdog.index("lifeos.platform.gate --watch")
+            watchdog.index("bws-load"), watchdog.index("lifeos.platform.gate.gate --watch")
         )  # loaded before the first step that needs it
         # BitwardenConsumerTests (test_workflow.py) holds the loader and credential rules and.
 

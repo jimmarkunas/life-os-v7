@@ -6,7 +6,8 @@ import re
 import unittest
 from pathlib import Path
 
-from lifeos.platform import gate, scheduled_jobs as sj
+from lifeos.platform import scheduled_jobs as sj
+from lifeos.platform.gate import gate
 
 ROOT = Path(__file__).resolve().parents[2]
 RECORDED = json.loads((ROOT / "tests/fixtures/scheduled_jobs_runs.json").read_text())

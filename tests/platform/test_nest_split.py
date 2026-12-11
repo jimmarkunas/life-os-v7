@@ -2,9 +2,9 @@
 
 import unittest
 
-from lifeos.platform import block_batch as B
-from lifeos.platform import nest_split as N
-from lifeos.platform import reconstruction as R
+from lifeos.platform.notion import block_batch as B
+from lifeos.platform.notion import nest_split as N
+from lifeos.platform.notion import reconstruction as R
 from lifeos.platform import source_lookup as S
 from tests.fakes.notion import FakeNotion as SharedNotion
 from tests.platform.test_block_batch import make_notion, para, rt

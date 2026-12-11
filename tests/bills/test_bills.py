@@ -3,7 +3,7 @@ import unittest
 from datetime import date, datetime, timezone
 
 from lifeos.bills import paid, snapshot, state
-from lifeos.platform import notion_adapter
+from lifeos.platform.notion import notion_adapter
 from tests.kit.db import BillsPaidDB, BillsSnapshotDB
 from tests.kit.notion import DataSourcePages, PaidBillTracker
 

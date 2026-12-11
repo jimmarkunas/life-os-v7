@@ -9,7 +9,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from lifeos.platform import access_policy
+from lifeos.platform.gate import access_policy
 
 TOOLS = {"jira.get_issue": ("jira", "read")}
 TENANTS = ("personal", "bytalos")

@@ -8,7 +8,8 @@ same row. Counts and fixed words only; a failure never reaches the card.
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from lifeos.platform import agent_inbox, ct_stamp
+from lifeos.platform import ct_stamp
+from lifeos.platform.inbox import agent_inbox
 
 CT = ZoneInfo("America/Chicago")
 LEAD = timedelta(days=3)

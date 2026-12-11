@@ -8,7 +8,7 @@ afterwards."""
 from typing import Any
 
 from lifeos.platform import hidden, limits
-from lifeos.platform.notion_adapter import NotionError, rich_text
+from lifeos.platform.notion.notion_adapter import NotionError, rich_text
 
 MARK1, MARK2 = "v7-jd:1", "v7-jd:2"
 SECTIONS = (

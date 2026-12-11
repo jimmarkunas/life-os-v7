@@ -7,7 +7,7 @@ from datetime import datetime
 from unittest.mock import patch
 from lifeos.interview import create, notion
 from lifeos.jobs import ledger as jobs_ledger
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform.notion.notion_adapter import NotionError
 from lifeos.sources.interview import interview_evidence as ev
 from tests.interview.support import WritableFake
 from tests.interview.support import ENV

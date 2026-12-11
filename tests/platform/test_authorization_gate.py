@@ -4,8 +4,8 @@ import json
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from lifeos.platform import access_policy as A
-from lifeos.platform import authorization_gate as G
+from lifeos.platform.gate import access_policy as A
+from lifeos.platform.gate import authorization_gate as G
 from lifeos.platform import capability_catalog as C
 
 NOW = datetime(2026, 11, 21, 12, 0, tzinfo=timezone.utc)

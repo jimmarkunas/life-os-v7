@@ -9,8 +9,8 @@ import json
 import re
 
 from lifeos.platform.fixed_code import fixed
-from lifeos.platform.notion_adapter import NotionError, rich_text
-from lifeos.platform.notion_pages import query
+from lifeos.platform.notion.notion_adapter import NotionError, rich_text
+from lifeos.platform.notion.notion_pages import query
 from . import decision as D
 
 DECISION_ON, FRESHNESS, CLOSED = "Decision On", "Freshness Status", "Closed"

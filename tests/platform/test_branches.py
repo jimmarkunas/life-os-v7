@@ -9,7 +9,8 @@ from pathlib import Path
 from unittest import mock
 from urllib.error import HTTPError
 
-from lifeos.platform import branches, report_region, router
+from lifeos.platform import branches, router
+from lifeos.platform.notion import report_region
 from tests.kit.notion import AgendaRegions
 
 NOW = datetime(2026, 10, 26, 13, 37, tzinfo=timezone.utc)
@@ -372,7 +373,7 @@ class RealClient(unittest.TestCase):
     """every other test used a stand-in."""
 
     def test_the_report_builds_the_real_notion_client_from_the_cards_token_alone(self):
-        from lifeos.platform.notion_adapter import Client, NotionError
+        from lifeos.platform.notion.notion_adapter import Client, NotionError
 
         client = branches.writer({"NOTION_JIRA_TOKEN": "secret-token"})
         self.assertIsInstance(client, Client)

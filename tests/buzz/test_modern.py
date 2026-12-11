@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from lifeos.buzz import mcp as buzz_mcp
-from lifeos.platform import buzz_events as ev
+from lifeos.platform.buzz import buzz_events as ev
 from lifeos.platform import mcp_modern as M
 from tests.buzz.test_events import CHAN, EVENT, MASTER, PK, SUB, Net
 from tests.buzz.test_remote_mcp import USERS as HTTP_USERS
@@ -59,7 +59,7 @@ class Discovery(Era):
         self.assertEqual(other["capabilities"], {"tools": {}})
 
     def test_discover_declares_resources_only_for_the_watch_client_while_the_watch_is_on(self):
-        from lifeos.platform import buzz_watch as bw
+        from lifeos.platform.buzz import buzz_watch as bw
 
         hub = bw.Hub("/nonexistent/watch.json", ["chatgpt"], ["claude-code"], [], {}, lambda r: None)
         bw.STATE["hub"] = hub

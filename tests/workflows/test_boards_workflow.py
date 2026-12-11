@@ -13,7 +13,8 @@ try:
 except ImportError:
     yaml = None
 
-from lifeos.platform import boards_window, limits
+from lifeos.platform import limits
+from lifeos.platform.gate import boards_window
 import sys as _sys
 
 _sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[2] / "tools"))
@@ -47,7 +48,7 @@ class BoardsWorkflow(unittest.TestCase):
         self.assertEqual(jobs["boards"]["needs"], "window")
         self.assertIn("needs.window.outputs.run == 'true'", jobs["boards"]["if"])
         gate = next(s for s in jobs["window"]["steps"] if s.get("id") == "gate")
-        self.assertEqual(gate["run"], "python3 -m lifeos.platform.boards_window")
+        self.assertEqual(gate["run"], "python3 -m lifeos.platform.gate.boards_window")
         self.assertEqual(boards_window.CRAWL_JOB, "boards")
 
     def test_a_window_and_a_catch_up_have_the_approved_caps_and_timeouts(self):

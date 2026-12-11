@@ -14,7 +14,8 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from lifeos.jobs import lanes
-from lifeos.platform import boards_window, ct_stamp, switches
+from lifeos.platform import ct_stamp, switches
+from lifeos.platform.gate import boards_window
 from lifeos.platform import limits
 from lifeos.sources.web import lister, registry, run as web, suppress
 

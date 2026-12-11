@@ -169,7 +169,7 @@ def importers(dotted_name, stem, root=ROOT):
     pattern = re.compile(
         r"\b%s\b|from\s+%s\s+import[^\n]*\b%s\b" % (re.escape(dotted_name), re.escape(package), re.escape(stem))
     )
-    return {name for name, text in test_texts(root).items() if pattern.search(text)}
+    return {name for name, text in test_texts(root).items() if stem in text and pattern.search(text)}
 
 
 def data_readers(path, root=ROOT):

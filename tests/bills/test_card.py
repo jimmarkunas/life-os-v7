@@ -10,7 +10,8 @@ from zoneinfo import ZoneInfo
 from tests import wftext  # noqa: E402
 
 from lifeos.bills import card, paid, snapshot
-from lifeos.platform import report_region, router
+from lifeos.platform import router
+from lifeos.platform.notion import report_region
 from tests.bills.test_bills import page
 from tests.kit.db import BillsSnapshotDB
 from tests.kit.notion import BillsRegions

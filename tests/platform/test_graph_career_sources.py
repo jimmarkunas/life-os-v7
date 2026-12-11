@@ -8,10 +8,10 @@ import unittest
 from datetime import datetime, timezone
 from unittest import mock
 
-from lifeos.platform import graph_career_sources as career, graph_index as gi
-from lifeos.platform.graph_life_key import id_key, key, term
-from lifeos.platform.graph_life_sources import GOAL
-from lifeos.platform.graph_sources import SourceError
+from lifeos.platform.graph import graph_career_sources as career, graph_index as gi
+from lifeos.platform.graph.graph_life_key import id_key, key, term
+from lifeos.platform.graph.graph_life_sources import GOAL
+from lifeos.platform.graph.graph_sources import SourceError
 
 TODAY = "2026-12-09"
 SECRET = (
@@ -183,7 +183,7 @@ class Rows(unittest.TestCase):
             gi.validate_all([{"kind": "Role", "role": "0" * 16, "start": "March 2019"}], [])
 
     def test_a_skill_or_industry_is_asked_for_by_name_through_graph_related(self):
-        from lifeos.platform import graph_tools as gt
+        from lifeos.platform.graph import graph_tools as gt
 
         self.assertEqual(gt._start("graph_related", {"entity": "Skill:C++"}), f"Skill:{key('skill', term('c++'))}")
         self.assertNotEqual(

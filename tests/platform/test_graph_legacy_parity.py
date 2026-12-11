@@ -10,13 +10,8 @@ from datetime import datetime, timedelta
 import re
 import unittest
 
-from lifeos.platform import (
-    graph_canonical as canon,
-    graph_index as gi,
-    graph_sources as src,
-    graph_tools as gt,
-    mcp_access,
-)
+from lifeos.platform.gate import mcp_access
+from lifeos.platform.graph import graph_canonical as canon, graph_index as gi, graph_sources as src, graph_tools as gt
 from tests.platform.test_graph_real import FakeJira, blocks, issue, page, pr
 
 T0 = datetime(2026, 12, 4, 12, 0, 0)

@@ -6,7 +6,7 @@ through unchanged (`with fixed(Exception, fail, code, keep=NotionError):`).
 
 from contextlib import contextmanager
 
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform.notion.notion_adapter import NotionError
 
 
 def note_cause(error):

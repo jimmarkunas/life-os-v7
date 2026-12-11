@@ -111,7 +111,7 @@ RULES = {
     "GATE_MIN_GAP_MINUTES": (
         _whole(10, 50, None),
         "",
-    ),  # empty: the gate keeps its 50-minute default (lifeos.platform.gate.min_gap)
+    ),  # empty: the gate keeps its 50-minute default (lifeos.platform.gate.gate.min_gap)
     "V7_STORE_VIA": (
         _enum({"oracle", "direct"}, None),
         "",

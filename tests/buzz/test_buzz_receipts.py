@@ -4,7 +4,7 @@ import os
 import tempfile
 import unittest
 
-from lifeos.platform import buzz_receipts as br
+from lifeos.platform.buzz import buzz_receipts as br
 
 PK_GPT, PK_CODE = "aa" * 32, "bb" * 32
 POST = {"id": "e1" * 8, "sender": "claude-code", "recipient": PK_GPT}

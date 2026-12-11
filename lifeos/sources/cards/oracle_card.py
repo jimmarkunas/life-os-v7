@@ -14,9 +14,10 @@ from lifeos.inbox import concord_reader
 from lifeos.inbox.model import InboxError
 from lifeos.jobs.fit import edge
 from lifeos.oraclecloud import backup_watch, boot_backup_watch, card, system_table, worker_watch
-from lifeos.platform import connections, ct_stamp, inbox_send, router
+from lifeos.platform import connections, ct_stamp, router
+from lifeos.platform.inbox import inbox_send
 from lifeos.platform.fixed_code import fixed
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform.notion.notion_adapter import NotionError
 from lifeos.sources.cards import signin_reminder
 
 

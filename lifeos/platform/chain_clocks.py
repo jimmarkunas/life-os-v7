@@ -16,7 +16,8 @@ import os
 import re
 import sys
 
-from lifeos.platform import ct_stamp, due, gate, jobnames
+from lifeos.platform import ct_stamp, jobnames
+from lifeos.platform.gate import due, gate
 
 JOBS_STAGES = ("publish", "publish-fresh")
 CAREER_JOBS = ("hiring", "hiring_outcomes", "recruiters", "interview")

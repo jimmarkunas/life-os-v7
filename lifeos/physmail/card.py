@@ -8,8 +8,9 @@ import os
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from lifeos.platform import ct_stamp, db, report_region, router
-from lifeos.platform.notion_adapter import Client, NotionError, rich_text
+from lifeos.platform import ct_stamp, db, router
+from lifeos.platform.notion import report_region
+from lifeos.platform.notion.notion_adapter import Client, NotionError, rich_text
 from urllib.parse import urlsplit
 
 from . import chains, state as state_mod

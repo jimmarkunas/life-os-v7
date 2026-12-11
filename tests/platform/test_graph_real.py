@@ -11,7 +11,7 @@ from pathlib import Path
 import unittest
 import urllib.error
 
-from lifeos.platform import graph_aura as aura, graph_index as gi, graph_sources as src, graph_tools as gt
+from lifeos.platform.graph import graph_aura as aura, graph_index as gi, graph_sources as src, graph_tools as gt
 from tests.fakes.jira import FakeJira
 
 ROOT = Path(__file__).resolve().parents[2]

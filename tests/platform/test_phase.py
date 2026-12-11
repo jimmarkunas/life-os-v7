@@ -12,7 +12,7 @@ try:
 except ImportError:
     yaml = None
 
-from lifeos.platform import gate, phase
+from lifeos.platform.gate import gate, phase
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 TICK = dt.datetime(2026, 11, 17, 3, 7, tzinfo=dt.timezone.utc)

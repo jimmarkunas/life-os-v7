@@ -8,7 +8,8 @@ from pathlib import Path
 from unittest import mock
 from datetime import datetime, timezone
 
-from lifeos.platform import agent_inbox, notion_credential_audit as audit, notion_grooming as g
+from lifeos.platform.inbox import agent_inbox
+from lifeos.platform.notion import notion_credential_audit as audit, notion_grooming as g
 
 NOW = datetime(2026, 12, 3, 15, 0, tzinfo=timezone.utc)  # 9:00 AM CT
 SECRET = "ghp_" + "A" * 30

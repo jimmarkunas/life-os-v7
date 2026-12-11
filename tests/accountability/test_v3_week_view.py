@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 from lifeos.accountability import read, render, weekview
 from lifeos.accountability import week as week_caller
 from lifeos.jira.snapshot import project_snapshot
-from lifeos.platform.jira import JiraError
+from lifeos.platform.jira.jira import JiraError
 
 TODAY = date(2026, 11, 18)  # Wednesday
 SITE = "https://example.invalid"

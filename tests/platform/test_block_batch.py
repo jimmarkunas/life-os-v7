@@ -7,9 +7,10 @@ import json
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from lifeos.platform import block_batch as B
-from lifeos.platform import hidden, notion_credential_audit as audit
-from lifeos.platform import reconstruction as R
+from lifeos.platform.notion import block_batch as B
+from lifeos.platform import hidden
+from lifeos.platform.notion import notion_credential_audit as audit
+from lifeos.platform.notion import reconstruction as R
 from lifeos.platform import source_lookup as S
 
 MASTER = "11111111-0000-0000-0000-000000000001"

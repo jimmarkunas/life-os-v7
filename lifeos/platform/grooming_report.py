@@ -15,7 +15,9 @@ import hashlib
 import json
 import os
 
-from lifeos.platform import graph_cleanup, graph_index as gi, inbox_send, memory_honcho as mh
+from lifeos.platform import memory_honcho as mh
+from lifeos.platform.graph import graph_cleanup, graph_index as gi
+from lifeos.platform.inbox import inbox_send
 
 SENDER = "grooming-report"
 DETAILS_MAX = 1500

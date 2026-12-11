@@ -21,7 +21,7 @@ class UnitTestGateTests(unittest.TestCase):
         tests = next(i for i, n in enumerate(names) if n == "Unit tests")
         self.assertLess(gate, tests)
         self.assertEqual(steps[gate]["id"], "testgate")
-        self.assertEqual(steps[gate]["run"], "python -m lifeos.platform.testgate")
+        self.assertEqual(steps[gate]["run"], "python -m lifeos.platform.gate.testgate")
         self.assertEqual(
             steps[tests]["if"], "${{ steps.testgate.outputs.skip != 'true' }}"
         )  # anything but the gate's own "true" runs the tests

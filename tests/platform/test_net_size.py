@@ -29,7 +29,7 @@ def write(cwd, name, lines):
 
 class Areas(unittest.TestCase):
     def test_each_path_belongs_to_one_area(self):
-        self.assertEqual(net_size.area_of("lifeos/platform/gate.py"), "lifeos/")
+        self.assertEqual(net_size.area_of("lifeos/platform/gate/gate.py"), "lifeos/")
         self.assertEqual(net_size.area_of("tests/platform/test_gate.py"), "tests/")
         self.assertEqual(net_size.area_of("docs/CODEMAP.md"), "docs/")
         self.assertEqual(net_size.area_of(".github/workflows/domains.yml"), "workflows")

@@ -8,8 +8,9 @@ import sys
 from urllib.parse import quote, unquote
 
 from lifeos.accountability import render
-from lifeos.platform import notion_pages, readback, report_region
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform import readback
+from lifeos.platform.notion import notion_pages, report_region
+from lifeos.platform.notion.notion_adapter import NotionError
 
 SUMMARY = "summary for claude:"
 REGISTER_TITLE = "V3 block ID register (Jim & Matt V3)"

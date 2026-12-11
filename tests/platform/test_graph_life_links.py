@@ -3,9 +3,9 @@
 from datetime import datetime, timezone
 import unittest
 
-from lifeos.platform import graph_life_live as live
-from lifeos.platform.graph_life_sources import life_records
-from lifeos.platform.graph_sources import SourceError
+from lifeos.platform.graph import graph_life_live as live
+from lifeos.platform.graph.graph_life_sources import life_records
+from lifeos.platform.graph.graph_sources import SourceError
 from tests.platform.test_graph_life_notes import ledger_row
 from tests.platform.test_graph_life_sources import event
 

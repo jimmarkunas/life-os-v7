@@ -2,7 +2,8 @@ import datetime
 import unittest
 
 from lifeos.jobs import identity, publish
-from lifeos.platform import limits, notion_adapter
+from lifeos.platform import limits
+from lifeos.platform.notion import notion_adapter
 from tests.kit import shared
 
 
@@ -552,7 +553,7 @@ class _BatchedKeyLookup(unittest.TestCase):
 
     def test_adopted_is_existing_page_for_a_batched_answer(self):
         from lifeos.jobs import publish
-        from lifeos.platform.notion_adapter import NotionError
+        from lifeos.platform.notion.notion_adapter import NotionError
 
         self.assertIsNone(publish.adopted([]))
         self.assertEqual(publish.adopted([{"id": "p1"}]), "p1")

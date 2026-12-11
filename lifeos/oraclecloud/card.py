@@ -14,9 +14,10 @@ from urllib.parse import quote
 
 from lifeos.oraclecloud import backup_watch, boot_backup_watch, worker_watch
 from lifeos.oraclecloud.linked import Linked
-from lifeos.platform import honcho_status, report_region, router
+from lifeos.platform import honcho_status, router
+from lifeos.platform.notion import report_region
 from lifeos.platform.fixed_code import fixed
-from lifeos.platform.notion_adapter import Client, NotionError, rich_text
+from lifeos.platform.notion.notion_adapter import Client, NotionError, rich_text
 
 TITLE = router.ORACLE_REGION
 MODULE = router.OWNERS[TITLE]

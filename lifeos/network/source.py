@@ -10,7 +10,7 @@ import urllib.parse
 import urllib.request
 
 from lifeos.network.errors import NetworkError
-from lifeos.platform import notion_pages
+from lifeos.platform.notion import notion_pages
 
 MAX_FILE_BYTES = 20 * 1024 * 1024
 MAX_CHILD_PAGES = 20

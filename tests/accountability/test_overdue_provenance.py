@@ -5,7 +5,7 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from lifeos.accountability import read, weekview
-from lifeos.platform.jira import JiraError
+from lifeos.platform.jira.jira import JiraError
 from tests.accountability.test_v3_week_view import Board, issue
 
 TODAY = date(2026, 11, 27)

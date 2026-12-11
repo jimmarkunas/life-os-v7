@@ -7,8 +7,8 @@ refused read fails the step with NOTION_SANDBOX_ACCESS_DENIED and its codes stil
 
 import os
 
-from lifeos.platform.notion_ids import notion_id
-from lifeos.platform.notion_adapter import Client, NotionError
+from lifeos.platform.notion.notion_ids import notion_id
+from lifeos.platform.notion.notion_adapter import Client, NotionError
 
 SANDBOX_SOURCE = notion_id("SANDBOX_SOURCE")  # "SANDBOX — Job Ledger layout test (synthetic only)"
 SANDBOX_PAGE = notion_id(

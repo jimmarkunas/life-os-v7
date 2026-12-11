@@ -12,7 +12,7 @@ try:
 except ImportError:
     yaml = None
 
-from lifeos.platform import due
+from lifeos.platform.gate import due
 
 UTC = dt.timezone.utc
 NOW = dt.datetime(2026, 11, 12, 20, 17, tzinfo=UTC)  # 2:17 PM CT

@@ -122,7 +122,7 @@ def released_lines(rows):
 
 def run(limit, live, connect=store.connect, client=None, now=None):
     from lifeos.jobs import private_report
-    from lifeos.platform.notion_adapter import Client
+    from lifeos.platform.notion.notion_adapter import Client
 
     now = now or datetime.now(timezone.utc).replace(tzinfo=None)
     with connect() as connection, connection.cursor() as cursor:

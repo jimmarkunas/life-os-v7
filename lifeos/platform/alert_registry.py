@@ -72,7 +72,7 @@ REGISTRY = {
         "imessage",
         "A message needs action: time critical goes out at once, action required waits through quiet hours (10 PM to 8 AM Central).",
     ),
-    # --- the pipeline's own health (lifeos/platform/gate.py, the watchdog)
+    # --- the pipeline's own health (lifeos/platform/gate/gate.py, the watchdog)
     "pipeline_stalled": _page("platform", "No hourly run has succeeded for 2.5 hours."),
     "pipeline_stalled_recovered": _info("platform", "The stalled pipeline recovered."),
     "pipeline_failing": _page("platform", "Three or more hourly runs failed in 24 hours."),

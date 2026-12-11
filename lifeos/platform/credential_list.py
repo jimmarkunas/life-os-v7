@@ -431,7 +431,7 @@ PATTERNS = [
     {'file': 'lifeos/oraclecloud/card.py', 'match': ['*_BLOCK_ID']},
     {'file': 'lifeos/physmail/card.py', 'match': ['*_BLOCK_ID']},
     {'file': 'lifeos/platform/db.py', 'match': ['LIFEOS_ACQ_*']},
-    {'file': 'lifeos/platform/window_keys.py', 'match': ['BUZZ_KEY_WINDOW_*']},
+    {'file': 'lifeos/platform/buzz/window_keys.py', 'match': ['BUZZ_KEY_WINDOW_*']},
     {
         'file': 'lifeos/platform/doppler_compare.py',
         'match': [
@@ -476,10 +476,10 @@ PATTERNS = [
         'file': 'lifeos/platform/followup_fetchers.py',
         'match': ['FOLLOWUP_*', 'JIRA_*', 'NOTION_*', 'GCAL_*', 'GMAIL_*'],
     },
-    {'file': 'lifeos/platform/jira.py', 'match': ['JIRA_*']},
-    {'file': 'lifeos/platform/notion_credential_audit.py', 'match': ['NOTION_SCAN_TOKEN_*']},
-    {'file': 'lifeos/platform/notion_client.py', 'match': ['NOTION_*']},
-    {'file': 'lifeos/platform/notion_ids.py', 'match': ['LIFEOS_NOTION_*']},
+    {'file': 'lifeos/platform/jira/jira.py', 'match': ['JIRA_*']},
+    {'file': 'lifeos/platform/notion/notion_credential_audit.py', 'match': ['NOTION_SCAN_TOKEN_*']},
+    {'file': 'lifeos/platform/notion/notion_client.py', 'match': ['NOTION_*']},
+    {'file': 'lifeos/platform/notion/notion_ids.py', 'match': ['LIFEOS_NOTION_*']},
     {
         'file': 'lifeos/platform/settings.py',
         'match': [

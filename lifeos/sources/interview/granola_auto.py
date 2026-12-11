@@ -19,7 +19,7 @@ from lifeos.interview.models import Ownership
 from lifeos.interview.transcript import ContractError, normalize_granz
 from lifeos.jobs import store
 from lifeos.platform.names import split_title
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform.notion.notion_adapter import NotionError
 from lifeos.platform.runtime import DeadlineExceeded, RunContext
 from lifeos.sources.interview import granola_clients
 from lifeos.sources.interview import interview_evidence

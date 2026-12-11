@@ -4,7 +4,8 @@ import datetime as dt
 import json
 import unittest
 
-from lifeos.platform import graph_index as gi, grooming_report as gr, memory_honcho as mh
+from lifeos.platform import grooming_report as gr, memory_honcho as mh
+from lifeos.platform.graph import graph_index as gi
 
 UTC = dt.timezone.utc
 NOW = dt.datetime(2026, 12, 6, 4, 0, tzinfo=UTC)  # Sunday 10 PM CT

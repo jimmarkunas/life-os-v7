@@ -5,7 +5,9 @@ import json
 import unittest
 import urllib.error
 
-from lifeos.platform import graph_index as gi, graph_tools as gt, jira_ticket as jt, mcp_access
+from lifeos.platform.gate import mcp_access
+from lifeos.platform.graph import graph_index as gi, graph_tools as gt
+from lifeos.platform.jira import jira_ticket as jt
 from tests.platform.test_graph_tools import NINE, NOW, gate, loaded, state
 
 

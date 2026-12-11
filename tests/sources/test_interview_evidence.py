@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from lifeos.interview import create, notion
 from lifeos.jobs import ledger as jobs_ledger
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform.notion.notion_adapter import NotionError
 from lifeos.interview.models import Child, Ownership, Parent, Scan
 from lifeos import run
 from lifeos.platform.db import StoreError

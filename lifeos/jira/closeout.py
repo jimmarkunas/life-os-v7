@@ -11,7 +11,7 @@ import sys
 from lifeos.jira import scope_gate
 from lifeos.jira.release import text_of
 from lifeos.platform.ct_stamp import stamp
-from lifeos.platform.jira_adapter import Jira
+from lifeos.platform.jira.jira_adapter import Jira
 
 DONE = "15"
 REPO_PULL = "https://github.com/jimmarkunas/life-os-v7/pull/"

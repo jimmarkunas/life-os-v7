@@ -11,8 +11,8 @@ from dataclasses import dataclass, field
 import re
 
 from lifeos.platform.names import LEGAL, norm, same_company, same_role, split_title  # noqa: F401 - shared with Interview OS
-from lifeos.platform.notion_adapter import NotionError
-from lifeos.platform.notion_pages import query
+from lifeos.platform.notion.notion_adapter import NotionError
+from lifeos.platform.notion.notion_pages import query
 
 ACTIVE, RETIRED = "ACTIVE", "RETIRED"
 INTERVIEW_ACTIVE, HIRING_ACTIVE = "INTERVIEW_ACTIVE", "HIRING_ACTIVE"

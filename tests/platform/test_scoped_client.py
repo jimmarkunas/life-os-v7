@@ -2,7 +2,7 @@
 
 import unittest
 
-from lifeos.platform.report_region import ScopedClient
+from lifeos.platform.notion.report_region import ScopedClient
 
 ROOT = "11111111111111111111111111111111"
 CHILD = "22222222222222222222222222222222"

@@ -9,7 +9,7 @@ import os
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from lifeos.platform.jira_adapter import JiraError
+from lifeos.platform.jira.jira_adapter import JiraError
 
 from .boards import boards, owned
 
@@ -395,7 +395,7 @@ def run(
     local = now.astimezone(tz)
     if (force and local.hour < DAILY_HOUR) or (not force and not due(now, last, tz)):
         return {"enabled": 1, "not_due": 1}
-    from lifeos.platform.jira_adapter import Jira
+    from lifeos.platform.jira.jira_adapter import Jira
 
     configured = [b for b in boards(environ) if not b[3]]
     client = client or Jira.from_env(environ)
