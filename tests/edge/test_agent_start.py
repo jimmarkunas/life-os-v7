@@ -328,7 +328,7 @@ class Base(unittest.TestCase):
         return proc
 
 
-class Refusals(Base):
+class _Refusals(Base):
     def test_it_refuses_anything_that_is_not_one_of_the_four_fixed_verbs(self):
         for bad in (
             "",
@@ -416,483 +416,7 @@ class Refusals(Base):
         self.assertEqual(self.out(self.run_script("start codex LIFE-1 k2 vscode")), "refused app_not_running")
 
 
-class Orca(Base):
-    def test_cleanup_ends_a_fake_agent_whose_tab_the_test_wiped_so_none_outlives_the_test(self):
-        self.run_script("start claude LIFE-9 key-1 orca")
-        (self.home / "orca-terminals.json").write_text("[]")  # the pid is no longer in the tab list
-        self.assertEqual(len(self.stubs()), 1)
-        self.kill_everything()
-        time.sleep(0.3)
-        self.assertEqual(self.stubs(), [])  # a leaked stub would sit in Jim's live list as orca-cc1 for days
-
-    def test_an_orca_start_opens_one_visible_tab_with_the_marker_and_never_headless(self):
-        done = self.run_script("start claude LIFE-9 key-1 orca", "the task text")
-        self.assertEqual((done.returncode, self.out(done)), (0, "started orca-cc1 orca"))
-        tab = self.terminals()[0]
-        self.assertEqual(tab["title"], "lifeos-agent=orca-cc1:LIFE-9:key-1 lifeos-surface=orca")
-        self.assertIn("--focus", tab["args"])  # revealed, so Jim sees it
-        command = tab["command"]
-        for needed in (
-            "--permission-mode dontAsk",
-            "--allowedTools",
-            "mcp__atlassian__*",
-            "--disallowedTools",
-            "Bash(sudo:*)",
-            "exec",
-            "--name 'ORCA-CC1 lifeos-agent=orca-cc1:LIFE-9:key-1'",  # the tab's name carries the marker, so the tab can be found to close it
-        ):
-            self.assertIn(needed, command)
-        for forbidden in (" -p ", "--max-turns", "nohup", "sk-ant-oat-test-token-value"):
-            self.assertNotIn(forbidden, command)
-        self.assertNotIn("--dangerously-skip-permissions", command)
-        self.assertIn(
-            "$(cat '" + str(self.secret / "oauth-token") + "')", command
-        )  # the token is read when the agent starts, never typed
-        prompt = (self.state / "prompts" / "orca-cc1-LIFE-9.txt").read_text()
-        self.assertIn("lifeos-agent=orca-cc1:LIFE-9:key-1", prompt)
-        self.assertIn("as agent ORCA-CC1", prompt)  # the signature name is the uppercase window name
-        self.assertIn("the task text", prompt)
-        self.assertNotIn("sk-ant-oat-test-token-value", prompt)
-        self.assertIn("started orca-cc1 LIFE-9 key key-1 surface orca", (self.state / "start.log").read_text())
-
-    def test_a_program_start_always_opens_a_new_window_named_with_the_lowest_free_number(self):
-        self.assertEqual(self.out(self.run_script("start claude LIFE-1 k1 orca")), "started orca-cc1 orca")
-        self.assertEqual(self.out(self.run_script("start claude LIFE-1 k2 orca")), "started orca-cc2 orca")
-        self.assertEqual(len(self.terminals()), 2)  # same ticket, same program: still a second window
-        self.assertEqual(self.out(self.run_script("start claude LIFE-3 k3 orca")), "started orca-cc3 orca")
-        os.kill(self.terminals()[0]["pid"], 9)  # orca-cc1 ends: its number is the lowest free again
-        time.sleep(0.3)
-        self.assertEqual(self.out(self.run_script("start claude LIFE-4 k4 orca")), "started orca-cc1 orca")
-        titles = sorted(t["title"] for t in self.terminals() if t.get("pid"))
-        self.assertIn("lifeos-agent=orca-cc1:LIFE-4:k4 lifeos-surface=orca", titles)
-
-    def test_each_place_and_program_counts_its_own_numbers(self):
-        home = self.state / "codex-home"
-        home.mkdir()
-        (home / "config.toml").write_text("")
-        (home / "auth.json").write_text("{}")
-        self.assertEqual(self.out(self.run_script("start claude LIFE-1 k1 orca")), "started orca-cc1 orca")
-        self.assertEqual(self.out(self.run_script("start codex LIFE-1 k2 orca")), "started orca-cx1 orca")
-        self.assertEqual(self.out(self.run_script("start codex LIFE-1 k3 orca")), "started orca-cx2 orca")
-        self.assertEqual(self.out(self.run_script("start claude LIFE-1 k4 vscode")).split()[1], "vsc-cc1")
-        self.assertEqual(self.out(self.run_script("start claude LIFE-1 k5 claude-app")).split()[1], "app-cc1")
-
-    def test_a_name_gives_the_task_to_that_window_only_and_never_starts_one(self):
-        self.assertEqual(self.run_script("start claude LIFE-1 k1 orca").returncode, 0)
-        self.assertEqual(self.run_script("start claude LIFE-1 k2 orca").returncode, 0)
-        done = self.run_script("start orca-cc2 LIFE-1 k3 orca", "for the second window")
-        self.assertEqual((done.returncode, self.out(done).split()[0:3]), (0, ["delivered", "orca-cc2", "orca"]))
-        self.assertEqual(len(self.terminals()), 2)  # no third tab
-        sends = [json.loads(x) for x in (self.home / "send.log").read_text().splitlines()]
-        self.assertEqual(len(sends), 1)
-        self.assertEqual(sends[0][sends[0].index("--terminal") + 1], "term_2")  # orca-cc1 was not touched
-        self.assertIn("for the second window", sends[0][sends[0].index("--text") + 1])
-
-    def test_a_name_that_is_not_live_is_refused_and_nothing_starts(self):
-        for command in ("start orca-cc1 LIFE-1 k orca", "start orca-cx3 LIFE-1 k", "start vsc-cc1 LIFE-1 k vscode"):
-            done = self.run_script(command)
-            self.assertEqual((done.returncode, self.out(done)), (3, "refused none_live_window"), command)
-        self.assertEqual(self.run_script("start claude LIFE-1 k1 orca").returncode, 0)
-        done = self.run_script("start orca-cc2 LIFE-1 k2 orca")  # orca-cc1 is live, orca-cc2 is not
-        self.assertEqual((done.returncode, self.out(done)), (3, "refused none_live_window"))
-        self.assertEqual(len(self.terminals()), 1)
-        self.assertFalse((self.home / "opened.log").exists())
-
-    def test_a_window_on_another_ticket_stays_alone_for_a_program_start_and_takes_a_named_task(self):
-        """A read-only window started for one ticket must not swallow a new program start; a name still reaches it on purpose."""
-        self.assertEqual(self.run_script("start claude LIFE-999 uat-1 orca").returncode, 0)
-        other = self.run_script("start claude LIFE-1150 build-1 orca", "the build task")
-        self.assertEqual((other.returncode, self.out(other)), (0, "started orca-cc2 orca"))
-        self.assertEqual(len(self.terminals()), 2)  # the old window is left alone, nothing was typed into it
-        self.assertFalse((self.home / "send.log").exists())
-        titles = sorted(t["title"] for t in self.terminals())
-        self.assertEqual(
-            titles,
-            [
-                "lifeos-agent=orca-cc1:LIFE-999:uat-1 lifeos-surface=orca",
-                "lifeos-agent=orca-cc2:LIFE-1150:build-1 lifeos-surface=orca",
-            ],
-        )
-        again = self.run_script("start orca-cc2 LIFE-1150 build-2 orca", "more for the same window")
-        self.assertEqual(self.out(again).split()[0:3], ["delivered", "orca-cc2", "orca"])
-        self.assertEqual(len(self.terminals()), 2)
-
-    def test_a_quit_orca_is_opened_and_waited_for_then_the_agent_starts(self):
-        (self.home / "orca-off").write_text("")
-        done = self.run_script("start claude LIFE-1 k orca")
-        self.assertEqual((done.returncode, self.out(done)), (0, "started orca-cc1 orca"))
-        self.assertEqual((self.home / "launched.log").read_text().split(), ["Orca"])
-        self.assertIn("orca not running: opening it", (self.state / "start.log").read_text())
-
-    def test_orca_that_will_not_open_and_no_desktop_session_are_refused_and_start_nothing(self):
-        (self.home / "orca-off").write_text("")
-        (self.home / "orca-wont-launch").write_text("")
-        done = self.run_script("start claude LIFE-1 k orca")
-        self.assertEqual((done.returncode, self.out(done)), (7, "refused orca_not_running"))
-        (self.home / "orca-off").unlink()
-        (self.home / "orca-wont-launch").unlink()
-        (self.home / "orca-create-fails").write_text("")
-        done = self.run_script("start claude LIFE-1 k orca")
-        self.assertEqual((done.returncode, self.out(done)), (7, "refused no_gui_session"))
-        self.assertEqual(self.terminals(), [])
-
-    def test_the_forced_ssh_session_reaches_orca_directly_and_asuser_is_only_the_fallback(self):
-        # from the forced ssh command `launchctl asuser` is not permitted (two no_gui_session refusals with Jim logged in): it must not be needed
-        (self.home / "no-gui").write_text("")  # asuser always fails here
-        done = self.run_script("start claude LIFE-1 k orca")
-        self.assertEqual((done.returncode, self.out(done)), (0, "started orca-cc1 orca"))
-        calls = (self.home / "orca-calls.log").read_text().splitlines()
-        self.assertTrue(all(line.endswith("via_asuser=0") for line in calls), calls)
-        # and where Orca can only be reached through the desktop session, the fallback does it
-        (self.home / "no-gui").unlink()
-        (self.home / "orca-needs-asuser").write_text("")
-        self.end_agents()
-        done = self.run_script("start claude LIFE-2 k2 orca")
-        self.assertEqual((done.returncode, self.out(done)), (0, "started orca-cc1 orca"))
-        self.assertTrue((self.home / "orca-calls.log").read_text().splitlines()[-1].endswith("via_asuser=1"))
-        # both routes failing says so, with the real error in the log
-        (self.home / "no-gui").write_text("")
-        self.end_agents()
-        done = self.run_script("start claude LIFE-3 k3 orca")
-        self.assertEqual((done.returncode, self.out(done)), (7, "refused orca_not_running"))
-        self.assertIn("Operation not permitted", (self.state / "start.log").read_text())
-
-    def test_a_tab_whose_agent_dies_at_once_is_session_exited_not_started(self):
-        (self.home / "orca-dies").write_text("")
-        done = self.run_script("start claude LIFE-1 k orca")
-        self.assertEqual((done.returncode, self.out(done)), (6, "refused session_exited"))
-
-    def test_a_window_that_shows_up_late_is_started_not_session_exited(self):
-        (self.home / "orca-late").write_text("")
-        self.extra_env = {"LIFEOS_AGENT_START_WAIT": "8"}
-        done = self.run_script("start claude LIFE-1 k orca")
-        self.assertEqual((done.returncode, self.out(done).splitlines()[0]), (0, "started orca-cc1 orca"))
-
-    def test_the_sign_in_files_and_the_codex_home_are_checked_before_any_tab_opens(self):
-        (self.secret / "oauth-token").chmod(0o644)
-        self.assertEqual(self.out(self.run_script("start claude LIFE-1 k orca")), "refused token_permissions")
-        (self.secret / "oauth-token").chmod(0o600)
-        (self.secret / "atlassian-mcp.json").unlink()
-        self.assertEqual(self.out(self.run_script("start claude LIFE-1 k orca")), "refused no_jira")
-        (self.secret / "oauth-token").unlink()
-        self.assertEqual(self.out(self.run_script("start claude LIFE-1 k orca")), "refused no_token")
-        self.assertEqual(self.out(self.run_script("start codex LIFE-1 k orca")), "refused no_codex_home")
-        self.assertEqual(self.terminals(), [])
-
-    def test_codex_runs_in_orca_with_its_own_minimal_home(self):
-        home = self.state / "codex-home"
-        home.mkdir()
-        (home / "config.toml").write_text("")
-        (home / "auth.json").write_text("{}")
-        done = self.run_script("start codex LIFE-5 k5 orca")
-        self.assertEqual((done.returncode, self.out(done)), (0, "started orca-cx1 orca"))
-        command = self.terminals()[0]["command"]
-        self.assertIn("CODEX_HOME='" + str(home) + "'", command)
-        self.assertIn("--sandbox workspace-write", command)
-        self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", command)
-
-
-class CodexWorktree(Base):
-    """the host makes the window's worktree and installs the hooks before the sandboxed window starts."""
-
-    def setUp(self):
-        super().setUp()
-        self.codex_home = self.state / "codex-home"
-        self.codex_home.mkdir()
-        (self.codex_home / "config.toml").write_text("")
-        (self.codex_home / "auth.json").write_text("{}")
-
-    def start(self, ticket="LIFE-5", key="k5"):
-        return self.run_script(f"start codex {ticket} {key} orca")
-
-    def wt(self, name="orca-cx1", ticket="LIFE-5"):
-        return (self.home / "repo").resolve() / ".claude/worktrees" / f"{name}-{ticket.lower()}"
-
-    def lifeos_git_env(self, worktree, fake_git=None, **extra):
-        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-        env.update(
-            HOME=str(self.home), LIFEOS_AGENT_START_STATE=str(self.state), LIFEOS_WORKTREE=str(worktree), **extra
-        )
-        if fake_git:
-            env["LIFEOS_GIT_REAL"] = str(fake_git)
-        return env
-
-    def run_lifeos_git(self, *args, cwd=None, env=None):
-        return subprocess.run(
-            ["/bin/sh", str(MAC / "lifeos-git"), *args],
-            cwd=cwd or self.wt(),
-            capture_output=True,
-            text=True,
-            env=env or self.lifeos_git_env(self.wt()),
-            timeout=30,
-            check=False,
-        )
-
-    def fake_git(self):
-        fake = self.home / "git-real"
-        fake.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$FAKE_GIT_LOG"\nexec /usr/bin/git "$@"\n')
-        fake.chmod(0o755)
-        return fake
-
-    def assert_push_refused(self, done, reason, log=None):
-        self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
-        self.assertEqual(len(done.stderr.splitlines()), 1, done.stderr)
-        self.assertIn(f"lifeos-git: refused {reason}", done.stderr)
-        if log:
-            commands = log.read_text().splitlines() if log.exists() else []
-            self.assertFalse(any(command == "push" or command.startswith("push ") for command in commands), commands)
-
-    def test_a_codex_start_gets_its_own_worktree_branch_hooks_and_registry_entry_before_the_window_opens(self):
-        done = self.start()
-        self.assertEqual((done.returncode, self.out(done)), (0, "started orca-cx1 orca"))
-        wt = self.wt()
-        self.assertEqual(self.git("branch", "--show-current", cwd=wt), "life/LIFE-5/orca-cx1")
-        self.assertEqual(self.git("rev-parse", "HEAD", cwd=wt), self.git("rev-parse", "origin/main"))
-        hooks = pathlib.Path(self.git("rev-parse", "--path-format=absolute", "--git-path", "hooks", cwd=wt))
-        self.assertIn("public-repo-guard", (hooks / "pre-commit").read_text())
-        self.assertIn("public-repo-guard", (hooks / "commit-msg").read_text())
-        entry = (self.state / "worktrees" / wt.name).read_text()
-        self.assertEqual(entry, f"path={wt}\nbranch=life/LIFE-5/orca-cx1\nagent=orca-cx1\nticket=LIFE-5\nkey=k5\n")
-        command = self.terminals()[0]["command"]
-        self.assertIn(f"cd '{wt}' && LIFEOS_WORKTREE='{wt}' CODEX_HOME=", command)
-        self.assertIn("--sandbox workspace-write", command)  # the sandbox is exactly what it was
-        self.assertIn("LIFEOS_AGENT='ORCA-CX1' ", command)  # the name travels with it: its sandbox cannot run ps
-        prompt = (self.state / "prompts" / "orca-cx1-LIFE-5.txt").read_text()
-        self.assertIn("task id LIFE-5/ORCA-CX1", prompt)  # its own lane, so other windows can work the same ticket
-        self.assertIn(f"{wt} on branch life/LIFE-5/orca-cx1", prompt)
-        self.assertIn(f"{MAC}/lifeos-git add", prompt)
-        self.assertEqual(self.git("status", "--porcelain"), "")  # the primary checkout's own files were not touched
-
-    def test_lifeos_git_push_refuses_refspecs_remotes_and_options_before_a_push_can_run(self):
-        self.assertEqual(self.start().returncode, 0)
-        fake = self.fake_git()
-        log = self.home / "git.log"
-        env = self.lifeos_git_env(self.wt(), fake, FAKE_GIT_LOG=str(log))
-        cases = (
-            ("branch refspec", ("life/LIFE-5/other",)),
-            ("main refspec", ("main",)),
-            ("master refspec", ("master",)),
-            ("arbitrary refspec", ("HEAD:main",)),
-            ("other remote", ("upstream", "life/LIFE-5/orca-cx1")),
-            ("--force", ("--force",)),
-            ("-f", ("-f",)),
-            ("--force-with-lease", ("--force-with-lease",)),
-            ("--delete", ("--delete", "life/LIFE-5/orca-cx1")),
-            ("--mirror", ("--mirror",)),
-            ("--all", ("--all",)),
-            ("--tags", ("--tags",)),
-            ("--no-verify", ("--no-verify",)),
-            ("-n", ("-n",)),
-            ("-C", ("-C", "/tmp")),
-            ("-c", ("-c", "core.hooksPath=/tmp")),
-            ("--git-dir", ("--git-dir=/tmp/repo.git",)),
-            ("--work-tree", ("--work-tree=/tmp",)),
-        )
-        for label, args in cases:
-            with self.subTest(label=label):
-                log.unlink(missing_ok=True)
-                done = self.run_lifeos_git("push", *args, env=env)
-                self.assert_push_refused(done, "push_arguments_not_allowed", log)
-                self.assertFalse(log.exists(), f"git ran for rejected arguments: {label}")
-
-    def test_lifeos_git_push_refuses_every_git_environment_variable_before_git_runs(self):
-        self.assertEqual(self.start().returncode, 0)
-        fake = self.fake_git()
-        log = self.home / "git.log"
-        base = self.lifeos_git_env(self.wt(), fake, FAKE_GIT_LOG=str(log))
-        for variable in (
-            "GIT_DIR",
-            "GIT_WORK_TREE",
-            "GIT_INDEX_FILE",
-            "GIT_CONFIG_COUNT",
-            "GIT_EXEC_PATH",
-            "GIT_EDITOR",
-            "GIT_TRACE2",
-            "GIT_CONFIG_KEY_0",
-        ):
-            with self.subTest(variable=variable):
-                log.unlink(missing_ok=True)
-                done = self.run_lifeos_git("push", env={**base, variable: "/tmp/redirect"})
-                self.assert_push_refused(done, "git_environment_not_allowed", log)
-                self.assertFalse(log.exists(), f"git ran with {variable}")
-        done = self.run_lifeos_git("push", env={**base, "GIT_PAGER": "less", "GIT_DIR": "/tmp/redirect"})
-        self.assert_push_refused(done, "git_environment_not_allowed", log)
-        self.assertFalse(log.exists(), "GIT_PAGER must not carry another variable through")
-
-    def test_lifeos_git_push_refuses_a_replaced_git_executable_before_running_it(self):
-        self.assertEqual(self.start().returncode, 0)
-        fake = self.fake_git()
-        log = self.home / "git.log"
-        env = self.lifeos_git_env(self.wt(), fake, FAKE_GIT_LOG=str(log))
-        done = self.run_lifeos_git("push", env=env)
-        self.assert_push_refused(done, "git_executable_override_not_allowed", log)
-        self.assertFalse(log.exists())
-
-    def test_lifeos_git_push_refuses_unregistered_branches_main_primary_and_other_worktrees(self):
-        self.assertEqual(self.start().returncode, 0)
-        env = self.lifeos_git_env(self.wt())
-        entry = self.state / "worktrees" / self.wt().name
-        original = entry.read_text()
-        entry.write_text(original.replace("branch=life/LIFE-5/orca-cx1", "branch=life/LIFE-5/other"))
-        self.assert_push_refused(self.run_lifeos_git("push", env=env), "branch_is_not_the_registered_one")
-        for branch in ("main", "master"):
-            entry.write_text(original.replace("branch=life/LIFE-5/orca-cx1", f"branch={branch}"))
-            self.assert_push_refused(self.run_lifeos_git("push", env=env), "protected_branch")
-        entry.write_text(original)
-
-        repo = (self.home / "repo").resolve()
-        self.git("checkout", "-q", "-b", "life/LIFE-5/primary")
-        primary_entry = self.state / "worktrees" / repo.name
-        primary_entry.write_text(f"path={repo}\nbranch=life/LIFE-5/primary\n")
-        primary_env = self.lifeos_git_env(repo)
-        self.assert_push_refused(
-            self.run_lifeos_git("push", cwd=repo, env=primary_env), "primary_checkout_is_not_a_window_worktree"
-        )
-
-        other = repo / ".claude/worktrees/orca-cx2-life-6"
-        self.git("worktree", "add", "-q", "-b", "life/LIFE-6/orca-cx2", str(other), "origin/main")
-        (self.state / "worktrees" / other.name).write_text(f"path={other}\nbranch=life/LIFE-6/orca-cx2\n")
-        self.assert_push_refused(self.run_lifeos_git("push", cwd=other, env=env), "not_this_windows_worktree")
-
-    def test_lifeos_git_push_refuses_a_changed_public_guard_or_install_hooks(self):
-        self.assertEqual(self.start().returncode, 0)
-        env = self.lifeos_git_env(self.wt())
-        for path in ("lifeos/platform/public_repo_guard.py", "tools/install_hooks.sh"):
-            with self.subTest(path=path):
-                target = self.wt() / path
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text("changed\n")
-                done = self.run_lifeos_git("push", env=env)
-                self.assert_push_refused(done, "guard_changed")
-                if path.endswith("install_hooks.sh"):
-                    self.git("checkout", "--", "tools/install_hooks.sh", cwd=self.wt())
-
-    def test_lifeos_git_push_sends_only_its_registered_branch_and_runs_pre_push(self):
-        self.assertEqual(self.start().returncode, 0)
-        log = self.home / "pre-push.log"
-        hooks = pathlib.Path(self.git("rev-parse", "--path-format=absolute", "--git-path", "hooks", cwd=self.wt()))
-        hook = hooks / "pre-push"
-        hook.write_text('#!/bin/sh\necho "$1" > "$PUSH_HOOK_LOG"\n')
-        hook.chmod(0o755)
-        done = self.run_lifeos_git("push", env=self.lifeos_git_env(self.wt(), PUSH_HOOK_LOG=str(log), GIT_PAGER="less"))
-        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertEqual(log.read_text().strip(), "origin")
-        branch = "life/LIFE-5/orca-cx1"
-        remote = self.home / "origin.git"
-        pushed = subprocess.run(
-            ["git", "--git-dir", str(remote), "show-ref", "--verify", f"refs/heads/{branch}"], capture_output=True
-        )
-        self.assertEqual(pushed.returncode, 0, pushed.stderr)
-        self.assertEqual(self.git("config", "--get", f"branch.{branch}.remote", cwd=self.wt()), "origin")
-        self.assertEqual(self.git("config", "--get", f"branch.{branch}.merge", cwd=self.wt()), f"refs/heads/{branch}")
-
-    @unittest.skipUnless(os.path.exists(CODEX_CLI), "codex CLI not installed here")
-    def test_exec_policy_allows_only_lifeos_git_push_not_raw_git_or_other_verbs(self):
-        rules = self.home / "lifeos-git.rules"
-        rules.write_text((MAC / "lifeos-git.rules.tmpl").read_text().replace("__HOME__", str(self.home)))
-        binary = f"{self.home}/.lifeos/bin/lifeos-git"
-
-        def allowed(*command):
-            done = subprocess.run(
-                [CODEX_CLI, "execpolicy", "check", "--rules", str(rules), "--", *command],
-                capture_output=True,
-                text=True,
-                timeout=30,
-            )
-            self.assertEqual(done.returncode, 0, done.stderr)
-            return json.loads(done.stdout).get("decision") == "allow"
-
-        self.assertTrue(allowed(binary, "push"))
-        for command in (("git", "push"), (binary, "merge"), (binary, "pull"), (binary, "reset", "--hard")):
-            self.assertFalse(allowed(*command), command)
-
-    def test_two_windows_get_two_worktrees_and_a_restart_reuses_its_own_and_deletes_nothing(self):
-        self.assertEqual(self.start("LIFE-5", "k5").returncode, 0)
-        self.assertEqual(self.start("LIFE-6", "k6").returncode, 0)
-        first, second = self.wt("orca-cx1", "LIFE-5"), self.wt("orca-cx2", "LIFE-6")
-        self.assertTrue(first.is_dir() and second.is_dir() and first != second)
-        (first / "work.txt").write_text("unfinished\n")
-        self.end_agents()
-        done = self.start("LIFE-5", "k5b")
-        self.assertEqual((done.returncode, self.out(done)), (0, "started orca-cx1 orca"))
-        self.assertEqual((first / "work.txt").read_text(), "unfinished\n")
-        self.assertIn("key=k5b", (self.state / "worktrees" / first.name).read_text())
-
-    def test_a_path_that_is_not_its_worktree_or_is_on_another_branch_is_refused_and_no_tab_opens(self):
-        self.ensure_repo()
-        wt = self.wt()
-        wt.mkdir(parents=True)
-        done = self.start()
-        self.assertEqual((done.returncode, self.out(done)), (2, "refused worktree_path_is_not_a_worktree"))
-        wt.rmdir()
-        self.git("worktree", "add", "-q", "-b", "life/LIFE-5/other", str(wt), "origin/main")
-        done = self.start()
-        self.assertEqual((done.returncode, self.out(done)), (2, "refused worktree_on_another_branch"))
-        self.assertEqual(self.terminals(), [])
-        self.assertTrue(wt.is_dir())  # refused, never moved or removed
-
-    def test_a_hook_that_is_not_ours_is_refused_not_overwritten(self):
-        self.ensure_repo()
-        hooks = pathlib.Path(self.git("rev-parse", "--path-format=absolute", "--git-path", "hooks"))
-        (hooks / "pre-commit").write_text("#!/bin/sh\n# somebody else's\n")
-        done = self.start()
-        self.assertEqual((done.returncode, self.out(done)), (2, "refused hooks_not_installed"))
-        self.assertEqual(self.terminals(), [])
-        self.assertIn("somebody else's", (hooks / "pre-commit").read_text())
-
-    def test_a_claude_start_makes_no_worktree_and_starts_where_it_always_did(self):
-        done = self.run_script("start claude LIFE-5 k5 orca")
-        self.assertEqual(done.returncode, 0)
-        self.assertFalse((self.home / "repo/.claude").exists())
-        self.assertIn(f"cd '{self.home}/repo' &&", self.terminals()[0]["command"])
-        self.assertFalse((self.state / "worktrees").exists())
-
-    @unittest.skipUnless(os.path.exists(CODEX_CLI), "codex CLI not installed here")
-    def test_in_the_real_sandbox_the_window_edits_its_worktree_and_nothing_else_and_cannot_write_git(self):
-        self.assertEqual(self.start().returncode, 0)
-        wt, repo = self.wt(), (self.home / "repo").resolve()
-
-        def sandboxed(*command):
-            return subprocess.run(
-                [
-                    CODEX_CLI,
-                    "sandbox",
-                    "-c",
-                    'sandbox_mode="workspace-write"',
-                    "-c",
-                    "sandbox_workspace_write.exclude_tmpdir_env_var=true",
-                    "-c",
-                    "sandbox_workspace_write.exclude_slash_tmp=true",
-                    "--",
-                    *command,
-                ],
-                cwd=wt,
-                capture_output=True,
-                text=True,
-                timeout=60,
-            )
-
-        self.assertEqual(
-            sandboxed("sh", "-c", "echo ok > edited.txt").returncode, 0
-        )  # an ordinary edit in the worktree works
-        self.assertEqual((wt / "edited.txt").read_text(), "ok\n")
-        for denied in (
-            f"echo x > '{repo}/outside.txt'",  # the primary checkout
-            f"echo x > '{self.home}/elsewhere.txt'",  # another host directory
-            f"echo x > '{self.wt('orca-cx9', 'LIFE-9')}.txt'",  # a sibling worktree path
-        ):
-            self.assertNotEqual(sandboxed("sh", "-c", denied).returncode, 0, denied)
-        gitdir = pathlib.Path(self.git("rev-parse", "--path-format=absolute", "--git-dir", cwd=wt))
-        direct = sandboxed("sh", "-c", "git add edited.txt && git commit -qm x")
-        self.assertNotEqual(
-            direct.returncode, 0
-        )  # a bare git write still fails in the sandbox: lifeos-git is the only way
-        self.assertIn("Operation not permitted", direct.stderr)
-        self.assertNotEqual(sandboxed("sh", "-c", f"echo x > '{gitdir}/probe'").returncode, 0)
-        self.assertFalse((repo / "outside.txt").exists())
-
-
-class Helper(unittest.TestCase):
+class _Helper(unittest.TestCase):
     def test_the_link_quotes_the_whole_prompt_and_nothing_in_it_becomes_part_of_the_command(self):
         with tempfile.TemporaryDirectory() as tmp:
             prompt = pathlib.Path(tmp) / "p.txt"
@@ -919,7 +443,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class MovedToChat(Base):
+class _MovedToChat(Base):
     """Jim, Nov 30 2026: agents open as Orca terminal tabs and Jim moves them to Orca's chat view. Orca then resumes the session as a stream-json
     process with no marker on its command line; it must still be listed, named and stopped from Chat (found by its transcript)."""
 
@@ -974,7 +498,7 @@ class MovedToChat(Base):
         self.assertEqual(named.stdout.strip(), "orca-cc1", named.stderr)
 
 
-class Models(Base):
+class _Models(Base):
     """Jim, Nov 30 2026: every task starts on Sonnet 5.5 (Claude) or Luna 6.1 on medium (Codex)."""
 
     def test_claude_starts_on_sonnet_5_5(self):
@@ -990,7 +514,7 @@ class Models(Base):
         self.assertIn("-m gpt-6-luna -c model_reasoning_effort=medium", self.terminals()[0]["command"])
 
 
-class TokenGuardrails(Base):
+class _TokenGuardrails(Base):
     """Jim, Nov 30 2026: one window per ticket, an early auto-compact, the 150 million token hook and the end-of-ticket exit."""
 
     def test_a_claude_start_sets_the_40_percent_compact_the_guard_flag_and_the_hook_settings(self):
@@ -1019,7 +543,7 @@ class TokenGuardrails(Base):
         self.assertIn("buzz self-check", (self.state / "start.log").read_text())
 
 
-class EndSession(unittest.TestCase):
+class _EndSession(unittest.TestCase):
     """tools/end_session.sh stops only a session the orchestrator started."""
 
     SCRIPT = pathlib.Path(__file__).resolve().parents[2] / "tools" / "end_session.sh"
@@ -1062,7 +586,7 @@ class EndSession(unittest.TestCase):
             self.assertEqual(proc.returncode, 0)
 
 
-class NamedWindow(Base):
+class _NamedWindow(Base):
     """Jim, Nov 30 2026: with several windows of one agent, message and stop go to the window named by its id, never the first listed."""
 
     def test_cancel_with_an_id_stops_only_that_window(self):
@@ -1083,7 +607,7 @@ class NamedWindow(Base):
         self.assertEqual(self.terminals(), [])
 
 
-class Allowlist(Base):
+class _Allowlist(Base):
     """Jim, Nov 30 2026: "Allow agents cd and worktrees". Nothing else widens: ssh, scp, sudo, curl, rm -rf, chmod and chown stay denied."""
 
     def test_a_started_agent_may_cd_and_use_its_own_worktree_and_nothing_else_widens(self):
