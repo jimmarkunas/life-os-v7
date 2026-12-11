@@ -6,6 +6,7 @@ V7 is the active LIFE OS implementation. The retired systems are read-only refer
 
 | Read | When |
 |---|---|
+| [agent/howto.md](agent/howto.md) | closing Orca chat tabs, or asking a Mac agent from a chat |
 | [agent/tool-order.md](agent/tool-order.md) | choosing which tool to use for a source |
 | [agent/delivery.md](agent/delivery.md) | opening, proving or closing a PR |
 | [agent/tickets.md](agent/tickets.md) | writing, releasing or reporting on a ticket |
