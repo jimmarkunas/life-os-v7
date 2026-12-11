@@ -585,9 +585,10 @@ class BitwardenConsumerTests(unittest.TestCase):
             self.assertTrue({"pull_request_target", "issue_comment"}.isdisjoint(doc[True]), name)
             extra = {
                 "watchdog": {"issues": "write"},
-                "calendar": {"id-token": "write"},
-                "agenda": {"id-token": "write"},
-            }  # id-token is the keyless Google sign-in
+            }  # id-token is the keyless Google sign-in; cards.yml grants it per command, never to bills
+            if name == "cards":
+                held = {j for j, body in doc["jobs"].items() if (body.get("permissions") or {}).get("id-token")}
+                self.assertEqual(held, {"agenda", "calendar"})
             self.assertEqual({k: v for k, v in doc["permissions"].items() if v != "read"}, extra.get(name, {}), name)
             self.assertTrue(doc.get("concurrency") or name == "watchdog", name)  # runs queue
             self.assertIs(

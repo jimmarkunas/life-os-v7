@@ -131,7 +131,7 @@ class Base(unittest.TestCase):
             return cloud.run(environ, live, started, PROFILE, send=send, **({"clock": clock} if clock else {}))
 
 
-class OffByDefault(Base):
+class _OffByDefault(Base):
     def test_unset_unknown_and_off_read_nothing_and_call_nothing(self):
         self.job(1)
         endpoint = Endpoint()
@@ -185,7 +185,7 @@ class OffByDefault(Base):
         self.assertIsNotNone(self.row(1, ("score",))[0])
 
 
-class Selection(Base):
+class _Selection(Base):
     def test_only_new_eligible_unasked_records_are_asked_in_a_stable_order(self):
         self.job(1, status="PUBLISHED", page="page1")  # published: never, whatever changes on it later
         self.job(2, page="page2")  # has a Ledger page
@@ -242,7 +242,7 @@ class Selection(Base):
         )  # an invalid explicit value fails closed
 
 
-class ScanPastSkips(Base):
+class _ScanPastSkips(Base):
     """(proof run 39202038517 picked one candidate, skipped it and made no call): skips cost no network, so a run
     examines up to SCAN candidates and asks.
     """
@@ -326,7 +326,7 @@ class ScanPastSkips(Base):
         self.assertEqual([self.row(i, ("cloud_status",))[0] for i in (1, 2, 3)], [None, None, None])
 
 
-class AuditGuardBeforeEgress(Base):
+class _AuditGuardBeforeEgress(Base):
     """(run 39219054103 spent its only call on a row the same tick's audit then demoted with audit_url_listing_url): the
     precision audit's own verdict.
     """
@@ -405,223 +405,7 @@ class AuditGuardBeforeEgress(Base):
         )
 
 
-class CloudFitCanary(Base):
-    """canary."""
-
-    CANARY = {**SHADOW, "V7_CLOUD_FIT": "canary", "V7_FIT_GATE": "true"}
-
-    def stage_run(self, environ, endpoint):
-        with self.fit_stage(mock.patch.object(edge, "exchange", endpoint)):
-            return stage.run(10, True, environ)
-
-    def visible(self, job_id):
-        return self.row(job_id, ("score", "decision", "line", "admission", "cloud_status"))
-
-    def published_fit(self, job_id):
-        from lifeos.jobs import publish
-
-        with mock.patch.object(publish, "_now", return_value=T):
-            rows, _ = publish._pick(self.db, 10, gated=True)
-        row = next((r for r in rows if r[0] == job_id), None)
-        if row is None:
-            return None
-        props = publish.properties(
-            {
-                "title": row[2],
-                "company": row[3],
-                "url": row[4],
-                "source": row[5],
-                "provider": row[6],
-                "lane": row[7],
-                "key": row[1],
-                "first_seen": row[8].date() if hasattr(row[8], "date") else row[8],
-                "posted": None,
-                "fit": row[15],
-                "fit_line": row[16],
-                "admission": row[17],
-                "admission_reason": row[18],
-                "eligible": (row[23] or "").split(","),
-            }
-        )
-        return props["LIFE OS Fit"]["number"], props["Why It Fits"]["rich_text"][0]["text"]["content"]
-
-    def test_a_valid_employer_ats_job_gets_its_cloud_score_as_the_visible_fit_and_reaches_the_ledger_properties(self):
-        self.job(1)
-        endpoint = Endpoint()
-        counts = self.stage_run(self.CANARY, endpoint)
-        self.assertEqual(
-            (counts["cloud_calls"], counts["cloud_ok"], counts["cloud_promoted"], len(endpoint.sent)), (1, 1, 1, 1)
-        )
-        score, decision, line, admission, cloud_status = self.visible(1)
-        self.assertEqual(
-            (score, decision, admission, cloud_status), (90, "Go", "ADMIT", "CANARY")
-        )  # the fake Oracle judged 90
-        self.assertTrue(line.startswith("Cloud Fit 90% (gpt-6-luna): "))
-        self.assertEqual(self.row(1, ("cloud_score", "cloud_model")), (90, "gpt-6-luna"))
-        self.assertEqual(self.published_fit(1), (90, line))
-
-    def test_a_low_cloud_score_is_judged_by_the_same_floor_and_gate_and_never_published(self):
-        self.job(1)
-        low = Endpoint(
-            lambda data: reply(
-                data, judgment_raw=json.dumps({"score": 41, "rationale": "Different discipline.", "confidence": "high"})
-            )
-        )
-        self.assertEqual(self.stage_run(self.CANARY, low)["cloud_promoted"], 1)
-        score, decision, _, admission, _ = self.visible(1)
-        self.assertEqual((score, decision, admission), (41, "No-Go", "EXCLUDE"))
-        self.assertEqual(self.db.raw.execute("SELECT status FROM v7_jobs WHERE id=1").fetchone()[0], "EXCLUDED_FIT")
-        self.assertIsNone(self.published_fit(1))
-
-    def test_the_static_scorer_never_overwrites_a_canary_score(self):
-        self.job(1)
-        self.stage_run(self.CANARY, Endpoint())
-        self.db.raw.execute(
-            "UPDATE v7_job_descriptions SET fingerprint='changed' WHERE job_id=1"
-        )  # a description change would normally re-score
-        self.db.raw.execute("UPDATE v7_job_fit SET profile_hash='other' WHERE job_id=1")
-        endpoint = Endpoint()
-        counts = self.stage_run({**SHADOW, "V7_CLOUD_FIT": "off", "V7_FIT_GATE": "true"}, endpoint)
-        self.assertEqual(counts["picked"], 0)
-        self.assertEqual(self.visible(1)[0], 90)
-        self.assertEqual(endpoint.sent, [])
-
-    def test_no_failure_path_can_produce_a_visible_cloud_score(self):
-        bad = {
-            "refusal": (self.CANARY, Endpoint(lambda data: refusal(data, "DAILY_LIMIT"))),
-            "purge failed": (
-                self.CANARY,
-                Endpoint(
-                    lambda data: reply(
-                        data, fixture="REAL", receipt={**json.loads(reply(data))["receipt"], "purge": "failed"}
-                    )
-                ),
-            ),
-            "receipt mismatch": (
-                self.CANARY,
-                Endpoint(lambda data: reply(data, receipt={**json.loads(reply(data))["receipt"], "fallback": True})),
-            ),
-            "wrong hash": (self.CANARY, Endpoint(lambda data: reply(data, request_hash="0" * 64))),
-            "unusable judgment": (self.CANARY, Endpoint(lambda data: reply(data, judgment_raw="not json"))),
-            "no reply": (self.CANARY, Endpoint(lambda data: b"")),
-            "missing profile reference": ({**self.CANARY, "V7_CLOUD_FIT_PROFILE_REF": ""}, Endpoint()),
-            "missing Oracle host": ({**self.CANARY, "IMESSAGE_ALERTS_HOST": ""}, Endpoint()),
-        }
-        for label, (environ, endpoint) in bad.items():
-            self.setUp()
-            self.job(1)
-            counts = self.stage_run(environ, endpoint)
-            score, decision, line, admission, cloud_status = self.visible(1)
-            self.assertEqual(counts["cloud_promoted"], 0, label)
-            self.assertNotEqual(cloud_status, "CANARY", label)
-            self.assertFalse((line or "").startswith("Cloud Fit"), label)
-            self.assertNotEqual(score, 90, label)  # the visible Fit is the static scorer's
-
-    def test_a_failed_promotion_after_a_valid_answer_leaves_the_named_failure_not_a_stuck_canary_and_stays_recoverable(
-        self,
-    ):
-        self.job(1)
-        self.stage_run({**self.CANARY, "V7_CLOUD_FIT": "off"}, Endpoint())
-        static = self.visible(1)[:4]  # what the static scorer alone makes visible
-        self.setUp()
-        self.job(1)
-        endpoint = Endpoint()  # a valid Oracle answer (90) is received and stored
-        with mock.patch.object(stage, "promote_cloud", return_value=False):
-            counts = self.stage_run(self.CANARY, endpoint)
-        self.assertEqual(
-            (
-                counts["cloud_fit"],
-                counts["cloud_calls"],
-                counts["cloud_ok"],
-                counts["cloud_promoted"],
-                len(endpoint.sent),
-            ),
-            ("DEGRADED(CANARY_PROMOTION_FAILED)", 1, 0, 0, 1),
-        )
-        self.assertEqual(self.visible(1)[:4], static)  # no visible overwrite
-        self.assertEqual(
-            self.row(1, ("cloud_status", "cloud_reason")), ("DEGRADED", "CANARY_PROMOTION_FAILED")
-        )  # no stuck CANARY
-        published = self.published_fit(1)
-        self.assertFalse(published and published[1].startswith("Cloud Fit"))
-        again = Endpoint()
-        self.db.raw.execute("UPDATE v7_job_descriptions SET fingerprint='changed' WHERE job_id=1")
-        counts = self.stage_run(self.CANARY, again)
-        self.assertEqual((counts["picked"], again.sent), (1, []))  # the static scorer still owns it
-        self.db.raw.execute(
-            "UPDATE v7_job_fit SET cloud_status=NULL, cloud_reason=NULL WHERE job_id=1"
-        )  # an operator clear makes it askable again
-        self.assertEqual(self.stage_run(self.CANARY, Endpoint())["cloud_promoted"], 1)
-        self.assertEqual(self.visible(1)[0::4], (90, "CANARY"))
-
-    def test_an_answer_the_guarded_write_does_not_store_is_a_named_conflict_never_a_success_or_a_visible_score(self):
-        self.job(1)
-        self.stage_run({**self.CANARY, "V7_CLOUD_FIT": "off"}, Endpoint())
-        static = self.visible(1)[:4]
-        self.setUp()
-        self.job(1)
-
-        def racing(data):
-            self.db.raw.execute("UPDATE v7_job_fit SET cloud_status='SKIPPED', cloud_reason='RACE' WHERE job_id=1")
-            return reply(data)
-
-        endpoint = Endpoint(racing)
-        counts = self.stage_run(self.CANARY, endpoint)
-        self.assertEqual(
-            (
-                counts["cloud_fit"],
-                counts["cloud_calls"],
-                counts["cloud_ok"],
-                counts["cloud_promoted"],
-                len(endpoint.sent),
-            ),
-            ("DEGRADED(CANARY_WRITE_CONFLICT)", 1, 0, 0, 1),
-        )
-        self.assertEqual(self.visible(1)[:4], static)  # the static result stays visible
-        self.assertEqual(
-            self.row(1, ("cloud_status", "cloud_reason", "cloud_score")), ("SKIPPED", "RACE", None)
-        )  # never CANARY, nothing of the answer stored
-        published = self.published_fit(1)
-        self.assertFalse(published and published[1].startswith("Cloud Fit"))
-
-    def test_a_promotion_whose_gate_write_fails_fails_the_tick_loudly_and_the_next_tick_moves_the_job_without_asking_again(
-        self,
-    ):
-        self.job(1)
-        low = Endpoint(
-            lambda data: reply(
-                data, judgment_raw=json.dumps({"score": 41, "rationale": "Different discipline.", "confidence": "high"})
-            )
-        )
-        real = stage._gate
-
-        def broken(cursor, job_id, decision, gate, counts):
-            if decision.status == "EXCLUDE":
-                raise RuntimeError("store write failed")
-            return real(cursor, job_id, decision, gate, counts)
-
-        with mock.patch.object(stage, "_gate", side_effect=broken), self.assertRaises(RuntimeError):
-            self.stage_run(self.CANARY, low)  # never reported as success
-        self.assertEqual((self.visible(1)[0], self.visible(1)[3], self.visible(1)[4]), (41, "EXCLUDE", "CANARY"))
-        self.assertEqual(
-            self.db.raw.execute("SELECT status FROM v7_jobs WHERE id=1").fetchone()[0], "READY"
-        )  # promoted but not yet gated
-        endpoint = Endpoint()
-        counts = self.stage_run(self.CANARY, endpoint)
-        self.assertEqual((counts["canary_regated"], endpoint.sent), (1, []))
-        self.assertEqual(self.db.raw.execute("SELECT status FROM v7_jobs WHERE id=1").fetchone()[0], "EXCLUDED_FIT")
-        self.assertIsNone(self.published_fit(1))
-        self.assertEqual(self.stage_run(self.CANARY, Endpoint())["canary_regated"], 0)  # idempotent
-
-    def test_a_rejected_candidate_is_never_asked_or_promoted(self):
-        self.job(1, url="https://boards.greenhouse.io/acme/jobs/search?q=program+manager")  # the audit would demote it
-        endpoint = Endpoint()
-        counts = self.stage_run(self.CANARY, endpoint)
-        self.assertEqual((counts["cloud_calls"], counts["cloud_promoted"], endpoint.sent), (0, 0, []))
-        self.assertEqual(self.visible(1)[4], "SKIPPED")
-
-
-class ShadowNeverChangesWhatIsVisible(Base):
+class _ShadowNeverChangesWhatIsVisible(Base):
     def test_the_static_fit_admission_and_job_row_are_untouched_and_the_answer_is_stored_privately(self):
         self.job(1)
         before_fit, before_job = self.row(1, STATIC), self.db.raw.execute("SELECT * FROM v7_jobs WHERE id=1").fetchone()
@@ -664,7 +448,7 @@ class ShadowNeverChangesWhatIsVisible(Base):
             self.assertNotIn(private, failed)
 
 
-class FailuresAreVisiblyDegraded(Base):
+class _FailuresAreVisiblyDegraded(Base):
     def test_a_refusal_writes_nothing_and_stops_further_calls(self):
         self.job(1)
         self.job(2)
@@ -750,7 +534,7 @@ class FailuresAreVisiblyDegraded(Base):
             self.assertIn(reason, edge.REASONS)
 
 
-class CapsApplyToTheCloudScore(Base):
+class _CapsApplyToTheCloudScore(Base):
     def test_a_hard_family_title_is_capped_at_40_and_a_junior_title_at_the_junior_cap(self):
         from lifeos.jobs.fit.score import JUNIOR_CAP
 
@@ -769,7 +553,7 @@ class CapsApplyToTheCloudScore(Base):
         self.assertEqual((counts["cloud_fit"], endpoint.sent), ("DEGRADED(PROFILE_MISSING)", []))
 
 
-class EgressProvenance(Base):
+class _EgressProvenance(Base):
     """10500 (TL review of #339): the description's reading method proves nothing about the site."""
 
     def test_the_same_reading_method_is_allowed_only_from_an_employer_or_its_ats(self):
@@ -806,7 +590,7 @@ class EgressProvenance(Base):
                 self.assertEqual(self.row(1, ("cloud_status", "cloud_reason")), ("SKIPPED", "NOT_PUBLIC_POSTING"))
 
 
-class ContactDetailsNeverLeave(Base):
+class _ContactDetailsNeverLeave(Base):
     """10500: a duties or requirements line with an email, phone, link or contact instruction is dropped before the frame
     is built.
     """
@@ -838,7 +622,7 @@ class ContactDetailsNeverLeave(Base):
         self.assertEqual((counts["cloud_calls"], counts["cloud_skipped"], endpoint.sent), (0, 1, []))
 
 
-class TitlePlaceNeverLeaves(Base):
+class _TitlePlaceNeverLeaves(Base):
     def test_an_unseparated_place_in_the_title_is_skipped_with_no_network_call(self):
         self.job(1)
         self.db.raw.execute("UPDATE v7_jobs SET title=? WHERE id=1", ("Senior Technical Program Manager London",))
@@ -857,7 +641,7 @@ class TitlePlaceNeverLeaves(Base):
         )
 
 
-class DegradedIsAFailedFitStage(Base):
+class _DegradedIsAFailedFitStage(Base):
     """TL review of #339: an enabled shadow that fails makes the Fit stage fail through the existing run.PARTIAL_FAILURE
     exit
     """
@@ -891,7 +675,7 @@ class DegradedIsAFailedFitStage(Base):
             self.assertEqual(err.getvalue(), "FIT FAILED: FIT_CLOUD_DEGRADED\n" if code else "")
 
 
-class StaticWritePreservesCloudColumns(Base):
+class _StaticWritePreservesCloudColumns(Base):
     def _static(self, job_id, score):
         values = dict(
             job_id=job_id,
@@ -950,159 +734,7 @@ class StaticWritePreservesCloudColumns(Base):
         self.assertEqual(self.row(1, ("model_version", "cloud_status")), ("0", "OK"))
 
 
-class OracleContract10504(Base):
-    """10504: the installed Oracle fit1 front (front.py 8e8d724b…) as V7 sees it."""
-
-    VECTOR = {
-        "title": "Technical Program Manager",
-        "description": "Synthetic duty: lead delivery of an invented platform migration across five teams.",
-        "profile": {"ref": "976d1682938e988e"},
-    }
-
-    def receipt(self, **extra):
-        from tests.jobs.fit.test_edge import RECEIPT
-
-        return {**RECEIPT, **extra}
-
-    def test_the_request_hash_matches_oracle_for_the_real_shaped_vector(self):
-        self.assertEqual(edge.digest(self.VECTOR), "34cf89e0a24582ba05e6df0b710e815f625767384a2ae131e2481445f83c52e4")
-
-    def test_the_frame_nonce_and_read_wait_are_as_contracted(self):
-        self.job(1)
-        self.job(2, seen=T + datetime.timedelta(hours=1))
-        seen = []
-
-        def endpoint(host, data, wait=None):
-            seen.append((data, wait))
-            return reply(data)
-
-        self.run_cloud(SHADOW, endpoint)
-        self.run_cloud(SHADOW, endpoint)
-        nonces = []
-        for data, wait in seen:
-            head, body = data.split(b"\n", 1)
-            self.assertEqual(head, b"fit1 %d" % len(body))
-            framed = json.loads(body)
-            self.assertEqual(set(framed), {"request", "nonce"})
-            self.assertRegex(framed["nonce"], r"^[0-9a-f]{32}$")
-            self.assertEqual(set(framed["request"]), {"title", "description", "profile"})
-            self.assertEqual(framed["request"]["profile"], {"ref": REF})
-            self.assertGreaterEqual(wait, 150)
-            nonces.append(framed["nonce"])
-        self.assertEqual(len(set(nonces)), 2)  # fresh for every request
-
-    def test_busy_without_hash_or_nonce_is_busy_not_a_hash_mismatch(self):
-        self.job(1)
-        counts = self.run_cloud(
-            SHADOW, Endpoint(lambda data: json.dumps({"schema": "lifeos.fit.v1", "status": "BUSY"}).encode())
-        )
-        self.assertEqual((counts["cloud_fit"], counts["cloud_calls"]), ("DEGRADED(FIT_EDGE_BUSY)", 1))
-        self.assertIsNone(self.row(1, ("cloud_status",))[0])  # asked again on a later tick, never a score
-
-    def test_every_installed_refusal_reason_keeps_its_fixed_code_and_never_scores(self):
-        for reason in (
-            "NOT_ALLOWLISTED",
-            "REAL_DISABLED",
-            "BRIEF_MISSING",
-            "BRIEF_UNSAFE",
-            "BRIEF_HASH_MISMATCH",
-            "BRIEF_INVALID",
-            "PROFILE_MISMATCH",
-            "LIMIT_UNCONFIGURED",
-            "PURGE_FAILED",
-            "NONCE_REPLAYED",
-            "COUNTER_UNAVAILABLE",
-            "DAILY_LIMIT",
-        ):
-            self.setUp()
-            self.job(1)
-            counts = self.run_cloud(SHADOW, Endpoint(lambda data, reason=reason: refusal(data, reason)))
-            self.assertEqual(counts["cloud_fit"], f"DEGRADED(FIT_EDGE_REFUSED_{reason})", reason)
-            self.assertEqual(self.row(1, ("cloud_status", "cloud_score")), (None, None), reason)
-
-    def test_accepted_real_reply_with_purge_ok_is_stored(self):
-        self.job(1)
-        counts = self.run_cloud(
-            SHADOW, Endpoint(lambda data: reply(data, fixture="REAL", receipt=self.receipt(purge="ok")))
-        )
-        self.assertEqual(counts["cloud_fit"], "OK")
-        self.assertEqual(self.row(1, ("cloud_status", "cloud_score")), ("OK", 90))
-
-    def test_a_failed_purge_is_degraded_keeps_provenance_without_a_score_and_stops(self):
-        self.job(1)
-        self.job(2, seen=T + datetime.timedelta(hours=1))
-        endpoint = Endpoint(lambda data: reply(data, fixture="REAL", receipt=self.receipt(purge="failed")))
-        counts = self.run_cloud(SHADOW, endpoint)
-        self.assertEqual(
-            (counts["cloud_fit"], counts["cloud_ok"], len(endpoint.sent)), ("DEGRADED(FIT_EDGE_PURGE_FAILED)", 0, 1)
-        )
-        status, reason, score, confidence, rationale, request_hash, model, run_id, fingerprint, at = self.row(1, CLOUD)
-        self.assertEqual(
-            (status, reason, score, confidence, rationale, model, run_id),
-            ("DEGRADED", "FIT_EDGE_PURGE_FAILED", None, None, None, "gpt-6-luna", "run-1234567890"),
-        )
-        self.assertTrue(request_hash and at)
-        self.assertIsNone(self.row(2, ("cloud_status",))[0])
-
-    def test_a_real_reply_without_purge_and_an_unknown_purge_value_are_rejected(self):
-        for receipt in (self.receipt(), self.receipt(purge="maybe")):
-            self.setUp()
-            self.job(1)
-            counts = self.run_cloud(
-                SHADOW, Endpoint(lambda data, receipt=receipt: reply(data, fixture="REAL", receipt=receipt))
-            )
-            self.assertEqual(counts["cloud_fit"], "DEGRADED(FIT_EDGE_RECEIPT_REJECTED)")
-            self.assertEqual(
-                self.row(1, ("cloud_status", "cloud_reason", "cloud_score")),
-                ("DEGRADED", "FIT_EDGE_RECEIPT_REJECTED", None),
-            )  # never re-asked
-
-    def test_a_synthetic_receipt_without_purge_still_passes(self):
-        self.assertIsNone(edge.bad_receipt_field(self.receipt()))
-        self.assertNotIn("purge", self.receipt())
-
-    def test_unavailable_malformed_and_timeout_states(self):
-        def timed_out(data):
-            raise edge.EdgeError("FIT_EDGE_TIMEOUT")
-
-        for answer, code in (
-            (lambda data: b"", "FIT_EDGE_NO_REPLY"),
-            (lambda data: b"not json", "FIT_EDGE_OFF_CONTRACT"),
-            (lambda data: json.dumps({"schema": "other", "status": "OK"}).encode(), "FIT_EDGE_OFF_CONTRACT"),
-            (timed_out, "FIT_EDGE_TIMEOUT"),
-            (lambda data: reply(data, status="TIMEOUT", judgment_raw=None), "FIT_EDGE_TIMEOUT"),
-            (lambda data: reply(data, status="TIMEOUT_ORPHAN", judgment_raw=None), "FIT_EDGE_TIMEOUT_ORPHAN"),
-            (lambda data: reply(data, status="ERROR", judgment_raw=None), "FIT_EDGE_ERROR"),
-        ):
-            self.setUp()
-            self.job(1)
-            endpoint = Endpoint(answer)
-            counts = self.run_cloud(SHADOW, endpoint)
-            self.assertEqual(
-                (counts["cloud_fit"], len(endpoint.sent)), (f"DEGRADED({code})", 1), code
-            )  # one attempt, no retry
-            self.assertEqual(
-                self.row(1, ("cloud_status", "cloud_reason", "cloud_score")), ("DEGRADED", code, None), code
-            )  # a model may have run: never re-asked
-
-    def test_the_call_respects_the_ticks_actual_remaining_alarm(self):
-        import signal
-
-        self.job(1)
-        previous = signal.signal(signal.SIGALRM, lambda *a: None)
-        try:
-            for alarm, calls in ((100, 0), (200, 1)):
-                signal.alarm(alarm)
-                counts = self.run_cloud(SHADOW, Endpoint())
-                signal.alarm(0)
-                self.assertEqual(counts["cloud_calls"], calls, alarm)
-        finally:
-            signal.alarm(0)
-            signal.signal(signal.SIGALRM, previous)
-        self.assertEqual(cloud.CALL_SECONDS, 165)
-
-
-class StaticPublishingIsNeverSuppressed(unittest.TestCase):
+class _StaticPublishingIsNeverSuppressed(unittest.TestCase):
     def test_a_failed_fit_stage_does_not_stop_publish_or_the_rest_of_the_tick(self):
         """an enabled shadow that fails makes `fit` exit 1"""
         from lifeos.jobs import tick

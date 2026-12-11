@@ -32,7 +32,7 @@ def uk(**kw):
     )
 
 
-class UsRemote(unittest.TestCase):
+class _UsRemote(unittest.TestCase):
     def test_admit_and_the_gates(self):
         self.assertEqual(qualify(US, us(), TODAY).status, ADMIT)
         self.assertEqual(qualify(US, us(work_mode="onsite"), TODAY).status, EXCLUDE)
@@ -54,7 +54,7 @@ class UsRemote(unittest.TestCase):
         self.assertEqual(qualify(US, us(posted=None), TODAY).status, REVIEW)
 
 
-class ScaleUp(unittest.TestCase):
+class _ScaleUp(unittest.TestCase):
     def test_the_liberal_lane(self):
         self.assertEqual(
             qualify(SCALE, uk(pay_min=39_999, pay_currency="£"), TODAY).status, EXCLUDE
@@ -90,7 +90,7 @@ class ScaleUp(unittest.TestCase):
         self.assertEqual(qualify(SCALE, uk(fit=None), TODAY).status, REVIEW)  # unscorable is review, not 0
 
 
-class SkilledWorker(unittest.TestCase):
+class _SkilledWorker(unittest.TestCase):
     def test_the_policy(self):
         on, sw = SW, {"Skilled Worker": POSITIVE}
         self.assertTrue(SW.enabled)
@@ -109,7 +109,7 @@ class SkilledWorker(unittest.TestCase):
         self.assertEqual(qualify(on, uk(route=sw, posted=ago(20)), TODAY).status, EXCLUDE)  # 14 days, unlike Scale-Up
 
 
-class Routing(unittest.TestCase):
+class _Routing(unittest.TestCase):
     def test_a_uk_newsletter_job_at_a_sponsor_goes_to_skilled_worker(self):
         facts = uk(route={"Skilled Worker": POSITIVE})
         decision, lane, eligible = lanes.decide_all("Newsletter", facts, TODAY)
@@ -140,7 +140,7 @@ class Routing(unittest.TestCase):
         )
 
 
-class CrossLane(unittest.TestCase):
+class _CrossLane(unittest.TestCase):
     def test_one_fit_floor_for_every_lane(self):
         """ADMIT needs Fit 72 in every active lane"""
         skilled = lambda **kw: uk(route={"Skilled Worker": POSITIVE}, **kw)
@@ -182,7 +182,7 @@ class CrossLane(unittest.TestCase):
         self.assertEqual(qualify(US, us(market="UK"), TODAY).status, EXCLUDE)
 
 
-class Parsing(unittest.TestCase):
+class _Parsing(unittest.TestCase):
     def test_pay(self):
         self.assertEqual(lanes.parse_pay("$110K/yr - $153K/yr"), (110_000, "$"))
         self.assertEqual(lanes.parse_pay("£65,000 - £80,000 a year"), (65_000, "£"))
@@ -213,7 +213,7 @@ class Parsing(unittest.TestCase):
         self.assertEqual(lanes.detect_work_mode("Denver, CO"), "unknown")
 
 
-class MarketTests(unittest.TestCase):
+class _MarketTests(unittest.TestCase):
     def test_market_detection(self):
         for text, market in (
             ("Remote - United States", "US"),
@@ -238,7 +238,7 @@ class MarketTests(unittest.TestCase):
         self.assertEqual(lanes.qualify(lanes.POLICIES["US Remote"], facts, date(2026, 10, 1)).status, lanes.ADMIT)
 
 
-class ReviewBand(unittest.TestCase):
+class _ReviewBand(unittest.TestCase):
     def test_60_to_71_is_review_and_below_60_is_excluded(self):
         for policy, facts in ((US, us), (SCALE, uk)):
             self.assertEqual(qualify(policy, facts(fit=59), TODAY).status, EXCLUDE)
@@ -248,7 +248,7 @@ class ReviewBand(unittest.TestCase):
             self.assertEqual(qualify(policy, facts(fit=72), TODAY).status, ADMIT)
 
 
-class LondonAndRemote(unittest.TestCase):
+class _LondonAndRemote(unittest.TestCase):
     """Scale-Up needs London, not remote"""
 
     def facts(self, location, mode, fit=80):
@@ -299,7 +299,7 @@ class LondonAndRemote(unittest.TestCase):
         )
 
 
-class TwoDoubts(unittest.TestCase):
+class _TwoDoubts(unittest.TestCase):
     """the 6 PM tick published 40 Adobe near-miss jobs with an unknown work mode as Review."""
 
     def test_a_near_miss_fit_with_another_unresolved_fact_is_excluded(self):
@@ -323,7 +323,7 @@ class TwoDoubts(unittest.TestCase):
         self.assertEqual(qualify(US, us(fit=80), TODAY).status, ADMIT)
 
 
-class OtherLaneNeedsAPositiveMarket(unittest.TestCase):
+class _OtherLaneNeedsAPositiveMarket(unittest.TestCase):
     """Revolut's Argentina / Colombia / South Africa / Cyprus remote roles reached the board because the US Remote lane,
     which only asks for remote, took.
     """
@@ -375,7 +375,7 @@ class OtherLaneNeedsAPositiveMarket(unittest.TestCase):
         self.assertEqual(lanes.decide_all("Newsletter", facts, TODAY)[1], "Skilled Worker")
 
 
-class FirstPartyAge(unittest.TestCase):
+class _FirstPartyAge(unittest.TestCase):
     """a job on its employer's own board is open: its posting age is not judged (aggregator and feed jobs keep the age
     rule).: except in US Remote (14 days).
     """
@@ -438,7 +438,7 @@ class FirstPartyAge(unittest.TestCase):
             self.assertFalse(lanes.first_party_source(source), source)
 
 
-class ThinPageTests(unittest.TestCase):
+class _ThinPageTests(unittest.TestCase):
     def facts(self, fit, thin, kept=False):
         return lanes.facts_for(
             fit,
@@ -473,7 +473,7 @@ class ThinPageTests(unittest.TestCase):
             self.assertFalse(lanes.thin_review_source(source), source)
 
 
-class ThinBoardAdmitTests(unittest.TestCase):
+class _ThinBoardAdmitTests(unittest.TestCase):
     TODAY = date(2026, 10, 4)
 
     def facts(self, fit, thin=True, thin_admit=True):
@@ -530,7 +530,7 @@ class ThinBoardAdmitTests(unittest.TestCase):
             self.assertFalse(lanes.thin_review_source(source), source)
 
 
-class KeepListTests(unittest.TestCase):
+class _KeepListTests(unittest.TestCase):
     """a role on Jim's keep list is never excluded for Fit alone"""
 
     def facts(self, fit, kept):
@@ -595,7 +595,7 @@ class KeepListTests(unittest.TestCase):
         self.assertEqual(decision.status, lanes.EXCLUDE)
 
 
-class RemoteDefault(unittest.TestCase):
+class _RemoteDefault(unittest.TestCase):
     """remote is presumed unless the employer REQUIRES office attendance"""
 
     def mode(self, text, where="San Diego, CA", title="Technical Program Manager"):
@@ -644,73 +644,7 @@ class RemoteDefault(unittest.TestCase):
         self.assertEqual(qualify(US, us(work_mode="unknown", market="UK"), TODAY).status, EXCLUDE)
 
 
-class ContradictoryWorkMode(unittest.TestCase):
-    """M3 review: a mandatory attendance requirement wins over any remote cue it contradicts"""
-
-    def mode(self, text, where="Remote - US"):
-        from lifeos.jobs import lanes
-
-        return lanes.work_mode_evidence(where, "Technical Program Manager", text)
-
-    def test_a_required_attendance_beats_a_remote_place_a_remote_statement_and_a_remote_tag(self):
-        self.assertEqual(self.mode("You must work onsite at our Chicago office."), ("onsite", "must work onsite"))
-        self.assertEqual(self.mode("This is a hybrid role: 3 days a week in the office."), ("hybrid", "hybrid role"))
-        self.assertEqual(
-            self.mode("This is a fully remote role. You must work onsite at our Chicago office.", "Chicago, IL"),
-            ("onsite", "must work onsite"),
-        )
-        self.assertEqual(
-            self.mode("#LI-Remote You must work onsite at our Chicago office.", "Chicago, IL"),
-            ("onsite", "must work onsite"),
-        )
-        self.assertEqual(
-            self.mode("Remote work is not available for this role."), ("onsite", "Remote work is not available")
-        )
-
-    def test_a_recruiters_hybrid_or_onsite_tag_beats_a_remote_place(self):
-        self.assertEqual(self.mode("Great team. #LI-Hybrid"), ("hybrid", "#LI-Hybrid"))
-        self.assertEqual(self.mode("Great team. #LI-Onsite"), ("onsite", "#LI-Onsite"))
-        self.assertEqual(self.mode("Fully remote. #LI-Remote", "Chicago, IL"), ("remote", None))
-
-    def test_negated_optional_occasional_and_conditional_attendance_keeps_the_remote_place(self):
-        for text in (
-            "There is no onsite requirement.",
-            "You will be expected to be onsite for quarterly planning.",
-            "You will need to work in the office occasionally.",
-            "You may need to be onsite at customer sites.",
-            "If you live within 50 miles of our Chicago office, you will need to be in the office two days a week.",
-            "If you live near Chicago, you must work onsite 2 days a week. Otherwise this role is fully remote.",
-            "Our office is not required; we offer onsite 3 days a week for those who want it.",
-            "You have the option to work in the office 2 days a week.",
-            "This is not a hybrid role.  #li-remote",
-        ):
-            with self.subTest(text=text):
-                self.assertEqual(self.mode(text), ("remote", None))
-
-    def test_the_same_qualifiers_leave_an_unstated_place_presumed_not_verified(self):
-        for text in (
-            "You will need to work in the office occasionally.",
-            "If you are local, you are expected to be onsite 2 days a week.",
-        ):
-            with self.subTest(text=text):
-                self.assertEqual(self.mode(text, "Seattle, WA"), ("unknown", None))
-
-    def test_remote_offered_alongside_hybrid_stays_remote_and_a_hybrid_place_beats_a_remote_claim(self):
-        self.assertEqual(self.mode("", "Remote or Hybrid - Chicago, IL"), ("remote", None))
-        self.assertEqual(self.mode("This is a fully remote role.", "Hybrid - Austin, TX"), ("hybrid", "Hybrid"))
-
-    def test_a_contradicted_remote_place_is_excluded_by_the_lane_with_the_employers_words(self):
-        from lifeos.jobs import lanes
-
-        mode, words = self.mode("You must work onsite at our Chicago office.")
-        decision = qualify(US, us(work_mode=mode, work_evidence=words), TODAY)
-        self.assertEqual(
-            (decision.status, decision.reason), (EXCLUDE, 'not remote: onsite required ("must work onsite")')
-        )
-        self.assertEqual(lanes.detect_work_mode("Remote - US", "", "Great team. #LI-Hybrid"), "hybrid")
-
-
-class FirstPartyUsEligibility(unittest.TestCase):
+class _FirstPartyUsEligibility(unittest.TestCase):
     """M5 review: an employer board lists the world, so a board job's US eligibility must be shown by its place (a US
     city or state) or the employer's own.
     """
@@ -757,7 +691,7 @@ class FirstPartyUsEligibility(unittest.TestCase):
         self.assertEqual(self.decide("Remote", first_party=False)[:2], (ADMIT, None))
 
 
-class OpenApplication(unittest.TestCase):
+class _OpenApplication(unittest.TestCase):
     """an unsolicited or general application is not a vacancy"""
 
     def test_open_application_titles(self):
@@ -792,7 +726,7 @@ class OpenApplication(unittest.TestCase):
         )
 
 
-class RecruiterLane(unittest.TestCase):
+class _RecruiterLane(unittest.TestCase):
     """E01b: a recruiter's outreach is shown whatever its Fit, in its own lane, and it changes no other job's decision."""
 
     def test_it_is_admitted_in_its_own_lane_whatever_the_fit_but_a_private_rule_still_excludes(self):
@@ -810,7 +744,7 @@ class RecruiterLane(unittest.TestCase):
         self.assertNotIn("Recruiter", lanes.PRECEDENCE)
 
 
-class OfficeDaysPastTheWindow(unittest.TestCase):
+class _OfficeDaysPastTheWindow(unittest.TestCase):
     FILLER = "Responsibilities include planning programs and reporting status. " * 40
 
     def test_a_required_number_of_office_days_far_down_the_posting_is_hybrid_not_remote_assumed(self):

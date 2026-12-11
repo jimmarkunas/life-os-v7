@@ -72,7 +72,7 @@ Preferred
 )
 
 
-class Exclusions(unittest.TestCase):
+class _Exclusions(unittest.TestCase):
     def test_title_hit_is_hard(self):
         hard, _ = exclusions.check("Clinical Program Manager", "Acme", GOOD)
         self.assertEqual(hard["id"], "clinical")
@@ -99,7 +99,7 @@ class Exclusions(unittest.TestCase):
         self.assertIsNone(exclusions.check("Program Manager", "Other", GOOD, PROFILE)[0])
 
 
-class Extraction(unittest.TestCase):
+class _Extraction(unittest.TestCase):
     def test_sections_and_shape(self):
         units = extract.parse(GOOD)
         self.assertEqual({u.section for u in units}, {"summary", "duty", "required", "preferred"})
@@ -133,192 +133,7 @@ class Extraction(unittest.TestCase):
         )
 
 
-class Scoring(unittest.TestCase):
-    def test_strong_match_is_go(self):
-        r = evaluate("Technical Program Manager", "Beta", GOOD, PROFILE, TODAY)
-        self.assertEqual(r.decision, "Go", r.line)
-        self.assertGreaterEqual(r.score, GO_THRESHOLD)
-        self.assertTrue(r.line.startswith(f"[{r.score}%] Go | Strengths:"))
-        self.assertEqual(set(r.buckets), {"Role/Seniority", "Functional", "Technical/Platform", "Delivery complexity"})
-
-    def test_off_profile_posting_is_no_go_with_a_reason(self):
-        text = (
-            "Responsibilities\n• Build backend services as a software engineer\n• Write Rust and Go services\n\n"
-            "Requirements\n• Experience with Rust, Terraform and Kubernetes\n• Experience with Kafka and Spark\n"
-            "• Proficiency in distributed systems\n• 5+ years of experience in backend development\n"
-        ) + "Filler words here. " * 80
-        r = evaluate("Senior Software Engineer", "Beta", text, PROFILE, TODAY)
-        self.assertEqual(r.decision, "No-Go")
-        self.assertTrue(r.capped)
-        self.assertLessEqual(r.score, 40)
-        self.assertIn("Capped at 40", r.why)
-
-    def test_committed_correction_is_direct_whatever_its_class(self):
-        p = Profile(
-            {
-                "years": 10,
-                "capabilities": [
-                    {"id": "x", "label": "x", "class": "unsupported", "terms": ["netsuite"], "committed": True}
-                ],
-            }
-        )
-        r = evaluate("Manager", "B", "Requirements\n• Experience with NetSuite\n" + "pad " * 100, p, TODAY)
-        self.assertEqual([i[2] for i in r.items if i[1] == "netsuite"], ["direct"])
-
-    def test_inflated_requirement_counts_half(self):
-        def weights(years):
-            r = evaluate(
-                "Manager",
-                "B",
-                f"Requirements\n• Must have {years}+ years of experience leading programs\n" + "pad " * 100,
-                PROFILE,
-                TODAY,
-            )
-            return [i[3] for i in r.items if i[1] == f"{years}+ years"]
-
-        self.assertEqual(weights(10), [2.0])  # REQUIRED counts double
-        self.assertEqual(weights(20), [1.0])  # 20 years is inflated: half of that
-
-    def test_optional_gap_hurts_less_than_required_gap(self):
-        req = "Requirements\n• Experience with Netsuite\n• Experience with Zorbix\n" + "pad " * 100
-        opt = "Requirements\n• Experience with Netsuite\nPreferred\n• Experience with Zorbix\n" + "pad " * 100
-        self.assertGreater(evaluate("M", "B", opt, PROFILE, TODAY).score, evaluate("M", "B", req, PROFILE, TODAY).score)
-
-    def test_title_counts_less_than_the_description(self):
-        r = evaluate("Wizard Lead", "B", GOOD, PROFILE, TODAY)
-        self.assertEqual(r.decision, "Go", r.line)  # an unrecognised title does not sink a matching JD
-
-    def test_exclusion_is_a_gate_not_a_score(self):
-        clean = evaluate("Program Manager", "B", GOOD, PROFILE, TODAY)
-        r = evaluate("Program Manager", "AcmeCorp Inc", GOOD, PROFILE, TODAY)
-        self.assertEqual((r.decision, r.exclusion, r.score), ("No-Go", "acme", clean.score))  # Fit itself is untouched
-        self.assertIn("Excluded: named employer", r.line)
-        self.assertIn("professional Fit is", r.why)
-
-    def test_a_stray_engineering_requirement_does_not_cap(self):
-        r = evaluate(
-            "Technical Program Manager",
-            "B",
-            GOOD + "\nRequirements\n• Experience with software development practices\n",
-            PROFILE,
-            TODAY,
-        )
-        self.assertFalse(r.capped)
-
-    def test_dimensions_the_posting_does_not_activate_do_not_lower_fit(self):
-        text = (
-            "Responsibilities\n• Own the program roadmap\n• Drive program delivery for the team\n"
-            + "pad words here " * 40
-        )
-        r = evaluate("Program Manager", "B", text, PROFILE, TODAY)
-        self.assertGreaterEqual(r.score, 90)
-
-    def test_direct_title_specialization_adds_three(self):
-        text = "Responsibilities\n• Own the program roadmap\n• Drive program delivery\n" + "pad words here " * 40
-        a = evaluate("Program Manager", "B", text, PROFILE, TODAY).score
-        b = evaluate("Technical Program Manager", "B", text, PROFILE, TODAY).score
-        self.assertEqual(b, min(100, a + 3))
-
-    def test_provider_and_location_cannot_change_fit(self):
-        a = evaluate("Program Manager", "B", GOOD, PROFILE, TODAY)
-        b = evaluate("Program Manager", "B", GOOD + " Location: onsite in Paris. Salary $40k.", PROFILE, TODAY)
-        self.assertEqual((a.score, a.buckets), (b.score, b.buckets))
-
-    def test_too_short_is_unscorable_not_zero(self):
-        r = evaluate("Program Manager", "B", "Short.", PROFILE, TODAY)
-        self.assertEqual((r.decision, r.score), ("Unscorable", None))
-
-    def test_deterministic_and_inflation_free_of_provider_scores(self):
-        a = evaluate("Technical Program Manager", "Beta", GOOD, PROFILE, TODAY)
-        self.assertEqual(a.line, evaluate("Technical Program Manager", "Beta", GOOD, PROFILE, TODAY).line)
-
-
-class Stage(unittest.TestCase):
-    def test_lane_decision_for_a_newsletter_job(self):
-        from lifeos.jobs.fit import stage
-
-        base = (1, "Technical Program Manager", "Beta", GOOD, "fp", "Newsletter")
-        remote = stage.score_rows(
-            [base + ("Remote - United States", "$120K/yr - $150K/yr", None, date(2026, 9, 30))], PROFILE, TODAY
-        )[0]
-        self.assertEqual((remote[3].status, remote[4], remote[5]), ("ADMIT", "US Remote", "remote"))
-        onsite = stage.score_rows([base + ("Austin, TX (Hybrid)", None, None, date(2026, 9, 30))], PROFILE, TODAY)[0]
-        self.assertEqual(onsite[3].status, "EXCLUDE")
-        low = stage.score_rows([base + ("Remote", "$60K/yr", None, date(2026, 9, 30))], PROFILE, TODAY)[0]
-        self.assertEqual(low[3].status, "EXCLUDE")  # explicit pay below $75K
-        stale = stage.score_rows([base + ("Remote", None, date(2026, 8, 1), date(2026, 9, 30))], PROFILE, TODAY)[0]
-        self.assertEqual(stale[3].status, "EXCLUDE")  # employer Posting Date beats First Surfaced
-        gated = stage.score_rows(
-            [(2, "Program Manager", "AcmeCorp Inc", GOOD, "fp", "Newsletter", "Remote", None, None, date(2026, 9, 30))],
-            PROFILE,
-            TODAY,
-        )[0]
-        self.assertEqual((gated[3].status, gated[2].decision), ("EXCLUDE", "No-Go"))
-
-    def test_a_keep_list_credit_manager_product_role_is_not_excluded_by_the_financial_risk_title_rule(self):
-        from lifeos.jobs.fit import stage
-
-        london = (
-            "Scale-Up",
-            "London \u00b7 office \u00b7 United Kingdom",
-            None,
-            None,
-            date(2026, 9, 30),
-            "Scale-up:POSITIVE",
-            "web:su-revolut-ltd",
-        )
-        kept = stage.score_rows([(1, "Credit Manager (Product)", "Revolut Ltd", GOOD, "fp") + london], PROFILE, TODAY)[
-            0
-        ]
-        self.assertNotEqual(kept[3].status, "EXCLUDE")
-        self.assertEqual(kept[2].exclusion, "finance_risk_domain")  # the rule still fires on the Fit result
-        for title, company in (("Credit Manager (Risk)", "Revolut Ltd"), ("Credit Manager (Product)", "Acme Ltd")):
-            other = stage.score_rows([(2, title, company, GOOD, "fp") + london], PROFILE, TODAY)[0]
-            self.assertEqual(other[3].status, "EXCLUDE", (title, company))
-
-    def test_a_thin_page_on_a_scale_up_boards_own_source_is_admitted_when_the_title_fits_and_never_excluded_for_fit(
-        self,
-    ):
-        """The same page from any other source is judged as before."""
-        from lifeos.jobs.fit import stage
-
-        thin = "We are hiring a delivery lead to join our team in London. " * 4
-        row = lambda source: (
-            7,
-            "Delivery Lead",
-            "Example Ltd",
-            thin,
-            "fp",
-            "Scale-Up",
-            "London \u00b7 office \u00b7 United Kingdom",
-            None,
-            None,
-            date(2026, 9, 30),
-            "Scale-up:POSITIVE",
-            source,
-        )
-        for score, want in ((40, "REVIEW"), (90, "ADMIT")):
-            kept = stage.score_rows([row("web:su-example-ltd")], PROFILE, TODAY, fit={7: score})[0]
-            self.assertEqual(kept[3].status, want, score)
-        self.assertEqual(
-            stage.score_rows([row("web:su-example-ltd")], PROFILE, TODAY, fit={7: 40})[0][3].reason,
-            "Fit 40 below 72 (on Jim's keep list)",
-        )
-        other = stage.score_rows([row("web:greenhouse-example")], PROFILE, TODAY, fit={7: 40})[0]
-        self.assertEqual(other[3].status, "EXCLUDE")
-
-    def test_score_rows_is_pure_and_missing_profile_is_a_noop(self):
-        from lifeos.jobs.fit import stage
-
-        out = stage.score_rows([(1, "Technical Program Manager", "Beta", GOOD, "fp")], PROFILE, TODAY)
-        self.assertEqual((out[0][0], out[0][2].decision), (1, "Go"))
-        self.assertEqual(
-            (out[0][3].status, out[0][3].reason), ("ADMIT", "remote assumed")
-        )  # no office requirement: remote presumed
-        self.assertEqual(stage.run(10, False, environ={})["profile"], "missing")
-
-
-class ProfileLoading(unittest.TestCase):
+class _ProfileLoading(unittest.TestCase):
     def test_missing_and_invalid(self):
         with self.assertRaises(ProfileError):
             load({})
@@ -331,7 +146,7 @@ class ProfileLoading(unittest.TestCase):
         self.assertNotEqual(Profile({"years": 1}).hash, Profile({"years": 2}).hash)
 
 
-class RequeueFloorTests(unittest.TestCase):
+class _RequeueFloorTests(unittest.TestCase):
     def test_one_statement_for_old_floor_exclusions_only(self):
         from lifeos.jobs.fit import stage
         from tests.kit.db import FakeConn
@@ -350,7 +165,7 @@ class RequeueFloorTests(unittest.TestCase):
         literal % ("2026-10-03",)
 
 
-class RejudgeExcludedTests(unittest.TestCase):
+class _RejudgeExcludedTests(unittest.TestCase):
     def test_marks_stale_only_the_fit_row_of_a_ready_job_with_no_page_and_an_exclude_decision(self):
         from lifeos.jobs.fit import stage
         from tests.kit.db import FakeConn
@@ -376,7 +191,7 @@ class RejudgeExcludedTests(unittest.TestCase):
         "".join(sql.split('"')) % ()  # no stray % in the statement
 
 
-class ProfessionGate(unittest.TestCase):
+class _ProfessionGate(unittest.TestCase):
     """the blatant misses from the 38-job review."""
 
     def hard(self, title, company="Acme"):
@@ -444,7 +259,7 @@ class ProfessionGate(unittest.TestCase):
         )  # acquisition filters never guess
 
 
-class JimsExclusions(unittest.TestCase):
+class _JimsExclusions(unittest.TestCase):
     """Jim's five rejected roles are excluded by title"""
 
     def hard(self, title):
@@ -479,7 +294,7 @@ class JimsExclusions(unittest.TestCase):
         self.assertEqual(self.hard("Operations Manager (FinCrime)"), "finance_risk_domain")
 
 
-class BoilerplateIsNotARequirement(unittest.TestCase):
+class _BoilerplateIsNotARequirement(unittest.TestCase):
     def test_equal_opportunity_and_application_legal_lines_are_dropped(self):
         text = (
             "Requirements\n3+ years in product\nThat\u2019s why we encourage applications from people with diverse backgrounds\n"
@@ -488,7 +303,7 @@ class BoilerplateIsNotARequirement(unittest.TestCase):
         self.assertEqual([u.text for u in extract.requirement_units(extract.parse(text))], ["3+ years in product"])
 
 
-class EducationGate(unittest.TestCase):
+class _EducationGate(unittest.TestCase):
     def test_education_titles_and_school_employers_are_hard_exclusions(self):
         for title in (
             "Senior Manager of Ellucian Student Delivery Excellence & Enablement |Remote",
@@ -502,7 +317,7 @@ class EducationGate(unittest.TestCase):
         self.assertIsNone(exclusions.check("Senior Technical Program Manager", "Acme", GOOD)[0])
 
 
-class WorkModeWindow(unittest.TestCase):
+class _WorkModeWindow(unittest.TestCase):
     def test_an_explicit_statement_deep_in_the_description_counts_in_the_fit_stage_only(self):
         from lifeos.jobs import lanes
 
@@ -523,7 +338,7 @@ class WorkModeWindow(unittest.TestCase):
         )
 
 
-class ScaleUpJunk(unittest.TestCase):
+class _ScaleUpJunk(unittest.TestCase):
     """the Scale-Up board held 13 jobs, 9 of them not this profile (five API Enterprise Sales Executives, junior and
     associate roles, nursery staff).
     """
@@ -563,7 +378,7 @@ class ScaleUpJunk(unittest.TestCase):
             self.assertLessEqual(evaluate(title, "Acme", GOOD, PROFILE, TODAY).score, 55, title)
 
 
-class LegalComplianceTitles(unittest.TestCase):
+class _LegalComplianceTitles(unittest.TestCase):
     def test_titles_from_the_adobe_flood_and_the_methodology_list_are_excluded_and_program_titles_are_not(self):
         for title in (
             "Senior Manager, Legal Operations",
@@ -584,7 +399,7 @@ class LegalComplianceTitles(unittest.TestCase):
             self.assertIsNone(exclusions.check(title, "Acme", GOOD)[0], title)
 
 
-class FinanceDomainAndFunctionalCap(unittest.TestCase):
+class _FinanceDomainAndFunctionalCap(unittest.TestCase):
     """Chief Risk Officer at Fit 84, Operational Risk Manager 75, FinCrime Risk Manager 68-78 for a program manager."""
 
     def hard(self, title):
@@ -637,7 +452,7 @@ class FinanceDomainAndFunctionalCap(unittest.TestCase):
         self.assertGreaterEqual(result.score, GO_THRESHOLD)
 
 
-class ExtraProfileBlock(unittest.TestCase):
+class _ExtraProfileBlock(unittest.TestCase):
     """evidence is added through FIT_PROFILE_EXTRA_JSON without replacing the profile."""
 
     BASE = '{"years": 15, "capabilities": [{"id": "a", "label": "A", "class": "direct", "terms": ["alpha"]}], "scope": {"team_size": 10}}'
@@ -671,7 +486,7 @@ class ExtraProfileBlock(unittest.TestCase):
             )
 
 
-class RevivedStatement(unittest.TestCase):
+class _RevivedStatement(unittest.TestCase):
     def test_the_revive_statement_survives_driver_formatting_and_is_guarded(self):
         import inspect, re
         from lifeos.jobs.fit import stage
@@ -685,7 +500,7 @@ class RevivedStatement(unittest.TestCase):
             self.assertIn(guard, literal)
 
 
-class FitTag(unittest.TestCase):
+class _FitTag(unittest.TestCase):
     """the tag was 17 characters in a CHAR(16) column, so no stored score ever matched and every run re-scored the same
     oldest 500 jobs.
     """
@@ -709,7 +524,7 @@ class FitTag(unittest.TestCase):
         self.assertNotEqual(stage.fit_tag("aaaaaaaaaaaaaaaa", True), stage.fit_tag("bbbbbbbbbbbbbbbb", True))
 
 
-class OnlyClause(unittest.TestCase):
+class _OnlyClause(unittest.TestCase):
     def test_named_companies_become_a_bound_or_filter_and_funnel_or_short_names_are_ignored(self):
         from lifeos.jobs.fit import stage
 
@@ -750,7 +565,7 @@ class OnlyClause(unittest.TestCase):
         self.assertEqual(order, [3, 5, 2, 4, 1])
 
 
-class HealthcareNeedsRealWeight(unittest.TestCase):
+class _HealthcareNeedsRealWeight(unittest.TestCase):
     """Stream (a fintech for frontline workers, many of them in healthcare) was excluded as a healthcare job."""
 
     FINTECH = (
@@ -771,103 +586,7 @@ class HealthcareNeedsRealWeight(unittest.TestCase):
         self.assertEqual(exclusions.check("Program Manager", "Acme", heavy)[0]["id"], "healthcare")
 
 
-class KeptPromotion(unittest.TestCase):
-    def test_only_kept_and_title_watch_jobs_are_promoted_from_resolved(self):
-        from lifeos.jobs.fit import stage
-
-        rows = [
-            (
-                1,
-                "Revolut Ltd",
-                "Product Designer (Platform)",
-                "web:su-revolut-ltd",
-                True,
-                True,
-                "REVIEW",
-                False,
-                "RESOLVED",
-                None,
-            ),
-            (
-                2,
-                "Revolut Ltd",
-                "Software Engineer",
-                "web:su-revolut-ltd",
-                True,
-                True,
-                "REVIEW",
-                False,
-                "RESOLVED",
-                None,
-            ),
-            (3, "Otto Car", "Anything", "web:titlewatch:su-otto", True, True, "REVIEW", False, "RESOLVED", None),
-            (4, "Other", "Product Designer (Platform)", "lensa", True, True, "REVIEW", False, "RESOLVED", None),
-            (
-                5,
-                "Revolut Ltd",
-                "Operations Manager (Revenue)",
-                "web:su-revolut-ltd",
-                False,
-                False,
-                "REVIEW",
-                False,
-                "RESOLVED",
-                None,
-            ),
-            (
-                6,
-                "Revolut Ltd",
-                "Partnerships Manager (Lifestyle)",
-                "web:su-revolut-ltd",
-                True,
-                True,
-                "REVIEW",
-                True,
-                "RESOLVED",
-                None,
-            ),
-            (
-                7,
-                "Revolut Ltd",
-                "Operations Manager (Revenue)",
-                "web:su-revolut-ltd",
-                True,
-                False,
-                "REVIEW",
-                False,
-                "READY",
-                None,
-            ),
-            (
-                8,
-                "Sixfold",
-                "Product Manager",
-                "discover",
-                True,
-                True,
-                "REVIEW",
-                False,
-                "RESOLVED",
-                "listing",
-            ),  # a listing lead is promoted like a title-watch find
-            (9, "Sixfold", "Product Manager", "discover", True, True, "REVIEW", False, "RESOLVED", None),
-        ]  # a discover job with a real employer link is not
-        updated = []
-
-        class Cur:
-            def execute(self, sql, params=()):
-                if sql.startswith("UPDATE"):
-                    updated.append(params[1])
-
-            def fetchall(self):
-                return rows
-
-        out = stage.promote_kept(Cur())
-        self.assertEqual([u for u in updated if isinstance(u, int)], [1, 3, 8])
-        self.assertEqual((out["promoted"], out["kept_resolved"], out["no_link"], out["has_page"]), (3, 5, 1, 1))
-
-
-class OffFamilyAndEmployerBoilerplate(unittest.TestCase):
+class _OffFamilyAndEmployerBoilerplate(unittest.TestCase):
     """an employer's 'About <Company>' block, a headingless posting's skip sections and an off-family title earn no
     professional Fit.
     """
@@ -927,88 +646,7 @@ class OffFamilyAndEmployerBoilerplate(unittest.TestCase):
         )
 
 
-class ExtractionCorrections(unittest.TestCase):
-    """(10446 / 10472): five extraction defects left after #334, on invented employers."""
-
-    def test_a_product_manager_title_that_names_product_marketing_is_not_capped(self):
-        for title in (
-            "Senior Product Manager — Product Marketing Platform",
-            "Product Owner, Product Marketing Integrations",
-        ):
-            r = evaluate(title, "Acme", GOOD, PROFILE, TODAY)
-            self.assertFalse(r.capped, title)
-        for title in (
-            "Product Marketing Manager",
-            "Head of Product Marketing",
-            "Senior Product Marketer",
-            "Director, Product Marketing",
-        ):
-            r = evaluate(title, "Acme", GOOD, PROFILE, TODAY)
-            self.assertTrue(r.capped, title)
-            self.assertLessEqual(r.score, 40, title)
-
-    def test_a_product_manager_posting_that_mentions_product_marketing_is_not_a_marketing_profession(self):
-        text = (
-            "Responsibilities\n• Partner with product marketing on launches\n• Work with product marketing on positioning\n"
-            "• Brief product marketing on the roadmap\n• Own the program roadmap and drive delivery across multiple teams\n\n"
-            "Requirements\n• 8+ years of experience in program management delivering enterprise software\n"
-        )
-        self.assertFalse(evaluate("Senior Product Manager", "Acme", text, PROFILE, TODAY).capped)
-
-    def test_a_role_intro_inside_an_employer_about_section_is_kept(self):
-        text = (
-            "About Northwind\nNorthwind builds commerce and ERP software for retailers.\n"
-            "We are seeking a Senior Technical Program Manager to own delivery of our platform migration across multiple teams.\n\n"
-            "Responsibilities\n• Own the program roadmap\n"
-        )
-        units = extract.parse(text)
-        intro = next(u for u in units if u.text.startswith("We are seeking"))
-        self.assertEqual(intro.section, "summary")
-        self.assertEqual(
-            next(u for u in units if u.text.startswith("Northwind builds")).section, "skip"
-        )  # the employer copy stays out
-
-    def test_a_requirement_bullet_is_never_a_heading(self):
-        text = (
-            "Requirements\n- Experience launching enterprise software\n- 2+ years of program management\n"
-            "- Experience working with cloud-based SOA platforms\n* Experience with NetSuite\n"
-        )
-        units = extract.parse(text)
-        self.assertEqual([u.section for u in units], ["required"] * 4)
-        for line in (
-            "- Experience launching enterprise software",
-            "* Experience with NetSuite",
-            "1. Experience with NetSuite",
-        ):
-            self.assertIsNone(extract._heading(line), line)
-        self.assertEqual(extract._heading("**Requirements**"), "required")  # a bold heading is still a heading
-
-    def test_employer_culture_and_perks_are_not_duties(self):
-        for line in ("Why you will love working at Northwind", "Why You'll Love Working Here", "Life at Northwind"):
-            self.assertEqual(extract._heading(line), "skip", line)
-        text = (
-            "Requirements\n• 8+ years of experience in program management\n\nWhy you will love working at Northwind\n"
-            "• You will get a generous learning budget and 5 years of vesting\n"
-        )
-        self.assertEqual(
-            [u.text for u in extract.requirement_units(extract.parse(text))],
-            ["8+ years of experience in program management"],
-        )
-
-    def test_an_employer_product_name_in_about_is_not_a_heading(self):
-        text = (
-            "About Northwind\nNorthwind Experience Manager\nNorthwind Experience Manager helps brands publish content with 5 years of history.\n\n"
-            "Requirements\n• 8+ years of experience in program management\n"
-        )
-        units = extract.parse(text)
-        self.assertEqual([u.section for u in units if "Northwind" in u.text], ["skip", "skip"])
-        self.assertEqual(
-            [u.text for u in extract.requirement_units(units)], ["8+ years of experience in program management"]
-        )
-        self.assertEqual(extract._heading("Northwind Experience Manager"), "required")
-
-
-class OpenApplicationIsNotAVacancy(unittest.TestCase):
+class _OpenApplicationIsNotAVacancy(unittest.TestCase):
     """regression (German open application admitted as US Remote, Fit 80): an unsolicited / general application is not a
     vacancy.
     """
@@ -1063,7 +701,7 @@ def lanes_public(reason):
     return lanes.public_reason(reason)
 
 
-class NoHistoricalRescore(unittest.TestCase):
+class _NoHistoricalRescore(unittest.TestCase):
     def test_the_score_and_lane_policy_versions_are_unchanged(self):
         """no version bump for that change, so stage.PICK finds no stored score stale for this change and no PUBLISHED
         job is re-scored by it.

@@ -118,20 +118,16 @@ Evidence notes: "stages named in workflows" means the stage name from docs/codem
 
 | File | Lines | Triggers | Last commit | Class | Action | Reason |
 |---|---|---|---|---|---|---|
-| agenda.yml | 97 | workflow_dispatch | 2026-11-08 | LIVE | keep; shared Bitwarden load/retry pairs are the merge target | manual only (not dead) |
+| cards.yml | 275 | workflow_dispatch | 2026-12-10 | LIVE | agenda, bills, calendar picked by `command` | manual only (not dead) |
 | amazon.yml | 67 | workflow_dispatch | 2026-11-08 | LIVE | keep; shared Bitwarden load/retry pairs are the merge target | manual only (not dead) |
-| bills.yml | 79 | workflow_dispatch | 2026-11-08 | LIVE | keep; shared Bitwarden load/retry pairs are the merge target | manual only (not dead) |
 | branches.yml | 85 | workflow_dispatch, pull_request, workflow_run | 2026-11-08 | LIVE | keep; shared Bitwarden load/retry pairs are the merge target | runs on every PR/merge |
-| calendar.yml | 77 | workflow_dispatch | 2026-11-08 | LIVE | keep; shared Bitwarden load/retry pairs are the merge target | manual only (not dead) |
 | diag.yml | 269 | workflow_dispatch | 2026-11-08 | LIVE | keep; shared Bitwarden load/retry pairs are the merge target | manual only (not dead) |
 | domains.yml | 1,747 | workflow_dispatch, workflow_run | 2026-11-08 | LIVE | keep; shared Bitwarden load/retry pairs are the merge target | manual only (not dead) |
 | fit-edge-test.yml | 73 | workflow_dispatch | 2026-11-08 | LIVE | keep; shared Bitwarden load/retry pairs are the merge target | manual only (not dead) |
-| granola-auto.yml | 100 | workflow_dispatch | 2026-11-08 | LIVE | keep; shared Bitwarden load/retry pairs are the merge target | manual only (not dead) |
-| granola.yml | 75 | workflow_dispatch | 2026-11-08 | LIVE | keep; shared Bitwarden load/retry pairs are the merge target | manual only (not dead) |
+| jobs.yml | 293 | workflow_dispatch | 2026-12-10 | LIVE | manual-job, granola, granola-auto picked by `command` | manual only (not dead) |
 | hermes-stage.yml | 63 | workflow_dispatch | 2026-11-08 | LIVE | keep; shared Bitwarden load/retry pairs are the merge target | manual only (not dead) |
 | hourly.yml | 1,558 | schedule, workflow_dispatch | 2026-11-08 | LIVE | keep; shared Bitwarden load/retry pairs are the merge target | scheduled |
 | interview-proof.yml | 55 | workflow_dispatch | 2026-11-08 | LIVE | keep; shared Bitwarden load/retry pairs are the merge target | manual only (not dead) |
-| manual-job.yml | 105 | workflow_dispatch | 2026-11-08 | LIVE | keep; shared Bitwarden load/retry pairs are the merge target | manual only (not dead) |
 | network.yml | 112 | workflow_dispatch | 2026-11-08 | LIVE | keep; shared Bitwarden load/retry pairs are the merge target | manual only (not dead) |
 | outlook.yml | 114 | workflow_dispatch | 2026-11-08 | LIVE | keep; shared Bitwarden load/retry pairs are the merge target | manual only (not dead) |
 | pr-tests.yml | 47 | pull_request, push | 2026-11-09 | LIVE | keep | runs on every PR/merge |

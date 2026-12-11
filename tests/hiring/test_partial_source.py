@@ -186,7 +186,7 @@ class CardTests(unittest.TestCase):
     the other sources keep succeeding.
     """
 
-    consumer = hiring.OutcomeConsumerTests
+    consumer = hiring._OutcomeConsumerTests
 
     def card(self, unread, scanned=None):
         """> (the status line the stage rendered on its last run, its counts)."""

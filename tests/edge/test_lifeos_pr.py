@@ -1,0 +1,122 @@
+"""Tests for lifeos-pr: one PR-create command for the window's registered branch."""
+
+import json
+import os
+import pathlib
+import subprocess
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+WRAPPER = ROOT / "lifeos" / "edge" / "agent_start" / "mac" / "lifeos-pr"
+CLEAN_ENV = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+
+
+def git(cwd, *args):
+    result = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, env=CLEAN_ENV)
+    if result.returncode:
+        raise AssertionError(result.stderr)
+    return result.stdout.strip()
+
+
+class LifeosPr(unittest.TestCase):
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp()).resolve()
+        self.repo = self.tmp / "repo"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q", "--initial-branch=main")
+        git(self.repo, "config", "user.name", "test")
+        git(self.repo, "config", "user.email", "test@example.com")
+        (self.repo / "file.txt").write_text("fixture\n")
+        git(self.repo, "add", "file.txt")
+        git(self.repo, "commit", "-qm", "initial", "--no-verify")
+        git(self.repo, "init", "-q", "--bare", str(self.tmp / "origin.git"))
+        git(self.repo, "remote", "add", "origin", str(self.tmp / "origin.git"))
+        git(self.repo, "push", "-q", "-u", "origin", "main")
+        self.worktree = self.repo / ".claude/worktrees/vsc-cx1-life-1300"
+        git(self.repo, "worktree", "add", "-q", "-b", "life/LIFE-1300/vsc-cx1", str(self.worktree), "main")
+        (self.worktree / "file.txt").write_text("latest\n")
+        git(self.worktree, "commit", "-qam", "latest change\n\nCommit details", "--no-verify")
+        git(self.worktree, "push", "-q", "-u", "origin", "life/LIFE-1300/vsc-cx1")
+        self.state = self.tmp / "state"
+        registry = self.state / "worktrees" / self.worktree.name
+        registry.parent.mkdir(parents=True)
+        self.write_registry("life/LIFE-1300/vsc-cx1", "LIFE-1300", "vsc-cx1")
+        self.ghbin = self.tmp / "bin"
+        self.ghbin.mkdir()
+        self.gh_log = self.tmp / "gh.json"
+        self.gh = self.ghbin / "gh"
+        self.gh.write_text(
+            "#!/usr/bin/env python3\n"
+            "import json, os, sys\n"
+            "with open(os.environ['GH_LOG'], 'w') as f: json.dump(sys.argv[1:], f)\n"
+            "print('https://example.invalid/pull/1')\n"
+        )
+        self.gh.chmod(0o755)
+        self.env = {
+            **CLEAN_ENV,
+            "HOME": str(self.tmp),
+            "PATH": str(self.ghbin) + os.pathsep + os.environ["PATH"],
+            "GH_LOG": str(self.gh_log),
+            "LIFEOS_AGENT_START_STATE": str(self.state),
+            "LIFEOS_WORKTREE": str(self.worktree),
+        }
+
+    def write_registry(self, branch, ticket, agent):
+        (self.state / "worktrees" / self.worktree.name).write_text(
+            f"path={self.worktree}\nbranch={branch}\nagent={agent}\nticket={ticket}\n"
+        )
+
+    def run_it(self, *args, cwd=None, env=None):
+        return subprocess.run(
+            ["sh", str(WRAPPER), *args],
+            cwd=cwd or self.worktree,
+            capture_output=True,
+            text=True,
+            env=env or self.env,
+            timeout=15,
+        )
+
+    def refused(self, result, code):
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn(f"lifeos-pr: refused {code}", result.stderr)
+        self.assertFalse(self.gh_log.exists(), "gh must not run on a refusal")
+
+    def test_refuses_every_argument_before_running_gh(self):
+        self.refused(self.run_it("--title", "other"), "arguments_not_allowed")
+
+    def test_refuses_main_before_running_gh(self):
+        main_state = self.state / "worktrees" / self.repo.name
+        main_state.write_text(f"path={self.repo}\nbranch=main\nagent=vsc-cx1\nticket=LIFE-1300\n")
+        env = {**self.env, "LIFEOS_WORKTREE": str(self.repo)}
+        self.refused(self.run_it(cwd=self.repo, env=env), "protected_branch")
+
+    def test_refuses_a_branch_outside_the_registered_branch_pattern(self):
+        self.write_registry("feature/try", "LIFE-1300", "vsc-cx1")
+        self.refused(self.run_it(), "branch_not_allowed")
+
+    def test_refuses_when_current_branch_is_not_the_registered_branch(self):
+        self.write_registry("life/LIFE-1300/other-agent", "LIFE-1300", "other-agent")
+        self.refused(self.run_it(), "branch_is_not_the_registered_one")
+
+    def test_runs_only_gh_pr_create_for_main_with_ticket_and_latest_commit_message(self):
+        result = self.run_it()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            json.loads(self.gh_log.read_text()),
+            [
+                "pr",
+                "create",
+                "--base",
+                "main",
+                "--title",
+                "[LIFE-1300] latest change",
+                "--body",
+                "Ticket: LIFE-1300\n\nLatest commit:\nlatest change\n\nCommit details",
+            ],
+        )
+        self.assertNotIn("token", result.stdout.lower() + result.stderr.lower())
+
+
+if __name__ == "__main__":
+    unittest.main()
