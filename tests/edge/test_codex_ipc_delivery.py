@@ -273,7 +273,7 @@ class VscodeStart(unittest.TestCase):
         self.addCleanup(router.server.close)
         return router
 
-    def test_the_seeded_thread_is_opened_in_vs_code_given_the_task_and_listed_as_its_own_window(self):
+    def test_the_seeded_thread_open_in_vs_code_is_given_the_task_and_listed_as_its_own_window(self):
         router = self.router(late=3)  # VS Code takes a few asks to open it
         answer, code = self.mod.vscode_start("vsc-cx1", "LIFE-9", "k-7", self.prompt, self.tmp)
         number = self.mod.thread_number(THREAD)
@@ -281,8 +281,7 @@ class VscodeStart(unittest.TestCase):
         self.assertTrue(number.startswith("9") and len(number) == 8)
         with open(self.seed) as f:
             self.assertIn("lifeos-agent=vsc-cx1:LIFE-9:k-7 lifeos-surface=vscode", f.read())
-        with open(self.opened) as f:
-            self.assertEqual(f.read().strip(), "vscode://openai.chatgpt/local/" + THREAD)
+        self.assertFalse(os.path.exists(self.opened))  # no link: Jim's focus is never taken
         turn = [r for r in router.requests if r["method"] == "thread-follower-start-turn"][0]
         self.assertEqual(turn["targetClientId"], "c9")
         text = turn["params"]["turnStart"]["request"]["input"][0]["text"]
@@ -394,7 +393,7 @@ class VscodeStart(unittest.TestCase):
         self.assertEqual(self.mod.thread_records(), [])
         self.assertEqual(self.mod.slot_thread("vsc-cx1"), THREAD)  # the slot map is untouched
 
-    def test_a_dispatch_after_a_restart_opens_the_same_chat_again_and_never_makes_a_second_one(self):
+    def test_a_dispatch_after_a_restart_reuses_the_same_chat_and_never_makes_a_second_one(self):
         self.mod.slot_save("vsc-cx1", THREAD)
         self.mod.mac_list.sessions = lambda: ([], False)  # nothing is live: VS Code was quit
         router = self.router(late=2)
@@ -403,8 +402,7 @@ class VscodeStart(unittest.TestCase):
             (answer, code), (f"delivered vsc-cx1 vscode {self.mod.thread_number(THREAD)} codex_ipc confirmed", 0)
         )
         self.assertFalse(os.path.exists(self.seed))  # no seed turn: no new thread
-        with open(self.opened) as f:
-            self.assertEqual(f.read().strip(), "vscode://openai.chatgpt/local/" + THREAD)
+        self.assertFalse(os.path.exists(self.opened))  # no link: Jim's focus is never taken
         self.assertEqual(len([r for r in router.requests if r["method"] == "thread-follower-start-turn"]), 1)
         self.assertEqual([r["agent"] for r in self.mod.thread_records()], ["vsc-cx1"])  # listed again as vsc-cx1
 

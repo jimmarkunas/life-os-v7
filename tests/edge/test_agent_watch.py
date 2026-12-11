@@ -27,7 +27,6 @@ OWNER = {  # the module that holds each name a test replaces
     "state_of": S.mac_report,
     "subprocess": S.mac_wake,
     "time": S.mac_wake,
-    "vscode_running": S.mac_start,
 }
 
 
@@ -99,8 +98,7 @@ class Restore(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.mkdtemp()
         self.saved = {
-            k: getattr(OWNER[k], k)
-            for k in ("STATE", "REGISTRY", "agents_json", "started_of", "run", "slot_lock", "vscode_running")
+            k: getattr(OWNER[k], k) for k in ("STATE", "REGISTRY", "agents_json", "started_of", "run", "slot_lock")
         }
         S.mac_base.STATE, S.mac_base.REGISTRY = self.home, os.path.join(self.home, "registered")
         os.makedirs(S.mac_base.REGISTRY)
@@ -108,7 +106,6 @@ class Restore(unittest.TestCase):
         S.mac_list.agents_json = lambda config_dir=None: self.listed
         S.mac_base.started_of = lambda pid: "Tue Dec 8 21:30:00 2026"
         S.mac_base.run = lambda argv, *a, **k: self.opened.append(argv) or ""
-        S.mac_start.vscode_running = lambda: True
         S.mac_name.reattach = lambda: []
         S.mac_name.slot_lock = lambda: __import__("contextlib").nullcontext()
 
@@ -137,51 +134,15 @@ class Restore(unittest.TestCase):
         self.assertIn("reattached vsc-cc1 222", S.restore())
         self.assertEqual(S.registered(), {"222": ("vsc-cc1", "vscode", False)})
 
-    def test_a_closed_codex_thread_is_reopened_by_its_own_link_only_when_proven_closed_and_once_a_minute(self):
-        thread = str(__import__("uuid").UUID(int=0xC0DE))
-        os.makedirs(os.path.join(S.mac_base.STATE, "vscode-slots"))
-        open(os.path.join(S.mac_base.STATE, "vscode-slots", "vsc-cx1.json"), "w").write(
-            json.dumps({"agent": "vsc-cx1", "thread": thread})
-        )
-        S.mac_list.sessions = lambda: ([], False)
-        S.mac_list.codex_rollout = lambda thread: "/rollout"
-        S.mac_name.ipc_answers = lambda: False
-        self.assertIn("waiting vsc-cx1 codex_owner_discovery_silent", S.restore())
-        self.assertEqual(self.opened, [])
-        S.mac_name.ipc_answers = lambda: True
-        self.assertIn("reopened vsc-cx1", S.restore())
-        self.assertEqual(self.opened, [[S.mac_base.OPEN, "vscode://openai.chatgpt/local/" + thread]])
-        S.restore()
-        self.assertEqual(len(self.opened), 1)  # not again within a minute
-
     def test_nothing_is_reopened_while_vs_code_is_not_running_and_another_window_is_never_touched(self):
         self.register("111")
         self.listed = [{"pid": 111, "sessionId": SESSION}]
         S.restore()
         os.remove(os.path.join(S.mac_base.REGISTRY, "111"))
         self.listed = [{"pid": 333, "sessionId": "other-session"}]
-        S.mac_start.vscode_running = lambda: False
         self.assertEqual(S.restore(), "waiting vsc-cc1 session_not_running")
         self.assertEqual(self.opened, [])
         self.assertFalse(os.path.exists(os.path.join(S.mac_base.REGISTRY, "333")))
-
-    def test_a_codex_name_that_is_unlisted_after_a_reopen_comes_back_once_from_retired(self):
-        thread = str(__import__("uuid").UUID(int=0xC0DE))
-        retired = os.path.join(S.mac_base.STATE, S.mac_name.VSCODE_THREADS, "retired")
-        os.makedirs(retired)
-        record = {"agent": "vsc-cx1", "ticket": "-", "key": "k", "thread": thread, "started": 1.0}
-        open(os.path.join(retired, thread + ".json"), "w").write(json.dumps(record))
-        S.mac_list.codex_rollout = lambda t: "/rollout"
-        S.mac_list.sessions = lambda: ([], False)
-        S.mac_name.ipc_answers = lambda: True
-        self.assertIn("reopened vsc-cx1", S.restore())
-        self.assertEqual(self.opened, [[S.mac_base.OPEN, "vscode://openai.chatgpt/local/" + thread]])
-        self.assertTrue(
-            os.path.exists(os.path.join(S.mac_base.STATE, S.mac_name.VSCODE_THREADS, thread + ".json"))
-        )  # the record and the slot are back
-        self.assertEqual(S.slot_thread("vsc-cx1"), thread)
-        S.restore()
-        self.assertEqual(len(self.opened), 1)  # once
 
 
 class LostName(unittest.TestCase):
