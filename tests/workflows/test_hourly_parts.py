@@ -97,5 +97,6 @@ class HourlyParts(unittest.TestCase):
     def test_the_parts_sit_outside_the_workflows_folder_so_github_never_runs_them(self):
         self.assertEqual(sorted(p.name for p in (ROOT / ".github/workflows").glob("*hourly*")), ["hourly.yml"])
 
+
 if __name__ == "__main__":
     unittest.main()
