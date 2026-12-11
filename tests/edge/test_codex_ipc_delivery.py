@@ -313,7 +313,9 @@ class VscodeStart(unittest.TestCase):
         with mock.patch.object(self.mod.mac_wake, "codex_ipc", socket_after_restart):
             answer, code = self.mod.vscode_start("vsc-cx1", "LIFE-9", "k-7", self.prompt, self.tmp)
         self.assertTrue(routers and routers[0].written.wait(5), "the router never received the turn")
-        self.assertEqual((answer, code), (f"delivered vsc-cx1 vscode {self.mod.thread_number(THREAD)} codex_ipc confirmed", 0))
+        self.assertEqual(
+            (answer, code), (f"delivered vsc-cx1 vscode {self.mod.thread_number(THREAD)} codex_ipc confirmed", 0)
+        )
 
     def test_a_thread_vs_code_never_opens_is_refused_and_listed_only_while_young(self):
         self.router(owner=None)
