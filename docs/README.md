@@ -77,7 +77,6 @@ Every markdown file under `docs/`, grouped by area, with what it is for and whet
 - [platform/ledger-claim.md](platform/ledger-claim.md): the claim every Job Ledger row creation takes first. Current.
 - [platform/lint-baseline.md](platform/lint-baseline.md): advisory Ruff starting counts. Historical baseline.
 - [platform/mcp-grants-proposed.md](platform/mcp-grants-proposed.md): Buzz publish grants for the chat clients. Current, active despite the filename.
-- [platform/module-inventory.md](platform/module-inventory.md): inventory of `lifeos/` and the repo as of Nov 9. Historical.
 - [platform/monitoring-finish.md](platform/monitoring-finish.md): monitoring wrap-up as of Nov 10. Historical.
 - [platform/notion-rate-limits.md](platform/notion-rate-limits.md): Notion API limits and the one rule, tied to `limits.py`. Current.
 - [platform/notion-grooming.md](platform/notion-grooming.md): the Notion grooming scanner (exceptions to the Agent Inbox; no schedule). Current.
