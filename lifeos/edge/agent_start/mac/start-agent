@@ -61,6 +61,12 @@ case "$verb" in
   list) [ "$#" -eq 1 ] || { say "refused bad_request"; exit 2; }; sessions list; exit $? ;;
   reattach) [ "$#" -eq 1 ] || { say "refused bad_request"; exit 2; }; sessions reattach; exit $? ;;  # give every open window that lost its name its last one back (read nothing else)
   natives) [ "$#" -eq 1 ] || { say "refused bad_request"; exit 2; }; sessions natives; exit $? ;;
+  window)  # window <credential> <pid> <start> [thread id]: which window is the bridge process that just signed a request; read-only, prints a name or nothing
+    [ "$#" -ge 4 ] && [ "$#" -le 5 ] || { say "refused bad_request"; exit 2; }
+    name_ok "$2" || { say "refused bad_request"; exit 2; }
+    case "$3" in *[!0-9]*|'') say "refused bad_request"; exit 2 ;; esac
+    case "$4${5:-}" in *[!A-Za-z0-9_:-]*) say "refused bad_request"; exit 2 ;; esac
+    sessions window "$2" "$3" "$4" ${5:+"$5"}; exit $? ;;
   rename)  # rename <name> <new> [window id]: the registry entry only; always works, like status
     { [ "$#" -eq 3 ] || { [ "$#" -eq 4 ] && case "$4" in *[!0-9]*|'') false ;; *) [ "${#4}" -le 8 ] ;; esac; }; } || { say "refused bad_request"; exit 2; }
     name_ok "$2" || { say "refused unknown_agent"; exit 11; }
@@ -204,9 +210,9 @@ provision_worktree() {
   else
     git -C "$REPO_P" fetch -q origin main > /dev/null 2>&1 || log "worktree: fetch origin main failed, using the last copy ($name $ticket)"
     if git -C "$REPO_P" rev-parse -q --verify "refs/heads/$WT_BRANCH" > /dev/null 2>&1; then
-      git -C "$REPO_P" worktree add -q "$WT" "$WT_BRANCH" > /dev/null 2>&1 || return 4
+      (umask 022; git -C "$REPO_P" worktree add -q "$WT" "$WT_BRANCH" > /dev/null 2>&1) || return 4
     else
-      git -C "$REPO_P" worktree add -q -b "$WT_BRANCH" "$WT" origin/main > /dev/null 2>&1 || return 4
+      (umask 022; git -C "$REPO_P" worktree add -q -b "$WT_BRANCH" "$WT" origin/main > /dev/null 2>&1) || return 4
     fi
   fi
   (cd "$WT" && sh tools/install_hooks.sh) > /dev/null 2>&1 || return 5

@@ -27,6 +27,7 @@ wants_relay = (
 )
 SOCKET = "/run/lifeos-concord-gateway/orchestrator.sock"
 PROGRAMS = ("claude", "codex")  # a program starts a new window, which LIFE OS names
+CHECK = "Not confirmed: {} may have the task for {}. Check agent_sessions before sending it again."
 PROVIDER_WORDS = PROGRAMS + (
     "claude-code",
     "claude-code-web",
@@ -533,7 +534,8 @@ def _live_final(out, word, reason=None):
     out["say"] = {
         "started": f"Started: {who} shows the task for {out.get('ticket')} and its reply is under way.",
         "held_until_idle": f"Held: {who} is mid-turn, nothing was typed; it is delivered at its next idle moment.",
-    }.get(word, f"Not started: {reason}. Nothing is running for {out.get('ticket')}.")
+        "not_confirmed": CHECK.format(who, out.get("ticket")),
+    }.get(reason or word, f"Not started: {reason}. Nothing is running for {out.get('ticket')}.")
     return out
 
 
@@ -958,8 +960,6 @@ def run(op, args, state):
             began = prebegan or _begin(agent, ticket, text, key, args.get("surface"), state, args.get("window"))
             if began and began["state"] == "failed" and began.get("reason") == "ssh_timeout":
                 began = _after_timeout(ticket, key, state, None if agent in PROGRAMS else agent)
-            if began and began["state"] == "started":
-                out["mac_started"] = True
             if began and began["state"] == "started" and agent not in PROGRAMS:
                 began = {"state": "unconfirmed"}  # a window name never starts a window: say so, never "opened"
             if began and began["state"] == "unconfirmed":
@@ -1063,10 +1063,10 @@ def _where(surface):
 def _say(out):
     """-> the one sentence every caller repeats to Jim, word for word: what happened, never more (Dec 3 2026: ChatGPT reported 'started an
     Orca chat' three times for terminal tabs that stopped within minutes)."""
-    who = str(out.get("window") or out.get("agent") or "the agent").upper()
+    who = str(out.get("window") or out.get("agent") or "").upper() or "the agent"
     ticket = out.get("ticket") or "the ticket"
-    if out["answer"] == "refused start_unconfirmed" and out.get("mac_started"):
-        return f"The Mac says it started {who} for {ticket}, not yet confirmed. Check agent_sessions before sending it again."
+    if out["answer"] == "refused start_unconfirmed":
+        return CHECK.format(who, ticket)
     if out["answer"].startswith("refused"):
         return f"Not started: {out['answer'][len('refused ') :]}. Nothing is running for {ticket}."
     if out["answer"] == "delivered":
