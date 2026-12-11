@@ -1,4 +1,4 @@
-from tests.platform.test_gate import *  # noqa: F403,F405
+from tests.platform.test_gate import *
 
 
 class Incident(unittest.TestCase):
