@@ -21,11 +21,15 @@ def build():
     return modules
 
 
+def render():
+    return json.dumps(build(), ensure_ascii=False, separators=(",", ":")) + "\n"
+
+
 def main():
     output = ROOT / "docs/platform/module-index.json"
-    modules = build()
-    output.write_text(json.dumps(modules, ensure_ascii=False, separators=(",", ":")) + "\n")
-    print(f"{output.relative_to(ROOT)}: {len(modules)} modules")
+    text = render()
+    output.write_text(text)
+    print(f"{output.relative_to(ROOT)}: {len(json.loads(text))} modules")
 
 
 if __name__ == "__main__":

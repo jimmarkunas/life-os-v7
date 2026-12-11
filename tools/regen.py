@@ -29,6 +29,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import gen_indexes  # noqa: E402
+import module_index  # noqa: E402
 import wfsplit  # noqa: E402
 import wfsrc  # noqa: E402
 from lifeos import run  # noqa: E402
@@ -50,6 +51,7 @@ WORKFLOW_DOC = ROOT / "docs/workflows.md"
 CHANGELOG = ROOT / "docs/changelog.md"
 DOCSTYLE = ROOT / "lifeos/platform/docstyle.py"
 RUNTIME = ROOT / "lifeos/platform/runtime.json"
+MODULE_INDEX = ROOT / "docs/platform/module-index.json"
 DEFAULT_BASIS = "no measured step: the table default 600 s; in each workflow never above that job's limit minus 2 minutes; the largest of its workflows' values"
 SINGLE_WHY = "No loop over external items: one read or write unit, so its failure is the stage's own."
 GUARDED_WHY = "Loops over its items with error handling inside; one failed item does not stop the others."
@@ -260,6 +262,7 @@ def targets():
         ISOLATION_DOC,
         DOCSTYLE,
         RUNTIME,
+        MODULE_INDEX,
         *split_files(),
         *stale_files(),
         WORKFLOW_DOC,
@@ -327,6 +330,9 @@ def main(argv):
     else:
         changes.append("docstyle.py: ENFORCED updated")
     runtime = runtime_text(changes)
+    module_index_text = module_index.render()
+    if not MODULE_INDEX.exists() or MODULE_INDEX.read_text() != module_index_text:
+        changes.append("docs/platform/module-index.json: generated from module docstrings")
     generated = split_files()
     for path, text in generated.items():
         if not path.exists() or path.read_text() != text:
@@ -350,6 +356,7 @@ def main(argv):
             (ISOLATION_DOC, doc_isolation),
             (DOCSTYLE, style),
             (RUNTIME, runtime),
+            (MODULE_INDEX, module_index_text),
             (WORKFLOW_DOC, workflow_doc),
         )
         + index_files
