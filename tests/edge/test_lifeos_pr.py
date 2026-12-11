@@ -129,6 +129,25 @@ class LifeosPr(unittest.TestCase):
         )
         self.assertNotIn("token", result.stdout.lower() + result.stderr.lower())
 
+    def add_check(self, line):
+        script = self.worktree / "tools" / "pre_pr_check.py"
+        script.parent.mkdir(exist_ok=True)
+        script.write_text(f"print({line!r})\n")
+
+    def test_a_failing_pre_pr_check_refuses_with_its_one_line_before_gh(self):
+        self.add_check("pre-PR check: FAILED: the PR text needs a `Tokens:` line")
+        self.refused(self.run_it(), "pre_pr_check: FAILED: the PR text needs a `Tokens:` line")
+
+    def test_a_passing_pre_pr_check_lets_gh_open_the_pr(self):
+        self.add_check("pre-PR check: ok")
+        self.assertEqual(self.run_it().returncode, 0)
+        self.assertTrue(self.gh_log.exists())
+
+    def test_a_branch_without_the_pre_pr_check_opens_with_a_note(self):
+        result = self.run_it()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("tools/pre_pr_check.py is not in this branch", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
