@@ -9,17 +9,21 @@ rewritten in every tracked text file. Running it again changes nothing. Run from
 
 import ast
 import collections
+import fnmatch
 import pathlib
 import re
 import subprocess
 import sys
+import tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PLATFORM = ROOT / "lifeos" / "platform"
 TABLE = ROOT / "tools" / "platform_module_map.md"
 OWN = {"tools/move_platform_modules.py", "tools/platform_module_map.md"}
 # Sorted lists: re-sorted after the rewrite so their "must be sorted" checks still hold.
-SORTED_LISTS = ("mypy-blocking.txt", "deploy/buzz-mcp/release-manifest.txt")
+SORTED_LISTS = ("mypy-blocking.txt",)
+# The repo's own writers for generated files, run after the rewrite.
+GENERATORS = (("tools/buzz_release.py", "manifest"), ("tools/regen.py",))
 # Code and checks that assume lifeos/platform is flat. (file, old text, new text), applied after the generic rewrite.
 # An edit that finds neither text stops the run: main changed there and the line needs a look.
 FLAT = 'ast.parse((ROOT / "lifeos" / "platform" / f"{module}.py").read_text())'
@@ -119,7 +123,7 @@ def tracked():
     return [n for n in names.split("\0") if n and n not in OWN and (ROOT / n).is_file()]
 
 
-def split_imports(text, moved, counts):
+def split_imports(text, moved, counts, compact):
     """Rewrite `from lifeos.platform import a, b` statements whose names moved (any indent, any line count)."""
     try:
         tree = ast.parse(text)
@@ -148,8 +152,9 @@ def split_imports(text, moved, counts):
         statements = [
             f"from lifeos.platform{'' if d == '.' else '.' + d} import {', '.join(groups[d])}" for d in sorted(groups)
         ]
+        glue = "; " if compact else f"{comment}\n{indent}"  # compact files have line budgets and are never reformatted
         end = comment + "\n" if comment else tail
-        new = head + f"{comment}\n{indent}".join(statements) + end
+        new = head + glue.join(statements) + end
         lines[node.lineno - 1 : node.end_lineno] = [new]
         counts["import statements"] += 1
     return "".join(lines)
@@ -239,6 +244,12 @@ def hand_edits(counts):
         counts["flat-folder edits"] += 1
 
 
+def unformatted():
+    """> the patterns ruff format skips: hand-compacted files."""
+    settings = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    return settings.get("tool", {}).get("ruff", {}).get("format", {}).get("exclude", [])
+
+
 def main(argv):
     mapping = table()
     found = check(mapping)
@@ -259,6 +270,7 @@ def main(argv):
     compiled = rules(moved)
     ordered = [n for n in SORTED_LISTS if listed((ROOT / n).read_text()) == sorted(listed((ROOT / n).read_text()))]
     changed_python = []
+    compact = unformatted()
     for name in tracked():
         path = ROOT / name
         try:
@@ -267,7 +279,7 @@ def main(argv):
             continue
         text = before
         if name.endswith(".py"):
-            text = split_imports(text, moved, counts)
+            text = split_imports(text, moved, counts, any(fnmatch.fnmatch(name, pattern) for pattern in compact))
         text = inline_imports(text, moved, counts)
         for pattern, replacement, what in compiled:
             text, n = pattern.subn(replacement, text)
@@ -295,6 +307,8 @@ def main(argv):
         )
         if done.returncode:
             print("note: ruff is not importable here: run `ruff format` on the changed files", file=sys.stderr)
+    for command in GENERATORS:
+        subprocess.run([sys.executable, *command], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     for what in (
         "modules moved",
         "import statements",
