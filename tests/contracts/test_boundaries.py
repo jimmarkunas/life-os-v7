@@ -69,7 +69,38 @@ def app_boundary_breaks(path):
             yield path.name, target
 
 
+PORTED = {f"lifeos.platform.{m}" for m in ("notion_client", "gmail", "jira", "snapshot_store")}
+
+
+def port_bypasses(path):
+    """The modules that sit behind a port which `path` imports directly."""
+    package = path.relative_to(ROOT.parent).with_suffix("").parts
+    found = set()
+    for node in ast.walk(ast.parse(path.read_text())):
+        if isinstance(node, ast.Import):
+            found.update(a.name for a in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            base = node.module or ""
+            if node.level:
+                base = ".".join(filter(None, [*package[: -node.level], base]))
+            found.update([base, *(f"{base}.{a.name}" for a in node.names)])
+    return sorted(found & PORTED)
+
+
 class BoundaryTests(unittest.TestCase):
+    def test_domains_import_the_ports_and_every_test_file_is_under_800_lines(self):
+        areas = ("jobs", "sources", "interview", "recruiters")
+        files = [p for area in areas for p in (ROOT / area).rglob("*.py")]
+        bypass = {str(p.relative_to(ROOT)): found for p in files if (found := port_bypasses(p))}
+        tests = (ROOT.parent / "tests").rglob("*.py")
+        long = {p.name: n for p in tests if (n := len(p.read_text().splitlines())) >= 800}
+        self.assertEqual((bypass, long), ({}, {}))
+        fake = (
+            "from lifeos.platform import gmail\nimport lifeos.platform.jira\nfrom ..platform.notion_client import API\n"
+        )
+        with mock.patch.object(Path, "read_text", return_value=fake):
+            self.assertEqual(len(port_bypasses(ROOT / "jobs" / "fake.py")), 3)
+
     def test_apps_and_stages_do_not_import_each_other(self):
         bad = [b for path in (ROOT / "sources").rglob("*.py") for b in app_boundary_breaks(path)]
         self.assertEqual(bad, [], f"an app imports a stage, or a stage imports an app: {bad}")
