@@ -191,13 +191,14 @@ class OneWindowPerTicket(unittest.TestCase):
         )
         self.assertNotIn("chat)", out["say"].replace("(not a chat)", ""))
 
-    def test_a_readable_idle_window_is_not_receiver_proof(self):
+    def test_only_a_working_or_finished_window_is_receiver_proof(self):
         mac = self.Mac({})
-        mac.sessions = lambda: {"sessions": [{"agent": "ORCA-CC2", "ticket": "LIFE-987", "screen": "idle"}]}
-        st = state(mac=mac)
-        self.assertFalse(O._live_and_readable("orca-cc2", "LIFE-987", st))
-        mac.sessions = lambda: {"sessions": [{"agent": "ORCA-CC2", "ticket": "LIFE-987", "screen": "working"}]}
-        self.assertTrue(O._live_and_readable("orca-cc2", "LIFE-987", st))
+        st = {**state(mac=mac), "sleep": lambda seconds: None}
+        for screen, proof in (("idle", False), ("finished", True), ("working", True)):
+            mac.sessions = lambda screen=screen: {
+                "sessions": [{"agent": "ORCA-CC2", "ticket": "LIFE-987", "screen": screen}]
+            }
+            self.assertEqual(O._live_and_readable("orca-cc2", "LIFE-987", st), proof, screen)
 
     def test_concord_delivery_and_every_refusal_share_the_one_answer_shape(self):
         out = O.run("agent_dispatch", ARGS, state())
