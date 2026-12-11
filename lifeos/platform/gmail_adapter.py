@@ -22,6 +22,11 @@ class GmailAdapter(_client.Gmail, GmailPort):
 Gmail = GmailAdapter
 
 __all__ = [
-    "Gmail", "GmailAdapter", "GmailError", "GmailPort",
-    "error_code", "is_rate_limit", "_find_text",
+    "Gmail",
+    "GmailAdapter",
+    "GmailError",
+    "GmailPort",
+    "error_code",
+    "is_rate_limit",
+    "_find_text",
 ]
