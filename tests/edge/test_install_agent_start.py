@@ -4,6 +4,7 @@ install"). It copies only start-agent and agent_sessions.py, keeps each previous
 import os
 import pathlib
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -47,6 +48,8 @@ class Install(unittest.TestCase):
         self.assertEqual((self.bin / "atlassian_lite_mcp.py.rollback").read_text(), "untouched\n")
         self.assertIn("installed buzz_selfcheck.py", done.stdout)
         self.assertEqual((self.bin / "buzz_selfcheck.py").read_text(), (SRC / "buzz_selfcheck.py").read_text())
+        helper = [sys.executable, "-I", str(self.bin / "agent_sessions.py"), "link", "vscode", str(SCRIPT), "/x"]
+        subprocess.run(helper, capture_output=True, check=True, timeout=60)  # every module it imports was installed
 
     def test_installs_the_ssh_wrapper_and_the_codex_rules_with_home_filled_in_and_rollback_removes_them(self):
         (self.tmp / ".lifeos/agent-start/codex-home").mkdir(parents=True)
