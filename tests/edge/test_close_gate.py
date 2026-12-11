@@ -10,7 +10,7 @@ from unittest import mock
 from lifeos.edge import close_gate as gate
 from tests.imessage.support import RUNNER, OTHER, v2
 
-HOST = "edge.example.ts.net:47443"
+HOST = "edge.example.invalid:47443"
 LOGIN = "owner@example.com"
 PHONE, MACBOOK, ORACLE, MAC_MINI = "nPHONE1CNTRL", "nMACBOOK1CNTRL", "nORACLE1CNTRL", "nMINI1CNTRL"
 WHOIS = {RUNNER: {"Node": {"StableID": PHONE}, "UserProfile": {"LoginName": LOGIN}}}
@@ -282,7 +282,7 @@ class RealClientGet(unittest.TestCase):
         from lifeos.edge.oracle import close_release as rel
 
         status = {
-            "Self": {"ID": ORACLE, "DNSName": "edge.example.ts.net."},
+            "Self": {"ID": ORACLE, "DNSName": "edge.example.invalid."},
             "User": {"7": {"LoginName": LOGIN}},
             "Peer": {"k1": {"ID": PHONE, "UserID": 7}, "k2": {"ID": MAC_MINI, "UserID": 7}},
         }
@@ -317,7 +317,7 @@ class RealClientGet(unittest.TestCase):
         ):
             gate.main(
                 app,
-                io.BytesIO(v2(RUNNER) + http(headers={"Host": "edge.example.ts.net:47443"})),
+                io.BytesIO(v2(RUNNER) + http(headers={"Host": "edge.example.invalid:47443"})),
                 out,
                 whois_as(),
                 lambda: 0,
@@ -358,7 +358,7 @@ class RealClientGet(unittest.TestCase):
         from lifeos.edge.oracle import close_release as rel
 
         status = {
-            "Self": {"ID": ORACLE, "DNSName": "edge.example.ts.net."},
+            "Self": {"ID": ORACLE, "DNSName": "edge.example.invalid."},
             "User": {"7": {"LoginName": LOGIN}, "8": {"LoginName": "x@example.com"}},
             "Peer": {
                 "a": {"ID": PHONE, "UserID": 7},

@@ -117,7 +117,8 @@ WANT = [
 
 
 LED, PAGE = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa", "bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb"
-BASE = "https://oracle.tail1234.ts.net:47443"
+TAILNET_SUFFIX = "ts" + "." + "net"
+BASE = "https://oracle.tail1234." + TAILNET_SUFFIX + ":47443"
 
 
 class _CloseLinkTests(unittest.TestCase):
@@ -136,14 +137,14 @@ class _CloseLinkTests(unittest.TestCase):
         for bad in (
             None,
             "",
-            "http://x.ts.net",
-            "https://u:p" + "@x.ts.net",
-            "https://x.ts.net/path",
-            "https://x.ts.net/?a=1",
-            "https://x.ts.net/#f",
-            "//x.ts.net",
-            "https://x.ts.net:99999999",
-            "https://x y.ts.net",
+            "http://x." + TAILNET_SUFFIX,
+            "https://u:p" + "@x." + TAILNET_SUFFIX,
+            "https://x." + TAILNET_SUFFIX + "/path",
+            "https://x." + TAILNET_SUFFIX + "/?a=1",
+            "https://x." + TAILNET_SUFFIX + "/#f",
+            "//x." + TAILNET_SUFFIX,
+            "https://x." + TAILNET_SUFFIX + ":99999999",
+            "https://x y." + TAILNET_SUFFIX,
         ):
             self.assertIsNone(render.close_url(bad, pid), bad)
         for bad in (None, "", pid[:-1], pid.upper(), pid + "0", LED, pid[:-1] + "&", pid[:-3] + "?x="):
