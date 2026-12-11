@@ -43,7 +43,7 @@ class Ssh:
 
 def wired(ssh, **extra):
     notes = []
-    st = state(Gate(data=OFFLINE), notes=notes, **extra)
+    st = {**state(Gate(data=OFFLINE), notes=notes, **extra), "sleep": lambda seconds: None}
     st["mac"] = A.make(ENV, run=ssh)
     st["notes_posted"] = notes
     return st
@@ -435,6 +435,7 @@ class StartConfirmed(unittest.TestCase):
         self.assertEqual(
             (out["state"], out["window"], out["answer"]), ("start_unconfirmed", "app-cc2", "refused start_unconfirmed")
         )
+        self.assertTrue(out["say"].startswith("The Mac says it started APP-CC2"), out["say"])
 
     def test_a_window_the_live_list_does_not_show_is_start_unconfirmed_with_its_name_never_started(self):
         for listing in ((0, "none_live"), (0, "orca-cc5 LIFE-1 orca k 9 - state=idle"), (255, "")):
