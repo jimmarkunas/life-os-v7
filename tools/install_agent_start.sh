@@ -4,7 +4,7 @@
 # LIFE-1233 adds the lifeos-git wrapper (a started Codex window stages and commits only in its own host-made worktree) and its rules file lifeos-git.rules, rolled back on their own.
 # LIFE-1172 adds the lifeos-ssh wrapper and its Codex rules file (lifeos-ssh.rules, written only when the Codex home exists).
 # Installs the agent-start Mac scripts from THIS checkout into ~/.lifeos/bin, the one install path a dispatched agent may run
-# (Jim, Nov 30 2026: "Allow agent-start install"). Only these three files, only from main, each previous copy kept as <file>.rollback.
+# (Jim, Nov 30 2026: "Allow agent-start install"). Only the files in FILES, only from main, each previous copy kept as <file>.rollback.
 #   sh tools/install_agent_start.sh            install, then print `installed <file> <sha>` per file and the live session list
 #   sh tools/install_agent_start.sh --rollback put the .rollback copies back
 # Refuses on anything but a clean checkout of origin/main, so only reviewed, merged code reaches the Mac.
@@ -12,7 +12,7 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$ROOT/lifeos/edge/agent_start/mac"
 BIN="${LIFEOS_AGENT_START_BIN:-$HOME/.lifeos/bin}"
-FILES="start-agent agent_sessions.py token-guard-settings.json lifeos-ssh buzz_selfcheck.py lifeos-git lifeos-test"
+FILES="start-agent mac_base.py mac_list.py mac_report.py mac_name.py mac_wake.py mac_start.py mac_cancel.py agent_sessions.py token-guard-settings.json lifeos-ssh buzz_selfcheck.py lifeos-git lifeos-test"
 RULES_DIR="$HOME/.lifeos/agent-start/codex-home/rules"  # LIFE-1172: Codex reads its exec-policy rules from <CODEX_HOME>/rules/*.rules
 
 # LIFE-1300: this opt-in path installs only lifeos-pr and its one allow rule. The default
@@ -58,7 +58,7 @@ fi
 
 if [ "${1:-}" = --rollback ]; then
   for f in $FILES; do  # the token guard settings file (LIFE-1170) and lifeos-ssh (LIFE-1172) are new: with no earlier copy, rolling back removes them
-    [ -f "$BIN/$f.rollback" ] || [ "$f" = token-guard-settings.json ] || [ "$f" = lifeos-ssh ] || [ "$f" = buzz_selfcheck.py ] || [ "$f" = lifeos-git ] || [ "$f" = lifeos-test ] || { echo "install_agent_start: refused no_rollback $f"; exit 2; }
+    [ -f "$BIN/$f.rollback" ] || [ "$f" = token-guard-settings.json ] || [ "$f" = lifeos-ssh ] || [ "$f" = buzz_selfcheck.py ] || [ "$f" = lifeos-git ] || [ "$f" = lifeos-test ] || [ "${f#mac_}" != "$f" ] || { echo "install_agent_start: refused no_rollback $f"; exit 2; }
   done
   for f in $FILES; do
     if [ -f "$BIN/$f.rollback" ]; then cp -p "$BIN/$f.rollback" "$BIN/$f"; echo "rolled_back $f"
