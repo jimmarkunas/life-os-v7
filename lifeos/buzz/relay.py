@@ -1,7 +1,7 @@
 """Scoped Buzz relay client: reads through POST /query, writes through POST /events, with an injectable transport so tests never touch a network.
 
 A write needs its exact (community, channel) in `writes`. Raises BuzzError with a fixed code."""
-import base64, hashlib, hmac, json, re, threading, time, urllib.error, urllib.request
+import base64, contextvars, hashlib, hmac, json, re, threading, time, urllib.error, urllib.request
 from lifeos.buzz import nip98
 
 WINDOW = re.compile(r"^(?:orca|app|vsc)-(cc|cx)[1-9][0-9]?$", re.I)  # a window name as a recipient: its program's alias, tagged with that exact window
@@ -9,7 +9,7 @@ UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 TOKEN, POST_KEY = (re.compile(rf"^[A-Za-z0-9_.:@-]{{1,{n}}}$") for n in (64, 160))  # a post key is a dispatch key plus "-turn-N"
 ALIAS, HEX = re.compile(r"^[A-Za-z0-9-]{1,32}$"), re.compile(r"^[0-9a-f]{64}$")
 URL = re.compile(r"^https://[a-z0-9-]+\.communities\.buzz\.xyz$")
-COMMUNITIES = ("life-os", "bytalos", "buzz-production")
+COMMUNITIES, SIGNING = ("life-os", "bytalos", "buzz-production"), contextvars.ContextVar("signing", default=b"")  # SIGNING: a window's own key, for one post
 MAX_TEXT, MAX_CACHE, RELAY_MAX, CURSOR_TTL, RECENT = 4000, 256, 1000, 21600, 200  # the hosted relay's max_limit (NIP-11); a cursor lives six hours
 ETYPES, UA = ("handoff_request", "handoff_ack", "progress", "blocker", "completion", "evidence"), "life-os-buzz-bridge/0.2"
 COUNCIL_TYPES = ("council_case", "council_contribution", "council_decision", "council_usage", "council_stop", "council_escalation")
@@ -49,7 +49,7 @@ class Relay:
             raise BuzzError("key_not_configured")
         url, body = self.urls[community] + path, json.dumps(payload, separators=(",", ":")).encode()
         # Cloudflare in front of hosted Buzz refuses the default Python-urllib signature (403, code 1010)
-        headers = {"Authorization": nip98.auth_header(self.keys[community], "POST", url, body), "Content-Type": "application/json", "User-Agent": UA}
+        headers = {"Authorization": nip98.auth_header(SIGNING.get() or self.keys[community], "POST", url, body), "Content-Type": "application/json", "User-Agent": UA}
         try:
             status, raw = self.send("POST", url, headers, body)
         except Exception:
@@ -74,7 +74,7 @@ class Relay:
         return next((t[1] for t in e.get("tags", []) if len(t) > 1 and t[0] == name), None)
 
     def _view(self, e):
-        return {"event_id": e.get("id"), "pubkey": e.get("pubkey"), "created_at": e.get("created_at"), "channel": self._tag(e, "h"),
+        return {**{"sender": a for (_, a), pk in self.recipients.items() if pk == e.get("pubkey")},  "event_id": e.get("id"), "pubkey": e.get("pubkey"), "created_at": e.get("created_at"), "channel": self._tag(e, "h"),
                 "actor": self._tag(e, "actor"), "recipients": [t[1] for t in e.get("tags", []) if len(t) > 1 and t[0] == "p"], "untrusted_text": str(e.get("content", ""))[:MAX_TEXT]}
 
     def _view2(self, e):
@@ -231,7 +231,7 @@ class Relay:
             raise BuzzError("write_disabled")
         if community not in self.keys:
             raise BuzzError("key_not_configured")
-        actor = "key:" + nip98.pubkey(self.keys[community])[:16]
+        actor = "key:" + nip98.pubkey(self.keys[community])[:16]  # the shared identity: a retry is one message whichever key signs
         if etype is not None and etype not in ETYPES or case is not None and not (isinstance(case, str) and TOKEN.match(case)):
             raise BuzzError("invalid_argument")
         alias, win = ({"cc": "claude-code", "cx": "codex"}[m[1].lower()], recipient.lower()) if (m := isinstance(recipient, str) and WINDOW.match(recipient)) else (recipient, None)
@@ -277,8 +277,8 @@ class Relay:
         if found and self._tag(found[0], "i") != digest:
             raise BuzzError("idempotency_conflict")
         if found:
-            return {"status": "already_delivered", "event_id": found[0].get("id"), "actor": actor}
-        ev = prior[1] if prior else nip98.event(self.keys[community], 9, [["h", channel], ["actor", actor], ["i", digest], ["k", ident]] + list(extra), text)
+            return {"status": "already_delivered", "event_id": found[0].get("id"), "actor": self._tag(found[0], "actor") or actor}
+        ev = prior[1] if prior and prior[1]["pubkey"] == nip98.pubkey(SIGNING.get() or self.keys[community]) else nip98.event(SIGNING.get() or self.keys[community], 9, [["h", channel], ["actor", "key:" + nip98.pubkey(SIGNING.get() or self.keys[community])[:16]], ["i", digest], ["k", ident]] + list(extra), text)
         self.sent[(community, idempotency_key)] = (digest, ev)
         while len(self.sent) > MAX_CACHE:
             self.sent.pop(next(iter(self.sent)))
@@ -290,4 +290,4 @@ class Relay:
             raise
         if not isinstance(ack, dict) or ack.get("accepted") is not True or ack.get("event_id") != ev["id"]:
             raise BuzzError("delivery_unknown", event_id=ev["id"], retryable=False, next="read the channel before any retry")
-        return {"status": "sent_not_read_back", "event_id": ev["id"], "pubkey": ev["pubkey"], "actor": actor, "community": community, "channel": channel, **next(({"recipient": "key:" + t[1][:16]} for t in extra if t[0] == "p"), {})}
+        return {"status": "sent_not_read_back", "event_id": ev["id"], "pubkey": ev["pubkey"], "actor": self._tag(ev, "actor"), "community": community, "channel": channel, **next(({"recipient": "key:" + t[1][:16]} for t in extra if t[0] == "p"), {})}

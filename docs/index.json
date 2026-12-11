@@ -115,6 +115,13 @@
    "retrieval": "When doing one of the listed tasks"
   },
   {
+   "path": "docs/platform/module-index.json",
+   "authority": "Derived: generated from module docstrings",
+   "purpose": "Machine-readable summaries of lifeos modules",
+   "owner": "Jim (change by reviewed PR; Q04)",
+   "retrieval": "Use when locating a module by its purpose"
+  },
+  {
    "path": "docs/jira/issue-schema.v1.json",
    "authority": "Derived: machine-readable form of the issue-writing contract; the policy part wins",
    "purpose": "LIFE issue fields and readiness shape",

@@ -15,6 +15,21 @@ CODEX_DONE = [
 ]
 CLAUDE_DONE = ["✻ Crunched for 1m 30s · done 3:50 PM", "❯", "  ⏵⏵ don't ask on"]
 
+OWNER = {  # the module that holds each name a test replaces
+    "REGISTRY": S.mac_base,
+    "STATE": S.mac_base,
+    "agents_json": S.mac_list,
+    "pid_exists": S.mac_base,
+    "run": S.mac_base,
+    "sessions": S.mac_list,
+    "slot_lock": S.mac_name,
+    "started_of": S.mac_base,
+    "state_of": S.mac_report,
+    "subprocess": S.mac_wake,
+    "time": S.mac_wake,
+    "vscode_running": S.mac_start,
+}
+
 
 class Screen(unittest.TestCase):
     def test_a_turn_summary_above_an_empty_prompt_is_finished(self):
@@ -84,25 +99,25 @@ class Restore(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.mkdtemp()
         self.saved = {
-            k: getattr(S, k)
+            k: getattr(OWNER[k], k)
             for k in ("STATE", "REGISTRY", "agents_json", "started_of", "run", "slot_lock", "vscode_running")
         }
-        S.STATE, S.REGISTRY = self.home, os.path.join(self.home, "registered")
-        os.makedirs(S.REGISTRY)
+        S.mac_base.STATE, S.mac_base.REGISTRY = self.home, os.path.join(self.home, "registered")
+        os.makedirs(S.mac_base.REGISTRY)
         self.opened, self.listed = [], []
-        S.agents_json = lambda config_dir=None: self.listed
-        S.started_of = lambda pid: "Tue Dec 8 21:30:00 2026"
-        S.run = lambda argv, *a, **k: self.opened.append(argv) or ""
-        S.vscode_running = lambda: True
-        S.reattach = lambda: []
-        S.slot_lock = lambda: __import__("contextlib").nullcontext()
+        S.mac_list.agents_json = lambda config_dir=None: self.listed
+        S.mac_base.started_of = lambda pid: "Tue Dec 8 21:30:00 2026"
+        S.mac_base.run = lambda argv, *a, **k: self.opened.append(argv) or ""
+        S.mac_start.vscode_running = lambda: True
+        S.mac_name.reattach = lambda: []
+        S.mac_name.slot_lock = lambda: __import__("contextlib").nullcontext()
 
     def tearDown(self):
         for k, v in self.saved.items():
-            setattr(S, k, v)
+            setattr(OWNER[k], k, v)
 
     def register(self, pid):
-        with open(os.path.join(S.REGISTRY, pid), "w") as f:
+        with open(os.path.join(S.mac_base.REGISTRY, pid), "w") as f:
             f.write("vsc-cc1\nTue Dec 8 21:30:00 2026\nvscode\n")
 
     def test_a_registered_window_is_remembered_then_comes_back_under_a_new_process_with_the_same_name(
@@ -111,8 +126,8 @@ class Restore(unittest.TestCase):
         self.register("111")
         self.listed = [{"pid": 111, "sessionId": SESSION}]
         S.restore()
-        self.assertTrue(os.path.exists(os.path.join(S.STATE, "claude-slots", "vsc-cc1.json")))
-        os.remove(os.path.join(S.REGISTRY, "111"))  # the restart: the old process and its entry are gone
+        self.assertTrue(os.path.exists(os.path.join(S.mac_base.STATE, "claude-slots", "vsc-cc1.json")))
+        os.remove(os.path.join(S.mac_base.REGISTRY, "111"))  # the restart: the old process and its entry are gone
         self.listed = []
         self.assertIn(
             "waiting vsc-cc1 session_not_running", S.restore()
@@ -124,18 +139,18 @@ class Restore(unittest.TestCase):
 
     def test_a_closed_codex_thread_is_reopened_by_its_own_link_only_when_proven_closed_and_once_a_minute(self):
         thread = str(__import__("uuid").UUID(int=0xC0DE))
-        os.makedirs(os.path.join(S.STATE, "vscode-slots"))
-        open(os.path.join(S.STATE, "vscode-slots", "vsc-cx1.json"), "w").write(
+        os.makedirs(os.path.join(S.mac_base.STATE, "vscode-slots"))
+        open(os.path.join(S.mac_base.STATE, "vscode-slots", "vsc-cx1.json"), "w").write(
             json.dumps({"agent": "vsc-cx1", "thread": thread})
         )
-        S.sessions = lambda: ([], False)
-        S.codex_rollout = lambda thread: "/rollout"
-        S.ipc_answers = lambda: False
+        S.mac_list.sessions = lambda: ([], False)
+        S.mac_list.codex_rollout = lambda thread: "/rollout"
+        S.mac_name.ipc_answers = lambda: False
         self.assertIn("waiting vsc-cx1 codex_owner_discovery_silent", S.restore())
         self.assertEqual(self.opened, [])
-        S.ipc_answers = lambda: True
+        S.mac_name.ipc_answers = lambda: True
         self.assertIn("reopened vsc-cx1", S.restore())
-        self.assertEqual(self.opened, [[S.OPEN, "vscode://openai.chatgpt/local/" + thread]])
+        self.assertEqual(self.opened, [[S.mac_base.OPEN, "vscode://openai.chatgpt/local/" + thread]])
         S.restore()
         self.assertEqual(len(self.opened), 1)  # not again within a minute
 
@@ -143,26 +158,26 @@ class Restore(unittest.TestCase):
         self.register("111")
         self.listed = [{"pid": 111, "sessionId": SESSION}]
         S.restore()
-        os.remove(os.path.join(S.REGISTRY, "111"))
+        os.remove(os.path.join(S.mac_base.REGISTRY, "111"))
         self.listed = [{"pid": 333, "sessionId": "other-session"}]
-        S.vscode_running = lambda: False
+        S.mac_start.vscode_running = lambda: False
         self.assertEqual(S.restore(), "waiting vsc-cc1 session_not_running")
         self.assertEqual(self.opened, [])
-        self.assertFalse(os.path.exists(os.path.join(S.REGISTRY, "333")))
+        self.assertFalse(os.path.exists(os.path.join(S.mac_base.REGISTRY, "333")))
 
     def test_a_codex_name_that_is_unlisted_after_a_reopen_comes_back_once_from_retired(self):
         thread = str(__import__("uuid").UUID(int=0xC0DE))
-        retired = os.path.join(S.STATE, S.VSCODE_THREADS, "retired")
+        retired = os.path.join(S.mac_base.STATE, S.mac_name.VSCODE_THREADS, "retired")
         os.makedirs(retired)
         record = {"agent": "vsc-cx1", "ticket": "-", "key": "k", "thread": thread, "started": 1.0}
         open(os.path.join(retired, thread + ".json"), "w").write(json.dumps(record))
-        S.codex_rollout = lambda t: "/rollout"
-        S.sessions = lambda: ([], False)
-        S.ipc_answers = lambda: True
+        S.mac_list.codex_rollout = lambda t: "/rollout"
+        S.mac_list.sessions = lambda: ([], False)
+        S.mac_name.ipc_answers = lambda: True
         self.assertIn("reopened vsc-cx1", S.restore())
-        self.assertEqual(self.opened, [[S.OPEN, "vscode://openai.chatgpt/local/" + thread]])
+        self.assertEqual(self.opened, [[S.mac_base.OPEN, "vscode://openai.chatgpt/local/" + thread]])
         self.assertTrue(
-            os.path.exists(os.path.join(S.STATE, S.VSCODE_THREADS, thread + ".json"))
+            os.path.exists(os.path.join(S.mac_base.STATE, S.mac_name.VSCODE_THREADS, thread + ".json"))
         )  # the record and the slot are back
         self.assertEqual(S.slot_thread("vsc-cx1"), thread)
         S.restore()
@@ -177,7 +192,7 @@ class LostName(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.mkdtemp()
         self.saved = {
-            k: getattr(S, k)
+            k: getattr(OWNER[k], k)
             for k in (
                 "STATE",
                 "REGISTRY",
@@ -188,17 +203,17 @@ class LostName(unittest.TestCase):
                 "pid_exists",
             )
         }
-        S.STATE, S.REGISTRY = self.home, os.path.join(self.home, "registered")
-        os.makedirs(S.REGISTRY)
+        S.mac_base.STATE, S.mac_base.REGISTRY = self.home, os.path.join(self.home, "registered")
+        os.makedirs(S.mac_base.REGISTRY)
         self.began = {"98493": self.BEGAN}
-        S.agents_json = lambda config_dir=None: []
-        S.started_of = lambda pid: self.began.get(str(pid))
-        S.run = lambda argv, *a, **k: ""
-        S.slot_lock = lambda: __import__("contextlib").nullcontext()
+        S.mac_list.agents_json = lambda config_dir=None: []
+        S.mac_base.started_of = lambda pid: self.began.get(str(pid))
+        S.mac_base.run = lambda argv, *a, **k: ""
+        S.mac_name.slot_lock = lambda: __import__("contextlib").nullcontext()
 
     def tearDown(self):
         for k, v in self.saved.items():
-            setattr(S, k, v)
+            setattr(OWNER[k], k, v)
 
     def entry(self, pid="98493", agent="app-cc1", folder="registered"):
         os.makedirs(os.path.join(self.home, folder), exist_ok=True)
@@ -207,25 +222,27 @@ class LostName(unittest.TestCase):
 
     def test_a_ps_that_answers_nothing_never_deletes_a_live_entry(self):
         self.entry()
-        S.pid_exists = lambda pid: True  # the process runs; only `ps` answered nothing
+        S.mac_base.pid_exists = lambda pid: True  # the process runs; only `ps` answered nothing
         self.began.clear()  # ps failed or timed out once
         self.assertEqual(S.registered(), {})
-        self.assertTrue(os.path.exists(os.path.join(S.REGISTRY, "98493")))  # kept, so the next pass lists it again
+        self.assertTrue(
+            os.path.exists(os.path.join(S.mac_base.REGISTRY, "98493"))
+        )  # kept, so the next pass lists it again
         self.began["98493"] = self.BEGAN
         self.assertEqual(S.registered(), {"98493": ("app-cc1", "claude-app", False)})
 
     def test_an_entry_whose_process_no_longer_exists_is_forgotten_even_when_ps_answers_nothing(self):
         self.entry()
-        S.pid_exists = lambda pid: False
+        S.mac_base.pid_exists = lambda pid: False
         self.began.clear()
         self.assertEqual(S.registered(), {})
-        self.assertFalse(os.path.exists(os.path.join(S.REGISTRY, "98493")))
+        self.assertFalse(os.path.exists(os.path.join(S.mac_base.REGISTRY, "98493")))
 
     def test_a_process_that_really_ended_is_still_forgotten(self):
         self.entry()
         self.began["98493"] = "Tue Dec 8 22:00:00 2026"  # same pid, another process
         self.assertEqual(S.registered(), {})
-        self.assertFalse(os.path.exists(os.path.join(S.REGISTRY, "98493")))
+        self.assertFalse(os.path.exists(os.path.join(S.mac_base.REGISTRY, "98493")))
 
     def test_a_freed_name_of_an_open_window_comes_back_on_the_next_sweep(self):
         self.entry(
@@ -239,11 +256,11 @@ class LostName(unittest.TestCase):
     def test_a_closed_window_and_a_taken_name_stay_where_they_are(self):
         self.entry(folder="registered-retired")
         self.began.clear()  # the window is gone
-        self.assertEqual(S.reattach(), [])
+        self.assertEqual(S.mac_name.reattach(), [])
         self.began["98493"] = self.BEGAN
         self.entry("555", "app-cc1")  # another live window holds the name
         self.began["555"] = self.BEGAN
-        self.assertEqual(S.reattach(), [])
+        self.assertEqual(S.mac_name.reattach(), [])
 
     def test_a_dispatch_to_an_open_window_without_a_name_is_unregistered_never_not_live(self):
         self.entry(folder="registered-retired")
@@ -256,14 +273,14 @@ class Holds(unittest.TestCase):
 
     def setUp(self):
         self.home = tempfile.mkdtemp()
-        self.saved = {k: getattr(S, k) for k in ("STATE", "sessions", "state_of", "time", "subprocess")}
-        S.STATE = self.home
+        self.saved = {k: getattr(OWNER[k], k) for k in ("STATE", "sessions", "state_of", "time", "subprocess")}
+        S.mac_base.STATE = self.home
         self.rows = []
         self.working = True
         self.ran = []
         self.answer = (0, "delivered app-cc1 claude-app 98493 socket confirmed")
-        S.sessions = lambda: (self.rows, False)
-        S.state_of = lambda row: "working" if self.working else "idle"
+        S.mac_list.sessions = lambda: (self.rows, False)
+        S.mac_report.state_of = lambda row: "working" if self.working else "idle"
 
         class Fake:
             @staticmethod
@@ -271,14 +288,14 @@ class Holds(unittest.TestCase):
                 outer.ran.append((env["SSH_ORIGINAL_COMMAND"], input))
                 return type("R", (), {"returncode": outer.answer[0], "stdout": outer.answer[1] + "\n"})()
 
-            SubprocessError = S.subprocess.SubprocessError
+            SubprocessError = S.mac_wake.subprocess.SubprocessError
 
         outer = self
-        S.subprocess = Fake
+        S.mac_wake.subprocess = Fake
 
     def tearDown(self):
         for k, v in self.saved.items():
-            setattr(S, k, v)
+            setattr(OWNER[k], k, v)
 
     def row(self, agent, surface, pid):
         self.rows[:] = [{"agent": agent, "id": pid, "surface": surface, "ticket": "LIFE-1291", "key": "k"}]

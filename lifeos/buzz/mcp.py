@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from lifeos.buzz import nip98
 from lifeos.buzz.auth import SCOPES, AuthError, Verifier
-from lifeos.buzz.relay import ALIAS, COMMUNITIES, COUNCIL_TYPES, CURSOR_TTL, ETYPES, HEX, MAX_TEXT, RELAY_MAX, URL, BuzzError, Relay
+from lifeos.buzz.relay import ALIAS, COMMUNITIES, COUNCIL_TYPES, CURSOR_TTL, ETYPES, HEX, MAX_TEXT, RELAY_MAX, URL, BuzzError, Relay, SIGNING
 
 # openclaw, claude-code and codex: the private buzz-production community only; muse: Meta-hosted, own key and grants; duet: the Claude Duet app
 PRIVATE_ONLY = ("openclaw", "claude-code", "codex"); IDENTITIES = ("claude", "chatgpt", "muse", "duet") + PRIVATE_ONLY
@@ -91,12 +91,12 @@ def _lift(module, op, state):
 
 
 try:
-    from lifeos.platform import call_limit, chatgpt_trigger, google_read, google_write, granola_read, graph_tools, inbox_send, jira_ticket, mcp_access, native_first, notion_write, orchestrator, buzz_channel, buzz_production, buzz_receipts, buzz_wake, source_lookup, todoist_governed, todoist_guard, window_assertion
+    from lifeos.platform import call_limit, chatgpt_trigger, google_read, google_write, granola_read, graph_tools, inbox_send, jira_ticket, mcp_access, native_first, notion_write, orchestrator, buzz_channel, buzz_production, buzz_receipts, buzz_wake, source_lookup, todoist_governed, todoist_guard, window_assertion, window_keys
     for _module, _state in ((source_lookup, LOOKUP), (google_read, GOOGLE), (google_write, GOOGLE), (inbox_send, INBOX), (orchestrator, ORCH), (todoist_governed, TODOIST), (graph_tools, GRAPH), (jira_ticket, JIRAT), (notion_write, NOTIONW), (chatgpt_trigger, CHATGPT), (granola_read, GRANR), (native_first, NATIVEF)):
         READ.update({op: (text, params, _lift(_module, op, _state)) for op, (text, params) in _module.OPS.items()})
         ROUTES.update({op: _module.route for op in _module.OPS})
 except ImportError:
-    call_limit = chatgpt_trigger = google_read = google_write = granola_read = graph_tools = inbox_send = jira_ticket = mcp_access = native_first = notion_write = orchestrator = buzz_channel = buzz_production = buzz_receipts = buzz_wake = source_lookup = todoist_governed = todoist_guard = window_assertion = None
+    call_limit = chatgpt_trigger = google_read = google_write = granola_read = graph_tools = inbox_send = jira_ticket = mcp_access = native_first = notion_write = orchestrator = buzz_channel = buzz_production = buzz_receipts = buzz_wake = source_lookup = todoist_governed = todoist_guard = window_assertion = window_keys = None
 try:
     from lifeos.platform import buzz_events, buzz_watch, mcp_modern, memory_honcho, memory_monitor, memory_tools
     memory_honcho.register(READ, _lift, MEMORY)
@@ -144,7 +144,7 @@ def dispatch(relay, name, args, who):
         _, etype, need_case, need_reply = PUBLISH[op]
         if (need_case and "case" not in a) or (need_reply and "reply_to" not in a):
             raise BuzzError("invalid_argument")
-        out = relay.post_message(comm, buzz_channel.resolve(relay, comm, a["channel"], BuzzError, True), a["text"], a["idempotency_key"], a.get("recipient"), etype, a.get("case"), a.get("reply_to"), flat=(op == "reply"))
+        out = window_keys.post(relay, who, comm, lambda r: r.post_message(comm, buzz_channel.resolve(r, comm, a["channel"], BuzzError, True), a["text"], a["idempotency_key"], a.get("recipient"), etype, a.get("case"), a.get("reply_to"), flat=(op == "reply")), BuzzError)
         return {"ok": True, "contract": CONTRACT, "operation": op, "data": out}
     params = READ[op][1]; a, declined = native_first.gate(op, a, who, ORCH) if native_first and op in native_first.FALLBACK else (a, None)
     _check(params, a)
@@ -327,7 +327,7 @@ def handler(relays, auth, base, origins=(), audit=_audit, access=None, receipts=
             if mcp_modern and (early := mcp_modern.intake(self.headers, msg, who, VERSIONS, EVENTS.get("on"), memory_tools and memory_tools.rules_text)): memory_tools and early[0] == 200 and audit(memory_tools.audit_record(msg, early[1], who)); return self._send(*early)  # both protocol eras: headers, versions, server/discover (audited)
             if memory_tools and (moved := memory_tools.retired(msg, MEMORY_OPS, self)):  # the memory alias is retired
                 audit(memory_tools.audit_record(msg, moved, who)); return self._send(*(mcp_modern.finish(moved, self.headers, msg) if mcp_modern else (200, moved)))
-            msg = window_assertion.intake(msg, self.headers.get("Authorization", ""), who, audit) if window_assertion and who.get("facts", {}).get("credential") and msg.get("method") == "tools/call" else msg  # a signed window claim (SI-04): stripped always, kept only when it checks out
+            claim = {}; msg = window_assertion.intake(msg, self.headers.get("Authorization", ""), who, audit, claim) if window_assertion and who.get("facts", {}).get("credential") and msg.get("method") == "tools/call" else msg  # a signed window claim (SI-04): stripped always, kept only when it checks out
             msg = memory_tools.as_buzz_read(msg, MEMORY_OPS) if memory_tools else msg
             params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
             spec = {**TOOLS, **FROZEN}.get(params.get("name")) if msg.get("method") == "tools/call" and isinstance(params.get("name"), str) else None
@@ -335,7 +335,7 @@ def handler(relays, auth, base, origins=(), audit=_audit, access=None, receipts=
             if spec and need not in who["scopes"]:
                 return self._deny(403, "insufficient_scope", need)
             args = (mcp_access.lift_flat(params["arguments"], MEMORY_OPS) if mcp_access and params.get("name") == "buzz_read" else params["arguments"]) if isinstance(params.get("arguments"), dict) else {}
-            relay, who = relays.get(who["client"]), {**who, "session": buzz_watch and buzz_watch.host_session(msg, who)}  # the host's anonymized conversation id as a keyed hash: correlation only, from _meta, never from arguments
+            relay, who = relays.get(who["client"]), {**who, "session": buzz_watch and buzz_watch.host_session(msg, who), "window": claim}  # the host's anonymized conversation id as a keyed hash: correlation only, from _meta, never from arguments
             if relay is None and who.get("facts", {}).get("credential") and (params.get("name") == "buzz_capabilities" or (params.get("name") == "buzz_read" and (args.get("operation") not in READ or args.get("operation") in ("list_communities", *ROUTES, *MEMORY_OPS)))):
                 relay = Relay({}, {})
             legacy = params.get("name") in TOOLS
@@ -427,7 +427,7 @@ def credentials(env):
 def main():
     try:
         relays, auth, base, origins = from_env(credentials(os.environ))
-        buzz_production and buzz_production.wire(credentials(os.environ), relays, nip98.secret_from); EVENTS["on"] = buzz_events and buzz_events.from_env(credentials(os.environ), relays, auth, _audit, nip98.pubkey); buzz_watch and buzz_watch.wire(credentials(os.environ), relays, nip98.pubkey, _audit, CHATGPT); buzz_wake and buzz_wake.wire(credentials(os.environ), relays, nip98.pubkey, ORCH, _audit)
+        buzz_production and buzz_production.wire(credentials(os.environ), relays, nip98.secret_from); EVENTS["on"] = buzz_events and buzz_events.from_env(credentials(os.environ), relays, auth, _audit, nip98.pubkey); buzz_watch and buzz_watch.wire(credentials(os.environ), relays, nip98.pubkey, _audit, CHATGPT); buzz_wake and buzz_wake.wire(credentials(os.environ), relays, nip98.pubkey, ORCH, _audit); window_keys and window_keys.wire(credentials(os.environ), relays, nip98.secret_from, nip98.pubkey, ORCH, SIGNING)
     except (ValueError, OSError) as e:
         sys.exit(f"config error: {e}")
     if google_read and source_lookup and inbox_send:

@@ -12,7 +12,6 @@ Edit a stage's numbers or wording in stages.json only; the three rendered files 
 Rows the contract tests mirror from code (this writes the missing ones and drops the stale ones):
   lifeos/platform/docstyle.py            ENFORCED lists every package with an __init__.py
   lifeos/platform/runtime.json           one row per top-level unit under lifeos/ (github host unless said otherwise by hand)
-  docs/platform/module-inventory.md      regenerated from runtime.json
 
     python tools/regen.py            write the changes and print what changed
     python tools/regen.py --check    change nothing; exit 1 when something is missing (for CI or a quick look)
@@ -30,12 +29,13 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import gen_indexes  # noqa: E402
+import module_index  # noqa: E402
 import wfsplit  # noqa: E402
 import wfsrc  # noqa: E402
 from lifeos import run  # noqa: E402
 from lifeos.platform import stages as manifest_stages  # noqa: E402
 from lifeos.jobs import tick  # noqa: E402
-from tests.contracts import test_runtime_manifest as manifest, test_stage_isolation as isolation  # noqa: E402
+from tests.contracts import test_runtime_manifest as runtime_manifest, test_stage_isolation as isolation  # noqa: E402
 
 BUDGETS = ROOT / "lifeos/platform/stage_budgets.json"
 STAGES = ROOT / "lifeos/platform/stages.json"
@@ -51,6 +51,7 @@ WORKFLOW_DOC = ROOT / "docs/workflows.md"
 CHANGELOG = ROOT / "docs/changelog.md"
 DOCSTYLE = ROOT / "lifeos/platform/docstyle.py"
 RUNTIME = ROOT / "lifeos/platform/runtime.json"
+MODULE_INDEX = ROOT / "docs/platform/module-index.json"
 DEFAULT_BASIS = "no measured step: the table default 600 s; in each workflow never above that job's limit minus 2 minutes; the largest of its workflows' values"
 SINGLE_WHY = "No loop over external items: one read or write unit, so its failure is the stage's own."
 GUARDED_WHY = "Loops over its items with error handling inside; one failed item does not stop the others."
@@ -240,7 +241,7 @@ def runtime_text(changes):
     have = {m["module"] for m in json.loads(text)["modules"]}
     lines = text.split("\n")
     row = re.compile(r'^  \{"module": "(lifeos/[^"/]+(?:\.py)?)"')
-    for unit in sorted(manifest.units() - have):
+    for unit in sorted(runtime_manifest.units() - have):
         index = next((i for i, line in enumerate(lines) if (m := row.match(line)) and m.group(1) > unit), None)
         if index is None:
             index = next(i for i, line in enumerate(lines) if line == "]}")
@@ -261,7 +262,7 @@ def targets():
         ISOLATION_DOC,
         DOCSTYLE,
         RUNTIME,
-        manifest.INVENTORY,
+        MODULE_INDEX,
         *split_files(),
         *stale_files(),
         WORKFLOW_DOC,
@@ -329,12 +330,9 @@ def main(argv):
     else:
         changes.append("docstyle.py: ENFORCED updated")
     runtime = runtime_text(changes)
-    inventory = manifest.INVENTORY.read_text()
-    block = manifest.block(inventory)
-    rendered = manifest.render(json.loads(runtime))
-    if block and block.group(0) != rendered:
-        inventory = inventory.replace(block.group(0), rendered)
-        changes.append("module-inventory.md: regenerated")
+    module_index_text = module_index.render()
+    if not MODULE_INDEX.exists() or MODULE_INDEX.read_text() != module_index_text:
+        changes.append("docs/platform/module-index.json: generated from module docstrings")
     generated = split_files()
     for path, text in generated.items():
         if not path.exists() or path.read_text() != text:
@@ -358,7 +356,7 @@ def main(argv):
             (ISOLATION_DOC, doc_isolation),
             (DOCSTYLE, style),
             (RUNTIME, runtime),
-            (manifest.INVENTORY, inventory),
+            (MODULE_INDEX, module_index_text),
             (WORKFLOW_DOC, workflow_doc),
         )
         + index_files
