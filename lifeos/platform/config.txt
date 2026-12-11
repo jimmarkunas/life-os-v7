@@ -3,7 +3,23 @@ ACTIONS_ID_TOKEN_REQUEST_URL workflow_only:workflow Where GitHub Actions issues 
 AGENT_START_HOST input LIFE-999: the Mac's tailnet address the orchestrator gateway starts agent sessions on over one restricted ssh key (gateway host environment only)
 AGENT_START_KNOWN_HOSTS input LIFE-999: absolute path of the pinned known-hosts file for that Mac (the host key is never learned)
 AGENT_START_USER input LIFE-999: the Mac login the restricted start key connects as
+ALERTS_ENABLED flag Alert switch read from a repository variable (alerts enabled)
+ALERTS_MUTED_UNTIL input Alert switch read from a repository variable (alerts muted until)
+ALERT_SETTINGS input Alert switch read from a repository variable (alert settings)
 BASE_SHA workflow_only:workflow The merge queue group's base commit, set by pr-tests.yml from the merge_group event so the test selector diffs the whole group
+BITWARDEN input Set from the doppler-load action's bitwarden input: a JSON object of the masked Bitwarden step outputs, compared by hash with Doppler's values (LIFE-863)
+BOARDS_AUTO input Set from the boards workflow's auto input: true when the hourly tick started the window, so the run follows the window gate like a scheduled one (LIFE-854)
+BOARDS_EVENT input Set from the boards workflow's trigger (github.event_name): a manual run skips the window gate (LIFE-854)
+BOARDS_MODE_INPUT input Set from the boards workflow's mode input: window or catchup, for a manual run (LIFE-854)
+BUZZ_KEY_CHATGPT_PRODUCTION secret ChatGPT's own member key on the private Buzz Production relay; read only when BUZZ_RELAY is production, unset means ChatGPT has no Buzz Production identity (LIFE-870)
+BUZZ_KEY_CLAUDE_CODE_PRODUCTION secret Claude Code's own member key (credentials mac-claude-code and oracle-claude-code) on the private Buzz Production relay, a systemd credential; it has no hosted key; read only when BUZZ_RELAY is production (LIFE-1130)
+BUZZ_KEY_CLAUDE_PRODUCTION secret Claude's own member key on the private Buzz Production relay, a systemd credential; read only when BUZZ_RELAY is production (LIFE-870)
+BUZZ_KEY_CODEX_PRODUCTION secret Codex's own member key (credential codex) on the private Buzz Production relay, a systemd credential; it has no hosted key; read only when BUZZ_RELAY is production (LIFE-1249)
+BUZZ_KEY_DUET_PRODUCTION secret Duet's own member key on the private Buzz Production relay, a systemd credential; read only when BUZZ_RELAY is production (LIFE-922)
+BUZZ_KEY_OPENCLAW_PRODUCTION secret OpenClaw's own member key on the private Buzz Production relay, a systemd credential; it has no hosted key; read only when BUZZ_RELAY is production (LIFE-877)
+BUZZ_MCP_PUBLIC_URLS_EXTRA input More public origins of this same Oracle MCP service (comma list, https, origin only; LIFE-922): each names its own resource and challenge and is accepted as an audience
+BUZZ_PRODUCTION_CHANNEL input The Buzz Production relay channel, or a comma list of channels (LIFE-927), the governed MCP service reads and posts to when BUZZ_RELAY is production (LIFE-870)
+BUZZ_RELAY input Whether the governed MCP service also serves the private Buzz Production relay: hosted (default) or production; rollback is setting it back to hosted (LIFE-870)
 BUZZ_SELFHOST_AGENT_CHATGPT workflow_only:workflow Handed to the daily parity compare step as a masked Bitwarden output (EDGE and OPENCLAW Bitwarden project) so its hash can be compared with Doppler; no code reads it.
 BUZZ_SELFHOST_AGENT_CLAUDE workflow_only:workflow Handed to the daily parity compare step as a masked Bitwarden output (EDGE and OPENCLAW Bitwarden project) so its hash can be compared with Doppler; no code reads it.
 BUZZ_SELFHOST_AGENT_CLAUDE_CODE workflow_only:workflow Handed to the daily parity compare step as a masked Bitwarden output (EDGE and OPENCLAW Bitwarden project) so its hash can be compared with Doppler; no code reads it.
@@ -11,47 +27,25 @@ BUZZ_SELFHOST_AGENT_CODEX workflow_only:workflow Handed to the daily parity comp
 BUZZ_SELFHOST_AGENT_DUET workflow_only:workflow Handed to the daily parity compare step as a masked Bitwarden output (EDGE and OPENCLAW Bitwarden project) so its hash can be compared with Doppler; no code reads it.
 BUZZ_SELFHOST_AGENT_HERMES_DEVELOPER workflow_only:workflow Handed to the daily parity compare step as a masked Bitwarden output (EDGE and OPENCLAW Bitwarden project) so its hash can be compared with Doppler; no code reads it.
 BUZZ_SELFHOST_AGENT_OPENCLAW workflow_only:workflow Handed to the daily parity compare step as a masked Bitwarden output (EDGE and OPENCLAW Bitwarden project) so its hash can be compared with Doppler; no code reads it.
-CHATGPT_AGENT_TOKEN secret The Workspace Agent access token for the one ChatGPT agent the governed gateway may trigger (chatgpt_trigger); read from the credentials directory by the gateway only
-CHATGPT_AGENT_TRIGGER_ID input The public API trigger id (agtch_...) of that ChatGPT Workspace Agent; with the token it switches chatgpt_trigger on
-CONCORD_REAL input Test-only path of the real concord-mcp the Oracle guard starts; unset on Oracle, where it is concord-mcp.real beside the guard
-LIFEOS_JIRA_LITE_CRED input LIFE-999: path of the owner-only Jira credential file the narrow LIFE-only Jira tool server reads on Jim's Mac (set in that server's MCP config, never in the repo)
-RELAY_URL input The private Buzz Production relay's one address (https or wss); the gateway, the relay's env and the Buzz tools read it, and refuse by name when it is unset (LIFE-1299)
-T0_TESTS workflow_only:workflow Start time (epoch seconds) of the first test job, for the whole-run 60 s time gate of pr-tests.yml (LIFE-1100)
-T0_LINT workflow_only:workflow Start time (epoch seconds) of the lint job, for the whole-run 60 s time gate of pr-tests.yml (LIFE-1100)
-TESTS workflow_only:workflow Result of the parallel test jobs, read by the verdict job of pr-tests.yml (LIFE-1100)
-LINT workflow_only:workflow Result of the lint job, read by the verdict job of pr-tests.yml (LIFE-1100)
-GROUP workflow_only:workflow The targets a selected run gives one test job (planned by tests/splitsel.py; LIFE-1100)
-JOB workflow_only:workflow Which of the 8 parallel test jobs this is (1 to 8); it runs shards 4n-3 to 4n of 32 (LIFE-1100)
-ALERTS_ENABLED flag Alert switch read from a repository variable (alerts enabled)
-ALERTS_MUTED_UNTIL input Alert switch read from a repository variable (alerts muted until)
-ALERT_SETTINGS input Alert switch read from a repository variable (alert settings)
-BITWARDEN input Set from the doppler-load action's bitwarden input: a JSON object of the masked Bitwarden step outputs, compared by hash with Doppler's values (LIFE-863)
-BOARDS_AUTO input Set from the boards workflow's auto input: true when the hourly tick started the window, so the run follows the window gate like a scheduled one (LIFE-854)
-BOARDS_EVENT input Set from the boards workflow's trigger (github.event_name): a manual run skips the window gate (LIFE-854)
-BOARDS_MODE_INPUT input Set from the boards workflow's mode input: window or catchup, for a manual run (LIFE-854)
-BUZZ_KEY_CHATGPT_PRODUCTION secret ChatGPT's own member key on the private Buzz Production relay; read only when BUZZ_RELAY is production, unset means ChatGPT has no Buzz Production identity (LIFE-870)
-BUZZ_KEY_CLAUDE_PRODUCTION secret Claude's own member key on the private Buzz Production relay, a systemd credential; read only when BUZZ_RELAY is production (LIFE-870)
-BUZZ_KEY_CLAUDE_CODE_PRODUCTION secret Claude Code's own member key (credentials mac-claude-code and oracle-claude-code) on the private Buzz Production relay, a systemd credential; it has no hosted key; read only when BUZZ_RELAY is production (LIFE-1130)
-BUZZ_KEY_CODEX_PRODUCTION secret Codex's own member key (credential codex) on the private Buzz Production relay, a systemd credential; it has no hosted key; read only when BUZZ_RELAY is production (LIFE-1249)
-BUZZ_KEY_DUET_PRODUCTION secret Duet's own member key on the private Buzz Production relay, a systemd credential; read only when BUZZ_RELAY is production (LIFE-922)
-BUZZ_KEY_OPENCLAW_PRODUCTION secret OpenClaw's own member key on the private Buzz Production relay, a systemd credential; it has no hosted key; read only when BUZZ_RELAY is production (LIFE-877)
-BUZZ_MCP_PUBLIC_URLS_EXTRA input More public origins of this same Oracle MCP service (comma list, https, origin only; LIFE-922): each names its own resource and challenge and is accepted as an audience
-BUZZ_PRODUCTION_CHANNEL input The Buzz Production relay channel, or a comma list of channels (LIFE-927), the governed MCP service reads and posts to when BUZZ_RELAY is production (LIFE-870)
-BUZZ_RELAY input Whether the governed MCP service also serves the private Buzz Production relay: hosted (default) or production; rollback is setting it back to hosted (LIFE-870)
 BUZZ_STAGE_KEY secret:hermes Buzz setting (stage key)
 CHAIN_ROLE workflow_only:workflow Set by the domains chain job: early (the run started with the tick) or late (the run after it), LIFE-904
 CHAIN_TICK_ID workflow_only:workflow Set by the domains chain job: the hourly tick's run ID, the correlation ID of the chain receipt (LIFE-904)
+CHATGPT_AGENT_TOKEN secret The Workspace Agent access token for the one ChatGPT agent the governed gateway may trigger (chatgpt_trigger); read from the credentials directory by the gateway only
+CHATGPT_AGENT_TRIGGER_ID input The public API trigger id (agtch_...) of that ChatGPT Workspace Agent; with the token it switches chatgpt_trigger on
+CKPT_DB_HOST secret:graph The graph checkpoint database host; read only by the Oracle LIFE OS MCP (SELECT) and the graph loader; unset means the graph is not served
+CKPT_DB_NAME secret:graph The graph checkpoint database name; same readers as the host
+CKPT_DB_PASSWORD secret:graph The graph checkpoint database password; placed encrypted with place-credentials, never in the repo
+CKPT_DB_USER secret:graph The graph checkpoint database login; same readers as the host
 CLOUD_BACKLOG workflow_only:workflow Input of a manual hourly run: how many Cloud Fit jobs to ask for (0 means none)
 CODES workflow_only:workflow Failure codes collected by an earlier workflow step, read by a later shell step
 COMPARE_NAMES input Set from the doppler-load action's names input: the secret names the Doppler trial compares (LIFE-863)
+CONCORD_REAL input Test-only path of the real concord-mcp the Oracle guard starts; unset on Oracle, where it is concord-mcp.real beside the guard
 DOMAINS_PHASE input Set from the domains workflow's phase input: tick marks the early run of a tick (LIFE-775)
 DOPPLER_CONFIG input Set from the doppler-load action's config input: the Doppler config, prd (LIFE-863)
 DOPPLER_PROJECT input Set from the doppler-load action's project input: the Doppler project, life-os (LIFE-863)
 DOPPLER_TOKEN input Set from the GitHub secret DOPPLER_TOKEN (the one read-only Doppler service token, parity compares only; LIFE-863)
+DOPPLER_WRITE_TOKEN secret The standing Doppler write token (Bitwarden item DOPPLER_WRITE_TOKEN, loaded only by the manual parity-sync workflow); a name only, never a value
 FAIL_ON_DRIFT input Set by the daily parity workflow: any non-empty value makes the Bitwarden and Doppler compare exit 1 on any difference
-INTERVIEW_ACCEPTANCE_NEGATIVE_JSON workflow_only:workflow Handed to the daily parity compare step as a masked Bitwarden output so its hash can be compared with Doppler; no code reads it there
-TAILSCALE_OAUTH_CLIENT_ID workflow_only:workflow Handed to the daily parity compare step as a masked Bitwarden output so its hash can be compared with Doppler; no code reads it there
-TAILSCALE_OAUTH_CLIENT_SECRET workflow_only:workflow Handed to the daily parity compare step as a masked Bitwarden output so its hash can be compared with Doppler; no code reads it there
 FIT_PROFILE_SYNC workflow_only:workflow Switch for the Fit profile sync job; the V7 settings page can set it, GitHub's value is the fallback
 FOLLOWUP_ACCOUNT_CALENDAR_BYTALOS input Short account label for the Followup calendar source (bytalos), shown in receipts; never an address
 FOLLOWUP_ACCOUNT_CALENDAR_PERSONAL input Short account label for the Followup calendar source (personal), shown in receipts; never an address
@@ -87,23 +81,20 @@ GOOGLE_READ_PERSONAL_GMAIL_REFRESH secret Read-only Google credential for the go
 GOOGLE_RW_BYTALOS_REFRESH secret Combined Google credential for the governed MCP (LIFE-1139: Gmail drafts, Drive, Calendar); a name only, never a value
 GOOGLE_RW_PERSONAL_REFRESH secret Combined Google credential for the governed MCP (LIFE-1139: Gmail drafts, Drive, Calendar); a name only, never a value
 GRANOLA_AUTO workflow_only:workflow Switch for the automatic Granola bridge in the domains tick; the V7 settings page can set it, GitHub's value is the fallback
-GRANOLA_READONLY_REPLAY_IDS workflow_only:workflow Comma-separated source UUIDs for up to two existing Granola meetings in a read-only replay of the manual workflow
 GRANOLA_LIVE flag:workflow Lets the Granola run write instead of only counting
+GRANOLA_READONLY_REPLAY_IDS workflow_only:workflow Comma-separated source UUIDs for up to two existing Granola meetings in a read-only replay of the manual workflow
+GRAN_ALLOWED_OPS input LIFE-1163: comma list of the Granola helper operations one listener may run (the gateway listener sets list,show); unset means all four
+GROUP workflow_only:workflow The targets a selected run gives one test job (planned by tests/splitsel.py; LIFE-1100)
 HIRING_AUTO_CLOSE flag:workflow Lets the hiring stage close finished opportunities by itself
 HONCHO_MEMORY_TOKEN secret:honcho A workspace-scoped Honcho token the Oracle LIFE OS MCP uses for the synthetic memory operations; unset means memory_not_configured (LIFE-868)
-CKPT_DB_HOST secret:graph The graph checkpoint database host; read only by the Oracle LIFE OS MCP (SELECT) and the graph loader; unset means the graph is not served
-CKPT_DB_NAME secret:graph The graph checkpoint database name; same readers as the host
-CKPT_DB_USER secret:graph The graph checkpoint database login; same readers as the host
-CKPT_DB_PASSWORD secret:graph The graph checkpoint database password; placed encrypted with place-credentials, never in the repo
-NEO4J_AURA_FREE_URI secret:graph The Aura instance address of the graph index; read by the Oracle LIFE OS MCP (read-only client) and the graph loader; unset means the graph is not served
-NEO4J_AURA_FREE_USERNAME secret:graph The Aura login name; same readers as the address
-NEO4J_AURA_FREE_PASSWORD secret:graph The Aura password; placed encrypted with place-credentials, never in the repo
 HONCHO_URL input The Honcho API the memory operations call (default loopback 8000; LIFE-868)
 INBOX_VIEW_CONFIRM flag:workflow Confirmation word (QA) the manual Action Inbox view QA proof needs; without it the stage is a dry run that touches no network
 INBOX_VIEW_MODE workflow_only:workflow Which manual run the inbox-view stage does (proof or recount); set by diag.yml from its stage input
+INTERVIEW_ACCEPTANCE_NEGATIVE_JSON workflow_only:workflow Handed to the daily parity compare step as a masked Bitwarden output so its hash can be compared with Doppler; no code reads it there
 INTERVIEW_TEST_COMPANIES workflow_only:workflow Interview OS setting (test companies)
 JIRA_API_TOKEN secret Jira setting (api token)
 JIRA_EMAIL secret Jira setting (email)
+JOB workflow_only:workflow Which of the 8 parallel test jobs this is (1 to 8); it runs shards 4n-3 to 4n of 32 (LIFE-1100)
 KEY workflow_only:workflow Scratch variable used inside a workflow step
 LIFEOS_ACQ_DB_PASSWORD secret Connection detail for the Hostinger job store (read at run time through db.py)
 LIFEOS_ACQ_DB_USER secret Connection detail for the Hostinger job store (read at run time through db.py)
@@ -117,6 +108,9 @@ LIFEOS_ACQ_SSH_PRIVATE_KEY secret Connection detail for the Hostinger job store 
 LIFEOS_ACQ_SSH_USER secret Connection detail for the Hostinger job store (read at run time through db.py)
 LIFEOS_ACQ_SSH_VIA flag Set to oracle to send the store connection through Oracle
 LIFEOS_GMAIL_GATE flag Set to off to skip the shared Gmail budget and lease (an incident, or unit tests that fake Gmail); never set in production
+LIFEOS_GRAN_SOCKET input LIFE-1163: path of the Granola helper socket the gateway reads meetings through (default /run/lifeos-gran/gateway.sock)
+LIFEOS_JIRA_LITE_CRED input LIFE-999: path of the owner-only Jira credential file the narrow LIFE-only Jira tool server reads on Jim's Mac (set in that server's MCP config, never in the repo)
+LIFEOS_NOTION_FULL_WIDTH_TEMPLATE workflow_only:workflow The Full Width page template id, filled (masked) from the V7 settings page for notion-block-batch.yml; never in the repo
 LIFEOS_NOTION_IDS secret Mapping of private Notion ids, passed whole to stages that read ids
 LIFEOS_NOTION_MAINTENANCE_CALLOUT_BLOCK input Block id of the one callout the maintenance status writer owns, filled (masked) from the V7 settings page; never in the repo
 LIFEOS_NOTION_MAINTENANCE_RUN_STATUS_SOURCE input Data source id of the Maintenance Run Status table, filled (masked) from the V7 settings page; never in the repo
@@ -125,27 +119,30 @@ LIFEOS_RACE_DB_NAME workflow_only:workflow Database name of that throwaway conta
 LIFEOS_RACE_DB_PORT workflow_only:workflow Port of that throwaway MariaDB container (LIFE-903)
 LIFEOS_RACE_DB_USER workflow_only:workflow User of that throwaway MariaDB container (root, no password: the container has no secret and is reachable only from the runner; LIFE-903)
 LIFEOS_SETTINGS flag LIFE-699: on reads the V7 settings page outside GitHub Actions, off never reads it (production runs read it by default)
-LIFEOS_NOTION_FULL_WIDTH_TEMPLATE workflow_only:workflow The Full Width page template id, filled (masked) from the V7 settings page for notion-block-batch.yml; never in the repo
 LIFEOS_SETTINGS_READ_ONLY workflow_only:workflow Prevents settings snapshot writes while the manual Granola replay uses the same live runtime configuration
 LIFEOS_TEST_NOW workflow_only:workflow The test clock date of the second-date unit-test job (an ISO date; tests read it through tests/kit/clock.py; LIFE-692)
+LINT workflow_only:workflow Result of the lint job, read by the verdict job of pr-tests.yml (LIFE-1100)
 LIVE flag:workflow Run switch: write for real instead of a dry run
+MAINTENANCE_RECEIPTS input The Oracle timers' last-run receipts (times and results only, bounded JSON) the Oracle tick passes to the maintenance status writer
 MARIADB_ALLOW_EMPTY_ROOT_PASSWORD workflow_only:workflow MariaDB image setting for the throwaway race container: no password because nothing in it is secret (LIFE-903)
 MARIADB_DATABASE workflow_only:workflow MariaDB image setting: creates race_ledger in the throwaway race container (LIFE-903)
-MAINTENANCE_RECEIPTS input The Oracle timers' last-run receipts (times and results only, bounded JSON) the Oracle tick passes to the maintenance status writer
 METER_BIND input LIFE-889: the address the Honcho metering proxy binds (the honcho-net gateway; never public)
 METER_CAP_USD input LIFE-889: the metering proxy's hard spend cap in US dollars per monthly window, 5th 6:00 PM CT to the next 5th 6:00 PM CT (default 25, LIFE-950)
 METER_PORT input LIFE-889: the port the Honcho metering proxy listens on (default 8081)
 METER_STATE_DIR input LIFE-889: where the metering proxy keeps its spend ledger and audit lines
 METER_STOP_AFTER input LIFE-867: optional UTC time after which the Honcho metering proxy refuses every Anthropic request: Jim's own hard stop if the monthly credit ever ends (unset by default; the window renews by itself, LIFE-950)
-NOTION_AUDIT_STATE input Owner-only file the credential-audit scanner keeps between runs (page ids, edited times, finding categories; no content), so a repeat run reads only pages edited since the last one
+NEO4J_AURA_FREE_PASSWORD secret:graph The Aura password; placed encrypted with place-credentials, never in the repo
+NEO4J_AURA_FREE_URI secret:graph The Aura instance address of the graph index; read by the Oracle LIFE OS MCP (read-only client) and the graph loader; unset means the graph is not served
+NEO4J_AURA_FREE_USERNAME secret:graph The Aura login name; same readers as the address
 NOTION_AUDIT_MANIFEST input Owner-only file the credential-audit scanner writes after a run: page and data-source ids, parent ids, edited and created times, block and character counts, depth and read gaps, title fingerprints and linked page ids (no titles or text)
-NOTION_GROOMING_STATE input Owner-only file the Notion grooming scanner keeps: fingerprints of flags already shown in the Agent Inbox and the date shown (no text)
-NOTION_GROOMING_POLICY input Optional JSON file of freshness limits for the Notion grooming scanner ({"freshness": {page id: days}, "protected": {page id: reason}}); protected pages and their descendants are judged only for credentials
-NOTION_GROOMING_MAX_CALLS input Optional cap on Notion calls for one grooming scan (default 20000); past it the run writes nothing
-NOTION_GROOMING_MAX_SECONDS input Optional cap on seconds for one grooming scan (default 1200); past it the run writes nothing
+NOTION_AUDIT_STATE input Owner-only file the credential-audit scanner keeps between runs (page ids, edited times, finding categories; no content), so a repeat run reads only pages edited since the last one
 NOTION_BILLS_DATA_SOURCE_ID input Notion data source id (bills)
 NOTION_BILLS_TOKEN secret Notion integration token for the bills integration
 NOTION_FIT_SYNC_TOKEN secret Notion integration token for the fit_sync integration
+NOTION_GROOMING_MAX_CALLS input Optional cap on Notion calls for one grooming scan (default 20000); past it the run writes nothing
+NOTION_GROOMING_MAX_SECONDS input Optional cap on seconds for one grooming scan (default 1200); past it the run writes nothing
+NOTION_GROOMING_POLICY input Optional JSON file of freshness limits for the Notion grooming scanner ({"freshness": {page id: days}, "protected": {page id: reason}}); protected pages and their descendants are judged only for credentials
+NOTION_GROOMING_STATE input Owner-only file the Notion grooming scanner keeps: fingerprints of flags already shown in the Agent Inbox and the date shown (no text)
 NOTION_READONLY_TOKEN secret The governed LIFE OS service's Notion integration ('LIFE OS Oracle Read'): source lookup and directory reads (LIFE-888) and, since Nov 22 2026 (LIFE-876), Insert and Update on the Agent Inbox only; never the hourly pipeline's write token
 NOTION_SCAN_TOKEN_1 secret Read-only Notion integration token 1 of 4 for the credential-audit scanner, which spreads its page reads over them (set in the scanner's own run environment on Oracle, never in a workflow)
 NOTION_SCAN_TOKEN_2 secret Read-only Notion integration token 2 of 4 for the credential-audit scanner, which spreads its page reads over them (set in the scanner's own run environment on Oracle, never in a workflow)
@@ -154,12 +151,14 @@ NOTION_SCAN_TOKEN_4 secret Read-only Notion integration token 4 of 4 for the cre
 NOTION_WEEKLY_REVIEWS_DATA_SOURCE_ID input Notion data source id of the Weekly Reviews database (LIFE-945)
 NTFY_TOPIC secret Phone push topic name (the topic name is the secret)
 OPEN_JOBS_CONTACT secret:probe Contact line sent with open-jobs requests
+ORCA_AGENT_SESSION_ID input Orca sets it in a chat's environment; the Mac helper names that chat by it
 OUTLOOK_CLIENT_ID input Outlook setting (client id)
 OUTLOOK_REPLACE flag:run Outlook setting (replace)
 OUTLOOK_WRITE flag:run Outlook setting (write)
 PAGES workflow_only:workflow Input of the network run: most pages one run may read
 PIPELINE flag True when the run is a tick that passed its gate; the Cloud Fit backlog step moved to domains.yml sets it so its script sizes the hour like a tick (LIFE-856)
 RECRUITERS_FULL_SCAN workflow_only:workflow Input of the manual Recruiters workflow: read all 14 days this run, ignoring the mail already seen (on / off)
+RELAY_URL input The private Buzz Production relay's one address (https or wss); the gateway, the relay's env and the Buzz tools read it, and refuse by name when it is unset (LIFE-1299)
 REPORT_CONFIRM flag:workflow Confirmation word a manual report run needs
 RETENTION_LIVE flag:workflow Lets the retention step delete for real
 SCHEMA_CONFIRM flag:workflow Confirmation word (APPLY) the manual Action Inbox schema apply needs; without it the stage only checks
@@ -169,6 +168,12 @@ STAGE_BUDGETS flag:run Switch: off disables the stage time budgets in lifeos.run
 STAGE_TIMING_FILE input Set from the hourly finish step: the file the tick appends its one-line-per-stage JSON timing receipt to, uploaded as an artifact (LIFE-855)
 SUITE_TIMING_RUNS workflow_only:workflow Input of the manual suite-timing workflow: how many full-suite runs, each on its own runner (1 to 20)
 SUITE_TIMING_SHARDS workflow_only:workflow Input of the manual suite-timing workflow: how many shards each run uses
+SYNC_NAMES input Set from the parity-sync workflow's names input: the comma list of secrets copied from Bitwarden to Doppler
+T0_LINT workflow_only:workflow Start time (epoch seconds) of the lint job, for the whole-run 60 s time gate of pr-tests.yml (LIFE-1100)
+T0_TESTS workflow_only:workflow Start time (epoch seconds) of the first test job, for the whole-run 60 s time gate of pr-tests.yml (LIFE-1100)
+TAILSCALE_OAUTH_CLIENT_ID workflow_only:workflow Handed to the daily parity compare step as a masked Bitwarden output so its hash can be compared with Doppler; no code reads it there
+TAILSCALE_OAUTH_CLIENT_SECRET workflow_only:workflow Handed to the daily parity compare step as a masked Bitwarden output so its hash can be compared with Doppler; no code reads it there
+TESTS workflow_only:workflow Result of the parallel test jobs, read by the verdict job of pr-tests.yml (LIFE-1100)
 TEST_SEVERITY workflow_only:workflow Input of the watchdog test push: severity
 TICK flag True when the run was sent by the scheduler tick
 TICK_RUN input The hourly run id of the tick this after-tick domains run follows (an event field), used to read whether that tick's finish job ran (LIFE-856)
@@ -181,7 +186,3 @@ V7_STORE_VIA workflow_only:workflow Bitwarden plain switch: oracle sends the sto
 WEEKLY_ARCHIVE_PAGE_ID input Notion page id of the Weekly Reports Archive, the page V7 writes the daily snapshots under (LIFE-933)
 WEEKLY_REVIEW input Switch for the Weekly Review stage: on makes the Friday row, anything else does nothing (LIFE-945)
 WEEKLY_REVIEW_PAGE_ID input Notion page id of the weekly review
-GRAN_ALLOWED_OPS input LIFE-1163: comma list of the Granola helper operations one listener may run (the gateway listener sets list,show); unset means all four
-LIFEOS_GRAN_SOCKET input LIFE-1163: path of the Granola helper socket the gateway reads meetings through (default /run/lifeos-gran/gateway.sock)
-DOPPLER_WRITE_TOKEN secret The standing Doppler write token (Bitwarden item DOPPLER_WRITE_TOKEN, loaded only by the manual parity-sync workflow); a name only, never a value
-SYNC_NAMES input Set from the parity-sync workflow's names input: the comma list of secrets copied from Bitwarden to Doppler
