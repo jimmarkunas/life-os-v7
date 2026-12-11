@@ -216,7 +216,7 @@ class OneWindowPerTicket(unittest.TestCase):
         ):
             self.assertEqual(O._one_state(dict(given))["answer"], want, given)
         refused = O._one_state({"delivered": False, "start_unconfirmed": "orca-cc2", "ticket": "LIFE-5"})
-        self.assertEqual(refused["say"], "Not started: start_unconfirmed. Nothing is running for LIFE-5.")
+        self.assertIn("the agent may have the task for LIFE-5. Check agent_sessions", refused["say"])
 
     TIMEOUT = {"state": "failed", "reason": "ssh_timeout"}
 
@@ -240,7 +240,7 @@ class OneWindowPerTicket(unittest.TestCase):
             out = self.named(self.TIMEOUT, rows, agent="vsc-cc1")
             live = rows == [self.row(key="other")]  # a live window: the contract answers failed:not_confirmed
             want = ("failed:not_confirmed", "failed") if live else ("refused start_unconfirmed", "start_unconfirmed")
-            self.assertEqual((out["answer"], out["state"]), want, rows)
+            self.assertEqual((out["answer"], out["state"], "Check agent_sessions" in out["say"]), (*want, True), rows)
 
     def test_a_window_name_can_never_answer_started_even_if_the_mac_says_started(self):
         out = self.named({"state": "started", "surface": "vscode", "agent": "vsc-cc1"}, [self.row()], agent="vsc-cc1")
