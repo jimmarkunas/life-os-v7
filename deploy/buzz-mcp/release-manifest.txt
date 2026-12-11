@@ -70,6 +70,7 @@ lifeos/platform/todoist_governed.py
 lifeos/platform/todoist_guard.py
 lifeos/platform/todoist_refresh.py
 lifeos/platform/window_assertion.py
+lifeos/platform/window_keys.py
 vendor/pymysql/LICENSE
 vendor/pymysql/__init__.py
 vendor/pymysql/_auth.py

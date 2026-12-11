@@ -29,6 +29,8 @@ START = re.compile(r"^[A-Za-z0-9:_]{10,40}$")
 NONCE = re.compile(r"^[0-9a-f]{32}$")
 SIG = re.compile(r"^[0-9a-f]{64}$")
 KEY = "lifeos_window"
+THREAD_KEYS = ("thread_id", "threadid", "session_id", "sessionid")
+THREAD = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 clock = time.time  # a test replaces this; everything below asks it, never the system clock directly
 
 _LOCK = threading.Lock()
@@ -127,13 +129,19 @@ def check(assertion, token, credential, message, now=None):
     return assertion["pid"], assertion["start"]
 
 
-def intake(message, authorization, who, audit):
+def intake(message, authorization, who, audit, claim=None):
     """The gateway's one call per credentialed tools/call: strip the claim, check it with the bearer token, remember it or audit the fixed refusal word. Never raises,
     never changes the request but to remove the field. -> the message to process."""
     message, claimed = take(message)
     if claimed is not None:
         try:
-            check(claimed, authorization[len("Bearer ") :], who["facts"]["credential"], message)
+            pid, start = check(claimed, authorization[len("Bearer ") :], who["facts"]["credential"], message)
+            if (
+                claim is not None
+            ):  # this request's own proven bridge process, for signing its post with its window's key
+                claim.update(
+                    credential=who["facts"]["credential"], pid=pid, start=start, thread=thread_id(message["params"])
+                )
         except Refused as refusal:
             audit(
                 {
@@ -147,6 +155,17 @@ def intake(message, authorization, who, audit):
                 }
             )
     return message
+
+
+def thread_id(params, depth=0):
+    """The Codex chat id in a call's `_meta` (Codex names the chat there; the bridge signs it with the rest of the request), else ''."""
+    found = params.get("_meta") if depth == 0 else params
+    if depth < 4 and isinstance(found, dict):
+        for key, item in found.items():
+            if key.lower() in THREAD_KEYS and isinstance(item, str) and THREAD.fullmatch(item):
+                return item
+        return next(filter(None, (thread_id(item, depth + 1) for item in found.values())), "")
+    return ""
 
 
 def claims_for(credential, now=None):

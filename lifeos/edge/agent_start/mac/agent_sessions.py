@@ -249,6 +249,9 @@ def main(argv):
         answer, code = mac_name.unregistered(arg)
         print(answer)
         return code
+    if verb == "window" and len(argv) in (5, 6) and argv[3].isdigit():
+        print(mac_name.window_of(arg, argv[3], argv[4], argv[5] if len(argv) == 6 else ""))
+        return 0
     pids = [p for p in arg.split(",") if p.isdigit()]
     if verb == "whoami" and pids and len(argv) in (3, 4):
         print(mac_name.whoami(pids, argv[3] if len(argv) == 4 else ""))
