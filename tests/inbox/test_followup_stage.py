@@ -9,7 +9,6 @@ from lifeos.inbox import followup, followup_stage as S, sources
 from lifeos.inbox.followup_store import FollowupStore, FollowupStoreError
 from lifeos.inbox.model import InboxError
 from lifeos.platform import followup_readers as R
-from tests.inbox import fixtures as F
 from tests.kit.mysqlite import MySQLite
 
 UTC = timezone.utc
