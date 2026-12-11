@@ -428,7 +428,7 @@ class StartConfirmed(unittest.TestCase):
         out, st, ssh = self.run_dispatch((0, self.LISTED))
         self.assertEqual((out["state"], out["started"], out["window"]), ("started", True, "app-cc2"))
         self.assertNotIn("start_unconfirmed", out)
-        self.assertIn("Opened an Orca terminal tab (not a chat) for app-cc2", st["notes_posted"][0][1])
+        self.assertIn("Opened an Orca chat for app-cc2", st["notes_posted"][0][1])
 
     def test_an_idle_receiver_without_its_own_comment_is_not_confirmed(self):
         out, _, _ = self.run_dispatch((0, self.LISTED.replace("state=working", "state=idle")))
