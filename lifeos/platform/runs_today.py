@@ -11,7 +11,7 @@ import urllib.request
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
-from lifeos.platform import gate
+from lifeos.platform.gate import gate
 
 TZ = ZoneInfo("America/Chicago")
 FAILED = ("failure", "timed_out", "startup_failure")

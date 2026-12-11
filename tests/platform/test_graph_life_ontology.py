@@ -2,7 +2,7 @@
 
 import unittest
 
-from lifeos.platform import graph_index as gi
+from lifeos.platform.graph import graph_index as gi
 
 H = {k: f"{i:016x}" for i, k in enumerate(("co", "role", "person", "meet", "page", "goal"), 1)}
 PROV = {"ws": "Personal", "evidence_at": "2026-11-30", "basis": "confirmed", "ref": "notion:job-ledger"}

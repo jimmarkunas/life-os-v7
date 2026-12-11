@@ -6,9 +6,10 @@ key is `key_ambiguous`. Fixed reason codes only.
 """
 
 from lifeos.jobs import store
-from lifeos.platform import ledger_body as body, notion_pages, notion_text
+from lifeos.platform import ledger_body as body
+from lifeos.platform.notion import notion_pages, notion_text
 from lifeos.jobs.identity import url_key
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform.notion.notion_adapter import NotionError
 
 BATCH = 60
 KEY_CHUNK = 25

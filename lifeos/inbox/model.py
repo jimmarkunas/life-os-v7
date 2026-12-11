@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from lifeos.platform.inbox_error import InboxError  # noqa: F401 - defined in platform (shared with the governed MCP); this name keeps working
+from lifeos.platform.inbox.inbox_error import InboxError  # noqa: F401 - defined in platform (shared with the governed MCP); this name keeps working
 
 SOURCES = ("jira", "todoist", "concord", "followup", "calendar", "asana")
 WORKSPACES = ("personal", "bytalos")

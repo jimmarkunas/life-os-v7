@@ -134,7 +134,7 @@ def movable(name):
 
 
 def _bare(value):
-    from lifeos.platform.report_region import clean_id  # noqa: PLC0415
+    from lifeos.platform.notion.report_region import clean_id  # noqa: PLC0415
 
     return clean_id(value).strip().replace("collection://", "").replace("-", "").lower()
 
@@ -180,7 +180,7 @@ def _store_connect(environ):
 def remember(connect, values, now=None):
     """Save the accepted map when it changed, with read-back -> True when written."""
     from datetime import datetime, timezone  # noqa: PLC0415
-    from lifeos.platform.stored_pages import STORE  # noqa: PLC0415
+    from lifeos.platform.notion.stored_pages import STORE  # noqa: PLC0415
 
     values = {n: v for n, v in values.items() if movable(n) and n not in SAFETY}
     with connect() as connection:
@@ -196,7 +196,7 @@ def remember(connect, values, now=None):
 
 
 def recall(connect):
-    from lifeos.platform.stored_pages import STORE  # noqa: PLC0415
+    from lifeos.platform.notion.stored_pages import STORE  # noqa: PLC0415
 
     with connect() as connection:
         saved = STORE.load(connection, SNAPSHOT_KEY)
@@ -282,7 +282,7 @@ def apply(environ=os.environ, client=None, connect=None):
         return out
     try:
         if client is None:
-            from lifeos.platform.notion_adapter import Client  # noqa: PLC0415
+            from lifeos.platform.notion.notion_adapter import Client  # noqa: PLC0415
 
             client = Client({"NOTION_API_TOKEN": token, "NOTION_JOB_LEDGER_DATA_SOURCE_ID": "unused"})
         if _from_source(environ, client, connect, out):

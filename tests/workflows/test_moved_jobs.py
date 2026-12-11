@@ -38,7 +38,7 @@ class MovedJobs(unittest.TestCase):
         self.assertIn("workflow_run", gate["outputs"]["pipeline"])
         step = next(s for s in gate["steps"] if s.get("id") == "ran")
         self.assertTrue(step.get("continue-on-error"))
-        self.assertEqual(step["run"], "python3 -m lifeos.platform.pipeline_ran")
+        self.assertEqual(step["run"], "python3 -m lifeos.platform.gate.pipeline_ran")
 
     def test_a_failure_in_either_reaches_the_phone_through_the_report_and_the_chain_waits_for_them(self):
         for job in ("report", "chain"):
@@ -220,7 +220,7 @@ class MovedJobsKeepTheEnvironmentTheirStageReads(unittest.TestCase):
             "lifeos/jobs/repost.py",
             "lifeos/jobs/store.py",
             "lifeos/jobs/ledger.py",
-            "lifeos/platform/notion_client.py",
+            "lifeos/platform/notion/notion_client.py",
             "lifeos/platform/db.py",
         ],
         "purge": [

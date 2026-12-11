@@ -91,14 +91,14 @@ def _lift(module, op, state):
 
 
 try:
-    from lifeos.platform import call_limit, chatgpt_trigger, google_read, google_write, granola_read, graph_tools, inbox_send, jira_ticket, mcp_access, native_first, notion_write, orchestrator, buzz_channel, buzz_production, buzz_receipts, buzz_wake, source_lookup, todoist_governed, todoist_guard, window_assertion, window_keys
+    from lifeos.platform import call_limit, chatgpt_trigger, google_read, google_write, granola_read, native_first, orchestrator, source_lookup, todoist_governed, todoist_guard, window_assertion; from lifeos.platform.buzz import buzz_channel, buzz_production, buzz_receipts, buzz_wake, window_keys; from lifeos.platform.gate import mcp_access; from lifeos.platform.graph import graph_tools; from lifeos.platform.inbox import inbox_send; from lifeos.platform.jira import jira_ticket; from lifeos.platform.notion import notion_write
     for _module, _state in ((source_lookup, LOOKUP), (google_read, GOOGLE), (google_write, GOOGLE), (inbox_send, INBOX), (orchestrator, ORCH), (todoist_governed, TODOIST), (graph_tools, GRAPH), (jira_ticket, JIRAT), (notion_write, NOTIONW), (chatgpt_trigger, CHATGPT), (granola_read, GRANR), (native_first, NATIVEF)):
         READ.update({op: (text, params, _lift(_module, op, _state)) for op, (text, params) in _module.OPS.items()})
         ROUTES.update({op: _module.route for op in _module.OPS})
 except ImportError:
     call_limit = chatgpt_trigger = google_read = google_write = granola_read = graph_tools = inbox_send = jira_ticket = mcp_access = native_first = notion_write = orchestrator = buzz_channel = buzz_production = buzz_receipts = buzz_wake = source_lookup = todoist_governed = todoist_guard = window_assertion = window_keys = None
 try:
-    from lifeos.platform import buzz_events, buzz_watch, mcp_modern, memory_honcho, memory_monitor, memory_tools
+    from lifeos.platform import mcp_modern, memory_honcho, memory_monitor, memory_tools; from lifeos.platform.buzz import buzz_events, buzz_watch
     memory_honcho.register(READ, _lift, MEMORY)
     ROUTES.update({op: memory_honcho.route for op in memory_honcho.OPS}); READ.update({op: (t, p, _lift(buzz_watch, op, buzz_watch.STATE)) for op, (t, p) in buzz_watch.OPS.items()})
 except ImportError:
@@ -235,7 +235,7 @@ def governed(who, name, args, msg, effect, receipts, access=None, now=None):
     error. The client is the verified OAuth client, never an argument. Platform modules load lazily, so a release with
     lifeos/buzz alone refuses every call (governance_unavailable)."""
     try:
-        from lifeos.platform import mcp_access
+        from lifeos.platform.gate import mcp_access
         access = access or mcp_access.load()
         client = mcp_access.identify(access, "http", who.get("facts") or {"oauth_client": who.get("client")})
         arguments = mcp_access.operation_arguments(args) if isinstance(mcp_access.operation_arguments(args), dict) else {}
@@ -296,7 +296,7 @@ def handler(relays, auth, base, origins=(), audit=_audit, access=None, receipts=
         def _credential(self):
             """A scoped `lm1.` credential: the identity is the credential row alone; its Buzz key is `buzz_identity` (null: capabilities only). Read scope."""
             try:
-                from lifeos.platform import mcp_access
+                from lifeos.platform.gate import mcp_access
                 row = mcp_access.verify_credential(access or mcp_access.load(), self.headers.get("Authorization", ""))
             except Exception as error:                                                          # noqa: BLE001  a fixed code only
                 if type(error).__name__ == "AccessError" and str(error) == "invalid_credential":

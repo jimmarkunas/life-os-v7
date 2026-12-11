@@ -6,8 +6,8 @@ Applied On, Saturn Decision) or the title, and runs only after the Job Ledger ta
 """
 
 from lifeos.jobs import lanes, ledger, meta, store
-from lifeos.platform import notion_text
-from lifeos.platform.notion_adapter import NotionError, rich_text
+from lifeos.platform.notion import notion_text
+from lifeos.platform.notion.notion_adapter import NotionError, rich_text
 
 PICK = (
     "SELECT j.id, j.notion_page_id, f.score, f.line, f.admission, f.admission_reason, f.work_mode, f.lane, f.eligible,"

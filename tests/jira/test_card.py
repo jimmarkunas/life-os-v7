@@ -412,7 +412,7 @@ class AdjacentCalloutTests(unittest.TestCase):
         self.assertTrue(any(o == "card-1" for o, _, _ in page.writes))  # and the Jira callout was written too
 
     def test_each_writer_refuses_the_neighbours_blocks_before_sending(self):
-        from lifeos.platform import report_region
+        from lifeos.platform.notion import report_region
 
         class Recorder:
             def __init__(self):

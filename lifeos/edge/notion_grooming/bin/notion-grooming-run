@@ -65,7 +65,7 @@ def main() -> int:
         "NOTION_GROOMING_STATE": os.path.join(STATE, "grooming-state.json"),
         "NOTION_GROOMING_POLICY": POLICY,
     }
-    code = "import sys; sys.path.insert(0, sys.argv[1]); from lifeos.platform import notion_grooming as g; sys.exit(g.main(['--live']))"
+    code = "import sys; sys.path.insert(0, sys.argv[1]); from lifeos.platform.notion import notion_grooming as g; sys.exit(g.main(['--live']))"
     run = subprocess.run(
         [sys.executable, "-I", "-c", code, RELEASE], env=env, cwd=STATE, capture_output=True, text=True
     )

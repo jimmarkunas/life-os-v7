@@ -228,7 +228,9 @@ class PrivacyGuard(unittest.TestCase):
             bad += [(n, "notion url") for m in NOTION_URL.finditer(t) if not synthetic(m.group(1))]
             if n.startswith("lifeos/") and n.endswith(".py") and n not in NOT_NOTION_IDS:
                 bad += [(n, "id literal") for m in ID_LITERAL.finditer(t) if not synthetic(m.group(1))]
-        self.assertEqual(bad, [], "live Notion id committed; use lifeos.platform.notion_ids (see docs/PRIVACY.md)")
+        self.assertEqual(
+            bad, [], "live Notion id committed; use lifeos.platform.notion.notion_ids (see docs/PRIVACY.md)"
+        )
 
 
 class PrivateCodes(unittest.TestCase):

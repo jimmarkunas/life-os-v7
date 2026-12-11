@@ -3,7 +3,7 @@
 import unittest
 from datetime import datetime, timezone
 
-from lifeos.platform import inbox_send as S
+from lifeos.platform.inbox import inbox_send as S
 from tests.inbox.test_agent_inbox import FakeClient
 
 NOW = datetime(2026, 11, 23, 5, 0, tzinfo=timezone.utc)

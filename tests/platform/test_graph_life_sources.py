@@ -3,10 +3,10 @@
 import json
 import unittest
 
-from lifeos.platform import graph_index as gi
-from lifeos.platform.graph_life_key import id_key
-from lifeos.platform.graph_life_sources import GOAL, key, life_records, norm
-from lifeos.platform.graph_sources import SourceError
+from lifeos.platform.graph import graph_index as gi
+from lifeos.platform.graph.graph_life_key import id_key
+from lifeos.platform.graph.graph_life_sources import GOAL, key, life_records, norm
+from lifeos.platform.graph.graph_sources import SourceError
 
 TODAY = "2026-11-30"
 

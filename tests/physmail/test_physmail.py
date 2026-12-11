@@ -14,7 +14,8 @@ from zoneinfo import ZoneInfo
 from tests import wftext  # noqa: E402
 
 from lifeos.physmail import card, chains, events, stage, state
-from lifeos.platform import report_region, router
+from lifeos.platform import router
+from lifeos.platform.notion import report_region
 from lifeos.platform.gmail import GmailError, error_code
 from tests.kit.notion import MailRegions
 

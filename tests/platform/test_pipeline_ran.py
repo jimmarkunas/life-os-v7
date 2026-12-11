@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from lifeos.platform import pipeline_ran as p
+from lifeos.platform.gate import pipeline_ran as p
 
 
 def output(jobs=None, boom=False):

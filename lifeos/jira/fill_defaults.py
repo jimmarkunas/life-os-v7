@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 from lifeos.jira.search import search
-from lifeos.platform.jira_adapter import Jira, JiraError
+from lifeos.platform.jira.jira_adapter import Jira, JiraError
 
 BUGS_EPIC, INBOX_EPIC, STABILITY_EPIC = "LIFE-615", "LIFE-696", "LIFE-686"
 CONTAINER_TITLE = "LIFE one-off tasks"

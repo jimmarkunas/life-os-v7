@@ -6,7 +6,7 @@ import unittest
 from datetime import datetime, timezone
 
 from lifeos.jira import release, stalled
-from lifeos.platform.jira import JiraError
+from lifeos.platform.jira.jira import JiraError
 from tests.fakes.jira import FakeJira
 
 DONE_WHEN = {

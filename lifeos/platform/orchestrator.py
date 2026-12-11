@@ -20,7 +20,8 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
-from lifeos.platform import agent_start, ct_stamp, inbox_send, native_first
+from lifeos.platform import agent_start, ct_stamp, native_first
+from lifeos.platform.inbox import inbox_send
 
 wants_relay = (
     True  # the bridge hands this module its Buzz relay (state["relay"]) so a rename can post its one audit line
@@ -329,7 +330,7 @@ _WATCH_NEXT = {
 
 def _watch_needed(args, ticket):
     """-> (case, why) when this dispatch needs a watch first, or None (watch off, caller not a watch client, or a mounted watch is bound to the ticket)."""
-    from lifeos.platform import buzz_watch  # lazy: the watch is optional and pulls in the Buzz relay modules
+    from lifeos.platform.buzz import buzz_watch  # lazy: the watch is optional and pulls in the Buzz relay modules
 
     return buzz_watch.dispatch_gate(str(args.get("_client") or ""), ticket, args.get("_session"))
 

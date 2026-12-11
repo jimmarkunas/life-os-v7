@@ -20,7 +20,8 @@ from pathlib import Path
 import yaml
 
 from lifeos.edge.ticker import ticker
-from lifeos.platform import codes, gate
+from lifeos.platform import codes
+from lifeos.platform.gate import gate
 from tests.kit import clock
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -667,11 +668,11 @@ class _Installer(unittest.TestCase):
         """The installed tree is ticker.py plus these modules: every lifeos import they make must be in the list."""
         modules = set(re.search(r'MODULES="([^"]+)"', self.SCRIPT.read_text()).group(1).split())
         for m in modules:
-            for dep in re.findall(
-                r"from lifeos\.platform import ([\w, ]+)", (ROOT / "lifeos/platform" / m).read_text()
+            for folder, dep in re.findall(
+                r"from lifeos\.platform(?:\.(\w+))? import ([\w, ]+)", (ROOT / "lifeos/platform" / m).read_text()
             ):
                 for name in re.sub(r" as \w+", "", dep).split(","):
-                    self.assertIn(name.strip() + ".py", modules, m)
+                    self.assertIn((folder + "/" if folder else "") + name.strip() + ".py", modules, m)
             self.assertNotRegex((ROOT / "lifeos/platform" / m).read_text(), r"from lifeos\.(?!platform)", m)
 
     def test_the_tick_timer_and_its_installer_run_the_installed_tree_in_isolation(self):
@@ -687,10 +688,11 @@ class _Installer(unittest.TestCase):
         (opt / "lifeos/__init__.py").write_text("")
         (opt / "lifeos/platform/__init__.py").write_text("")
         for m in modules:
+            (opt / "lifeos/platform" / m).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(ROOT / "lifeos/platform" / m, opt / "lifeos/platform" / m)
         probe = (
             "import runpy, sys; sys.argv = ['ticker.py']; g = runpy.run_path(sys.argv[0] if False else %r, run_name='probe'); "
-            "import lifeos.platform.gate as gate, lifeos.platform.alerts as alerts; print(gate.__file__)"
+            "import lifeos.platform.gate.gate as gate, lifeos.platform.alerts as alerts; print(gate.__file__)"
             % str(opt / "ticker.py")
         )
         done = subprocess.run([sys.executable, "-I", "-c", probe], capture_output=True, text=True, cwd=str(opt))

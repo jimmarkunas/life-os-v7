@@ -13,8 +13,8 @@ from urllib.parse import quote
 
 from lifeos.dcc import card as dcc_card
 from lifeos.platform import ct_stamp, router
-from lifeos.platform.notion_adapter import NotionError
-from lifeos.platform.notion_text import block_text
+from lifeos.platform.notion.notion_adapter import NotionError
+from lifeos.platform.notion.notion_text import block_text
 
 JIRA_FRESH, CARD_FRESH = timedelta(minutes=30), timedelta(hours=3)  # max card age
 HEADING_TIME = re.compile(r"\((STALE · last accepted )?(\d{1,2})/(\d{1,2}) · (\d{1,2}):(\d{2}) ([AP]M) CT\)")

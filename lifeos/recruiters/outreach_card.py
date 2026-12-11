@@ -11,8 +11,8 @@ from datetime import datetime, timezone
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
-from lifeos.platform import report_region as R
-from lifeos.platform.notion_adapter import Client, NotionError
+from lifeos.platform.notion import report_region as R
+from lifeos.platform.notion.notion_adapter import Client, NotionError
 from . import notion as store
 
 CHICAGO = ZoneInfo("America/Chicago")

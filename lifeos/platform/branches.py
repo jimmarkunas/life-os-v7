@@ -20,7 +20,8 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
-from lifeos.platform import ct_stamp, report_region, router
+from lifeos.platform import ct_stamp, router
+from lifeos.platform.notion import report_region
 
 API = "https://api.github.com"
 DEFAULT = "main"
@@ -303,7 +304,7 @@ def write_region(client, page_id, text_lines, live):
 
 
 def writer(environ):
-    from lifeos.platform.notion_adapter import Client  # noqa: PLC0415 - only a Notion run needs it
+    from lifeos.platform.notion.notion_adapter import Client  # noqa: PLC0415 - only a Notion run needs it
 
     return Client(
         {

@@ -17,7 +17,7 @@ class Modes(unittest.TestCase):
         return fake_jira(week(), [("A-1", 1, "To Do"), ("A-2", 1, "Done")])
 
     def test_synthetic_mode_never_builds_a_real_client(self):
-        with patch("lifeos.platform.jira.Jira.from_env", side_effect=AssertionError("a real client was built")):
+        with patch("lifeos.platform.jira.jira.Jira.from_env", side_effect=AssertionError("a real client was built")):
             result = rollover.run(1, False, environ=ENV, client=self.client(), now=at(5, 6), sleep=lambda s: None)
         self.assertEqual(result["failed"], 0)
 

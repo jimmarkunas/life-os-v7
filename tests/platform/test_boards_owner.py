@@ -7,7 +7,8 @@ import json
 import unittest
 from unittest import mock
 
-from lifeos.platform import boards_window as bw, source_registry, switches
+from lifeos.platform import source_registry, switches
+from lifeos.platform.gate import boards_window as bw
 from lifeos.sources.web import boards
 
 UTC = dt.timezone.utc

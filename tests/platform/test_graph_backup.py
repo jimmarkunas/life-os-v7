@@ -10,7 +10,7 @@ import stat
 import tempfile
 import unittest
 
-from lifeos.platform import graph_index as gi
+from lifeos.platform.graph import graph_index as gi
 
 _spec = importlib.util.spec_from_file_location(
     "graph_index_backup", Path(__file__).resolve().parents[2] / "tools" / "graph_index_backup.py"

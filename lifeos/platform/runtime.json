@@ -28,7 +28,7 @@
   {"module": "lifeos/telegram", "host": ["oracle"]},
   {"module": "lifeos/whatsapp", "host": ["oracle"]},
   {"module": "lifeos/edge/ticker/ticker.py", "host": ["oracle"], "surface": "ticker", "installed": "/opt/lifeos-ticker/ticker.py", "unit": "lifeos-ticker-watch.timer"},
-  {"module": "lifeos/platform/gate.py", "host": ["oracle"], "surface": "ticker/gate.py", "installed": "/opt/lifeos-ticker/lifeos/platform/gate.py", "unit": "lifeos-ticker-watch.timer"},
+  {"module": "lifeos/platform/gate/gate.py", "host": ["oracle"], "surface": "ticker/gate/gate.py", "installed": "/opt/lifeos-ticker/lifeos/platform/gate/gate.py", "unit": "lifeos-ticker-watch.timer"},
   {"module": "lifeos/platform/health.py", "host": ["oracle"], "surface": "ticker/health.py", "installed": "/opt/lifeos-ticker/lifeos/platform/health.py", "unit": "lifeos-ticker-watch.timer"},
   {"module": "lifeos/platform/release_proof.py", "host": ["oracle"], "surface": "ticker/release_proof.py", "installed": "/opt/lifeos-ticker/lifeos/platform/release_proof.py", "unit": "lifeos-ticker-watch.timer"},
   {"module": "lifeos/platform/todoist_refresh.py", "host": ["oracle"], "surface": "ticker/todoist_refresh.py", "installed": "/opt/lifeos-ticker/lifeos/platform/todoist_refresh.py", "unit": "lifeos-ticker-watch.timer"},

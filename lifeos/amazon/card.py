@@ -8,10 +8,11 @@ from urllib.parse import quote
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from lifeos.platform import ct_stamp, notion_pages, report_region, router
+from lifeos.platform import ct_stamp, router
+from lifeos.platform.notion import notion_pages, report_region
 from lifeos.platform.fixed_code import fixed
 from lifeos.platform.gmail_adapter import Gmail, GmailError
-from lifeos.platform.notion_adapter import Client, NotionError, rich_text
+from lifeos.platform.notion.notion_adapter import Client, NotionError, rich_text
 from . import packages as packages_mod, stage
 
 TZ = ZoneInfo("America/Chicago")

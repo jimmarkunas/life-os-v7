@@ -6,7 +6,7 @@ Pure: no I/O. Only populated fields are returned (a blank is better than a guess
 import re
 
 from lifeos.jobs import lanes
-from lifeos.platform.notion_adapter import rich_text
+from lifeos.platform.notion.notion_adapter import rich_text
 
 # the Ledger's Visible Lane option is spelled "Scale-up" (Eligible Lanes uses "Scale-Up")
 VISIBLE_LANE_LABEL = {"Scale-Up": "Scale-up"}

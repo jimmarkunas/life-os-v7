@@ -10,11 +10,12 @@ row that the owner files by hand. A row carrying a transcript that is not ours i
 # A meeting leaves Oracle only after its row is written and read back and the catalog row is saved and read back.
 import re
 
-from lifeos.platform.notion_ids import notion_id
+from lifeos.platform.notion.notion_ids import notion_id
 from lifeos.interview import create, granola_write, notion
 from lifeos.interview.granola_match import central_day
-from lifeos.platform import block_batch, hidden
-from lifeos.platform.notion_adapter import NotionError, rich_text
+from lifeos.platform import hidden
+from lifeos.platform.notion import block_batch
+from lifeos.platform.notion.notion_adapter import NotionError, rich_text
 
 DATA_SOURCE = notion_id("DATA_SOURCE")
 TITLE, DATE, STATUS, FILE_AS, FILED_TO, KEY, LINES = (

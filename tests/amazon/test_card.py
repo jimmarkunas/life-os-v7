@@ -10,7 +10,8 @@ from zoneinfo import ZoneInfo
 from tests import wftext  # noqa: E402
 
 from lifeos.amazon import card, orders, stage
-from lifeos.platform import report_region, router
+from lifeos.platform import router
+from lifeos.platform.notion import report_region
 from tests.amazon.fakes import AmazonNotion, notion_page
 from tests.kit.notion import AmazonRegions
 
@@ -55,7 +56,7 @@ class Reader(AmazonNotion):
     def query_data_source(self, source_id, body):
         self.bodies.append(body)
         if self.fail:
-            from lifeos.platform.notion_adapter import NotionError
+            from lifeos.platform.notion.notion_adapter import NotionError
 
             raise NotionError("NOTION_HTTP_500")
         return {"results": copy.deepcopy(self.pages), "has_more": False}

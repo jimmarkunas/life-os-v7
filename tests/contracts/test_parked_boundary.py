@@ -107,7 +107,7 @@ class ParkedBoundary(unittest.TestCase):
         self.assertGreater(checked, 50)
 
     def test_a_shared_path_change_still_runs_everything(self):
-        for path in ("lifeos/platform/due.py", ".github/workflows/domains.yml"):
+        for path in ("lifeos/platform/gate/due.py", ".github/workflows/domains.yml"):
             self.assertEqual(
                 testindex.FULL,
                 testindex.select(

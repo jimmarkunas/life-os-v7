@@ -16,7 +16,7 @@ Evidence tags: **VERIFIED** (read in the repo on Nov 29 2026, file and line give
 | Users of the write path: the manual `calendar` workflow and the Outlook-to-Google sync, which already derives a stable event id and treats HTTP 409 as "exists". | VERIFIED | `.github/workflows/calendar.yml`, `lifeos/calendar_bridge/sync.py:32-34`, `:160-166` |
 | Whether the sync's target is the designated Personal calendar, and the service account's role on that calendar. | UNVERIFIED | needs Jim or a read of the calendar's sharing |
 | No agent holds any calendar grant; no calendar tool or catalog row exists; `mcp.py`, `mcp_access.json`, `capability_catalog.json` and `google_read.py` contain no calendar operation. | VERIFIED | grep of the five files, empty |
-| Policy caps calendar at `read`; `decide` refuses any non-read call on a service whose cap is not `write` (`service_read_only_in_v1`). | VERIFIED | `lifeos/platform/access_policy.py:22`, `:98` |
+| Policy caps calendar at `read`; `decide` refuses any non-read call on a service whose cap is not `write` (`service_read_only_in_v1`). | VERIFIED | `lifeos/platform/gate/access_policy.py:22`, `:98` |
 | The MCP service on Oracle holds read-only Gmail and Drive OAuth credentials as encrypted `systemd` credentials; no calendar credential, no GitHub OIDC token source. | VERIFIED (file names, per the LIFE-1137 evidence comment) | `deploy/buzz-mcp/place-credentials` (closed placement list) |
 
 ## 2. Credential route options
@@ -119,7 +119,7 @@ All with a fake transport; no live event, no network, no credential. Tests: `tes
 **Files (exact):**
 
 1. `lifeos/platform/calendar_governed.py` (new): `OPS` (three entries), `CreateOnlyCalendar` wrapper, payload validation, `consent_id`, the lock, `wire(environ, state)`, `run(op, args, state)`, `route(op, args, tenant)` returning `(tenant, action, "calendar-personal", "calendar")`.
-2. `lifeos/platform/access_policy.py:22`: `"calendar": "read"` to `"write"`; test that default and unlisted clients stay off.
+2. `lifeos/platform/gate/access_policy.py:22`: `"calendar": "read"` to `"write"`; test that default and unlisted clients stay off.
 3. `lifeos/platform/mcp_access.json`: `tool_purpose` rows (`calendar_free_busy`, `calendar_event_readback` to `calendar-read`; `calendar_event_create` to `calendar-create`); one grant per principal for Muse and Duet (365-day expiry); the policy rows for those two clients only.
 4. `lifeos/platform/capability_catalog.json`: one row per tool per principal, `provider` `google-calendar`, `host` `oracle-edge`, status `synthetic` until the live proof.
 5. `lifeos/buzz/mcp.py`: add `calendar_governed` to the guarded import at `:94`, to the `(module, state)` tuple at `:95`, to the `_client` argument list at `:154`, and `calendar_governed.wire(credentials(os.environ), CALENDAR)` beside `:435`; the ImportError fallback at `:99` sets it to None.

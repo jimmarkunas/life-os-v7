@@ -6,7 +6,7 @@ company, address or link. `live` has no effect."""
 import os
 from datetime import date
 
-from lifeos.platform.notion_adapter import Client
+from lifeos.platform.notion.notion_adapter import Client
 
 from lifeos.network import parse, source
 from lifeos.network.errors import NetworkError

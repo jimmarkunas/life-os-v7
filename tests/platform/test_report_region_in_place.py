@@ -5,7 +5,8 @@ once.
 import unittest
 from unittest import mock
 
-from lifeos.platform import report_region, router
+from lifeos.platform import router
+from lifeos.platform.notion import report_region
 from tests.kit.notion import MailRegions
 
 

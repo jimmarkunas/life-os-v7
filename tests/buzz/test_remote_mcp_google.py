@@ -8,7 +8,7 @@ class CredentialCases(Credentials):
         from tests.platform.test_google_read import FakeGoogle
 
         fake = FakeGoogle()
-        fp = __import__("lifeos.platform.authorization_gate", fromlist=["x"]).fingerprint
+        fp = __import__("lifeos.platform.gate.authorization_gate", fromlist=["x"]).fingerprint
         self.start(access=self.access(no_identity=True))
         creds = lambda account, service: {
             "client_id": "cid",

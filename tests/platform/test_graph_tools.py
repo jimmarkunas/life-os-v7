@@ -10,7 +10,9 @@ import sys
 import tempfile
 import unittest
 
-from lifeos.platform import graph_index as gi, graph_tools as gt, mcp_access, window_assertion
+from lifeos.platform import window_assertion
+from lifeos.platform.gate import mcp_access
+from lifeos.platform.graph import graph_index as gi, graph_tools as gt
 from tests.platform.mcp_access_fixture import CATALOG, DOC
 
 ROOT = Path(__file__).resolve().parents[2]

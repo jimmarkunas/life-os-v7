@@ -17,7 +17,7 @@ Sources: https://developers.notion.com/reference/request-limits and https://deve
 * **409 `conflict_error`:** "The transaction could not be completed, potentially due to a data collision." Make sure the parameters are up to date and try again.
 * **Size limits:** 1000 block elements and 500 KB per payload; 100 elements in any array of blocks or rich text; 2000 characters per `text.content` and per URL.
 
-## The rule in our code (every Notion call goes through `lifeos/platform/notion_client.py`)
+## The rule in our code (every Notion call goes through `lifeos/platform/notion/notion_client.py`)
 
 1. **429 and 529, every call (reads, writes, `call_once`; the one exception: a `call_once` POST, a create, is a single attempt unless its caller passes `rate_retries`):** wait the `Retry-After` seconds (60 at most) plus up to 50% jitter, then retry, up to 6 times. No header: 2, 4, 8 seconds and so on, with the same jitter. A `Retry-After` over 60 (a per-workspace wait) or total waits over 180 seconds in one call: stop with the fixed code `NOTION_HTTP_429` (or `_529`).
 2. **Slow down:** after any 429 the process doubles its gap between requests for the rest of the run (0.4 s, up to 3.2 s).

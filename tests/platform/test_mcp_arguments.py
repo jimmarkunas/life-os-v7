@@ -2,7 +2,7 @@
 
 import unittest
 
-from lifeos.platform import mcp_access
+from lifeos.platform.gate import mcp_access
 
 
 class OperationArguments(unittest.TestCase):

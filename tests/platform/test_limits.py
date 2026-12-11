@@ -47,7 +47,7 @@ class LimitsTests(unittest.TestCase):
         callers = sorted(
             str(p.relative_to(root.parent)) for p in root.rglob("*.py") if "api.notion.com" in p.read_text()
         )
-        self.assertEqual(callers, ["lifeos/platform/notion_client.py"])
+        self.assertEqual(callers, ["lifeos/platform/notion/notion_client.py"])
 
 
 if __name__ == "__main__":

@@ -47,7 +47,7 @@ class RuntimeManifest(unittest.TestCase):
     def test_the_installer_modules_equal_the_platform_files_the_ticker_runs_on_oracle(self):
         installer = set(re.search(r'^MODULES="([^"]+)"', INSTALLER.read_text(), re.M).group(1).split())
         wanted = {
-            m["module"].rsplit("/", 1)[1]
+            m["module"].removeprefix("lifeos/platform/")
             for m in load()["modules"]
             if m.get("surface", "").startswith("ticker/") and m["module"].startswith("lifeos/platform/")
         }

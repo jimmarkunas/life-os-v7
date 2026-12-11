@@ -7,7 +7,7 @@ then Archived 14 days later (never deleted).
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
-from lifeos.platform.notion_adapter import NotionError, rich_text
+from lifeos.platform.notion.notion_adapter import NotionError, rich_text
 
 SCHEMA = {
     "Item": "title",

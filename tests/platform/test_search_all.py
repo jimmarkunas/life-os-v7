@@ -6,8 +6,9 @@ from lifeos.accountability import region
 from lifeos.inbox import agent_inbox
 from lifeos.inbox.model import InboxError
 from lifeos.megibow import v3
-from lifeos.platform import notion_pages, settings
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform import settings
+from lifeos.platform.notion import notion_pages
+from lifeos.platform.notion.notion_adapter import NotionError
 
 
 class Boom(Exception):

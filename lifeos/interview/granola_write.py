@@ -7,8 +7,8 @@ a fixed code, because an existing transcript is never rewritten. Transcript text
 import hashlib
 from datetime import datetime
 
-from lifeos.platform import full_width
-from lifeos.platform.notion_adapter import NotionError, rich_text
+from lifeos.platform.notion import full_width
+from lifeos.platform.notion.notion_adapter import NotionError, rich_text
 
 from . import create, notion
 from .transcript import Envelope

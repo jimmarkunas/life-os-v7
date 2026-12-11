@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 from lifeos.dcc import security_section, weekly_archive, weekly_lanes as wl
 from lifeos.platform import branches, oracle_drive
-from lifeos.platform.notion_adapter import Client, NotionError, rich_text
+from lifeos.platform.notion.notion_adapter import Client, NotionError, rich_text
 
 TZ = ZoneInfo("America/Chicago")
 FRIDAY, DUE_HOUR = 4, 22

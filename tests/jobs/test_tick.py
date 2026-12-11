@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 from lifeos.jobs import tick
-from lifeos.platform import due
+from lifeos.platform.gate import due
 from lifeos.jobs.tick import Step
 from lifeos.platform import source_registry as registry
 from tests.kit import shared
@@ -413,7 +413,7 @@ class _StageDueTests(unittest.TestCase):
     def test_a_stage_not_due_is_left_out_and_named_with_its_rule(self):
         decisions = {"web-titlewatch": (False, "every 3 h")}
         table = {"web-titlewatch": {"every_hours": 3, "providers": ["tinyfish"]}}
-        with mock.patch("lifeos.platform.due.load_stages", return_value=table):
+        with mock.patch("lifeos.platform.gate.due.load_stages", return_value=table):
             plan, left = due.split_plan(tick.PLAN, decisions=decisions)
         self.assertNotIn("web-titlewatch", [s.name for s in plan])
         self.assertEqual([(s.name, why) for s, why in left], [("web-titlewatch", "every 3 h")])

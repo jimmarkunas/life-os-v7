@@ -7,7 +7,7 @@ database: the canonical sources are the Ledger, Notion pages and Calendar."""
 from datetime import datetime
 
 from lifeos.platform.fixed_code import fixed
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform.notion.notion_adapter import NotionError
 from lifeos.platform.store_adapter import Store
 
 STORE, KEY, SCHEMA_V = Store("v7_hiring_pipeline"), 1, 1

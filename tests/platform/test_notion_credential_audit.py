@@ -2,7 +2,7 @@ import unittest
 from dataclasses import asdict
 from io import StringIO
 
-from lifeos.platform import notion_credential_audit as audit
+from lifeos.platform.notion import notion_credential_audit as audit
 
 
 class TextScanTests(unittest.TestCase):

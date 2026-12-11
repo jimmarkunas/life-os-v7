@@ -9,7 +9,7 @@ from lifeos.jobs import classify, meta, lanes, ledger, store
 from lifeos.platform import ledger_body as body
 from lifeos.jobs.identity import aggregator_twin, norm, url_key, vacancy_id
 from lifeos.platform import ledger_claim, limits
-from lifeos.platform.notion_adapter import Client, NotionError, rich_text
+from lifeos.platform.notion.notion_adapter import Client, NotionError, rich_text
 
 SECTIONS = (
     ("summary", "Summary"),

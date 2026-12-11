@@ -14,7 +14,7 @@ from lifeos.platform import router
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 DOC = ROOT / "docs/platform/notion-writers.md"
 INFRA = {
-    "lifeos/platform/report_region.py",
+    "lifeos/platform/notion/report_region.py",
     "lifeos/platform/readback.py",
     "lifeos/platform/settings.py",
     "lifeos/platform/__init__.py",
@@ -64,7 +64,7 @@ def digest_callers(srcs):
     return {
         path: len(re.findall(r"page_digest\(", text))
         for path, text in srcs.items()
-        if path != "lifeos/platform/report_region.py" and "page_digest(" in text
+        if path != "lifeos/platform/notion/report_region.py" and "page_digest(" in text
     }
 
 
@@ -126,7 +126,7 @@ class NotionWriters(unittest.TestCase):
 
     def test_the_detector_catches_a_new_unlisted_writer_and_a_second_digest(self):
         fake = {
-            "lifeos/newcard/card.py": "from lifeos.platform import report_region\nclient = report_region.ScopedClient(c, b, f)\n",
+            "lifeos/newcard/card.py": "from lifeos.platform.notion import report_region\nclient = report_region.ScopedClient(c, b, f)\n",
             "lifeos/other/job.py": "digest = R.page_digest(c, p, [], f)\nagain = R.page_digest(c, p, [], f)\n",
         }
         self.assertEqual(writer_candidates(fake), ["lifeos/newcard/card.py"])

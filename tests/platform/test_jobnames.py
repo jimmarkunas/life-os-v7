@@ -3,7 +3,8 @@
 import datetime as dt
 import unittest
 
-from lifeos.platform import chain_clocks, due, gate, jobnames, pipeline_ran
+from lifeos.platform import chain_clocks, jobnames
+from lifeos.platform.gate import due, gate, pipeline_ran
 
 OLD = ["gate (tick 55)", "jira", "hiring_outcomes", "report", "chain", "finish", "prep"]
 NEW_DOMAINS = [

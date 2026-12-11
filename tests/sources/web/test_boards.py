@@ -247,7 +247,7 @@ class _StoppedPass(unittest.TestCase):
         self.assertEqual(sorted(repo.state), ["gh-s0", "gh-s1"])  # committed as they arrived, not lost with the stop
 
     def test_a_window_has_time_for_its_cap_at_a_slow_boards_pace(self):
-        from lifeos.platform import boards_window as bw
+        from lifeos.platform.gate import boards_window as bw
 
         for mode, cap in (("window", limits.BOARDS_PER_RUN), ("catchup", limits.BOARDS_CATCHUP_PER_RUN)):
             got = bw.plan(datetime(2026, 11, 22, 7), mode, "")

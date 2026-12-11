@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from lifeos.jira import fill_defaults as fd, readiness_record as rr
-from lifeos.platform.jira import JiraError
+from lifeos.platform.jira.jira import JiraError
 from lifeos.sources.devtools import readiness
 from tests.jira.test_readiness_record import DESC
 from tests.fakes.jira import FakeJira

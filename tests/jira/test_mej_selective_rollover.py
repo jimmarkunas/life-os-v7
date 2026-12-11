@@ -7,7 +7,7 @@ from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from lifeos.jira import rollover
-from lifeos.platform.jira import Jira, JiraError
+from lifeos.platform.jira.jira import Jira, JiraError
 from tests.fakes.jira import FakeJira
 from tests.jira.test_jira import at, sprint, week
 from tests.kit.http import Response
@@ -443,8 +443,8 @@ class Primitive(unittest.TestCase):
             [
                 "lifeos/jira/rollover.py",
                 "lifeos/jira/writers.py",
-                "lifeos/platform/jira.py",
-                "lifeos/platform/jira_port.py",
+                "lifeos/platform/jira/jira.py",
+                "lifeos/platform/jira/jira_port.py",
             ],
         )
 

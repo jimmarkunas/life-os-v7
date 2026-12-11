@@ -82,7 +82,7 @@ def run(limit, live, environ=os.environ, client=None):
     ledger_check, target = None, ledger.OK
     if live:
         if client is None:
-            from lifeos.platform import notion_adapter  # noqa: PLC0415 - only a live batch reads Ledger pages
+            from lifeos.platform.notion import notion_adapter  # noqa: PLC0415 - only a live batch reads Ledger pages
 
             client = notion_adapter.Client(environ)
         target = ledger.verify(client)

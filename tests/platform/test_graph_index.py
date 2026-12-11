@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 import unittest
 
-from lifeos.platform import graph_index as gi
+from lifeos.platform.graph import graph_index as gi
 
 ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location("graph_index_sync", ROOT / "tools" / "graph_index_sync.py")
@@ -492,7 +492,7 @@ class Checkpoint(unittest.TestCase):
         self.assertEqual(seen["autocommit"], True)
 
     def test_no_code_path_touches_the_v7_store(self):
-        for path in (ROOT / "lifeos/platform/graph_index.py", ROOT / "tools/graph_index_sync.py"):
+        for path in (ROOT / "lifeos/platform/graph/graph_index.py", ROOT / "tools/graph_index_sync.py"):
             text = path.read_text()
             self.assertNotIn("lifeos.platform import db", text)
             self.assertNotIn("platform.db", text)

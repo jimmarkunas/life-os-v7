@@ -6,7 +6,7 @@ import copy
 import json
 from datetime import datetime, timezone
 
-from lifeos.platform import mcp_access
+from lifeos.platform.gate import mcp_access
 
 NOW = datetime(2026, 11, 22, 18, 0, tzinfo=timezone.utc)
 DOC = json.loads(mcp_access.FILE.read_text())

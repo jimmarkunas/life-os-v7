@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 from lifeos.agenda import card, snapshot
 from lifeos.platform.gcal import GcalError, GoogleCalendar
-from lifeos.platform.report_region import plain
+from lifeos.platform.notion.report_region import plain
 from tests.kit.db import AgendaSnapshotDB
 from tests.kit.gcal import CalendarEvents
 from tests.kit.notion import AgendaRegions

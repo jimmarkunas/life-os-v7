@@ -14,8 +14,8 @@ import socket
 
 from lifeos.hiring import close_screen as S, decision as D
 from lifeos.platform import ledger_body as body
-from lifeos.platform import notion_files
-from lifeos.platform.notion_adapter import Client, NotionError
+from lifeos.platform.notion import notion_files
+from lifeos.platform.notion.notion_adapter import Client, NotionError
 from lifeos.sources.apps.signed import HTML, invalid, live, mac as _mac, same as _same, stopper
 from lifeos.sources.apps.close_app import TTL, _now
 from .outreach_app import RELOAD, _fp, _job_section, job

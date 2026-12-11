@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 from lifeos.dcc import weekly_lanes as wl
 from lifeos.dcc import weekly_review as wr
-from lifeos.platform.notion_adapter import rich_text
+from lifeos.platform.notion.notion_adapter import rich_text
 
 CT = ZoneInfo("America/Chicago")
 SOURCE, REPORT, CARD, HUB = "1" * 32, "2" * 32, "3" * 32, "4" * 32

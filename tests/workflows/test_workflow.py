@@ -3,7 +3,7 @@ import re
 import unittest
 from tests import wftext  # noqa: E402
 
-from lifeos.platform import due
+from lifeos.platform.gate import due
 import sys as _sys
 
 _sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[2] / "tools"))

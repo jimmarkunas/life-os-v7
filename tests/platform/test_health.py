@@ -6,7 +6,8 @@ import datetime as dt
 import json
 import unittest
 
-from lifeos.platform import alerts, gate, health
+from lifeos.platform import alerts, health
+from lifeos.platform.gate import gate
 
 NOW = dt.datetime(2026, 11, 14, 12, 0, tzinfo=dt.timezone.utc)
 

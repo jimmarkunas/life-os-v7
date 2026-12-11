@@ -5,7 +5,7 @@ Spec: {"allow": [exact page ids], "items": [{"page_id", "expect_revision", "expe
 prints ids, counts and hashes only, never page text.
 
 --upgrade-ledger LEDGER --ledger-sha256 X --write-list CSV --write-list-sha256 Y --expect N --preimages DIR replaces each listed
-legacy manifest with its approved anchored one (lifeos/platform/manifest_upgrade.py): a check-only run by default, --apply writes,
+legacy manifest with its approved anchored one (lifeos/platform/notion/manifest_upgrade.py): a check-only run by default, --apply writes,
 --rollback writes the saved pre-images back. --exclude names pages that must never be in the list.
 """
 
@@ -16,8 +16,8 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-from lifeos.platform import block_batch, full_width, manifest_upgrade  # noqa: E402
-from lifeos.platform.notion_adapter import Client  # noqa: E402
+from lifeos.platform.notion import block_batch, full_width, manifest_upgrade  # noqa: E402
+from lifeos.platform.notion.notion_adapter import Client  # noqa: E402
 
 
 def main(argv=None, environ=os.environ, client=None):

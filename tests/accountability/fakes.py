@@ -3,7 +3,7 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from lifeos.platform.jira import JiraError
+from lifeos.platform.jira.jira import JiraError
 
 NOW = datetime(2026, 11, 18, 9, 5, tzinfo=ZoneInfo("America/Chicago"))  # a Wednesday in Q4 2026
 

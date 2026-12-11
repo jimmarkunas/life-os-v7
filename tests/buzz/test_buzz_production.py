@@ -7,7 +7,7 @@ import unittest
 
 from lifeos.buzz import nip98
 from lifeos.buzz.relay import BuzzError, Relay
-from lifeos.platform import buzz_production, relay_choice
+from lifeos.platform.buzz import buzz_production, relay_choice
 
 CHANNEL = "11111111-2222-4333-8444-555555555555"
 CLAUDE_KEY, CHATGPT_KEY, HOSTED_KEY = "21" * 32, "22" * 32, "23" * 32

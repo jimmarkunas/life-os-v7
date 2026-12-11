@@ -9,7 +9,7 @@ class CredentialCases(Credentials):
         from unittest import mock
         from tests.inbox.test_agent_inbox import FakeClient
 
-        fp = __import__("lifeos.platform.authorization_gate", fromlist=["x"]).fingerprint
+        fp = __import__("lifeos.platform.gate.authorization_gate", fromlist=["x"]).fingerprint
         inbox = FakeClient()
         self.start(access=self.access(no_identity=True))
         with mock.patch.dict(buzz_mcp.INBOX, {"client": inbox, "now": None}):
@@ -125,7 +125,7 @@ class CredentialCases(Credentials):
         self.assertEqual((status, caps["ok"], caps["data"]["identity"]["communities"]), (200, True, {}))
         self.assertEqual(
             self.receipts[-2]["principal_fp"],
-            __import__("lifeos.platform.authorization_gate", fromlist=["x"]).fingerprint("hermes-librarian"),
+            __import__("lifeos.platform.gate.authorization_gate", fromlist=["x"]).fingerprint("hermes-librarian"),
         )
         self.assertEqual(
             self.tool(tok, "buzz_read", operation="list_channels", community="life-os")[1]["error"],
@@ -139,7 +139,7 @@ class CredentialCases(Credentials):
         """OpenClaw's own relay identity on community `buzz-production` only: read plus write to its channels, no hosted
         life-os, no bytalos, and nobody else's key.
         """
-        from lifeos.platform import buzz_production
+        from lifeos.platform.buzz import buzz_production
 
         self.start(access=self.access())
         relay = buzz_mcp.from_env(
@@ -308,7 +308,7 @@ class CredentialCases(Credentials):
         )
         self.assertEqual(out["error"], "invalid_argument")  # the schema has no client argument
         from datetime import datetime, timezone
-        from lifeos.platform import mcp_access
+        from lifeos.platform.gate import mcp_access
 
         self.start(access=self.access())
         late = datetime(2100, 1, 1, 6, 0, tzinfo=timezone.utc)
@@ -348,9 +348,9 @@ class CredentialCases(Credentials):
         self.assertEqual(self.tool(token(sub="user-claude"), "buzz_capabilities")[1]["ok"], True)  # unchanged path
         self.assertEqual(
             self.receipts[-2]["principal_fp"],
-            __import__("lifeos.platform.authorization_gate", fromlist=["x"]).fingerprint("claude-chat"),
+            __import__("lifeos.platform.gate.authorization_gate", fromlist=["x"]).fingerprint("claude-chat"),
         )
         self.start(access=False)
-        with mock.patch("lifeos.platform.mcp_access.load", side_effect=OSError("data file missing")):
+        with mock.patch("lifeos.platform.gate.mcp_access.load", side_effect=OSError("data file missing")):
             status, out = self.rpc(self.tok(), "tools/list")
         self.assertEqual((status, out), (503, {"error": "governance_unavailable"}))

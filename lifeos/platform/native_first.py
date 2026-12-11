@@ -16,8 +16,8 @@ Three parts, all read-only:
 import re
 
 from lifeos.platform import agent_directory
-from lifeos.platform.notion_adapter import Client, NotionError
-from lifeos.platform.notion_ids import configured_id
+from lifeos.platform.notion.notion_adapter import Client, NotionError
+from lifeos.platform.notion.notion_ids import configured_id
 
 CATEGORIES = ("notion", "jira", "github", "google", "todoist", "buzz")
 STATES = ("native", "native_denied", "none")

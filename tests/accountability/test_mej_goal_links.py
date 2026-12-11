@@ -6,7 +6,7 @@ import unittest
 from datetime import date
 
 from lifeos.accountability import read
-from lifeos.platform.jira import JiraError
+from lifeos.platform.jira.jira import JiraError
 
 FIRST, LAST = date(2026, 10, 7), date(2027, 1, 5)
 GOALS = [{"key": "MEJ-2", "person": "Matt", "lane": "Creative"}]

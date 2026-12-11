@@ -9,14 +9,14 @@ link is printed.
 from datetime import datetime, timedelta
 from urllib.parse import quote
 
-from lifeos.platform.notion_ids import notion_id
+from lifeos.platform.notion.notion_ids import notion_id
 from lifeos.interview import create, notion, template, view
 from lifeos.interview.models import ParentQuery, RoundQuery
 from lifeos.interview.ui_probe import LEDGER_ROW, QA_PARENT, _seed
 from lifeos.jobs import identity
 from lifeos.network import match, surface
 from lifeos.platform import hidden, ledger_body
-from lifeos.platform.notion_adapter import NotionError, rich_text
+from lifeos.platform.notion.notion_adapter import NotionError, rich_text
 from lifeos.sources.interview import interview_evidence as ev
 from lifeos.sources.proofs import m1m2_proof as base
 

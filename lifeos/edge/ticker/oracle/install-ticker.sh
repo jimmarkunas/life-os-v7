@@ -16,7 +16,7 @@ set -euo pipefail
 OPT=/opt/lifeos-ticker; CREDS=/etc/credstore.encrypted; UNITS=/etc/systemd/system
 PROG="$OPT/ticker.py"; GH="$CREDS/lifeos-ticker.github"; NT="$CREDS/lifeos-ticker.ntfy"; BW="$CREDS/lifeos-ticker.bwsalerts"; DROPIN=/etc/systemd/system/lifeos-ticker-watch.service.d/bwsalerts.conf     # LIFE-733: optional; present = the alert switches come from Bitwarden
 UNIT_FILES="lifeos-ticker-tick.service lifeos-ticker-tick.timer lifeos-ticker-watch.service lifeos-ticker-watch.timer lifeos-ticker-safety.service lifeos-ticker-safety.timer"
-MODULES="gate.py alerts.py alert_registry.py alert_settings.py alert_store.py redact.py drift.py health.py release_proof.py todoist_refresh.py"
+MODULES="gate/gate.py alerts.py alert_registry.py alert_settings.py alert_store.py redact.py drift.py health.py release_proof.py todoist_refresh.py"
 say() { printf '%s\n' "$*"; }
 die() { say "STOP: $*"; exit 1; }
 [ "$(id -u)" = 0 ] || die "run as root via opc"
@@ -40,7 +40,7 @@ case "${1:-}" in
     install -m 644 "$src/lifeos/edge/ticker/ticker.py" "$PROG"
     install -m 755 "$src/lifeos/edge/ticker/oracle/install-ticker.sh" "$OPT/install-ticker.sh"
     : > "$OPT/lifeos/__init__.py"; : > "$OPT/lifeos/platform/__init__.py"
-    for m in $MODULES; do install -m 644 "$src/lifeos/platform/$m" "$OPT/lifeos/platform/$m"; done
+    for m in $MODULES; do install -d -m 755 "$(dirname "$OPT/lifeos/platform/$m")"; install -m 644 "$src/lifeos/platform/$m" "$OPT/lifeos/platform/$m"; done
     for u in $UNIT_FILES; do install -m 644 "$src/lifeos/edge/ticker/oracle/$u" "$UNITS/$u"; done
     systemctl daemon-reload
     say "installed the ticker and its units at $(git -C "$src" rev-parse --short HEAD 2>/dev/null || echo unknown); no timer is enabled (credential github, credential ntfy, dry, enable come next)" ;;
@@ -84,7 +84,7 @@ case "${1:-}" in
     ok=0
     check() { if eval "$2"; then say "  [PASS] $1"; else say "  [FAIL] $1"; ok=1; fi; }
     units_present() { for u in $UNIT_FILES; do [ -f "$UNITS/$u" ] || return 1; done; }
-    check "code, modules and units installed" '[ -f "$PROG" ] && [ -f "$OPT/lifeos/platform/gate.py" ] && units_present'
+    check "code, modules and units installed" '[ -f "$PROG" ] && [ -f "$OPT/lifeos/platform/gate/gate.py" ] && units_present'
     check "both encrypted credentials stored, root-only" '[ "$(stat -c %a:%U "$GH" 2>/dev/null)" = "600:root" ] && [ "$(stat -c %a:%U "$NT" 2>/dev/null)" = "600:root" ]'
     check "ubuntu cannot read the credentials" '! runuser -u ubuntu -- cat "$GH" >/dev/null 2>&1 && ! runuser -u ubuntu -- cat "$NT" >/dev/null 2>&1'
     check "all three timers enabled" 'systemctl is-enabled --quiet lifeos-ticker-tick.timer && systemctl is-enabled --quiet lifeos-ticker-watch.timer && systemctl is-enabled --quiet lifeos-ticker-safety.timer'

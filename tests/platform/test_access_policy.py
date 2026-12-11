@@ -2,7 +2,7 @@ import json
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from lifeos.platform import access_policy as A
+from lifeos.platform.gate import access_policy as A
 
 AUD, CHAL, STRANGER = "73b7" + "0" * 60, "b1ad" + "0" * 60, "ee" * 32
 DOC = {

@@ -4,7 +4,7 @@ import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from lifeos.platform import access_policy as A
+from lifeos.platform.gate import access_policy as A
 from lifeos.platform import agent_directory as D
 from tests.platform import agent_directory_fixture as F
 

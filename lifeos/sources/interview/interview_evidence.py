@@ -24,7 +24,7 @@ from lifeos.platform.gmail_adapter import Gmail, GmailError
 from lifeos.platform.names import same_company, same_role, split_title, tokens
 from lifeos.recruiters import classify, qualify
 from lifeos.recruiters import notion as recruiters_store
-from lifeos.platform.notion_adapter import Client, NotionError
+from lifeos.platform.notion.notion_adapter import Client, NotionError
 from lifeos.platform.runtime import RunContext
 from lifeos.sources.pipeline import hiring as pipeline, manual_job
 from lifeos.sources.interview import interview_sweep as sweep

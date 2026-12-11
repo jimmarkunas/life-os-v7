@@ -4,7 +4,7 @@ from tests.buzz.test_remote_mcp import *  # noqa: F403,F405
 class CredentialCases(Credentials):
     def test_no_other_credential_can_hold_the_write_scope_and_the_file_refuses_to_load_if_one_tries(self):
         """the muse, openclaw and Claude Code credential rows alone may hold the write scope"""
-        from lifeos.platform import mcp_access
+        from lifeos.platform.gate import mcp_access
         from tests.platform.mcp_access_fixture import CATALOG, DOC
 
         self.start(access=self.access())
@@ -111,7 +111,7 @@ class CredentialCases(Credentials):
             X_Forwarded_User="jimmarkunas",
         )
         self.assertEqual(status, 200)
-        fp = __import__("lifeos.platform.authorization_gate", fromlist=["x"]).fingerprint
+        fp = __import__("lifeos.platform.gate.authorization_gate", fromlist=["x"]).fingerprint
         self.assertEqual(self.receipts[-2]["principal_fp"], fp("oracle-claude-code"))
         self.tool(self.tok("mac-claude-code"), "buzz_capabilities")
         self.assertNotEqual(self.receipts[-2]["principal_fp"], fp("oracle-claude-code"))
@@ -168,7 +168,7 @@ class CredentialCases(Credentials):
                 buzz_mcp.INBOX, {"client": object(), "now": lambda: datetime(2026, 11, 23, 12, 0, tzinfo=timezone.utc)}
             ),
             mock.patch(
-                "lifeos.platform.inbox_send.deliver",
+                "lifeos.platform.inbox.inbox_send.deliver",
                 lambda item, client, now=None: sent.append(item) or {"ok": True, "created": 1},
             ),
         ):
@@ -201,7 +201,7 @@ class CredentialCases(Credentials):
                 buzz_mcp.INBOX, {"client": object(), "now": lambda: datetime(2026, 11, 23, 12, 0, tzinfo=timezone.utc)}
             ),
             mock.patch(
-                "lifeos.platform.inbox_send.deliver",
+                "lifeos.platform.inbox.inbox_send.deliver",
                 lambda item, client, now=None: sent.append(item) or {"ok": True, "created": 1},
             ),
         ):
@@ -270,7 +270,7 @@ class CredentialCases(Credentials):
         from lifeos.platform import agent_directory
         from tests.platform import agent_directory_fixture as F
 
-        fp = __import__("lifeos.platform.authorization_gate", fromlist=["x"]).fingerprint
+        fp = __import__("lifeos.platform.gate.authorization_gate", fromlist=["x"]).fingerprint
         now = datetime(2026, 11, 16, 12, 0, tzinfo=agent_directory.CENTRAL)
         github = lambda path, ref: {
             "commit": "a" * 40,

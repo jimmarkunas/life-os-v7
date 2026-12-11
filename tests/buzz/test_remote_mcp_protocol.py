@@ -440,7 +440,7 @@ class Governed(Server):
         self.tool(tok, "buzz_read", operation="list_channels", community="life-os")
         self.assertEqual(
             self.receipts[-2]["principal_fp"],
-            __import__("lifeos.platform.authorization_gate", fromlist=["x"]).fingerprint("chatgpt-chat"),
+            __import__("lifeos.platform.gate.authorization_gate", fromlist=["x"]).fingerprint("chatgpt-chat"),
         )
         self.start(
             access=build(
@@ -458,7 +458,7 @@ class Governed(Server):
         self.start(access=False)
         from unittest import mock
 
-        with mock.patch("lifeos.platform.mcp_access.load", side_effect=OSError("data file missing")):
+        with mock.patch("lifeos.platform.gate.mcp_access.load", side_effect=OSError("data file missing")):
             status, out = self.tool(
                 token(sub="user-claude"), "buzz_read", operation="list_channels", community="life-os"
             )

@@ -10,7 +10,7 @@ import re
 import urllib.error
 import urllib.request
 
-from lifeos.platform import authorization_gate
+from lifeos.platform.gate import authorization_gate
 
 CATEGORIES = ("health", "finances", "identity", "credentials", "others")
 MODEL = "claude-haiku-5-5"

@@ -4,16 +4,16 @@ Only explicit, structured evidence is read from a page, never its text: the mach
 (`v7-render:1;job=<key>`), and the Person column of the page's own "Recruiters & Coordinators" table, which the opportunity page renders only for people
 verified for that exact job. A page that is not machine-owned, has no marker, or whose table says "No verified recruiters or coordinators" yields nothing.
 Everything under the "Jim's Notes" heading is protected and never opened, toggles are not entered, and no email, link, title, interview row or free text is read
-or returned: this module hands back opaque job keys and the verified names only, which `lifeos.platform.graph_life_sources` turns into hashed keys. Read-only Notion token."""
+or returned: this module hands back opaque job keys and the verified names only, which `lifeos.platform.graph.graph_life_sources` turns into hashed keys. Read-only Notion token."""
 
 import re
 
 from lifeos.interview import create as icreate, notion as inotion
 from lifeos.interview.models import Ownership
-from lifeos.platform.graph_life_sources import STAGES
-from lifeos.platform.graph_notion_sources import _props, _select, _text
-from lifeos.platform.graph_sources import SourceError
-from lifeos.platform.notion_adapter import NotionError
+from lifeos.platform.graph.graph_life_sources import STAGES
+from lifeos.platform.graph.graph_notion_sources import _props, _select, _text
+from lifeos.platform.graph.graph_sources import SourceError
+from lifeos.platform.notion.notion_adapter import NotionError
 
 JOB = re.compile(r"v7-render:1;job=([A-Za-z0-9._-]{1,128})")
 HEADING = "Recruiters & Coordinators"

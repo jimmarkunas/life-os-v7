@@ -4,7 +4,8 @@ from urllib.parse import parse_qs
 
 from unittest import mock
 
-from lifeos.platform import alert_registry, gate
+from lifeos.platform import alert_registry
+from lifeos.platform.gate import gate
 
 NOW = dt.datetime(2026, 11, 15, 12, 0, tzinfo=dt.timezone.utc)
 
