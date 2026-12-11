@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import pathlib
+import tempfile
 import unittest
 
 PATH = pathlib.Path(__file__).resolve().parents[2] / "tools" / "token_usage.py"
@@ -87,6 +88,29 @@ class CodexTests(unittest.TestCase):
         self.assertEqual(r["% of weekly allowance"], 0.1)
         self.assertEqual(r["Codex sessions"], 1)
         self.assertNotIn("date:Last active:start", r)
+
+    def test_a_date_range_counts_only_records_inside_it_and_the_table_prints_input_output_and_cost(self):
+        with tempfile.TemporaryDirectory() as home:
+            folder = pathlib.Path(home, ".claude", "projects", "x-life-os-v7")
+            folder.mkdir(parents=True)
+            old, new = "2026-12-01T00:00:00Z", "2026-12-10T10:00:00Z"
+            lines = [claude_line("a", "life/LIFE-7/x", ts=old), claude_line("b", "life/LIFE-7/x", out=500_000, ts=new)]
+            folder.joinpath("s.jsonl").write_text("\n".join(lines))
+            codex = pathlib.Path(home, ".codex", "sessions")
+            codex.mkdir(parents=True)
+            usage = {"total_tokens": 9, "input_tokens": 6, "output_tokens": 3}
+            asked = {"type": "UserMessage", "content": "LIFE-7"}
+            rollout = [
+                {"timestamp": new, "payload": {"type": "token_count", "info": {"total_token_usage": usage}}},
+                {"timestamp": new, "payload": {"type": "item_completed", "item": asked}},
+            ]
+            codex.joinpath("r.jsonl").write_text("\n".join(json.dumps(x) for x in rollout))
+            everything = T.collect(home)
+            inside = T.collect(home, since="2026-12-09", until="2026-12-11")
+            self.assertEqual(everything[0]["LIFE-7"]["calls"], 2)
+            self.assertEqual((inside[0]["LIFE-7"]["calls"], inside[0]["LIFE-7"]["input"]), (1, 1_000_000))
+            self.assertEqual(T.collect(home, until="2026-12-02")[1], {})
+            self.assertEqual(T.table(*inside)[1], "LIFE-7 | 1,000,000 | 500,000 | 7.00 | 6 | 3 | not priced")
 
 
 if __name__ == "__main__":
