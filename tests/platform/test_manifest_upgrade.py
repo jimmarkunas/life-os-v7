@@ -79,7 +79,9 @@ def patch_code(self, method, path, body=None):
 def make_fake():
     """The shared Notion plus this file's PATCH of a code block, which replaces its text; `bump` says whether the page's
     edit time moves (Notion's is to the minute, so a write can leave it unchanged)."""
-    return SharedNotion(bump=True, fail=None, corrupt=False, after_write=None, unreadable=False).handle("call", patch_code)
+    return SharedNotion(bump=True, fail=None, corrupt=False, after_write=None, unreadable=False).handle(
+        "call", patch_code
+    )
 
 
 def legacy(fake, n, kept="kept one", section="part one", pin_child=True):
