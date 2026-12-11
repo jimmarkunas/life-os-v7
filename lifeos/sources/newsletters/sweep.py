@@ -9,7 +9,7 @@ import os
 import sys
 
 from lifeos.sources.newsletters import config
-from lifeos.platform.gmail import Gmail, GmailError
+from lifeos.platform.gmail_adapter import Gmail, GmailError
 
 
 def sweep(gmail, live):

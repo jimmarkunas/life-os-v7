@@ -11,7 +11,7 @@ import sys
 
 from lifeos.jobs import store
 from lifeos.platform import stage_timing
-from lifeos.platform.gmail import Gmail, GmailError, error_code, is_rate_limit
+from lifeos.platform.gmail_adapter import Gmail, GmailError, error_code, is_rate_limit
 from lifeos.sources.newsletters import config
 
 IN_FLIGHT = ("NEW", "RESOLVED", "READY")

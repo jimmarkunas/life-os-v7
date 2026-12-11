@@ -42,6 +42,8 @@ lifeos/platform/hidden.py
 lifeos/platform/inbox_error.py
 lifeos/platform/inbox_send.py
 lifeos/platform/jira.py
+lifeos/platform/jira_adapter.py
+lifeos/platform/jira_port.py
 lifeos/platform/jira_ticket.py
 lifeos/platform/limits.py
 lifeos/platform/mcp_access.json
