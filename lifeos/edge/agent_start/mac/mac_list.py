@@ -216,10 +216,11 @@ def chat_mark(agent, ticket, key):
     return "lifeos-agent=%s:%s:%s lifeos-surface=" % (agent, ticket, key)
 
 
-def own_chat(thread=""):
-    """-> the name of the Orca chat that is asking, else "". By its session id in the environment; a Codex tool server gets no environment, only the thread
-    id, so then by the first start marker in that thread's own transcript, when Orca started the thread."""
-    records, own = chat_records(), os.environ.get("ORCA_AGENT_SESSION_ID", "")
+def own_chat(thread="", sid=""):
+    """-> the name of the Orca chat that is asking, else "". By its session id in the environment, or `sid` when the caller read it from the asking process
+    itself (a helper started from the gateway has none of its own); a Codex tool server gets no environment, only the thread id, so then by the first start
+    marker in that thread's own transcript, when Orca started the thread."""
+    records, own = chat_records(), sid or os.environ.get("ORCA_AGENT_SESSION_ID", "")
     named = next((agent for sid, (agent, _, _) in records.items() if sid in own), "")
     path = codex_rollout(thread) if not named and records and mac_base.UUID.match(thread or "") else None
     if not path:
