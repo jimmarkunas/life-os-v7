@@ -108,6 +108,13 @@
    "retrieval": "Open the one topic file the task needs"
   },
   {
+   "path": "docs/agent-howtos.md",
+   "authority": "Reference: instructions only, grants nothing",
+   "purpose": "Short how-tos any agent or chat can read through the gateway",
+   "owner": "Jim (change by reviewed PR; Q04)",
+   "retrieval": "When doing one of the listed tasks"
+  },
+  {
    "path": "docs/jira/issue-schema.v1.json",
    "authority": "Derived: machine-readable form of the issue-writing contract; the policy part wins",
    "purpose": "LIFE issue fields and readiness shape",
