@@ -175,20 +175,21 @@ class Row(unittest.TestCase):
         counts, asked = {}, []
 
         class Gm:
-            def _request(self, method, url, *a, **k):
-                asked.append(url)
+            def thread_messages(self, thread_id):
+                asked.append(thread_id)
                 return {"messages": []}
 
         stage._fill(FakeRecruiters(rows), True, counts, [], Gm(), [])
         self.assertEqual(len(asked), backfill.MAX_PER_RUN)
 
     def test_the_thread_behind_a_gmail_link_gives_the_first_message_jim_did_not_send(self):
+        self.assertNotRegex(backfill.__loader__.get_source(backfill.__name__), r"\._request\(|G\.API")
         gm = ReadOnlyGmail([mail(ident="m2", subject="Senior Data Engineer", body=BODY_SIG)])
 
-        def request(method, url, *a, **k):
+        def thread_messages(thread_id):
             return {"messages": [{"id": "m1", "labelIds": ["SENT"]}, {"id": "m2", "labelIds": ["INBOX"]}]}
 
-        gm._request = request
+        gm.thread_messages = thread_messages
         record = backfill.message_for({"source_url": "https://mail.google.com/mail/u/0/#all/abcdefgh12"}, {}, gm, [])
         self.assertEqual(record["id"], "m2")
 
