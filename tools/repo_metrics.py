@@ -3,12 +3,14 @@
 
 Run from anywhere with `python3 tools/repo_metrics.py`. By default this compares
 the pre-wave baseline (0085eb04) with HEAD. Refs can be overridden with
-`--before` and `--after`.
+`--before` and `--after`. `--usage [LIFE-n] [--since D] [--until D]` instead prints Claude and Codex tokens and
+list-price cost per ticket from tools/token_usage.py (one ticket or all, for a date range).
 """
 
 import argparse
 import re
 import subprocess
+import sys
 import tarfile
 from pathlib import Path
 
@@ -76,7 +78,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--before", default="0085eb04", help="Git ref for the baseline")
     parser.add_argument("--after", default="HEAD", help="Git ref for the comparison")
+    parser.add_argument("--usage", nargs="?", const="all", metavar="LIFE-n", help="print usage per ticket, not size")
+    parser.add_argument("--since", help="usage from this ISO date or time (UTC unless an offset is given)")
+    parser.add_argument("--until", help="usage before this ISO date or time")
     args = parser.parse_args()
+    if args.usage:
+        sys.path.insert(0, str(ROOT / "tools"))
+        import token_usage
+
+        only = None if args.usage == "all" else "LIFE-" + args.usage.upper().replace("LIFE-", "")
+        print("\n".join(token_usage.table(*token_usage.collect(since=args.since, until=args.until), only=only)))
+        return
 
     before = metrics(args.before)
     after = metrics(args.after)
