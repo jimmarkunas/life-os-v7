@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 from lifeos.platform.notion import manifest_upgrade as U
 from lifeos.platform.notion import reconstruction as R
 from lifeos.platform import source_lookup as S
+from tests.fakes.notion import FakeNotion as SharedNotion
 from tools import notion_block_batch
 
 BASE = datetime(2026, 12, 1, tzinfo=timezone.utc)
@@ -28,89 +29,74 @@ def rich(text):
     return [{"type": "text", "text": {"content": text}, "plain_text": text}]
 
 
-class Fake:
-    """An in-memory Notion holding pages and their blocks. A PATCH to a code block replaces its text; `bump` says whether the
-    page's edit time moves (Notion's is to the minute, so a write can leave it unchanged)."""
+def add(fake, parent, bid, kind, payload):
+    fake.blocks[bid] = {
+        "id": bid,
+        "type": kind,
+        kind: payload,
+        "has_children": False,
+        "created_time": CREATED,
+        "last_edited_time": CREATED,
+        "parent": {"type": "page_id", "page_id": parent},
+    }
+    fake.kids[parent].append(bid)
 
-    def __init__(self):
-        self.pages, self.blocks, self.kids, self.writes = {}, {}, {}, []
-        self.bump, self.fail, self.corrupt = True, None, False
-        self.after_write, self.unreadable = None, False
 
-    def page(self, pid, title="T"):
-        self.pages[pid] = {"edited": 0, "title": title}
-        self.kids.setdefault(pid, [])
+def stamp(fake, pid):
+    return (BASE + timedelta(minutes=fake.pages[pid]["edited"])).isoformat()
 
-    def add(self, parent, bid, kind, payload):
-        self.blocks[bid] = {
-            "id": bid,
-            "type": kind,
-            kind: payload,
-            "has_children": False,
-            "created_time": CREATED,
-            "last_edited_time": CREATED,
-            "parent": {"type": "page_id", "page_id": parent},
-        }
-        self.kids[parent].append(bid)
 
-    def stamp(self, pid):
-        return (BASE + timedelta(minutes=self.pages[pid]["edited"])).isoformat()
-
-    def get_page(self, pid):
-        pid = pid.replace("-", "")
-        if pid not in self.pages:
-            raise S.NotionError("NOTION_HTTP_404")
-        return {
-            "last_edited_time": self.stamp(pid).replace("+00:00", ".000Z"),
-            "properties": {"Name": {"type": "title", "title": [{"plain_text": self.pages[pid]["title"]}]}},
-        }
-
-    def call_once(self, method, path, body=None):
-        return self.call(method, path, body)
-
-    def call(self, method, path, body=None):
-        parts = path.split("?")[0].strip("/").split("/")
-        if method == "GET" and parts[-1] == "children":
-            return {"results": [json.loads(json.dumps(self.blocks[b])) for b in self.kids[parts[1]]], "has_more": False}
-        if method == "GET":
-            if self.unreadable:
-                raise S.NotionError("NOTION_HTTP_502")
-            return json.loads(json.dumps(self.blocks[parts[1]]))
-        self.writes.append((method, path))
-        if self.fail == "before":
+def patch_code(self, method, path, body=None):
+    parts = path.split("?")[0].strip("/").split("/")
+    if method == "GET" and parts[-1] == "children":
+        return {"results": [json.loads(json.dumps(self.blocks[b])) for b in self.kids[parts[1]]], "has_more": False}
+    if method == "GET":
+        if self.unreadable:
             raise S.NotionError("NOTION_HTTP_502")
-        block = self.blocks[parts[1]]
-        texts = [p["text"]["content"] for p in body["code"]["rich_text"]]
-        if self.corrupt:
-            texts = ["{}"]
-            self.corrupt = False
-        block["code"] = {"language": body["code"]["language"], "rich_text": [rich(t)[0] for t in texts]}
-        block["last_edited_time"] = "2026-12-03T00:00:00.000Z"
-        owner = block["parent"]["page_id"]
-        if self.bump:
-            self.pages[owner]["edited"] += 1
-        hook, self.after_write = self.after_write, None
-        if hook:  # another writer, right after this write
-            hook()
-        if self.fail == "after":
-            self.fail = None
-            raise S.NotionError("NOTION_HTTP_502")
-        return block
+        return json.loads(json.dumps(self.blocks[parts[1]]))
+    self.writes.append((method, path))
+    if self.fail == "before":
+        raise S.NotionError("NOTION_HTTP_502")
+    block = self.blocks[parts[1]]
+    texts = [p["text"]["content"] for p in body["code"]["rich_text"]]
+    if self.corrupt:
+        texts = ["{}"]
+        self.corrupt = False
+    block["code"] = {"language": body["code"]["language"], "rich_text": [rich(t)[0] for t in texts]}
+    block["last_edited_time"] = "2026-12-03T00:00:00.000Z"
+    owner = block["parent"]["page_id"]
+    if self.bump:
+        self.pages[owner]["edited"] += 1
+    hook, self.after_write = self.after_write, None
+    if hook:  # another writer, right after this write
+        hook()
+    if self.fail == "after":
+        self.fail = None
+        raise S.NotionError("NOTION_HTTP_502")
+    return block
+
+
+def make_fake():
+    """The shared Notion plus this file's PATCH of a code block, which replaces its text; `bump` says whether the page's
+    edit time moves (Notion's is to the minute, so a write can leave it unchanged)."""
+    return SharedNotion(bump=True, fail=None, corrupt=False, after_write=None, unreadable=False).handle(
+        "call", patch_code
+    )
 
 
 def legacy(fake, n, kept="kept one", section="part one", pin_child=True):
     """A legacy batch master: kept text, its section page, the navigation note and a v1 manifest without anchors."""
     master, child = f"{n:02d}" + "a" * 30, f"{n:02d}" + "c" * 30
-    fake.page(master)
+    fake.page(master, "T")
     fake.page(child, "01")
-    fake.add(child, f"{n:02d}" + "d" * 30, "paragraph", {"rich_text": rich(section)})
-    fake.add(master, f"{n:02d}" + "b" * 30, "paragraph", {"rich_text": rich(kept)})
-    fake.add(master, child, "child_page", {"title": "01"})
-    fake.add(master, f"{n:02d}" + "e" * 30, "paragraph", {"rich_text": rich(R.NAV_NOTE)})
+    add(fake, child, f"{n:02d}" + "d" * 30, "paragraph", {"rich_text": rich(section)})
+    add(fake, master, f"{n:02d}" + "b" * 30, "paragraph", {"rich_text": rich(kept)})
+    add(fake, master, child, "child_page", {"title": "01"})
+    add(fake, master, f"{n:02d}" + "e" * 30, "paragraph", {"rich_text": rich(R.NAV_NOTE)})
     original = kept + "\n" + section
     segment = {"type": "child", "page_id": child, "blocks": 1}
     if pin_child:
-        segment["revision"] = fake.stamp(child)
+        segment["revision"] = stamp(fake, child)
     manifest = {
         "schema": R.SCHEMA,
         "serializer": S.SERIALIZER,
@@ -120,7 +106,7 @@ def legacy(fake, n, kept="kept one", section="part one", pin_child=True):
         "original": {"length": len(original), "sha256": sha(original)},
         "segments": [{"type": "master", "start": 0, "end": len(kept), "sha256": sha(kept)}, segment],
     }
-    fake.add(master, f"{n:02d}" + "f" * 30, "code", {"language": "json", "rich_text": rich(json.dumps(manifest))})
+    add(fake, master, f"{n:02d}" + "f" * 30, "code", {"language": "json", "rich_text": rich(json.dumps(manifest))})
     return master, manifest, original
 
 
@@ -160,7 +146,7 @@ def files(rows, extra=()):
 
 class Upgrade(unittest.TestCase):
     def setUp(self):
-        self.fake = Fake()
+        self.fake = make_fake()
         self.master, self.old, self.original = legacy(self.fake, 1)
         self.row = ledger_row(self.fake, self.master)
         ledger, lsha, listed, csha = files([self.row])
@@ -319,7 +305,7 @@ class Upgrade(unittest.TestCase):
 
 class Load(unittest.TestCase):
     def setUp(self):
-        self.fake = Fake()
+        self.fake = make_fake()
         self.rows = []
         for n in (1, 2):
             master, _, _ = legacy(self.fake, n)
@@ -394,7 +380,7 @@ class AnchorsOnly(unittest.TestCase):
 
 class Command(unittest.TestCase):
     def test_check_only_command_prints_ids_and_counts(self):
-        fake = Fake()
+        fake = make_fake()
         master, _, _ = legacy(fake, 1)
         ledger, lsha, listed, csha = files([ledger_row(fake, master)])
         folder = tempfile.mkdtemp()
