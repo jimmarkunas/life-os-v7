@@ -1,5 +1,6 @@
 """INDEX.md, docs/index.json, docs/README.md and docs/DECISIONS_INDEX.md are generated, never hand-edited."""
 
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -8,11 +9,19 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 
 import gen_indexes  # noqa: E402
+import module_index  # noqa: E402
 
 
 class GeneratedIndexes(unittest.TestCase):
     def test_the_four_files_match_the_generator(self):
         self.assertEqual(gen_indexes.stale(), [], "stale; run python tools/gen_indexes.py")
+
+    def test_the_module_index_holds_one_current_module_per_line(self):
+        text = (ROOT / "docs/platform/module-index.json").read_text()
+        modules = json.loads(text)
+        self.assertEqual([path for path in modules if not (ROOT / path).is_file()], [])
+        self.assertEqual(len(text.splitlines()), len(modules) + 2)  # braces plus one line each
+        self.assertEqual(text, module_index.render(), "stale; run python tools/module_index.py")
 
     def test_every_generated_file_says_so(self):
         for name in ("INDEX.md", "docs/README.md", "docs/DECISIONS_INDEX.md"):
