@@ -18,6 +18,63 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 PLATFORM = ROOT / "lifeos" / "platform"
 TABLE = ROOT / "tools" / "platform_module_map.md"
 OWN = {"tools/move_platform_modules.py", "tools/platform_module_map.md"}
+# Sorted lists: re-sorted after the rewrite so their "must be sorted" checks still hold.
+SORTED_LISTS = ("mypy-blocking.txt", "deploy/buzz-mcp/release-manifest.txt")
+# Code and checks that assume lifeos/platform is flat. (file, old text, new text), applied after the generic rewrite.
+# An edit that finds neither text stops the run: main changed there and the line needs a look.
+FLAT = 'ast.parse((ROOT / "lifeos" / "platform" / f"{module}.py").read_text())'
+DEEP = 'ast.parse(next((ROOT / "lifeos" / "platform").rglob(f"{module}.py")).read_text())'
+EDITS = (
+    ("tests/tooling/test_mypy_advisory.py", FLAT, DEEP),
+    ("tests/tooling/test_typed_high_fan_in.py", FLAT, DEEP),
+    (
+        "tests/tooling/test_mypy_advisory.py",
+        'f"lifeos/platform/{name}.py", self.LISTED, name',
+        'next((ROOT / "lifeos" / "platform").rglob(f"{name}.py")).relative_to(ROOT).as_posix(), self.LISTED, name',
+    ),
+    (
+        "tests/tooling/test_mypy_advisory.py",
+        r'r"^lifeos/platform/[a-z_0-9]+\.py$"',
+        r'r"^lifeos/platform/([a-z_0-9]+/)?[a-z_0-9]+\.py$"',
+    ),
+    (
+        "tests/platform/test_notion_adapter.py",
+        'node.module == "lifeos.platform"\n',
+        'node.module == "lifeos.platform.notion"\n',
+    ),
+    ("tests/edge/test_alert_settings.py", 'or "platform.gate" in', 'or "platform.gate.gate" in'),
+    (
+        "tests/contracts/test_runtime_manifest.py",
+        'm["module"].rsplit("/", 1)[1]',
+        'm["module"].removeprefix("lifeos/platform/")',
+    ),
+    (
+        "lifeos/edge/ticker/oracle/install-ticker.sh",
+        'do install -m 644 "$src/lifeos/platform/$m"',
+        'do install -d -m 755 "$(dirname "$OPT/lifeos/platform/$m")"; install -m 644 "$src/lifeos/platform/$m"',
+    ),
+    (
+        "tests/edge/ticker/test_ticker.py",
+        '            shutil.copy(ROOT / "lifeos/platform" / m, opt / "lifeos/platform" / m)\n',
+        '            (opt / "lifeos/platform" / m).parent.mkdir(parents=True, exist_ok=True)\n'
+        '            shutil.copy(ROOT / "lifeos/platform" / m, opt / "lifeos/platform" / m)\n',
+    ),
+    (
+        "tests/edge/ticker/test_ticker.py",
+        r'''            for dep in re.findall(
+                r"from lifeos\.platform import ([\w, ]+)", (ROOT / "lifeos/platform" / m).read_text()
+            ):''',
+        r'''            for folder, dep in re.findall(
+                r"from lifeos\.platform(?:\.(\w+))? import ([\w, ]+)", (ROOT / "lifeos/platform" / m).read_text()
+            ):''',
+    ),
+    (
+        "tests/edge/ticker/test_ticker.py",
+        'self.assertIn(name.strip() + ".py", modules, m)',
+        'self.assertIn((folder + "/" if folder else "") + name.strip() + ".py", modules, m)',
+    ),
+    ("docs/SETUP.md", "lifeos/platform/{gate,", "lifeos/platform/{gate/gate,"),
+)
 # files that list platform modules by bare file name; their entries become "<dir>/<name>.py"
 BARE_LISTS = (
     "lifeos/platform/drift.py",
@@ -159,6 +216,29 @@ def deeper(text, counts):
     return text
 
 
+def listed(text):
+    """> the entries of a list file: its lines without comments and blanks."""
+    return [line for line in text.splitlines() if line.strip() and not line.startswith("#")]
+
+
+def resort(path):
+    lines = path.read_text().splitlines()
+    head = [line for line in lines if not line.strip() or line.startswith("#")]
+    path.write_text("\n".join(head + sorted(listed("\n".join(lines)))) + "\n")
+
+
+def hand_edits(counts):
+    for name, old, new in EDITS:
+        path = ROOT / name
+        text = path.read_text()
+        if new in text:
+            continue
+        if old not in text:
+            sys.exit(f"edit did not apply in {name}: {old.strip()[:80]}")
+        path.write_text(text.replace(old, new))
+        counts["flat-folder edits"] += 1
+
+
 def main(argv):
     mapping = table()
     found = check(mapping)
@@ -176,12 +256,8 @@ def main(argv):
         subprocess.run(["git", "mv", str(found[name]), str(target)], cwd=ROOT, check=True)
         moved_now.add(target.relative_to(ROOT).as_posix())
         counts["modules moved"] += 1
-    for folder in sorted(set(moved.values())):
-        init = PLATFORM / folder / "__init__.py"
-        if not init.exists():
-            init.write_text(f'"""Platform modules for {folder} (moved here by LIFE-1300)."""\n')
-            subprocess.run(["git", "add", str(init)], cwd=ROOT, check=True)
     compiled = rules(moved)
+    ordered = [n for n in SORTED_LISTS if listed((ROOT / n).read_text()) == sorted(listed((ROOT / n).read_text()))]
     changed_python = []
     for name in tracked():
         path = ROOT / name
@@ -198,6 +274,9 @@ def main(argv):
             counts[what] += n
         if name in moved_now:
             text = deeper(text, counts)
+        for module, folder in moved.items():
+            text, n = re.subn(rf"\bticker/{module}\.py\b", f"ticker/{folder}/{module}.py", text)
+            counts["ticker surface names"] += n
         if name in BARE_LISTS:
             for module, folder in moved.items():
                 text, n = re.subn(rf"""(?<=[\s"'])({module}\.py)(?=[\s"'])""", rf"{folder}/\1", text)
@@ -207,8 +286,13 @@ def main(argv):
             counts["files changed"] += 1
             if name.endswith(".py"):
                 changed_python.append(name)
+    hand_edits(counts)
+    for name in ordered:
+        resort(ROOT / name)
     if changed_python:  # long lines and import blocks the rewrite made; CI's format check wants them wrapped
-        done = subprocess.run([sys.executable, "-m", "ruff", "format", "--no-cache", *changed_python], cwd=ROOT)
+        done = subprocess.run(
+            [sys.executable, "-m", "ruff", "format", "--no-cache", "--force-exclude", *changed_python], cwd=ROOT
+        )
         if done.returncode:
             print("note: ruff is not importable here: run `ruff format` on the changed files", file=sys.stderr)
     for what in (
@@ -219,6 +303,8 @@ def main(argv):
         "file paths",
         "__file__ paths",
         "bare file names",
+        "ticker surface names",
+        "flat-folder edits",
         "files changed",
     ):
         print(f"{what}: {counts[what]}")
