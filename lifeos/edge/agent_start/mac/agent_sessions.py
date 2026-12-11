@@ -440,8 +440,13 @@ def set_native(pids, pairs):
         if category not in NATIVE_CATEGORIES or state not in NATIVE_STATES:
             return "refused bad_request", 2
         wanted[category] = state
-    rows, _ = sessions()
-    row = next((r for p in pids for r in rows if r["id"] == p and valid_name(r["agent"])), None)
+    chat = own_chat()
+    if chat:  # a chat's row has no process id: its record is kept under its own program's process
+        pid = next((p for p in pids if any(program_is_claude(p, n) for n in ("claude", "codex"))), None)
+        row = {"agent": chat, "id": pid, "surface": "orca"} if pid else None
+    else:
+        rows, _ = sessions()
+        row = next((r for p in pids for r in rows if r["id"] == p and valid_name(r["agent"])), None)
     if row is None or not wanted:
         return "refused unknown_agent", 11
     began = started_of(row["id"])
@@ -478,6 +483,30 @@ CHAT = "orca_session_id:"  # what a handle file holds for an agent started as an
 def chat_records():
     """-> {Orca chat session id: (name, ticket, key)} from the handle files start-agent writes for the chats it starts."""
     return {h[len(CHAT) :]: k for h, k in handle_keys().items() if h.startswith(CHAT)}
+
+
+def chat_mark(agent, ticket, key):
+    """The words only this start's own prompt carries."""
+    return "lifeos-agent=%s:%s:%s lifeos-surface=" % (agent, ticket, key)
+
+
+def own_chat(thread=""):
+    """-> the name of the Orca chat that is asking, else "". By its session id in the environment; a Codex tool server gets no environment, only the thread
+    id, so then by the first start marker in that thread's own transcript, when Orca started the thread."""
+    records, own = chat_records(), os.environ.get("ORCA_AGENT_SESSION_ID", "")
+    named = next((agent for sid, (agent, _, _) in records.items() if sid in own), "")
+    path = codex_rollout(thread) if not named and records and UUID.match(thread or "") else None
+    if not path:
+        return named
+    try:
+        with open(path, "rb") as f:
+            head = f.read(524288)
+        if json.loads(head.split(b"\n", 1)[0])["payload"]["originator"] != "orca_desktop":
+            return ""
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+    found = [(head.find(chat_mark(*r).encode()), r[0]) for r in records.values()]
+    return min((f for f in found if f[0] >= 0), default=(0, ""))[1]
 
 
 def chat_transcript(mark):
@@ -519,7 +548,7 @@ def chat_rows():
             "chat_state": str(listed[sid].get("state") or ""),
             "handle": None,
             "started": when(listed[sid].get("updatedAt")),
-            "path": chat_transcript("lifeos-agent=%s:%s:%s lifeos-surface=" % (agent, ticket, key)),
+            "path": chat_transcript(chat_mark(agent, ticket, key)),
         }
         for sid, (agent, ticket, key) in records.items()
         if sid in listed
@@ -576,7 +605,10 @@ def sessions():
     rows = (a or []) + [r for r in b or [] if not (r["surface"] == "orca" and r["id"] in seen)]
     rows = [r for r in rows if (r["ticket"], r["key"]) not in chats] + (c or [])
     rows += vscode_threads()  # Codex threads started from here in VS Code, each its own window
+    chat_names = {r["agent"] for r in c or []}
     for pid, (agent, surface, renamed) in registered().items():
+        if agent in chat_names:
+            continue  # a chat's native record, not a second window
         row = next((r for r in rows if r["id"] == pid), None)
         if row is None:
             rows.append(
@@ -1552,13 +1584,9 @@ def whoami(pids, thread=""):
     """The agent name of the session that owns the closest of these process ids. A Codex thread (its `CODEX_THREAD_ID` given) is named by its own thread
     record first. A process that hosts several Codex threads names none of them: a thread with no record of its own gets "" (never the host's name, which
     belongs to the whole VS Code app-server and would make every thread on it the same window)."""
-    named = thread_agent(thread, pids)
+    named = own_chat(thread) or thread_agent(thread, pids)  # an Orca chat is named by the start that made it
     if named:
         return named
-    own = os.environ.get("ORCA_AGENT_SESSION_ID", "")  # an Orca chat is named by the start that made it
-    for sid, (agent, _, _) in chat_records().items():
-        if sid in own:
-            return agent
     rows, _ = sessions()
     for pid in pids:
         row = next((r for r in rows if r["id"] == pid), None)
@@ -1677,6 +1705,9 @@ def register_thread(place, prog, pid, thread, surface):
 def register(place, prog, pids, surface, thread=""):
     """-> (answer, code): a session Jim started himself asks for its name: the closest claude process among these ids takes the lowest free name at
     its place, so Chat lists it by that name (never a number picked by hand)."""
+    chat = own_chat(thread)
+    if chat:  # it already has its Orca name: a second record would rename it
+        return f"registered {chat} -", 0
     names = ("codex", "claude") if prog == "cx" else ("claude",)  # a Codex window registers like a Claude one
     pid = next((p for p in pids if any(program_is_claude(p, name) for name in names)), None)
     began = started_of(pid) if pid else None

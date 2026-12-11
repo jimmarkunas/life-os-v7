@@ -14,7 +14,9 @@ helper="${LIFEOS_AGENT_HELPER:-$HOME/.lifeos/bin/agent_sessions.py}"
 python="${LIFEOS_AGENT_PYTHON:-/usr/bin/python3}"
 
 place=unknown; surface=other
-if [ -n "${VSCODE_PID:-}${VSCODE_IPC_HOOK_CLI:-}${VSCODE_IPC_HOOK:-}" ] || [ "${TERM_PROGRAM:-}" = vscode ] \
+if [ -n "${ORCA_AGENT_SESSION_ID:-}" ]; then  # first: an Orca started from a VS Code shell hands VS Code's variables down
+  place=orca; surface=orca
+elif [ -n "${VSCODE_PID:-}${VSCODE_IPC_HOOK_CLI:-}${VSCODE_IPC_HOOK:-}" ] || [ "${TERM_PROGRAM:-}" = vscode ] \
    || case "$bundle" in com.microsoft.VSCode*) true;; *) false;; esac \
    || case "$entry" in *vscode*) true;; *) false;; esac; then
   place=vsc; surface=vscode
