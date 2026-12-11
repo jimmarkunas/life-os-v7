@@ -7,7 +7,7 @@
 #   lifeos-git commit [-m <msg>] ...  commit what is staged there, with the repository's own hooks running
 #   lifeos-git push                   push only this window's registered branch to origin
 # start-agent makes that worktree on the host before the window starts (a new branch life/<ticket>/<name> in <repo>/.claude/worktrees/, hooks installed,
-# one registry file in ~/.lifeos/agent-start/worktrees/ that the sandbox can read and cannot write) and gives the window LIFEOS_WORKTREE.
+# one registry file in ~/.lifeos/agent-start/worktrees/ that the sandbox can read and cannot write). LIFEOS_WORKTREE names it; unset (a chat), it is the folder run in.
 # Every refusal is `lifeos-git: refused <code>` and exit 2, before git runs. Refused: any other verb, the primary checkout, any other worktree (even a
 # registered one), a branch other than the registered one, a repo with `core.hooksPath` set or hooks missing, changed public_repo_guard.py or install_hooks.sh,
 # --no-verify and its short form, a git environment variable, or an option that names another directory. Push takes no arguments. It never merges, resets,
@@ -35,7 +35,7 @@ if [ "$verb" = push ]; then
 else
   GIT_EDITOR=true; GIT_PAGER=cat; export GIT_EDITOR GIT_PAGER; unset GIT_ASKPASS
 fi
-[ -n "${LIFEOS_WORKTREE:-}" ] || refuse "no_worktree_for_this_window"
+[ -n "${LIFEOS_WORKTREE:-}" ] || LIFEOS_WORKTREE=$("$GIT" rev-parse --show-toplevel 2>/dev/null) || refuse "no_worktree_for_this_window"
 top=$("$GIT" rev-parse --show-toplevel 2>/dev/null) || refuse "not_in_a_repository"
 top=$(cd "$top" && pwd -P)
 want=$(cd "$LIFEOS_WORKTREE" 2>/dev/null && pwd -P) || refuse "worktree_missing"

@@ -8,7 +8,7 @@ refuse() { echo "lifeos-test: refused $1" >&2; exit 2; }
 [ $# -eq 0 ] || refuse "arguments_not_allowed"
 unset GIT_PAGER  # an Orca Codex window carries it (LIFE-1303)
 [ -z "$(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p')" ] || refuse "git_environment_not_allowed"
-[ -n "${LIFEOS_WORKTREE:-}" ] || refuse "no_worktree_for_this_window"
+[ -n "${LIFEOS_WORKTREE:-}" ] || LIFEOS_WORKTREE=$(/usr/bin/git rev-parse --show-toplevel 2>/dev/null) || refuse "no_worktree_for_this_window"
 W=$(cd "$LIFEOS_WORKTREE" 2>/dev/null && pwd -P) || refuse "worktree_missing"
 H=$(cd "$HOME" && pwd -P)
 case "$W" in */.claude/worktrees/*) ;; *) refuse "primary_checkout_is_not_a_window_worktree" ;; esac
