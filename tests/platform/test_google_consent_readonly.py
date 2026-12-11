@@ -90,10 +90,6 @@ def go(account="acct-a-gmail", service="gmail", scope=None, **kw):
     return receipt, out.getvalue(), tty.getvalue()
 
 
-def link_of(tty_text):
-    return next(line for line in tty_text.splitlines() if line.startswith("https://accounts.google.com/"))
-
-
 class LinkScopes(unittest.TestCase):
     def test_gwt_t13_01_an_allowlisted_account_gets_one_link_with_exactly_the_read_only_scope(self):
         for entry in ALLOW:
