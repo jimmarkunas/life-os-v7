@@ -43,6 +43,16 @@ title=$("$GIT" -C "$top" log -1 --format=%s 2>/dev/null) || refuse "no_commit"
 commit_message=$("$GIT" -C "$top" log -1 --format=%B 2>/dev/null) || refuse "no_commit"
 [ -n "$title" ] && [ -n "$commit_message" ] || refuse "no_commit"
 body=$(printf 'Ticket: %s\n\nLatest commit:\n%s' "$branch_ticket" "$commit_message")
+# CI's own pull request checks, run here first (tools/pre_pr_check.py reuses CI's code); it prints one plain line on a failure
+check="$top/tools/pre_pr_check.py"
+if [ -f "$check" ]; then
+  bodyfile=$(mktemp) && printf '%s\n' "$body" > "$bodyfile"
+  why=$(cd "$top" && python3 "$check" --body "$bodyfile" 2>&1 | tail -n 1)
+  rm -f "$bodyfile"
+  case "$why" in "pre-PR check: ok") ;; *) refuse "pre_pr_check: ${why#pre-PR check: }" ;; esac
+else
+  echo "lifeos-pr: note: tools/pre_pr_check.py is not in this branch, so only CI checks it (rebase on main)" >&2
+fi
 GH_PROMPT_DISABLED=1
 export GH_PROMPT_DISABLED
 rc=0
