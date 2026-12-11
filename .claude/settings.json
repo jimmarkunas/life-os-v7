@@ -45,5 +45,13 @@
       "Bash(git branch * --delete*)",
       "Bash(gh pr update-branch:*)"
     ]
+  },
+  "hooks": {
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "[ -n \"$ORCA_STRUCTURED_SESSION\" ] && python3 \"$CLAUDE_PROJECT_DIR/tools/session_tokens.py\" --hook; exit 0" }] }
+    ],
+    "PostToolUse": [
+      { "hooks": [{ "type": "command", "command": "[ -n \"$ORCA_STRUCTURED_SESSION\" ] && python3 \"$CLAUDE_PROJECT_DIR/tools/session_tokens.py\" --hook; exit 0" }] }
+    ]
   }
 }
