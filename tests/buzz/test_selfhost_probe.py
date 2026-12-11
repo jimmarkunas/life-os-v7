@@ -1,6 +1,4 @@
-"""deploy/buzz-mcp/selfhost-probe against an in-process fake relay that follows the verified Buzz semantics (NIP-43
-membership kinds 9030, NIP-29 kinds.
-"""
+"""deploy/buzz-mcp/selfhost-probe against an in-process fake relay that follows the verified Buzz semantics (NIP-43, NIP-29)."""
 
 import base64
 import json
@@ -422,7 +420,8 @@ elif a[:2] == ["users", "get"]:
                 "BUZZ_KEY_DUET_BYTALOS",
                 "BUZZ_KEY_DUET_LIFE_OS",
                 "BUZZ_OLD_OWNER_NSEC_TEMP",
-                "BUZZ_SELFHOST_AGENT_", "BUZZ_SELFHOST_AGENT_CLAUDE",
+                "BUZZ_SELFHOST_AGENT_",
+                "BUZZ_SELFHOST_AGENT_CLAUDE",
                 "BUZZ_SELFHOST_AGENT_CLAUDE_CODE",
                 "BUZZ_SELFHOST_AGENT_CODEX",
                 "BUZZ_SELFHOST_AGENT_DUET",
