@@ -11,6 +11,7 @@ from lifeos.jira import watch
 from lifeos.platform import alerts
 from tests.kit import shared
 from tests.kit.db import SingleRowDb as FakeDb
+from tests.kit.assertions import assert_resolves_once
 
 T0 = datetime(2026, 10, 12, 13, 0)  # naive UTC, as stored
 
@@ -45,14 +46,7 @@ class DecideTests(unittest.TestCase):
         self.assertEqual([k for k, _ in plan.notify], ["remind"])
 
     def test_a_success_closes_an_open_alert_and_says_so_once(self):
-        state = {"last_ok": T0, "alert_open": True, "last_notified": T0 + timedelta(hours=3)}
-        state, plan = watch.decide(state, True, T0 + timedelta(hours=5))
-        self.assertEqual(
-            ([k for k, _ in plan.notify], state["alert_open"], state["last_ok"]),
-            (["resolved"], False, T0 + timedelta(hours=5)),
-        )
-        _, plan = watch.decide(state, True, T0 + timedelta(hours=6))
-        self.assertEqual(plan.notify, [])
+        assert_resolves_once(self, watch.decide, T0)
 
     def test_a_blip_followed_by_a_success_never_pages(self):
         state, plan = watch.decide(

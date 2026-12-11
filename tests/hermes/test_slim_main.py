@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import unittest
 from tests.kit import this_python
+from tests.kit.assertions import assert_no_restart_command
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SCRIPT = os.path.join(ROOT, "hermes", "slim_main.sh")
@@ -213,10 +214,7 @@ class Slim(unittest.TestCase):
         self.assertIn("terminal.cwd is already set", out)
 
     def test_no_restart_command_in_the_code(self):
-        code = "\n".join(
-            l for l in open(SCRIPT).read().splitlines() if not l.lstrip().startswith("#") and "echo" not in l
-        )
-        self.assertNotIn("systemctl", code)
+        assert_no_restart_command(self, SCRIPT)
 
 
 if __name__ == "__main__":
