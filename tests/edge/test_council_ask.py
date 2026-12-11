@@ -44,7 +44,7 @@ class Council(unittest.TestCase):
         fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
         self.state = pathlib.Path(d.name) / "state.json"
         self.env = dict(
-            os.environ, BUZZ_BIN=str(fake), FAKE_STATE=str(self.state), RELAY_URL="wss://relay.example.ts.net:3100"
+            os.environ, BUZZ_BIN=str(fake), FAKE_STATE=str(self.state), RELAY_URL="wss://relay.example.invalid:3100"
         )
 
     def run_tool(self, *args):
@@ -63,7 +63,7 @@ class Council(unittest.TestCase):
             a = call["args"]
             self.assertEqual(a[a.index("--channel") + 1], "chan-1")
             self.assertEqual(a[a.index("--mention") + 1], pubkey)
-            self.assertEqual(call["relay"], "https://relay.example.ts.net:3100")
+            self.assertEqual(call["relay"], "https://relay.example.invalid:3100")
             text = a[a.index("--content") + 1]
             self.assertTrue(text.startswith(f"@{name} [council:k1] Pause Hermes?"))
             self.assertIn("300 words", text)

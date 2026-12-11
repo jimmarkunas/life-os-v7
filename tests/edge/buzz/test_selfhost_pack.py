@@ -37,7 +37,7 @@ class SelfhostPack(unittest.TestCase):
         self.creds, self.run_dir, self.relay = self.tmp / "creds", self.tmp / "run", self.tmp / "relay.cred"
 
     def sh(self, *args, free=20, ports="", health="up", tailnet="", wildcard=""):
-        (self.run_dir.parent / "config.env").write_text("RELAY_URL=https://relay.example.ts.net:3100\n")
+        (self.run_dir.parent / "config.env").write_text("RELAY_URL=https://relay.example.invalid:3100\n")
         env = {
             **os.environ,
             "PATH": f"{self.tmp / 'bin'}:{os.environ['PATH']}",
@@ -134,7 +134,7 @@ class SelfhostPack(unittest.TestCase):
         env = dict(line.split("=", 1) for line in (self.run_dir / "env").read_text().splitlines())
         self.assertEqual(
             (env["RELAY_URL"], env["BUZZ_CORS_ORIGINS"].split(",")[0]),
-            ("wss://relay.example.ts.net:3100", "https://relay.example.ts.net:3100"),
+            ("wss://relay.example.invalid:3100", "https://relay.example.invalid:3100"),
         )
         self.assertEqual(
             (

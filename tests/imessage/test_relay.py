@@ -419,7 +419,7 @@ class RelayInstaller(unittest.TestCase):
         self.assertEqual(state(""), "free")
         self.assertEqual(state(json.dumps(ours)), "ours")
         self.assertEqual(state(json.dumps({"TCP": {"443": {"HTTPS": True}}})), "free")  # other ports are left alone
-        self.assertEqual(state(json.dumps(dict(ours, AllowFunnel={"mac.example.ts.net:47331": True}))), "other")
+        self.assertEqual(state(json.dumps(dict(ours, AllowFunnel={"mac.example.invalid:47331": True}))), "other")
         self.assertEqual(
             state(json.dumps({"TCP": {"47331": {"TCPForward": "127.0.0.1:47321"}}})), "other"
         )  # no PROXY header

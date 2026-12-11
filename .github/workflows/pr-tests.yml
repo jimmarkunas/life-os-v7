@@ -147,6 +147,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python tools/agent_trailer_check.py
+      - name: Tailnet hostname guard (LIFE-1300 item 64)
+        run: python tools/tailnet_host_guard.py
       - name: Net size (LIFE-1300, Jim Dec 10 2026; fails when more lines are added than removed, unless labelled new-capability)
         if: ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'new-capability') }}
         run: python3 -m lifeos.platform.net_size --check HEAD^1

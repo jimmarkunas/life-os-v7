@@ -86,7 +86,7 @@ class Stage(unittest.TestCase):
 
 
 class ServeState(unittest.TestCase):
-    OURS = {"TCPForward": "127.0.0.1:47344", "ProxyProtocol": 2, "TerminateTLS": "edge.example.ts.net"}
+    OURS = {"TCPForward": "127.0.0.1:47344", "ProxyProtocol": 2, "TerminateTLS": "edge.example.invalid"}
 
     def test_only_a_well_formed_status_can_say_free(self):
         gateway = {"TCP": {"443": {"HTTPS": True}, "47341": {"TCPForward": "127.0.0.1:47342", "ProxyProtocol": 2}}}
@@ -102,8 +102,8 @@ class ServeState(unittest.TestCase):
                 json.dumps({"TCP": {"47443": {"TCPForward": "127.0.0.1:47344", "ProxyProtocol": 2}}}),
                 "other",
             ),  # no TLS termination
-            (json.dumps({"TCP": {"47443": self.OURS}, "AllowFunnel": {"edge.example.ts.net:47443": True}}), "other"),
-            (json.dumps({"Web": {"edge.example.ts.net:47443": {}}}), "other"),
+            (json.dumps({"TCP": {"47443": self.OURS}, "AllowFunnel": {"edge.example.invalid:47443": True}}), "other"),
+            (json.dumps({"Web": {"edge.example.invalid:47443": {}}}), "other"),
         ]
         for text, want in cases:
             self.assertEqual(rel.serve_state(text), want, text)
