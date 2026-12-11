@@ -443,7 +443,13 @@ class Primitive(unittest.TestCase):
             str(p.relative_to(ROOT)) for p in (ROOT / "lifeos").rglob("*.py") if "move_to_backlog" in p.read_text()
         ]
         self.assertEqual(
-            sorted(sources), ["lifeos/jira/rollover.py", "lifeos/jira/writers.py", "lifeos/platform/jira.py"]
+            sorted(sources),
+            [
+                "lifeos/jira/rollover.py",
+                "lifeos/jira/writers.py",
+                "lifeos/platform/jira.py",
+                "lifeos/platform/jira_port.py",
+            ],
         )
 
 
