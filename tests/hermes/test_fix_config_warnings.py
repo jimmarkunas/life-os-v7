@@ -6,6 +6,7 @@ import subprocess
 import unittest
 
 from tests.kit.hermes_home import HermesHome
+from tests.kit.assertions import assert_no_restart_command
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SCRIPT = os.path.join(ROOT, "hermes", "fix_config_warnings.sh")
@@ -124,10 +125,7 @@ class Fix(HermesHome, unittest.TestCase):
         self.assertEqual(self.run_script("--nonsense")[0], 2)
 
     def test_no_restart_command_in_the_code(self):
-        code = "\n".join(
-            l for l in open(SCRIPT).read().splitlines() if not l.lstrip().startswith("#") and "echo" not in l
-        )
-        self.assertNotIn("systemctl", code)
+        assert_no_restart_command(self, SCRIPT)
 
 
 if __name__ == "__main__":
