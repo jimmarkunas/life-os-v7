@@ -15,6 +15,45 @@ BIN="${LIFEOS_AGENT_START_BIN:-$HOME/.lifeos/bin}"
 FILES="start-agent agent_sessions.py token-guard-settings.json lifeos-ssh buzz_selfcheck.py lifeos-git lifeos-test"
 RULES_DIR="$HOME/.lifeos/agent-start/codex-home/rules"  # LIFE-1172: Codex reads its exec-policy rules from <CODEX_HOME>/rules/*.rules
 
+# LIFE-1300: this opt-in path installs only lifeos-pr and its one allow rule. The default
+# installer refreshes unrelated agent-start files and settings, so it is not used for this capability.
+if [ "${1:-}" = --install-lifeos-pr ]; then
+  [ $# -eq 1 ] || { echo "install_agent_start: refused arguments_not_allowed"; exit 2; }
+  [ -d "$BIN" ] || { echo "install_agent_start: refused no_bin ($BIN is not set up)"; exit 2; }
+  [ -d "$RULES_DIR" ] && [ -f "$RULES_DIR/lifeos-git.rules" ] || { echo "install_agent_start: refused no_existing_orca_rules"; exit 2; }
+  if [ -z "${LIFEOS_INSTALL_SKIP_GIT_CHECK:-}" ]; then
+    git -C "$ROOT" fetch -q origin main
+    for f in lifeos-pr lifeos-git.rules.tmpl; do
+      [ -z "$(git -C "$ROOT" status --porcelain -- "$SRC/$f")" ] \
+        && [ "$(git -C "$ROOT" rev-parse "HEAD:lifeos/edge/agent_start/mac/$f")" = "$(git -C "$ROOT" rev-parse "origin/main:lifeos/edge/agent_start/mac/$f")" ] \
+        || { echo "install_agent_start: refused not_main ($f differs from origin/main)"; exit 3; }
+    done
+  fi
+  rule_template=$(grep 'lifeos-pr' "$SRC/lifeos-git.rules.tmpl")
+  pr_rule=$(printf '%s\n' "$rule_template" | sed "s#__HOME__#$HOME#g")
+  [ -n "$pr_rule" ] || { echo "install_agent_start: refused no_pr_rule"; exit 3; }
+  if grep -F 'lifeos-pr' "$RULES_DIR/lifeos-git.rules" >/dev/null; then
+    grep -Fqx "$pr_rule" "$RULES_DIR/lifeos-git.rules" || { echo "install_agent_start: refused rule_conflict"; exit 3; }
+    append_pr_rule=0
+  else
+    append_pr_rule=1
+  fi
+  if [ -e "$BIN/lifeos-pr" ] && ! cmp -s "$SRC/lifeos-pr" "$BIN/lifeos-pr"; then
+    echo "install_agent_start: refused wrapper_exists"; exit 3
+  fi
+  if [ ! -e "$BIN/lifeos-pr" ]; then
+    cp "$SRC/lifeos-pr" "$BIN/.lifeos-pr.new" && chmod 700 "$BIN/.lifeos-pr.new" && mv -f "$BIN/.lifeos-pr.new" "$BIN/lifeos-pr"
+  fi
+  if [ "$append_pr_rule" = 1 ]; then
+    cp -p "$RULES_DIR/lifeos-git.rules" "$RULES_DIR/.lifeos-git.rules.new"
+    printf '%s\n' "$pr_rule" >> "$RULES_DIR/.lifeos-git.rules.new"
+    mv -f "$RULES_DIR/.lifeos-git.rules.new" "$RULES_DIR/lifeos-git.rules"
+  fi
+  echo "installed lifeos-pr $(shasum -a 256 "$BIN/lifeos-pr" 2>/dev/null | cut -c1-12 || sha256sum "$BIN/lifeos-pr" | cut -c1-12)"
+  echo "installed lifeos-pr allow rule"
+  exit 0
+fi
+
 [ -d "$BIN" ] || { echo "install_agent_start: refused no_bin ($BIN is not set up; see docs/platform/agent-start.md)"; exit 2; }
 
 if [ "${1:-}" = --rollback ]; then

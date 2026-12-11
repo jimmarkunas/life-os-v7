@@ -48,3 +48,5 @@ tests/workflows/test_workflow.py
 tests/workflows/test_workflow_suite.py
 tests/workflows/test_workflow_gate.py
 tests/workflows/test_test_index.py
+tests/test_split_cases_06.py
+tests/test_split_cases_11.py

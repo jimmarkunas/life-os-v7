@@ -38,7 +38,7 @@
     "resolve-dice": "Not a row in this file: a Jobs-tick step (lifeos/jobs/tick.py) that runs hourly with no input. No sender rule or source feeds Dice (SENDER_RULES holds only Lensa, Jobright and LinkedIn alerts; the dice row in us_remote.json is a discovery helper nothing reads). A feeder is a separate decision.",
     "board-check": "Run by a dispatch input of hourly.yml, not by a schedule.",
     "boards-preview": "Run by the report=boards-preview dispatch input of hourly.yml, not by a schedule.",
-    "manual-job": "manual-job.yml is dispatch-only; one job Jim names by hand.",
+    "manual-job": "jobs.yml (command manual-job) is dispatch-only; one job Jim names by hand.",
     "network-layout": "Run by network.yml (dispatch only, stage layout); no schedule.",
     "network-match": "Run by network.yml (dispatch only, stage match); no schedule.",
     "newsletter-trace": "Run by diag.yml (dispatch) only.",
