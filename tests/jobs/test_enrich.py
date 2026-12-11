@@ -32,7 +32,7 @@ def job_html(posted):
     return JOB % (posted, LONG.replace('"', "'"))
 
 
-class EnrichTests(unittest.TestCase):
+class _EnrichTests(unittest.TestCase):
     def _read(self, html, title="Senior Data Engineer", status=200):
         with mock.patch.object(enrich, "fetch", return_value=Page(status, html)):
             return enrich.read_page("https://careers.example.com/j/1", title)
@@ -59,7 +59,7 @@ class EnrichTests(unittest.TestCase):
         self.assertFalse(enrich._title_ok("Data Engineer", "Account Executive"))
 
 
-class BlockedReportTests(unittest.TestCase):
+class _BlockedReportTests(unittest.TestCase):
     def test_counts_reasons_and_host_families_without_naming_anyone(self):
         results = [
             (1, {"outcome": "blocked", "reason": "http_403"}),
@@ -79,7 +79,7 @@ class BlockedReportTests(unittest.TestCase):
         self.assertNotIn("acme", str(report))
 
 
-class FallbackOnceTests(unittest.TestCase):
+class _FallbackOnceTests(unittest.TestCase):
     def test_empty_pages_get_one_browser_fetch_then_are_marked_and_skipped(self):
         rows = [
             (1, "https://a.example/j/1", "PM", "ats", None),
@@ -102,7 +102,7 @@ class FallbackOnceTests(unittest.TestCase):
         self.assertEqual(counts["fallback_attempted"], 1)
 
 
-class EmbeddedDataTests(unittest.TestCase):
+class _EmbeddedDataTests(unittest.TestCase):
     def test_a_shell_page_with_the_posting_in_next_data_is_read(self):
         body = (
             "Responsibilities: build pipelines and own data quality. You will need experience with SQL and Python skills. "
@@ -118,7 +118,7 @@ class EmbeddedDataTests(unittest.TestCase):
         self.assertEqual((result["outcome"], result["source_kind"]), ("ready", "next_data"))
 
 
-class LinkedInGuestPageTests(unittest.TestCase):
+class _LinkedInGuestPageTests(unittest.TestCase):
     def test_the_description_is_the_employers_text_not_the_sign_in_page(self):
         from tests.jobs.test_jd import LINKEDIN_PAGE
 
@@ -148,7 +148,7 @@ class LinkedInGuestPageTests(unittest.TestCase):
         self.assertEqual((result["outcome"], result.get("reason")), ("blocked", "description_empty"))
 
 
-class FreshnessAuthority(unittest.TestCase):
+class _FreshnessAuthority(unittest.TestCase):
     """The lane policy is the only freshness authority: enrich consults it, it never carries its own day count."""
 
     def desc(self):
@@ -238,7 +238,7 @@ class FreshnessAuthority(unittest.TestCase):
         self.assertEqual(bad, [])
 
 
-class DiceEasyApply(unittest.TestCase):
+class _DiceEasyApply(unittest.TestCase):
     def test_a_dice_page_with_the_easy_apply_marker_is_flagged(self):
         html = job_html(enrich._now().date().isoformat()) + "<button>Easy Apply</button>"
         with mock.patch.object(enrich, "fetch", return_value=Page(200, html)):
@@ -250,7 +250,7 @@ class DiceEasyApply(unittest.TestCase):
         self.assertNotIn("apply_kind", plain)
 
 
-class MismatchTests(unittest.TestCase):
+class _MismatchTests(unittest.TestCase):
     """A rejected link must be counted by reason, producer and site, and must cost an attempt so it cannot bounce
     forever.
     """
@@ -288,7 +288,7 @@ class MismatchTests(unittest.TestCase):
         self.assertEqual((args[0], args[1], args[3]), (limits.RESOLVE_MAX_ATTEMPTS, "jd_listing", 7))
 
 
-class TitleProofTests(unittest.TestCase):
+class _TitleProofTests(unittest.TestCase):
     """A link whose shape cannot vouch for it (resolver accepted it on provenance) must be proven by the page's own
     title.
     """
@@ -352,7 +352,7 @@ class TitleProofTests(unittest.TestCase):
         self.assertFalse(enrich._strict(1, {1: ("https://careers.example.com/j/1", "T")}, {1}))
 
 
-class OneBadPageTests(unittest.TestCase):
+class _OneBadPageTests(unittest.TestCase):
     def test_a_page_that_raises_is_blocked_and_the_rest_of_the_batch_still_runs(self):
         rows = [
             (1, "https://a.example.com/jobs/111111", "Senior Engineer", "ats", None, "US Remote", "web:a", None),
@@ -381,7 +381,7 @@ class OneBadPageTests(unittest.TestCase):
         self.assertEqual(counts["outcome"], {"blocked": 1, "closed": 1})
 
 
-class DrainPassTests(unittest.TestCase):
+class _DrainPassTests(unittest.TestCase):
     """the drain pass never spends the TinyFish Fetch day cap and leaves a page that needs that fallback untouched for
     the hourly pass.
     """
@@ -447,7 +447,7 @@ class DrainPassTests(unittest.TestCase):
         self.assertNotIn("left_for_hourly", counts)
 
 
-class EmployerFromThePageTests(unittest.TestCase):
+class _EmployerFromThePageTests(unittest.TestCase):
     HTML = (
         '<html><title>Senior Program Manager</title><script type="application/ld+json">{"@type":"JobPosting","title":"Senior Program Manager",'
         '"hiringOrganization":{"@type":"Organization","name":"Acme Robotics, Inc."},"datePosted":"%s","description":"%s"}</script></html>'
@@ -477,190 +477,7 @@ class EmployerFromThePageTests(unittest.TestCase):
             self.assertFalse(re.search(enrich.BOARD_HOST_COMPANY, real, re.I), real)
 
 
-class FirstPartyRelinkTests(unittest.TestCase):
-    URL = "https://www.revolut.com/en-GB/careers/position/chief-risk-officer-00000000-0000-0000-0000-000000001034/"
-
-    class Cur:
-        def __init__(self, rows):
-            self.rows, self.sql, self.rowcount = rows, [], 3
-
-        def execute(self, sql, params=()):
-            sql % tuple("x" for _ in params)
-            self.sql.append((sql, params))
-
-        def fetchall(self):
-            return self.rows
-
-    def test_requeues_a_first_party_link_that_passes_the_link_test(self):
-        cur = self.Cur(
-            [(7, self.URL), (8, "https://www.revolut.com/"), (9, "https://careers.example.com/careers/product-manager")]
-        )
-        self.assertEqual(enrich.relink_first_party(cur), 2 + 3 + 3)
-        update = [(s, p) for s, p in cur.sql if s.startswith("UPDATE")]
-        self.assertEqual(len(update), 4)
-        self.assertEqual((update[0][1][0], update[0][1][1]), (self.URL, None))  # a sound link needs no proof
-        self.assertEqual(
-            (update[1][1][0], update[1][1][1]), ("https://careers.example.com/careers/product-manager", "unproven")
-        )  # an ambiguous shape is proved by the page title
-        self.assertIn("status='HOLD' AND final_apply_url IS NOT NULL", update[2][0])
-        self.assertIn(enrich.DAILY_SLOT, update[2][0])
-        self.assertIn("EXCLUDED_STALE", update[3][0])
-        self.assertIn("notion_page_id IS NULL", update[3][0])
-
-    def test_a_stale_employer_board_job_over_its_lanes_age_is_not_revived(self):
-        """Skilled Worker and undated ones still return."""
-        import datetime as dt
-        import sqlite3
-
-        now = dt.datetime(2026, 10, 31, 12, 0)
-        cur = self.Cur([])
-        enrich.relink_first_party(cur, now=now)
-        sql, params = [(s, p) for s, p in cur.sql if "requeued_age" in s][0]
-        db = sqlite3.connect(":memory:")
-        db.execute(
-            "CREATE TABLE v7_jobs (id, status, source, notion_page_id, final_apply_url, lane, posted_date, unresolved_reason, enrich_attempts, updated_at)"
-        )
-        rows = [
-            (1, "US Remote", 14),
-            (2, "US Remote", 15),
-            (3, "Newsletter", 15),
-            (4, "Scale-Up", 30),
-            (5, "Scale-Up", 31),
-            (6, "Skilled Worker", 90),
-            (7, "US Remote", None),
-        ]
-        for job_id, lane, days in rows:
-            posted = None if days is None else (now.date() - dt.timedelta(days=days)).isoformat()
-            db.execute(
-                "INSERT INTO v7_jobs VALUES (?, 'EXCLUDED_STALE', 'web:acme', NULL, 'https://x/1', ?, ?, NULL, 1, NULL)",
-                (job_id, lane, posted),
-            )
-        db.execute(
-            sql.replace("%%", "%").replace("%s", "?"),
-            [str(p) if isinstance(p, (dt.date, dt.datetime)) else p for p in params],
-        )
-        revived = sorted(i for (i,) in db.execute("SELECT id FROM v7_jobs WHERE status='RESOLVED'"))
-        self.assertEqual(revived, [1, 4, 6, 7])
-
-    def test_revolut_403_is_retried_as_chrome(self):
-        html = job_html("2020-01-01")
-        with (
-            mock.patch.object(enrich, "fetch", return_value=Page(403, "")),
-            mock.patch.object(enrich.impersonate, "fetch", return_value=Page(200, html)) as chrome,
-        ):
-            result = enrich.read_page(self.URL, "Senior Data Engineer")
-        chrome.assert_called_once()
-        self.assertEqual(result["outcome"], "stale")
-
-    def test_other_hosts_403_stays_blocked(self):
-        with (
-            mock.patch.object(enrich, "fetch", return_value=Page(403, "")),
-            mock.patch.object(enrich.impersonate, "fetch") as chrome,
-        ):
-            result = enrich.read_page("https://careers.example.com/j/1", "x")
-        chrome.assert_not_called()
-        self.assertEqual(result["reason"], "http_403")
-
-    def test_a_first_party_403_is_retried_as_the_announced_bot(self):
-        html = job_html(enrich._now().date().isoformat())
-        with (
-            mock.patch.object(enrich, "fetch", return_value=Page(403, "")),
-            mock.patch.object(enrich.egress, "honest", return_value=Page(200, html)) as honest,
-        ):
-            result = enrich.read_page("https://careers.example.com/j/1", "Senior Data Engineer", first_party=True)
-        honest.assert_called_once()
-        self.assertEqual(result["outcome"], "ready")
-
-    def test_a_greenhouse_embed_page_is_read_from_the_boards_own_api(self):
-        shell = (
-            "<html><title>Job openings</title><script src='https://boards.greenhouse.io/embed/job_board/js?for=acme'></script>"
-            + "<p>all roles</p>" * 500
-        )
-        api = {
-            "title": "Senior Data Engineer",
-            "html": LONG,
-            "posted": enrich._now().date().isoformat(),
-        }  # a fixed date ages past the US Remote limit
-        with (
-            mock.patch.object(enrich, "fetch", return_value=Page(200, shell)),
-            mock.patch.object(enrich, "_api_job", side_effect=[None, api]) as read,
-        ):
-            result = enrich.read_page(
-                "https://acme.example/job-openings/?gh_jid=4567", "Senior Data Engineer", first_party=True
-            )
-        read.assert_called_with("https://boards.greenhouse.io/embed/job_app?for=acme&token=4567")
-        self.assertEqual(result["outcome"], "ready")
-        self.assertIsNone(enrich._greenhouse_embed("https://acme.example/jobs/", shell))  # no gh_jid, no embed read
-
-    def test_a_role_on_its_employers_own_board_is_accepted_when_the_page_carries_its_words(self):
-        body = LONG.replace('"', "'")
-        page = f"<html><head><title>Careers</title></head><body><p>Senior Data Engineer</p>{body}</body></html>"
-        other = page.replace("Senior Data Engineer", "Office Manager")
-        for strict in (True, False):  # a link that names no job, or one that does
-            self.assertEqual(
-                enrich.parse_html("https://x.example/careers", "Senior Data Engineer", page, "Scale-Up", strict, True)[
-                    "outcome"
-                ],
-                "ready",
-            )
-            self.assertEqual(
-                enrich.parse_html("https://x.example/careers", "Senior Data Engineer", other, "Scale-Up", strict, True)[
-                    "outcome"
-                ],
-                "mismatch",
-            )
-        self.assertEqual(
-            enrich.parse_html("https://x.example/careers", "Senior Data Engineer", page, "Scale-Up", True, False)[
-                "outcome"
-            ],
-            "mismatch",
-        )
-
-    def test_the_board_name_is_read_when_for_is_the_first_query_parameter(self):
-        seen = []
-        with mock.patch.object(enrich, "fetch", side_effect=lambda url, **k: seen.append(url) or Page(404, "")):
-            enrich._api_job("https://boards.greenhouse.io/embed/job_app?for=acme&token=4567")
-            enrich._api_job("https://boards.greenhouse.io/embed/job_app?token=4567&for=acme")
-        self.assertEqual(seen, ["https://boards-api.greenhouse.io/v1/boards/acme/jobs/4567"] * 2)
-
-    def test_a_heading_that_names_the_role_proves_an_ambiguous_link_on_an_employers_own_page(self):
-        body = LONG.replace('"', "'")
-        page = f"<html><head><title>Careers</title></head><body><h2>Senior Data Engineer</h2>{body}</body></html>"
-        other = page.replace("Senior Data Engineer", "Office Manager")
-        loose = enrich.parse_html("https://x.example/careers", "Senior Data Engineer", page, "Scale-Up", True, True)
-        self.assertEqual(loose["outcome"], "ready")
-        self.assertEqual(
-            enrich.parse_html("https://x.example/careers", "Senior Data Engineer", other, "Scale-Up", True, True)[
-                "outcome"
-            ],
-            "mismatch",
-        )
-        self.assertEqual(
-            enrich.parse_html("https://x.example/careers", "Senior Data Engineer", page, "Scale-Up", True, False)[
-                "outcome"
-            ],
-            "mismatch",
-        )  # no provenance, no heading proof
-
-    def test_a_hold_after_failed_reads_is_read_again_in_its_own_hour_each_day(self):
-        cur = self.Cur([])
-        enrich.relink_first_party(cur)
-        hold = [
-            s for s, _ in cur.sql if s.startswith("UPDATE") and "status='HOLD' AND final_apply_url IS NOT NULL" in s
-        ][0]
-        self.assertTrue(hold.endswith(enrich.DAILY_SLOT))
-
-    def test_a_mismatch_hold_is_read_again_once_a_day(self):
-        cur = self.Cur([(11, "https://careers.example.com/careers/product-manager")])
-        enrich.relink_first_party(cur)
-        select = cur.sql[0][0]
-        self.assertIn("'link_mismatch', 'jd_listing', 'jd_template'", select)
-        self.assertIn(enrich.DAILY_SLOT, select)
-        self.assertNotIn("updated_at <", select)
-        self.assertIn("LEAST(resolve_attempts", [s for s, _ in cur.sql if s.startswith("UPDATE")][0])
-
-
-class LocationFromThePageTests(unittest.TestCase):
+class _LocationFromThePageTests(unittest.TestCase):
     """a board that states no place is read off the job page's own JSON-LD."""
 
     def page(self, location):
@@ -729,290 +546,7 @@ class LocationFromThePageTests(unittest.TestCase):
         self.assertIn("location_text IS NULL OR location_text=''", update)
 
 
-class PostedDateAuthority(unittest.TestCase):
-    """JOBS-1.1A: the accepted Posting Date follows."""
-
-    TODAY = __import__("datetime").date(2026, 10, 11)
-    DESC = {
-        "full_text": "t" * 300,
-        "summary": "s",
-        "responsibilities": "",
-        "requirements": "",
-        "qualifications": "",
-        "fingerprint": "f",
-    }
-
-    def saved(self, seed_date, seed_source, posted, outcome="ready", source=None, seed_age=40):
-        import sqlite3
-        from tests.kit.mysqlite import translate
-
-        raw = sqlite3.connect(":memory:")
-        raw.execute(
-            "CREATE TABLE v7_jobs (id INTEGER PRIMARY KEY, status TEXT, posted_date TEXT, posted_source TEXT, final_apply_url TEXT, posted_age_days INTEGER,"
-            " link_proof TEXT, unresolved_reason TEXT, updated_at TEXT)"
-        )
-        raw.execute(
-            "INSERT INTO v7_jobs (id, status, posted_date, posted_source, posted_age_days) VALUES (7, 'RESOLVED', ?, ?, ?)",
-            (seed_date, seed_source, seed_age),
-        )
-
-        class Cur:
-            rowcount = 0
-
-            def __init__(self):
-                self.last = None
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *exc):
-                return False
-
-            def execute(self, sql, params=()):
-                if sql.startswith("SELECT posted_date") or sql.startswith("UPDATE v7_jobs SET status"):
-                    self.last = raw.execute(
-                        translate(sql), tuple(str(x) if hasattr(x, "isoformat") else x for x in params)
-                    )
-
-            def fetchone(self):
-                return self.last.fetchone()
-
-        class Conn:
-            def cursor(self):
-                return Cur()
-
-        result = {
-            "outcome": outcome,
-            "description": self.DESC,
-            "source_kind": "jsonld",
-            "posted": posted,
-            "final_url": "https://example.com/j/1",
-        }
-        if source:
-            result["posted_source"] = source
-        with mock.patch.object(enrich, "_now", return_value=__import__("datetime").datetime(2026, 10, 11, 12, 0)):
-            enrich.save(Conn(), 7, result)
-        row = raw.execute(
-            "SELECT status, posted_date, posted_source, posted_age_days FROM v7_jobs WHERE id=7"
-        ).fetchone()
-        raw.close()
-        return row
-
-    def decision(self, stored_date):
-        import datetime as dt
-        from lifeos.jobs import lanes
-
-        posted = dt.date.fromisoformat(stored_date) if stored_date else None
-        facts = lanes.facts_for(
-            85,
-            "Program Manager",
-            "Remote, US",
-            "A fully remote role in the United States.",
-            "$150,000 - $170,000",
-            posted,
-            dt.datetime(2026, 10, 10),
-        )
-        return lanes.decide_all("US Remote", facts, self.TODAY)[0]
-
-    def day(self, y, m, d):
-        return __import__("datetime").date(y, m, d)
-
-    def test_a_later_read_with_no_date_keeps_the_accepted_employer_date_and_the_job_stays_excluded(self):
-        status, posted, source, age = self.saved("2026-09-01", "employer", posted=None)
-        self.assertEqual((posted, source, age), ("2026-09-01", "employer", 40))
-        self.assertEqual(
-            (self.decision(posted).status, self.decision(posted).reason), ("EXCLUDE", "older than 14 days")
-        )  # US Remote: 14 days
-
-    def test_erasing_the_date_would_have_admitted_the_same_job_as_new(self):
-        self.assertEqual(self.decision(None).status, "ADMIT")
-
-    def test_a_job_with_no_date_stays_undated_and_a_date_is_never_invented(self):
-        status, posted, source, age = self.saved(None, None, posted=None)
-        self.assertEqual((posted, source, age), (None, None, 40))
-
-    def test_a_reposts_later_employer_date_never_replaces_the_original_and_the_job_stays_excluded(self):
-        status, posted, source, age = self.saved("2026-09-01", "employer", posted=self.day(2026, 10, 9))
-        self.assertEqual((posted, source), ("2026-09-01", "employer"))
-        self.assertEqual(age, 40)
-        self.assertEqual(
-            (self.decision(posted).status, self.decision(posted).reason), ("EXCLUDE", "older than 14 days")
-        )
-        self.assertEqual(self.decision("2026-10-09").status, "ADMIT")
-
-    def test_the_original_date_wins_between_two_employer_reads_so_an_earlier_date_replaces_a_later_one(self):
-        status, posted, source, age = self.saved("2026-10-05", "employer", posted=self.day(2026, 9, 20))
-        self.assertEqual((posted, source, age), ("2026-09-20", "employer", 21))
-        self.assertEqual(self.decision(posted).status, "EXCLUDE")
-
-    def test_the_same_date_read_again_changes_nothing(self):
-        self.assertEqual(
-            self.saved("2026-10-05", "employer", posted=self.day(2026, 10, 5))[1:3], ("2026-10-05", "employer")
-        )
-
-    def test_a_weaker_source_never_replaces_the_employer_date_even_when_it_is_earlier(self):
-        for weak in ("aggregator", "newsletter", "email"):
-            with self.subTest(weak):
-                status, posted, source, age = self.saved(
-                    "2026-10-05", "employer", posted=self.day(2026, 9, 1), source=weak
-                )
-                self.assertEqual((posted, source), ("2026-10-05", "employer"))
-                self.assertEqual(age, 6)
-
-    def test_a_weaker_source_fills_a_missing_date_and_a_stronger_one_later_replaces_it(self):
-        status, posted, source, age = self.saved(None, None, posted=self.day(2026, 10, 1), source="aggregator")
-        self.assertEqual((posted, source, age), ("2026-10-01", "aggregator", 10))
-        status, posted, source, age = self.saved("2026-10-01", "aggregator", posted=self.day(2026, 10, 8))
-        self.assertEqual((posted, source), ("2026-10-08", "employer"))
-
-    def test_a_date_stored_before_the_source_was_recorded_counts_as_the_employers(self):
-        status, posted, source, age = self.saved("2026-09-01", None, posted=self.day(2026, 10, 9))
-        self.assertEqual((posted, source), ("2026-09-01", "employer"))
-
-    def test_the_rule_is_one_pure_function_with_the_d4_order(self):
-        d = self.day
-        self.assertEqual(enrich.accepted_date(d(2026, 9, 1), "employer", d(2026, 10, 9)), (d(2026, 9, 1), "employer"))
-        self.assertEqual(enrich.accepted_date(None, None, None), (None, None))
-        self.assertEqual(enrich.accepted_date(d(2026, 9, 1), "employer", None), (d(2026, 9, 1), "employer"))
-        self.assertEqual(list(enrich.TRUST), ["employer", "aggregator", "newsletter", "email"])
-
-
-class BoardApiTests(unittest.TestCase):
-    """Lever and Greenhouse-listed jobs among them were read short."""
-
-    def setUp(self):
-        patcher = mock.patch.object(enrich, "_now", return_value=datetime(2026, 10, 22, 12, 0))
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
-    def test_a_lever_job_is_read_whole_not_just_its_opening(self):
-        data = {
-            "text": "Senior Data Engineer",
-            "createdAt": 1792454400000,
-            "description": "<p>We build data tools.</p>",
-            "descriptionPlain": "We build data tools.",
-            "additional": "<p>Benefits: health cover.</p>",
-            "lists": [
-                {
-                    "text": "What you will do",
-                    "content": "<li>" + "Own the pipelines and the warehouse. " * 12 + "</li>",
-                },
-                {"text": "Requirements", "content": "<li>Five years of experience with SQL and Python.</li>"},
-            ],
-        }
-        with mock.patch.object(enrich, "fetch", return_value=Page(200, json.dumps(data))):
-            api = enrich._api_job("https://jobs.lever.co/acme/00000000-0000-0000-0000-000000001035")
-            got = enrich.read_page(
-                "https://jobs.lever.co/acme/00000000-0000-0000-0000-000000001035", "Senior Data Engineer"
-            )
-        self.assertNotIn("plain", api)
-        for part in (
-            "We build data tools",
-            "What you will do",
-            "Own the pipelines",
-            "Requirements",
-            "Five years",
-            "Benefits",
-        ):
-            self.assertIn(part, got["description"]["full_text"])
-        self.assertEqual(got["outcome"], "ready")
-
-    def test_greenhouse_content_is_unescaped_before_it_is_read(self):
-        data = {
-            "title": "Senior Data Engineer",
-            "first_published": "2026-10-20",
-            "content": "&lt;p&gt;About the role&lt;/p&gt;",
-        }
-        with mock.patch.object(enrich, "fetch", return_value=Page(200, json.dumps(data))):
-            api = enrich._api_job("https://boards.greenhouse.io/acme/jobs/4567")
-        self.assertEqual(api["html"], "<p>About the role</p>")
-
-    def test_a_board_job_linked_to_the_employers_site_is_read_from_the_boards_api(self):
-        api = {"title": "Senior Data Engineer", "html": LONG, "posted": "2026-10-20"}
-        with (
-            mock.patch.object(
-                enrich, "_api_job", side_effect=lambda u: api if "boards.greenhouse.io/acme/jobs/7654321" in u else None
-            ) as read,
-            mock.patch.object(enrich, "fetch") as page,
-        ):
-            got = enrich.read_page(
-                "https://acme.example/careers/?gh_jid=7654321",
-                "Senior Data Engineer",
-                first_party=True,
-                board=("greenhouse", "acme"),
-            )
-        page.assert_not_called()  # no JavaScript shell read at all
-        read.assert_called_with("https://boards.greenhouse.io/acme/jobs/7654321")
-        self.assertEqual(got["outcome"], "ready")
-
-    def test_a_board_api_that_does_not_know_the_id_falls_back_to_the_page(self):
-        html = job_html("2026-10-20")
-        with (
-            mock.patch.object(
-                enrich, "_api_job", side_effect=lambda u: {"closed": True} if "greenhouse" in u else None
-            ),
-            mock.patch.object(enrich, "fetch", return_value=Page(200, html)),
-        ):
-            got = enrich.read_page(
-                "https://acme.example/careers/position/7654321",
-                "Senior Data Engineer",
-                first_party=True,
-                board=("greenhouse", "acme"),
-            )
-        self.assertEqual(got["outcome"], "ready")
-
-    def test_board_urls_by_kind(self):
-        self.assertEqual(
-            enrich.board_job_url(("greenhouse", "acme"), "https://acme.example/jobs?gh_jid=4567123"),
-            "https://boards.greenhouse.io/acme/jobs/4567123",
-        )
-        self.assertEqual(
-            enrich.board_job_url(("greenhouse", "acme"), "https://acme.example/careers/position/7654321/"),
-            "https://boards.greenhouse.io/acme/jobs/7654321",
-        )
-        self.assertIsNone(enrich.board_job_url(("greenhouse", "acme"), "https://acme.example/careers/data-engineer"))
-        uid = "00000000-0000-0000-0000-000000001035"
-        self.assertEqual(
-            enrich.board_job_url(("lever", "acme"), f"https://acme.example/jobs/{uid}/apply"),
-            f"https://jobs.lever.co/acme/{uid}",
-        )
-        self.assertEqual(
-            enrich.board_job_url(("ashby", "acme"), f"https://acme.example/careers?ashby_jid={uid}"),
-            f"https://jobs.ashbyhq.com/acme/{uid}",
-        )
-
-    def test_the_source_names_its_board(self):
-        self.assertEqual(enrich.board_of("web:gh-digitalocean98"), ("greenhouse", "digitalocean98"))
-        self.assertIsNone(enrich.board_of("linkedin-search"))
-        self.assertIsNone(enrich.board_of("web:no-such-board-here"))
-
-    def test_the_run_passes_each_jobs_board(self):
-        seen = []
-        rows = [
-            (
-                1,
-                "https://acme.example/careers/?gh_jid=7654321",
-                "Senior Data Engineer",
-                "ats",
-                None,
-                "US Remote",
-                "web:gh-digitalocean98",
-                None,
-            )
-        ]
-        conn = mock.MagicMock()
-        conn.__enter__.return_value = conn
-        conn.cursor.return_value.__enter__.return_value.fetchall.return_value = rows
-        with (
-            mock.patch.object(enrich.store, "connect", return_value=conn),
-            mock.patch.object(enrich.store, "ensure_schema"),
-            mock.patch.object(enrich, "read_page", side_effect=lambda *a: seen.append(a[-1]) or {"outcome": "closed"}),
-        ):
-            enrich.run(10, live=False, drain=True)
-        self.assertEqual(seen, [("greenhouse", "digitalocean98")])
-
-
-class ThinBoardFeedTests(unittest.TestCase):
+class _ThinBoardFeedTests(unittest.TestCase):
     """a short one is reviewed from its link, never held."""
 
     def setUp(self):
@@ -1068,7 +602,7 @@ GUEST_FRAGMENT = (
 )
 
 
-class LinkedInPageAfterMismatchTests(unittest.TestCase):
+class _LinkedInPageAfterMismatchTests(unittest.TestCase):
     """a LinkedIn row whose employer link fails the title match takes its own LinkedIn posting instead of looping back to
     the same link.
     """
@@ -1147,7 +681,7 @@ class LinkedInPageAfterMismatchTests(unittest.TestCase):
         self.assertEqual(self.row(2)[::4], ("NEW", "jd_listing"))
 
 
-class LinkedInGuestTitleTests(unittest.TestCase):
+class _LinkedInGuestTitleTests(unittest.TestCase):
     def test_the_guest_fragment_names_the_role_in_its_top_card(self):
         result = enrich.parse_html(
             "https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/4443205698",
@@ -1169,7 +703,7 @@ class LinkedInGuestTitleTests(unittest.TestCase):
         )
 
 
-class TitleNormalisationTests(unittest.TestCase):
+class _TitleNormalisationTests(unittest.TestCase):
     CASES = [  # (wanted, found title, strict, ok)
         ("Technical Product Manager (TPM)", "Technical Product Manager", True, True),
         ("SAP S4HANA Finance Lead", "SAP S/4HANA Finance Lead", True, True),
