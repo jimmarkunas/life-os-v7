@@ -116,19 +116,6 @@ WANT = [
 ]
 
 
-def table_state(tree, table="0000000000000000000000000000a003"):
-    out = []
-    for row_id in tree.kids[table][1:]:
-        row = tree.blocks[row_id]
-        out.append(
-            [
-                (R.plain({"type": "x", "x": {"rich_text": cell}}), (cell[0]["text"].get("link") or {}).get("url"))
-                for cell in row["table_row"]["cells"]
-            ]
-        )
-    return out
-
-
 LED, PAGE = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa", "bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb"
 BASE = "https://oracle.tail1234.ts.net:47443"
 
