@@ -19,6 +19,8 @@ import regen  # noqa: E402
 
 PARTS = ROOT / ".github/workflows-src/domains"
 GENERATED = ROOT / ".github/workflows/domains.yml"
+HOURLY_PARTS = ROOT / ".github/workflows-src/hourly"
+HOURLY_GENERATED = ROOT / ".github/workflows/hourly.yml"
 
 
 def check():
@@ -78,24 +80,28 @@ class DomainsParts(unittest.TestCase):
             regen.workflow_doc_text(), (ROOT / "docs/workflows.md").read_text(), "run python tools/regen.py"
         )
 
-    def test_a_fragment_edited_alone_fails_the_check(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            copy = pathlib.Path(tmp) / "domains"
-            shutil.copytree(PARTS, copy)
-            (copy / "020-jira.yml").write_text((copy / "020-jira.yml").read_text() + "      - run: echo edited\n")
-            with mock.patch.object(regen, "DOMAINS_PARTS", copy):
-                code, out = check()
-        self.assertEqual(code, 1)
-        self.assertIn("domain-jira.yml", out)
-
-    def test_the_generated_file_edited_alone_fails_the_check(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            edited = pathlib.Path(tmp) / "domains.yml"
-            edited.write_text(GENERATED.read_text() + "# edited by hand\n")
-            with mock.patch.object(regen, "DOMAINS", edited):
-                code, out = check()
-        self.assertEqual(code, 1)
-        self.assertIn("domains.yml", out)
+    def test_hand_edits_to_source_or_generated_file_fail_the_check(self):
+        cases = (
+            (PARTS, "020-jira.yml", "DOMAINS_PARTS", "domain-jira.yml", "      - run: echo edited\n"),
+            (GENERATED, "domains.yml", "DOMAINS", "domains.yml", "# edited by hand\n"),
+            (HOURLY_PARTS, "080-report.yml", "HOURLY_PARTS", "hourly.yml", "      - run: echo edited\n"),
+            (HOURLY_GENERATED, "hourly.yml", "HOURLY", "hourly.yml", "# edited by hand\n"),
+        )
+        for original, filename, attribute, expected, change in cases:
+            with self.subTest(attribute), tempfile.TemporaryDirectory() as tmp:
+                if attribute.endswith("_PARTS"):
+                    source = pathlib.Path(tmp) / original.name
+                    shutil.copytree(original, source)
+                    edited = source / filename
+                else:
+                    edited = pathlib.Path(tmp) / filename
+                    edited.write_text(original.read_text())
+                    source = edited
+                edited.write_text(edited.read_text() + change)
+                with mock.patch.object(regen, attribute, source):
+                    code, out = check()
+                self.assertEqual(code, 1)
+                self.assertIn(expected, out)
 
 
 if __name__ == "__main__":
