@@ -422,6 +422,7 @@ elif a[:2] == ["users", "get"]:
                 "BUZZ_KEY_DUET_BYTALOS",
                 "BUZZ_KEY_DUET_LIFE_OS",
                 "BUZZ_OLD_OWNER_NSEC_TEMP",
+                "BUZZ_SELFHOST_AGENT_",
                 "BUZZ_SELFHOST_AGENT_CLAUDE",
                 "BUZZ_SELFHOST_AGENT_CLAUDE_CODE",
                 "BUZZ_SELFHOST_AGENT_CODEX",
