@@ -1,4 +1,4 @@
-"""Generate the compact JSON index of lifeos modules and their docstring summaries."""
+"""Generate lifeos module summaries from each module's first docstring paragraph, capped at 170 characters."""
 
 import ast
 import json
