@@ -44,6 +44,7 @@
     "- [notion-query-conservation-policy.md](notion-query-conservation-policy.md): how agents and runs read Notion cheaply; metered queries need Jim's yes per query. Current.",
     "- [life-os-production-contract.md](life-os-production-contract.md): the Production Contract, authority for schedules and runtime; canonical here since Nov 27 2026 (v2.15.19, moved unchanged from the retired system's repository). Current.",
     "- [agent-reference.md](agent-reference.md): index of the agent topic files that AGENTS.md points to. Current.",
+    "- [agent-howtos.md](agent-howtos.md): short how-tos any agent or chat can read through the gateway. Current.",
     "- [agent/tool-order.md](agent/tool-order.md): choosing which tool to use for a source. Current.",
     "- [agent/delivery.md](agent/delivery.md): opening, proving or closing a PR. Current.",
     "- [agent/tickets.md](agent/tickets.md): readiness, ticket writing and reporting. Current.",
@@ -305,6 +306,13 @@
    "purpose": "Index of the agent topic files in docs/agent/ (tool order, delivery, tickets, buzz, edge, commands, epic rules, rules, concord)",
    "owner": "Jim (change by reviewed PR; Q04)",
    "retrieval": "Open the one topic file the task needs"
+  },
+  {
+   "path": "docs/agent-howtos.md",
+   "authority": "Reference: instructions only, grants nothing",
+   "purpose": "Short how-tos any agent or chat can read through the gateway",
+   "owner": "Jim (change by reviewed PR; Q04)",
+   "retrieval": "When doing one of the listed tasks"
   },
   {
    "path": "docs/jira/issue-schema.v1.json",
