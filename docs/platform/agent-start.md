@@ -9,6 +9,7 @@ This file only routes readers to the current topic contracts.
 - [Concord overlap notes](../agent/concord.md)
 - [Tool selection](../agent/tool-order.md)
 - [Mac and edge operations](../agent/edge.md)
+- A started Orca agent opens as an Orca chat (Jim, Dec 11 2026): no command allowlist or Codex sandbox applies to it; the token guard does. Orca has no stop for a chat, so cancel ends its processes. `touch ~/.lifeos/agent-start/ORCA_TERMINAL` goes back to terminal tabs; the Codex wrapper bullets below apply to those.
 - A started Orca Codex window can run `~/.lifeos/bin/lifeos-git push` with no arguments to push only its registered branch to `origin` (it drops `GIT_PAGER` and refuses any other `GIT_*` variable); creating a pull request remains outside this route.
 - It can run `~/.lifeos/bin/lifeos-test` (no arguments) to run the full suite, boxed by the wrapper: loopback only, writes to its worktree and temp, no credential folders, Keychain or app launch.
 - It can run `~/.lifeos/bin/lifeos-pr` (no arguments) to open one PR from its registered `life/LIFE-nnn/<agent>` branch to `main`; the wrapper refuses other branches and accepts only the latest commit message as its title and body source.

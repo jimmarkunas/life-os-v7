@@ -472,12 +472,109 @@ def set_native(pids, pairs):
     return f"native {row['agent']} {row['id']} " + " ".join(f"{c}={s}" for c, s in wanted.items()), 0
 
 
+CHAT = "orca_session_id:"  # what a handle file holds for an agent started as an Orca chat
+
+
+def chat_records():
+    """-> {Orca chat session id: (name, ticket, key)} from the handle files start-agent writes for the chats it starts."""
+    return {h[len(CHAT) :]: k for h, k in handle_keys().items() if h.startswith(CHAT)}
+
+
+def chat_transcript(mark):
+    """-> the newest-started transcript (Claude or Codex) whose first prompt carries this start's marker, or None."""
+    found, floor = [], time.time() - 14 * 86400
+    for pattern in (os.path.join(PROJECTS, "*", "*.jsonl"), os.path.join(CODEX, "sessions", "*", "*", "*", "*.jsonl")):
+        for path in glob.glob(pattern):
+            try:
+                if os.path.getmtime(path) > floor:
+                    with open(path, "rb") as f:
+                        at = f.read(524288).find(mark.encode())
+                    if at >= 0:
+                        found.append((at, path))
+            except OSError:
+                continue
+    return min(found)[1] if found else None
+
+
+def chat_rows():
+    """-> the chats started from here that Orca still lists, or None when Orca cannot be asked."""
+    records = chat_records()
+    if not records:
+        return []
+    out = run([ORCA, "agent", "list", "--json"])
+    try:
+        listed = {
+            str(a.get("orcaSessionId")): a for a in json.loads(out)["result"]["agents"] if a.get("kind") == "chat"
+        }
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return [
+        {
+            "agent": agent,
+            "ticket": ticket,
+            "surface": "orca",
+            "key": key,
+            "id": str(int(sid.replace("-", "")[:6], 16)),  # a stable window number, never a process id
+            "chat": sid,
+            "chat_state": str(listed[sid].get("state") or ""),
+            "handle": None,
+            "started": when(listed[sid].get("updatedAt")),
+            "path": chat_transcript("lifeos-agent=%s:%s:%s lifeos-surface=" % (agent, ticket, key)),
+        }
+        for sid, (agent, ticket, key) in records.items()
+        if sid in listed
+    ]
+
+
+def chat_lines(sid):
+    """-> the chat's newest messages and tool names, one line each (never tool output)."""
+    out = run([ORCA, "agent", "read", CHAT + sid, "--limit", str(TAIL), "--json"])
+    try:
+        entries = json.loads(out)["result"]["entries"]
+        return [
+            ("%s: %s" % (e.get("role") or e.get("kind"), " ".join(str(e.get("text") or e.get("name") or "").split())))[
+                :300
+            ]
+            for e in entries
+        ]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return []
+
+
+def chat_pids(sid):
+    """-> the processes Orca runs for one chat, found by the session id in their environment."""
+    out = run([PS, "axeww", "-o", "pid=,command="]) or ""
+    mark = "ORCA_AGENT_SESSION_ID="
+    return [
+        words[0]
+        for words in (x.split() for x in out.splitlines())
+        if words and words[0] != str(os.getpid()) and any(w.startswith(mark) and sid in w for w in words)
+    ]
+
+
+def deliver_chat(agent, row, text, nonce):
+    out = run([ORCA, "agent", "send", CHAT + row["chat"], text, "--json"])
+    try:
+        taken = json.loads(out)["ok"] is True
+    except (ValueError, KeyError, TypeError):
+        taken = False
+    if not taken:
+        return f"refused deliver_failed {agent} orca {row['id']}", 12
+    for _ in range(8):
+        if nonce in "\n".join(chat_lines(row["chat"])):
+            return f"delivered {agent} orca {row['id']} orca confirmed", 0
+        time.sleep(POLL)
+    return f"delivered {agent} orca {row['id']} orca unconfirmed", 0
+
+
 def sessions():
     """-> (rows, unreadable): every live session found, and whether a source could not be read. A window that registered under another name than the
     marker it was started with, or that was never started from here, is listed as `registered`."""
-    a, b = orca_rows(), claude_rows()
+    a, b, c = orca_rows(), claude_rows(), chat_rows()
     seen = {r["id"] for r in a or []}
+    chats = {(r["ticket"], r["key"]) for r in c or []}  # a chat is listed once, as the chat
     rows = (a or []) + [r for r in b or [] if not (r["surface"] == "orca" and r["id"] in seen)]
+    rows = [r for r in rows if (r["ticket"], r["key"]) not in chats] + (c or [])
     rows += vscode_threads()  # Codex threads started from here in VS Code, each its own window
     for pid, (agent, surface, renamed) in registered().items():
         row = next((r for r in rows if r["id"] == pid), None)
@@ -505,7 +602,7 @@ def sessions():
     named = {r["agent"] for r in rows if r.get("thread")}
     rows = [r for r in rows if not duplicate_host(r, named)]
     overlay_attribution(rows)
-    return rows, a is None or b is None
+    return rows, a is None or b is None or c is None
 
 
 def read_tail(handle):
@@ -655,6 +752,8 @@ def read_by_transcript(row):
 def state_of(row):
     """-> the session's state word. A window with a screen here is read from it; any other window from its own transcript (a window Jim started himself
     too, read-only); a window with neither is `unreadable`, never `working`."""
+    if row.get("chat"):
+        return "idle" if row["chat_state"] == "done" else "working"
     if row["surface"] == "orca" and row.get("handle"):
         return screen_state(read_tail(row["handle"]))
     if row.get("path"):
@@ -1206,6 +1305,8 @@ def vscode_start(agent, ticket, key, prompt_file, folder):
 def deliver_row(agent, row, text, nonce):
     """The one way in for each kind of window: an Orca tab is typed into with Orca's own send, a Codex window outside Orca gets a turn through
     Codex's IPC socket, a Claude window a message on its own socket."""
+    if row.get("chat"):
+        return deliver_chat(agent, row, text, nonce)
     if row["surface"] == "orca" and row.get("handle") and not row.get("registered"):
         return deliver_orca(agent, row, text, nonce)
     if is_codex(row.get("path")):
@@ -1454,6 +1555,10 @@ def whoami(pids, thread=""):
     named = thread_agent(thread, pids)
     if named:
         return named
+    own = os.environ.get("ORCA_AGENT_SESSION_ID", "")  # an Orca chat is named by the start that made it
+    for sid, (agent, _, _) in chat_records().items():
+        if sid in own:
+            return agent
     rows, _ = sessions()
     for pid in pids:
         row = next((r for r in rows if r["id"] == pid), None)
@@ -2009,6 +2114,8 @@ def tail_of(row):
     """-> the lines `status` prints after the session's line. An Orca tab that can be found: its screen. Any other window with a transcript (one Jim
     started himself too: read-only): `last_line_at=<CT or ->`, then its last 20 lines. A window whose transcript cannot be
     found or read: the one word `transcript_not_found <id>`, never an empty success."""
+    if row.get("chat"):
+        return chat_lines(row["chat"])
     if row["surface"] == "orca" and row.get("handle"):
         return [x[:300] for x in read_tail(row["handle"])][-TAIL:]
     got = transcript_lines(row["path"]) if row.get("path") else None
@@ -2322,6 +2429,15 @@ def note_close(why, row_name, handle):
 
 
 def stop(row):
+    if row.get(
+        "chat"
+    ):  # Orca has no stop for a chat: end its processes and forget the start, so it is not listed again
+        note_close("cancel", row.get("agent", "-"), CHAT + row["chat"])
+        ended = all([kill(p) for p in chat_pids(row["chat"])])
+        for handle, key in handle_keys().items():
+            if ended and handle == CHAT + row["chat"]:
+                os.remove(os.path.join(HANDLES, ".".join(key)))
+        return ended
     if row["surface"] == "orca" and row.get("handle"):
         note_close("cancel", row.get("agent", "-"), row["handle"])
         run([ORCA, "terminal", "close", "--terminal", row["handle"], "--tab", "--json"])
