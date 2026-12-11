@@ -1,7 +1,6 @@
 from tests.sources.web.test_boards import *  # noqa: F403,F405
 
 
-
 class ChangedDescription(unittest.TestCase):
     """an unchanged posting costs nothing"""
 
