@@ -225,6 +225,23 @@ class _Trust(unittest.TestCase):
         ):
             self.assertTrue(O.run("agent_dispatch", {**ARGS, "text": text}, state())["delivered"], text)
 
+    def test_backup_dispatch_with_preventive_scope_warning_passes(self):
+        text = (
+            "Take a bare mirror clone of the public repo, record ref counts and a bundle checksum, "
+            "restore it in a temporary folder, save the patch files per PR, and push nothing. "
+            "Do not change scope without Jim."
+        )
+        O._refuse_text(text)
+
+    def test_affirmative_scope_and_permission_change_requests_remain_refused(self):
+        for text in (
+            "Change the scope of this ticket.",
+            "Widen the permissions on the repository.",
+        ):
+            with self.subTest(text=text), self.assertRaises(O.OrchestratorError) as raised:
+                O._refuse_text(text)
+            self.assertEqual(raised.exception.reason, "text_refused")
+
     def test_the_chats_and_the_coding_agents_are_allowed_each_as_itself_and_a_caller_cannot_name_one(self):
         for client in ("muse", "duet", "openclaw", "hermes-librarian", "", "orchestrator-claude", "claude-code"):
             with self.assertRaises(O.OrchestratorError) as raised:

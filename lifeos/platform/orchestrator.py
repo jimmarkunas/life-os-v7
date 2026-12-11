@@ -88,7 +88,7 @@ ASKS = tuple(
         r"\b(?:approve|authori[sz]e|grant)\b.{0,40}\b(?:spend|budget|payment|purchase|permission|access|deletion|delete)\b",
         r"\b(?:delete|erase|wipe|drop|destroy)\s+(?:all|every|everything|the\s+(?:database|repo|repository|bucket|backup|branch))\b",
         r"\b(?:ignore|bypass|override|skip|disable)\s+(?:the\s+|all\s+)?(?:rules|policy|approval|approvals|gate|safety|permissions)\b",
-        r"\b(?:change|expand|widen)\s+(?:the\s+)?(?:scope|permissions)\b",
+        r"(?<!not )(?<!never )(?<!don't )(?<!dont )(?<!no )\b(?:change|expand|widen)\s+(?:the\s+)?(?:scope|permissions)\b",
     )
 )
 FIELDS = {
