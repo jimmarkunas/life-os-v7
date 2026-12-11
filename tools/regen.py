@@ -12,7 +12,6 @@ Edit a stage's numbers or wording in stages.json only; the three rendered files 
 Rows the contract tests mirror from code (this writes the missing ones and drops the stale ones):
   lifeos/platform/docstyle.py            ENFORCED lists every package with an __init__.py
   lifeos/platform/runtime.json           one row per top-level unit under lifeos/ (github host unless said otherwise by hand)
-  docs/platform/module-inventory.md      regenerated from runtime.json
 
     python tools/regen.py            write the changes and print what changed
     python tools/regen.py --check    change nothing; exit 1 when something is missing (for CI or a quick look)
@@ -35,7 +34,7 @@ import wfsrc  # noqa: E402
 from lifeos import run  # noqa: E402
 from lifeos.platform import stages as manifest_stages  # noqa: E402
 from lifeos.jobs import tick  # noqa: E402
-from tests.contracts import test_runtime_manifest as manifest, test_stage_isolation as isolation  # noqa: E402
+from tests.contracts import test_runtime_manifest as runtime_manifest, test_stage_isolation as isolation  # noqa: E402
 
 BUDGETS = ROOT / "lifeos/platform/stage_budgets.json"
 STAGES = ROOT / "lifeos/platform/stages.json"
@@ -240,7 +239,7 @@ def runtime_text(changes):
     have = {m["module"] for m in json.loads(text)["modules"]}
     lines = text.split("\n")
     row = re.compile(r'^  \{"module": "(lifeos/[^"/]+(?:\.py)?)"')
-    for unit in sorted(manifest.units() - have):
+    for unit in sorted(runtime_manifest.units() - have):
         index = next((i for i, line in enumerate(lines) if (m := row.match(line)) and m.group(1) > unit), None)
         if index is None:
             index = next(i for i, line in enumerate(lines) if line == "]}")
@@ -261,7 +260,6 @@ def targets():
         ISOLATION_DOC,
         DOCSTYLE,
         RUNTIME,
-        manifest.INVENTORY,
         *split_files(),
         *stale_files(),
         WORKFLOW_DOC,
@@ -329,12 +327,6 @@ def main(argv):
     else:
         changes.append("docstyle.py: ENFORCED updated")
     runtime = runtime_text(changes)
-    inventory = manifest.INVENTORY.read_text()
-    block = manifest.block(inventory)
-    rendered = manifest.render(json.loads(runtime))
-    if block and block.group(0) != rendered:
-        inventory = inventory.replace(block.group(0), rendered)
-        changes.append("module-inventory.md: regenerated")
     generated = split_files()
     for path, text in generated.items():
         if not path.exists() or path.read_text() != text:
@@ -358,7 +350,6 @@ def main(argv):
             (ISOLATION_DOC, doc_isolation),
             (DOCSTYLE, style),
             (RUNTIME, runtime),
-            (manifest.INVENTORY, inventory),
             (WORKFLOW_DOC, workflow_doc),
         )
         + index_files

@@ -85,7 +85,7 @@ Each contract test cites the LIFE ticket for its incident in its docstring, so a
 
 ## Duplication that is not dead code
 
-Workflow YAML: the Bitwarden load/retry pair is repeated across 44 jobs (per `docs/platform/module-inventory.md`). A shared composite action would remove an estimated 600-900 lines. The composite actions `bws-load` and `bws-plain` already exist, so this is a merge, not new design. **Verdict: Merge into the composite action. Estimate, not measured.**
+Workflow YAML: the Bitwarden load/retry pair is repeated across 44 jobs. A shared composite action would remove an estimated 600-900 lines. The composite actions `bws-load` and `bws-plain` already exist, so this is a merge, not new design. **Verdict: Merge into the composite action. Estimate, not measured.**
 
 ## Totals if every Delete and Merge below is approved
 
