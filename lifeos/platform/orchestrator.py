@@ -420,34 +420,37 @@ def _begin(agent, ticket, text, key, surface, state, window=None):
     )
 
 
-def _live_and_readable(agent, ticket, state):
-    """True only when the receiver's live state says it is working on this ticket."""
+def _rows(state):
+    """-> the Mac's live list, asked now; empty when there is no Mac or the list cannot be read, which never proves anything."""
     mac = state.get("mac")
     try:
-        rows = (mac.sessions().get("sessions") or []) if mac is not None else []
-    except Exception:  # noqa: BLE001 - a start that cannot be confirmed is said so
-        return False
-    return any(
-        str(r.get("agent") or "").casefold() == agent.casefold()
-        and r.get("ticket") == ticket
-        and r.get("screen") == "working"
-        for r in rows
-    )
+        return (mac.sessions().get("sessions") or []) if mac is not None else []
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _live_and_readable(agent, ticket, state):
+    """True when the receiver's live state is working or finished on this ticket, read up to three times while it loads."""
+    for pause in (0, 3, 3):
+        (state.get("sleep") or time.sleep)(pause)
+        if any(
+            str(r.get("agent") or "").casefold() == agent.casefold()
+            and r.get("ticket") == ticket
+            and r.get("screen") in ("working", "finished")
+            for r in _rows(state)
+        ):
+            return True
+    return False
 
 
 def _idle_window(agent, window, state):
     """True when the Mac's live list (asked now) has the window `agent` (the one with id `window`, when given) idle or finished: nothing is running, so
     nothing it is told in Concord will be read until someone types in it."""
-    mac = state.get("mac")
-    try:
-        rows = (mac.sessions().get("sessions") or []) if mac is not None else []
-    except Exception:  # noqa: BLE001 - a list that cannot be read never decides a delivery
-        return False
     return any(
         r.get("agent") == agent
         and (not window or str(r.get("id")) == str(window))
         and r.get("screen") in ("idle", "finished")
-        for r in rows
+        for r in _rows(state)
     )
 
 
@@ -467,12 +470,7 @@ LIVE_CONFIRM, HOLD_POLL, HOLD_MAX = 30, 5, 1200
 
 def _live_row(agent, window, state):
     """-> the Mac's live, readable row for the window `agent` on a surface with its own message route (VS Code, the Claude app), or None."""
-    mac = state.get("mac")
-    try:
-        rows = (mac.sessions().get("sessions") or []) if mac is not None else []
-    except Exception:  # noqa: BLE001 - a list that cannot be read never decides a delivery
-        return None
-    for r in rows:
+    for r in _rows(state):
         if (
             isinstance(r, dict)
             and r.get("agent") == agent
@@ -589,15 +587,10 @@ def _after_timeout(ticket, key, state, name=None):
     dispatch key. A program -> a `started` answer for the window it opened. A window `name` never starts anything (Dec 7 2026: two
     parallel dispatches ran past the 25 s call, the Mac had delivered into the existing windows, and the answer said "Opened a ... tab"): the row
     with that key on that exact window means `delivered`. No such row -> `unconfirmed`; never "nothing is running" without asking."""
-    mac = state.get("mac")
-    try:
-        rows = (mac.sessions().get("sessions") or []) if mac is not None else []
-    except Exception:  # noqa: BLE001 - a start that cannot be confirmed is said so
-        rows = []
     row = next(
         (
             r
-            for r in rows
+            for r in _rows(state)
             if r.get("key") == key and r.get("ticket") == ticket and (name is None or r.get("agent") == name)
         ),
         None,
@@ -965,6 +958,8 @@ def run(op, args, state):
             began = prebegan or _begin(agent, ticket, text, key, args.get("surface"), state, args.get("window"))
             if began and began["state"] == "failed" and began.get("reason") == "ssh_timeout":
                 began = _after_timeout(ticket, key, state, None if agent in PROGRAMS else agent)
+            if began and began["state"] == "started":
+                out["mac_started"] = True
             if began and began["state"] == "started" and agent not in PROGRAMS:
                 began = {"state": "unconfirmed"}  # a window name never starts a window: say so, never "opened"
             if began and began["state"] == "unconfirmed":
@@ -1070,6 +1065,8 @@ def _say(out):
     Orca chat' three times for terminal tabs that stopped within minutes)."""
     who = str(out.get("window") or out.get("agent") or "the agent").upper()
     ticket = out.get("ticket") or "the ticket"
+    if out["answer"] == "refused start_unconfirmed" and out.get("mac_started"):
+        return f"The Mac says it started {who} for {ticket}, not yet confirmed. Check agent_sessions before sending it again."
     if out["answer"].startswith("refused"):
         return f"Not started: {out['answer'][len('refused ') :]}. Nothing is running for {ticket}."
     if out["answer"] == "delivered":
