@@ -160,10 +160,10 @@ class Ended(Files, unittest.TestCase):
         os.makedirs(self.projects)
         self.now = clock.time()
         for name, value in (("PROJECTS", os.path.dirname(self.projects)), ("STATE", home), ("PROFILES", home)):
-            patcher = mock.patch.object(S, name, value)
+            patcher = mock.patch.object(S.mac_base, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
-        patcher = mock.patch.object(S.time, "time", return_value=self.now)
+        patcher = mock.patch.object(S.mac_wake.time, "time", return_value=self.now)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -227,7 +227,10 @@ class Ended(Files, unittest.TestCase):
             {"agent": "orca-cc2", "key": "k-1", "id": "2", "path": held},
         ]
         out = io.StringIO()
-        with mock.patch.object(S, "live", return_value=rows), mock.patch.object(S, "line", lambda r: "row " + r["id"]):
+        with (
+            mock.patch.object(S.mac_list, "live", return_value=rows),
+            mock.patch.object(S.mac_report, "line", lambda r: "row " + r["id"]),
+        ):
             with contextlib.redirect_stdout(out):
                 S.main(["agent_sessions.py", "reply", "orca-cc2", "k-1"])
         self.assertEqual(out.getvalue().splitlines()[:2], ["row 2", "reply_state=replied"])
@@ -245,14 +248,14 @@ class Ended(Files, unittest.TestCase):
 
         self.transcript(self.START, tool(), said("All done.", stop=None), tool())
         out = io.StringIO()
-        with mock.patch.object(S, "live", return_value=[]), contextlib.redirect_stdout(out):
+        with mock.patch.object(S.mac_list, "live", return_value=[]), contextlib.redirect_stdout(out):
             self.assertEqual(S.main(["agent_sessions.py", "reply", "orca-cc2", "k-1"]), 0)
         lines = out.getvalue().splitlines()
         self.assertEqual(lines[0], "orca-cc2 LIFE-9 orca k-1 ended - state=finished")
         self.assertTrue(LINE.match(lines[0]) and REPLY_STATE.match(lines[1]))
         self.assertEqual((lines[1], lines[3]), ("reply_state=replied", "All done."))
         none = io.StringIO()
-        with mock.patch.object(S, "live", return_value=[]), contextlib.redirect_stdout(none):
+        with mock.patch.object(S.mac_list, "live", return_value=[]), contextlib.redirect_stdout(none):
             S.main(["agent_sessions.py", "reply", "orca-cc2", "k-9"])
         self.assertEqual(none.getvalue(), "none_live orca-cc2\n")
 
@@ -260,11 +263,11 @@ class Ended(Files, unittest.TestCase):
         row = {"agent": "orca-cc2", "key": "k-1", "id": "4242"}
         now = time.strftime("%a %b %d %H:%M:%S %Y", time.localtime(self.now - 30))
         old = time.strftime("%a %b %d %H:%M:%S %Y", time.localtime(self.now - 3600))
-        with mock.patch.object(S, "owned_transcript", return_value=None):
-            with mock.patch.object(S, "started_of", return_value=now):
+        with mock.patch.object(S.mac_report, "owned_transcript", return_value=None):
+            with mock.patch.object(S.mac_base, "started_of", return_value=now):
                 self.assertEqual(S.reply_lines(row, "k-1"), ["reply_state=working"])
                 self.assertEqual(S.reply_lines(row, "k-2"), ["transcript_not_found 4242"])
-            with mock.patch.object(S, "started_of", return_value=old):
+            with mock.patch.object(S.mac_base, "started_of", return_value=old):
                 self.assertEqual(S.reply_lines(row, "k-1"), ["transcript_not_found 4242"])
 
 

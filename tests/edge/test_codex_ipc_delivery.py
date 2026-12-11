@@ -8,6 +8,7 @@ import os
 import pathlib
 import socket
 import struct
+import sys
 import tempfile
 import threading
 import unittest
@@ -18,6 +19,8 @@ THREAD = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"  # made up
 
 
 def load():
+    for name in [n for n in sys.modules if n.startswith("mac_")]:  # each load gets its own settings
+        del sys.modules[name]
     spec = importlib.util.spec_from_file_location("agent_sessions_ipc_test", MAC / "agent_sessions.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -142,10 +145,10 @@ class CodexIpc(unittest.TestCase):
         )  # a short path: a unix socket path must stay under 104 bytes
         self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
         self.mod = load()
-        self.mod.CODEX = os.path.join(self.tmp, ".codex")
-        self.mod.POLL = 0.01
-        os.makedirs(os.path.join(self.mod.CODEX, "ipc"))
-        self.rollout = os.path.join(self.mod.CODEX, "sessions", f"rollout-2026-12-02T15-58-34-{THREAD}.jsonl")
+        self.mod.mac_base.CODEX = os.path.join(self.tmp, ".codex")
+        self.mod.mac_base.POLL = 0.01
+        os.makedirs(os.path.join(self.mod.mac_base.CODEX, "ipc"))
+        self.rollout = os.path.join(self.mod.mac_base.CODEX, "sessions", f"rollout-2026-12-02T15-58-34-{THREAD}.jsonl")
         os.makedirs(os.path.dirname(self.rollout))
         self.finish_turn()
         self.row = {
@@ -162,7 +165,7 @@ class CodexIpc(unittest.TestCase):
             f.write(json.dumps({"type": "event_msg", "payload": {"type": "task_complete"}}) + "\n")
 
     def router(self, error=None, **kw):
-        router = Router(os.path.join(self.mod.CODEX, "ipc", "ipc.sock"), self.rollout, error, **kw)
+        router = Router(os.path.join(self.mod.mac_base.CODEX, "ipc", "ipc.sock"), self.rollout, error, **kw)
         router.start()
         self.addCleanup(router.server.close)
         return router
@@ -184,7 +187,7 @@ class CodexIpc(unittest.TestCase):
         self.assertTrue(turn["params"]["turnStart"]["context"]["useAppServerPermissionDefault"])
 
     def test_the_turn_carries_the_model_the_thread_last_ran_on(self):
-        dated = os.path.join(self.mod.CODEX, "sessions", "2026", "12", "02")
+        dated = os.path.join(self.mod.mac_base.CODEX, "sessions", "2026", "12", "02")
         os.makedirs(dated)
         with open(os.path.join(dated, f"rollout-2026-12-02T15-58-34-{THREAD}.jsonl"), "w") as f:
             f.write(json.dumps({"type": "turn_context", "payload": {"model": "gpt-6-luna"}}) + "\n")
@@ -262,7 +265,7 @@ class VscodeStart(unittest.TestCase):
         return path
 
     def router(self, **kw):
-        router = Router(os.path.join(self.mod.CODEX, "ipc", "ipc.sock"), self.rollout, **kw)
+        router = Router(os.path.join(self.mod.mac_base.CODEX, "ipc", "ipc.sock"), self.rollout, **kw)
         router.start()
         self.addCleanup(router.server.close)
         return router
@@ -292,20 +295,20 @@ class VscodeStart(unittest.TestCase):
         self.assertTrue(A.LINE.match(listed), listed)
 
     def test_a_router_socket_that_appears_a_few_seconds_after_a_restart_is_waited_for(self):
-        router = Router(os.path.join(self.mod.CODEX, "ipc", "ipc.sock"), self.rollout)
+        router = Router(os.path.join(self.mod.mac_base.CODEX, "ipc", "ipc.sock"), self.rollout)
         timer = threading.Timer(0.3, router.start)
         timer.start()
         self.addCleanup(timer.cancel)
         self.addCleanup(lambda: router.server and router.server.close())
-        self.mod.OWN_WAIT = 5
-        real = self.mod.rollout_shows
+        self.mod.mac_start.OWN_WAIT = 5
+        real = self.mod.mac_wake.rollout_shows
 
         def after_the_router_wrote(path, nonce, tries=10):
             # the look at the rollout starts once the router has written the turn, not after a fixed number of polls: a slow runner cannot end it early
             self.assertTrue(router.written.wait(60), "the router never received the turn")
             return real(path, nonce, tries)
 
-        with mock.patch.object(self.mod, "rollout_shows", after_the_router_wrote):
+        with mock.patch.object(self.mod.mac_wake, "rollout_shows", after_the_router_wrote):
             answer, code = self.mod.vscode_start("vsc-cx1", "LIFE-9", "k-7", self.prompt, self.tmp)
         self.assertEqual(
             (answer, code), (f"delivered vsc-cx1 vscode {self.mod.thread_number(THREAD)} codex_ipc confirmed", 0)
@@ -313,7 +316,7 @@ class VscodeStart(unittest.TestCase):
 
     def test_a_thread_vs_code_never_opens_is_refused_and_listed_only_while_young(self):
         self.router(owner=None)
-        self.mod.OWN_WAIT = 0.2
+        self.mod.mac_start.OWN_WAIT = 0.2
         answer, code = self.mod.vscode_start("vsc-cx1", "LIFE-9", "k-7", self.prompt, self.tmp)
         self.assertEqual(
             (answer, code), (f"refused thread_not_open vsc-cx1 vscode {self.mod.thread_number(THREAD)}", 12)
@@ -321,7 +324,7 @@ class VscodeStart(unittest.TestCase):
         self.assertEqual(
             len(self.mod.vscode_threads()), 1
         )  # started moments ago: still counted, so its name is not given twice
-        record = os.path.join(self.mod.STATE, "vscode-codex", THREAD + ".json")
+        record = os.path.join(self.mod.mac_base.STATE, "vscode-codex", THREAD + ".json")
         with open(record) as f:
             doc = json.load(f)
         with open(record, "w") as f:
@@ -335,10 +338,10 @@ class VscodeStart(unittest.TestCase):
             f.write("{}\n")
         os.utime(mine, (1, 1))  # written long before the thread started here
         locks = "".join(f"echo n/x/.codex/thread-writer-locks/{t}.lock\n" for t in (THREAD, other))
-        self.mod.LSOF = self.script("lsof", locks)
+        self.mod.mac_base.LSOF = self.script("lsof", locks)
         self.assertEqual(self.mod.codex_transcript("75143"), self.rollout)  # the newest-written thread of the process
-        os.makedirs(os.path.join(self.mod.STATE, "vscode-codex"))
-        with open(os.path.join(self.mod.STATE, "vscode-codex", THREAD + ".json"), "w") as f:
+        os.makedirs(os.path.join(self.mod.mac_base.STATE, "vscode-codex"))
+        with open(os.path.join(self.mod.mac_base.STATE, "vscode-codex", THREAD + ".json"), "w") as f:
             json.dump({"agent": "vsc-cx1", "ticket": "LIFE-9", "key": "k-7", "thread": THREAD, "started": 1.0}, f)
         self.assertEqual(self.mod.codex_transcript("75143"), mine)  # that thread is vsc-cx1's own window
 
@@ -362,11 +365,11 @@ class VscodeStart(unittest.TestCase):
                 + "\n"
             )
         locks = "".join(f"echo n/x/.codex/thread-writer-locks/{t}.lock\n" for t in (THREAD, own))
-        self.mod.LSOF = self.script("lsof", locks)
+        self.mod.mac_base.LSOF = self.script("lsof", locks)
         self.assertEqual(self.mod.codex_transcript("75143"), mine)  # no record of it here, still not the window's own
 
     def test_a_seed_that_makes_no_thread_is_refused_and_nothing_is_opened(self):
-        self.mod.CODEX_BIN = self.script("codex", "echo not json\n")
+        self.mod.mac_base.CODEX_BIN = self.script("codex", "echo not json\n")
         self.assertEqual(
             self.mod.vscode_start("vsc-cx1", "LIFE-9", "k-7", self.prompt, self.tmp), ("refused seed_failed vsc-cx1", 7)
         )
@@ -377,7 +380,7 @@ class VscodeStart(unittest.TestCase):
     def test_a_vs_code_codex_chat_that_registers_keeps_its_slot_in_a_file_that_outlives_the_thread_record(self):
         self.only_threads()
         self.router(owner=None)
-        with mock.patch.object(self.mod, "codex_thread_ids", return_value={THREAD}):
+        with mock.patch.object(self.mod.mac_base, "codex_thread_ids", return_value={THREAD}):
             self.assertEqual(
                 self.mod.register_thread("vsc", "cx", 4242, THREAD, "vscode"),
                 (f"registered vsc-cx1 {self.mod.thread_number(THREAD)}", 0),
@@ -390,7 +393,7 @@ class VscodeStart(unittest.TestCase):
 
     def test_a_dispatch_after_a_restart_opens_the_same_chat_again_and_never_makes_a_second_one(self):
         self.mod.slot_save("vsc-cx1", THREAD)
-        self.mod.sessions = lambda: ([], False)  # nothing is live: VS Code was quit
+        self.mod.mac_list.sessions = lambda: ([], False)  # nothing is live: VS Code was quit
         router = self.router(late=2)
         answer, code = self.mod.vscode_start("vsc-cx1", "LIFE-1270", "k-8", self.prompt, self.tmp)
         self.assertEqual(
@@ -404,7 +407,7 @@ class VscodeStart(unittest.TestCase):
 
     def test_a_slot_whose_name_a_live_window_holds_is_never_opened_again(self):
         self.mod.slot_save("vsc-cx1", THREAD)
-        self.mod.sessions = lambda: ([{"agent": "vsc-cx1", "id": "5"}], False)
+        self.mod.mac_list.sessions = lambda: ([{"agent": "vsc-cx1", "id": "5"}], False)
         self.assertEqual(
             self.mod.vscode_start("vsc-cx1", "LIFE-1270", "k-8", self.prompt, self.tmp),
             ("refused window_live vsc-cx1", 17),
@@ -422,13 +425,13 @@ class VscodeStart(unittest.TestCase):
     # --- the one VS Code Codex slot is reused by the next chat, only when the prior thread is proven closed ---
 
     def record(self, thread, started):
-        folder = os.path.join(self.mod.STATE, self.mod.VSCODE_THREADS)
+        folder = os.path.join(self.mod.mac_base.STATE, self.mod.mac_name.VSCODE_THREADS)
         os.makedirs(folder, exist_ok=True)
         with open(os.path.join(folder, thread + ".json"), "w") as f:
             json.dump({"agent": "vsc-cx1", "ticket": "-", "key": "registered", "thread": thread, "started": started}, f)
 
     def only_threads(self):
-        self.mod.sessions = lambda: (self.mod.vscode_threads(), False)  # no real process or Orca lookups
+        self.mod.mac_list.sessions = lambda: (self.mod.vscode_threads(), False)  # no real process or Orca lookups
 
     def test_a_closed_thread_is_retired_and_its_slot_goes_to_the_next_chat_with_the_old_record_kept_as_evidence(self):
         self.only_threads()
@@ -437,7 +440,7 @@ class VscodeStart(unittest.TestCase):
         self.assertEqual(self.mod.next_name("vsc", "cx"), "vsc-cx1")  # not listed: nothing holds the slot
         self.mod.retire_stale_threads()
         self.assertEqual(self.mod.thread_records(), [])  # the prior thread can no longer be named or routed to
-        kept = os.path.join(self.mod.STATE, self.mod.VSCODE_THREADS, "retired", THREAD + ".json")
+        kept = os.path.join(self.mod.mac_base.STATE, self.mod.mac_name.VSCODE_THREADS, "retired", THREAD + ".json")
         self.assertTrue(os.path.exists(kept))
 
     def test_a_thread_VS_Code_still_owns_keeps_the_slot_and_a_second_claim_is_refused(self):
