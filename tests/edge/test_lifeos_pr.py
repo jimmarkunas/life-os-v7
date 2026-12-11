@@ -50,7 +50,8 @@ class LifeosPr(unittest.TestCase):
             "#!/usr/bin/env python3\n"
             "import json, os, sys\n"
             "with open(os.environ['GH_LOG'], 'w') as f: json.dump(sys.argv[1:], f)\n"
-            "print('https://example.invalid/pull/1')\n"
+            "if sys.argv[2] == 'create' and 'GH_FAIL' in os.environ: sys.exit(int(os.environ['GH_FAIL']))\n"
+            "print(os.environ.get('GH_OPEN', '') if sys.argv[2] == 'list' else 'https://example.invalid/pull/1')\n"
         )
         self.gh.chmod(0o755)
         self.env = {
@@ -81,6 +82,17 @@ class LifeosPr(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn(f"lifeos-pr: refused {code}", result.stderr)
         self.assertFalse(self.gh_log.exists(), "gh must not run on a refusal")
+
+    def test_a_failed_create_prints_the_open_pr_and_else_keeps_the_failure(self):
+        url = "https://example.invalid/pull/2"
+        for found, code, out in ((url, 0, url), ("", 3, "")):
+            result = self.run_it(env={**self.env, "GH_FAIL": "3", "GH_OPEN": found})
+            self.assertEqual((result.returncode, result.stdout.strip()), (code, out), result.stderr)
+
+    def test_without_the_variable_the_folder_must_be_a_registered_linked_worktree(self):
+        env = {key: value for key, value in self.env.items() if key != "LIFEOS_WORKTREE"}
+        self.refused(self.run_it(cwd=self.repo, env=env), "worktree_not_registered")
+        self.assertEqual(self.run_it(env=env).returncode, 0)
 
     def test_refuses_every_argument_before_running_gh(self):
         self.refused(self.run_it("--title", "other"), "arguments_not_allowed")

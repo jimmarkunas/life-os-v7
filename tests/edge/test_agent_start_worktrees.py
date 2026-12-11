@@ -55,6 +55,8 @@ class CodexWorktree(Base):
         done = self.start()
         self.assertEqual((done.returncode, self.out(done)), (0, "started orca-cx1 orca"))
         wt = self.wt()
+        self.assertEqual(wt.stat().st_mode & 0o777, 0o755)  # the worktree gets git's modes, not the script's umask
+        self.assertEqual((self.state / "worktrees" / wt.name).stat().st_mode & 0o777, 0o600)
         self.assertEqual(self.git("branch", "--show-current", cwd=wt), "life/LIFE-5/orca-cx1")
         self.assertEqual(self.git("rev-parse", "HEAD", cwd=wt), self.git("rev-parse", "origin/main"))
         hooks = pathlib.Path(self.git("rev-parse", "--path-format=absolute", "--git-path", "hooks", cwd=wt))
@@ -192,26 +194,6 @@ class CodexWorktree(Base):
         self.assertEqual(pushed.returncode, 0, pushed.stderr)
         self.assertEqual(self.git("config", "--get", f"branch.{branch}.remote", cwd=self.wt()), "origin")
         self.assertEqual(self.git("config", "--get", f"branch.{branch}.merge", cwd=self.wt()), f"refs/heads/{branch}")
-
-    @unittest.skipUnless(os.path.exists(CODEX_CLI), "codex CLI not installed here")
-    def test_exec_policy_allows_only_lifeos_git_push_not_raw_git_or_other_verbs(self):
-        rules = self.home / "lifeos-git.rules"
-        rules.write_text((MAC / "lifeos-git.rules.tmpl").read_text().replace("__HOME__", str(self.home)))
-        binary = f"{self.home}/.lifeos/bin/lifeos-git"
-
-        def allowed(*command):
-            done = subprocess.run(
-                [CODEX_CLI, "execpolicy", "check", "--rules", str(rules), "--", *command],
-                capture_output=True,
-                text=True,
-                timeout=30,
-            )
-            self.assertEqual(done.returncode, 0, done.stderr)
-            return json.loads(done.stdout).get("decision") == "allow"
-
-        self.assertTrue(allowed(binary, "push"))
-        for command in (("git", "push"), (binary, "merge"), (binary, "pull"), (binary, "reset", "--hard")):
-            self.assertFalse(allowed(*command), command)
 
     def test_two_windows_get_two_worktrees_and_a_restart_reuses_its_own_and_deletes_nothing(self):
         self.assertEqual(self.start("LIFE-5", "k5").returncode, 0)

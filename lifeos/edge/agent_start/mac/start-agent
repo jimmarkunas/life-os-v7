@@ -210,9 +210,9 @@ provision_worktree() {
   else
     git -C "$REPO_P" fetch -q origin main > /dev/null 2>&1 || log "worktree: fetch origin main failed, using the last copy ($name $ticket)"
     if git -C "$REPO_P" rev-parse -q --verify "refs/heads/$WT_BRANCH" > /dev/null 2>&1; then
-      git -C "$REPO_P" worktree add -q "$WT" "$WT_BRANCH" > /dev/null 2>&1 || return 4
+      (umask 022; git -C "$REPO_P" worktree add -q "$WT" "$WT_BRANCH" > /dev/null 2>&1) || return 4
     else
-      git -C "$REPO_P" worktree add -q -b "$WT_BRANCH" "$WT" origin/main > /dev/null 2>&1 || return 4
+      (umask 022; git -C "$REPO_P" worktree add -q -b "$WT_BRANCH" "$WT" origin/main > /dev/null 2>&1) || return 4
     fi
   fi
   (cd "$WT" && sh tools/install_hooks.sh) > /dev/null 2>&1 || return 5
