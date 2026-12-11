@@ -22,7 +22,7 @@ def build():
 
 
 def render():
-    return json.dumps(build(), ensure_ascii=False, separators=(",", ":")) + "\n"
+    return json.dumps(build(), ensure_ascii=False, indent=0, separators=(",", ":")) + "\n"
 
 
 def main():
