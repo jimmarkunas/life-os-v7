@@ -23,7 +23,10 @@ def load():
         del sys.modules[name]
     spec = importlib.util.spec_from_file_location("agent_sessions_ipc_test", MAC / "agent_sessions.py")
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    # every default path and program is fake from the start: a setting a test forgets never reaches the real Mac
+    with mock.patch.dict("os.environ", {"HOME": tempfile.mkdtemp(prefix="cx", dir="/tmp")}):
+        spec.loader.exec_module(module)
+    module.mac_base.OPEN = module.mac_base.CODEX_BIN = "/usr/bin/false"
     return module
 
 
@@ -233,12 +236,12 @@ class VscodeStart(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="cx", dir="/tmp")
         self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
         self.mod = load()
-        m = self.mod
-        m.CODEX, m.STATE, m.POLL, m.OWN_WAIT = (
+        self.mod.mac_start.OWN_WAIT = 5
+        m = self.mod.mac_base
+        m.CODEX, m.STATE, m.POLL = (
             os.path.join(self.tmp, ".codex"),
             os.path.join(self.tmp, "state"),
             0.01,
-            5,
         )
         os.makedirs(os.path.join(m.CODEX, "ipc"))
         self.rollout = os.path.join(
