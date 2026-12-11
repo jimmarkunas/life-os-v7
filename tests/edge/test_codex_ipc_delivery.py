@@ -66,12 +66,11 @@ class Router(threading.Thread):
         )
         # set the moment the turn's text is in the rollout: what a test waits on instead of a clock
         self.written = threading.Event()
-        self.path = path
         self.server = socket.socket(socket.AF_UNIX)
+        self.server.bind(path)
+        self.server.listen(5)
 
     def run(self):
-        self.server.bind(self.path)
-        self.server.listen(5)
         while True:
             try:
                 conn, _ = self.server.accept()
@@ -299,21 +298,22 @@ class VscodeStart(unittest.TestCase):
         self.assertTrue(A.LINE.match(listed), listed)
 
     def test_a_router_socket_that_appears_a_few_seconds_after_a_restart_is_waited_for(self):
-        router, start = Router(os.path.join(self.mod.mac_base.CODEX, "ipc", "ipc.sock"), self.rollout), threading.Event()
-        threading.Thread(target=lambda: (start.wait(), router.start()), daemon=True).start()
-        self.addCleanup(lambda: router.server and router.server.close())
+        routers, started = [], threading.Event()
+        self.addCleanup(lambda: routers and routers[0].server.close())
         real = self.mod.mac_wake.codex_ipc
+
         def socket_after_restart():
             path = real()
-            if path is None:
-                start.set()
+            if path is None and not started.is_set():
+                started.set()
+                routers.append(Router(os.path.join(self.mod.mac_base.CODEX, "ipc", "ipc.sock"), self.rollout))
+                routers[0].start()
             return path
+
         with mock.patch.object(self.mod.mac_wake, "codex_ipc", socket_after_restart):
             answer, code = self.mod.vscode_start("vsc-cx1", "LIFE-9", "k-7", self.prompt, self.tmp)
-        self.assertTrue(router.written.wait(5), "the router never received the turn")
-        self.assertEqual(
-            (answer, code), (f"delivered vsc-cx1 vscode {self.mod.thread_number(THREAD)} codex_ipc confirmed", 0)
-        )
+        self.assertTrue(routers and routers[0].written.wait(5), "the router never received the turn")
+        self.assertEqual((answer, code), (f"delivered vsc-cx1 vscode {self.mod.thread_number(THREAD)} codex_ipc confirmed", 0))
 
     def test_a_thread_vs_code_never_opens_is_refused_and_listed_only_while_young(self):
         self.router(owner=None)
