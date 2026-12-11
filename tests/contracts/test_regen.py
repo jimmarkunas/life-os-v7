@@ -61,9 +61,8 @@ class Regen(unittest.TestCase):
         wanted = [str(path.relative_to(regen.ROOT)) for path in regen.targets()]
         added = next(call for call in calls if call[0] == "add")
         committed = next(call for call in calls if call[0] == "commit")
-        self.assertEqual(list(added[2:]), wanted)
-        self.assertEqual(list(committed[-len(wanted) :]), wanted)
-        self.assertIn("[LIFE-9]", committed[3])
+        self.assertEqual((list(added[2:]), list(committed[-len(wanted) :])), (wanted, wanted))
+        self.assertRegex(committed[3], r"(?s)\[LIFE-9\].*\nAgent: \S+\Z")
 
     def test_docstyle_generation_updates_enforced_packages_without_inline_marker(self):
         with tempfile.TemporaryDirectory() as directory:
