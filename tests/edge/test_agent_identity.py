@@ -723,3 +723,20 @@ class CodexRename(unittest.TestCase):
             slot = json.loads((pathlib.Path(tmp) / mod.mac_name.VSCODE_SLOTS / "vsc-cx1.json").read_text())
             self.assertEqual(slot["thread"], thread)
             self.assertFalse(mod.write_name({**row, "thread": "11111111-2222-4333-8444-666666666666"}, "vsc-cx3"))
+
+
+class BridgeEnvironment(unittest.TestCase):
+    def test_the_session_id_is_read_from_the_asking_process_itself_never_from_the_helper(self):
+        sys.path.insert(0, str(MAC))
+        try:
+            import mac_name
+        finally:
+            sys.path.remove(str(MAC))
+        proc = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(30)"],
+            env={**os.environ, "ORCA_AGENT_SESSION_ID": "sid-from-the-bridge-1"},
+        )
+        self.addCleanup(proc.kill)
+        os.environ.pop("ORCA_AGENT_SESSION_ID", None)
+        self.assertEqual(mac_name.env_of(proc.pid, "ORCA_AGENT_SESSION_ID"), "sid-from-the-bridge-1")
+        self.assertEqual(mac_name.env_of(proc.pid, "ORCA_NO_SUCH_VARIABLE"), "")

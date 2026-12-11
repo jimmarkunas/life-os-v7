@@ -227,6 +227,13 @@ def whoami(pids, thread=""):
     return ""
 
 
+def env_of(pid, name):
+    """-> the value of one environment variable of a running process of this user, read from the process itself, else ""."""
+    out = mac_base.run([mac_base.PS, "eww", "-o", "command=", "-p", str(pid)]) or ""
+    found = re.search(r"(?:^|\s)%s=(\S+)" % re.escape(name), out)
+    return found.group(1) if found else ""
+
+
 def window_of(credential, pid, start, thread=""):
     """-> the window name behind one bridge process, or "". Nothing the caller says about a window is believed: the process must still be the one that
     started at `start`, its command line must be the LIFE OS bridge holding `credential`, and the name comes from its own parent chain."""
@@ -243,7 +250,7 @@ def window_of(credential, pid, start, thread=""):
     while at.isdigit() and int(at) > 1 and len(chain) < 25:
         chain.append(at)
         at = (run([ps, "-o", "ppid=", "-p", at]) or "").strip()
-    named = mac_list.own_chat(thread) or mac_list.thread_agent(thread, chain)
+    named = mac_list.own_chat(thread, env_of(pid, "ORCA_AGENT_SESSION_ID")) or mac_list.thread_agent(thread, chain)
     if named:
         return named
     mine = registered()  # the registry only: listing every session takes too long for a message to wait on
