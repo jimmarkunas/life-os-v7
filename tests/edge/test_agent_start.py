@@ -138,7 +138,7 @@ class Base(unittest.TestCase):
         self.make("claude", FAKE_CLAUDE)
         self.make(
             "open",
-            '#!/bin/sh\nif [ "$1" = "-a" ]; then echo "$2" >> "$FAKE_HOME/launched.log"; [ -e "$FAKE_HOME/orca-wont-launch" ] || rm -f "$FAKE_HOME/orca-off"; exit 0; fi\n[ -e "$FAKE_HOME/open-fails" ] && exit 1\nprintf "%s\\n" "$1" >> "$FAKE_HOME/opened.log"\n',
+            '#!/bin/sh\nif [ "$1" = "-a" ]; then echo "$2" >> "$FAKE_HOME/launched.log"; [ -e "$FAKE_HOME/orca-wont-launch" ] || rm -f "$FAKE_HOME/orca-off"; exit 0; fi\n[ -e "$FAKE_HOME/open-fails" ] && exit 1\n[ "$1" = "-g" ] || exit 8; shift; printf "%s\\n" "$1" >> "$FAKE_HOME/opened.log"\n',
         )
         self.make("pgrep", '#!/bin/sh\n[ -e "$FAKE_HOME/app-off" ] && exit 1\nexit 0\n')
         self.make("asuser", '#!/bin/sh\n[ -e "$FAKE_HOME/no-gui" ] && exit 1\nFAKE_VIA_ASUSER=1 exec "$@"\n')
