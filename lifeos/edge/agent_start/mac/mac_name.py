@@ -227,6 +227,30 @@ def whoami(pids, thread=""):
     return ""
 
 
+def window_of(credential, pid, start, thread=""):
+    """-> the window name behind one bridge process, or "". Nothing the caller says about a window is believed: the process must still be the one that
+    started at `start`, its command line must be the LIFE OS bridge holding `credential`, and the name comes from its own parent chain."""
+    run, ps = mac_base.run, mac_base.PS
+    seen = run([ps, "-o", "lstart=", "-p", str(pid)])
+    if not seen or "_".join(seen.split()) != start:
+        return ""
+    words = (run([ps, "-o", "command=", "-p", str(pid)]) or "").split()
+    if not any(w.endswith("lifeos_mcp_stdio.py") for w in words) or ("--credential", credential) not in zip(
+        words, words[1:]
+    ):
+        return ""
+    chain, at = [], str(pid)
+    while at.isdigit() and int(at) > 1 and len(chain) < 25:
+        chain.append(at)
+        at = (run([ps, "-o", "ppid=", "-p", at]) or "").strip()
+    named = mac_list.own_chat(thread) or mac_list.thread_agent(thread, chain)
+    if named:
+        return named
+    mine = registered()  # the registry only: listing every session takes too long for a message to wait on
+    at = next((x for x in chain if x in mine), "")
+    return "" if not at or mac_list.shared_codex_host({"agent": mine[at][0]}, at) else mine[at][0]
+
+
 def slot_lock():
     """An exclusive lock on the slot table, held while a name is chosen and written, so two windows asking at once never get the same slot."""
     os.makedirs(mac_base.STATE, mode=0o700, exist_ok=True)

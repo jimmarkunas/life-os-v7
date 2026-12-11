@@ -431,6 +431,7 @@ PATTERNS = [
     {'file': 'lifeos/oraclecloud/card.py', 'match': ['*_BLOCK_ID']},
     {'file': 'lifeos/physmail/card.py', 'match': ['*_BLOCK_ID']},
     {'file': 'lifeos/platform/db.py', 'match': ['LIFEOS_ACQ_*']},
+    {'file': 'lifeos/platform/window_keys.py', 'match': ['BUZZ_KEY_WINDOW_*']},
     {
         'file': 'lifeos/platform/doppler_compare.py',
         'match': [
