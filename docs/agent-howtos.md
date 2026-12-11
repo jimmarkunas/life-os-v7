@@ -1,6 +1,6 @@
 # Agent how-tos
 
-Read when: you need to do one of these. Index: [agent-reference.md](../agent-reference.md). From a chat client: `buzz_read`, operation `source_read`, `{"source": "github", "path": "docs/agent/howto.md"}`. These are instructions, not permission.
+Read when: you need to do one of these. Index: [agent-reference.md](agent-reference.md). From a chat client: `buzz_read`, operation `source_read`, `{"source": "github", "path": "docs/agent-howtos.md"}`. These are instructions, not permission.
 
 ## Run something on Jim's Mac (chat clients)
 
