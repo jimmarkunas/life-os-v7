@@ -8,7 +8,7 @@ from datetime import datetime
 
 from lifeos.platform.fixed_code import fixed
 from lifeos.platform.notion_adapter import NotionError
-from lifeos.platform.snapshot_store import Store
+from lifeos.platform.store_adapter import Store
 
 STORE, KEY, SCHEMA_V = Store("v7_hiring_pipeline"), 1, 1
 

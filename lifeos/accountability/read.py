@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 from urllib.parse import quote, urlparse
 
 from lifeos.accountability import closure
-from lifeos.platform.jira import JiraError
+from lifeos.platform.jira_adapter import JiraError
 
 PEOPLE = (("Jim", "JFM"), ("Matt", "MEJ"))
 WEEK_FIELDS = "summary,status,duedate,issuetype"

@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 from lifeos.platform import db, limits
 from lifeos.platform.fixed_code import fixed
 from lifeos.platform.notion_adapter import Client, NotionError
-from lifeos.platform.snapshot_store import Store
+from lifeos.platform.store_adapter import Store
 from . import snapshot, state
 from .state import _day
 

@@ -6,7 +6,7 @@ rollover. Failure: JIRA_CONFIG_MISSING:JIRA_BOARDS.
 
 import os
 
-from lifeos.platform.jira import JiraError
+from lifeos.platform.jira_adapter import JiraError
 
 
 def boards(environ=os.environ):

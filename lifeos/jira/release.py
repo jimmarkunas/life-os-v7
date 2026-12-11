@@ -10,7 +10,7 @@ import re
 
 from lifeos.jira import package
 from lifeos.jira.search import search
-from lifeos.platform.jira import Jira, JiraError
+from lifeos.platform.jira_adapter import Jira, JiraError
 
 EPIC_LABEL = "auto-release"
 NEEDS_JIM = "needs-jim"

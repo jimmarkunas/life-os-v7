@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 
 from lifeos.jobs import alertstate, identity, store
 from lifeos.platform.fixed_code import fixed
-from lifeos.platform.gmail import Gmail, GmailError
+from lifeos.platform.gmail_adapter import Gmail, GmailError
 from lifeos.sources.newsletters import config, ingest
 
 LOOKBACK = "label:j-newsletters newer_than:30d"

@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 from lifeos.platform import gate, mail
-from lifeos.platform.gmail import Gmail, GmailError
+from lifeos.platform.gmail_adapter import Gmail, GmailError
 from lifeos.platform.notion_adapter import Client, NotionError
 from lifeos.platform import mail_seen as seen
 from . import backfill, classify, fill, notion as store, qualify, scan

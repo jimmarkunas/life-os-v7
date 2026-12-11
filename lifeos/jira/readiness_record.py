@@ -7,7 +7,7 @@ it; nothing here invents a pass.
 import re
 
 from lifeos.jira.release import gate, jim_first
-from lifeos.platform.jira import Jira, JiraError
+from lifeos.platform.jira_adapter import Jira, JiraError
 
 FIELDS = "summary,status,labels,parent,components,issuelinks,description"
 ROW = re.compile(r"^\[( |x|X)\]\s*(.+)$")

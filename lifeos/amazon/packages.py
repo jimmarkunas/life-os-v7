@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from email.utils import parseaddr
 from urllib.parse import quote
 
-from lifeos.platform.gmail import GmailError
+from lifeos.platform.gmail_adapter import GmailError
 
 WINDOW_DAYS = 30
 STALE_DAYS = 21

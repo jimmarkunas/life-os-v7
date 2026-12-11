@@ -20,7 +20,7 @@ from lifeos.interview.models import Ownership, ParentQuery, RoundQuery
 from lifeos.interview.progression import Invite, progress
 from lifeos.platform import ledger_claim, mail
 from lifeos.platform.gcal import GoogleCalendar
-from lifeos.platform.gmail import Gmail, GmailError
+from lifeos.platform.gmail_adapter import Gmail, GmailError
 from lifeos.platform.names import same_company, same_role, split_title, tokens
 from lifeos.recruiters import classify, qualify
 from lifeos.recruiters import notion as recruiters_store

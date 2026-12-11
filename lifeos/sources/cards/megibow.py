@@ -31,7 +31,7 @@ from lifeos.megibow import (
 from lifeos.megibow.windows import CHI, chicago, monday, window_utc
 from lifeos.platform.gcal import GcalError, GoogleCalendar
 from lifeos.platform import ct_stamp, mail
-from lifeos.platform.gmail import Gmail, GmailError
+from lifeos.platform.gmail_adapter import Gmail, GmailError
 from lifeos.platform.notion_adapter import Client, NotionError
 from lifeos.platform.outlook import OutlookError
 

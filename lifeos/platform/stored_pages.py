@@ -6,7 +6,7 @@ creates the table.
 
 from datetime import datetime, timezone
 
-from lifeos.platform import snapshot_store
+from lifeos.platform import store_adapter as snapshot_store
 from lifeos.platform.notion_adapter import NotionError
 
 STORE = snapshot_store.Store("v7_private_reports", key_column="report_key", key_type="VARCHAR(96)")

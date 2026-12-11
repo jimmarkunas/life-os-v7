@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 from email.utils import parseaddr
 
 from lifeos.platform.fixed_code import fixed
-from lifeos.platform.gmail import GmailError, error_code
+from lifeos.platform.gmail_adapter import GmailError, error_code
 from lifeos.platform.outlook import Outlook, OutlookError
 
 WINDOW_DAYS = 14

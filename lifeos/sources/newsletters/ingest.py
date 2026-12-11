@@ -14,7 +14,7 @@ import sys
 from lifeos.sources.newsletters import config, finalize
 from lifeos.jobs import identity, intake, store
 from lifeos.platform import stage_timing
-from lifeos.platform.gmail import Gmail, GmailError, error_code, is_rate_limit
+from lifeos.platform.gmail_adapter import Gmail, GmailError, error_code, is_rate_limit
 from lifeos.sources.newsletters.parsers import jobright, linkedin
 
 PARSERS = {"jobright": jobright.parse, "linkedin-alerts": linkedin.parse}

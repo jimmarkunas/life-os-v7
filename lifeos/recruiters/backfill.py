@@ -8,8 +8,8 @@ import re
 import urllib.parse
 
 from lifeos.platform import mail
-from lifeos.platform import gmail as G
-from lifeos.platform.gmail import GmailError
+from lifeos.platform import gmail_adapter as G
+from lifeos.platform.gmail_adapter import GmailError
 from lifeos.platform.outlook import OutlookError
 
 MAX_PER_RUN = 15  # older rows read per run, so one run never turns into a mailbox sweep
