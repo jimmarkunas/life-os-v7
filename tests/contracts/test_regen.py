@@ -7,7 +7,7 @@ import pathlib
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import chdir, redirect_stdout
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -56,7 +56,7 @@ class Regen(unittest.TestCase):
             calls.append(args)
             return mock.Mock(stdout="life/LIFE-9/x\n", stderr="", returncode=0)
 
-        with mock.patch.object(regen, "git", fake_git), redirect_stdout(io.StringIO()):
+        with mock.patch.object(regen, "git", fake_git), redirect_stdout(io.StringIO()), chdir(ROOT / "tools"):
             self.assertEqual(regen.commit_generated(["stages.json: added x"]), 0)
         wanted = [str(path.relative_to(regen.ROOT)) for path in regen.targets()]
         added = next(call for call in calls if call[0] == "add")
