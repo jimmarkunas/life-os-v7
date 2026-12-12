@@ -466,6 +466,27 @@ class RealLoad(unittest.TestCase):
         self.assertEqual((code, out[0]["mode"], out[0]["nodes"], out[0]["under_caps"]), (0, "preview", 7, True))
         self.assertNotIn("LIFE-", json.dumps(out))
 
+    def test_the_people_file_adds_people_to_the_personal_graph_only_and_prints_counts_only(self):
+        import json as _json
+        import tempfile
+
+        with tempfile.NamedTemporaryFile("w", suffix=".jsonl") as f:
+            f.write(
+                _json.dumps({"s": "contacts", "name": "Alex Example", "company": "Acme", "day": "2026-12-12"}) + "\n"
+            )
+            f.flush()
+            client, store = gi.MemoryClient(), gi.MemoryStore()
+            code, out = run_cli(
+                ["--source", "real", "--apply", "--people-file", f.name], client=client, store=store, records=records
+            )
+            self.assertEqual(code, 0)
+            people = next(o for o in out if o.get("mode") == "people")
+            self.assertEqual((people["people_rows"], people["people_clusters"], people["people_untraced"]), (1, 1, 1))
+            self.assertNotIn("Alex", _json.dumps(out))
+            self.assertTrue([n for n in client.nodes if n.startswith("Person:")])
+            code, out = run_cli(["--people-file", f.name])
+            self.assertEqual((code, out), (2, [{"refused": "PEOPLE_FILE_NEEDS_THE_PERSONAL_GRAPH"}]))
+
     def test_a_real_live_load_needs_the_flags_and_the_run_scoped_approval_and_the_flag_alone_is_nothing(self):
         client, store = gi.MemoryClient(), gi.MemoryStore()
         for argv, env in (

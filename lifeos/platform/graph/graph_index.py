@@ -165,8 +165,8 @@ _PATTERN = {
     "slug": re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$"),
     "dec": re.compile(r"^DEC-[A-Za-z0-9][A-Za-z0-9._-]{0,60}$"),
     "proof": re.compile(r"^(LIFE-[0-9]{1,6}#[0-9]{1,8}|[a-z0-9][a-z0-9-]*/[A-Za-z0-9._-]+#[0-9]{1,7})$"),
-    "src": re.compile(r"^(repo|jira|notion|calendar|granola):[A-Za-z0-9][A-Za-z0-9._/#-]{0,119}$"),
-    "ref": re.compile(r"^(repo|jira|notion|calendar|granola):[A-Za-z0-9][A-Za-z0-9._/#-]{0,119}$"),
+    "src": re.compile(r"^(repo|jira|notion|calendar|granola|contacts|gmail|drive):[A-Za-z0-9][A-Za-z0-9._/#-]{0,119}$"),
+    "ref": re.compile(r"^(repo|jira|notion|calendar|granola|contacts|gmail|drive):[A-Za-z0-9][A-Za-z0-9._/#-]{0,119}$"),
     **{
         name: re.compile(r"^[0-9a-f]{16}$")
         for name in ("co", "role", "person", "meet", "page", "goal", "task", "skill", "industry")
