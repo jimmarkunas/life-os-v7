@@ -12,7 +12,7 @@ import unittest
 
 from lifeos.platform import window_assertion  # noqa: F401  other test modules take it through `import *`
 from lifeos.platform.gate import mcp_access
-from lifeos.platform.graph import graph_index as gi, graph_tools as gt
+from lifeos.platform.graph import graph_index as gi, graph_life_key, graph_tools as gt
 from tests.platform.mcp_access_fixture import CATALOG, DOC
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -386,6 +386,42 @@ class _AskSources(unittest.TestCase):
             "lookup": lookup,
         }
         return {**base, **over}
+
+    def people(self, same=2):
+        """A served personal graph where `same` different synthetic people share one name, each a contact for its own company."""
+        prov = {"ws": "Personal", "evidence_at": "2026-11-30", "basis": "confirmed", "ref": "repo:docs/x.md"}
+        nodes, edges = [], []
+        for i in range(same):
+            person, company = graph_life_key.key("person", f"Pat Sample {i}"), graph_life_key.key("co", f"Acme {i}")
+            nodes += [
+                {"kind": "Person", "person": person, "name": "Pat Sample"},
+                {"kind": "Company", "co": company, "name": f"Acme {i}"},
+            ]
+            edges.append({"type": "CONTACT_FOR", "src": f"Person:{person}", "dst": f"Company:{company}", **prov})
+        client, store = Counting(), gi.MemoryStore()
+        gi.apply(client, store, gt.NS, nodes, edges, T0)
+        return {**self.st(honcho=lambda recall: {"items": []}), **state(client, store)}
+
+    def ask_person(self, entity, **kw):
+        return gt.run("ask_sources", {**self.args, "entity": entity, "question": "Who is that?"}, self.people(**kw))
+
+    def test_a_name_two_people_share_is_ambiguous_with_key_and_company_only_and_at_most_three(self):
+        for same, shown in ((2, 2), (4, 3)):
+            out = self.ask_person("Person:Pat Sample", same=same)
+            self.assertEqual((out["status"], out["matches"], out["skipped"]), ("AMBIGUOUS", same, {}))
+            self.assertEqual(len(out["candidates"]), shown)
+            for c in out["candidates"]:
+                self.assertEqual(sorted(c), ["company", "key"])
+                self.assertRegex(c["key"], "^[0-9a-f]{16}$")
+
+    def test_a_name_nobody_carries_is_unknown_and_unavailable_stays_for_a_real_outage(self):
+        for entity in ("Person:Nobody Here", "Goal:No Such Goal"):
+            out = self.ask_person(entity)
+            self.assertEqual((out["status"], out["facts"], "graph" in out["skipped"]), ("UNKNOWN", [], False))
+        out = gt.run(
+            "ask_sources", {**self.args, "entity": "Person:Pat Sample"}, {**self.people(), "switch": lambda: False}
+        )
+        self.assertEqual(out["skipped"].get("graph"), "unavailable")
 
     def test_a_graph_link_carries_its_evidence_day(self):
         out = gt.run("ask_sources", {**self.args, "entity": "Tool:concord"}, self.st())
