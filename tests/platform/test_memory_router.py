@@ -214,15 +214,55 @@ class Reasoning(unittest.TestCase):
             self.assertEqual(len(out["facts"]), 1)
             self.assertEqual((out["facts"][0]["authority"], out["facts"][0]["cite"]), ("canonical", "jira-cite"))
 
-    def test_two_canonical_sources_with_the_same_fact_collapse_and_different_values_stay_apart(self):
+    def test_two_canonical_sources_with_the_same_fact_collapse(self):
         a = {"facts": [{"subject": "x", "value": 1}], "freshness": "fresh", "provenance": "a"}
-        b = {
-            "facts": [{"subject": "x", "value": 1}, {"subject": "x", "value": 2}],
-            "freshness": "fresh",
-            "provenance": "b",
-        }
+        b = {"facts": [{"subject": "x", "value": 1}], "freshness": "fresh", "provenance": "b"}
         out = r.reason("hello", {"notion": lambda q: a, "github": lambda q: b}, allow(), sources=("notion", "github"))
-        self.assertEqual([(f["value"], f["cite"]) for f in out["facts"]], [(1, "a"), (2, "b")])
+        self.assertEqual([(f["value"], f["cite"]) for f in out["facts"]], [(1, "a")])
+
+    def test_the_newest_fetch_of_a_subject_is_the_answer_and_the_older_is_listed_as_a_conflict(self):
+        def read(value, at, as_source=None):
+            cite = {"fetched_at": at}
+            return {
+                "facts": [{"subject": "status T", "value": value}],
+                "freshness": "fresh",
+                "provenance": cite,
+                **({"as_source": as_source} if as_source else {}),
+            }
+
+        newer, older = "Dec 12 2026, 3:40 AM CT", "Dec 12 2026, 1:10 AM CT"
+        for first, second in (
+            (("Human UAT", newer), ("In Progress", older)),
+            (("In Progress", older), ("Human UAT", newer)),
+        ):
+            providers = {"notion": lambda q, f=first: read(*f), "github": lambda q, g=second: read(*g)}
+            out = r.reason("hello", providers, allow(), sources=("notion", "github"))
+            self.assertEqual([f["value"] for f in out["facts"]], ["Human UAT"])
+            self.assertEqual(len(out["conflicts"]), 1)
+            self.assertEqual(out["conflicts"][0]["subject"], "status T")
+
+    def test_a_graph_served_fact_is_never_canonical_when_another_source_has_the_subject(self):
+        def graph(q):  # the graph path's on-demand read claims jira, from a snapshot taken earlier
+            return {
+                "facts": [{"subject": "status T", "value": "In Progress"}],
+                "freshness": "fresh",
+                "provenance": {"fetched_at": "Dec 12 2026, 3:35 AM CT"},
+                "as_source": "jira",
+            }
+
+        def jira(q):
+            return {
+                "facts": [{"subject": "status T", "value": "Human UAT"}],
+                "freshness": "fresh",
+                "provenance": {"fetched_at": "Dec 12 2026, 3:36 AM CT"},
+            }
+
+        for order in (("graph", "jira"), ("jira", "graph")):
+            out = r.reason("hello", {"graph": graph, "jira": jira}, allow(), sources=order)
+            self.assertEqual([(f["value"], f["authority"]) for f in out["facts"]], [("Human UAT", "canonical")])
+            self.assertEqual([c["derived_source"] for c in out["conflicts"]], ["jira"])
+        alone = r.reason("hello", {"graph": graph}, allow(), sources=("graph",))  # nothing else has it: stays as read
+        self.assertEqual([f["authority"] for f in alone["facts"]], ["canonical"])
 
     def test_authority_follows_the_basis_so_an_inferred_or_derived_edge_is_never_canonical(self):
         facts = [
