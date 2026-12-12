@@ -404,14 +404,6 @@ class Refresh(Gate):
         asked.assert_called_once_with(b"synthetic-github-token", ["hiring"])
         self.assertNotIn(b"synthetic-github-token", repr(self.calls[0][2]).encode())
 
-    def asking_card(self, status=200):
-        def app(req, who, secrets):
-            self.calls.append((req, who, secrets))
-            secrets.get("after", []).append("card")
-            return status, "text/html; charset=utf-8", b"<p>ok</p>", ()
-
-        return app
-
     def test_no_credential_a_get_or_a_refused_post_asks_nothing(self):
         with mock.patch.object(gate, "refresh") as asked:
             self.run_gate(

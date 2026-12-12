@@ -64,6 +64,12 @@ class Check(unittest.TestCase):
             self.assertEqual(str(caught.exception), "bad_signature", name)
         self.assertEqual(wa.claims_for("mac-claude-code", NOW), [])  # a refused claim is never remembered
 
+    def test_the_chat_id_is_read_from_meta_only_when_it_is_a_uuid(self):
+        chat = "aaaaaaaa-0000-4000-8000-000000000001"
+        self.assertEqual(wa.thread_id({"_meta": {"x": {"threadId": chat}}}), chat)
+        self.assertEqual(wa.thread_id({"arguments": {"thread_id": chat}}), "")  # only `_meta` names the chat
+        self.assertEqual(wa.thread_id({"_meta": {"thread_id": "not-a-uuid"}}), "")
+
     def test_a_malformed_claim_is_refused_before_any_work(self):
         good = signed()
         for bad in (
