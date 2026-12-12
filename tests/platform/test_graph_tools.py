@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 
+from lifeos.platform import window_assertion  # noqa: F401  other test modules take it through `import *`
 from lifeos.platform.gate import mcp_access
 from lifeos.platform.graph import graph_index as gi, graph_tools as gt
 from tests.platform.mcp_access_fixture import CATALOG, DOC
