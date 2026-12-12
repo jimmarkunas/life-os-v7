@@ -120,7 +120,7 @@ class People(unittest.TestCase):
             [row("contacts", "Alex Example", "Acme", "a@example.com"), row("gmail", "A. Example", "", "a@example.com")]
         )
         client = gi.MemoryClient()
-        gi.apply(client, gi.MemoryStore(), "gi3-prod-v1", nodes, edges, datetime.now(timezone.utc))
+        gi.apply(client, gi.MemoryStore(), "gi3-prod-v1", nodes, edges, datetime(2026, 12, 12, tzinfo=timezone.utc))
         kept_nodes, kept_edges = P.carry(*client.read_namespace("gi3-prod-v1")[:2])
         self.assertEqual((len(kept_nodes), len(kept_edges)), (len(nodes), len(edges)))
         self.assertTrue(all("suppressed" not in x for x in (*kept_nodes, *kept_edges)))

@@ -339,7 +339,7 @@
 "lifeos/platform/graph/graph_life_live.py":"Reads the live sources of the personal graph: Job Ledger, Recruiter Outreach (read-only Notion) and the personal calendar (the gateway read).",
 "lifeos/platform/graph/graph_life_sources.py":"Jim's job search reduced to hashed keys: Job Ledger, Recruiter Outreach and calendar rows in, graph nodes and edges out.",
 "lifeos/platform/graph/graph_notion_sources.py":"The graph's Notion source: the agent directory and the software registry reduced to ids.",
-"lifeos/platform/graph/graph_people_sources.py":"Jim's people as hashed graph records: iCloud contacts, Gmail correspondents, Calendar and Granola attendees and the LinkedIn sheet.",
+"lifeos/platform/graph/graph_people_sources.py":"Jim's people as one hashed record each: iCloud contacts, Gmail, Calendar, Granola, the LinkedIn sheet and what Jim stated in chat.",
 "lifeos/platform/graph/graph_repo_sources.py":"The graph's repository source: who the agents and tools are, where they run and what they use, read from files in this repo and reduced to ids.",
 "lifeos/platform/graph/graph_sources.py":"The real sources of the graph index, reduced to ids: Jira tickets and their links, GitHub pull requests, requirement numbers.",
 "lifeos/platform/graph/graph_tools.py":"Governed retrieval for the Oracle MCP: fixed read-only graph questions over the derived index, and `ask_sources` across the fewest sources a question needs.",
