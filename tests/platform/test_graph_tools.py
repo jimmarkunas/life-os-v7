@@ -428,6 +428,37 @@ class _AskSources(unittest.TestCase):
         found = gt.answer("graph_related", who, {who: person}, {})
         self.assertEqual((found["rel"], found["relc"]), ("advises", "high"))
 
+    def test_a_person_answers_with_the_whole_dated_record_first_so_the_fact_cap_hides_no_company(self):
+        who = graph_life_key.key("person", "Pat Sample")
+        nodes = [{"kind": "Person", "person": who, "name": "Pat Sample", "rel": "co-founder", "relc": "high"}]
+        edges = []
+        for name, day, kind in (
+            ("Acme", "2024-05-01", "WORKS_AT"),
+            ("Beta", "2026-02-01", "WORKS_AT"),
+            ("Gamma", "2025-03-01", "CO_FOUNDER_OF"),
+        ):
+            company = graph_life_key.key("co", name)
+            nodes.append({"kind": "Company", "co": company, "name": name})
+            edges.append(
+                {
+                    "type": kind,
+                    "src": f"Person:{who}",
+                    "dst": f"Company:{company}",
+                    "ws": "Personal",
+                    "evidence_at": day,
+                    "basis": "confirmed",
+                    "ref": "repo:docs/x.md",
+                }
+            )
+        client, store = Counting(), gi.MemoryStore()
+        gi.apply(client, store, gt.NS, nodes, edges, T0)
+        have = {**self.st(honcho=lambda recall: {"items": []}), **state(client, store)}
+        out = gt.run("ask_sources", {**self.args, "entity": "Person:Pat Sample"}, have)
+        self.assertEqual(
+            out["facts"][0]["value"],
+            "co-founder (high confidence); WORKS_AT Beta 2026-02-01; CO_FOUNDER_OF Gamma 2025-03-01; WORKS_AT Acme 2024-05-01",
+        )
+
     def test_a_name_nobody_carries_is_unknown_and_unavailable_stays_for_a_real_outage(self):
         for entity in ("Person:Nobody Here", "Goal:No Such Goal"):
             out = self.ask_person(entity)
