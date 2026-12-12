@@ -27,7 +27,7 @@ from lifeos.platform import net_size  # noqa: E402
 NEW_CAPABILITY = re.compile(r"^New-capability: \S+", re.MULTILINE)
 
 
-def first_failure(body, commits, net, hashes=None):
+def first_failure(body, commits, size_problem="", hashes=None):
     """-> the first reason the pull request would fail CI, as one plain line, or "" when none of these checks does."""
     body_ok, bad = ci.missing(body, commits)
     if not body_ok:
@@ -42,11 +42,8 @@ def first_failure(body, commits, net, hashes=None):
     hits = ci.private_code_hits(texts, ci.private_hashes() if hashes is None else hashes)
     if hits:
         return f"a private code (kept only in Notion) is in {', '.join(hits[:5])}; remove it (docs/PRIVACY.md)"
-    if net > 0 and not NEW_CAPABILITY.search(body):
-        return (
-            f"this adds {net} more lines than it removes, and CI needs the new-capability label (Jim's yes): remove {net} lines, "
-            "or add the line `New-capability: <Jira comment id of Jim's yes>` to the PR text"
-        )
+    if size_problem and not NEW_CAPABILITY.search(body):
+        return f"{size_problem} Or add the line `New-capability: <Jira comment id of Jim's yes>` to the PR text."
     return ""
 
 
@@ -73,7 +70,7 @@ def main(argv=None):
         (sha, git("log", "-1", "--format=%B", sha)) for sha in git("rev-list", "--reverse", "origin/main..HEAD").split()
     ]
     rows = net_size.parse_numstat(net_size.diff("origin/main", cwd=ROOT))
-    why = first_failure(body, commits, sum(added - removed for added, removed, _ in rows))
+    why = first_failure(body, commits, net_size.problem(rows))
     if not why:
         why = step(sys.executable, os.path.join(TOOLS, "tailnet_host_guard.py"))
     if not why and not args.no_tests:

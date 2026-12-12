@@ -1,7 +1,7 @@
 """Net size of a branch by area, so every pull request can say how many lines it adds and removes.
 
     python -m lifeos.platform.net_size [base]        (default base: origin/main; compares base...HEAD)
-    python -m lifeos.platform.net_size --check base   (the net-size check: exit 1 when the change adds more lines than it removes)
+    python -m lifeos.platform.net_size --check base   (the net-size check: exit 1 when the change adds more lines than it removes, or its tests grow faster than lifeos/)
 
 Prints lines added, removed and net for lifeos/, tests/, docs/, workflows and other. Counts only; stdlib only."""
 
@@ -94,6 +94,18 @@ def diff(base, cwd=None, run=subprocess.run):
     return done.stdout
 
 
+def problem(rows):
+    """-> why the change fails the per-PR size rule (Jim, Dec 12 2026), or "": it may not add more lines than it removes, and its tests may not grow faster than lifeos/."""
+    found = totals(rows)
+    net = sum(added - removed for added, removed, _ in rows)
+    tests, product = (found[k][0] - found[k][1] for k in ("tests/", "lifeos/"))
+    if net > 0:
+        return f"net-size: this adds {net} more lines than it removes. Remove at least {net}, or label a genuine new feature new-capability."
+    if tests > max(product, 0):
+        return f"net-size: tests grow by {tests} lines and lifeos/ by {product}. Tests may not grow faster than product code: cut {tests - max(product, 0)} test lines, or label a genuine new feature new-capability."
+    return ""
+
+
 def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
     check = "--check" in args
@@ -109,11 +121,9 @@ def main(argv=None):
     print(render(rows))
     for line in ceiling_warnings(rows):
         print(line)
-    net = sum(added - removed for added, removed, _ in rows)
-    if check and net > 0:
-        print(
-            f"net-size: this adds {net} more lines than it removes. Remove at least {net}, or label a genuine new feature new-capability."
-        )
+    why = problem(rows)
+    if check and why:
+        print(why)
         return 1
     return 0
 

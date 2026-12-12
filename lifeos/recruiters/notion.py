@@ -464,25 +464,3 @@ def set_props(notion, row, props, expect):
     want = {**row, **expect}
     if {k: v for k, v in after.items() if k != "edited_by"} != {k: v for k, v in want.items() if k != "edited_by"}:
         raise RecruitersError("RECRUITERS_READBACK_MISMATCH")
-
-
-def close_row(notion, page_id, status, row=None):
-    """Close ONE row as Completed or Dismissed (Done on; Active and Needs review off) in one write, then read back; a
-    closed row whose flags disagree is repaired. -> {"status": "recorded" | "already_recorded" | "not_changed",
-    "verified": True, "action"}"""
-    if status not in CLOSE_TO:
-        raise RecruitersError("RECRUITERS_CLOSE_INVALID")
-    if row is None:
-        check_schema(notion)
-        row = own_row(notion, page_id)
-    if row["action"] == status and _closed_flags(row):
-        return {"status": "already_recorded", "verified": True, "action": row["action"]}
-    if row["action"] != status and (row["done"] or not row["active"] or row["action"] not in (NEEDS_ACTION, WAITING)):
-        return {"status": "not_changed", "verified": True, "action": row["action"]}
-    with fixed(NotionError, RecruitersError, "RECRUITERS_NOTION_WRITE_FAILED"):
-        notion.update_page_properties(row["page_id"], {"Action Status": {"select": {"name": status}}, **CLOSED_FLAGS})
-    after = own_row(notion, page_id)
-    keep = lambda r: {k: v for k, v in r.items() if k not in ("action", "edited_by", "done", "active", "needs_review")}  # noqa: E731
-    if after["action"] != status or not _closed_flags(after) or keep(after) != keep(row):
-        raise RecruitersError("RECRUITERS_READBACK_MISMATCH")
-    return {"status": "recorded", "verified": True, "action": status}
