@@ -4,6 +4,8 @@
 
 import re
 
+from lifeos.platform import ct_stamp
+
 GRAPH, HONCHO, CANONICAL = "graph", "honcho", "canonical"
 _GRAPH = re.compile(
     r"\b(blocks?|blocked|blocking|blockers?|depends? on|dependenc(?:y|ies)|upstream|downstream|at risk|slips?|slipped"
@@ -151,6 +153,19 @@ def _collapse(facts):
     return list(best.values())
 
 
+_STAMP = re.compile(r"([A-Z][a-z]{2}) (\d{1,2}) (\d{4}), (\d{1,2}):(\d{2}) ([AP])M CT")
+
+
+def _fetched(fact):
+    """Sort key of when a fact was read: the CT stamp of its citation (`Dec 12 2026, 3:40 AM CT`); an unreadable stamp is the oldest."""
+    cite = fact.get("cite")
+    found = _STAMP.fullmatch(str(cite.get("fetched_at") if isinstance(cite, dict) else ""))
+    if not found or found[1] not in ct_stamp.MONTHS:
+        return (0,)
+    month, day, year, hour, minute, half = found.groups()
+    return (int(year), ct_stamp.MONTHS.index(month), int(day), int(hour) % 12 + (12 if half == "P" else 0), int(minute))
+
+
 def reason(question, providers, authorize, sources=None):
     """-> {"status": OK | DEGRADED | UNKNOWN | denied, "facts", "conflicts", "used", "skipped"}.
 
@@ -183,19 +198,36 @@ def reason(question, providers, authorize, sources=None):
                 "source": label,
                 "authority": "derived" if label in DERIVED or f.get("basis") in INFERRED_BASES else "canonical",
                 "cite": result.get("revision") or result.get("provenance"),
+                "_via": source,
             }
             for f in facts
         ]
-    canonical = {f["subject"]: f for f in kept if f["authority"] == "canonical"}
+    # a fact the graph path served is never canonical when a non-graph source gave the same subject
+    owned = {f["subject"] for f in kept if f["_via"] not in DERIVED}
+    for fact in kept:
+        if fact["_via"] in DERIVED and fact["subject"] in owned:
+            fact["authority"] = "derived"
+    canonical = {}
+    for fact in kept:  # the newest fetch of a subject is the answer; a later source breaks a tie
+        if fact["authority"] == "canonical" and (
+            fact["subject"] not in canonical or _fetched(fact) >= _fetched(canonical[fact["subject"]])
+        ):
+            canonical[fact["subject"]] = fact
     conflicts, final = [], []
     for fact in kept:
         owner = canonical.get(fact["subject"])
-        if fact["authority"] == "derived" and owner is not None and owner["value"] != fact["value"]:
+        if owner is not None and owner is not fact and owner["value"] != fact["value"]:
             conflicts.append(
-                {"subject": fact["subject"], "derived_source": fact["source"], "canonical_source": owner["source"]}
+                {
+                    "subject": fact["subject"],
+                    "derived_source" if fact["authority"] == "derived" else "older_source": fact["source"],
+                    "canonical_source": owner["source"],
+                }
             )
         else:
             final.append(fact)
+    for fact in final:
+        del fact["_via"]
     final = _collapse(final)
     if not final:
         status = "denied" if skipped and set(skipped.values()) == {"denied"} else "DEGRADED" if skipped else "UNKNOWN"
