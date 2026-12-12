@@ -110,7 +110,7 @@ class People(unittest.TestCase):
         ]
         _, _, _, _, proposals, info = self.build(rows)
         items = P.suggestions(proposals, info, DAY, [])
-        self.assertEqual(len(items), 3)
+        self.assertEqual(len(items), 5)  # 3 facts to confirm and 2 suggestions, each group capped at 3
         again = P.suggestions(proposals, info, DAY, [i["key"] for i in items])
         self.assertFalse({i["key"] for i in items} & {i["key"] for i in again})
         subjects = " ".join(i["subject"] for i in P.suggestions([], info, DAY, []))

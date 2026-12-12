@@ -220,13 +220,13 @@ def carry(existing_nodes, existing_edges):
 
 
 def suggestions(proposals, info, run_day, seen):
-    """-> at most 3 Agent Inbox items not in `seen`: a low-confidence fact to confirm, a person met in the next 24 hours, a relationship gone quiet."""
-    today = date.fromisoformat(run_day)
-    items = [
+    """-> Agent Inbox items not in `seen`: at most 3 facts to confirm and at most 3 suggestions (a meeting in the next 24 hours, a relationship gone quiet)."""
+    today, briefs = date.fromisoformat(run_day), []
+    asks = [
         {
             "key": f"p2-{p['key']}",
             "urgency": "This week",
-            "subject": f"Is {p['person']} {p['kind'].replace('_', ' ')} {p['company'] or 'a Bytalos contact'}? Yes or no",
+            "subject": f"Is {p['person']} {'a Bytalos contact' if p['kind'] == 'bytalos' else p['kind'].replace('_', ' ') + ' ' + p['company']}? Yes or no",
             "details": f"Reply 'yes {p['key'][:6]}' or 'no {p['key'][:6]}'. Seen {p['day']}.",
         }
         for p in proposals
@@ -235,7 +235,7 @@ def suggestions(proposals, info, run_day, seen):
         quiet = i["last"] and date.fromisoformat(i["last"]) < today - timedelta(days=GAP_DAYS)
         if i["upcoming"] or (i["links"] - {"works_at"} and quiet):
             why = "meeting in the next 24 hours" if i["upcoming"] else "no contact for 6 months"
-            items.append(
+            briefs.append(
                 {
                     "key": f"p2-{key('fact', who + why + (run_day if i['upcoming'] else ''))}",
                     "urgency": "Today" if i["upcoming"] else "This week",
@@ -243,4 +243,4 @@ def suggestions(proposals, info, run_day, seen):
                     "details": f"Relationship: {', '.join(sorted(i['links'])) or 'not recorded'}. Last contact {i['last'] or 'unknown'}.",
                 }
             )
-    return [it for it in items if it["key"] not in seen][:3]
+    return [it for group in (asks, briefs) for it in [x for x in group if x["key"] not in seen][:3]]
