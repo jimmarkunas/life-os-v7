@@ -86,7 +86,9 @@ class People(unittest.TestCase):
             fact("Sam Sample", "advises", "Beta", "granola"),
             fact("Sam Sample", "worked_for", "Gamma", "memory", stated="1"),
         ]
-        nodes, edges, people, ex, proposals, info = self.build(rows)
+        nodes, edges, people, ex, proposals, info = self.build([*rows, fact("Kim Keeper", "bytalos", "", "gmail")])
+        self.assertEqual(len(people), 2)  # a Bytalos contact is a proposal only: no Person is written for them
+        self.assertEqual(proposals.pop(0)["kind"], "bytalos")
         self.assertEqual(
             sorted(e["type"] for e in edges if e["type"] in P.LINKS.values() and e["type"] != "WORKS_AT"),
             ["CO_FOUNDER_OF", "WORKED_FOR"],
@@ -94,7 +96,7 @@ class People(unittest.TestCase):
         self.assertEqual([(p["kind"], p["company"]) for p in proposals], [("advises", "Beta")])
         person = next(n for n in nodes if n.get("name") == "Alex Example")
         self.assertEqual(person["relc"], "high")
-        self.assertEqual((ex["people_links_co_founder_of"], ex["people_links_proposed"]), (1, 1))
+        self.assertEqual((ex["people_links_co_founder_of"], ex["people_links_proposed"]), (1, 2))
         self.assertEqual({v["name"]: v["links"] for v in info.values()}["Alex Example"], {"co_founder_of"})
 
     def test_suggestions_are_at_most_three_skip_what_was_sent_and_name_a_meeting_or_a_quiet_relationship(self):
