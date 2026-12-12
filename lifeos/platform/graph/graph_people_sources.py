@@ -167,6 +167,10 @@ def people_records(raw_rows, run_day, excluded=None, proposals=None, info=None):
     for f in sorted(facts, key=lambda f: (f["name"], f["kind"], f["company"], f["src"])):
         mine = owner.get(norm(f["name"]), [])
         mine = [w for w, cos in mine if norm(f["company"]) in cos] if len(mine) > 1 else [w for w, _ in mine]
+        if (
+            f["kind"] == "bytalos" and not mine
+        ):  # a Bytalos contact is only a proposal: no Person is written before Jim says yes
+            mine = [f"Person:{key('person', f['name'])}"]
         if len(mine) != 1:
             excluded["people_facts_unmatched"] = excluded.get("people_facts_unmatched", 0) + 1
             continue
@@ -174,7 +178,7 @@ def people_records(raw_rows, run_day, excluded=None, proposals=None, info=None):
     for (who, kind, co), fs in written.items():
         high = len({f["src"] for f in fs}) > 1 or any(f["stated"] for f in fs)
         day = max([f["day"] for f in fs if _DAY.match(f["day"])] or [run_day])
-        name = info[who]["name"]
+        name = info.get(who, fs[0])["name"]
         if kind == "bytalos" or not high:
             proposals.append(
                 dict(
@@ -189,14 +193,9 @@ def people_records(raw_rows, run_day, excluded=None, proposals=None, info=None):
             excluded["people_links_proposed"] = excluded.get("people_links_proposed", 0) + 1
             continue
         info[who]["links"].add(kind)
-        if norm(fs[0]["company"]):
-            edge(
-                LINKS[kind],
-                who,
-                node("Company", "co", key("co", fs[0]["company"]), fs[0]["company"]),
-                f"{PREFIX[fs[0]['src']]}:{RUN}-{run_day}",
-                day,
-            )
+        co_name, ref = fs[0]["company"], f"{PREFIX[fs[0]['src']]}:{RUN}-{run_day}"
+        if norm(co_name):
+            edge(LINKS[kind], who, node("Company", "co", key("co", co_name), co_name), ref, day)
         nodes[who].update(rel=(fs[0]["rel"] or kind.replace("_", " "))[: gi.TEXT_LIMIT], relc="high")
         excluded[f"people_links_{kind}"] = excluded.get(f"people_links_{kind}", 0) + 1
     excluded.update(
