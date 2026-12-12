@@ -19,9 +19,9 @@ AREAS = (
 )
 REMINDER = "lifeos/ net is above zero: say what this change removes, or why nothing can be removed."
 CEILINGS = {
-    "lifeos/": 137966,
+    "lifeos/": 138266,
     "tests/": 168200,
-}  # tracked-file lines at main plus 500 (Dec 12 2026); only Jim raises one
+}  # tracked-file lines at main plus 500 (Dec 12 2026), lifeos/ plus 300 for LIFE-1274 system_status (Jim, Dec 12 2026); only Jim raises one
 
 
 def area_of(path):

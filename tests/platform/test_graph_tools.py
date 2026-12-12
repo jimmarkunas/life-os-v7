@@ -274,7 +274,7 @@ class _Activation(unittest.TestCase):
             g for g in self.access.grants if g.tool in OPS and g.principal != "council-auditor"
         ]  # the Council Auditor is pinned by its own test
         self.assertEqual(sorted({g.principal for g in grants}), sorted(NINE))
-        self.assertEqual(len(grants), 63)
+        self.assertEqual(len(grants), 72)
         self.assertEqual(self.access.purpose["graph_blockers_of"], "graph-read")
         limit = datetime(2027, 2, 26, 23, 59, 59, tzinfo=timezone.utc)
         for g in grants:
@@ -762,6 +762,53 @@ class _Wiring(unittest.TestCase):
         self.assertIn("deploy/buzz-mcp/vendor/pymysql", path)
         pinned = (ROOT / "requirements.txt").read_text()
         self.assertIn("PyMySQL==1.1.1", pinned)
+
+
+class _Status(unittest.TestCase):
+    """system_status: one fixed read per system, status words and counts only, an unreadable one named unknown or no."""
+
+    class Aura:
+        def totals(self):
+            return 7, 9
+
+    class Down:
+        def totals(self):
+            raise OSError("secret host name")
+
+    class Memory:
+        def listing(self, workspace):
+            return [{}, {}, {}]
+
+    def status(self, **parts):
+        client, store = gi.MemoryClient(), gi.MemoryStore()
+        nodes, edges = gi.fixture()
+        gi.apply(client, store, gt.NS, nodes, edges, T0)
+        have = {"store": store, "client": self.Aura(), "honcho_client": self.Memory(), **parts}
+        out = gt.run("system_status", {}, {k: v for k, v in have.items() if v is not None})
+        return {row["system"]: row for row in out["systems"]}, out
+
+    def test_all_three_answer_with_counts_and_no_other_text(self):
+        rows, out = self.status()
+        self.assertEqual(
+            {k: v["reachable"] for k, v in rows.items()}, dict.fromkeys(("oracle", "auradb", "honcho"), "yes")
+        )
+        self.assertEqual(
+            (rows["auradb"]["nodes"], rows["auradb"]["relationships"], rows["honcho"]["memories"]), (7, 9, 3)
+        )
+        self.assertEqual(rows["oracle"]["graph_generation"], 1)
+        self.assertRegex(rows["auradb"]["last_read"], r"CT$")
+        self.assertEqual(set(rows["honcho"]), {"system", "reachable", "last_read", "memories"})
+
+    def test_a_missing_connection_is_unknown_and_a_failed_read_is_no_without_repeating_the_failure(self):
+        rows, out = self.status(client=self.Down(), honcho_client=None)
+        self.assertEqual((rows["auradb"]["reachable"], rows["auradb"]["nodes"]), ("no", "unknown"))
+        self.assertEqual((rows["honcho"]["reachable"], rows["honcho"]["memories"]), ("unknown", "unknown"))
+        self.assertEqual(rows["oracle"]["reachable"], "yes")
+        self.assertNotIn("secret", json.dumps(out))
+
+    def test_the_switch_is_not_needed_and_the_operation_is_read_only_personal(self):
+        self.assertEqual(gt.route("system_status", {}, None)[1], "read")
+        self.assertRaises(gt.GraphError, gt.run, "system_status", {"workspace": "Bytalos"}, {})
 
 
 if __name__ == "__main__":
