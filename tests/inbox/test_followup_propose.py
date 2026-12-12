@@ -33,5 +33,15 @@ class ProposeTests(unittest.TestCase):
         self.assertIsNone(C.propose({**ITEM, "source": "gmail"}))
 
 
+class WiredWithClassify(unittest.TestCase):
+    def test_the_production_classifier_carries_the_proposal_beside_the_classification(self):
+        from lifeos.inbox import followup_wiring as W
+
+        found = W.classify_and_propose(ITEM)
+        self.assertEqual(found["proposal"], C.propose(ITEM))
+        self.assertTrue(found["proposal"]["proposal_only"])
+        self.assertIsNone(W.classify_and_propose({**ITEM, "title": "Buy milk"}))
+
+
 if __name__ == "__main__":
     unittest.main()

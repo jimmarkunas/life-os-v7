@@ -15,7 +15,7 @@ class ManifestError(ValueError):
     """A fixed code only: not_json, bad_version, missing_field, duplicate_id, bad_skill_version, test_missing."""
 
 
-def load(path=None, root=ROOT):
+def load(path=None, root=ROOT, check_tests=True):
     path = Path(path or Path(__file__).with_name("skills.json"))
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
@@ -32,6 +32,6 @@ def load(path=None, root=ROOT):
         seen.add(skill["id"])
         if not isinstance(skill["version"], int) or isinstance(skill["version"], bool) or skill["version"] < 1:
             raise ManifestError("bad_skill_version")
-        if not (Path(root) / skill["test"]).is_file():
+        if check_tests and not (Path(root) / skill["test"]).is_file():
             raise ManifestError("test_missing")
     return doc["skills"]

@@ -206,7 +206,7 @@ class Stage(unittest.TestCase):
         import inspect
         from lifeos.inbox import followup_wiring
 
-        self.assertIn("classify=followup_classify.classify", inspect.getsource(followup_wiring.build))
+        self.assertIn("classify=classify_and_propose", inspect.getsource(followup_wiring.build))
 
 
 class Reader(unittest.TestCase):
