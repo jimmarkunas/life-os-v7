@@ -53,4 +53,31 @@ def classify(item):
     return None
 
 
-__all__ = ["ELIGIBLE", "MARKERS", "classify", "outcome_of"]
+DIRECTION = {"jim": "owed_by_jim", "external": "owed_to_jim"}
+
+
+def propose(item, now_date=None):
+    """WP3: a classified item as one commitment PROPOSAL (both directions), or None. Never a write, never a second ledger.
+
+    Fields: direction, owner, outcome, due (the source's date only), status (open, or overdue when `now_date` is past the
+    due date), evidence (the source link). The proposal id is the outcome key, so the same input twice is one proposal."""
+    found = classify(item)
+    if found is None:
+        return None
+    due = found["checkpoint"] if found["checkpoint_source"] == "source" else None
+    status = "open"
+    if due and now_date and str(due)[:10] < str(now_date)[:10]:
+        status = "overdue"
+    return {
+        "id": found["outcome_key"].lower(),
+        "direction": DIRECTION.get(found["owner"], "owed_by_jim"),
+        "owner": found["owner"],
+        "outcome": found["outcome_key"],
+        "due": due,
+        "status": status,
+        "evidence": found["link"],
+        "proposal_only": True,
+    }
+
+
+__all__ = ["ELIGIBLE", "MARKERS", "classify", "outcome_of", "propose"]
