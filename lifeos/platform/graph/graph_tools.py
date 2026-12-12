@@ -12,7 +12,7 @@ from pathlib import Path
 import re
 import sys
 
-from lifeos.platform import ct_stamp, memory_router, source_lookup, window_assertion
+from lifeos.platform import context_gate, ct_stamp, memory_router, skill_manifest, source_lookup, window_assertion
 from lifeos.platform.graph import graph_aura, graph_canonical, graph_index, graph_life_key
 from lifeos.platform.jira import jira_ticket
 
@@ -626,6 +626,54 @@ def _availability(claim_note, rows):
     return "free", None
 
 
+NAME = re.compile(r"[A-Z][a-z]+(?: [A-Z][a-z]+)*")
+MAX_NAMES = 3
+
+
+def _discover_target(question, state):
+    """WP1/WP2: the one graph or ticket target a natural question names, from the question alone.
+
+    -> ({"ticket", "entity"} | {"entity"} | None, ambiguous). A LIFE-n key in the text is a ticket. A capitalized name is
+    resolved by `graph_life_key.resolve` against the person and company keys the graph holds; a name under both kinds, or
+    two different targets, is ambiguous and never guessed."""
+    found = [{"ticket": k, "entity": k} for k in dict.fromkeys(re.findall(r"\bLIFE-[0-9]{1,6}\b", question))]
+    for name in list(dict.fromkeys(NAME.findall(question[1:] if question[:1].isupper() else question)))[:MAX_NAMES]:
+        known = set()
+        for kind in ("Person", "Company"):
+            try:
+                _served("graph_related", _start("graph_related", {"entity": f"{kind}:{name}"}), state)
+                known.add(graph_life_key.key(LIFE_KEY[kind], name))
+            except Exception:  # noqa: BLE001  not in the graph, or the graph is unavailable: not a target
+                continue
+        hit = graph_life_key.resolve(name, known, kinds=("person", "co"))
+        if known and hit is None:
+            return None, True
+        if hit:
+            found.append({"entity": ("Person:" if hit == graph_life_key.key("person", name) else "Company:") + name})
+    return (found[0], False) if len(found) == 1 else (None, len(found) > 1)
+
+
+def _gate(out, state, args, remember):
+    """WP4: at most three cited facts, canonical first; for a natural question nothing already shown to this client shows again."""
+    shown = state.setdefault("shown", {}).setdefault(args.get("_client"), set()) if remember else set()
+    items = [
+        {
+            "kind": "fact",
+            "subject": f"{f['subject']} = {f['value']}",
+            "cite": f["cite"],
+            "confidence": 1.0 if f["authority"] == "canonical" else 0.8,
+            "fact": f,
+        }
+        for f in out["facts"]
+    ]
+    got = context_gate.gate(items, shown=shown)
+    if remember:
+        shown.update(i["key"] for i in got["items"])
+        if len(shown) > 500:
+            shown.clear()
+    return {**out, "facts": [i["fact"] for i in got["items"]], "dropped": got["dropped"]}
+
+
 def ask_sources(args, state):
     """The governed multi-source answer: `memory_router.reason` over the sources the question needs, each checked against the caller's own live grant."""
     question = args.get("question")
@@ -654,6 +702,20 @@ def ask_sources(args, state):
     now = state["now"]() if state.get("now") else datetime.now(timezone.utc)
     if args.get("check") == "eligible_owner":
         return resolve_owner(args, state, now)
+    natural = not any(args.get(k) for k in ("entity", "ticket", "github_path", "notion_page", "check"))
+    if natural:
+        target, ambiguous = _discover_target(question, state)
+        if ambiguous:
+            return {
+                "status": "AMBIGUOUS",
+                "facts": [],
+                "conflicts": [],
+                "used": [],
+                "skipped": {},
+                "plan": [],
+                "fetched_at": ct_stamp.stamp(now),
+            }
+        args = {**args, **(target or {})}
     wanted = {s for s in memory_router.plan(question) if s != "jira" or args.get("ticket")}
     wanted |= {
         s
@@ -688,7 +750,24 @@ def ask_sources(args, state):
     if missing:
         out["skipped"].update(missing)
         out["status"] = "DEGRADED" if out["facts"] else "UNKNOWN" if out["status"] == "UNKNOWN" else out["status"]
-    return {**out, "plan": planned, "fetched_at": ct_stamp.stamp(now)}
+    out = _gate(out, state, args, natural)
+    skill = {"skill": _skill("context-discovery")} if natural else {}
+    return {**out, **skill, "plan": planned, "fetched_at": ct_stamp.stamp(now)}
+
+
+def _skill(skill_id):
+    """WP5: the manifest entry a natural question runs under: id and version, or None."""
+    try:
+        return next(
+            (
+                {"id": k["id"], "version": k["version"]}
+                for k in skill_manifest.load(check_tests=False)
+                if k["id"] == skill_id
+            ),
+            None,
+        )
+    except skill_manifest.ManifestError:
+        return None
 
 
 CANONICAL_READS = 40  # a dependency chain longer than this is not rebuilt from Jira; the answer is then DEGRADED

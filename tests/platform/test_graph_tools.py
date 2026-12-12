@@ -417,6 +417,53 @@ class _AskSources(unittest.TestCase):
         out = gt.run("ask_sources", {**self.args, "ticket": "LIFE-9001"}, self.st())
         self.assertEqual(len([f for f in out["facts"] if f["subject"] == "status LIFE-9001"]), 1)
 
+    def natural(self, question, **over):
+        return gt.run("ask_sources", {"question": question, "_client": "mac-claude-code"}, self.st(**over))
+
+    def test_a_natural_question_names_its_ticket_and_runs_under_the_manifest_skill(self):
+        out = self.natural("what is the status of LIFE-9001 right now")
+        self.assertIn("status LIFE-9001", [f["subject"] for f in out["facts"]])
+        self.assertEqual(out["skill"], {"id": "context-discovery", "version": 1})
+        self.assertNotIn(
+            "skill", gt.run("ask_sources", {**self.args}, self.st())
+        )  # an explicit target is not discovery
+
+    def test_the_same_natural_question_again_shows_nothing_already_shown_and_a_targeted_call_still_answers(self):
+        st = {"shown": {}}  # the service state is one dict for the process, so what was shown stays shown
+        first = self.natural("what is the status of LIFE-9001 right now", **st)
+        again = self.natural("what is the status of LIFE-9001 right now", **st)
+        self.assertTrue(first["facts"])
+        self.assertEqual((again["facts"], again["dropped"]["repeat"]), ([], len(first["facts"])))
+        for _ in range(2):  # a poll that names the ticket is never deduplicated
+            self.assertTrue(gt.run("ask_sources", {**self.args, "ticket": "LIFE-9001"}, self.st())["facts"])
+
+    def test_at_most_three_cited_facts_come_back(self):
+        out = gt.run("ask_sources", {**self.args, "entity": "Tool:concord", "ticket": "LIFE-9001"}, self.st())
+        self.assertLessEqual(len(out["facts"]), 3)
+        self.assertTrue(all(f["cite"] for f in out["facts"]))
+
+    def test_two_targets_are_ambiguous_and_a_name_the_graph_does_not_hold_is_unknown(self):
+        out = self.natural("does LIFE-9001 block LIFE-9002")
+        self.assertEqual((out["status"], out["facts"]), ("AMBIGUOUS", []))
+        out = self.natural("What do I owe Matt?")
+        self.assertEqual((out["status"], out["facts"]), ("UNKNOWN", []))
+
+    def test_a_name_that_is_both_a_person_and_a_company_is_ambiguous_and_one_kind_resolves(self):
+        from unittest import mock
+
+        def served(kinds):
+            def fake(op, start, state, entity=None):
+                if start.split(":", 1)[0] in kinds:
+                    return {"related": []}
+                raise gt.GraphError("not_found")
+
+            return fake
+
+        with mock.patch.object(gt, "_served", served(("Person", "Company"))):
+            self.assertEqual(gt._discover_target("Who is Pat Lee?", {}), (None, True))
+        with mock.patch.object(gt, "_served", served(("Person",))):
+            self.assertEqual(gt._discover_target("Who is Pat Lee?", {}), ({"entity": "Person:Pat Lee"}, False))
+
     def test_every_source_answers_and_canonical_wins_over_the_stale_graph_status(self):
         out = gt.run(
             "ask_sources", {**self.args, "github_path": "docs/concord-oracle.md", "ticket": "LIFE-9001"}, self.st()

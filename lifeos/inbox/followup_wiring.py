@@ -287,9 +287,15 @@ def build(environ, live=False, clock=None):
         production=True,
         env=environ,
         jira_base=JIRA_SITE,
-        classify=followup_classify.classify,
+        classify=classify_and_propose,
         close=shared.close,
     )
+
+
+def classify_and_propose(item):
+    """The classifier the stage runs, plus WP3's commitment proposal beside it: a proposal only, carried on the evidence, never a write."""
+    found = followup_classify.classify(item)
+    return {**found, "proposal": followup_classify.propose(item)} if found else None
 
 
 __all__ = [

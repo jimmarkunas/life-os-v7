@@ -25,6 +25,7 @@ lifeos/platform/call_limit.py
 lifeos/platform/capability_catalog.json
 lifeos/platform/capability_catalog.py
 lifeos/platform/chatgpt_trigger.py
+lifeos/platform/context_gate.py
 lifeos/platform/ct_stamp.py
 lifeos/platform/day_snapshot.py
 lifeos/platform/gate/access_policy.py
@@ -66,6 +67,8 @@ lifeos/platform/notion/notion_write.py
 lifeos/platform/notion/reconstruction.py
 lifeos/platform/orchestrator.py
 lifeos/platform/rest.py
+lifeos/platform/skill_manifest.py
+lifeos/platform/skills.json
 lifeos/platform/source_lookup.py
 lifeos/platform/todoist_governed.py
 lifeos/platform/todoist_guard.py
