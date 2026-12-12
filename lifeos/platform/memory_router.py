@@ -136,6 +136,21 @@ def _facts(result):
     return facts or None
 
 
+INFERRED_BASES = ("inferred", "derived")  # authority follows an edge's evidence basis: these are never canonical
+
+
+def _collapse(facts):
+    """One fact per (subject, value): the canonical one is kept with its citation, else the first; order is the first seen."""
+    best = {}
+    for fact in facts:
+        key = (fact["subject"], repr(fact["value"]))
+        if key not in best:
+            best[key] = fact
+        elif best[key]["authority"] != "canonical" and fact["authority"] == "canonical":
+            best[key] = fact
+    return list(best.values())
+
+
 def reason(question, providers, authorize, sources=None):
     """-> {"status": OK | DEGRADED | UNKNOWN | denied, "facts", "conflicts", "used", "skipped"}.
 
@@ -162,9 +177,13 @@ def reason(question, providers, authorize, sources=None):
         label = (
             result.get("as_source") if result.get("as_source") in CANONICAL_SOURCES else source
         )  # a provider that read the owner just now says so
-        authority = "derived" if label in DERIVED else "canonical"
         kept += [
-            {**f, "source": label, "authority": authority, "cite": result.get("revision") or result.get("provenance")}
+            {
+                **f,
+                "source": label,
+                "authority": "derived" if label in DERIVED or f.get("basis") in INFERRED_BASES else "canonical",
+                "cite": result.get("revision") or result.get("provenance"),
+            }
             for f in facts
         ]
     canonical = {f["subject"]: f for f in kept if f["authority"] == "canonical"}
@@ -177,6 +196,7 @@ def reason(question, providers, authorize, sources=None):
             )
         else:
             final.append(fact)
+    final = _collapse(final)
     if not final:
         status = "denied" if skipped and set(skipped.values()) == {"denied"} else "DEGRADED" if skipped else "UNKNOWN"
     else:

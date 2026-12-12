@@ -267,7 +267,13 @@ class AskSourcesGrants(unittest.TestCase):
     def test_the_facts_read_from_the_sources_are_labelled_canonical_not_derived(self):
         out = self.ask(self.PATHS[1], state(self.build))
         self.assertTrue(out["facts"])
-        self.assertEqual({(f["source"], f["authority"]) for f in out["facts"]}, {("jira", "canonical")})
+        self.assertEqual({f["source"] for f in out["facts"]}, {"jira"})
+        # authority follows the evidence basis: an inferred link read from the sources is still only derived
+        self.assertEqual(
+            {(f.get("basis"), f["authority"]) for f in out["facts"]},
+            {(f.get("basis"), "derived" if f.get("basis") == "inferred" else "canonical") for f in out["facts"]},
+        )
+        self.assertNotIn(("inferred", "canonical"), {(f.get("basis"), f["authority"]) for f in out["facts"]})
 
     def test_a_graph_answer_that_is_not_an_on_demand_read_stays_derived(self):
         out = self.ask({**self.PATHS[1], "entity": "Tool:tool-a"}, state(self.build))
