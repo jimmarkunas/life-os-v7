@@ -14,8 +14,8 @@ GOOD = "What changed.\n\n" + RECEIPT + "\nAgent: APP-CC2\n"
 
 
 class FirstFailure(unittest.TestCase):
-    def failure(self, body=GOOD, commits=COMMIT, net=-3):
-        return C.first_failure(body, commits, net, hashes=set())
+    def failure(self, body=GOOD, commits=COMMIT, size=""):
+        return C.first_failure(body, commits, size, hashes=set())
 
     def test_a_good_pull_request_passes(self):
         self.assertEqual(self.failure(), "")
@@ -33,9 +33,8 @@ class FirstFailure(unittest.TestCase):
         self.assertIn("abc1234", self.failure(commits=[("abc1234def", "no trailer")]))
 
     def test_more_lines_added_than_removed_needs_the_label_or_the_recorded_yes(self):
-        self.assertIn("adds 5 more lines", self.failure(net=5))
-        self.assertEqual(self.failure(GOOD + "New-capability: 17852\n", net=5), "")
-        self.assertEqual(self.failure(net=0), "")
+        self.assertIn("adds 5 more lines", self.failure(size="net-size: this adds 5 more lines than it removes."))
+        self.assertEqual(self.failure(GOOD + "New-capability: 17852\n", size="net-size: this adds 5 more lines."), "")
 
 
 if __name__ == "__main__":

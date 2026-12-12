@@ -119,6 +119,19 @@ class RealRepository(unittest.TestCase):
             git(self.cwd, "commit", "-q", "-a", "-m", "smaller")
             self.assertEqual(net_size.main(["--check", "main"]), 0)
 
+    def test_tests_may_not_grow_faster_than_product_code(self):
+        grow = lambda tests, product, docs=0: [
+            (tests, 0, "tests/t.py"),
+            (product, 0, "lifeos/a.py"),
+            (0, docs, "docs/d.md"),
+        ]
+        self.assertEqual(net_size.problem(grow(5, 5, 10)), "")
+        self.assertEqual(net_size.problem(grow(0, 0, 9)), "")
+        self.assertIn(
+            "tests grow by 5 lines and lifeos/ by 2", net_size.problem(grow(5, 2, 9))
+        )  # docs cuts do not pay for tests
+        self.assertIn("adds 3 more lines", net_size.problem(grow(0, 3)))
+
     def test_a_missing_base_fails_with_a_fixed_message_and_no_traceback(self):
         out = io.StringIO()
         here = os.getcwd()
