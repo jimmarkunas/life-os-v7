@@ -35,6 +35,7 @@ from lifeos.platform.graph import (
     graph_jfm_sources,
     graph_life_live,
     graph_notion_sources,
+    graph_people_sources,
     graph_repo_sources,
     graph_sources,
 )
@@ -241,6 +242,11 @@ def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=
     ap.add_argument("--source", choices=("fixture", "real", "repo"), default="fixture")
     ap.add_argument("--ns", choices=tuple(NAMESPACES), default=None)
     ap.add_argument("--times", type=int, default=1)
+    ap.add_argument(
+        "--people-file",
+        default=None,
+        help="private JSON-lines people rows (outside the repository); the personal graph only",
+    )
     args = ap.parse_args(argv)
     real = args.source in ("real", "repo")
     args.ns = args.ns or ("prod" if real else "fixture")
@@ -289,6 +295,22 @@ def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=
             if jfm or (args.source == "real" and not records):  # JFM is one additive source beside the others
                 jfm_nodes, jfm_edges = (jfm or jfm_records_live)(environ, excluded, now())
                 nodes, edges = [*nodes, *jfm_nodes], [*edges, *jfm_edges]
+        if args.people_file:
+            if not (real and args.ns == "prod"):
+                out(refused="PEOPLE_FILE_NEEDS_THE_PERSONAL_GRAPH")
+                return 2
+            counts = {}
+            p_nodes, p_edges, people = graph_people_sources.people_records(
+                graph_people_sources.load_rows(args.people_file), now().date().isoformat(), counts
+            )
+            have = {gi.node_id(n) for n in nodes}
+            nodes = [
+                *nodes,
+                *(n for n in p_nodes if gi.node_id(n) not in have),
+            ]  # a node an earlier source holds keeps its own name
+            edges = [*edges, *p_edges]
+            by_goal, untraced = graph_people_sources.goal_links(people, edges)
+            out(mode="people", **counts, people_linked_per_goal=list(by_goal.values()), people_untraced=untraced)
         if args.live:
             client, store = (client, store) if client else live_parts()
         else:
