@@ -8,7 +8,6 @@ from unittest import mock
 from tests import wftext  # noqa: E402
 
 from lifeos.inbox import followup_stage as S, followup_wiring as W
-from lifeos.outlook import stage as outlook_stage
 from lifeos.inbox.followup_store import FollowupStore
 from lifeos.inbox.ledger import Ledger
 from lifeos.platform import followup_fetchers as F, followup_readers as R
@@ -26,7 +25,6 @@ EXPIRES = {key: "2027-11-15" for key in REFS}
 ON = {"FOLLOWUP_WIRING": "on", "FOLLOWUP_ACCOUNT_GMAIL_PERSONAL": "gm"}
 OUTLOOK_SLOTS = range(1, F.SLOTS[("outlook", "personal")] + 1)
 OUTLOOKS = {F.ACCOUNT_NAMES[("outlook", "personal", n)]: f"ol{n}" for n in OUTLOOK_SLOTS}
-JIRA = ("jira", "personal", 1), ("jira", "bytalos", 1)
 
 
 def shim(ensure=True):
@@ -56,7 +54,7 @@ class Switch(unittest.TestCase):
             wiring = W.build({"FOLLOWUP_WIRING": "on"})
             self.assertEqual(
                 {(s.workspace, s.account) for s in wiring.scopes},
-                {("personal", "jira-personal"), ("bytalos", "jira-bytalos")},
+                {("personal", "jira-personal")},
             )
             self.assertIsNone(W.build({**ON, "FOLLOWUP_WIRING": "off"}))  # the kill switch wins
 
@@ -79,14 +77,13 @@ class Build(unittest.TestCase):
             live = W.build(env, live=True, clock=lambda: T0)
         self.assertEqual(
             {(s.workspace, s.account) for s in dry.scopes},
-            {("personal", "jira-personal"), ("personal", "gm"), ("personal", "cp"), ("bytalos", "jira-bytalos")},
+            {("personal", "jira-personal"), ("personal", "gm"), ("personal", "cp")},
         )
         self.assertTrue(all("asana" not in s.sources for s in dry.scopes))
         self.assertEqual(
             {(g.source, g.tenant, g.account, g.credential_ref) for g in dry.grants},
             {
                 ("jira", "personal", "jira-personal", REFS[("jira", "personal", 1)]),
-                ("jira", "bytalos", "jira-bytalos", REFS[("jira", "bytalos", 1)]),
                 ("gmail", "personal", "gm", REFS[("gmail", "personal", 1)]),
                 ("calendar", "personal", "cp", REFS[("calendar", "personal", 1)]),
             },
@@ -108,137 +105,65 @@ class Build(unittest.TestCase):
             (),
         )
 
-    def test_jira_is_two_scopes_of_one_account_with_one_credential_item_and_separate_grants(self):
+    def test_jira_is_one_personal_scope_and_a_bytalos_account_gets_no_scope_grant_or_read(self):
         scopes = W.configured({"FOLLOWUP_WIRING": "on"})
         self.assertEqual(
-            {k for k, members in scopes.items() if ("jira", 1) in members},
-            {("personal", "jira-personal"), ("bytalos", "jira-bytalos")},
+            {k for k, members in scopes.items() if ("jira", 1) in members}, {("personal", "jira-personal")}
         )
         grants = [g for g in W.grants_for(ON, REFS, EXPIRES) if g.source == "jira"]
-        self.assertEqual(len(grants), 2)  # two Grant objects...
-        self.assertEqual({F.CREDENTIAL_NAMES[JIRA[0]], F.CREDENTIAL_NAMES[JIRA[1]]}, {"JIRA_API_TOKEN"})  # ...
-        self.assertNotEqual(grants[0].credential_ref, grants[1].credential_ref)
+        self.assertEqual([(g.tenant, g.account) for g in grants], [("personal", "jira-personal")])
         self.assertEqual(W.fetcher_environment({})["JIRA_BASE_URL"], W.JIRA_SITE)
         self.assertEqual(F.JIRA_PROJECTS["personal"], ("JFM", "LIFE"))
-        self.assertEqual(F.JIRA_PROJECTS["bytalos"], ("BAD", "BPP"))
-
-    def test_a_bytalos_scope_can_never_be_given_personal_projects(self):
-        self.assertFalse(set(F.JIRA_PROJECTS["personal"]) & set(F.JIRA_PROJECTS["bytalos"]))
-        grants = {g.tenant: g for g in W.grants_for(ON, REFS, EXPIRES) if g.source == "jira"}
-        seen = []
-        fetch = F.build_fetchers(
-            {"JIRA_API_TOKEN": "x", "JIRA_EMAIL": "a@example.com"},
-            factories={"jira": lambda env, ws, secret, projects=None: seen.append((ws, projects)) or None},
-        )["jira"]
-        self.assertEqual(grants["bytalos"].credential_ref, F.GRANT_REFS[("jira", "bytalos", 1)])
-        with self.assertRaises(F.FetchError):
-            fetch("JIRA_API_TOKEN:calendar.bytalos", None)
-
-    def test_each_jira_scope_reads_with_its_own_grant_and_receipts_and_cannot_borrow_the_other(self):
-        grants = W.grants_for(ON, REFS, EXPIRES)
+        self.assertEqual(W.accounts(ON, "jira", "bytalos"), [])
         receipts, seen = [], []
-        for tenant in ("personal", "bytalos"):
-
-            def fetcher(ref, since, tenant=tenant):
-                seen.append((tenant, ref))
-                return []
-
-            R.read_delta("jira", tenant, f"jira-{tenant}", None, grants, fetcher, receipts.append, T0, "batch-0")
-        self.assertEqual(seen, [("personal", REFS[("jira", "personal", 1)]), ("bytalos", REFS[("jira", "bytalos", 1)])])
-        self.assertEqual({r["tenant"] for r in receipts}, {"personal", "bytalos"})  # separate receipts per scope
+        own = R.read_delta(
+            "jira",
+            "personal",
+            "jira-personal",
+            None,
+            grants,
+            lambda ref, since: seen.append(ref) or [],
+            receipts.append,
+            T0,
+            "a",
+        )
         wrong = R.read_delta(
             "jira",
             "bytalos",
             "jira-bytalos",
             None,
-            [g for g in grants if g.tenant == "personal"],
-            lambda ref, since: [],
-            lambda r: None,
+            grants,
+            lambda ref, since: seen.append(ref) or [],
+            receipts.append,
             T0,
-            "x",
+            "b",
         )
-        self.assertEqual((wrong.status, wrong.reason), ("refused", "no_grant"))
         stranger = R.read_delta(
-            "jira", "personal", "stranger", None, grants, lambda ref, since: [], lambda r: None, T0, "y"
+            "jira", "personal", "stranger", None, grants, lambda ref, since: [], lambda r: None, T0, "c"
         )
+        self.assertEqual((seen, own.status), ([REFS[("jira", "personal", 1)]], "ok"))
+        self.assertEqual((wrong.status, wrong.reason), ("refused", "no_grant"))
         self.assertEqual((stranger.status, stranger.reason), ("refused", "no_grant"))
 
-    def test_existing_credentials_are_reused_and_only_two_secret_names_are_new(self):
-        raw = F.CREDENTIAL_NAMES
-        self.assertEqual({raw[("notion", "personal", 1)], raw[("interview_os", "personal", 1)]}, {"NOTION_API_TOKEN"})
-        self.assertEqual(
-            {raw[("calendar", "personal", 1)], raw[("calendar", "bytalos", 1)]}, {"GCAL_SERVICE_ACCOUNT_JSON"}
-        )
-        self.assertEqual(raw[("gmail", "personal", 1)], "GMAIL_OAUTH_REFRESH_TOKEN")
-        used = {
-            raw[k]
-            for k in raw
-            if k[1] in ("personal", "bytalos") and k[0] in W.SOURCE_WORKSPACES and k[1] in W.SOURCE_WORKSPACES[k[0]]
-        }
-        self.assertEqual(
-            {v for v in used if v.startswith("FOLLOWUP_")},
-            {"FOLLOWUP_GMAIL_BYTALOS_READONLY_REFRESH", "FOLLOWUP_TODOIST_PERSONAL_TOKEN"},
-        )
-        table = W.expiry_table()
-        for key, name in raw.items():
-            self.assertEqual(key in table, key[0] in F.STORED_TOKENS or name in W.INVENTORY, key)
-        env = {
-            **ON,
-            "FOLLOWUP_ACCOUNT_CALENDAR_PERSONAL": "cp",
-            "FOLLOWUP_ACCOUNT_CALENDAR_BYTALOS": "cb",
-            "FOLLOWUP_ACCOUNT_NOTION_PERSONAL": "np",
-            "FOLLOWUP_ACCOUNT_GMAIL_BYTALOS": "gb",
-            "FOLLOWUP_ACCOUNT_TODOIST_PERSONAL": "tp",
-        }
+    def test_the_allowlist_is_four_personal_sources_and_nothing_else_has_a_scope_or_a_grant(self):
+        self.assertEqual(set(W.SOURCE_WORKSPACES), {"gmail", "calendar", "jira", "todoist"})
+        self.assertEqual({w for ws in W.SOURCE_WORKSPACES.values() for w in ws}, {"personal"})
+        env = {**ON, **OUTLOOKS, "OUTLOOK_CLIENT_ID": "x", "ACTIONS_ID_TOKEN_REQUEST_URL": "https://token.example"}
+        for name in F.ACCOUNT_NAMES.values():
+            env[name] = "acct"
+        for name in F.CREDENTIAL_NAMES.values():
+            env[name] = "x"
+        scopes = W.configured(env)
+        self.assertEqual({w for w, _ in scopes}, {"personal"})
+        self.assertEqual({s for members in scopes.values() for s, _ in members}, set(W.ALLOWED_SOURCES))
         grants = W.grants_for(env, W.credential_names())
-        calendars = {g.tenant: g for g in grants if g.source == "calendar"}
-        self.assertEqual(
-            {t: g.account for t, g in calendars.items()}, {"personal": "cp", "bytalos": "cb"}
-        )  # one item, two Grants, two scopes
-        self.assertNotEqual(calendars["personal"].credential_ref, calendars["bytalos"].credential_ref)
-        self.assertEqual(
-            {
-                (g.source, g.tenant)
-                for g in grants
-                if g.source == "todoist" or (g.source == "gmail" and g.tenant == "bytalos")
-            },
-            {("todoist", "personal"), ("gmail", "bytalos")},
-        )  # both have a loader line and an inventory row now
-
-    def test_outlook_reuses_the_existing_sign_in_labels_and_never_bytalos(self):
-        extra = len(OUTLOOKS) + 1  # one slot past the connected accounts is ignored
-        env = {
-            **ON,
-            **OUTLOOKS,
-            f"FOLLOWUP_ACCOUNT_OUTLOOK_PERSONAL_{extra}": "more",
-            "FOLLOWUP_ACCOUNT_OUTLOOK_BYTALOS": "no",
-        }
-        self.assertEqual(W.accounts(env, "outlook", "personal"), [(n, f"ol{n}") for n in OUTLOOK_SLOTS])
-        self.assertEqual(W.accounts(env, "outlook", "bytalos"), [])
-        grants = [g for g in W.grants_for(env, W.credential_names()) if g.source == "outlook"]
-        self.assertEqual(
-            sorted((g.account, g.credential_ref) for g in grants),
-            sorted((f"ol{n}", F.OUTLOOK_LABELS[n]) for n in OUTLOOK_SLOTS),
-        )
-        self.assertTrue({g.credential_ref for g in grants} <= set(outlook_stage.LABELS))
-
-    def test_the_school_mailbox_is_tracked_not_connected(self):
-        self.assertEqual([key for key in W.NOT_CONNECTED], [("outlook", "personal", "school mailbox")])
-        self.assertTrue(all(reason for reason in W.NOT_CONNECTED.values()))
-        env = {**ON, "OUTLOOK_CLIENT_ID": "x"}
-        labels = [label for _, label in W.accounts(env, "outlook", "personal")]
-        self.assertFalse([label for label in labels if "school" in label])  # no scope, so no grant and no read
-        self.assertFalse([g for g in W.grants_for(env, W.credential_names()) if "school" in str(g.account).lower()])
-
-    def test_todoist_notion_and_interview_os_are_personal_only(self):
-        env = {"FOLLOWUP_WIRING": "on"}
-        for source in ("todoist", "notion", "interview_os"):
-            for workspace in ("personal", "bytalos"):
-                for key in F.ACCOUNT_NAMES:
-                    if key[:2] == (source, workspace):
-                        env[F.ACCOUNT_NAMES[key]] = "acct"
-            self.assertEqual(W.accounts(env, source, "personal"), [(1, "acct")])
-            self.assertEqual(W.accounts(env, source, "bytalos"), [])
+        self.assertEqual({g.tenant for g in grants}, {"personal"})
+        self.assertTrue({g.source for g in grants} <= set(W.ALLOWED_SOURCES))
+        for source in ("notion", "interview_os", "outlook"):
+            self.assertEqual(W.accounts(env, source, "personal"), [], source)
+        for source in W.ALLOWED_SOURCES:
+            self.assertEqual(W.accounts(env, source, "bytalos"), [], source)
+        self.assertEqual(W.accounts({"OUTLOOK_CLIENT_ID": "x"}, "outlook", "personal"), [])
 
     def test_tgp_is_refused_as_a_workspace_and_as_an_account_label(self):
         label = "someone@tgp" + "international.com"
@@ -271,8 +196,8 @@ class Build(unittest.TestCase):
     def test_an_unconfigured_source_a_workspace_serves_shows_up_as_degraded_not_missing(self):
         scopes = W.configured({"FOLLOWUP_WIRING": "on"})
         members = {s for s, _ in scopes[("personal", "jira-personal")]}
-        self.assertEqual(members, {"jira", "calendar", "gmail", "outlook", "todoist", "notion", "interview_os"})
-        self.assertEqual([g.source for g in W.grants_for({"FOLLOWUP_WIRING": "on"}, REFS, EXPIRES)], ["jira", "jira"])
+        self.assertEqual(members, {"jira", "calendar", "gmail", "todoist"})
+        self.assertEqual([g.source for g in W.grants_for({"FOLLOWUP_WIRING": "on"}, REFS, EXPIRES)], ["jira"])
 
 
 class Degraded(unittest.TestCase):
@@ -486,6 +411,8 @@ class Job(unittest.TestCase):
         for name in F.NEW_NAMES:
             if name.startswith("FOLLOWUP_GCAL_") or name.startswith("FOLLOWUP_ACCOUNT_"):
                 continue
+            if name == "FOLLOWUP_GMAIL_BYTALOS_READONLY_REFRESH":
+                continue  # retired from the wiring by the Personal-only allowlist; its loader line goes with a credentials change
             self.assertIn(name, loaded_names)
             self.assertIn(name, env)
             self.assertIn(W.INVENTORY.get(name), rows)
@@ -500,36 +427,29 @@ class DefaultLabels(unittest.TestCase):
             self.assertTrue(label and len(label) <= 80 and "@" not in label and not S.tgp_account(label), key)
 
     def test_a_credential_in_the_environment_brings_its_committed_label(self):
-        gmail, name = ("gmail", "bytalos", 1), F.CREDENTIAL_NAMES[("gmail", "bytalos", 1)]
-        self.assertEqual(W.accounts({}, "gmail", "bytalos"), [])  # no credential, no scope
-        self.assertEqual(W.accounts({name: "x"}, "gmail", "bytalos"), [(1, W.DEFAULT_LABELS[gmail])])
+        gmail, name = ("gmail", "personal", 1), F.CREDENTIAL_NAMES[("gmail", "personal", 1)]
+        self.assertEqual(W.accounts({}, "gmail", "personal"), [])  # no credential, no scope
+        self.assertEqual(W.accounts({name: "x"}, "gmail", "personal"), [(1, W.DEFAULT_LABELS[gmail])])
         self.assertEqual(
-            W.accounts({name: "x", F.ACCOUNT_NAMES[gmail]: "mine"}, "gmail", "bytalos"), [(1, "mine")]
+            W.accounts({name: "x", F.ACCOUNT_NAMES[gmail]: "mine"}, "gmail", "personal"), [(1, "mine")]
         )  # an environment label still wins
         self.assertEqual(
-            W.accounts({name: "x", F.ACCOUNT_NAMES[gmail]: "a@" + "tgp" + "international.com"}, "gmail", "bytalos"), []
+            W.accounts({name: "x", F.ACCOUNT_NAMES[gmail]: "a@" + "tgp" + "international.com"}, "gmail", "personal"), []
         )
-
-    def test_outlook_is_judged_by_the_reader_so_its_client_id_is_enough(self):
-        self.assertEqual(W.accounts({}, "outlook", "personal"), [])
-        self.assertEqual(
-            [slot for slot, _ in W.accounts({"OUTLOOK_CLIENT_ID": "x"}, "outlook", "personal")], list(OUTLOOK_SLOTS)
-        )
-        self.assertEqual(W.accounts({"OUTLOOK_CLIENT_ID": "x"}, "outlook", "bytalos"), [])
 
     def test_a_keyless_calendar_gets_its_label_and_a_grant(self):
         ids = {"FOLLOWUP_GCAL_PERSONAL_CALENDAR_ID": "p", "FOLLOWUP_GCAL_BYTALOS_CALENDAR_ID": "b"}
         keyless = {**ids, "ACTIONS_ID_TOKEN_REQUEST_URL": "https://token.example"}
-        for tenant in ("personal", "bytalos"):
-            label = W.DEFAULT_LABELS[("calendar", tenant, 1)]
-            self.assertEqual(W.accounts(ids, "calendar", tenant), [])  # no key and no job token: no scope
-            self.assertEqual(W.accounts(keyless, "calendar", tenant), [(1, label)])
-            self.assertEqual(
-                W.accounts({**keyless, F.ACCOUNT_NAMES[("calendar", tenant, 1)]: "mine"}, "calendar", tenant),
-                [(1, "mine")],
-            )  # an environment label still wins
+        label = W.DEFAULT_LABELS[("calendar", "personal", 1)]
+        self.assertEqual(W.accounts(ids, "calendar", "personal"), [])  # no key and no job token: no scope
+        self.assertEqual(W.accounts(keyless, "calendar", "personal"), [(1, label)])
+        self.assertEqual(
+            W.accounts({**keyless, F.ACCOUNT_NAMES[("calendar", "personal", 1)]: "mine"}, "calendar", "personal"),
+            [(1, "mine")],
+        )  # an environment label still wins
+        self.assertEqual(W.accounts(keyless, "calendar", "bytalos"), [])  # the Bytalos calendar is no longer read
         grants = {(g.tenant, g.account) for g in W.grants_for(keyless, W.credential_names()) if g.source == "calendar"}
-        self.assertEqual(grants, {(t, W.DEFAULT_LABELS[("calendar", t, 1)]) for t in ("personal", "bytalos")})
+        self.assertEqual(grants, {("personal", label)})
 
 
 if __name__ == "__main__":

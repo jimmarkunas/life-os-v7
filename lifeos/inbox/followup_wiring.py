@@ -20,48 +20,23 @@ from lifeos.platform import followup_readers as readers
 SWITCH = "FOLLOWUP_WIRING"
 PRINCIPAL = "followup-stage"
 RELEASED = tuple(w for w in WORKSPACES if w not in UNRELEASED_WORKSPACES)
-BOTH = ("personal", "bytalos")
-SOURCE_WORKSPACES = {
-    "jira": BOTH,
-    "calendar": BOTH,
-    "gmail": BOTH,
-    "outlook": ("personal",),
-    "todoist": ("personal",),
-    "notion": ("personal",),
-    "interview_os": ("personal",),
-}
+ALLOWED_SOURCES = ("gmail", "calendar", "jira", "todoist")  # the Personal-only allowlist; it only narrows what runs
+SOURCE_WORKSPACES = {source: ("personal",) for source in ALLOWED_SOURCES}
 JIRA_SITE = "https://jimmarkunas.atlassian.net"
-FIXED_ACCOUNTS = {("jira", "personal"): "jira-personal", ("jira", "bytalos"): "jira-bytalos"}
+FIXED_ACCOUNTS = {("jira", "personal"): "jira-personal"}
 DEFAULT_LABELS = {
     ("calendar", "personal", 1): "personal calendar",
-    ("calendar", "bytalos", 1): "bytalos calendar",
     ("gmail", "personal", 1): "personal inbox",
-    ("gmail", "bytalos", 1): "bytalos inbox",
     ("todoist", "personal", 1): "personal todoist",
-    ("notion", "personal", 1): "personal notion",
-    ("interview_os", "personal", 1): "interview os",
-    ("outlook", "personal", 1): "personal outlook",
-    ("outlook", "personal", 2): "work outlook",
 }
 INVENTORY = {
     "JIRA_API_TOKEN": "jira_api_token",
-    "NOTION_API_TOKEN": "notion_api_token",
     "GCAL_SERVICE_ACCOUNT_JSON": "gcal_service_account",  # RETIRED: calendar is keyless; the name stays only so the grant keys still resolve
     "GMAIL_OAUTH_REFRESH_TOKEN": "gmail_oauth_refresh_token",
-    "FOLLOWUP_GMAIL_BYTALOS_READONLY_REFRESH": "followup_gmail_bytalos_refresh",
     "FOLLOWUP_TODOIST_PERSONAL_TOKEN": "followup_todoist_personal_token",
 }
-OUTLOOK_INVENTORY = "outlook_sign_in"
 NO_EXPIRY = "2099-12-31"
 EXPIRES = {}
-# Tracked, not connected: no grant, no read, like TGP
-NOT_CONNECTED = {
-    (
-        "outlook",
-        "personal",
-        "school mailbox",
-    ): "its tenant needs an admin to approve the app; Jim chose not to request it (Nov 16 2026)"
-}
 TGP_DOMAINS = stage.TGP_DOMAINS
 
 
@@ -130,7 +105,9 @@ def configured(environ):
         if not mine:
             continue
         covered = {s for key in mine for s, _ in scopes[key]}
-        scopes[mine[0]] += [(s, None) for s in SOURCES if workspace in SOURCE_WORKSPACES[s] and s not in covered]
+        scopes[mine[0]] += [
+            (s, None) for s in SOURCES if workspace in SOURCE_WORKSPACES.get(s, ()) and s not in covered
+        ]
     return scopes
 
 
@@ -138,11 +115,9 @@ def expiry_table():
     from lifeos.platform.credential_list import CREDENTIALS  # noqa: PLC0415
 
     rows = {row.get("key"): row for row in CREDENTIALS}
-    fetchers = _fetchers()
-    stored = fetchers.STORED_TOKENS if fetchers else ()
     table = {}
-    for key, raw in (getattr(fetchers, "CREDENTIAL_NAMES", {}) or {}).items():
-        row = rows.get(OUTLOOK_INVENTORY if key[0] in stored else INVENTORY.get(raw))
+    for key, raw in (getattr(_fetchers(), "CREDENTIAL_NAMES", {}) or {}).items():
+        row = rows.get(INVENTORY.get(raw))
         if row:
             table[key] = row.get("expires") or NO_EXPIRY
     table.update(EXPIRES)
