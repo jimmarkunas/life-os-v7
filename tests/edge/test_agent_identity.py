@@ -532,11 +532,11 @@ class Attest(Base):
         super().setUp()
         (self.home / "win").mkdir()
         self.make(
-            "win/proxy", f"#!{sys.executable}\nimport time\ntime.sleep(3600)\n"
+            "win/lifeos_mcp_stdio.py", f"#!{sys.executable}\nimport time\ntime.sleep(3600)\n"
         )  # not /bin/sh: macOS hides the environment of its own binaries
         self.make(
             "win/claude",
-            '#!/bin/sh\n"$FAKE_HOME/win/proxy" --credential "$CRED" &\necho $! > "$FAKE_HOME/proxy.pid"\ni=0; while [ $i -lt 900 ]; do sleep 1; i=$((i+1)); done\n',
+            '#!/bin/sh\n"$FAKE_HOME/win/lifeos_mcp_stdio.py" --credential "$CRED" &\necho $! > "$FAKE_HOME/proxy.pid"\ni=0; while [ $i -lt 900 ]; do sleep 1; i=$((i+1)); done\n',
         )
 
     def start_of(self, pid):
@@ -570,6 +570,13 @@ class Attest(Base):
         self.spawned.append(Proc(proxy))
         self.assertEqual(self.helper("register", "vsc", "cx", "vscode", str(window.pid)).returncode, 0)
         return window, proxy
+
+    def test_window_of_names_the_window_only_for_the_same_bridge_process_holding_that_credential(self):
+        _, bridge = self.codex_window()
+        ask = lambda cred, start: self.helper("window", cred, str(bridge), start).stdout.decode().strip()
+        self.assertRegex(ask("codex", self.start_of(bridge)), r"^vsc-cx\d+$")  # the window it was registered as
+        self.assertEqual(ask("codex", "Mon_Jan__1_00:00:00_2001"), "")  # another start time: a reused pid
+        self.assertEqual(ask("mac-claude-code", self.start_of(bridge)), "")  # a command line holding another credential
 
     # --- one VS Code Codex process hosts several threads; its registered name is no thread's name ---
 

@@ -218,6 +218,12 @@ class _ProfessionGate(unittest.TestCase):
             "Engagement Manager",
             "Partner Manager",
             "Senior Scrum Master",
+            "Sr Technology Compliance Product Owner",
+            "Program Risk Manager",
+            "Project Risk Lead",
+            "Senior Program Manager, Payments Platform",
+            "Delivery Risk Manager",
+            "Director, Platform Risk and Dependency Management",
         ):
             self.assertIsNone(self.hard(title), title)
 
@@ -422,18 +428,6 @@ class _FinanceDomainAndFunctionalCap(unittest.TestCase):
             "Sanctions Compliance Officer",
         ):
             self.assertIsNotNone(self.hard(title), title)
-
-    def test_program_and_product_titles_that_mention_risk_or_compliance_are_not_caught(self):
-        for title in (
-            "Technical Program Manager",
-            "Sr Technology Compliance Product Owner",
-            "Program Risk Manager",
-            "Project Risk Lead",
-            "Senior Program Manager, Payments Platform",
-            "Delivery Risk Manager",
-            "Director, Platform Risk and Dependency Management",
-        ):
-            self.assertIsNone(self.hard(title), title)
 
     def test_fit_cannot_exceed_the_functional_area_by_more_than_the_margin(self):
         from unittest import mock
