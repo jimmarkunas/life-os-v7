@@ -28,6 +28,12 @@ WORK_JQL = (
 )
 WORK_FIELDS = "summary,status,priority,duedate,updated"
 WORK_DEFAULT, WORK_MAX, SUMMARY_MAX = 15, 25, 120
+TITLE_ROWS, TITLE_WORDS, TITLE_CLEAR = 50, 6, 1.25
+STOP = frozenset(
+    "the and for you are was what who whom how does did can could about tell show give status state update progress "
+    "current currently right now going doing with this that there their from have has had into onto our out any all "
+    "ticket tickets work please".split()
+)
 OPS = {
     "jira_ticket": (
         "The canonical Jira record of one ticket as ids only: its key, status word, the tickets it blocks, the tickets that block it and its parent key; never any text. Read only, with provenance.",
@@ -129,6 +135,67 @@ def searcher(base, email, token, opener=urllib.request.urlopen):
     return search
 
 
+def _words(text):
+    """The lowercase words of a text that can name a ticket: three or more characters, no filler."""
+    return [w for w in dict.fromkeys(re.findall(r"[a-z0-9]+", str(text).lower())) if len(w) >= 3 and w not in STOP]
+
+
+def _stem(word):
+    return word[:-1] if len(word) > 3 and word.endswith("s") else word
+
+
+def title_words(question):
+    """The few words of a question that can match a ticket title; the same words feed `finder` and `pick`."""
+    return _words(question)[:TITLE_WORDS]
+
+
+def pick(words, rows):
+    """-> the ticket rows a question's words name: one clear match, or up to three close ones, best first, or none.
+
+    A title counts when it holds at least two of the words (one, for a one-word question); it ranks by the share of the
+    words of both texts it covers, and the best is clear when it beats the next by a quarter."""
+    ask, scored = {_stem(w) for w in words}, []
+    for row in rows:
+        title = {_stem(w) for w in _words(row["summary"])}
+        hit = len(ask & title)
+        if hit >= min(2, len(ask)):
+            scored.append((hit / len(ask | title), row))
+    scored.sort(key=lambda s: -s[0])
+    if len(scored) < 2 or scored[0][0] >= TITLE_CLEAR * scored[1][0]:
+        return [r for _, r in scored[:1]]
+    return [r for _, r in scored[:3]]
+
+
+def finder(base, email, token, opener=urllib.request.urlopen):
+    """-> find(words): LIFE tickets whose summary holds any of the words, rows of key and trimmed summary (read only)."""
+    auth = "Basic " + base64.b64encode(f"{email}:{token}".encode()).decode()
+
+    def find(words):
+        clause = " OR ".join(f'summary ~ "{w}"' for w in words if re.fullmatch(r"[a-z0-9]+", w))
+        if not clause:
+            return []
+        query = urllib.parse.urlencode(
+            {"jql": f"project = LIFE AND ({clause})", "fields": "summary", "maxResults": TITLE_ROWS}
+        )
+        request = urllib.request.Request(
+            f"{base.rstrip('/')}/rest/api/3/search/jql?{query}",
+            headers={"Authorization": auth, "Accept": "application/json"},
+            method="GET",
+        )
+        try:
+            with opener(request, timeout=TIMEOUT) as reply:
+                data = json.loads(reply.read(1_000_000))
+        except (OSError, ValueError):
+            raise TicketError("source_unavailable") from None
+        return [
+            {"key": i["key"], "summary": str((i.get("fields") or {}).get("summary") or "")[:SUMMARY_MAX]}
+            for i in (data.get("issues") if isinstance(data, dict) else None) or []
+            if isinstance(i.get("key"), str) and TICKET.match(i["key"])
+        ]
+
+    return find
+
+
 def run(op, args, state):
     """-> the record with its provenance, or raises TicketError(reason)."""
     if op not in OPS:
@@ -167,3 +234,4 @@ def wire(environ, state):
     if base.startswith("https://") and email and token and "\n" not in base + email + token:
         state["read"] = reader(base, email, token)
         state["search"] = searcher(base, email, token)
+        state["find"] = finder(base, email, token)

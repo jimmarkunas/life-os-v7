@@ -630,12 +630,14 @@ NAME = re.compile(r"[A-Z][a-z]+(?: [A-Z][a-z]+)*")
 MAX_NAMES = 3
 
 
-def _discover_target(question, state):
+def _discover_target(question, state, args=None):
     """WP1/WP2: the one graph or ticket target a natural question names, from the question alone.
 
     -> ({"ticket", "entity"} | {"entity"} | None, ambiguous). A LIFE-n key in the text is a ticket. A capitalized name is
     resolved by `graph_life_key.resolve` against the person and company keys the graph holds; a name under both kinds, or
-    two different targets, is ambiguous and never guessed."""
+    two different targets, is ambiguous and never guessed. With neither, the words of the question are matched to ticket
+    titles through the Jira read the caller's own `jira_ticket` grant covers: one clear title is the ticket, close ones
+    are ambiguous (a list of at most three keys and titles), none is no target."""
     found = [{"ticket": k, "entity": k} for k in dict.fromkeys(re.findall(r"\bLIFE-[0-9]{1,6}\b", question))]
     for name in list(dict.fromkeys(NAME.findall(question[1:] if question[:1].isupper() else question)))[:MAX_NAMES]:
         known = set()
@@ -650,12 +652,30 @@ def _discover_target(question, state):
             return None, True
         if hit:
             found.append({"entity": ("Person:" if hit == graph_life_key.key("person", name) else "Company:") + name})
+    if not found and args is not None:
+        titled = _title_match(question, state, args)
+        if len(titled) == 1:
+            found = [{"ticket": titled[0]["key"], "entity": titled[0]["key"]}]
+        elif titled:
+            return None, titled
     return (found[0], False) if len(found) == 1 else (None, len(found) > 1)
+
+
+def _title_match(question, state, args):
+    """The ticket rows whose titles the question's words name, [] when none, the grant is missing or Jira cannot answer."""
+    words, find = jira_ticket.title_words(question), state.get("jira_find")
+    if not words or find is None or not _canonical_allowed(args, state, "jira_ticket"):
+        return []
+    try:
+        return jira_ticket.pick(words, find(words))
+    except jira_ticket.TicketError:
+        return []
 
 
 def _gate(out, state, args, remember):
     """WP4: at most three cited facts, canonical first; for a natural question nothing already shown to this client shows again."""
     shown = state.setdefault("shown", {}).setdefault(args.get("_client"), set()) if remember else set()
+    before = set(shown)
     items = [
         {
             "kind": "fact",
@@ -671,7 +691,32 @@ def _gate(out, state, args, remember):
         shown.update(i["key"] for i in got["items"])
         if len(shown) > 500:
             shown.clear()
-    return {**out, "facts": [i["fact"] for i in got["items"]], "dropped": got["dropped"]}
+    facts = [i["fact"] for i in got["items"]]
+    status = next(
+        (
+            i["fact"]
+            for i in items
+            if i["fact"]["authority"] == "canonical"
+            and i["subject"].startswith("status ")
+            and context_gate.item_key(i) in before
+            and i["fact"] not in facts
+        ),
+        None,
+    )  # a repeated question still answers with its canonical status, once
+    note = (
+        {
+            "restated": status["subject"],
+            "note": "already shown in this conversation; the canonical status is shown again",
+        }
+        if status
+        else {}
+    )
+    return {
+        **out,
+        "facts": ([status] if status else []) + facts[: context_gate.MAX_ITEMS - bool(status)],
+        "dropped": got["dropped"],
+        **note,
+    }
 
 
 def ask_sources(args, state):
@@ -704,10 +749,18 @@ def ask_sources(args, state):
         return resolve_owner(args, state, now)
     natural = not any(args.get(k) for k in ("entity", "ticket", "github_path", "notion_page", "check"))
     if natural:
-        target, ambiguous = _discover_target(question, state)
+        target, ambiguous = _discover_target(question, state, args)
         if ambiguous:
             return {
                 "status": "AMBIGUOUS",
+                **(
+                    {
+                        "candidates": [{"key": r["key"], "title": r["summary"]} for r in ambiguous],
+                        "untrusted_text": True,
+                    }
+                    if ambiguous is not True
+                    else {}
+                ),
                 "facts": [],
                 "conflicts": [],
                 "used": [],
@@ -956,7 +1009,7 @@ def wire(environ, state):
     ]
     jira = {}
     jira_ticket.wire(environ, jira)
-    state["jira_read"] = jira.get("read")
+    state["jira_read"], state["jira_find"] = jira.get("read"), jira.get("find")
     state["canonical_records"] = graph_canonical.wire(environ)
     lookup = {"fetchers": {}}
     source_lookup.wire(environ, lookup)

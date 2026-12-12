@@ -119,6 +119,50 @@ class Lookup(unittest.TestCase):
             self.assertNotIn("read", state_)
 
 
+TITLES = [
+    (
+        "LIFE-1310",
+        "Test 1: prove shared intelligence live on ChatGPT, Claude, Muse and Duet before Hermes and OpenClaw resume",
+    ),
+    ("LIFE-1148", "Deliver GBrain-inspired shared intelligence and contextual retrieval"),
+    ("LIFE-1141", "Finish Unified Intelligence delivery: reconcile, build and prove all approved assistant outcomes"),
+    ("LIFE-1058", "Todoist build 4 of 5: daily triage, evidence storage and weekly metrics"),
+    ("LIFE-1057", "Todoist build 3 of 5: governed Jira handoff, routing and duplicates, promotion"),
+    ("LIFE-1056", "Todoist build 2 of 5: read-only credential, write grant, governed agent capabilities"),
+]
+ROWS = [{"key": k, "summary": t} for k, t in TITLES]
+
+
+class TitleSearch(unittest.TestCase):
+    def test_one_clear_title_is_the_match_close_ones_are_up_to_three_and_none_is_empty(self):
+        words = jt.title_words("What is the status of the shared intelligence build?")
+        self.assertEqual(words, ["shared", "intelligence", "build"])
+        self.assertEqual([r["key"] for r in jt.pick(words, ROWS)], ["LIFE-1148"])
+        self.assertEqual(len(jt.pick(jt.title_words("the Todoist build"), ROWS)), 3)
+        self.assertEqual(jt.pick(jt.title_words("the quarterly bonus plan"), ROWS), [])
+        self.assertEqual(jt.pick(jt.title_words("Todoist"), ROWS[:1]), [])
+
+    def test_the_search_is_one_fixed_read_only_get_on_the_life_project_with_only_plain_words(self):
+        sent = []
+
+        def opener(request, timeout):
+            sent.append((request.full_url, request.get_method()))
+            return Reply(
+                {"issues": [{"key": "LIFE-7", "fields": {"summary": "x" * 300}}, {"key": "bad", "fields": {}}]}
+            )
+
+        find = jt.finder("https://example.test", "a@example.com", "tok", opener)
+        rows = find(["shared", 'x" OR project = JFM OR "'])
+        self.assertEqual([(r["key"], len(r["summary"])) for r in rows], [("LIFE-7", jt.SUMMARY_MAX)])
+        self.assertEqual([m for _, m in sent], ["GET"])
+        self.assertIn("project+%3D+LIFE+AND+%28summary+~+%22shared%22%29", sent[0][0])
+        self.assertEqual(find(["; drop"]), [])
+        with self.assertRaises(jt.TicketError):
+            jt.finder("https://example.test", "a@example.com", "tok", lambda *a, **k: (_ for _ in ()).throw(OSError()))(
+                ["a"]
+            )
+
+
 class OpenWork(unittest.TestCase):
     def search(self, body=None, error=None, sent=None):
         def opener(request, timeout=None):
