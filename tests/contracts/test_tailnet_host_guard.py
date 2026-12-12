@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import unittest
 
-from tools.tailnet_host_guard import find_tailnet_domains, scan_files
+from tools.tailnet_host_guard import find_tailnet_domains, pr_findings, scan_files
 
 
 class TailnetHostGuardTests(unittest.TestCase):
@@ -28,6 +28,18 @@ class TailnetHostGuardTests(unittest.TestCase):
 
         self.assertEqual(findings, [("fixtures/sample.txt", "tailnet domain")])
         self.assertNotIn("relay.example", str(findings))
+
+    def test_pull_request_title_body_and_commits_are_scanned(self):
+        bad = "relay.example." + "ts" + "." + "net"
+        event = {"pull_request": {"number": 1, "title": "clean", "body": bad}}
+        found = pr_findings(
+            "pull_request", event, "o/r", "t", fetch=lambda *a: [("abcdef012", "x\n" + bad), ("1234567", "ok")]
+        )
+        self.assertEqual(found, [("pull request body", "tailnet domain"), ("commit abcdef0", "tailnet domain")])
+        self.assertEqual(pr_findings("push", event, "o/r", "t", fetch=lambda *a: 1 / 0), [])
+        self.assertEqual(
+            pr_findings("pull_request", {"pull_request": {"number": 1}}, "o/r", "t", fetch=lambda *a: []), []
+        )
 
 
 if __name__ == "__main__":
