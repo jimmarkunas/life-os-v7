@@ -414,6 +414,20 @@ class _AskSources(unittest.TestCase):
                 self.assertEqual(sorted(c), ["company", "key"])
                 self.assertRegex(c["key"], "^[0-9a-f]{16}$")
 
+    def test_a_person_is_found_by_an_alias_and_answers_with_relationship_and_confidence(self):
+        who = "Person:" + graph_life_key.key("person", "Pat Sample")
+        person = {
+            "kind": "Person",
+            "person": who[7:],
+            "name": "Pat Sample",
+            "alias": "P. Sample; Patrick Sample",
+            "rel": "advises",
+            "relc": "high",
+        }
+        self.assertEqual(gt._resolve("x", "Person:patrick sample", {who: person}), who)
+        found = gt.answer("graph_related", who, {who: person}, {})
+        self.assertEqual((found["rel"], found["relc"]), ("advises", "high"))
+
     def test_a_name_nobody_carries_is_unknown_and_unavailable_stays_for_a_real_outage(self):
         for entity in ("Person:Nobody Here", "Goal:No Such Goal"):
             out = self.ask_person(entity)

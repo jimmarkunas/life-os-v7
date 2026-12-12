@@ -197,14 +197,19 @@ def untraced_work(nodes, edges):
 def _named(node_id, nodes):
     """The readable name of a personal node, next to its key, when the load stored one; a recurring Meeting series adds its next day and count."""
     node = nodes.get(node_id, {})
-    return {k: node[k] for k in ("name", "next", "count") if node.get(k)}
+    return {k: node[k] for k in ("name", "alias", "rel", "relc", "next", "count") if node.get(k)}
 
 
 def _candidate(node_id, nodes, edges):
     """One ambiguous match as its graph key and, when it has one, the company it is a contact for: nothing else about it."""
     out = {"key": node_id.split(":", 1)[1]}
     for (kind, src, dst), _edge in sorted(edges.items()):
-        if kind == "CONTACT_FOR" and src == node_id and dst.startswith("Company:") and nodes.get(dst, {}).get("name"):
+        if (
+            kind in ("CONTACT_FOR", "WORKS_AT")
+            and src == node_id
+            and dst.startswith("Company:")
+            and nodes.get(dst, {}).get("name")
+        ):
             out["company"] = nodes[dst]["name"]
             break
     return out
@@ -221,7 +226,13 @@ def _resolve(start, entity, nodes, edges=()):
         node_id
         for node_id, node in nodes.items()
         if node.get("kind") == kind
-        and (node_id == f"{kind}:{jira}" or (want and graph_life_key.norm(node.get("name")) == want))
+        and (
+            node_id == f"{kind}:{jira}"
+            or (
+                want
+                and want in (graph_life_key.norm(a) for a in (node.get("name"), *(node.get("alias") or "").split("; ")))
+            )
+        )
     ]
     if len(found) > 1:
         edges = edges or {}

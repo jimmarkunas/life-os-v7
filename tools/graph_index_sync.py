@@ -247,6 +247,11 @@ def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=
         default=None,
         help="private JSON-lines people rows (outside the repository); the personal graph only",
     )
+    ap.add_argument(
+        "--inbox-file",
+        default=None,
+        help="private run state: item keys already sent, and this run's new Agent Inbox items",
+    )
     args = ap.parse_args(argv)
     real = args.source in ("real", "repo")
     args.ns = args.ns or ("prod" if real else "fixture")
@@ -299,9 +304,9 @@ def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=
             if not (real and args.ns == "prod"):
                 out(refused="PEOPLE_FILE_NEEDS_THE_PERSONAL_GRAPH")
                 return 2
-            counts = {}
+            counts, proposals, info = {}, [], {}
             p_nodes, p_edges, people = graph_people_sources.people_records(
-                graph_people_sources.load_rows(args.people_file), now().date().isoformat(), counts
+                graph_people_sources.load_rows(args.people_file), now().date().isoformat(), counts, proposals, info
             )
             have = {gi.node_id(n) for n in nodes}
             nodes = [
@@ -309,12 +314,30 @@ def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=
                 *(n for n in p_nodes if gi.node_id(n) not in have),
             ]  # a node an earlier source holds keeps its own name
             edges = [*edges, *p_edges]
-            by_goal, untraced = graph_people_sources.goal_links(people, edges)
-            out(mode="people", **counts, people_linked_per_goal=list(by_goal.values()), people_untraced=untraced)
+            if (
+                args.inbox_file
+            ):  # private run state: the item keys already sent in; this run's new items go back in the same file
+                state = (
+                    json.loads(open(args.inbox_file).read())
+                    if os.path.exists(args.inbox_file)
+                    else {"seen": [], "items": []}
+                )
+                state["items"] = graph_people_sources.suggestions(
+                    proposals, info, now().date().isoformat(), state["seen"]
+                )
+                state["seen"] += [i["key"] for i in state["items"]]
+                open(args.inbox_file, "w").write(json.dumps(state))
+                counts["inbox_items"] = len(state["items"])
+            out(mode="people", **counts, people=len(people))
         if args.live:
             client, store = (client, store) if client else live_parts()
         else:
             client, store = client or gi.MemoryClient(), store or gi.MemoryStore()
+        if (
+            args.source == "real" and args.ns == "prod" and not args.people_file
+        ):  # a refresh without the private file keeps the people the graph holds
+            kept = graph_people_sources.carry(*client.read_namespace(NAMESPACES["prod"][0])[:2])
+            nodes, edges = [*nodes, *kept[0]], [*edges, *kept[1]]
         spaces = NAMESPACES[args.ns]
         if args.readback:
             return readback(client, store, spaces[0], nodes, edges, now(), out, real)
