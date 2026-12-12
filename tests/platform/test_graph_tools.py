@@ -392,6 +392,31 @@ class _AskSources(unittest.TestCase):
         links = [f["value"] for f in out["facts"] if f["source"] == "graph"]
         self.assertIn("confirmed repo:docs/concord-oracle.md 2026-11-30", links)
 
+    def test_an_inferred_graph_edge_is_derived_and_the_status_is_shown_once(self):
+        client, store = Counting(), gi.MemoryStore()
+        edge = {
+            "type": "DEPENDS_ON",
+            "src": "Tool:concord",
+            "dst": "Tool:concord",
+            "ws": "Personal",
+            "evidence_at": "2026-11-30",
+            "basis": "inferred",
+            "ref": "repo:docs/concord-oracle.md",
+        }
+        gi.apply(
+            client,
+            store,
+            gt.NS_BUILD,
+            [{"kind": "Ticket", "key": "LIFE-9001", "status": "Done"}, {"kind": "Tool", "slug": "concord"}],
+            [edge],
+            T0,
+        )
+        out = gt.run("ask_sources", {**self.args, "entity": "Tool:concord"}, {**self.st(), **state(client, store)})
+        edges = [f for f in out["facts"] if f["source"] == "graph" and f.get("basis")]
+        self.assertEqual([(f["basis"], f["authority"]) for f in edges], [("inferred", "derived")])
+        out = gt.run("ask_sources", {**self.args, "ticket": "LIFE-9001"}, self.st())
+        self.assertEqual(len([f for f in out["facts"] if f["subject"] == "status LIFE-9001"]), 1)
+
     def test_every_source_answers_and_canonical_wins_over_the_stale_graph_status(self):
         out = gt.run(
             "ask_sources", {**self.args, "github_path": "docs/concord-oracle.md", "ticket": "LIFE-9001"}, self.st()

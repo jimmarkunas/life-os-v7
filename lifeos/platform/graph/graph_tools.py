@@ -400,6 +400,7 @@ def _asked(source, args, state, now):
                     "subject": f"{k['type']} {k['direction']} {k['node']}"
                     + (f" ({k['name']})" if k.get("name") else ""),
                     "value": f"{k['basis']} {k['ref']} {k.get('evidence_at') or ''}".strip(),
+                    "basis": k["basis"],
                 }
                 for k in data["related"]
             ]

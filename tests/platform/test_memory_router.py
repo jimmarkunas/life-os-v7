@@ -203,6 +203,42 @@ class Reasoning(unittest.TestCase):
         out = r.reason("hello", {"notion": lambda q: None}, allow(), sources=("notion", "jira"))
         self.assertEqual(out["skipped"], {"notion": "unavailable", "jira": "unavailable"})
 
+    def test_the_same_subject_and_value_from_two_sources_is_one_cited_fact_and_the_canonical_citation_stays(self):
+        status = {"subject": "status LIFE-1", "value": "Human UAT"}
+        providers = {
+            "graph": lambda q: {"facts": [status], "freshness": "fresh", "provenance": "graph-cite"},
+            "jira": lambda q: {"facts": [status], "freshness": "fresh", "provenance": "jira-cite"},
+        }
+        for order in (("graph", "jira"), ("jira", "graph")):
+            out = r.reason("hello", providers, allow(), sources=order)
+            self.assertEqual(len(out["facts"]), 1)
+            self.assertEqual((out["facts"][0]["authority"], out["facts"][0]["cite"]), ("canonical", "jira-cite"))
+
+    def test_two_canonical_sources_with_the_same_fact_collapse_and_different_values_stay_apart(self):
+        a = {"facts": [{"subject": "x", "value": 1}], "freshness": "fresh", "provenance": "a"}
+        b = {
+            "facts": [{"subject": "x", "value": 1}, {"subject": "x", "value": 2}],
+            "freshness": "fresh",
+            "provenance": "b",
+        }
+        out = r.reason("hello", {"notion": lambda q: a, "github": lambda q: b}, allow(), sources=("notion", "github"))
+        self.assertEqual([(f["value"], f["cite"]) for f in out["facts"]], [(1, "a"), (2, "b")])
+
+    def test_authority_follows_the_basis_so_an_inferred_or_derived_edge_is_never_canonical(self):
+        facts = [
+            {"subject": "e1", "value": "inferred x", "basis": "inferred"},
+            {"subject": "e2", "value": "derived x", "basis": "derived"},
+            {"subject": "e3", "value": "confirmed x", "basis": "confirmed"},
+            {"subject": "e4", "value": "no basis"},
+        ]
+        # a provider that read the owner just now (as_source jira) still cannot make an inferred edge canonical
+        got = {"facts": facts, "freshness": "fresh", "provenance": "p", "as_source": "jira"}
+        out = r.reason("hello", {"graph": lambda q: got}, allow(), sources=("graph",))
+        self.assertEqual(
+            {f["subject"]: f["authority"] for f in out["facts"]},
+            {"e1": "derived", "e2": "derived", "e3": "canonical", "e4": "canonical"},
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
