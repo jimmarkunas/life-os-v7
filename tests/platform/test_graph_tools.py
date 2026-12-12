@@ -10,7 +10,6 @@ import sys
 import tempfile
 import unittest
 
-from lifeos.platform import window_assertion
 from lifeos.platform.gate import mcp_access
 from lifeos.platform.graph import graph_index as gi, graph_tools as gt
 from tests.platform.mcp_access_fixture import CATALOG, DOC
@@ -433,9 +432,56 @@ class _AskSources(unittest.TestCase):
         first = self.natural("what is the status of LIFE-9001 right now", **st)
         again = self.natural("what is the status of LIFE-9001 right now", **st)
         self.assertTrue(first["facts"])
-        self.assertEqual((again["facts"], again["dropped"]["repeat"]), ([], len(first["facts"])))
+        self.assertEqual([f["subject"] for f in again["facts"]], ["status LIFE-9001"])  # only the restated status
+        self.assertEqual(again["dropped"]["repeat"], len(first["facts"]))
         for _ in range(2):  # a poll that names the ticket is never deduplicated
             self.assertTrue(gt.run("ask_sources", {**self.args, "ticket": "LIFE-9001"}, self.st())["facts"])
+
+    def titled(self, question, rows, **over):
+
+        calls = []
+        find = lambda words: calls.append(words) or rows  # noqa: E731
+        out = self.natural(question, jira_find=find, **over)
+        return out, calls
+
+    def test_a_title_names_its_ticket_close_titles_are_ambiguous_and_no_title_is_unknown(self):
+        from tests.platform.test_jira_ticket import ROWS
+
+        out, calls = self.titled("What is the status of the shared intelligence build?", ROWS)
+        self.assertEqual(
+            (out["plan"], "status LIFE-9001" in [f["subject"] for f in out["facts"]]), (["graph", "jira"], False)
+        )
+        self.assertIn("status LIFE-1148", [f["subject"] for f in out["facts"]])
+        self.assertEqual(calls, [["shared", "intelligence", "build"]])
+        out, _ = self.titled("the Todoist build", ROWS)
+        self.assertEqual(
+            (out["status"], out["facts"], len(out["candidates"]), out["untrusted_text"]), ("AMBIGUOUS", [], 3, True)
+        )
+        out, _ = self.titled("the quarterly bonus plan", ROWS)
+        self.assertEqual((out["status"], out["facts"]), ("UNKNOWN", []))
+        out, calls = self.titled("what is the status of LIFE-9001", ROWS)
+        self.assertEqual(calls, [])  # a key in the question needs no title search
+
+    def test_a_title_search_needs_the_callers_own_grant_and_a_failing_search_is_no_match(self):
+        from tests.platform.test_graph_canonical import access_without
+        from tests.platform.test_jira_ticket import ROWS
+        from lifeos.platform.jira import jira_ticket as jt
+
+        out, calls = self.titled("the shared intelligence build", ROWS, access=access_without("jira_ticket", "revoked"))
+        self.assertEqual((calls, out["facts"]), ([], []))
+
+        def down(_words):
+            raise jt.TicketError("source_unavailable")
+
+        self.assertEqual(self.natural("the shared intelligence build", jira_find=down)["status"], "UNKNOWN")
+
+    def test_a_repeated_question_shows_its_canonical_status_again_once_and_a_changed_status_is_new(self):
+        st = {"shown": {}}
+        first = self.natural("what is the status of LIFE-9001 right now", **st)
+        again = self.natural("what is the status of LIFE-9001 right now", **st)
+        status = [f for f in again["facts"] if f["subject"] == "status LIFE-9001"]
+        self.assertEqual((len(status), again["restated"], len(again["facts"]) <= 3), (1, "status LIFE-9001", True))
+        self.assertNotIn("restated", first)
 
     def test_at_most_three_cited_facts_come_back(self):
         out = gt.run("ask_sources", {**self.args, "entity": "Tool:concord", "ticket": "LIFE-9001"}, self.st())
