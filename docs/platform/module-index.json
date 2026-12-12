@@ -372,7 +372,7 @@
 "lifeos/platform/memory_tools.py":"First-class memory tools on the Oracle MCP: `memory_recall` and the other memory operations as their own MCP tools.",
 "lifeos/platform/names.py":"Name and role comparison shared by every OS (Jobs: hiring-pipeline handoff, sponsor register; Interview: identity).",
 "lifeos/platform/native_first.py":"Native tools first: what each agent can do with its own installed tools, and what the shared gateway adds.",
-"lifeos/platform/net_size.py":"Net size of a branch by area, so every pull request can say how many lines it adds and removes.",
+"lifeos/platform/net_size.py":"Net size of a branch by area, and how much room `main` has under its two size ceilings.",
 "lifeos/platform/notion/block_batch.py":"Governed block-native batch: move a page's text blocks into ordered child pages as block objects, never as text.",
 "lifeos/platform/notion/full_width.py":"Creates a page under a page from the Full Width template: the API cannot set a page width.",
 "lifeos/platform/notion/manifest_upgrade.py":"The one-time anchor upgrade of legacy `reconstruction/v1` manifests, row by row from an approved dry-run ledger.",
