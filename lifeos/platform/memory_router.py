@@ -182,3 +182,54 @@ def reason(question, providers, authorize, sources=None):
     else:
         status = "DEGRADED" if skipped else "OK"
     return {"status": status, "facts": final, "conflicts": conflicts, "used": used, "skipped": skipped}
+
+
+# WP1 discovery: bounded retrieval over the sources a question needs, exact targets first, UNKNOWN when a target is ambiguous.
+MAX_RESULTS = 3
+EXCLUDED = ("stale", "denied", "revoked", "wrong_workspace")
+
+
+def _usable(fact, workspace):
+    """A fact counts only when it is fresh, cited, not revoked and from the asked workspace."""
+    return (
+        isinstance(fact, dict)
+        and fact.get("subject")
+        and "value" in fact
+        and not fact.get("revoked")
+        and fact.get("freshness", FRESH) == FRESH
+        and (workspace is None or fact.get("workspace") in (None, workspace))
+        and bool(fact.get("cite"))
+    )
+
+
+def discover(question, providers, authorize, targets=None, workspace=None, limit=MAX_RESULTS, sources=None):
+    """-> {"status": OK | UNKNOWN | AMBIGUOUS | DEGRADED | denied, "facts" (at most `limit`), "excluded", "reason"}.
+
+    `targets` are exact identifiers the caller already holds ({"kind", "text"} or a graph key); two or more distinct
+    targets for one asked name make the answer AMBIGUOUS, never a guess. Retrieval is `reason` over the planned sources, so
+    every source is authorized before and after its call; canonical evidence wins over a derived fact. Stale, revoked,
+    denied and wrong-workspace facts are dropped and counted, never shown."""
+    targets = [t for t in (targets or []) if t]
+    if len({repr(t) for t in targets}) > 1:
+        return {"status": "AMBIGUOUS", "facts": [], "excluded": {}, "reason": "several_targets"}
+    out = reason(question, providers, authorize, sources)
+    excluded = {name: 0 for name in EXCLUDED}
+    kept = []
+    for fact in out["facts"]:
+        if _usable(fact, workspace):
+            kept.append(fact)
+        elif fact.get("revoked"):
+            excluded["revoked"] += 1
+        elif workspace is not None and fact.get("workspace") not in (None, workspace):
+            excluded["wrong_workspace"] += 1
+        else:
+            excluded["stale"] += 1
+    excluded["denied"] = sum(1 for v in out["skipped"].values() if v == "denied")
+    kept.sort(key=lambda f: (f["authority"] != "canonical", str(f["subject"])))
+    if not kept:
+        failed = {
+            v for v in out["skipped"].values() if v != "incomplete"
+        }  # an empty answer from a working source is UNKNOWN
+        status = "denied" if failed == {"denied"} else "DEGRADED" if failed else "UNKNOWN"
+        return {"status": status, "facts": [], "excluded": excluded, "reason": "no_evidence"}
+    return {"status": out["status"], "facts": kept[: max(0, int(limit))], "excluded": excluded, "reason": ""}

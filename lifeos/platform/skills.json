@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "skills": [
+    {"id": "context-discovery", "version": 1, "trigger": "a question about a person, company, commitment or past decision", "input": "question plus exact target", "source": "ask_sources: graph, Honcho, Notion, GitHub, Jira only for work status", "output": "at most three cited facts or UNKNOWN", "guard": "authorize before and after each source; canonical beats derived; ambiguous target is UNKNOWN", "owner": "VSC-CC1", "test": "tests/platform/test_memory_discover.py"},
+    {"id": "commitment-proposals", "version": 1, "trigger": "a Followup marker in an owned task or note", "input": "delta reader item", "source": "todoist, jira, notion, interview_os titles", "output": "one proposal with owner, due, status, evidence", "guard": "proposal only; dry-run; LIVE_READS_ENABLED unchanged", "owner": "VSC-CC1", "test": "tests/inbox/test_followup_propose.py"},
+    {"id": "context-gate", "version": 1, "trigger": "before showing context items to Jim", "input": "scored cited items, shown keys, Inbox keys", "source": "retrieval output", "output": "at most three items, urgent Inbox row with due time", "guard": "uncited, low confidence and repeats dropped; no automatic action", "owner": "VSC-CC1", "test": "tests/platform/test_context_gate.py"},
+    {"id": "current-understanding", "version": 1, "trigger": "a request for the current understanding of one subject", "input": "retrieved facts with dated revisions", "source": "retrieval output", "output": "claims with citations, superseded list", "guard": "no uncited claim; no Notion write", "owner": "VSC-CC1", "test": "tests/platform/test_synthesis.py"}
+  ]
+}

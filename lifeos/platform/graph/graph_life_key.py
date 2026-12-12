@@ -25,3 +25,14 @@ def id_key(kind, ident):
 def term(text):
     """A skill or industry name with `+` and `#` spelled out, so that norm() keeps C, C++ and C# apart."""
     return str(text or "").replace("+", " plus ").replace("#", " sharp ")
+
+
+def resolve(text, known, kinds=("person", "company")):
+    """WP2 identity: one asked name to one opaque graph key, or None.
+
+    `known` is the set of keys the graph holds. Matching is exact on the normalized name (see norm), so a nickname or a
+    partial name never matches. A name that matches under more than one kind is ambiguous and returns None, never a guess."""
+    if not norm(text):
+        return None
+    found = sorted({key(kind, text) for kind in kinds} & set(known))
+    return found[0] if len(found) == 1 else None

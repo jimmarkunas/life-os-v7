@@ -1,0 +1,37 @@
+"""commitment proposals, both directions, proposal only."""
+
+import unittest
+
+from lifeos.inbox import followup_classify as C
+
+ITEM = {
+    "source": "todoist",
+    "id": "1",
+    "link": "https://example.invalid/t/1",
+    "observed_at": "2026-12-11T10:00:00Z",
+    "title": "Waiting on Acme contract",
+    "due": "2026-12-10",
+}
+
+
+class ProposeTests(unittest.TestCase):
+    def test_owed_to_jim_overdue(self):
+        p = C.propose(ITEM, "2026-12-11")
+        self.assertEqual((p["direction"], p["status"], p["due"]), ("owed_to_jim", "overdue", "2026-12-10"))
+        self.assertTrue(p["proposal_only"])
+        self.assertEqual(p["evidence"], ITEM["link"])
+
+    def test_owed_by_jim_without_due(self):
+        p = C.propose({**ITEM, "title": "I owe Sam the deck", "due": None}, "2026-12-11")
+        self.assertEqual((p["direction"], p["status"], p["due"]), ("owed_by_jim", "open", None))
+
+    def test_same_input_same_id(self):
+        self.assertEqual(C.propose(ITEM)["id"], C.propose(dict(ITEM))["id"])
+
+    def test_unmarked_or_observation_only_is_none(self):
+        self.assertIsNone(C.propose({**ITEM, "title": "Buy milk"}))
+        self.assertIsNone(C.propose({**ITEM, "source": "gmail"}))
+
+
+if __name__ == "__main__":
+    unittest.main()
