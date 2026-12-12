@@ -274,7 +274,7 @@ class _Activation(unittest.TestCase):
             g for g in self.access.grants if g.tool in OPS and g.principal != "council-auditor"
         ]  # the Council Auditor is pinned by its own test
         self.assertEqual(sorted({g.principal for g in grants}), sorted(NINE))
-        self.assertEqual(len(grants), 63)
+        self.assertEqual(len(grants), 72)
         self.assertEqual(self.access.purpose["graph_blockers_of"], "graph-read")
         limit = datetime(2027, 2, 26, 23, 59, 59, tzinfo=timezone.utc)
         for g in grants:

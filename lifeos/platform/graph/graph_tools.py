@@ -77,6 +77,10 @@ OPS = {
             **_WORKSPACE,
         },
     ),
+    "system_status": (
+        "Read-only status of Oracle (the gateway host), AuraDB and Honcho: reachable yes, no or unknown, the CT time of the last successful read, and record counts (Oracle graph generation, nodes and edges; AuraDB nodes and relationships; Honcho memory count). Status words and counts only; a source that cannot be read is unknown and named.",
+        {**_WORKSPACE},
+    ),
     "graph_delivered_by": (
         "The pull requests that deliver one ticket, with their state, from the derived graph index; read only, with provenance.",
         {"ticket": ("str", True), **_WORKSPACE},
@@ -307,6 +311,8 @@ def run(op, args, state):
         raise GraphError("invalid_argument")
     if op == "ask_sources":
         return ask_sources(args, state)
+    if op == "system_status":
+        return system_status(state)
     if not (state.get("switch") or enabled)():
         raise GraphError("operation_disabled")
     start = _start(op, args)
@@ -345,6 +351,35 @@ def run(op, args, state):
     if why.get("reason") in ("invalid_argument", "not_found"):
         raise GraphError(why["reason"])
     raise GraphError(why.get("reason", "source_unavailable"))
+
+
+def system_status(state):
+    """Oracle, AuraDB and Honcho: one fixed read each, from the connections the gateway already holds. Counts and words only."""
+    now = ct_stamp.stamp(datetime.now(timezone.utc))
+
+    def probe(name, read, fields):
+        """-> {"system", "reachable", "last_read"} plus the counts: no client means unknown, a failed read means no."""
+        out = {"system": name, "reachable": "unknown", "last_read": "unknown", **dict.fromkeys(fields, "unknown")}
+        if read is not None:
+            try:
+                out.update(zip(fields, read(), strict=True), reachable="yes", last_read=now)
+            except Exception:  # noqa: BLE001  nothing of the failure is repeated
+                out["reachable"] = "no"
+        return out
+
+    store, aura, honcho = state.get("store"), state.get("client"), state.get("honcho_client")
+
+    def oracle():
+        row = store.latest(NS)
+        return row["generation"], row["nodes"], row["edges"]
+
+    host = {"reachable": "yes", "last_read": now}  # the gateway answering is the host answering
+    systems = [
+        {**probe("oracle", store and oracle, ("graph_generation", "graph_nodes", "graph_edges")), **host},
+        probe("auradb", aura and aura.totals, ("nodes", "relationships")),
+        probe("honcho", honcho and (lambda: (len(honcho.listing("personal")),)), ("memories",)),
+    ]
+    return {"systems": systems, "provenance": {"source": "system_status", "read_at": now}}
 
 
 def _cause(op, start, why):
@@ -1078,6 +1113,7 @@ def wire(environ, state):
     from lifeos.platform import memory_honcho  # noqa: PLC0415  (only the recall path, with the service's own client)
 
     honcho = memory_honcho.client_from_env(environ)
+    state["honcho_client"] = honcho
     state["honcho"] = lambda recall: memory_honcho.run("memory_recall", recall, {"client": honcho}) if honcho else None
     if all(aura):
         try:

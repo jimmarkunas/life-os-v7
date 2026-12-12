@@ -41,6 +41,7 @@
   "graph_blockers_of": "graph-read",
   "graph_related": "graph-read",
   "ask_sources": "graph-read",
+  "system_status": "graph-read",
   "graph_tickets_for_requirement": "graph-read",
   "graph_requirements_for_ticket": "graph-read",
   "graph_delivered_by": "graph-read",
@@ -2857,6 +2858,20 @@
    "revoked": false
   },
   {
+   "id": "g-claude-chat-personal-system_status",
+   "principal": "claude-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "system_status",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-26",
+   "revoked": false
+  },
+  {
    "id": "g-claude-chat-personal-graph_tickets_for_requirement",
    "principal": "claude-chat",
    "tenant": "personal",
@@ -2969,6 +2984,20 @@
    "revoked": false
   },
   {
+   "id": "g-chatgpt-chat-personal-system_status",
+   "principal": "chatgpt-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "system_status",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-26",
+   "revoked": false
+  },
+  {
    "id": "g-chatgpt-chat-personal-graph_tickets_for_requirement",
    "principal": "chatgpt-chat",
    "tenant": "personal",
@@ -3058,6 +3087,20 @@
    "tenant": "personal",
    "account": "buzz",
    "tool": "ask_sources",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-mac-claude-code",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-personal-system_status",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "system_status",
    "purpose": "graph-read",
    "actions": [
     "read"
@@ -3165,6 +3208,20 @@
    "revoked": false
   },
   {
+   "id": "g-oracle-claude-code-personal-system_status",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "system_status",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-oracle-claude-code",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
    "id": "g-oracle-claude-code-personal-graph_tickets_for_requirement",
    "principal": "oracle-claude-code",
    "tenant": "personal",
@@ -3254,6 +3311,20 @@
    "tenant": "personal",
    "account": "buzz",
    "tool": "ask_sources",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-openclaw",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-personal-system_status",
+   "principal": "openclaw",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "system_status",
    "purpose": "graph-read",
    "actions": [
     "read"
@@ -3361,6 +3432,20 @@
    "revoked": false
   },
   {
+   "id": "g-hermes-librarian-personal-system_status",
+   "principal": "hermes-librarian",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "system_status",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-librarian",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
    "id": "g-hermes-librarian-personal-graph_tickets_for_requirement",
    "principal": "hermes-librarian",
    "tenant": "personal",
@@ -3450,6 +3535,20 @@
    "tenant": "personal",
    "account": "buzz",
    "tool": "ask_sources",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-muse-chat-personal-system_status",
+   "principal": "muse-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "system_status",
    "purpose": "graph-read",
    "actions": [
     "read"
@@ -3557,6 +3656,20 @@
    "revoked": false
   },
   {
+   "id": "g-duet-chat-personal-system_status",
+   "principal": "duet-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "system_status",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-26",
+   "revoked": false
+  },
+  {
    "id": "g-duet-chat-personal-graph_tickets_for_requirement",
    "principal": "duet-chat",
    "tenant": "personal",
@@ -3646,6 +3759,20 @@
    "tenant": "personal",
    "account": "buzz",
    "tool": "ask_sources",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-codex",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-codex-personal-system_status",
+   "principal": "codex",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "system_status",
    "purpose": "graph-read",
    "actions": [
     "read"

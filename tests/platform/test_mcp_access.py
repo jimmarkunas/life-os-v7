@@ -363,6 +363,7 @@ GRAPH_TOOLS = (
     "graph_dependency_chain",
     "graph_related",
     "ask_sources",
+    "system_status",
     "graph_requirements_for_ticket",
     "graph_tickets_for_requirement",
 )

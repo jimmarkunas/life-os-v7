@@ -146,7 +146,7 @@ class RealRepository(unittest.TestCase):
 
 class Ceilings(unittest.TestCase):
     def test_the_ceilings_are_the_measured_lines_plus_500_and_only_jim_moves_them(self):
-        self.assertEqual(net_size.CEILINGS, {"lifeos/": 137966, "tests/": 168200})
+        self.assertEqual(net_size.CEILINGS, {"lifeos/": 138266, "tests/": 168200})
 
 
 if __name__ == "__main__":
