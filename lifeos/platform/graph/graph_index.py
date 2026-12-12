@@ -72,7 +72,8 @@ KINDS = {
 # Evidence Role its first and last day, and for a recurring Meeting series its next day and occurrence count.
 # They live only in Aura and the private sources; the repository, a log and a test never hold a real one. Absent is allowed, so a load that has no name stays valid.
 OPTIONAL = {
-    **{k: ("name",) for k in ("Company", "Person", "Page", "Skill", "Industry")},
+    **{k: ("name",) for k in ("Company", "Page", "Skill", "Industry")},
+    "Person": ("name", "alias", "rel", "relc"),
     "Role": ("name", "start", "end"),
     "Meeting": ("name", "next", "count"),
     "Goal": ("name", "status", "quarter"),
@@ -127,6 +128,7 @@ EDGE_TYPES = {
     ),
     "AT": (("Role", "Company"),),
     "CONTACT_FOR": (("Person", "Role"), ("Person", "Company")),
+    **{t: (("Person", "Company"),) for t in ("WORKS_AT", "CO_FOUNDER_OF", "WORKED_FOR", "ADVISES")},
     "ATTENDED": (("Person", "Meeting"),),
     "ABOUT": tuple((a, b) for a in ("Meeting", "Page") for b in ("Company", "Role", "Goal")),
     "PART_OF": (("Task", "Goal"),),
@@ -142,6 +144,10 @@ PROVENANCE_TYPES = (
     "USES",
     "AT",
     "CONTACT_FOR",
+    "WORKS_AT",
+    "CO_FOUNDER_OF",
+    "WORKED_FOR",
+    "ADVISES",
     "ATTENDED",
     "ABOUT",
     "PART_OF",
@@ -165,8 +171,13 @@ _PATTERN = {
     "slug": re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$"),
     "dec": re.compile(r"^DEC-[A-Za-z0-9][A-Za-z0-9._-]{0,60}$"),
     "proof": re.compile(r"^(LIFE-[0-9]{1,6}#[0-9]{1,8}|[a-z0-9][a-z0-9-]*/[A-Za-z0-9._-]+#[0-9]{1,7})$"),
-    "src": re.compile(r"^(repo|jira|notion|calendar|granola|contacts|gmail|drive):[A-Za-z0-9][A-Za-z0-9._/#-]{0,119}$"),
-    "ref": re.compile(r"^(repo|jira|notion|calendar|granola|contacts|gmail|drive):[A-Za-z0-9][A-Za-z0-9._/#-]{0,119}$"),
+    "src": re.compile(
+        r"^(repo|jira|notion|calendar|granola|contacts|gmail|drive|memory):[A-Za-z0-9][A-Za-z0-9._/#-]{0,119}$"
+    ),
+    "ref": re.compile(
+        r"^(repo|jira|notion|calendar|granola|contacts|gmail|drive|memory):[A-Za-z0-9][A-Za-z0-9._/#-]{0,119}$"
+    ),
+    "relc": re.compile(r"^(high|low)$"),
     **{
         name: re.compile(r"^[0-9a-f]{16}$")
         for name in ("co", "role", "person", "meet", "page", "goal", "task", "skill", "industry")
@@ -221,9 +232,9 @@ def validate_node(node):
         elif name in ("number", "count"):
             if not isinstance(value, int) or isinstance(value, bool) or not 0 < value < 10**7:
                 raise Refused(f"VALUE_NOT_ALLOWED:{name}")
-        elif name in ("name", "status") and kind in OPTIONAL and name in OPTIONAL[kind]:
+        elif name in ("name", "status", "alias", "rel") and kind in OPTIONAL and name in OPTIONAL[kind]:
             # readable text: one line, bounded; it may hold any word, so the Notion-id check does not apply to it
-            limit = TEXT_LIMIT if name == "name" else 40
+            limit = 40 if name == "status" else TEXT_LIMIT
             if not isinstance(value, str) or not value.strip() or len(value) > limit or not value.isprintable():
                 raise Refused(f"VALUE_NOT_ALLOWED:{name}")
         elif not isinstance(value, str) or _NOTION_ID.search(value):

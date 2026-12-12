@@ -481,7 +481,7 @@ class RealLoad(unittest.TestCase):
             )
             self.assertEqual(code, 0)
             people = next(o for o in out if o.get("mode") == "people")
-            self.assertEqual((people["people_rows"], people["people_clusters"], people["people_untraced"]), (1, 1, 1))
+            self.assertEqual((people["people_rows"], people["people_clusters"], people["people"]), (1, 1, 1))
             self.assertNotIn("Alex", _json.dumps(out))
             self.assertTrue([n for n in client.nodes if n.startswith("Person:")])
             code, out = run_cli(["--people-file", f.name])
