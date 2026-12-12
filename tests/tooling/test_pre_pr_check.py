@@ -32,9 +32,10 @@ class FirstFailure(unittest.TestCase):
     def test_a_commit_without_the_trailer_is_named_by_short_id(self):
         self.assertIn("abc1234", self.failure(commits=[("abc1234def", "no trailer")]))
 
-    def test_more_lines_added_than_removed_needs_the_label_or_the_recorded_yes(self):
-        self.assertIn("adds 5 more lines", self.failure(size="net-size: this adds 5 more lines than it removes."))
-        self.assertEqual(self.failure(GOOD + "New-capability: 17852\n", size="net-size: this adds 5 more lines."), "")
+    def test_a_tree_over_a_ceiling_fails_with_the_overage(self):
+        self.assertIn(
+            "over its ceiling", self.failure(size="net-size: lifeos/ is 9 lines, over its ceiling of 8 by 1.")
+        )
 
 
 if __name__ == "__main__":

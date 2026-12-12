@@ -3,7 +3,7 @@ name: pr-tests
 # Every CI invocation takes 60 s or less, warning at 45 s (LIFE-1100, Jim Nov 27 2026). Every merge to main runs the same graph, so the Close auto-release has a tested main commit within a minute (Jim, Oct 25 2026).
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]   # LIFE-1300: a label change reruns the net-size step
+    types: [opened, synchronize, reopened]
   merge_group:
     types: [checks_requested]   # LIFE-1096: the merge queue builds each group on its own branch and waits for this workflow's required `unit-tests`; without this trigger the queue would hang
   push:
@@ -151,8 +151,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python tools/tailnet_host_guard.py
-      - name: Net size (LIFE-1300, Jim Dec 10 2026; fails when more lines are added than removed, unless labelled new-capability)
-        if: ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'new-capability') }}
+      - name: Net size (LIFE-1311; fails only when the merged tree is over the lifeos/ or tests/ ceiling)
+        if: ${{ github.event_name == 'pull_request' }}
         run: python3 -m lifeos.platform.net_size --check HEAD^1
       - name: Ruff format check (lifeos, tools and tests at 120 columns)
         run: python -m ruff format --check --no-cache lifeos tools tests

@@ -3,13 +3,11 @@
     python3 tools/pre_pr_check.py --body FILE      FILE is the PR text (`-` reads it from stdin)
 
 It reuses CI's own code, so each rule lives in one place: tools/agent_trailer_check.py (the `Agent:` trailer, `Local tests:`, `Time:`
-and `Tokens:` lines, private codes), lifeos/platform/net_size.py (more lines added than removed needs the new-capability label),
+and `Tokens:` lines, private codes), lifeos/platform/net_size.py (the lifeos/ and tests/ ceilings),
 tools/tailnet_host_guard.py, and tools/test.sh --lint plus tools/preflight.sh (the format check, the workflow gate, the contract and
 protected-line tests, and the tests that name the changed files). It prints one plain line and exits 1 at the first failure, 0 on
 `pre-PR check: ok`. CI stays the backstop.
-
-New-capability is Jim's yes, which only a label records on the PR. A window that holds his yes puts the line
-`New-capability: <Jira comment id of the yes>` in the PR text; the check lets that through, and the label is still added on GitHub."""
+"""
 
 import argparse
 import os
@@ -23,8 +21,6 @@ sys.path[:0] = [TOOLS, ROOT]
 
 import agent_trailer_check as ci  # noqa: E402
 from lifeos.platform import net_size  # noqa: E402
-
-NEW_CAPABILITY = re.compile(r"^New-capability: \S+", re.MULTILINE)
 
 
 def first_failure(body, commits, size_problem="", hashes=None):
@@ -42,8 +38,8 @@ def first_failure(body, commits, size_problem="", hashes=None):
     hits = ci.private_code_hits(texts, ci.private_hashes() if hashes is None else hashes)
     if hits:
         return f"a private code (kept only in Notion) is in {', '.join(hits[:5])}; remove it (docs/PRIVACY.md)"
-    if size_problem and not NEW_CAPABILITY.search(body):
-        return f"{size_problem} Or add the line `New-capability: <Jira comment id of Jim's yes>` to the PR text."
+    if size_problem:
+        return size_problem
     return ""
 
 
@@ -69,8 +65,7 @@ def main(argv=None):
     commits = [
         (sha, git("log", "-1", "--format=%B", sha)) for sha in git("rev-list", "--reverse", "origin/main..HEAD").split()
     ]
-    rows = net_size.parse_numstat(net_size.diff("origin/main", cwd=ROOT))
-    why = first_failure(body, commits, net_size.problem(rows))
+    why = first_failure(body, commits, "\n".join(net_size.problems(net_size.tracked_lines(ROOT))))
     if not why:
         why = step(sys.executable, os.path.join(TOOLS, "tailnet_host_guard.py"))
     if not why and not args.no_tests:
