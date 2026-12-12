@@ -1,9 +1,10 @@
-"""Net size of a branch by area, so every pull request can say how many lines it adds and removes.
+"""Net size of a branch by area, and how much room `main` has under its two size ceilings.
 
     python -m lifeos.platform.net_size [base]        (default base: origin/main; compares base...HEAD)
-    python -m lifeos.platform.net_size --check base   (the net-size check: exit 1 when the change adds more lines than it removes, or its tests grow faster than lifeos/)
+    python -m lifeos.platform.net_size --check base   (the net-size check: exit 1 only when this tree is over a ceiling)
 
-Prints lines added, removed and net for lifeos/, tests/, docs/, workflows and other. Counts only; stdlib only."""
+Prints lines added, removed and net for lifeos/, tests/, docs/, workflows and other, then the headroom under each ceiling.
+A change's own growth is reported, never a reason to fail. Counts only; stdlib only."""
 
 import subprocess
 import sys
@@ -17,7 +18,10 @@ AREAS = (
     ("other", ()),
 )
 REMINDER = "lifeos/ net is above zero: say what this change removes, or why nothing can be removed."
-CEILINGS = {"sources": 9400, "jobs": 8250, "platform": 7050, "interview": 4900, "edge": 3200, "jira": 1550}
+CEILINGS = {
+    "lifeos/": 137966,
+    "tests/": 168200,
+}  # tracked-file lines at main plus 500 (Dec 12 2026); only Jim raises one
 
 
 def area_of(path):
@@ -49,7 +53,7 @@ def totals(rows):
     return out
 
 
-def render(rows):
+def render(rows, sizes=None):
     found = totals(rows)
     lines = [
         f"- {name}: added {added}, removed {removed}, net {added - removed:+d}"
@@ -60,26 +64,26 @@ def render(rows):
     lines.append(f"- all: added {all_added}, removed {all_removed}, net {all_added - all_removed:+d}")
     if found["lifeos/"][0] - found["lifeos/"][1] > 0:
         lines.append(REMINDER)
+    lines += [
+        f"- {area} headroom: {CEILINGS[area] - n:+,} of {CEILINGS[area]:,} lines" for area, n in (sizes or {}).items()
+    ]
     return "\n".join(lines)
 
 
-def package_lines(root, package):
-    return sum(len(p.read_text().splitlines()) for p in (Path(root) / "lifeos" / package).rglob("*.py"))
-
-
-def ceiling_warnings(rows, root=".", ceilings=CEILINGS):
-    """Advisory: a line for each package that this change makes bigger while it is over its ceiling. Never an
-    error."""
-    grown = {}
-    for added, removed, path in rows:
-        parts = path.split("/")
-        if len(parts) > 2 and parts[0] == "lifeos" and parts[1] in ceilings and path.endswith(".py"):
-            grown[parts[1]] = grown.get(parts[1], 0) + added - removed
-    return [
-        f"warning (advisory): lifeos/{name} is {package_lines(root, name):,} lines against its ceiling of {ceilings[name]:,} and this change adds {net:+d}"
-        for name, net in sorted(grown.items())
-        if net > 0 and package_lines(root, name) > ceilings[name]
-    ]
+def tracked_lines(root=".", ceilings=None):
+    """-> {area: lines in the tracked text files under it}, the unit of `git diff --numstat` (a binary file counts zero)."""
+    sizes = {}
+    for area in ceilings or CEILINGS:
+        names = subprocess.run(
+            ["git", "ls-files", "-z", "--", area], cwd=root, capture_output=True, check=True
+        ).stdout.split(b"\0")
+        total = 0
+        for name in filter(None, names):
+            data = (Path(root) / name.decode()).read_bytes()
+            if b"\0" not in data:
+                total += data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
+        sizes[area] = total
+    return sizes
 
 
 def diff(base, cwd=None, run=subprocess.run):
@@ -94,16 +98,14 @@ def diff(base, cwd=None, run=subprocess.run):
     return done.stdout
 
 
-def problem(rows):
-    """-> why the change fails the per-PR size rule (Jim, Dec 12 2026), or "": it may not add more lines than it removes, and its tests may not grow faster than lifeos/."""
-    found = totals(rows)
-    net = sum(added - removed for added, removed, _ in rows)
-    tests, product = (found[k][0] - found[k][1] for k in ("tests/", "lifeos/"))
-    if net > 0:
-        return f"net-size: this adds {net} more lines than it removes. Remove at least {net}, or label a genuine new feature new-capability."
-    if tests > max(product, 0):
-        return f"net-size: tests grow by {tests} lines and lifeos/ by {product}. Tests may not grow faster than product code: cut {tests - max(product, 0)} test lines, or label a genuine new feature new-capability."
-    return ""
+def problems(sizes, ceilings=None):
+    """-> one line per area this tree puts over its ceiling: the area, the ceiling and the overage."""
+    ceilings = ceilings or CEILINGS
+    return [
+        f"net-size: {area} is {n:,} lines, over its ceiling of {ceilings[area]:,} by {n - ceilings[area]:,}. Remove at least that many lines; only Jim raises a ceiling."
+        for area, n in sizes.items()
+        if n > ceilings[area]
+    ]
 
 
 def main(argv=None):
@@ -118,14 +120,12 @@ def main(argv=None):
         print("net_size: git diff failed; is the base branch fetched (git fetch origin main)?")
         return 2
     rows = parse_numstat(text)
-    print(render(rows))
-    for line in ceiling_warnings(rows):
-        print(line)
-    why = problem(rows)
-    if check and why:
-        print(why)
-        return 1
-    return 0
+    sizes = tracked_lines()
+    print(render(rows, sizes))
+    over = problems(sizes)
+    if over:
+        print(*over, sep="\n")
+    return 1 if check and over else 0
 
 
 if __name__ == "__main__":

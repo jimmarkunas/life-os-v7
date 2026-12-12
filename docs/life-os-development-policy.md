@@ -32,7 +32,7 @@ Link to the owner; never copy a fact into a second place.
 1. **Mutable sources stay usable** after legitimate edits: key on structural IDs or current revisions, never a permanent snapshot hash, count or offset. Immutable inputs and migrations keep their strict proofs.
 2. **One canonical source;** derived outputs record provenance and freshness, and refresh on change.
 3. **Reuse first;** a new component, dependency or service says why no existing one can.
-4. **Retire what it replaces** (paths, tests, dependencies) in the same change; positive net size is justified.
+4. **Retire what it replaces** (paths, tests, dependencies) in the same change. Size is judged on `main`: `lifeos/` and `tests/` each have one ceiling (`CEILINGS` in `lifeos/platform/net_size.py`). A PR may not take `main` over either; its own added and removed lines are reported, never a reason to block it.
 5. **No avoidable manual synchronization** or recurring maintenance job.
 6. **Bounded lifecycle:** recovery, restart and repeat runs are idempotent; consumers stay compatible.
 7. **Report** applicable API, token, time, cost and resource impact.
@@ -106,7 +106,7 @@ One platform, one live implementation per behavior; no second scheduler, orchest
 
 ## 9. Proof and tests
 
-Prove with a fixture, clock test or replay, never on a live run; fail closed; a natural run never gates a build ticket's Done; `python -m lifeos.platform.net_size` in every PR. Full section: [`policy/proof-and-tests.md`](policy/proof-and-tests.md).
+Prove with a fixture, clock test or replay, never on a live run; fail closed; a natural run never gates a build ticket's Done; `python -m lifeos.platform.net_size` prints the PR's change and the headroom left; CI fails only if the merge would put `lifeos/` or `tests/` over its ceiling. Full section: [`policy/proof-and-tests.md`](policy/proof-and-tests.md).
 
 ## 10. Exceptions in force
 
