@@ -90,6 +90,14 @@ class GraphError(ValueError):
         self.reason = reason
 
 
+class Ambiguous(GraphError):
+    """An exact-name target that two or more served nodes carry: `candidates` is at most three {"key", "company"?} and `matches` the count."""
+
+    def __init__(self, candidates, matches):
+        super().__init__("invalid_argument")
+        self.candidates, self.matches = candidates, matches
+
+
 def enabled(path=SWITCH):
     """True only when the switch file says `{"enabled": true}`; a missing or unreadable file is off."""
     try:
@@ -192,7 +200,17 @@ def _named(node_id, nodes):
     return {k: node[k] for k in ("name", "next", "count") if node.get(k)}
 
 
-def _resolve(start, entity, nodes):
+def _candidate(node_id, nodes, edges):
+    """One ambiguous match as its graph key and, when it has one, the company it is a contact for: nothing else about it."""
+    out = {"key": node_id.split(":", 1)[1]}
+    for (kind, src, dst), _edge in sorted(edges.items()):
+        if kind == "CONTACT_FOR" and src == node_id and dst.startswith("Company:") and nodes.get(dst, {}).get("name"):
+            out["company"] = nodes[dst]["name"]
+            break
+    return out
+
+
+def _resolve(start, entity, nodes, edges=()):
     """The node a by-name or by-key question means. A key that is served stands; otherwise one node of that kind whose name matches
     exactly (case, punctuation and spacing aside) or whose Jira key (Goal, Task) matches. Two matches are ambiguous: ask by key."""
     if start in nodes or not isinstance(entity, str) or not LIFE_ENTITY.match(entity):
@@ -206,7 +224,8 @@ def _resolve(start, entity, nodes):
         and (node_id == f"{kind}:{jira}" or (want and graph_life_key.norm(node.get("name")) == want))
     ]
     if len(found) > 1:
-        raise GraphError("invalid_argument")
+        edges = edges or {}
+        raise Ambiguous([_candidate(n, nodes, edges) for n in sorted(found)[:3]], len(found))
     return found[0] if found else start
 
 
@@ -394,7 +413,18 @@ def _asked(source, args, state, now):
                 }
                 canonical = True
             else:
-                data = _served("graph_related", start, state, entity)
+                try:
+                    data = _served("graph_related", start, state, entity)
+                except GraphError as refusal:
+                    note = args.get(
+                        "_note"
+                    )  # a name two nodes carry, or no node carries, is said so; only a real outage stays "unavailable"
+                    if isinstance(note, dict) and LIFE_ENTITY.match(entity):
+                        if isinstance(refusal, Ambiguous):
+                            note["graph"] = {"candidates": refusal.candidates, "matches": refusal.matches}
+                        elif refusal.reason == "not_found":
+                            note["graph"] = {"none": True}
+                    return None
             facts = [
                 {
                     "subject": f"{k['type']} {k['direction']} {k['node']}"
@@ -786,6 +816,8 @@ def ask_sources(args, state):
         planned = ["graph"]
     targets = {"graph": "entity", "notion": "notion_page", "github": "github_path", "jira": "ticket"}
     order = [s for s in planned if s == "honcho" or args.get(targets[s]) or (s == "graph" and args.get("check"))]
+    note = {}
+    args = {**args, "_note": note}
     providers = {s: (lambda _q, s=s: _asked(s, args, state, now)) for s in order}
     on_demand = _graph_reads_canonical(args, state)
 
@@ -797,6 +829,24 @@ def ask_sources(args, state):
         )  # before any read or cache, and again after
 
     out = memory_router.reason(question, providers, authorized, sources=order)
+    seen = note.get("graph")
+    if seen and out["skipped"].get("graph") == "unavailable":
+        if "candidates" in seen:
+            return {
+                "status": "AMBIGUOUS",
+                "candidates": seen["candidates"],
+                "matches": seen["matches"],
+                "untrusted_text": True,
+                "facts": [],
+                "conflicts": [],
+                "used": [],
+                "skipped": {},
+                "plan": planned,
+                "fetched_at": ct_stamp.stamp(now),
+            }
+        out["skipped"].pop("graph")  # no node of that name: nothing is known, which is not an outage
+        if not out["facts"]:
+            out["status"] = "UNKNOWN"
     missing = {
         s: "no_target" for s in planned if s not in order
     }  # a canonical source can only be read by naming its target
@@ -975,7 +1025,7 @@ def _served(op, start, state, entity=None):
         raise GraphError("stale_source" if str(unserved) == "CHECKPOINT_STALE" else "source_unavailable") from None
     except Exception:  # noqa: BLE001  an unreadable checkpoint or graph is never answered from
         raise GraphError("source_unavailable") from None
-    start = _resolve(start, entity, nodes)
+    start = _resolve(start, entity, nodes, edges)
     data = answer(op, start, nodes, edges)
     return {
         **data,
