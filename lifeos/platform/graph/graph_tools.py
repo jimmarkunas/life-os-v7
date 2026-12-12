@@ -43,6 +43,7 @@ LIFE_KEY = {
 }
 HEX_KEY = re.compile(r"^[0-9a-f]{16}$")
 RELATED_MAX = 200
+PERSON_LINKS = ("WORKS_AT", "CO_FOUNDER_OF", "WORKED_FOR", "ADVISES")
 _WORKSPACE = {"workspace": ("str", False)}
 OPS = {
     "graph_dependency_chain": (
@@ -480,6 +481,17 @@ def _asked(source, args, state, now):
                 }
                 for k in data["related"]
             ]
+            held = sorted(
+                (k for k in data["related"] if k["direction"] == "out" and k["type"] in PERSON_LINKS and k.get("name")),
+                key=lambda k: k.get("evidence_at") or "",
+                reverse=True,
+            )
+            if (
+                data.get("rel") or held
+            ):  # a person: the whole record is one fact, so the three-fact cap cannot hide a company
+                said = [f"{data['rel']} ({data.get('relc') or 'low'} confidence)"] if data.get("rel") else []
+                said += [f"{k['type']} {k['name']} {k.get('evidence_at') or ''}".strip() for k in held]
+                facts.insert(0, {"subject": f"record {entity}", "value": "; ".join(said)[:FACT_MAX]})
             if "status" in data:
                 facts.append({"subject": f"status {entity}", "value": data["status"]})
             return {"facts": facts, **_cite(data), **({"as_source": "jira"} if canonical else {})}
