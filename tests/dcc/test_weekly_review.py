@@ -2,6 +2,7 @@
 
 import itertools
 import unittest
+import unittest.mock
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
@@ -260,6 +261,24 @@ class Run(unittest.TestCase):
         out = go(n, live=False, drive=drive_ok)
         self.assertEqual(out["weeks"][0]["action"], "would_create")
         self.assertEqual(n.writes, [])
+
+    def test_one_risk_item_with_the_six_qualifiers_is_sent_once_per_week_and_a_refusal_never_stops_the_page(self):
+        n, sent = Notion(), []
+        with unittest.mock.patch.object(
+            wr.inbox_send, "deliver", lambda item, client, now: sent.append(item) or {"ok": True, "created": 1}
+        ):
+            first = go(n, drive=drive_ok)
+            go(n, drive=drive_ok)  # the row exists: the item is still sent, by the same key
+        self.assertEqual(first["weeks"][0]["risk_item"], "created")
+        self.assertEqual(len(sent), 2)
+        self.assertEqual(sent[0]["key"], sent[1]["key"])
+        self.assertEqual(
+            [line.split(":")[0] for line in sent[0]["details"].split("\n")],
+            ["Relevance", "Evidence", "Value", "Timing", "Next action", "Effort"],
+        )
+        with unittest.mock.patch.object(wr.inbox_send, "deliver", side_effect=OSError):
+            self.assertEqual(go(Notion(), drive=drive_ok)["weeks"][0]["risk_item"], "failed")
+        self.assertIsNone(wl.risk_item([wl.Lane("Jira")], date(2026, 11, 27)))
 
     def test_the_backfill_week_is_made_once_current_with_the_old_current_cleared(self):
         n = Notion()

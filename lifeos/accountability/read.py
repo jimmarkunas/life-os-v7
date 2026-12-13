@@ -241,11 +241,6 @@ def _frozen_row(first, manifest=None, project="MEJ"):
     return row
 
 
-def _frozen_mej_membership(first, manifest=None, project="MEJ"):
-    """The approved Task->parent->goal baseline for one board; missing approval fails closed."""
-    return _frozen_row(first, manifest, project)["tasks"]
-
-
 def _mej_v2_tally(jira, quarter_keys, first, last, manifest=None, project="MEJ", today=None, recount=False):
     """v2 counts for one board from the approved key list alone. A member's current Jira parent never changes its
     goal, so reparenting or a new project Epic cannot move a count; a key that is not on the list is unassigned.

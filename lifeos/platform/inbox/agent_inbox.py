@@ -546,16 +546,6 @@ def _locate_old(client, source=None):
     return holders[0]
 
 
-def _line_key(rich):
-    return [
-        (
-            piece.get("plain_text") or (piece.get("text") or {}).get("content", ""),
-            piece.get("href") or ((piece.get("text") or {}).get("link") or {}).get("url") or "",
-        )
-        for piece in rich
-    ]
-
-
 def _set_counter(client, box, heading, line, now, today):
     changed = 0
     if (box.get("callout") or {}).get("color") != "default":

@@ -224,7 +224,3 @@ class LiveStage(unittest.TestCase):
         self.assertEqual(sum(1 for a in sent if a[1] == "Board reads failing"), 1)  # told once, not on the second run
         self.assertEqual(second["opened"], 0)
         self.assertEqual(db.raw.execute("SELECT value FROM v7_daily_counts WHERE name='hold_total'").fetchone()[0], 0)
-
-
-if __name__ == "__main__":
-    unittest.main()

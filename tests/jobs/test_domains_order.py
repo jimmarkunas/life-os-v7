@@ -109,7 +109,3 @@ class ComparingCardsAreOrdered(unittest.TestCase):
 
     def test_every_job_that_can_fail_is_named_by_the_report_job(self):
         self.assertTrue(set(self.jobs) - {"report", "chain"} <= self.graph["report"])
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -64,7 +64,3 @@ class LinkedInDescriptionTests(unittest.TestCase):
         text = jd.linkedin_description(page)
         self.assertIn("Line three", text)
         self.assertNotIn("After", text)
-
-
-if __name__ == "__main__":
-    unittest.main()

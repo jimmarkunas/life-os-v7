@@ -232,7 +232,3 @@ class LoaderTests(unittest.TestCase):
         bad = {"capabilities": [{"id": "nsync_x", "class": "nope", "terms": ["x"]}], "functions": []}
         with self.assertRaises(ProfileError):
             ps.stored_block(self.ENVIRON, Vault((ps.content_hash(bad), bad)))
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -13,6 +13,7 @@ import time
 
 from lifeos.platform import context_gate, ct_stamp, memory_router, skill_manifest, source_lookup, window_assertion
 from lifeos.platform.graph import graph_aura, graph_canonical, graph_index, graph_life_key
+from lifeos.platform.inbox import agent_inbox, inbox_send
 from lifeos.platform.jira import jira_ticket
 
 SWITCH = Path(__file__).parents[1].joinpath("graph_switch.json")
@@ -66,7 +67,7 @@ OPS = {
         {"entity": ("str", True), **_WORKSPACE},
     ),
     "ask_sources": (
-        "Answer one question from the fewest authorized sources it needs (Honcho memory, the graph, Notion, GitHub; Jira only for work status), each source checked against your live grant; every fact cited, canonical wins over a derived fact and any conflict is reported, a source that is denied or down is named, and no evidence is UNKNOWN. Optional targets: entity (graph), github_path, notion_page, ticket. check=untraced_work lists active tickets with no requirement evidence in the graph (absence of evidence, not a verdict); check=eligible_owner with entity=Tool:<name> names the agents that may be routed that tool, after your own live grant check and a claim check (graph relevance never grants). Read only.",
+        "Answer one question from the fewest authorized sources it needs (Honcho memory, the graph, Notion, GitHub; Jira only for work status), each source checked against your live grant; every fact cited, canonical wins over a derived fact and any conflict is reported, a source that is denied or down is named, and no evidence is UNKNOWN. Optional targets: entity (graph), github_path, notion_page, ticket. check=untraced_work lists active tickets with no requirement evidence in the graph (absence of evidence, not a verdict); check=eligible_owner with entity=Tool:<name> names the agents that may be routed that tool, after your own live grant check and a claim check (graph relevance never grants). check=weekly_risk returns the newest Weekly Review risk item with its six qualifiers. Read only.",
         {
             "question": ("str", True),
             "entity": ("str", False),
@@ -831,6 +832,41 @@ def _gate(out, state, args, remember):
     }
 
 
+def weekly_risk(state, now):
+    """The newest Weekly Review risk item (Agent Inbox key weekly-risk-*) as one cited fact; unreadable is DEGRADED, none is UNKNOWN."""
+    out = {"status": "UNKNOWN", "facts": [], "conflicts": [], "used": [], "skipped": {}, "plan": ["inbox"]}
+    out["fetched_at"] = ct_stamp.stamp(now)
+    body = {"page_size": 1, "sorts": [{"timestamp": "created_time", "direction": "descending"}]}
+    body["filter"] = {"property": "Key", "rich_text": {"starts_with": "weekly-risk-"}}
+    try:
+        client = state["inbox_client"]
+        row = (client.query_data_source(agent_inbox.locate(client), body).get("results") or [None])[0]
+    except Exception:  # noqa: BLE001  a fixed word, never the cause
+        return {**out, "status": "DEGRADED", "skipped": {"inbox": "unavailable"}}
+    if row:
+
+        def text(name):
+            return "".join(
+                t.get("plain_text", "")
+                for t in row["properties"][name].get("rich_text") or row["properties"][name].get("title") or []
+            )
+
+        cite = {"source": "agent_inbox", "key": text("Key"), "revision": row.get("last_edited_time")}
+        out.update(
+            status="OK",
+            used=["inbox"],
+            facts=[
+                {
+                    "subject": text("Subject"),
+                    "value": text("Details")[:FACT_MAX],
+                    "authority": "canonical",
+                    "cite": cite,
+                }
+            ],
+        )
+    return out
+
+
 def ask_sources(args, state):
     """The governed multi-source answer: `memory_router.reason` over the sources the question needs, each checked against the caller's own live grant."""
     question = args.get("question")
@@ -854,11 +890,13 @@ def ask_sources(args, state):
             or (pattern is not None and not pattern.match(value.lower() if name == "notion_page" else value))
         ):
             raise GraphError("invalid_argument")
-    if args.get("check") not in (None, "untraced_work", "eligible_owner"):
+    if args.get("check") not in (None, "untraced_work", "eligible_owner", "weekly_risk"):
         raise GraphError("invalid_argument")
     now = state["now"]() if state.get("now") else datetime.now(timezone.utc)
     if args.get("check") == "eligible_owner":
         return resolve_owner(args, state, now)
+    if args.get("check") == "weekly_risk":
+        return weekly_risk(state, now)
     natural = not any(args.get(k) for k in ("entity", "ticket", "github_path", "notion_page", "check"))
     if natural:
         target, ambiguous = _discover_target(question, state, args)
@@ -1168,6 +1206,9 @@ def wire(environ, state):
     jira = {}
     jira_ticket.wire(environ, jira)
     state["jira_read"], state["jira_find"] = jira.get("read"), jira.get("find")
+    inbox = {}
+    inbox_send.wire(environ, inbox)
+    state["inbox_client"] = inbox.get("client")
     state["canonical_records"] = graph_canonical.wire(environ)
     lookup = {"fetchers": {}}
     source_lookup.wire(environ, lookup)

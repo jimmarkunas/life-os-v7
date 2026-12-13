@@ -133,7 +133,3 @@ class EndToEnd(unittest.TestCase):
         static, v2, judgment, model = run("B paraphrased delivery lead", "Newsletter", title="Remote - Chicago")
         self.assertEqual((model.seen, judgment.decision, judgment.score), ([], "Unscorable", None))
         self.assertEqual(v2[3].reason, "Fit unscorable")
-
-
-if __name__ == "__main__":
-    unittest.main()

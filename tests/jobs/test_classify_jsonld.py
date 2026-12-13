@@ -44,7 +44,3 @@ class EmbeddedDataTests(unittest.TestCase):
         self.assertEqual(jsonld.embedded_description(page), text)
         self.assertIsNone(jsonld.embedded_description("<p>no data</p>"))
         self.assertIsNone(jsonld.embedded_description('<script id="__NEXT_DATA__">{"description": "short"}</script>'))
-
-
-if __name__ == "__main__":
-    unittest.main()

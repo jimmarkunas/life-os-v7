@@ -146,7 +146,3 @@ class ReaderTests(unittest.TestCase):
     def test_a_broken_reader_returns_none_instead_of_raising(self):
         with mock.patch.object(ats_detail, "fetch", side_effect=RuntimeError("boom")):
             self.assertIsNone(ats_detail.read("https://acme.bamboohr.com/careers/5"))
-
-
-if __name__ == "__main__":
-    unittest.main()

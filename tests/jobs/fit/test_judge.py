@@ -426,7 +426,3 @@ class Envelope(unittest.TestCase):
         gated = evaluate("Program Manager", "AcmeCorp", self.NARRATIVE, PROFILE, TODAY)
         got = judge.accept(answer(90), gated, "Program Manager", sent_for("Program Manager", self.NARRATIVE))
         self.assertEqual((got.score, got.decision), (90, "No-Go"))  # the private exclusion gate decides
-
-
-if __name__ == "__main__":
-    unittest.main()
