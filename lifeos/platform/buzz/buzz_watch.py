@@ -225,11 +225,12 @@ class Hub:
             case is None
             or not e.get("recipient")
             or e.get("type") in ("handoff_ack", "progress", "evidence")
-            or (e["community"], e["channel"]) not in self.channels
-            or e["sender"] not in self.senders
             or e["sender"] in self.clients
             or e["recipient"] not in {self.pubkeys.get((c, e["community"])) for c in self.clients}
         ):
+            return
+        if (e["community"], e["channel"]) not in self.channels or e["sender"] not in self.senders:
+            self.audit(self._rec(None, "filtered", self.clock(), "channel or sender not watched", e["id"]))
             return
         now = self.clock()
         with self.lock:
