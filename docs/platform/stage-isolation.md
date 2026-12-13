@@ -159,6 +159,7 @@ Loops over external items with no `try` inside, read by hand on Nov 14 2026. Non
 | `jobs.hold` | `run` | `RETIRED.items()` | A fixed constant table, one store query each: a store error is the stage's own failure. |
 | `jobs.retention` | `purge_notion` | `pages` | Rows of one store in one connection: a store error is the stage's own failure; the Notion calls are read before this loop. |
 | `probe` | `teamtailor` | `registry.load(registry.PATHS['Scale-Up'])` | A manual diagnostic probe (not scheduled); `fetch` returns a status object, it does not raise for one source. |
+| `sources.interview.granola_auto` | `run` | `listed_unfiled` | Meetings no rule placed: a Notion error stops the run with GRAN_NOTION_FAILED (counted failed); the Agent Inbox send never raises and counts GRAN_INBOX_NOT_SENT. |
 | `sources.interview.granola_auto` | `run` | `granola_clients.rows_where(client, granola_clients.UNFILED, True)` | Jim's triage rows; `fetch(meeting)` returns None on failure and the loop continues. |
 | `sources.interview.granola_auto` | `triage` | `granola_clients.rows_where(client, granola_clients.UNFILED, True)` | Jim's triage rows; `fetch(meeting)` returns None on failure and the loop continues. |
 | `sources.interview.interview_evidence` | `matches` | `sorted(records, key=lambda m: m['received'])` | Pure matching of already-read messages to requests. |

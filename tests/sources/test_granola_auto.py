@@ -356,7 +356,7 @@ class Auto(unittest.TestCase):
         out = go(oracle([MEETING, OTHER], sink=seen), make_notion(), catalog)
         c = out["counts"]
         self.assertEqual((c["carried"], c["unmatched"], c["left_on_oracle"], c["purged"]), (1, 1, 1, 1))
-        self.assertEqual(c["why"], {"MATCH_NONE": 1})
+        self.assertEqual(c["why"], {"MATCH_NONE": 1, "GRAN_INBOX_NOT_SENT": 1})
         self.assertEqual(sum(1 for op, _ in seen if op == "purge"), 1)
         self.assertNotIn(ga.key_of(SECOND), catalog.rows)
 
