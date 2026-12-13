@@ -13,6 +13,7 @@
   "agent_lookup": "agent-lookup",
   "gmail_search": "governed-google-read",
   "gmail_read": "governed-google-read",
+  "gmail_headers": "governed-google-header-read",
   "drive_search": "governed-google-read",
   "drive_read": "governed-google-read",
   "calendar_list": "governed-google-read",
@@ -133,7 +134,8 @@
     "todoist": "write"
    },
    "9a4acf44b1a911bda415c59376d6bed1c07ab3580f6f9d21f60d3d168a48a6a5": {
-    "buzz": "read"
+    "buzz": "read",
+    "honcho": "read"
    },
    "4b082d52324fd0590b5c42f66f06edd0c9038097a05e7c6629e00e70bfe9549d": {
     "buzz": "read",
@@ -5809,6 +5811,34 @@
    ],
    "credential_ref": "gran-helper-socket",
    "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-graph-refresh-personal-gmail_headers",
+   "principal": "graph-refresh",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "gmail_headers",
+   "purpose": "governed-google-header-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-personal-gmail",
+   "expires": "2027-03-13",
+   "revoked": false
+  },
+  {
+   "id": "g-graph-refresh-personal-memory_recall",
+   "principal": "graph-refresh",
+   "tenant": "personal",
+   "account": "honcho",
+   "tool": "memory_recall",
+   "purpose": "personal-memory",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "honcho-memory-token",
+   "expires": "2027-03-13",
    "revoked": false
   },
   {

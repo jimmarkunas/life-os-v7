@@ -329,6 +329,21 @@ def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=
                 open(args.inbox_file, "w").write(json.dumps(state))
                 counts["inbox_items"] = len(state["items"])
             out(mode="people", **counts, people=len(people))
+        elif real and args.source == "real" and args.ns == "prod" and not records:
+            read = graph_life_live.gateway_read((environ.get("LIFEOS_GATEWAY_KEY") or "").strip())
+            p_nodes, p_edges = graph_people_sources.live_people_records(read, now().date().isoformat(), excluded)
+            have = {gi.node_id(n) for n in nodes}
+            nodes = [*nodes, *(n for n in p_nodes if gi.node_id(n) not in have)]
+            edges = [*edges, *p_edges]
+            out(
+                mode="people-sources",
+                gmail_messages=excluded.get("people_gmail_messages", 0),
+                gmail_rows=excluded.get("people_gmail_rows", 0),
+                gmail_unavailable=excluded.get("people_gmail_unavailable", 0),
+                memory_items=excluded.get("people_memory_items", 0),
+                memory_rows=excluded.get("people_memory_rows", 0),
+                memory_unavailable=excluded.get("people_memory_unavailable", 0),
+            )
         if args.live:
             client, store = (client, store) if client else live_parts()
         else:

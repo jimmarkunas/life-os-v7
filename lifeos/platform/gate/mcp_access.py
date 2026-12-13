@@ -188,6 +188,7 @@ def principal_id(client, tenant):
 PREGRANT = (
     "gmail_search",
     "gmail_read",
+    "gmail_headers",
     "drive_search",
     "drive_read",
     "calendar_list",
