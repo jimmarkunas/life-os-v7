@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import time
 
 from lifeos.platform import context_gate, ct_stamp, memory_router, skill_manifest, source_lookup, window_assertion
 from lifeos.platform.graph import graph_aura, graph_canonical, graph_index, graph_life_key
@@ -738,6 +739,10 @@ def _discover_target(question, state, args=None):
         hit = graph_life_key.resolve(name, known, kinds=("person", "co"))
         if known and hit is None:
             return None, True
+        if not known:  # a first name alone is a person question: people, never ticket titles
+            people = _people_named(name, state)
+            if people:
+                return None, True if people == [True] else people
         if hit:
             found.append({"entity": ("Person:" if hit == graph_life_key.key("person", name) else "Company:") + name})
     if not found and args is not None:
@@ -747,6 +752,26 @@ def _discover_target(question, state, args=None):
         elif titled:
             return None, titled
     return (found[0], False) if len(found) == 1 else (None, len(found) > 1)
+
+
+def _people_named(first, state):
+    """The people whose first name is `first`: [] when none or unreadable, [True] for exactly one (never guessed), else at most
+    three {"key", "company"} candidates (no names)."""
+    try:
+        nodes, edges = graph_index.serve(
+            state["client"],
+            state["store"],
+            NS,
+            state["now"]() if state.get("now") else datetime.now(timezone.utc).replace(tzinfo=None),
+        )
+    except Exception:  # noqa: BLE001  unreadable: the old title fallback stands
+        return []
+    ids = sorted(
+        i
+        for i, n in nodes.items()
+        if n.get("kind") == "Person" and str(n.get("name") or "").split(" ", 1)[0].casefold() == first.casefold()
+    )
+    return [_candidate(i, nodes, edges) for i in ids[:3]] if len(ids) > 1 else ([True] if ids else [])
 
 
 def _title_match(question, state, args):
@@ -843,8 +868,10 @@ def ask_sources(args, state):
                 "status": "AMBIGUOUS",
                 **(
                     {
-                        "candidates": [{"key": r["key"], "title": r["summary"]} for r in ambiguous],
-                        "untrusted_text": True,
+                        "candidates": [
+                            {"key": r["key"], "title": r["summary"]} if "summary" in r else r for r in ambiguous
+                        ],
+                        **({"untrusted_text": True} if any("summary" in r for r in ambiguous) else {}),
                     }
                     if ambiguous is not True
                     else {}
@@ -1069,6 +1096,10 @@ def _canonical_allowed(args, state, tool="jira_ticket"):
         return False
 
 
+READ_TRIES, READ_PAUSE = 3, 0.5
+RETRYABLE = ("CHECKPOINT_MISMATCH", "CHECKPOINT_BUILDING")  # a write was under way; the next read is whole
+
+
 def _served(op, start, state, entity=None):
     """The graph answer from the served records, or GraphError(reason)."""
     client, store = state.get("client"), state.get("store")
@@ -1076,13 +1107,23 @@ def _served(op, start, state, entity=None):
         raise GraphError("source_unavailable")
     now = state["now"]() if state.get("now") else datetime.now(timezone.utc).replace(tzinfo=None)
     ns = NS_BUILD if op == "graph_untraced_work" or start.split(":", 1)[0] in graph_index.BUILD_KINDS else NS
-    try:
-        nodes, edges = graph_index.serve(client, store, ns, now)
-        row = store.latest(ns)
-    except graph_index.Unserved as unserved:
-        raise GraphError("stale_source" if str(unserved) == "CHECKPOINT_STALE" else "source_unavailable") from None
-    except Exception:  # noqa: BLE001  an unreadable checkpoint or graph is never answered from
-        raise GraphError("source_unavailable") from None
+    for attempt in range(
+        READ_TRIES
+    ):  # a read that fails in transit or overlaps a write is tried again, never answered from
+        try:
+            nodes, edges = graph_index.serve(client, store, ns, now)
+            row = store.latest(ns)
+            break
+        except graph_index.Unserved as unserved:
+            if str(unserved) in RETRYABLE and attempt + 1 < READ_TRIES:
+                time.sleep(READ_PAUSE)
+                continue
+            raise GraphError("stale_source" if str(unserved) == "CHECKPOINT_STALE" else "source_unavailable") from None
+        except Exception:  # noqa: BLE001  an unreadable checkpoint or graph is never answered from
+            if attempt + 1 < READ_TRIES:
+                time.sleep(READ_PAUSE)
+                continue
+            raise GraphError("source_unavailable") from None
     start = _resolve(start, entity, nodes, edges)
     data = answer(op, start, nodes, edges)
     return {
