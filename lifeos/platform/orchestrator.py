@@ -304,8 +304,12 @@ def wire(environ, state):
         state["ticket_state"], state["note"] = jira_status(base, email, token), jira_note(base, email, token)
 
 
+# "No config/credential/grant/spend": a negated slash list names what is excluded, so its words are not requests.
+NO_LIST = re.compile(r"(?i)\b(?:no|without)\s+[\w-]+(?:/[\w-]+)+")
+
+
 def _refuse_text(text):
-    if SECRET.search(text) or any(p.search(text) for p in ASKS):
+    if SECRET.search(text) or any(p.search(NO_LIST.sub(" ", text)) for p in ASKS):
         raise OrchestratorError("text_refused")
 
 
