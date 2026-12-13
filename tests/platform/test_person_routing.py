@@ -33,6 +33,7 @@ def served(client_class, names):
 
 class Flaky(gi.MemoryClient):
     """Fails the first `fails` reads, then answers."""
+
     fails = 0
 
     def read_namespace(self, ns):
