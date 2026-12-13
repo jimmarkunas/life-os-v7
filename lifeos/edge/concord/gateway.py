@@ -289,13 +289,17 @@ def _name_of(row):
     return next((label for label in sorted(labels) if WINDOW.match(label)), "")
 
 
-def task_event(mcp, ticket):
-    """-> {"ticket", "status", "kind", "at"}: the last thing Concord recorded on this ticket. `kind` is `finish` when the newest record is a finish_work
-    handoff, else the kind of the newest update (`blocker`, `decision`, `finding`, `progress`...), else `none`; `at` is an ISO time (UTC; the caller shows CT)."""
-    result = mcp.call("inspect_work", {"task_id": ticket})
+def _one_task_event(mcp, task_id):
+    """-> (at, kind, status) of the newest record Concord holds for one exact task id, or None when Concord has no such task (it answers "not claimed")."""
+    try:
+        result = mcp.call("inspect_work", {"task_id": task_id})
+    except Refuse as error:
+        if error.reason == "concord_refused":
+            return None
+        raise
     task = result.get("task") if isinstance(result, dict) and isinstance(result.get("task"), dict) else None
     if task is None:
-        return {"ticket": ticket, "status": "unknown", "kind": "none", "at": ""}
+        return None
     events = []
     for u in result.get("updates") or []:
         if isinstance(u, dict) and u.get("createdAt"):
@@ -310,12 +314,26 @@ def task_event(mcp, ticket):
     at, kind = events[-1] if events else (str(task.get("updatedAt") or ""), "none")
     if str(task.get("status") or "") in ("complete", "review_ready", "done", "closed") and kind != "blocker":
         kind = "finish"  # finish_work moves the task out of active; its own record can be older than the task's last change
-    return {
-        "ticket": ticket,
-        "status": _clip(str(task.get("status") or "unknown"), 30),
-        "kind": _clip(kind, 30),
-        "at": _clip(at, 40),
-    }
+    return at, kind, str(task.get("status") or "unknown")
+
+
+def task_event(mcp, ticket):
+    """-> {"ticket", "status", "kind", "at"}: the last thing Concord recorded on this ticket. Agents register as `LIFE-nnn/AGENT` (one task per window), so the
+    ticket's tasks are the exact id plus every task in the workspace's active list that starts `LIFE-nnn/`; the newest record wins. `kind` is `finish` when the
+    newest record is a finish_work handoff, else the kind of the newest update (`blocker`, `decision`, `finding`, `progress`...), else `none`; `at` is an ISO
+    time (UTC; the caller shows CT). A ticket Concord holds no task for is `unknown`, never a refusal."""
+    ids = [ticket]
+    workspace = mcp.call("inspect_work", {})
+    active = workspace.get("active") if isinstance(workspace, dict) else None
+    for t in active if isinstance(active, list) else []:
+        task_id = str(t.get("taskId")) if isinstance(t, dict) else ""
+        if task_id.startswith(ticket + "/") and task_id not in ids and len(ids) < 6:
+            ids.append(task_id)
+    found = [r for r in (_one_task_event(mcp, i) for i in ids) if r]
+    if not found:
+        return {"ticket": ticket, "status": "unknown", "kind": "none", "at": ""}
+    at, kind, state = max(found, key=lambda r: r[0])
+    return {"ticket": ticket, "status": _clip(state, 30), "kind": _clip(kind, 30), "at": _clip(at, 40)}
 
 
 def status(mcp, args=None):
