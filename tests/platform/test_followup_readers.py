@@ -109,7 +109,10 @@ class Deltas(unittest.TestCase):
             self.assertEqual((d.status, d.reason), ("ok", "ok"), source)
             self.assertTrue(
                 d.items
-                and all(set(i) - {"labels"} == {"source", "native_id", "link", "kind", "observed_at", "title"} for i in d.items),
+                and all(
+                    set(i) - {"labels"} == {"source", "native_id", "link", "kind", "observed_at", "title"}
+                    for i in d.items
+                ),
                 source,
             )
             self.assertNotIn("NOR THIS", repr(d.items))
