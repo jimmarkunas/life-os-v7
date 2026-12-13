@@ -110,7 +110,7 @@
 "lifeos/inbox/concord_reader.py":"The one live read the Action Inbox allows: Concord's health, over the private endpoint's `concord1` request.",
 "lifeos/inbox/followup.py":"Followup source for the Action Inbox: reads the `followup` stage's payload, plus a bounded SYNTHETIC projection.",
 "lifeos/inbox/followup_apply.py":"One-time apply of the five Followup tables (stage `followup-schema-apply`).",
-"lifeos/inbox/followup_classify.py":"The bounded Followup classifier: an item becomes evidence only when its title starts with a marker.",
+"lifeos/inbox/followup_classify.py":"The bounded Followup classifier: an item becomes evidence only when its title starts with a marker or ends with a direction tag.",
 "lifeos/inbox/followup_deliver.py":"Delivers Followup open loops to the Agent Inbox, one row per loop, through the `send_to_jim` path.",
 "lifeos/inbox/followup_schema.py":"Read-only check of the V7 database for the five Followup tables (stage `followup-schema-check`) and the DDL plan.",
 "lifeos/inbox/followup_stage.py":"The `followup` stage: reconciles stored Followup threads with source deltas and publishes ONE payload.",
