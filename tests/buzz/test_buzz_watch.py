@@ -147,9 +147,7 @@ class _CaseBound(Base):
         self.event(4, type="progress", channel="o")
         self.assertIsNone(self.wakes(token))
         got = [(r["reason"], r["event"]) for r in self.audited("filtered")]
-        self.assertEqual(
-            got, [("channel not in the watch channels", "event001"), ("sender not in the watch senders", "event002")]
-        )
+        self.assertEqual(got, [("channel or sender not watched", "event001"), ("channel or sender not watched", "event002")])
         self.event(5)  # the routed channel still queues and wakes once
         self.assertEqual(self.wakes(token)["eventId"], "event005")
 
