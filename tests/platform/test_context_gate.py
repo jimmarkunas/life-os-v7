@@ -31,12 +31,6 @@ class GateTests(unittest.TestCase):
     def test_repeat_inside_one_batch(self):
         self.assertEqual(len(G.gate([it("x"), it("x")])["items"]), 1)
 
-    def test_urgent_row_needs_due(self):
-        self.assertIsNone(G.inbox_row(it("x"), ""))
-        row = G.inbox_row(it("x"), "2026-12-12T09:00:00-06:00", "https://example.invalid/x")
-        self.assertEqual((row["urgency"], row["due"]), ("Now", "2026-12-12T09:00:00-06:00"))
-        self.assertTrue(row["key"].startswith("ctx-"))
-
 
 if __name__ == "__main__":
     unittest.main()

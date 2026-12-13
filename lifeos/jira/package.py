@@ -20,7 +20,6 @@ SECTIONS = (
     ("approval", r"approval"),
 )
 PROOFS = ("outcome", "security", "cost", "rollback")
-ACT = re.compile(r"^\s*[-*•]\s*(?P<act>[^:\n]+?)\s*:\s*(?P<rest>.+)$", re.M)
 
 
 def _heading_body(text, pattern):
@@ -40,20 +39,6 @@ def missing(description):
 
     text = description if isinstance(description, str) else text_of(description)
     return [name for name, pattern in SECTIONS if not (_heading_body(text, pattern) or "").strip()]
-
-
-def approval_gaps(description):
-    """-> the protected acts in the Approval section that name no target or no budget (each line is `act: target; budget`)."""
-    from lifeos.jira.release import text_of  # noqa: PLC0415
-
-    text = description if isinstance(description, str) else text_of(description)
-    body = _heading_body(text, r"approval") or ""
-    gaps = []
-    for found in ACT.finditer(body):
-        rest = found.group("rest").lower()
-        if "target" not in rest or "budget" not in rest:
-            gaps.append(found.group("act").strip())
-    return gaps
 
 
 def promotion(evidence):

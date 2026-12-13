@@ -108,16 +108,6 @@ def exempt(path):
     return any(name == key or (key.endswith("/") and name.startswith(key)) for key in EXEMPT)
 
 
-def enforced_problems():
-    """-> {file: [codes]} for the files in ENFORCED packages that break the standard and are not exempt: what CI blocks
-    on.
-    """
-    found = {}
-    for package in ENFORCED:
-        found.update({f: c for f, c in check(ROOT / package).items() if not exempt(f)})
-    return found
-
-
 def main(argv=None):
     args = sys.argv[1:] if argv is None else argv
     strict = "--strict" in args

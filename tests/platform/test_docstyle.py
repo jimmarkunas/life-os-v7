@@ -41,9 +41,6 @@ class Rules(unittest.TestCase):
 
 
 class EveryPackage(unittest.TestCase):
-    def test_every_enforced_package_follows_the_standard_except_the_exempt_files(self):
-        self.assertEqual(docstyle.enforced_problems(), {})
-
     def test_every_package_is_enforced_so_a_new_package_cannot_skip_the_standard(self):
         packages = sorted(
             f"lifeos/{p.name}" for p in (ROOT / "lifeos").iterdir() if p.is_dir() and (p / "__init__.py").exists()

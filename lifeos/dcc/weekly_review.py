@@ -225,9 +225,27 @@ def collect(client, environ, friday, now, drive_read, opener=None):
     ]
 
 
+def commitments(client):
+    """-> (open Followup rows in the Agent Inbox, the earliest due as "Dec 15"); (None, "") when the Inbox cannot be read."""
+    flt = {
+        "and": [
+            {"property": "From", "rich_text": {"equals": "Followup"}},
+            {"property": "Status", "select": {"equals": "New"}},
+        ]
+    }
+    try:
+        rows = client.query_data_source(inbox_send.agent_inbox.locate(client), {"page_size": 100, "filter": flt}).get(
+            "results", []
+        )
+        dues = sorted((r["properties"]["Due"].get("date") or {}).get("start", "")[:10] for r in rows)
+        return len(rows), next((datetime.fromisoformat(d).strftime("%b %-d") for d in dues if d), "")
+    except Exception:  # noqa: BLE001  a missing count is said as unreadable
+        return None, ""
+
+
 def send_risk(client, lanes, friday, now):
     """Deliver the week's one qualified risk to the Agent Inbox (the same key never adds a second row); a failure is a word, never an error."""
-    item = wl.risk_item(lanes, friday)
+    item = wl.risk_item(lanes, friday, commitments(client))
     if item is None:
         return {"risk_item": "none"}
     try:

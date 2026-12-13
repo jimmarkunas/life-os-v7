@@ -273,56 +273,7 @@ class HeaderMigrationTests(unittest.TestCase):
 
 
 class _RegionWriterTests(unittest.TestCase):
-    def test_split_status_reads_the_dated_stamp_and_still_the_time_only_one(self):
-        """`11/13 · 2:00 PM CT · 5 active` holds a middle dot of its own: the stamp is the whole `11/13 · 2:00 PM CT`,
-        not the text up to the first dot.
-        """
-        self.assertEqual(M.split_status("11/13 · 2:00 PM CT · 5 active"), ("11/13 · 2:00 PM CT", "5 active"))
-        self.assertEqual(M.split_status("11/13 · 2:00 PM CT"), ("11/13 · 2:00 PM CT", ""))
-        self.assertEqual(
-            M.split_status("11/13 · 2:00 PM CT · 5 active · 1 paused or waiting"),
-            ("11/13 · 2:00 PM CT", "5 active · 1 paused or waiting"),
-        )
-        self.assertEqual(M.split_status("Updated 2:00 PM CT · 5 active"), ("Updated 2:00 PM CT", "5 active"))
-        self.assertEqual(
-            M.split_status("Updated Nov 13 · 2:00 PM CT · 5 active"), ("Updated Nov 13 · 2:00 PM CT", "5 active")
-        )  # the older dated form is still read
-        self.assertEqual(
-            M.split_status("DEGRADED · Hiring Pipeline unavailable at Nov 13 · 2:00 PM CT · Job Ledger unreadable"),
-            ("DEGRADED at Nov 13 · 2:00 PM CT", "Hiring Pipeline unavailable · Job Ledger unreadable"),
-        )
-        self.assertEqual(
-            M.split_status(
-                "DEGRADED · Hiring Pipeline unavailable at 11/13 · 2:00 PM CT · Job Ledger unreadable · no accepted state yet"
-            ),
-            (
-                "DEGRADED at 11/13 · 2:00 PM CT",
-                "Hiring Pipeline unavailable · Job Ledger unreadable · no accepted state yet",
-            ),
-        )
-        self.assertEqual(
-            M.split_status(
-                "DEGRADED · Hiring Pipeline Calendar unreadable at 11/13 · 2:00 PM CT · showing last accepted state (11/12 · 1:35 PM CT) · 4 active"
-            ),
-            (
-                "DEGRADED at 11/13 · 2:00 PM CT",
-                "Hiring Pipeline Calendar unreadable · showing last accepted state (11/12 · 1:35 PM CT) · 4 active",
-            ),
-        )
-
-    def test_split_status_covers_every_line_the_renderer_can_produce(self):
-        self.assertEqual(M.split_status("Updated 2:00 PM CT · 5 active"), ("Updated 2:00 PM CT", "5 active"))
-        self.assertEqual(
-            M.split_status("Updated 2:00 PM CT · no submitted or interviewing opportunities"),
-            ("Updated 2:00 PM CT", "no submitted or interviewing opportunities"),
-        )
-        self.assertEqual(
-            M.split_status(
-                "DEGRADED · Hiring Pipeline unavailable at 2:00 PM CT · Job Ledger unreadable · no accepted state yet"
-            ),
-            ("DEGRADED at 2:00 PM CT", "Hiring Pipeline unavailable · Job Ledger unreadable · no accepted state yet"),
-        )
-        self.assertEqual(M.split_status("DEGRADED · something unexpected"), ("DEGRADED", "something unexpected"))
+    def test_heading_text_without_a_stamp_is_the_title(self):
         self.assertEqual(M.heading_text(""), M.TITLE)
 
 

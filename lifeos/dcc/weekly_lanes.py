@@ -8,7 +8,7 @@ Recruiter Outreach and Hiring Pipeline cards lost their emoji when they became l
 
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from urllib.parse import quote
 
 from lifeos.dcc import card as dcc_card
@@ -49,6 +49,9 @@ class Lane:
     at: str = ""
     lines: list = field(default_factory=list)
     items: list = field(default_factory=list)  # [(group, text)]
+    groups: list = field(
+        default_factory=list
+    )  # Jira: [(epic?, key, name, [(item key, due, section)])] under Overdue and Blocked
 
 
 def _down(lane, reason):
@@ -73,7 +76,14 @@ def kids(client, block_id):
     raise NotionError("WEEKLY_REVIEW_READ")
 
 
-CONTAINERS = ("callout", "column_list", "column", "toggle", "table")
+CONTAINERS = (
+    "callout",
+    "column_list",
+    "column",
+    "toggle",
+    "table",
+    "bulleted_list_item",
+)  # the card nests tasks under their epic
 
 
 def _tree(client, block_id, depth=0, limit=5):
@@ -84,7 +94,7 @@ def _tree(client, block_id, depth=0, limit=5):
             if block.get("has_children") and depth < limit and block.get("type") in CONTAINERS
             else []
         )
-        out.append((block, sub))
+        out.append(({**block, "_depth": depth}, sub))
     return out
 
 
@@ -181,9 +191,28 @@ def _texts(blocks):
     return [t for t in (block_text(b).strip() for b in blocks or []) if t]
 
 
+def _groups(blocks):
+    """The card's Overdue and Blocked groups: a bullet with children is a group (an epic when it starts "Epic · "); its deeper bullets are the items."""
+    out, section, depth = [], None, 0
+    for b in blocks or []:
+        text, d = block_text(b).strip(), b.get("_depth", 0)
+        if b.get("type", "").startswith("heading"):
+            section = text.split(" ")[0] if text.startswith(("Overdue", "Blocked")) else None
+        elif section and b.get("type") == "bulleted_list_item":
+            if b.get("has_children"):
+                m = re.match(r"(Epic · )?(\S+) — (.+)", text) or re.match(r"()(.+)()", text)
+                out.append((bool(m[1]), m[2], m[3], []))
+                depth = d
+            elif out and d > depth:
+                due = re.search(r"due (\w+ \d+)", text)
+                out[-1][3].append((text.split(" ")[0], due[1] if due else "", section))
+    return out
+
+
 def jira(regions, now):
     lane = Lane("Jira")
     lines = _card(lane, regions, router.JIRA_REGION, JIRA_FRESH, now)
+    lane.groups = _groups(lines)
     summary = next((t for t in _texts(lines) if "Overdue" in t and "Today" in t and "This Week" in t), "")
     if summary:
         lane.lines.append(summary)
@@ -352,28 +381,78 @@ def decisions(lanes):
 WHEN = {"Reprioritize": ("this week", "15 minutes"), "Close / Drop": ("this week", "10 minutes")}
 
 
-def risk_item(lanes, friday):
-    """The one risk the lanes show (first decision by group) as an Agent Inbox item with the six qualifiers; counts only, None when nothing is open."""
-    ranked = sorted(((GROUPS.index(g), lane, t) for lane in lanes for g, t in lane.items), key=lambda r: r[0])
-    if not ranked:
+def _goal(lanes, friday, commit):
+    """The quarter-goal epic with the most overdue or blocked items, as six qualifiers; None when the card names no epic with items."""
+    lane, epics = next((x for x in lanes if x.name == "Jira"), None), {}
+    for epic, key, name, items in lane.groups if lane else []:
+        if epic and items:
+            epics.setdefault(key, (name, []))[1].extend(items)
+
+    def due(item):
+        try:
+            return datetime.strptime(f"{item[1]} {friday.year}", "%b %d %Y").date()
+        except ValueError:
+            return date.max
+
+    if not epics:
         return None
-    group, lane, text = ranked[0][0], ranked[0][1], ranked[0][2]
-    when, effort = WHEN.get(GROUPS[group], ("this week", "30 minutes"))
+    key, (name, items) = min(epics.items(), key=lambda e: (-len(e[1][1]), min(map(due, e[1][1]))))
+    first = min(items, key=due)
+    quarter = re.search(r"Q(\d) (\d{4})", name)
+    q, y = (int(quarter[1]), int(quarter[2])) if quarter else (0, 0)
+    left = (date(y + q // 4, q * 3 % 12 + 1, 1) - timedelta(days=1) - friday).days if quarter else None
+    n, soon = commit
     parts = (
-        ("Relevance", f"{lane.name} lane, week ending {friday.isoformat()}: a decision only Jim can make"),
-        ("Evidence", f"{lane.name} read {lane.at or 'this run'}: " + (lane.lines[0] if lane.lines else text)),
-        ("Value", f"one decision clears the {GROUPS[group]} item before it carries into next week"),
-        ("Timing", when),
-        ("Next action", text),
-        ("Effort", effort),
+        (
+            "Relevance",
+            f"Goal at risk: {name} ({key}), a current-quarter goal epic in Jira. Open commitments in the Followup lane: {n if n is not None else 'unreadable'}{f' (next due {soon})' if soon else ''}.",
+        ),
+        (
+            "Evidence",
+            f"Jira read {lane.at}: {len(items)} overdue or blocked under it: "
+            + ", ".join(f"{k} ({sec.lower()}{', due ' + d if d else ''})" for k, d, sec in items),
+        ),
+        (
+            "Value",
+            f"Estimate: deciding {first[0]} takes this goal from {len(items)} to {len(items) - 1} open problems{f' with {left} days left in the quarter' if left is not None else ''}.",
+        ),
+        ("Timing", "this week" + (f"; {left} days to quarter end" if left is not None else "")),
+        (
+            "Next action",
+            f"Decide {first[0]} now: do it, reschedule it or drop it (the oldest due, else the first blocked, under this goal).",
+        ),
+        ("Effort", "Estimate: 10 minutes."),
     )
+    return ("Weekly review risk: " + f"{name} has {len(items)} overdue or blocked items")[:160], parts
+
+
+def risk_item(lanes, friday, commit=(None, "")):
+    """The one risk the lanes show as an Agent Inbox item with the six qualifiers: the quarter goal first, else the first decision; counts and ids only."""
+    found = _goal(lanes, friday, commit)
+    ranked = sorted(((GROUPS.index(g), lane, t) for lane in lanes for g, t in lane.items), key=lambda r: r[0])
+    if not (found or ranked):
+        return None
+    if not found:
+        group, lane, text = ranked[0]
+        when, effort = WHEN.get(GROUPS[group], ("this week", "30 minutes"))
+        found = (
+            "Weekly review risk: " + text,
+            (
+                ("Relevance", f"{lane.name} lane, week ending {friday.isoformat()}: a decision only Jim can make"),
+                ("Evidence", f"{lane.name} read {lane.at or 'this run'}: " + (lane.lines[0] if lane.lines else text)),
+                ("Value", f"Estimate: one decision clears the {GROUPS[group]} item before it carries into next week"),
+                ("Timing", when),
+                ("Next action", text),
+                ("Effort", "Estimate: " + effort),
+            ),
+        )
     return {
         "from": "weekly-review",
-        "subject": ("Weekly review risk: " + text)[:160],
+        "subject": found[0][:160],
         "urgency": "This week",
         "workspace": "Personal",
         "key": f"weekly-risk-{friday.isoformat()}",
-        "details": "\n".join(f"{k}: {v}" for k, v in parts),
+        "details": "\n".join(f"{k}: {v}" for k, v in found[1]),
     }
 
 
