@@ -225,13 +225,12 @@ class EligibleOwner(unittest.TestCase):
             mine = next(c for c in out["candidates"] if c["agent"] == "mac-claude-code")
             self.assertEqual((mine["claim"], out["route"], out["targets"]), (claim, [], []), name)
 
-    def test_a_status_row_without_concords_claim_field_is_never_free_whatever_else_it_says(self):
+    def test_a_row_with_no_claim_field_is_judged_on_the_macs_row_and_an_unreadable_claim_field_is_no_evidence(self):
         self.sign_in()
         attest = self.mac({4242: ("vsc-cc3", "61803")})
         mac_only = self.window_row()
         mac_only.pop("claim")  # what the Mac's own list gives for a window Concord does not list: no claim field at all
         for label, row in (
-            ("omitted", mac_only),
             ("none", self.window_row(claim=None)),
             ("number", self.window_row(claim=0)),
             ("list", self.window_row(claim=[])),
@@ -250,8 +249,15 @@ class EligibleOwner(unittest.TestCase):
                 ("unknown", "no_claim_evidence", "no_claim_evidence", [], [], "DEGRADED"),
                 label,
             )
-        out = self.ask(caller="claude", claims=lambda a: {"agents": [self.window_row()]}, attest=attest)
-        self.assertEqual(out["route"], ["vsc-cc3"])  # with Concord's own empty claim it is free
+        for label, row, route in (
+            ("no field, idle", mac_only, ["vsc-cc3"]),
+            ("no field, working", {**mac_only, "state": "working"}, []),
+            ("no field, offline", {**mac_only, "online": False}, []),
+            ("no field, ticketed", {**mac_only, "ticket": "LIFE-9"}, []),
+            ("claim shown", self.window_row(claim="LIFE-9 build"), []),
+        ):
+            out = self.ask(caller="claude", claims=lambda a, r={"agents": [row]}: r, attest=attest)
+            self.assertEqual(out["route"], route, label)
 
     def test_the_real_status_shape_gives_a_claim_field_only_to_a_row_concord_itself_lists(self):
         from lifeos.platform import orchestrator
@@ -267,14 +273,14 @@ class EligibleOwner(unittest.TestCase):
         data = {"agents": [{"agent": "vsc-cc2", "id": "c-2", "online": False, "claim": ""}]}
         out = orchestrator._with_windows(data, {"_client": "mac-claude-code"}, {"mac": Mac})
         rows = {r["agent"]: r for r in out["agents"]}
-        self.assertNotIn("claim", rows["vsc-cc3"])  # Mac only: no claim evidence of any kind
+        self.assertNotIn("claim", rows["vsc-cc3"])  # Mac only: judged on the Mac's own row
         self.assertEqual(rows["vsc-cc2"]["claim"], "")  # Concord's own empty claim survives the merge
         self.assertEqual(
             (
                 gt._window_state("checked", out["agents"], "vsc-cc3", "61803"),
                 gt._window_state("checked", out["agents"], "vsc-cc2", "63086"),
             ),
-            ("no_claim_evidence", "free"),
+            ("free", "free"),
         )
 
     CID = "claude-code:1fa45d5b"
@@ -328,7 +334,6 @@ class EligibleOwner(unittest.TestCase):
     def test_the_concord_binding_is_never_guessed_missing_or_duplicate_ids_give_no_evidence(self):
         self.sign_in()
         for label, concord, rows in (
-            ("not recorded", "-", self.bound_rows()),
             ("ambiguous", "ambiguous", self.bound_rows()),
             (
                 "concord presence is away",
@@ -345,11 +350,6 @@ class EligibleOwner(unittest.TestCase):
                 "no claim field on the id row",
                 self.CID,
                 {"agents": [self.bound_rows()["agents"][0], {"agent": "", "id": self.CID}]},
-            ),
-            (
-                "the shared generic id",
-                "-",
-                {"agents": [self.bound_rows()["agents"][0], {"agent": "", "id": "codex", "claim": ""}]},
             ),
         ):
             out = self.ask(

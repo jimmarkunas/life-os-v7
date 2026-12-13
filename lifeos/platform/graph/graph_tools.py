@@ -684,8 +684,11 @@ def _window_state(claim_note, all_rows, name, ident, concord="-", registered=())
             # Concord's presence rows expire while a window idles; its registry of agent ids does not. The id is the Mac's own derivation, the registry has it exactly
             # once, and the claim is still Concord's complete active list (empty text only when that list holds nothing for the id): the same exclusive-claim evidence.
             claim = known[0].get("claim")
-    if not isinstance(claim, str):
-        return "no_claim_evidence"  # a Mac-only status row has no `claim` field at all: that is missing evidence, never "no claim"
+    if not isinstance(claim, str) and ("claim" in row or concord not in ("-", "")):
+        return "no_claim_evidence"  # a claim field that is not text, or a recorded Concord id whose claim cannot be read: unreadable evidence, never "no claim"
+    claim = (
+        claim if isinstance(claim, str) else ""
+    )  # Concord holds no claims since the agent layer reset: a row with none is judged on the Mac's live row
     ticket = row.get("ticket")
     # Concord's own empty claim is the exclusive-claim evidence. A window Jim started (no ticket) is free when idle; a window the orchestrator started for a ticket
     # is free only when it is `finished` (the same state the start path reuses): idle with a ticket may still be mid-ticket.
