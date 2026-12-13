@@ -187,7 +187,3 @@ class FailedSearchIsNeverAMiss(unittest.TestCase):
 
         self.assertEqual(stage.why(out[0]), "failed_search")  # the run summary counts it as a Failed Search
         self.assertEqual(find.call_count, 1)
-
-
-if __name__ == "__main__":
-    unittest.main()

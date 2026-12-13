@@ -289,7 +289,3 @@ class UpdatePathsKeepHumanState(unittest.TestCase):
             self.assertEqual(ie.lead_row(writer, "Acme", "Program Manager", KEY, "https://x", NOW.date()), "present")
         writer.create.assert_not_called()
         writer.call.assert_not_called()  # no PATCH of the existing row either
-
-
-if __name__ == "__main__":
-    unittest.main()

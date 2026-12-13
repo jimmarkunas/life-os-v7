@@ -144,7 +144,3 @@ class TitleNoiseTests(unittest.TestCase):
     def test_the_title_as_written_is_always_tried_first(self):
         self.assertEqual(ats_match.title_variants("Product Manager")[0], "product manager")
         self.assertEqual(ats_match.title_variants("PM")[0], "pm")
-
-
-if __name__ == "__main__":
-    unittest.main()

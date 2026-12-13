@@ -278,7 +278,6 @@
 "lifeos/platform/budget.py":"A time budget for every stage: one that spends it stops, records one fixed code, and fails the run only if required.",
 "lifeos/platform/buzz/buzz_channel.py":"A Buzz channel may be given by its name as well as by its id.",
 "lifeos/platform/buzz/buzz_events.py":"MCP Events for ChatGPT: an accepted Buzz completion or blocker wakes a subscribed Work chat.",
-"lifeos/platform/buzz/buzz_port.py":"The Buzz operations used by LIFE OS callers.",
 "lifeos/platform/buzz/buzz_production.py":"The private Buzz Production relay as one more community of the governed MCP service (BUZZ_RELAY=production|hosted).",
 "lifeos/platform/buzz/buzz_receipts.py":"Read receipts for addressed Buzz messages: `sent_not_read_back` turns into `read` when the addressed client reads the event.",
 "lifeos/platform/buzz/buzz_wake.py":"Wake on an addressed Buzz message: a post addressed to a coding client with a case reaches the window it names, or the program's only live window.",

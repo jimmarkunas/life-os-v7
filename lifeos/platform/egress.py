@@ -16,13 +16,6 @@ def honest(url, **kwargs):
     return fetch(url, headers={"User-Agent": HONEST_UA, "Accept": "*/*"}, **kwargs)
 
 
-def reader_proxy(url, timeout=40):
-    """Jina Reader (r.jina.ai): a free public service that fetches the page from its own network. Rate limited; no key."""
-    return fetch(
-        "https://r.jina.ai/" + url, timeout=timeout, headers={"Accept": "text/plain", "X-Return-Format": "html"}
-    )
-
-
 def wayback(url, timeout=30):
     """Newest Wayback Machine snapshot of the page (the snapshot's freshness, not the live page's)."""
     meta = fetch("https://archive.org/wayback/available?url=" + quote(url, safe=""), timeout=timeout)

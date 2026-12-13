@@ -150,11 +150,6 @@ def _patch(client, block, kind, content, color=None):
     client.call_once("PATCH", f"/blocks/{quote(block['id'], safe='')}", {kind: {"rich_text": _rich(content, color)}})
 
 
-def _only(found, kinds):
-    if [b.get("type") for b in found["middle"]] != kinds:
-        raise fail("ACCOUNTABILITY_SHAPE")
-
-
 def _set(client, block, content, live, color=None):
     if text(block) == content.strip():
         return 0

@@ -349,5 +349,33 @@ def decisions(lanes):
     return sorted(items, key=lambda item: GROUPS.index(item[0]))
 
 
+WHEN = {"Reprioritize": ("this week", "15 minutes"), "Close / Drop": ("this week", "10 minutes")}
+
+
+def risk_item(lanes, friday):
+    """The one risk the lanes show (first decision by group) as an Agent Inbox item with the six qualifiers; counts only, None when nothing is open."""
+    ranked = sorted(((GROUPS.index(g), lane, t) for lane in lanes for g, t in lane.items), key=lambda r: r[0])
+    if not ranked:
+        return None
+    group, lane, text = ranked[0][0], ranked[0][1], ranked[0][2]
+    when, effort = WHEN.get(GROUPS[group], ("this week", "30 minutes"))
+    parts = (
+        ("Relevance", f"{lane.name} lane, week ending {friday.isoformat()}: a decision only Jim can make"),
+        ("Evidence", f"{lane.name} read {lane.at or 'this run'}: " + (lane.lines[0] if lane.lines else text)),
+        ("Value", f"one decision clears the {GROUPS[group]} item before it carries into next week"),
+        ("Timing", when),
+        ("Next action", text),
+        ("Effort", effort),
+    )
+    return {
+        "from": "weekly-review",
+        "subject": ("Weekly review risk: " + text)[:160],
+        "urgency": "This week",
+        "workspace": "Personal",
+        "key": f"weekly-risk-{friday.isoformat()}",
+        "details": "\n".join(f"{k}: {v}" for k, v in parts),
+    }
+
+
 def when_text(now):
     return ct_stamp.when(now)

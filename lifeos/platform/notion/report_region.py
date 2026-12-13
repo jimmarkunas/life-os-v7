@@ -206,16 +206,6 @@ def require_configured(protected_ids, fail):
         raise fail("PROTECTED_REGION_UNAVAILABLE")
 
 
-def _prove(client, module, before, protected_ids, tag, fail):
-    after = protected(client, protected_ids, fail)
-    if not router.protected_intact(module, before, after):
-        print(
-            f"{tag}: protected region changed",
-            json.dumps({r: changed(before.get(r), after.get(r)) for r in before if before.get(r) != after.get(r)}),
-        )
-        raise fail("PROTECTED_REGION_CHANGED")
-
-
 def replace_text(client, block_id, title, module, blocks, protected_ids, fail, tag, live, headless=False, heading=None):
     """Dry run -> (existing children, []). Live: write, read back, verify -> (existing children, removed count).
     `headless`: no heading, only an interactive view. `heading`: text to show (default `title (stamp)`; None: `title`)."""
@@ -788,16 +778,6 @@ def _walk_page(client, page_id, own, fail, skip_titles, nodes, layout, titles, l
 
     walk(page_id)
     return {"nodes": nodes, "layout": layout, "h3": titles}
-
-
-def page_changed(before, after):
-    keys = set(before["nodes"]) | set(after["nodes"])
-    return {
-        "blocks": sum(before["nodes"].get(k) != after["nodes"].get(k) for k in keys),
-        "layout": sum(
-            before["layout"].get(k) != after["layout"].get(k) for k in set(before["layout"]) | set(after["layout"])
-        ),
-    }
 
 
 def cell_blocks(cells):

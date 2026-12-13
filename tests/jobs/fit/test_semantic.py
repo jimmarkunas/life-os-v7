@@ -74,7 +74,3 @@ class SemanticTests(unittest.TestCase):
     def test_layer_is_off_without_the_model(self):
         with mock.patch.dict(sys.modules, {"fastembed": None}):
             self.assertIsNone(semantic.load_embedder({}))
-
-
-if __name__ == "__main__":
-    unittest.main()

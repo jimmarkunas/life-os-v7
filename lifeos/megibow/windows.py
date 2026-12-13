@@ -35,10 +35,6 @@ def window_utc(today, count=VISIBLE):
     return start.astimezone(timezone.utc), end.astimezone(timezone.utc)
 
 
-def forward_window_utc(now, days=14):
-    return now.astimezone(timezone.utc), (now + timedelta(days=days)).astimezone(timezone.utc)
-
-
 def elapsed_business_days(now):
     return min(chicago(now).weekday() + 1, 5)
 

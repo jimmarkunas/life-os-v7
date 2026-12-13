@@ -23,7 +23,3 @@ class CentralDay(unittest.TestCase):
         self.assertEqual(
             repost.sync_props(datetime(2026, 10, 30, 2, 0), False)["Last Seen"], {"date": {"start": "2026-10-29"}}
         )
-
-
-if __name__ == "__main__":
-    unittest.main()

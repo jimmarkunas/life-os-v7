@@ -670,7 +670,3 @@ class MessageTraceTests(unittest.TestCase):
         ):
             with self.assertRaises(store.StoreError):
                 alertstate.run(0, False)
-
-
-if __name__ == "__main__":
-    unittest.main()

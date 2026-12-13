@@ -127,7 +127,3 @@ class DiceResolverTests(unittest.TestCase):
             resolver([(2, TRACK2)])
         self.assertEqual(sleep.call_count, 1)
         self.assertAlmostEqual(sleep.call_args.args[0], limits.DICE_GAP_SECONDS, delta=0.1)
-
-
-if __name__ == "__main__":
-    unittest.main()

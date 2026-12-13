@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 from lifeos.dcc import security_section, weekly_archive, weekly_lanes as wl
 from lifeos.platform import branches, oracle_drive
+from lifeos.platform.inbox import inbox_send
 from lifeos.platform.notion.notion_adapter import Client, NotionError, rich_text
 
 TZ = ZoneInfo("America/Chicago")
@@ -224,6 +225,20 @@ def collect(client, environ, friday, now, drive_read, opener=None):
     ]
 
 
+def send_risk(client, lanes, friday, now):
+    """Deliver the week's one qualified risk to the Agent Inbox (the same key never adds a second row); a failure is a word, never an error."""
+    item = wl.risk_item(lanes, friday)
+    if item is None:
+        return {"risk_item": "none"}
+    try:
+        got = inbox_send.deliver(item, client, now)
+    except Exception:  # noqa: BLE001  the page is the product; the item is extra
+        return {"risk_item": "failed"}
+    return {
+        "risk_item": next((k for k in ("created", "updated", "duplicate") if got.get(k)), got.get("reason", "failed"))
+    }
+
+
 def _unavailable():
     raise OSError("DRIVE_ROUTE_NOT_CONNECTED")
 
@@ -264,6 +279,7 @@ def write_week(client, source, environ, friday, kind, now, live, drive_read, exi
     if len(read) < len(blocks):
         raise _fail("READBACK_SHORT")
     receipt.update(action="rebuilt" if existing else "created", page=page, blocks=len(read))
+    receipt.update(send_risk(client, lanes, friday, now))
     return receipt
 
 
@@ -331,6 +347,8 @@ def run(limit, live, environ=os.environ, client=None, now=None, drive_read=None,
         out["weeks"].append(
             write_week(client, source, environ, day, kind, now, live, drive_read, newest=newest, opener=opener)
         )
+    if live and not out["weeks"]:  # the week already has its row: the item is still sent once, by its key
+        out.update(send_risk(client, collect(client, environ, friday, now, drive_read, opener), friday, now))
     made = [w for w in out["weeks"] if w.get("action") in ("created", "rebuilt")]
     if live and made:
         current = [r for r in _rows(client, source, {"property": "Current", "checkbox": {"equals": True}})]

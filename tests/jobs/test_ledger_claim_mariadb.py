@@ -104,7 +104,3 @@ class MariaDbRace(unittest.TestCase):
         with connect() as connection, connection.cursor() as cursor:
             cursor.execute("SELECT COUNT(*) FROM v7_jobs WHERE dedupe_key=%s", (KEY,))
             self.assertEqual(cursor.fetchone()[0], 1)  # one store row for the key, however many tried
-
-
-if __name__ == "__main__":
-    unittest.main()

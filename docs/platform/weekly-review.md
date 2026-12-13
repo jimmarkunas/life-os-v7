@@ -12,6 +12,8 @@ V7 is the only writer of the Weekly Reviews database (the ChatGPT "LIFE OS Daily
 
 **How the cards are found.** A card is found by the name its heading, or the first line of its callout, begins with, ignoring a leading emoji. Recruiter Outreach is a callout whose first line is its name followed by the `N need action` count line; Hiring Pipeline is a callout with a heading. The Notion lane no longer reads a `N of M source cards current` header line (the Command Center stopped writing it): it counts the Calendar, Jira, Bills, Mail Alerts and Amazon cards whose heading time is current by the Command Center's own freshness rule; no card found at all is `SOURCE_CARD_LINE_MISSING`, fewer than five current is `SOURCE_CARDS_NOT_CURRENT`.
 
+**Risk item (LIFE-1310, stage 8).** After the page is written (and on a live run that finds the week's row already made), the first Decision Queue item is sent once to the Agent Inbox with Relevance, Evidence, Value, Timing, Next action and Effort (key `weekly-risk-<Friday>`, from `weekly-review`); a refusal is a word in the receipt, never a failed stage. The gateway returns it with `ask_sources check=weekly_risk`. No new store, schedule or Inbox column.
+
 **Writes.** Only: the new row and its page body, the Current flag on the previous Current row. Status is always `Generated`; `Reviewed` and `Applied` are Jim's. The Decision Queue comes from fixed rules over the lanes (no model call, no spend); `Open Decisions` is its length.
 
 **Settings (Runtime Configuration):** `WEEKLY_REVIEW` (switch; `on` or the stage does nothing), `NOTION_WEEKLY_REVIEWS_DATA_SOURCE_ID`, `WEEKLY_REVIEW_PAGE_ID`.

@@ -34,7 +34,3 @@ class BatchTests(unittest.TestCase):
         ticks = iter([0, 0, 100000, 100000])
         counts, saved = self._run(rows, lambda: next(ticks), batch=3, deadline_minutes=1)
         self.assertEqual((counts["batches"], counts["resolved"], counts["not_reached"]), (1, 3, 6))
-
-
-if __name__ == "__main__":
-    unittest.main()

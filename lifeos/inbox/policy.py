@@ -102,10 +102,6 @@ def decide(principal, record, action, now):
     return (False, reason) if reason else (True, "ok")
 
 
-def permitted_actions(principal, record, now):
-    return tuple(a for a in sorted(MATRIX[record.source]) if decide(principal, record, a, now)[0])
-
-
 def read_grant(principal, source, workspace, account, now):
     if workspace in UNRELEASED_WORKSPACES:
         return None, "workspace_not_released"
@@ -183,18 +179,6 @@ def verify(key, auth, principal, record, action, now):
     ):
         return "authorization_mismatch"
     return "authorization_expired" if auth.expires_at <= now else None
-
-
-def completion_proven(record, action, readback, synthetic):
-    """True only when the read-back is for this record on a NEW revision with the status this action must end in."""
-    if not synthetic and SOURCE_OF_ACTION.get(action) not in VERIFIED_COMPLETION:
-        return False
-    return (
-        isinstance(readback, dict)
-        and readback.get("record_id") == record.record_id
-        and readback.get("revision") not in (None, record.revision)
-        and readback.get("source_status") in EXPECTED_STATUS.get(action, ())
-    )
 
 
 def mint(key, principal, record, action, nonce, now, ttl=AUTH_TTL):

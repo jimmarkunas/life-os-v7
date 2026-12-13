@@ -282,7 +282,3 @@ class TheCodeReachesThePush(unittest.TestCase):
         code, out = lanes_run("success", "")
         self.assertEqual((code, out["failed"], out["codes"]), (0, "", ""))
         self.assertEqual(report_run("success", "", ""), (0, None))  # a clean run pushes nothing
-
-
-if __name__ == "__main__":
-    unittest.main()
