@@ -29,7 +29,7 @@ class ProposeTests(unittest.TestCase):
         plain = {**ITEM, "title": "Send the deck", "due": None}
         self.assertEqual(C.propose({**plain, "labels": ["owed-to-jim"]})["direction"], "owed_to_jim")
         self.assertEqual(C.propose({**plain, "labels": ["x", "owed-by-jim"]})["direction"], "owed_by_jim")
-        self.assertEqual(C.propose({**ITEM, "labels": ["owed-by-jim"]})["direction"], "owed_by_jim")  # label beats marker
+        self.assertEqual(C.propose({**ITEM, "labels": ["owed-by-jim"]})["direction"], "owed_by_jim")  # beats marker
         self.assertEqual(C.propose({**ITEM, "labels": ["other"]})["direction"], "owed_to_jim")  # marker fallback
         self.assertIsNone(C.propose({**plain, "labels": ["other"]}))
 
