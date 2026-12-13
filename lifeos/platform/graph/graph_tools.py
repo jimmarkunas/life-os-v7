@@ -15,6 +15,7 @@ from lifeos.platform import context_gate, ct_stamp, memory_router, skill_manifes
 from lifeos.platform.graph import graph_aura, graph_canonical, graph_index, graph_life_key
 from lifeos.platform.inbox import agent_inbox, inbox_send
 from lifeos.platform.jira import jira_ticket
+from lifeos.platform.notion.notion_text import block_text
 
 SWITCH = Path(__file__).parents[1].joinpath("graph_switch.json")
 NS = graph_index.NS_PROD  # the served personal graph; the rebuild twin is never served
@@ -841,6 +842,9 @@ def weekly_risk(state, now):
     try:
         client = state["inbox_client"]
         row = (client.query_data_source(agent_inbox.locate(client), body).get("results") or [None])[0]
+        lines = (
+            [block_text(b) for b in agent_inbox._children(client, row["id"])] if row else []
+        )  # the qualifiers are the page body
     except Exception:  # noqa: BLE001  a fixed word, never the cause
         return {**out, "status": "DEGRADED", "skipped": {"inbox": "unavailable"}}
     if row:
@@ -858,7 +862,7 @@ def weekly_risk(state, now):
             facts=[
                 {
                     "subject": text("Subject"),
-                    "value": text("Details")[:FACT_MAX],
+                    "value": "\n".join(t for t in lines if t)[:FACT_MAX],
                     "authority": "canonical",
                     "cite": cite,
                 }
