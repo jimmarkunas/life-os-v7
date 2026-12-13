@@ -292,47 +292,31 @@ def _name_of(row):
 def task_event(mcp, ticket):
     """-> {"ticket", "status", "kind", "at"}: the last thing Concord recorded on this ticket or its per-agent tasks `LIFE-nnn/AGENT` (newest wins; none is `unknown`). `kind` is `finish` when the newest record is a finish_work
     handoff, else the kind of the newest update (`blocker`, `decision`, `finding`, `progress`...), else `none`; `at` is an ISO time (UTC; the caller shows CT)."""
-    workspace = mcp.call("inspect_work", {})
-    active = workspace.get("active") if isinstance(workspace, dict) else None
-    ids = [ticket] + [str(t.get("taskId")) for t in active or [] if str(t.get("taskId")).startswith(ticket + "/")][:5]
-    found = [e for e in map(lambda i: _task_event(mcp, i), ids) if e]
-    return (
-        max(found, key=lambda e: e["at"])
-        if found
-        else {"ticket": ticket, "status": "unknown", "kind": "none", "at": ""}
-    )
-
-
-def _task_event(mcp, task_id):
-    """One exact task's record, or None when Concord holds no such task (it answers "not claimed")."""
-    ticket = task_id.split("/")[0]
-    try:
-        result = mcp.call("inspect_work", {"task_id": task_id})
-    except Refuse:
-        return None
-    task = result.get("task") if isinstance(result, dict) and isinstance(result.get("task"), dict) else None
-    if task is None:
-        return None
-    events = []
-    for u in result.get("updates") or []:
-        if isinstance(u, dict) and u.get("createdAt"):
-            events.append((str(u["createdAt"]), str(u.get("kind") or "update")))
-    handoff = result.get("latest_handoff")
-    if isinstance(handoff, dict) and handoff.get("createdAt"):
-        events.append((str(handoff["createdAt"]), "finish"))
-    review = result.get("latest_review")
-    if isinstance(review, dict) and review.get("createdAt"):
-        events.append((str(review["createdAt"]), "finish"))
-    events.sort()
-    at, kind = events[-1] if events else (str(task.get("updatedAt") or ""), "none")
-    if str(task.get("status") or "") in ("complete", "review_ready", "done", "closed") and kind != "blocker":
-        kind = "finish"  # finish_work moves the task out of active; its own record can be older than the task's last change
-    return {
-        "ticket": ticket,
-        "status": _clip(str(task.get("status") or "unknown"), 30),
-        "kind": _clip(kind, 30),
-        "at": _clip(at, 40),
-    }
+    active = (mcp.call("inspect_work", {}) or {}).get("active") or []
+    ids = [ticket] + [str(t.get("taskId")) for t in active if str(t.get("taskId")).startswith(ticket + "/")][:5]
+    found = []
+    for task_id in ids:
+        try:
+            result = mcp.call("inspect_work", {"task_id": task_id})
+        except Refuse:
+            continue  # Concord answers "not claimed" for a task id nobody registered
+        task = result.get("task") if isinstance(result, dict) else None
+        if not isinstance(task, dict):
+            continue
+        events = [
+            (str(u["createdAt"]), str(u.get("kind") or "update"))
+            for u in result.get("updates") or []
+            if isinstance(u, dict) and u.get("createdAt")
+        ]
+        for key in ("latest_handoff", "latest_review"):
+            if isinstance(result.get(key), dict) and result[key].get("createdAt"):
+                events.append((str(result[key]["createdAt"]), "finish"))
+        at, kind = max(events) if events else (str(task.get("updatedAt") or ""), "none")
+        if str(task.get("status") or "") in ("complete", "review_ready", "done", "closed") and kind != "blocker":
+            kind = "finish"  # finish_work moves the task out of active; its own record can be older than the task's last change
+        found.append((at, kind, str(task.get("status") or "unknown")))
+    at, kind, state = max(found or [("", "none", "unknown")])
+    return {"ticket": ticket, "status": _clip(state, 30), "kind": _clip(kind, 30), "at": _clip(at, 40)}
 
 
 def status(mcp, args=None):

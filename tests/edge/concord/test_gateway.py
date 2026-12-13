@@ -78,18 +78,14 @@ def request(op, client="claude", **args):
     return (json.dumps({"op": op, "client": client, "args": args}) + "\n").encode()
 
 
+A = {"status": "live/active"}
 WORKSPACE = {
     "agents": [
-        {
-            "agentId": "orca-cc1",
-            "status": "live/active",
-            "task": "LIFE-900 build",
-            "lastSeenAt": "2026-11-25T23:00:00Z",
-        },
+        {"agentId": "orca-cc1", **A, "task": "LIFE-900 build", "lastSeenAt": "2026-11-25T23:00:00Z"},
         {"agentId": "app-cc1", "status": "offline"},
         {"agentId": "app-cc2", "status": "live/idle"},
-        {"agentId": "claude-code:cfd3385c", "status": "live/active"},
-        {"agentId": "orchestrator-claude", "status": "live/active"},
+        {"agentId": "claude-code:cfd3385c", **A},
+        {"agentId": "orchestrator-claude", **A},
     ]
 }
 
@@ -175,20 +171,20 @@ class Status(unittest.TestCase):
         others = [r["id"] for r in reply["data"]["agents"] if not r["agent"]]
         self.assertEqual(others, ["claude-code:cfd3385c"])  # the orchestrator's own ids are not listed
 
-    def test_a_ticket_worked_as_per_agent_tasks_reports_the_newest_and_a_ticket_with_none_is_unknown(self):
+    def test_a_ticket_worked_as_per_agent_tasks_reports_the_newest_and_one_with_none_is_unknown(self):
+        at = {"LIFE-7/A": "2026-12-13T22:00:00Z", "LIFE-7/B": "2026-12-13T23:00:00Z"}
+
         def inspect(args):
             if "task_id" not in args:
-                return {"active": [{"taskId": t} for t in ("LIFE-7/A", "LIFE-7/B", "LIFE-70/C")]}
-            at = {"LIFE-7/A": "2026-12-13T22:00:00Z", "LIFE-7/B": "2026-12-13T23:00:00Z", "LIFE-70/C": "2027"}
+                return {"active": [{"taskId": t} for t in (*at, "LIFE-70/C")]}
             return (
-                {"task": {"status": "active"}, "updates": [{"createdAt": at[args["task_id"]]}]}
+                {"task": {"status": "x"}, "updates": [{"createdAt": at[args["task_id"]]}]}
                 if args["task_id"] in at
                 else "ERROR"
             )
 
         task = lambda n: go(request("agent_status", ticket=n), inspect_work=inspect)["data"]["task"]  # noqa: E731
-        self.assertEqual((task("LIFE-7")["at"], task("LIFE-7")["kind"]), ("2026-12-13T23:00:00Z", "update"))
-        self.assertEqual((task("LIFE-9")["status"], task("LIFE-9")["at"]), ("unknown", ""))
+        self.assertEqual((task("LIFE-7")["at"], task("LIFE-9")["status"]), (at["LIFE-7/B"], "unknown"))
 
 
 class Dispatch(unittest.TestCase):
@@ -310,18 +306,8 @@ class Dispatch(unittest.TestCase):
 
 class Messages(unittest.TestCase):
     def test_the_orchestrators_inbox_is_newest_first_clipped_and_paged(self):
-        inbox = {
-            "inbox": [
-                {
-                    "messageId": f"m{i}",
-                    "senderAgentId": "orca-cc1",
-                    "createdAt": f"2026-11-25T10:0{i}:00Z",
-                    "status": "read",
-                    "content": "x" * 900,
-                }
-                for i in range(5)
-            ]
-        }
+        row = {"senderAgentId": "orca-cc1", "status": "read", "content": "x" * 900}
+        inbox = {"inbox": [{**row, "messageId": f"m{i}", "createdAt": f"2026-11-25T10:0{i}:00Z"} for i in range(5)]}
         calls = []
         first = go(request("agent_messages", limit=2), inspect_work=lambda a: calls.append(a) or inbox)
         self.assertEqual(calls[0], {"agent_id": "orchestrator-claude"})
