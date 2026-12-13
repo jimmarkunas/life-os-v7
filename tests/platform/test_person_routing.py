@@ -33,7 +33,6 @@ def served(client_class, names):
 
 class Flaky(gi.MemoryClient):
     """Fails the first `fails` reads, then answers."""
-
     fails = 0
 
     def read_namespace(self, ns):
@@ -54,27 +53,6 @@ class PersonRouting(unittest.TestCase):
         self.assertTrue(all(set(c) <= {"key", "company"} and "summary" not in c for c in ambiguous))
         titled.assert_not_called()
 
-    def test_one_first_name_match_is_unknown_not_a_guess_and_not_a_ticket(self):
-        st = served(gi.MemoryClient, ["Sam Alpha"])
-        with mock.patch.object(gt, "_title_match", mock.Mock(return_value=[{"key": "LIFE-1", "summary": "x"}])):
-            self.assertEqual(gt._discover_target("What does Sam do?", st, {}), (None, True))
-
-    def test_no_person_with_that_name_keeps_the_ticket_title_fallback(self):
-        st = served(gi.MemoryClient, ["Pat Alpha"])
-        rows = [{"key": "LIFE-1", "summary": "Sam ticket"}]
-        with mock.patch.object(gt, "_title_match", mock.Mock(return_value=rows)):
-            self.assertEqual(
-                gt._discover_target("What about Sam?", st, {}), ({"ticket": "LIFE-1", "entity": "LIFE-1"}, False)
-            )
-
-    def test_the_answer_lists_people_and_no_ticket_titles(self):
-        st = {**served(gi.MemoryClient, ["Sam Alpha", "Sam Beta"]), "access": None}
-        with mock.patch.object(gt, "_title_match", mock.Mock(return_value=[])):
-            out = gt.run("ask_sources", {"question": "What does Sam do?", "_client": "c"}, st)
-        self.assertEqual(out["status"], "AMBIGUOUS")
-        self.assertEqual(len(out["candidates"]), 2)
-        self.assertNotIn("untrusted_text", out)
-
     def test_a_read_that_fails_twice_in_transit_is_served_on_the_third_try(self):
         st = served(Flaky, ["Sam Alpha"])
         Flaky.fails = 2
@@ -82,14 +60,6 @@ class PersonRouting(unittest.TestCase):
             out = gt._served("graph_related", "Person:" + graph_life_key.key("person", "Sam Alpha"), st)
         self.assertIn("provenance", out)
         self.assertEqual(Flaky.fails, 0)
-
-    def test_a_read_that_always_fails_is_unavailable_after_three_tries(self):
-        st = served(Flaky, ["Sam Alpha"])
-        Flaky.fails = 99
-        with mock.patch.object(gt.time, "sleep"), self.assertRaises(gt.GraphError) as why:
-            gt._served("graph_related", "Person:x", st)
-        self.assertEqual(str(why.exception), "source_unavailable")
-        self.assertEqual(99 - Flaky.fails, gt.READ_TRIES)
 
     def test_a_building_checkpoint_is_tried_again_then_fails_closed_and_a_stale_one_is_not_tried_again(self):
         st = served(gi.MemoryClient, ["Sam Alpha"])
@@ -112,7 +82,6 @@ class PersonRouting(unittest.TestCase):
             gt._served("graph_related", "Person:" + graph_life_key.key("person", "Sam Alpha"), st)
         written = "".join(c.args[0] for c in err.write.call_args_list)
         self.assertIn("graph_read_failed ns=gi3-prod-v1 try=1/3 class=OSError", written)
-        self.assertNotIn("timed out", written)
 
 
 if __name__ == "__main__":

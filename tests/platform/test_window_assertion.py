@@ -238,7 +238,7 @@ if __name__ == "__main__":
 
 
 class AttestFromTheMacsWindowList(unittest.TestCase):
-    """The identity binding on the Mac's own `window_of` and live window list; fake Mac, fabricated names and ids."""
+    """attest_from: the Mac's `window_of` and live list; fake Mac."""
 
     @staticmethod
     def mac(name, sessions, boom=False):
