@@ -2,6 +2,7 @@
 
 Inputs: BUZZ_KEY_WINDOW_<NAME>_PRODUCTION credentials and the verified window claim of a request. Outputs: the key that signs a post."""
 
+import sys
 import time
 
 COMMUNITY = "buzz-production"
@@ -58,6 +59,18 @@ def window_for(who, clock=time.time):
             NAMES.clear()
         NAMES[ask] = (clock() + KEEP, name)
     return name if name in KEYS and program in name else ""
+
+
+def completed(relay, community, case, key, window):
+    """True when `window`, signing with its own Buzz key, posted a completion of `case` keyed `<key>-turn-N`: that exact dispatch, never a blocker or an older one."""
+    r = sys.modules[type(relay).__module__]  # the relay's own module: platform code never imports buzz
+
+    pk = relay.recipients.get((community, str(window).lower()))
+    if not (pk and community in relay.keys and r.POST_KEY.match(f"{key}-turn-9")):
+        return False
+    who = "key:" + r.nip98.pubkey(relay.keys[community])[:16]
+    ids = [r.hashlib.sha256(f"{community}|{c}|{who}|{key}-turn-{n}".encode()).hexdigest()[:32] for (m, c) in relay.writes if m == community for n in range(1, 10)]  # fmt: skip
+    return any(e.get("pubkey") == pk for e in relay._query(community, {"kinds": [9], "#t": ["completion"], "#c": [relay._ok(case, r.TOKEN)], "#k": ids, "limit": 10}))  # fmt: skip
 
 
 def post(relay, who, community, send, error):

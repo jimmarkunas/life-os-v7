@@ -2,14 +2,9 @@
 
 Inputs: params._meta.lifeos_window on a credentialed tools/call. Outputs: bounded in-memory claims and the Mac-confirmed windows of a credential."""
 
-# The stdio client adds the claim to each tools/call: its own process id and start time, a timestamp, a nonce and an HMAC-SHA256 over those and the request itself,
-# keyed by the bearer credential it already holds. The gateway already receives that credential on every request, so it checks the claim with nothing new: no new
-# credential, grant or registry. A good signature proves only that a holder of the shared credential made this very request just now; it never proves which window.
-# Which window is decided later, when someone asks who may be routed a tool, by asking the Mac (`attest`): the Mac reads its own process table, requires the same
-# process to still be running, requires its command line to name the credential, and walks the real parent chain to the registered window. Whatever the caller
-# wrote about its window is never read. Kept here: a short, bounded, in-memory list of recent signed claims (credential, pid, start); a restart forgets it and the
-# answer is then "unknown". The Mac user account stays the trust boundary: a process of the same user that holds the credential could sign as any process it can
-# see, so this is not per-window cryptographic isolation.
+# The stdio client signs each tools/call (its pid and start time, a timestamp, a nonce, an HMAC over those and the request, keyed by the bearer credential): no new
+# credential, grant or registry. A good signature proves only that a holder of the credential made this request; which window it is, the Mac decides (`attest`) from its own
+# process table and registry, never from anything the caller wrote. Kept: a short, bounded, in-memory list of recent claims; a restart forgets it (the answer is then "unknown").
 
 from collections import OrderedDict
 import hashlib
@@ -185,8 +180,7 @@ def thread_of(credential, pid, start):
 
 
 def attest_from(mac):
-    """-> `attest(credential, pid, start)` built on the Mac's own `window_of` and `sessions` (the Mac decides; nothing the caller wrote is read): the window name
-    the Mac gives the signing process, found exactly once in the Mac's live window list, with that window's id and surface. Anything else is a fixed refusal."""
+    """-> `attest(credential, pid, start, thread)` built on the Mac's own `window_of` and `sessions`: the window found exactly once in its live list, else a fixed refusal."""
 
     def attest(credential, pid, start, thread=""):
         try:
@@ -223,9 +217,7 @@ def forget_all():
 
 
 def verified_windows(credential, attest, now=None):
-    """-> {(name, id): {"surface", "window_start"}} of the windows the Mac itself confirms for this credential's recent signed claims, and the refusal words
-    seen. `attest(credential, pid, start)` is the Mac's answer ({"agent","id","surface","window_start"} or {"refused": word}); nothing is trusted but that answer.
-    Two claims that resolve to the same window are one window; a window named by two different start times is ambiguous and dropped."""
+    """-> ({(name, id): {"surface", "window_start"}} of the windows the Mac confirms for this credential's recent signed claims, the refusal words seen); nothing is trusted but `attest`'s answer."""
     found, refused = {}, set()
     for pid, start in claims_for(credential, now):
         try:

@@ -692,10 +692,8 @@ def _ct(iso):
 
 
 def _watch(row, args, state):
-    """-> row with `state` (working | idle | finished | stopped | gone | moved_unreadable) and `last_event` (what Concord last recorded on the ticket, CT).
-    The screen decides `working` (an agent that is working is working whatever Concord last said); otherwise Concord's last record decides: a finish_work
-    is `finished`, a blocker is `stopped`; a turn summary above an empty prompt is `finished`; an empty prompt is `idle`. A tab that cannot be read is
-    `moved_unreadable`, never `working`."""
+    """-> row with `state` (working | idle | finished | stopped | gone | moved_unreadable) and `last_event` (Concord's last record on the ticket, CT). The screen decides
+    `working`; then Concord's finish_work is `finished`, a blocker `stopped`; a turn summary above an empty prompt is `finished`, an empty prompt `idle`; an unreadable tab never `working`."""
     screen = row.get("screen")
     event = None
     ticket = str(row.get("ticket") or "")
@@ -738,11 +736,8 @@ def _watch(row, args, state):
 
 
 def _with_windows(data, args, state):
-    """-> Concord's agent_status answer with every live registered window on the Mac added to `agents` (name, surface, online, ticket or `-`, state,
-    whether its screen or transcript can be read, last event with its time in CT). The windows come from the same live list `agent_sessions` reads
-    (the Mac asked each time); nothing here records liveness. A window Concord already lists by name keeps Concord's id, but the Mac's live
-    list decides `online`, `state`, `window`, `readable` and `last_event` (one window, one state; never Concord offline beside a live
-    window). When the Mac cannot be asked, the answer is Concord's with `windows_error` saying why, never a silent empty list."""
+    """-> Concord's agent_status answer with every live registered window on the Mac added to `agents` (name, surface, online, ticket or `-`, dispatch key, state, readable,
+    last event in CT), asked of the Mac each time; the Mac's live list decides `online`, `state`, `window`, `readable` and `last_event`. An unreachable Mac gives `windows_error`."""
     agents = list(data.get("agents") or []) if isinstance(data.get("agents"), list) else []
     mac = state.get("mac")
     try:
@@ -763,6 +758,7 @@ def _with_windows(data, args, state):
             "surface": row["surface"],
             "online": True,
             "ticket": row["ticket"],
+            "key": row.get("key"),
             "window": row["id"],
             "state": row["state"],
             "readable": row.get("readable"),

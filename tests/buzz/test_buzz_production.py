@@ -7,7 +7,7 @@ import unittest
 
 from lifeos.buzz import nip98
 from lifeos.buzz.relay import BuzzError, Relay
-from lifeos.platform.buzz import buzz_production, relay_choice
+from lifeos.platform.buzz import buzz_production, relay_choice, window_keys
 
 CHANNEL = "11111111-2222-4333-8444-555555555555"
 CLAUDE_KEY, CHATGPT_KEY, HOSTED_KEY = "21" * 32, "22" * 32, "23" * 32
@@ -23,6 +23,27 @@ def relays(calls):
         i: Relay(dict(hosted), {"life-os": nip98.secret_from(HOSTED_KEY)}, transport=transport)
         for i in ("claude", "chatgpt")
     }
+
+
+class DispatchCompleted(unittest.TestCase):
+    def test_a_dispatch_is_completed_only_by_that_windows_own_signed_completion_of_that_key(self):
+        seen = []
+
+        def transport(method, url, headers, body, timeout=15):
+            seen.append(json.loads(body)[0])
+            return 200, json.dumps([{"pubkey": "aa" * 32}] if "#k" in seen[-1] else []).encode()
+
+        who = {("buzz-production", "vsc-cc1"): "aa" * 32, ("buzz-production", "app-cc1"): "bb" * 32}
+        keys, writes = {"buzz-production": nip98.secret_from(CLAUDE_KEY)}, {("buzz-production", CHANNEL)}
+        relay = Relay({"buzz-production": "https://x"}, keys, writes, transport=transport, recipients=who)
+        got = [
+            window_keys.completed(relay, "buzz-production", "LIFE-1", "k-1", w)
+            for w in ("vsc-cc1", "app-cc1", "app-cc9")
+        ]
+        self.assertEqual(
+            got, [True, False, False]
+        )  # another window's event, or a window with no key of its own, is none
+        self.assertEqual((seen[0]["#t"], seen[0]["#c"], len(seen[0]["#k"])), (["completion"], ["LIFE-1"], 9))
 
 
 class ProductionCommunity(unittest.TestCase):
