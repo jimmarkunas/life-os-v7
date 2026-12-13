@@ -841,6 +841,9 @@ def weekly_risk(state, now):
     try:
         client = state["inbox_client"]
         row = (client.query_data_source(agent_inbox.locate(client), body).get("results") or [None])[0]
+        lines = (
+            [agent_inbox._words(b) for b in agent_inbox._children(client, row["id"])] if row else []
+        )  # the qualifiers are the page body
     except Exception:  # noqa: BLE001  a fixed word, never the cause
         return {**out, "status": "DEGRADED", "skipped": {"inbox": "unavailable"}}
     if row:
@@ -858,7 +861,7 @@ def weekly_risk(state, now):
             facts=[
                 {
                     "subject": text("Subject"),
-                    "value": text("Details")[:FACT_MAX],
+                    "value": "\n".join(t for t in lines if t)[:FACT_MAX],
                     "authority": "canonical",
                     "cite": cite,
                 }
