@@ -236,7 +236,7 @@ class Hub:
             if e["sender"] not in self.senders
             else None
         )
-        if why:  # LIFE-1318: a signed completion or blocker for a watch client that is not routed must leave a fixed-word record, never vanish silently
+        if why:  # a signed completion or blocker for a watch client that is not routed must leave a fixed-word record, never vanish silently
             self.audit(self._rec(None, "filtered", self.clock(), why, e["id"]))
             return
         now = self.clock()
