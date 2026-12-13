@@ -38,6 +38,13 @@ class Route(unittest.TestCase):
     def test_another_company_on_an_internal_call_is_not_guessed(self):
         self.assertEqual(gc.route(M(attendees=[OWN_PERSON, OTHER_CO])), (None, "ROUTE_OTHER_ATTENDEES"))
 
+    def test_another_company_on_a_call_titled_for_us_is_ours_unless_the_client_is_named(self):
+        self.assertEqual(
+            gc.route(M(title="Bytalos Team Sync", attendees=[OWN_PERSON, OTHER_CO])),
+            (gc.INTERNAL, "ROUTE_INTERNAL_TITLE_GUESTS"),
+        )
+        self.assertEqual(gc.route(M(title="Bytalos prep for TGP", attendees=[OWN_PERSON, OTHER_CO]))[0], None)
+
     def test_with_no_attendee_evidence_the_title_decides(self):
         self.assertEqual(gc.route(M(title="TGP discovery call"))[0], gc.CLIENT)
         self.assertEqual(gc.route(M(title="Bytalos product review"))[0], gc.INTERNAL)
@@ -504,6 +511,32 @@ class Auto(unittest.TestCase):
         self.assertEqual(
             (again["counts"]["unfiled_created"], again["counts"]["unfiled_exists"], len(notion.rows)), (0, 1, 1)
         )
+
+    def test_an_unplaced_meeting_sends_one_agent_inbox_item_once_and_a_dry_run_sends_none(self):
+        sent = []
+
+        def deliver(item, environ=None):
+            dup = any(i["key"] == item["key"] for i in sent)
+            sent.append(item)
+            return {"ok": True, **({"duplicate": 1} if dup else {"created": 1})}
+
+        with mock.patch.object(ga.send_to_jim, "deliver", deliver):
+            notion = Meetings()
+            first, _, _ = run([meeting(title="Lunch")], notion)
+            again, _, _ = run([meeting(title="Lunch")], notion)
+            run([meeting(title="Lunch", mid=SECOND)], Meetings(), live=False)
+        c1, c2 = first["counts"], again["counts"]
+        self.assertEqual((c1["inbox_sent"], c2["inbox_exists"], c1["inbox_failed"]), (1, 1, 0))
+        self.assertEqual(len(sent), 2)  # the dry run sent nothing
+        self.assertTrue(sent[0]["key"].startswith("granola-unfiled-"))
+        self.assertIn("File as", sent[0]["details"])
+        self.assertIn("Lunch", sent[0]["subject"])
+
+    def test_an_inbox_that_cannot_be_reached_is_counted_and_the_meeting_still_waits_unfiled(self):
+        with mock.patch.object(ga.send_to_jim, "deliver", lambda item, environ=None: {"ok": False, "reason": "config_missing"}):
+            notion = Meetings()
+            out, _, _ = run([meeting(title="Lunch")], notion)
+        self.assertEqual((out["counts"]["inbox_failed"], len(notion.by_status("Unfiled"))), (1, 1))
 
     def test_jims_choice_files_the_transcript_on_that_row_purges_and_closes_it(self):
         notion = Meetings()

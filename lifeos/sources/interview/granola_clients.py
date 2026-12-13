@@ -42,6 +42,7 @@ CLIENT_DOMAIN, OWN_DOMAIN = "tgpinternational.com", "bytalos.com"
 PERSONAL_DOMAINS = {"gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "icloud.com", "me.com", "yahoo.com"}
 CLIENT_WORDS, OWN_WORDS = ("tgp", "tpg"), ("bytalos",)
 MAX_TITLE = 120
+INBOX_SENDER = "Granola"
 
 
 def _domains(attendees):
@@ -58,6 +59,9 @@ def route(meeting):
         return CLIENT, "ROUTE_CLIENT_ATTENDEE"
     if OWN_DOMAIN in domains:
         if domains - {OWN_DOMAIN} - PERSONAL_DOMAINS:
+            words = _words(meeting.title)  # guests from another company: only a title naming us (and not the client) places it
+            if words & set(OWN_WORDS) and not words & set(CLIENT_WORDS):
+                return INTERNAL, "ROUTE_INTERNAL_TITLE_GUESTS"
             return None, "ROUTE_OTHER_ATTENDEES"
         return INTERNAL, "ROUTE_INTERNAL_ATTENDEE"
     words = _words(meeting.title)
@@ -175,6 +179,26 @@ def unfiled_row(client, meeting, key, live):
         },
     )
     return "created"
+
+
+def ask_jim(client, meeting, key, notify, environ):
+    """One Agent Inbox item per Unfiled meeting (the row's source key makes a rerun a duplicate, never a second item).
+    -> "sent" | "exists" | "failed". A meeting nobody can place never waits silent."""
+    try:
+        row = find(client, key) or {}
+        item = {
+            "from": INBOX_SENDER,
+            "subject": f"Pick File as for this meeting: {title_of(meeting)}"[:160],
+            "urgency": "Today",
+            "workspace": "Personal",
+            "link": str(row.get("url") or ""),
+            "details": "LIFE OS could not place it. Open the row in Meetings and set File as to Bytalos, TGP or Personal; the hourly job then files the transcript word for word.",
+            "key": f"granola-unfiled-{key}",
+        }
+        out = notify(item, environ)
+    except (NotionError, KeyError, TypeError, ValueError, AttributeError):
+        return "failed"
+    return ("exists" if out.get("duplicate") else "sent") if out.get("ok") else "failed"
 
 
 def set_status(client, page_id, status, filed_to=None, lines=None):

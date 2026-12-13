@@ -17,6 +17,7 @@ from lifeos.interview import create, granola_match, granola_oracle, granola_writ
 from lifeos.interview.granola_bridge import Stop, meetings
 from lifeos.interview.models import Ownership
 from lifeos.interview.transcript import ContractError, normalize_granz
+from lifeos.inbox import send_to_jim
 from lifeos.jobs import store
 from lifeos.platform.names import split_title
 from lifeos.platform.notion.notion_adapter import NotionError
@@ -128,7 +129,9 @@ def run(
     context=None,
     connect=store.connect,
     now=None,
+    notify=None,
 ):
+    notify = notify or send_to_jim.deliver
     try:
         replay = replay_ids(environ.get("GRANOLA_READONLY_REPLAY_IDS"))
     except ValueError as error:
@@ -145,6 +148,9 @@ def run(
         "unfiled_exists": 0,
         "unfiled_planned": 0,
         "unfiled_waiting": 0,
+        "inbox_sent": 0,
+        "inbox_exists": 0,
+        "inbox_failed": 0,
         "triage_filed": 0,
         "triage_deleted": 0,
         "triage_delete_planned": 0,
@@ -516,6 +522,8 @@ def run(
             for meeting in listed_unfiled:
                 outcome = granola_clients.unfiled_row(client, meeting, keys[meeting.id], live)
                 counts["unfiled_" + outcome] += 1
+                if live:
+                    counts["inbox_" + granola_clients.ask_jim(client, meeting, keys[meeting.id], notify, environ)] += 1
         elif not replay and listed_unfiled:
             why("GRAN_CLIENT_TARGET_NOT_OK")
         if not replay and meetings_state and meetings_state[0] == "target_ok":

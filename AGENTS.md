@@ -27,6 +27,7 @@ Jim starts every run, or an orchestrator dispatch for a released ticket (LIFE-98
 - Name: run `sh tools/agent_name.sh` first (`--register` on UNKNOWN) and sign every shared write with it, e.g. `— ORCA-CC1`. Names are labels, not permissions. [Details](docs/agent/windows.md). <!-- rule:name -->
 - Done: merge after green CI, deploy, prove, then close. Put a check that only waits in a UAT Task; keep building successors while a predecessor waits. [Details](docs/agent/uat.md). <!-- rule:done -->
 - Chats: CHAT-CL1 is the Claude chat, CHAT-GPT1 the ChatGPT chat (old names stay aliases); Claude/Codex sign their window name.
+- Surface: Orca takes ordinary tickets, unlimited agents; VS Code only marquee work (now LIFE-1310), one Claude and one Codex window (VSC-CC1, VSC-CX1).
 
 ## Tool order
 
@@ -38,8 +39,7 @@ One PR per ticket; one live proof after the last merge. Stop only for a pre-list
 
 ## Where things live
 
-- **Name:** `sh tools/agent_name.sh` (`--register` takes a free name; `--native`: Tool order).
 - **Buzz = community `buzz-production` only.** Call `buzz_capabilities` first; use `buzz_read` / `buzz_publish`, never `buzz_post_message`. One project channel; details: [Buzz](docs/agent/buzz.md).
 - **Jira:** the Atlassian MCP connector only (Claude `mcp__claude_ai_Atlassian_MCP__*`); Rovo connectors are retired; details: docs/agent-reference.md. <!-- rule:jira-connector -->
-- **Concord:** warn-only file overlap through `start_work` / `finish_work`; nothing is claimed, owned or refused; full text: [docs/agent/concord.md](docs/agent/concord.md).
+- **Concord:** warn-only file overlap through `start_work` / `finish_work`; nothing is claimed, owned or refused.
 - **System rule:** One fact, one home. A fix may delete code or point at the home. It may not add a store, id, marker file, table or claim without Jim's yes.
