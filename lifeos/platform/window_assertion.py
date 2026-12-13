@@ -35,7 +35,7 @@ clock = time.time  # a test replaces this; everything below asks it, never the s
 
 _LOCK = threading.Lock()
 _NONCES = OrderedDict()  # nonce -> seen at
-_CLAIMS = OrderedDict()  # (credential, pid, start) -> last signed at
+_CLAIMS = OrderedDict()  # (credential, pid, start) -> (last signed at, Codex chat id or '')
 
 
 class Refused(Exception):
@@ -123,7 +123,7 @@ def check(assertion, token, credential, message, now=None):
             _NONCES.popitem(last=False)
         key = (credential, assertion["pid"], assertion["start"])
         _CLAIMS.pop(key, None)
-        _CLAIMS[key] = now
+        _CLAIMS[key] = (now, thread_id(message.get("params") or {}))
         while len(_CLAIMS) > CLAIM_MAX:
             _CLAIMS.popitem(last=False)
     return assertion["pid"], assertion["start"]
@@ -173,18 +173,24 @@ def claims_for(credential, now=None):
     now = clock() if now is None else now
     with _LOCK:
         found = [
-            (k[1], k[2]) for k, at in reversed(_CLAIMS.items()) if k[0] == credential and now - at <= CLAIM_SECONDS
+            (k[1], k[2]) for k, at in reversed(_CLAIMS.items()) if k[0] == credential and now - at[0] <= CLAIM_SECONDS
         ]
     return found[:ATTEST_MAX]
+
+
+def thread_of(credential, pid, start):
+    """-> the Codex chat id the last signed claim of this process carried, else ''."""
+    with _LOCK:
+        return _CLAIMS.get((credential, pid, start), (0, ""))[1]
 
 
 def attest_from(mac):
     """-> `attest(credential, pid, start)` built on the Mac's own `window_of` and `sessions` (the Mac decides; nothing the caller wrote is read): the window name
     the Mac gives the signing process, found exactly once in the Mac's live window list, with that window's id and surface. Anything else is a fixed refusal."""
 
-    def attest(credential, pid, start):
+    def attest(credential, pid, start, thread=""):
         try:
-            name = mac.window_of(credential, pid, start)
+            name = mac.window_of(credential, pid, start, thread)
             listing = mac.sessions() if name else {}
         except Exception:  # noqa: BLE001  an unreachable Mac is unknown, never a guess
             return {"refused": "attest_unavailable"}
@@ -223,7 +229,7 @@ def verified_windows(credential, attest, now=None):
     found, refused = {}, set()
     for pid, start in claims_for(credential, now):
         try:
-            answer = attest(credential, pid, start)
+            answer = attest(credential, pid, start, *filter(None, [thread_of(credential, pid, start)]))
         except Exception:  # noqa: BLE001  an unreachable Mac is unknown, never a guess
             answer = {"refused": "attest_unavailable"}
         if not isinstance(answer, dict) or "agent" not in answer:
