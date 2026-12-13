@@ -25,6 +25,14 @@ class ProposeTests(unittest.TestCase):
         p = C.propose({**ITEM, "title": "I owe Sam the deck", "due": None}, "2026-12-11")
         self.assertEqual((p["direction"], p["status"], p["due"]), ("owed_by_jim", "open", None))
 
+    def test_a_todoist_label_decides_the_direction_and_a_title_marker_is_the_fallback(self):
+        plain = {**ITEM, "title": "Send the deck", "due": None}
+        self.assertEqual(C.propose({**plain, "labels": ["owed-to-jim"]})["direction"], "owed_to_jim")
+        self.assertEqual(C.propose({**plain, "labels": ["x", "owed-by-jim"]})["direction"], "owed_by_jim")
+        self.assertEqual(C.propose({**ITEM, "labels": ["owed-by-jim"]})["direction"], "owed_by_jim")  # label beats marker
+        self.assertEqual(C.propose({**ITEM, "labels": ["other"]})["direction"], "owed_to_jim")  # marker fallback
+        self.assertIsNone(C.propose({**plain, "labels": ["other"]}))
+
     def test_same_input_same_id(self):
         self.assertEqual(C.propose(ITEM)["id"], C.propose(dict(ITEM))["id"])
 

@@ -170,6 +170,7 @@ def project(evidence, now, workspace="personal"):
             "notes": f"checkpoint {indicator}; evidence {len(links)}",
             "owner": lead.get("who", ""),
             "status": "waiting" if (lead.get("owner") == "external") else "open",
+            "direction": "owed_to_jim" if lead.get("owner") == "external" else "owed_by_jim",
             "next_checkpoint": checkpoint,
             "tz": "America/Chicago",
             "updated": max(i["observed_at"] for i in items),
