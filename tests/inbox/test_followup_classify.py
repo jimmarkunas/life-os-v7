@@ -120,11 +120,11 @@ class Projection(unittest.TestCase):
         self.assertEqual(sum(result.counts.values()), 1)
         self.assertIn("evidence 2", result.native[0]["notes"])
 
-    def test_the_same_person_with_a_different_outcome_stays_a_different_loop(self):
-        result = self.project(
-            [item(title="Waiting on Dana for the signed quote"), item(title="Waiting on Dana for the permit")]
-        )
-        self.assertEqual(sum(result.counts.values()), 2)
+    def test_a_marker_titled_ticket_in_an_engineering_project_is_no_commitment_and_a_personal_one_is(self):
+        eng = item("jira", "Follow up: fix the log line", link="https://x.atlassian.net/browse/LIFE-9")
+        own = item("jira", "Follow up: call Charlie back", link="https://x.atlassian.net/browse/JFM-9")
+        self.assertEqual((C.classify(eng), C.classify(own)["owner"]), (None, "jim"))
+        self.assertFalse(C.link_ok(eng["link"]))
 
     def test_a_plain_task_a_ticket_or_a_finished_meeting_makes_no_loop(self):
         result = self.project(

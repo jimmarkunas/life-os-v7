@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from lifeos.inbox import followup
+from lifeos.inbox import followup, followup_classify
 from lifeos.inbox.followup_store import FollowupRejected, FollowupStoreError, SOURCES, thread_id
 from lifeos.inbox.ledger import digest
 from lifeos.inbox.model import UNRELEASED_WORKSPACES, WORKSPACES
@@ -275,7 +275,11 @@ def reconcile(wiring, scope, live, now):
                         "observed_at": found.get("observed_at") or item["observed_at"],
                     }
                 )
-    stored = [t for t in wiring.store.threads(workspace, account) if t["resolution"] == "open"]
+    stored = [
+        t
+        for t in wiring.store.threads(workspace, account)
+        if t["resolution"] == "open" and all(followup_classify.link_ok(r) for r in t.get("source_refs") or ())
+    ]  # a thread read from an engineering Jira ticket is no commitment, so it leaves the projection
     evidence += [_stored_evidence(t) for t in stored]
     evidence = [e for e in evidence if e.get("outcome_key") and len(e["outcome_key"]) <= 120]
     projection = followup.project(evidence, now, workspace)
