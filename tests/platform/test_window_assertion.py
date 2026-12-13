@@ -235,3 +235,39 @@ class MacConfirmation(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AttestFromTheMacsWindowList(unittest.TestCase):
+    """attest_from: the Mac's `window_of` and live list; fake Mac."""
+
+    @staticmethod
+    def mac(name, sessions, boom=False):
+        class Mac:
+            @staticmethod
+            def window_of(*_a):
+                if boom:
+                    raise OSError("ssh")
+                return name
+
+            @staticmethod
+            def sessions():
+                return {"sessions": sessions}
+
+        return Mac
+
+    def test_the_window_the_mac_names_is_found_once_in_its_live_list(self):
+        rows = [{"agent": "vsc-cc3", "id": "61803", "surface": "vscode"}, {"agent": "vsc-cc2", "id": "63086"}]
+        got = wa.attest_from(self.mac("vsc-cc3", rows))("mac-claude-code", 4242, "Fri_Dec_4_20:58:10_2026")
+        self.assertEqual((got["agent"], got["id"], got["surface"]), ("vsc-cc3", "61803", "vscode"))
+
+    def test_an_unknown_gone_duplicate_or_unreachable_window_is_a_fixed_refusal(self):
+        row = {"agent": "vsc-cc3", "id": "61803", "surface": "vscode"}
+        for label, mac, word in (
+            ("unknown", self.mac("", [row]), "window_unknown"),
+            ("not live", self.mac("vsc-cc9", [row]), "window_not_live"),
+            ("two windows", self.mac("vsc-cc3", [row, row]), "window_ambiguous"),
+            ("unreachable", self.mac("vsc-cc3", [row], boom=True), "attest_unavailable"),
+        ):
+            self.assertEqual(
+                wa.attest_from(mac)("mac-claude-code", 4242, "Fri_Dec_4_20:58:10_2026"), {"refused": word}, label
+            )

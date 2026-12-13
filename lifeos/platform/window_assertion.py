@@ -178,6 +178,31 @@ def claims_for(credential, now=None):
     return found[:ATTEST_MAX]
 
 
+def attest_from(mac):
+    """-> `attest(credential, pid, start)` built on the Mac's own `window_of` and `sessions` (the Mac decides; nothing the caller wrote is read): the window name
+    the Mac gives the signing process, found exactly once in the Mac's live window list, with that window's id and surface. Anything else is a fixed refusal."""
+
+    def attest(credential, pid, start):
+        try:
+            name = mac.window_of(credential, pid, start)
+            listing = mac.sessions() if name else {}
+        except Exception:  # noqa: BLE001  an unreachable Mac is unknown, never a guess
+            return {"refused": "attest_unavailable"}
+        if not name:
+            return {"refused": "window_unknown"}
+        rows = [r for r in listing.get("sessions") or [] if isinstance(r, dict) and r.get("agent") == name]
+        if len(rows) != 1 or not rows[0].get("id"):
+            return {"refused": "window_not_live" if not rows else "window_ambiguous"}
+        return {
+            "agent": name,
+            "id": str(rows[0]["id"]),
+            "surface": str(rows[0].get("surface") or "-"),
+            "window_start": "-",
+        }
+
+    return attest
+
+
 def forget(credential, pid, start):
     """Drop one remembered claim (the Mac says that process is gone or was reused), so a dead client is asked about once and never again."""
     with _LOCK:
