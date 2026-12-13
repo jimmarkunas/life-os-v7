@@ -91,6 +91,29 @@ class PersonRouting(unittest.TestCase):
         self.assertEqual(str(why.exception), "source_unavailable")
         self.assertEqual(99 - Flaky.fails, gt.READ_TRIES)
 
+    def test_a_building_checkpoint_is_tried_again_then_fails_closed_and_a_stale_one_is_not_tried_again(self):
+        st = served(gi.MemoryClient, ["Sam Alpha"])
+        for word, tries in (("CHECKPOINT_BUILDING", gt.READ_TRIES), ("CHECKPOINT_STALE", 1)):
+            calls = []
+
+            def unserved(*_a, _w=word, _c=calls):
+                _c.append(1)
+                raise gi.Unserved(_w)
+
+            with mock.patch.object(gt.time, "sleep"), mock.patch.object(gi, "serve", unserved):
+                with self.assertRaises(gt.GraphError):
+                    gt._served("graph_related", "Person:x", st)
+            self.assertEqual(len(calls), tries, word)
+
+    def test_each_failed_read_leaves_one_journal_line_with_the_class_only(self):
+        st = served(Flaky, ["Sam Alpha"])
+        Flaky.fails = 1
+        with mock.patch.object(gt.time, "sleep"), mock.patch.object(gt.sys, "stderr") as err:
+            gt._served("graph_related", "Person:" + graph_life_key.key("person", "Sam Alpha"), st)
+        written = "".join(c.args[0] for c in err.write.call_args_list)
+        self.assertIn("graph_read_failed ns=gi3-prod-v1 try=1/3 class=OSError", written)
+        self.assertNotIn("timed out", written)
+
 
 if __name__ == "__main__":
     unittest.main()

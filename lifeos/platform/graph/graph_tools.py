@@ -1100,6 +1100,14 @@ READ_TRIES, READ_PAUSE = 3, 0.5
 RETRYABLE = ("CHECKPOINT_MISMATCH", "CHECKPOINT_BUILDING")  # a write was under way; the next read is whole
 
 
+def _note_failed(ns, attempt, word):
+    """One journal line per failed graph read: the namespace, the try and the failure class or reason word. Never a payload, key or message."""
+    print(
+        f"graph_read_failed ns={ns} try={attempt + 1}/{READ_TRIES} class={re.sub(r'[^A-Za-z_]', '', word)[:40]}",
+        file=sys.stderr,
+    )
+
+
 def _served(op, start, state, entity=None):
     """The graph answer from the served records, or GraphError(reason)."""
     client, store = state.get("client"), state.get("store")
@@ -1115,11 +1123,13 @@ def _served(op, start, state, entity=None):
             row = store.latest(ns)
             break
         except graph_index.Unserved as unserved:
+            _note_failed(ns, attempt, str(unserved))
             if str(unserved) in RETRYABLE and attempt + 1 < READ_TRIES:
                 time.sleep(READ_PAUSE)
                 continue
             raise GraphError("stale_source" if str(unserved) == "CHECKPOINT_STALE" else "source_unavailable") from None
-        except Exception:  # noqa: BLE001  an unreadable checkpoint or graph is never answered from
+        except Exception as failed:  # noqa: BLE001  an unreadable checkpoint or graph is never answered from
+            _note_failed(ns, attempt, type(failed).__name__)
             if attempt + 1 < READ_TRIES:
                 time.sleep(READ_PAUSE)
                 continue
