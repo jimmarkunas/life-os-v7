@@ -1,14 +1,11 @@
 """Governed retrieval for the Oracle MCP: fixed read-only graph questions over the derived index, and `ask_sources` across the fewest sources a question needs.
 
-Ships OFF. A question is answered only when the switch file says enabled, the caller holds a live grant for the operation
-(the gate decides, before and after this module runs), the input is a plain LIFE-n or REQ-n key, and the newest checkpoint
-is published, fresh and equal to what is stored (`graph_index.serve`). There is no client Cypher: the module asks for the
-active records and walks them in Python; anything else, an unreadable or stale checkpoint included, is a fixed refusal, and
-the router then answers from the canonical source. Fixed codes only; a refusal never carries a value."""
+Served only while the switch file says enabled (ON in the release) and LIFEOS_GRAPH_SERVING in the gateway's config is not "off" (the kill switch), the caller holds a live grant, the input is a plain LIFE-n or REQ-n key, and the checkpoint is published, fresh and equal to what is stored (`graph_index.serve`). Anything else is a fixed refusal, never a value, and the router answers from the canonical source."""
 
 from datetime import datetime, timezone
 import contextlib
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -106,9 +103,9 @@ class Ambiguous(GraphError):
 
 
 def enabled(path=SWITCH):
-    """True only when the switch file says `{"enabled": true}`; a missing or unreadable file is off."""
+    """True only when the switch file says `{"enabled": true}` and LIFEOS_GRAPH_SERVING is not "off"; a missing or unreadable file is off."""
     try:
-        return json.loads(path.read_text()).get("enabled") is True
+        return os.environ.get("LIFEOS_GRAPH_SERVING") != "off" and json.loads(path.read_text()).get("enabled") is True
     except Exception:  # noqa: BLE001
         return False
 
