@@ -2,8 +2,8 @@
 
 Served only while the switch file says enabled (ON in the release) and LIFEOS_GRAPH_SERVING in the gateway's config is not "off" (the kill switch), the caller holds a live grant, the input is a plain LIFE-n or REQ-n key, and the checkpoint is published, fresh and equal to what is stored (`graph_index.serve`). Anything else is a fixed refusal, never a value, and the router answers from the canonical source."""
 
+from contextlib import suppress
 from datetime import datetime, timezone
-import contextlib
 import json
 import os
 from pathlib import Path
@@ -601,16 +601,11 @@ def resolve_owner(args, state, now):
         if live and state.get("attest") is not None:
             seen, refused = window_assertion.verified_windows(agent, state["attest"])
             for (name, ident), info in sorted(seen.items()):
-                windows.append(
-                    {
-                        "window": name,
-                        "id": ident,
-                        "surface": info["surface"],
-                        "state": _window_state(
-                            claim_note, all_rows, name, ident, info.get("concord", "-"), registered, done
-                        ),
-                    }
+                note = {}
+                state_word = _window_state(
+                    claim_note, all_rows, name, ident, info.get("concord", "-"), registered, done, note
                 )
+                windows.append({"window": name, "id": ident, "surface": info["surface"], "state": state_word, **note})
         if windows:
             free = [w for w in windows if w["state"] == "free"]
             claim, why = (
@@ -658,7 +653,7 @@ def resolve_owner(args, state, now):
     }
 
 
-def _window_state(claim_note, all_rows, name, ident, concord="-", registered=(), completed=None):
+def _window_state(claim_note, all_rows, name, ident, concord="-", registered=(), completed=None, note=None):
     """-> free | busy | offline | no_claim_evidence | unknown for one Mac-confirmed window, judged on the Mac's live row (name and id, exactly one) and Concord's `claim`
     text when the row or its recorded Concord id gives one (an unreadable claim is `no_claim_evidence`, never free). Free: online, no claim, and idle with no ticket,
     or finished with a ticket, or idle with a ticket and a signed completion for its current dispatch (`completed(ticket, key, window)`); never on a blocker."""
@@ -686,10 +681,15 @@ def _window_state(claim_note, all_rows, name, ident, concord="-", registered=(),
     )  # Concord holds no claims since the agent layer reset: judged on the Mac row
     ticket = row.get("ticket")
     free_state = row.get("state") == ("idle" if ticket in ("-", None, "") else "finished")
-    if not free_state and row.get("state") == "idle" and row.get("key") and completed:
-        with contextlib.suppress(Exception):  # unreadable evidence is not a completion
-            free_state = bool(completed(ticket, row["key"], name))
+    why = f"state_{row.get('state')}"
+    if (
+        not free_state and row.get("state") == "idle"
+    ):  # a ticketed idle window is free once its own signed completion of its current dispatch is found
+        why = "no_dispatch_key" if not row.get("key") else "completion_not_found"
+        with suppress(Exception):  # unreadable evidence is not a completion
+            free_state = bool(row.get("key") and completed(ticket, row["key"], name))
     if claim or not free_state:
+        (note if note is not None else {})["reason"] = "claim_held" if claim else why
         return "busy"
     return "free"
 

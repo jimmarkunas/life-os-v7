@@ -365,7 +365,7 @@ class EligibleOwner(unittest.TestCase):
     def test_a_window_started_for_a_ticket_is_free_only_when_finished_and_its_concord_claim_is_empty(self):
         self.sign_in()
         attest = self.mac({4242: ("vsc-cc3", "61803", self.CID)})
-        L9, done = {"ticket": "LIFE-9", "key": "K-1"}, lambda t, k, w: (t, k, w) == ("LIFE-9", "K-1", "vsc-cc3")
+        reasons, L9, done = "completion_not_found state_working claim_held completion_not_found claim_held no_dispatch_key state_working state_finished".split(), {"ticket": "LIFE-9", "key": "K-1"}, lambda t, k, w: (t, k, w) == ("LIFE-9", "K-1", "vsc-cc3")  # fmt: skip
         for label, mac, claim, want in (
             ("finished and no claim", {"ticket": "LIFE-9", "state": "finished"}, "", ["vsc-cc3"]),
             ("idle with a signed completion of its dispatch", {**L9, "state": "idle"}, "", ["vsc-cc3"]),
@@ -380,7 +380,8 @@ class EligibleOwner(unittest.TestCase):
         ):
             rows = lambda a, r=self.bound_rows(claim=claim, **mac): r  # noqa: E731
             out = self.ask(caller="claude", claims=rows, attest=attest, completed=done)
-            self.assertEqual(out["route"], want, label)
+            got = (out["route"], next((w.get("reason") for c in out["candidates"] for w in c.get("windows", [])), None))  # fmt: skip
+            self.assertEqual(got, (want, None) if want else ([], reasons.pop(0)), label)
 
     def test_incomplete_or_failed_claim_evidence_is_not_free_for_a_verified_window_or_an_exact_name_row(self):
         self.sign_in()
