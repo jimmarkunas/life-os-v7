@@ -1,4 +1,4 @@
-"""The bounded Followup classifier: an item becomes evidence only when its title starts with a marker.
+"""The bounded Followup classifier: an item becomes evidence only when its title starts with a marker or ends with a direction tag.
 
 Input is the delta readers' minimal items (source, id, link, observed time, a title of at most 120 characters, a due
 date only when the SOURCE holds one); no body or attendee is read. Only items in the user's own task or notes systems
@@ -10,9 +10,7 @@ only through the store's strong-proof path (`outcome_ended`), never because a ta
 import re
 
 ELIGIBLE = frozenset({"todoist", "jira", "notion", "interview_os"})
-JIRA_PROJECTS = frozenset(
-    {"JFM"}
-)  # Jim's own task project; every other Jira project is engineering work, never a promise between Jim and a person
+JIRA_PROJECTS = frozenset({"JFM"})  # Jim's own task project; every other Jira project is engineering work  # fmt: skip
 BROWSE = re.compile(r"/browse/([A-Z][A-Z0-9]+)-\d+")
 MAX_KEY = 120
 MARKERS = (
@@ -21,6 +19,8 @@ MARKERS = (
     (re.compile(r"^\s*(?:i\s+owe\b|owe\b|promised\b|promise\s*:)[\s:.\-]*", re.I), "promise", "jim"),
     (re.compile(r"^\s*deliverable\s*:\s*", re.I), "deliverable", "jim"),
     (re.compile(r"^\s*value[\s\-]?add\s*:\s*", re.I), "value_add", "jim"),
+    (re.compile(r"(?=(?P<o>.+?)\s*\(\s*owed\s+to\s+jim\s*\)\s*$)", re.I), "waiting_on", "external"),  # fmt: skip
+    (re.compile(r"(?=(?P<o>.+?)\s*\(\s*jim\s+owes\s*\)\s*$)", re.I), "promise", "jim"),  # fmt: skip
 )
 _SPACE = re.compile(r"\s+")
 
@@ -47,7 +47,7 @@ def classify(item):
         found = pattern.match(title)
         if not found:
             continue
-        outcome = outcome_of(title[found.end() :])
+        outcome = outcome_of(found.groupdict().get("o") or title[found.end() :])
         if outcome is None:
             return None
         due = item.get("due")
