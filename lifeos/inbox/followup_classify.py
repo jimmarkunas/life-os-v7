@@ -10,6 +10,10 @@ only through the store's strong-proof path (`outcome_ended`), never because a ta
 import re
 
 ELIGIBLE = frozenset({"todoist", "jira", "notion", "interview_os"})
+JIRA_PROJECTS = frozenset(
+    {"JFM"}
+)  # Jim's own task project; every other Jira project is engineering work, never a promise between Jim and a person
+BROWSE = re.compile(r"/browse/([A-Z][A-Z0-9]+)-\d+")
 MAX_KEY = 120
 MARKERS = (
     (re.compile(r"^\s*(?:waiting\s+(?:on|for)\b|wfr\s*:)[\s:.\-]*", re.I), "waiting_on", "external"),
@@ -27,8 +31,16 @@ def outcome_of(title):
     return text if 3 <= len(text) <= MAX_KEY else None
 
 
+def link_ok(link):
+    """False for a Jira link into an engineering project: such a title is never a commitment, new or already stored."""
+    found = BROWSE.search(str(link or ""))
+    return found is None or found.group(1) in JIRA_PROJECTS
+
+
 def classify(item):
     if not isinstance(item, dict) or item.get("source") not in ELIGIBLE:
+        return None
+    if item.get("source") == "jira" and not link_ok(item.get("link")):
         return None
     title = str(item.get("title") or "")
     for pattern, kind, owner in MARKERS:
@@ -80,4 +92,4 @@ def propose(item, now_date=None):
     }
 
 
-__all__ = ["ELIGIBLE", "MARKERS", "classify", "outcome_of", "propose"]
+__all__ = ["ELIGIBLE", "JIRA_PROJECTS", "MARKERS", "classify", "link_ok", "outcome_of", "propose"]
