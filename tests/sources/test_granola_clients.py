@@ -41,7 +41,7 @@ class Route(unittest.TestCase):
     def test_another_company_on_a_call_titled_for_us_is_ours_unless_the_client_is_named(self):
         self.assertEqual(
             gc.route(M(title="Bytalos Team Sync", attendees=[OWN_PERSON, OTHER_CO])),
-            (gc.INTERNAL, "ROUTE_INTERNAL_TITLE_GUESTS"),
+            (gc.INTERNAL, "ROUTE_INTERNAL_TITLE"),
         )
         self.assertEqual(gc.route(M(title="Bytalos prep for TGP", attendees=[OWN_PERSON, OTHER_CO]))[0], None)
 

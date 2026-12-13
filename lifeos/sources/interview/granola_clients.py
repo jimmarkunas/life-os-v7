@@ -61,7 +61,7 @@ def route(meeting):
         if domains - {OWN_DOMAIN} - PERSONAL_DOMAINS:
             words = _words(meeting.title)  # guests from another company: only a title naming us (and not the client) places it
             if words & set(OWN_WORDS) and not words & set(CLIENT_WORDS):
-                return INTERNAL, "ROUTE_INTERNAL_TITLE_GUESTS"
+                return INTERNAL, "ROUTE_INTERNAL_TITLE"
             return None, "ROUTE_OTHER_ATTENDEES"
         return INTERNAL, "ROUTE_INTERNAL_ATTENDEE"
     words = _words(meeting.title)
