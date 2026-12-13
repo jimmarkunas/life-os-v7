@@ -1,8 +1,8 @@
 """Delivers Followup open loops to the Agent Inbox, one row per loop, through the `send_to_jim` path.
 
 A loop is never a copy of a Jira ticket, Todoist task or event: its Link points at the evidence. The row key is the
-loop's thread id (`followup-<id>`), so a rerun never adds a second row. Only ACTIVE loops get a row; Review Needed
-is never sent. A row the user resolved (Done, Dismissed, Promoted) is final. A loop the store closed on strong
+loop's thread id (`followup-<id>`), so a rerun never adds a second row. ACTIVE loops get a row, and so does each Review
+Needed candidate, marked "Needs confirmation" (same key scheme, so a candidate that later becomes active updates its row). A row the user resolved (Done, Dismissed, Promoted) is final. A loop the store closed on strong
 proof marks its still-open row Done; nothing else sets Status. Counts and fixed reason words only reach the log.
 """
 
@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 from lifeos.inbox import agent_inbox
+from lifeos.inbox.followup_store import thread_id as store_thread_id
 from lifeos.inbox.model import InboxError
 from lifeos.platform.notion.notion_adapter import NotionError
 
@@ -17,8 +18,13 @@ SENDER = "Followup"
 KEY_PREFIX = "followup-"
 LOCAL = ZoneInfo("America/Chicago")
 # needs_action_today is Now (overdue) or Today, decided from the checkpoint
-STATE_URGENCY = {"waiting_aging": "This week", "upcoming": "FYI"}
-STATE_WORDS = {"needs_action_today": "Needs action", "waiting_aging": "Waiting", "upcoming": "Upcoming"}
+STATE_URGENCY = {"waiting_aging": "This week", "upcoming": "FYI", "review_needed": "This week"}
+STATE_WORDS = {
+    "needs_action_today": "Needs action",
+    "waiting_aging": "Waiting",
+    "upcoming": "Upcoming",
+    "review_needed": "Needs confirmation",
+}
 JIM_DECIDED = frozenset({"Done", "Dismissed", "Promoted"})
 OPEN = frozenset({"New", "Snoozed"})
 
@@ -146,7 +152,17 @@ def deliver(payloads, now=None, environ=None, client=None):
     for payload in payloads:
         if payload.get("workspace") not in ("personal", "bytalos"):
             continue
-        for thread in payload.get("threads") or ():
+        loops = list(payload.get("threads") or ())
+        loops += [  # a review candidate carries its raw key: hash it as the store does so the row key matches a later active loop
+            {
+                **r,
+                "id": store_thread_id(payload.get("workspace"), payload.get("account"), r.get("id")),
+                "state": "review_needed",
+            }
+            for r in payload.get("review") or ()
+            if isinstance(r, dict)
+        ]
+        for thread in loops:
             try:
                 item = agent_inbox.normalize(item_of(payload, thread, now), now)
                 page = _existing(client, source, item["key"])
