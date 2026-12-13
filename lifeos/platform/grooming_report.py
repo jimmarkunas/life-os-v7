@@ -207,6 +207,17 @@ def deliver(item, client, now):
     )
 
 
+def status_line(honcho, aura, written, now):
+    """The record a clean week keeps: states and the time only."""
+    return {
+        "at": now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "week": week_key(now),
+        "honcho": {k: v["status"] for k, v in sorted(honcho.items())},
+        "aura": {k: v["status"] for k, v in sorted(aura.items())},
+        "inbox": written,
+    }
+
+
 def honcho_reading_ok(doc, now):
     """True when a saved Honcho reading is this run's: it parses, is recent and holds only the expected shape."""
     try:
