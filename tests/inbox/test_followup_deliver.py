@@ -219,9 +219,21 @@ class Delivery(unittest.TestCase):
                     (1, 0, 1, writes, status, "Send the signed quote"),
                 )
 
-    def test_review_needed_suggestions_are_never_sent(self):
-        counts = self.go(payload([], review=[thread(state="review_needed")]))
-        self.assertEqual((counts["created"], self.n.pages), (0, []))
+    def test_a_review_candidate_is_sent_once_marked_needs_confirmation_and_a_rerun_adds_nothing(self):
+        review = [{**thread(tid="plain-key", state="review_needed"), "notes": "checkpoint suggested; evidence 1"}]
+        counts = self.go(payload([], review=review))
+        self.assertEqual((counts["created"], len(self.n.pages)), (1, 1))
+        self.assertIn("Needs confirmation", str(self.n.pages))
+        again = self.go(payload([], review=review), now=NOW + timedelta(hours=1))
+        self.assertEqual((again["created"], again["unchanged"], len(self.n.pages)), (0, 1, 1))
+
+    def test_a_candidate_that_becomes_active_updates_its_row_instead_of_adding_one(self):
+        from lifeos.inbox.followup_store import thread_id  # noqa: PLC0415
+
+        tid = thread_id("personal", "a", "plain-key")
+        self.go(payload([], review=[thread(tid="plain-key", state="review_needed")]))
+        counts = self.go(payload([thread(tid=tid, state="upcoming")]))
+        self.assertEqual((counts["created"], counts["updated"], len(self.n.pages)), (0, 1, 1))
 
     def test_a_loop_the_store_closed_marks_its_open_row_done_and_nothing_else_does(self):
         self.go(payload([thread()]))
