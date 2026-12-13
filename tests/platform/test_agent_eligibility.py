@@ -25,12 +25,13 @@ class EligibleOwner(unittest.TestCase):
         self.client, self.store = Counting(), gi.MemoryStore()
         gi.apply(self.client, self.store, gt.NS_BUILD, nodes, edges, T0)
 
-    def ask(self, caller="mac-claude-code", access=None, claims=None, attest=None, **over):
+    def ask(self, caller="mac-claude-code", access=None, claims=None, attest=None, completed=None, **over):
         st = {
             **state(self.client, self.store),
             "access": access or mcp_access.load(),
             "claims": claims,
             "attest": attest,
+            "completed": completed,
         }
         args = {
             "question": "Who can be routed memory recall?",
@@ -297,9 +298,7 @@ class EligibleOwner(unittest.TestCase):
         attest = self.mac({4242: ("vsc-cc3", "61803", self.CID)})
         out = self.ask(caller="claude", claims=lambda a: self.bound_rows(), attest=attest)
         self.assertEqual(out["targets"], [{"agent": "mac-claude-code", "window": "vsc-cc3", "id": "61803"}])
-        self.assertEqual(
-            (out["route"], out["status"]), (["vsc-cc3"], "DEGRADED")
-        )  # the other principals remain unresolved, as they should
+        self.assertEqual((out["route"], out["status"]), (["vsc-cc3"], "DEGRADED"))  # other principals stay unresolved
         for label, rows in (
             ("held", self.bound_rows(claim="LIFE-9")),
             ("ticketed", self.bound_rows(ticket="LIFE-9")),
@@ -316,12 +315,7 @@ class EligibleOwner(unittest.TestCase):
         for label, registered, mac, want in (
             ("registered, holds nothing", [{"id": self.CID, "claim": ""}], {}, ("free", ["vsc-cc3"])),
             ("registered, holds a task", [{"id": self.CID, "claim": "LIFE-9"}], {}, ("claimed", [])),
-            (
-                "registered but the Mac says working",
-                [{"id": self.CID, "claim": ""}],
-                {"state": "working"},
-                ("claimed", []),
-            ),
+            ("registered, Mac says working", [{"id": self.CID, "claim": ""}], {"state": "working"}, ("claimed", [])),
             ("no active list, so no claim text", [{"id": self.CID}], {}, ("unknown", [])),
             ("never registered", [{"id": "codex:other", "claim": ""}], {}, ("unknown", [])),
             ("registered twice", [{"id": self.CID, "claim": ""}] * 2, {}, ("unknown", [])),
@@ -333,28 +327,16 @@ class EligibleOwner(unittest.TestCase):
 
     def test_the_concord_binding_is_never_guessed_missing_or_duplicate_ids_give_no_evidence(self):
         self.sign_in()
+        a, b = self.bound_rows()["agents"]
         for label, concord, rows in (
-            ("ambiguous", "ambiguous", self.bound_rows()),
-            (
-                "concord presence is away",
-                self.CID,
-                {"agents": [self.bound_rows()["agents"][0], {**self.bound_rows()["agents"][1], "online": False}]},
-            ),
-            ("no concord row for the id", self.CID, {"agents": [self.bound_rows()["agents"][0]]}),
-            (
-                "two concord rows",
-                self.CID,
-                {"agents": [*self.bound_rows()["agents"], {"agent": "", "id": self.CID, "claim": ""}]},
-            ),
-            (
-                "no claim field on the id row",
-                self.CID,
-                {"agents": [self.bound_rows()["agents"][0], {"agent": "", "id": self.CID}]},
-            ),
+            ("ambiguous", "ambiguous", [a, b]),
+            ("concord presence is away", self.CID, [a, {**b, "online": False}]),
+            ("no concord row for the id", self.CID, [a]),
+            ("two concord rows", self.CID, [a, b, b]),
+            ("no claim field on the id row", self.CID, [a, {"agent": "", "id": self.CID}]),
         ):
-            out = self.ask(
-                caller="claude", claims=lambda a, r=rows: r, attest=self.mac({4242: ("vsc-cc3", "61803", concord)})
-            )
+            attest = self.mac({4242: ("vsc-cc3", "61803", concord)})
+            out = self.ask(caller="claude", claims=lambda x, r={"agents": rows}: r, attest=attest)
             mine = next(c for c in out["candidates"] if c["agent"] == "mac-claude-code")
             self.assertEqual(
                 (mine["windows"][0]["state"], out["route"], out["targets"]), ("no_claim_evidence", [], []), label
@@ -383,14 +365,21 @@ class EligibleOwner(unittest.TestCase):
     def test_a_window_started_for_a_ticket_is_free_only_when_finished_and_its_concord_claim_is_empty(self):
         self.sign_in()
         attest = self.mac({4242: ("vsc-cc3", "61803", self.CID)})
+        L9, done = {"ticket": "LIFE-9", "key": "K-1"}, lambda t, k, w: (t, k, w) == ("LIFE-9", "K-1", "vsc-cc3")
         for label, mac, claim, want in (
             ("finished and no claim", {"ticket": "LIFE-9", "state": "finished"}, "", ["vsc-cc3"]),
+            ("idle with a signed completion of its dispatch", {**L9, "state": "idle"}, "", ["vsc-cc3"]),
+            ("a completion of an older dispatch is stale", {**L9, "state": "idle", "key": "K-2"}, "", []),
+            ("a completion but a new task is working", {**L9, "state": "working"}, "", []),
+            ("a completion but a claim is held", {**L9, "state": "idle"}, "LIFE-9", []),
+            ("a blocker alone is no completion", {**L9, "state": "idle", "ticket": "LIFE-8"}, "", []),
             ("finished but Concord holds a task", {"ticket": "LIFE-9", "state": "finished"}, "LIFE-9", []),
             ("idle with a ticket may be mid-ticket", {"ticket": "LIFE-9", "state": "idle"}, "", []),
             ("still working", {"ticket": "LIFE-9", "state": "working"}, "", []),
             ("a ticketless window must be idle, not finished", {"ticket": "-", "state": "finished"}, "", []),
         ):
-            out = self.ask(caller="claude", claims=lambda a, r=self.bound_rows(claim=claim, **mac): r, attest=attest)
+            rows = lambda a, r=self.bound_rows(claim=claim, **mac): r  # noqa: E731
+            out = self.ask(caller="claude", claims=rows, attest=attest, completed=done)
             self.assertEqual(out["route"], want, label)
 
     def test_incomplete_or_failed_claim_evidence_is_not_free_for_a_verified_window_or_an_exact_name_row(self):
@@ -402,35 +391,22 @@ class EligibleOwner(unittest.TestCase):
 
         out = self.ask(caller="claude", claims=failing, attest=attest)
         self.assertEqual((out["claims"], out["route"], out["targets"]), ("unknown", [], []))
-        by_name = {
-            "agents": [{"agent": "codex", "online": True, "ticket": "-"}]
-        }  # an exact-name row with no claim field
+        by_name = {"agents": [{"agent": "codex", "online": True, "ticket": "-"}]}  # no claim field
         out = self.ask(caller="claude", claims=lambda a: by_name)
         codex = next(c for c in out["candidates"] if c["agent"] == "codex")
         self.assertEqual(
-            (codex["claim"], codex["reason"], "codex" in out["route"]), ("unknown", "no_claim_evidence", False)
+            (codex["claim"], codex["reason"], "codex" in out["route"]), ("unknown", "no_claim_evidence", 0)
         )
 
     def test_an_unverified_session_is_unknown_with_the_macs_reason_and_is_never_eligible(self):
-        for word in (
-            "proxy_reused",
-            "credential_mismatch",
-            "no_window",
-            "ambiguous_window",
-            "proxy_gone",
-            "attest_unavailable",
-        ):
+        for word in "proxy_reused credential_mismatch no_window ambiguous_window proxy_gone attest_unavailable".split():
             window_assertion.forget_all()
             self.sign_in()  # a gone or reused client is forgotten once the Mac says so, so each word needs its own signed call
-            out = self.ask(
-                caller="claude", claims=lambda a: {"agents": [self.window_row()]}, attest=self.mac({4242: word})
-            )
+            rows, attest = {"agents": [self.window_row()]}, self.mac({4242: word})
+            out = self.ask(caller="claude", claims=lambda a, r=rows: r, attest=attest)
             mine = next(c for c in out["candidates"] if c["agent"] == "mac-claude-code")
-            self.assertEqual(
-                (mine["claim"], mine["reason"], out["route"], out["status"]),
-                ("unknown", "session_unverified:" + word, [], "DEGRADED"),
-                word,
-            )
+            want = ("unknown", "session_unverified:" + word, [], "DEGRADED")
+            self.assertEqual((mine["claim"], mine["reason"], out["route"], out["status"]), want, word)
 
             def down(cred, pid, start):
                 raise OSError("down")

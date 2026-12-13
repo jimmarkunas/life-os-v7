@@ -7,6 +7,7 @@ active records and walks them in Python; anything else, an unreadable or stale c
 the router then answers from the canonical source. Fixed codes only; a refusal never carries a value."""
 
 from datetime import datetime, timezone
+import contextlib
 import json
 from pathlib import Path
 import re
@@ -595,7 +596,7 @@ def resolve_owner(args, state, now):
             claim_note = "checked"
         except Exception:  # noqa: BLE001  an unreadable claim source is unknown, never free
             claim_note = "unknown"
-    out, targets = [], []
+    out, targets, done = [], [], state.get("completed")
     for agent in agents:
         live = _grant_live(access, agent, tool, stamp)
         claim, why = _availability(claim_note, claims.get(agent))
@@ -608,7 +609,9 @@ def resolve_owner(args, state, now):
                         "window": name,
                         "id": ident,
                         "surface": info["surface"],
-                        "state": _window_state(claim_note, all_rows, name, ident, info.get("concord", "-"), registered),
+                        "state": _window_state(
+                            claim_note, all_rows, name, ident, info.get("concord", "-"), registered, done
+                        ),
                     }
                 )
         if windows:
@@ -632,9 +635,7 @@ def resolve_owner(args, state, now):
             why = "session_unverified:" + refused[0]
         row = {"agent": agent, "graph": evidence[agent], "grant": "live" if live else "none", "claim": claim}
         out.append({**row, **({"reason": why} if why else {}), **({"windows": windows} if windows else {})})
-    # Eligible means a live grant AND a positive finding: the agent's own status row, found by its exact name, online and holding no claim, or a window the Mac itself
-    # confirmed for this credential (a signed claim, then the Mac's own process table) that is online, idle and holds no claim. A claim that is unknown, denied,
-    # missing, ambiguous, offline or held never makes an agent eligible, and so never routable.
+    # Eligible: a live grant AND a positive finding (an online agent row or a Mac-confirmed window holding no claim); unknown, denied, ambiguous, offline or held never is.
     eligible = [c["agent"] for c in out if c["grant"] == "live" and c["claim"] == "free"]
     by_principal = {t["agent"] for t in targets}
     route = sorted({t["window"] for t in targets} | {a for a in eligible if a not in by_principal})
@@ -660,12 +661,10 @@ def resolve_owner(args, state, now):
     }
 
 
-def _window_state(claim_note, all_rows, name, ident, concord="-", registered=()):
-    """-> free | busy | offline | no_claim_evidence | unknown for one Mac-confirmed window. The Mac's live row (name and window id both, exactly one) gives online, idle
-    and ticket. The claim evidence is Concord's own `claim` text, found one of two ways and never inferred: the live row already carries it (Concord lists this
-    window under its window name), or the window recorded a per-session Concord agent id (`concord`) and exactly one Concord row has that id, is online (fresh presence) and has a text `claim`.
-    A window with no recorded id, a duplicate id, no such Concord row or a non-text claim is `no_claim_evidence` (the id may instead be found once in Concord's registry of known ids when its presence has expired); `free` needs that claim to be empty text, plus
-    online, idle and no ticket. Several or no matching live rows, or no readable status, is unknown."""
+def _window_state(claim_note, all_rows, name, ident, concord="-", registered=(), completed=None):
+    """-> free | busy | offline | no_claim_evidence | unknown for one Mac-confirmed window, judged on the Mac's live row (name and id, exactly one) and Concord's `claim`
+    text when the row or its recorded Concord id gives one (an unreadable claim is `no_claim_evidence`, never free). Free: online, no claim, and idle with no ticket,
+    or finished with a ticket, or idle with a ticket and a signed completion for its current dispatch (`completed(ticket, key, window)`); never on a blocker."""
     if claim_note != "checked":
         return "unknown"
     mine = [r for r in all_rows if r.get("agent") == name and str(r.get("window")) == str(ident)]
@@ -681,18 +680,18 @@ def _window_state(claim_note, all_rows, name, ident, concord="-", registered=())
         if len(bound) == 1 and bound[0].get("online") is True:
             claim = bound[0].get("claim")
         elif len(bound) <= 1 and len(known) == 1:
-            # Concord's presence rows expire while a window idles; its registry of agent ids does not. The id is the Mac's own derivation, the registry has it exactly
-            # once, and the claim is still Concord's complete active list (empty text only when that list holds nothing for the id): the same exclusive-claim evidence.
+            # presence rows expire while a window idles; Concord's registry of ids does not, and holds the same exclusive-claim evidence
             claim = known[0].get("claim")
     if not isinstance(claim, str) and ("claim" in row or concord not in ("-", "")):
         return "no_claim_evidence"  # a claim field that is not text, or a recorded Concord id whose claim cannot be read: unreadable evidence, never "no claim"
     claim = (
         claim if isinstance(claim, str) else ""
-    )  # Concord holds no claims since the agent layer reset: a row with none is judged on the Mac's live row
+    )  # Concord holds no claims since the agent layer reset: judged on the Mac row
     ticket = row.get("ticket")
-    # Concord's own empty claim is the exclusive-claim evidence. A window Jim started (no ticket) is free when idle; a window the orchestrator started for a ticket
-    # is free only when it is `finished` (the same state the start path reuses): idle with a ticket may still be mid-ticket.
     free_state = row.get("state") == ("idle" if ticket in ("-", None, "") else "finished")
+    if not free_state and row.get("state") == "idle" and row.get("key") and completed:
+        with contextlib.suppress(Exception):  # unreadable evidence is not a completion
+            free_state = bool(completed(ticket, row["key"], name))
     if claim or not free_state:
         return "busy"
     return "free"
