@@ -139,6 +139,20 @@ class _CaseBound(Base):
         self.assertIsNone(self.wakes(token))
         self.assertEqual(self.audited("wake"), [])
 
+    def test_an_unrouted_channel_or_sender_is_audited_as_filtered_with_a_fixed_reason(self):
+        token = self.opened("LIFE-1")
+        self.event(1, channel="o")
+        self.event(2, sender="x")
+        self.event(3, recipient="ee" * 32)  # not a watch client's identity: not ours, no record
+        self.event(4, type="progress", channel="o")
+        self.assertIsNone(self.wakes(token))
+        got = [(r["reason"], r["event"]) for r in self.audited("filtered")]
+        self.assertEqual(
+            got, [("channel not in the watch channels", "event001"), ("sender not in the watch senders", "event002")]
+        )
+        self.event(5)  # the routed channel still queues and wakes once
+        self.assertEqual(self.wakes(token)["eventId"], "event005")
+
     def test_a_replayed_event_wakes_once_and_an_expired_or_stopped_watch_wakes_nothing(self):
         token = self.opened("LIFE-1")
         self.event(1)
