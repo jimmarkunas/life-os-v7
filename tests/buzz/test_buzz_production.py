@@ -2,6 +2,7 @@
 production Relay client and a.
 """
 
+import hashlib
 import json
 import unittest
 
@@ -27,23 +28,21 @@ def relays(calls):
 
 class DispatchCompleted(unittest.TestCase):
     def test_a_dispatch_is_completed_only_by_that_windows_own_signed_completion_of_that_key(self):
-        seen = []
+        seen, secret = [], nip98.secret_from(CLAUDE_KEY)
+        who_is = "key:" + nip98.pubkey(secret)[:16]
+        ident = hashlib.sha256(f"buzz-production|{CHANNEL}|{who_is}|k-1-turn-1".encode()).hexdigest()[:32]
 
         def transport(method, url, headers, body, timeout=15):
             seen.append(json.loads(body)[0])
-            return 200, json.dumps([{"pubkey": "aa" * 32}] if "#k" in seen[-1] else []).encode()
+            return 200, json.dumps([{"pubkey": "aa" * 32, "tags": [["t", "completion"], ["k", ident]]}]).encode()
 
         who = {("buzz-production", "vsc-cc1"): "aa" * 32, ("buzz-production", "app-cc1"): "bb" * 32}
-        keys, writes = {"buzz-production": nip98.secret_from(CLAUDE_KEY)}, {("buzz-production", CHANNEL)}
-        relay = Relay({"buzz-production": "https://x"}, keys, writes, transport=transport, recipients=who)
-        got = [
-            window_keys.completed(relay, "buzz-production", "LIFE-1", "k-1", w)
-            for w in ("vsc-cc1", "app-cc1", "app-cc9")
-        ]
+        relay = Relay({"buzz-production": "https://x"}, {"buzz-production": secret}, {("buzz-production", CHANNEL)}, transport=transport, recipients=who)  # fmt: skip
+        got = [window_keys.completed(relay, "buzz-production", "LIFE-1", "k-1", w) for w in ("vsc-cc1", "app-cc1", "app-cc9")]  # fmt: skip
         self.assertEqual(
             got, [True, False, False]
         )  # another window's event, or a window with no key of its own, is none
-        self.assertEqual((seen[0]["#t"], seen[0]["#c"], len(seen[0]["#k"])), (["completion"], ["LIFE-1"], 9))
+        self.assertEqual((seen[0]["#c"], "#k" in seen[0], "#t" in seen[0]), (["LIFE-1"], False, False))
 
 
 class ProductionCommunity(unittest.TestCase):

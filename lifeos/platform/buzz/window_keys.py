@@ -62,7 +62,7 @@ def window_for(who, clock=time.time):
 
 
 def completed(relay, community, case, key, window):
-    """True when `window`, signing with its own Buzz key, posted a completion of `case` keyed `<key>-turn-N`: that exact dispatch, never a blocker or an older one."""
+    """True when `window`, with its own Buzz key, posted a completion of `case` keyed `<key>-turn-N`: that exact dispatch, never a blocker or an older one. Only the case is filtered by the relay (its key-tag index can miss); the rest is matched here."""
     r = sys.modules[type(relay).__module__]  # the relay's own module: platform code never imports buzz
 
     pk = relay.recipients.get((community, str(window).lower()))
@@ -70,7 +70,8 @@ def completed(relay, community, case, key, window):
         return False
     who = "key:" + r.nip98.pubkey(relay.keys[community])[:16]
     ids = [r.hashlib.sha256(f"{community}|{c}|{who}|{key}-turn-{n}".encode()).hexdigest()[:32] for (m, c) in relay.writes if m == community for n in range(1, 10)]  # fmt: skip
-    return any(e.get("pubkey") == pk for e in relay._query(community, {"kinds": [9], "#t": ["completion"], "#c": [relay._ok(case, r.TOKEN)], "#k": ids, "limit": 10}))  # fmt: skip
+    sent = (e for e in relay._query(community, {"kinds": [9], "#c": [relay._ok(case, r.TOKEN)], "limit": 100}) if e.get("pubkey") == pk)  # fmt: skip
+    return any(relay._tag(e, "t") == "completion" and relay._tag(e, "k") in ids for e in sent)
 
 
 def post(relay, who, community, send, error):
