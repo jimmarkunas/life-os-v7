@@ -38,6 +38,8 @@ class Markers(unittest.TestCase):
             "Promise: send photos": ("promise", "jim"),
             "Deliverable: Q4 plan": ("deliverable", "jim"),
             "Value-add: intro to Kim": ("value_add", "jim"),
+            "Kim: market analysis (owed to Jim)": ("waiting_on", "external"),
+            "Email Lee: the draft (Jim owes)": ("promise", "jim"),
         }
         for title, (kind, owner) in cases.items():
             with self.subTest(title=title):
@@ -53,16 +55,7 @@ class Markers(unittest.TestCase):
         self.assertEqual(C.classify(item(title="Follow up: the lease"))["outcome_key"], "the lease")
 
     def test_titles_without_an_explicit_marker_are_observation_only(self):
-        for title in (
-            "Send the budget summary",
-            "Waiting room supplies",
-            "Fu Manchu dinner",
-            "Promising startups to read",
-            "Owen's birthday",
-            "Follower count report",
-            "Review the follow up policy",
-            "",
-        ):
+        for title in ("Send the budget summary", "Waiting room supplies", "Fu Manchu dinner", "Promising startups to read", "Owen's birthday", "Follower count report", "Review the follow up policy", "", "Kim owes Jim (a tag mid-title) analysis"):  # fmt: skip
             with self.subTest(title=title):
                 self.assertIsNone(C.classify(item(title=title)))
 
