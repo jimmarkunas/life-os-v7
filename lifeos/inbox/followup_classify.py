@@ -22,6 +22,7 @@ MARKERS = (
     (re.compile(r"(?=(?P<o>.+?)\s*\(\s*owed\s+to\s+jim\s*\)\s*$)", re.I), "waiting_on", "external"),  # fmt: skip
     (re.compile(r"(?=(?P<o>.+?)\s*\(\s*jim\s+owes\s*\)\s*$)", re.I), "promise", "jim"),  # fmt: skip
 )
+LABELS = {"owed-to-jim": ("waiting_on", "external"), "owed-by-jim": ("promise", "jim")}
 _SPACE = re.compile(r"\s+")
 
 
@@ -43,29 +44,24 @@ def classify(item):
     if item.get("source") == "jira" and not link_ok(item.get("link")):
         return None
     title = str(item.get("title") or "")
-    for pattern, kind, owner in MARKERS:
-        found = pattern.match(title)
-        if not found:
-            continue
-        outcome = outcome_of(found.groupdict().get("o") or title[found.end() :])
-        if outcome is None:
-            return None
-        due = item.get("due")
-        return {
-            "kind": kind,
-            "outcome_key": outcome,
-            "owner": owner,
-            "who": "",
-            "title": outcome,
-            "link": item["link"],
-            "checkpoint": due or None,
-            "checkpoint_source": "source" if due else "suggested",
-            "observed_at": item["observed_at"],
-        }
-    return None
-
-
-DIRECTION = {"jim": "owed_by_jim", "external": "owed_to_jim"}
+    label = next((LABELS[x] for x in item.get("labels") or () if x in LABELS), None)  # a label decides direction
+    hit = next(((m, k, o) for p, k, o in MARKERS if (m := p.match(title))), None)
+    text = (hit[0].groupdict().get("o") or title[hit[0].end() :]) if hit else title
+    outcome = outcome_of(text) if hit or label else None
+    if outcome is None:
+        return None
+    kind, owner = label or hit[1:]
+    return {
+        "kind": kind,
+        "outcome_key": outcome,
+        "owner": owner,
+        "who": "",
+        "title": outcome,
+        "link": item["link"],
+        "checkpoint": item.get("due") or None,
+        "checkpoint_source": "source" if item.get("due") else "suggested",
+        "observed_at": item["observed_at"],
+    }
 
 
 def propose(item, now_date=None):
@@ -82,7 +78,7 @@ def propose(item, now_date=None):
         status = "overdue"
     return {
         "id": found["outcome_key"].lower(),
-        "direction": DIRECTION.get(found["owner"], "owed_by_jim"),
+        "direction": "owed_to_jim" if found["owner"] == "external" else "owed_by_jim",
         "owner": found["owner"],
         "outcome": found["outcome_key"],
         "due": due,

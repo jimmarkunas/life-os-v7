@@ -445,6 +445,7 @@ def _read_todoist(make, environ, tenant, secret, since, now):
             "url": f"https://app.todoist.com/app/task/{urllib.parse.quote(str(t.get('id')), safe='')}",
             "updated_at": _utc(t.get("updated_at") or t.get("added_at")),
             "content": t.get("content"),
+            "labels": t.get("labels") or [],
             "due": (t.get("due") or {}).get("date") if isinstance(t.get("due"), dict) else None,
         }
         for t in tasks

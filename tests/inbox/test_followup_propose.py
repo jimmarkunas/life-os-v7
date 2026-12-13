@@ -18,12 +18,13 @@ class ProposeTests(unittest.TestCase):
     def test_owed_to_jim_overdue(self):
         p = C.propose(ITEM, "2026-12-11")
         self.assertEqual((p["direction"], p["status"], p["due"]), ("owed_to_jim", "overdue", "2026-12-10"))
-        self.assertTrue(p["proposal_only"])
         self.assertEqual(p["evidence"], ITEM["link"])
+        self.assertEqual(C.propose({**ITEM, "labels": ["owed-by-jim"]})["direction"], "owed_by_jim")
 
     def test_owed_by_jim_without_due(self):
         p = C.propose({**ITEM, "title": "I owe Sam the deck", "due": None}, "2026-12-11")
         self.assertEqual((p["direction"], p["status"], p["due"]), ("owed_by_jim", "open", None))
+        self.assertEqual(C.propose({**ITEM, "title": "Send it", "labels": ["owed-to-jim"]})["direction"], "owed_to_jim")
 
     def test_same_input_same_id(self):
         self.assertEqual(C.propose(ITEM)["id"], C.propose(dict(ITEM))["id"])

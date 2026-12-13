@@ -99,7 +99,8 @@ def _mail(source):
 
 
 def _todoist(row):
-    return _item("todoist", row["id"], row.get("url"), row["updated_at"], row.get("content"), row.get("due"))
+    item = _item("todoist", row["id"], row.get("url"), row["updated_at"], row.get("content"), row.get("due"))
+    return {**item, "labels": [str(x).lower()[:40] for x in row["labels"]][:10]} if row.get("labels") else item
 
 
 def _notion(row):
