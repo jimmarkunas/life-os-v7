@@ -4,11 +4,13 @@ and refuse everything else before the graph is read. Fabricated records and fake
 import copy
 from datetime import datetime, timedelta, timezone
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 from lifeos.platform import window_assertion  # noqa: F401  other test modules take it through `import *`
 from lifeos.platform.gate import mcp_access
@@ -224,18 +226,16 @@ class _Refusals(unittest.TestCase):
         self.refused("graph_blockers_of", {"ticket": "LIFE-9002", "workspace": "Bytalos"}, "invalid_argument")
         self.refused("graph_anything_else", {"ticket": "LIFE-9002"}, "unknown_operation")
 
-    def test_the_switch_file_reads_on_and_a_missing_or_broken_file_is_off(self):
+    def test_the_switch_file_reads_on_a_missing_or_broken_file_is_off_and_the_config_kill_switch_turns_it_off(self):
         self.assertEqual(json.loads((ROOT / "lifeos/platform/graph_switch.json").read_text()), {"enabled": True})
-        self.assertTrue(gt.enabled())
-        with tempfile.TemporaryDirectory() as folder:
-            on, broken = Path(folder, "on.json"), Path(folder, "broken.json")
-            on.write_text('{"enabled": true}')
-            broken.write_text("{")
-            self.assertEqual(
-                (gt.enabled(on), gt.enabled(broken), gt.enabled(Path(folder, "none.json"))), (True, False, False)
-            )
-            on.write_text('{"enabled": "yes"}')
-            self.assertFalse(gt.enabled(on))
+        with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.dict("os.environ", clear=False):
+            on = Path(folder, "on.json")
+            for text, want in (("{", False), ('{"enabled": "yes"}', False), ('{"enabled": true}', True)):
+                on.write_text(text)
+                self.assertEqual(gt.enabled(on), want)
+            self.assertEqual((gt.enabled(), gt.enabled(Path(folder, "none.json"))), (True, False))
+            os.environ["LIFEOS_GRAPH_SERVING"] = "off"
+            self.assertEqual((gt.enabled(on), gt.enabled()), (False, False))
 
     def test_the_wrong_workspace_routes_to_an_unknown_tenant(self):
         self.assertEqual(gt.route("graph_blockers_of", {"workspace": "Bytalos"}, "personal")[0], "unknown")
