@@ -2,13 +2,11 @@
 
 A meeting that matches no Interview OS round is routed by attendees: a client attendee gives TGP, only Bytalos people
 (and personal mailboxes) give Bytalos, and with no attendee evidence the title decides. Anything else becomes an
-Unfiled
-row that the owner files by hand. A row carrying a transcript that is not ours is never touched. The caller
+Unfiled row; the owner is told in the Agent Inbox and files it by hand. A row carrying a transcript that is not ours is never touched. The caller
 (granola_auto) owns the catalog, the purge and the per-run cap. Codes and counts only; never titles or names.
 """
 
-# A meeting leaves Oracle only after its row is written and read back and the catalog row is saved and read back.
-import re
+import re  # a meeting leaves Oracle only after its row is written and read back and the catalog row is saved and read back
 
 from lifeos.platform.notion.notion_ids import notion_id
 from lifeos.interview import create, granola_write, notion
@@ -53,15 +51,14 @@ def _words(text):
 
 
 def route(meeting):
-    domains = _domains(meeting.attendees)
+    domains, words = _domains(meeting.attendees), _words(meeting.title)
+    client, own = bool(words & set(CLIENT_WORDS)), bool(words & set(OWN_WORDS))
     if CLIENT_DOMAIN in domains:
         return CLIENT, "ROUTE_CLIENT_ATTENDEE"
     if OWN_DOMAIN in domains:
-        if domains - {OWN_DOMAIN} - PERSONAL_DOMAINS:
-            return None, "ROUTE_OTHER_ATTENDEES"
+        if domains - {OWN_DOMAIN} - PERSONAL_DOMAINS:  # another company: only a title naming us decides
+            return (INTERNAL, "ROUTE_INTERNAL_TITLE") if own and not client else (None, "ROUTE_OTHER_ATTENDEES")
         return INTERNAL, "ROUTE_INTERNAL_ATTENDEE"
-    words = _words(meeting.title)
-    client, own = bool(words & set(CLIENT_WORDS)), bool(words & set(OWN_WORDS))
     if client and own:
         return None, "ROUTE_TITLE_AMBIGUOUS"
     if client:
@@ -72,8 +69,7 @@ def route(meeting):
 
 
 def check(client):
-    """-> "target_ok" | "target_mismatch" | "target_unreadable": the Meetings data source is reachable and has the
-    written columns."""
+    """-> "target_ok" | "target_mismatch" | "target_unreadable": the Meetings data source is reachable and has the written columns."""
     try:
         props = client.call("GET", f"/data_sources/{DATA_SOURCE}").get("properties") or {}
         return (
@@ -134,8 +130,7 @@ def find(client, key):
 
 
 def rows_where(client, status, with_choice):
-    """-> [(page id, key, File as)] for rows with this Status; with_choice keeps only rows with a File as picked.
-    Complete or NotionError."""
+    """-> [(page id, key, File as)] for rows with this Status; with_choice keeps only rows with a File as picked. Complete or NotionError."""
     flt = (
         {
             "and": [
@@ -177,6 +172,15 @@ def unfiled_row(client, meeting, key, live):
     return "created"
 
 
+def tell_jim(deliver, meeting, key):
+    """One Agent Inbox item per Unfiled meeting; the source key is the item key, so never a second."""
+    item = {"from": "granola-auto", "subject": f"Tag this meeting: {title_of(meeting)}"[:160], "urgency": "Today", "key": "meeting-unfiled-" + key, "details": "No rule placed it: set File as (TGP, Bytalos, Personal or Delete) in Meetings; the hourly job then files it word for word."}  # fmt: skip
+    try:
+        return bool(deliver(item).get("ok"))
+    except Exception:  # noqa: BLE001  never stops the run
+        return False
+
+
 def set_status(client, page_id, status, filed_to=None, lines=None):
     client.call_once("PATCH", f"/pages/{page_id}", {"properties": _state(status, filed_to, lines)})
 
@@ -188,8 +192,7 @@ def _marker_block(marker):
 def _read_back(client, page_id):
     """(marker, transcript lines, block count, first paragraph). A row compacted into ordered child pages (a valid
     reconstruction manifest on the page) is read as the original ordered blocks rebuilt from them and proved against the
-    manifest's recorded length and SHA-256; any manifest that does not check out raises BatchError. An intact row is read
-    exactly as before."""
+    manifest's recorded length and SHA-256; any manifest that does not check out raises BatchError. An intact row is read as before."""
     found = notion.children(client, page_id, [400])
     budget = [400]
     rebuilt = block_batch.rebuilt_top_level(found, lambda block_id: notion.children(client, block_id, budget))
@@ -201,8 +204,7 @@ def _read_back(client, page_id):
 
 
 def write(client, filed_to, meeting, key, envelope, live, header=()):
-    """File one meeting's transcript on its Meetings row, creating the row if it has none. -> (code, counts), code
-    being a TRANSCRIPT_* or CLIENT_PAGE_NOT_OURS constant."""
+    """File one meeting's transcript on its Meetings row, creating the row if it has none. -> (code, counts): a TRANSCRIPT_* or CLIENT_PAGE_NOT_OURS code."""
     counts = {
         "segments": len(envelope.segments),
         "blocks_planned": 0,

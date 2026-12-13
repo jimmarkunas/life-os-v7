@@ -35,8 +35,10 @@ class Route(unittest.TestCase):
     def test_only_our_own_people_make_it_internal_and_a_personal_mailbox_does_not_count_as_external(self):
         self.assertEqual(gc.route(M(attendees=[OWN_PERSON, PERSONAL])), (gc.INTERNAL, "ROUTE_INTERNAL_ATTENDEE"))
 
-    def test_another_company_on_an_internal_call_is_not_guessed(self):
+    def test_another_company_on_an_internal_call_is_not_guessed_unless_the_title_names_us(self):
         self.assertEqual(gc.route(M(attendees=[OWN_PERSON, OTHER_CO])), (None, "ROUTE_OTHER_ATTENDEES"))
+        self.assertEqual(gc.route(M(title="Bytalos Team Sync", attendees=[OWN_PERSON, OTHER_CO]))[0], gc.INTERNAL)
+        self.assertEqual(gc.route(M(title="Bytalos and TGP", attendees=[OWN_PERSON, OTHER_CO]))[0], None)
 
     def test_with_no_attendee_evidence_the_title_decides(self):
         self.assertEqual(gc.route(M(title="TGP discovery call"))[0], gc.CLIENT)
@@ -245,11 +247,11 @@ class Write(unittest.TestCase):
 
 
 def run(meetings, notion, catalog=None, live=True, value="", limit=3, **kw):
-    seen = []
     catalog = catalog or Catalog()
+    seen, catalog.mailed = [], []
     from tests.sources import test_granola_auto as t
 
-    with mock.patch.object(t, "ENV", {**t.ENV, "GRAN_UNMATCHED_TO": value}):
+    with mock.patch.object(t, "ENV", {**t.ENV, "GRAN_UNMATCHED_TO": value}), mock.patch.object(ga.inbox_send, "deliver", lambda i, c: catalog.mailed.append(i) or {"ok": True}):  # fmt: skip
         out = go(
             oracle(meetings, sink=seen, **kw), notion, catalog, live=live, rounds=(), limit=limit, patch_meetings=False
         )
@@ -494,10 +496,8 @@ class Auto(unittest.TestCase):
         notion = Meetings()
         out, seen, catalog = run([meeting(title="Lunch")], notion)
         c = out["counts"]
-        self.assertEqual(
-            (c["carried"], c["unmatched"], c["unfiled_created"], c["unfiled_waiting"], c["left_on_oracle"]),
-            (0, 1, 1, 1, 1),
-        )
+        mail = [m["key"] for m in catalog.mailed]
+        self.assertEqual((c["carried"], c["unmatched"], c["unfiled_created"], c["unfiled_waiting"], c["left_on_oracle"], c["inbox_sent"], mail), (0, 1, 1, 1, 1, 1, ["meeting-unfiled-" + ga.key_of(UUID)]))  # fmt: skip
         self.assertEqual([op for op, _ in seen], ["sync", "list"])
         self.assertEqual((len(notion.by_status("Unfiled")), catalog.rows), (1, {}))
         again, _, _ = run([meeting(title="Lunch")], notion)

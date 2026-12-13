@@ -3,9 +3,7 @@
 The round's Full Transcript page gets the notes and summary (when Oracle supplies them) above the transcript and is
 read back; the meeting is catalogued in Hostinger (`v7_meeting_catalog`, the dedupe key); only then is it purged
 from Oracle, and only if Oracle's `list` reports `caps` with `purge_all`. A meeting matching no round, or several,
-is never touched. Dry run unless live. Counts and fixed codes only; the meeting id is stored as a 16-character
-hash.
-"""
+is never touched. Dry run unless live. Counts and fixed codes only; the meeting id is stored as a 16-char hash."""
 
 import hashlib
 import os
@@ -18,6 +16,7 @@ from lifeos.interview.granola_bridge import Stop, meetings
 from lifeos.interview.models import Ownership
 from lifeos.interview.transcript import ContractError, normalize_granz
 from lifeos.jobs import store
+from lifeos.platform.inbox import inbox_send
 from lifeos.platform.names import split_title
 from lifeos.platform.notion.notion_adapter import NotionError
 from lifeos.platform.runtime import DeadlineExceeded, RunContext
@@ -32,9 +31,7 @@ PER_MEETING = ("GRAN_NOT_FOUND", "GRAN_OVERSIZE", "GRAN_TIMEOUT")
 STREAK = 3  # read failures in a row with no read between: the helper is the problem, so the run stops
 READ_TRIES = 5
 RETRY_DAYS = 3
-READ_FAILED = tuple(
-    f"read_failed_{n}" for n in range(1, READ_TRIES + 1)
-)  # catalog outcomes that record a failure; not in DONE, so the meeting is still to do
+READ_FAILED = tuple(f"read_failed_{n}" for n in range(1, READ_TRIES + 1))  # not in DONE: still to do
 
 
 def key_of(meeting_id):
@@ -427,9 +424,7 @@ def run(
             record_replay(meeting, result)
 
         def triage():
-            """A row marked Unfiled with a File as is filed there; Delete removes the meeting from Oracle. Rows whose
-            meeting is gone are closed.
-            """
+            """A row marked Unfiled with a File as is filed there; Delete removes the meeting from Oracle. Rows whose meeting is gone are closed."""
             if not meetings_ok():
                 return
             for page_id, key, choice in granola_clients.rows_where(client, granola_clients.UNFILED, True):
@@ -516,6 +511,9 @@ def run(
             for meeting in listed_unfiled:
                 outcome = granola_clients.unfiled_row(client, meeting, keys[meeting.id], live)
                 counts["unfiled_" + outcome] += 1
+                if live and outcome != "planned":
+                    sent = granola_clients.tell_jim(lambda i: inbox_send.deliver(i, client), meeting, keys[meeting.id])
+                    counts.update(inbox_sent=counts.get("inbox_sent", 0) + 1) if sent else why("GRAN_INBOX_NOT_SENT")
         elif not replay and listed_unfiled:
             why("GRAN_CLIENT_TARGET_NOT_OK")
         if not replay and meetings_state and meetings_state[0] == "target_ok":
