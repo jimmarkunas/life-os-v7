@@ -38,6 +38,9 @@ One `Given ... when ... then ...` per behavior; a tick needs cited proof. Includ
 
 Testing (every build ticket): run `CI=1 sh tools/test.sh --all` before push when possible; otherwise open the PR after first push and use CI. A deletion or test split receipt shows every touched test file still runs.
 
+## Story Points (Jim, Dec 13 2026)
+The author sets the Story Points field (`customfield_10038`) when writing the ticket; Jim only overrides. Bands: 1 = under 2 hours; 2 = half a day; 3 = a day; 5 = two days or more. An agent that passes its time box stops and posts a blocker instead of continuing.
+
 ## Not in scope
 ## Rollback
 ## Executing agent
