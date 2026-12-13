@@ -1,0 +1,11 @@
+[Unit]
+Description=LIFE OS graph index isolated rebuild, manual only: build-v1 and the never-served gi3-rebuild-v1
+[Service]
+Type=oneshot
+User=ubuntu
+EnvironmentFile=/etc/lifeos-graph-refresh/env
+Environment=GI3_PROD_LOAD_APPROVED=1
+WorkingDirectory=/opt/lifeos-graph-refresh/current
+ExecStart=/usr/bin/python3 -I /opt/lifeos-graph-refresh/current/tools/graph_index_sync.py --source real --apply --live --ns both
+NoNewPrivileges=yes
+TimeoutStartSec=900

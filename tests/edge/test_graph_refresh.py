@@ -36,15 +36,7 @@ class Units(unittest.TestCase):
                 "ExecStart=-/usr/bin/python3 -I /opt/lifeos-graph-refresh/current/tools/graph_index_clean_scheduled.py --state-dir /var/lib/lifeos-graph-refresh",
             ],
         )
-        for needed in (
-            "OnFailure=lifeos-graph-refresh-failed.service",
-            "User=ubuntu",
-            "Environment=GI3_PROD_LOAD_APPROVED=1",
-            "Environment=GI3_CLEANUP_APPROVED=1",
-            "Type=oneshot",
-            "NoNewPrivileges=yes",
-            "TimeoutStartSec=900",
-        ):
+        for needed in "OnFailure=lifeos-graph-refresh-failed.service User=ubuntu Environment=GI3_PROD_LOAD_APPROVED=1 Environment=GI3_CLEANUP_APPROVED=1 Type=oneshot NoNewPrivileges=yes TimeoutStartSec=900".split():
             self.assertIn(needed, body)
         self.assertNotIn("rebuild", " ".join(command))  # the twin is loaded once, never refreshed
         self.assertTrue(
@@ -63,8 +55,12 @@ class Units(unittest.TestCase):
         done = subprocess.run(["bash", "-n", str(script)], capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
         text = script.read_text()
-        for path in ("/opt/lifeos-graph-refresh", "/etc/lifeos-graph-refresh"):
-            self.assertIn(path, text)
+        unit = (
+            ORACLE / "lifeos-graph-refresh-rebuild.service"
+        ).read_text()  # the manual twin load: both namespaces, no timer
+        for need in "/opt/lifeos-graph-refresh /etc/lifeos-graph-refresh run-now|run-rebuild) rebuild.service".split():
+            self.assertIn(need, text)
+        self.assertIn("--apply --live --ns both\n", unit)
         for other in ("lifeos-buzz-mcp", "credstore", "place-credentials"):
             self.assertNotIn(other, text.replace("the gateway, its credentials", ""))
 
