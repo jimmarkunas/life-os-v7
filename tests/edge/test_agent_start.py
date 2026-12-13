@@ -530,7 +530,8 @@ class _TokenGuardrails(Base):
 
     def test_the_start_prompt_tells_the_agent_to_end_its_window_and_report_tokens(self):
         self.assertEqual(self.run_script("start claude LIFE-9 key-1 orca").returncode, 0)
-        prompt = (self.state / "prompts" / "orca-cc1-LIFE-9.txt").read_text()
+        prompt = (self.state / "prompts" / "orca-cc1-LIFE-9.txt").read_text(encoding="utf-8")
+        self.assertTrue(prompt.startswith("ORCA-CC1 · LIFE-9 · You were started on Jim"))
         for needed in (
             "sh tools/end_session.sh",
             "tools/session_tokens.py --own --line",
