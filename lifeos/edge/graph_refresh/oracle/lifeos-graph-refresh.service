@@ -1,7 +1,4 @@
-# Keeps the derived graph index fresh (readable names, JFM goals and tasks in the personal graph, then the bounded cleanup): one additive reload of the real index (Jira, GitHub, the requirements database) into Aura namespace build-v1 (LIFE OS's own tickets, pull requests, proofs, requirements, agents, tools and hosts), and the personal graph (the non-build records, none yet) into gi3-prod-v1, and a newly
-# published checkpoint row, so a reader's 24-hour freshness bound never runs out. It writes nothing when nothing changed except that checkpoint row. It runs as the user that
-# reads the Bitwarden project; Aura and the checkpoint database are reached with the existing credentials by name, and nothing here listens on a port. A failure runs
-# lifeos-graph-refresh-failed.service, which counts it; the third failure in a row (12 hours) leaves one Agent Inbox row, and the next success updates that row.
+# Keeps the derived graph index fresh: an additive reload of the real index into Aura build-v1 and the personal graph into gi3-prod-v1, a new checkpoint row (so the 24-hour freshness bound never runs out), then the bounded cleanup. Runs as the user that reads the Bitwarden project; a failure runs lifeos-graph-refresh-failed.service (third in a row leaves one Agent Inbox row).
 [Unit]
 Description=LIFE OS graph index refresh (additive reload and a fresh checkpoint)
 After=network-online.target

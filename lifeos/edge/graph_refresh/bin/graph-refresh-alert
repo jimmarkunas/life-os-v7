@@ -1,8 +1,6 @@
 #!/bin/sh
 # Counts consecutive graph index refresh failures and speaks only at the third (12 hours) and on recovery. One subject, so one Agent Inbox row is updated, never repeated.
-#   graph-refresh-alert fail   a refresh failed: add one; at three or more, send the alert
-#   graph-refresh-alert ok     a refresh succeeded: if an alert was out (three or more), send the recovery; reset the count
-# GRAPH_REFRESH_STATE and GRAPH_REFRESH_ALERT only exist so a test can point it at a temporary folder and a fake alert command.
+# graph-refresh-alert fail: a refresh failed, add one (alert at three or more); ok: send the recovery if an alert was out, reset. GRAPH_REFRESH_STATE and GRAPH_REFRESH_ALERT let a test use a temporary folder and a fake alert.
 set -u
 STATE="${GRAPH_REFRESH_STATE:-/var/lib/lifeos-graph-refresh}"
 ALERT="${GRAPH_REFRESH_ALERT:-/opt/lifeos-buzz-mcp/current/bin/honcho-alert}"
