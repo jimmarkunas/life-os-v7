@@ -106,7 +106,7 @@ class People(unittest.TestCase):
 
     def test_live_people_records_combines_sources_and_gracefully_counts_unavailable_grants(self):
         def read(operation, arguments):
-            return {"ok": False, "error": "access_denied"}
+            return None
 
         excluded = {}
         nodes, edges = P.live_people_records(read, DAY, excluded)
