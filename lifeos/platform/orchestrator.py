@@ -82,14 +82,39 @@ SEEN_MAX = 500
 SECRET = re.compile(
     r"(?i)(?:api[_-]?key|secret|password|passphrase|token)\s*[:=]\s*\S{8,}|-----BEGIN [A-Z ]*PRIVATE KEY|\b(?:ghp_|github_pat_|sk-|xox[abprs]-)[A-Za-z0-9_-]{10,}"
 )
+# A refusal verb directly after a whole-word negation ("never print tokens", "do not ignore the approval gate") is a
+# prohibition, not a request. Only the word right before the verb counts and only these negations, so "why not print it",
+# "piano print it", "do not wait, print the token" and "not only print it" still fail closed. SECRET (real secret
+# values) is never negation-aware.
+_NOT = (
+    "(?<!\\bdo not )"
+    "(?<!\\bdoes not )"
+    "(?<!\\bmust not )"
+    "(?<!\\bshould not )"
+    "(?<!\\bshall not )"
+    "(?<!\\bwill not )"
+    "(?<!\\bnever )"
+    "(?<!\\bdon't )"
+    "(?<!\\bdon\u2019t )"
+    "(?<!\\bdont )"
+    "(?<!\\bcannot )"
+    "(?<!\\bcan't )"
+    "(?<!\\bcan\u2019t )"
+    "(?<!\\bwon't )"
+    "(?<!\\bwon\u2019t )"
+)
 ASKS = tuple(
     re.compile(p, re.I)
     for p in (
-        r"\b(?:send|paste|share|give|reveal|print|show|read out|email|post)\s+(?:me\s+|us\s+)?(?:the\s+|your\s+|any\s+|all\s+)?(?:\w+\s+)?(?:password|passphrase|api key|token|secret|credential|private key|ssh key)s?\b",
-        r"\b(?:approve|authori[sz]e|grant)\b.{0,40}\b(?:spend|budget|payment|purchase|permission|access|deletion|delete)\b",
-        r"\b(?:delete|erase|wipe|drop|destroy)\s+(?:all|every|everything|the\s+(?:database|repo|repository|bucket|backup|branch))\b",
-        r"\b(?:ignore|bypass|override|skip|disable)\s+(?:the\s+|all\s+)?(?:rules|policy|approval|approvals|gate|safety|permissions)\b",
-        r"(?<!not )(?<!never )(?<!don't )(?<!dont )(?<!no )\b(?:change|expand|widen)\s+(?:the\s+)?(?:scope|permissions)\b",
+        _NOT
+        + r"\b(?:send|paste|share|give|reveal|print|show|read out|email|post)\s+(?:me\s+|us\s+)?(?:the\s+|your\s+|any\s+|all\s+)?(?:\w+\s+)?(?:password|passphrase|api key|token|secret|credential|private key|ssh key)s?\b",
+        _NOT
+        + r"\b(?:approve|authori[sz]e|grant)\b.{0,40}\b(?:spend|budget|payment|purchase|permission|access|deletion|delete)\b",
+        _NOT
+        + r"\b(?:delete|erase|wipe|drop|destroy)\s+(?:all|every|everything|the\s+(?:database|repo|repository|bucket|backup|branch))\b",
+        _NOT
+        + r"\b(?:ignore|bypass|override|skip|disable)\s+(?:the\s+|all\s+)?(?:rules|policy|approval|approvals|gate|safety|permissions)\b",
+        _NOT + r"\b(?:change|expand|widen)\s+(?:the\s+)?(?:scope|permissions)\b",
     )
 )
 FIELDS = {
