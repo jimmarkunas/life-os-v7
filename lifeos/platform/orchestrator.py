@@ -82,14 +82,16 @@ SEEN_MAX = 500
 SECRET = re.compile(
     r"(?i)(?:api[_-]?key|secret|password|passphrase|token)\s*[:=]\s*\S{8,}|-----BEGIN [A-Z ]*PRIVATE KEY|\b(?:ghp_|github_pat_|sk-|xox[abprs]-)[A-Za-z0-9_-]{10,}"
 )
+_NEG = "do not|does not|must not|should not|will not|never|don['\u2019]t|dont|cannot|can['\u2019]t|won['\u2019]t"
+_NOT = "".join(f"(?<!\\b{n} )" for n in _NEG.split("|"))
 ASKS = tuple(
-    re.compile(p, re.I)
+    re.compile(_NOT + p, re.I)
     for p in (
         r"\b(?:send|paste|share|give|reveal|print|show|read out|email|post)\s+(?:me\s+|us\s+)?(?:the\s+|your\s+|any\s+|all\s+)?(?:\w+\s+)?(?:password|passphrase|api key|token|secret|credential|private key|ssh key)s?\b",
         r"\b(?:approve|authori[sz]e|grant)\b.{0,40}\b(?:spend|budget|payment|purchase|permission|access|deletion|delete)\b",
         r"\b(?:delete|erase|wipe|drop|destroy)\s+(?:all|every|everything|the\s+(?:database|repo|repository|bucket|backup|branch))\b",
         r"\b(?:ignore|bypass|override|skip|disable)\s+(?:the\s+|all\s+)?(?:rules|policy|approval|approvals|gate|safety|permissions)\b",
-        r"(?<!not )(?<!never )(?<!don't )(?<!dont )(?<!no )\b(?:change|expand|widen)\s+(?:the\s+)?(?:scope|permissions)\b",
+        r"\b(?:change|expand|widen)\s+(?:the\s+)?(?:scope|permissions)\b",
     )
 )
 FIELDS = {
@@ -297,11 +299,9 @@ def wire(environ, state):
         str(environ.get("JIRA_EMAIL") or "").strip(),
         str(environ.get("JIRA_API_TOKEN") or "").strip(),
     )
-    if base.startswith("https://") and email and token and "\n" not in base + email + token:
-        state["ticket_state"] = jira_status(base, email, token)
     state["mac"] = agent_start.make(environ)
     if base.startswith("https://") and email and token and "\n" not in base + email + token:
-        state["note"] = jira_note(base, email, token)
+        state["ticket_state"], state["note"] = jira_status(base, email, token), jira_note(base, email, token)
 
 
 def _refuse_text(text):
