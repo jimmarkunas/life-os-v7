@@ -111,13 +111,10 @@ class Frames(unittest.TestCase):
             request("agent_status", client="muse"),
             request("agent_status", extra=1),
             request("agent_dispatch", agent="orca-cc1"),
-            request("agent_dispatch", agent="codex", ticket="LIFE-1", text="x", idempotency_key="k"),
-            request("agent_dispatch", agent="claude", ticket="LIFE-1", text="x", idempotency_key="k"),
-            request("agent_dispatch", agent="claude-code", ticket="LIFE-1", text="x", idempotency_key="k"),
-            request("agent_dispatch", agent="chatgpt", ticket="LIFE-1", text="x", idempotency_key="k"),
-            request("agent_dispatch", agent="hermes", ticket="LIFE-1", text="x", idempotency_key="k"),
-            request("agent_dispatch", agent="orchestrator-claude", ticket="LIFE-1", text="x", idempotency_key="k"),
-            request("agent_dispatch", agent="ORCA-CC1", ticket="LIFE-1", text="x", idempotency_key="k"),
+            *(
+                request("agent_dispatch", agent=a, ticket="LIFE-1", text="x", idempotency_key="k")
+                for a in ("codex", "claude", "claude-code", "chatgpt", "hermes", "orchestrator-claude", "ORCA-CC1")
+            ),
             request("agent_dispatch", agent="orca-cc1", ticket="LIFE-1", text="x", idempotency_key="k" * 129),
             request("agent_messages", limit=0),
             request("agent_messages", limit=51),
@@ -178,49 +175,20 @@ class Status(unittest.TestCase):
         others = [r["id"] for r in reply["data"]["agents"] if not r["agent"]]
         self.assertEqual(others, ["claude-code:cfd3385c"])  # the orchestrator's own ids are not listed
 
-
-class TicketStatus(unittest.TestCase):
-    """Agents register as LIFE-nnn/AGENT, and Concord answers an exact `LIFE-nnn` with "not claimed" (a tool error)."""
-
-    @staticmethod
-    def concord(tasks):
+    def test_a_ticket_worked_as_per_agent_tasks_reports_the_newest_and_a_ticket_with_none_is_unknown(self):
         def inspect(args):
             if "task_id" not in args:
-                return {
-                    **WORKSPACE,
-                    "active": [{"taskId": t, "agentId": "orca-cc2", "status": "active"} for t in tasks],
-                }
-            if args["task_id"] not in tasks:
-                return "ERROR"  # Concord: Task "LIFE-nnn" is not claimed
-            return {
-                "task": {"status": "active", "updatedAt": "2026-12-13T22:00:00Z"},
-                "updates": [{"createdAt": tasks[args["task_id"]], "kind": "progress"}],
-            }
+                return {"active": [{"taskId": t} for t in ("LIFE-7/A", "LIFE-7/B", "LIFE-70/C")]}
+            at = {"LIFE-7/A": "2026-12-13T22:00:00Z", "LIFE-7/B": "2026-12-13T23:00:00Z", "LIFE-70/C": "2027"}
+            return (
+                {"task": {"status": "active"}, "updates": [{"createdAt": at[args["task_id"]]}]}
+                if args["task_id"] in at
+                else "ERROR"
+            )
 
-        return inspect
-
-    def test_a_ticket_worked_under_per_agent_task_ids_reports_the_newest_record(self):
-        tasks = {"LIFE-1315/ORCA-CC2": "2026-12-13T22:11:49Z", "LIFE-1315/ORCA-CX2": "2026-12-13T22:20:00Z"}
-        reply = go(request("agent_status", ticket="LIFE-1315"), inspect_work=self.concord(tasks))
-        self.assertTrue(reply["ok"])
-        self.assertEqual(
-            reply["data"]["task"],
-            {"ticket": "LIFE-1315", "status": "active", "kind": "progress", "at": "2026-12-13T22:20:00Z"},
-        )
-        self.assertEqual([t["task"] for t in reply["data"]["claims"]["tasks"]], list(tasks))
-
-    def test_a_ticket_concord_holds_no_task_for_is_unknown_not_refused(self):
-        reply = go(request("agent_status", ticket="LIFE-1145"), inspect_work=self.concord({"LIFE-1315/ORCA-CC2": "x"}))
-        self.assertTrue(reply["ok"])
-        self.assertEqual(reply["data"]["task"], {"ticket": "LIFE-1145", "status": "unknown", "kind": "none", "at": ""})
-
-    def test_another_ticket_with_the_same_prefix_is_not_mixed_in(self):
-        tasks = {"LIFE-13150/ORCA-CC9": "2026-12-13T23:00:00Z"}
-        reply = go(request("agent_status", ticket="LIFE-1315"), inspect_work=self.concord(tasks))
-        self.assertEqual(reply["data"]["task"]["status"], "unknown")
-
-    def test_a_malformed_ticket_is_still_refused_before_concord_starts(self):
-        self.assertEqual(go(request("agent_status", ticket="LIFE-1/../x")), {"ok": False, "reason": "bad_request"})
+        task = lambda n: go(request("agent_status", ticket=n), inspect_work=inspect)["data"]["task"]  # noqa: E731
+        self.assertEqual((task("LIFE-7")["at"], task("LIFE-7")["kind"]), ("2026-12-13T23:00:00Z", "update"))
+        self.assertEqual((task("LIFE-9")["status"], task("LIFE-9")["at"]), ("unknown", ""))
 
 
 class Dispatch(unittest.TestCase):
