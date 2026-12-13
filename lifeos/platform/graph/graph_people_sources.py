@@ -50,7 +50,7 @@ def _gmail_people(read, after, excluded):
         return []
     data = reply.get("data") if isinstance(reply, dict) else None
     messages = data.get("results") if isinstance(data, dict) else None
-    if reply.get("ok") is not True or not isinstance(messages, list):
+    if not isinstance(reply, dict) or reply.get("ok") is not True or not isinstance(messages, list):
         excluded["people_gmail_unavailable"] = 1
         return []
     excluded["people_gmail_truncated"] = int(bool(data.get("truncated")))
@@ -106,7 +106,7 @@ def _memory_people(read, run_day, excluded):
         return []
     data = reply.get("data") if isinstance(reply, dict) else None
     items = data.get("items") if isinstance(data, dict) else None
-    if reply.get("ok") is not True or not isinstance(items, list):
+    if not isinstance(reply, dict) or reply.get("ok") is not True or not isinstance(items, list):
         excluded["people_memory_unavailable"] = 1
         return []
     rows = []
