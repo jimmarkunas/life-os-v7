@@ -280,6 +280,36 @@ class Run(unittest.TestCase):
             self.assertEqual(go(Notion(), drive=drive_ok)["weeks"][0]["risk_item"], "failed")
         self.assertIsNone(wl.risk_item([wl.Lane("Jira")], date(2026, 11, 27)))
 
+    def test_the_risk_item_names_the_quarter_goal_with_the_open_commitments_and_labels_estimates(self):
+        def b(kind, text, depth, kids=False):
+            return {
+                "type": kind,
+                kind: {"rich_text": [{"plain_text": text}]},
+                "has_children": kids,
+                "_depth": depth,
+            }
+
+        blocks = [
+            b("heading_3", "Overdue — 3", 0),
+            b("bulleted_list_item", "Epic · JFM-106 — Relationships Q4 2026", 0, True),
+            b("bulleted_list_item", "JFM-232 — x · due Dec 1 · To Do", 1),
+            b("bulleted_list_item", "JFM-240 — y · due Dec 5 · To Do", 1),
+            b("heading_3", "Blocked — 1", 0),
+            b("bulleted_list_item", "Epic · JFM-9 — Career Q4 2026", 0, True),
+            b("bulleted_list_item", "JFM-9x — z · due Dec 9 · Blocked", 1),
+        ]
+        lane = wl.Lane("Jira", at="Dec 11")
+        lane.groups = wl._groups(blocks)
+        item = wl.risk_item([lane], date(2026, 12, 11), (2, "Dec 15"))
+        text = item["details"]
+        self.assertIn("JFM-106", item["subject"] + text)
+        self.assertIn("Open commitments in the Followup lane: 2 (next due Dec 15)", text)
+        self.assertIn("Decide JFM-232 now", text)
+        self.assertIn("Value: Estimate:", text)
+        self.assertIn("Effort: Estimate:", text)
+        self.assertIn("20 days", text)
+        self.assertIsNone(wl.risk_item([wl.Lane("Jira")], date(2026, 11, 27)))
+
     def test_the_backfill_week_is_made_once_current_with_the_old_current_cleared(self):
         n = Notion()
         old = n.row("2026-08-30", "Degraded", True)

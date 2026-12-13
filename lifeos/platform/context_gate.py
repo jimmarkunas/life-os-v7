@@ -38,16 +38,3 @@ def gate(items, shown=(), inbox_keys=(), threshold=THRESHOLD, limit=MAX_ITEMS):
             out.append({**item, "key": key})
             seen.add(key)
     return {"items": out, "dropped": dropped}
-
-
-def inbox_row(item, due, link=""):
-    """The Agent Inbox row for an urgent item. `due` is required: no due time, no urgent row."""
-    if not due:
-        return None
-    return {
-        "subject": str(item.get("subject") or "")[:120],
-        "urgency": "Now",
-        "due": due,
-        "link": link or str(item.get("cite") or ""),
-        "key": "ctx-" + item_key(item),
-    }

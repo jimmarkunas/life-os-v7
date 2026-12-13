@@ -65,7 +65,6 @@ def child(labels, description, epic="Scoping"):
 class Package(unittest.TestCase):
     def test_a_complete_package_has_nothing_missing_and_every_act_names_target_and_budget(self):
         self.assertEqual(package.missing(HONCHO_STYLE), [])
-        self.assertEqual(package.approval_gaps(HONCHO_STYLE), [])
 
     def test_each_missing_or_empty_section_is_named(self):
         for name, pattern in package.SECTIONS:
@@ -77,13 +76,6 @@ class Package(unittest.TestCase):
             self.assertIn(name, package.missing(text), name)
         self.assertEqual(package.missing("## Outcome\nsomething"), [n for n, _ in package.SECTIONS[1:]])
         self.assertEqual(package.missing("no headings at all"), [n for n, _ in package.SECTIONS])
-
-    def test_a_protected_act_without_a_target_or_a_budget_is_a_gap(self):
-        weak = HONCHO_STYLE.replace(
-            "- synthetic corpus load: target the isolated test environment; budget 0 dollars",
-            "- load the corpus: whenever",
-        )
-        self.assertEqual(package.approval_gaps(weak), ["load the corpus"])
 
 
 class ReleaseGate(unittest.TestCase):

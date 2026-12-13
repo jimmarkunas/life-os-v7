@@ -121,29 +121,6 @@ def next_of(lines):
     }
 
 
-WHEN = r"(?:(?:[A-Z][a-z]{2} \d{1,2}|\d{1,2}/\d{1,2}) · )?\d{1,2}:\d{2} [AP]M CT"  # `11/13 · 3:31 PM CT`; the `Nov 13 · ...` and time-only forms are read too (no ct_stamp import: shipped in the Close closure)
-_DEGRADED = re.compile(rf"^DEGRADED · (?P<what>.*?) at (?P<clock>{WHEN})(?P<rest> · .*)?$")
-_UPDATED = re.compile(rf"^(?P<stamp>(?:Updated )?{WHEN})(?: · (?P<rest>.*))?$")
-
-
-def split_status(text):
-    """The compiled status line -> (the stamp the heading carries, the paragraph under it).
-
-    `11/13 · 2:00 PM CT · 5 active` -> (`11/13 · 2:00 PM CT`, `5 active`); a degraded line puts `DEGRADED at ...`
-    in the heading and what is wrong in the paragraph."""
-    text = (text or "").strip()
-    found = _DEGRADED.match(text)
-    if found:
-        return f"DEGRADED at {found.group('clock')}", (found.group("what") + (found.group("rest") or "")).strip()
-    if text.startswith("DEGRADED"):
-        return "DEGRADED", text[len("DEGRADED") :].lstrip(" ·")
-    found = _UPDATED.match(text)
-    if found:
-        return found.group("stamp"), found.group("rest") or ""
-    head, _, rest = text.partition(" · ")
-    return head, rest
-
-
 def heading_text(stamp):
     return f"{TITLE} ({stamp})" if stamp else TITLE
 

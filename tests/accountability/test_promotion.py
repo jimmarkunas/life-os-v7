@@ -340,21 +340,6 @@ class Stability(unittest.TestCase):
         self.assertEqual(calls.sets, 1)
 
 
-class InboxAlerter(unittest.TestCase):
-    def test_it_uses_the_existing_inbox_delivery_with_the_item_and_a_sender(self):
-        seen = []
-        send = p.inbox_alerter(lambda item: seen.append(item) or {"ok": True, "updated": 1})
-        send(p.alert_item({"quarter": "2027-q1", "reasons": [p.HISTORY_DRIFT]}))
-        self.assertEqual(
-            (seen[0]["key"], seen[0]["from"], seen[0]["urgency"]), ("v2-promotion-2027-q1", "v7-promotion", "Today")
-        )
-
-    def test_a_delivery_that_is_not_ok_raises(self):
-        send = p.inbox_alerter(lambda item: {"ok": False, "reason": "inbox_failed"})
-        with self.assertRaises(p.PromotionError):
-            send(p.alert_item({"quarter": "2027-q1", "reasons": []}))
-
-
 class OneUnit(unittest.TestCase):
     """Jim, '918 uniform new' (comment 14228): JFM and MEJ promote together or not at all"""
 

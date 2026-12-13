@@ -268,17 +268,3 @@ def run_if_due(now, switches, readers, setters, alerter, stability=None):
         "alerted": sent,
         **({} if sent else {"alert_code": ALERT_FAILED}),
     }
-
-
-def inbox_alerter(deliver=None):
-    """Alerter over the Agent Inbox delivery, which the CALLER passes in (this package never imports the inbox). A
-    delivery that is not ok raises, so run_if_due records it as not sent."""
-    if deliver is None:
-        raise PromotionError(ALERT_FAILED)
-
-    def send(item):
-        out = deliver({**item, "from": "v7-promotion"})
-        if not (out or {}).get("ok"):
-            raise PromotionError(ALERT_FAILED)
-
-    return send
