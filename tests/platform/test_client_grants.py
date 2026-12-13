@@ -39,6 +39,7 @@ class SeededGrants(unittest.TestCase):
                     "buzz_publish",
                     "buzz_read",
                     *GOOGLE_TOOLS,
+                    "gmail_headers",
                     "granola_read",
                     "granola_search",
                     *GRAPH_TOOLS,
@@ -385,8 +386,9 @@ class SeededGrants(unittest.TestCase):
         mine = [
             g
             for g in access.grants
-            if g.purpose == "personal-memory" and g.principal not in ("jira-capture", "codex", "council-auditor")
-        ]  # the capture client, Codex (recall only, 90 days) and the Council Auditor are pinned by their own tests
+            if g.purpose == "personal-memory"
+            and g.principal not in ("jira-capture", "codex", "council-auditor", "graph-refresh")
+        ]  # the capture client, Codex, Council Auditor and graph-refresh are pinned by their own tests
         self.assertEqual({(g.principal, g.tool) for g in mine}, {(p, t) for p in MEMORY_CLIENTS for t in MEMORY_TOOLS})
         self.assertEqual(len(mine), 40)
         self.assertEqual(
@@ -427,6 +429,7 @@ class SeededGrants(unittest.TestCase):
             for c in CATALOG["capabilities"]
             if c["tool"].startswith("memory_") and c["principal"] not in ("jira-capture", "codex", "council-auditor")
         }
+        rows = {row for row in rows if row[0] != "graph-refresh"}
         self.assertEqual(rows, {(p, t) for p in MEMORY_CLIENTS for t in MEMORY_TOOLS})
         synthetic = {
             (c["principal"], c["tool"])
@@ -435,6 +438,7 @@ class SeededGrants(unittest.TestCase):
             and c["status"] == "synthetic"
             and c["principal"] not in ("jira-capture", "codex", "council-auditor")
         }
+        synthetic = {row for row in synthetic if row[0] != "graph-refresh"}
         self.assertEqual(
             synthetic,
             {(p, "memory_ask") for p in MEMORY_CLIENTS if p != "mac-claude-code"}
@@ -633,6 +637,16 @@ class SeededGrants(unittest.TestCase):
                     False,
                 ),
                 (
+                    "gmail_headers",
+                    ("read",),
+                    "personal",
+                    "personal",
+                    "governed-google-header-read",
+                    "google-read-personal-gmail",
+                    "2027-03-13",
+                    False,
+                ),
+                (
                     "granola_search",
                     ("read",),
                     "personal",
@@ -642,11 +656,29 @@ class SeededGrants(unittest.TestCase):
                     "2027-02-25",
                     False,
                 ),
+                (
+                    "memory_recall",
+                    ("read",),
+                    "personal",
+                    "honcho",
+                    "personal-memory",
+                    "honcho-memory-token",
+                    "2027-03-13",
+                    False,
+                ),
             ],
         )
         self.assertEqual(
             sorted(c["tool"] for c in CATALOG["capabilities"] if c["principal"] == "graph-refresh"),
-            ["calendar_events", "granola_search"],
+            ["calendar_events", "gmail_headers", "granola_search", "memory_recall"],
+        )
+        self.assertEqual(
+            {
+                c["tool"]: c["status"]
+                for c in CATALOG["capabilities"]
+                if c["principal"] == "graph-refresh" and c["tool"] in ("gmail_headers", "memory_recall")
+            },
+            {"gmail_headers": "synthetic", "memory_recall": "synthetic"},
         )
         self.assertEqual(
             {

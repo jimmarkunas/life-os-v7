@@ -88,6 +88,23 @@ class FakeGoogle:
         if "/messages?" in url:
             return self._reply({"messages": [{"id": "msg111111", "threadId": "thr222222"}]})
         if "/messages/" in url:
+            if "format=metadata" in url:
+                return self._reply(
+                    {
+                        "id": "msg111111",
+                        "threadId": "thr222222",
+                        "internalDate": "1796083200000",
+                        "snippet": "must not escape",
+                        "payload": {
+                            "headers": [
+                                {"name": "From", "value": "Alex Example <alex@example.com>"},
+                                {"name": "To", "value": "Sam Sample <sam@example.com>"},
+                                {"name": "Subject", "value": "must not escape"},
+                            ],
+                            "body": {"data": "must not escape"},
+                        },
+                    }
+                )
             body = base64.urlsafe_b64encode(b"hello body").decode()
             return self._reply(
                 {
@@ -157,6 +174,48 @@ def google(**kw):
 
 
 class Reads(unittest.TestCase):
+    def test_gmail_headers_uses_only_bounded_from_to_metadata_and_returns_no_body_fields(self):
+        client, fake = google()
+        out = client.gmail_headers("personal", "2026-12-01", 250)
+        self.assertEqual(
+            out,
+            {
+                "account": "personal",
+                "service": "gmail",
+                "results": [
+                    {
+                        "id": "msg111111",
+                        "thread_id": "thr222222",
+                        "internal_date": "1796083200000",
+                        "from": "Alex Example <alex@example.com>",
+                        "to": "Sam Sample <sam@example.com>",
+                    }
+                ],
+                "truncated": False,
+            },
+        )
+        listing = urllib.parse.parse_qs(urllib.parse.urlparse(fake.requests[-2][1]).query)
+        message = urllib.parse.parse_qs(urllib.parse.urlparse(fake.requests[-1][1]).query)
+        self.assertEqual(listing["q"], ["after:2026/12/01"])
+        self.assertEqual(listing["maxResults"], ["100"])
+        self.assertEqual(message["format"], ["metadata"])
+        self.assertEqual(message["metadataHeaders"], ["From", "To"])
+        self.assertEqual(message["fields"], ["id,threadId,internalDate,payload(headers(name,value))"])
+        self.assertNotIn("body", out)
+        self.assertNotIn("snippet", out)
+
+    def test_gmail_headers_refuses_bytalos_and_invalid_dates_before_any_request(self):
+        client, fake = google()
+        for account, after, reason in (
+            ("bytalos", "2026-12-01", "unknown_account"),
+            ("personal", "bad", "bad_date"),
+            ("personal", "2026-13-01", "bad_date"),
+        ):
+            with self.assertRaises(G.GoogleError) as caught:
+                client.gmail_headers(account, after)
+            self.assertEqual(caught.exception.reason, reason)
+        self.assertEqual(fake.requests, [])
+
     def test_each_tool_returns_the_account_and_ids_and_trims_text(self):
         client, fake = google()
         out = client.gmail_search("personal", "from:x")

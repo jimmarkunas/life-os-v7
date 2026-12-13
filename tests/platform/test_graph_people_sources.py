@@ -1,15 +1,24 @@
 """Synthetic people rows only: no real name, email or company."""
 
 import json
+import importlib.util
+import io
+from contextlib import redirect_stdout
+from pathlib import Path
 import tempfile
 import unittest
 from datetime import datetime, timezone
+from unittest.mock import patch
 
 from lifeos.platform.graph import graph_index as gi, graph_people_sources as P
 from lifeos.platform.graph.graph_life_key import id_key, key
 from lifeos.platform.graph.graph_sources import SourceError
 
 DAY = "2026-12-12"
+ROOT = Path(__file__).resolve().parents[2]
+spec = importlib.util.spec_from_file_location("graph_index_sync", ROOT / "tools" / "graph_index_sync.py")
+sync = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sync)
 
 
 def row(s, name, company="", email="", day=DAY, mid="", mtitle="", **more):
@@ -35,6 +44,121 @@ class People(unittest.TestCase):
         nodes, edges, people = P.people_records(rows, DAY, excluded, proposals, info)
         gi.validate_all(nodes, edges)  # the graph's own rules accept every record
         return nodes, edges, people, excluded, proposals, info
+
+    def test_live_gmail_reader_uses_only_sender_and_recipient_values_and_reports_counts(self):
+        calls = []
+
+        def read(operation, arguments):
+            calls.append((operation, arguments))
+            return {
+                "ok": True,
+                "data": {
+                    "results": [
+                        {
+                            "id": "msg111111",
+                            "internal_date": "1796083200000",
+                            "from": "Alex Example <alex@example.com>",
+                            "to": "Sam Sample <sam@example.com>, Pat Person <pat@example.com>",
+                        }
+                    ],
+                    "truncated": False,
+                },
+            }
+
+        excluded = {}
+        rows = P._gmail_people(read, "2026-06-13", excluded)
+        self.assertEqual([row["name"] for row in rows], ["Alex Example", "Sam Sample", "Pat Person"])
+        self.assertEqual([row["s"] for row in rows], ["gmail"] * 3)
+        self.assertEqual(calls, [("gmail_headers", {"account": "personal", "after": "2026-06-13", "limit": 100})])
+        self.assertEqual((excluded["people_gmail_messages"], excluded["people_gmail_rows"]), (1, 3))
+
+    def test_live_memory_reader_keeps_only_explicit_structured_employment_rows(self):
+        calls = []
+
+        def read(operation, arguments):
+            calls.append((operation, arguments))
+            return {
+                "ok": True,
+                "data": {
+                    "items": [
+                        {
+                            "id": "mem111111",
+                            "text": "Alex Example works at Acme Inc",
+                            "stored_at_ct": "2026-11-01T09:00:00-06:00",
+                        },
+                        {
+                            "id": "mem222222",
+                            "text": "The quarterly planning reminder",
+                            "stored_at_ct": "2026-11-01T09:00:00-06:00",
+                        },
+                    ]
+                },
+            }
+
+        excluded = {}
+        rows = P._memory_people(read, DAY, excluded)
+        self.assertEqual([(r["s"], r.get("kind")) for r in rows], [("memory", None), ("fact", "works_at")])
+        self.assertEqual(rows[1]["stated"], "1")
+        self.assertEqual(calls[0][0], "memory_recall")
+        self.assertEqual(calls[0][1]["workspace"], "Personal")
+        self.assertEqual(calls[0][1]["top_k"], 3)
+        self.assertEqual((excluded["people_memory_items"], excluded["people_memory_rows"]), (2, 2))
+
+    def test_live_people_records_combines_sources_and_gracefully_counts_unavailable_grants(self):
+        def read(operation, arguments):
+            return {"ok": False, "error": "access_denied"}
+
+        excluded = {}
+        nodes, edges = P.live_people_records(read, DAY, excluded)
+        self.assertEqual((nodes, edges), ([], []))
+        self.assertEqual((excluded["people_gmail_unavailable"], excluded["people_memory_unavailable"]), (1, 1))
+
+    def test_existing_personal_refresh_calls_both_readers_and_emits_counts_only(self):
+        calls = []
+
+        def read(operation, arguments):
+            calls.append(operation)
+            if operation == "gmail_headers":
+                return {
+                    "ok": True,
+                    "data": {
+                        "results": [
+                            {
+                                "id": "msg111111",
+                                "internal_date": "1796083200000",
+                                "from": "Alex Example <alex@example.com>",
+                                "to": "Sam Sample <sam@example.com>",
+                            }
+                        ],
+                        "truncated": False,
+                    },
+                }
+            return {"ok": True, "data": {"items": []}}
+
+        output = io.StringIO()
+        with (
+            patch.object(sync, "real_records_live", return_value=([], [], {})),
+            patch.object(sync, "life_records_live", return_value=([], [])),
+            patch.object(sync, "jfm_records_live", return_value=([], [])),
+            patch.object(sync.graph_life_live, "gateway_read", return_value=read),
+            redirect_stdout(output),
+        ):
+            result = sync.main(
+                ["--source", "real", "--ns", "prod"],
+                client=gi.MemoryClient(),
+                store=gi.MemoryStore(),
+                now=lambda: datetime(2026, 12, 12),
+                environ={},
+            )
+        self.assertEqual(result, 0)
+        self.assertEqual(calls, ["gmail_headers", "memory_recall"])
+        report = output.getvalue()
+        self.assertIn('"gmail_messages": 1', report)
+        self.assertIn('"gmail_rows": 2', report)
+        self.assertIn('"memory_items": 0', report)
+        self.assertIn('"memory_rows": 0', report)
+        self.assertNotIn("Alex Example", report)
+        self.assertNotIn("alex@example.com", report)
 
     def test_a_full_name_from_different_sources_is_one_person_with_dated_company_history_tagged_name_match(self):
         rows = [
