@@ -2,7 +2,6 @@
 
 Inputs: BUZZ_KEY_WINDOW_<NAME>_PRODUCTION credentials and the verified window claim of a request. Outputs: the key that signs a post."""
 
-import hashlib
 import sys
 import time
 
@@ -70,7 +69,7 @@ def completed(relay, community, case, key, window):
     if not (pk and community in relay.keys and r.POST_KEY.match(f"{key}-turn-9")):
         return False
     who = "key:" + r.nip98.pubkey(relay.keys[community])[:16]
-    ids = [hashlib.sha256(f"{community}|{c}|{who}|{key}-turn-{n}".encode()).hexdigest()[:32] for (m, c) in relay.writes if m == community for n in range(1, 10)]  # fmt: skip
+    ids = [r.hashlib.sha256(f"{community}|{c}|{who}|{key}-turn-{n}".encode()).hexdigest()[:32] for (m, c) in relay.writes if m == community for n in range(1, 10)]  # fmt: skip
     return any(e.get("pubkey") == pk for e in relay._query(community, {"kinds": [9], "#t": ["completion"], "#c": [relay._ok(case, r.TOKEN)], "#k": ids, "limit": 10}))  # fmt: skip
 
 
