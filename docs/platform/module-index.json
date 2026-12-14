@@ -407,6 +407,7 @@
 "lifeos/platform/security_checks.py":"The names the security audit and the Weekly Review share: the nine checks, the three statuses and the log line form.",
 "lifeos/platform/settings.py":"V7's settings, read from the Notion Runtime Configuration source; counts and names only, never a value.",
 "lifeos/platform/shared_read.py":"One policy-controlled read that two client identities call for the same Jira source.",
+"lifeos/platform/skill_adapters.py":"Thin OpenClaw skill adapters generated from skills.json (one SKILL.md per shared skill).",
 "lifeos/platform/skill_manifest.py":"WP5: the versioned skill manifest (skills.json): trigger, input, source, output, guard, owner and test per skill.",
 "lifeos/platform/snapshot_store.py":"One private snapshot table: a row per key (a project, or the single row 1), replaced each run.",
 "lifeos/platform/socket_exchange.py":"One request to an Oracle service over a plain socket (the fit1 and gran1 frames), read to the server's close.",
