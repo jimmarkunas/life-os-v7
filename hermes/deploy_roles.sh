@@ -2,12 +2,13 @@
 # LIFE-315 (Jim, Nov 5, 2026: "SOUL files: GitHub master"): put the role files in this repo (hermes/roles/<name>/SOUL.md) on the Oracle host, where Hermes loads them.
 #   sudo bash deploy_roles.sh            DRY RUN (default): shows, per file, the current and the repo hash and whether it would change. Writes nothing.
 #   sudo bash deploy_roles.sh --apply    backs up every file it will replace into /root/hermes-roles-<time CT>/, installs the repo copy (owner hermes, mode 0600), reads each back.
+#   sudo bash deploy_roles.sh --notion-dir DIR [--apply]   same, but every role's text comes from its Notion page (LIFE-1144 step 2; see the block below).
 # Options for tests: --home DIR (the .hermes folder), --backup DIR. It prints names, sizes and hashes only, never file text. It restarts NOTHING: Hermes reads a role file when a session
 # starts (UNVERIFIED for sessions already open). It never touches USER.md, memories, config, keys, state or skills.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 HOME_DIR=/var/lib/hermeseval/home/.hermes
-APPLY=no; BACKUP=""; TARGET=hermes; PAGE_TEXT=""; PAGE_SHA=""
+APPLY=no; BACKUP=""; TARGET=hermes; PAGE_TEXT=""; PAGE_SHA=""; NOTION_DIR=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --apply) APPLY=yes ;;
@@ -16,6 +17,7 @@ while [ $# -gt 0 ]; do
     --target) TARGET=${2:?}; shift ;;
     --page-text) PAGE_TEXT=${2:?}; shift ;;
     --sha) PAGE_SHA=${2:?}; shift ;;
+    --notion-dir) NOTION_DIR=${2:?}; shift ;;
     *) echo "unknown argument: $1"; exit 2 ;;
   esac
   shift
@@ -66,13 +68,35 @@ h12() { sha256sum "$1" | cut -c1-12; }
 STYLE="$HERE/roles/STYLE.md"
 [ -f "$STYLE" ] || { echo "REFUSED: missing roles/STYLE.md"; exit 1; }
 BUILD=$(mktemp -d); trap 'rm -rf "$BUILD"' EXIT
-built() { out="$BUILD/$1.SOUL.md"; [ -f "$out" ] || { cat "$HERE/roles/$1/SOUL.md"; printf '\n\n'; cat "$STYLE"; } > "$out"; echo "$out"; }
-echo "== $([ "$APPLY" = yes ] && echo APPLY || echo 'DRY RUN (nothing is written)'): repo roles -> $HOME_DIR =="
+# LIFE-1144 (step 2, Jim approved D1 to D6, LIFE-1141 comment 18260): --notion-dir DIR takes every role's text from its Notion page instead of the repo seed. DIR holds, per role,
+# <role>.txt (the page text exactly as buzz_read source_read returned it, complete: true) and <role>.sha (that read's content_sha256). The page is one fenced block and the block is the
+# role text; STYLE.md is still appended here. The script refuses a role whose text does not match its hash, a page that is not exactly one fenced block, or a missing role: all four or none.
+# The repo hermes/roles/*/SOUL.md files are only the migration seeds. All the size, secret, backup, owner, read-back and no-restart checks below apply unchanged.
+role_text() {
+  if [ -z "$NOTION_DIR" ]; then cat "$HERE/roles/$1/SOUL.md"; return; fi
+  python3 -I - "$NOTION_DIR/$1.txt" "$NOTION_DIR/$1.sha" <<'PY'
+import hashlib, sys
+text_path, sha_path = sys.argv[1], sys.argv[2]
+try:
+    raw = open(text_path, "rb").read()
+    want = open(sha_path).read().strip()
+except OSError:
+    sys.exit(3)
+if hashlib.sha256(raw).hexdigest() != want:
+    sys.exit(4)
+t = raw.decode("utf-8")
+if not t.startswith("```markdown\n") or not t.endswith("\n```") or t.count("\n```") != 1 or t.count("```") != 2:
+    sys.exit(5)
+sys.stdout.buffer.write((t[len("```markdown\n"):-len("\n```")] + "\n").encode("utf-8"))
+PY
+}
+built() { out="$BUILD/$1.SOUL.md"; [ -f "$out" ] || { role_text "$1" > "$BUILD/$1.role" || { echo "REFUSED: $1 Notion page text missing, not matching its hash, or not one fenced block" >&2; exit 1; }; cat "$BUILD/$1.role"; printf '\n\n'; cat "$STYLE"; } > "$out"; echo "$out"; }
+echo "== $([ "$APPLY" = yes ] && echo APPLY || echo 'DRY RUN (nothing is written)'): $([ -n "$NOTION_DIR" ] && echo 'Notion role pages' || echo 'repo roles') -> $HOME_DIR =="
 # 1) every repo file must exist, be small, and be free of anything that looks like a secret, before anything is touched
 for pair in $MAP; do
   name=${pair%%:*}
-  [ -f "$HERE/roles/$name/SOUL.md" ] || { echo "REFUSED: missing repo file for $name"; exit 1; }
-  src=$(built "$name")
+  [ -n "$NOTION_DIR" ] || [ -f "$HERE/roles/$name/SOUL.md" ] || { echo "REFUSED: missing repo file for $name"; exit 1; }
+  src=$(built "$name") || exit 1
   size=$(wc -c < "$src"); [ "$size" -gt 0 ] && [ "$size" -le 8192 ] || { echo "REFUSED: $name is empty or over 8192 bytes"; exit 1; }
   if grep -E -i -q "$SECRET" "$src"; then echo "REFUSED: $name looks like it contains a secret"; exit 1; fi
 done
@@ -85,7 +109,7 @@ for pair in $MAP; do
   printf '  %-14s current=%-12s repo=%-12s %s\n' "$name" "$cur" "$new" "$state"
 done
 echo "== $changed file(s) would change =="
-[ "$APPLY" = yes ] || { echo "Dry run only. To apply: sudo bash $0 --apply"; exit 0; }
+[ "$APPLY" = yes ] || { echo "Dry run only. To apply: sudo bash $0 ${NOTION_DIR:+--notion-dir $NOTION_DIR }--apply"; exit 0; }
 [ "$changed" -gt 0 ] || { echo "Nothing to do."; exit 0; }
 # 3) apply
 [ -n "$BACKUP" ] || BACKUP=/root/hermes-roles-$(TZ=America/Chicago date +%Y%m%d-%H%M%S)
