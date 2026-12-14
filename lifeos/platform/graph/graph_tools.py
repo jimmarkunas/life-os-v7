@@ -413,10 +413,18 @@ def _cite(result):
     return {"revision": result.get("revision") or result.get("provenance"), "freshness": "fresh"}
 
 
+def _names_ticket(text, args):
+    """The key (memory never stores it) or at least three distinctive title words of the asked ticket."""
+    if args["ticket"] in text:
+        return True
+    words = lambda s: {w for w in re.findall(r"[a-z0-9]{4,}", str(s).casefold())}
+    return len(words(args.get("ticket_title", "")) & words(text)) >= 3
+
+
 def _memory_fact(item, args):
     text = str(item["text"])[:FACT_MAX]
     match = re.search(r"\b(?:status[\s:=]*(?:is\s*)?|is\s*)(Done|In Progress|Human UAT|Agent Go|To Do)\b", text, re.I)
-    if not (args.get("ticket") and args["ticket"] in text and "status" in args["question"].casefold() and match):
+    if not (args.get("ticket") and _names_ticket(text, args) and "status" in args["question"].casefold() and match):
         return f"memory {item['id']}", text
     return f"status {args['ticket']}", match.group(1)
 
@@ -504,6 +512,8 @@ def _asked(source, args, state, now):
                 facts.append({"subject": f"status {entity}", "value": data["status"]})
             return {"facts": facts, **_cite(data), **({"as_source": "jira"} if canonical else {})}
         if source == "honcho":
+            if args.get("ticket") and state.get("jira_read"):
+                args = {**args, "ticket_title": state["jira_read"](args["ticket"]).get("summary", "")}
             got = state["honcho"](
                 {"workspace": "Personal", "query": args["question"][:300], "top_k": 3, "_client": args.get("_client")}
             )
