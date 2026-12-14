@@ -392,8 +392,8 @@ def route(op, args, tenant):
 
 
 def wire(environ, state):
-    """The Notion client and configured parents from the environment; unset until NOTION_READONLY_TOKEN (the gateway's one
-    existing Notion token) and LIFEOS_NOTION_WRITE_PARENTS are both set."""
+    """The Notion client and configured parents from the environment. The client exists once NOTION_READONLY_TOKEN (the gateway's
+    one existing Notion token) is set, so notion_search works without parents; a write also needs LIFEOS_NOTION_WRITE_PARENTS."""
     token = (environ.get("NOTION_READONLY_TOKEN") or "").strip()
     state["parents"] = parents_from_env(environ)
     state["client"] = (
@@ -402,6 +402,6 @@ def wire(environ, state):
             token_name="NOTION_READONLY_TOKEN",
             source_name="NOTION_WRITE_SOURCE",
         )
-        if token and state["parents"]
+        if token
         else None
     )
