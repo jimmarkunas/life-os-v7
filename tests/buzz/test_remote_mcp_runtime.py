@@ -415,5 +415,5 @@ class FirstClassMemoryTools(Server):
             operation="memory_recall",
             arguments={"workspace": "Personal", "query": "SECRET-QUERY"},
         )
-        self.assertEqual(self.audit[-1]["path"], "retired_alias")
+        self.assertEqual(self.audit[-1]["path"], "alias_resolved")
         self.assertNotIn("SECRET-QUERY", json.dumps(self.audit))

@@ -114,11 +114,20 @@ def as_buzz_read(msg, memory_ops):
 
 
 def retired(msg, memory_ops, handler=None):
-    """A memory operation sent through the old `buzz_read` or `buzz_publish` alias -> one fixed refusal naming the
-    first-class tool to call instead; None for anything else (a first-class call is marked and passes)."""
+    """A memory operation sent through the old `buzz_read` or `buzz_publish` alias is no longer refused (Claude
+    web kept calling it and the refusal was a failed call on every such chat): it is rewritten into the first-class memory
+    call, which then takes the same path, gate, grant and receipt as a first-class call. Returns a reply only for
+    `day_snapshot`; None for everything else."""
     params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
     if handler is not None and msg.get("method") == "tools/call" and params.get("name") == day_snapshot.NAME:
         return day_snapshot.run(msg, handler)
+    return None
+
+
+def resolve_alias(msg, memory_ops):
+    """A memory operation sent as `buzz_read` / `buzz_publish` {operation, arguments} (nested, a JSON string or flat, with or
+    without a community) -> the same call as the first-class tool named by the operation; any other message unchanged."""
+    params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
     arguments = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
     operation = arguments.get("operation")
     if (
@@ -127,13 +136,18 @@ def retired(msg, memory_ops, handler=None):
         or params.get("name") not in ("buzz_read", "buzz_publish")
         or operation not in memory_ops
     ):
-        return None
-    text = json.dumps({"ok": False, "error": "use_memory_tool", "reason": operation, "tool": operation})
-    return {
-        "jsonrpc": "2.0",
-        "id": msg.get("id"),
-        "result": {"content": [{"type": "text", "text": text}], "isError": True},
-    }
+        return msg
+    nested = arguments.get("arguments")
+    if isinstance(nested, str):
+        try:
+            nested = json.loads(nested)
+        except ValueError:
+            nested = {}
+    inner = dict(nested) if isinstance(nested, dict) else {}
+    for key, value in arguments.items():
+        if key not in ("operation", "arguments", "community"):
+            inner.setdefault(key, value)
+    return {**msg, "params": {**params, "name": operation, "arguments": inner}, "_alias_resolved": True}
 
 
 def listed(reply, msg, who, access, gate_tool, memory_ops):
@@ -276,8 +290,6 @@ def audit_record(msg, reply, who):
             "events_offered": "events" in told,
             "outcome": "ok",
         }
-    if reply and "use_memory_tool" in json.dumps(reply.get("result") or {}):
-        return {**base, "tool": "memory_retired_alias", "path": "retired_alias", "outcome": "use_memory_tool"}
     return None
 
 
