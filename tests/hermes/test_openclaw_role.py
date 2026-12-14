@@ -4,6 +4,7 @@ import glob
 import hashlib
 import os
 import subprocess
+import stat
 import tempfile
 import unittest
 
@@ -83,6 +84,18 @@ class OpenClawRole(unittest.TestCase):
         self.assertIn("ROLLBACK: cp -p " + backups[0], out)
         self.assertIn("No restart was done", out)
         self.assertEqual(glob.glob(self.live + ".tmp-*"), [])
+
+    def test_apply_preserves_the_existing_owner_and_group(self):
+        if os.geteuid() != 0:
+            self.skipTest("changing the fixture owner requires root")
+        os.chown(self.live, 65534, 65534)
+        before = os.stat(self.live)
+        new = LIVE + "- New line.\n"
+        code, out = self.run_script(new, "--apply")
+        self.assertEqual(code, 0, out)
+        after = os.stat(self.live)
+        self.assertEqual((after.st_uid, after.st_gid), (before.st_uid, before.st_gid))
+        self.assertEqual(stat.S_IMODE(after.st_mode), stat.S_IMODE(before.st_mode))
 
     def test_a_read_whose_hash_does_not_match_is_refused_and_nothing_changes(self):
         code, out = self.run_script(LIVE + "- New line.\n", "--apply", sha="0" * 64)
