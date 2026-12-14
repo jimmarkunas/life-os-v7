@@ -2969,7 +2969,7 @@
    ],
    "credential_ref": "buzz-scoped-member-key",
    "expires": "2027-02-26",
-   "revoked": false
+   "revoked": true
   },
   {
    "id": "g-chatgpt-chat-personal-graph_related",
