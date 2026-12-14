@@ -108,10 +108,16 @@ Claude chat, the two Claude Code clients and OpenClaw get read and write on Gmai
 
 ## Librarian destinations (D3)
 
-The role file limits the Librarian to the Hermes Wiki. The real Notion page permission is outside the repo (UNVERIFIED), and the repo holds no list of approved against protected or new pages.
+The real Notion page permission is outside the repo (UNVERIFIED until the LIFE-1146 receipt). This table is Jim's approved list.
 
 | Destination | Class (approved / protected / new page, proposal-only) | Source |
 |---|---|---|
-| to be supplied by Jim | to be supplied by Jim | to be supplied by Jim |
+| Ordinary reference pages under LIFE OS / Product & Development | Approved: the Librarian may maintain them (verify the source, one correction with provenance and read-back, change-log line) | Jim, Dec 14 2026, LIFE-1146 comment 18522 |
+| Medical, Therapy, IDs, finance and personal pages | Protected: propose only, write nothing | same |
+| Policy, contract and canon pages (Development Policy, Production Contract) | Protected: propose only, write nothing | LIFE-1146 role text, Nov 29 2026 |
+| Any page not listed as approved | Protected: propose only, write nothing | same, comment 18522 |
+| New knowledge (a page that does not exist yet) | New page, proposal-only: a deduplicated proposal; created only on a `JIM APPROVED:` line with Jim's own words | LIFE-1146 role text (PR 1889) |
+
+Write path (Jim, comment 18522): the Nous Notion connector, reconnected for the librarian. No new credential and no write-capable gateway integration. Live correction target: the first stale ordinary reference page in the LIFE-1162 scanner's Agent Inbox exceptions, else one stale ordinary page under Product & Development; page, before, after and source go in the LIFE-1146 receipt.
 
 The Librarian's current Google read destinations are Gmail and Drive reads on the Personal and Bytalos tenants (VERIFIED grants); read destinations are not write destinations, and no write destination is proposed here.
