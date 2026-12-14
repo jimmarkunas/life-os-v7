@@ -20,7 +20,7 @@ from lifeos.platform import ct_stamp
 TICKET = re.compile(r"^LIFE-[0-9]{1,6}$")
 LINKED = re.compile(r"^[A-Z][A-Z0-9]{1,9}-[0-9]{1,7}$")
 TENANT = {"Personal": "personal"}
-FIELDS = "status,issuelinks,parent"
+FIELDS = "summary,status,issuelinks,parent"
 TIMEOUT = 10
 WORK_JQL = (
     "(project = JFM OR assignee = currentUser()) AND statusCategory != Done AND issuetype != Epic "
@@ -90,6 +90,7 @@ def reader(base, email, token, opener=urllib.request.urlopen):
         return {
             "key": key,
             "status": status,
+            "summary": str(fields.get("summary") or "")[:SUMMARY_MAX],
             "blocks": sorted(blocks),
             "blocked_by": sorted(blocked_by),
             "parent": parent if isinstance(parent, str) and LINKED.match(parent) else None,
@@ -223,6 +224,7 @@ def run(op, args, state):
         raise TicketError("source_unavailable")
     now = state["now"]() if state.get("now") else datetime.now(timezone.utc)
     record = read(key)
+    record = {k: v for k, v in record.items() if k != "summary"}  # the title is for the in-process graph check only
     return {**record, "provenance": {"source": "jira", "key": key, "fetched_at": ct_stamp.stamp(now)}}
 
 

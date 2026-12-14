@@ -53,7 +53,7 @@ class Lookup(unittest.TestCase):
 
         return jt.reader("https://example.test", "a@example.com", "t", opener)
 
-    def test_it_returns_ids_and_a_status_word_only_from_one_fixed_get(self):
+    def test_it_returns_ids_a_status_word_and_the_title_only_from_one_fixed_get(self):
         sent = []
         record = self.fetch(issue("LIFE-5", "In Progress", ["LIFE-3", "MEJ-4"], ["LIFE-6"], "LIFE-1"), sent=sent)(
             "LIFE-5"
@@ -63,14 +63,14 @@ class Lookup(unittest.TestCase):
             {
                 "key": "LIFE-5",
                 "status": "In Progress",
+                "summary": "private words",
                 "blocks": ["LIFE-6"],
                 "blocked_by": ["LIFE-3", "MEJ-4"],
                 "parent": "LIFE-1",
             },
         )
-        self.assertNotIn("private words", json.dumps(record))
         self.assertEqual(
-            sent, [("https://example.test/rest/api/3/issue/LIFE-5?fields=status,issuelinks,parent", "GET")]
+            sent, [("https://example.test/rest/api/3/issue/LIFE-5?fields=summary,status,issuelinks,parent", "GET")]
         )
 
     def test_a_missing_ticket_a_down_site_and_a_wrong_reply_are_fixed_refusals(self):
