@@ -152,15 +152,22 @@ class Config(unittest.TestCase):
                 run(st, action="create_page", parent="tests", title="t")
             self.assertEqual(caught.exception.reason, "not_configured")
 
-    def test_wire_needs_token_and_parents(self):
+    def test_wire_needs_token_search_needs_no_parents(self):
         for env, ok in (
             (ENV, True),
-            ({"NOTION_READONLY_TOKEN": "t-xxxxxxxx"}, False),
+            ({"NOTION_READONLY_TOKEN": "t-xxxxxxxx"}, True),
             ({k: v for k, v in ENV.items() if k != "NOTION_READONLY_TOKEN"}, False),
         ):
             st = {}
             W.wire(env, st)
             self.assertEqual(st["client"] is not None, ok)
+
+    def test_search_runs_without_parents_but_a_write_does_not(self):
+        st = {"client": FakeSearch([page("a" * 32, "Hiring Pipeline")]), "parents": {}}
+        self.assertEqual(W.run("notion_search", {"query": "Hiring"}, st)["count"], 1)
+        with self.assertRaises(W.NotionWriteError) as caught:
+            W.run("notion_write", {"action": "create_page", "parent": "x", "title": "t"}, st)
+        self.assertEqual(caught.exception.reason, "not_configured")
 
     def test_route_and_operation_are_one_notion_write(self):
         self.assertEqual(W.route("notion_write", {}, "x"), ("personal", "write", "notion-write", "notion"))
