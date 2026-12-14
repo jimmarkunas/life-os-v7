@@ -2958,6 +2958,20 @@
    "revoked": false
   },
   {
+   "id": "g-duet-chat-personal-source_read",
+   "principal": "duet-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "source_read",
+   "purpose": "source-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-26",
+   "revoked": false
+  },
+  {
    "id": "g-chatgpt-chat-personal-graph_related",
    "principal": "chatgpt-chat",
    "tenant": "personal",

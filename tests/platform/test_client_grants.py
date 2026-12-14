@@ -505,34 +505,32 @@ class SeededGrants(unittest.TestCase):
         22 2027
         """
         access = M.load()
-        shape = (
-            lambda principal: sorted(
-                (
-                    g.tenant,
-                    g.tool,
-                    g.purpose,
-                    tuple(g.actions),
-                    g.credential_ref,
-                    g.expires.date().isoformat(),
-                    g.revoked,
-                )
-                for g in access.grants
-                if g.principal.startswith(principal)
-                and g.tool
-                not in ORCHESTRATOR_TOOLS
-                + TODOIST_TOOLS
-                + GOOGLE_TOOLS
-                + (
-                    "source_read",
-                    "notion_rows",
-                    "notion_block_parent",
-                    "notion_write",
-                    "notion_search",
-                    "granola_search",
-                    "granola_read",
-                )
+        shape = lambda principal: sorted(
+            (
+                g.tenant,
+                g.tool,
+                g.purpose,
+                tuple(g.actions),
+                g.credential_ref,
+                g.expires.date().isoformat(),
+                g.revoked,
             )
-        )  # notion_write: not Duet; source_read: Jim granted it to claude-chat and chatgpt-chat only (Nov 30 2026), not Duet
+            for g in access.grants
+            if g.principal.startswith(principal)
+            and g.tool
+            not in ORCHESTRATOR_TOOLS
+            + TODOIST_TOOLS
+            + GOOGLE_TOOLS
+            + (
+                "source_read",
+                "notion_rows",
+                "notion_block_parent",
+                "notion_write",
+                "notion_search",
+                "granola_search",
+                "granola_read",
+            )
+        )  # notion_write: not Duet; source_read: Jim granted it to Duet too (Dec 14 2026, 12:32 PM CT)
         self.assertEqual(shape("duet-chat"), shape("claude-chat"))  # the same rows, the same scope, no widening
         self.assertEqual(
             [g.id for g in access.grants if g.principal.startswith("duet-chat") and g.tool in GOOGLE_TOOLS], []
@@ -553,6 +551,7 @@ class SeededGrants(unittest.TestCase):
                     "jira_open_work",
                     "jira_ticket",
                     "send_to_jim",
+                    "source_read",
                 ]
             ),
         )
