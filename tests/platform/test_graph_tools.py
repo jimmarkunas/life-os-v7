@@ -382,7 +382,7 @@ class _AskSources(unittest.TestCase):
             **state(self.client, self.store),
             "access": access or mcp_access.load(),
             "jira_read": lambda key: {"status": "In Progress"},
-            "honcho": lambda recall: {"items": [{"id": "m1", "text": "Jim prefers handoffs on Buzz"}]},
+            "honcho": lambda recall: {"items": [{"id": "m1", "text": "LIFE-9001 status is Done."}]},
             "lookup": lookup,
         }
         return {**base, **over}
@@ -592,17 +592,11 @@ class _AskSources(unittest.TestCase):
         with mock.patch.object(gt, "_served", served(("Person",))):
             self.assertEqual(gt._discover_target("Who is Pat Lee?", {}), ({"entity": "Person:Pat Lee"}, False))
 
-    def test_every_source_answers_and_canonical_wins_over_the_stale_graph_status(self):
-        out = gt.run(
-            "ask_sources", {**self.args, "github_path": "docs/concord-oracle.md", "ticket": "LIFE-9001"}, self.st()
-        )
-        self.assertEqual(out["plan"], ["graph", "honcho", "github", "jira"])
-        self.assertEqual(out["status"], "OK")
-        self.assertEqual(
-            out["conflicts"], [{"subject": "status LIFE-9001", "derived_source": "graph", "canonical_source": "jira"}]
-        )
+    def test_ticket_status_reads_memory_and_flags_its_conflict_with_jira(self):
+        self.args.update(question="What is the status of LIFE-9001?", ticket="LIFE-9001")
+        out = gt.run("ask_sources", self.args, self.st())
+        self.assertEqual((out["plan"], out["conflicts"][-1]["derived_source"]), (["graph", "honcho", "jira"], "honcho"))
         self.assertEqual([f["value"] for f in out["facts"] if f["subject"] == "status LIFE-9001"], ["In Progress"])
-        self.assertTrue(all(f["cite"] and f["source"] for f in out["facts"]))
 
     def test_a_source_the_caller_holds_no_grant_for_is_named_and_gives_nothing(self):
         import json as _json

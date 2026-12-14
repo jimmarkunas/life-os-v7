@@ -413,6 +413,14 @@ def _cite(result):
     return {"revision": result.get("revision") or result.get("provenance"), "freshness": "fresh"}
 
 
+def _memory_fact(item, args):
+    text = str(item["text"])[:FACT_MAX]
+    match = re.search(r"\b(?:status[\s:=]*(?:is\s*)?|is\s*)(Done|In Progress|Human UAT|Agent Go|To Do)\b", text, re.I)
+    if not (args.get("ticket") and args["ticket"] in text and "status" in args["question"].casefold() and match):
+        return f"memory {item['id']}", text
+    return f"status {args['ticket']}", match.group(1)
+
+
 def _asked(source, args, state, now):
     """-> {"facts", "freshness", "provenance"} from one source for this question, or None (unavailable). Never raises."""
     try:
@@ -499,9 +507,7 @@ def _asked(source, args, state, now):
             got = state["honcho"](
                 {"workspace": "Personal", "query": args["question"][:300], "top_k": 3, "_client": args.get("_client")}
             )
-            facts = [
-                {"subject": f"memory {i['id']}", "value": str(i["text"])[:FACT_MAX]} for i in got.get("items") or []
-            ]
+            facts = [{"subject": s, "value": v} for s, v in (_memory_fact(i, args) for i in got.get("items") or [])]
             return {"facts": facts, "freshness": "fresh", "provenance": {"source": "honcho", "count": len(facts)}}
         if source == "jira":
             key = args.get("ticket")
@@ -924,22 +930,13 @@ def ask_sources(args, state):
                 "fetched_at": ct_stamp.stamp(now),
             }
         args = {**args, **(target or {})}
-    wanted = {s for s in memory_router.plan(question) if s != "jira" or args.get("ticket")}
-    wanted |= {
-        s
-        for s, key in (
-            ("graph", "entity"),
-            ("graph", "check"),
-            ("github", "github_path"),
-            ("notion", "notion_page"),
-            ("jira", "ticket"),
-        )
-        if args.get(key)
-    }
-    planned = [s for s in ("graph", "honcho", "notion", "github", "jira") if s in wanted]
-    if args.get("check"):  # a check is a question about the graph alone; the wording must not pull other sources in
-        planned = ["graph"]
     targets = {"graph": "entity", "notion": "notion_page", "github": "github_path", "jira": "ticket"}
+    wanted = {s for s in memory_router.plan(question) if s != "jira" or args.get("ticket")}
+    wanted |= {"honcho"} if args.get("ticket") and not natural and "status" in question.casefold() else set()
+    wanted.update(s for s, key in targets.items() if args.get(key))
+    planned = (
+        ["graph"] if args.get("check") else [s for s in ("graph", "honcho", "notion", "github", "jira") if s in wanted]
+    )
     order = [s for s in planned if s == "honcho" or args.get(targets[s]) or (s == "graph" and args.get("check"))]
     note = {}
     args = {**args, "_note": note}
