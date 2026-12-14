@@ -8,6 +8,9 @@
     python3 tools/rep_harness.py run A --reps 20 --run RUN --driver CMD
                                                                  loop start, driver, finish; CMD reads the question on stdin and prints the
                                                                  answer text (a Chrome or desktop driver); one rep at a time, never parallel
+    python3 tools/rep_harness.py ingest A --run RUN --file F     F is a JSON list from a page-side driver, one entry per rep run strictly in
+                                                                 order: {"rep", "start_ms", "end_ms", "answer"} (epoch milliseconds); one journal
+                                                                 read covers the whole span, each rep keeps only its own window
     python3 tools/rep_harness.py summary --run RUN               table: per class reps, pass, fail, inconclusive
 
 One rep = one fresh chat on one real client, a natural question, no tool names (the Dec 14 2026 ruling on LIFE-1310). One chat at a time:
@@ -210,6 +213,38 @@ def finish_rep(run, cls, rep, answer, fetch=fetch_journal, now=None, settle=SETT
     return record
 
 
+def ingest(run, cls, reps, fetch=fetch_journal, settle=SETTLE):
+    """Record reps a page-side driver already ran one at a time; the journal is read once for the whole span."""
+    spans = [
+        (datetime.fromtimestamp(r["start_ms"] / 1000, CENTRAL), datetime.fromtimestamp(r["end_ms"] / 1000, CENTRAL))
+        for r in reps
+    ]
+    rows = parse_journal(
+        fetch(min(b for b, _ in spans) - timedelta(seconds=2), max(e for _, e in spans) + timedelta(seconds=settle + 2))
+    )
+    out = []
+    for rep, (begin, end) in zip(reps, spans):
+        mine = [r for r in rows if begin - timedelta(seconds=1) <= r["t"] <= end + timedelta(seconds=settle)]
+        result, reasons = judge(cls, rep.get("answer"), mine)
+        record = {
+            "run": run,
+            "class": cls,
+            "rep": rep["rep"],
+            "question": question(cls, rep["rep"]),
+            "start_ct": clock(begin),
+            "end_ct": clock(end),
+            "seconds": round((end - begin).total_seconds()),
+            "journal": [f"{clock(r['t'])} {r['tool']} {r['outcome']}" for r in mine],
+            "answer": (rep.get("answer") or "").strip()[:ANSWER_CAP],
+            "result": result,
+            "reasons": reasons,
+        }
+        with open(ledger(run), "a") as handle:
+            handle.write(json.dumps(record) + "\n")
+        out.append(record)
+    return out
+
+
 def read_open(run):
     path = ledger(run) + ".open"
     if not os.path.exists(path):
@@ -250,7 +285,7 @@ def run_class(run, cls, reps, driver, **kw):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("plan", "start", "finish", "run", "summary"):
+    for name in ("plan", "start", "finish", "run", "ingest", "summary"):
         p = sub.add_parser(name)
         if name != "summary":
             p.add_argument("cls", choices=sorted(CLASSES))
@@ -260,6 +295,8 @@ def main(argv=None):
             p.add_argument("--run", required=True)
         if name == "finish":
             p.add_argument("--answer-file")
+        if name == "ingest":
+            p.add_argument("--file", required=True)
         if name == "run":
             p.add_argument("--reps", type=int, default=20)
             p.add_argument("--driver", required=True)
@@ -274,6 +311,11 @@ def main(argv=None):
         rec = finish_rep(args.run, args.cls, args.rep, text)
         print(f"{args.cls}{args.rep} {rec['start_ct']} to {rec['end_ct']} {rec['result']}: {'; '.join(rec['reasons'])}")
         print("journal: " + (", ".join(rec["journal"]) or "none"))
+    elif args.cmd == "ingest":
+        for rec in ingest(args.run, args.cls, json.load(open(args.file))):
+            print(
+                f"{args.cls}{rec['rep']} {rec['start_ct']} to {rec['end_ct']} {rec['result']}: {'; '.join(rec['reasons'])}"
+            )
     elif args.cmd == "run":
         run_class(args.run, args.cls, args.reps, args.driver)
     else:
