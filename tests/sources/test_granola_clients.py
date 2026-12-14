@@ -245,13 +245,22 @@ class Write(unittest.TestCase):
         )
         self.assertEqual(len(notion.rows), 1)
 
+    def test_the_inbox_item_goes_through_the_jira_job_token_not_the_interview_one(self):
+        from tests.sources import test_granola_auto as t
+
+        used = []
+        env = {**t.ENV, "NOTION_JIRA_TOKEN": "jira-tok"}
+        with mock.patch.object(t, "ENV", env), mock.patch.object(ga.inbox_send, "deliver", lambda i, c: used.append(c) or {"ok": True}):  # fmt: skip
+            go(oracle([meeting(title="Lunch")], sink=[]), Meetings(), Catalog(), live=True, rounds=(), limit=3, patch_meetings=False)  # fmt: skip
+        self.assertEqual([getattr(c, "_client", c).token for c in used], ["jira-tok"])
+
 
 def run(meetings, notion, catalog=None, live=True, value="", limit=3, **kw):
     catalog = catalog or Catalog()
     seen, catalog.mailed = [], []
     from tests.sources import test_granola_auto as t
 
-    with mock.patch.object(t, "ENV", {**t.ENV, "GRAN_UNMATCHED_TO": value}), mock.patch.object(ga.inbox_send, "deliver", lambda i, c: catalog.mailed.append(i) or {"ok": True}):  # fmt: skip
+    with mock.patch.object(t, "ENV", {**t.ENV, "GRAN_UNMATCHED_TO": value, "NOTION_JIRA_TOKEN": "jira-tok"}), mock.patch.object(ga.inbox_send, "deliver", lambda i, c: catalog.mailed.append(i) or {"ok": True}):  # fmt: skip
         out = go(
             oracle(meetings, sink=seen, **kw), notion, catalog, live=live, rounds=(), limit=limit, patch_meetings=False
         )
