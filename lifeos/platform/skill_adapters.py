@@ -16,11 +16,11 @@ from lifeos.platform import skill_manifest
 CALLS = {
     "context-discovery": (
         'ask_sources',
-        '{"question": "<the question>", "entity": "<kind-prefixed target, or leave out>"}',
+        '{"question": "<the question>", "ticket": "LIFE-nnn, only when you hold a ticket key; otherwise leave ticket out"}',
     ),
     "current-understanding": (
         'ask_sources',
-        '{"question": "current understanding of <subject>", "entity": "<kind-prefixed target, or leave out>"}',
+        '{"question": "current understanding of <subject>", "ticket": "LIFE-nnn, only when you hold a ticket key; otherwise leave ticket out"}',
     ),
     "context-gate": ('ask_sources', '{"question": "<what you are about to show Jim>"}'),
     "commitment-proposals": (
