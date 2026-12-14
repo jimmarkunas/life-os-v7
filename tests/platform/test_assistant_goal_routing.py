@@ -40,8 +40,19 @@ class GoalRouting(unittest.TestCase):
         self.assertIn("One project, one Buzz channel", RULES)
         self.assertIn("fall back silently", RULES)
 
+    def test_the_memory_page_rule_reads_on_demand_and_says_unknown(self):
+        rule = next(x for x in RULES.splitlines() if x.startswith("12. "))
+        for part in (
+            '"MEMORY.md"',
+            "on demand",
+            "never paste or inject the whole page",
+            "say UNKNOWN and name Notion",
+            "the page wins",
+        ):
+            self.assertIn(part, rule)
+
     def test_the_rules_stay_small(self):
-        self.assertLess(len(RULES.encode()), 4500)
+        self.assertLess(len(RULES.encode()), 5000)
 
 
 class TestPings(unittest.TestCase):
