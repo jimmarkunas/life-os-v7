@@ -475,22 +475,8 @@ def deliver(agent, path, ticket=None, pid=None):
     found = mac_list.DISPATCH_KEY.search(body)
     if code == 0 and ticket and found:
         mac_list.note_attribution(target, ticket, found.group(1))
-    if (
-        code == 0 and ticket and target.get("chat")
-    ):  # on every dispatch the card reads <AGENT> · <TICKET> · and its worktree line the ticket
-        mac_base.run(
-            [
-                mac_base.ORCA,
-                "chat",
-                "rename",
-                "--session",
-                target["chat"],
-                "--name",
-                f"{agent.upper()} · {ticket} · new task",
-            ]
-        )
-        if target.get("worktree"):
-            mac_base.run(
-                [mac_base.ORCA, "worktree", "set", "--worktree", "id:" + target["worktree"], "--display-name", ticket]
-            )
+    if code == 0 and ticket and target.get("chat"):  # the card reads <AGENT> · <TICKET> · on every dispatch
+        o, name = mac_base.ORCA, f"{agent.upper()} · {ticket} · new task"
+        mac_base.run([o, "chat", "rename", "--session", target["chat"], "--name", name])
+        mac_base.run([o, "worktree", "set", "--worktree", "id:" + target["worktree"], "--display-name", ticket])
     return answer, code
