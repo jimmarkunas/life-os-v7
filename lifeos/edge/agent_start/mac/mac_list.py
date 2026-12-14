@@ -275,6 +275,7 @@ def chat_rows():
             "key": key,
             "id": str(int(sid.replace("-", "")[:6], 16)),  # a stable window number, never a process id
             "chat": sid,
+            "worktree": str(listed[sid].get("worktreeId") or ""),
             "chat_state": str(listed[sid].get("state") or ""),
             "handle": None,
             "started": mac_base.when(listed[sid].get("updatedAt")),
