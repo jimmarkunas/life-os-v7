@@ -484,9 +484,10 @@ class SeededGrants(unittest.TestCase):
                     *GRAPH_TOOLS,
                     "jira_open_work",
                     "jira_ticket",
+                    "source_read",
                 ]
             ),
-        )  # the five memory tools for every client, the five graph questions and the Jira lookup
+        )  # the five memory tools for every client, the five graph questions and the Jira lookup and read-only source_read
         self.assertEqual(
             {(g.tenant, g.expires.date().isoformat(), g.revoked) for g in mine if not g.tool.startswith("memory_")},
             {("personal", "2027-02-22", False)},

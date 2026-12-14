@@ -5758,6 +5758,20 @@
    "revoked": false
   },
   {
+   "id": "g-muse-chat-personal-source_read",
+   "principal": "muse-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "source_read",
+   "purpose": "source-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
    "id": "g-duet-chat-personal-jira_open_work",
    "principal": "duet-chat",
    "tenant": "personal",
