@@ -26,6 +26,9 @@ SYSTEM = (
 )
 
 _CARD = re.compile(r"(?<!\d)(?:\d[ -]?){13,19}(?!\d)")
+# A card number has a real issuer prefix and prints as one run or in the usual 4-4-4-4, 4-6-5 or 4-4-4-4-3 groups.
+# Any other digit string that happens to pass Luhn (a build stamp, a marker, an id) is not a card.
+_ISSUER = re.compile(r"^(?:4|5[1-5]|2(?:2[2-9]|[3-6]\d|7[01]|720)|3[0-9]|6(?:011|5|4[4-9]|2)|35)")
 _MONEY = r"(?:\$|usd\s?|€|£)\s?\d[\d,]*(?:\.\d+)?(?:\s?[kKmM]\b)?|\b\d[\d,]*(?:\.\d+)?\s?(?:dollars|usd|k)\b"
 _PATTERNS = (
     (
@@ -85,13 +88,28 @@ def _luhn(digits):
     return total % 10 == 0
 
 
+def _card_shaped(run):
+    """-> True when `run` is unbroken digits or the usual card grouping (the separators are one space or dash)."""
+    parts = re.split(r"[ -]", run.strip(" -"))
+    if len(parts) == 1:
+        return True
+    return [len(p) for p in parts] in (
+        [4, 4, 4, 4],
+        [4, 6, 5],
+        [4, 4, 4, 4, 3],
+        [4, 4, 4, 3],
+        [4, 4, 4, 1],
+        [4, 4, 4, 2],
+    )
+
+
 def patterns(text):
     """-> the category of the first deterministic layer that flags `text`, or None."""
     if authorization_gate.SECRET.search(text):
         return "credentials"
     for run in _CARD.finditer(text):
         digits = re.sub(r"\D", "", run.group())
-        if 13 <= len(digits) <= 19 and _luhn(digits):
+        if 13 <= len(digits) <= 19 and _luhn(digits) and _ISSUER.match(digits) and _card_shaped(run.group()):
             return "finances"
     for category, pattern in _PATTERNS:
         if pattern.search(text):
