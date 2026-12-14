@@ -7,16 +7,57 @@
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 HOME_DIR=/var/lib/hermeseval/home/.hermes
-APPLY=no; BACKUP=""
+APPLY=no; BACKUP=""; TARGET=hermes; PAGE_TEXT=""; PAGE_SHA=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --apply) APPLY=yes ;;
     --home) HOME_DIR=${2:?}; shift ;;
     --backup) BACKUP=${2:?}; shift ;;
+    --target) TARGET=${2:?}; shift ;;
+    --page-text) PAGE_TEXT=${2:?}; shift ;;
+    --sha) PAGE_SHA=${2:?}; shift ;;
     *) echo "unknown argument: $1"; exit 2 ;;
   esac
   shift
 done
+# LIFE-1145 (OpenClaw role from Notion): --target openclaw renders the OpenClaw `main` AGENTS.md from its Notion role page. Same shape as above, same rules:
+#   bash deploy_roles.sh --target openclaw --page-text FILE --sha SHA256 [--home DIR]           DRY RUN (default)
+#   bash deploy_roles.sh --target openclaw --page-text FILE --sha SHA256 [--home DIR] --apply   timestamped backup beside the file, install, read back
+# FILE is the page text exactly as buzz_read source_read returned it (complete: true) and SHA256 is that read's content_sha256: the script refuses unless they match, so a stale,
+# partial or edited fetch is never applied. The page holds one fenced block; the block is the file. It restarts NOTHING (a new OpenClaw session reads the file; a restart is Jim's separate decision).
+if [ "$TARGET" = openclaw ]; then
+  h12() { sha256sum "$1" | cut -c1-12; }
+  OC_HOME=/home/ubuntu/.openclaw/workspace; [ "$HOME_DIR" = /var/lib/hermeseval/home/.hermes ] || OC_HOME=$HOME_DIR
+  OC_MAX=19000   # the proven loader cap is 20000 characters per file (agents.defaults.bootstrapMaxChars); 1000 kept as headroom
+  OC_SECRET='sk-[A-Za-z0-9]{10,}|nsec1[a-z0-9]{20,}|BEGIN [A-Z ]*PRIVATE KEY|(api[_-]?key|password|token|secret)[[:space:]]*[:=][[:space:]]*[^[:space:]]{6,}'
+  [ -f "$PAGE_TEXT" ] && [ -n "$PAGE_SHA" ] || { echo "REFUSED: --page-text FILE and --sha (the read's content_sha256) are both required"; exit 2; }
+  [ "$(sha256sum "$PAGE_TEXT" | cut -d' ' -f1)" = "$PAGE_SHA" ] || { echo "REFUSED: page text does not match --sha (stale, partial or edited read)"; exit 1; }
+  OC_BUILD=$(mktemp -d); trap 'rm -rf "$OC_BUILD"' EXIT; OC_NEW="$OC_BUILD/AGENTS.md"
+  python3 -I - "$PAGE_TEXT" "$OC_NEW" <<'PY' || { echo "REFUSED: the page is not exactly one fenced block"; exit 1; }
+import sys
+t = open(sys.argv[1], encoding="utf-8").read()
+if not t.startswith("```markdown\n") or not t.endswith("\n```") or t.count("\n```") != 1 or t.count("```") != 2:
+    sys.exit(1)
+open(sys.argv[2], "w", encoding="utf-8", newline="").write(t[len("```markdown\n"):-len("\n```")] + "\n")
+PY
+  size=$(wc -m < "$OC_NEW" | tr -d ' ')
+  [ "$size" -gt 0 ] && [ "$size" -le "$OC_MAX" ] || { echo "REFUSED: rendered role is empty or over $OC_MAX characters ($size)"; exit 1; }
+  if grep -E -i -q "$OC_SECRET" "$OC_NEW"; then echo "REFUSED: the rendered role looks like it contains a secret"; exit 1; fi
+  DST="$OC_HOME/AGENTS.md"; [ -f "$DST" ] || { echo "REFUSED: no live file at $DST"; exit 1; }
+  cur=$(h12 "$DST"); new=$(h12 "$OC_NEW"); state=SAME; [ "$cur" = "$new" ] || state=CHANGED
+  echo "== $([ "$APPLY" = yes ] && echo APPLY || echo 'DRY RUN (nothing is written)'): Notion role page -> $DST =="
+  printf '  openclaw-main  current=%-12s page=%-12s %s  (%s of %s characters)\n' "$cur" "$new" "$state" "$size" "$OC_MAX"
+  if [ "$state" = SAME ]; then echo "== 0 diff: the live file equals the page =="; exit 0; fi
+  [ "$APPLY" = yes ] || { echo "== diff: $(diff "$DST" "$OC_NEW" | grep -c '^[<>]') changed line(s) =="; echo "Dry run only. To apply: bash $0 --target openclaw --page-text $PAGE_TEXT --sha $PAGE_SHA --apply"; exit 0; }
+  OC_BAK="$DST.bak-life1145-$(date -u +%Y%m%dT%H%M%SZ)"; [ ! -e "$OC_BAK" ] || { echo "REFUSED: backup name exists"; exit 1; }
+  cp -p "$DST" "$OC_BAK"
+  OC_TMP="$DST.tmp-life1145-$$"; cp "$OC_NEW" "$OC_TMP"; chmod --reference="$DST" "$OC_TMP" 2>/dev/null || chmod "$(stat -c %a "$DST" 2>/dev/null || stat -f %Lp "$DST")" "$OC_TMP"
+  mv "$OC_TMP" "$DST"
+  [ "$(h12 "$DST")" = "$new" ] || { echo "READ-BACK FAILED; restore: cp -p $OC_BAK $DST"; exit 1; }
+  echo "  installed openclaw-main ($(h12 "$DST")); read-back OK"
+  echo "No restart was done. ROLLBACK: cp -p $OC_BAK $DST"
+  exit 0
+fi
 MAP="main:SOUL.md claude-hermes:profiles/claude-hermes/SOUL.md librarian:profiles/librarian/SOUL.md writer:profiles/writer/SOUL.md"
 SECRET='sk-[A-Za-z0-9]{10,}|nsec1[a-z0-9]{20,}|BEGIN [A-Z ]*PRIVATE KEY|(api[_-]?key|password|token|secret)[[:space:]]*[:=][[:space:]]*[^[:space:]]{6,}'
 h12() { sha256sum "$1" | cut -c1-12; }
