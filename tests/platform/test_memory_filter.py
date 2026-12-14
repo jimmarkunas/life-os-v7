@@ -66,6 +66,15 @@ class Patterns(unittest.TestCase):
         self.assertIsNone(f.patterns("Order 4111 1111 1111 1112 shipped."))  # 16 digits that are not a card
         self.assertIsNone(f.patterns("Build 20261124 finished in 38 seconds."))
 
+    def test_a_marker_digit_string_that_happens_to_pass_luhn_is_not_a_card(self):
+        # The Luhn rule refused "marker 20261214 0412 3377 5" as finances (no issuer prefix, odd grouping)
+        self.assertIsNone(f.patterns("filter probe marker 20261214 0412 3377 5"))
+        self.assertIsNone(f.patterns("marker 7391 5528 0042 17"))
+        self.assertIsNone(f.patterns("green otter compass"))
+        self.assertEqual(f.patterns("my visa is 4111111111111111"), "finances")
+        self.assertEqual(f.patterns("amex 3782 822463 10005"), "finances")
+        self.assertEqual(f.patterns("card 5555-5555-5555-4444"), "finances")
+
     def test_paraphrases_slip_past_the_patterns_and_that_is_why_the_second_look_exists(self):
         self.assertEqual([t for t in PARAPHRASES if f.patterns(t)], [])
 

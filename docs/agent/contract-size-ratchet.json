@@ -1,6 +1,6 @@
 {
   "file_budgets": {
-    "AGENTS.md": 5426,
+    "AGENTS.md": 5419,
     "docs/agent/buzz.md": 3029,
     "docs/agent/commands.md": 4536,
     "docs/agent/concord.md": 1515,
@@ -16,5 +16,5 @@
     "docs/agent/uat.md": 1668,
     "docs/agent/windows.md": 1892
   },
-  "total_start_bytes": 9962
+  "total_start_bytes": 9955
 }
