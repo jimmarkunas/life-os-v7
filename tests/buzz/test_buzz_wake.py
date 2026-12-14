@@ -150,7 +150,9 @@ class WakeTests(unittest.TestCase):
         wake.emit(EVENT)
         self.assertEqual(sum(1 for op, _ in calls if op == "agent_dispatch"), 1)
         for i in range(bw.BURST_MAX + 2):
-            wake.emit({**EVENT, "id": f"{i:016x}"})
+            wake.emit(
+                {**EVENT, "id": f"{i:016x}", "text": f"please look {i}"}
+            )  # distinct requests; identical repeats are deduped
         self.assertEqual(sum(1 for op, _ in calls if op == "agent_dispatch"), bw.BURST_MAX)
         self.assertEqual(audits[-1]["outcome"], "held")
 
@@ -207,3 +209,59 @@ class WakeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+ENVELOPE = (
+    "please check the receipts\n"
+    "Context: LIFE-1149, buzz:" + "c" * 16 + "\n"
+    "Expected: a table of the receipts\n"
+    "Receipt: one completion on this case citing the event"
+)
+
+
+class HandoffEnvelopeTests(unittest.TestCase):
+    ROWS = [{"agent": "app-cc2", "online": True, "window": "w2", "state": "idle", "ticket": "LIFE-1270"}]
+
+    def event(self, ident, text=ENVELOPE, **kw):
+        return {**EVENT, "id": ident * 16, "text": text, **kw}
+
+    def test_envelope_pointers_are_validated_and_relayed_but_free_text_never_is(self):
+        H = bw
+        self.assertEqual(H.parse_envelope(ENVELOPE)["context"], ["LIFE-1149", "buzz:" + "c" * 16])
+        for bad in ("no envelope", ENVELOPE.replace("LIFE-1149", "http://evil"), ENVELOPE.replace("Receipt:", "Rcpt:")):
+            self.assertIsNone(H.parse_envelope(bad))
+        wake, calls, _, _, _ = make({"task": {}, "agents": self.ROWS})
+        wake.emit(self.event("1"))
+        text = [a for op, a in calls if op == "agent_dispatch"][0]["text"]
+        self.assertIn("LIFE-1149, buzz:" + "c" * 16, text)
+        self.assertNotIn("a table of the receipts", text)
+
+    def test_a_repeated_handoff_makes_no_second_dispatch_and_one_escalation(self):
+        wake, calls, audits, replies, _ = make({"task": {}, "agents": self.ROWS})
+        for i in "123":  # three different events, one handoff
+            wake.emit(self.event(i))
+        self.assertEqual(sum(1 for op, _ in calls if op == "agent_dispatch"), 1)
+        self.assertEqual([r[5] for r in replies], ["blocker"])
+        self.assertEqual(sum(1 for a in audits if a["outcome"] == "duplicate"), 2)
+
+    def test_a_different_request_on_the_same_case_is_not_a_repeat(self):
+        wake, calls, _, _, _ = make({"task": {}, "agents": self.ROWS})
+        wake.emit(self.event("1"))
+        wake.emit(self.event("2", ENVELOPE.replace("a table", "a list")))
+        self.assertEqual(sum(1 for op, _ in calls if op == "agent_dispatch"), 2)
+
+    def test_an_ambiguous_target_escalates_once_however_often_it_is_repeated(self):
+        rows = self.ROWS + [{"agent": "orca-cc1", "online": True, "window": "w1", "state": "idle", "ticket": "LIFE-5"}]
+        wake, calls, _, replies, _ = make({"task": {}, "agents": rows})
+        for i in "123":
+            wake.emit(self.event(i))
+        self.assertEqual(sum(1 for op, _ in calls if op == "agent_dispatch"), 0)
+        self.assertEqual(len(replies), 1)
+
+    def test_an_unauthorized_sender_or_other_channel_is_refused_audited_and_not_woken(self):
+        wake, calls, audits, replies, _ = make({"task": {}, "agents": self.ROWS})
+        wake.emit(self.event("1", sender="stranger"))
+        wake.emit(self.event("2", channel="other-tenant-chan"))
+        self.assertEqual(calls, [])
+        self.assertEqual(replies, [])
+        self.assertEqual([a["reason"] for a in audits], ["unauthorized_sender_or_channel"] * 2)
