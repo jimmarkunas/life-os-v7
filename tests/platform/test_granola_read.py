@@ -125,6 +125,16 @@ class Failures(unittest.TestCase):
         self.assertEqual(refusal(G.run, "granola_search", {}, state(lambda p, d: b"junk")), "source_unavailable")
         self.assertEqual(refusal(G.run, "granola_search", {}, state(lambda p, d: b"")), "source_unavailable")
 
+    def test_one_garbled_answer_under_load_is_asked_again_and_the_read_succeeds(self):
+        helper, answers = Helper(), []
+
+        def flaky(path, data):
+            answers.append(1)
+            return b"" if len(answers) == 1 else helper(path, data)
+
+        self.assertEqual(G.run("granola_read", {"id": DOC}, state(flaky))["text"], "the summary")
+        self.assertEqual(len(answers), 2)
+
     def test_a_bad_transcript_is_source_unavailable_and_leaks_nothing(self):
         bad = state(Helper(json="not json SECRET-words"))
         self.assertEqual(refusal(G.run, "granola_read", {"id": DOC, "part": "transcript"}, bad), "source_unavailable")
