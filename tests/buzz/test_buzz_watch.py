@@ -644,6 +644,18 @@ class _Gateway(Base):
         self.assertIn("d.wake.text", html)
         self.assertIn('name: "buzz_watch"', html)
 
+    def test_the_panel_resumes_authenticated_polling_after_host_visibility_or_page_resume(self):
+        with open(bw.VIEW_PATH, encoding="utf-8") as f:
+            html = f.read()
+        self.assertIn('document.addEventListener("visibilitychange"', html)
+        self.assertIn('window.addEventListener("pageshow"', html)
+        self.assertIn('window.addEventListener("focus"', html)
+        self.assertIn("polling", html)  # one in-flight poll prevents overlapping wakes
+        self.assertIn("Watch ended or expired", html)
+        self.assertIn("Reopen it in this same chat", html)
+        self.assertIn("host did not confirm", html)
+        self.assertIn("not automatically retried", html)
+
 
 class _ModernEra(unittest.TestCase):
     def test_a_resource_reply_in_the_newer_protocol_carries_the_cache_fields_the_schema_requires(self):
