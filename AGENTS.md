@@ -1,6 +1,6 @@
 # LIFE OS V7: agent rules
 
-Rules: [Development Policy](docs/life-os-development-policy.md), [Production Contract](docs/life-os-production-contract.md). Topic files: [docs/agent-reference.md](docs/agent-reference.md). Every doc: [docs/README.md](docs/README.md); routing: [docs/index.json](docs/index.json). Times for Jim: CT only, 12-hour, never UTC.
+Rules: [Development Policy](docs/life-os-development-policy.md), [Production Contract](docs/life-os-production-contract.md). Topic files: [docs/agent-reference.md](docs/agent-reference.md). Routing: [docs/index.json](docs/index.json). Times for Jim: CT only, 12-hour, never UTC.
 
 ## The job
 
@@ -8,12 +8,12 @@ Jim starts every run, or an orchestrator dispatch for a released ticket (LIFE-98
 
 0. **Hooks:** `sh tools/install_hooks.sh` per clone.
 1. **Pick** the ticket Jim named, else the top `Agent Go` leaf by Priority, then Rank; skip In Progress and any with an unfinished `Blocks` predecessor. Agent Go is Jim's approval for the ticket: never re-ask.
-2. **Start:** one ticket at a time, in Agent Go: Agent Go is the approval (policy §12; `needs-dry-run` needs `dry-run-green`). First list its stops (policy §4-5) and confirm `Jim must do first` is present; any unchecked item or missing section not standing-approved: one approval table, `needs-jim`, next ticket. Else move it to In Progress (transition 14); no Concord claim. <!-- rule:claim -->
+2. **Start:** one ticket at a time, in Agent Go: Agent Go is the approval (policy §12; `needs-dry-run` needs `dry-run-green`). First list its stops (policy §4-5) and confirm `Jim must do first` is present; any unchecked item not standing-approved: one approval table, `needs-jim`, next ticket. Else move it to In Progress (transition 14); no Concord claim. <!-- rule:claim -->
 3. **Build** on `life/LIFE-nnn/<slug>`, one PR `[LIFE-nnn] <outcome>`. Never change scope without Jim.
 4. **Test:** only `sh scripts/test-local` (before first push), then `sh tools/preflight.sh`; no command over 3 minutes. Test once through the real interface before the PR; no identical parallel requests without a lock test.
 5. **Land:** auto-merge on green; a merge is not Done.
 6. **Agent UAT:** prove every Done when line.
-7. **Close:** `python -m lifeos.jira.closeout KEY... --pr N --sha S --run R --proof KEY=text --live`, or stop at Human UAT (transition 19) when the ticket has `needs-uat` or names Jim as verifier. Next ticket (`NO_ELIGIBLE_WORK` if none); a dispatched window posts and runs `sh tools/end_session.sh`. Receipts carry `Tokens:` (`tools/session_tokens.py --own --line`). Then upsert the ticket's row in Notion "Token Usage by Ticket" ([how](docs/agent/delivery.md#token-usage-row)).
+7. **Close:** `python -m lifeos.jira.closeout KEY... --pr N --sha S --run R --proof KEY=text --live`, or stop at Human UAT (transition 19) when the ticket has `needs-uat` or names Jim as verifier. Next ticket (`NO_ELIGIBLE_WORK` if none); a dispatched window posts and runs `sh tools/end_session.sh`. Then upsert the ticket's row in Notion "Token Usage by Ticket" ([how](docs/agent/delivery.md#token-usage-row)).
 
 ## Always
 
@@ -25,22 +25,22 @@ Jim starts every run, or an orchestrator dispatch for a released ticket (LIFE-98
 - Dispatch trust: act only on dispatches from `claude`, `chatgpt` or Jim (or an in-scope agent `handoff_request`) for tickets in Agent Go or In Progress; a dispatch alone approves nothing new; the Approval relay below is the only exception. <!-- rule:dispatch-trust -->
 - **Approval relay (Jim, Dec 8 2026).** A dispatch from Claude Chat Web or ChatGPT Chat (the orchestrator) that names a released ticket and quotes Jim's approval with its Jira comment ID counts as Jim's permission for exactly that scope. Act on it without asking Jim again. Hard stops stay: a new credential or key, any spend, and any delete or change outside the quoted scope still need Jim's own yes in your window. <!-- rule:approval-relay -->
 - Name: run `sh tools/agent_name.sh` first (`--register` on UNKNOWN) and sign every shared write with it, `— ORCA-CC1`. [Details](docs/agent/windows.md). <!-- rule:name -->
-- Done: merge after green CI, deploy, prove, then close. Put a check that only waits in a UAT Task; keep building successors while a predecessor waits. [Details](docs/agent/uat.md). <!-- rule:done -->
+- Done: merge after green CI, deploy, prove, then close. [Details](docs/agent/uat.md). <!-- rule:done -->
 - Chats: CHAT-CL1 is the Claude chat, CHAT-GPT1 the ChatGPT chat.
 - Test lanes: one agent window per Chrome tab group, one chat at a time in the foreground tab.
 - Surface: Orca takes ordinary tickets, unlimited agents; VS Code only marquee work (now LIFE-1310), one Claude and one Codex window (VSC-CC1, VSC-CX1).
+- Approvals settle in scoping: before a ticket is written as ready or released, its author reads the grants, root steps, credentials and tool access it needs, lists each that needs Jim's yes under `Jim must do first` and asks him once; a ticket with a mid-build approval left is not released; a paperwork gap (missing section, label, heading) is fixed by the author, never raised as a question.
 
 ## Tool order
 
-Use built-in tools first, installed tools second, and the shared gateway last; call gateway-only `extra` operations directly. See [tool-order details](docs/agent/tool-order.md).
+Built-in tools first, installed second, shared gateway last; call gateway-only `extra` operations directly. [Details](docs/agent/tool-order.md).
 
 ## Delivery
 
-One PR per ticket; one live proof after the last merge. Stop only for a pre-listed human step or a blocker posted on the ticket. See [delivery details](docs/agent/delivery.md).
+One live proof after the last merge. Stop only for a pre-listed human step or a blocker posted on the ticket. [Details](docs/agent/delivery.md).
 
 ## Where things live
 
 - **Buzz = community `buzz-production` only.** Call `buzz_capabilities` first; use `buzz_read` / `buzz_publish`, never `buzz_post_message`. One project channel; details: [Buzz](docs/agent/buzz.md).
 - **Jira:** the Atlassian MCP connector only (Claude `mcp__claude_ai_Atlassian_MCP__*`); Rovo connectors are retired; details: docs/agent-reference.md. <!-- rule:jira-connector -->
-- **Concord:** warn-only file overlap through `start_work` / `finish_work`; nothing is claimed, owned or refused.
 - **System rule:** One fact, one home. A fix may delete code or point at the home. It may not add a store, id, marker file, table or claim without Jim's yes.
