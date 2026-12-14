@@ -104,8 +104,8 @@ def _memory_people(read, run_day, excluded):
     except SourceError:
         excluded["people_memory_unavailable"] = 1
         return []
-    data = reply.get("data") if isinstance(reply, dict) else None
-    items = data.get("items") if isinstance(data, dict) else None
+    # the first-class memory tool replies flat ({"ok": true, "items": [...], ...}); memory_tools.unwrap lifts `data` to the top
+    items = reply.get("items") if isinstance(reply, dict) else None
     if not isinstance(reply, dict) or reply.get("ok") is not True or not isinstance(items, list):
         excluded["people_memory_unavailable"] = 1
         return []
