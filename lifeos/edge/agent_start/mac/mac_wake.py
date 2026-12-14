@@ -272,9 +272,11 @@ def codex_ipc():
     return path if stat.S_ISSOCK(info.st_mode) and info.st_uid == os.getuid() and len(path) < 104 else None
 
 
-def rollout_shows(path, nonce, tries=10):
-    """True once the one-time tag is in the last 256 KB of a Codex rollout (the thread's own record of what it received)."""
-    for _ in range(tries):
+def rollout_shows(path, nonce, seconds=4):
+    """True once the one-time tag is in the last 256 KB of a Codex rollout (the thread's own record of what it received).
+    The wait is in real seconds, not polls, so a short test poll never shrinks it on a busy runner."""
+    end = time.time() + seconds
+    while True:
         try:
             with open(path, "rb") as f:
                 f.seek(max(0, os.path.getsize(path) - 262144))
@@ -282,8 +284,9 @@ def rollout_shows(path, nonce, tries=10):
                     return True
         except OSError:
             pass
+        if time.time() >= end:
+            return False
         time.sleep(mac_base.POLL)
-    return False
 
 
 def deliver_codex(agent, row, text, nonce):

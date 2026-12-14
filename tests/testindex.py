@@ -182,6 +182,27 @@ def data_readers(path, root=ROOT):
     return {name for name, text in test_texts(root).items() if any(n in text for n in needles)}
 
 
+@functools.lru_cache(maxsize=4)
+def lifeos_texts(root=ROOT):
+    """{dotted lifeos module: source text}, read once per run."""
+    texts = {}
+    for path in pathlib.Path(root, "lifeos").rglob("*.py"):
+        try:
+            texts[dotted(str(path.relative_to(root)))] = path.read_text(errors="replace")
+        except OSError:
+            continue
+    return texts
+
+
+def data_loaders(path, root=ROOT):
+    """lifeos modules whose source names this data file by its repo path or its file name: the code that loads it. A test
+    that reaches a loader through imports (the gate test for `mcp_access.json`) depends on the file without naming it.
+    """
+    base = pathlib.Path(path).name
+    needles = {path, base} if len(base) >= 8 else {path}
+    return {name for name, text in lifeos_texts(root).items() if any(n in text for n in needles)}
+
+
 def _mirror(rel, package, stem, root, whole):
     """Test modules that mirror a lifeos file: its package's test folder (the whole folder when `whole`, else the tests
     named after the file) or, at the top level, tests/test_<stem>.py.
@@ -245,6 +266,10 @@ def _targets_for(path, index, reaching, root, why=None):
             found |= _mirror(rel, package, stem, root, whole)
         elif suffix in DATA_SUFFIXES:
             found |= data_readers(path, root) | _mirror(rel, package, stem, root, True)
+            loaders = data_loaders(path, root)  # a test that imports the loader reads the file without naming it
+            if reaching is not None:
+                found |= reaching(loaders)
+            found |= {t for m in loaders for t in importers(m, m.rsplit(".", 1)[-1], root)}
         return found or full("a lifeos/ file no test, mirror or import reaches")
     if path.startswith(TARGETED_PREFIXES):
         mirrored = {m for m in module_set(root) if m.startswith("tests." + path.split("/")[0] + ".")}

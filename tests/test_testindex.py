@@ -481,3 +481,18 @@ class LoaderAndModules(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DataFileLoaders(unittest.TestCase):
+    def test_a_grant_file_runs_the_gate_test_that_reaches_it_only_through_the_loader(self):
+        """LIFE-1327: #2443 changed mcp_access.json; the gate test never names the file, it imports the code that loads it."""
+        from tests import quickselect
+
+        modules = quickselect.lifeos_modules()
+
+        def reaching(names):
+            return quickselect.reaching_tests({m for m in names if m in modules}, ti.ROOT)
+
+        picked = ti.select(["lifeos/platform/mcp_access.json"], None, ti.ROOT, reaching)
+        self.assertNotEqual(picked, ti.FULL)
+        self.assertIn("tests.buzz.test_remote_mcp_gate", picked)
