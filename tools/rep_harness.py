@@ -35,7 +35,13 @@ CLIENT = "chatgpt"
 SETTLE = 6  # seconds: the gateway journal trails the chat by a moment
 ANSWER_CAP = 1500
 RUNS = os.path.join(os.path.expanduser("~"), ".lifeos", "rep-runs")
-ERRORS = ("error in message stream", "something went wrong", "network error", "too many requests")
+ERRORS = (
+    "error in message stream",
+    "something went wrong",
+    "network error",
+    "too many requests",
+    "no response from chatgpt",
+)
 
 # The read-only classes of the Dec 14 2026 ruling (LIFE-1310 comment 18422). `expect` = gateway tools that must show ok in the window.
 CLASSES = {
