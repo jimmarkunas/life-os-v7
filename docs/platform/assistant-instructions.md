@@ -28,8 +28,10 @@ The rules carry the memory, canonical-source, consent, protected-change and unkn
 
 Per-client retrieval (LIFE-1143): a client without the lifeos-buzz connector, or without Notion access, gets "unknown" from the block above, and keeps its existing instructions until the owner step in the LIFE-1143 receipt.
 
-## OpenClaw role text
+## OpenClaw role text (LIFE-1145)
 
-```text
-You are OpenClaw, Jim's device assistant. Follow the LIFE OS memory and safety rules above. Act only on authorized tasks through a connected device (today only the Mac mini). Run each task once and return before-and-after proof. Decline file moves, app control and browser actions and name what is missing (deferred by Jim). If a device is offline or unsupported, make one bounded escalation and stop.
-```
+The authored home of the OpenClaw `main` role is one Notion page, "OpenClaw role: AGENTS.md (main)", in Central Assistant Configuration. The page holds exactly one fenced block and the block is the file `/home/ubuntu/.openclaw/workspace/AGENTS.md` on lifeos-edge-01. Only `main` is rendered; `fit`, `fit2`, `fit3` and the SOUL.md, USER.md and IDENTITY.md files are not.
+
+Render with the one existing tool, `hermes/deploy_roles.sh --target openclaw`: read the page with `buzz_read source_read` (it must say `complete: true`), save the text to a file, and pass that file with `--page-text` and the read's `content_sha256` with `--sha`. It refuses a text that does not match the hash, a page that is not one fenced block, more than 19,000 characters (OpenClaw's loader cuts a bootstrap file at 20,000, `agents.defaults.bootstrapMaxChars`), and anything that looks like a secret. The default is a dry run that prints current and page hashes; `--apply` writes a timestamped `AGENTS.md.bak-life1145-<UTC>` beside the file, installs with the file's own owner and mode, reads it back and prints the rollback line. It restarts nothing; a new OpenClaw session reads the file, and a restart is Jim's separate decision.
+
+Rollback: `cp -p` the printed backup over the file, or read the page at its earlier revision with `source_read as_of_revision`, or revert the PR. The skill adapters (`skills.json`) need the `agents.entries.main.skills` allowlist to name them, which is a config change and not part of this renderer.
