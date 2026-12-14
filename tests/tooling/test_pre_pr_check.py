@@ -14,8 +14,8 @@ GOOD = "What changed.\n\n" + RECEIPT + "\nAgent: APP-CC2\n"
 
 
 class FirstFailure(unittest.TestCase):
-    def failure(self, body=GOOD, commits=COMMIT, size=""):
-        return C.first_failure(body, commits, size, hashes=set())
+    def failure(self, body=GOOD, commits=COMMIT):
+        return C.first_failure(body, commits, hashes=set())
 
     def test_a_good_pull_request_passes(self):
         self.assertEqual(self.failure(), "")
@@ -31,11 +31,6 @@ class FirstFailure(unittest.TestCase):
 
     def test_a_commit_without_the_trailer_is_named_by_short_id(self):
         self.assertIn("abc1234", self.failure(commits=[("abc1234def", "no trailer")]))
-
-    def test_a_tree_over_a_ceiling_fails_with_the_overage(self):
-        self.assertIn(
-            "over its ceiling", self.failure(size="net-size: lifeos/ is 9 lines, over its ceiling of 8 by 1.")
-        )
 
 
 if __name__ == "__main__":

@@ -10,4 +10,3 @@ Read when: changing code. Index: [agent-reference.md](../agent-reference.md).
 - Fail closed: a full result or an error, never partial. Dry run is the default; writes need live.
 - Isolated jobs (Interview, Jira, Outlook) blank every workflow-level secret they do not use.
 - Keep diffs small. No new framework or dependency without asking. Stop and report on a schema change.
-- **Net size.** A ticket that adds code states the lines it expects to add and remove. The PR's Net size section pastes `python -m lifeos.platform.net_size`; with lifeos/ net above zero it says what is removed or why nothing can be (LIFE-625).
