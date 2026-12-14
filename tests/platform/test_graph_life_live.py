@@ -11,6 +11,37 @@ NOW = datetime(2026, 11, 30, 18, 0, tzinfo=timezone.utc)
 
 
 class Reads(unittest.TestCase):
+    def test_gateway_read_routes_memory_recall_directly_and_keeps_other_reads_on_buzz_read(self):
+        import json
+
+        calls = []
+
+        class Reply:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def read(self):
+                return b'{"result":{"content":[{"text":"{\\"ok\\":true}"}]}}'
+
+        def opener(request, timeout):
+            calls.append((json.loads(request.data), timeout))
+            return Reply()
+
+        read = live.gateway_read("key", opener=opener)
+        memory_arguments = {"workspace": "Personal", "query": "count"}
+        read("memory_recall", memory_arguments)
+        normal_arguments = {"community": "buzz-production"}
+        read("list_channels", normal_arguments)
+
+        self.assertEqual(calls[0][0]["params"], {"name": "memory_recall", "arguments": memory_arguments})
+        self.assertEqual(
+            calls[1][0]["params"],
+            {"name": "buzz_read", "arguments": {"operation": "list_channels", "arguments": normal_arguments}},
+        )
+
     def test_a_paged_query_collects_every_row_and_sends_the_stage_filter_to_the_ledger_only(self):
         seen = []
 
