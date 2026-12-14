@@ -55,6 +55,7 @@ class Judge(unittest.TestCase):
         self.assertEqual(H.judge("A", "", self.rows)[0], "INCONCLUSIVE")
         self.assertEqual(H.judge("A", "Ted", [])[0], "INCONCLUSIVE")
         self.assertEqual(H.judge("A", "Error in message stream", self.rows)[0], "INCONCLUSIVE")
+        self.assertEqual(H.judge("A", "No response from ChatGPT. Check your connection.", self.rows)[0], "INCONCLUSIVE")
 
 
 class Ledger(unittest.TestCase):
