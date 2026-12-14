@@ -51,7 +51,6 @@ def state(build, clock=None):
         "client": client,
         "store": store,
         "now": lambda: T0 + timedelta(hours=1),
-        "switch": lambda: True,
         "access": mcp_access.load(),
         "jira_read": lambda key: {"status": "Done", "blocked_by": []},
         "canonical_records": build,

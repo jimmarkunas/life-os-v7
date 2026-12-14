@@ -28,7 +28,7 @@ def build(nodes, edges, client=None, store=None, now=T0):
 
 
 def ask(op, args, client, store, when=LATER):
-    return gt.run(op, args, {"client": client, "store": store, "now": lambda: when, "switch": lambda: True})
+    return gt.run(op, args, {"client": client, "store": store, "now": lambda: when})
 
 
 def without(nodes, edges, *drop):
@@ -198,7 +198,7 @@ class Separation(unittest.TestCase):
         gi.apply(client, store, NS, *without(nodes, edges, t(2)), LATER)
         self.assertEqual(gi.membership_digest(*client.read_namespace(gt.NS)[:2]), digest)
         self.assertEqual(store.latest(gt.NS)["generation"], 1)
-        state = {"client": client, "store": store, "now": lambda: LATER, "switch": lambda: True}
+        state = {"client": client, "store": store, "now": lambda: LATER}
         self.assertEqual(
             gt.run("graph_related", {"entity": "Decision:DEC-d1"}, state)["related"][0]["node"], "Project:p1"
         )
@@ -215,7 +215,7 @@ class DenialVersusUnavailable(unittest.TestCase):
         gi.apply(self.client, self.store, NS, *without(nodes, edges, t(2)), LATER)
 
     def run_as(self, who, **extra):
-        state = {"client": self.client, "store": self.store, "now": lambda: LATER, "switch": lambda: True, **extra}
+        state = {"client": self.client, "store": self.store, "now": lambda: LATER, **extra}
         return gt.run("graph_delivered_by", {"ticket": "LIFE-9002", "_client": who}, state)
 
     def test_a_caller_without_the_source_grants_is_denied_never_given_a_guess(self):

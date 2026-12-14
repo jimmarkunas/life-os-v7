@@ -4,11 +4,9 @@ and refuse everything else before the graph is read. Fabricated records and fake
 import copy
 from datetime import datetime, timedelta, timezone
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 import unittest
 import unittest.mock
 
@@ -41,8 +39,8 @@ def loaded(now=T0, client_class=Counting):
     return client, store
 
 
-def state(client, store, when=T0 + timedelta(hours=1), on=True):
-    return {"client": client, "store": store, "now": lambda: when, "switch": lambda: on}
+def state(client, store, when=T0 + timedelta(hours=1)):
+    return {"client": client, "store": store, "now": lambda: when}
 
 
 def ask(op, args, client, store, **kw):
@@ -206,8 +204,7 @@ class _Refusals(unittest.TestCase):
         self.assertEqual(caught.exception.reason, reason, (op, args))
         self.assertEqual(Counting.reads, 0, "the graph must not be read")
 
-    def test_switch_off_malformed_cypher_and_wrong_workspace_are_refused_with_zero_reads(self):
-        self.refused("graph_blockers_of", {"ticket": "LIFE-9002"}, "operation_disabled", on=False)
+    def test_malformed_cypher_and_wrong_workspace_are_refused_with_zero_reads(self):
         for bad in (
             "",
             "life-9002",
@@ -225,17 +222,6 @@ class _Refusals(unittest.TestCase):
             self.refused("graph_tickets_for_requirement", {"requirement": bad}, "invalid_argument")
         self.refused("graph_blockers_of", {"ticket": "LIFE-9002", "workspace": "Bytalos"}, "invalid_argument")
         self.refused("graph_anything_else", {"ticket": "LIFE-9002"}, "unknown_operation")
-
-    def test_the_switch_file_reads_on_a_missing_or_broken_file_is_off_and_the_config_kill_switch_turns_it_off(self):
-        self.assertEqual(json.loads((ROOT / "lifeos/platform/graph_switch.json").read_text()), {"enabled": True})
-        with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.dict("os.environ", clear=False):
-            on = Path(folder, "on.json")
-            for text, want in (("{", False), ('{"enabled": "yes"}', False), ('{"enabled": true}', True)):
-                on.write_text(text)
-                self.assertEqual(gt.enabled(on), want)
-            self.assertEqual((gt.enabled(), gt.enabled(Path(folder, "none.json"))), (True, False))
-            os.environ["LIFEOS_GRAPH_SERVING"] = "off"
-            self.assertEqual((gt.enabled(on), gt.enabled()), (False, False))
 
     def test_the_wrong_workspace_routes_to_an_unknown_tenant(self):
         self.assertEqual(gt.route("graph_blockers_of", {"workspace": "Bytalos"}, "personal")[0], "unknown")
@@ -463,9 +449,7 @@ class _AskSources(unittest.TestCase):
         for entity in ("Person:Nobody Here", "Goal:No Such Goal"):
             out = self.ask_person(entity)
             self.assertEqual((out["status"], out["facts"], "graph" in out["skipped"]), ("UNKNOWN", [], False))
-        out = gt.run(
-            "ask_sources", {**self.args, "entity": "Person:Pat Sample"}, {**self.people(), "switch": lambda: False}
-        )
+        out = gt.run("ask_sources", {**self.args, "entity": "Person:Pat Sample"}, {**self.people(), "client": None})
         self.assertEqual(out["skipped"].get("graph"), "unavailable")
 
     def test_a_graph_link_carries_its_evidence_day(self):
@@ -615,7 +599,7 @@ class _AskSources(unittest.TestCase):
         self.assertEqual(self.lookups, [])  # the source was never called
 
     def test_a_source_that_is_down_is_named_and_nothing_at_all_is_unknown(self):
-        out = gt.run("ask_sources", self.args, self.st(honcho=lambda recall: None, switch=lambda: False))
+        out = gt.run("ask_sources", self.args, self.st(honcho=lambda recall: None, client=None))
         self.assertEqual(out["skipped"], {"graph": "unavailable", "honcho": "unavailable", "github": "no_target"})
         self.assertEqual((out["status"], out["facts"]), ("DEGRADED", []))
         none = gt.run(
@@ -717,7 +701,7 @@ class _UntracedWork(unittest.TestCase):
                 "check": "untraced_work",
                 "_client": "mac-claude-code",
             },
-            {**state(self.client, self.store), "switch": lambda: False, "access": mcp_access.load()},
+            {**state(self.client, self.store), "client": None, "access": mcp_access.load()},
         )
         self.assertEqual((out["facts"], out["skipped"].get("graph")), ([], "unavailable"))
 

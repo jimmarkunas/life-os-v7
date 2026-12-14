@@ -148,7 +148,6 @@ def ask(op, args, route):
         "client": client,
         "store": store,
         "now": lambda: T0 + timedelta(hours=1),
-        "switch": lambda: True,
         "access": mcp_access.load(),
         "jira_read": jira_read,
         "canonical_records": canon.builder(FakeJira(issues()), query, "src", fetch),

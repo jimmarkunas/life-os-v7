@@ -1,11 +1,9 @@
 """Governed retrieval for the Oracle MCP: fixed read-only graph questions over the derived index, and `ask_sources` across the fewest sources a question needs.
 
-Served only while the switch file says enabled (ON in the release) and LIFEOS_GRAPH_SERVING in the gateway's config is not "off" (the kill switch), the caller holds a live grant, the input is a plain LIFE-n or REQ-n key, and the checkpoint is published, fresh and equal to what is stored (`graph_index.serve`). Anything else is a fixed refusal, never a value, and the router answers from the canonical source."""
+Served only while the caller holds a live grant, the input is a plain LIFE-n or REQ-n key, and the checkpoint is published, fresh and equal to what is stored (`graph_index.serve`). Anything else is a fixed refusal, never a value, and the router answers from the canonical source."""
 
 from contextlib import suppress
 from datetime import datetime, timezone
-import json
-import os
 from pathlib import Path
 import re
 import sys
@@ -16,7 +14,6 @@ from lifeos.platform.graph import graph_aura, graph_canonical, graph_index, grap
 from lifeos.platform.inbox import agent_inbox, inbox_send
 from lifeos.platform.jira import jira_ticket
 
-SWITCH = Path(__file__).parents[1].joinpath("graph_switch.json")
 NS = graph_index.NS_PROD  # the served personal graph; the rebuild twin is never served
 NS_BUILD = graph_index.NS_BUILD  # LIFE OS's own build records, served only when the question is about LIFE OS work (a ticket, requirement, agent, tool, host, PR or proof)
 TENANT = {"Personal": "personal"}
@@ -101,14 +98,6 @@ class Ambiguous(GraphError):
     def __init__(self, candidates, matches):
         super().__init__("invalid_argument")
         self.candidates, self.matches = candidates, matches
-
-
-def enabled(path=SWITCH):
-    """True only when the switch file says `{"enabled": true}` and LIFEOS_GRAPH_SERVING is not "off"; a missing or unreadable file is off."""
-    try:
-        return os.environ.get("LIFEOS_GRAPH_SERVING") != "off" and json.loads(path.read_text()).get("enabled") is True
-    except Exception:  # noqa: BLE001
-        return False
 
 
 def route(op, args, tenant):
@@ -304,8 +293,7 @@ def answer(op, start, nodes, edges):
 
 
 def run(op, args, state):
-    """-> the answer with its provenance, or raises GraphError(reason). Zero reads of the graph while the switch is off,
-    the input is not a plain key, or the checkpoint cannot be served."""
+    """-> the answer with its provenance, or raises GraphError(reason). Zero reads of the graph while the input is not a plain key, or the checkpoint cannot be served."""
     if op not in OPS:
         raise GraphError("unknown_operation")
     if args.get("workspace", "Personal") not in TENANT:
@@ -314,8 +302,6 @@ def run(op, args, state):
         return ask_sources(args, state)
     if op == "system_status":
         return system_status(state)
-    if not (state.get("switch") or enabled)():
-        raise GraphError("operation_disabled")
     start = _start(op, args)
     why = {}
 
@@ -437,8 +423,6 @@ def _asked(source, args, state, now):
             canonical = (
                 False  # True when the facts were read from Jira, GitHub and Notion just now, not from the derived graph
             )
-            if not (state.get("switch") or enabled)():
-                return None
             if args.get("check") == "untraced_work":
                 if state.get("canonical_records"):  # tickets are not in the graph: read them now
                     nodes, edges, read = _records(state, {}) or (None, None, None)
