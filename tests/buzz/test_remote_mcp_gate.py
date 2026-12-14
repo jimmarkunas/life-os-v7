@@ -66,30 +66,22 @@ class CredentialCases(Credentials):
         self.assertIn(memory_monitor.fingerprint("cred:no-such-client"), sent[0]["subject"])
         self.assertNotIn("no-such-client", json.dumps(sent))
 
-    def test_the_retired_memory_alias_refuses_every_shape_and_names_the_tool_to_call(self):
-        """Memory moved to its own tools; any memory operation sent through buzz_read or buzz_publish, nested, flat, as a
-        JSON string or with a community, gets one fixed refusal naming the tool, and never reaches the gate."""
+    def test_the_old_memory_alias_resolves_to_the_first_class_tool_and_keeps_its_gate(self):
+        """A memory operation sent through buzz_read or buzz_publish, nested, flat, as a JSON string or with a
+        community, is answered exactly as the first-class tool is: an ungranted workspace is refused by the same gate."""
         self.start(access=self.access())
-        before = len(self.receipts)
         for name, args in (
-            ("buzz_read", {"operation": "memory_recall", "arguments": {"workspace": "Personal", "query": "probe"}}),
-            ("buzz_read", {"operation": "memory_recall", "arguments": json.dumps({"workspace": "Personal"})}),
+            ("buzz_read", {"operation": "memory_recall", "arguments": {"workspace": "Bytalos", "query": "probe"}}),
             (
                 "buzz_read",
-                {"operation": "memory_recall", "community": "life-os", "workspace": "Personal", "query": "p"},
+                {"operation": "memory_recall", "arguments": json.dumps({"workspace": "Bytalos", "query": "p"})},
             ),
-            (
-                "buzz_read",
-                {"operation": "memory_store", "community": "bytalos", "arguments": {"workspace": "Personal"}},
-            ),
-            ("buzz_publish", {"operation": "memory_store", "arguments": {"workspace": "Personal", "text": "t"}}),
+            ("buzz_read", {"operation": "memory_recall", "community": "life-os", "workspace": "Bytalos", "query": "p"}),
+            ("buzz_read", {"operation": "memory_store", "community": "bytalos", "arguments": {"workspace": "Bytalos"}}),
+            ("buzz_publish", {"operation": "memory_store", "arguments": {"workspace": "Bytalos", "text": "t"}}),
         ):
             status, out = self.tool(self.tok(), name, **args)
-            self.assertEqual(
-                (status, out["ok"], out["error"], out["tool"]), (200, False, "use_memory_tool", args["operation"])
-            )
-            self.assertNotIn("probe", json.dumps(out))
-        self.assertEqual(len(self.receipts), before)
+            self.assertEqual((status, out["ok"], out["error"]), (200, False, "access_denied"), args)
         status, out = self.tool(self.tok(), "buzz_read", operation="list_channels", community="bytalos")
         self.assertEqual((status, out["error"]), (200, "community_not_authorized"))
 

@@ -121,15 +121,32 @@ class Direct(unittest.TestCase):
 
 
 class Retired(unittest.TestCase):
-    def test_a_memory_operation_through_the_alias_gets_one_refusal_naming_its_tool(self):
+    def test_a_memory_operation_through_the_alias_becomes_the_first_class_call(self):
         for name in ("buzz_read", "buzz_publish"):
-            out = T.retired(call(name, {"operation": "memory_store", "arguments": {}}), OPS)
-            body = json.loads(out["result"]["content"][0]["text"])
-            self.assertEqual(
-                (out["id"], body),
-                (7, {"ok": False, "error": "use_memory_tool", "reason": "memory_store", "tool": "memory_store"}),
+            out = T.resolve_alias(
+                call(
+                    name,
+                    {
+                        "operation": "memory_store",
+                        "community": "x",
+                        "arguments": json.dumps({"text": "t"}),
+                        "workspace": "Personal",
+                    },
+                ),
+                OPS,
             )
-            self.assertTrue(out["result"]["isError"])
+            self.assertEqual(
+                (out["params"]["name"], out["params"]["arguments"], out["_alias_resolved"]),
+                ("memory_store", {"text": "t", "workspace": "Personal"}, True),
+            )
+            self.assertIsNone(T.retired(call(name, {"operation": "memory_store"}), OPS))
+        self.assertEqual(
+            T.as_buzz_read(
+                T.resolve_alias(call("buzz_read", {"operation": "memory_recall", "arguments": {"query": "q"}}), OPS),
+                OPS,
+            )["params"]["arguments"],
+            {"operation": "memory_recall", "arguments": {"query": "q"}},
+        )
 
     def test_a_first_class_call_and_any_other_operation_pass(self):
         self.assertIsNone(T.retired(T.as_buzz_read(call("memory_recall", {"workspace": "Personal"}), OPS), OPS))

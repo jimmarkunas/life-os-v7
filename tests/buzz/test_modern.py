@@ -94,11 +94,11 @@ class Routed(Era):
         self.assertEqual(text, legacy["result"]["content"][0]["text"])  # its own loopback calls stay legacy-era
         self.assertIn("access_denied", text)  # a source answered with its own code, so the loopback calls reached it
 
-    def test_the_retired_memory_alias_refusal_carries_resultType_for_a_modern_client(self):
+    def test_the_old_memory_alias_is_answered_as_the_first_class_tool_for_a_modern_client(self):
         call = {"name": "buzz_read", "arguments": {"operation": "memory_recall"}}
         status, out = self.modern(self.gpt, "tools/call", call, name="buzz_read")
-        self.assertEqual((status, out["result"]["resultType"], out["result"]["isError"]), (200, "complete", True))
-        self.assertIn("use_memory_tool", out["result"]["content"][0]["text"])
+        self.assertEqual((status, out["result"]["resultType"]), (200, "complete"))
+        self.assertNotIn("use_memory_tool", out["result"]["content"][0]["text"])
 
     def test_discover_leaves_one_names_only_audit_line_and_a_modern_initialize_is_not_a_method(self):
         self.modern(self.gpt, "server/discover")

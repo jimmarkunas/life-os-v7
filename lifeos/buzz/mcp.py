@@ -325,10 +325,10 @@ def handler(relays, auth, base, origins=(), audit=_audit, access=None, receipts=
                 return self._send(400, {"error": "bad request"})
             if mcp_modern is None and (self.headers.get("MCP-Protocol-Version", PROTOCOL) not in (*VERSIONS, "2025-11-25") or not ("json" in (accept := self.headers.get("Accept", "application/json")) or "*/*" in accept)): return self._send(400, {"error": "unsupported_protocol_or_accept"})  # without the protocol module: the strict legacy check only, so a modern request is refused, never waved through
             if mcp_modern and (early := mcp_modern.intake(self.headers, msg, who, VERSIONS, EVENTS.get("on"), memory_tools and memory_tools.rules_text)): memory_tools and early[0] == 200 and audit(memory_tools.audit_record(msg, early[1], who)); return self._send(*early)  # both protocol eras: headers, versions, server/discover (audited)
-            if memory_tools and (moved := memory_tools.retired(msg, MEMORY_OPS, self)):  # the memory alias is retired
+            if memory_tools and (moved := memory_tools.retired(msg, MEMORY_OPS, self)):  # day_snapshot is answered here
                 audit(memory_tools.audit_record(msg, moved, who)); return self._send(*(mcp_modern.finish(moved, self.headers, msg) if mcp_modern else (200, moved)))
             claim = {}; msg = window_assertion.intake(msg, self.headers.get("Authorization", ""), who, audit, claim) if window_assertion and who.get("facts", {}).get("credential") and msg.get("method") == "tools/call" else msg  # a signed window claim (SI-04): stripped always, kept only when it checks out
-            msg = memory_tools.as_buzz_read(msg, MEMORY_OPS) if memory_tools else msg
+            msg = memory_tools.as_buzz_read(memory_tools.resolve_alias(msg, MEMORY_OPS), MEMORY_OPS) if memory_tools else msg  # the old alias resolves to the first-class tool
             params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
             spec = {**TOOLS, **FROZEN}.get(params.get("name")) if msg.get("method") == "tools/call" and isinstance(params.get("name"), str) else None
             need = "buzz:read" if spec and spec[3] else "buzz:write"
@@ -354,7 +354,7 @@ def handler(relays, auth, base, origins=(), audit=_audit, access=None, receipts=
                 comm = args.get("community") if isinstance(args.get("community"), str) else None
                 audit({"client": who["client"], "identity": ids.get((who["client"], comm)), "sub": who["sub"], "iat": who["iat"], "exp": who["exp"], "tid": who["tid"], "session": (who.get("session") or "")[:8] or None, "tool": params["name"] + (":" + args["operation"] if not legacy and args.get("operation") in (*READ, *PUBLISH) else ""), "community": comm,
                        "to": next((r for r in (args.get("recipient"), (args.get("arguments") or {}).get("recipient") if isinstance(args.get("arguments"), dict) else None) if isinstance(r, str) and ALIAS.match(r)), None),
-                       "outcome": inner.get("error", "ok") if isinstance(inner, dict) else "ok", **({"path": "first_class"} if msg.get("_memory_tool") else {})})
+                       "outcome": inner.get("error", "ok") if isinstance(inner, dict) else "ok", **({"path": "alias_resolved" if msg.get("_alias_resolved") else "first_class"} if msg.get("_memory_tool") else {})})
             reply = memory_tools.unwrap(reply, msg) if memory_tools and reply else reply
             self._send(202) if reply is None else self._send(*(mcp_modern.finish(reply, self.headers, msg) if mcp_modern else (200, reply)))
 
