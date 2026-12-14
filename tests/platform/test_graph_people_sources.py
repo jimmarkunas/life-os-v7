@@ -79,20 +79,18 @@ class People(unittest.TestCase):
             calls.append((operation, arguments))
             return {
                 "ok": True,
-                "data": {
-                    "items": [
-                        {
-                            "id": "mem111111",
-                            "text": "Alex Example works at Acme Inc",
-                            "stored_at_ct": "2026-11-01T09:00:00-06:00",
-                        },
-                        {
-                            "id": "mem222222",
-                            "text": "The quarterly planning reminder",
-                            "stored_at_ct": "2026-11-01T09:00:00-06:00",
-                        },
-                    ]
-                },
+                "items": [
+                    {
+                        "id": "mem111111",
+                        "text": "Alex Example works at Acme Inc",
+                        "stored_at_ct": "2026-11-01T09:00:00-06:00",
+                    },
+                    {
+                        "id": "mem222222",
+                        "text": "The quarterly planning reminder",
+                        "stored_at_ct": "2026-11-01T09:00:00-06:00",
+                    },
+                ],
             }
 
         excluded = {}
@@ -103,6 +101,36 @@ class People(unittest.TestCase):
         self.assertEqual(calls[0][1]["workspace"], "Personal")
         self.assertEqual(calls[0][1]["top_k"], 3)
         self.assertEqual((excluded["people_memory_items"], excluded["people_memory_rows"]), (2, 2))
+
+    def test_memory_reader_accepts_the_flat_reply_the_first_class_tool_really_returns(self):
+        import json
+        from lifeos.platform import memory_tools
+
+        envelope = {
+            "ok": True,
+            "data": {
+                "items": [
+                    {
+                        "id": "mem111111",
+                        "text": "Alex Example works at Acme Inc",
+                        "stored_at_ct": "2026-11-01T09:00:00-06:00",
+                    }
+                ],
+                "count": 1,
+                "excluded": {},
+                "label": "memory",
+            },
+        }
+        reply = memory_tools.unwrap(
+            {"result": {"content": [{"type": "text", "text": json.dumps(envelope)}]}}, {"_memory_tool": "memory_recall"}
+        )
+        flat = json.loads(reply["result"]["content"][0]["text"])
+        self.assertNotIn("data", flat)
+        excluded = {}
+        rows = P._memory_people(lambda operation, arguments: flat, DAY, excluded)
+        self.assertNotIn("people_memory_unavailable", excluded)
+        self.assertEqual((excluded["people_memory_items"], excluded["people_memory_rows"]), (1, 2))
+        self.assertEqual([(r["s"], r.get("kind")) for r in rows], [("memory", None), ("fact", "works_at")])
 
     def test_live_people_records_combines_sources_and_gracefully_counts_unavailable_grants(self):
         def read(operation, arguments):
@@ -133,7 +161,7 @@ class People(unittest.TestCase):
                         "truncated": False,
                     },
                 }
-            return {"ok": True, "data": {"items": []}}
+            return {"ok": True, "items": []}
 
         output = io.StringIO()
         with (
