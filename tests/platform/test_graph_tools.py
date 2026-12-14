@@ -449,9 +449,7 @@ class _AskSources(unittest.TestCase):
         for entity in ("Person:Nobody Here", "Goal:No Such Goal"):
             out = self.ask_person(entity)
             self.assertEqual((out["status"], out["facts"], "graph" in out["skipped"]), ("UNKNOWN", [], False))
-        out = gt.run(
-            "ask_sources", {**self.args, "entity": "Person:Pat Sample"}, {**self.people(), "switch": lambda: False}
-        )
+        out = gt.run("ask_sources", {**self.args, "entity": "Person:Pat Sample"}, {**self.people(), "client": None})
         self.assertEqual(out["skipped"].get("graph"), "unavailable")
 
     def test_a_graph_link_carries_its_evidence_day(self):
@@ -601,7 +599,7 @@ class _AskSources(unittest.TestCase):
         self.assertEqual(self.lookups, [])  # the source was never called
 
     def test_a_source_that_is_down_is_named_and_nothing_at_all_is_unknown(self):
-        out = gt.run("ask_sources", self.args, self.st(honcho=lambda recall: None, switch=lambda: False))
+        out = gt.run("ask_sources", self.args, self.st(honcho=lambda recall: None, client=None))
         self.assertEqual(out["skipped"], {"graph": "unavailable", "honcho": "unavailable", "github": "no_target"})
         self.assertEqual((out["status"], out["facts"]), ("DEGRADED", []))
         none = gt.run(
@@ -703,7 +701,7 @@ class _UntracedWork(unittest.TestCase):
                 "check": "untraced_work",
                 "_client": "mac-claude-code",
             },
-            {**state(self.client, self.store), "switch": lambda: False, "access": mcp_access.load()},
+            {**state(self.client, self.store), "client": None, "access": mcp_access.load()},
         )
         self.assertEqual((out["facts"], out["skipped"].get("graph")), ([], "unavailable"))
 

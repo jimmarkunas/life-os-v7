@@ -50,7 +50,6 @@ class GraphReader(unittest.TestCase):
         for needed in (
             "lifeos/platform/graph/graph_tools.py",
             "lifeos/platform/graph/graph_index.py",
-            "lifeos/platform/graph_switch.json",
             "vendor/pymysql/__init__.py",
             "vendor/pymysql/connections.py",
             "vendor/pymysql/LICENSE",
@@ -65,9 +64,6 @@ class GraphReader(unittest.TestCase):
         self.assertIn("vendor/pymysql/__init__.py", files)
         self.assertTrue(all(f.startswith("vendor/pymysql/") for f in files))
         self.assertEqual(files, sorted(files))
-
-    def test_the_switch_file_ships_on_for_the_granted_clients(self):
-        self.assertEqual((ROOT / "lifeos/platform/graph_switch.json").read_text().strip(), '{"enabled": true}')
 
 
 if __name__ == "__main__":
