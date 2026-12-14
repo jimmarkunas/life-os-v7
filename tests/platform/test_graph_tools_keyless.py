@@ -27,5 +27,10 @@ class KeylessMemoryLine(unittest.TestCase):
         self.assertNotIn("honcho", [c["derived_source"] for c in out["conflicts"]])
 
 
+class AskSourcesText(unittest.TestCase):
+    def test_entity_text_names_the_kind_prefix(self):
+        self.assertIn("Person:", gt.OPS["ask_sources"][0])
+
+
 if __name__ == "__main__":
     unittest.main()
