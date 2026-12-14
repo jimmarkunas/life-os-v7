@@ -53,6 +53,38 @@ def reason(replies):
 ORCH_READS = ("agent_status", "agent_messages", "agent_sessions", "agent_session_status", "agent_reply")
 
 
+class _GraphRefreshScope(unittest.TestCase):
+    ACCESS = M.load()
+
+    def test_graph_refresh_gains_only_personal_gmail_headers_and_memory_recall_reads(self):
+        grants = [g for g in self.ACCESS.grants if g.principal == "graph-refresh"]
+        self.assertEqual(
+            {g.tool for g in grants},
+            {"calendar_events", "granola_search", "gmail_headers", "memory_recall"},
+        )
+        added = {g.tool: g for g in grants if g.tool in {"gmail_headers", "memory_recall"}}
+        self.assertEqual(
+            (
+                added["gmail_headers"].id,
+                added["gmail_headers"].tenant,
+                added["gmail_headers"].account,
+                added["gmail_headers"].actions,
+            ),
+            ("g-graph-refresh-personal-gmail_headers", "personal", "personal", ("read",)),
+        )
+        self.assertEqual(
+            (
+                added["memory_recall"].id,
+                added["memory_recall"].tenant,
+                added["memory_recall"].account,
+                added["memory_recall"].actions,
+            ),
+            ("g-graph-refresh-personal-memory_recall", "personal", "honcho", ("read",)),
+        )
+        levels = self.ACCESS.policy["agents"]["9a4acf44b1a911bda415c59376d6bed1c07ab3580f6f9d21f60d3d168a48a6a5"]
+        self.assertEqual((levels["buzz"], levels["honcho"]), ("read", "read"))
+
+
 class _Identity(unittest.TestCase):
     ACCESS = build()
 

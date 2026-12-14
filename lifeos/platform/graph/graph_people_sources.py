@@ -1,6 +1,7 @@
 """Jim's people as one hashed record each: iCloud contacts, Gmail, Calendar, Granola, the LinkedIn sheet and what Jim stated in chat.
 
-Rows come from one private local file (JSON lines, outside the repository, deleted after the load): a person row (source, name, company, email, a day,
+Manual rows can come from one private local file (JSON lines, outside the repository, deleted after the load); approved live readers add bounded Gmail
+header and structured memory rows in memory. A person row is (source, name, company, email, a day,
 for an attendee the meeting) or a fact row (source "fact": a relationship conclusion, its evidence source, a pointer and a day; never the text read).
 One Person per human: the same email, or the same full first-and-last name from different sources, is one record and its company changes are dated
 history (WORKS_AT). Two records from one source, a one-word name or an initial stay apart. A name merge is tagged `name-match` on its source reference so
@@ -8,7 +9,9 @@ it can be reversed. A relationship (co-founder, worked for, advises) is written 
 is a proposal for the Agent Inbox. Only the Personal workspace. Names stay in this process, the Inbox and Aura."""
 
 import json
-from datetime import date, timedelta
+import re
+from datetime import date, datetime, timedelta, timezone
+from email.utils import getaddresses
 
 from lifeos.platform.graph import graph_index as gi
 from lifeos.platform.graph.graph_life_key import id_key, key, norm
@@ -28,6 +31,126 @@ RUN = "people2"
 GAP_DAYS = 183
 _DAY = gi._PATTERN["start"]
 _FIELDS = ("name", "company", "email", "day", "mid", "mtitle", "kind", "src", "rel", "stated", "up")
+_MEMORY_RELATION = re.compile(
+    r"^(?P<name>[A-Z][A-Za-z.'-]+(?:\s+[A-Z][A-Za-z.'-]+)+)\s+"
+    r"(?P<verb>works|worked)\s+(?P<prep>at|for)\s+"
+    r"(?P<company>[A-Z][A-Za-z0-9&.,'() -]{1,79})[.!]?$"
+)
+
+
+def _gmail_people(read, after, excluded):
+    """-> bounded Gmail person rows from From/To only; the gateway operation never returns a message body."""
+    if read is None:
+        excluded["people_gmail_unavailable"] = 1
+        return []
+    try:
+        reply = read("gmail_headers", {"account": "personal", "after": after, "limit": 100})
+    except SourceError:
+        excluded["people_gmail_unavailable"] = 1
+        return []
+    data = reply.get("data") if isinstance(reply, dict) else None
+    messages = data.get("results") if isinstance(data, dict) else None
+    if not isinstance(reply, dict) or reply.get("ok") is not True or not isinstance(messages, list):
+        excluded["people_gmail_unavailable"] = 1
+        return []
+    excluded["people_gmail_truncated"] = int(bool(data.get("truncated")))
+    rows = []
+    for message in messages:
+        if not isinstance(message, dict) or not isinstance(message.get("internal_date"), str):
+            excluded["people_gmail_unavailable"] = 1
+            return []
+        try:
+            day = datetime.fromtimestamp(int(message["internal_date"]) / 1000, timezone.utc).date().isoformat()
+        except (ValueError, OverflowError, OSError):
+            excluded["people_gmail_unavailable"] = 1
+            return []
+        for header in (message.get("from", ""), message.get("to", "")):
+            if not isinstance(header, str):
+                excluded["people_gmail_unavailable"] = 1
+                return []
+            for display, address in getaddresses([header]):
+                address = address.strip().lower()
+                if address.count("@") != 1 or any(c.isspace() for c in address):
+                    continue
+                local, domain = address.split("@", 1)
+                if not local or not domain:
+                    continue
+                if local.casefold().replace("-", "") in {"noreply", "mailerdaemon"}:
+                    continue
+                name = " ".join(display.strip().strip('"').split())
+                if not name:
+                    name = re.sub(r"[._+-]+", " ", local).title()
+                if len(name) >= 4:
+                    rows.append({"s": "gmail", "name": name, "email": address, "day": day})
+    excluded["people_gmail_messages"] = len(messages)
+    excluded["people_gmail_rows"] = len(rows)
+    return rows
+
+
+def _memory_people(read, run_day, excluded):
+    """-> memory person/fact rows only for explicit, structured employment statements; no prose is retained."""
+    if read is None:
+        excluded["people_memory_unavailable"] = 1
+        return []
+    try:
+        reply = read(
+            "memory_recall",
+            {
+                "workspace": "Personal",
+                "query": "people and work relationships Jim explicitly stated: named people, who works or worked at which company",
+                "top_k": 3,
+            },
+        )
+    except SourceError:
+        excluded["people_memory_unavailable"] = 1
+        return []
+    data = reply.get("data") if isinstance(reply, dict) else None
+    items = data.get("items") if isinstance(data, dict) else None
+    if not isinstance(reply, dict) or reply.get("ok") is not True or not isinstance(items, list):
+        excluded["people_memory_unavailable"] = 1
+        return []
+    rows = []
+    for item in items:
+        if not isinstance(item, dict) or not isinstance(item.get("text"), str):
+            excluded["people_memory_unavailable"] = 1
+            return []
+        match = _MEMORY_RELATION.fullmatch(" ".join(item["text"].split()))
+        if not match:
+            continue
+        name, verb, prep, company = match.group("name", "verb", "prep", "company")
+        kind = "works_at" if verb == "works" else "worked_for"
+        day = item.get("stored_at_ct", "")
+        day = day[:10] if isinstance(day, str) and _DAY.match(day[:10]) else run_day
+        rows.extend(
+            (
+                {"s": "memory", "name": name, "company": company, "day": day},
+                {
+                    "s": "fact",
+                    "src": "memory",
+                    "name": name,
+                    "kind": kind,
+                    "company": company,
+                    "day": day,
+                    "rel": f"{verb} {prep}",
+                    "stated": "1",
+                },
+            )
+        )
+    excluded["people_memory_items"] = len(items)
+    excluded["people_memory_rows"] = len(rows)
+    return rows
+
+
+def live_people_records(read, run_day, excluded=None):
+    """-> graph records from approved live Gmail header and Personal memory reads inside the existing graph refresh."""
+    excluded = {} if excluded is None else excluded
+    after = (date.fromisoformat(run_day) - timedelta(days=GAP_DAYS)).isoformat()
+    rows = [*_gmail_people(read, after, excluded), *_memory_people(read, run_day, excluded)]
+    counts, proposals, info = {}, [], {}
+    nodes, edges, people = people_records(rows, run_day, counts, proposals, info)
+    excluded.update(counts)
+    excluded["people_live_records"] = len(people)
+    return nodes, edges
 
 
 def load_rows(path):

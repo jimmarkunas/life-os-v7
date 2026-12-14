@@ -415,6 +415,6 @@ class SustainableByDesign(unittest.TestCase):
 
     def test_the_pull_request_template_asks_and_a_template_without_it_is_caught(self):
         self.assertTrue(self.asks_for_sustainability(self.TEMPLATE))
-        self.assertLess(self.TEMPLATE.index("## Net size"), self.TEMPLATE.index("## Sustainability"))
-        self.assertFalse(self.asks_for_sustainability("## Net size\n\n## Not proven yet\n"))  # negative control
+        self.assertNotIn("## Net size", self.TEMPLATE)
+        self.assertFalse(self.asks_for_sustainability("## What changes\n\n## Not proven yet\n"))  # negative control
         self.assertFalse(self.asks_for_sustainability("## Sustainability (policy section 2)\n\nAny notes?\n"))

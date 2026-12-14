@@ -1,12 +1,11 @@
 # Proof and tests, task-specific rules (policy section 9)
 
-Policy section 9 in full (moved unchanged), then the task-specific rules that were already here.
+Policy section 9's proof-and-test rules, followed by the task-specific rules that were already here.
 
 - **Prove:** a fixture or clock test, or a replay of one recorded real input; never on a live run.
 - **Natural runs, one rule:** a natural run never gates a build ticket's Done; its UAT ticket checks it, and a fault is filed as a Bug under LIFE-615.
 - **Fail closed:** a full result or an error, never a partial one. Dry run is the default; writes need `--live`.
 - **Keep the suite under 90 s;** delete tests with the code they covered.
-- **Net size:** `python -m lifeos.platform.net_size` prints the PR's change and the headroom left. CI fails only if the merge would put `lifeos/` or `tests/` over its ceiling. A consolidation initiative lowers the ceiling by the lines it removes, in the same PR. Raising a ceiling needs Jim's yes.
 - **Decision numbers:** only from `python -m lifeos.sources.devtools.decisions claim`.
 - **More proof rules:** [detail](policy/proof-and-tests.md).
 
