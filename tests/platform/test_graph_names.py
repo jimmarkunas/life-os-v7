@@ -39,7 +39,6 @@ class Names(unittest.TestCase):
             "client": self.client,
             "store": self.store,
             "now": lambda: T0 + timedelta(hours=1),
-            "switch": lambda: True,
         }
         return gt.run(op, {"entity": entity}, state)
 
@@ -60,7 +59,6 @@ class Names(unittest.TestCase):
             "client": self.client,
             "store": self.store,
             "now": lambda: T0 + timedelta(hours=1),
-            "switch": lambda: True,
         }
         facts = gt._asked("graph", {"entity": "Task:Buy Zebra Seeds", "question": "q"}, state, T0 + timedelta(hours=1))[
             "facts"

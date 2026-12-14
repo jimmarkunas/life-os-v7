@@ -78,7 +78,7 @@ TODOIST = {"read_token": None, "write_token": None, "writes_enabled": False, "al
 # shared memory on Honcho, one gate tool per operation; memory_not_configured until HONCHO_MEMORY_TOKEN is set
 MEMORY, MEMORY_OPS = {"client": None, "now": None}, ("memory_store", "memory_recall", "memory_correct", "memory_revoke", "memory_ask")
 # ORCH: gateway None = the fixed Concord socket; INBOX: the Agent Inbox write; ROUTES: operation -> route(op, args, tenant)
-INBOX, ROUTES = {"client": None, "now": None}, {}; ORCH = {"gateway": None, "ticket_state": None, "inbox": INBOX, "seen": {}}; GRAPH, JIRAT = {"client": None, "store": None, "now": None, "switch": None}, {"read": None, "now": None}  # the graph index reader: off (switch file) and ungranted
+INBOX, ROUTES = {"client": None, "now": None}, {}; ORCH = {"gateway": None, "ticket_state": None, "inbox": INBOX, "seen": {}}; GRAPH, JIRAT = {"client": None, "store": None, "now": None}, {"read": None, "now": None}  # the graph index reader (ungranted callers are refused)
 
 
 def _lift(module, op, state):

@@ -28,7 +28,7 @@ def served(client_class, names):
     client, store = client_class(), gi.MemoryStore()
     nodes, edges = people(names)
     gi.apply(client, store, gt.NS, nodes, edges, T0)
-    return {"client": client, "store": store, "now": lambda: T0 + timedelta(hours=1), "switch": lambda: True}
+    return {"client": client, "store": store, "now": lambda: T0 + timedelta(hours=1)}
 
 
 class Flaky(gi.MemoryClient):
