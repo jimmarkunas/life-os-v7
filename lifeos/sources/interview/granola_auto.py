@@ -16,6 +16,7 @@ from lifeos.interview.granola_bridge import Stop, meetings
 from lifeos.interview.models import Ownership
 from lifeos.interview.transcript import ContractError, normalize_granz
 from lifeos.jobs import store
+from lifeos.jira.waiting_on_jim import inbox_client
 from lifeos.platform.inbox import inbox_send
 from lifeos.platform.names import split_title
 from lifeos.platform.notion.notion_adapter import NotionError
@@ -512,7 +513,10 @@ def run(
                 outcome = granola_clients.unfiled_row(client, meeting, keys[meeting.id], live)
                 counts["unfiled_" + outcome] += 1
                 if live and outcome != "planned":
-                    sent = granola_clients.tell_jim(lambda i: inbox_send.deliver(i, client), meeting, keys[meeting.id])
+                    # the Agent Inbox needs the Jira job's Notion token, not the interview one; tell_jim absorbs a missing token
+                    sent = granola_clients.tell_jim(
+                        lambda i: inbox_send.deliver(i, inbox_client(environ)), meeting, keys[meeting.id]
+                    )
                     counts.update(inbox_sent=counts.get("inbox_sent", 0) + 1) if sent else why("GRAN_INBOX_NOT_SENT")
         elif not replay and listed_unfiled:
             why("GRAN_CLIENT_TARGET_NOT_OK")
