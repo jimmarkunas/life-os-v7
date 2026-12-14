@@ -70,6 +70,18 @@ class Ledger(unittest.TestCase):
             self.assertIn("A exact identity | 1 | 1 | 0 | 0", H.summary("r1"))
             self.assertTrue(os.path.exists(os.path.join(tmp, "r1.jsonl")))
 
+    def test_ingest_gives_each_rep_only_its_own_window_of_one_journal_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            H.RUNS = tmp
+            t0 = datetime(2026, 12, 14, 4, 16, 0, tzinfo=H.CENTRAL).timestamp() * 1000
+            reps = [
+                {"rep": 1, "start_ms": t0, "end_ms": t0 + 30000, "answer": "Ted at Bytalos"},
+                {"rep": 2, "start_ms": t0 + 60000, "end_ms": t0 + 90000, "answer": "Ted at Bytalos"},
+            ]
+            first, second = H.ingest("r4", "A", reps, fetch=lambda b, e: JOURNAL, settle=0)
+            self.assertEqual((first["result"], first["journal"][-1]), ("PASS", "4:16:20 AM ask_sources ok"))
+            self.assertEqual((second["result"], second["journal"]), ("INCONCLUSIVE", []))
+
     def test_finishing_a_rep_that_never_started_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
             H.RUNS = tmp
