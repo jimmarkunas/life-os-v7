@@ -351,14 +351,14 @@ class CredentialCases(Credentials):
             status, out = self.tool(
                 token(sub="user-duet"),
                 "buzz_read",
-                operation="source_read",
+                operation="agent_lookup",
                 community="life-os",
-                arguments={"source": "github", "path": "AGENTS.md"},
+                arguments={"agent_id": "bot_hermes_claude-hermes"},
             )
             self.assertEqual(
                 (out["error"], out["reason"], self.receipts[-1]["outcome"]),
                 ("access_denied", "catalog_unknown_capability", "deny"),
-            )  # Duet and Muse still hold no lookup grant (claude-chat and chatgpt-chat got source_read from Jim, Nov 30 2026)
+            )  # Duet and Muse hold source_read now, but still no agent_lookup grant (the chat clients are refused it)
             self.assertEqual(len(self.receipts), before + 1)
 
     def test_an_unwired_lookup_says_so_with_a_fixed_reason(self):
