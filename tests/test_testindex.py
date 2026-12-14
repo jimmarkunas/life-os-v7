@@ -485,7 +485,7 @@ if __name__ == "__main__":
 
 class DataFileLoaders(unittest.TestCase):
     def test_a_grant_file_runs_the_gate_test_that_reaches_it_only_through_the_loader(self):
-        """LIFE-1327: #2443 changed mcp_access.json; the gate test never names the file, it imports the code that loads it."""
+        """The gate test never names mcp_access.json; it imports the code that loads it, so the loader decides."""
         from tests import quickselect
 
         modules = quickselect.lifeos_modules()
