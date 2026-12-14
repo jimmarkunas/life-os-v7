@@ -162,11 +162,13 @@ def gateway_read(key, url="http://127.0.0.1:8787/mcp", opener=None):
     import urllib.request
 
     def read(operation, arguments):
+        tool_name = operation if operation in {"memory_recall"} else "buzz_read"
+        tool_arguments = arguments if tool_name == operation else {"operation": operation, "arguments": arguments}
         body = {
             "jsonrpc": "2.0",
             "id": 1,
             "method": "tools/call",
-            "params": {"name": "buzz_read", "arguments": {"operation": operation, "arguments": arguments}},
+            "params": {"name": tool_name, "arguments": tool_arguments},
         }
         request = urllib.request.Request(
             url,
