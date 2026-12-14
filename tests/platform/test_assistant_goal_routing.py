@@ -51,6 +51,12 @@ class GoalRouting(unittest.TestCase):
         ):
             self.assertIn(part, rule)
 
+    def test_an_unknown_source_on_a_notion_page_means_use_your_own_notion_tool_and_not_retry(self):
+        rule = next(x for x in RULES.splitlines() if x.startswith("13. "))
+        for part in ("unknown_source", "Notion page", "your own Notion tool", "do not retry"):
+            self.assertIn(part, rule)
+        self.assertLessEqual(len(rule.encode()) + 1, 90)
+
     def test_the_rules_stay_small(self):
         self.assertLess(len(RULES.encode()), 5000)
 
