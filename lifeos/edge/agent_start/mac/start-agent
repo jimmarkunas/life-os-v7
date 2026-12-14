@@ -251,14 +251,14 @@ prompt="$name · $ticket · You were started on Jim's Mac by the LIFE OS orchest
 
 Buzz self-check at start: $selfcheck
 $vscodecodex$orcacodex$chatnote
-prompt="$prompt
-
-Canonical Buzz routing: $buzz_route"
 
 Native tools first: use your own installed tools (Jira, GitHub, Notion MCP) before the shared Buzz gateway; the gateway is the fallback and adds extras (memory, graph, ask_sources, agent status and dispatch, Agent Inbox). Native tools recorded for this window: $nativeline. Record what you have with: sh tools/agent_name.sh --native notion=native,jira=native,github=native (native, native_denied or none per category; run it again when a native call is refused). If the gateway answers use_native, call your own tool.
 
 Dispatch text:
 $text"
+prompt="$prompt
+
+Canonical Buzz routing: $buzz_route"
 
 [ -d "$REPO" ] || { say "refused no_repo"; exit 2; }
 mkdir -p "$STATE/prompts" && promptfile="$STATE/prompts/$agent-$ticket.txt" && printf '%s\n' "$prompt" > "$promptfile" || { say "refused no_state"; exit 2; }
