@@ -108,7 +108,7 @@ def vscode_start(agent, ticket, key, prompt_file, folder):
     except OSError:
         pass  # the router's answer can be lost while the turn still starts: the rollout decides
     rollout = mac_list.codex_rollout(thread)
-    seen = "confirmed" if rollout and mac_wake.rollout_shows(rollout, nonce, tries=30) else "unconfirmed"
+    seen = "confirmed" if rollout and mac_wake.rollout_shows(rollout, nonce, seconds=30) else "unconfirmed"
     return f"delivered {where} codex_ipc {seen}", 0
 
 

@@ -356,10 +356,8 @@ class CredentialCases(Credentials):
                 arguments={"source": "github", "path": "AGENTS.md"},
             )
             self.assertEqual(
-                (out["error"], out["reason"], self.receipts[-1]["outcome"]),
-                ("access_denied", "catalog_unknown_capability", "deny"),
-            )  # Duet and Muse still hold no lookup grant (claude-chat and chatgpt-chat got source_read from Jim, Nov 30 2026)
-            self.assertEqual(len(self.receipts), before + 1)
+                (out["ok"], [r["outcome"] for r in self.receipts[before:]]), (True, ["allow", "ok"])
+            )  # Duet holds the same read-only source_read as claude-chat and chatgpt-chat (Jim, Jira 18478)
 
     def test_an_unwired_lookup_says_so_with_a_fixed_reason(self):
         from unittest import mock
