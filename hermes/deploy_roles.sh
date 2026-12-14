@@ -109,7 +109,7 @@ for pair in $MAP; do
   printf '  %-14s current=%-12s repo=%-12s %s\n' "$name" "$cur" "$new" "$state"
 done
 echo "== $changed file(s) would change =="
-[ "$APPLY" = yes ] || { echo "Dry run only. To apply: sudo bash $0 --apply"; exit 0; }
+[ "$APPLY" = yes ] || { echo "Dry run only. To apply: sudo bash $0 ${NOTION_DIR:+--notion-dir $NOTION_DIR }--apply"; exit 0; }
 [ "$changed" -gt 0 ] || { echo "Nothing to do."; exit 0; }
 # 3) apply
 [ -n "$BACKUP" ] || BACKUP=/root/hermes-roles-$(TZ=America/Chicago date +%Y%m%d-%H%M%S)
