@@ -39,6 +39,16 @@ class LifeosPr(unittest.TestCase):
         git(self.worktree, "commit", "-qam", "latest change\n\nCommit details", "--no-verify")
         git(self.worktree, "push", "-q", "-u", "origin", "life/LIFE-1300/vsc-cx1")
         self.state = self.tmp / "state"
+        (self.state).mkdir(parents=True, exist_ok=True)
+        (self.state / "roster.json").write_text(
+            json.dumps(
+                {
+                    "agents": [
+                        {"agent": a, "surface": "orca", "commit": True} for a in ("orca-cx1", "orca-cx2", "vsc-cx1")
+                    ]
+                }
+            )
+        )  # the Agent Directory copy the wrappers read
         registry = self.state / "worktrees" / self.worktree.name
         registry.parent.mkdir(parents=True)
         self.write_registry("life/LIFE-1300/vsc-cx1", "LIFE-1300", "vsc-cx1")

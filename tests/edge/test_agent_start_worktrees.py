@@ -6,6 +6,16 @@ class CodexWorktree(Base):
 
     def setUp(self):
         super().setUp()
+        self.state.mkdir(parents=True, exist_ok=True)
+        (self.state / "roster.json").write_text(
+            __import__("json").dumps(
+                {
+                    "agents": [
+                        {"agent": a, "surface": "orca", "commit": True} for a in ("orca-cx1", "orca-cx2", "vsc-cx1")
+                    ]
+                }
+            )
+        )  # the Agent Directory copy the wrappers read
         self.codex_home = self.state / "codex-home"
         self.codex_home.mkdir()
         (self.codex_home / "config.toml").write_text("")
