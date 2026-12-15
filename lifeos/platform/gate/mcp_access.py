@@ -41,6 +41,37 @@ class AccessError(ValueError):
     unknown_tenant."""
 
 
+PAGE_HASH = re.compile(
+    r"^[0-9a-f]{64}$"
+)  # sha256 of a Notion page id (32 hex, no dashes): the public repo holds no page id
+
+
+def _pages(value):
+    """A grant's optional page scope: absent -> None (no limit); else a non-empty list of sha256 digests of Notion page ids."""
+    if value is None:
+        return None
+    if not isinstance(value, list) or not value or not all(isinstance(v, str) and PAGE_HASH.match(v) for v in value):
+        raise ValueError("bad_pages")
+    return tuple(value)
+
+
+def page_allowed(access, principal, tool, arguments):
+    """False when every live grant of this principal for `tool` is page-scoped and the call does not name one of those
+    pages (a Notion `page_id`, dashes ignored, plain read). A principal with any unscoped grant is not limited."""
+    mine = [g for g in access.grants if g.principal == principal and g.tool == tool and not g.revoked]
+    if not mine or any(g.pages is None for g in mine):
+        return True
+    args = arguments if isinstance(arguments, dict) else {}
+    page = args.get("page_id")
+    key = page.replace("-", "").lower() if isinstance(page, str) else None
+    return (
+        args.get("source") == "notion"
+        and args.get("view") in (None, "")
+        and key is not None
+        and any(hashlib.sha256(key.encode()).hexdigest() in g.pages for g in mine)
+    )
+
+
 def _grant(row):
     return G.Grant(
         id=row["id"],
@@ -53,6 +84,7 @@ def _grant(row):
         credential_ref=row["credential_ref"],
         expires=datetime.fromisoformat(row["expires"] if "T" in row["expires"] else row["expires"] + "T23:59:59+00:00"),
         revoked=row["revoked"] is True,
+        pages=_pages(row.get("pages")),
     )
 
 
@@ -205,12 +237,15 @@ PREGRANT = (
 )
 
 
-def call(access, client, tenant, tool, action, account, service, effect, audit, now=None):
+def call(access, client, tenant, tool, action, account, service, effect, audit, now=None, arguments=None):
     purpose = access.purpose.get(tool)
     if purpose is None:
         raise AccessError("unknown_tool")
     session = G.Session(principal_id(client, tenant), client["policy_key"], tenant, True)
     request = G.Request(tool, action, account, purpose, service, uuid.uuid4().hex[:16])
+    if not page_allowed(access, session.principal, tool, arguments):
+        audit(G._receipt(session, request, "deny", "page_not_granted", now or datetime.now(timezone.utc)))
+        return G.Outcome("deny", "page_not_granted")
     out = G.execute(
         session,
         request,

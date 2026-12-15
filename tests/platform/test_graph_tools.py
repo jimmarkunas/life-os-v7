@@ -329,7 +329,17 @@ class _Activation(unittest.TestCase):
             self.assertEqual(mcp_access.identify(self.access, "http", row["facts"])["id"], name)
         self.assertEqual(
             sorted(c["id"] for c in self.access.clients if c["id"] not in NINE),
-            ["claude-code-mac", "claude-code-web", "council-auditor", "graph-refresh", "honcho-alerts", "jira-capture"],
+            [
+                "claude-code-mac",
+                "claude-code-web",
+                "council-auditor",
+                "graph-refresh",
+                "hermes-claude-hermes",
+                "hermes-main",
+                "hermes-writer",
+                "honcho-alerts",
+                "jira-capture",
+            ],
         )
 
 

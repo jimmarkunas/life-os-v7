@@ -143,6 +143,15 @@
    },
    "879a214607719072ef2335dc9e4116f348da051f896f7d2e9c286311eef6ae19": {
     "buzz": "write"
+   },
+   "6035c857a21489da78e687b174d9277ec8ad90b2f2b5c1a3cdcb5fe1646c959d": {
+    "buzz": "read"
+   },
+   "bc6e8e2788fbff4500f27cfec606fc2b6e7b712843ce3590063d706c6c2847b2": {
+    "buzz": "read"
+   },
+   "cd5208fd38f745bb9c63800e6851877abc50c86bdb7303cd8ceffadf25f80f52": {
+    "buzz": "read"
    }
   }
  },
@@ -266,6 +275,30 @@
     "credential": "claude-code-web"
    },
    "policy_key": "879a214607719072ef2335dc9e4116f348da051f896f7d2e9c286311eef6ae19"
+  },
+  {
+   "id": "hermes-main",
+   "transport": "http",
+   "facts": {
+    "credential": "hermes-main"
+   },
+   "policy_key": "6035c857a21489da78e687b174d9277ec8ad90b2f2b5c1a3cdcb5fe1646c959d"
+  },
+  {
+   "id": "hermes-writer",
+   "transport": "http",
+   "facts": {
+    "credential": "hermes-writer"
+   },
+   "policy_key": "bc6e8e2788fbff4500f27cfec606fc2b6e7b712843ce3590063d706c6c2847b2"
+  },
+  {
+   "id": "hermes-claude-hermes",
+   "transport": "http",
+   "facts": {
+    "credential": "hermes-claude-hermes"
+   },
+   "policy_key": "cd5208fd38f745bb9c63800e6851877abc50c86bdb7303cd8ceffadf25f80f52"
   }
  ],
  "grants": [
@@ -6876,6 +6909,141 @@
    "credential_ref": "mcp-credential-claude-code-web",
    "expires": "2027-03-08",
    "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-buzz_capabilities",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "buzz_capabilities",
+   "purpose": "buzz-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-main",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-buzz_read",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "buzz_read",
+   "purpose": "buzz-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-main",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-source_read",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "source_read",
+   "purpose": "source-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-main",
+   "expires": "2027-02-22",
+   "revoked": false,
+   "pages": [
+    "79fa30bfba14f8ca498b09c87b054e9e42dc9488d22f45060655165a8ae43f51"
+   ]
+  },
+  {
+   "id": "g-hermes-writer-personal-buzz_capabilities",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "buzz_capabilities",
+   "purpose": "buzz-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-writer",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-buzz_read",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "buzz_read",
+   "purpose": "buzz-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-writer",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-source_read",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "source_read",
+   "purpose": "source-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-writer",
+   "expires": "2027-02-22",
+   "revoked": false,
+   "pages": [
+    "fe37fcf10012dfa7dba5444c36f4142493657683c41153a537b8d8b566ff0923"
+   ]
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-buzz_capabilities",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "buzz_capabilities",
+   "purpose": "buzz-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-claude-hermes",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-buzz_read",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "buzz_read",
+   "purpose": "buzz-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-claude-hermes",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-source_read",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "source_read",
+   "purpose": "source-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-claude-hermes",
+   "expires": "2027-02-22",
+   "revoked": false,
+   "pages": [
+    "7270fd512a9a3c75541819459e7aae3bcd8c1250226eb003b62806846823bd6e"
+   ]
   }
  ],
  "credentials": [
@@ -6998,6 +7166,36 @@
     "buzz-production"
    ],
    "write": true
+  },
+  {
+   "id": "hermes-main",
+   "sha256": "f4626ce16da13328fbef365ae03810e3665078b6d256f7e6eccd5bb73b7af824",
+   "expires": "2027-02-22",
+   "revoked": false,
+   "buzz_identity": null,
+   "communities": [
+    "life-os"
+   ]
+  },
+  {
+   "id": "hermes-writer",
+   "sha256": "1c166cb4149ceff816d83652d853927788216c4cd91a010ad06bbb3d894ed699",
+   "expires": "2027-02-22",
+   "revoked": false,
+   "buzz_identity": null,
+   "communities": [
+    "life-os"
+   ]
+  },
+  {
+   "id": "hermes-claude-hermes",
+   "sha256": "ea35569b21156e17ac1a1f448e40d9f6c85062da4f94366bf533ed602ca45d6d",
+   "expires": "2027-02-22",
+   "revoked": false,
+   "buzz_identity": null,
+   "communities": [
+    "life-os"
+   ]
   }
  ]
 }

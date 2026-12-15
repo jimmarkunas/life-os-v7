@@ -154,6 +154,9 @@ class Credentials(Server):
         "graph-refresh": "J" * 43,
         "council-auditor": "K" * 43,
         "claude-code-web": "L" * 43,
+        "hermes-main": "M" * 43,
+        "hermes-writer": "N" * 43,
+        "hermes-claude-hermes": "O" * 43,
     }
 
     def access(self, edit=None, no_identity=False, cat_edit=None):
