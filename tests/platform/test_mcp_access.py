@@ -56,11 +56,11 @@ ORCH_READS = ("agent_status", "agent_messages", "agent_sessions", "agent_session
 class _GraphRefreshScope(unittest.TestCase):
     ACCESS = M.load()
 
-    def test_graph_refresh_gains_only_personal_gmail_headers_and_memory_recall_reads(self):
+    def test_graph_refresh_holds_only_its_approved_personal_source_reads(self):
         grants = [g for g in self.ACCESS.grants if g.principal == "graph-refresh"]
         self.assertEqual(
             {g.tool for g in grants},
-            {"calendar_events", "granola_search", "gmail_headers", "memory_recall"},
+            {"calendar_events", "granola_search", "granola_read", "gmail_headers", "memory_recall"},
         )
         added = {g.tool: g for g in grants if g.tool in {"gmail_headers", "memory_recall"}}
         self.assertEqual(

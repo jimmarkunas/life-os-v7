@@ -37,7 +37,11 @@ EVENTS = [
         "end": {"dateTime": "2026-12-01T09:30:00-06:00"},
         "location": "Room 1",
         "organizer": {"email": "Boss@Example.COM"},
-        "attendees": [{"email": "x@example.com"}, {"email": "y@example.com"}],
+        "attendees": [
+            {"email": "x@example.com", "displayName": "Alex Example"},
+            {"email": "self@example.com", "displayName": "Calendar Owner", "self": True},
+            {"email": "y@example.com", "displayName": "Sam Sample"},
+        ],
         "description": "agenda api_key: 0123456789abcdef " + "d" * 5000,
     },
     {"id": "ev2", "summary": "Holiday", "start": {"date": "2026-12-25"}, "end": {"date": "2026-12-26"}},
@@ -192,6 +196,7 @@ class Reads(unittest.TestCase):
                     }
                 ],
                 "truncated": False,
+                "next_page_token": None,
             },
         )
         listing = urllib.parse.parse_qs(urllib.parse.urlparse(fake.requests[-2][1]).query)
@@ -215,6 +220,12 @@ class Reads(unittest.TestCase):
                 client.gmail_headers(account, after)
             self.assertEqual(caught.exception.reason, reason)
         self.assertEqual(fake.requests, [])
+
+    def test_gmail_headers_passes_an_opaque_page_token_through_url_encoding(self):
+        client, fake = google()
+        client.gmail_headers("personal", "2025-12-15", page_token="next/+ token")
+        listing = urllib.parse.parse_qs(urllib.parse.urlparse(fake.requests[-2][1]).query)
+        self.assertEqual(listing["pageToken"], ["next/+ token"])
 
     def test_each_tool_returns_the_account_and_ids_and_trims_text(self):
         client, fake = google()
@@ -376,7 +387,7 @@ class Calendar(unittest.TestCase):
             (first["id"], first["summary"], first["start"], first["location"], first["status"]),
             ("ev1", "Standup", "2026-12-01T09:00:00-06:00", "Room 1", "confirmed"),
         )
-        self.assertEqual((first["organizer_domain"], first["attendee_count"]), ("example.com", 2))
+        self.assertEqual((first["organizer_domain"], first["attendee_count"]), ("example.com", 3))
         self.assertNotIn("x@example.com", json.dumps(out))  # an attendee address never leaves
         self.assertNotIn("boss@", json.dumps(out).lower())  # nor the organizer's local part
         self.assertEqual(
@@ -389,6 +400,29 @@ class Calendar(unittest.TestCase):
             (["2026-12-01T00:00:00Z"], ["2026-12-08T06:00:00Z"], ["25"]),
         )  # the offset time is normalised to UTC
         self.assertIn("/calendars/primary/events?", url)
+        self.assertIn("next_page_token", out)
+
+    def test_calendar_attendee_identities_are_returned_only_for_the_graph_refresh_client(self):
+        fake = FakeGoogle()
+        state = {"creds": creds_for, "opener": fake}
+        args = {"account": "personal", "time_min": T0, "time_max": T1}
+        ordinary = G.run("calendar_events", args, state)
+        graph = G.run("calendar_events", {**args, "_client": "graph-refresh"}, state)
+        self.assertNotIn("attendees", ordinary["results"][0])
+        self.assertEqual(
+            graph["results"][0]["attendees"],
+            [
+                {"name": "Alex Example", "email": "x@example.com"},
+                {"name": "Sam Sample", "email": "y@example.com"},
+            ],
+        )
+        self.assertNotIn("self@example.com", json.dumps(graph))
+
+    def test_calendar_events_passes_an_opaque_page_token_to_google(self):
+        client, fake = google()
+        client.calendar_events("personal", T0, T1, page_token="next-page")
+        url = [u for m, u, h in fake.requests if "/events?" in u][0]
+        self.assertEqual(urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["pageToken"], ["next-page"])
 
     def test_the_description_is_trimmed_and_scrubbed(self):
         client, _ = google()
@@ -500,7 +534,9 @@ class Calendar(unittest.TestCase):
 
     def test_the_operations_are_registered_read_only_and_routed_by_account(self):
         self.assertEqual({"calendar_list", "calendar_events"} <= set(G.OPS), True)
-        self.assertEqual(set(G.OPS["calendar_events"][1]), {"account", "time_min", "time_max", "calendar_id", "limit"})
+        self.assertEqual(
+            set(G.OPS["calendar_events"][1]), {"account", "time_min", "time_max", "calendar_id", "limit", "page_token"}
+        )
         self.assertEqual(
             G.route("calendar_events", {"account": "bytalos"}, "personal"), ("bytalos", "read", "bytalos", "buzz")
         )

@@ -84,6 +84,15 @@ class Search(unittest.TestCase):
         G.run("granola_search", {}, state(h))
         self.assertEqual(h.ops, ["list"])
 
+    def test_graph_refresh_gets_attendee_identities_in_pages_but_other_clients_do_not(self):
+        ordinary = G.run("granola_search", {"limit": 1, "offset": 0}, state())
+        graph = G.run("granola_search", {"limit": 1, "offset": 0, "_client": "graph-refresh"}, state())
+        self.assertEqual(len(graph["meetings"]), 1)
+        self.assertEqual(graph["next_offset"], 1)
+        self.assertEqual(graph["meetings"][0]["attendees"], ["ann@example.com", "Bo"])
+        self.assertNotIn("attendees", ordinary["meetings"][0])
+        self.assertIsNone(G.run("granola_search", {"limit": 1, "offset": 1}, state())["next_offset"])
+
 
 class Read(unittest.TestCase):
     def test_summary_is_the_default_and_notes_are_available(self):
