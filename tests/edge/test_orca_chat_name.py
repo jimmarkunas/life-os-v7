@@ -66,6 +66,9 @@ class OrcaChatName(unittest.TestCase):
 class VscodeThreadNative(unittest.TestCase):
     """A VS Code Codex thread shares one app-server process with other threads, so it is named, and records its tools, by its own thread id."""
 
+    @unittest.skipUnless(
+        os.path.exists("/usr/sbin/lsof"), "the writer lock is read with the Mac's lsof, which this host lacks"
+    )
     def test_a_vscode_thread_records_its_native_tools_in_its_own_thread_record(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
