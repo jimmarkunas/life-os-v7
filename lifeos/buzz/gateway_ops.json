@@ -877,7 +877,7 @@
     {
       "name": "auradb_related",
       "kind": "read",
-      "summary": "Find related AuraDB nodes by exact name or typed node id. Returns relationship type, source, evidence day, and read time; read-only, maximum 25 results.",
+      "summary": "Find related AuraDB nodes by exact name or typed node id. Returns relationship type, source, evidence day, and read time; read-only, maximum 25 results. See [graph and AuraDB](https://github.com/jimmarkunas/life-os-v7/blob/main/docs/agent/commands.md#graph-and-auradb).",
       "parameters": {
         "node": {
           "type": "str",
@@ -896,7 +896,7 @@
     {
       "name": "graph_dependency_chain",
       "kind": "read",
-      "summary": "Every ticket that must finish before one ticket, with its depth (1 = directly blocks it), from the derived graph index; read only, with provenance.",
+      "summary": "Every ticket that must finish before one ticket, with its depth (1 = directly blocks it), from the derived graph index; read only, with provenance. See [graph and AuraDB](https://github.com/jimmarkunas/life-os-v7/blob/main/docs/agent/commands.md#graph-and-auradb).",
       "parameters": {
         "ticket": {
           "type": "str",
@@ -911,7 +911,7 @@
     {
       "name": "graph_blockers_of",
       "kind": "read",
-      "summary": "The tickets that directly block one ticket, from the derived graph index; read only, with provenance.",
+      "summary": "The tickets that directly block one ticket, from the derived graph index; read only, with provenance. See [graph and AuraDB](https://github.com/jimmarkunas/life-os-v7/blob/main/docs/agent/commands.md#graph-and-auradb).",
       "parameters": {
         "ticket": {
           "type": "str",
@@ -926,7 +926,7 @@
     {
       "name": "graph_tickets_for_requirement",
       "kind": "read",
-      "summary": "The tickets that implement one requirement, each with its status and pull requests, from the derived graph index; read only, with provenance.",
+      "summary": "The tickets that implement one requirement, each with its status and pull requests, from the derived graph index; read only, with provenance. See [graph and AuraDB](https://github.com/jimmarkunas/life-os-v7/blob/main/docs/agent/commands.md#graph-and-auradb).",
       "parameters": {
         "requirement": {
           "type": "str",
@@ -941,7 +941,7 @@
     {
       "name": "graph_requirements_for_ticket",
       "kind": "read",
-      "summary": "The requirements one ticket implements, and the requirements put at risk if it slips (those implemented by tickets it blocks); read only, with provenance.",
+      "summary": "The requirements one ticket implements, and the requirements put at risk if it slips (those implemented by tickets it blocks); read only, with provenance. See [graph and AuraDB](https://github.com/jimmarkunas/life-os-v7/blob/main/docs/agent/commands.md#graph-and-auradb).",
       "parameters": {
         "ticket": {
           "type": "str",
@@ -956,7 +956,7 @@
     {
       "name": "graph_related",
       "kind": "read",
-      "summary": "Everything the derived graph index relates to one agent, tool, host, decision, project, repository, ticket, requirement, or (by name, as Company:<name>, Person:<name>, Goal:<name or JFM key>, Task:<name or JFM key>, Role:<name>, Meeting:<name> or Page:<name>; or any of them by the key a link returns, each answer carrying every node's readable name) one company, person or goal of Jim's job search (who uses, owns, depends on, affects, is in touch about, attended or documents it), each link with its evidence day, confirmed or inferred, and source reference; read only, with provenance.",
+      "summary": "Everything the derived graph index relates to one agent, tool, host, decision, project, repository, ticket, requirement, or (by name, as Company:<name>, Person:<name>, Goal:<name or JFM key>, Task:<name or JFM key>, Role:<name>, Meeting:<name> or Page:<name>; or any of them by the key a link returns, each answer carrying every node's readable name) one company, person or goal of Jim's job search (who uses, owns, depends on, affects, is in touch about, attended or documents it), each link with its evidence day, confirmed or inferred, and source reference; read only, with provenance. See [graph and AuraDB](https://github.com/jimmarkunas/life-os-v7/blob/main/docs/agent/commands.md#graph-and-auradb).",
       "parameters": {
         "entity": {
           "type": "str",
@@ -1017,7 +1017,7 @@
     {
       "name": "graph_delivered_by",
       "kind": "read",
-      "summary": "The pull requests that deliver one ticket, with their state, from the derived graph index; read only, with provenance.",
+      "summary": "The pull requests that deliver one ticket, with their state, from the derived graph index; read only, with provenance. See [graph and AuraDB](https://github.com/jimmarkunas/life-os-v7/blob/main/docs/agent/commands.md#graph-and-auradb).",
       "parameters": {
         "ticket": {
           "type": "str",
