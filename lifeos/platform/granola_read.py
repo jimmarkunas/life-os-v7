@@ -14,9 +14,9 @@ import socket
 import threading
 import time
 from datetime import date, datetime, time as day_time, timedelta, timezone
-from zoneinfo import ZoneInfo
 
 from lifeos.platform import ct_stamp
+from lifeos.platform.clock import CT
 
 SOCKET = "/run/lifeos-gran/gateway.sock"
 ID = re.compile(r"^[0-9A-Za-z_-]{8,64}$")
@@ -24,7 +24,7 @@ DAY = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 PARTS = ("summary", "notes", "transcript")
 SEARCH_DEFAULT, SEARCH_MAX, QUERY_MAX, TITLE_MAX, SEARCH_OFFSET_MAX = 10, 25, 100, 160, 10_000
 PAGE = 12000
-CENTRAL = ZoneInfo("America/Chicago")
+CENTRAL = CT  # the one Central-time setting (lifeos/platform/clock.py), never a copy of the zone
 STALE_AFTER = timedelta(days=30)
 MAX_REPLY = 26_000_000
 WAIT = 80
