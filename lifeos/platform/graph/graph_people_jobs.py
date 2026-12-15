@@ -75,14 +75,16 @@ def run_job(source, table, read=None, run_day=None, contacts=None, now=None):
 
 
 def contacts_from_lines(lines):
-    """-> normalized Contacts rows from JSON lines (the Mac reader's output); a line of the wrong shape stops the load."""
+    """-> normalized Contacts rows from JSON lines (the Mac reader's output); a line of the wrong shape stops the load.
+    Empty fields are left out, so each stored row passes the refresh's own row check again (an empty "src" would not)."""
     rows = []
     for line in lines:
         if line.strip():
             try:
-                rows.append(P._row(json.loads(line)))
+                checked = P._row(json.loads(line))
             except ValueError:
                 raise P.SourceError("SOURCE_SHAPE") from None
+            rows.append({k: v for k, v in checked.items() if v})
     if any(row["s"] != "contacts" for row in rows):
         raise P.SourceError("SOURCE_SHAPE")
     return rows
