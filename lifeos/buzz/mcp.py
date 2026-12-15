@@ -5,6 +5,7 @@ needs an OAuth access token (lifeos.buzz.auth), and writes also need the buzz:wr
 channel). Output is one {ok, contract, operation, data, next_cursor} envelope or a stable error code; audit lines carry
 no token, key or text. Config comes from BUZZ_* environment or systemd credentials (docs/buzz-remote-mcp-deploy.md)."""
 import hashlib, json, os, sys
+from importlib import import_module
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -421,6 +422,28 @@ def credentials(env):
     return out
 
 
+def _canon_required_sources(ticket, text):
+    """Resolve the live task route through the existing read-only canon reader."""
+    canon_reading = import_module("lifeos.platform.canon_reading")
+    route = canon_reading.resolve_sources(ticket, text, credentials(os.environ))
+    sources = route.get("sources") if isinstance(route, dict) else None
+    if not isinstance(sources, list) or not sources:
+        raise ValueError("canon_routes_unavailable")
+    stable_ids = [source.get("stable_id") for source in sources if isinstance(source, dict)]
+    if len(stable_ids) != len(sources) or any(not isinstance(source, str) or not source for source in stable_ids):
+        raise ValueError("canon_routes_unavailable")
+    return tuple(stable_ids)
+
+
+def _canon_source_read(source):
+    """Read a route source live through the existing read-only canon reader."""
+    canon_reading = import_module("lifeos.platform.canon_reading")
+    record = canon_reading.read_live_source(source, credentials(os.environ))
+    if not isinstance(record, dict):
+        raise ValueError("canon_source_unavailable")
+    return record
+
+
 def main():
     try:
         relays, auth, base, origins = from_env(credentials(os.environ))
@@ -431,6 +454,9 @@ def main():
         # the Agent Inbox write (service's Notion integration); None until placed. The Jira ticket-state lookup needs the three
         # JIRA_* names, else agent_dispatch fails closed
         orchestrator and orchestrator.wire(credentials(os.environ), ORCH); inbox_send.wire(credentials(os.environ), INBOX)
+        if orchestrator:
+            ORCH["canon_required_sources"] = _canon_required_sources
+            ORCH["canon_source_read"] = _canon_source_read
         memory_monitor and memory_monitor.wire(MEMORY, inbox_send, INBOX)  # event-driven memory alerts; no timer
         GOOGLE["creds"] = google_read.creds_from_env(credentials(os.environ)); notion_write and notion_write.wire(credentials(os.environ), NOTIONW); chatgpt_trigger and chatgpt_trigger.wire(credentials(os.environ), CHATGPT); native_first and native_first.wire(credentials(os.environ), NATIVEF); NATIVEF["orch"] = ORCH; granola_read and granola_read.wire(credentials(os.environ), GRANR)
         todoist_governed and todoist_governed.wire(credentials(os.environ), TODOIST)
