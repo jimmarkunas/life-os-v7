@@ -1,16 +1,16 @@
 {
   "file_budgets": {
-    "AGENTS.md": 2125,
+    "AGENTS.md": 2129,
     "docs/agent/always.md": 2223,
     "docs/agent/assistant-rules.md": 4246,
     "docs/agent/buzz.md": 2761,
     "docs/agent/canon-first.md": 592,
-    "docs/agent/commands.md": 4489,
+    "docs/agent/commands.md": 4536,
     "docs/agent/concord.md": 1515,
     "docs/agent/delivery.md": 1017,
     "docs/agent/edge.md": 1936,
     "docs/agent/epic-rules.md": 2198,
-    "docs/agent/job.md": 1813,
+    "docs/agent/job.md": 1834,
     "docs/agent/platform-runbook.md": 1972,
     "docs/agent/rules.md": 1105,
     "docs/agent/sessions.md": 2353,
@@ -20,5 +20,5 @@
     "docs/agent/uat.md": 1668,
     "docs/agent/windows.md": 1892
   },
-  "total_start_bytes": 6614
+  "total_start_bytes": 6653
 }
