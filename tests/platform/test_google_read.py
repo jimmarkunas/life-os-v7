@@ -416,6 +416,13 @@ class Calendar(unittest.TestCase):
                 {"name": "Sam Sample", "email": "y@example.com"},
             ],
         )
+        self.assertEqual(set(graph["results"][0]), {"id", "start", "attendees"})
+        self.assertNotIn("description", json.dumps(graph))
+        self.assertNotIn("summary", json.dumps(graph))
+        url = [u for m, u, h in fake.requests if "/events?" in u][-1]
+        fields = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["fields"][0]
+        self.assertNotIn("description", fields)
+        self.assertNotIn("summary", fields)
         self.assertNotIn("self@example.com", json.dumps(graph))
 
     def test_calendar_events_passes_an_opaque_page_token_to_google(self):

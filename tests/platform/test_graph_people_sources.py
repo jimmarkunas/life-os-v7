@@ -69,7 +69,7 @@ class People(unittest.TestCase):
         rows = P._gmail_people(read, "2026-06-13", excluded)
         self.assertEqual([row["name"] for row in rows], ["Alex Example", "Sam Sample", "Pat Person"])
         self.assertEqual([row["s"] for row in rows], ["gmail"] * 3)
-        self.assertEqual(calls, [("gmail_headers", {"account": "personal", "after": "2026-06-13", "limit": 100})])
+        self.assertEqual(calls, [("gmail_headers", {"account": "personal", "after": "2026-06-13", "limit": 25})])
         self.assertEqual((excluded["people_gmail_messages"], excluded["people_gmail_rows"]), (1, 3))
 
     def test_live_gmail_reader_pages_through_all_twelve_months(self):
