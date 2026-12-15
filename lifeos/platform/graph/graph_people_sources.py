@@ -286,7 +286,9 @@ def _granola_people(read, run_day, excluded):
         page_offset, seen_offsets = 0, set()
         for _ in range(MAX_SOURCE_PAGES):
             try:
-                reply = read("granola_search", {"from_date": day, "to_date": day, "limit": 25, "offset": page_offset})
+                reply = _retry(
+                    read, "granola_search", {"from_date": day, "to_date": day, "limit": 25, "offset": page_offset}
+                )
             except SourceError:
                 _fail(excluded, "granola", "source_error")
                 return []
@@ -347,7 +349,8 @@ def _memory_people(read, run_day, excluded):
         _fail(excluded, "memory", "no_key")
         return []
     try:
-        reply = read(
+        reply = _retry(
+            read,
             "memory_recall",
             {
                 "workspace": "Personal",

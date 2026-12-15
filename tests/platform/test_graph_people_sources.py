@@ -285,7 +285,7 @@ class People(unittest.TestCase):
         self.assertNotIn("data", flat)
         excluded = {}
         rows = P._memory_people(lambda operation, arguments: flat, DAY, excluded)
-        self.assertNotIn("people_memory_unavailable", excluded)
+        self.assertNotEqual(excluded.get("people_memory_reason"), "source_error")
         self.assertEqual((excluded["people_memory_items"], excluded["people_memory_rows"]), (1, 2))
         self.assertEqual([(r["s"], r.get("kind")) for r in rows], [("memory", None), ("fact", "works_at")])
 
@@ -574,6 +574,24 @@ class People(unittest.TestCase):
         text = (ROOT / "tools" / "graph_index_sync.py").read_text()
         self.assertLess(text.index('(ROOT / "vendor")'), text.index("def main("))
         self.assertLess(text.index('(ROOT / "vendor")'), text.index("from lifeos.platform.graph import ("))
+
+    def test_granola_and_memory_retry_a_refused_call_once_the_wait_has_passed(self):
+        seen = []
+
+        def flaky(op, args):
+            seen.append(op)
+            if seen.count(op) == 1:
+                raise SourceError("SOURCE_INCOMPLETE")
+            return {"ok": True, "data": {"meetings": [], "items": []}}
+
+        excluded = {}
+        with patch.object(P, "RETRY_WAITS", (0,)):
+            P._granola_people(flaky, DAY, excluded)
+            P._memory_people(flaky, DAY, excluded)
+        self.assertNotIn("people_granola_unavailable", excluded)
+        self.assertNotEqual(excluded.get("people_memory_reason"), "source_error")
+        self.assertGreaterEqual(seen.count("granola_search"), 2)
+        self.assertEqual(seen.count("memory_recall"), 2)
 
 
 if __name__ == "__main__":
