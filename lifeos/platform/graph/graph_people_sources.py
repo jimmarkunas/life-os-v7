@@ -34,7 +34,7 @@ LINKS = {"works_at": "WORKS_AT", "co_founder_of": "CO_FOUNDER_OF", "worked_for":
 RUN = "people2"
 GMAIL_DAYS, QUIET_DAYS = 365, 183
 MAX_GMAIL_PAGES = 400
-GMAIL_SECONDS = 600  # one source may not use the whole unit's time; past this it fails with the reason time_cap
+GMAIL_SECONDS = 240  # one source may not use the whole unit's time; past this it fails with the reason time_cap
 MAX_SOURCE_PAGES = 500
 CALLS_PER_MINUTE = (
     50  # the gateway refuses a caller over 60 calls a minute (HTTP 429); stay under it and never ask it to loosen
@@ -475,11 +475,12 @@ def live_people_rows(read, run_day, excluded=None, now=None):
     point = now or datetime.now(ZoneInfo("America/Chicago"))
     read = _paced(read)
     # The small sources read first so the long Gmail and Calendar loops cannot use up the gateway's call allowance before them.
+    linkedin = _linkedin_people(run_day, excluded)
     granola = _granola_people(read, run_day, excluded)
     memory = _memory_people(read, run_day, excluded)
     calendar = _calendar_people(read, point, excluded)
     gmail = _gmail_people(read, after, excluded)
-    rows = [*gmail, *calendar, *granola, *memory, *_linkedin_people(run_day, excluded)]
+    rows = [*gmail, *calendar, *granola, *memory, *linkedin]
     excluded.setdefault("people_contacts_unavailable", 1)
     excluded.setdefault("people_linkedin_unavailable", 1)
     return rows
