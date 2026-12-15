@@ -167,6 +167,31 @@ class People(unittest.TestCase):
         self.assertEqual((calls[0][1]["from_date"], calls[-1][1]["to_date"]), ("2026-11-02", "2026-12-01"))
         self.assertEqual(excluded["people_granola_meetings"], 30)
 
+    def test_one_transient_gmail_or_calendar_fault_is_retried_and_a_lasting_one_still_fails_the_source(self):
+        good = {"ok": True, "data": {"results": [], "truncated": False, "has_more": False}}
+
+        def flaky(operation, fails):
+            left = [fails]
+
+            def read(op, arguments):
+                if op == operation and left[0] > 0:
+                    left[0] -= 1
+                    raise SourceError("google_unavailable")
+                return good
+
+            return read
+
+        for name, operation in (("gmail", "gmail_headers"), ("calendar", "calendar_events")):
+            for fails, unavailable in ((1, 0), (9, 1)):
+                excluded = {}
+                read = flaky(operation, fails)
+                with patch.object(P, "RETRY_WAITS", (0, 0)):
+                    if name == "gmail":
+                        P._gmail_people(read, "2026-06-13", excluded)
+                    else:
+                        P._calendar_people(read, None, excluded)
+                self.assertEqual(excluded.get("people_" + name + "_unavailable", 0), unavailable)
+
     def test_live_memory_reader_keeps_only_explicit_structured_employment_rows(self):
         calls = []
 
