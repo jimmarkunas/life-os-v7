@@ -169,28 +169,32 @@ class People(unittest.TestCase):
 
     def test_one_transient_gmail_or_calendar_fault_is_retried_and_a_lasting_one_still_fails_the_source(self):
         good = {"ok": True, "data": {"results": [], "truncated": False, "has_more": False}}
+        bad_reply = {"ok": False, "error": "google_unavailable"}
 
-        def flaky(operation, fails):
+        def flaky(operation, fails, raises):
             left = [fails]
 
             def read(op, arguments):
                 if op == operation and left[0] > 0:
                     left[0] -= 1
-                    raise SourceError("google_unavailable")
+                    if raises:
+                        raise SourceError("google_unavailable")
+                    return bad_reply
                 return good
 
             return read
 
         for name, operation in (("gmail", "gmail_headers"), ("calendar", "calendar_events")):
-            for fails, unavailable in ((1, 0), (9, 1)):
-                excluded = {}
-                read = flaky(operation, fails)
-                with patch.object(P, "RETRY_WAITS", (0, 0)):
-                    if name == "gmail":
-                        P._gmail_people(read, "2026-06-13", excluded)
-                    else:
-                        P._calendar_people(read, None, excluded)
-                self.assertEqual(excluded.get("people_" + name + "_unavailable", 0), unavailable)
+            for raises in (True, False):
+                for fails, unavailable in ((1, 0), (9, 1)):
+                    excluded = {}
+                    read = flaky(operation, fails, raises)
+                    with patch.object(P, "RETRY_WAITS", (0, 0)):
+                        if name == "gmail":
+                            P._gmail_people(read, "2026-06-13", excluded)
+                        else:
+                            P._calendar_people(read, None, excluded)
+                    self.assertEqual(excluded.get("people_" + name + "_unavailable", 0), unavailable)
 
     def test_the_nine_hostinger_settings_are_read_by_name_and_a_missing_one_is_simply_absent(self):
         self.assertEqual(len(P.HOSTINGER_NAMES), 9)

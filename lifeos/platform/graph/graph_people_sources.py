@@ -35,7 +35,7 @@ RUN = "people2"
 GMAIL_DAYS, QUIET_DAYS = 365, 183
 MAX_GMAIL_PAGES = 400
 MAX_SOURCE_PAGES = 500
-RETRY_WAITS = (2, 6)  # one transient provider fault must not discard every page already read
+RETRY_WAITS = (2, 6, 15)  # one transient provider fault must not discard every page already read
 CALENDAR_DAYS = 365
 GRANOLA_DAYS = 30
 _DAY = gi._PATTERN["start"]
@@ -48,14 +48,21 @@ _MEMORY_RELATION = re.compile(
 
 
 def _retry(read, operation, arguments):
-    """-> the gateway reply; a failed call is retried after each wait in RETRY_WAITS, then the last SourceError stands."""
+    """-> the gateway reply. A failed call (SourceError) or a `google_unavailable` reply is retried after each wait in RETRY_WAITS;
+    after the last wait the final SourceError or reply stands."""
     for wait in (*RETRY_WAITS, None):
         try:
-            return read(operation, arguments)
+            reply = read(operation, arguments)
         except SourceError:
             if wait is None:
                 raise
             time.sleep(wait)
+            continue
+        if wait is None or not (
+            isinstance(reply, dict) and reply.get("ok") is False and reply.get("error") == "google_unavailable"
+        ):
+            return reply
+        time.sleep(wait)
 
 
 def _gmail_people(read, after, excluded):
