@@ -13,7 +13,10 @@ In order, and it stops only where it says so, with the exact error:
     a failing test, a secret, a hostname or a broken build stops it;
  6. a plain push (rejected means the origin branch moved: run it again, it merges that in);
  7. opens the PR, or rewrites the open one's description (summary, `Local tests:`, `Time:`, `Tokens:`, `Code done:` and `Agent:` lines);
- 8. arms auto-merge (tools/automerge.sh).
+ 8. arms auto-merge (tools/automerge.sh);
+ 9. waits for the merge (git watches main every 20 s; gh is asked every 2 min, for failed checks or a closed PR; at most 30 min, so run it in
+    the background), then removes this worktree and its branch with the safe commands only: `git worktree remove` without --force and
+    `git branch -d`, never -D. The main checkout is never removed. A rerun after the merge, with no new commit, only cleans up.
 `Code done:` is when the first run for the open PR started (a rerun keeps it); the closeout turns it and the merge time into code-done-to-merged minutes.
 A started Codex window runs it through ~/.lifeos/bin/lifeos-ship, which checks the window (lifeos-git check), runs main's copy of this file outside
 the sandbox and passes --box: the window's own code (format, lint, tests) then runs only inside lifeos-box."""
@@ -40,6 +43,12 @@ TITLE = re.compile(r"^\[LIFE-\d+\] \S")
 CODE_DONE = re.compile(r"^Code done: (\S+)\s*$", re.M)
 NAME = re.compile(r"^(?:ORCA|APP|VSC|WEB)-(?:CC|CX)(?:[1-9]|[1-9][0-9])$")
 STATE = Path(os.environ.get("LIFEOS_AGENT_START_STATE") or Path.home() / ".lifeos/agent-start")
+WAIT_MINUTES, POLL_SECONDS, ASK_EVERY = (
+    30,
+    20,
+    6,
+)  # git fetch every 20 s; gh only every 6th poll (2 min) and to confirm a merge
+FAILED = {"FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"}
 
 
 class Stop(Exception):
@@ -219,6 +228,85 @@ class Ship:
         first = re.sub(r"^\[LIFE-\d+\]\s*", "", subjects[0] if subjects else "changes")
         return f"[{ticket}] {first}", "\n".join(f"- {s}" for s in subjects) or "- (no commit subjects)"
 
+    # 9. wait for the merge, then clean up
+    def merged_on_main(self, number):
+        """git only: main carries the PR's squash (`... (#N)`) or merge commit."""
+        self.git("fetch", "-q", "origin", "main", check=False)
+        subjects = self.git("log", "-300", "--format=%s", "origin/main", check=False).stdout
+        return re.search(rf"\(#{number}\)$|^Merge pull request #{number} ", subjects, re.M) is not None
+
+    def pr_state(self, number):
+        done = self.run("gh", "pr", "view", str(number), "--json", "state,headRefOid,statusCheckRollup", check=False)
+        try:
+            return json.loads(done.stdout or "{}")
+        except ValueError:
+            return {}
+
+    def wait(self, number, minutes=WAIT_MINUTES, poll=POLL_SECONDS, ask_every=ASK_EVERY):
+        """-> once the PR merged. Stops on failed checks or a closed PR (nothing removed), or after `minutes` with auto-merge still armed."""
+        deadline = time.time() + minutes * 60
+        tick = 0
+        while True:
+            if self.merged_on_main(number) or tick % ask_every == ask_every - 1:
+                pr = self.pr_state(number)
+                if pr.get("state") == "MERGED":
+                    return pr
+                if pr.get("state") == "CLOSED":
+                    raise Stop(f"#{number} was closed without merging; this worktree and branch are kept")
+                checks = pr.get("statusCheckRollup") or []
+                failed = sorted(
+                    {
+                        c.get("name") or c.get("context") or "?"
+                        for c in checks
+                        if (c.get("conclusion") or c.get("state") or "").upper() in FAILED
+                    }
+                )
+                if failed:
+                    raise Stop(
+                        f"CI failed on #{number}: {', '.join(failed)}. Fix it, commit, and run lifeos-ship again"
+                    )
+            if time.time() >= deadline:
+                raise Stop(
+                    f"#{number} not merged after {minutes} min; auto-merge stays armed. Once it merges, run lifeos-ship again: "
+                    "it only removes this worktree and branch"
+                )
+            time.sleep(poll)
+            tick += 1
+
+    def clean_up(self, branch, number):
+        """Remove this worktree, then its branch, with the safe commands only: no --force, -d not -D. git itself refuses a worktree with
+        changes or untracked files, and a branch not merged into the copy ship pushed; either is then kept and named. -> True when both went."""
+        top = self.git("rev-parse", "--show-toplevel").stdout.strip()
+        own = self.git("rev-parse", "--absolute-git-dir").stdout.strip()
+        common = self.git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()
+        if Path(own).resolve() == Path(common).resolve():
+            self.out(f"lifeos-ship: #{number} merged; this is the main checkout, so it and {branch} stay")
+            return False
+        main = self.git("worktree", "list", "--porcelain").stdout.split("\n", 1)[0].split(" ", 1)[1]
+        gone = self.run("git", "worktree", "remove", top, cwd=main, check=False)
+        if gone.returncode:
+            self.out(f"lifeos-ship: #{number} merged; worktree {top} kept: {gone.stderr.strip()[-300:]}")
+            return False
+        deleted = self.run("git", "branch", "-d", branch, cwd=main, check=False)
+        if deleted.returncode:
+            self.out(
+                f"lifeos-ship: #{number} merged; removed {top}; branch {branch} kept: {deleted.stderr.strip()[-300:]}"
+            )
+            return False
+        self.out(f"lifeos-ship: #{number} merged; removed worktree {top} and branch {branch}")
+        return True
+
+    def merged_already(self, branch):
+        """-> the number of this branch's merged PR whose head is this commit (a rerun after the merge), else None."""
+        listed = self.run(
+            "gh", "pr", "list", "--head", branch, "--state", "merged", "--json", "number,headRefOid", check=False
+        ).stdout
+        head = self.git("rev-parse", "HEAD").stdout.strip()
+        for pr in json.loads(listed or "[]"):
+            if pr.get("headRefOid") == head:
+                return str(pr["number"])
+        return None
+
     def ship(self, title=None, summary=None, rework=0, dry_run=False):
         started = time.time()
         code_done = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -227,6 +315,10 @@ class Ship:
             raise Stop("be on your work branch, not main")
         if self.dirty():
             raise Stop("uncommitted changes: commit your work by file name, then run lifeos-ship again")
+        merged = None if dry_run else self.merged_already(branch)
+        if merged:
+            self.clean_up(branch, merged)
+            return merged
         agent = self.agent()
         self.sync(agent, branch)
         if not self.git("rev-list", "origin/main..HEAD").stdout.split():
@@ -272,8 +364,10 @@ class Ship:
         self.run("sh", str(self.tools / "automerge.sh"), number)
         self.out(
             f"lifeos-ship: auto-merge armed on #{number} in {int(time.time() - started)} s; code done {code_done}. "
-            "GitHub merges on green CI; run lifeos-ship again after any new commit."
+            f"Waiting for the merge (up to {WAIT_MINUTES} min), then removing this worktree and branch."
         )
+        self.wait(number)
+        self.clean_up(branch, number)
         return number
 
 

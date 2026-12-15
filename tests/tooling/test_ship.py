@@ -138,6 +138,60 @@ class Ship(unittest.TestCase):
             ship.Ship(self.main, out=self.lines.append).ship(dry_run=True)
         self.assertIn("not main", str(stop.exception))
 
+    def merged_worktree(self, name, number):
+        """A linked worktree whose pushed branch main took as a squash `(#number)`, with the origin branch then deleted, as GitHub does."""
+        branch = f"life/LIFE-9/{name}"
+        tree = self.tmp / name
+        git(self.repo, "worktree", "add", "-q", "-b", branch, str(tree), "origin/main")
+        self.commit(tree, f"{name}.txt", "w\n", "work\n\nAgent: VSC-CC1")
+        git(tree, "push", "-q", "-u", "origin", branch)
+        git(self.main, "fetch", "-q", "origin", branch)
+        git(self.main, "merge", "-q", "--squash", "FETCH_HEAD")
+        git(self.main, "commit", "-qm", f"[LIFE-9] work (#{number})\n\nAgent: VSC-CC1")
+        git(self.main, "push", "-q", "origin", "HEAD:main")
+        git(self.main, "push", "-q", "origin", "--delete", branch)
+        return tree, branch
+
+    def test_after_a_squash_merge_ship_removes_its_own_worktree_and_branch_with_the_safe_commands_only(self):
+        tree, branch = self.merged_worktree("wt", 7)
+        (tree / ".gitignore").write_text("__pycache__/\n")  # an ignored cache does not hold the worktree back
+        git(tree, "add", ".gitignore")
+        git(tree, "commit", "-qm", "ignore\n\nAgent: VSC-CC1")
+        git(tree, "push", "-q", "origin", f"HEAD:refs/heads/{branch}")
+        git(tree, "fetch", "-q", "origin", branch)
+        git(self.main, "push", "-q", "origin", "--delete", branch)
+        (tree / "__pycache__").mkdir()
+        (tree / "__pycache__/x.pyc").write_text("cache")
+        shipper = ship.Ship(tree, out=self.lines.append)
+        self.assertTrue(shipper.merged_on_main(7))  # git alone sees the merge
+        self.assertFalse(shipper.merged_on_main(8))
+        self.assertTrue(shipper.clean_up(branch, "7"))
+        self.assertFalse(tree.exists())
+        self.assertNotIn(branch, git(self.repo, "branch", "--list", branch).stdout)
+        self.assertNotIn(str(tree), git(self.repo, "worktree", "list").stdout)
+        self.assertEqual(git(self.repo, "status", "--porcelain").stdout, "")  # the main checkout is untouched
+        self.assertIn(f"removed worktree {tree} and branch {branch}", self.lines[-1])
+
+    def test_untracked_work_keeps_the_worktree_and_unpushed_work_keeps_the_branch(self):
+        tree, branch = self.merged_worktree("wt2", 8)
+        (tree / "notes.txt").write_text("not committed\n")
+        self.assertFalse(ship.Ship(tree, out=self.lines.append).clean_up(branch, "8"))
+        self.assertTrue((tree / "notes.txt").exists())  # never forced
+        self.assertIn("worktree", self.lines[-1])
+        self.assertIn("kept", self.lines[-1])
+        (tree / "notes.txt").unlink()
+        self.commit(tree, "late.txt", "late\n", "after the push\n\nAgent: VSC-CC1")  # on no remote copy: -d refuses it
+        self.assertFalse(ship.Ship(tree, out=self.lines.append).clean_up(branch, "8"))
+        self.assertFalse(tree.exists())
+        self.assertIn(branch, git(self.repo, "branch", "--list", branch).stdout)
+        self.assertIn(f"branch {branch} kept", self.lines[-1])
+
+    def test_the_main_checkout_is_never_removed(self):
+        self.commit(self.repo, "b.txt", "b\n", "work\n\nAgent: VSC-CC1")
+        self.assertFalse(self.ship.clean_up("life/LIFE-9/vsc-cc1", "9"))
+        self.assertTrue((self.repo / "b.txt").exists())
+        self.assertIn("main checkout", self.lines[-1])
+
 
 if __name__ == "__main__":
     unittest.main()
