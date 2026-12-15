@@ -2,7 +2,13 @@ import Contacts
 import Foundation
 
 // Read only. JSONL goes to stdout so a caller can pipe it directly to the Oracle refresh.
-let status = CNContactStore.authorizationStatus(for: .contacts)
+var status = CNContactStore.authorizationStatus(for: .contacts)
+if status == .notDetermined {  // first run of the installed binary: macOS asks once, then remembers the answer
+    let wait = DispatchSemaphore(value: 0)
+    CNContactStore().requestAccess(for: .contacts) { _, _ in wait.signal() }
+    _ = wait.wait(timeout: .now() + 120)
+    status = CNContactStore.authorizationStatus(for: .contacts)
+}
 guard status == .authorized else {
     fputs("CONTACTS_PERMISSION_REQUIRED\n", stderr)
     exit(3)

@@ -6,7 +6,7 @@
 |---|---|
 | Tables | `v7_people` (source, seq, name, email, day, row_json, fresh_ct in Central time) and `v7_people_source` (source, state `ok`/`partial`/`stale`/`error`, reason, error, last_success_ct, last_attempt_ct, row_count, detail) |
 | Code | [lifeos/platform/people_table.py](../../lifeos/platform/people_table.py) (`Table`: `statuses()`, `rows()`, `replace()`, `record()`); [lifeos/platform/graph/graph_people_jobs.py](../../lifeos/platform/graph/graph_people_jobs.py) (`run_job`, `source_report`, `table_people_records`) |
-| Jobs | [tools/graph_people_job.py](../../tools/graph_people_job.py) `<source>`; Oracle unit `lifeos-people-jobs.service` + `.timer` (hourly at :05 Central; linkedin, granola, memory, calendar, gmail, each its own process); Contacts: `sh tools/people_contacts_push.sh` on the Mac |
+| Jobs | [tools/graph_people_job.py](../../tools/graph_people_job.py) `<source>`; Oracle unit `lifeos-people-jobs.service` + `.timer` (hourly at :05 Central; linkedin, granola, memory, calendar, gmail, each its own process); Contacts: launchd `ai.lifeos.people-contacts` on the Mac (daily 6:20 AM CT; install with `sh tools/install_people_contacts.sh`, which builds the reader with its own Contacts permission; `sh tools/people_contacts_push.sh` pushes once by hand) |
 | Refresh | `tools/graph_index_sync.py` (prod load) prints one status per source: rows, state, reason, `fresh_ct`, detail |
 | Registry | `lifeos/jobs/store.py` (`SCHEMA`, `TABLES`) creates both tables |
 
