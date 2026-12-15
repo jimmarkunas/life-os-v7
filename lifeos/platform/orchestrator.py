@@ -927,11 +927,11 @@ def run(op, args, state):
         raise OrchestratorError(
             "watch_required", {"case": case, "why": why, "next": _WATCH_NEXT[why].format(case=case)}
         )
-    # A program starts a window nobody has a record for. The preface (tier order, own tools) shares the 4,000 characters the Mac
-    # and Concord carry, so it never clips the task.
+    # A program starts a window nobody has a record for. The preface (tier order, own tools) goes before the task; the Mac and
+    # Concord carry DISPATCH_TEXT_MAX (8,000), room for the preface and a whole 4,000-character task, so the preface never costs the task.
     rows = [] if agent in PROGRAMS else native_first.window_rows(state)
     text = native_first.dispatch_preface(agent, rows) + text
-    if len(text) > 4000:
+    if len(text) > agent_start.DISPATCH_TEXT_MAX:
         raise OrchestratorError("invalid_argument")
     # A window name never starts a new window: the Mac delivers into it when it is idle or finished, or on this ticket,
     # and refuses `window_busy` when it is still working on another ticket. Only a program (claude, codex) may start one.
