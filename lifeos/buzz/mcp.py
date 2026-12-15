@@ -91,12 +91,12 @@ def _lift(module, op, state):
 
 
 try:
-    from lifeos.platform import call_limit, chatgpt_trigger, google_read, google_write, granola_read, native_first, orchestrator, source_lookup, todoist_governed, todoist_guard, window_assertion; from lifeos.platform.buzz import buzz_channel, buzz_production, buzz_receipts, buzz_wake, window_keys; from lifeos.platform.gate import mcp_access; from lifeos.platform.graph import graph_tools; from lifeos.platform.inbox import inbox_send; from lifeos.platform.jira import jira_ticket; from lifeos.platform.notion import notion_write
-    for _module, _state in ((source_lookup, LOOKUP), (google_read, GOOGLE), (google_write, GOOGLE), (inbox_send, INBOX), (orchestrator, ORCH), (todoist_governed, TODOIST), (graph_tools, GRAPH), (jira_ticket, JIRAT), (notion_write, NOTIONW), (chatgpt_trigger, CHATGPT), (granola_read, GRANR), (native_first, NATIVEF)):
-        READ.update({op: (text, params, _lift(_module, op, _state)) for op, (text, params) in _module.OPS.items()})
+    from lifeos.platform import call_limit, chatgpt_trigger, google_read, google_write, granola_read, native_first, orchestrator, source_lookup, todoist_governed, todoist_guard, window_assertion; from lifeos.platform.buzz import buzz_channel, buzz_production, buzz_receipts, buzz_wake, window_keys; from lifeos.platform.gate import mcp_access; from lifeos.platform.graph import auradb_tools, graph_tools; from lifeos.platform.inbox import inbox_send; from lifeos.platform.jira import jira_ticket; from lifeos.platform.notion import notion_write
+    for _module, _state in ((source_lookup, LOOKUP), (google_read, GOOGLE), (google_write, GOOGLE), (inbox_send, INBOX), (orchestrator, ORCH), (todoist_governed, TODOIST), (graph_tools, GRAPH), (auradb_tools, GRAPH), (jira_ticket, JIRAT), (notion_write, NOTIONW), (chatgpt_trigger, CHATGPT), (granola_read, GRANR), (native_first, NATIVEF)):
+        READ.update({op: (f"{description} See [graph and AuraDB](https://github.com/jimmarkunas/life-os-v7/blob/main/docs/agent/commands.md#graph-and-auradb)." if op.startswith("graph_") or op == "auradb_related" else description, params, _lift(_module, op, _state)) for op, (description, params) in _module.OPS.items()})
         ROUTES.update({op: _module.route for op in _module.OPS})
 except ImportError:
-    call_limit = chatgpt_trigger = google_read = google_write = granola_read = graph_tools = inbox_send = jira_ticket = mcp_access = native_first = notion_write = orchestrator = buzz_channel = buzz_production = buzz_receipts = buzz_wake = source_lookup = todoist_governed = todoist_guard = window_assertion = window_keys = None
+    auradb_tools = call_limit = chatgpt_trigger = google_read = google_write = granola_read = graph_tools = inbox_send = jira_ticket = mcp_access = native_first = notion_write = orchestrator = buzz_channel = buzz_production = buzz_receipts = buzz_wake = source_lookup = todoist_governed = todoist_guard = window_assertion = window_keys = None
 try:
     from lifeos.platform import mcp_modern, memory_honcho, memory_monitor, memory_tools; from lifeos.platform.buzz import buzz_events, buzz_watch
     memory_honcho.register(READ, _lift, MEMORY)

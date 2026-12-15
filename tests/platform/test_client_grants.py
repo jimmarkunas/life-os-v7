@@ -135,8 +135,19 @@ class SeededGrants(unittest.TestCase):
         self.assertEqual({g.tenant for g in writes if g.tool == "send_to_jim"}, {"personal"})
         self.assertEqual(
             len(writes),
-            24 + 8 * 3 + 8 * 6 + 3 + 10 * 6 + len(NOTION_WRITE_CLIENTS) + 3 * 3 + 3 + 1 + 4 + len(HERMES_ROLES) * 16,
-        )  # the three Hermes roles hold the librarian's write grants under their own logins, Personal only (Jim, Dec 14 2026); four more for Codex (three memory writes and send_to_jim, Jim Dec 8 2026); one more for the web Claude Code slot (its publish); three orchestrator writes for each of the three coding-agent credentials (Jim, Dec 2 2026: "Read and dispatch"); one Notion write for each of three clients; three memory writes for each of eight clients; six Todoist writes for each of eight; two Claude Code publish grants and one for Codex; six Google writes for each of ten principals (the four clients and the Hermes librarian, each tenant)
+            24
+            + 8 * 3
+            + 8 * 6
+            + 3
+            + 10 * 6
+            + len(NOTION_WRITE_CLIENTS)
+            + 3 * 3
+            + 3
+            + 1
+            + 4
+            + len(HERMES_ROLES) * 16
+            + 3,
+        )  # includes the newly granted web Claude Code memory writes; the other seeded write scopes are unchanged
         google = [g for g in access.grants if g.tool in GOOGLE_TOOLS]
         self.assertEqual(
             {
@@ -383,7 +394,7 @@ class SeededGrants(unittest.TestCase):
         row = [c for c in access.credentials if c["id"] == "codex"][0]
         self.assertEqual((row["buzz_identity"], row.get("write", False), row["expires"]), ("codex", True, "2027-02-25"))
 
-    def test_the_five_memory_tools_are_granted_to_eight_clients_in_personal_only_with_the_personal_memory_purpose(self):
+    def test_the_five_memory_tools_are_granted_to_the_registered_memory_clients_in_personal_only(self):
         """all governed agents share real non-sensitive Personal memory"""
         access = M.load()
         mine = [
@@ -393,7 +404,7 @@ class SeededGrants(unittest.TestCase):
             and g.principal not in ("jira-capture", "codex", "council-auditor", "graph-refresh")
         ]  # the capture client, Codex, Council Auditor and graph-refresh are pinned by their own tests
         self.assertEqual({(g.principal, g.tool) for g in mine}, {(p, t) for p in MEMORY_CLIENTS for t in MEMORY_TOOLS})
-        self.assertEqual(len(mine), 55)
+        self.assertEqual(len(mine), 60)
         self.assertEqual(
             {(g.tenant, g.account, g.expires.date().isoformat(), g.revoked) for g in mine},
             {("personal", "honcho", "2099-12-31", False)},
@@ -445,7 +456,7 @@ class SeededGrants(unittest.TestCase):
         self.assertEqual(
             synthetic,
             {(p, "memory_ask") for p in MEMORY_CLIENTS if p != "mac-claude-code"}
-            | {(p, t) for p in ("duet-chat", "muse-chat", *HERMES_ROLES) for t in MEMORY_TOOLS},
+            | {(p, t) for p in ("duet-chat", "muse-chat", "claude-code-web", *HERMES_ROLES) for t in MEMORY_TOOLS},
         )
 
     def test_jira_capture_holds_exactly_revoke_in_personal_and_nothing_else(self):

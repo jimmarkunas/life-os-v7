@@ -328,6 +328,7 @@
 "lifeos/platform/google_read.py":"Read-only Gmail, Drive and Calendar for two named accounts (personal, bytalos), stdlib only, for the governed MCP.",
 "lifeos/platform/google_write.py":"Narrow Google writes for two named accounts (personal, bytalos), stdlib only, for the governed MCP.",
 "lifeos/platform/granola_read.py":"Granola meeting reads for the governed MCP: search the meetings Oracle already holds, and read one.",
+"lifeos/platform/graph/auradb_tools.py":"Bounded relationship lookup over the checkpoint-verified AuraDB graph.",
 "lifeos/platform/graph/graph_aura.py":"Aura over HTTPS with the standard library only: the transport the gateway and the loader use for the graph index.",
 "lifeos/platform/graph/graph_canonical.py":"On-demand canonical answers for the questions the graph no longer stores: tickets, pull requests and requirement links.",
 "lifeos/platform/graph/graph_career_sources.py":"Jim's Career Evidence: the reviewed rows of a private Notion data source in, personal-graph nodes and edges out.",
