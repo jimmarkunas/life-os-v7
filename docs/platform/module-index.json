@@ -430,6 +430,7 @@
 "lifeos/platform/todoist_governed.py":"Governed Todoist read and write operations for the MCP (REQ-88 WP06), stdlib only, writes off until the one activation.",
 "lifeos/platform/todoist_guard.py":"The guard in front of the governed Todoist writes. Stdlib only; OFF unless TODOIST_GUARD is exactly `on`.",
 "lifeos/platform/todoist_refresh.py":"The one refresher per Todoist app: keeps the rotating refresh token safe and the one-hour access token fresh (REQ-88 WP06).",
+"lifeos/platform/tool_inventory.py":"The Tool Inventory tab, written from `agent_native`: one command builds columns B to H, so no cell there is typed by hand.",
 "lifeos/platform/usage.py":"Hard spending and rate guard for TinyFish.",
 "lifeos/platform/window_assertion.py":"A coding window's signed claim about itself, checked here, and confirmed or refused by the Mac's own registry.",
 "lifeos/probe.py":"Counts-only shape probes for sources the build sandbox cannot reach. Run from Actions.",

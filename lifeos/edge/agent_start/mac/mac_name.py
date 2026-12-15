@@ -45,11 +45,31 @@ def registered():
     return found
 
 
-NATIVE_CATEGORIES = ("notion", "jira", "github", "google", "todoist", "buzz")
-NATIVE_STATES = ("native", "native_denied", "none")
-NATIVE_LINE = re.compile(
-    r"^native (notion|jira|github|google|todoist|buzz) (native|native_denied|none) ([0-9T:Z-]{20})$"
+# the same list as lifeos.platform.native_first.CATEGORIES (a test holds them equal): the six that decide gateway calls, then one per Tool Inventory row
+NATIVE_CATEGORIES = (
+    "notion",
+    "jira",
+    "github",
+    "google",
+    "todoist",
+    "buzz",
+    "gmail",
+    "calendar",
+    "drive",
+    "docs",
+    "granola",
+    "slack",
+    "microsoft365",
+    "hubspot",
+    "linkedin",
+    "memory",
+    "dispatch",
+    "browser",
+    "money",
+    "other",
 )
+NATIVE_STATES = ("native", "native_denied", "none")
+NATIVE_LINE = re.compile(r"^native (" + "|".join(NATIVE_CATEGORIES) + r") (native|native_denied|none) ([0-9T:Z-]{20})$")
 
 
 def native_lines(path):
