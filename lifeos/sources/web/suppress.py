@@ -4,6 +4,7 @@ A title naming the target family always continues (so "Technical Program Manager
 and anything ambiguous goes on to Fit."""
 
 from datetime import date
+from lifeos.platform import clock
 import re
 
 from lifeos.jobs import lanes
@@ -77,7 +78,7 @@ def reason(job, today=None, lane="US Remote", first_party=False):
         policy.max_age_days
         and not first_party
         and job["posted"]
-        and ((today or date.today()) - job["posted"]).days > policy.max_age_days
+        and ((today or clock.today_ct()) - job["posted"]).days > policy.max_age_days
     ):
         return "stale"
     return None

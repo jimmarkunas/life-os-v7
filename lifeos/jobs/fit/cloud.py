@@ -9,6 +9,7 @@ codes shown as `cloud_fit=DEGRADED(<code>)`. Counts only in the log.
 # Candidates: READY / RESOLVED public-posting jobs with no Ledger page, ADMIT or REVIEW, unexcluded, never asked.
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait as wait_for
 from datetime import datetime
+from lifeos.platform import clock as central_clock
 import os
 import re
 import signal
@@ -374,7 +375,7 @@ def run(
                 counts["cloud_claim_lost"] += 1
                 continue
             counts["cloud_calls"] += 1
-            base = evaluate(title, company, text, profile, _now().date())
+            base = evaluate(title, company, text, profile, central_clock.date_ct(_now()))
             ask = lambda sent=sent, base=base, title=title: edge.invoke(
                 host, sent, base, title, send=send, wait=READ_WAIT
             )  # noqa: E731

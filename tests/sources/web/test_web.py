@@ -163,7 +163,7 @@ class WorkdayJibePinpoint(unittest.TestCase):
             "url": "https://adobe.wd5.myworkdayjobs.com/wday/cxs/adobe/external/jobs",
             "public_job_base_url": "https://adobe.wd5.myworkdayjobs.com/en-US/external",
         }
-        with mock.patch.object(lister, "date", clock.FrozenDate):
+        with mock.patch.object(lister.clock, "today_ct", clock.today):
             got = lister.list_source(src, fake)
         self.assertEqual((got.status, len(got.jobs), len(seen)), (lister.COMPLETE, 3, 1))
         self.assertEqual(got.jobs[0]["url"], "https://adobe.wd5.myworkdayjobs.com/en-US/external/job/a_1")

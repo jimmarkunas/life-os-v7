@@ -5,6 +5,7 @@ company, address or link. `live` has no effect."""
 
 import os
 from datetime import date
+from lifeos.platform import clock
 
 from lifeos.platform.notion.notion_adapter import Client
 
@@ -26,5 +27,5 @@ def run(limit, live, environ=os.environ, client=None, opener=None, today=None):
     exported = source.export_date(chosen["name"])
     if exported:
         counts["export_date"] = exported
-        counts["export_age_days"] = ((today or date.today()) - date.fromisoformat(exported)).days
+        counts["export_age_days"] = ((today or clock.today_ct()) - date.fromisoformat(exported)).days
     return counts
