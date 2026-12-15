@@ -4,14 +4,15 @@ from datetime import datetime, timezone
 import re
 
 from lifeos.platform import ct_stamp
-from lifeos.platform.graph import graph_index
+from lifeos.platform.graph import graph_index, graph_life_key, graph_tools
 
 _WORKSPACE = {"workspace": ("str", False)}
 _TARGET_PART = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/#-]{0,119}$")
 MAX_RELATED = 25
+MAX_CANDIDATES = 3
 OPS = {
     "auradb_related": (
-        "Find related AuraDB nodes by exact name or typed node id. Returns relationship type, source, evidence day, and read time; read-only, maximum 25 results.",
+        "Find related AuraDB nodes by exact name or typed node id, including people, companies and meetings (Person:<name> or the key a link returns). Returns relationship type, source, evidence day, read time and the namespace that answered; an ambiguous name returns up to 3 candidate ids and nothing else. Read-only, maximum 25 results.",
         {"node": ("str", True), "limit": ("int", False), **_WORKSPACE},
     ),
 }
@@ -31,6 +32,14 @@ def _target(raw):
         raise AuraRelatedError("invalid_argument")
 
     kind, separator, key = value.partition(":")
+    if separator and kind in graph_tools.LIFE_KEY:
+        if not graph_tools.LIFE_ENTITY.match(value):
+            raise AuraRelatedError("invalid_argument")
+        return (
+            "life",
+            value,
+            [],
+        )  # Person:<name> or Person:<key>; resolved like graph_related once the namespace is read
     if separator and kind in graph_index.KINDS:
         identity = graph_index.KINDS[kind][0]
         parts = key.split("#") if len(identity) > 1 else [key]
@@ -108,25 +117,42 @@ def run(op, args, state):
         raise AuraRelatedError("source_unavailable")
 
     now = _now(state)
+    provenance = {"source": "auradb", "read_at": ct_stamp.stamp(now)}
     if mode == "id":
         kind = value
         namespace = graph_index.NS_BUILD if kind in graph_index.BUILD_KINDS else graph_index.NS_PROD
         start = f"{kind}:" + "#".join(parts)
         nodes, edges = _read(client, store, namespace, now)
-        target = nodes.get(start)
+    elif mode == "life":
+        namespace = graph_index.NS_PROD  # the people graph the refresh writes
+        nodes, edges = _read(client, store, namespace, now)
+        try:
+            start = graph_tools._resolve(graph_tools._start("graph_related", {"entity": value}), value, nodes, edges)
+        except graph_tools.Ambiguous as many:
+            kind = value.split(":", 1)[0]
+            found = [
+                {"node_id": f"{kind}:{c['key']}", **({"company": c["company"]} if "company" in c else {})}
+                for c in many.candidates
+            ]
+            return _ambiguous(found, many.matches, {**provenance, "namespace": namespace})
     else:
         namespace = graph_index.NS_PROD
         nodes, edges = _read(client, store, namespace, now)
+        want = graph_life_key.norm(value)
         matches = sorted(
             node_id
             for node_id, candidate in nodes.items()
-            if isinstance(candidate.get("name"), str) and candidate["name"].casefold() == value.casefold()
+            if isinstance(candidate.get("name"), str)
+            and want
+            and want
+            in (graph_life_key.norm(n) for n in (candidate["name"], *(candidate.get("alias") or "").split("; ")))
         )
         if len(matches) > 1:
-            raise AuraRelatedError("invalid_argument")
+            found = [{"node_id": n, **_company(n, nodes, edges)} for n in matches[:MAX_CANDIDATES]]
+            return _ambiguous(found, len(matches), {**provenance, "namespace": namespace})
         start = matches[0] if matches else ""
-        target = nodes.get(start)
 
+    target = nodes.get(start)
     if target is None:
         raise AuraRelatedError("not_found")
     return {
@@ -135,11 +161,29 @@ def run(op, args, state):
             **({"name": target["name"]} if isinstance(target.get("name"), str) else {}),
         },
         "related": _related(start, nodes, edges, limit),
-        "provenance": {
-            "source": "auradb",
-            "namespace": namespace,
-            "read_at": ct_stamp.stamp(now),
-        },
+        "provenance": {**provenance, "namespace": namespace},
+    }
+
+
+def _company(node_id, nodes, edges):
+    """The company one candidate is a contact for or works at, when it has one: the only detail an ambiguous answer carries."""
+    for edge in sorted(edges.values(), key=lambda e: (e["type"], e["dst"])):
+        if (
+            edge["type"] in ("CONTACT_FOR", "WORKS_AT")
+            and edge["src"] == node_id
+            and nodes.get(edge["dst"], {}).get("name")
+        ):
+            return {"company": nodes[edge["dst"]]["name"]}
+    return {}
+
+
+def _ambiguous(candidates, matches, provenance):
+    """Two or more nodes carry the name: no guess and no related nodes, only who to ask for by id."""
+    return {
+        "target": None,
+        "ambiguous": {"matches": matches, "candidates": candidates},
+        "related": [],
+        "provenance": provenance,
     }
 
 
