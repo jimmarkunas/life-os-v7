@@ -235,6 +235,9 @@ NINE = (
     "oracle-claude-code",
     "openclaw",
     "hermes-librarian",
+    "hermes-main",
+    "hermes-writer",
+    "hermes-claude-hermes",
     "muse-chat",
     "duet-chat",
     "codex",
@@ -260,7 +263,7 @@ class _Activation(unittest.TestCase):
             g for g in self.access.grants if g.tool in OPS and g.principal != "council-auditor"
         ]  # the Council Auditor is pinned by its own test
         self.assertEqual(sorted({g.principal for g in grants}), sorted(NINE))
-        self.assertEqual(len(grants), 72)
+        self.assertEqual(len(grants), 96)
         self.assertEqual(self.access.purpose["graph_blockers_of"], "graph-read")
         limit = datetime(2027, 2, 26, 23, 59, 59, tzinfo=timezone.utc)
         for g in grants:
@@ -329,17 +332,7 @@ class _Activation(unittest.TestCase):
             self.assertEqual(mcp_access.identify(self.access, "http", row["facts"])["id"], name)
         self.assertEqual(
             sorted(c["id"] for c in self.access.clients if c["id"] not in NINE),
-            [
-                "claude-code-mac",
-                "claude-code-web",
-                "council-auditor",
-                "graph-refresh",
-                "hermes-claude-hermes",
-                "hermes-main",
-                "hermes-writer",
-                "honcho-alerts",
-                "jira-capture",
-            ],
+            ["claude-code-mac", "claude-code-web", "council-auditor", "graph-refresh", "honcho-alerts", "jira-capture"],
         )
 
 

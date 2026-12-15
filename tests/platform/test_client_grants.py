@@ -65,7 +65,7 @@ class SeededGrants(unittest.TestCase):
             {(g.principal, g.tool, g.purpose, g.credential_ref) for g in writes},
             {
                 (p, tool, "governed-google-write", google_credential(p, tool))
-                for p in GOOGLE_PRINCIPALS + ("hermes-librarian", "hermes-librarian-bytalos")
+                for p in GOOGLE_PRINCIPALS + ("hermes-librarian", "hermes-librarian-bytalos", *HERMES_ROLES)
                 for tool in GOOGLE_WRITES
             }  # the four approved clients and the Hermes librarian (Jim, Nov 29 2026), each tenant, the six write tools, nobody else
             | {
@@ -104,6 +104,7 @@ class SeededGrants(unittest.TestCase):
                     "oracle-claude-code",
                     "openclaw",
                     "hermes-librarian",
+                    *HERMES_ROLES,
                     "claude-chat",
                     "chatgpt-chat",
                     "honcho-alerts",
@@ -133,8 +134,9 @@ class SeededGrants(unittest.TestCase):
         )
         self.assertEqual({g.tenant for g in writes if g.tool == "send_to_jim"}, {"personal"})
         self.assertEqual(
-            len(writes), 24 + 8 * 3 + 8 * 6 + 3 + 10 * 6 + len(NOTION_WRITE_CLIENTS) + 3 * 3 + 3 + 1 + 4
-        )  # four more for Codex (three memory writes and send_to_jim, Jim Dec 8 2026); one more for the web Claude Code slot (its publish); three orchestrator writes for each of the three coding-agent credentials (Jim, Dec 2 2026: "Read and dispatch"); one Notion write for each of three clients; three memory writes for each of eight clients; six Todoist writes for each of eight; two Claude Code publish grants and one for Codex; six Google writes for each of ten principals (the four clients and the Hermes librarian, each tenant)
+            len(writes),
+            24 + 8 * 3 + 8 * 6 + 3 + 10 * 6 + len(NOTION_WRITE_CLIENTS) + 3 * 3 + 3 + 1 + 4 + len(HERMES_ROLES) * 16,
+        )  # the three Hermes roles hold the librarian's write grants under their own logins, Personal only (Jim, Dec 14 2026); four more for Codex (three memory writes and send_to_jim, Jim Dec 8 2026); one more for the web Claude Code slot (its publish); three orchestrator writes for each of the three coding-agent credentials (Jim, Dec 2 2026: "Read and dispatch"); one Notion write for each of three clients; three memory writes for each of eight clients; six Todoist writes for each of eight; two Claude Code publish grants and one for Codex; six Google writes for each of ten principals (the four clients and the Hermes librarian, each tenant)
         google = [g for g in access.grants if g.tool in GOOGLE_TOOLS]
         self.assertEqual(
             {
@@ -144,7 +146,7 @@ class SeededGrants(unittest.TestCase):
             },
             {
                 (p, tool, "governed-google-read", ("read",), google_credential(p, tool))
-                for p in ("hermes-librarian", "hermes-librarian-bytalos")
+                for p in ("hermes-librarian", "hermes-librarian-bytalos", *HERMES_ROLES)
                 for tool in GOOGLE_READS
                 if not tool.startswith("calendar_")
             }
@@ -156,12 +158,12 @@ class SeededGrants(unittest.TestCase):
                     ("read",),
                     "google-rw-" + ("bytalos" if p.endswith("-bytalos") else "personal"),
                 )
-                for p in ("hermes-librarian", "hermes-librarian-bytalos")
+                for p in ("hermes-librarian", "hermes-librarian-bytalos", *HERMES_ROLES)
                 for tool in ("calendar_list", "calendar_events")
             }
             | {
                 (p, tool, "governed-google-write", ("write",), google_credential(p, tool))
-                for p in ("hermes-librarian", "hermes-librarian-bytalos")
+                for p in ("hermes-librarian", "hermes-librarian-bytalos", *HERMES_ROLES)
                 for tool in GOOGLE_WRITES
             },
         )  # the Librarian: its Gmail and Drive reads, plus Calendar reads and the six writes (Jim, Nov 29 2026), nothing else
@@ -242,6 +244,7 @@ class SeededGrants(unittest.TestCase):
                     "oracle-claude-code",
                     "openclaw",
                     "hermes-librarian",
+                    *HERMES_ROLES,
                     "claude-chat",
                     "chatgpt-chat",
                     "honcho-alerts",
@@ -390,7 +393,7 @@ class SeededGrants(unittest.TestCase):
             and g.principal not in ("jira-capture", "codex", "council-auditor", "graph-refresh")
         ]  # the capture client, Codex, Council Auditor and graph-refresh are pinned by their own tests
         self.assertEqual({(g.principal, g.tool) for g in mine}, {(p, t) for p in MEMORY_CLIENTS for t in MEMORY_TOOLS})
-        self.assertEqual(len(mine), 40)
+        self.assertEqual(len(mine), 55)
         self.assertEqual(
             {(g.tenant, g.account, g.expires.date().isoformat(), g.revoked) for g in mine},
             {("personal", "honcho", "2099-12-31", False)},
@@ -442,7 +445,7 @@ class SeededGrants(unittest.TestCase):
         self.assertEqual(
             synthetic,
             {(p, "memory_ask") for p in MEMORY_CLIENTS if p != "mac-claude-code"}
-            | {(p, t) for p in ("duet-chat", "muse-chat") for t in MEMORY_TOOLS},
+            | {(p, t) for p in ("duet-chat", "muse-chat", *HERMES_ROLES) for t in MEMORY_TOOLS},
         )
 
     def test_jira_capture_holds_exactly_revoke_in_personal_and_nothing_else(self):
@@ -537,7 +540,7 @@ class SeededGrants(unittest.TestCase):
         )
         self.assertEqual(
             {g.principal for g in access.grants if g.tool in GOOGLE_TOOLS},
-            {*GOOGLE_PRINCIPALS, "hermes-librarian", "hermes-librarian-bytalos", "graph-refresh"},
+            {*GOOGLE_PRINCIPALS, "hermes-librarian", "hermes-librarian-bytalos", *HERMES_ROLES, "graph-refresh"},
         )  # Google belongs to claude-chat (not Duet), the three local clients, and the graph refresh job (calendar_events only)
         self.assertEqual(
             sorted({g.tool for g in access.grants if g.principal.startswith("duet-chat")}),

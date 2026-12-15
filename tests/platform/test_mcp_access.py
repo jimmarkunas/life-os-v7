@@ -349,10 +349,18 @@ MEMORY_CLIENTS = (
     "mac-claude-code",
     "oracle-claude-code",
     "hermes-librarian",
+    "hermes-main",
+    "hermes-writer",
+    "hermes-claude-hermes",
     "openclaw",
     "duet-chat",
 )
-MEMORY_CREDENTIALS = ("openclaw", "hermes-librarian", "mac-claude-code", "oracle-claude-code")
+HERMES_ROLES = (
+    "hermes-main",
+    "hermes-writer",
+    "hermes-claude-hermes",
+)  # the librarian's grants under their own logins (Jim, Dec 14 2026)
+MEMORY_CREDENTIALS = ("openclaw", "hermes-librarian", *HERMES_ROLES, "mac-claude-code", "oracle-claude-code")
 
 
 ORCHESTRATOR_TOOLS = (
@@ -377,7 +385,7 @@ TODOIST_TOOLS = (
     "todoist_tasks",
 )
 TODOIST_READS = ("todoist_tasks", "todoist_projects", "todoist_comments")
-TODOIST_CLIENTS = (  # eight named clients only (Codex added by Jim, Nov 28 2026): not Duet, Muse or the alert and capture clients
+TODOIST_CLIENTS = (  # the named clients only, the three Hermes roles with the librarian's grants (Jim, Dec 14 2026) (Codex added by Jim, Nov 28 2026): not Duet, Muse or the alert and capture clients
     "claude-chat",
     "chatgpt-chat",
     "claude-code-mac",
@@ -385,6 +393,9 @@ TODOIST_CLIENTS = (  # eight named clients only (Codex added by Jim, Nov 28 2026
     "oracle-claude-code",
     "openclaw",
     "hermes-librarian",
+    "hermes-main",
+    "hermes-writer",
+    "hermes-claude-hermes",
     "codex",
 )
 
@@ -418,7 +429,12 @@ GOOGLE_CLIENTS = (
     "openclaw",
 )  # Jim approved, Nov 29 2026
 GOOGLE_PRINCIPALS = GOOGLE_CLIENTS + tuple(c + "-bytalos" for c in GOOGLE_CLIENTS)
-NOTION_WRITE_CLIENTS = ("hermes-librarian", "claude-chat", "mac-claude-code")  # Jim approved Nov 30 2026 3:47 PM CT
+NOTION_WRITE_CLIENTS = (
+    "hermes-librarian",
+    *HERMES_ROLES,
+    "claude-chat",
+    "mac-claude-code",
+)  # Jim approved Nov 30 2026 3:47 PM CT
 
 
 def google_credential(principal, tool):

@@ -65,17 +65,20 @@ class PageScope(unittest.TestCase):
             out, _, ran = self.run_read(who, {"source": "notion", "page_id": OTHER}, plain)
             self.assertEqual((out.executed, ran), (True, [1]), who)
 
-    def test_the_shipped_file_scopes_only_the_three_new_principals_and_they_hold_nothing_else(self):
+    def test_the_three_hermes_roles_hold_exactly_the_librarians_grants_with_no_page_limit(self):
         access = M.load()
-        scoped = [g for g in access.grants if g.pages is not None]
-        self.assertEqual({g.principal for g in scoped}, set(ROLES))
-        self.assertEqual({g.tool for g in scoped}, {"source_read"})
-        self.assertTrue(all(len(g.pages) == 1 for g in scoped))
+        self.assertEqual([g for g in access.grants if g.pages is not None], [])  # the field stays in the code, unused
+        lib = [g for g in access.grants if g.principal == "hermes-librarian"]
+        shape = lambda g: (g.tool, g.tenant, g.account, g.purpose, g.actions, g.expires, g.revoked)  # noqa: E731
         for who in ROLES:
             mine = [g for g in access.grants if g.principal == who]
-            self.assertEqual({g.tool for g in mine}, {"buzz_capabilities", "buzz_read", "source_read"})
-            self.assertEqual({g.actions for g in mine}, {("read",)})
-            self.assertEqual({g.tenant for g in mine}, {"personal"})
+            self.assertEqual(sorted(map(shape, mine)), sorted(map(shape, lib)), who)
+            self.assertEqual(
+                {g.credential_ref for g in mine} - {g.credential_ref for g in lib}, {f"mcp-credential-{who}"}
+            )
+        keys = {c["id"]: c["policy_key"] for c in access.credentials and access.clients}
+        for who in ROLES:
+            self.assertEqual(access.policy["agents"][keys[who]], access.policy["agents"][keys["hermes-librarian"]])
 
     def test_removing_the_three_principals_leaves_every_other_row_exactly_as_it_was(self):
         doc = json.loads(M.FILE.read_text())
