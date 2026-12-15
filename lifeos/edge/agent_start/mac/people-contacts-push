@@ -1,0 +1,9 @@
+#!/bin/sh
+# The Contacts people job (launchd ai.lifeos.people-contacts): the installed Contacts reader prints one JSON line per contact and the
+# Oracle people job replaces only the Contacts rows. Fails, and replaces nothing, when the reader cannot read Contacts. Counts only.
+set -eu
+BIN="$(cd "$(dirname "$0")" && pwd)"
+rows="$(mktemp)"; trap 'rm -f "$rows"' EXIT
+"$BIN/people-contacts" > "$rows"
+echo "$(date '+%Y-%m-%d %H:%M') read $(wc -l < "$rows" | tr -d ' ') contacts"
+ssh -o BatchMode=yes opc@lifeos-edge-01 'sudo systemd-run --pipe --wait -q -p User=ubuntu -p PrivateTmp=yes -p ProtectSystem=full -p NoNewPrivileges=yes -p MemoryMax=512M -p EnvironmentFile=/etc/lifeos-graph-refresh/env python3 -I /opt/lifeos-graph-refresh/current/tools/graph_people_job.py contacts' < "$rows"
