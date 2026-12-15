@@ -226,112 +226,52 @@ INVENTORY_BASELINE = {
 # the agent_native answer and the tab, with this source; a window's own report always wins, and a seed never decides a gateway call.
 SEED_CONFIRMED = "2026-12-15"
 SEED_SOURCE = "Tool Inventory before 2:32 PM CT Dec 15 2026 (LIFE-1333 comments 18838, 18839)"
-_CC_NATIVE = (
-    "gmail",
-    "calendar",
-    "drive",
-    "granola",
-    "notion",
-    "jira",
-    "todoist",
-    "slack",
-    "microsoft365",
-    "hubspot",
-    "buzz",
-)
+_ALL = {c: "native" for c in CATEGORIES if c not in ("github", "google")}
+# what each program's windows had before 2:32 PM CT; a window's own report wins, and the seed never decides a gateway call
 WINDOW_SEED = {
-    "cc": {
-        **{c: "native" for c in _CC_NATIVE},
-        "docs": "none",
-        "linkedin": "native_denied",
-        "memory": "native",
-        "dispatch": "none",
-        "browser": "native",
-        "money": "native",
-        "other": "none",
-    },
-    "cx": {
-        c: "native"
-        for c in (
-            "gmail",
-            "calendar",
-            "drive",
-            "docs",
-            "granola",
-            "notion",
-            "jira",
-            "todoist",
-            "slack",
-            "microsoft365",
-            "hubspot",
-            "linkedin",
-            "buzz",
-            "memory",
-            "dispatch",
-            "browser",
-            "money",
-            "other",
-        )
-    },
+    "cx": _ALL,
+    "cc": {**_ALL, "docs": "none", "dispatch": "none", "other": "none", "linkedin": "native_denied"},
 }
 PROGRAM = re.compile(r"-(cc|cx)[0-9]+$")
-SEED_COVERED_BY = {
-    "gmail": "google",
-    "calendar": "google",
-    "drive": "google",
-}  # a window's own report of the wider category wins
 
 
 def seeded(agent_or_program, record):
-    """-> the record with every category it leaves `unknown` filled from its program's seed (marked with the seed's source)."""
+    """-> the record with each `unknown` category filled from its program's seed (marked with the seed's source); a window's own
+    google report covers Gmail, Calendar and Drive."""
     found = PROGRAM.search(agent_or_program or "")
-    program = found.group(1) if found else agent_or_program
     out = dict(record)
-    for category, state in WINDOW_SEED.get(program, {}).items():
-        covered = (
-            out.get(SEED_COVERED_BY.get(category), {}).get("state", UNKNOWN) != UNKNOWN
-        )  # its own `google` covers Gmail
+    for category, state in WINDOW_SEED.get(found.group(1) if found else agent_or_program, {}).items():
+        covered = category in ("gmail", "calendar", "drive") and out["google"]["state"] != UNKNOWN
         if out[category]["state"] == UNKNOWN and not covered:
             out[category] = {"state": state, "confirmed": SEED_CONFIRMED, "source": SEED_SOURCE}
     return out
 
 
-# The clients with no window report their own tools through agent_native_report: gateway credential -> inventory client. A report is
-# kept in the gateway's state folder, one file per client, and wins over that client's baseline.
+# Clients with no window record their own tools through agent_native_report: gateway credential -> client. One file per client in
+# the gateway's state folder; it wins over that client's baseline.
 REPORTERS = {"hermes-main": "hermes-app", "openclaw": "openclaw-app", "muse": "muse-app"}
-REPORT_PAIR = re.compile(r"^([a-z0-9]{2,20})=(native|native_denied|none)$")
 
 
-def reports_folder(environ):
-    """The folder of the clients' own reports: LIFEOS_NATIVE_REPORTS, else native-reports in the gateway's systemd state folder, else ''."""
-    environ = environ or {}
-    if environ.get("LIFEOS_NATIVE_REPORTS"):
-        return environ["LIFEOS_NATIVE_REPORTS"]
-    return os.path.join(environ["STATE_DIRECTORY"], "native-reports") if environ.get("STATE_DIRECTORY") else ""
-
-
-def read_report(folder, client):
-    """-> {category: {"state", "confirmed"}} a client recorded itself, or {} (no file, unreadable or malformed)."""
-    if not folder or client not in REPORTERS.values():
-        return {}
-    try:
-        with open(os.path.join(folder, client + ".json"), encoding="utf-8") as f:
-            found = json.loads(f.read(65536))
-    except (OSError, ValueError):
-        return {}
-    return {
-        c: {"state": e["state"], "confirmed": e["confirmed"]}
-        for c, e in (found.items() if isinstance(found, dict) else ())
-        if c in CATEGORIES and isinstance(e, dict) and e.get("state") in STATES and isinstance(e.get("confirmed"), str)
-    }
-
-
-def client_record(client, folder):
-    """-> a client's inventory record: its baseline, with what it reported itself on top (marked self-report)."""
+def client_record(client, environ):
+    """-> a client's record: its baseline with its own report on top (marked self-report)."""
     out = baseline(client) or normalize(None)
-    for category, entry in read_report(folder, client).items():
+    for category, entry in _report(client, environ).items():
         out[category] = {**entry, "source": "self-report"}
     return out
+
+
+def _report(client, environ):
+    folder = (environ or {}).get("STATE_DIRECTORY")
+    try:
+        with open(os.path.join(folder, "native-reports", client + ".json"), encoding="utf-8") as f:
+            found = json.loads(f.read(65536))
+        return {
+            c: {"state": e["state"], "confirmed": e["confirmed"]}
+            for c, e in found.items()
+            if c in CATEGORIES and e["state"] in STATES
+        }
+    except (OSError, TypeError, ValueError, KeyError, AttributeError):
+        return {}
 
 
 def report(args, environ, now=None):
@@ -339,24 +279,22 @@ def report(args, environ, now=None):
     client = REPORTERS.get(args.get("_client"))
     if client is None:
         raise NativeError("unknown_agent")
-    pairs = [p.strip() for p in str(args.get("pairs") or "").split(",") if p.strip()]
-    wanted = {}
-    for pair in pairs:
-        found = REPORT_PAIR.match(pair)
-        if not found or found.group(1) not in CATEGORIES or found.group(1) in wanted:
-            raise NativeError("bad_request")
-        wanted[found.group(1)] = found.group(2)
-    if not wanted or len(wanted) > len(CATEGORIES):
+    pairs = [p.strip().split("=") for p in str(args.get("pairs") or "").split(",") if p.strip()]
+    wanted = dict(p for p in pairs if len(p) == 2)
+    if (
+        not pairs
+        or len(wanted) != len(pairs)
+        or not set(wanted) <= set(CATEGORIES)
+        or not set(wanted.values()) <= set(STATES)
+    ):
         raise NativeError("bad_request")
-    folder = reports_folder(environ)
-    if not folder:
+    if not (environ or {}).get("STATE_DIRECTORY"):
         raise NativeError("source_unavailable")
     when = now or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    kept = read_report(folder, client)
-    kept.update({c: {"state": s, "confirmed": when} for c, s in wanted.items()})
+    kept = {**_report(client, environ), **{c: {"state": s, "confirmed": when} for c, s in wanted.items()}}
+    path = os.path.join(environ["STATE_DIRECTORY"], "native-reports", client + ".json")
     try:
-        os.makedirs(folder, mode=0o700, exist_ok=True)
-        path = os.path.join(folder, client + ".json")
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
         with open(path + ".tmp", "w", encoding="utf-8") as f:
             f.write(json.dumps(kept, sort_keys=True))
         os.replace(path + ".tmp", path)
@@ -750,8 +688,7 @@ def run(op, args, state):
             for r in found
             if isinstance(r, dict) and r.get("agent") and (not want or r["agent"] == want)
         }
-        folder = reports_folder(environ)
-        clients = {c: client_record(c, folder) for c in {**BASELINE, **INVENTORY_BASELINE}}
+        clients = {c: client_record(c, environ) for c in {**BASELINE, **INVENTORY_BASELINE}}
         return {
             "windows": table,
             "clients": clients if not want else {},

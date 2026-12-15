@@ -1,9 +1,8 @@
 """Narrow Google writes for two named accounts (personal, bytalos), stdlib only, for the governed MCP.
 
 What may be written: Gmail DRAFTS (create, and add or remove user labels), Drive files (create, edit name or text), Calendar
-events on the primary calendar (create, update; never attendees), and one sheet tab: columns B to H of the Tool Inventory tab (its
-column A read to line the rows up), written by the hourly V7 tick's inventory job, never by a gateway operation. The Sheets API
-accepts the combined consent's `drive` scope, so no new consent or token is needed. One combined consent per account yields one refresh token
+events on the primary calendar (create, update; never attendees), and the Tool Inventory tab's B to H (column A read), by the
+hourly inventory job only (the `drive` scope covers Sheets). One combined consent per account yields one refresh token
 (gmail.modify, drive, calendar.events, calendar.calendarlist.readonly). There is NO route for send, delete, trash, share, permission change or attendee
 invite: every request goes through `_allowed`, an explicit method-and-path allowlist, and anything else raises
 `route_refused` before a request is built. A POST is sent once; an ambiguous failure is read back by a stable id first (the
@@ -59,7 +58,15 @@ _ID = r"[A-Za-z0-9_-]{5,256}"
 SHEETS = "https://sheets.googleapis.com/v4/spreadsheets"
 INVENTORY_TAB = "Tool Inventory"
 _TAB = re.escape(urllib.parse.quote(f"'{INVENTORY_TAB}'!", safe=""))
-INVENTORY_ROWS, INVENTORY_COLUMNS, INVENTORY_CELL = 60, 7, 2000
+INVENTORY_ROWS = 60
+
+
+def _sheet(sheet):
+    if not isinstance(sheet, str) or not ID.match(sheet):
+        raise GoogleError("bad_argument")
+    return sheet
+
+
 # (method, host, path regex, allowed query keys): the only requests this module can make.
 ROUTES = (
     ("POST", "oauth2.googleapis.com", r"/token", ()),
@@ -184,9 +191,7 @@ class GoogleWrite:
             if error.code == 409:
                 raise GoogleError("conflict") from None
             if error.code == 403 and b"SERVICE_DISABLED" in text:
-                raise GoogleError(
-                    "api_disabled"
-                ) from None  # the API is off in the login's Cloud project: one console switch
+                raise GoogleError("api_disabled") from None  # the API is off in the login's Cloud project
             if 400 <= error.code < 500:
                 raise GoogleError("rejected") from None
             raise GoogleError("outcome_unknown" if method != "GET" else "google_unavailable") from None
@@ -477,39 +482,34 @@ class GoogleWrite:
     # ---- the Tool Inventory tab -----------------------------------------------------------------------------------
     def inventory_labels(self, account, sheet):
         """-> column A of the Tool Inventory tab (row 1 first), as text."""
-        check_account(account)
-        if not isinstance(sheet, str) or not ID.match(sheet):
-            raise GoogleError("bad_argument")
         a1 = urllib.parse.quote(f"'{INVENTORY_TAB}'!A1:A{INVENTORY_ROWS}", safe="")
-        got = self._go(account, "GET", f"{SHEETS}/{sheet}/values/{a1}") or {}
-        rows = got.get("values") if isinstance(got, dict) else None
-        return [str(r[0]) if isinstance(r, list) and r else "" for r in rows] if isinstance(rows, list) else []
+        got = self._go(check_account(account), "GET", f"{SHEETS}/{_sheet(sheet)}/values/{a1}") or {}
+        return [str(r[0]) if r else "" for r in got.get("values") or []]
 
     def inventory_write(self, account, sheet, values):
         """Write `values` (rows of seven text cells) to B1:H<n> of the Tool Inventory tab -> {"range", "cells"}."""
-        check_account(account)
+        cells = (
+            [c for row in values for c in row]
+            if isinstance(values, list) and all(isinstance(r, list) for r in values)
+            else []
+        )
         if (
-            not isinstance(sheet, str)
-            or not ID.match(sheet)
-            or not isinstance(values, list)
-            or not 0 < len(values) <= INVENTORY_ROWS
-            or not all(
-                isinstance(row, list)
-                and len(row) == INVENTORY_COLUMNS
-                and all(isinstance(c, str) and len(c) <= INVENTORY_CELL for c in row)
-                for row in values
-            )
+            not 0 < len(values or ()) <= INVENTORY_ROWS
+            or len(cells) != 7 * len(values)
+            or not all(isinstance(c, str) and len(c) <= 2000 for c in cells)
         ):
             raise GoogleError("bad_argument")
-        if any(SECRET.search(c) for row in values for c in row):
+        if any(SECRET.search(c) for c in cells):
             raise GoogleError("content_has_secret")
         a1 = f"'{INVENTORY_TAB}'!B1:H{len(values)}"
-        url = f"{SHEETS}/{sheet}/values/{urllib.parse.quote(a1, safe='')}?valueInputOption=RAW"
-        got = self._go(account, "PUT", url, {"range": a1, "majorDimension": "ROWS", "values": values}) or {}
-        cells = got.get("updatedCells") if isinstance(got, dict) else None
-        if not isinstance(cells, int):
+        url = f"{SHEETS}/{_sheet(sheet)}/values/{urllib.parse.quote(a1, safe='')}?valueInputOption=RAW"
+        got = (
+            self._go(check_account(account), "PUT", url, {"range": a1, "majorDimension": "ROWS", "values": values})
+            or {}
+        )
+        if not isinstance(got.get("updatedCells"), int):
             raise GoogleError("outcome_unknown")
-        return {"range": a1, "cells": cells}
+        return {"range": a1, "cells": got["updatedCells"]}
 
 
 def _no_extra(extra):

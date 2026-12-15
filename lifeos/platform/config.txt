@@ -15,7 +15,6 @@ CHATGPT_AGENT_TOKEN secret The Workspace Agent access token for the one ChatGPT 
 CHATGPT_AGENT_TRIGGER_ID input The public API trigger id (agtch_...) of that ChatGPT Workspace Agent; with the token it switches chatgpt_trigger on
 CONCORD_REAL input Test-only path of the real concord-mcp the Oracle guard starts; unset on Oracle, where it is concord-mcp.real beside the guard
 LIFEOS_JIRA_LITE_CRED input LIFE-999: path of the owner-only Jira credential file the narrow LIFE-only Jira tool server reads on Jim's Mac (set in that server's MCP config, never in the repo)
-LIFEOS_NATIVE_REPORTS input LIFE-1348: folder of the clients' own native-tool reports (Hermes, OpenClaw, Muse); unset, the gateway uses native-reports in its systemd state folder
 ORCA_AGENT_SESSION_ID input Orca sets it in a chat's environment; the Mac helper names that chat by it
 RELAY_URL input The private Buzz Production relay's one address (https or wss); the gateway, the relay's env and the Buzz tools read it, and refuse by name when it is unset (LIFE-1299)
 T0_PICK workflow_only:workflow Start time (epoch seconds) of the pick job, for the whole-run 60 s time gate of pr-tests.yml
@@ -178,7 +177,7 @@ TICK flag True when the run was sent by the scheduler tick
 TICK_RUN input The hourly run id of the tick this after-tick domains run follows (an event field), used to read whether that tick's finish job ran (LIFE-856)
 TICK_STARTED input When the hourly tick before this after-tick run started (an event field), used to find that tick's early run (LIFE-775)
 TINYFISH_API_KEY secret Search provider key (never printed)
-TOOL_INVENTORY_SHEET input LIFE-1348: id of the one sheet whose Tool Inventory tab the hourly Oracle job writes; kept in /etc/lifeos-tool-inventory/env on Oracle, never in the repo
+TOOL_INVENTORY_SHEET input LIFE-1348: id of the one sheet whose Tool Inventory tab the hourly Oracle job writes; kept only in /etc/lifeos-tool-inventory/env on Oracle
 TZ input The one Central-time setting: the Oracle file /etc/lifeos/timezone.env holds TZ=<IANA name>, the Oracle services get it as their environment and lifeos/platform/clock.py reads it; unset elsewhere means America/Chicago (LIFE-1345)
 V7_ARCHIVE_TOKEN secret Token the branch-archive workflow uses
 V7_IMESSAGE_ALERTS workflow_only:workflow Switch for the iMessage alert job in the domains tick; the V7 settings page can set it, GitHub's value is the fallback
