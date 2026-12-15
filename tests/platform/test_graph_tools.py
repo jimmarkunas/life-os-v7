@@ -591,7 +591,8 @@ class _AskSources(unittest.TestCase):
                 if isinstance(f.get("cite"), dict)
             )
         )
-        self.assertTrue(any(f["source"] == "honcho" and f["cite"].get("fetched_at") for f in out["facts"]))
+        honcho = gt._asked("honcho", self.args, self.st(), T0)
+        self.assertTrue(honcho["provenance"]["fetched_at"])
 
     def test_a_source_the_caller_holds_no_grant_for_is_named_and_gives_nothing(self):
         import json as _json
