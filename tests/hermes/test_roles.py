@@ -31,6 +31,9 @@ class RoleFiles(unittest.TestCase):
         for name in ROLES:
             text = open(os.path.join(ROOT, "hermes", "roles", name, "SOUL.md")).read()
             for line in lines:
+                if name == "main" and line.startswith("At task start"):
+                    self.assertNotIn(line, text)  # recalling first is no gate on main; sources are a resource
+                    continue
                 self.assertEqual(text.count(line), 1, (name, line[:30]))
             self.assertNotIn("answer from it, not your own notes", text, name)
 
@@ -72,10 +75,31 @@ class RoleFiles(unittest.TestCase):
         for banned in ("~/wiki", "/var/lib", "wiki folder", "index.md", "cannot write"):
             self.assertNotIn(banned, text, banned)
 
+    def test_main_answers_first_and_reaches_for_jims_world_as_a_resource(self):
+        """no recall-first gate; ask_sources or memory, then Jira or Notion, then say unknown and where to look; MEMORY.md brief at session start."""
+        text = read("roles", "main", "SOUL.md")
+        for needle in (
+            "Answer like a capable assistant",
+            "not a gate",
+            "ask_sources",
+            "memory_recall",
+            "jira_ticket",
+            "notion_search",
+            "suggest where to look",
+            "Session start",
+            "MEMORY.md",
+            "librarian",
+            "writer",
+            "Draft, do not send",
+        ):
+            self.assertIn(needle, text, needle)
+        for gate in ("gets ONE memory_recall, then answer", "Recall before answering", "recall memory first"):
+            self.assertNotIn(gate, text, gate)
+
     def test_the_main_role_names_the_notion_wiki_and_the_ask_first_rule(self):
         text = read("roles", "main", "SOUL.md")
         self.assertIn("Hermes Wiki", text)
-        self.assertIn("hand wiki upkeep to the librarian", text)
+        self.assertIn("librarian (research, and the Hermes Wiki in Notion)", text)  # a skill on main now
         self.assertIn("Ask Jim before any new entry is added", text)
         self.assertIn("Keep no wiki pages on this machine", text)
 

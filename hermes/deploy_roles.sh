@@ -8,7 +8,7 @@
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 HOME_DIR=/var/lib/hermeseval/home/.hermes
-APPLY=no; BACKUP=""; TARGET=hermes; PAGE_TEXT=""; PAGE_SHA=""; NOTION_DIR=""; SKILLS_DIR=""
+APPLY=no; BACKUP=""; TARGET=hermes; PAGE_TEXT=""; PAGE_SHA=""; NOTION_DIR=""; SKILLS_DIR=""; ONLY_HOMES=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --apply) APPLY=yes ;;
@@ -19,6 +19,7 @@ while [ $# -gt 0 ]; do
     --sha) PAGE_SHA=${2:?}; shift ;;
     --notion-dir) NOTION_DIR=${2:?}; shift ;;
     --skills-dir) SKILLS_DIR=${2:?}; shift ;;
+    --only-homes) ONLY_HOMES=${2:?}; shift ;;
     *) echo "unknown argument: $1"; exit 2 ;;
   esac
   shift
@@ -79,6 +80,14 @@ if [ "$TARGET" = hermes-skills ]; then
     if grep -E -i -q "$SK_SECRET" "$f"; then echo "REFUSED: $id looks like it contains a secret"; exit 1; fi
   done
   SK_HOMES="main:$HOME_DIR claude-hermes:$HOME_DIR/profiles/claude-hermes librarian:$HOME_DIR/profiles/librarian writer:$HOME_DIR/profiles/writer"
+  # LIFE-1331: --only-homes main (comma list of main, claude-hermes, librarian, writer) installs into just those homes; default is all four.
+  if [ -n "$ONLY_HOMES" ]; then
+    KEPT=""
+    for pair in $SK_HOMES; do case ",$ONLY_HOMES," in *",${pair%%:*},"*) KEPT="$KEPT $pair" ;; esac; done
+    [ -n "$KEPT" ] || { echo "REFUSED: --only-homes names no known home"; exit 2; }
+    for h in $(echo "$ONLY_HOMES" | tr ',' ' '); do case " $SK_HOMES " in *" $h:"*) ;; *) echo "REFUSED: unknown home $h"; exit 2 ;; esac; done
+    SK_HOMES=${KEPT# }
+  fi
   for pair in $SK_HOMES; do [ -d "${pair#*:}" ] || { echo "REFUSED: no Hermes home at ${pair#*:}"; exit 1; }; done
   echo "== $([ "$APPLY" = yes ] && echo APPLY || echo 'DRY RUN (nothing is written)'): shared-skill adapters -> $HOME_DIR (and its profiles) =="
   changed=0
