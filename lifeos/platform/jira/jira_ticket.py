@@ -32,7 +32,9 @@ TITLE_ROWS, TITLE_WORDS, TITLE_CLEAR = 50, 6, 1.25
 STOP = frozenset(
     "the and for you are was what who whom how does did can could about tell show give status state update progress "
     "current currently right now going doing with this that there their from have has had into onto our out any all "
-    "ticket tickets work please".split()
+    "ticket tickets work please "
+    # how a question is phrased, not what it is about (`where` and `written` once tied an unrelated timing ticket with the Hermes one)
+    "where when which why decided decide written wrote kept stored saved said".split()
 )
 OPS = {
     "jira_ticket": (
@@ -176,7 +178,11 @@ def finder(base, email, token, opener=urllib.request.urlopen):
         if not clause:
             return []
         query = urllib.parse.urlencode(
-            {"jql": f"project = LIFE AND ({clause})", "fields": "summary", "maxResults": TITLE_ROWS}
+            {
+                "jql": f"project = LIFE AND ({clause}) ORDER BY updated DESC",
+                "fields": "summary",
+                "maxResults": TITLE_ROWS,
+            }
         )
         request = urllib.request.Request(
             f"{base.rstrip('/')}/rest/api/3/search/jql?{query}",

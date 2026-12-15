@@ -330,3 +330,56 @@ class Fallback(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+DECISION_POOL = [  # real LIFE titles the title search returned for the Hermes role-text question (Dec 14 2026), newest first
+    ("LIFE-1330", "Centralized personalities: every assistant loads its role from Notion"),
+    (
+        "LIFE-1320",
+        "Universal MEMORY.md: one Notion page, read on demand by ChatGPT, Claude, Muse, Duet, Hermes and OpenClaw",
+    ),
+    ("LIFE-1144", "Train and deliver Hermes Chief of Staff and specialist coordination behaviors"),
+    (
+        "LIFE-1135",
+        "W1-5 One principal, grant and destination matrix for every assistant (Hermes roles, Muse, Duet, OpenClaw, Calendar, Todoist, Librarian)",
+    ),
+    (
+        "LIFE-1197",
+        "Notion backlog 1 — Credential-shaped text on 30 pages: move values to Bitwarden, then remove from pages",
+    ),
+    (
+        "LIFE-930",
+        "UAT for LIFE-868: Jim asks Hermes for the synthetic memory fact and sees where it came from (not before 8:00 AM CT Nov 24, and only after Hermes's MCP client works)",
+    ),
+    (
+        "LIFE-855",
+        "Per-stage timing receipt on every hourly run: elapsed and waiting seconds for each stage, written where the next ticket can read seven days of it",
+    ),
+]
+DECISION_ROWS = [{"key": k, "summary": t} for k, t in DECISION_POOL]
+DECISION_QUESTION = "What was decided about where the Hermes role text is written and kept, and who decided it?"
+
+
+class DecisionQuestionRanking(unittest.TestCase):
+    """Before: the words `where` and `written` (how the question is phrased, not what it is about) made an unrelated
+    timing ticket and an old UAT ticket tie the one Hermes-roles ticket, and the answer was three unrelated candidates."""
+
+    def test_words_that_only_phrase_the_question_do_not_name_a_ticket(self):
+        words = jt.title_words(DECISION_QUESTION)
+        self.assertEqual(words, ["hermes", "role", "text"])
+
+    def test_the_hermes_roles_ticket_is_the_match_and_the_unrelated_ones_are_not_offered(self):
+        picked = [r["key"] for r in jt.pick(jt.title_words(DECISION_QUESTION), DECISION_ROWS)]
+        self.assertEqual(picked, ["LIFE-1135"])
+        for unrelated in ("LIFE-855", "LIFE-930", "LIFE-1197"):
+            self.assertNotIn(unrelated, picked)
+
+    def test_the_title_search_asks_for_the_newest_tickets_first_so_its_row_cap_keeps_current_work(self):
+        sent = []
+
+        def opener(request, timeout):
+            sent.append(request.full_url)
+            return Reply({"issues": []})
+
+        jt.finder("https://example.test", "a@example.com", "tok", opener)(["hermes", "role"])
+        self.assertIn("ORDER+BY+updated+DESC", sent[0])
