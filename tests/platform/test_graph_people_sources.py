@@ -502,6 +502,9 @@ class People(unittest.TestCase):
         self.assertEqual((len(people), ex["people_phone_shared_skipped"], ex["people_email_phone_merged"]), (4, 1, 0))
         self.assertEqual(P._row(row("contacts", "X Y", phones="+1(312)555-0100, ext 9"))["phones"], "3125550100")
         self.assertEqual(
+            P._row(row("linkedin", "Alex\u200d Example\u200b\n"))["name"], "Alex Example"
+        )  # invisible characters go
+        self.assertEqual(
             P._row(row("contacts", "X Y", emails="Alex@example.com, not-an-email"))["emails"], "alex@example.com"
         )
 
