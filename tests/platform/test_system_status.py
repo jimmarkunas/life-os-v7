@@ -52,13 +52,13 @@ class _Status(unittest.TestCase):
         self.assertEqual(rows["oracle"]["reachable"], "yes")
         self.assertNotIn("secret", json.dumps(out))
 
-    def test_every_host_of_the_service_owner_table_is_a_row_with_counts_and_the_unknown_owners_are_named(self):
+    def test_every_host_of_the_service_owner_table_is_a_row_with_counts_and_every_service_has_a_known_owner(self):
         _rows, out = self.status()
         hosts = {row["host"]: row for row in out["hosts"]}
         self.assertEqual(set(hosts), {"oracle", "macbook-pro", "mac-mini", "tailscale"})
         self.assertTrue(all(row["reachable"] == "yes" and row["services"] > 0 for row in hosts.values()))
-        self.assertEqual(hosts["tailscale"]["owners_unknown"], 1)
-        self.assertEqual([row["host"] for row in out["owners_unknown"]], ["tailscale"])
+        self.assertEqual(sum(row["owners_unknown"] for row in hosts.values()), 0)
+        self.assertEqual(out["owners_unknown"], [])
         self.assertRegex(out["provenance"]["service_owners_checked"], r"CT$")
 
     def test_an_unreadable_service_owner_table_is_unknown_and_the_rest_still_answers(self):

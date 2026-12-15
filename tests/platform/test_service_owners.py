@@ -33,7 +33,11 @@ class ServiceOwners(unittest.TestCase):
             sum(row["owners_unknown"] for row in out["hosts"]),
             sum(1 for row in self.data["services"] if row["owner"] == so.UNKNOWN),
         )
-        self.assertEqual(set(out["owners_unknown"][0]), {"host", "service"})
+        unknown = dict(
+            self.data,
+            services=[*self.data["services"], {"host": "tailscale", "service": "x", "what": "", "owner": so.UNKNOWN}],
+        )
+        self.assertEqual(so.status(unknown)["owners_unknown"], [{"host": "tailscale", "service": "x"}])
 
 
 if __name__ == "__main__":
