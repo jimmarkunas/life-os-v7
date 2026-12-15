@@ -102,6 +102,7 @@ if [ "$name" = UNKNOWN ] && [ -f "$helper" ]; then
   if valid "$known"; then name="$known"; fi
 fi
 echo "$name"
+[ "$name" = UNKNOWN ] || { [ -f "$helper" ] && "$python" -I "$helper" roster "$(printf '%s' "$name" | tr 'A-Z' 'a-z')" >&2; }  # what the Agent Directory says
 if [ "$name" = UNKNOWN ]; then
   echo "this window has no name yet: run  sh tools/agent_name.sh --register  and then this command again" >&2
 fi

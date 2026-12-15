@@ -777,12 +777,27 @@ def _with_windows(data, args, state):
     return {**data, "agents": agents, **({"windows_partial": True} if out.get("partial") else {})}
 
 
+def _listed(row):
+    """The window's row with what the Agent Directory says about it: `directory` is "listed" or "not_listed", and `commit_right` its Commit Right. The directory is the one list of names; nothing here types one."""
+    from lifeos.platform import agent_roster
+
+    try:
+        entry = agent_roster.load().get(str(row.get("agent") or "").lower())
+    except (OSError, ValueError, KeyError, TypeError):
+        return {**row, "directory": "unreadable"}
+    return {
+        **row,
+        "directory": "listed" if entry else "not_listed",
+        **({"commit_right": entry["commit"]} if entry else {}),
+    }
+
+
 def _session_ops(op, args, state):
     mac = _need_mac(state)
     if op == "agent_sessions":
         out = mac.sessions()
         if "error" not in out:
-            out["sessions"] = [_watch(r, args, state) for r in out.get("sessions") or []]
+            out["sessions"] = [_listed(_watch(r, args, state)) for r in out.get("sessions") or []]
     else:
         agent, window = args.get("agent"), args.get("window")
         if not (isinstance(agent, str) and NAME.match(agent)) or not _window_ok(window):

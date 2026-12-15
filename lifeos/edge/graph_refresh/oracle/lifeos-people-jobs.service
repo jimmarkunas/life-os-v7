@@ -1,0 +1,27 @@
+# The five Oracle people jobs, one after another, each its own process with its own time budget: each reads only its own source and replaces only its own rows in the people table, then records its own last success. The leading "-" means one job's failure never stops the next, and the refresh reads the table and never calls a source. Contacts is pushed from the Mac. Pause one source: create /var/lib/lifeos-graph-refresh/people-pause-<source> (remove it to resume).
+[Unit]
+Description=LIFE OS people jobs (Gmail, Calendar, Granola, memory, LinkedIn into the people table)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+EnvironmentFile=/etc/lifeos-graph-refresh/env
+WorkingDirectory=/opt/lifeos-graph-refresh/current
+ExecStart=-/usr/bin/python3 -I /opt/lifeos-graph-refresh/current/tools/graph_people_job.py linkedin
+ExecStart=-/usr/bin/python3 -I /opt/lifeos-graph-refresh/current/tools/graph_people_job.py granola
+ExecStart=-/usr/bin/python3 -I /opt/lifeos-graph-refresh/current/tools/graph_people_job.py memory
+ExecStart=-/usr/bin/python3 -I /opt/lifeos-graph-refresh/current/tools/graph_people_job.py calendar
+ExecStart=-/usr/bin/python3 -I /opt/lifeos-graph-refresh/current/tools/graph_people_job.py gmail
+StateDirectory=lifeos-graph-refresh
+StateDirectoryMode=0755
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+TimeoutStartSec=1800
+MemoryMax=512M
+Nice=10

@@ -134,6 +134,12 @@ def main(argv):
             mac_base.PROJECTS = value
     verb = argv[1] if len(argv) > 1 else ""
     arg = argv[2] if len(argv) > 2 else ""
+    if verb == "roster" and mac_base.valid_name(arg):  # what the Agent Directory says about this name
+        row = mac_base.roster().get(arg.lower())
+        print(
+            f"directory: {row['surface']} commit={'yes' if row['commit'] else 'no'}" if row else "directory: NOT LISTED"
+        )
+        return 0 if row else 1
     if verb == "live" and mac_base.valid_name(arg):
         rows = mac_list.live(arg)
         print(

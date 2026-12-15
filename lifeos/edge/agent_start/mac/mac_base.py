@@ -34,6 +34,19 @@ REGISTRY = os.path.join(
     HOME, ".lifeos", "agent-start", "registered"
 )  # one small file per window Jim started himself: name, process start time, surface
 STATE = os.path.join(HOME, ".lifeos", "agent-start")
+
+
+def roster():
+    """-> {name: {"agent", "surface", "commit"}} from the copy of the Agent Directory's window rows (`python3 -m lifeos.platform.agent_roster sync` writes it); {} when it is missing or unreadable."""
+    import json
+
+    try:
+        with open(os.path.join(STATE, "roster.json"), encoding="utf-8") as f:
+            return {a["agent"]: a for a in json.load(f)["agents"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
 HANDLES = os.path.join(
     HOME, ".lifeos", "agent-start", "handles"
 )  # start-agent writes the Orca handle of a tab it created: Codex renames its own tab, so the title marker is soon gone. A hint only: it counts when the live terminal list still has that handle.

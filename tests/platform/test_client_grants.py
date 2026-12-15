@@ -527,6 +527,7 @@ class SeededGrants(unittest.TestCase):
             + (
                 "source_read",
                 "notion_rows",
+                "agent_native",
                 "notion_block_parent",
                 "notion_write",
                 "notion_search",

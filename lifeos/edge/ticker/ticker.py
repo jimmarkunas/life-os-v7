@@ -166,6 +166,7 @@ MAINTENANCE_UNITS = (
     "lifeos-honcho-token-renew.timer",
     "lifeos-notion-grooming.timer",
     "lifeos-offsite-backup.timer",
+    "lifeos-people-jobs.timer",
     "lifeos-ticker-watch.timer",
 )
 MAINTENANCE_PROPS = ("Result", "ExecMainStatus", "ExecMainExitTimestamp", "ActiveState", "NextElapseUSecRealtime")
