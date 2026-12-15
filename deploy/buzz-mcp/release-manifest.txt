@@ -3,6 +3,8 @@
 lifeos/__init__.py
 lifeos/buzz/__init__.py
 lifeos/buzz/auth.py
+lifeos/buzz/gateway_ops.json
+lifeos/buzz/gateway_ops.py
 lifeos/buzz/mcp.py
 lifeos/buzz/nip98.py
 lifeos/buzz/relay.py

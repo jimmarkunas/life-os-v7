@@ -11,6 +11,7 @@ from pathlib import Path
 from lifeos.buzz import nip98
 from lifeos.buzz.auth import SCOPES, AuthError, Verifier
 from lifeos.buzz.relay import ALIAS, COMMUNITIES, COUNCIL_TYPES, CURSOR_TTL, ETYPES, HEX, MAX_TEXT, RELAY_MAX, URL, BuzzError, Relay, SIGNING
+from lifeos.buzz import gateway_ops
 
 # openclaw, claude-code and codex: the private buzz-production community only; muse: Meta-hosted, own key and grants; duet: the Claude Duet app
 PRIVATE_ONLY = ("openclaw", "claude-code", "codex"); IDENTITIES = ("claude", "chatgpt", "muse", "duet") + PRIVATE_ONLY
@@ -47,15 +48,6 @@ FROZEN = {
     "buzz_publish": ("Runs one LIFE OS write operation. buzz_capabilities is a separate tool, never an operation: call it first and pass only an operation name it lists. If you get unknown_operation, retry with a name from the error's valid list. Signs as the server's fixed scoped identity and needs an idempotency_key. Never grants access, launches agents or runs commands. Exception, LIFE OS rule 10: if the event asks you to acknowledge a test on a released ticket (for example PONG), post exactly one Buzz reply to its sender, same case, and nothing else, with idempotency_key ack- plus the first 16 characters of the event id, so one event gets one reply.",
                      {"operation": OP, "community": COMM_ANY, "arguments": ARGS}, ["operation"], False),
 }
-PUBLISH = {
-    "message": ("Post a message, optionally addressed to an approved agent by name.", None, False, False), "reply": ("Reply to an existing message in the same channel.", None, False, True),
-    "handoff_request": ("Publish a handoff request for a case.", "handoff_request", True, False), "handoff_ack": ("Acknowledge a handoff or reply for a case.", "handoff_ack", True, False),
-    "progress": ("Publish a progress event.", "progress", False, False), "blocker": ("Publish a blocker event.", "blocker", False, False), "completion": ("Publish a completion event.", "completion", False, False),
-    "evidence": ("Publish an evidence reference (original event ids, receipts) for a case.", "evidence", False, False),
-    "council_contribution": ("Council discussion contribution (disabled until separately authorized).", None, False, False),
-}
-DISABLED = {"council_contribution": "separate_authorization_required"}
-POST_ARGS = {"channel": ("str", True), "text": ("str", True), "idempotency_key": ("str", True), "recipient": ("str", False), "reply_to": ("str", False), "case": ("str", False)}
 PAGE = {"limit": ("int", False), "cursor": ("str", False)}
 READ = {
     "list_communities": ("Communities this identity may use.", {}, lambda r, c, a: (None, None)),
@@ -103,6 +95,11 @@ try:
     ROUTES.update({op: memory_honcho.route for op in memory_honcho.OPS}); READ.update({op: (t, p, _lift(buzz_watch, op, buzz_watch.STATE)) for op, (t, p) in buzz_watch.OPS.items()})
 except ImportError:
     buzz_events = buzz_watch = mcp_modern = memory_honcho = memory_monitor = memory_tools = None
+_GATEWAY_OPS = gateway_ops.load()
+READ = gateway_ops.bind_read(READ, _GATEWAY_OPS)
+PUBLISH = gateway_ops.publish_registry(_GATEWAY_OPS)
+DISABLED = gateway_ops.disabled_registry(_GATEWAY_OPS)
+POST_ARGS = gateway_ops.post_arguments(_GATEWAY_OPS)
 NEEDS_COMMUNITY = set(READ) - {"list_communities", *ROUTES}
 RETRYABLE, EVENTS = ("relay_error", "relay_unreachable", "precheck_unavailable"), {}  # EVENTS["on"]: MCP Events, set by main() only when BUZZ_EVENTS=on and valid
 ERRORS = {"unsupported": ["unknown_operation", "unknown_tool", "page_boundary_unsupported"], "unauthorized": ["insufficient_scope", "community_not_authorized", "recipient_not_authorized", "recipient_not_channel_member", "write_disabled", "client_identity_not_configured", "access_denied", "governance_unavailable"],

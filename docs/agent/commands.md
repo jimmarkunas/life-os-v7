@@ -11,6 +11,13 @@ Read when: running a command, finding code, Jira ids, GitHub from a session. Ind
 ## Commands
 
 - **Buzz:** never community `life-os` (hosted, read-only); `bytalos` is never the default; `buzz_publish` operations `message`, `progress`, `blocker`. Channels: `life-os-main`, `life-os-test`, `life-os-llm-council`, `life-369-shared-ai-tools`; ids: `list_channels`; check: `python3 -I ~/.lifeos/bin/buzz_selfcheck.py`.
+<!-- gateway-ops:start -->
+### Gateway operations (generated)
+
+- `buzz_read`: agent_cancel, agent_dispatch, agent_lookup, agent_messages, agent_native, agent_rename, agent_reply, agent_session_status, agent_sessions, agent_status, ask_sources, calendar_event_create, calendar_event_update, calendar_events, calendar_list, channel_info, chatgpt_trigger, drive_file_create, drive_file_update, drive_read, drive_search, get_addressed, get_event, get_evidence, get_messages, get_thread, gmail_draft_create, gmail_headers, gmail_label_modify, gmail_read, gmail_search, granola_read, granola_search, graph_blockers_of, graph_delivered_by, graph_dependency_chain, graph_related, graph_requirements_for_ticket, graph_tickets_for_requirement, jira_open_work, jira_ticket, list_agents, list_channels, list_communities, memory_ask, memory_correct, memory_recall, memory_revoke, memory_store, notion_block_parent, notion_rows, notion_search, notion_write, search_messages, send_to_jim, source_read, system_status, todoist_comment_add, todoist_comments, todoist_projects, todoist_task_complete, todoist_task_create, todoist_task_move, todoist_task_reopen, todoist_task_update, todoist_tasks, watch
+- `buzz_publish`: blocker, completion, council_contribution, evidence, handoff_ack, handoff_request, message, progress, reply
+- Operation schemas and identity grants: `lifeos/buzz/gateway_ops.json`. The access table, capability catalog and release manifest are generated from it.
+<!-- gateway-ops:end -->
 - **Memory:** `memory_recall` at task start for logins, vault entries and personal pointers; else say so. Store only Jim's own words (`memory_store`, rules 4a, 4b).
 - **Jira ids:** cloudId `jimmarkunas.atlassian.net`, project `LIFE`, start = transition `14` (In Progress), Done = transition `15`. `agent_dispatch` answers `started`, `waiting_for_jim` or `failed` + reason, and `answer`: `delivered`, `started_new_window` or `refused <reason>` (LIFE-1191; a window name never starts a new window).
 - **Research tickets:** a `research`/`verdict` ticket has no PR: post findings, then transition 15.

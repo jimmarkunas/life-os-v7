@@ -23,6 +23,7 @@ ENTRY = "lifeos.buzz.mcp"
 DATA = (
     "lifeos/platform/mcp_access.json",
     "lifeos/platform/capability_catalog.json",
+    "lifeos/buzz/gateway_ops.json",
     "lifeos/platform/assistant_rules.md",
     "lifeos/platform/skills.json",
     "lifeos/platform/buzz_watch_view.html",
