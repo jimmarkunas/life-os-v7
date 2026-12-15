@@ -1,0 +1,15 @@
+#!/bin/sh
+# Read-only status readers for the OpenClaw runbooks on lifeos-edge-01 (units, disk, memory, uptime). Fixed list, no arguments
+# beyond the subcommand, nothing that changes state: no restart, no cleanup, no write. The OpenClaw exec allowlist names this one
+# path, never systemctl, df or free themselves, so a state-changing verb of those programs stays out of reach.
+set -eu
+UNITS="lifeos-buzz-mcp hermes-eval-backend hermes-eval-buzz"
+case "${1:-}" in
+  units)
+    for unit in $UNITS; do printf '%s %s\n' "$unit" "$(systemctl is-active "$unit" 2>&1 || true)"; done
+    printf 'lifeos-buzz-mcp release %s\n' "$(readlink /opt/lifeos-buzz-mcp/current 2>&1 || echo unreadable)" ;;
+  disk) df -h / /var/lib/hermeseval ;;
+  mem) free -m ;;
+  uptime) uptime -p; cut -d' ' -f1-3 /proc/loadavg ;;
+  *) echo "usage: openclaw-ops units|disk|mem|uptime" >&2; exit 64 ;;
+esac
