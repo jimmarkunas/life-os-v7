@@ -20,6 +20,8 @@ import tarfile
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "deploy" / "buzz-mcp" / "release-manifest.txt"
 ENTRY = "lifeos.buzz.mcp"
+# run from the release by an Oracle unit (lifeos-tool-inventory.service), not imported by the service
+JOBS = ("lifeos.platform.tool_inventory",)
 DATA = (
     "lifeos/platform/mcp_access.json",
     "lifeos/platform/capability_catalog.json",
@@ -79,7 +81,7 @@ def _path(module, root):
 def closure(root=ROOT):
     """-> sorted release paths: every lifeos module the service imports (packages' __init__ included), the two access
     files it reads, and the bin/ tools."""
-    seen, todo, files, vendor = set(), [ENTRY], set(), set()
+    seen, todo, files, vendor = set(), [ENTRY, *JOBS], set(), set()
     while todo:
         module = todo.pop()
         if module in seen:

@@ -494,7 +494,11 @@ class Governance(unittest.TestCase):
     def test_the_allowed_routes_are_exactly_the_narrow_set(self):
         text = (ROOT / "lifeos/platform/google_write.py").read_text()
         code = "\n".join(line.split("#")[0] for line in text.splitlines())
-        self.assertEqual(sorted(set(re.findall(r'^\s*\("([A-Z]+)", "', code, re.M))), ["GET", "PATCH", "POST"])
+        self.assertEqual(sorted(set(re.findall(r'^\s*\("([A-Z]+)", "', code, re.M))), ["GET", "PATCH", "POST", "PUT"])
+        # the one PUT is the Tool Inventory tab's columns B to H, as plain values
+        self.assertEqual(
+            [r[2] for r in W.ROUTES if r[0] == "PUT"], [rf"/v4/spreadsheets/{W._ID}/values/{W._TAB}B1%3AH[0-9]{{1,2}}"]
+        )
         for word in ("/send", "/trash", "permissions", "batchModify", "DELETE", "untrash", "/copy", "/move"):
             self.assertNotIn(word, "\n".join(r[2] for r in W.ROUTES), word)
         self.assertEqual(

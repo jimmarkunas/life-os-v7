@@ -1223,11 +1223,22 @@
     {
       "name": "agent_native",
       "kind": "read",
-      "summary": "What each agent can do with its own installed tools (extra: nothing native knows it). Per live window and per chat client, per category (notion, jira, github, google, todoist, buzz): native, native_denied, none or unknown, with the time last confirmed. Read-only.",
+      "summary": "What each agent can do with its own installed tools (extra: nothing native knows it). Per live window and per client without a window, per category (notion, jira, github, google, todoist, buzz, then one per Tool Inventory row: gmail, calendar, drive, docs, granola, slack, microsoft365, hubspot, linkedin, memory, dispatch, browser, money, other): native, native_denied, none or unknown, with the time last confirmed. A value an agent did not report itself names its source (the Dec 15 inventory seed, or self-report for a client). Read-only.",
       "parameters": {
         "agent": {
           "type": "str",
           "required": false
+        }
+      }
+    },
+    {
+      "name": "agent_native_report",
+      "kind": "read",
+      "summary": "A client with no window (Hermes, OpenClaw, Muse) records which tools it has natively (extra). pairs: a comma list of category=state, state native, native_denied or none, categories as agent_native lists them, e.g. gmail=native,slack=none. Writes only your own record (other categories keep their value); any other caller is unknown_agent. Read it back with agent_native; the Tool Inventory tab shows it after the next hourly tick.",
+      "parameters": {
+        "pairs": {
+          "type": "str",
+          "required": true
         }
       }
     },
@@ -1747,6 +1758,7 @@
     "notion_rows": "source-read",
     "notion_block_parent": "source-read",
     "agent_native": "agent-lookup",
+    "agent_native_report": "agent-report",
     "chatgpt_trigger": "chatgpt-trigger",
     "auradb_related": "graph-read"
   },
@@ -10446,6 +10458,20 @@
       "revoked": false
     },
     {
+      "id": "g-hermes-main-personal-agent_native_report",
+      "principal": "hermes-main",
+      "tenant": "personal",
+      "account": "buzz",
+      "tool": "agent_native_report",
+      "purpose": "agent-report",
+      "actions": [
+        "write"
+      ],
+      "credential_ref": "mcp-credential-hermes-main",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
       "id": "g-openclaw-personal-auradb_related",
       "principal": "openclaw",
       "tenant": "personal",
@@ -10460,6 +10486,20 @@
       "revoked": false
     },
     {
+      "id": "g-openclaw-personal-agent_native_report",
+      "principal": "openclaw",
+      "tenant": "personal",
+      "account": "buzz",
+      "tool": "agent_native_report",
+      "purpose": "agent-report",
+      "actions": [
+        "write"
+      ],
+      "credential_ref": "mcp-credential-openclaw",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
       "id": "g-muse-chat-personal-auradb_related",
       "principal": "muse-chat",
       "tenant": "personal",
@@ -10468,6 +10508,20 @@
       "purpose": "graph-read",
       "actions": [
         "read"
+      ],
+      "credential_ref": "buzz-scoped-member-key",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-muse-chat-personal-agent_native_report",
+      "principal": "muse-chat",
+      "tenant": "personal",
+      "account": "buzz",
+      "tool": "agent_native_report",
+      "purpose": "agent-report",
+      "actions": [
+        "write"
       ],
       "credential_ref": "buzz-scoped-member-key",
       "expires": "2027-02-22",
@@ -18140,6 +18194,18 @@
       "status": "synthetic"
     },
     {
+      "principal": "hermes-main",
+      "tool": "agent_native_report",
+      "action": "write",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/native_first.py",
+      "as_of": "2026-12-15",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
       "principal": "openclaw",
       "tool": "auradb_related",
       "action": "read",
@@ -18152,6 +18218,18 @@
       "status": "synthetic"
     },
     {
+      "principal": "openclaw",
+      "tool": "agent_native_report",
+      "action": "write",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/native_first.py",
+      "as_of": "2026-12-15",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
       "principal": "muse-chat",
       "tool": "auradb_related",
       "action": "read",
@@ -18159,6 +18237,18 @@
       "account_alias": null,
       "host": "oracle-edge",
       "source": "lifeos/platform/graph/auradb_tools.py",
+      "as_of": "2026-12-15",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "muse-chat",
+      "tool": "agent_native_report",
+      "action": "write",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/native_first.py",
       "as_of": "2026-12-15",
       "max_age_days": 90,
       "status": "synthetic"

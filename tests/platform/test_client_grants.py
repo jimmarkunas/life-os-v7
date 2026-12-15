@@ -30,6 +30,7 @@ class SeededGrants(unittest.TestCase):
                     "agent_lookup",
                     "agent_messages",
                     "agent_native",
+                    "agent_native_report",
                     "agent_rename",
                     "agent_reply",
                     "agent_session_status",
@@ -94,6 +95,11 @@ class SeededGrants(unittest.TestCase):
                 ("openclaw", "buzz_publish", "buzz-publish", "mcp-credential-openclaw")
             }  # OpenClaw's own pilot-only relay identity
             | {
+                ("hermes-main", "agent_native_report", "agent-report", "mcp-credential-hermes-main"),
+                ("openclaw", "agent_native_report", "agent-report", "mcp-credential-openclaw"),
+                ("muse-chat", "agent_native_report", "agent-report", "buzz-scoped-member-key"),
+            }  # Jim, Dec 15 2026: the three clients with no window record their own native tools, nothing else
+            | {
                 (p, "buzz_publish", "buzz-publish", "mcp-credential-" + p)
                 for p in ("mac-claude-code", "oracle-claude-code", "codex", "claude-code-web")
             }  # the Claude Code, Codex and web Claude Code credentials' own relay identities
@@ -146,8 +152,9 @@ class SeededGrants(unittest.TestCase):
             + 1
             + 4
             + len(HERMES_ROLES) * 16
+            + 3
             + 3,
-        )  # includes the newly granted web Claude Code memory writes; the other seeded write scopes are unchanged
+        )  # includes the web Claude Code memory writes and the three agent_native_report grants; the rest are unchanged
         google = [g for g in access.grants if g.tool in GOOGLE_TOOLS]
         self.assertEqual(
             {
@@ -499,9 +506,11 @@ class SeededGrants(unittest.TestCase):
                     "jira_open_work",
                     "jira_ticket",
                     "source_read",
+                    "agent_native_report",
                 ]
             ),
-        )  # the five memory tools for every client, the five graph questions and the Jira lookup and read-only source_read
+        )  # the five memory tools for every client, the five graph questions and the Jira lookup and read-only source_read;
+        # agent_native_report records Muse's own tools only (Jim, Dec 15 2026)
         self.assertEqual(
             {(g.tenant, g.expires.date().isoformat(), g.revoked) for g in mine if not g.tool.startswith("memory_")},
             {("personal", "2027-02-22", False)},
