@@ -240,7 +240,7 @@ class Wrapper(unittest.TestCase):
         (
             self.repo / "tools/test.sh"
         ).write_text(  # the window's own code: inside the box it cannot write outside the worktree
-            f'#!/bin/sh\ntouch {escaped} 2>/dev/null\n[ "$1" = --quick ] && echo "test.sh: 2 tests ran, exit 0, 1 s"\nexit 0\n'
+            f"#!/bin/sh\ntouch {escaped} 2>/dev/null\nexit 0\n"
         )
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-qm", "tools\n\nAgent: ORCA-CX1", "--no-verify")
@@ -258,7 +258,7 @@ class Wrapper(unittest.TestCase):
         self.assertIn("lifeos-git: check ok orca-cx1", done.stderr)
         self.assertIn("lifeos-ship: merged origin/main", done.stdout)
         self.assertIn("Agent-for:", git(self.wt, "log", "--format=%B", "-3").stdout)  # the fix is a new commit
-        self.assertIn("Local tests: 2 tests", done.stdout)
+        self.assertIn("Local tests: none, CI runs them", done.stdout)  # no tests run locally
         self.assertIn("Agent: ORCA-CX1", done.stdout)
         self.assertIn("dry run OK, nothing pushed", done.stdout)
         self.assertFalse(escaped.exists())  # the window's test.sh ran, but only inside lifeos-box
