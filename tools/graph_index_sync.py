@@ -390,7 +390,7 @@ def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=
                 + ":"
                 + excluded.get("people_linkedin_error", ""),
                 contacts_reason="no_mac_stream" if excluded.get("people_contacts_unavailable") else "",
-                linkedin_last_update_ct=excluded.get("people_linkedin_last_update_ct", "unknown"),
+                linkedin_status=excluded.get("people_linkedin_status", "LinkedIn last updated unknown"),
             )
         if args.live:
             client, store = (client, store) if client else live_parts()
