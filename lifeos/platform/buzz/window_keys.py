@@ -6,18 +6,12 @@ import sys
 import time
 
 COMMUNITY = "buzz-production"
-WINDOWS = (
-    "vsc-cc1",
-    "vsc-cc2",
-    "vsc-cx1",
-    "app-cc1",
-    "app-cc2",
-    "orca-cc1",
-    "orca-cx1",
-    "orca-cx2",
-    "orca-cx3",
-    "orca-cx4",
-)
+try:  # the names come from the Agent Directory copy (lifeos/platform/agent_roster.json), never typed here
+    from lifeos.platform import agent_roster
+
+    WINDOWS = agent_roster.names()
+except Exception:  # noqa: BLE001  an unreadable copy means no window keys, never a stopped service
+    WINDOWS = ()
 PROGRAM = {"claude-code": "-cc", "codex": "-cx"}  # a client signs only with a window key of its own program
 KEEP = 60  # seconds an answer from the Mac is reused, found or not
 KEYS, NAMES, STATE = {}, {}, {}

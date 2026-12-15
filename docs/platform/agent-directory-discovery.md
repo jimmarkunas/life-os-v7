@@ -37,3 +37,14 @@ Each step needs Jim's separate approval (named host, purpose, rollback = none, r
 4. **Buzz (public keys only):** compare the community membership list of PUBLIC npubs with the directory's partial aliases through the existing scoped identity (`buzz_agent.py --as claudecode`, read). Never read or store an nsec. Authorization: Buzz read of the named channel/community.
 5. **Web/desktop surfaces:** each provider's documented supported route (none is verified today); keep manual-only until one is.
 6. A **proof** (`Proof(agent_id, host, session_id, verified_at, receipt)`) is produced only by a live check of one specific agent after steps 2 to 4, then Notion rows may be updated by Jim or an approved writer. A cross-agent send is a separate, approval-gated action.
+
+## Window roster
+
+The directory also lists every live agent window as a row with Record Type `Agent Session` (Agent ID = the lower-case window name, Interface = Mac App / VS Code / Orca, and a `Commit Right` select: Yes or No). That is the only place a window name, its surface and its commit right are written.
+
+`python3 -m lifeos.platform.agent_roster sync` reads those rows through the gateway (`notion_rows`, source `agent-directory`), rewrites `lifeos/platform/agent_roster.json` and installs the same file at `~/.lifeos/agent-start/roster.json`. CI checks the copy (`agent_roster check`) and fails if a reader types a window name. Readers:
+
+- the gateway session list (`agent_sessions` rows carry `directory` and `commit_right`) and the Buzz window keys (`lifeos/platform/buzz/window_keys.py`);
+- the Mac identity helper (`sh tools/agent_name.sh` prints what the directory says about the name) and the guarded commit wrappers (`lifeos-git`, `lifeos-pr` refuse a registered window that has no Commit Right in the copy).
+
+To add a window: add one row in Notion, run `sync`, merge the changed copy. To remove one: set its Discovery State to Retired and sync.

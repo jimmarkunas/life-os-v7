@@ -1,0 +1,55 @@
+{
+ "source": "LIFE OS Agent Directory (Notion), Record Type = Agent Session",
+ "agents": [
+  {
+   "agent": "app-cc1",
+   "surface": "claude-app",
+   "commit": true
+  },
+  {
+   "agent": "app-cc2",
+   "surface": "claude-app",
+   "commit": true
+  },
+  {
+   "agent": "orca-cc1",
+   "surface": "orca",
+   "commit": true
+  },
+  {
+   "agent": "orca-cx1",
+   "surface": "orca",
+   "commit": true
+  },
+  {
+   "agent": "orca-cx2",
+   "surface": "orca",
+   "commit": true
+  },
+  {
+   "agent": "orca-cx3",
+   "surface": "orca",
+   "commit": true
+  },
+  {
+   "agent": "orca-cx4",
+   "surface": "orca",
+   "commit": true
+  },
+  {
+   "agent": "vsc-cc1",
+   "surface": "vscode",
+   "commit": true
+  },
+  {
+   "agent": "vsc-cc2",
+   "surface": "vscode",
+   "commit": true
+  },
+  {
+   "agent": "vsc-cx1",
+   "surface": "vscode",
+   "commit": true
+  }
+ ]
+}

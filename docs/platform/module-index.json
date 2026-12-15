@@ -268,6 +268,7 @@
 "lifeos/platform/__init__.py":"Shared platform services with no job knowledge: clients, registries, gates, stores and checks the other packages build on.",
 "lifeos/platform/agent_directory.py":"Read-only resolver over the Agent Directory catalog (Notion): one exact lookup, a redacted snapshot, a status per row.",
 "lifeos/platform/agent_files.py":"docs/agent/concord.md is the one source of the Concord block that the per-tool instruction files repeat.",
+"lifeos/platform/agent_roster.py":"The window roster: the agent windows (name, surface, commit right) that the LIFE OS Agent Directory in Notion lists.",
 "lifeos/platform/agent_start.py":"See, start and cancel coding agents on Jim's Mac with ONE fixed ssh call each (stdlib only).",
 "lifeos/platform/alert_registry.py":"The alert registry: every alert LIFE OS can send, in one list; each entry says who owns it, how loud it is (severity), what it means and which channels carry it by defaul",
 "lifeos/platform/alert_settings.py":"Alert settings: what was set on the Alert settings page, read from the repository variables every run receives as environment.",
