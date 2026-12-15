@@ -21,7 +21,13 @@ from lifeos.platform.notion.notion_adapter import Client
 
 BOOTSTRAP_TITLE = "LIFE OS — Agent Bootstrap"
 ROUTE_KEYS = {
-    "assistant_design": ("shared_access_requirements", "platform_canon", "saturn_protocol", "external_resource_catalog", "figma_architecture"),
+    "assistant_design": (
+        "shared_access_requirements",
+        "platform_canon",
+        "saturn_protocol",
+        "external_resource_catalog",
+        "figma_architecture",
+    ),
     "ticket_writing": ("ticket_writing",),
     "coding": ("shared_access_requirements", "platform_canon", "development_policy", "implementation"),
     "operations": ("production_contract",),
@@ -152,7 +158,12 @@ def _read_route(client, row, fetch):
             raise CanonReadError("canon_revision_unavailable") from None
         if not revision:
             raise CanonReadError("canon_revision_unavailable")
-        return {"page_id": "repo:life-os-v7", "revision": revision, "completeness": "complete", "content_sha256": revision}
+        return {
+            "page_id": "repo:life-os-v7",
+            "revision": revision,
+            "completeness": "complete",
+            "content_sha256": revision,
+        }
     try:
         blob_index = parts.index("blob")
         path_parts = parts[blob_index + 2 :]
@@ -168,7 +179,12 @@ def _read_route(client, row, fetch):
     if not raw:
         raise CanonReadError("canon_incomplete")
     digest = hashlib.sha256(raw).hexdigest()
-    return {"page_id": "repo:life-os-v7/" + rel_path, "revision": digest, "completeness": "complete", "content_sha256": digest}
+    return {
+        "page_id": "repo:life-os-v7/" + rel_path,
+        "revision": digest,
+        "completeness": "complete",
+        "content_sha256": digest,
+    }
 
 
 def _live_status(client, source):
@@ -194,7 +210,9 @@ def _live_status(client, source):
 
 def _find_bootstrap(client):
     try:
-        results = notion_pages.search_all(client, BOOTSTRAP_TITLE, "page", lambda _code: CanonReadError("routing_index_unavailable"))
+        results = notion_pages.search_all(
+            client, BOOTSTRAP_TITLE, "page", lambda _code: CanonReadError("routing_index_unavailable")
+        )
     except CanonReadError:
         raise
     matches = [p for p in results if _plain_title(p) == BOOTSTRAP_TITLE and isinstance(p.get("id"), str)]
@@ -208,7 +226,11 @@ def _current_index(environ=None):
     token = (env.get("NOTION_READONLY_TOKEN") or "").strip()
     if not token:
         raise CanonReadError("notion_read_denied")
-    client = Client({"NOTION_READONLY_TOKEN": token, "NATIVE_SOURCE": "canon_reading"}, token_name="NOTION_READONLY_TOKEN", source_name="NATIVE_SOURCE")
+    client = Client(
+        {"NOTION_READONLY_TOKEN": token, "NATIVE_SOURCE": "canon_reading"},
+        token_name="NOTION_READONLY_TOKEN",
+        source_name="NATIVE_SOURCE",
+    )
     fetch = source_lookup.notion_fetch(client)
     page_id = _find_bootstrap(client)
     got = _read_complete(client, page_id, fetch)
@@ -226,15 +248,35 @@ def resolve_sources(ticket, text, environ=None):
     descriptors = [{"stable_id": bootstrap["page_id"], "url": "Agent Bootstrap", "approved": True, "canonical": True}]
     for key, url in routed:
         if key.startswith("component_owner:"):
-            owner = next((row for row in index.get("component_owners", []) if isinstance(row, dict) and "component_owner:" + str(row.get("component")) == key), {})
+            owner = next(
+                (
+                    row
+                    for row in index.get("component_owners", [])
+                    if isinstance(row, dict) and "component_owner:" + str(row.get("component")) == key
+                ),
+                {},
+            )
             canonical = bool(owner.get("owner"))
             approved = owner.get("approved", True) is True
             stable = "component:" + str(owner.get("component") or "unknown")
         else:
-            route = next((row for row in index.get("routes", []) if isinstance(row, dict) and row.get("key") == key), {})
+            route = next(
+                (row for row in index.get("routes", []) if isinstance(row, dict) and row.get("key") == key), {}
+            )
             availability = route.get("availability")
-            canonical = availability in ("approved_canon", "current_document", "verify_current_file", "requirements_only", "check_current_main")
-            approved = availability in ("approved_canon", "current_document", "verify_current_file", "check_current_main")
+            canonical = availability in (
+                "approved_canon",
+                "current_document",
+                "verify_current_file",
+                "requirements_only",
+                "check_current_main",
+            )
+            approved = availability in (
+                "approved_canon",
+                "current_document",
+                "verify_current_file",
+                "check_current_main",
+            )
             if availability == "requirements_only":
                 approved = True  # resolved against the live page's Status property below
             stable = "route:" + key
@@ -257,25 +299,57 @@ def read_live_source(source, environ=None):
         current = {"url": "Agent Bootstrap", "approved": True, "canonical": True}
     elif isinstance(stable, str) and stable.startswith("route:"):
         key = stable[len("route:") :]
-        current = next((row for row in index.get("routes", []) if isinstance(row, dict) and row.get("key") == key), None)
+        current = next(
+            (row for row in index.get("routes", []) if isinstance(row, dict) and row.get("key") == key), None
+        )
         if current:
             availability = current.get("availability")
             current = {
                 **current,
-                "approved": availability in ("approved_canon", "current_document", "verify_current_file", "check_current_main", "requirements_only"),
-                "canonical": availability in ("approved_canon", "current_document", "verify_current_file", "check_current_main", "requirements_only"),
+                "approved": availability
+                in (
+                    "approved_canon",
+                    "current_document",
+                    "verify_current_file",
+                    "check_current_main",
+                    "requirements_only",
+                ),
+                "canonical": availability
+                in (
+                    "approved_canon",
+                    "current_document",
+                    "verify_current_file",
+                    "check_current_main",
+                    "requirements_only",
+                ),
             }
     elif isinstance(stable, str) and stable.startswith("component:"):
         name = stable[len("component:") :]
-        current = next((row for row in index.get("component_owners", []) if isinstance(row, dict) and row.get("component") == name), None)
+        current = next(
+            (
+                row
+                for row in index.get("component_owners", [])
+                if isinstance(row, dict) and row.get("component") == name
+            ),
+            None,
+        )
         if current:
-            current = {"url": current.get("owner"), "approved": current.get("approved", True) is True, "canonical": bool(current.get("owner"))}
+            current = {
+                "url": current.get("owner"),
+                "approved": current.get("approved", True) is True,
+                "canonical": bool(current.get("owner")),
+            }
     if current is None or current.get("url") != source.get("url"):
         raise CanonReadError("route_changed")
     source = {**source, **current, "stable_id": stable}
     fetch = source_lookup.notion_fetch(client)
     result = bootstrap if stable == bootstrap["page_id"] else _read_route(client, source, fetch)
-    status = _live_status(client, source) if stable != bootstrap["page_id"] and urlparse(source["url"]).hostname in ("app.notion.com", "www.notion.so", "notion.so") else None
+    status = (
+        _live_status(client, source)
+        if stable != bootstrap["page_id"]
+        and urlparse(source["url"]).hostname in ("app.notion.com", "www.notion.so", "notion.so")
+        else None
+    )
     approved = source.get("approved") is True
     if status in ("proposed", "draft", "needs verification", "rejected", "superseded", "historical", "reference"):
         approved = False
@@ -292,7 +366,10 @@ def read_live_source(source, environ=None):
 
 def _route_pages(index, kind, text):
     routes = {row.get("key"): row for row in index.get("routes", []) if isinstance(row, dict)}
-    task_route = next((row for row in index.get("task_type_routes", []) if isinstance(row, dict) and row.get("task_type") == kind), None)
+    task_route = next(
+        (row for row in index.get("task_type_routes", []) if isinstance(row, dict) and row.get("task_type") == kind),
+        None,
+    )
     route_keys = task_route.get("must_read") if task_route else None
     sentinels = {"component_owner", "assistant_role"}
     if not route_keys or any(key not in sentinels and key not in routes for key in route_keys):
@@ -310,7 +387,14 @@ def _route_pages(index, kind, text):
                 selected.append({"key": "component_owner:" + row["component"], "url": row.get("owner")})
         if not matched:
             if any(word in lower for word in ("gateway", "orchestrator", "dispatch", "runtime", "platform")):
-                fallback = next((row for row in index.get("component_owners", []) if isinstance(row, dict) and "platform/runtime" in str(row.get("component", "")).lower()), None)
+                fallback = next(
+                    (
+                        row
+                        for row in index.get("component_owners", [])
+                        if isinstance(row, dict) and "platform/runtime" in str(row.get("component", "")).lower()
+                    ),
+                    None,
+                )
                 if fallback:
                     selected.append({"key": "component_owner:" + fallback["component"], "url": fallback.get("owner")})
                     matched.append(fallback)
@@ -334,8 +418,14 @@ def _role_page(agent, index):
         # The repository's scoped agent instructions are the role master for coding agents.
         return "repo:AGENTS.md"
     role_aliases = {
-        "chatgpt": "ChatGPT", "claude": "Claude", "muse": "Muse", "duet": "Duet (Claude preferences)",
-        "openclaw": "OpenClaw", "hermes": "Hermes main", "writer": "Hermes writer", "librarian": "Hermes librarian",
+        "chatgpt": "ChatGPT",
+        "claude": "Claude",
+        "muse": "Muse",
+        "duet": "Duet (Claude preferences)",
+        "openclaw": "OpenClaw",
+        "hermes": "Hermes main",
+        "writer": "Hermes writer",
+        "librarian": "Hermes librarian",
     }
     wanted = next((role for token, role in role_aliases.items() if token in name), None)
     if not wanted:
@@ -352,14 +442,25 @@ def task_start_preface(agent, text, environ=None):
     token = (env.get("NOTION_READONLY_TOKEN") or "").strip()
     if not token:
         raise CanonReadError("notion_read_denied")
-    client = Client({"NOTION_READONLY_TOKEN": token, "NATIVE_SOURCE": "canon_reading"}, token_name="NOTION_READONLY_TOKEN", source_name="NATIVE_SOURCE")
+    client = Client(
+        {"NOTION_READONLY_TOKEN": token, "NATIVE_SOURCE": "canon_reading"},
+        token_name="NOTION_READONLY_TOKEN",
+        source_name="NATIVE_SOURCE",
+    )
     fetch = source_lookup.notion_fetch(client)
     bootstrap_id = _find_bootstrap(client)
     bootstrap = _read_complete(client, bootstrap_id, fetch)
     index = _index_text(fetch(bootstrap_id)["text"])
     kind = task_type(text)
     role = _role_page(agent, index)
-    memory_route = next((row for row in index.get("routes", []) if isinstance(row, dict) and row.get("key") == "shared_access_requirements"), None)
+    memory_route = next(
+        (
+            row
+            for row in index.get("routes", [])
+            if isinstance(row, dict) and row.get("key") == "shared_access_requirements"
+        ),
+        None,
+    )
     if not memory_route:
         raise CanonReadError("memory_pointer_missing")
     memory_pointer = "notion:MEMORY.md"
@@ -384,4 +485,8 @@ def task_start_preface(agent, text, environ=None):
             row["route"] = key
             pages.append(row)
     proof = receipt(kind, role, memory_pointer, pages)
-    return "TASK-START CANON RECEIPT (pages read whole; bodies not injected):\n" + json.dumps(proof, sort_keys=True, separators=(",", ":")) + "\n\n"
+    return (
+        "TASK-START CANON RECEIPT (pages read whole; bodies not injected):\n"
+        + json.dumps(proof, sort_keys=True, separators=(",", ":"))
+        + "\n\n"
+    )

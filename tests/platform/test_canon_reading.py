@@ -32,13 +32,30 @@ class CanonReadingTests(unittest.TestCase):
     def test_missing_figma_route_blocks_assistant_design(self):
         index = {
             "routes": [
-                {"key": "shared_access_requirements", "url": "https://app.notion.com/p/11111111111111111111111111111111"},
+                {
+                    "key": "shared_access_requirements",
+                    "url": "https://app.notion.com/p/11111111111111111111111111111111",
+                },
                 {"key": "platform_canon", "url": "https://app.notion.com/p/22222222222222222222222222222222"},
                 {"key": "saturn_protocol", "url": "https://app.notion.com/p/33333333333333333333333333333333"},
-                {"key": "external_resource_catalog", "url": "https://app.notion.com/p/44444444444444444444444444444444"},
+                {
+                    "key": "external_resource_catalog",
+                    "url": "https://app.notion.com/p/44444444444444444444444444444444",
+                },
                 {"key": "figma_architecture", "availability": "unresolved_source"},
             ],
-            "task_type_routes": [{"task_type": "assistant_design", "must_read": ["shared_access_requirements", "platform_canon", "saturn_protocol", "external_resource_catalog", "figma_architecture"]}],
+            "task_type_routes": [
+                {
+                    "task_type": "assistant_design",
+                    "must_read": [
+                        "shared_access_requirements",
+                        "platform_canon",
+                        "saturn_protocol",
+                        "external_resource_catalog",
+                        "figma_architecture",
+                    ],
+                }
+            ],
             "component_owners": [],
         }
         with self.assertRaisesRegex(canon_reading.CanonReadError, "route_page_missing"):
@@ -47,13 +64,32 @@ class CanonReadingTests(unittest.TestCase):
     def test_platform_gateway_coding_route_uses_platform_owner(self):
         index = {
             "routes": [
-                {"key": "shared_access_requirements", "url": "https://app.notion.com/p/11111111111111111111111111111111"},
+                {
+                    "key": "shared_access_requirements",
+                    "url": "https://app.notion.com/p/11111111111111111111111111111111",
+                },
                 {"key": "platform_canon", "url": "https://app.notion.com/p/22222222222222222222222222222222"},
-                {"key": "development_policy", "url": "https://github.com/jimmarkunas/life-os-v7/blob/main/docs/life-os-development-policy.md"},
+                {
+                    "key": "development_policy",
+                    "url": "https://github.com/jimmarkunas/life-os-v7/blob/main/docs/life-os-development-policy.md",
+                },
                 {"key": "implementation", "url": "https://github.com/jimmarkunas/life-os-v7"},
             ],
-            "task_type_routes": [{"task_type": "coding", "must_read": ["shared_access_requirements", "platform_canon", "development_policy", "implementation", "component_owner"]}],
-            "component_owners": [{"component": "Platform/runtime", "owner": "https://app.notion.com/p/55555555555555555555555555555555"}],
+            "task_type_routes": [
+                {
+                    "task_type": "coding",
+                    "must_read": [
+                        "shared_access_requirements",
+                        "platform_canon",
+                        "development_policy",
+                        "implementation",
+                        "component_owner",
+                    ],
+                }
+            ],
+            "component_owners": [
+                {"component": "Platform/runtime", "owner": "https://app.notion.com/p/55555555555555555555555555555555"}
+            ],
         }
         routes = canon_reading._route_pages(index, "coding", "implement gateway dispatch routing")
         self.assertTrue(any(key == "component_owner:Platform/runtime" for key, _ in routes))
