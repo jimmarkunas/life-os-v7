@@ -34,6 +34,30 @@ class SourceError(Exception):
     """Fixed codes: SOURCE_WORKSPACE, SOURCE_SHAPE, SOURCE_INCOMPLETE."""
 
 
+GATEWAY_RETRY_WAITS = (5, 30, 60)  # seconds; a gateway restart or one Google fault must not refuse a whole load
+
+
+def retry_read(read, operation, arguments, waits=GATEWAY_RETRY_WAITS):
+    """-> the gateway reply. A failed call (SourceError: the gateway restarting, a dropped connection) or a `google_unavailable` reply is tried
+    again after each wait in `waits`; after the last wait the final SourceError or reply stands, so a source that stays down still stops the load.
+    """
+    import time
+
+    for wait in (*waits, None):
+        try:
+            reply = read(operation, arguments)
+        except SourceError:
+            if wait is None:
+                raise
+            time.sleep(wait)
+            continue
+        if wait is None or not (
+            isinstance(reply, dict) and reply.get("ok") is False and reply.get("error") == "google_unavailable"
+        ):
+            return reply
+        time.sleep(wait)
+
+
 def _status(name):
     return name if name in gi.STATUS["Ticket"] else "Other"
 

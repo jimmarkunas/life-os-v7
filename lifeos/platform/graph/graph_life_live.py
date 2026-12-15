@@ -7,10 +7,18 @@ because a source is not set up yet. Only `graph_life_sources.life_records` sees 
 from datetime import datetime, timedelta, timezone
 
 from lifeos.platform.graph import graph_life_sources
-from lifeos.platform.graph.graph_sources import NOTION_PAGES, SourceError
+from lifeos.platform.graph.graph_sources import GATEWAY_RETRY_WAITS, NOTION_PAGES, SourceError, retry_read
 
 DAYS_BACK, DAYS_AHEAD = 14, 28
 PER_DAY = 25  # the calendar read's own limit for one call
+RETRY_WAITS = GATEWAY_RETRY_WAITS  # the calendar is 42 reads in a row: one gateway restart or Google fault is waited out, a lasting one still stops
+
+
+def retrying(read):
+    """-> `read` with each call retried through `retry_read`, or None when there is no read."""
+    if read is None:
+        return None
+    return lambda operation, arguments: retry_read(read, operation, arguments, RETRY_WAITS)
 
 
 def query_all(query, source_id, body=None):
@@ -127,6 +135,7 @@ def live_life_records(
     if rounds is not None and ledger:  # the Job Ledger rows' own interview rounds with an accepted transcript page
         found = (found or []) + rounds(ledger)
     now = now or datetime.now(timezone.utc)
+    read = retrying(read)
     events = calendar_events(read, now, excluded) if read is not None else []
     granola, old = [], []
     if read is not None and found:
