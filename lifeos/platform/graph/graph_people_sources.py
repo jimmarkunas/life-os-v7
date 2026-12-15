@@ -4,8 +4,8 @@ Manual rows can come from one private local file (JSON lines, outside the reposi
 header and structured memory rows in memory. A person row is (source, name, company, email, a day,
 for an attendee the meeting) or a fact row (source "fact": a relationship conclusion, its evidence source, a pointer and a day; never the text read).
 One Person per human: the same email (a Contacts card's every email counts), the same phone number on records whose first names agree, or the same
-full first-and-last name from different sources, is one record and its company changes are dated history (WORKS_AT). A phone that records with
-different first names share (a switchboard, a household line) joins nothing. Otherwise two records from one source, a one-word name or an initial stay apart. A name merge is tagged `name-match` on its source reference so
+full first-and-last name (from any source, Jim Dec 15 2026), is one record and its company changes are dated history (WORKS_AT). A phone that
+records with different first names share (a switchboard, a household line) joins nothing. A one-word name or an initial stays apart. A name merge is tagged `name-match` on its source reference so
 it can be reversed. A relationship (co-founder, worked for, advises) is written only when two independent sources agree or Jim said it; one inferred source
 is a proposal for the Agent Inbox. Only the Personal workspace. Names stay in this process, the Inbox and Aura."""
 
@@ -624,7 +624,7 @@ def _full(name):
 
 def _clusters(rows, counts):
     """-> (groups of row numbers, the rows a name match joined). Union-find: a shared email, a shared phone on rows whose first names agree, the same
-    name and company, or the same full name from different sources is one person."""
+    name and company, or the same full name (from any source) is one person."""
     parent = list(range(len(rows)))
 
     def find(i):
@@ -654,13 +654,11 @@ def _clusters(rows, counts):
     for i, r in enumerate(rows):
         named.setdefault(norm(r["name"]), []).append(i)
     for name, idx in named.items():
-        roots = {find(i): {rows[j]["s"] for j in idx if find(j) == find(i)} for i in idx}
+        roots = {find(i) for i in idx}
         if len(roots) < 2:
             continue
         if not _full(name):
             counts["people_apart_short_name"] = counts.get("people_apart_short_name", 0) + len(roots)
-        elif sum(len(s) for s in roots.values()) != len(set().union(*roots.values())):
-            counts["people_apart_same_source"] = counts.get("people_apart_same_source", 0) + len(roots)
         else:
             union([(i, "n") for i in idx])
             joined.update(idx)
