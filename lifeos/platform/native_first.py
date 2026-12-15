@@ -19,7 +19,30 @@ from lifeos.platform import agent_directory
 from lifeos.platform.notion.notion_adapter import Client, NotionError
 from lifeos.platform.notion.notion_ids import configured_id
 
-CATEGORIES = ("notion", "jira", "github", "google", "todoist", "buzz")
+# The first six decide gateway calls (FALLBACK below); the rest are one per Tool Inventory row, so the inventory tab is written from this
+# record (lifeos.platform.tool_inventory). Nothing native does memory or dispatch: there `native` means the agent's own Buzz connector has it.
+CATEGORIES = (
+    "notion",
+    "jira",
+    "github",
+    "google",
+    "todoist",
+    "buzz",
+    "gmail",
+    "calendar",
+    "drive",
+    "docs",
+    "granola",
+    "slack",
+    "microsoft365",
+    "hubspot",
+    "linkedin",
+    "memory",
+    "dispatch",
+    "browser",
+    "money",
+    "other",
+)
 STATES = ("native", "native_denied", "none")
 UNKNOWN = "unknown"
 SECRET = agent_directory.SECRET
@@ -32,6 +55,20 @@ NATIVE_TOOLS = {
     "google": "your Google connectors (Gmail, Drive, Calendar)",
     "todoist": "your Todoist connector",
     "buzz": "your own Buzz connector",
+    "gmail": "your Gmail connector",
+    "calendar": "your Google Calendar connector",
+    "drive": "your Google Drive connector",
+    "docs": "your Google Docs, Sheets or Slides connectors",
+    "granola": "your Granola connector",
+    "slack": "your Slack connector",
+    "microsoft365": "your Microsoft 365 connector",
+    "hubspot": "your HubSpot connector",
+    "linkedin": "your LinkedIn (Taplio) connector",
+    "memory": "memory_recall and memory_store on your own Buzz connector",
+    "dispatch": "agent_dispatch and agent_status on your own Buzz connector",
+    "browser": "your browser tools",
+    "money": "your money connectors (read only)",
+    "other": "your other connectors",
 }
 
 # Every gateway operation that has a native equivalent -> its category. Any operation not listed here is `extra` (nothing native does it).
@@ -86,6 +123,110 @@ BASELINE = {
 }
 BASELINE_CONFIRMED = "2026-12-01"
 
+# The Tool Inventory rows of the clients that have no window, confirmed Dec 15 2026 from CHAT-CL1's connector check and each agent's
+# own report. A key ending in -app names an app, not a gateway credential, so its record fills the inventory and never decides a call;
+# a category left out reads `unknown`.
+INVENTORY_CONFIRMED = "2026-12-15"
+INVENTORY_BASELINE = {
+    "claude-chat": {
+        "gmail": "native",
+        "calendar": "native",
+        "drive": "native",
+        "docs": "native",
+        "granola": "native",
+        "slack": "native",
+        "microsoft365": "native",
+        "hubspot": "native",
+        "linkedin": "native",
+        "memory": "native",
+        "dispatch": "native",
+        "browser": "native",
+        "money": "native",
+        "other": "native",
+    },
+    "chatgpt-chat": {
+        "gmail": "native",
+        "calendar": "native",
+        "drive": "native",
+        "docs": "none",
+        "granola": "native",
+        "linkedin": "native",
+        "memory": "native",
+        "dispatch": "none",
+        "browser": "native",
+        "other": "none",
+    },
+    "hermes-app": {
+        "notion": "native",
+        "jira": "native",
+        "google": "none",
+        "todoist": "native_denied",
+        "buzz": "native",
+        "gmail": "none",
+        "calendar": "none",
+        "drive": "none",
+        "docs": "none",
+        "granola": "native",
+        "slack": "none",
+        "microsoft365": "none",
+        "hubspot": "none",
+        "linkedin": "none",
+        "memory": "native",
+        "dispatch": "none",
+        "browser": "none",
+        "money": "native_denied",
+        "other": "none",
+    },
+    "openclaw-app": {
+        "notion": "native",
+        "jira": "native",
+        "google": "native",
+        "todoist": "native",
+        "buzz": "native",
+        "gmail": "native",
+        "calendar": "native",
+        "drive": "native",
+        "docs": "none",
+        "granola": "none",
+        "slack": "none",
+        "microsoft365": "none",
+        "hubspot": "none",
+        "linkedin": "none",
+        "memory": "native",
+        "dispatch": "none",
+        "browser": "none",
+        "other": "none",
+    },
+    "muse-app": {
+        "notion": "native",
+        "jira": "none",
+        "google": "native",
+        "todoist": "native",
+        "buzz": "native",
+        "gmail": "native",
+        "calendar": "native",
+        "drive": "native",
+        "docs": "native",
+        "granola": "native",
+        "memory": "native",
+        "dispatch": "none",
+        "browser": "native",
+        "other": "none",
+    },
+}
+
+
+def baseline(client):
+    """-> the normalized record of a client with no window (its Dec 1 decision baseline plus its inventory rows), or None."""
+    if client not in BASELINE and client not in INVENTORY_BASELINE:
+        return None
+    raw = {c: {"state": s, "confirmed": BASELINE_CONFIRMED} for c, s in BASELINE.get(client, {}).items()}
+    raw.update(
+        {c: {"state": s, "confirmed": INVENTORY_CONFIRMED} for c, s in INVENTORY_BASELINE.get(client, {}).items()}
+    )
+    return normalize(raw)
+
+
 NAME = re.compile(r"^[A-Z][A-Z0-9_]{2,60}$")
 BLOCK_NAME = re.compile(r"^[A-Z][A-Z0-9_]{1,60}_BLOCK_ID$")
 HEX32 = re.compile(r"^[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}$")
@@ -139,9 +280,7 @@ def record_for(agent, client, rows):
     row = next((r for r in rows or [] if isinstance(r, dict) and agent and r.get("agent") == agent), None)
     if row is not None:
         return normalize(row.get("native"))
-    if client in BASELINE:
-        return normalize({c: {"state": s, "confirmed": BASELINE_CONFIRMED} for c, s in BASELINE[client].items()})
-    return normalize(None)
+    return baseline(client) or normalize(None)
 
 
 def decide(op, args, record):
@@ -438,7 +577,7 @@ OPS = {
         {"blocks": ("str", True)},
     ),
     "agent_native": (
-        "What each agent can do with its own installed tools (extra: nothing native knows it). Per live window and per chat client, per category (notion, jira, github, google, todoist, buzz): native, native_denied, none or unknown, with the time last confirmed. Read-only.",
+        "What each agent can do with its own installed tools (extra: nothing native knows it). Per live window and per client without a window, per category (notion, jira, github, google, todoist, buzz, then one per Tool Inventory row: gmail, calendar, drive, docs, granola, slack, microsoft365, hubspot, linkedin, memory, dispatch, browser, money, other): native, native_denied, none or unknown, with the time last confirmed. Read-only.",
         {"agent": ("str", False)},
     ),
 }
@@ -458,10 +597,7 @@ def run(op, args, state):
             for r in found
             if isinstance(r, dict) and r.get("agent") and (not want or r["agent"] == want)
         }
-        clients = {
-            c: normalize({k: {"state": s, "confirmed": BASELINE_CONFIRMED} for k, s in v.items()})
-            for c, v in BASELINE.items()
-        }
+        clients = {c: baseline(c) for c in {**BASELINE, **INVENTORY_BASELINE}}
         return {
             "windows": table,
             "clients": clients if not want else {},

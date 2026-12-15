@@ -5,7 +5,8 @@
 # allowed outside the sandbox by one exec-policy rule (lifeos-git.rules) and does only this:
 #   lifeos-git add <paths ...>        stage files, only in this window's own worktree
 #   lifeos-git commit [-m <msg>] ...  commit what is staged there, with the repository's own hooks running
-#   lifeos-git push                   push only this window's registered branch to origin
+#   lifeos-git push                   push only this window's registered branch to origin, after CI's trailer, secret and hostname checks pass
+#   lifeos-git check                  every check above and nothing else (LIFE-1354: lifeos-ship runs it first); prints `lifeos-git: check ok <agent>`
 # start-agent makes that worktree on the host before the window starts (a new branch life/<ticket>/<name> in <repo>/.claude/worktrees/, hooks installed,
 # one registry file in ~/.lifeos/agent-start/worktrees/ that the sandbox can read and cannot write). LIFEOS_WORKTREE names it; unset (a chat), it is the folder run in.
 # Every refusal is `lifeos-git: refused <code>` and exit 2, before git runs. Refused: any other verb, the primary checkout, any other worktree (even a
@@ -18,18 +19,19 @@ GIT="${LIFEOS_GIT_REAL:-/usr/bin/git}"
 STATE="${LIFEOS_AGENT_START_STATE:-$HOME/.lifeos/agent-start}"
 [ $# -ge 1 ] || refuse "usage: lifeos-git add|commit ..."
 verb=$1; shift
-case "$verb" in add|commit|push) ;; *) refuse "verb_not_allowed" ;; esac
+case "$verb" in add|commit|push|check) ;; *) refuse "verb_not_allowed" ;; esac
 # The remote and ref for push are fixed below; caller-supplied arguments could add a refspec or unsafe option.
 [ "$verb" != push ] || [ "$#" -eq 0 ] || refuse "push_arguments_not_allowed"
+[ "$verb" != check ] || [ "$#" -eq 0 ] || refuse "check_arguments_not_allowed"
 # the environment may not redirect git to another repository, index, config or hook set
 # LIFE-1303 (Jim, Dec 10 2026): an Orca Codex window carries GIT_PAGER; push drops that one variable, so git never runs it, and refuses all others.
-if [ "$verb" = push ]; then unset GIT_PAGER; fi
+if [ "$verb" = push ] || [ "$verb" = check ]; then unset GIT_PAGER; fi
 for v in $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do
   # Push refuses every other GIT_* variable, including a normally harmless editor setting. add/commit retain the existing safe Codex variables.
-  if [ "$verb" = push ]; then refuse "git_environment_not_allowed"; fi
+  if [ "$verb" = push ] || [ "$verb" = check ]; then refuse "git_environment_not_allowed"; fi
   case "$v" in GIT_AUTHOR_NAME|GIT_AUTHOR_EMAIL|GIT_COMMITTER_NAME|GIT_COMMITTER_EMAIL|GIT_TERMINAL_PROMPT|GIT_EDITOR|GIT_PAGER|GIT_ASKPASS) ;; *) refuse "git_environment_not_allowed" ;; esac
 done
-if [ "$verb" = push ] && [ -n "${LIFEOS_GIT_REAL:-}" ]; then refuse "git_executable_override_not_allowed"; fi
+if { [ "$verb" = push ] || [ "$verb" = check ]; } && [ -n "${LIFEOS_GIT_REAL:-}" ]; then refuse "git_executable_override_not_allowed"; fi
 if [ "$verb" = push ]; then
   unset GIT_EDITOR GIT_PAGER GIT_ASKPASS
 else
@@ -46,7 +48,7 @@ reg_path=$(sed -n 's/^path=//p' "$reg" | head -n 1)
 reg_branch=$(sed -n 's/^branch=//p' "$reg" | head -n 1)
 [ "$reg_path" = "$top" ] || refuse "registry_path_mismatch"
 reg_agent=$(sed -n 's/^agent=//p' "$reg" | head -n 1)
-if [ "$verb" = push ]; then case "$reg_branch" in main|master) refuse "protected_branch" ;; esac; fi
+if [ "$verb" = push ] || [ "$verb" = check ]; then case "$reg_branch" in main|master) refuse "protected_branch" ;; esac; fi
 case "$reg_branch" in life/LIFE-[0-9]*/*) ;; *) refuse "registry_branch_invalid" ;; esac
 [ "$("$GIT" -C "$top" branch --show-current)" = "$reg_branch" ] || refuse "branch_is_not_the_registered_one"
 # a linked worktree only: its .git is a file, never the primary checkout's directory
@@ -55,7 +57,7 @@ case "$reg_branch" in life/LIFE-[0-9]*/*) ;; *) refuse "registry_branch_invalid"
 # the commit right comes from the Agent Directory (the roster copy `agent_roster.py sync` installs), never from this file
 [ "$(${LIFEOS_PYTHON:-/usr/bin/python3} -I -c 'import json,sys;d={a["agent"]:a for a in json.load(open(sys.argv[1]))["agents"]};print(d.get(sys.argv[2],{}).get("commit",False))' "$STATE/roster.json" "$reg_agent" 2>/dev/null)" = True ] || refuse "agent_has_no_commit_right_in_directory"
 hooks=$("$GIT" -C "$top" rev-parse --path-format=absolute --git-path hooks)
-if [ "$verb" = commit ] || [ "$verb" = push ]; then
+if [ "$verb" = commit ] || [ "$verb" = push ] || [ "$verb" = check ]; then
   grep -q "public-repo-guard" "$hooks/pre-commit" 2>/dev/null && grep -q "public-repo-guard" "$hooks/commit-msg" 2>/dev/null || refuse "hooks_not_installed"
   # the hooks run the worktree's own guard file: it must be exactly what main has, so a window cannot commit its way past it
   for f in lifeos/platform/public_repo_guard.py tools/install_hooks.sh; do
@@ -77,7 +79,20 @@ for a in "$@"; do
   esac
 done
 cd "$top"
+if [ "$verb" = check ]; then echo "lifeos-git: check ok $reg_agent"; exit 0; fi
 if [ "$verb" = push ]; then
+  # CI's trailer, secret-diff and hostname checks on this branch, run from main's copy of the scripts (never the window's own code): a failure
+  # CI would report refuses the push here, in seconds. A main without tools/ci_fast_checks.py has nothing to run.
+  if "$GIT" cat-file -e origin/main:tools/ci_fast_checks.py 2>/dev/null; then
+    fast=$(mktemp -d)
+    "$GIT" archive origin/main tools/ci_fast_checks.py tools/agent_trailer_check.py tools/secret_diff.py tools/tailnet_host_guard.py \
+      tests/__init__.py tests/contracts/__init__.py tests/contracts/test_privacy.py tests/contracts/private_text_hashes.txt | tar -x -C "$fast" \
+      || { rm -rf "$fast"; refuse "ci_fast_checks_unreadable"; }
+    if ! (cd "$fast" && "${LIFEOS_PYTHON:-/usr/bin/python3}" -I tools/ci_fast_checks.py --root "$top" --base origin/main) >&2; then
+      rm -rf "$fast"; refuse "ci_fast_checks_failed"
+    fi
+    rm -rf "$fast"
+  fi
   upstream=$("$GIT" -C "$top" config --get "branch.$reg_branch.remote" 2>/dev/null || true)
   merge=$("$GIT" -C "$top" config --get "branch.$reg_branch.merge" 2>/dev/null || true)
   if [ "$upstream" = origin ] && [ "$merge" = "refs/heads/$reg_branch" ]; then

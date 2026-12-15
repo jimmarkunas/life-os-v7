@@ -1,6 +1,7 @@
 """INDEX.md, docs/index.json, docs/README.md and docs/DECISIONS_INDEX.md are generated, never hand-edited."""
 
 import json
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -36,6 +37,16 @@ class GeneratedIndexes(unittest.TestCase):
     def test_preflight_regenerates_them(self):
         self.assertIn("gen_indexes", (ROOT / "tools/regen.py").read_text())
         self.assertIn("--regen", (ROOT / "tools/preflight.sh").read_text())
+
+    def test_gateway_operation_outputs_match_their_single_source(self):
+        result = subprocess.run(
+            [sys.executable, "tools/generate_gateway_ops.py", "--check"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

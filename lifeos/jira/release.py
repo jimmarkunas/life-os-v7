@@ -1,7 +1,8 @@
 """Move tickets from To Do to Agent Go by themselves, in rank order, when their blockers are Done and their epic carries the label `auto-release`.
 
-A child also needs: never in Agent Go before, a Done-when line, a complete Jim must do first section, no `needs-jim`
-label; at most RELEASE_LIMIT per run. `gate` returns the fixed refusal reasons shared with promote and readiness. Dry
+A child also needs: never in Agent Go before, every required section (`SECTIONS`: Outcome, Done when, Jim must do first, Not in scope,
+Buzz route, Who verifies; a missing one is refused as `missing_section:<name>`), a Done-when line, a complete Jim must do first
+section, no `needs-jim` label; at most RELEASE_LIMIT per run. `gate` returns the fixed refusal reasons shared with promote and readiness. Dry
 run unless live.
 """
 
@@ -42,6 +43,25 @@ def has_done_when(description):
                 return True
             return any(ROW.search(later) for later in lines[index + 1 : index + 12])
     return False
+
+
+SECTIONS = ("Outcome", "Done when", "Jim must do first", "Not in scope", "Buzz route", "Who verifies")
+
+
+def missing_section(description):
+    """-> the first required section the ticket text lacks (`SECTIONS`; a heading or bold line that starts with its name), else None."""
+    lines = [line.replace("\\", "").strip() for line in text_of(description).splitlines()]
+    for name in SECTIONS:
+        head = re.compile(rf"^[#*_\s]*{re.escape(name)}\b", re.I)
+        if not any(head.match(line) for line in lines):
+            return name
+    return None
+
+
+def section_reason(description):
+    """-> `missing_section:<name>` or None; the one refusal every path to Agent Go shares."""
+    name = missing_section(description)
+    return None if name is None else f"missing_section:{name}"
 
 
 JIM_FIRST = re.compile(r"^[#*\s]*jim must do first\b", re.I)
@@ -210,7 +230,7 @@ def eligible(issue):
         return "no_jim_first"
     if open_items:
         return "jim_first_open"
-    return None
+    return section_reason(fields.get("description"))
 
 
 def release(jira, key, epic):

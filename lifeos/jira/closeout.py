@@ -1,12 +1,16 @@
 """LIFE-761: one call closes a delivered ticket: Central-time stamp, the one receipt comment, the move to Done, and a read-back of both. Dry run unless live.
 
-A batched PR passes every key; each ticket gets the same receipt listing every ticket and its proof. A ticket already
+A batched PR passes every key; each ticket gets the same receipt listing every ticket and its proof, and the code-done and merged
+times with the minutes between (`--code-done`/`--merged`, else read from the PR: lifeos-ship's `Code done:` line and GitHub's merge time). A ticket already
 Done, or already carrying this PR's receipt, is not written again. Needs JIRA_BASE_URL, JIRA_EMAIL and JIRA_API_TOKEN.
 Output: one line per ticket, key and outcome only."""
 
 import argparse
+import json
 import re
+import subprocess
 import sys
+from datetime import datetime
 
 from lifeos.jira import scope_gate
 from lifeos.jira.release import text_of
@@ -19,9 +23,46 @@ REPO_RUN = "https://github.com/jimmarkunas/life-os-v7/actions/runs/"
 KEY = re.compile(r"^[A-Z][A-Z0-9]+-\d+$")
 
 
-def receipt(keys, pr, sha, run, proofs, now=None):
-    """-> the receipt text: an idempotency marker line (PR and short sha), then one line per ticket with its proof."""
+CODE_DONE = re.compile(r"^Code done: (\S+)\s*$", re.M)
+
+
+def moment(text):
+    """-> an aware datetime from an ISO-8601 time such as GitHub's `2026-12-15T21:05:00Z`, or None."""
+    try:
+        found = datetime.fromisoformat((text or "").strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return found if found.tzinfo else None
+
+
+def pr_times(pr, run=subprocess.run):
+    """-> (code done, merged) ISO texts for a PR: the `Code done:` line lifeos-ship writes in its description, and GitHub's merge time.
+    Either is "" when it cannot be read; a closeout never stops for it."""
+    try:
+        done = run(["gh", "pr", "view", str(pr), "--json", "mergedAt,body"], capture_output=True, text=True, timeout=30)
+        data = json.loads(done.stdout or "{}")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return "", ""
+    found = CODE_DONE.search(data.get("body") or "")
+    return (found.group(1) if found else ""), (data.get("mergedAt") or "")
+
+
+def timing(code_done, merged):
+    """-> `Code done <CT stamp>, merged <CT stamp>: N min code-done to merged.`, or which time is unknown."""
+    start, end = moment(code_done), moment(merged)
+    if not (start and end):
+        unknown = " and ".join(name for name, value in (("code-done", start), ("merged", end)) if not value)
+        return f"Code done to merged: unknown (no {unknown} time)."
+    minutes = max(0, round((end - start).total_seconds() / 60))
+    return f"Code done {stamp(start)}, merged {stamp(end)}: {minutes} min code-done to merged."
+
+
+def receipt(keys, pr, sha, run, proofs, now=None, times=None):
+    """-> the receipt text: an idempotency marker line (PR and short sha), the code-done-to-merged line when `times` is given, then one line
+    per ticket with its proof."""
     lines = [f"[receipt] {stamp(now)}: merged {REPO_PULL}{pr} at {sha[:8]}; same-head CI green {REPO_RUN}{run}."]
+    if times is not None:
+        lines.append(timing(*times))
     for key in keys:
         lines.append(f"{key}: {proofs.get(key) or 'local proof as in the PR'}")
     return "\n".join(lines)
@@ -78,6 +119,8 @@ def main(argv=None, jira=None, now=None, out=sys.stdout):
     ap.add_argument("--sha", required=True)
     ap.add_argument("--run", required=True, type=int)
     ap.add_argument("--proof", action="append", default=[], help="KEY=text, once per ticket")
+    ap.add_argument("--code-done", default="", help="ISO time the code was done (default: the PR's `Code done:` line)")
+    ap.add_argument("--merged", default="", help="ISO merge time (default: GitHub's)")
     ap.add_argument("--live", action="store_true")
     args = ap.parse_args(argv)
     bad = [k for k in args.keys if not KEY.match(k)] + ([] if re.fullmatch(r"[0-9a-f]{40}", args.sha) else ["sha"])
@@ -86,7 +129,11 @@ def main(argv=None, jira=None, now=None, out=sys.stdout):
         return 2
     proofs = dict(p.split("=", 1) for p in args.proof if "=" in p)
     jira = jira or Jira.from_env()
-    text, mark = receipt(args.keys, args.pr, args.sha, args.run, proofs, now), marker(args.pr, args.sha)
+    times = (args.code_done, args.merged)
+    if not all(times):
+        read = pr_times(args.pr)
+        times = (args.code_done or read[0], args.merged or read[1])
+    text, mark = receipt(args.keys, args.pr, args.sha, args.run, proofs, now, times), marker(args.pr, args.sha)
     worst = 0
     for key in args.keys:
         fields = (jira.get(f"/rest/api/3/issue/{key}", {"fields": "labels,description,issuetype"}) or {}).get(

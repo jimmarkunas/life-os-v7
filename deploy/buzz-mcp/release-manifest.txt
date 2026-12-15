@@ -3,6 +3,8 @@
 lifeos/__init__.py
 lifeos/buzz/__init__.py
 lifeos/buzz/auth.py
+lifeos/buzz/gateway_ops.json
+lifeos/buzz/gateway_ops.py
 lifeos/buzz/mcp.py
 lifeos/buzz/nip98.py
 lifeos/buzz/relay.py
@@ -37,6 +39,7 @@ lifeos/platform/gate/mcp_access.py
 lifeos/platform/google_read.py
 lifeos/platform/google_write.py
 lifeos/platform/granola_read.py
+lifeos/platform/graph/auradb_tools.py
 lifeos/platform/graph/graph_aura.py
 lifeos/platform/graph/graph_canonical.py
 lifeos/platform/graph/graph_index.py

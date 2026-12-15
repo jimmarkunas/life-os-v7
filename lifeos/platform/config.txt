@@ -17,8 +17,10 @@ CONCORD_REAL input Test-only path of the real concord-mcp the Oracle guard start
 LIFEOS_JIRA_LITE_CRED input LIFE-999: path of the owner-only Jira credential file the narrow LIFE-only Jira tool server reads on Jim's Mac (set in that server's MCP config, never in the repo)
 ORCA_AGENT_SESSION_ID input Orca sets it in a chat's environment; the Mac helper names that chat by it
 RELAY_URL input The private Buzz Production relay's one address (https or wss); the gateway, the relay's env and the Buzz tools read it, and refuse by name when it is unset (LIFE-1299)
+T0_PICK workflow_only:workflow Start time (epoch seconds) of the pick job, for the whole-run 60 s time gate of pr-tests.yml
 T0_TESTS workflow_only:workflow Start time (epoch seconds) of the first test job, for the whole-run 60 s time gate of pr-tests.yml (LIFE-1100)
 T0_LINT workflow_only:workflow Start time (epoch seconds) of the lint job, for the whole-run 60 s time gate of pr-tests.yml (LIFE-1100)
+PICK workflow_only:workflow Result of the pick job, read by the verdict job of pr-tests.yml
 TESTS workflow_only:workflow Result of the parallel test jobs, read by the verdict job of pr-tests.yml (LIFE-1100)
 LINT workflow_only:workflow Result of the lint job, read by the verdict job of pr-tests.yml (LIFE-1100)
 GROUP workflow_only:workflow The targets a selected run gives one test job (planned by tests/splitsel.py; LIFE-1100)

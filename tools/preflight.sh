@@ -6,6 +6,7 @@
 # LIFE-765: before testing it runs tools/regen.py --commit (a new stage's registry rows, one commit of generated files only), so a new stage is its code and its workflow step.
 # LIFE-779: it also runs the workflow gate (tools/workflow_gate.py): no new secret, no wider permissions = pre-approved, nothing to ask; otherwise it stops with `[waiting on] Jim: <the one thing>` until LIFEOS_JIM_APPROVED holds the recorded [approvals] line.
 # LIFE-908: a stop that is only a wider `permissions` block already recorded as a CHECKED item in the claimed ticket's Jim must do first section passes with no typed yes: the gate reads that ticket's live issue (Jira settings, or the unmodified Atlassian MCP result saved to a file named by LIFEOS_JIRA_READ, at most 15 minutes old). Anything the item does not name still stops.
+# LIFE-1354: before the tests it runs CI's trailer, secret-diff and hostname checks (tools/ci_fast_checks.py) and stops in seconds when one fails.
 # On PASS it writes the marker <git dir>/lifeos-preflight-ok holding the HEAD sha; tools/automerge.sh refuses to arm auto-merge unless the marker equals the current HEAD (any new commit needs a new preflight).
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -27,6 +28,13 @@ if [ -f "$ROOT/tools/regen.py" ]; then   # LIFE-765: a new stage's registry rows
 fi
 git fetch -q origin main 2>/dev/null || echo "preflight: note: could not refresh origin/main; selecting against the last fetched copy"
 start="$(date +%s)"
+# CI's trailer, secret-diff and hostname checks first (tools/ci_fast_checks.py, the same functions CI runs): their failure shows in seconds, before any test.
+if ! fast_out="$(python3 "$ROOT/tools/ci_fast_checks.py" --root "$ROOT" 2>&1)"; then
+  printf '%s\n' "$fast_out" >&2
+  echo "preflight: FAIL in $(( $(date +%s) - start )) s: CI's trailer, secret or hostname check would fail (above); fix it before you push" >&2
+  exit 1
+fi
+printf '%s\n' "$fast_out" | tail -n 1
 if ! gate_out="$(bash "$ROOT/tools/test.sh" --workflow-gate 2>&1)"; then   # LIFE-779: the standing pre-approval; a workflow change stops only for a wider permission, a new secret or credential, a deletion or spend
   printf '%s\n' "$gate_out" >&2
   echo "preflight: FAIL: a workflow change needs Jim's yes (the [waiting on] line above). If the ticket's Jim must do first section already records it (checked, naming this path, job and scopes), read the ticket with the Atlassian MCP, save the unmodified result to a file and run: LIFEOS_JIRA_READ=<file> sh tools/preflight.sh. Otherwise ask once, record one [approvals] line, then run: LIFEOS_JIM_APPROVED='<that line>' sh tools/preflight.sh" >&2

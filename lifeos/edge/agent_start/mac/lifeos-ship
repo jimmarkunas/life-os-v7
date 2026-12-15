@@ -1,0 +1,34 @@
+#!/bin/sh
+# LIFE-1354 (Jim, Dec 15 2026): ships a started window's registered branch in one command: lifeos-ship [--title T] [--summary FILE] [--rework MIN] [--dry-run].
+# For an Orca Codex window one exec-policy rule lets it run outside the sandbox. It checks the window with `lifeos-git check` (the registered worktree
+# and branch, the Agent Directory's commit right, the hooks and an unchanged guard), then runs MAIN's copy of tools/ship.py (taken with git archive,
+# never the window's own code) with --box, so the window's own code (format, lint, the workflow gate, tests) runs only inside lifeos-box. ship.py merges
+# main in (never a rebase), fixes what is mechanical with a new commit, pushes normally (never a force-push), opens or updates the PR, arms auto-merge,
+# waits for the merge and then removes its own worktree and branch (git worktree remove with no --force, git branch -d, never -D).
+# Only the four options above are accepted, PATH and the Python are fixed, and every refusal is `lifeos-ship: refused <code>` and exit 2.
+set -eu
+refuse() { echo "lifeos-ship: refused $1" >&2; exit 2; }
+BIN=$(cd "$(dirname "$0")" && pwd -P)
+GIT=/usr/bin/git
+PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin; export PATH
+[ -z "${LIFEOS_GIT_REAL:-}" ] || refuse "git_executable_override_not_allowed"
+unset GIT_PAGER GIT_EDITOR  # every window carries one of these (Codex GIT_PAGER, Claude Code GIT_EDITOR); ship never pages or opens an editor
+[ -z "$(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p')" ] || refuse "git_environment_not_allowed"
+value=
+for a in "$@"; do
+  if [ -n "$value" ]; then value=; continue; fi
+  case "$a" in --title|--summary|--rework) value=1 ;; --dry-run) ;; *) refuse "argument_not_allowed" ;; esac
+done
+[ -z "$value" ] || refuse "argument_value_missing"
+/bin/sh "$BIN/lifeos-git" check >&2 || exit 2
+top=$("$GIT" rev-parse --show-toplevel 2>/dev/null) || refuse "not_in_a_repository"
+top=$(cd "$top" && pwd -P)
+"$GIT" -C "$top" fetch -q origin main || refuse "fetch_main_failed"
+"$GIT" -C "$top" cat-file -e origin/main:tools/ship.py 2>/dev/null || refuse "ship_not_on_main"
+code=$(mktemp -d)
+trap 'rm -rf "$code"' EXIT
+"$GIT" -C "$top" archive origin/main tools tests/__init__.py tests/contracts/__init__.py tests/contracts/test_privacy.py \
+  tests/contracts/private_text_hashes.txt | tar -x -C "$code" || refuse "ship_unreadable"
+cd "$top"
+LIFEOS_BOX_CALLER=lifeos-ship; export LIFEOS_BOX_CALLER
+/usr/bin/python3 -I "$code/tools/ship.py" "$@" --root "$top" --box "$BIN/lifeos-box"
