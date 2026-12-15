@@ -25,9 +25,11 @@ reg="$STATE/worktrees/$(basename "$top")"
 [ -f "$reg" ] && [ ! -L "$reg" ] || refuse "worktree_not_registered"
 reg_path=$(sed -n 's/^path=//p' "$reg" | head -n 1)
 reg_branch=$(sed -n 's/^branch=//p' "$reg" | head -n 1)
-reg_agent=$(sed -n 's/^agent=//p' "$reg" | head -n 1)
 reg_ticket=$(sed -n 's/^ticket=//p' "$reg" | head -n 1)
 [ "$reg_path" = "$top" ] || refuse "registry_path_mismatch"
+reg_agent=$(sed -n 's/^agent=//p' "$reg" | head -n 1)
+# the commit right comes from the Agent Directory (the roster copy `agent_roster.py sync` installs), never from this file
+[ "$(${LIFEOS_PYTHON:-/usr/bin/python3} -I -c 'import json,sys;d={a["agent"]:a for a in json.load(open(sys.argv[1]))["agents"]};print(d.get(sys.argv[2],{}).get("commit",False))' "$STATE/roster.json" "$reg_agent" 2>/dev/null)" = True ] || refuse "agent_has_no_commit_right_in_directory"
 [ "$reg_branch" != main ] && [ "$reg_branch" != master ] || refuse "protected_branch"
 printf '%s\n' "$reg_branch" | grep -Eq '^life/LIFE-[0-9]+/[a-z][a-z0-9-]*$' || refuse "branch_not_allowed"
 branch_ticket=${reg_branch#life/}; branch_ticket=${branch_ticket%%/*}

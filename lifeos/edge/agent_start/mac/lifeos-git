@@ -45,6 +45,9 @@ reg="$STATE/worktrees/$(basename "$top")"
 reg_path=$(sed -n 's/^path=//p' "$reg" | head -n 1)
 reg_branch=$(sed -n 's/^branch=//p' "$reg" | head -n 1)
 [ "$reg_path" = "$top" ] || refuse "registry_path_mismatch"
+reg_agent=$(sed -n 's/^agent=//p' "$reg" | head -n 1)
+# the commit right comes from the Agent Directory (the roster copy `agent_roster.py sync` installs), never from this file
+[ "$(${LIFEOS_PYTHON:-/usr/bin/python3} -I -c 'import json,sys;d={a["agent"]:a for a in json.load(open(sys.argv[1]))["agents"]};print(d.get(sys.argv[2],{}).get("commit",False))' "$STATE/roster.json" "$reg_agent" 2>/dev/null)" = True ] || refuse "agent_has_no_commit_right_in_directory"
 if [ "$verb" = push ]; then case "$reg_branch" in main|master) refuse "protected_branch" ;; esac; fi
 case "$reg_branch" in life/LIFE-[0-9]*/*) ;; *) refuse "registry_branch_invalid" ;; esac
 [ "$("$GIT" -C "$top" branch --show-current)" = "$reg_branch" ] || refuse "branch_is_not_the_registered_one"
