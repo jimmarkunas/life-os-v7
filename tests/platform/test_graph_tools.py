@@ -584,6 +584,15 @@ class _AskSources(unittest.TestCase):
         out = gt.run("ask_sources", self.args, self.st())
         self.assertEqual((out["plan"], out["conflicts"][-1]["derived_source"]), (["graph", "honcho", "jira"], "honcho"))
         self.assertEqual([f["value"] for f in out["facts"] if f["subject"] == "status LIFE-9001"], ["In Progress"])
+        self.assertTrue(
+            all(
+                f["cite"].get("commit_sha") or f["cite"].get("fetched_at")
+                for f in out["facts"]
+                if isinstance(f.get("cite"), dict)
+            )
+        )
+        honcho = gt._asked("honcho", self.args, self.st(), T0)
+        self.assertTrue(honcho["provenance"]["fetched_at"])
 
     def test_a_source_the_caller_holds_no_grant_for_is_named_and_gives_nothing(self):
         import json as _json
