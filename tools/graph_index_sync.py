@@ -306,6 +306,7 @@ def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=
             if jfm or (args.source == "real" and not records):  # JFM is one additive source beside the others
                 jfm_nodes, jfm_edges = (jfm or jfm_records_live)(environ, excluded, now())
                 nodes, edges = [*nodes, *jfm_nodes], [*edges, *jfm_edges]
+        built_people = False  # this run built the people itself, from the private file or the people table
         if args.people_file and not (real and args.source == "real" and args.ns == "prod" and not records):
             if not (real and args.ns == "prod"):
                 out(refused="PEOPLE_FILE_NEEDS_THE_PERSONAL_GRAPH")
@@ -314,6 +315,7 @@ def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=
             p_nodes, p_edges, people = graph_people_sources.people_records(
                 graph_people_sources.load_rows(args.people_file), now().date().isoformat(), counts, proposals, info
             )
+            built_people = bool(people)
             have = {gi.node_id(n) for n in nodes}
             nodes = [
                 *nodes,
@@ -346,6 +348,7 @@ def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=
                 now().replace(tzinfo=timezone.utc).astimezone(ZoneInfo("America/Chicago")).date().isoformat(),
                 excluded,
             )
+            built_people = bool(p_nodes)
             have = {gi.node_id(n) for n in nodes}
             nodes = [*nodes, *(n for n in p_nodes if gi.node_id(n) not in have)]
             edges = [*edges, *p_edges]
@@ -355,8 +358,8 @@ def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=
         else:
             client, store = client or gi.MemoryClient(), store or gi.MemoryStore()
         if (
-            args.source == "real" and args.ns == "prod"
-        ):  # a refresh without the private file keeps the people the graph holds
+            args.source == "real" and args.ns == "prod" and not built_people
+        ):  # a refresh that built no people keeps the ones the graph holds; one that built them retires (suppresses) any it no longer builds
             kept = graph_people_sources.carry(*client.read_namespace(NAMESPACES["prod"][0])[:2])
             nodes, edges = [*nodes, *kept[0]], [*edges, *kept[1]]
         spaces = NAMESPACES[args.ns]
