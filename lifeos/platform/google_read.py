@@ -347,13 +347,18 @@ class Google:
         low, high = _window(time_min, time_max)
         if not isinstance(calendar_id, str) or not CALENDAR_ID.match(calendar_id):
             raise GoogleError("bad_id")
+        fields = (
+            "nextPageToken,items(id,start,attendees(email,displayName,self))"
+            if include_attendees
+            else "nextPageToken,items(id,summary,status,start,end,location,description,organizer/email,attendees(email,displayName,self))"
+        )
         query = {
             "timeMin": low,
             "timeMax": high,
             "singleEvents": "true",
             "orderBy": "startTime",
             "maxResults": min(max(int(limit), 1), MAX_EVENTS),
-            "fields": "nextPageToken,items(id,summary,status,start,end,location,description,organizer/email,attendees(email,displayName,self))",
+            "fields": fields,
         }
         if page_token is not None:
             if not isinstance(page_token, str) or not page_token or len(page_token) > 4096:
@@ -401,9 +406,23 @@ def _window(time_min, time_max):
 
 def _event(item, include_attendees=False):
     """One event, reduced: the organizer's email domain only and a count of attendees (never an address)."""
+    start, end = item.get("start") or {}, item.get("end") or {}
+    if include_attendees:
+        return {
+            "id": item.get("id"),
+            "start": start.get("dateTime") or start.get("date"),
+            "attendees": [
+                {
+                    k: v
+                    for k, v in (("name", a.get("displayName")), ("email", a.get("email")))
+                    if isinstance(v, str) and v
+                }
+                for a in item.get("attendees") or []
+                if isinstance(a, dict) and not a.get("self")
+            ],
+        }
     email = str((item.get("organizer") or {}).get("email") or "")
     description = item.get("description")
-    start, end = item.get("start") or {}, item.get("end") or {}
     result = {
         "id": item.get("id"),
         "summary": item.get("summary"),
