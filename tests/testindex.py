@@ -42,6 +42,7 @@ REPO_WIDE = (
     "tests.platform.test_switches",
     "tests.platform.test_due",
     "tests.jira.test_jira",
+    "tests.platform.test_clock_central",  # scans every module for its own copy of the zone: a new module never names it
 )
 IGNORED_PREFIXES = ("docs/", "tools/")  # docs and tools run the contracts and the tests that name the file
 TARGETED_PREFIXES = (
