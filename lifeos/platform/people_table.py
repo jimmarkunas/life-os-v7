@@ -15,11 +15,12 @@ Private data stays in the store: only counts, states, reasons and times leave.
 
 import json
 from datetime import date, datetime
-from zoneinfo import ZoneInfo
+
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
 TABLE, STATUS = "v7_people", "v7_people_source"
 SOURCES = ("gmail", "calendar", "granola", "memory", "linkedin", "contacts")
-CT = ZoneInfo("America/Chicago")
+CT = CENTRAL_ZONE
 CREATE = f"""CREATE TABLE IF NOT EXISTS {TABLE} (
         source VARCHAR(16) NOT NULL,
         seq INT NOT NULL,
