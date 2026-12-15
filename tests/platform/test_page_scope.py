@@ -68,11 +68,15 @@ class PageScope(unittest.TestCase):
     def test_the_three_hermes_roles_hold_exactly_the_librarians_grants_with_no_page_limit(self):
         access = M.load()
         self.assertEqual([g for g in access.grants if g.pages is not None], [])  # the field stays in the code, unused
-        lib = [g for g in access.grants if g.principal == "hermes-librarian"]
+        lib = [g for g in access.grants if g.principal == "hermes-librarian" and g.tool != "auradb_related"]
         shape = lambda g: (g.tool, g.tenant, g.account, g.purpose, g.actions, g.expires, g.revoked)  # noqa: E731
         for who in ROLES:
-            mine = [g for g in access.grants if g.principal == who]
+            mine = [g for g in access.grants if g.principal == who and g.tool != "auradb_related"]
             self.assertEqual(sorted(map(shape, mine)), sorted(map(shape, lib)), who)
+            self.assertEqual(
+                [g.tool for g in access.grants if g.principal == who and g.tool == "auradb_related"],
+                ["auradb_related"] if who == "hermes-main" else [],
+            )
             self.assertEqual(
                 {g.credential_ref for g in mine} - {g.credential_ref for g in lib}, {f"mcp-credential-{who}"}
             )
