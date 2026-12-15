@@ -2,6 +2,8 @@
 
 import json
 import unittest
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from lifeos.platform import granola_read as G
 
@@ -40,7 +42,11 @@ class Helper:
 
 
 def state(send=None):
-    return {"path": "/x/gateway.sock", "send": send or Helper()}
+    return {
+        "path": "/x/gateway.sock",
+        "send": send or Helper(),
+        "now": lambda: datetime(2026, 12, 15, 16, 30, tzinfo=ZoneInfo("America/Chicago")),
+    }
 
 
 def refusal(fn, *a):
@@ -56,6 +62,11 @@ class Search(unittest.TestCase):
         out = G.run("granola_search", {}, state())
         self.assertEqual([m["id"] for m in out["meetings"]], [DOC, OTHER])
         self.assertEqual(out["meetings"][0]["attendee_count"], 2)
+        self.assertEqual(out["meetings"][0]["freshness"], "fresh")
+        self.assertEqual(out["meetings"][0]["stale"], False)
+        self.assertEqual(out["meetings"][1]["freshness"], "stale")
+        self.assertEqual(out["meetings"][1]["stale"], True)
+        self.assertEqual(out["fetched_at"], "Dec 15 2026, 4:30 PM CT")
         self.assertNotIn("example.com", json.dumps(out))
         self.assertTrue(out["untrusted"])
 
@@ -83,6 +94,10 @@ class Search(unittest.TestCase):
         h = Helper()
         G.run("granola_search", {}, state(h))
         self.assertEqual(h.ops, ["list"])
+
+    def test_missing_or_invalid_meeting_dates_are_unknown_not_fresh(self):
+        self.assertEqual(G._staleness("bad date", state()["now"]()), (None, None))
+        self.assertEqual(G._staleness(None, state()["now"]()), (None, None))
 
     def test_graph_refresh_gets_attendee_identities_in_pages_but_other_clients_do_not(self):
         ordinary = G.run("granola_search", {"limit": 1, "offset": 0}, state())

@@ -405,6 +405,8 @@ class Calendar(unittest.TestCase):
         self.assertEqual(
             (second["start"], second["organizer_domain"], second["attendee_count"]), ("2026-12-25", None, 0)
         )
+        self.assertEqual((first["start_ct"], first["end_ct"]), ("Dec 1, 2026, 9:00 AM CT", "Dec 1, 2026, 9:30 AM CT"))
+        self.assertEqual(second["start_ct"], "Dec 25, 2026 (all day CT)")
         url = [u for m, u, h in fake.requests if "/events?" in u][0]
         query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
         self.assertEqual(
@@ -416,10 +418,16 @@ class Calendar(unittest.TestCase):
 
     def test_calendar_attendee_identities_are_returned_only_for_the_graph_refresh_client(self):
         fake = FakeGoogle()
-        state = {"creds": creds_for, "opener": fake}
+        state = {
+            "creds": creds_for,
+            "opener": fake,
+            "now": lambda: G.datetime.datetime(2026, 12, 15, 22, 30, tzinfo=G.datetime.timezone.utc),
+        }
         args = {"account": "personal", "time_min": T0, "time_max": T1}
         ordinary = G.run("calendar_events", args, state)
         graph = G.run("calendar_events", {**args, "_client": "graph-refresh"}, state)
+        self.assertEqual((ordinary["fetched_at"], ordinary["freshness"]), ("Dec 15 2026, 4:30 PM CT", "fresh"))
+        self.assertEqual(ordinary["results"][0]["start_ct"], "Dec 1, 2026, 9:00 AM CT")
         self.assertNotIn("attendees", ordinary["results"][0])
         self.assertEqual(
             graph["results"][0]["attendees"],
@@ -428,7 +436,7 @@ class Calendar(unittest.TestCase):
                 {"name": "Sam Sample", "email": "y@example.com"},
             ],
         )
-        self.assertEqual(set(graph["results"][0]), {"id", "start", "attendees"})
+        self.assertEqual(set(graph["results"][0]), {"id", "start", "end", "start_ct", "end_ct", "attendees"})
         self.assertNotIn("description", json.dumps(graph))
         self.assertNotIn("summary", json.dumps(graph))
         url = [u for m, u, h in fake.requests if "/events?" in u][-1]
