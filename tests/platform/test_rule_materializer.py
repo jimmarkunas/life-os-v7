@@ -37,11 +37,15 @@ class RuleMaterializerTests(unittest.TestCase):
         second = rules.materialize(self.root, "2026-12-15T19:20:29Z", CANON)
         self.assertTrue(first)
         self.assertEqual(second, [])
-        self.assertIn("Canon revision: 2026-12-15T19:20:29Z", (self.root / "AGENTS.md").read_text())
-        self.assertIn("Canon base SHA256:", (self.root / "AGENTS.md").read_text())
+        short_revision = rules._short_revision("2026-12-15T19:20:29Z")
+        self.assertIn(f"Canon revision: {short_revision}", (self.root / "AGENTS.md").read_text())
+        self.assertNotIn(CANON_PLAIN.split(": ", 1)[1], (self.root / "AGENTS.md").read_text())
+        metadata = json.loads((self.root / rules.MANIFEST).read_text())
+        self.assertEqual(metadata["canon_revision"], "2026-12-15T19:20:29Z")
+        self.assertEqual(len(metadata["canon_sha256"]), 64)
         self.assertEqual(rules.inspect(self.root, "2026-12-15T19:20:29Z", CANON), [])
         saturn = json.loads((self.root / "docs/platform/saturn-foundation.json").read_text())
-        self.assertEqual(saturn["doctrine"]["canon_revision"], "2026-12-15T19:20:29Z")
+        self.assertEqual(saturn["doctrine"]["canon_revision"], short_revision)
         self.assertEqual(saturn["doctrine"]["generated_from"], "REQ-83")
 
     def test_drift_check_flags_stale_revision_and_hand_edited_copy(self):

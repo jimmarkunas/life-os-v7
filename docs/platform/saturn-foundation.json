@@ -20,10 +20,13 @@
       "migration_proof": "kept apart as history; informational, never a gate on a current read",
       "otherwise": "DEGRADED"
     },
-    "canon_revision": "2026-12-15T08:29:53.826Z",
-    "changing_lock": "a decision is written only on the canon page it changes; sheet rows, Jira text, AGENTS.md, gateway rules, role files and the Saturn machine copy are generated from canon with a source revision stamp; a drift check inside the existing V7 tick flags stale copies to the Agent Inbox.",
-    "generated_from": "REQ-83",
-    "copy_base_sha256": "19d2c088d88502f01a485f9c9fcc2aae16796ae44cbd2ea3f3fb60cfde976f03"
+    "canon_revision": "9659dbbe",
+    "changing_lock": {
+      "source": "REQ-83",
+      "master": "lifeos/platform/assistant_rules.md",
+      "revision": "9659dbbe"
+    },
+    "generated_from": "REQ-83"
   },
   "principles": [
     "SAT-P01",

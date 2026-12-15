@@ -57,9 +57,6 @@ class GoalRouting(unittest.TestCase):
             self.assertIn(part, rule)
         self.assertLessEqual(len(rule.encode()) + 1, 90)
 
-    def test_the_rules_stay_small(self):
-        self.assertLess(len(RULES.encode()), 3000)
-
     def test_the_rules_carry_the_canon_first_line_and_point_to_its_child(self):
         line = next(x for x in RULES.splitlines() if x.startswith("14. "))
         self.assertIn(

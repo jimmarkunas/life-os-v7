@@ -32,6 +32,8 @@ TEXT_TARGETS = (
     Path("lifeos/platform/assistant_rules.md"),
     Path("docs/agent/assistant-rules.md"),
 )
+MANIFEST = Path("docs/platform/rule-copy-manifest.json")
+MASTER_TARGET = "lifeos/platform/assistant_rules.md"
 
 
 class RuleMaterializationError(ValueError):
@@ -59,9 +61,22 @@ def _targets(root: Path) -> list[Path]:
     return [*TEXT_TARGETS, *[p.relative_to(root) for p in roles]]
 
 
-def _text_output(original: str, revision: str, rule: str) -> str:
-    base = _text_base(original)
-    block = f"{BEGIN}\nCanon revision: {revision}\nCanon base SHA256: {_sha(base.encode('utf-8'))}\n{rule}\n{END}"
+def _short_revision(revision: str) -> str:
+    return _sha(revision.encode("utf-8"))[:8]
+
+
+def _text_output(original: str, revision: str, rule: str, rel: str) -> str:
+    if rel == MASTER_TARGET:
+        content = rule
+    elif rel == "AGENTS.md":
+        content = f"For Lock 3, follow the generated gateway rule in `{MASTER_TARGET}`."
+    elif rel == "docs/agent/assistant-rules.md":
+        content = (
+            f"REQ-83's changing rule is maintained in `{MASTER_TARGET}`; this file points to that generated master."
+        )
+    else:
+        content = f"Follow the generated REQ-83 rule in `{MASTER_TARGET}`."
+    block = f"{BEGIN}\nCanon revision: {revision}\n{content}\n{END}"
     pattern = re.compile(re.escape(BEGIN) + r".*?" + re.escape(END), flags=re.DOTALL)
     if pattern.search(original):
         return pattern.sub(lambda _: block, original)
@@ -69,13 +84,9 @@ def _text_output(original: str, revision: str, rule: str) -> str:
 
 
 def _text_base(original: str) -> str:
-    """Return exact source text before the generated rule, preserving all whitespace."""
-    pattern = re.compile(re.escape(BEGIN) + r".*?" + re.escape(END), flags=re.DOTALL)
-    match = pattern.search(original)
-    if not match:
-        return original
-    prefix = original[: match.start()]
-    return prefix[:-2] if prefix.endswith("\n\n") else prefix
+    """Return text outside the generated block, preserving edits on either side."""
+    pattern = re.compile(r"(?:\n\n)?" + re.escape(BEGIN) + r".*?" + re.escape(END) + r"(?:\n)?", flags=re.DOTALL)
+    return pattern.sub("", original, count=1)
 
 
 def _saturn_output(raw: str, revision: str, rule: str) -> str:
@@ -86,11 +97,9 @@ def _saturn_output(raw: str, revision: str, rule: str) -> str:
         raise RuleMaterializationError("saturn_copy_invalid") from None
     for key in ("canon_revision", "changing_lock", "generated_from", "copy_base_sha256"):
         doctrine.pop(key, None)
-    base = json.dumps(doc, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
     doctrine["canon_revision"] = revision
-    doctrine["changing_lock"] = rule
+    doctrine["changing_lock"] = {"source": "REQ-83", "master": MASTER_TARGET, "revision": revision}
     doctrine["generated_from"] = "REQ-83"
-    doctrine["copy_base_sha256"] = _sha(base)
     return json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
 
 
@@ -100,18 +109,39 @@ def render(root: Path, revision: str, canon_text: str) -> dict[str, bytes]:
         raise RuleMaterializationError("canon_revision_missing")
     rule = _plain_canon_rule(canon_text)
     rendered: dict[str, bytes] = {}
+    try:
+        prior = json.loads((root / MANIFEST).read_text(encoding="utf-8"))
+        prior_copies = prior.get("copies", {})
+    except (OSError, ValueError, AttributeError):
+        prior_copies = {}
+    copy_hashes = {}
     for rel in _targets(root):
         try:
             original = (root / rel).read_text(encoding="utf-8")
         except OSError:
             raise RuleMaterializationError("target_unavailable") from None
-        rendered[rel.as_posix()] = _text_output(original, revision, rule).encode("utf-8")
+        name = rel.as_posix()
+        base_hash = prior_copies.get(name, {}).get("base_sha256") or _sha(_text_base(original).encode("utf-8"))
+        output = _text_output(original, _short_revision(revision), rule, name).encode("utf-8")
+        rendered[name] = output
+        copy_hashes[name] = {"base_sha256": base_hash, "output_sha256": _sha(output)}
     saturn = Path("docs/platform/saturn-foundation.json")
     try:
         raw = (root / saturn).read_text(encoding="utf-8")
     except OSError:
         raise RuleMaterializationError("saturn_copy_unavailable") from None
-    rendered[saturn.as_posix()] = _saturn_output(raw, revision, rule).encode("utf-8")
+    saturn_output = _saturn_output(raw, _short_revision(revision), rule).encode("utf-8")
+    rendered[saturn.as_posix()] = saturn_output
+    copy_hashes[saturn.as_posix()] = {"output_sha256": _sha(saturn_output)}
+    metadata = {
+        "schema": "req83-rule-copies/1",
+        "source": "REQ-83",
+        "canon_revision": revision,
+        "canon_sha256": _sha(canon_text.encode("utf-8")),
+        "short_revision": _short_revision(revision),
+        "copies": copy_hashes,
+    }
+    rendered[MANIFEST.as_posix()] = (json.dumps(metadata, indent=2, sort_keys=True) + "\n").encode("utf-8")
     return rendered
 
 
@@ -172,14 +202,26 @@ def inspect(root: Path, revision: str, canon_text: str) -> list[str]:
         except OSError:
             drift.append(rel)
             continue
-        if rel == "docs/platform/saturn-foundation.json":
+        if rel == MANIFEST.as_posix():
             try:
-                stale |= json.loads(actual).get("doctrine", {}).get("canon_revision") != revision
+                manifest = json.loads(actual)
+                for name, spec in manifest.get("copies", {}).items():
+                    if "base_sha256" not in spec:
+                        continue
+                    target = root / name
+                    current_base = _text_base(target.read_text(encoding="utf-8")).encode("utf-8")
+                    if _sha(current_base) != spec["base_sha256"]:
+                        drift.append(name)
+            except (ValueError, OSError, AttributeError, TypeError):
+                drift.append(rel)
+        elif rel == "docs/platform/saturn-foundation.json":
+            try:
+                stale |= json.loads(actual).get("doctrine", {}).get("canon_revision") != _short_revision(revision)
             except (ValueError, AttributeError):
                 stale = True
         else:
             found = re.search(rb"Canon revision: ([^\r\n]+)", actual)
-            stale |= bool(found and found.group(1).decode("ascii", errors="replace") != revision)
+            stale |= bool(found and found.group(1).decode("ascii", errors="replace") != _short_revision(revision))
         if actual != data:
             drift.append(rel)
     if stale:
