@@ -105,7 +105,21 @@ class Direct(unittest.TestCase):
 
     def test_the_direct_tools_are_read_only_with_the_two_accounts_and_closed_schemas(self):
         entries = T.direct_entries()
-        self.assertEqual(tuple(entries), ("calendar_events", "calendar_list", "todoist_tasks", "todoist_projects"))
+        self.assertEqual(
+            tuple(entries),
+            (
+                "calendar_events",
+                "calendar_list",
+                "gmail_search",
+                "gmail_read",
+                "drive_search",
+                "drive_read",
+                "granola_search",
+                "granola_read",
+                "todoist_tasks",
+                "todoist_projects",
+            ),
+        )
         for name, entry in entries.items():
             self.assertTrue(entry["annotations"]["readOnlyHint"], name)
             self.assertFalse(entry["inputSchema"]["additionalProperties"], name)
