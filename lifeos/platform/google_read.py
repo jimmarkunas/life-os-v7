@@ -423,6 +423,7 @@ def _event(item, include_attendees=False):
         }
     email = str((item.get("organizer") or {}).get("email") or "")
     description = item.get("description")
+    start, end = item.get("start") or {}, item.get("end") or {}
     result = {
         "id": item.get("id"),
         "summary": item.get("summary"),
