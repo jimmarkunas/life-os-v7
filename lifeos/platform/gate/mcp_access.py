@@ -168,6 +168,23 @@ def valid_operations(who, tool, read, routes, publish, disabled, access=None):
         return []
 
 
+FULL_TEXT = (
+    "source_read",
+    "ask_sources",
+    "notion_write",
+    "granola_read",
+    "memory_recall",
+)  # rule-heavy: a model needs the whole text to call them right
+
+
+def brief(name, text, short=False, limit=96):
+    """The capability summary: the first sentence, at most `limit` characters; rule-heavy read operations keep all of it."""
+    first = text.split(". ", 1)[0].rstrip(".")
+    if (name in FULL_TEXT and not short) or len(text) <= limit:
+        return text
+    return first if len(first) <= limit else first[: limit - 1].rsplit(" ", 1)[0].rstrip(",;:") + "\u2026"
+
+
 def capabilities_for_client(reply, who, access, limited, response_max):
     """Grant-aware availability, without modifying the permanent MCP tool schema."""
     try:
@@ -181,7 +198,7 @@ def capabilities_for_client(reply, who, access, limited, response_max):
         entry = payload.get("data", {}).get("read", {}).get(operation)
         if entry is not None and operation not in granted:
             entry.update(available=False, reason="no_grant")
-    result = json.dumps(payload)
+    result = json.dumps(payload, separators=(",", ":"))
     if len(result) > response_max:
         return {
             **reply,

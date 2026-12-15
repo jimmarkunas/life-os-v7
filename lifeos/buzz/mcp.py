@@ -167,11 +167,11 @@ def capabilities(relay, who):
             "identity": {"client": who["client"], "communities": {c: "key:" + nip98.pubkey(relay.keys[c])[:16] for c in comms}},
             "limits": {"page_max": 50, "text_max": MAX_TEXT, "request_max_bytes": MAX_BODY, "response_max_bytes": MAX_RESPONSE, "cursor_ttl_seconds": CURSOR_TTL},
             "pagination": {"cursor": "opaque, signed, bound to its query; send it back unchanged", "lossless": True, "unsupported_boundary": f"more than {RELAY_MAX} matching events in a single second", "search": "one relevance-ordered page, not lossless"},
-            "read": {n: {"summary": d, "parameters": {k: {"type": t, "required": q} for k, (t, q) in p.items()}, "scope": "buzz:read", "available": reason("buzz:read") is None, "reason": reason("buzz:read"), **({"tag": native_first.tag(n), **({"native_category": native_first.FALLBACK[n]} if n in native_first.FALLBACK else {})} if native_first else {})} for n, (d, p, _) in READ.items()},
-            "publish": {n: {"summary": d, "parameters": {k: {"type": t, "required": q} for k, (t, q) in {**POST_ARGS, "case": ("str", nc), "reply_to": ("str", nr)}.items()}, "scope": "buzz:write", "event_type": et,
+            "read": {n: {"summary": mcp_access.brief(n, d), "parameters": {k: {"type": t, "required": q} for k, (t, q) in p.items()}, "scope": "buzz:read", "available": reason("buzz:read") is None, "reason": reason("buzz:read"), **({"tag": native_first.tag(n), **({"native_category": native_first.FALLBACK[n]} if n in native_first.FALLBACK else {})} if native_first else {})} for n, (d, p, _) in READ.items()},
+            "publish": {n: {"summary": mcp_access.brief(n, d, True), "parameters": {k: {"type": t, "required": q} for k, (t, q) in {**POST_ARGS, "case": ("str", nc), "reply_to": ("str", nr)}.items()}, "scope": "buzz:write", "event_type": et,
                             "available": n not in DISABLED and reason("buzz:write", None if any(writable.values()) else "write_disabled") is None,
                             "reason": DISABLED.get(n) or reason("buzz:write", None if any(writable.values()) else "write_disabled")} for n, (d, et, nc, nr) in PUBLISH.items()},
-            "addressing": {"enabled": relay.may_address and any(agents.values()), "reason": None if relay.may_address and any(agents.values()) else "addressing_off", "agents": agents},
+            "summaries": "shortened to the first sentence; a parameter list and an unknown_operation reply give the rest", "addressing": {"enabled": relay.may_address and any(agents.values()), "reason": None if relay.may_address and any(agents.values()) else "addressing_off", "agents": agents},
             "writable_channels": writable, "event_types": {"publish": list(ETYPES), "council_read_only": list(COUNCIL_TYPES)}, "errors": ERRORS}
 
 
@@ -206,7 +206,7 @@ def rpc(relay, msg, who=None):
             out, err = ({"ok": False, "contract": CONTRACT, "error": e.code, **({"retryable": True} if e.code in RETRYABLE else {}), **e.detail} if name in FROZEN else {"error": e.code, **e.detail}), True
         except Exception:
             out, err = {"error": "INTERNAL"}, True
-        text = json.dumps(out)
+        text = json.dumps(out, separators=(",", ":")) if name == "buzz_capabilities" else json.dumps(out)
         if len(text) > MAX_RESPONSE:
             text, err = json.dumps({"error": "response_too_large"}), True
         res = {"content": [{"type": "text", "text": text}], "isError": err}
