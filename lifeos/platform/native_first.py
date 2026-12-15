@@ -408,7 +408,7 @@ def dispatch_preface(agent, rows):
     lines = [
         "TOOL ORDER (AGENTS.md, Tool order): 1) your own built-in tools, 2) tools installed in your environment, 3) the shared gateway last."
         " Gateway `extra` operations (memory, graph, ask_sources, agent dispatch/status, Agent Inbox, notion_block_parent) have no native twin: call them directly.",
-        "TESTS: run `sh tools/preflight.sh` (selected tests plus CI's fast checks) before you push and let CI be the full check; do not run the full suite locally."
+        "TESTS: run `sh tools/preflight.sh` (CI's fast checks and lint, in seconds; no local tests) before you push: CI runs the tests. Never run the full suite locally."
         " A failure outside your own diff that passes alone is not yours: rerun that CI job once. Only a failure that reproduces in your own files or the merged code stops you.",
         "A PR that deletes or splits test files shows in its receipt that every touched test file still runs a test.",
     ]

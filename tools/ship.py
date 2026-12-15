@@ -9,8 +9,8 @@ In order, and it stops only where it says so, with the exact error:
     conflict stops it with the files named. Never a rebase, an amend or a force-push;
  3. a commit with no `Agent:` line gets a NEW commit that names it (`Agent-for: <sha>`, which CI's trailer check accepts); history is never rewritten;
  4. CI's format check: what ruff format fixes goes in a new commit; a lint error no fixer can fix stops it;
- 5. preflight: CI's trailer, secret and hostname checks, then the selected tests on the merged code. A mechanical failure is fixed and retried once;
-    a failing test, a secret, a hostname or a broken build stops it;
+ 5. preflight: CI's fast checks only (trailer, secret scan, hostname guard, workflow gate, generated files, lint) on the merged code, in seconds,
+    with no local tests: CI runs them. A mechanical failure is fixed and retried once; a secret, a hostname or a broken build stops it;
  6. a plain push (rejected means the origin branch moved: run it again, it merges that in);
  7. opens the PR, or rewrites the open one's description (summary, `Local tests:`, `Time:`, `Tokens:`, `Code done:` and `Agent:` lines);
  8. arms auto-merge (tools/automerge.sh);
@@ -160,40 +160,32 @@ class Ship:
 
     # 5. preflight
     def preflight(self):
-        """-> (ok, tests ran, seconds, output). A Codex window: main's fast checks here, the workflow gate and the selected tests in the box."""
+        """-> (ok, seconds, output). CI's fast checks only, no local tests (CI runs them). A Codex window: main's fast checks here, the
+        workflow gate in the box (fix_lint already ran its lint there)."""
         started = time.time()
         if not self.box:
             done = self.window("preflight")
             text = done.stdout + done.stderr
-            ran = re.search(r"(\d+) tests ran, exit 0, (\d+) s", text)
-            return (
-                (done.returncode == 0 and bool(ran)),
-                (int(ran.group(1)) if ran else 0),
-                int(time.time() - started),
-                text,
-            )
+            return done.returncode == 0 and "preflight: PASS" in text, int(time.time() - started), text
         bad = ci_fast_checks.failures(Path(self.root), "origin/main")
         if bad:
-            return False, 0, int(time.time() - started), "\n".join(bad)
-        text = ""
-        for mode in ("gate", "quick"):
-            done = self.window(mode)
-            text += done.stdout + done.stderr
-            if done.returncode:
-                return False, 0, int(time.time() - started), text
-        ran = re.search(r"(\d+) tests ran, exit 0", text)
+            return False, int(time.time() - started), "\n".join(bad)
+        done = self.window("gate")
+        text = done.stdout + done.stderr
+        if done.returncode:
+            return False, int(time.time() - started), text
         marker = Path(self.git("rev-parse", "--absolute-git-dir").stdout.strip()) / "lifeos-preflight-ok"
         marker.write_text(self.git("rev-parse", "HEAD").stdout)
-        return True, (int(ran.group(1)) if ran else 0), int(time.time() - started), text
+        return True, int(time.time() - started), text
 
     def check(self, agent):
         """Fix, check, and fix and check once more when what failed was mechanical."""
         for attempt in (1, 2):
             self.fix_trailer(agent)
             self.fix_lint(agent)
-            ok, ran, seconds, text = self.preflight()
+            ok, seconds, text = self.preflight()
             if ok:
-                return ran, seconds
+                return seconds
             mechanical = "have no `Agent:` trailer" in text or "ruff format" in text or "regen: committed" in text
             if attempt == 2 or not mechanical:
                 raise Stop("preflight failed on the merged code:\n" + text.strip()[-1500:])
@@ -201,14 +193,13 @@ class Ship:
         raise Stop("unreachable")
 
     # 7. the description
-    def description(self, summary, ran, seconds, code_done, rework, agent, started):
+    def description(self, summary, seconds, code_done, rework, agent):
         first = int(self.git("log", "--reverse", "--format=%ct", "origin/main..HEAD").stdout.split()[0])
         total = max(1, round((time.time() - first) / 60))
-        local = max(1, round((time.time() - started) / 60))
         return (
             summary.strip()
-            + f"\n\nLocal tests: {ran} tests, {seconds} s, exit 0 (lifeos-ship preflight PASS)\n"
-            + f"Time: total {total} min, local tests {local} min, CI waits 3 min, rework {rework} min\n"
+            + f"\n\nLocal tests: none, CI runs them (lifeos-ship fast checks and lint PASS in {seconds} s)\n"
+            + f"Time: total {total} min, local tests 0 min, CI waits 3 min, rework {rework} min\n"
             + f"{open_pr.tokens_line()}\n"
             + f"Code done: {code_done}\n"
             + (f"Fixed by lifeos-ship: {'; '.join(self.fixed)}\n" if self.fixed else "")
@@ -330,7 +321,7 @@ class Ship:
         title = title or auto_title
         if not TITLE.match(title):
             raise Stop("title the PR `[LIFE-n] outcome`")
-        ran, seconds = self.check(agent)
+        seconds = self.check(agent)
         if self.dirty():
             raise Stop("the checks left uncommitted changes: " + self.dirty()[:300])
         found = [] if dry_run else self.open_prs(branch)
@@ -338,7 +329,7 @@ class Ship:
         code_done = (
             kept.group(1) if kept else code_done
         )  # a rerun keeps the first run's time, so the metric is not reset
-        body = self.description(summary or auto_summary, ran, seconds, code_done, rework, agent, started)
+        body = self.description(summary or auto_summary, seconds, code_done, rework, agent)
         described, bad = ci.missing(body, self.own_commits())
         if not (described and not bad and ci.receipt_lines(body) and ci.tokens_line(body)):
             raise Stop("the description or a commit still fails CI's own check (internal error)")
@@ -352,6 +343,7 @@ class Ship:
                 "push rejected (the origin branch has commits you do not): run lifeos-ship again; it merges them in\n"
                 + push.stderr.strip()[-600:]
             )
+        self.out(f"lifeos-ship: pushed {int(time.time() - started)} s after the command started")
         if found:
             number, url = str(found[0]["number"]), found[0]["url"]
             self.run("gh", "pr", "edit", number, "--title", title, "--body", body)
