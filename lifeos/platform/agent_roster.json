@@ -42,11 +42,6 @@
    "commit": true
   },
   {
-   "agent": "vsc-cc2",
-   "surface": "vscode",
-   "commit": true
-  },
-  {
    "agent": "vsc-cx1",
    "surface": "vscode",
    "commit": true
