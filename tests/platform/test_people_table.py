@@ -127,6 +127,20 @@ class PeopleTable(unittest.TestCase):
         with self.assertRaises(P.SourceError):
             J.contacts_from_lines(['{"s":"gmail","name":"X Y","day":"2026-12-15"}'])
 
+    def test_pushed_contacts_pass_the_refresh_row_check_and_become_people(self):
+        table = MemoryTable()
+        lines = [
+            '{"s":"contacts","name":"Sam Sample","company":"Acme","email":"s@example.com","day":"2026-12-15"}',
+            '{"s":"contacts","name":"Alex Example","company":"","email":"","day":"2026-12-15"}',
+        ]
+        J.run_job("contacts", table, contacts=J.contacts_from_lines(lines), now=NOW)
+        excluded = {}
+        nodes, _, report = J.table_people_records("2026-12-15", excluded, table, NOW)
+        by = {r["source"]: r for r in report}
+        self.assertEqual((by["contacts"]["state"], by["contacts"]["rows"]), ("ok", 2))
+        self.assertEqual(excluded["people_live_records"], 2)
+        self.assertTrue(nodes)
+
     def test_an_exception_in_a_reader_is_a_fixed_error_and_never_raises_out_of_the_job(self):
         table = MemoryTable()
 
