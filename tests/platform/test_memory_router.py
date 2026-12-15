@@ -186,7 +186,7 @@ class Reasoning(unittest.TestCase):
         found = {"graph": lambda q: fact("a", 1), "notion": lambda q: None, "github": lambda q: stale}
         out = r.reason(self.QUESTION, found, allow())
         self.assertEqual(out["status"], "DEGRADED")
-        self.assertEqual(out["skipped"], {"notion": "unavailable", "github": "incomplete"})
+        self.assertEqual(out["skipped"], {"notion": "unavailable", "github": "stale"})
         calls = []
         out = r.reason(
             self.QUESTION,
@@ -204,6 +204,25 @@ class Reasoning(unittest.TestCase):
         unlabeled = {"facts": [{"subject": "x", "value": 1}], "freshness": "fresh", "provenance": {"source": "jira"}}
         out = r.reason("hello", {"notion": lambda q: unlabeled}, allow(), sources=("notion",))
         self.assertEqual((out["status"], out["facts"], out["skipped"]), ("DEGRADED", [], {"notion": "incomplete"}))
+
+    def test_item_level_stale_facts_are_excluded_and_reported_as_stale(self):
+        old = {
+            "facts": [{"subject": "meeting", "value": "old", "stale": True}],
+            "freshness": "fresh",
+            "provenance": {"fetched_at": "Dec 15 2026, 4:30 PM CT"},
+        }
+        out = r.reason("hello", {"notion": lambda q: old}, allow(), sources=("notion",))
+        self.assertEqual((out["status"], out["facts"], out["skipped"]), ("DEGRADED", [], {"notion": "stale"}))
+
+        mixed = {
+            **old,
+            "facts": [
+                {"subject": "meeting", "value": "old", "stale": True},
+                {"subject": "meeting", "value": "recent"},
+            ],
+        }
+        out = r.reason("hello", {"notion": lambda q: mixed}, allow(), sources=("notion",))
+        self.assertEqual(([f["value"] for f in out["facts"]], out["skipped"]), (["recent"], {"notion": "stale"}))
 
     def test_nothing_found_is_unknown_and_everything_down_is_degraded_never_invented(self):
         self.assertEqual(r.reason("hello", {}, allow(), sources=())["status"], "UNKNOWN")

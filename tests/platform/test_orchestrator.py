@@ -19,6 +19,7 @@ ARGS = {
     "ticket": "LIFE-987",
     "text": "Please run the gateway smoke test.",
     "idempotency_key": "idem-1",
+    "canon_citations": '[{"source":"REQ-83","revision":"2026-12-15T08:29:53.826Z"}]',
     "_client": "claude",
 }
 
@@ -44,6 +45,14 @@ def state(gate=None, ticket="Agent Go", inbox=True, mac=None, notes=None):
         "ticket_state": (lambda key: ticket) if ticket != "none" else None,
         "inbox": {"client": FakeClient(), "now": lambda: NOW} if inbox else None,
         "seen": {},
+        "canon_required_sources": lambda ticket_key, text: ({"stable_id": "REQ-83", "url": "req-83"},),
+        "canon_source_read": lambda source, descriptor: {
+            "stable_id": source,
+            "revision": "2026-12-15T08:29:53.826Z",
+            "approved": True,
+            "canonical": True,
+            "completeness": True,
+        },
         "mac": mac,
         "note": (lambda key, text: notes.append((key, text)) or True) if notes is not None else None,
     }
@@ -63,8 +72,38 @@ class _Route(unittest.TestCase):
             self.assertNotIn(op, mcp.NEEDS_COMMUNITY)
         self.assertEqual(
             sorted(O.OPS["agent_dispatch"][1]),
-            ["agent", "idempotency_key", "mode", "surface", "text", "ticket", "window"],
+            ["agent", "canon_citations", "idempotency_key", "mode", "surface", "text", "ticket", "window"],
         )
+
+    def test_dispatch_requires_current_complete_gateway_verified_citations_before_handoff(self):
+        gate = Gate()
+        s = state(gate)
+        for citations, reason in (
+            (None, "canon_citations_missing"),
+            ('[{"source":"REQ-83","revision":"2026-12-14T08:29:53.826Z"}]', "canon_revision_stale"),
+            ('[{"source":"forged","revision":"2026-12-15T08:29:53.826Z"}]', "canon_citations_incomplete"),
+        ):
+            with self.subTest(reason=reason):
+                args = {**ARGS, "canon_citations": citations}
+                with self.assertRaises(O.OrchestratorError) as raised:
+                    O.run("agent_dispatch", args, s)
+                self.assertEqual(raised.exception.reason, reason)
+        self.assertEqual(gate.calls, [])
+
+    def test_current_citations_are_checked_by_the_gateway_and_sent_with_the_task(self):
+        gate = Gate()
+        out = O.run("agent_dispatch", ARGS, state(gate))
+        self.assertEqual(out["state"], "started")
+        self.assertIn("REQ-83 @ 2026-12-15T08:29:53.826Z", gate.calls[0][2]["text"])
+
+    def test_dispatch_fails_closed_when_the_task_route_is_missing(self):
+        gate = Gate()
+        s = state(gate)
+        s.pop("canon_required_sources")
+        with self.assertRaises(O.OrchestratorError) as raised:
+            O.run("agent_dispatch", ARGS, s)
+        self.assertEqual(raised.exception.reason, "canon_routes_unavailable")
+        self.assertEqual(gate.calls, [])
 
 
 class _Socket(unittest.TestCase):
@@ -487,11 +526,18 @@ class _NativePreface(unittest.TestCase):
         self.assertIn("jira (native_denied)", sent)
         self.assertIn("github (none)", sent)
         self.assertIn("Unknown, so report before starting", sent)
-        self.assertTrue(sent.endswith(ARGS["text"]))
+        self.assertIn(ARGS["text"], sent)
+        self.assertIn("Canon citations (validated by the gateway):", sent)
 
-    def test_the_preface_shares_the_4000_budget_and_never_clips_the_task(self):
-        with self.assertRaises(O.OrchestratorError):
-            O.run("agent_dispatch", {**ARGS, "text": "x" * 3900}, state())
+    def test_a_whole_4000_character_task_goes_out_after_the_preface_uncut(self):
+        gate = Gate()
+        task = "y" * 3999 + "Z"
+        O.run("agent_dispatch", {**ARGS, "text": task}, state(gate=gate))
+        sent = gate.calls[0][2]["text"]
+        self.assertIn("TOOL ORDER", sent)
+        self.assertIn(task, sent)  # the preface and citations leave the published task limit intact
+        self.assertTrue(sent.endswith("REQ-83 @ 2026-12-15T08:29:53.826Z"))
+        self.assertLessEqual(len(sent), O.agent_start.DISPATCH_TEXT_MAX)
 
     def test_a_program_or_unrecorded_window_is_told_to_report_what_it_holds(self):
         gate = Gate()

@@ -155,6 +155,18 @@ class Socket(Base):
         self.assertEqual(window.bad, 0)  # authenticated with the window's own key
         self.assertEqual(self.opened(), [])  # no link was opened: nothing new started
 
+    def test_a_named_window_gets_the_whole_dispatch_text_not_the_shorter_link_cut(self):
+        window = FakeWindow(self, agent="vsc-cc1")
+        self.helper("--claude", str(self.home / "claude"), "register", "app", "cc", "vscode", str(window.proc.pid))
+        text = (
+            "preface line\n" * 150 + "task line\n" * 450 + "THE TASK ITSELF: do the next thing.\n"
+        )  # about 6,500 characters: the gateway's preface and a long task
+        done = self.run_script("start vsc-cc1 LIFE-9 k3 vscode", text)
+        self.assertEqual(done.returncode, 0, self.out(done))
+        self.assertEqual(len(window.received), 1)
+        self.assertIn("THE TASK ITSELF: do the next thing.", window.received[0])  # a 1,500 or 4,000 cut lost it
+        self.assertNotIn("[cut:", window.received[0])
+
     def test_a_named_window_that_asks_for_a_name_again_keeps_it_and_gets_the_task_through_its_socket(self):
         window = FakeWindow(self, agent="vsc-cc1")
         done = self.helper(

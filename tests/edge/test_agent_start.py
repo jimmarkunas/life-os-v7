@@ -528,6 +528,20 @@ class _TokenGuardrails(Base):
             self.assertIn("session_tokens.py\" --hook", event[0]["hooks"][0]["command"])
             self.assertIn("LIFEOS_TOKEN_GUARD", event[0]["hooks"][0]["command"])  # silent in Jim's own windows
 
+    def test_a_new_orca_window_gets_the_whole_8000_and_a_link_window_says_where_its_text_was_cut(self):
+        text = "z" * 7999 + "E"
+        self.assertEqual(self.run_script("start claude LIFE-9 key-1 orca", text).returncode, 0)
+        prompt = (self.state / "prompts" / "orca-cc1-LIFE-9.txt").read_text(encoding="utf-8")
+        self.assertIn("z" * 7999 + "E", prompt)
+        self.assertNotIn("[cut:", prompt)
+        done = self.run_script("start claude LIFE-9 key-2 claude-app", "w" * 1600 + "LOST")
+        self.assertEqual(done.returncode, 0, self.out(done))
+        prompt = (self.state / "prompts" / "app-cc1-LIFE-9.txt").read_text(encoding="utf-8")
+        self.assertNotIn("LOST", prompt)  # a link carries only 1,500 of it
+        self.assertIn(
+            "[cut: this dispatch text is longer than the 1500 bytes this window takes; read the whole task", prompt
+        )
+
     def test_the_start_prompt_tells_the_agent_to_end_its_window_and_report_tokens(self):
         self.assertEqual(self.run_script("start claude LIFE-9 key-1 orca").returncode, 0)
         prompt = (self.state / "prompts" / "orca-cc1-LIFE-9.txt").read_text(encoding="utf-8")

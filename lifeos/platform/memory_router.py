@@ -141,8 +141,20 @@ def _facts(result):
     """-> the cited facts of a complete provider result, or None. A fact is {subject, value}; the result needs fresh data and provenance."""
     if not isinstance(result, dict) or result.get("freshness") != FRESH or not _has_date_or_revision(result):
         return None
-    facts = [f for f in result.get("facts") or [] if isinstance(f, dict) and f.get("subject") and "value" in f]
+    facts = [
+        f
+        for f in result.get("facts") or []
+        if isinstance(f, dict) and f.get("subject") and "value" in f and _current_fact(f)
+    ]
     return facts or None
+
+
+def _stale_fact(fact):
+    return fact.get("freshness") == "stale" or fact.get("stale") is True
+
+
+def _current_fact(fact):
+    return fact.get("freshness", FRESH) == FRESH and fact.get("stale") is not True
 
 
 INFERRED_BASES = ("inferred", "derived")  # authority follows an edge's evidence basis: these are never canonical
@@ -192,9 +204,17 @@ def reason(question, providers, authorize, sources=None):
             skipped[source] = "denied"
             continue
         facts = _facts(result)
+        rows = result.get("facts") or [] if isinstance(result, dict) else []
+        has_stale = isinstance(result, dict) and any(isinstance(f, dict) and _stale_fact(f) for f in rows)
         if facts is None:
-            skipped[source] = "unavailable" if result is None else "incomplete"
+            is_stale = isinstance(result, dict) and (
+                result.get("freshness") in ("stale", "historical")
+                or (rows and all(isinstance(f, dict) and _stale_fact(f) for f in rows))
+            )
+            skipped[source] = "unavailable" if result is None else "stale" if is_stale else "incomplete"
             continue
+        if has_stale:
+            skipped[source] = "stale"
         used.append(source)
         label = (
             result.get("as_source") if result.get("as_source") in CANONICAL_SOURCES else source
