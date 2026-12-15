@@ -685,7 +685,9 @@ class PullRequestTestsWorkflow(unittest.TestCase):
         self.assertNotIn("permissions", verdict)
         run = verdict["steps"][0]["run"]
         self.assertIn('[ "$PICK" = "success" ] || bad=1', run)
-        self.assertIn('t0=${T0_PICK:-0}', run)  # the whole-run clock starts at the earliest job, pick included
+        self.assertIn("pick_s=$(( T1_PICK - T0_PICK ))", run)  # the whole run counts pick's own seconds
+        self.assertIn("elapsed=$(( pick_s + $(date +%s) - T0_TESTS ))", run)  # then the test jobs to the verdict
+        self.assertEqual(doc["jobs"]["pick"]["outputs"]["t1"], "${{ steps.plan.outputs.t1 }}")
         self.assertIn('[ "$LINT" = "success" ] || bad=1', run)
         self.assertIn('[ "$TESTS" = "success" ] || bad=1', run)  # every test job green, FULL or selected
         self.assertNotIn("skipped", run)
