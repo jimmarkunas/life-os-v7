@@ -1,0 +1,35 @@
+# LIFE-1348: the Tool Inventory tab, rewritten from agent_native after each hourly V7 tick. lifeos-ticker-tick.service starts it when a
+# tick ends; it has no timer of its own. It runs as buzz-mcp from the gateway's current release and loads only credentials Oracle already
+# holds for the gateway (the same encrypted files; nothing new is stored or issued): the Google client and the personal combined refresh
+# token, whose write module allows this job one route (the tab's column A read, B to H written), and the Mac session key with its pinned
+# host key (the `natives` list the gateway reads). The clients' own reports are read from the gateway's state folder. Writes nothing on
+# this host. /etc/lifeos-tool-inventory/env holds the sheet id and the Mac address (copied from the gateway's config by install.sh).
+[Unit]
+Description=LIFE OS Tool Inventory tab (rewritten from agent_native after each V7 tick)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=buzz-mcp
+Environment=PYTHONPATH=/opt/lifeos-buzz-mcp/current PYTHONDONTWRITEBYTECODE=1 TZ=America/Chicago
+Environment=LIFEOS_NATIVE_REPORTS=/var/lib/lifeos-buzz-mcp/native-reports
+Environment=AGENT_START_KNOWN_HOSTS=/run/credentials/lifeos-tool-inventory.service/agent_start_hostkey
+EnvironmentFile=/etc/lifeos-tool-inventory/env
+WorkingDirectory=/opt/lifeos-buzz-mcp/current
+ExecStart=/usr/bin/python3 -s -B -m lifeos.platform.tool_inventory --oracle
+LoadCredentialEncrypted=google_read_client_id:/etc/lifeos-buzz-mcp/google_read_client_id.cred
+LoadCredentialEncrypted=google_read_client_secret:/etc/lifeos-buzz-mcp/google_read_client_secret.cred
+LoadCredentialEncrypted=google_rw_personal_refresh:/etc/lifeos-buzz-mcp/google_rw_personal_refresh.cred
+LoadCredentialEncrypted=agent_start_key:/etc/lifeos-buzz-mcp/agent_start_key.cred
+LoadCredentialEncrypted=agent_start_hostkey:/etc/lifeos-buzz-mcp/agent_start_hostkey.cred
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadOnlyPaths=/var/lib/lifeos-buzz-mcp
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RuntimeMaxSec=120
+MemoryMax=256M
