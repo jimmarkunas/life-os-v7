@@ -70,6 +70,7 @@ class JimMustDoFirst(unittest.TestCase):
             "[x] Store the API key in Bitwarden",
             "Done when",
             "* Given X, then Y",
+            *READY[5:],
         )
         self.assertEqual(promote.decide(cleared), ("promote", []))
 

@@ -23,6 +23,19 @@ DONE_WHEN = {
                 }
             ],
         },
+        *[
+            {"type": "paragraph", "content": [{"type": "text", "text": line}]}
+            for line in (
+                "Outcome",
+                "A tested result.",
+                "Not in scope",
+                "Nothing else.",
+                "Buzz route",
+                "Channel life-os-test; recipient chat-cl1.",
+                "Who verifies",
+                "Agent UAT.",
+            )
+        ],
     ],
 }
 OPEN_JIM_FIRST = {
