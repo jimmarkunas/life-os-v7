@@ -122,7 +122,7 @@ class Routing(unittest.TestCase):
         bare = {"notion": lambda q: {"facts": [{"subject": "doctrine", "value": "v1.0"}], "freshness": "fresh"}}
         for found in (stale, bare):
             out = r.reason(ASK, found, self.allow, sources=("notion",))
-            self.assertEqual((out["status"], out["facts"], out["skipped"]), ("DEGRADED", [], {"notion": "incomplete"}))
+        self.assertEqual((out["status"], out["facts"], out["skipped"]), ("DEGRADED", [], {"notion": "stale"}))
 
     def test_an_absent_goal_is_unknown_and_a_revoked_or_other_workspace_source_is_refused(self):
         self.assertEqual(r.reason(ASK, {}, self.allow, sources=())["status"], "UNKNOWN")
