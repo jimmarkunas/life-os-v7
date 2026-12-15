@@ -74,6 +74,8 @@ lifeos/platform/notion/notion_write.py
 lifeos/platform/notion/reconstruction.py
 lifeos/platform/orchestrator.py
 lifeos/platform/rest.py
+lifeos/platform/service_owners.json
+lifeos/platform/service_owners.py
 lifeos/platform/skill_manifest.py
 lifeos/platform/skills.json
 lifeos/platform/source_lookup.py

@@ -1006,7 +1006,7 @@
     {
       "name": "system_status",
       "kind": "read",
-      "summary": "Read-only status of Oracle (the gateway host), AuraDB and Honcho: reachable yes, no or unknown, the CT time of the last successful read, and record counts (Oracle graph generation, nodes and edges; AuraDB nodes and relationships; Honcho memory count). Status words and counts only; a source that cannot be read is unknown and named.",
+      "summary": "Read-only status of Oracle (the gateway host), AuraDB and Honcho: reachable yes, no or unknown, the CT time of the last successful read, and record counts (Oracle graph generation, nodes and edges; AuraDB nodes and relationships; Honcho memory count). Status words and counts only; a source that cannot be read is unknown and named Also `hosts`: one row per host from the service-owner health check (Oracle, MacBook Pro, Mac mini, Tailscale) with reachable, when it was checked, its service count and how many have no known owner, and `owners_unknown` naming those services.",
       "parameters": {
         "workspace": {
           "type": "str",

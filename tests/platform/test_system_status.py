@@ -3,6 +3,7 @@
 from datetime import datetime
 import json
 import unittest
+from unittest import mock
 
 from lifeos.platform.graph import graph_index as gi, graph_tools as gt
 
@@ -50,6 +51,21 @@ class _Status(unittest.TestCase):
         self.assertEqual((rows["honcho"]["reachable"], rows["honcho"]["memories"]), ("unknown", "unknown"))
         self.assertEqual(rows["oracle"]["reachable"], "yes")
         self.assertNotIn("secret", json.dumps(out))
+
+    def test_every_host_of_the_service_owner_table_is_a_row_with_counts_and_the_unknown_owners_are_named(self):
+        _rows, out = self.status()
+        hosts = {row["host"]: row for row in out["hosts"]}
+        self.assertEqual(set(hosts), {"oracle", "macbook-pro", "mac-mini", "tailscale"})
+        self.assertTrue(all(row["reachable"] == "yes" and row["services"] > 0 for row in hosts.values()))
+        self.assertEqual(hosts["tailscale"]["owners_unknown"], 1)
+        self.assertEqual([row["host"] for row in out["owners_unknown"]], ["tailscale"])
+        self.assertRegex(out["provenance"]["service_owners_checked"], r"CT$")
+
+    def test_an_unreadable_service_owner_table_is_unknown_and_the_rest_still_answers(self):
+        with mock.patch.object(gt.service_owners, "SOURCE", gt.service_owners.SOURCE.with_name("missing.json")):
+            rows, out = self.status()
+        self.assertEqual((out["hosts"], out["provenance"]["service_owners_checked"]), ([], "unknown"))
+        self.assertEqual(rows["auradb"]["reachable"], "yes")
 
     def test_the_switch_is_not_needed_and_the_operation_is_read_only_personal(self):
         self.assertEqual(gt.route("system_status", {}, None)[1], "read")
