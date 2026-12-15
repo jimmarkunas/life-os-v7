@@ -14,7 +14,7 @@ In order, and it stops only where it says so, with the exact error:
  6. a plain push (rejected means the origin branch moved: run it again, it merges that in);
  7. opens the PR, or rewrites the open one's description (summary, `Local tests:`, `Time:`, `Tokens:`, `Code done:` and `Agent:` lines);
  8. arms auto-merge (tools/automerge.sh).
-`Code done:` is when this run started; the closeout turns it and the merge time into code-done-to-merged minutes.
+`Code done:` is when the first run for the open PR started (a rerun keeps it); the closeout turns it and the merge time into code-done-to-merged minutes.
 A started Codex window runs it through ~/.lifeos/bin/lifeos-ship, which checks the window (lifeos-git check), runs main's copy of this file outside
 the sandbox and passes --box: the window's own code (format, lint, tests) then runs only inside lifeos-box."""
 
@@ -37,6 +37,7 @@ import open_pr  # noqa: E402
 
 TICKET = re.compile(r"\b(LIFE-\d+)\b")
 TITLE = re.compile(r"^\[LIFE-\d+\] \S")
+CODE_DONE = re.compile(r"^Code done: (\S+)\s*$", re.M)
 NAME = re.compile(r"^(?:ORCA|APP|VSC|WEB)-(?:CC|CX)(?:[1-9]|[1-9][0-9])$")
 STATE = Path(os.environ.get("LIFEOS_AGENT_START_STATE") or Path.home() / ".lifeos/agent-start")
 
@@ -205,6 +206,13 @@ class Ship:
             + f"\nAgent: {agent}\n"
         )
 
+    def open_prs(self, branch):
+        """-> [{number, url, body}] of this branch's open PR (at most one)."""
+        listed = self.run(
+            "gh", "pr", "list", "--head", branch, "--base", "main", "--state", "open", "--json", "number,url,body"
+        ).stdout
+        return json.loads(listed or "[]")
+
     def default_title_and_summary(self, ticket):
         own = [c for c in self.own_commits() if len(c[2]) < 2 and not c[1].startswith("Agent line for ")]
         subjects = [c[1].splitlines()[0] for c in own if c[1].strip()]
@@ -233,6 +241,11 @@ class Ship:
         ran, seconds = self.check(agent)
         if self.dirty():
             raise Stop("the checks left uncommitted changes: " + self.dirty()[:300])
+        found = [] if dry_run else self.open_prs(branch)
+        kept = CODE_DONE.search(found[0].get("body") or "") if found else None
+        code_done = (
+            kept.group(1) if kept else code_done
+        )  # a rerun keeps the first run's time, so the metric is not reset
         body = self.description(summary or auto_summary, ran, seconds, code_done, rework, agent, started)
         described, bad = ci.missing(body, self.own_commits())
         if not (described and not bad and ci.receipt_lines(body) and ci.tokens_line(body)):
@@ -247,12 +260,6 @@ class Ship:
                 "push rejected (the origin branch has commits you do not): run lifeos-ship again; it merges them in\n"
                 + push.stderr.strip()[-600:]
             )
-        found = json.loads(
-            self.run(
-                "gh", "pr", "list", "--head", branch, "--base", "main", "--state", "open", "--json", "number,url"
-            ).stdout
-            or "[]"
-        )
         if found:
             number, url = str(found[0]["number"]), found[0]["url"]
             self.run("gh", "pr", "edit", number, "--title", title, "--body", body)
