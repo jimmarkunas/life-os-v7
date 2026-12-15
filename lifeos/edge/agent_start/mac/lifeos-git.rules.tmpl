@@ -5,6 +5,8 @@
 # LIFE-1300: the full test suite, which boxes itself (see lifeos-test) and refuses every argument.
 prefix_rule(pattern = ["__HOME__/.lifeos/bin/lifeos-test"], decision = "allow")
 prefix_rule(pattern = ["__HOME__/.lifeos/bin/lifeos-pr"], decision = "allow")
+# LIFE-1354: lifeos-ship checks the window with lifeos-git check, runs main's ship.py outside the sandbox and the window's own code inside lifeos-box.
+prefix_rule(pattern = ["__HOME__/.lifeos/bin/lifeos-ship"], decision = "allow")
 prefix_rule(pattern = ["__HOME__/.lifeos/bin/lifeos-git", "add"], decision = "allow")
 prefix_rule(pattern = ["__HOME__/.lifeos/bin/lifeos-git", "commit"], decision = "allow")
 prefix_rule(pattern = ["__HOME__/.lifeos/bin/lifeos-git", "push"], decision = "allow")

@@ -4,7 +4,8 @@
 
 Every commit message and the pull request description must carry one line `Agent: <place>-<program><N>` (place ORCA, APP or VSC; program CC or CX;
 N 1 to 99; for example `Agent: ORCA-CC1`) or `Agent: Jim`. A merge commit whose other parents are already on main (main merged into the branch)
-needs no trailer: an agent cannot amend it without a force-push. tools/ci_fast_checks.py runs the same functions locally before a push. Only counts and short commit ids are printed. A pull request event is the only one checked; the merge queue
+needs no trailer: an agent cannot amend it without a force-push. Nor does a commit named on a later commit's `Agent-for: <sha>` line when that
+commit carries the trailer (the fix lifeos-ship adds, LIFE-1354). tools/ci_fast_checks.py runs the same functions locally before a push. Only counts and short commit ids are printed. A pull request event is the only one checked; the merge queue
 and pushes to main pass. If GitHub's commit list cannot be read the check warns and passes, so an outage cannot hold up
 every merge."""
 
@@ -24,6 +25,7 @@ TIME = re.compile(
     r"^Time: total \d+(\.\d+)? min, local tests \d+(\.\d+)? min, CI waits \d+(\.\d+)? min, rework \d+(\.\d+)? min",
     re.MULTILINE,
 )
+AGENT_FOR = re.compile(r"^Agent-for:[ \t]*([0-9a-f]{7,40}(?:[ \t,]+[0-9a-f]{7,40})*)[ \t]*$", re.MULTILINE)
 TRAILER = re.compile(r"^Agent: ((?:ORCA|APP|VSC|WEB)-(?:CC|CX)(?:[1-9]|[1-9][0-9])|Jim)[ \t]*$", re.MULTILINE)
 # From this moment (Nov 30 2026, 7:00 PM CT) the description also needs the agent's own `Tokens:` line (LIFE-1170).
 TOKENS_FROM = "2026-12-01T01:00:00Z"
@@ -57,11 +59,25 @@ def private_code_hits(texts, hashes):
     ]
 
 
+def vouched(commits):
+    """-> the shas named on an `Agent-for:` line of a commit that carries the trailer itself: the new commit lifeos-ship adds for earlier commits
+    without one (LIFE-1354), so a missing line is fixed without rewriting history or force-pushing. An id needs at least 7 hex characters."""
+    named = [
+        n
+        for c in commits
+        if TRAILER.search(c[1] or "")
+        for line in AGENT_FOR.findall(c[1] or "")
+        for n in re.split(r"[ \t,]+", line)
+    ]
+    return {c[0] for c in commits if any(n and c[0].startswith(n) for n in named)}
+
+
 def missing(body, commits, exempt=()):
     """-> (description_ok, [short ids of commits without the trailer]) for a description and [(sha, message[, parents])];
-    a commit in `exempt` (a merge of main, see merged_from_main) needs no trailer."""
+    a commit in `exempt` (a merge of main, see merged_from_main) or named by a later `Agent-for:` line (see vouched) needs no trailer."""
+    covered = set(exempt) | vouched(commits)
     return bool(TRAILER.search(body or "")), [
-        c[0][:7] for c in commits if c[0] not in exempt and not TRAILER.search(c[1] or "")
+        c[0][:7] for c in commits if c[0] not in covered and not TRAILER.search(c[1] or "")
     ]
 
 

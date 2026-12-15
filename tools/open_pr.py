@@ -1,9 +1,10 @@
-"""Open a pull request the one way CI accepts: checks CI's own PR rules first, runs preflight, then pushes, opens and arms auto-merge.
+"""Open a pull request with CI's own PR rules checked first, preflight, push and auto-merge. The one path is lifeos-ship (tools/ship.py, LIFE-1354):
+it also merges main in and fixes what is mechanical with a new commit; this older single-shot form refuses instead.
 
     python tools/open_pr.py --title "[LIFE-n] outcome" --summary FILE [--rework MIN] [--dry-run]
 
-It refuses before any push when: the tree is dirty, CI's lint or format check would fail, the branch is behind origin/main (rebase locally; never `gh pr update-branch`, which
-makes a merge commit with no trailer), a commit has no `Agent:` trailer (a merge of main into the branch needs none) or is any other merge commit, or preflight fails. The description it writes
+It refuses before any push when: the tree is dirty, CI's lint or format check would fail, the branch is behind origin/main (run lifeos-ship, which merges main in;
+never rebase, force-push or `gh pr update-branch`), a commit has no `Agent:` trailer (a merge of main into the branch needs none) or is any other merge commit, or preflight fails. The description it writes
 (your summary, then `Local tests:`, `Time:` and `Agent:` lines) is checked with the same functions as the CI job in tools/agent_trailer_check.py."""
 
 import argparse
@@ -55,7 +56,7 @@ def main(argv=None):
         refuse("uncommitted changes; commit by file name first")
     if sh("git", "merge-base", "--is-ancestor", "origin/main", "HEAD", check=False).returncode:
         refuse(
-            "branch is behind origin/main: `git rebase origin/main`, then push under a NEW branch name (force-push is not allowed)"
+            "branch is behind origin/main: ship with lifeos-ship (python3 tools/ship.py), which merges main in; never rebase or force-push"
         )
     main_merges = set()
     for sha in sh("git", "rev-list", "--merges", "origin/main..HEAD").stdout.split():
@@ -64,7 +65,7 @@ def main(argv=None):
             sh("git", "merge-base", "--is-ancestor", p, "origin/main", check=False).returncode for p in parents[1:]
         ):
             refuse(
-                "the branch has a merge commit that does not bring in main, which carries no Agent trailer; rebase instead"
+                "the branch has a merge commit that does not bring in main: ship with lifeos-ship (python3 tools/ship.py)"
             )
         main_merges.add(
             sha
