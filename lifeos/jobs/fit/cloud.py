@@ -9,6 +9,7 @@ codes shown as `cloud_fit=DEGRADED(<code>)`. Counts only in the log.
 # Candidates: READY / RESOLVED public-posting jobs with no Ledger page, ADMIT or REVIEW, unexcluded, never asked.
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait as wait_for
 from datetime import datetime
+from lifeos.platform import clock as central_clock
 import os
 import re
 import signal
@@ -18,6 +19,7 @@ import uuid
 from lifeos.jobs import audit, classify, lanes, store
 from lifeos.jobs.fit import edge, judge
 from lifeos.jobs.fit.score import evaluate
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
 MODES = ("off", "shadow", "canary", "on")
 MAX_PER_RUN = 1
@@ -374,7 +376,7 @@ def run(
                 counts["cloud_claim_lost"] += 1
                 continue
             counts["cloud_calls"] += 1
-            base = evaluate(title, company, text, profile, _now().date())
+            base = evaluate(title, company, text, profile, central_clock.date_ct(_now()))
             ask = lambda sent=sent, base=base, title=title: edge.invoke(
                 host, sent, base, title, send=send, wait=READ_WAIT
             )  # noqa: E731
@@ -462,11 +464,7 @@ def quota_summary(readings):
             if a is not None and b is not None and b >= a:
                 rise, calls = rise + b - a, calls + 1
         try:
-            reset = (
-                datetime.fromisoformat(w["reset_at"])
-                .astimezone(ZoneInfo("America/Chicago"))
-                .strftime("%b %d %I:%M %p %Z")
-            )
+            reset = datetime.fromisoformat(w["reset_at"]).astimezone(CENTRAL_ZONE).strftime("%b %d %I:%M %p %Z")
         except ValueError:
             reset = None
         row = {"used_first": series[0], "used_last": w["used"], "resets": reset, "basis_calls": calls}

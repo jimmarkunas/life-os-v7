@@ -5,6 +5,7 @@ URL sent.
 """
 
 from datetime import datetime, timezone
+from lifeos.platform import clock
 import time
 
 FETCH_DAILY_CAP = 900
@@ -17,7 +18,7 @@ def granted(used, cap, wanted):
 
 
 def today():
-    return datetime.now(timezone.utc).date()
+    return clock.today_ct()
 
 
 def used_today(connection):

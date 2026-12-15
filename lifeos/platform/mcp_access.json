@@ -6109,6 +6109,20 @@
    "revoked": false
   },
   {
+   "id": "g-claude-chat-personal-agent_native",
+   "principal": "claude-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "agent_native",
+   "purpose": "agent-lookup",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
    "id": "g-oracle-claude-code-personal-notion_rows",
    "principal": "oracle-claude-code",
    "tenant": "personal",

@@ -5,11 +5,11 @@ find `REQ-n` numbers and is then dropped, never kept, printed or sent anywhere. 
 has an id that does not fit its pattern, or has an unusable shape stops the whole read with a fixed code, so nothing is
 loaded from incomplete or cross-workspace input; a link that points outside the project is left out and only counted."""
 
-from datetime import datetime, timezone
 import json
 import os
 import re
 
+from lifeos.platform import clock
 from lifeos.platform.graph import graph_index as gi
 
 PROJECT, REPO = "LIFE", "jimmarkunas/life-os-v7"
@@ -56,7 +56,7 @@ def search(jira, jql, fields):
 
 def _evidence(basis, ref):
     """The evidence an IMPLEMENTS edge carries: read from the requirement database is `confirmed`, a ticket that only names the number is `inferred`."""
-    return {"ws": "Personal", "evidence_at": datetime.now(timezone.utc).date().isoformat(), "basis": basis, "ref": ref}
+    return {"ws": "Personal", "evidence_at": clock.today_ct().isoformat(), "basis": basis, "ref": ref}
 
 
 def jira_records(jira, excluded=None):

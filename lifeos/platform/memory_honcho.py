@@ -14,11 +14,11 @@ import sys
 import urllib.error
 import urllib.request
 from datetime import datetime
-from zoneinfo import ZoneInfo
 
 from lifeos.platform import memory_filter
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
-CENTRAL = ZoneInfo("America/Chicago")
+CENTRAL = CENTRAL_ZONE
 WORKSPACES = {"Personal": "personal"}
 TENANT = {"Personal": "personal", "Bytalos": "bytalos"}
 WRITE = ("memory_store", "memory_correct", "memory_revoke")

@@ -17,9 +17,9 @@ import json
 import os
 import sys
 import urllib.request
-from zoneinfo import ZoneInfo
 
 from lifeos.platform import alert_registry, alert_settings, redact
+from lifeos.platform import clock as central_clock
 
 PAGE, INFO = "page", "info"
 REMIND_HOURS = {PAGE: 6, INFO: 24}
@@ -93,7 +93,7 @@ def muted(environ: Mapping[str, str] | None = None, now: dt.datetime | None = No
     except ValueError:
         return False
     if until.tzinfo is None:
-        until = until.replace(tzinfo=ZoneInfo("America/Chicago"))
+        until = until.replace(tzinfo=central_clock.CT)
     return (now or dt.datetime.now(dt.timezone.utc)) < until
 
 

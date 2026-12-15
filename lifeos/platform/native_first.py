@@ -91,7 +91,10 @@ BLOCK_NAME = re.compile(r"^[A-Z][A-Z0-9_]{1,60}_BLOCK_ID$")
 HEX32 = re.compile(r"^[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}$")
 MAX_ROWS, MAX_BLOCKS, MAX_HOPS = 100, 20, 6
 # the one allow-listed database: stable name -> the environment name its id is kept under (never an id in source)
-ROW_SOURCES = {"runtime-configuration": "RUNTIME_CONFIGURATION_SOURCE"}
+ROW_SOURCES = {
+    "runtime-configuration": "RUNTIME_CONFIGURATION_SOURCE",
+    "agent-directory": "AGENT_DIRECTORY_SOURCE",
+}  # the Agent Directory feeds the window roster
 FILTER_FIELDS = ("Active", "Kind")
 
 

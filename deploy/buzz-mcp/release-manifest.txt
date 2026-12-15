@@ -8,6 +8,8 @@ lifeos/buzz/nip98.py
 lifeos/buzz/relay.py
 lifeos/platform/__init__.py
 lifeos/platform/agent_directory.py
+lifeos/platform/agent_roster.json
+lifeos/platform/agent_roster.py
 lifeos/platform/agent_start.py
 lifeos/platform/alert_store.py
 lifeos/platform/api_counts.py
@@ -25,6 +27,7 @@ lifeos/platform/call_limit.py
 lifeos/platform/capability_catalog.json
 lifeos/platform/capability_catalog.py
 lifeos/platform/chatgpt_trigger.py
+lifeos/platform/clock.py
 lifeos/platform/context_gate.py
 lifeos/platform/ct_stamp.py
 lifeos/platform/day_snapshot.py

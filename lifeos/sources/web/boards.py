@@ -6,6 +6,7 @@ keeps answering 429 is skipped for the rest of the run (`skipped_after_rate_limi
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
+from lifeos.platform import clock
 import os
 import random
 import re
@@ -350,7 +351,7 @@ def preview(limit, live, environ=os.environ, lister_fn=lister.list_source, sampl
         if why.startswith("kept_"):
             kept.append((source, job, why))
     kept = list({j["url"]: (s, j, w) for s, j, w in kept}.values())
-    today = date.today()
+    today = clock.today_ct()
     rows = [
         (
             i,

@@ -46,6 +46,16 @@ class Wrapper(unittest.TestCase):
         git(self.repo, "push", "-q", "origin", "HEAD:main")
         git(self.repo, "fetch", "-q", "origin", "main")
         self.state = self.tmp / "state"
+        (self.state).mkdir(parents=True, exist_ok=True)
+        (self.state / "roster.json").write_text(
+            json.dumps(
+                {
+                    "agents": [
+                        {"agent": a, "surface": "orca", "commit": True} for a in ("orca-cx1", "orca-cx2", "vsc-cx1")
+                    ]
+                }
+            )
+        )  # the Agent Directory copy the wrappers read
         (self.state / "worktrees").mkdir(parents=True)
         self.wt = self.repo / ".claude/worktrees/orca-cx1-life-9"
         git(self.repo, "worktree", "add", "-q", "-b", "life/LIFE-9/orca-cx1", str(self.wt), "origin/main")

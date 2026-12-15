@@ -6,6 +6,7 @@ apart, and every key the legacy goal list and the frozen list disagree on. Anyth
 contradictory leaves that board empty, which the check reports as a hard failure for that board; nothing is guessed."""
 
 from datetime import date
+from lifeos.platform import clock
 
 from lifeos.accountability import closure, promotion, read, week
 from lifeos.platform.jira.jira_adapter import JiraError
@@ -84,7 +85,7 @@ def board(jira, name, year, n, environ=None, today=None, manifest=None):
             "counted": sorted(members),
             "goals": {key: [row["tasks"][key]["goal"]] for key in frozen},
             "completions": {k: _completion(jira, k, f, first, last) for k, f in done.items()},
-            "history": _history(jira, name, year, n, today or date.today(), manifest),
+            "history": _history(jira, name, year, n, today or clock.today_ct(), manifest),
             "recurring": {
                 "manual": len(manual),
                 "auto": len(auto),

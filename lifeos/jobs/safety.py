@@ -14,6 +14,7 @@ import json
 import os
 import re
 from datetime import date
+from lifeos.platform import clock
 from pathlib import Path
 
 GOLDEN = Path(__file__).with_name("fit_golden.json")
@@ -139,7 +140,7 @@ def _decisions(rows, environ, today):
 def run_fit_capture(limit, live, environ=os.environ, today=None):
     from lifeos.jobs import store  # noqa: PLC0415
 
-    today = today or date.today()
+    today = today or clock.today_ct()
     ids = []
     with store.connect() as connection, connection.cursor() as cursor:
         for decision, n in PER_DECISION.items():

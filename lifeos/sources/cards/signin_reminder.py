@@ -6,12 +6,12 @@ same row. Counts and fixed words only; a failure never reaches the card.
 """
 
 from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
 
 from lifeos.platform import ct_stamp
 from lifeos.platform.inbox import agent_inbox
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
-CT = ZoneInfo("America/Chicago")
+CT = CENTRAL_ZONE
 LEAD = timedelta(days=3)
 PROFILES = {"meter": ("Usage meter", "usage meter"), "fit": ("Cloud Fit", "cloud fit")}
 

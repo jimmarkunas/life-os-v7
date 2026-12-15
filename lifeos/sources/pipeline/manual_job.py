@@ -16,8 +16,9 @@ from lifeos.interview.identity import valid_date
 from lifeos.interview.models import ParentQuery, RoundQuery
 from lifeos.jobs import classify, identity, intake, lanes, quality, store
 from lifeos.platform.runtime import RunContext
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
-TZ = ZoneInfo("America/Chicago")
+TZ = CENTRAL_ZONE
 STAGE_SECONDS = 300
 
 

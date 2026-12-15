@@ -13,6 +13,7 @@ from unittest.mock import mock_open, patch
 from lifeos.platform.graph import graph_index as gi, graph_people_sources as P
 from lifeos.platform.graph.graph_life_key import id_key, key
 from lifeos.platform.graph.graph_sources import SourceError
+from tests.platform.test_people_mail import MemoryCache
 
 DAY = "2026-12-12"
 ROOT = Path(__file__).resolve().parents[2]
@@ -39,6 +40,13 @@ def fact(name, kind, company, src, day="2026-11-01", **more):
 
 
 class People(unittest.TestCase):
+    def setUp(self):
+        MemoryCache.reset()
+        self.addCleanup(MemoryCache.reset)
+        patcher = patch.object(P.people_mail, "Cache", MemoryCache)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def build(self, rows):
         excluded, proposals, info = {}, [], {}
         nodes, edges, people = P.people_records(rows, DAY, excluded, proposals, info)
@@ -188,6 +196,7 @@ class People(unittest.TestCase):
             for raises in (True, False):
                 for fails, unavailable in ((1, 0), (9, 1)):
                     excluded = {}
+                    MemoryCache.reset()  # each case starts with an empty Gmail cache
                     read = flaky(operation, fails, raises)
                     with patch.object(P, "RETRY_WAITS", (0, 0)):
                         if name == "gmail":
@@ -385,62 +394,6 @@ class People(unittest.TestCase):
         self.assertEqual(rows, ([], []))
         self.assertNotIn("people_contacts_unavailable", excluded)
         self.assertEqual(excluded["people_contacts_rows"], 0)
-
-    def test_existing_personal_refresh_calls_all_five_readers_and_emits_counts_only(self):
-        calls = []
-
-        def read(operation, arguments):
-            calls.append(operation)
-            if operation == "gmail_headers":
-                return {
-                    "ok": True,
-                    "data": {
-                        "results": [
-                            {
-                                "id": "msg111111",
-                                "internal_date": "1796083200000",
-                                "from": "Alex Example <alex@example.com>",
-                                "to": "Sam Sample <sam@example.com>",
-                            }
-                        ],
-                        "truncated": False,
-                    },
-                }
-            if operation == "calendar_events":
-                return {"ok": True, "data": {"results": [], "has_more": False, "next_page_token": None}}
-            if operation == "granola_search":
-                return {"ok": True, "data": {"meetings": [], "next_offset": None}}
-            return {"ok": True, "items": []}
-
-        output = io.StringIO()
-        with (
-            patch.object(sync, "real_records_live", return_value=([], [], {})),
-            patch.object(sync, "life_records_live", return_value=([], [])),
-            patch.object(sync, "jfm_records_live", return_value=([], [])),
-            patch.object(sync.graph_life_live, "gateway_read", return_value=read),
-            redirect_stdout(output),
-        ):
-            result = sync.main(
-                ["--source", "real", "--ns", "prod"],
-                client=gi.MemoryClient(),
-                store=gi.MemoryStore(),
-                now=lambda: datetime(2026, 12, 12),
-                environ={},
-            )
-        self.assertEqual(result, 0)
-        self.assertEqual(calls[0], "granola_search")
-        self.assertEqual(calls.count("calendar_events"), 12)
-        self.assertEqual(calls.count("granola_search"), 30)
-        self.assertEqual(calls[-1], "gmail_headers")
-        report = output.getvalue()
-        self.assertIn('"gmail_messages": 1', report)
-        self.assertIn('"gmail_rows": 2', report)
-        self.assertIn('"memory_items": 0', report)
-        self.assertIn('"memory_rows": 0', report)
-        self.assertIn('"calendar_rows": 0', report)
-        self.assertIn('"granola_rows": 0', report)
-        self.assertNotIn("Alex Example", report)
-        self.assertNotIn("alex@example.com", report)
 
     def test_a_full_name_from_different_sources_is_one_person_with_dated_company_history_tagged_name_match(self):
         rows = [

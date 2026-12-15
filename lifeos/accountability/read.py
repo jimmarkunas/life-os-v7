@@ -7,11 +7,11 @@ import os
 import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from zoneinfo import ZoneInfo
 from urllib.parse import quote, urlparse
 
 from lifeos.accountability import closure
 from lifeos.platform.jira.jira_adapter import JiraError
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
 PEOPLE = (("Jim", "JFM"), ("Matt", "MEJ"))
 WEEK_FIELDS = "summary,status,duedate,issuetype"
@@ -182,7 +182,7 @@ def _first_verified_done(jira, key, current_done_status_id=None):
                     stamp = datetime.fromisoformat(change["created"])
                     if stamp.tzinfo is None:
                         raise ValueError("missing time zone")
-                    day = stamp.astimezone(ZoneInfo("America/Chicago")).date()
+                    day = stamp.astimezone(CENTRAL_ZONE).date()
                 except (KeyError, TypeError, ValueError, OverflowError) as exc:
                     raise JiraError("ACCOUNTABILITY_MEJ_COMPLETION_HISTORY_UNVERIFIED") from exc
                 if first is None or day < first:
@@ -254,11 +254,7 @@ def _mej_v2_tally(jira, quarter_keys, first, last, manifest=None, project="MEJ",
     gaps = row.get("gaps") if isinstance(row.get("gaps"), dict) else {}
     gap_goals = {goal for goal in quarter_keys if goal in gaps}
     snapshot = row.get("snapshot")
-    if (
-        not recount
-        and isinstance(snapshot, dict)
-        and last < (today or datetime.now(ZoneInfo("America/Chicago")).date())
-    ):
+    if not recount and isinstance(snapshot, dict) and last < (today or datetime.now(CENTRAL_ZONE).date()):
         figures = snapshot.get("figures")
         if not snapshot.get("version") or not isinstance(figures, dict) or any(g not in figures for g in quarter_keys):
             raise JiraError("ACCOUNTABILITY_MEJ_SNAPSHOT_INCOMPLETE")

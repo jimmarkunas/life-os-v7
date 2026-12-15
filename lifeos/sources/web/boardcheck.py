@@ -7,14 +7,14 @@ Input: BOARD_COMPANY, comma separated, 3+ letters each, matched against registry
 
 from datetime import datetime
 import os
-from zoneinfo import ZoneInfo
 
 from lifeos.jobs import identity, ledger, store
 from lifeos.jobs.review import _block
 from lifeos.platform.notion.notion_adapter import Client, NotionError, rich_text
 from lifeos.sources.web import lister, registry, suppress
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
-TZ = ZoneInfo("America/Chicago")
+TZ = CENTRAL_ZONE
 
 
 def names_from(raw):

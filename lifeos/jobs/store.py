@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 import sys
 
-from lifeos.platform import mail_checkpoint
+from lifeos.platform import mail_checkpoint, people_mail, people_table
 from lifeos.platform.db import StoreError, connect  # noqa: F401 - the jobs facade for the database
 
 
@@ -134,6 +134,10 @@ SCHEMA = (
         payload MEDIUMBLOB NOT NULL
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4""",
     mail_checkpoint.CREATE,
+    people_mail.CREATE,
+    people_mail.CREATE_COVER,
+    people_table.CREATE,
+    people_table.CREATE_STATUS,
 )
 TABLES = (
     "v7_jobs",
@@ -154,6 +158,10 @@ TABLES = (
     "v7_fit_profile_sync",
     "v7_interview_mail",
     "v7_mail_checkpoint",
+    people_mail.TABLE,
+    people_mail.COVER,
+    people_table.TABLE,
+    people_table.STATUS,
 )
 COLUMNS = (
     ("v7_jobs", "fit_synced_at", "DATETIME NULL", None),

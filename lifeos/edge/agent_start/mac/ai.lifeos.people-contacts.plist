@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The Contacts people job on the Mac: once a day at 6:20 AM CT, ~/.lifeos/bin/people-contacts-push reads Apple Contacts (read only)
+     and sends the rows to the Oracle people job, which replaces only the Contacts rows of the people table. An empty read never wipes
+     the held contacts. __HOME__ is filled in by tools/install_people_contacts.sh. Off-switch: launchctl bootout gui/$(id -u)/ai.lifeos.people-contacts -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>ai.lifeos.people-contacts</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/sh</string>
+        <string>__HOME__/.lifeos/bin/people-contacts-push</string>
+    </array>
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>6</integer>
+        <key>Minute</key>
+        <integer>20</integer>
+    </dict>
+    <key>StandardOutPath</key>
+    <string>__HOME__/.lifeos/agent-start/people-contacts.out</string>
+    <key>StandardErrorPath</key>
+    <string>__HOME__/.lifeos/agent-start/people-contacts.out</string>
+    <key>ProcessType</key>
+    <string>Background</string>
+    <key>LowPriorityIO</key>
+    <true/>
+</dict>
+</plist>

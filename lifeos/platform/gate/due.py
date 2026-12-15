@@ -18,13 +18,13 @@ import sys
 import urllib.request
 import zipfile
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 from lifeos.platform import jobnames
 from lifeos.platform.gate import gate
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
 TABLE = Path(__file__).parents[1].joinpath("due_table.json")
-CENTRAL = ZoneInfo("America/Chicago")
+CENTRAL = CENTRAL_ZONE
 SLACK = dt.timedelta(minutes=15)
 HISTORY_RUNS = 30
 

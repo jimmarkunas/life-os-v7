@@ -1,0 +1,12 @@
+# Every hour at :05 Central, up to a minute of random delay; Persistent: a slot missed while down runs on return. The graph refresh (every four hours at :42) finds the table fresh.
+[Unit]
+Description=LIFE OS people jobs, hourly
+
+[Timer]
+OnCalendar=*-*-* *:05:00 America/Chicago
+RandomizedDelaySec=60
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+

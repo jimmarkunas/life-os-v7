@@ -6,9 +6,9 @@ this rule; tests/platform/test_credit_window.py pins that all three agree. Stdli
 """
 
 from datetime import datetime, timezone
-from zoneinfo import ZoneInfo
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
-CENTRAL = ZoneInfo("America/Chicago")
+CENTRAL = CENTRAL_ZONE
 PROMO_USD = 100.0
 
 

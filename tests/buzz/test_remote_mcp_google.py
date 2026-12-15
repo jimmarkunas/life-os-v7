@@ -162,6 +162,40 @@ class CredentialCases(Credentials):
             status, out = self.tool(hermes, "buzz_read", operation="calendar_list", arguments={"account": "personal"})
             self.assertEqual((out["ok"], out["data"]["account"]), (True, "personal"))
 
+    def test_hermes_main_sees_its_granted_google_and_granola_reads_as_first_class_tools(self):
+        """The dedicated Hermes identity gets only the specifically granted read tools, routed through existing gates."""
+        from unittest import mock
+        from lifeos.platform import google_read
+        from tests.platform.test_google_read import FakeGoogle, SYNTHETIC_OWNER_SHA256
+
+        fake = FakeGoogle()
+        self.start(access=self.access(no_identity=True))
+        creds = lambda account, service: {"client_id": "c", "client_secret": "s" * 10, "refresh_token": account}
+        with (
+            mock.patch.dict(google_read.OWNER_SHA256, SYNTHETIC_OWNER_SHA256),
+            mock.patch.dict(buzz_mcp.GOOGLE, {"creds": creds, "opener": fake}),
+        ):
+            hermes = self.tok("hermes-main")
+            names = set(self.names_of(hermes))
+            self.assertTrue(
+                {
+                    "gmail_search",
+                    "gmail_read",
+                    "drive_search",
+                    "drive_read",
+                    "calendar_list",
+                    "calendar_events",
+                    "granola_search",
+                    "granola_read",
+                }
+                <= names
+            )
+            self.assertNotIn("gmail_headers", names)
+            self.assertFalse({n for n in names if any(word in n for word in ("send", "draft", "create", "update"))})
+            status, out = self.tool(hermes, "gmail_search", account="personal", query="Bob Balch")
+            self.assertEqual((status, out.get("ok"), out), (200, True, out))
+            self.assertEqual(self.receipts[-2]["tool"], "gmail_search")
+
     def test_day_snapshot_gathers_the_sources_through_the_normal_gates(self):
         """One call returns both calendars and Todoist, each through its own grant check; a caller without the grants
         is not offered the tool and is refused on a direct call."""

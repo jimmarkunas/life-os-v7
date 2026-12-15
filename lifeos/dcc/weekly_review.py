@@ -6,14 +6,14 @@ is on; a dry run writes nothing."""
 import os
 from datetime import date, datetime, timedelta
 from urllib.parse import quote
-from zoneinfo import ZoneInfo
 
 from lifeos.dcc import security_section, weekly_archive, weekly_lanes as wl
 from lifeos.platform import branches, oracle_drive
 from lifeos.platform.inbox import inbox_send
 from lifeos.platform.notion.notion_adapter import Client, NotionError, rich_text
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
-TZ = ZoneInfo("America/Chicago")
+TZ = CENTRAL_ZONE
 FRIDAY, DUE_HOUR = 4, 22
 REFRESH = timedelta(hours=48)  # window after Friday 10 PM to rebuild a Degraded row or catch up a missed week
 BACKFILL = (date(2026, 11, 20),)  # weeks made once on the first run

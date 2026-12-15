@@ -10,15 +10,15 @@ Read only on Jira; the Agent Inbox write reuses the existing delivery. A dry run
 import os
 import re
 from datetime import datetime, timezone
-from zoneinfo import ZoneInfo
 
 from lifeos.jira import release, scope_gate
 from lifeos.jira.search import search
 from lifeos.platform.inbox import agent_inbox, inbox_send
 from lifeos.platform.jira.jira_adapter import Jira
 from lifeos.platform.notion.notion_adapter import Client
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
-CT = ZoneInfo("America/Chicago")
+CT = CENTRAL_ZONE
 SENDER = "jira-decisions"
 START_HOUR = 6
 JQL = (

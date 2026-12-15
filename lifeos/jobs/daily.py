@@ -6,6 +6,7 @@ These are the monitors' evidence.
 # Counts only; no title, company or link. `record` is called by lifeos.run after a live stage and never raises: a
 # missed row costs a monitor one day of evidence, never a run. Days are UTC dates.
 import datetime as dt
+from lifeos.platform import clock
 
 from lifeos.jobs import store
 
@@ -32,7 +33,7 @@ def deltas(stage, counts):
 
 
 def today(now=None):
-    return (now or dt.datetime.now(dt.timezone.utc)).date()
+    return clock.date_ct(now or dt.datetime.now(dt.timezone.utc))
 
 
 def add(cursor, day, name, n):

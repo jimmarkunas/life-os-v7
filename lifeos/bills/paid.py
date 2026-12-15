@@ -3,7 +3,6 @@
 import json
 import os
 from datetime import date, datetime
-from zoneinfo import ZoneInfo
 
 from lifeos.platform import db, limits
 from lifeos.platform.fixed_code import fixed
@@ -11,10 +10,11 @@ from lifeos.platform.notion.notion_adapter import Client, NotionError
 from lifeos.platform.store_adapter import Store
 from . import snapshot, state
 from .state import _day
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
 PAY_UNPAID = {"select": {"name": "Unpaid"}}
 
-LOCAL_TZ = ZoneInfo("America/Chicago")
+LOCAL_TZ = CENTRAL_ZONE
 LEDGER = Store("v7_bills_paid_ledger", key_column="page_id", key_type="VARCHAR(64)")
 MAX_LIMIT = limits.BILLS_PAID_PER_RUN
 
