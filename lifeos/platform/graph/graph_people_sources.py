@@ -66,6 +66,13 @@ _MEMORY_RELATION = re.compile(
     r"(?P<verb>works|worked)\s+(?P<prep>at|for)\s+"
     r"(?P<company>[A-Z][A-Za-z0-9&.,'() -]{1,79})[.!]?$"
 )
+# Jim's own quoted words in a stored [decision]: 'Jim: "<Full Name> is my [business partner/]co-founder at <Company>[, and I've worked for him ...]"'
+_MEMORY_JIM_QUOTE = re.compile(r'^\[decision\][^"]*\bJim: "(?P<quote>[^"]{1,400})"')
+_MEMORY_CO_FOUNDER = re.compile(
+    r"^(?P<name>[A-Z][A-Za-z.'-]+(?:\s+[A-Z][A-Za-z.'-]+)+) is my (?P<role>(?:[a-z ]+/)?co-founder) (?:at|of) "
+    r"(?P<company>[A-Z][A-Za-z0-9&.'-]*(?: [A-Z][A-Za-z0-9&.'-]*){0,5})"
+)
+_MEMORY_WORKED_FOR = re.compile(r"\bI(?:'ve| have) worked for (?:him|her|them)\b")
 
 
 def _fail(excluded, source, why, reply=None):
@@ -408,7 +415,7 @@ def _granola_people(read, run_day, excluded):
 
 
 def _memory_people(read, run_day, excluded):
-    """-> memory person/fact rows only for explicit, structured employment statements; no prose is retained."""
+    """-> memory person/fact rows only for explicit employment statements, or Jim's own quoted co-founder words in a [decision]; no prose is retained."""
     if read is None:
         _fail(excluded, "memory", "no_key")
         return []
@@ -435,27 +442,34 @@ def _memory_people(read, run_day, excluded):
         if not isinstance(item, dict) or not isinstance(item.get("text"), str):
             _fail(excluded, "memory", "bad_shape")
             return []
-        match = _MEMORY_RELATION.fullmatch(" ".join(item["text"].split()))
-        if not match:
-            continue
-        name, verb, prep, company = match.group("name", "verb", "prep", "company")
-        kind = "works_at" if verb == "works" else "worked_for"
+        text = " ".join(item["text"].split())
+        match = _MEMORY_RELATION.fullmatch(text)
+        if match:
+            name, verb, prep, company = match.group("name", "verb", "prep", "company")
+            facts = [("works_at" if verb == "works" else "worked_for", f"{verb} {prep}")]
+        else:
+            quote = _MEMORY_JIM_QUOTE.match(text)
+            match = quote and _MEMORY_CO_FOUNDER.match(quote["quote"])
+            if not match:
+                continue
+            name, company = match.group("name", "company")
+            rel = f"{match['role']} at {company}"
+            facts = [("co_founder_of", rel)] + [("worked_for", rel)] * bool(_MEMORY_WORKED_FOR.search(quote["quote"]))
         day = item.get("stored_at_ct", "")
         day = day[:10] if isinstance(day, str) and _DAY.match(day[:10]) else run_day
+        rows.append({"s": "memory", "name": name, "company": company, "day": day})
         rows.extend(
-            (
-                {"s": "memory", "name": name, "company": company, "day": day},
-                {
-                    "s": "fact",
-                    "src": "memory",
-                    "name": name,
-                    "kind": kind,
-                    "company": company,
-                    "day": day,
-                    "rel": f"{verb} {prep}",
-                    "stated": "1",
-                },
-            )
+            {
+                "s": "fact",
+                "src": "memory",
+                "name": name,
+                "kind": kind,
+                "company": company,
+                "day": day,
+                "rel": rel,
+                "stated": "1",
+            }
+            for kind, rel in facts
         )
     excluded["people_memory_items"] = len(items)
     excluded["people_memory_rows"] = len(rows)
@@ -519,11 +533,9 @@ def _linkedin_people(run_day, excluded):
         return []
     imported = imported.replace(tzinfo=timezone.utc) if imported.tzinfo is None else imported
     imported = imported.astimezone(CENTRAL_ZONE)
-    age = datetime.now(CENTRAL_ZONE) - imported
-    if age > timedelta(days=7):
-        excluded["people_linkedin_degraded"] = 1
-        _fail(excluded, "linkedin", "stale")
-        return []
+    if datetime.now(CENTRAL_ZONE) - imported > timedelta(days=7):
+        # an old import still holds dated positions: load them, reported partial and stale (dropping them retired every Drive company link)
+        excluded.update(people_linkedin_degraded=1, people_linkedin_partial=1, people_linkedin_reason="stale")
     rows = []
     for person_key, name, connected, observed, company, title, position_day, state, *_ in records:
         day = position_day or observed or connected or run_day

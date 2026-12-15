@@ -268,6 +268,35 @@ class People(unittest.TestCase):
         self.assertEqual(calls[0][1]["top_k"], 3)
         self.assertEqual((excluded["people_memory_items"], excluded["people_memory_rows"]), (2, 2))
 
+    def test_memory_reader_reads_jims_quoted_co_founder_decision_into_two_stated_facts(self):
+        text = (
+            '[decision] chat (CHAT-XX), Dec 12 2026, Jim: "Alex Example is my business partner/co-founder at Acme, '
+            "and I've worked for him on several previous projects\"; the two records are the same person."
+        )
+        items = [
+            {"id": "m1", "text": text, "stored_at_ct": "2026-12-12T16:38:04-06:00"},
+            {"id": "m2", "text": 'Alex Example is my co-founder at Acme', "stored_at_ct": "2026-12-12T16:38:04-06:00"},
+        ]
+        rows = P._memory_people(lambda operation, arguments: {"ok": True, "items": items}, DAY, {})
+        self.assertEqual(
+            [(r["s"], r["name"], r["company"], r.get("kind"), r.get("stated")) for r in rows],
+            [
+                ("memory", "Alex Example", "Acme", None, None),
+                ("fact", "Alex Example", "Acme", "co_founder_of", "1"),
+                ("fact", "Alex Example", "Acme", "worked_for", "1"),
+            ],
+        )  # an unquoted line is not Jim's own words and adds nothing
+        self.assertEqual({r["day"] for r in rows}, {"2026-12-12"})
+        nodes, edges, _ = P.people_records(
+            [*rows, {"s": "contacts", "name": "Alex Example", "day": DAY}], DAY, {}, [], {}
+        )
+        self.assertEqual(
+            sorted(e["type"] for e in edges if e["type"] in ("CO_FOUNDER_OF", "WORKED_FOR")),
+            ["CO_FOUNDER_OF", "WORKED_FOR"],
+        )
+        person = next(n for n in nodes if n.get("rel"))
+        self.assertEqual((person["rel"], person["relc"]), ("business partner/co-founder at Acme", "high"))
+
     def test_memory_reader_accepts_the_flat_reply_the_first_class_tool_really_returns(self):
         import json
         from lifeos.platform import memory_tools
@@ -366,8 +395,11 @@ class People(unittest.TestCase):
         ]
         with patch("lifeos.platform.db.connect", return_value=Connection()):
             rows = P._linkedin_people(DAY, excluded := {})
-        self.assertEqual(rows, [])
-        self.assertEqual(excluded["people_linkedin_degraded"], 1)
+        self.assertEqual(
+            [(r["name"], r["company"]) for r in rows], [("Alex Example", "Acme")]
+        )  # an old import still loads
+        self.assertEqual((excluded["people_linkedin_partial"], excluded["people_linkedin_reason"]), (1, "stale"))
+        self.assertNotIn("people_linkedin_unavailable", excluded)
         self.assertEqual(excluded["people_linkedin_status"], "LinkedIn last updated Sep 5 2026")
 
         with patch("lifeos.platform.db.connect", side_effect=RuntimeError("private driver detail")):
