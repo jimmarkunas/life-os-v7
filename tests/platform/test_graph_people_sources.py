@@ -209,6 +209,26 @@ class People(unittest.TestCase):
         self.assertEqual(len(got), 8)
         self.assertNotIn("LIFEOS_ACQ_SSH_JUMP_KEY", got)
 
+    def test_every_unavailable_source_names_a_fixed_reason_and_the_gateway_error_code(self):
+        bad = {"ok": False, "error": "google_unavailable"}
+        excluded = {}
+        with patch.object(P, "RETRY_WAITS", ()):
+            P._gmail_people(lambda op, a: bad, "2026-06-13", excluded)
+        self.assertEqual(
+            (excluded["people_gmail_reason"], excluded["people_gmail_error"]), ("bad_reply", "google_unavailable")
+        )
+        excluded = {}
+        with patch.object(P, "GMAIL_SECONDS", -1):
+            P._gmail_people(lambda op, a: self.fail("no call after the time cap"), "2026-06-13", excluded)
+        self.assertEqual(excluded["people_gmail_reason"], "time_cap")
+        excluded = {}
+        wrong_day = {"ok": True, "data": {"meetings": [{"id": "m1", "attendees": [], "start": "2000-01-01"}]}}
+        P._granola_people(lambda op, a: wrong_day, DAY, excluded)
+        self.assertEqual(excluded["people_granola_reason"], "bad_attendees_or_day")
+        excluded = {}
+        P._memory_people(None, DAY, excluded)
+        self.assertEqual(excluded["people_memory_reason"], "no_key")
+
     def test_live_memory_reader_keeps_only_explicit_structured_employment_rows(self):
         calls = []
 
@@ -341,7 +361,15 @@ class People(unittest.TestCase):
         with patch("lifeos.platform.db.connect", side_effect=RuntimeError("private driver detail")):
             rows = P._linkedin_people(DAY, excluded := {})
         self.assertEqual(rows, [])
-        self.assertEqual(excluded, {"people_linkedin_unavailable": 1, "people_linkedin_degraded": 1})
+        self.assertEqual(
+            excluded,
+            {
+                "people_linkedin_unavailable": 1,
+                "people_linkedin_degraded": 1,
+                "people_linkedin_reason": "store_error",
+                "people_linkedin_error": "RuntimeError",
+            },
+        )
 
     def test_contacts_stream_is_counted_as_read_even_when_empty(self):
         excluded = {"people_contacts_unavailable": 1}

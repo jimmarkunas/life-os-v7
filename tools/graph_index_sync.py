@@ -374,6 +374,18 @@ def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=
                 linkedin_rows=excluded.get("people_linkedin_rows", 0),
                 linkedin_unavailable=excluded.get("people_linkedin_unavailable", 0),
                 linkedin_degraded=excluded.get("people_linkedin_degraded", 0),
+                gmail_reason=excluded.get("people_gmail_reason", "") + ":" + excluded.get("people_gmail_error", ""),
+                calendar_reason=excluded.get("people_calendar_reason", "")
+                + ":"
+                + excluded.get("people_calendar_error", ""),
+                granola_reason=excluded.get("people_granola_reason", "")
+                + ":"
+                + excluded.get("people_granola_error", ""),
+                memory_reason=excluded.get("people_memory_reason", "") + ":" + excluded.get("people_memory_error", ""),
+                linkedin_reason=excluded.get("people_linkedin_reason", "")
+                + ":"
+                + excluded.get("people_linkedin_error", ""),
+                contacts_reason="no_mac_stream" if excluded.get("people_contacts_unavailable") else "",
                 linkedin_last_update_ct=excluded.get("people_linkedin_last_update_ct", "unknown"),
             )
         if args.live:

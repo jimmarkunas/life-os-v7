@@ -34,8 +34,9 @@ LINKS = {"works_at": "WORKS_AT", "co_founder_of": "CO_FOUNDER_OF", "worked_for":
 RUN = "people2"
 GMAIL_DAYS, QUIET_DAYS = 365, 183
 MAX_GMAIL_PAGES = 400
+GMAIL_SECONDS = 600  # one source may not use the whole unit's time; past this it fails with the reason time_cap
 MAX_SOURCE_PAGES = 500
-RETRY_WAITS = (2, 6, 15)  # one transient provider fault must not discard every page already read
+RETRY_WAITS = (5, 30, 60)  # one transient provider fault must not discard every page already read
 CALENDAR_DAYS = 365
 GRANOLA_DAYS = 30
 _DAY = gi._PATTERN["start"]
@@ -45,6 +46,15 @@ _MEMORY_RELATION = re.compile(
     r"(?P<verb>works|worked)\s+(?P<prep>at|for)\s+"
     r"(?P<company>[A-Z][A-Za-z0-9&.,'() -]{1,79})[.!]?$"
 )
+
+
+def _fail(excluded, source, why, reply=None):
+    """Mark one source unavailable with a fixed reason code (and the gateway's own error code when it gave one); nothing silent."""
+    excluded[f"people_{source}_unavailable"] = 1
+    excluded[f"people_{source}_reason"] = why
+    error = reply.get("error") if isinstance(reply, dict) else None
+    if isinstance(error, str) and re.fullmatch(r"[a-z_]{3,40}", error):
+        excluded[f"people_{source}_error"] = error
 
 
 def _retry(read, operation, arguments):
@@ -68,48 +78,51 @@ def _retry(read, operation, arguments):
 def _gmail_people(read, after, excluded):
     """-> bounded Gmail person rows from From/To only; the gateway operation never returns a message body."""
     if read is None:
-        excluded["people_gmail_unavailable"] = 1
+        _fail(excluded, "gmail", "no_key")
         return []
     rows, message_ids, page_tokens = [], set(), set()
-    page_token = None
+    page_token, started = None, time.monotonic()
     for page in range(MAX_GMAIL_PAGES):
+        if time.monotonic() - started > GMAIL_SECONDS:
+            _fail(excluded, "gmail", "time_cap")
+            return []
         try:
             arguments = {"account": "personal", "after": after, "limit": 25}
             if page_token:
                 arguments["page_token"] = page_token
             reply = _retry(read, "gmail_headers", arguments)
         except SourceError:
-            excluded["people_gmail_unavailable"] = 1
+            _fail(excluded, "gmail", "source_error")
             return []
         data = reply.get("data") if isinstance(reply, dict) else None
         messages = data.get("results") if isinstance(data, dict) else None
         if not isinstance(reply, dict) or reply.get("ok") is not True or not isinstance(messages, list):
-            excluded["people_gmail_unavailable"] = 1
+            _fail(excluded, "gmail", "bad_reply", reply)
             return []
         for message in messages:
             if not isinstance(message, dict) or not isinstance(message.get("id"), str) or message["id"] in message_ids:
-                excluded["people_gmail_unavailable"] = 1
+                _fail(excluded, "gmail", "bad_shape")
                 return []
             message_ids.add(message["id"])
         page_rows = _gmail_message_rows(messages)
         if page_rows is None:
-            excluded["people_gmail_unavailable"] = 1
+            _fail(excluded, "gmail", "bad_shape")
             return []
         rows.extend(page_rows)
         page_token = data.get("next_page_token")
         truncated = bool(data.get("truncated"))
         if not truncated:
             if page_token is not None:
-                excluded["people_gmail_unavailable"] = 1
+                _fail(excluded, "gmail", "bad_page_token")
                 return []
             break
         if not isinstance(page_token, str) or not page_token or page_token in page_tokens:
-            excluded["people_gmail_unavailable"] = 1
+            _fail(excluded, "gmail", "bad_page_token")
             return []
         page_tokens.add(page_token)
     else:
         excluded["people_gmail_truncated"] = 1
-        excluded["people_gmail_unavailable"] = 1
+        _fail(excluded, "gmail", "too_many_pages")
         return []
     excluded["people_gmail_truncated"] = int(truncated)
     excluded["people_gmail_messages"] = len(message_ids)
@@ -161,7 +174,7 @@ def _identity(name, email):
 def _calendar_people(read, now, excluded):
     """-> Personal Calendar attendee rows from the prior 365 days, with every event page read."""
     if read is None:
-        excluded["people_calendar_unavailable"] = 1
+        _fail(excluded, "calendar", "no_key")
         return []
     ct = ZoneInfo("America/Chicago")
     now = now or datetime.now(ct)
@@ -184,29 +197,29 @@ def _calendar_people(read, now, excluded):
             try:
                 reply = _retry(read, "calendar_events", args)
             except SourceError:
-                excluded["people_calendar_unavailable"] = 1
+                _fail(excluded, "calendar", "source_error")
                 return []
             data = reply.get("data") if isinstance(reply, dict) else None
             found = data.get("results") if isinstance(data, dict) else None
             if not isinstance(reply, dict) or reply.get("ok") is not True or not isinstance(found, list):
-                excluded["people_calendar_unavailable"] = 1
+                _fail(excluded, "calendar", "bad_reply", reply)
                 return []
             for event in found:
                 if not isinstance(event, dict) or not isinstance(event.get("id"), str):
-                    excluded["people_calendar_unavailable"] = 1
+                    _fail(excluded, "calendar", "bad_shape")
                     return []
                 if event["id"] in events:
                     continue
                 attendees = event.get("attendees")
                 day = str(event.get("start") or "")[:10]
                 if not isinstance(attendees, list) or not _DAY.match(day):
-                    excluded["people_calendar_unavailable"] = 1
+                    _fail(excluded, "calendar", "bad_shape")
                     return []
                 events.add(event["id"])
                 title = event.get("summary") if isinstance(event.get("summary"), str) else ""
                 for attendee in attendees:
                     if not isinstance(attendee, dict):
-                        excluded["people_calendar_unavailable"] = 1
+                        _fail(excluded, "calendar", "bad_shape")
                         return []
                     name, email = _identity(attendee.get("name"), attendee.get("email"))
                     if len(name) >= 4:
@@ -224,16 +237,16 @@ def _calendar_people(read, now, excluded):
             more = bool(data.get("has_more"))
             if not more:
                 if page_token is not None:
-                    excluded["people_calendar_unavailable"] = 1
+                    _fail(excluded, "calendar", "bad_page_token")
                     return []
                 break
             if not isinstance(page_token, str) or not page_token or page_token in seen_tokens:
-                excluded["people_calendar_unavailable"] = 1
+                _fail(excluded, "calendar", "bad_page_token")
                 return []
             seen_tokens.add(page_token)
         else:
             excluded["people_calendar_truncated"] = 1
-            excluded["people_calendar_unavailable"] = 1
+            _fail(excluded, "calendar", "too_many_pages")
             return []
         cursor = high
     excluded["people_calendar_events"] = len(events)
@@ -244,7 +257,7 @@ def _calendar_people(read, now, excluded):
 def _granola_people(read, run_day, excluded):
     """-> attendee rows from 30 days of paged Granola searches; meeting notes and transcripts are not read."""
     if read is None:
-        excluded["people_granola_unavailable"] = 1
+        _fail(excluded, "granola", "no_key")
         return []
     today = date.fromisoformat(run_day)
     meetings, rows = set(), []
@@ -255,28 +268,28 @@ def _granola_people(read, run_day, excluded):
             try:
                 reply = read("granola_search", {"from_date": day, "to_date": day, "limit": 25, "offset": page_offset})
             except SourceError:
-                excluded["people_granola_unavailable"] = 1
+                _fail(excluded, "granola", "source_error")
                 return []
             data = reply.get("data") if isinstance(reply, dict) else None
             found = data.get("meetings") if isinstance(data, dict) else None
             if not isinstance(reply, dict) or reply.get("ok") is not True or not isinstance(found, list):
-                excluded["people_granola_unavailable"] = 1
+                _fail(excluded, "granola", "bad_reply", reply)
                 return []
             for meeting in found:
                 if not isinstance(meeting, dict) or not isinstance(meeting.get("id"), str):
-                    excluded["people_granola_unavailable"] = 1
+                    _fail(excluded, "granola", "bad_meeting")
                     return []
                 if meeting["id"] in meetings:
                     continue
                 attendees = meeting.get("attendees")
                 if not isinstance(attendees, list) or str(meeting.get("start") or "")[:10] != day:
-                    excluded["people_granola_unavailable"] = 1
+                    _fail(excluded, "granola", "bad_attendees_or_day")
                     return []
                 meetings.add(meeting["id"])
                 title = meeting.get("title") if isinstance(meeting.get("title"), str) else ""
                 for identity in attendees:
                     if not isinstance(identity, str):
-                        excluded["people_granola_unavailable"] = 1
+                        _fail(excluded, "granola", "bad_attendee")
                         return []
                     parsed = getaddresses([identity])
                     display, address = parsed[0] if parsed and "@" in parsed[0][1] else (identity, "")
@@ -296,12 +309,12 @@ def _granola_people(read, run_day, excluded):
             if page_offset is None:
                 break
             if type(page_offset) is not int or page_offset <= 0 or page_offset in seen_offsets:
-                excluded["people_granola_unavailable"] = 1
+                _fail(excluded, "granola", "bad_page_token")
                 return []
             seen_offsets.add(page_offset)
         else:
             excluded["people_granola_truncated"] = 1
-            excluded["people_granola_unavailable"] = 1
+            _fail(excluded, "granola", "too_many_pages")
             return []
     excluded["people_granola_meetings"] = len(meetings)
     excluded["people_granola_rows"] = len(rows)
@@ -311,7 +324,7 @@ def _granola_people(read, run_day, excluded):
 def _memory_people(read, run_day, excluded):
     """-> memory person/fact rows only for explicit, structured employment statements; no prose is retained."""
     if read is None:
-        excluded["people_memory_unavailable"] = 1
+        _fail(excluded, "memory", "no_key")
         return []
     try:
         reply = read(
@@ -323,17 +336,17 @@ def _memory_people(read, run_day, excluded):
             },
         )
     except SourceError:
-        excluded["people_memory_unavailable"] = 1
+        _fail(excluded, "memory", "source_error")
         return []
     # the first-class memory tool replies flat ({"ok": true, "items": [...], ...}); memory_tools.unwrap lifts `data` to the top
     items = reply.get("items") if isinstance(reply, dict) else None
     if not isinstance(reply, dict) or reply.get("ok") is not True or not isinstance(items, list):
-        excluded["people_memory_unavailable"] = 1
+        _fail(excluded, "memory", "bad_reply", reply)
         return []
     rows = []
     for item in items:
         if not isinstance(item, dict) or not isinstance(item.get("text"), str):
-            excluded["people_memory_unavailable"] = 1
+            _fail(excluded, "memory", "bad_shape")
             return []
         match = _MEMORY_RELATION.fullmatch(" ".join(item["text"].split()))
         if not match:
@@ -398,17 +411,19 @@ def _linkedin_people(run_day, excluded):
                 "WHERE p.status='ACTIVE' ORDER BY p.id, s.first_observed"
             )
             records = cursor.fetchall()
-    except Exception:  # noqa: BLE001 — fixed status only; no driver detail escapes
-        excluded["people_linkedin_unavailable"] = 1
+    except Exception as exc:  # noqa: BLE001 — fixed status only; no driver detail escapes
+        _fail(excluded, "linkedin", "store_error")
+        text = str(exc)
+        excluded["people_linkedin_error"] = text if re.fullmatch(r"STORE_[A-Z_]{3,40}", text) else type(exc).__name__
         excluded["people_linkedin_degraded"] = 1
         return []
     if not records:
-        excluded["people_linkedin_unavailable"] = 1
+        _fail(excluded, "linkedin", "no_rows")
         excluded["people_linkedin_degraded"] = 1
         return []
     imported = records[0][8]
     if imported is None:
-        excluded["people_linkedin_unavailable"] = 1
+        _fail(excluded, "linkedin", "never_imported")
         excluded["people_linkedin_degraded"] = 1
         return []
     imported = imported.replace(tzinfo=timezone.utc) if imported.tzinfo is None else imported
@@ -417,14 +432,14 @@ def _linkedin_people(run_day, excluded):
     excluded["people_linkedin_last_update_ct"] = ct_stamp(imported)
     if age > timedelta(days=7):
         excluded["people_linkedin_degraded"] = 1
-        excluded["people_linkedin_unavailable"] = 1
+        _fail(excluded, "linkedin", "stale")
         return []
     rows = []
     for person_key, name, connected, observed, company, title, position_day, state, _ in records:
         day = position_day or observed or connected or run_day
         day = day.isoformat()[:10] if hasattr(day, "isoformat") else str(day)[:10]
         if not isinstance(person_key, str) or not person_key or not isinstance(name, str):
-            excluded["people_linkedin_unavailable"] = 1
+            _fail(excluded, "linkedin", "bad_shape")
             excluded["people_linkedin_degraded"] = 1
             return []
         rows.append({"s": "linkedin", "name": name, "company": company or "", "day": day, "source_key": person_key})
