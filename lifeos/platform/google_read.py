@@ -13,9 +13,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import date
-from zoneinfo import ZoneInfo
 
 from lifeos.platform import ct_stamp
+from lifeos.platform.clock import CT
 
 ACCOUNTS = {"personal": "personal", "bytalos": "bytalos"}
 TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -38,7 +38,7 @@ READ_SCOPES = {
 }
 MAX_TEXT, MAX_HITS = 4000, 10
 MAX_EVENTS, MAX_CALENDARS, MAX_WINDOW_DAYS = 25, 50, 62
-CENTRAL = ZoneInfo("America/Chicago")
+CENTRAL = CT  # the one Central-time setting (lifeos/platform/clock.py), never a copy of the zone
 ID = re.compile(r"^[A-Za-z0-9_-]{6,128}$")
 CALENDAR_ID = re.compile(r"^[A-Za-z0-9_.@+-]{1,256}$")
 WHEN = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$")

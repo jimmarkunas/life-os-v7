@@ -68,11 +68,12 @@ GENERIC_IDS = (
     "chatgpt",
     "orchestrator",
 )  # a provider's name is no one session: never a dispatch target
-MAX_LINE = 20000
+MAX_LINE = 65536  # one request line: an 8,000-character text, JSON-escaped (up to 6 bytes a character), and the rest
 DEADLINE = 28  # seconds for the whole connection; the bridge waits a little longer
 PAGE_MAX = 50
 CONTENT_MAX = 600
 KEY_MAX = 128
+TEXT_MAX = 8000  # lifeos/platform/agent_start.py DISPATCH_TEXT_MAX: a 4,000-character task after the gateway's preface
 DELIVERED, ACKNOWLEDGED, OFFLINE = "delivered", "acknowledged", "queued_pull"
 KNOWN_STATES = {
     "delivered": "delivered",
@@ -126,7 +127,7 @@ def parse_request(raw):
             not (isinstance(args.get("agent"), str) and NAME.match(args["agent"]))
             or not all(isinstance(args.get(k), str) and args[k] for k in ("ticket", "text", "idempotency_key"))
             or len(args["idempotency_key"]) > KEY_MAX
-            or len(args["text"]) > 4000
+            or len(args["text"]) > TEXT_MAX
             or args.get("mode", "normal") not in ("normal", "dry_run")
         ):
             raise Refuse("bad_request")
