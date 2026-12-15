@@ -30,8 +30,9 @@ from lifeos.sources.pipeline import hiring as pipeline, manual_job
 from lifeos.sources.interview import interview_sweep as sweep
 from lifeos.sources.interview import mail_snapshot as snapshots
 from lifeos.sources.interview import unreadable_streak as streaks
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
-TZ = ZoneInfo("America/Chicago")
+TZ = CENTRAL_ZONE
 ROUND = re.compile(r"\b(?:interview|round)\s+(\d{1,2})\b|\b(\d{1,2})(?:st|nd|rd|th)\s+(?:interview|round)\b", re.I)
 REQUEST = "Request message ↗"
 LEAD_LANE = "Recruiter"

@@ -11,7 +11,6 @@ Outputs: counts and fixed codes only.
 import contextlib
 import os
 from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
 
 from lifeos.hiring import (
     auto_close,
@@ -29,8 +28,9 @@ from lifeos.platform.notion import notion_pages
 from lifeos.platform.gcal import GoogleCalendar
 from lifeos.platform.notion.notion_adapter import Client, NotionError
 from lifeos.platform.notion.notion_text import plain
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
-TZ = ZoneInfo("America/Chicago")
+TZ = CENTRAL_ZONE
 CALENDAR_PAGES = 40
 PAST_DAYS, FUTURE_DAYS = 30, 45
 MAX_PAGES = 40

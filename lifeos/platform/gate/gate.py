@@ -17,6 +17,7 @@ import urllib.request
 import zipfile
 
 from lifeos.platform import health as health_model
+from lifeos.platform import clock as central_clock
 
 TICK_TITLE = "tick"
 MIN_GAP_MINUTES = 50
@@ -234,7 +235,7 @@ def _ct(moment):
     try:
         from zoneinfo import ZoneInfo  # noqa: PLC0415
 
-        local = moment.astimezone(ZoneInfo("America/Chicago"))
+        local = moment.astimezone(central_clock.CT)
         return f"{local.hour % 12 or 12}:{local.minute:02d} {'AM' if local.hour < 12 else 'PM'} CT"
     except Exception:  # noqa: BLE001
         return f"{moment.hour}:{moment.minute:02d} UTC"

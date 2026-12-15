@@ -9,9 +9,9 @@ a time typed by hand. Stdlib only; the format is built by hand so it needs no 24
 import re
 import sys
 from datetime import datetime
-from zoneinfo import ZoneInfo
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
-CENTRAL = ZoneInfo("America/Chicago")
+CENTRAL = CENTRAL_ZONE
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 

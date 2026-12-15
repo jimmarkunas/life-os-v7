@@ -6,14 +6,14 @@ awaiting a score, not published) and HOLD.
 """
 
 from datetime import datetime, timezone
-from zoneinfo import ZoneInfo
 
 from lifeos.jobs import store
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
 OPEN = ("NEW", "RESOLVED", "READY", "HOLD")
 ORDER = {"READY": 0, "HOLD": 1, "RESOLVED": 2, "NEW": 3}
 MAX_ROWS = 8000
-CT = ZoneInfo("America/Chicago")
+CT = CENTRAL_ZONE
 SQL = (
     "SELECT j.status, j.unresolved_reason, f.admission, f.admission_reason, f.score, f.cloud_status, j.company, j.title, j.lane, j.source, j.first_seen, j.posted_date,"
     " COALESCE(j.final_apply_url, j.source_url) FROM v7_jobs j LEFT JOIN v7_job_fit f ON f.job_id = j.id"

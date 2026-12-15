@@ -20,10 +20,10 @@ import secrets
 import threading
 import time
 from datetime import datetime
-from zoneinfo import ZoneInfo
 
 from lifeos.platform import chatgpt_trigger
 from lifeos.platform.buzz import buzz_events, buzz_production, buzz_receipts
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
 NAME, OP = "buzz_watch", "watch"
 VIEW_URI = "ui://buzz-watch/view.html"
@@ -41,7 +41,7 @@ ORPHAN_TTL, ORPHAN_MAX = (
 PANEL_ALIVE = 180  # a panel counts as mounted when it polled this recently (a hidden tab polls about once a minute); renew needs it too
 ACTIONS = ("open", "replace", "poll", "renew", "stop")
 CASE = re.compile(r"[A-Z0-9][A-Z0-9._-]{0,39}")
-ZONE = ZoneInfo("America/Chicago")
+ZONE = CENTRAL_ZONE
 STATE = {"hub": None}  # set by wire(); the gateway's operation table passes it to run()
 OPS = {
     OP: (

@@ -175,6 +175,7 @@ TICK flag True when the run was sent by the scheduler tick
 TICK_RUN input The hourly run id of the tick this after-tick domains run follows (an event field), used to read whether that tick's finish job ran (LIFE-856)
 TICK_STARTED input When the hourly tick before this after-tick run started (an event field), used to find that tick's early run (LIFE-775)
 TINYFISH_API_KEY secret Search provider key (never printed)
+TZ input The one Central-time setting: the Oracle file /etc/lifeos/timezone.env holds TZ=<IANA name>, the Oracle services get it as their environment and lifeos/platform/clock.py reads it; unset elsewhere means America/Chicago (LIFE-1345)
 V7_ARCHIVE_TOKEN secret Token the branch-archive workflow uses
 V7_IMESSAGE_ALERTS workflow_only:workflow Switch for the iMessage alert job in the domains tick; the V7 settings page can set it, GitHub's value is the fallback
 V7_RUNTIME_CONFIG_SOURCE_ID input LIFE-844: the stable ID of the dedicated Runtime Configuration data source (an address, never a secret); empty means the V7 settings page stays the only source

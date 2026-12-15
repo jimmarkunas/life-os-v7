@@ -6,7 +6,6 @@ read-back go through `report_region.replace_text`."""
 
 import os
 from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
 
 from lifeos.platform import ct_stamp, db, router
 from lifeos.platform.notion import report_region
@@ -15,8 +14,9 @@ from urllib.parse import urlsplit
 
 from . import chains, state as state_mod
 from .stage import KEY, STORE
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
-TZ = ZoneInfo("America/Chicago")
+TZ = CENTRAL_ZONE
 TITLE = router.MAIL_ALERTS_REGION
 MODULE = router.OWNERS[TITLE]
 STALE_HOURS = 6  # the pipeline is hourly: no accepted evidence for six hours is stale

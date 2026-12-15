@@ -17,13 +17,13 @@ import math
 import os
 import re
 import socket
-from zoneinfo import ZoneInfo
 
 from lifeos.platform import alerts, db
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
 PORT = 47341
 SCHEMA = "lifeos.imessage.alerts.v2"
-TZ = ZoneInfo("America/Chicago")
+TZ = CENTRAL_ZONE
 QUIET_FROM, QUIET_UNTIL = 22, 8
 PREFIX, MARK = "imsg:", "imsg_scan_ok"
 QUEUED, PENDING, SENT, UNKNOWN, EXPIRED, MARKER = "IMSG_Q", "IMSG_P", "IMSG_S", "IMSG_U", "IMSG_X", "IMSG_M"

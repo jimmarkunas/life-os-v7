@@ -7,7 +7,6 @@ import json
 import os
 import time
 from datetime import datetime, timezone
-from zoneinfo import ZoneInfo
 
 from lifeos.platform import mail
 from lifeos.platform.gate import gate
@@ -15,8 +14,9 @@ from lifeos.platform.gmail_adapter import Gmail, GmailError
 from lifeos.platform.notion.notion_adapter import Client, NotionError
 from lifeos.platform import mail_seen as seen
 from . import backfill, classify, fill, notion as store, qualify, scan
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
-CHICAGO = ZoneInfo("America/Chicago")
+CHICAGO = CENTRAL_ZONE
 AUTO = object()
 REASONS = ("AUTOREPLY", "BULK", "AUTOMATION_ADDRESS", "HIRING_MANAGER", "NO_RECRUITER_EVIDENCE", "RELAY_NOT_A_MESSAGE")
 

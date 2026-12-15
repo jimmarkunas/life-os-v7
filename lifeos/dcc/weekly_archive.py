@@ -8,13 +8,13 @@ import os
 import re
 from datetime import date, datetime, timedelta
 from urllib.parse import quote, urlsplit
-from zoneinfo import ZoneInfo
 
 from lifeos.platform.notion import full_width
 from lifeos.platform.notion.notion_adapter import Client, NotionError, rich_text
 from lifeos.platform.notion.notion_text import block_text
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
-TZ = ZoneInfo("America/Chicago")
+TZ = CENTRAL_ZONE
 DUE_HOUR = 18  # 6:00 PM CT
 WEEK_TITLE, DAY_TITLE, NOTES_TITLE = (
     "Weekly Reports — Week Ending {}",

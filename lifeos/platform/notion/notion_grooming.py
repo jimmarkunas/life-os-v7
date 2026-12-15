@@ -23,13 +23,13 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from lifeos.platform.inbox import agent_inbox, inbox_send
 from lifeos.platform.notion import notion_credential_audit as audit
 from lifeos.platform.notion.notion_adapter import Client, NotionError
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
-CT = ZoneInfo("America/Chicago")
+CT = CENTRAL_ZONE
 SENDER = "notion-grooming"
 ROWS_MAX = 29  # the inbox table keeps 30 rows, one of them the header
 DETAILS_MAX = 12000

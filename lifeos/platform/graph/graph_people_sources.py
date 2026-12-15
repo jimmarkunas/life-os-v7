@@ -14,12 +14,12 @@ import re
 import time
 from datetime import date, datetime, timedelta, timezone
 from email.utils import getaddresses
-from zoneinfo import ZoneInfo
 
 from lifeos.platform import people_mail
 from lifeos.platform.graph import graph_index as gi
 from lifeos.platform.graph.graph_life_key import id_key, key, norm
 from lifeos.platform.graph.graph_sources import SourceError
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
 SOURCES = ("contacts", "linkedin", "gmail", "calendar", "granola", "memory")
 PREFIX = {
@@ -255,7 +255,7 @@ def _calendar_people(read, now, excluded):
     if read is None:
         _fail(excluded, "calendar", "no_key")
         return []
-    ct = ZoneInfo("America/Chicago")
+    ct = CENTRAL_ZONE
     now = now or datetime.now(ct)
     now = now.replace(tzinfo=timezone.utc) if now.tzinfo is None else now
     now = now.astimezone(ct)
@@ -513,8 +513,8 @@ def _linkedin_people(run_day, excluded):
         excluded["people_linkedin_degraded"] = 1
         return []
     imported = imported.replace(tzinfo=timezone.utc) if imported.tzinfo is None else imported
-    imported = imported.astimezone(ZoneInfo("America/Chicago"))
-    age = datetime.now(ZoneInfo("America/Chicago")) - imported
+    imported = imported.astimezone(CENTRAL_ZONE)
+    age = datetime.now(CENTRAL_ZONE) - imported
     if age > timedelta(days=7):
         excluded["people_linkedin_degraded"] = 1
         _fail(excluded, "linkedin", "stale")
@@ -537,7 +537,7 @@ def live_people_rows(read, run_day, excluded=None, now=None):
     """-> private source rows from approved readers; only count fields leave this process."""
     excluded = {} if excluded is None else excluded
     after = (date.fromisoformat(run_day) - timedelta(days=GMAIL_DAYS)).isoformat()
-    point = now or datetime.now(ZoneInfo("America/Chicago"))
+    point = now or datetime.now(CENTRAL_ZONE)
     read = _paced(read)
     # The small sources read first so the long Gmail and Calendar loops cannot use up the gateway's call allowance before them.
     linkedin = _linkedin_people(run_day, excluded)

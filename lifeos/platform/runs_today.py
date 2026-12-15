@@ -9,11 +9,11 @@ import datetime as dt
 import json
 import urllib.request
 from urllib.parse import quote
-from zoneinfo import ZoneInfo
 
 from lifeos.platform.gate import gate
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
-TZ = ZoneInfo("America/Chicago")
+TZ = CENTRAL_ZONE
 FAILED = ("failure", "timed_out", "startup_failure")
 DONE = FAILED + ("success",)
 TICKS = "hourly.yml"

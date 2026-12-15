@@ -2,9 +2,9 @@
 
 import re
 from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
+from lifeos.platform import clock as central_clock
 
-CHICAGO = ZoneInfo("America/Chicago")
+CHICAGO = central_clock.CT
 NOT_A_PERSON = {
     "team",
     "hr",
