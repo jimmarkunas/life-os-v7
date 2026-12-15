@@ -69,10 +69,10 @@
     {"host": "mac-mini", "service": "Logic Pro and its audio vendor helpers (Universal Audio, Waves, Antares, PACE and CodeMeter licensing, Solid State Logic, Audinate Dante, Line 6, Native Instruments, Plugin Alliance, Slate, Softube, Toontrack, XLN)", "what": "Music production; not part of LIFE OS", "owner": "Jim (personal apps)"},
     {"host": "mac-mini", "service": "us.zoom.ZoomDaemon", "what": "Zoom helper", "owner": "Jim (personal apps)"},
     {"host": "mac-mini", "service": "sshd, rapportd, AirPlay receiver, media sharing", "what": "Operating system (remote login is how Oracle reads this host)", "owner": "macOS"},
-    {"host": "tailscale", "service": "muse-1 (tailnet node, offline)", "what": "Node on Jim's tailnet, created Oct 28 2026, OS not reported; no doc, ticket or roster names it", "owner": "unknown"}
+    {"host": "tailscale", "service": "muse-1 (tailnet node, offline)", "what": "Muse's node on Jim's tailnet, created Oct 28 2026, OS not reported; offline at the check, last seen Dec 15 2026, 1:54 PM CT", "owner": "Muse (agent; Jim, Dec 15 2026)"}
   ],
   "findings": [
-    "muse-1: owner unknown. It is a node on Jim's tailnet, created Oct 28 2026, last seen Dec 15 2026, 1:54 PM CT, with no OS reported. No repo doc, Jira ticket or agent roster names it (Muse itself is Meta-hosted and reaches LIFE OS by bearer credential, LIFE-923, not by a tailnet node). It stays listed as unknown until Jim names its owner or removes it.",
+    "muse-1 is Muse's node (Jim, Dec 15 2026). It is offline at the check, last seen Dec 15 2026, 1:54 PM CT; Muse also reaches LIFE OS by its own bearer credential (LIFE-923).",
     "Oracle has 6 failed one-off units (`run-u*.service`: probe scripts and a `graph_people_job.py contacts` run). Not recurring services; clearing them needs `systemctl reset-failed`, a change this check does not make.",
     "The Mac mini is reached from Oracle, not from the MacBook Pro: the MacBook Pro's ssh to it fails host-key verification and the key file was left alone."
   ]

@@ -65,10 +65,10 @@ Read-only health check of the LIFE OS hosts: every running service and its owner
 
 | Service | What it is | Owner |
 |---|---|---|
-| muse-1 (tailnet node, offline) | Node on Jim's tailnet, created Oct 28 2026, OS not reported; no doc, ticket or roster names it | unknown |
+| muse-1 (tailnet node, offline) | Muse's node on Jim's tailnet, created Oct 28 2026, OS not reported; offline at the check, last seen Dec 15 2026, 1:54 PM CT | Muse (agent; Jim, Dec 15 2026) |
 
 ## Findings
 
-1. muse-1: owner unknown. It is a node on Jim's tailnet, created Oct 28 2026, last seen Dec 15 2026, 1:54 PM CT, with no OS reported. No repo doc, Jira ticket or agent roster names it (Muse itself is Meta-hosted and reaches LIFE OS by bearer credential, LIFE-923, not by a tailnet node). It stays listed as unknown until Jim names its owner or removes it.
+1. muse-1 is Muse's node (Jim, Dec 15 2026). It is offline at the check, last seen Dec 15 2026, 1:54 PM CT; Muse also reaches LIFE OS by its own bearer credential (LIFE-923).
 2. Oracle has 6 failed one-off units (`run-u*.service`: probe scripts and a `graph_people_job.py contacts` run). Not recurring services; clearing them needs `systemctl reset-failed`, a change this check does not make.
 3. The Mac mini is reached from Oracle, not from the MacBook Pro: the MacBook Pro's ssh to it fails host-key verification and the key file was left alone.
