@@ -4,11 +4,11 @@
 #   sudo bash deploy_roles.sh --apply    backs up every file it will replace into /root/hermes-roles-<time CT>/, installs the repo copy (owner hermes, mode 0600), reads each back.
 #   sudo bash deploy_roles.sh --notion-dir DIR [--apply]   same, but every role's text comes from its Notion page (LIFE-1144 step 2; see the block below).
 # Options for tests: --home DIR (the .hermes folder), --backup DIR. It prints names, sizes and hashes only, never file text. It restarts NOTHING: Hermes reads a role file when a session
-# starts (UNVERIFIED for sessions already open). It never touches USER.md, memories, config, keys, state or skills.
+# starts (UNVERIFIED for sessions already open). It never touches USER.md, memories, config, keys or state; skills only through --target hermes-skills (below).
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 HOME_DIR=/var/lib/hermeseval/home/.hermes
-APPLY=no; BACKUP=""; TARGET=hermes; PAGE_TEXT=""; PAGE_SHA=""; NOTION_DIR=""
+APPLY=no; BACKUP=""; TARGET=hermes; PAGE_TEXT=""; PAGE_SHA=""; NOTION_DIR=""; SKILLS_DIR=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --apply) APPLY=yes ;;
@@ -18,6 +18,7 @@ while [ $# -gt 0 ]; do
     --page-text) PAGE_TEXT=${2:?}; shift ;;
     --sha) PAGE_SHA=${2:?}; shift ;;
     --notion-dir) NOTION_DIR=${2:?}; shift ;;
+    --skills-dir) SKILLS_DIR=${2:?}; shift ;;
     *) echo "unknown argument: $1"; exit 2 ;;
   esac
   shift
@@ -58,6 +59,66 @@ PY
   [ "$(h12 "$DST")" = "$new" ] || { echo "READ-BACK FAILED; restore: cp -p $OC_BAK $DST"; exit 1; }
   echo "  installed openclaw-main ($(h12 "$DST")); read-back OK"
   echo "No restart was done. ROLLBACK: cp -p $OC_BAK $DST"
+  exit 0
+fi
+# LIFE-1330 (roadmap step 8, LIFE-1144 step 4): --target hermes-skills puts the thin shared-skill adapters into every Hermes home as <home>/skills/<id>/SKILL.md.
+#   python -m lifeos.platform.skill_adapters --target hermes --out DIR     (on any machine; DIR/<id>/SKILL.md, one per skill in skills.json, no logic)
+#   sudo bash deploy_roles.sh --target hermes-skills --skills-dir DIR [--apply]   DRY RUN by default; --apply backs up any file it replaces into /root/hermes-roles-<CT>/ first
+# Homes: the main .hermes folder and profiles/claude-hermes, librarian, writer. Same checks as the roles: size cap, secret scan, 0600 hermes:hermes (folders 0700), read-back, no restart,
+# printed rollback lines. It touches only skills/<id>/ for the ids in DIR; the skills prompt snapshot is rebuilt by Hermes itself when it sees the files, never written here.
+if [ "$TARGET" = hermes-skills ]; then
+  [ -d "$SKILLS_DIR" ] || { echo "REFUSED: --skills-dir DIR (the adapter output) is required"; exit 2; }
+  SK_SECRET='sk-[A-Za-z0-9]{10,}|nsec1[a-z0-9]{20,}|BEGIN [A-Z ]*PRIVATE KEY|(api[_-]?key|password|token|secret)[[:space:]]*[:=][[:space:]]*[^[:space:]]{6,}'
+  h12() { sha256sum "$1" | cut -c1-12; }
+  IDS=""; for f in "$SKILLS_DIR"/*/SKILL.md; do [ -f "$f" ] || continue; IDS="$IDS $(basename "$(dirname "$f")")"; done
+  [ -n "$IDS" ] || { echo "REFUSED: no <id>/SKILL.md in $SKILLS_DIR"; exit 1; }
+  for id in $IDS; do
+    f="$SKILLS_DIR/$id/SKILL.md"; size=$(wc -c < "$f")
+    [ "$size" -gt 0 ] && [ "$size" -le 2000 ] || { echo "REFUSED: $id is empty or over 2000 bytes"; exit 1; }
+    head -1 "$f" | grep -q '^---$' && grep -q "^name: $id\$" "$f" || { echo "REFUSED: $id has no front matter naming it"; exit 1; }
+    if grep -E -i -q "$SK_SECRET" "$f"; then echo "REFUSED: $id looks like it contains a secret"; exit 1; fi
+  done
+  SK_HOMES="main:$HOME_DIR claude-hermes:$HOME_DIR/profiles/claude-hermes librarian:$HOME_DIR/profiles/librarian writer:$HOME_DIR/profiles/writer"
+  for pair in $SK_HOMES; do [ -d "${pair#*:}" ] || { echo "REFUSED: no Hermes home at ${pair#*:}"; exit 1; }; done
+  echo "== $([ "$APPLY" = yes ] && echo APPLY || echo 'DRY RUN (nothing is written)'): shared-skill adapters -> $HOME_DIR (and its profiles) =="
+  changed=0
+  for pair in $SK_HOMES; do
+    for id in $IDS; do
+      dst="${pair#*:}/skills/$id/SKILL.md"; new=$(h12 "$SKILLS_DIR/$id/SKILL.md"); cur=missing; [ -f "$dst" ] && cur=$(h12 "$dst")
+      state=SAME; [ "$cur" = "$new" ] || { state=CHANGED; changed=$((changed+1)); }
+      printf '  %-14s %-22s current=%-12s adapter=%-12s %s\n' "${pair%%:*}" "$id" "$cur" "$new" "$state"
+    done
+  done
+  echo "== $changed file(s) would change =="
+  [ "$APPLY" = yes ] || { echo "Dry run only. To apply: sudo bash $0 --target hermes-skills --skills-dir $SKILLS_DIR --apply"; exit 0; }
+  [ "$changed" -gt 0 ] || { echo "Nothing to do."; exit 0; }
+  [ -n "$BACKUP" ] || BACKUP=/root/hermes-roles-$(TZ=America/Chicago date +%Y%m%d-%H%M%S)
+  install -d -m 0700 "$BACKUP"
+  OWNER=""; if [ "$(id -u)" = 0 ] && id hermes >/dev/null 2>&1; then OWNER="-o hermes -g hermes"; fi
+  ROLLBACK=""
+  for pair in $SK_HOMES; do
+    for id in $IDS; do
+      src="$SKILLS_DIR/$id/SKILL.md"; dst="${pair#*:}/skills/$id/SKILL.md"
+      if [ -f "$dst" ]; then
+        [ "$(h12 "$dst")" = "$(h12 "$src")" ] && continue
+        install -d -m 0700 "$BACKUP/${pair%%:*}"; cp -p "$dst" "$BACKUP/${pair%%:*}/$id.SKILL.md"
+        ROLLBACK="$ROLLBACK
+ROLLBACK ${pair%%:*} $id: cp -p $BACKUP/${pair%%:*}/$id.SKILL.md $dst"
+      else
+        ROLLBACK="$ROLLBACK
+ROLLBACK ${pair%%:*} $id: rm $dst && rmdir ${pair#*:}/skills/$id"
+      fi
+      # shellcheck disable=SC2086
+      install $OWNER -d -m 0700 "${pair#*:}/skills/$id"
+      # shellcheck disable=SC2086
+      install $OWNER -m 0600 "$src" "$dst"
+      [ "$(h12 "$dst")" = "$(h12 "$src")" ] || { echo "READ-BACK FAILED for ${pair%%:*} $id; see the rollback lines above"; exit 1; }
+      echo "  installed ${pair%%:*} $id ($(h12 "$dst"))"
+    done
+  done
+  echo "== read-back OK: every installed adapter's hash equals the generated hash =="
+  echo "No restart was done or needed: Hermes reads skills when a session starts and rebuilds its own skills snapshot."
+  printf '%s\n' "$ROLLBACK" | sed '/^$/d'
   exit 0
 fi
 MAP="main:SOUL.md claude-hermes:profiles/claude-hermes/SOUL.md librarian:profiles/librarian/SOUL.md writer:profiles/writer/SOUL.md"
