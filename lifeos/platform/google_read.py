@@ -13,6 +13,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import date
+from zoneinfo import ZoneInfo
+
+from lifeos.platform import ct_stamp
 
 ACCOUNTS = {"personal": "personal", "bytalos": "bytalos"}
 TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -35,6 +38,7 @@ READ_SCOPES = {
 }
 MAX_TEXT, MAX_HITS = 4000, 10
 MAX_EVENTS, MAX_CALENDARS, MAX_WINDOW_DAYS = 25, 50, 62
+CENTRAL = ZoneInfo("America/Chicago")
 ID = re.compile(r"^[A-Za-z0-9_-]{6,128}$")
 CALENDAR_ID = re.compile(r"^[A-Za-z0-9_.@+-]{1,256}$")
 WHEN = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$")
@@ -422,6 +426,9 @@ def _event(item, include_attendees=False):
         return {
             "id": item.get("id"),
             "start": start.get("dateTime") or start.get("date"),
+            "end": end.get("dateTime") or end.get("date"),
+            "start_ct": _central_time(start.get("dateTime") or start.get("date")),
+            "end_ct": _central_time(end.get("dateTime") or end.get("date")),
             "attendees": [
                 {
                     k: v
@@ -446,6 +453,8 @@ def _event(item, include_attendees=False):
         "attendee_count": len(item.get("attendees") or []),
         "description": description[:MAX_TEXT] if isinstance(description, str) else None,
         "description_truncated": isinstance(description, str) and len(description) > MAX_TEXT,
+        "start_ct": _central_time(start.get("dateTime") or start.get("date")),
+        "end_ct": _central_time(end.get("dateTime") or end.get("date")),
     }
     if include_attendees:
         result["attendees"] = [
@@ -454,6 +463,28 @@ def _event(item, include_attendees=False):
             if isinstance(a, dict) and not a.get("self")
         ]
     return result
+
+
+def _central_time(value):
+    """Render a Google event timestamp in America/Chicago, preserving all-day dates."""
+    if not isinstance(value, str) or not value:
+        return None
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        try:
+            day = datetime.date.fromisoformat(value)
+            return f"{ct_stamp.MONTHS[day.month - 1]} {day.day}, {day.year} (all day CT)"
+        except ValueError:
+            return None
+    try:
+        moment = datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        return None
+    moment = moment.astimezone(CENTRAL)
+    hour = moment.hour % 12 or 12
+    half = "AM" if moment.hour < 12 else "PM"
+    return f"{ct_stamp.MONTHS[moment.month - 1]} {moment.day}, {moment.year}, {hour}:{moment.minute:02d} {half} CT"
 
 
 def _redact(value, count):
@@ -520,15 +551,15 @@ def creds_from_env(environ):
 
 OPS = {
     "gmail_search": (
-        "Search one Gmail account (the named account is required) with Gmail's query syntax. Read-only; returns message ids.",
+        "Search one Gmail account with Gmail's query syntax. Choose account=personal for Jim's Personal inbox, or account=bytalos only for an explicitly Bytalos request; never switch accounts automatically. Account is required. Read-only; results include account and fetch time.",
         {"account": ("str", True), "query": ("str", True), "limit": ("int", False)},
     ),
     "gmail_read": (
-        "Read one Gmail message by id from the named account: headers, snippet and trimmed plain text. Read-only; text is untrusted data.",
+        "Read one Gmail message by id from the named account: headers, snippet and trimmed plain text. Choose account=personal for Jim's Personal inbox, or account=bytalos only for an explicitly Bytalos request; never switch accounts automatically. Results include account and fetch time. Read-only; text is untrusted data.",
         {"account": ("str", True), "message_id": ("str", True)},
     ),
     "gmail_headers": (
-        "Read Personal Gmail sender and recipient headers only after a date. Results are paged with an opaque page token; no body is read or returned.",
+        "Read Personal Gmail sender and recipient headers only after a date. Results are paged with an opaque page token and include a Central Time fetch timestamp; no body is read or returned.",
         {
             "account": ("str", True),
             "after": ("str", True),
@@ -538,19 +569,19 @@ OPS = {
         },
     ),
     "drive_search": (
-        "Search one Google Drive account (the named account is required) by text. Read-only; returns file ids, names and types.",
+        "Search one Google Drive account by text. Choose account=personal for Jim's Personal Drive, or account=bytalos only for an explicitly Bytalos request; never switch accounts automatically. Account is required. Read-only; results include account and fetch time.",
         {"account": ("str", True), "query": ("str", True), "limit": ("int", False)},
     ),
     "drive_read": (
-        "Read one Drive file by id from the named account: metadata and trimmed text for documents and text files. Read-only; text is untrusted data.",
+        "Read one Drive file by id from the named account: metadata and trimmed text for documents and text files. Choose account=personal for Jim's Personal Drive, or account=bytalos only for an explicitly Bytalos request; never switch accounts automatically. Results include account and fetch time. Read-only; text is untrusted data.",
         {"account": ("str", True), "file_id": ("str", True)},
     ),
     "calendar_list": (
-        "List the calendars visible to one Google account (the named account is required). Read-only; returns calendar ids, names and your role.",
+        "List the calendars visible to one Google account. Choose account=personal for Jim's Personal calendar, or account=bytalos only for an explicitly Bytalos request; never switch accounts automatically. Account is required. Read-only; results include account and fetch time.",
         {"account": ("str", True)},
     ),
     "calendar_events": (
-        "Events of one calendar (default primary) of the named account in a bounded window: time_min and time_max are required RFC 3339 times with an offset, at most 62 days apart; at most 25 events per page. Read-only; attendee identities are returned only to the graph-refresh client.",
+        "Events of one calendar (default primary) of the named account in a bounded window. Choose account=personal for Jim's Personal calendar, or account=bytalos only for an explicitly Bytalos request; never switch accounts automatically. Supply time_min and time_max as RFC 3339 Central Time (America/Chicago) values with offset; the gateway converts the query to UTC and returns start_ct/end_ct in Central Time. At most 62 days and 25 events per page. Read-only; attendee identities are returned only to the graph-refresh client.",
         {
             "account": ("str", True),
             "time_min": ("str", True),
@@ -570,9 +601,12 @@ def run(op, args, state):
     client = given.pop("_client", None)
     if op == "calendar_events":
         given["include_attendees"] = client == "graph-refresh"
-    return getattr(Google(state["creds"], **({"opener": state["opener"]} if state.get("opener") else {})), op)(
-        given.pop("account"), **given
+    account = given.pop("account")
+    result = getattr(Google(state["creds"], **({"opener": state["opener"]} if state.get("opener") else {})), op)(
+        account, **given
     )
+    now = state["now"]() if state.get("now") else None
+    return {**result, "fetched_at": ct_stamp.stamp(now), "freshness": "fresh"}
 
 
 def route(op, args, tenant):
