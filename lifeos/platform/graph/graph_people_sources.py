@@ -36,6 +36,9 @@ GMAIL_DAYS, QUIET_DAYS = 365, 183
 MAX_GMAIL_PAGES = 400
 GMAIL_SECONDS = 600  # one source may not use the whole unit's time; past this it fails with the reason time_cap
 MAX_SOURCE_PAGES = 500
+CALLS_PER_MINUTE = (
+    50  # the gateway refuses a caller over 60 calls a minute (HTTP 429); stay under it and never ask it to loosen
+)
 RETRY_WAITS = (5, 30, 60)  # one transient provider fault must not discard every page already read
 CALENDAR_DAYS = 365
 GRANOLA_DAYS = 30
@@ -55,6 +58,23 @@ def _fail(excluded, source, why, reply=None):
     error = reply.get("error") if isinstance(reply, dict) else None
     if isinstance(error, str) and re.fullmatch(r"[a-z_]{3,40}", error):
         excluded[f"people_{source}_error"] = error
+
+
+def _paced(read):
+    """-> `read` that never makes more than CALLS_PER_MINUTE calls in any 60 seconds (it sleeps until the oldest call ages out)."""
+    recent = []
+
+    def paced(operation, arguments):
+        while True:
+            now = time.monotonic()
+            recent[:] = [t for t in recent if now - t < 60.0]
+            if len(recent) < CALLS_PER_MINUTE:
+                break
+            time.sleep(max(60.0 - (now - recent[0]), 0.1))
+        recent.append(time.monotonic())
+        return read(operation, arguments)
+
+    return paced
 
 
 def _retry(read, operation, arguments):
@@ -453,13 +473,13 @@ def live_people_rows(read, run_day, excluded=None, now=None):
     excluded = {} if excluded is None else excluded
     after = (date.fromisoformat(run_day) - timedelta(days=GMAIL_DAYS)).isoformat()
     point = now or datetime.now(ZoneInfo("America/Chicago"))
-    rows = [
-        *_gmail_people(read, after, excluded),
-        *_calendar_people(read, point, excluded),
-        *_granola_people(read, run_day, excluded),
-        *_memory_people(read, run_day, excluded),
-        *_linkedin_people(run_day, excluded),
-    ]
+    read = _paced(read)
+    # The small sources read first so the long Gmail and Calendar loops cannot use up the gateway's call allowance before them.
+    granola = _granola_people(read, run_day, excluded)
+    memory = _memory_people(read, run_day, excluded)
+    calendar = _calendar_people(read, point, excluded)
+    gmail = _gmail_people(read, after, excluded)
+    rows = [*gmail, *calendar, *granola, *memory, *_linkedin_people(run_day, excluded)]
     excluded.setdefault("people_contacts_unavailable", 1)
     excluded.setdefault("people_linkedin_unavailable", 1)
     return rows
