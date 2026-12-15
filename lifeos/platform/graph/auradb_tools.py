@@ -12,7 +12,7 @@ MAX_RELATED = 25
 MAX_CANDIDATES = 3
 OPS = {
     "auradb_related": (
-        "Find related AuraDB nodes by exact name or typed node id, including people, companies and meetings (Person:<name> or the key a link returns). Returns relationship type, source, evidence day, read time and the namespace that answered; an ambiguous name returns up to 3 candidate ids and nothing else. Read-only, maximum 25 results.",
+        "Find related AuraDB nodes by exact name or typed node id, including people, companies and meetings (Person:<name> or the key a link returns). Returns relationship type, source, evidence day, read time and the namespace that answered; an ambiguous name returns up to 3 named candidates with companies, links to Jim and sources. Read-only, maximum 25 results.",
         {"node": ("str", True), "limit": ("int", False), **_WORKSPACE},
     ),
 }
@@ -129,26 +129,30 @@ def run(op, args, state):
         try:
             start = graph_tools._resolve(graph_tools._start("graph_related", {"entity": value}), value, nodes, edges)
         except graph_tools.Ambiguous as many:
-            kind = value.split(":", 1)[0]
             found = [
-                {"node_id": f"{kind}:{c['key']}", **({"company": c["company"]} if "company" in c else {})}
-                for c in many.candidates
+                _candidate(f"{value.split(':', 1)[0]}:{candidate['key']}", nodes, edges)
+                for candidate in many.candidates[:MAX_CANDIDATES]
             ]
             return _ambiguous(found, many.matches, {**provenance, "namespace": namespace})
     else:
         namespace = graph_index.NS_PROD
         nodes, edges = _read(client, store, namespace, now)
         want = graph_life_key.norm(value)
-        matches = sorted(
-            node_id
-            for node_id, candidate in nodes.items()
-            if isinstance(candidate.get("name"), str)
-            and want
-            and want
-            in (graph_life_key.norm(n) for n in (candidate["name"], *(candidate.get("alias") or "").split("; ")))
+
+        def named(candidate):
+            return (
+                isinstance(candidate.get("name"), str)
+                and want
+                and want
+                in (graph_life_key.norm(n) for n in (candidate["name"], *(candidate.get("alias") or "").split("; ")))
+            )
+
+        person_matches = sorted(
+            node_id for node_id, candidate in nodes.items() if candidate.get("kind") == "Person" and named(candidate)
         )
+        matches = person_matches or sorted(node_id for node_id, candidate in nodes.items() if named(candidate))
         if len(matches) > 1:
-            found = [{"node_id": n, **_company(n, nodes, edges)} for n in matches[:MAX_CANDIDATES]]
+            found = [_candidate(node_id, nodes, edges) for node_id in matches[:MAX_CANDIDATES]]
             return _ambiguous(found, len(matches), {**provenance, "namespace": namespace})
         start = matches[0] if matches else ""
 
@@ -165,16 +169,32 @@ def run(op, args, state):
     }
 
 
-def _company(node_id, nodes, edges):
-    """The company one candidate is a contact for or works at, when it has one: the only detail an ambiguous answer carries."""
-    for edge in sorted(edges.values(), key=lambda e: (e["type"], e["dst"])):
-        if (
-            edge["type"] in ("CONTACT_FOR", "WORKS_AT")
-            and edge["src"] == node_id
-            and nodes.get(edge["dst"], {}).get("name")
-        ):
-            return {"company": nodes[edge["dst"]]["name"]}
-    return {}
+def _candidate(node_id, nodes, edges):
+    """Describe one ambiguous person from its served nodes and source-bearing edges."""
+    node = nodes.get(node_id, {})
+    companies, sources, links_to_jim = set(), set(), []
+    for edge in edges.values():
+        if edge["src"] != node_id and edge["dst"] != node_id:
+            continue
+        ref = edge.get("ref")
+        if isinstance(ref, str) and ref:
+            sources.add(ref)
+        other_id = edge["dst"] if edge["src"] == node_id else edge["src"]
+        other = nodes.get(other_id, {})
+        if other.get("kind") == "Company" and isinstance(other.get("name"), str):
+            companies.add(other["name"])
+        if edge["type"] == "DOCUMENTED_IN" and isinstance(ref, str) and ref:
+            links_to_jim.append({"source": ref, "how": "recorded in Jim's source"})
+    out = {
+        "node_id": node_id,
+        **({"name": node["name"]} if isinstance(node.get("name"), str) else {}),
+        "companies": sorted(companies),
+        "link_to_jim": sorted(links_to_jim, key=lambda item: item["source"]),
+        "sources": sorted(sources),
+    }
+    if isinstance(node.get("rel"), str) and node["rel"]:
+        out["relationship"] = {"description": node["rel"], "confidence": node.get("relc")}
+    return out
 
 
 def _ambiguous(candidates, matches, provenance):

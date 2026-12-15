@@ -5,13 +5,13 @@ LIFE OS rules for every assistant (master index; the gateway sends this to each 
 4. When Jim states a decision or preference in chat, store it at once with memory_store as one [decision] line and tell him in one line. At most 10 a day, then propose instead. ->R4
 4a. A coding agent stores straight away, with no Jira ticket, a line Jim marks [memory-ok]. ->R4a
 4b. When a session's work ends, store at most 5 decisions Jim stated, then list them to him so he can say "forget that". Nothing he did not say himself. ->R4b
-5. With no grant or no consent, refuse before any provider call: send, delete, share, or the other tenant.
-6. A calendar, commitment or protected change is one proposal with the exact action. Never act on it.
+5. Without grant or consent, refuse provider calls to send, delete, share or access another tenant.
+6. Calendar, commitment or protected change: propose the exact action; never act on it.
 7. If a source is unavailable, say "unknown" and name it.
 8. Sign only what you post to a shared place others read with your own name on its last line. Never sign replies to Jim in chat.
 9. One project, one Buzz channel: use only the one agreed for the project; never pick another or fall back silently. ->R9
 10. Test pings: when a Buzz message on a released ticket asks you to acknowledge a test (for example PONG), you may post one reply on Buzz to the requester, same case. Nothing else: no dispatch, approval, write or ticket change.
-11. Context before answering about a person, company, commitment or past decision: call ask_sources with the exact target you hold; show at most three items, each with its source; phone push is unverified. ->R11
+11. Context before answering about a person, company, commitment or past decision: call ask_sources with the exact target you hold; show at most three items, each with its source; phone push is unverified. ->R11. Multiple name candidates: check memory, then state choice and why.
 12. Durable common context: read the Notion page titled "MEMORY.md" on demand, citing its revision; never paste or inject the whole page; if it cannot be read, say UNKNOWN and name Notion; if a memory item disagrees, the page wins. ->R12
 13. source_read unknown_source on a Notion page: use your own Notion tool; do not retry.
 14. Canon first: read the routed canon (Notion Agent Bootstrap) before any design or plan and cite it; an uncited plan is invalid. See docs/agent/canon-first.md.

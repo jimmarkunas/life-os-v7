@@ -18,6 +18,7 @@ class AuraRelated(unittest.TestCase):
         nodes = [
             {"kind": "Person", "person": PERSON, "name": "Jordan Example"},
             {"kind": "Company", "co": COMPANY, "name": "Example Works"},
+            {"kind": "Company", "co": "aaaaaaaaaaaaaaaa", "name": "Jordan Example"},
         ]
         edges = [
             {
@@ -60,6 +61,12 @@ class AuraRelated(unittest.TestCase):
         self.assertEqual(result["provenance"]["namespace"], graph_index.NS_PROD)
         self.assertEqual(result["provenance"]["namespace"], "gi3-prod-v1")
 
+    def test_plain_and_person_prefixed_names_resolve_identically(self):
+        plain = auradb_tools.run("auradb_related", {"node": "Jordan Example"}, self.state)
+        prefixed = auradb_tools.run("auradb_related", {"node": "Person:Jordan Example"}, self.state)
+
+        self.assertEqual(plain, prefixed)
+
     def test_an_unknown_person_is_not_found(self):
         with self.assertRaises(auradb_tools.AuraRelatedError) as error:
             auradb_tools.run("auradb_related", {"node": "Person:Nobody Here"}, self.state)
@@ -83,9 +90,12 @@ class AuraRelated(unittest.TestCase):
             store,
             graph_index.NS_PROD,
             [
-                {"kind": "Person", "person": PERSON, "name": "Jordan Example"},
+                {"kind": "Person", "person": PERSON, "name": "Jordan Example", "rel": "advises", "relc": "high"},
                 *({"kind": "Person", "person": key, "name": "Jordan Example"} for key in others),
                 {"kind": "Company", "co": COMPANY, "name": "Example Works"},
+                {"kind": "Company", "co": "aaaaaaaaaaaaaaaa", "name": "Second Works"},
+                {"kind": "SourceRef", "src": "contacts:fixture-one"},
+                {"kind": "SourceRef", "src": "gmail:fixture-two"},
             ],
             [
                 {
@@ -96,24 +106,62 @@ class AuraRelated(unittest.TestCase):
                     "evidence_at": "2026-12-13",
                     "basis": "confirmed",
                     "ref": "notion:example-record",
-                }
+                },
+                {
+                    "type": "WORKS_AT",
+                    "src": f"Person:{PERSON}",
+                    "dst": "Company:aaaaaaaaaaaaaaaa",
+                    "ws": "Personal",
+                    "evidence_at": "2026-12-12",
+                    "basis": "confirmed",
+                    "ref": "gmail:fixture-two",
+                },
+                *(
+                    {
+                        "type": "DOCUMENTED_IN",
+                        "src": f"Person:{PERSON}",
+                        "dst": f"SourceRef:{ref}",
+                        "ws": "Personal",
+                        "evidence_at": "2026-12-13",
+                        "basis": "confirmed",
+                        "ref": ref,
+                    }
+                    for ref in ("contacts:fixture-one", "gmail:fixture-two")
+                ),
             ],
             T0,
         )
         state = {"client": client, "store": store, "now": lambda: T0 + timedelta(hours=1)}
 
+        answers = []
         for node in ("Jordan Example", "Person:Jordan Example"):
             with self.subTest(node=node):
                 result = auradb_tools.run("auradb_related", {"node": node}, state)
+                answers.append(result)
                 self.assertIsNone(result["target"])
                 self.assertEqual(result["related"], [])
                 self.assertEqual(result["ambiguous"]["matches"], 5)
                 self.assertEqual(len(result["ambiguous"]["candidates"]), auradb_tools.MAX_CANDIDATES)
+                first = result["ambiguous"]["candidates"][0]
+                self.assertEqual(first["node_id"], f"Person:{PERSON}")
+                self.assertEqual(first["name"], "Jordan Example")
+                self.assertEqual(first["companies"], ["Example Works", "Second Works"])
                 self.assertEqual(
-                    result["ambiguous"]["candidates"][0], {"node_id": f"Person:{PERSON}", "company": "Example Works"}
+                    first["link_to_jim"],
+                    [
+                        {"source": "contacts:fixture-one", "how": "recorded in Jim's source"},
+                        {"source": "gmail:fixture-two", "how": "recorded in Jim's source"},
+                    ],
                 )
-                self.assertTrue(all("name" not in c for c in result["ambiguous"]["candidates"]))
+                self.assertEqual(
+                    first["sources"], ["contacts:fixture-one", "gmail:fixture-two", "notion:example-record"]
+                )
+                self.assertEqual(first["relationship"], {"description": "advises", "confidence": "high"})
+                self.assertTrue(
+                    all(c["name"] == "Jordan Example" and "sources" in c for c in result["ambiguous"]["candidates"])
+                )
                 self.assertEqual(result["provenance"]["namespace"], graph_index.NS_PROD)
+        self.assertEqual(answers[0], answers[1])
 
     def test_raw_query_arguments_and_limits_above_25_are_refused(self):
         for args in (
