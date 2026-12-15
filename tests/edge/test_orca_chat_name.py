@@ -61,3 +61,43 @@ class OrcaChatName(unittest.TestCase):
         env = {"HOME": str(self.home), "PATH": "/usr/bin:/bin", "ORCA_AGENT_SESSION_ID": "chat-sid-1"}
         done = subprocess.run(["/bin/sh", str(program)], env=env, capture_output=True, text=True, timeout=60)
         self.assertRegex(done.stdout, r"^native orca-cx1 [0-9]+ jira=native")
+
+
+class VscodeThreadNative(unittest.TestCase):
+    """A VS Code Codex thread shares one app-server process with other threads, so it is named, and records its tools, by its own thread id."""
+
+    def test_a_vscode_thread_records_its_native_tools_in_its_own_thread_record(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        home = pathlib.Path(folder.name)
+        threads = home / ".lifeos" / "agent-start" / "vscode-codex"
+        threads.mkdir(parents=True)
+        record = threads / f"{THREAD}.json"
+        record.write_text(
+            json.dumps({"agent": "vsc-cx1", "ticket": "-", "key": "registered", "thread": THREAD, "started": 1.0})
+        )
+        locks = home / "thread-writer-locks"
+        locks.mkdir()
+        held = open(
+            locks / f"{THREAD}.lock", "w"
+        )  # this test process holds the thread's writer lock, as Codex's app-server does
+        self.addCleanup(held.close)
+        env = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
+
+        def helper(*args):
+            return subprocess.run(
+                [sys.executable, "-I", str(HELPER), *args], env=env, capture_output=True, text=True, timeout=60
+            ).stdout.strip()
+
+        self.assertEqual(helper("whoami", str(os.getpid()), THREAD), "vsc-cx1")
+        self.assertEqual(
+            helper("native", str(os.getpid()), "memory=native"), "refused unknown_agent"
+        )  # no thread id: not this thread
+        said = helper("native", str(os.getpid()), "memory=native,slack=none", THREAD)
+        self.assertRegex(said, r"^native vsc-cx1 [0-9]+ memory=native slack=none$")
+        helper("native", str(os.getpid()), "jira=native", THREAD)
+        kept = json.loads(record.read_text())
+        self.assertEqual(kept["agent"], "vsc-cx1")
+        self.assertEqual(
+            {c: e["state"] for c, e in kept["native"].items()}, {"memory": "native", "slack": "none", "jira": "native"}
+        )

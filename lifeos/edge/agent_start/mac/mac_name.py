@@ -87,7 +87,8 @@ def native_lines(path):
 
 
 def natives():
-    """-> {agent: {category: {"state", "confirmed"}}} from the registry entries of the windows still alive."""
+    """-> {agent: {category: {"state", "confirmed"}}} from the registry entries of the windows still alive, and from the records of the VS Code
+    Codex threads VS Code has open (several threads share one app-server process, so a thread keeps its record in its own thread file)."""
     out = {}
     for pid, (agent, _surface, _renamed) in registered().items():
         for entry in native_lines(os.path.join(mac_base.REGISTRY, pid)):
@@ -95,10 +96,48 @@ def natives():
                 continue
             _, category, state, when_ = entry.split(" ")
             out.setdefault(agent, {})[category] = {"state": state, "confirmed": when_}
+    held = [rec for rec in mac_list.thread_records() if isinstance(rec.get("native"), dict)]
+    live = (
+        {row["agent"] for row in mac_list.vscode_threads()} if held else set()
+    )  # asks Codex only when a thread recorded something
+    for rec in held:
+        if rec["agent"] in live:
+            for category, entry in rec["native"].items():
+                if (
+                    category in NATIVE_CATEGORIES
+                    and isinstance(entry, dict)
+                    and entry.get("state") in NATIVE_STATES
+                    and re.fullmatch(r"[0-9T:Z-]{20}", str(entry.get("confirmed") or ""))
+                ):
+                    out.setdefault(rec["agent"], {})[category] = {
+                        "state": entry["state"],
+                        "confirmed": entry["confirmed"],
+                    }
     return out
 
 
-def set_native(pids, pairs):
+def _thread_native(thread, pids, wanted, now):
+    """-> (answer, code) when `thread` is a VS Code Codex thread this helper named and one of `pids` holds it open, else None. Its states go into its
+    own thread record, merged with what it recorded before."""
+    agent = mac_list.thread_agent(thread, pids)
+    if not agent:
+        return None
+    path = os.path.join(mac_base.STATE, VSCODE_THREADS, thread + ".json")
+    try:
+        with open(path) as f:
+            rec = json.loads(f.read(4096))
+        kept = rec.get("native") if isinstance(rec.get("native"), dict) else {}
+        kept.update({c: {"state": s, "confirmed": now} for c, s in wanted.items()})
+        rec["native"] = kept
+        with open(path + ".tmp", "w") as f:
+            f.write(json.dumps(rec))
+        os.replace(path + ".tmp", path)
+    except (OSError, ValueError, AttributeError):
+        return f"refused native_failed {agent}", 15
+    return f"native {agent} {mac_list.thread_number(thread)} " + " ".join(f"{c}={s}" for c, s in wanted.items()), 0
+
+
+def set_native(pids, pairs, thread=""):
     """-> (answer, code): the closest live window among these process ids records what it can do natively. The entry keeps its name, start time,
     surface and `renamed` mark; each category given is replaced, the others stay. A window never recorded before gets an entry now (event-driven: nothing polls)."""
     wanted = {}
@@ -107,7 +146,12 @@ def set_native(pids, pairs):
         if category not in NATIVE_CATEGORIES or state not in NATIVE_STATES:
             return "refused bad_request", 2
         wanted[category] = state
+    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     chat = mac_list.own_chat()
+    if not chat and wanted:  # a VS Code Codex thread is named by its thread id, as whoami names it
+        done = _thread_native(thread, pids, wanted, now)
+        if done:
+            return done
     if chat:  # a chat's row has no process id: its record is kept under its own program's process
         pid = next((p for p in pids if any(mac_base.program_is_claude(p, n) for n in ("claude", "codex"))), None)
         row = {"agent": chat, "id": pid, "surface": "orca"} if pid else None
@@ -125,7 +169,6 @@ def set_native(pids, pairs):
     except OSError:
         lines = []
     renamed = "renamed" in lines[3:]
-    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     kept = {m.group(1): e for e in native_lines(path) for m in [NATIVE_LINE.match(e)] if m}
     for category, state in wanted.items():
         kept[category] = f"native {category} {state} {now}"
