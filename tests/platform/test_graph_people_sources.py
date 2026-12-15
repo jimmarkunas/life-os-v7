@@ -7,7 +7,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from unittest.mock import mock_open, patch
 
 from lifeos.platform.graph import graph_index as gi, graph_people_sources as P
@@ -328,6 +328,7 @@ class People(unittest.TestCase):
                 "2026-12-13",
                 "CURRENT",
                 datetime(2026, 12, 13, 18),
+                date(2026, 12, 9),
             )
         ]
         excluded = {}
@@ -337,7 +338,7 @@ class People(unittest.TestCase):
             [(r["s"], r["name"], r["company"], r["source_key"]) for r in rows],
             [("linkedin", "Alex Example", "Acme", "a" * 64)],
         )
-        self.assertEqual(excluded["people_linkedin_last_update_ct"], "Dec 13 2026, 12:00 PM CT")
+        self.assertEqual(excluded["people_linkedin_status"], "LinkedIn last updated Dec 9 2026")
         self.assertNotIn("people_linkedin_degraded", excluded)
 
         Connection.rows = [
@@ -351,12 +352,14 @@ class People(unittest.TestCase):
                 "2026-12-01",
                 "CURRENT",
                 datetime(2026, 12, 1, 18),
+                date(2026, 9, 5),
             )
         ]
         with patch("lifeos.platform.db.connect", return_value=Connection()):
             rows = P._linkedin_people(DAY, excluded := {})
         self.assertEqual(rows, [])
         self.assertEqual(excluded["people_linkedin_degraded"], 1)
+        self.assertEqual(excluded["people_linkedin_status"], "LinkedIn last updated Sep 5 2026")
 
         with patch("lifeos.platform.db.connect", side_effect=RuntimeError("private driver detail")):
             rows = P._linkedin_people(DAY, excluded := {})

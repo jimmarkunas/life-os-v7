@@ -19,7 +19,6 @@ from zoneinfo import ZoneInfo
 from lifeos.platform.graph import graph_index as gi
 from lifeos.platform.graph.graph_life_key import id_key, key, norm
 from lifeos.platform.graph.graph_sources import SourceError
-from lifeos.platform.ct_stamp import stamp as ct_stamp
 
 SOURCES = ("contacts", "linkedin", "gmail", "calendar", "granola", "memory")
 PREFIX = {
@@ -429,7 +428,8 @@ def _linkedin_people(run_day, excluded):
             cursor.execute(
                 "SELECT p.person_key, p.display_name, p.connected_on, p.last_observed, "
                 "s.company_name, s.title, s.source_observed_at, s.position_state, "
-                "(SELECT MAX(imported_at) FROM v7_network_batches WHERE status='COMPLETE' AND imported_at IS NOT NULL) "
+                "(SELECT MAX(imported_at) FROM v7_network_batches WHERE status='COMPLETE' AND imported_at IS NOT NULL), "
+                "(SELECT MAX(connected_on) FROM v7_network_people WHERE status='ACTIVE') "
                 "FROM v7_network_people p LEFT JOIN v7_network_positions s ON s.person_id=p.id "
                 "WHERE p.status='ACTIVE' ORDER BY p.id, s.first_observed"
             )
@@ -444,6 +444,9 @@ def _linkedin_people(run_day, excluded):
         _fail(excluded, "linkedin", "no_rows")
         excluded["people_linkedin_degraded"] = 1
         return []
+    newest = records[0][9]
+    if hasattr(newest, "year"):
+        excluded["people_linkedin_status"] = f"LinkedIn last updated {newest:%b} {newest.day} {newest.year}"
     imported = records[0][8]
     if imported is None:
         _fail(excluded, "linkedin", "never_imported")
@@ -452,13 +455,12 @@ def _linkedin_people(run_day, excluded):
     imported = imported.replace(tzinfo=timezone.utc) if imported.tzinfo is None else imported
     imported = imported.astimezone(ZoneInfo("America/Chicago"))
     age = datetime.now(ZoneInfo("America/Chicago")) - imported
-    excluded["people_linkedin_last_update_ct"] = ct_stamp(imported)
     if age > timedelta(days=7):
         excluded["people_linkedin_degraded"] = 1
         _fail(excluded, "linkedin", "stale")
         return []
     rows = []
-    for person_key, name, connected, observed, company, title, position_day, state, _ in records:
+    for person_key, name, connected, observed, company, title, position_day, state, *_ in records:
         day = position_day or observed or connected or run_day
         day = day.isoformat()[:10] if hasattr(day, "isoformat") else str(day)[:10]
         if not isinstance(person_key, str) or not person_key or not isinstance(name, str):
