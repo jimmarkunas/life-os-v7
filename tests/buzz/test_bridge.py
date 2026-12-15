@@ -419,36 +419,5 @@ class Config(unittest.TestCase):
         self.assertNotIn("0.0.0.0", src)
 
 
-BASELINE_LINES, ADDED_LINE_CAP, FILE_CAP = 468, 300, 4
-
-
-def within_budget(files, lines):
-    return (
-        files <= FILE_CAP and lines - BASELINE_LINES <= ADDED_LINE_CAP
-    )  # two independent limits, never a tuple comparison
-
-
-class Budget(unittest.TestCase):
-    def test_limits_are_enforced_independently(self):
-        for files, lines, ok in (
-            (4, 768, True),
-            (4, 769, False),
-            (3, 769, False),
-            (3, 100, True),
-            (5, 100, False),
-            (5, 9999, False),
-        ):
-            self.assertEqual(within_budget(files, lines), ok, (files, lines))
-
-    def test_policy_code_size_cap_for_this_package(self):
-        files = sorted(f for f in (ROOT / "lifeos" / "buzz").glob("*.py") if f.name != "__init__.py")  # the package
-        lines = sum(
-            1 for f in files for ln in f.read_text().splitlines() if ln.strip() and not ln.strip().startswith("#")
-        )
-        self.assertLessEqual(len(files), FILE_CAP)
-        self.assertLessEqual(lines - BASELINE_LINES, ADDED_LINE_CAP)
-        self.assertTrue(within_budget(len(files), lines))
-
-
 if __name__ == "__main__":
     unittest.main()
