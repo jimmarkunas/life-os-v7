@@ -19,7 +19,7 @@ from email.utils import getaddresses
 from lifeos.platform import people_mail
 from lifeos.platform.graph import graph_index as gi
 from lifeos.platform.graph.graph_life_key import id_key, key, norm
-from lifeos.platform.graph.graph_sources import SourceError
+from lifeos.platform.graph.graph_sources import SourceError, retry_read
 from lifeos.platform.clock import CT as CENTRAL_ZONE
 
 SOURCES = ("contacts", "linkedin", "gmail", "calendar", "granola", "memory")
@@ -97,19 +97,7 @@ def _paced(read):
 def _retry(read, operation, arguments):
     """-> the gateway reply. A failed call (SourceError) or a `google_unavailable` reply is retried after each wait in RETRY_WAITS;
     after the last wait the final SourceError or reply stands."""
-    for wait in (*RETRY_WAITS, None):
-        try:
-            reply = read(operation, arguments)
-        except SourceError:
-            if wait is None:
-                raise
-            time.sleep(wait)
-            continue
-        if wait is None or not (
-            isinstance(reply, dict) and reply.get("ok") is False and reply.get("error") == "google_unavailable"
-        ):
-            return reply
-        time.sleep(wait)
+    return retry_read(read, operation, arguments, RETRY_WAITS)
 
 
 def _gmail_pages(read, cache, after, before, started, on_page):
