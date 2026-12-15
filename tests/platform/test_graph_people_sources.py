@@ -570,6 +570,11 @@ class People(unittest.TestCase):
             self.assertLessEqual(sum(1 for c in calls if at - 60.0 < c <= at), P.CALLS_PER_MINUTE)
         self.assertTrue(sleeps)
 
+    def test_the_driver_folder_is_on_the_path_before_any_source_is_read(self):
+        text = (ROOT / "tools" / "graph_index_sync.py").read_text()
+        self.assertLess(text.index('(ROOT / "vendor")'), text.index("def main("))
+        self.assertLess(text.index('(ROOT / "vendor")'), text.index("from lifeos.platform.graph import ("))
+
 
 if __name__ == "__main__":
     unittest.main()
