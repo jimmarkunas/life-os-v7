@@ -139,11 +139,7 @@ def plan(question):
 
 def _facts(result):
     """-> the cited facts of a complete provider result, or None. A fact is {subject, value}; the result needs fresh data and provenance."""
-    if (
-        not isinstance(result, dict)
-        or result.get("freshness") != FRESH
-        or not _has_date_or_revision(result)
-    ):
+    if not isinstance(result, dict) or result.get("freshness") != FRESH or not _has_date_or_revision(result):
         return None
     facts = [f for f in result.get("facts") or [] if isinstance(f, dict) and f.get("subject") and "value" in f]
     return facts or None
