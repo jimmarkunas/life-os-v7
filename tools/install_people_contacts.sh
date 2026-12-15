@@ -30,7 +30,7 @@ cat > "$tmp/Info.plist" <<'PL'
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>ai.lifeos.people-contacts</string>
 <key>CFBundleName</key><string>people-contacts</string>
-<key>NSContactsUsageDescription</key><string>LIFE OS reads names, companies and first emails (read only) to keep the people table current.</string>
+<key>NSContactsUsageDescription</key><string>LIFE OS reads names, companies, emails and phone numbers (read only) to keep the people table current.</string>
 </dict></plist>
 PL
 swiftc -O -o "$tmp/people-contacts" "$ROOT/tools/apple_contacts_people.swift" \
