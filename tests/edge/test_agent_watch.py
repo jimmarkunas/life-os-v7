@@ -88,6 +88,30 @@ class Transcript(unittest.TestCase):
         self.assertEqual(S.transcript_state(self.write(asked)), "working")
         self.assertEqual(S.transcript_state(self.write(asked, stopped)), "idle")
 
+    def test_local_command_records_after_an_ended_turn_are_skipped_for_state_and_last_line(self):
+        ended = {
+            "type": "assistant",
+            "timestamp": "2026-12-15T19:20:00.000Z",
+            "message": {"role": "assistant", "stop_reason": "end_turn", "content": [{"type": "text", "text": "Done."}]},
+        }
+        local = [
+            {
+                "type": "user",
+                "timestamp": stamp,
+                "isMeta": "<local-command-caveat>" in content,
+                "message": {"role": "user", "content": content},
+            }
+            for stamp, content in (
+                ("2026-12-15T19:21:00.000Z", "<local-command-caveat>Not a prompt</local-command-caveat>"),
+                ("2026-12-15T19:21:01.000Z", "<command-name>/model</command-name><command-args>opus</command-args>"),
+                ("2026-12-15T19:21:02.000Z", "<local-command-stdout>Set model</local-command-stdout>"),
+            )
+        ]
+        path = self.write(ended, *local)
+
+        self.assertEqual(S.transcript_state(path), "idle")
+        self.assertEqual(S.mac_report.transcript_lines(path), (["Done."], "2026-12-15T19:20:00.000Z"))
+
 
 SESSION = str(__import__("uuid").UUID(int=0x5E55))
 
