@@ -1,13 +1,9 @@
 """The Tool Inventory tab, written from `agent_native`: one command builds columns B to H, so no cell there is typed by hand.
 
-`python3 -m lifeos.platform.tool_inventory --oracle` is the writer: the hourly V7 tick starts it on Oracle after each tick
-(lifeos-tool-inventory.service). It reads the same `agent_native` answer the gateway gives (the live windows from the Mac through the
-gateway's existing Mac key, the clients' own reports from the gateway's state folder), reads the tab's column A and writes B1 to H<n>
-with the Central-time read time, through the Google write module's one Tool Inventory route and Oracle's existing Google login.
-
-`python3 -m lifeos.platform.tool_inventory [--labels FILE|-]` on the Mac only previews: it prints the range and values as JSON, with
-the live windows from this Mac's own registry (`--labels` takes column A as a JSON list, row 1 first). It cannot see the clients' own
-reports, which live on Oracle. A label this module does not know gets empty cells.
+`--oracle`: the writer, started on Oracle after each hourly V7 tick (lifeos-tool-inventory.service). It reads the gateway's own
+`agent_native` answer, the tab's column A, and writes B1 to H<n> through the Google write module's one Tool Inventory route.
+Without it, on the Mac: a preview of the range and values as JSON (`--labels` takes column A as a JSON list). Unknown labels get
+empty cells.
 """
 
 import argparse
@@ -127,10 +123,9 @@ def build(answer, roster_names, labels, read_ct):
         elif label == NOTE:
             rows.append(
                 [
-                    f"Columns B to H are written from agent_native every hour after the V7 tick, read {read_ct}. Do not edit them"
-                    " by hand: a window records its own tools with `sh tools/agent_name.sh --native`; Hermes, OpenClaw and Muse"
-                    " with the gateway's agent_native_report. A window marked (seed) has not reported that row yet and shows the"
-                    " tab as it stood before 2:32 PM CT Dec 15 2026 (LIFE-1333 comments 18838, 18839)."
+                    f"Written from agent_native after each hourly V7 tick, read {read_ct}; do not edit B to H. A window reports"
+                    " with `sh tools/agent_name.sh --native`, Hermes, OpenClaw and Muse with agent_native_report. (seed): not"
+                    " reported yet, shown as the tab stood before 2:32 PM CT Dec 15 2026."
                 ]
                 + [""] * (len(COLUMNS) - 1)
             )
@@ -164,50 +159,29 @@ def roster_names():
     return agent_roster.names(agent_roster.INSTALLED if os.path.exists(agent_roster.INSTALLED) else agent_roster.COPY)
 
 
-def credentials(environ):
-    """The environment plus each systemd credential file as an upper-case name (the gateway's own rule)."""
-    out = dict(environ)
-    folder = environ.get("CREDENTIALS_DIRECTORY")
-    for name in sorted(os.listdir(folder)) if folder and os.path.isdir(folder) else ():
-        with open(os.path.join(folder, name), encoding="utf-8") as f:
-            out[name.upper()] = f.read().strip()
-    return out
-
-
-def oracle(environ, writer=None, mac=None, stamp=ct_stamp.stamp):
-    """The hourly job on Oracle -> (exit code, one JSON receipt with no cell text). Fixed reasons only."""
+def oracle(environ):
+    """The hourly job on Oracle -> (exit code, one JSON receipt with no cell text)."""
     from lifeos.platform import agent_start, google_read, google_write
 
-    env = credentials(environ)
-    sheet = str(env.get("TOOL_INVENTORY_SHEET") or "").strip()
-    if not sheet:
+    env = dict(environ)
+    folder = env.get("CREDENTIALS_DIRECTORY") or ""
+    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else ():
+        with open(os.path.join(folder, name), encoding="utf-8") as f:
+            env[name.upper()] = f.read().strip()  # the gateway's rule: a credential file is its upper-case name
+    sheet, creds = env.get("TOOL_INVENTORY_SHEET"), google_read.creds_from_env(env)
+    if not sheet or creds is None:
         return 3, {"result": "refused", "reason": "not_configured"}
-    if writer is None:
-        creds = google_read.creds_from_env(env)
-        if creds is None:
-            return 3, {"result": "refused", "reason": "not_configured"}
-        writer = google_write.GoogleWrite(creds)
+    writer = google_write.GoogleWrite(creds)
     try:
         labels = writer.inventory_labels("personal", sheet)
         if HEADER not in labels:
             return 4, {"result": "refused", "reason": "labels_not_found"}
-        answer = native_first.run(
-            "agent_native", {}, {"orch": {"mac": mac if mac is not None else agent_start.make(env)}, "environ": env}
-        )
-        read_ct = stamp()
-        values = build(answer, agent_roster.names(agent_roster.COPY), labels, read_ct)
+        answer = native_first.run("agent_native", {}, {"orch": {"mac": agent_start.make(env)}, "environ": env})
+        values = build(answer, agent_roster.names(agent_roster.COPY), labels, ct_stamp.stamp())
         done = writer.inventory_write("personal", sheet, values)
     except google_write.GoogleError as error:
-        return 5, {"result": "failed", "reason": error.reason if hasattr(error, "reason") else str(error)}
-    unknown = sum(1 for row in values for cell in row if "unknown" in cell)
-    return 0, {
-        "result": "written",
-        "range": done["range"],
-        "cells": done["cells"],
-        "unknown_cells": unknown,
-        "windows": len(answer.get("windows") or {}),
-        "read_ct": read_ct,
-    }
+        return 5, {"result": "failed", "reason": str(error)}
+    return 0, {"result": "written", **done, "unknown_cells": sum("unknown" in c for row in values for c in row)}
 
 
 def main(argv, stdin=sys.stdin, natives=mac_natives):

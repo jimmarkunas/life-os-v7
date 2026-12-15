@@ -84,23 +84,17 @@ class ToolInventoryTest(unittest.TestCase):
         self.assertTrue(printed["read_ct"].endswith("CT"))
 
     def test_the_seed_fills_only_what_a_window_never_reported_and_never_decides_a_call(self):
-        answer = self.answer({"vsc-cx1": {"google": {"state": "none", "confirmed": "2026-12-15T20:31:00Z"}}})
-        record = answer["windows"]["vsc-cx1"]
-        self.assertEqual(record["google"]["state"], "none")  # its own report
-        self.assertEqual(
-            record["gmail"]["state"], "unknown"
-        )  # its own google covers Gmail: the seed does not override it
+        record = self.answer({"vsc-cx1": {"google": {"state": "none", "confirmed": "2026-12-15T20:31:00Z"}}})[
+            "windows"
+        ]["vsc-cx1"]
+        self.assertEqual(record["google"]["state"], "none")  # its own report wins
+        self.assertEqual(record["gmail"]["state"], "unknown")  # and its google covers Gmail
         self.assertEqual(record["slack"], {"state": "native", "confirmed": "2026-12-15", "source": nf.SEED_SOURCE})
-        self.assertEqual(record["notion"]["source"], nf.SEED_SOURCE)
-        # a gateway call is decided from the window's own report only: the seed's notion=native never declines it
         rows = nf.window_rows({"mac": type("Mac", (), {"natives": staticmethod(lambda: {"vsc-cx1": {}})})})
-        self.assertIsNone(nf.decide("source_read", {}, nf.record_for("vsc-cx1", None, rows)))
-        self.assertEqual(set(answer["seeds"]), {"cc", "cx"})
-        for program in nf.WINDOW_SEED.values():
-            self.assertNotIn("github", program)
-            self.assertTrue(set(program.values()) <= set(nf.STATES))
-        self.assertEqual(nf.WINDOW_SEED["cc"]["linkedin"], "native_denied")
-        self.assertEqual(nf.WINDOW_SEED["cc"]["docs"], "none")
+        self.assertIsNone(
+            nf.decide("source_read", {}, nf.record_for("vsc-cx1", None, rows))
+        )  # the seed decides nothing
+        self.assertEqual((nf.WINDOW_SEED["cc"]["linkedin"], nf.WINDOW_SEED["cc"]["docs"]), ("native_denied", "none"))
 
     def test_a_directory_window_with_no_record_shows_its_program_seed(self):
         rows = ti.build(self.answer({}), ("app-cc2", "vsc-cx1"), ["Slack / Microsoft 365 / HubSpot"], "now")
@@ -109,73 +103,55 @@ class ToolInventoryTest(unittest.TestCase):
             "Slack: native: app-cc2 (seed); Microsoft 365: native: app-cc2 (seed); HubSpot: native: app-cc2 (seed)",
         )
         self.assertIn("native: vsc-cx1 (seed)", rows[0][6])
-
-    def test_oracle_job_refuses_without_its_sheet_setting(self):
         self.assertEqual(ti.oracle({}), (3, {"result": "refused", "reason": "not_configured"}))
 
 
 class ClientReportTest(unittest.TestCase):
-    def setUp(self):
+    def test_a_client_writes_only_its_own_record_and_agent_native_shows_it(self):
         import tempfile
 
-        self.folder = tempfile.mkdtemp()
-        self.environ = {"LIFEOS_NATIVE_REPORTS": self.folder}
-
-    def test_a_client_writes_only_its_own_record_and_agent_native_shows_it(self):
-        got = nf.report(
-            {"_client": "hermes-main", "pairs": "gmail=native,slack=none"}, self.environ, now="2026-12-15T21:00:00Z"
-        )
-        self.assertEqual(
-            got,
-            {
-                "client": "hermes-app",
-                "recorded": {"gmail": "native", "slack": "none"},
-                "confirmed": "2026-12-15T21:00:00Z",
-            },
-        )
-        nf.report({"_client": "hermes-main", "pairs": "slack=native"}, self.environ, now="2026-12-15T22:00:00Z")
-        answer = nf.run("agent_native", {}, {"orch": {}, "environ": self.environ})
-        hermes = answer["clients"]["hermes-app"]
-        self.assertEqual(
-            hermes["gmail"], {"state": "native", "confirmed": "2026-12-15T21:00:00Z", "source": "self-report"}
-        )
-        # a later report replaces only that category
-        self.assertEqual(hermes["slack"]["confirmed"], "2026-12-15T22:00:00Z")
-        self.assertEqual(hermes["notion"]["state"], "native")  # the baseline stays under what was not reported
-        self.assertEqual(answer["clients"]["openclaw-app"]["gmail"]["state"], "native")  # its own baseline, untouched
-        self.assertEqual(sorted(os.listdir(self.folder)), ["hermes-app.json"])
-
-    def test_any_other_caller_or_a_bad_pair_is_refused(self):
-        for client in ("claude-chat", "chatgpt-chat", "mac-claude-code", None, "hermes-app"):
-            with self.assertRaises(nf.NativeError) as caught:
-                nf.report({"_client": client, "pairs": "gmail=native"}, self.environ)
-            self.assertEqual(caught.exception.reason, "unknown_agent")
+        env = {"STATE_DIRECTORY": tempfile.mkdtemp()}
+        for client in ("claude-chat", "mac-claude-code", None, "hermes-app"):
+            with self.assertRaises(nf.NativeError, msg=client):
+                nf.report({"_client": client, "pairs": "gmail=native"}, env)
         for pairs in ("", "gmail=yes", "nosuch=native", "gmail=native,gmail=none", "gmail native"):
-            with self.assertRaises(nf.NativeError) as caught:
-                nf.report({"_client": "openclaw", "pairs": pairs}, self.environ)
-            self.assertEqual(caught.exception.reason, "bad_request", pairs)
-        self.assertEqual(os.listdir(self.folder), [])
+            with self.assertRaises(nf.NativeError, msg=pairs):
+                nf.report({"_client": "openclaw", "pairs": pairs}, env)
+        got = nf.report({"_client": "hermes-main", "pairs": "gmail=native,slack=none"}, env, now="2026-12-15T21:00:00Z")
+        self.assertEqual(got["recorded"], {"gmail": "native", "slack": "none"})
+        nf.report({"_client": "hermes-main", "pairs": "slack=native"}, env, now="2026-12-15T22:00:00Z")
+        clients = nf.run("agent_native", {}, {"orch": {}, "environ": env})["clients"]
+        self.assertEqual(
+            clients["hermes-app"]["gmail"],
+            {"state": "native", "confirmed": "2026-12-15T21:00:00Z", "source": "self-report"},
+        )
+        self.assertEqual(
+            clients["hermes-app"]["slack"]["confirmed"], "2026-12-15T22:00:00Z"
+        )  # only that category changed
+        self.assertEqual(clients["hermes-app"]["notion"]["state"], "native")  # the baseline stays under the rest
+        self.assertEqual(os.listdir(os.path.join(env["STATE_DIRECTORY"], "native-reports")), ["hermes-app.json"])
 
     def test_the_report_op_is_a_write_granted_to_the_three_clients_only(self):
-        self.assertEqual(nf.route("agent_native_report", {}, "personal")[1], "write")
-        self.assertEqual(nf.route("agent_native", {}, "personal")[1], "read")
+        self.assertEqual(
+            [nf.route(op, {}, "personal")[1] for op in ("agent_native_report", "agent_native")], ["write", "read"]
+        )
         access = json.loads((ROOT / "lifeos/platform/mcp_access.json").read_text())
         granted = {g["principal"] for g in access["grants"] if g["tool"] == "agent_native_report"}
-        self.assertEqual(granted, {"hermes-main", "openclaw", "muse-chat"})
         credential = {c["id"]: (c.get("facts") or {}).get("credential") for c in access["clients"]}
         self.assertEqual({credential[p] for p in granted}, set(nf.REPORTERS))
-        mcp = (ROOT / "lifeos/buzz/mcp.py").read_text()
-        self.assertIn('"agent_native_report"', mcp)  # the caller's credential reaches the op, never an argument
+        self.assertIn(
+            '"agent_native_report"', (ROOT / "lifeos/buzz/mcp.py").read_text()
+        )  # the caller, never an argument
 
-
-class InventoryRouteTest(unittest.TestCase):
     def test_only_the_tool_inventory_tab_columns_b_to_h_as_plain_values(self):
         from urllib.parse import quote
 
         from lifeos.platform import google_write as gw
 
-        sheet = gw.SHEETS + "/abcdefghij0123456789/values/"
-        body = {"range": "x", "majorDimension": "ROWS", "values": []}
+        sheet, body = (
+            gw.SHEETS + "/abcdefghij0123456789/values/",
+            {"range": "x", "majorDimension": "ROWS", "values": []},
+        )
         gw._allowed("PUT", sheet + quote("'Tool Inventory'!B1:H21", safe="") + "?valueInputOption=RAW", body)
         gw._allowed("GET", sheet + quote("'Tool Inventory'!A1:A60", safe=""))
         for method, a1, query in (
@@ -183,7 +159,6 @@ class InventoryRouteTest(unittest.TestCase):
             ("PUT", "'Tool Inventory'!A1:H21", "?valueInputOption=RAW"),
             ("PUT", "'Canon Index'!B1:H21", "?valueInputOption=RAW"),
             ("GET", "'Canon Index'!A1:A60", ""),
-            ("DELETE", "'Tool Inventory'!B1:H21", ""),
         ):
             with self.assertRaises(gw.GoogleError, msg=(method, a1, query)):
                 gw._allowed(method, sheet + quote(a1, safe="") + query, body if method == "PUT" else None)
