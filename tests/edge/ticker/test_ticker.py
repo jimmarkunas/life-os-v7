@@ -644,7 +644,11 @@ class _Installer(unittest.TestCase):
         )
         for line in re.findall(r"rm -[rf]+ ([^;\n]+)", text):
             for target in line.split():
-                self.assertIn(target.strip('"'), ('$UNITS/$u', '$OPT', '$OPT/lifeos/platform/gate.py', '$GH', '$NT', '$BW', '$DROPIN'), line)
+                self.assertIn(
+                    target.strip('"'),
+                    ('$UNITS/$u', '$OPT', '$OPT/lifeos/platform/gate.py', '$GH', '$NT', '$BW', '$DROPIN'),
+                    line,
+                )
 
     def test_every_file_it_installs_exists_in_the_repo(self):
         text = self.SCRIPT.read_text()
