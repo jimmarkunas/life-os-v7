@@ -358,6 +358,8 @@ def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=
                 gmail_messages=excluded.get("people_gmail_messages", 0),
                 gmail_rows=excluded.get("people_gmail_rows", 0),
                 gmail_unavailable=excluded.get("people_gmail_unavailable", 0),
+                gmail_partial=excluded.get("people_gmail_partial", 0),
+                gmail_covered_days=excluded.get("people_gmail_covered_days", 0),
                 gmail_people=excluded.get("people_from_gmail", 0),
                 calendar_events=excluded.get("people_calendar_events", 0),
                 calendar_rows=excluded.get("people_calendar_rows", 0),

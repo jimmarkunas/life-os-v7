@@ -221,6 +221,18 @@ class Reads(unittest.TestCase):
             self.assertEqual(caught.exception.reason, reason)
         self.assertEqual(fake.requests, [])
 
+    def test_gmail_headers_takes_an_optional_before_day_and_refuses_a_bad_one_before_any_request(self):
+        client, fake = google()
+        client.gmail_headers("personal", "2026-01-01", before="2026-03-05")
+        listing = urllib.parse.parse_qs(urllib.parse.urlparse(fake.requests[-2][1]).query)
+        self.assertEqual(listing["q"], ["after:2026/01/01 before:2026/03/05"])
+        client, fake = google()
+        for bad in ("soon", "2026-13-01", 5):
+            with self.assertRaises(G.GoogleError) as caught:
+                client.gmail_headers("personal", "2026-01-01", before=bad)
+            self.assertEqual(caught.exception.reason, "bad_date")
+        self.assertEqual(fake.requests, [])
+
     def test_gmail_headers_passes_an_opaque_page_token_through_url_encoding(self):
         client, fake = google()
         client.gmail_headers("personal", "2025-12-15", page_token="next/+ token")
