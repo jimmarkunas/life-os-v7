@@ -43,7 +43,18 @@ def _complete(result):
         isinstance(result, dict)
         and bool(result.get("content") or result.get("data"))
         and result.get("freshness") == FRESH
-        and bool(result.get("revision") or result.get("provenance"))
+        and _has_date_or_revision(result)
+    )
+
+
+def _has_date_or_revision(result):
+    """A source label is not freshness evidence: require a revision or a dated provenance value."""
+    if result.get("revision"):
+        return True
+    provenance = result.get("provenance")
+    return isinstance(provenance, dict) and any(
+        provenance.get(key)
+        for key in ("fetched_at", "date", "updated_at", "last_edited_time", "revision", "commit_sha")
     )
 
 
@@ -131,7 +142,7 @@ def _facts(result):
     if (
         not isinstance(result, dict)
         or result.get("freshness") != FRESH
-        or not (result.get("revision") or result.get("provenance"))
+        or not _has_date_or_revision(result)
     ):
         return None
     facts = [f for f in result.get("facts") or [] if isinstance(f, dict) and f.get("subject") and "value" in f]
