@@ -151,7 +151,7 @@ def normalize(raw):
     record["needs"] = checklist(section(rows, "Needs before development"))
     present, open_items = jim_first(f.get("description"))
     record["jim_first"] = {"present": present, "open": len(open_items)}
-    record["gate"] = gate(f) or ""
+    record["gate"] = gate(f, key) or ""
     record["decisions"] = checklist(section(rows, "Decisions"))
     if f.get("components") is not None:
         record["components"] = [c.get("name") for c in f["components"] if isinstance(c, dict) and c.get("name")]

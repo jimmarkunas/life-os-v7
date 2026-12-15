@@ -1,7 +1,7 @@
 """Move tickets from To Do to Agent Go by themselves, in rank order, when their blockers are Done and their epic carries the label `auto-release`.
 
-A child also needs: never in Agent Go before, a Done-when line, a complete Jim must do first section, no `needs-jim`
-label; at most RELEASE_LIMIT per run. `gate` returns the fixed refusal reasons shared with promote and readiness. Dry
+A child also needs: never in Agent Go before, a Done-when line, a complete Jim must do first section, every section in
+SECTIONS (the refusal names the missing one), no `needs-jim` label; at most RELEASE_LIMIT per run. `gate` returns the fixed refusal reasons shared with promote and readiness. Dry
 run unless live.
 """
 
@@ -171,11 +171,40 @@ def say_wait_only(jira, key):
     return True
 
 
+# Every section a ticket needs before Agent Go; the gate names the first one missing (`missing_section_buzz_route`). Tickets numbered
+# from SECTIONS_FROM on are held to it; older ones are not migrated (the same rule as scope_gate.POLICY_FROM).
+SECTIONS = ("Outcome", "Done when", "Jim must do first", "Not in scope", "Buzz route", "Who verifies")
+SECTIONS_FROM = 1354
+ALSO = {
+    "Outcome": ("Why",),
+    "Who verifies": ("Verifier",),
+}  # the headings docs/templates/ticket.md uses for the same sections
+
+
+def missing_section(description):
+    """-> the first required section the ticket has no heading or labelled line for (`## Buzz route`, `**Buzz route:**`), or None."""
+    text = text_of(description) if not isinstance(description, str) else description
+    for name in SECTIONS:
+        heads = "|".join(re.escape(n) for n in (name, *ALSO.get(name, ())))
+        if not re.search(rf"^[#*_>\s-]*(?:{heads})\b", text or "", re.I | re.M):
+            return name
+    return None
+
+
+def section_reason(fields, key=None):
+    found = re.fullmatch(r"LIFE-(\d+)", key or "")
+    if not found or int(found.group(1)) < SECTIONS_FROM:
+        return None
+    name = missing_section(fields.get("description"))
+    return "missing_section_" + name.lower().replace(" ", "_") if name else None
+
+
 def gate(fields, key=None):
     from lifeos.jira import scope_gate  # noqa: PLC0415  (scope_gate reads text_of from this module)
 
     return (
         label_reason(fields.get("labels"))
+        or section_reason(fields, key)
         or wait_only_reason(fields)
         or epic_reason(fields)
         or scope_gate.scope_reason(fields, key)

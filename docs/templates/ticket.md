@@ -50,4 +50,8 @@ a window name (for example `ORCA-CC1`, see CLAUDE.md), or first to claim.
 ## Verifier
 
 Who verifies, by reading or clicking, never by running commands.
+
+## Buzz route
+
+The one Buzz channel (community) and recipient the agent reports on. From LIFE-1354 on, the release gate refuses Agent Go without Outcome (or Why), Done when, Jim must do first, Not in scope, Buzz route and Who verifies (or Verifier), naming the one missing.
 Component and Fix Version are filled automatically (policy §7).

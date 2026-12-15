@@ -10,6 +10,7 @@ The field list is [`docs/jira/issue-schema.v1.json`](jira/issue-schema.v1.json).
 - **Jim must do first:** see §4.
 - **Not in scope.**
 - **Who verifies,** by reading or clicking, never by running commands.
+- **Buzz route:** the one channel and recipient. From LIFE-1354 on, Agent Go needs every section above plus an Outcome; the release gate names the one missing.
 
 Keep the description under 4,000 characters; one ticket is one PR. Reference secrets by identifier only. Link the Notion requirement instead of copying it. The description beats comments: a scope change is an edit to the description, never a comment alone.
 

@@ -52,7 +52,7 @@ def decide(issue):
         return "skip", ["epic"]
     if not has_done_when(fields.get("description")):
         return "skip", ["no_done_when"]
-    why = gate(fields)
+    why = gate(fields, issue.get("key"))
     if why:
         return "skip", [why]
     present, open_items = jim_first(fields.get("description"))

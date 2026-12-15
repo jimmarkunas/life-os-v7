@@ -25,6 +25,6 @@ Read when: running a command, finding code, Jira ids, GitHub from a session. Ind
 - **New tickets:** Create under an epic (bugs under LIFE-615); set Component/Fix Version only to override defaults.
 - `git add` new files BEFORE running the suite (the privacy test checks staged files only).
 - **GitHub from a session** (GraphQL blocked: `gh pr create`/`gh pr ready` fail): (R=repos/jimmarkunas/life-os-v7) open a PR with `gh api $R/pulls --input pr.json`; draft to ready with `gh api -X POST $R/pulls/N/ccr/ready_for_review`; merge with `gh api -X PUT $R/pulls/N/merge -f merge_method=squash`.
-- **Updating your own pushed branch:** after a rebase or amend of your `life/...` branch run `sh tools/push_life_branch.sh` (lease on the fetched tip, current `life/*` branch only); else plain `git push`. Force, delete, `+refspec` pushes and `git branch -d/-D` stay denied.
+- **Updating your own pushed branch:** run `lifeos-ship` again: it merges main and the origin branch in and pushes normally. No rebase, amend of a pushed commit or force-push; delete, `+refspec` pushes and `git branch -d/-D` stay denied.
 - **After a squash merge** the Stop hook's "unpushed commits" warning is stale (they are in main): `git fetch origin main && git checkout -B main origin/main`. Real on an unmerged branch.
 - **Jira workflows** cannot be edited through the Atlassian connection: use the Jira admin page once; do not retry via the API. Jira search lags after a write: read the issue by key.
