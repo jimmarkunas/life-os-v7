@@ -410,15 +410,20 @@ class People(unittest.TestCase):
         person = next(n for n in nodes if n["kind"] == "Person")
         self.assertEqual(person["alias"], "A. Example")
 
-    def test_two_records_from_one_source_a_one_word_name_and_an_initial_stay_apart(self):
-        _, _, people, ex, _, _ = self.build(
+    def test_a_full_name_joins_records_from_one_source_and_a_one_word_name_and_an_initial_stay_apart(self):
+        _, edges, people, ex, _, _ = self.build(
             [
+                row("gmail", "Alex Example", "", "alex@example.com"),
+                row("gmail", "Alex Example", "", "alex.work@example.com"),
                 row("contacts", "Alex Example", "A Co"),
                 row("contacts", "Alex Example", "B Co"),
-                row("gmail", "Alex Example", "", "x@example.com"),
             ]
         )
-        self.assertEqual((len(people), ex["people_apart_same_source"]), (3, 3))
+        self.assertEqual((len(people), ex["people_name_match_merged"]), (1, 3))
+        self.assertNotIn("people_apart_same_source", ex)
+        refs = [e["ref"] for e in edges if e["type"] == "DOCUMENTED_IN"]
+        self.assertEqual({r.split(":")[0] for r in refs}, {"gmail", "contacts"})  # every source stays on the one person
+        self.assertTrue(any("name-match" in r for r in refs))  # the join is tagged, so it can be reversed
         _, _, people, ex, _, _ = self.build(
             [row("contacts", "Alexander", "A Co"), row("gmail", "Alexander", "", "x@example.com")]
         )
@@ -459,7 +464,7 @@ class People(unittest.TestCase):
                 row("contacts", "Jordan Example", "A Co", phones="312/555/0100"),
                 row("contacts", "Riley Example", "A Co", phones="3125550100"),
                 row("contacts", "Sam Sample", "B Co", phones="555-0199"),
-                row("contacts", "Sam Sample", "C Co", phones="555-0199"),
+                row("contacts", "Sam Other", "C Co", phones="555-0199"),
             ]
         )
         self.assertEqual((len(people), ex["people_phone_shared_skipped"], ex["people_email_phone_merged"]), (4, 1, 0))
