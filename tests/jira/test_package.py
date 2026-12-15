@@ -36,6 +36,14 @@ Point the interface back at the current store; no data migration, no delete.
 - [x] Approved the envelope above (synthetic example).
 ## Done when
 - Given the package, when promoted, then recall and cost meet the matrix on the release SHA.
+## Outcome
+A tested result.
+## Not in scope
+Nothing else.
+## Buzz route
+Channel `life-os-test`; recipient `chat-cl1`.
+## Who verifies
+Agent UAT.
 """
 
 GREEN = {
