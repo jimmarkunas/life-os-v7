@@ -243,6 +243,7 @@ KNOWN_OUTPUTS = {
     "slot_ct",
     "late_reason",
     "t0",
+    "t1",  # pr-tests: when pick finished planning, for the whole-run clock
     "sd",
     "matrix",
 }
