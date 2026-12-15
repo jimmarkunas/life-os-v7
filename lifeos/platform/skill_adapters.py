@@ -1,8 +1,8 @@
-"""Thin OpenClaw skill adapters generated from skills.json (one SKILL.md per shared skill).
+"""Thin OpenClaw and Hermes skill adapters generated from skills.json (one SKILL.md per shared skill).
 
 An adapter only names the skill's trigger and the one existing gateway operation to call; no logic from the skill is copied,
-and skills.json is read, never changed. `python -m lifeos.platform.skill_adapters --out DIR` writes DIR/<id>/SKILL.md and
-prints names and hashes only. It touches nothing else and restarts nothing.
+and skills.json is read, never changed. `python -m lifeos.platform.skill_adapters --out DIR [--target openclaw|hermes]` writes
+DIR/<id>/SKILL.md (openclaw is the default; hermes names the call the way Hermes does, mcp__lifeos_buzz__buzz_read) and prints names and hashes only. It touches nothing else and restarts nothing.
 """
 
 import argparse
@@ -31,31 +31,42 @@ CALLS = {
 
 
 class AdapterError(ValueError):
-    """A fixed code only: no_call (a manifest skill has no gateway call listed here)."""
+    """A fixed code only: no_call (a manifest skill has no gateway call listed here) or no_target."""
 
 
-def render(skill):
+# How each runtime names the one gateway tool: OpenClaw in exec code, Hermes as its MCP tool name.
+TOOL_PHRASE = {
+    "openclaw": "the lifeos-buzz tool buzz_read (in exec code: MCP.lifeosBuzz.buzzRead)",
+    "hermes": "the lifeos-buzz tool mcp__lifeos_buzz__buzz_read",
+}
+
+
+def render(skill, target="openclaw"):
     if skill["id"] not in CALLS:
         raise AdapterError("no_call")
+    if target not in TOOL_PHRASE:
+        raise AdapterError("no_target")
     operation, arguments = CALLS[skill["id"]]
     return (
         f"---\nname: {skill['id']}\ndescription: {skill['trigger'][0].upper() + skill['trigger'][1:]}. Calls the LIFE OS gateway; holds no logic of its own.\n---\n\n"
         f"# {skill['id']} (skills.json v{skill['version']})\n\n"
         f"Use when: {skill['trigger']}.\n\n"
-        f"Call the lifeos-buzz tool buzz_read (in exec code: MCP.lifeosBuzz.buzzRead) with operation {operation} and arguments {arguments}. "
+        f"Call {TOOL_PHRASE[target]} with operation {operation} and arguments {arguments}. "
         f"Do nothing else here; the gateway applies the rules and returns the answer. If it refuses or fails, say what it said and stop.\n"
     )
 
 
-def render_all(skills=None):
-    return {s["id"]: render(s) for s in (skills if skills is not None else skill_manifest.load())}
+def render_all(skills=None, target="openclaw"):
+    return {s["id"]: render(s, target) for s in (skills if skills is not None else skill_manifest.load())}
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", required=True)
-    out = Path(parser.parse_args(argv).out)
-    for name, text in render_all().items():
+    parser.add_argument("--target", choices=sorted(TOOL_PHRASE), default="openclaw")
+    args = parser.parse_args(argv)
+    out = Path(args.out)
+    for name, text in render_all(target=args.target).items():
         target = out / name / "SKILL.md"
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")

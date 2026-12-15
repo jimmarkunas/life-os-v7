@@ -26,6 +26,21 @@ class SkillAdapters(unittest.TestCase):
             self.assertLess(len(text), 1200)
         self.assertEqual((ROOT / "lifeos/platform/skills.json").read_bytes(), before)
 
+    def test_the_hermes_adapters_name_the_hermes_tool_and_differ_from_openclaw_only_there(self):
+        hermes = skill_adapters.render_all(target="hermes")
+        openclaw = skill_adapters.render_all()
+        self.assertEqual(set(hermes), set(openclaw))
+        for name, text in hermes.items():
+            self.assertIn("mcp__lifeos_buzz__buzz_read", text)
+            self.assertNotIn("MCP.lifeosBuzz", text)
+            self.assertEqual(
+                text.replace("mcp__lifeos_buzz__buzz_read", "X"),
+                openclaw[name].replace("buzz_read (in exec code: MCP.lifeosBuzz.buzzRead)", "X"),
+            )
+            self.assertLess(len(text), 1200)
+        with self.assertRaises(skill_adapters.AdapterError):
+            skill_adapters.render(skill_manifest.load()[0], target="nowhere")
+
     def test_every_call_is_a_real_gateway_operation(self):
         for name, (operation, arguments) in skill_adapters.CALLS.items():
             self.assertIn(operation, ("ask_sources", "send_to_jim"), name)
