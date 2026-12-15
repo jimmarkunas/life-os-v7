@@ -57,6 +57,7 @@ class Grant:
     credential_ref: str  # a NAME, never a value
     expires: datetime
     revoked: bool = False
+    pages: tuple = None  # a source_read scope: sha256 of each Notion page id this grant may read; None = no page limit
 
 
 @dataclass(frozen=True)

@@ -53,7 +53,7 @@ Not in the repo (UNVERIFIED): Muse, Duet and OpenClaw instruction text; the real
 | M3 | No per-principal project scope for Todoist; reads accept any project. LIFE-1138's cross-project refusal needs new code. | VERIFIED; no longer needed for Muse and Duet (dropped Nov 29 2026) |
 | M4 | Per-event consent for a Muse or Duet create needs new code in the create path. | VERIFIED |
 | M5 | `access_policy.py` caps Calendar at read, so any Calendar create needs a cap change plus a grant plus a policy row. | VERIFIED |
-| M6 | Hermes roles share the one `lifeos-buzz` connector; D1's separate identities have no client or credential rows. | VERIFIED (credential per profile UNVERIFIED) |
+| M6 | Hermes `main`, `writer` and `claude-hermes` now have their own principals (`hermes-main`, `hermes-writer`, `hermes-claude-hermes`; Jim, LIFE-1330 comment 18646). Each holds read grants for `buzz_capabilities`, `buzz_read` and `source_read` only, and its `source_read` grant carries `pages`: the sha256 of its own "Hermes role: SOUL.md (<role>)" page id, so any other page, a GitHub file or a logical view is refused `page_not_granted`. The librarian keeps its wide read. | VERIFIED in the repo; live proof on LIFE-1330 |
 | M7 | Catalog rows exist for bare `hermes` (agent directory, Gmail) with no grant row or client. | VERIFIED |
 | M8 | Muse and Duet have no `todoist` level in the policy block, so Todoist for them needs a policy row as well as grant rows. | VERIFIED |
 | M9 | The Phase A comment said the Librarian holds "4 other verbs" beyond create; the repo shows all six Todoist write verbs, the same as the other seven guarded clients. | VERIFIED |

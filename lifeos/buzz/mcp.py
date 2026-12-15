@@ -244,7 +244,7 @@ def governed(who, name, args, msg, effect, receipts, access=None, now=None):
         read_only = {**TOOLS, **FROZEN}[name][3] if name in {**TOOLS, **FROZEN} else False
         op = args.get("operation") if name == "buzz_read" and args.get("operation") in ROUTES else None
         tenant, action, account, service = ROUTES[op](op, arguments, tenant) if op else (tenant, "read" if read_only else "write", "buzz", "buzz")
-        out = mcp_access.call(access, client, tenant, op or GATE_TOOL.get(name, name), action, account, service, effect, receipts, now)
+        out = mcp_access.call(access, client, tenant, op or GATE_TOOL.get(name, name), action, account, service, effect, receipts, now, arguments)
     except Exception as error:                                                                # noqa: BLE001  a fixed code only
         code = getattr(error, "reason", None) or (str(error) if type(error).__name__ == "AccessError" else "governance_unavailable")
         memory_monitor and code == "identity_unknown" and memory_monitor.unknown(MEMORY, "client:" + str(who.get("client")), code)

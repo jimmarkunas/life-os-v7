@@ -289,6 +289,9 @@ class CredentialCases(Credentials):
                     "graph-refresh",
                     "council-auditor",
                     "claude-code-web",
+                    "hermes-main",  # page-scoped: tests/platform/test_page_scope.py
+                    "hermes-writer",
+                    "hermes-claude-hermes",
                 )
             ):
                 comm = "buzz-production" if cid == "openclaw" else "life-os"  # openclaw's only community
