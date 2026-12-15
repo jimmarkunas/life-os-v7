@@ -31,20 +31,16 @@ class CompactCapabilities(unittest.TestCase):
             for key in ("scope", "available", "reason"):
                 self.assertIn(key, c["read"][n])
 
-    def test_summaries_are_short_but_rule_heavy_ones_stay_whole(self):
+    def test_every_summary_is_short(self):
         c = caps()
-        for n, (full, _, _) in mcp.READ.items():
-            got = c["read"][n]["summary"]
-            if n in mcp_access.FULL_TEXT:
-                self.assertEqual(got, full)
-            else:
-                self.assertLessEqual(len(got), 96)
-                self.assertTrue(got and full.startswith(got.rstrip("…").rstrip()[:20]))
-        self.assertTrue(set(mcp_access.FULL_TEXT) <= set(mcp.READ))
+        for section in ("read", "publish"):
+            for n, v in c[section].items():
+                self.assertLessEqual(len(v["summary"]), 64, n)
+                self.assertTrue(v["summary"], n)
         self.assertIn("summaries", c)
 
-    def test_size_is_well_under_the_old_43_kb(self):
-        self.assertLess(len(json.dumps(caps(), separators=(",", ":"))), 34000)
+    def test_size_is_about_27_kb(self):
+        self.assertLess(len(json.dumps(caps(), separators=(",", ":"))), 28000)
 
     def test_tool_call_answers_in_compact_json(self):
         relay = SimpleNamespace(keys={}, writes=set(), recipients=set(), may_address=False)
@@ -63,9 +59,9 @@ class CompactCapabilities(unittest.TestCase):
         self.assertEqual(json.loads(text)["data"]["fingerprint"], FINGERPRINT)
 
     def test_brief_cuts_at_the_first_sentence(self):
-        self.assertEqual(mcp_access.brief("x", "One thing. Another thing."), "One thing. Another thing.")
+        self.assertEqual(mcp_access.brief("One thing. Another thing."), "One thing. Another thing.")
         long = "Short head. " + "x " * 100
-        self.assertEqual(mcp_access.brief("x", long), "Short head")
+        self.assertEqual(mcp_access.brief(long), "Short head")
 
 
 if __name__ == "__main__":
