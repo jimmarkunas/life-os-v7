@@ -11,7 +11,15 @@ POLICY_PATH = ROOT / "docs" / "life-os-development-policy.md"
 POLICY_FILE = POLICY_PATH.read_text()
 DETAIL = sorted((ROOT / "docs" / "policy").glob("*.md"))
 BOOT = "\n".join(
-    (ROOT / name).read_text() for name in ("CLAUDE.md", "AGENTS.md", "docs/agent/windows.md", "docs/agent/uat.md")
+    (ROOT / name).read_text()
+    for name in (
+        "CLAUDE.md",
+        "AGENTS.md",
+        "docs/agent/job.md",
+        "docs/agent/always.md",
+        "docs/agent/windows.md",
+        "docs/agent/uat.md",
+    )
 )  # the boot rules: the Claude file imports AGENTS.md, which routes to the two topic files
 POLICY = POLICY_FILE + "\n".join(f.read_text() for f in DETAIL)  # the policy and the task-specific files it points to
 

@@ -58,7 +58,15 @@ class GoalRouting(unittest.TestCase):
         self.assertLessEqual(len(rule.encode()) + 1, 90)
 
     def test_the_rules_stay_small(self):
-        self.assertLess(len(RULES.encode()), 5000)
+        self.assertLess(len(RULES.encode()), 3000)
+
+    def test_the_rules_carry_the_canon_first_line_and_point_to_its_child(self):
+        line = next(x for x in RULES.splitlines() if x.startswith("14. "))
+        self.assertIn(
+            "Canon first: read the routed canon (Notion Agent Bootstrap) before any design or plan and cite it; an uncited plan is invalid.",
+            line,
+        )
+        self.assertIn("docs/agent/canon-first.md", line)
 
 
 class TestPings(unittest.TestCase):
