@@ -187,6 +187,38 @@ class PeopleTable(unittest.TestCase):
         self.assertNotIn("Alex", report)
         self.assertNotIn("@example.com", report)
 
+    def test_a_refresh_retires_people_it_no_longer_builds_and_one_that_built_none_keeps_them(self):
+        client, store = gi.MemoryClient(), gi.MemoryStore()
+
+        def refresh(rows):
+            table = MemoryTable()
+            if rows:
+                table.replace("contacts", rows, detail="x", now=NOW)
+            with (
+                patch.object(sync, "real_records_live", return_value=([], [], {})),
+                patch.object(sync, "life_records_live", return_value=([], [])),
+                patch.object(sync, "jfm_records_live", return_value=([], [])),
+                patch.object(J.people_table, "Table", lambda: table),
+                patch.object(J.people_table, "now_ct", lambda: NOW),
+                redirect_stdout(io.StringIO()),
+            ):
+                code = sync.main(
+                    ["--source", "real", "--ns", "prod", "--apply"],
+                    client=client,
+                    store=store,
+                    now=lambda: datetime(2026, 12, 15, 19),
+                    environ={},
+                )
+            self.assertEqual(code, 0)
+            nodes = client.read_namespace("gi3-prod-v1")[0].values()
+            return {n["name"]: n["suppressed"] for n in nodes if n["kind"] == "Person"}
+
+        both = [row("contacts", "Alex Example", "a@example.com"), row("contacts", "Sam Sample", "s@example.com")]
+        self.assertEqual(refresh(both), {"Alex Example": False, "Sam Sample": False})
+        people = refresh(both[:1])  # Sam is no longer built: suppressed, never deleted, so it can be restored
+        self.assertEqual(people, {"Alex Example": False, "Sam Sample": True})
+        self.assertEqual(refresh([]), people)  # a run that built no people (an empty table) retires nothing
+
     def test_both_tables_are_in_the_store_registry_so_every_agent_finds_them(self):
         self.assertIn(people_table.CREATE, store.SCHEMA)
         self.assertIn(people_table.CREATE_STATUS, store.SCHEMA)
