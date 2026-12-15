@@ -12,9 +12,9 @@ from datetime import datetime
 import importlib
 import sys
 from typing import Callable
-from zoneinfo import ZoneInfo
 
-CT = ZoneInfo("America/Chicago")
+from lifeos.platform.clock import CT
+
 DAILY_HOUR = 0
 GENERATOR_MODULE = "lifeos.platform.rule_materializer"
 
