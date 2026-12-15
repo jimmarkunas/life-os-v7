@@ -31,6 +31,29 @@ def line(row, with_state=True):
 EMPTY_PROMPT = re.compile(r"^\s*[\u203a\u276f>]\s*(?:Ask Codex to do anything)?\s*$")
 WORKING = re.compile(r"esc to interrupt", re.I)
 FINISHED = re.compile(r"Worked for \d|\bfor \d+[smh][^\n]*\u00b7 done \d", re.I)
+LOCAL_COMMAND = re.compile(r"^\s*<(?:local-command-[\w-]+|command-(?:name|args|message|suggestion))\b")
+
+
+def transcript_message(doc):
+    """-> a real user or assistant message, excluding transcript-only metadata and local slash-command records."""
+    if not isinstance(doc, dict) or doc.get("type") not in ("user", "assistant") or doc.get("isMeta"):
+        return None
+    message = doc.get("message")
+    if not isinstance(message, dict) or message.get("role") not in ("assistant", "user"):
+        return None
+    if message["role"] == "user":
+        content = message.get("content")
+        if isinstance(content, str):
+            text = content
+        elif isinstance(content, list):
+            text = "\n".join(
+                part.get("text", "") for part in content if isinstance(part, dict) and isinstance(part.get("text"), str)
+            )
+        else:
+            text = ""
+        if LOCAL_COMMAND.search(text):
+            return None
+    return message
 
 
 def screen_state(lines):
@@ -61,8 +84,8 @@ def transcript_state(path):
             doc = json.loads(entry)
         except ValueError:
             continue
-        message = doc.get("message") if isinstance(doc, dict) and doc.get("type") in ("user", "assistant") else None
-        if not isinstance(message, dict) or message.get("role") not in ("assistant", "user"):
+        message = transcript_message(doc)
+        if message is None:
             continue
         if message["role"] == "user":
             return "idle" if INTERRUPTED in json.dumps(message.get("content")) else fresh(path, "working")
@@ -194,12 +217,9 @@ def transcript_lines(path):
     for entry in raw:
         try:
             doc = json.loads(entry)
-            if doc.get("type") not in (
-                "user",
-                "assistant",
-            ):  # not `api-request-blob` and the like: they hold the whole prompt sent to the model
+            message = transcript_message(doc)
+            if message is None:  # not `api-request-blob`, metadata, or local slash commands
                 continue
-            message = doc.get("message") or {}
             content = message.get("content")
         except (ValueError, AttributeError):
             continue
