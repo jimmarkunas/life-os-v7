@@ -275,7 +275,7 @@ class People(unittest.TestCase):
             [(r["s"], r["name"], r["company"], r["source_key"]) for r in rows],
             [("linkedin", "Alex Example", "Acme", "a" * 64)],
         )
-        self.assertEqual(excluded["people_linkedin_last_update_ct"], "2026-12-13 12:00 PM CT")
+        self.assertEqual(excluded["people_linkedin_last_update_ct"], "Dec 13 2026, 12:00 PM CT")
         self.assertNotIn("people_linkedin_degraded", excluded)
 
         Connection.rows = [

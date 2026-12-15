@@ -650,16 +650,6 @@ class SeededGrants(unittest.TestCase):
                     False,
                 ),
                 (
-                    "granola_search",
-                    ("read",),
-                    "personal",
-                    "granola-read",
-                    "granola-read",
-                    "gran-helper-socket",
-                    "2027-02-25",
-                    False,
-                ),
-                (
                     "granola_read",
                     ("read",),
                     "personal",
@@ -667,6 +657,16 @@ class SeededGrants(unittest.TestCase):
                     "granola-read",
                     "gran-helper-socket",
                     "2027-03-13",
+                    False,
+                ),
+                (
+                    "granola_search",
+                    ("read",),
+                    "personal",
+                    "granola-read",
+                    "granola-read",
+                    "gran-helper-socket",
+                    "2027-02-25",
                     False,
                 ),
                 (

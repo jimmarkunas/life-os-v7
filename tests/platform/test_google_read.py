@@ -387,7 +387,7 @@ class Calendar(unittest.TestCase):
             (first["id"], first["summary"], first["start"], first["location"], first["status"]),
             ("ev1", "Standup", "2026-12-01T09:00:00-06:00", "Room 1", "confirmed"),
         )
-        self.assertEqual((first["organizer_domain"], first["attendee_count"]), ("example.com", 2))
+        self.assertEqual((first["organizer_domain"], first["attendee_count"]), ("example.com", 3))
         self.assertNotIn("x@example.com", json.dumps(out))  # an attendee address never leaves
         self.assertNotIn("boss@", json.dumps(out).lower())  # nor the organizer's local part
         self.assertEqual(

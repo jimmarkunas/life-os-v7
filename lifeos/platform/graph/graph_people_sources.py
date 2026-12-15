@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 from lifeos.platform.graph import graph_index as gi
 from lifeos.platform.graph.graph_life_key import id_key, key, norm
 from lifeos.platform.graph.graph_sources import SourceError
+from lifeos.platform.ct_stamp import stamp as ct_stamp
 
 SOURCES = ("contacts", "linkedin", "gmail", "calendar", "granola", "memory")
 PREFIX = {
@@ -370,7 +371,7 @@ def _linkedin_people(run_day, excluded):
     imported = imported.replace(tzinfo=timezone.utc) if imported.tzinfo is None else imported
     imported = imported.astimezone(ZoneInfo("America/Chicago"))
     age = datetime.now(ZoneInfo("America/Chicago")) - imported
-    excluded["people_linkedin_last_update_ct"] = imported.strftime("%Y-%m-%d %I:%M %p CT")
+    excluded["people_linkedin_last_update_ct"] = ct_stamp(imported)
     if age > timedelta(days=7):
         excluded["people_linkedin_degraded"] = 1
         excluded["people_linkedin_unavailable"] = 1
