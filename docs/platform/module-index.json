@@ -38,6 +38,7 @@
 "lifeos/bills/state.py":"Pure due-state buckets over a saved Bill Tracker snapshot.",
 "lifeos/buzz/__init__.py":"The Buzz remote MCP: relay client, OAuth checks, request signing and the server itself.",
 "lifeos/buzz/auth.py":"OAuth 2.1 resource-server checks for the remote Buzz MCP: RS256 access tokens from one issuer, a client allowlist and a user allowlist.",
+"lifeos/buzz/gateway_ops.py":"Load the single gateway operation and grant source used by the Buzz MCP.",
 "lifeos/buzz/mcp.py":"Remote MCP server for Buzz (Streamable HTTP, JSON replies, stateless), shared by Claude Chat and ChatGPT Chat.",
 "lifeos/buzz/nip98.py":"NIP-98 request signing for the Buzz relay: BIP-340 Schnorr over secp256k1 for event kind 27235.",
 "lifeos/buzz/relay.py":"Scoped Buzz relay client: reads through POST /query, writes through POST /events, with an injectable transport so tests never touch a network.",

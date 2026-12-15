@@ -53,7 +53,7 @@ if [ -f "$check" ]; then
   rm -f "$bodyfile"
   case "$why" in "pre-PR check: ok") ;; *) refuse "pre_pr_check: ${why#pre-PR check: }" ;; esac
 else
-  echo "lifeos-pr: note: tools/pre_pr_check.py is not in this branch, so only CI checks it (rebase on main)" >&2
+  echo "lifeos-pr: note: tools/pre_pr_check.py is not in this branch, so only CI checks it (ship with lifeos-ship, which merges main in)" >&2
 fi
 GH_PROMPT_DISABLED=1
 export GH_PROMPT_DISABLED

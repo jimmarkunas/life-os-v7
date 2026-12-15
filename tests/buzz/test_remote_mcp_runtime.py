@@ -17,6 +17,7 @@ class Startup(unittest.TestCase):
         (stage / "lifeos" / "buzz").mkdir()
         for f in (ROOT / "lifeos" / "buzz").glob("*.py"):
             shutil.copy(f, stage / "lifeos" / "buzz" / f.name)
+        shutil.copy(ROOT / "lifeos" / "buzz" / "gateway_ops.json", stage / "lifeos" / "buzz")
         return stage
 
     def exec_argv(self, flags=None):

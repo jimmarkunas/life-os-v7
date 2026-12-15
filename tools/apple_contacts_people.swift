@@ -20,6 +20,7 @@ let keys: [CNKeyDescriptor] = [
     CNContactFamilyNameKey as CNKeyDescriptor,
     CNContactOrganizationNameKey as CNKeyDescriptor,
     CNContactEmailAddressesKey as CNKeyDescriptor,
+    CNContactPhoneNumbersKey as CNKeyDescriptor,
 ]
 let request = CNContactFetchRequest(keysToFetch: keys)
 request.sortOrder = .userDefault
@@ -34,11 +35,16 @@ do {
     try store.enumerateContacts(with: request) { contact, _ in
         let name = [contact.givenName, contact.familyName].filter { !$0.isEmpty }.joined(separator: " ")
         let email = contact.emailAddresses.first.map { String($0.value) } ?? ""
+        // every email and phone number: the refresh joins two records of one person that share either (it normalizes them)
+        let emails = contact.emailAddresses.map { String($0.value) }.joined(separator: " ")
+        let phones = contact.phoneNumbers.map { $0.value.stringValue }.joined(separator: ",")
         let row: [String: String] = [
             "s": "contacts",
             "name": name,
             "company": contact.organizationName,
             "email": email,
+            "emails": emails,
+            "phones": phones,
             "day": day,
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: row, options: [.sortedKeys]),

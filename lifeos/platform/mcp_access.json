@@ -1,6 +1,6 @@
 {
  "version": 1,
- "note": "LIFE-865: who may call the two LIFE OS MCP servers (lifeos/buzz/mcp.py, lifeos.inbox.send_to_jim --mcp). `clients` map one trusted fact (the verified OAuth client, or the OS user of a stdio server) to a client id; a caller-supplied id, header, argument or environment variable is never read. `grants` are authorization_gate.Grant rows seeded only with what each client does today (reads for the two chat clients; no `send_to_jim` grant, because no client has that MCP server configured), each with an expiry; revoke = set `revoked` true. `policy` is the access_policy document they are checked against; its keys are fingerprints of the client ids, not secrets. Credentials are named, never held. Live proof per client and tool is on LIFE-877 (Nov 25 to 26 2026); a catalog row says `working` only where such a receipt exists. LIFE-873: `credentials` are scoped `lm1.<id>.<secret>` bearer credentials (Jim, Nov 22 2026, comments 13708): the service holds only the SHA-256 of the secret, never the secret; each names the one client it is and the existing Buzz identity it reads as (null = capabilities only). Read grants only; Personal only; expire 2027-02-22; revoke = set `revoked` true. LIFE-949 (Jim, Nov 23 and 24 2026): the five memory tools (store, recall, correct, revoke, ask) are granted to eight clients, Personal only, purpose personal-memory, real non-sensitive data, no expiry in practice (2099-12-31), revocable any time (set `revoked` true); the old synthetic-memory-test rows stay for tests but no tool uses that purpose now.",
+ "note": "LIFE-865: who may call the two LIFE OS MCP servers (lifeos/buzz/mcp.py, lifeos.inbox.send_to_jim --mcp). `clients` map one trusted fact (the verified OAuth client, or the OS user of a stdio server) to a client id; a caller-supplied id, header, argument or environment variable is never read. `grants` are authorization_gate.Grant rows seeded only with what each client does today (reads for the two chat clients; no `send_to_jim` grant, because no client has that MCP server configured), each with an expiry; revoke = set `revoked` true. `policy` is the access_policy document they are checked against; its keys are fingerprints of the client ids, not secrets. Credentials are named, never held. Live proof per client and tool is on LIFE-877 (Nov 25 to 26 2026); a catalog row says `working` only where such a receipt exists. LIFE-873: `credentials` are scoped `lm1.<id>.<secret>` bearer credentials (Jim, Nov 22 2026, comments 13708): the service holds only the SHA-256 of the secret, never the secret; each names the one client it is and the existing Buzz identity it reads as (null = capabilities only). Read grants only; Personal only; expire 2027-02-22; revoke = set `revoked` true. LIFE-949 (Jim, Nov 23 and 24 2026): the five memory tools (store, recall, correct, revoke, ask) are granted to eight clients, Personal only, purpose personal-memory, real non-sensitive data, no expiry in practice (2099-12-31), revocable any time (set `revoked` true); the old synthetic-memory-test rows stay for tests but no tool uses that purpose now. Gateway operation grants are generated from `lifeos/platform/gateway_ops.json` by `python tools/generate_gateway_ops.py`; client, policy and credential records remain here.",
  "tool_purpose": {
   "buzz_capabilities": "buzz-read",
   "buzz_read": "buzz-read",
@@ -6110,20 +6110,6 @@
    "revoked": false
   },
   {
-   "id": "g-claude-chat-personal-agent_native",
-   "principal": "claude-chat",
-   "tenant": "personal",
-   "account": "buzz",
-   "tool": "agent_native",
-   "purpose": "agent-lookup",
-   "actions": [
-    "read"
-   ],
-   "credential_ref": "buzz-scoped-member-key",
-   "expires": "2027-02-22",
-   "revoked": false
-  },
-  {
    "id": "g-oracle-claude-code-personal-notion_rows",
    "principal": "oracle-claude-code",
    "tenant": "personal",
@@ -9134,6 +9120,34 @@
    "revoked": false
   },
   {
+   "id": "g-claude-code-web-personal-auradb_related",
+   "principal": "claude-code-web",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "auradb_related",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-claude-code-web",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-personal-agent_native",
+   "principal": "claude-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "agent_native",
+   "purpose": "agent-lookup",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
    "id": "g-claude-code-web-personal-memory_store-pm",
    "principal": "claude-code-web",
    "tenant": "personal",
@@ -9201,20 +9215,6 @@
    ],
    "credential_ref": "mcp-credential-claude-code-web",
    "expires": "2099-12-31",
-   "revoked": false
-  },
-  {
-   "id": "g-claude-code-web-personal-auradb_related",
-   "principal": "claude-code-web",
-   "tenant": "personal",
-   "account": "buzz",
-   "tool": "auradb_related",
-   "purpose": "graph-read",
-   "actions": [
-    "read"
-   ],
-   "credential_ref": "mcp-credential-claude-code-web",
-   "expires": "2027-02-25",
    "revoked": false
   }
  ],

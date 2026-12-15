@@ -428,6 +428,46 @@ class People(unittest.TestCase):
         )
         self.assertEqual(len(people), 2)
 
+    def test_records_sharing_a_phone_or_any_email_are_one_person_with_every_source(self):
+        rows = [
+            row("contacts", "Jordan Example", "A Co", phones="(312)555-0100"),
+            row("contacts", "Jordan Example", "B Co", phones="+1 (312)555-0100,555-0199"),
+            row("linkedin", "Jordan Example", "C Co"),
+            row(
+                "contacts",
+                "Casey Sample",
+                "D Co",
+                "casey@example.com",
+                emails="casey@example.com Casey.Work@example.com",
+            ),
+            row("gmail", "C. Sample", "", "casey.work@example.com"),
+        ]
+        nodes, edges, people, ex, _, _ = self.build(rows)
+        self.assertEqual(len(people), 2)
+        self.assertEqual(
+            ex["people_email_phone_merged"], 2
+        )  # the two cards by phone, the card and the mail by its second email
+        jordan = next(gi.node_id(n) for n in nodes if n["kind"] == "Person" and n["name"] == "Jordan Example")
+        companies = {e["dst"] for e in edges if e["type"] == "WORKS_AT" and e["src"] == jordan}
+        sources = {e["ref"].split(":")[0] for e in edges if e["type"] == "DOCUMENTED_IN" and e["src"] == jordan}
+        self.assertEqual(len(companies), 3)
+        self.assertEqual(sources, {"contacts", "drive"})
+
+    def test_a_phone_that_different_first_names_share_or_a_short_number_joins_nothing(self):
+        _, _, people, ex, _, _ = self.build(
+            [
+                row("contacts", "Jordan Example", "A Co", phones="312/555/0100"),
+                row("contacts", "Riley Example", "A Co", phones="3125550100"),
+                row("contacts", "Sam Sample", "B Co", phones="555-0199"),
+                row("contacts", "Sam Sample", "C Co", phones="555-0199"),
+            ]
+        )
+        self.assertEqual((len(people), ex["people_phone_shared_skipped"], ex["people_email_phone_merged"]), (4, 1, 0))
+        self.assertEqual(P._row(row("contacts", "X Y", phones="+1(312)555-0100, ext 9"))["phones"], "3125550100")
+        self.assertEqual(
+            P._row(row("contacts", "X Y", emails="Alex@example.com, not-an-email"))["emails"], "alex@example.com"
+        )
+
     def test_a_unique_name_is_keyed_by_the_name_alone_and_attendance_is_kept(self):
         nodes, edges, people, _, _, _ = self.build(
             [row("calendar", "Sam Sample", "", "", "2026-10-01", "ev9", "Review")]
