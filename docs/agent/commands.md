@@ -10,7 +10,7 @@ Read when: running a command, finding code, Jira ids, GitHub from a session. Ind
 
 ## Graph and AuraDB
 
-`graph_*` reads use `graph_index.serve`, which serves only published, fresh AuraDB namespaces matching the Oracle checkpoint; `system_status` reads AuraDB totals. AuraDB stores namespaced derived nodes and typed edges with source provenance; Jira, Notion, and source systems remain canonical. `auradb_related` resolves an exact name or typed id and returns up to 25 related nodes, edge sources, and read time.
+`graph_*` and `auradb_related` read only published, fresh AuraDB namespaces matching the checkpoint: `build-v1` (agents, tickets) and `gi3-prod-v1` (people, companies, meetings). AuraDB holds derived, sourced edges; Jira and Notion stay canonical. `auradb_related` takes a name, `Person:<name>` or typed id; it returns up to 25 related nodes with edge sources, read time and namespace, or 3 ids if ambiguous.
 
 ## Commands
 
@@ -25,6 +25,6 @@ Read when: running a command, finding code, Jira ids, GitHub from a session. Ind
 - **New tickets:** Create under an epic (bugs under LIFE-615); set Component/Fix Version only to override defaults.
 - `git add` new files BEFORE running the suite (the privacy test checks staged files only).
 - **GitHub from a session** (GraphQL blocked: `gh pr create`/`gh pr ready` fail): (R=repos/jimmarkunas/life-os-v7) open a PR with `gh api $R/pulls --input pr.json`; draft to ready with `gh api -X POST $R/pulls/N/ccr/ready_for_review`; merge with `gh api -X PUT $R/pulls/N/merge -f merge_method=squash`.
-- **Updating your own pushed branch:** run `lifeos-ship` again: it merges main and the origin branch in and pushes normally. No rebase, amend of a pushed commit or force-push; delete, `+refspec` pushes and `git branch -d/-D` stay denied.
+- **Updating your own pushed branch:** after a rebase or amend of your `life/...` branch run `sh tools/push_life_branch.sh` (lease on the fetched tip, current `life/*` branch only); else plain `git push`. Force, delete, `+refspec` pushes and `git branch -d/-D` stay denied.
 - **After a squash merge** the Stop hook's "unpushed commits" warning is stale (they are in main): `git fetch origin main && git checkout -B main origin/main`. Real on an unmerged branch.
 - **Jira workflows** cannot be edited through the Atlassian connection: use the Jira admin page once; do not retry via the API. Jira search lags after a write: read the issue by key.

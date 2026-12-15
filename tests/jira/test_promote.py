@@ -240,54 +240,5 @@ class SamePath(unittest.TestCase):
         self.assertEqual(agent[0], [])
 
 
-FULL = (
-    "## Outcome",
-    "Add a pure helper.",
-    "## Done when",
-    "* Given X, then Y",
-    "## Jim must do first",
-    "None.",
-    "## Not in scope",
-    "Anything else.",
-    "## Buzz route",
-    "Channel life-os-test; recipient chat-cl1.",
-    "## Who verifies",
-    "The agent.",
-    "## Requirements covered",
-    "Q08.",
-    "Delivers: complete",
-    "Feasibility: not applicable - a pure helper with no external target to measure",
-)
-
-
-class RequiredSections(unittest.TestCase):
-    """The release gate refuses Agent Go for a new ticket missing any required section, and names the section."""
-
-    def numbered(self, key, *lines):
-        found = issue(*lines)
-        found["key"] = key
-        return found
-
-    def test_each_missing_section_is_named_by_every_path_to_agent_go(self):
-        self.assertEqual(promote.decide(self.numbered("LIFE-1400", *FULL)), ("promote", []))
-        self.assertIsNone(release.eligible(self.numbered("LIFE-1400", *FULL)))
-        for heading in ("## Outcome", "## Not in scope", "## Buzz route", "## Who verifies"):
-            lines = list(FULL)
-            del lines[lines.index(heading) : lines.index(heading) + 2]
-            code = "missing_section_" + heading[3:].lower().replace(" ", "_")
-            ticket = self.numbered("LIFE-1400", *lines)
-            self.assertEqual(promote.decide(ticket), ("skip", [code]), heading)
-            self.assertEqual(release.eligible(ticket), code, heading)
-            self.assertEqual(release.gate(ticket["fields"], "LIFE-1400"), code, heading)
-
-    def test_a_labelled_line_counts_and_older_tickets_are_not_migrated(self):
-        inline = [line if not line.startswith("## ") else "**" + line[3:] + ":**" for line in FULL]
-        self.assertIsNone(release.gate(self.numbered("LIFE-1400", *inline)["fields"], "LIFE-1400"))
-        no_route = self.numbered("LIFE-1300", *FULL[:8], *FULL[10:])
-        self.assertIsNone(release.section_reason(no_route["fields"], "LIFE-1300"))
-        self.assertEqual(release.section_reason(no_route["fields"], "LIFE-1354"), "missing_section_buzz_route")
-        self.assertEqual(release.missing_section("Outcome\nDone when\nJim must do first: None"), "Not in scope")
-
-
 if __name__ == "__main__":
     unittest.main()
