@@ -72,6 +72,101 @@ class People(unittest.TestCase):
         self.assertEqual(calls, [("gmail_headers", {"account": "personal", "after": "2026-06-13", "limit": 100})])
         self.assertEqual((excluded["people_gmail_messages"], excluded["people_gmail_rows"]), (1, 3))
 
+    def test_live_gmail_reader_pages_through_all_twelve_months(self):
+        calls = []
+
+        def read(operation, arguments):
+            calls.append((operation, arguments.copy()))
+            page = len(calls)
+            return {
+                "ok": True,
+                "data": {
+                    "results": [
+                        {
+                            "id": f"msg{page:06d}",
+                            "internal_date": "1796083200000",
+                            "from": f"Alex Example <alex{page}@example.com>",
+                            "to": "",
+                        }
+                    ],
+                    "next_page_token": "page2" if page == 1 else None,
+                    "truncated": page == 1,
+                },
+            }
+
+        excluded = {}
+        rows = P._gmail_people(read, "2025-12-15", excluded)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual([c[1].get("page_token") for c in calls], [None, "page2"])
+        self.assertEqual(calls[0][1]["after"], "2025-12-15")
+        self.assertEqual(excluded["people_gmail_messages"], 2)
+
+    def test_calendar_reader_pages_twelve_months_of_attendees(self):
+        calls = []
+
+        def read(operation, arguments):
+            calls.append((operation, arguments.copy()))
+            if arguments.get("page_token"):
+                return {
+                    "ok": True,
+                    "data": {
+                        "results": [
+                            {
+                                "id": "ev000002",
+                                "summary": "Review",
+                                "start": "2026-12-01T09:00:00-06:00",
+                                "attendees": [{"name": "Sam Sample", "email": "sam@example.com"}],
+                            }
+                        ],
+                        "has_more": False,
+                        "next_page_token": None,
+                    },
+                }
+            return {
+                "ok": True,
+                "data": {
+                    "results": [
+                        {
+                            "id": "ev000001",
+                            "summary": "Planning",
+                            "start": "2026-11-30T09:00:00-06:00",
+                            "attendees": [{"name": "Alex Example", "email": "alex@example.com"}],
+                        }
+                    ],
+                    "has_more": True,
+                    "next_page_token": "event-page-2",
+                },
+            }
+
+        excluded = {}
+        rows = P._calendar_people(read, datetime(2026, 12, 1, 12, tzinfo=timezone.utc), excluded)
+        self.assertEqual({r["name"] for r in rows}, {"Alex Example", "Sam Sample"})
+        self.assertEqual({r["s"] for r in rows}, {"calendar"})
+        self.assertEqual(calls[0][1]["time_min"][:10], "2025-12-01")
+        self.assertIsNone(calls[0][1].get("page_token"))
+        self.assertEqual(calls[1][1]["page_token"], "event-page-2")
+        self.assertGreater(len({c[1]["time_min"] for c in calls}), 1)
+
+    def test_granola_reader_pages_thirty_days_of_meeting_attendees(self):
+        calls = []
+
+        def read(operation, arguments):
+            calls.append((operation, arguments.copy()))
+            meeting = {
+                "id": f"meet{len(calls):06d}",
+                "start": f"{arguments['from_date']}T10:00:00-06:00",
+                "title": "Sync",
+                "attendees": ["Alex Example <alex@example.com>"],
+            }
+            return {"ok": True, "data": {"meetings": [meeting], "next_offset": None}}
+
+        excluded = {}
+        rows = P._granola_people(read, "2026-12-01", excluded)
+        self.assertEqual(len(rows), 30)
+        self.assertEqual({r["name"] for r in rows}, {"Alex Example"})
+        self.assertEqual((calls[0][1]["from_date"], calls[-1][1]["to_date"]), ("2026-11-02", "2026-12-01"))
+        self.assertEqual(excluded["people_granola_meetings"], 30)
+
     def test_live_memory_reader_keeps_only_explicit_structured_employment_rows(self):
         calls = []
 
@@ -141,7 +236,57 @@ class People(unittest.TestCase):
         self.assertEqual((nodes, edges), ([], []))
         self.assertEqual((excluded["people_gmail_unavailable"], excluded["people_memory_unavailable"]), (1, 1))
 
-    def test_existing_personal_refresh_calls_both_readers_and_emits_counts_only(self):
+    def test_linkedin_reads_the_existing_network_store_and_marks_freshness_in_ct(self):
+        class Connection:
+            rows = []
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def cursor(self):
+                return self
+
+            def execute(self, _query):
+                return None
+
+            def fetchall(self):
+                return self.rows
+
+        Connection.rows = [("a" * 64, "Alex Example", None, "2026-12-13", "Acme", "Engineer", "2026-12-13", "CURRENT", datetime(2026, 12, 13, 18))]
+        excluded = {}
+        with patch("lifeos.platform.db.connect", return_value=Connection()):
+            rows = P._linkedin_people(DAY, excluded)
+        self.assertEqual([(r["s"], r["name"], r["company"], r["source_key"]) for r in rows], [("linkedin", "Alex Example", "Acme", "a" * 64)])
+        self.assertEqual(excluded["people_linkedin_last_update_ct"], "2026-12-13 12:00 PM CT")
+        self.assertNotIn("people_linkedin_degraded", excluded)
+
+        Connection.rows = [("b" * 64, "Alex Example", None, "2026-12-01", "Acme", "Engineer", "2026-12-01", "CURRENT", datetime(2026, 12, 1, 18))]
+        with patch("lifeos.platform.db.connect", return_value=Connection()):
+            rows = P._linkedin_people(DAY, excluded := {})
+        self.assertEqual(rows, [])
+        self.assertEqual(excluded["people_linkedin_degraded"], 1)
+
+        with patch("lifeos.platform.db.connect", side_effect=RuntimeError("private driver detail")):
+            rows = P._linkedin_people(DAY, excluded := {})
+        self.assertEqual(rows, [])
+        self.assertEqual(excluded, {"people_linkedin_unavailable": 1, "people_linkedin_degraded": 1})
+
+    def test_contacts_stream_is_counted_as_read_even_when_empty(self):
+        excluded = {"people_contacts_unavailable": 1}
+        rows = P.live_people_records(
+            lambda *_: {"ok": True, "data": {"results": [], "has_more": False, "next_page_token": None}},
+            DAY,
+            excluded,
+            additional_sources=("contacts",),
+        )
+        self.assertEqual(rows, ([], []))
+        self.assertNotIn("people_contacts_unavailable", excluded)
+        self.assertEqual(excluded["people_contacts_rows"], 0)
+
+    def test_existing_personal_refresh_calls_all_five_readers_and_emits_counts_only(self):
         calls = []
 
         def read(operation, arguments):
@@ -161,6 +306,10 @@ class People(unittest.TestCase):
                         "truncated": False,
                     },
                 }
+            if operation == "calendar_events":
+                return {"ok": True, "data": {"results": [], "has_more": False, "next_page_token": None}}
+            if operation == "granola_search":
+                return {"ok": True, "data": {"meetings": [], "next_offset": None}}
             return {"ok": True, "items": []}
 
         output = io.StringIO()
@@ -179,12 +328,17 @@ class People(unittest.TestCase):
                 environ={},
             )
         self.assertEqual(result, 0)
-        self.assertEqual(calls, ["gmail_headers", "memory_recall"])
+        self.assertEqual(calls[0], "gmail_headers")
+        self.assertEqual(calls.count("calendar_events"), 12)
+        self.assertEqual(calls.count("granola_search"), 30)
+        self.assertEqual(calls[-1], "memory_recall")
         report = output.getvalue()
         self.assertIn('"gmail_messages": 1', report)
         self.assertIn('"gmail_rows": 2', report)
         self.assertIn('"memory_items": 0', report)
         self.assertIn('"memory_rows": 0', report)
+        self.assertIn('"calendar_rows": 0', report)
+        self.assertIn('"granola_rows": 0', report)
         self.assertNotIn("Alex Example", report)
         self.assertNotIn("alex@example.com", report)
 

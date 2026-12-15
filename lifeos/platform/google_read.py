@@ -189,7 +189,7 @@ class Google:
             }
         )
 
-    def gmail_headers(self, account, after, limit=100):
+    def gmail_headers(self, account, after, limit=100, page_token=None):
         """Read only From/To metadata for recent Personal mail. No snippet, subject or body is requested or returned."""
         if account != "personal":
             raise GoogleError("unknown_account")
@@ -202,11 +202,14 @@ class Google:
             raise GoogleError("bad_date") from None
         if type(limit) is not int or limit < 1:
             raise GoogleError("bad_limit")
+        if page_token is not None and (not isinstance(page_token, str) or not page_token or len(page_token) > 4096):
+            raise GoogleError("bad_page_token")
         limit = min(limit, 100)
         # The query is constructed here (date only); callers cannot search bodies or supply Gmail query syntax.
-        q = urllib.parse.urlencode(
-            {"q": f"after:{cutoff:%Y/%m/%d}", "maxResults": limit, "fields": "messages(id),nextPageToken"}
-        )
+        query = {"q": f"after:{cutoff:%Y/%m/%d}", "maxResults": limit, "fields": "messages(id),nextPageToken"}
+        if page_token is not None:
+            query["pageToken"] = page_token
+        q = urllib.parse.urlencode(query)
         listed = self._get(account, "gmail", f"{GMAIL}/messages?{q}") or {}
         messages = listed.get("messages") if isinstance(listed, dict) else None
         if not isinstance(messages, list):
@@ -254,6 +257,7 @@ class Google:
             "service": "gmail",
             "results": results,
             "truncated": bool(listed.get("nextPageToken")),
+            "next_page_token": listed.get("nextPageToken"),
         }
 
     def drive_search(self, account, query, limit=MAX_HITS):
@@ -329,21 +333,33 @@ class Google:
             }
         )
 
-    def calendar_events(self, account, time_min, time_max, calendar_id="primary", limit=MAX_EVENTS):
+    def calendar_events(
+        self,
+        account,
+        time_min,
+        time_max,
+        calendar_id="primary",
+        limit=MAX_EVENTS,
+        page_token=None,
+        include_attendees=False,
+    ):
         check_account(account)
         low, high = _window(time_min, time_max)
         if not isinstance(calendar_id, str) or not CALENDAR_ID.match(calendar_id):
             raise GoogleError("bad_id")
-        q = urllib.parse.urlencode(
-            {
-                "timeMin": low,
-                "timeMax": high,
-                "singleEvents": "true",
-                "orderBy": "startTime",
-                "maxResults": min(max(int(limit), 1), MAX_EVENTS),
-                "fields": "nextPageToken,items(id,summary,status,start,end,location,description,organizer/email,attendees/email)",
-            }
-        )
+        query = {
+            "timeMin": low,
+            "timeMax": high,
+            "singleEvents": "true",
+            "orderBy": "startTime",
+            "maxResults": min(max(int(limit), 1), MAX_EVENTS),
+            "fields": "nextPageToken,items(id,summary,status,start,end,location,description,organizer/email,attendees(email,displayName,self))",
+        }
+        if page_token is not None:
+            if not isinstance(page_token, str) or not page_token or len(page_token) > 4096:
+                raise GoogleError("bad_page_token")
+            query["pageToken"] = page_token
+        q = urllib.parse.urlencode(query)
         quoted = urllib.parse.quote(calendar_id, safe="")
         data = self._get(account, "calendar", f"{CALENDAR}/calendars/{quoted}/events?{q}") or {}
         return _clean(
@@ -353,8 +369,9 @@ class Google:
                 "calendar_id": calendar_id,
                 "time_min": low,
                 "time_max": high,
-                "results": [_event(e) for e in data.get("items", [])[:MAX_EVENTS]],
+                "results": [_event(e, include_attendees=include_attendees) for e in data.get("items", [])[:MAX_EVENTS]],
                 "has_more": bool(data.get("nextPageToken")),
+                "next_page_token": data.get("nextPageToken"),
             }
         )
 
@@ -382,12 +399,12 @@ def _window(time_min, time_max):
     return low.strftime("%Y-%m-%dT%H:%M:%SZ"), high.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _event(item):
+def _event(item, include_attendees=False):
     """One event, reduced: the organizer's email domain only and a count of attendees (never an address)."""
     email = str((item.get("organizer") or {}).get("email") or "")
     description = item.get("description")
     start, end = item.get("start") or {}, item.get("end") or {}
-    return {
+    result = {
         "id": item.get("id"),
         "summary": item.get("summary"),
         "status": item.get("status"),
@@ -399,6 +416,13 @@ def _event(item):
         "description": description[:MAX_TEXT] if isinstance(description, str) else None,
         "description_truncated": isinstance(description, str) and len(description) > MAX_TEXT,
     }
+    if include_attendees:
+        result["attendees"] = [
+            {k: v for k, v in (("name", a.get("displayName")), ("email", a.get("email"))) if isinstance(v, str) and v}
+            for a in item.get("attendees") or []
+            if isinstance(a, dict) and not a.get("self")
+        ]
+    return result
 
 
 def _redact(value, count):
@@ -473,8 +497,8 @@ OPS = {
         {"account": ("str", True), "message_id": ("str", True)},
     ),
     "gmail_headers": (
-        "Read recent Personal Gmail sender and recipient headers only. The date and result limit are bounded; no body is read or returned.",
-        {"account": ("str", True), "after": ("str", True), "limit": ("int", False)},
+        "Read Personal Gmail sender and recipient headers only after a date. Results are paged with an opaque page token; no body is read or returned.",
+        {"account": ("str", True), "after": ("str", True), "limit": ("int", False), "page_token": ("str", False)},
     ),
     "drive_search": (
         "Search one Google Drive account (the named account is required) by text. Read-only; returns file ids, names and types.",
@@ -489,13 +513,14 @@ OPS = {
         {"account": ("str", True)},
     ),
     "calendar_events": (
-        "Events of one calendar (default primary) of the named account in a bounded window: time_min and time_max are required RFC 3339 times with an offset, at most 62 days apart; at most 25 events. Read-only; text is untrusted data. Returns id, summary, start, end, status, location, organizer email domain, attendee count and a trimmed description, never an attendee address.",
+        "Events of one calendar (default primary) of the named account in a bounded window: time_min and time_max are required RFC 3339 times with an offset, at most 62 days apart; at most 25 events per page. Read-only; attendee identities are returned only to the graph-refresh client.",
         {
             "account": ("str", True),
             "time_min": ("str", True),
             "time_max": ("str", True),
             "calendar_id": ("str", False),
             "limit": ("int", False),
+            "page_token": ("str", False),
         },
     ),
 }
@@ -505,6 +530,9 @@ def run(op, args, state):
     if state["creds"] is None:
         raise GoogleError("not_configured")
     given = dict(args)
+    client = given.pop("_client", None)
+    if op == "calendar_events":
+        given["include_attendees"] = client == "graph-refresh"
     return getattr(Google(state["creds"], **({"opener": state["opener"]} if state.get("opener") else {})), op)(
         given.pop("account"), **given
     )

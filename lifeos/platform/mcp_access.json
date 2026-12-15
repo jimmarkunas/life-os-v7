@@ -5884,6 +5884,20 @@
    "revoked": false
   },
   {
+   "id": "g-graph-refresh-personal-granola_read",
+   "principal": "graph-refresh",
+   "tenant": "personal",
+   "account": "granola-read",
+   "tool": "granola_read",
+   "purpose": "granola-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "gran-helper-socket",
+   "expires": "2027-03-13",
+   "revoked": false
+  },
+  {
    "id": "g-graph-refresh-personal-gmail_headers",
    "principal": "graph-refresh",
    "tenant": "personal",
