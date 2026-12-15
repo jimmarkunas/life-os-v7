@@ -425,10 +425,10 @@ class People(unittest.TestCase):
                 environ={},
             )
         self.assertEqual(result, 0)
-        self.assertEqual(calls[0], "gmail_headers")
+        self.assertEqual(calls[0], "granola_search")
         self.assertEqual(calls.count("calendar_events"), 12)
         self.assertEqual(calls.count("granola_search"), 30)
-        self.assertEqual(calls[-1], "memory_recall")
+        self.assertEqual(calls[-1], "gmail_headers")
         report = output.getvalue()
         self.assertIn('"gmail_messages": 1', report)
         self.assertIn('"gmail_rows": 2', report)
@@ -551,6 +551,24 @@ class People(unittest.TestCase):
             f.flush()
             with self.assertRaises(SourceError):
                 P.load_rows(f.name)
+
+    def test_reads_never_pass_the_gateway_call_limit_in_any_minute(self):
+        clock, calls = [0.0], []
+        sleeps = []
+
+        def sleep(seconds):
+            sleeps.append(seconds)
+            clock[0] += seconds
+
+        paced = None
+        with patch.object(P.time, "monotonic", lambda: clock[0]), patch.object(P.time, "sleep", sleep):
+            paced = P._paced(lambda op, args: calls.append(clock[0]))
+            for _ in range(P.CALLS_PER_MINUTE * 2 + 5):
+                paced("op", {})
+        self.assertEqual(len(calls), P.CALLS_PER_MINUTE * 2 + 5)
+        for at in calls:
+            self.assertLessEqual(sum(1 for c in calls if at - 60.0 < c <= at), P.CALLS_PER_MINUTE)
+        self.assertTrue(sleeps)
 
 
 if __name__ == "__main__":
