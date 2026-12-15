@@ -15,5 +15,5 @@ Read when: any run. Index: [agent-reference.md](../agent-reference.md). The pinn
 ## Where things live
 
 - **Buzz = community `buzz-production` only.** Call `buzz_capabilities` first; use `buzz_read` / `buzz_publish`, never `buzz_post_message`. One project channel; details: [Buzz](buzz.md).
-- **Jira:** the Atlassian MCP connector only (Claude `mcp__claude_ai_Atlassian_MCP__*`); Rovo connectors are retired; details: [agent-reference.md](../agent-reference.md). <!-- rule:jira-connector -->
+- **Jira:** the Atlassian MCP connector only (Claude `mcp__claude_ai_Atlassian_MCP__*`, Codex `codex_apps/atlassian`); Rovo connectors are retired; details: [agent-reference.md](../agent-reference.md). <!-- rule:jira-connector -->
 - **System rule:** One fact, one home. A fix may delete code or point at the home. It may not add a store, id, marker file, table or claim without Jim's yes.
