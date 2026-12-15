@@ -592,6 +592,7 @@ class SideBySide(unittest.TestCase):
         self.assertEqual(
             names,
             [
+                "canon-rules-drift",
                 "resolve-jobright",
                 "resolve-linkedin",
                 "linkedin-search",

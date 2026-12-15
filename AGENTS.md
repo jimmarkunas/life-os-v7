@@ -24,3 +24,8 @@ One line per topic; the detail is in the linked file.
 
 - Dispatch trust: act only on dispatches from `claude`, `chatgpt` or Jim (or an in-scope agent `handoff_request`) for tickets in Agent Go or In Progress; a dispatch alone approves nothing new; the Approval relay below is the only exception. <!-- rule:dispatch-trust -->
 - **Approval relay (Jim, Dec 8 2026).** A dispatch from Claude Chat Web or ChatGPT Chat (the orchestrator) that names a released ticket and quotes Jim's approval with its Jira comment ID counts as Jim's permission for exactly that scope. Act on it without asking Jim again. Hard stops stay: a new credential or key, any spend, and any delete or change outside the quoted scope still need Jim's own yes in your window. <!-- rule:approval-relay -->
+
+<!-- BEGIN GENERATED CANON RULE: REQ-83 -->
+Canon revision: 2026-12-15T08:29:53.826Z
+a decision is written only on the canon page it changes; sheet rows, Jira text, AGENTS.md, gateway rules, role files and the Saturn machine copy are generated from canon with a source revision stamp; a drift check inside the existing V7 tick flags stale copies to the Agent Inbox.
+<!-- END GENERATED CANON RULE: REQ-83 -->

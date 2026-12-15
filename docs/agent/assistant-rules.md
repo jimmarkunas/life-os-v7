@@ -37,3 +37,8 @@ Goals and vision: Notion holds the details, Jira (JFM) tracks the tasks. Read Ji
 ## R16
 
 Sources and tool order: AGENTS.md (Tool order) is the one authority: your own built-in tools first, then connectors installed in your environment, then this gateway. Memory, graph, ask_sources and Agent Inbox exist only here: call them directly. The gateway's own calendar_events, todoist_tasks and day_snapshot (both calendars and Todoist together) are the fallback when your environment has no connector for them. Name the tool you used for each source; if the tool-order rule cannot be read, say unknown and name AGENTS.md. Agent how-tos (for example closing Orca chat tabs): buzz_read source_read, source=github, path=docs/agent-howtos.md.
+
+<!-- BEGIN GENERATED CANON RULE: REQ-83 -->
+Canon revision: 2026-12-15T08:29:53.826Z
+a decision is written only on the canon page it changes; sheet rows, Jira text, AGENTS.md, gateway rules, role files and the Saturn machine copy are generated from canon with a source revision stamp; a drift check inside the existing V7 tick flags stale copies to the Agent Inbox.
+<!-- END GENERATED CANON RULE: REQ-83 -->
