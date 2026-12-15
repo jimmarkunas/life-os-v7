@@ -10,6 +10,7 @@ is a proposal for the Agent Inbox. Only the Personal workspace. Names stay in th
 
 import json
 import re
+import time
 from datetime import date, datetime, timedelta, timezone
 from email.utils import getaddresses
 from zoneinfo import ZoneInfo
@@ -33,6 +34,7 @@ RUN = "people2"
 GMAIL_DAYS, QUIET_DAYS = 365, 183
 MAX_GMAIL_PAGES = 400
 MAX_SOURCE_PAGES = 500
+RETRY_WAITS = (2, 6)  # one transient provider fault must not discard every page already read
 CALENDAR_DAYS = 365
 GRANOLA_DAYS = 30
 _DAY = gi._PATTERN["start"]
@@ -42,6 +44,17 @@ _MEMORY_RELATION = re.compile(
     r"(?P<verb>works|worked)\s+(?P<prep>at|for)\s+"
     r"(?P<company>[A-Z][A-Za-z0-9&.,'() -]{1,79})[.!]?$"
 )
+
+
+def _retry(read, operation, arguments):
+    """-> the gateway reply; a failed call is retried after each wait in RETRY_WAITS, then the last SourceError stands."""
+    for wait in (*RETRY_WAITS, None):
+        try:
+            return read(operation, arguments)
+        except SourceError:
+            if wait is None:
+                raise
+            time.sleep(wait)
 
 
 def _gmail_people(read, after, excluded):
@@ -56,7 +69,7 @@ def _gmail_people(read, after, excluded):
             arguments = {"account": "personal", "after": after, "limit": 25}
             if page_token:
                 arguments["page_token"] = page_token
-            reply = read("gmail_headers", arguments)
+            reply = _retry(read, "gmail_headers", arguments)
         except SourceError:
             excluded["people_gmail_unavailable"] = 1
             return []
@@ -161,7 +174,7 @@ def _calendar_people(read, now, excluded):
             if page_token:
                 args["page_token"] = page_token
             try:
-                reply = read("calendar_events", args)
+                reply = _retry(read, "calendar_events", args)
             except SourceError:
                 excluded["people_calendar_unavailable"] = 1
                 return []
