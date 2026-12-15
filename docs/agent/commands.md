@@ -10,7 +10,7 @@ Read when: running a command, finding code, Jira ids, GitHub from a session. Ind
 
 ## Graph and AuraDB
 
-`graph_*` reads use `graph_index.serve`, which serves only published, fresh AuraDB namespaces matching the Oracle checkpoint; `system_status` reads AuraDB totals. AuraDB stores namespaced derived nodes and typed edges with source provenance; Jira, Notion, and source systems remain canonical. `auradb_related` resolves an exact name or typed id and returns up to 25 related nodes, edge sources, and read time.
+`graph_*` and `auradb_related` read only published, fresh AuraDB namespaces matching the checkpoint: `build-v1` (agents, tickets) and `gi3-prod-v1` (people, companies, meetings). AuraDB holds derived, sourced edges; Jira and Notion stay canonical. `auradb_related` takes a name, `Person:<name>` or typed id; it returns up to 25 related nodes with edge sources, read time and namespace, or 3 ids if ambiguous.
 
 ## Commands
 

@@ -51,27 +51,69 @@ class AuraRelated(unittest.TestCase):
         self.assertEqual(result["target"]["name"], "Jordan Example")
         self.assertEqual(result["related"][0]["source"], "notion:example-record")
 
-    def test_ambiguous_names_fail_closed(self):
+    def test_a_person_asked_for_by_kind_and_name_is_answered_from_the_people_namespace(self):
+        result = auradb_tools.run("auradb_related", {"node": "Person:Jordan Example"}, self.state)
+
+        self.assertEqual(result["target"]["node_id"], f"Person:{PERSON}")
+        self.assertEqual(result["related"][0]["node_id"], f"Company:{COMPANY}")
+        self.assertEqual(result["related"][0]["source"], "notion:example-record")
+        self.assertEqual(result["provenance"]["namespace"], graph_index.NS_PROD)
+        self.assertEqual(result["provenance"]["namespace"], "gi3-prod-v1")
+
+    def test_an_unknown_person_is_not_found(self):
+        with self.assertRaises(auradb_tools.AuraRelatedError) as error:
+            auradb_tools.run("auradb_related", {"node": "Person:Nobody Here"}, self.state)
+        self.assertEqual(error.exception.reason, "not_found")
+
+    def test_an_agent_id_is_answered_from_the_build_namespace(self):
+        graph_index.apply(
+            self.client, self.store, graph_index.NS_BUILD, [{"kind": "Agent", "slug": "example-agent"}], [], T0
+        )
+
+        result = auradb_tools.run("auradb_related", {"node": "Agent:example-agent"}, self.state)
+
+        self.assertEqual(result["target"]["node_id"], "Agent:example-agent")
+        self.assertEqual(result["provenance"]["namespace"], graph_index.NS_BUILD)
+
+    def test_ambiguous_names_return_candidate_ids_and_no_related_nodes(self):
         client, store = graph_index.MemoryClient(), graph_index.MemoryStore()
+        others = [f"{n}{n}{n}{n}{n}{n}{n}{n}{n}{n}{n}{n}{n}{n}{n}{n}" for n in "1234"]
         graph_index.apply(
             client,
             store,
             graph_index.NS_PROD,
             [
                 {"kind": "Person", "person": PERSON, "name": "Jordan Example"},
-                {"kind": "Person", "person": "1111111111111111", "name": "Jordan Example"},
+                *({"kind": "Person", "person": key, "name": "Jordan Example"} for key in others),
+                {"kind": "Company", "co": COMPANY, "name": "Example Works"},
             ],
-            [],
+            [
+                {
+                    "type": "WORKS_AT",
+                    "src": f"Person:{PERSON}",
+                    "dst": f"Company:{COMPANY}",
+                    "ws": "Personal",
+                    "evidence_at": "2026-12-13",
+                    "basis": "confirmed",
+                    "ref": "notion:example-record",
+                }
+            ],
             T0,
         )
+        state = {"client": client, "store": store, "now": lambda: T0 + timedelta(hours=1)}
 
-        with self.assertRaises(auradb_tools.AuraRelatedError) as error:
-            auradb_tools.run(
-                "auradb_related",
-                {"node": "Jordan Example"},
-                {"client": client, "store": store, "now": lambda: T0 + timedelta(hours=1)},
-            )
-        self.assertEqual(error.exception.reason, "invalid_argument")
+        for node in ("Jordan Example", "Person:Jordan Example"):
+            with self.subTest(node=node):
+                result = auradb_tools.run("auradb_related", {"node": node}, state)
+                self.assertIsNone(result["target"])
+                self.assertEqual(result["related"], [])
+                self.assertEqual(result["ambiguous"]["matches"], 5)
+                self.assertEqual(len(result["ambiguous"]["candidates"]), auradb_tools.MAX_CANDIDATES)
+                self.assertEqual(
+                    result["ambiguous"]["candidates"][0], {"node_id": f"Person:{PERSON}", "company": "Example Works"}
+                )
+                self.assertTrue(all("name" not in c for c in result["ambiguous"]["candidates"]))
+                self.assertEqual(result["provenance"]["namespace"], graph_index.NS_PROD)
 
     def test_raw_query_arguments_and_limits_above_25_are_refused(self):
         for args in (
