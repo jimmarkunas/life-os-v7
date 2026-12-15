@@ -19,11 +19,13 @@ ROOT = os.path.dirname(TOOLS)
 sys.path[:0] = [TOOLS, ROOT]
 
 import agent_trailer_check as ci  # noqa: E402
+import ci_fast_checks  # noqa: E402
 
 
-def first_failure(body, commits, hashes=None):
-    """-> the first reason the pull request would fail CI, as one plain line, or "" when none of these checks does."""
-    body_ok, bad = ci.missing(body, commits)
+def first_failure(body, commits, hashes=None, exempt=()):
+    """-> the first reason the pull request would fail CI, as one plain line, or "" when none of these checks does
+    (a commit in `exempt`, a merge of main, needs no trailer)."""
+    body_ok, bad = ci.missing(body, commits, exempt)
     if not body_ok:
         return "the PR text has no `Agent: <place>-<program><N>` line"
     if bad:
@@ -32,7 +34,7 @@ def first_failure(body, commits, hashes=None):
         return "the PR text needs a `Local tests:` line and `Time: total N min, local tests N min, CI waits N min, rework N min`"
     if not ci.tokens_line(body):
         return "the PR text needs a `Tokens:` line (python3 tools/session_tokens.py --own --line)"
-    texts = [("the PR text", body)] + [(f"commit {sha[:7]}", message) for sha, message in commits]
+    texts = [("the PR text", body)] + [(f"commit {c[0][:7]}", c[1]) for c in commits]
     hits = ci.private_code_hits(texts, ci.private_hashes() if hashes is None else hashes)
     if hits:
         return f"a private code (kept only in Notion) is in {', '.join(hits[:5])}; remove it (docs/PRIVACY.md)"
@@ -58,10 +60,12 @@ def main(argv=None):
     args = ap.parse_args(argv)
     body = sys.stdin.read() if args.body == "-" else open(args.body, encoding="utf-8").read()
     git("fetch", "-q", "origin", "main")
-    commits = [
-        (sha, git("log", "-1", "--format=%B", sha)) for sha in git("rev-list", "--reverse", "origin/main..HEAD").split()
-    ]
-    why = first_failure(body, commits)
+    commits = ci_fast_checks.commits(ROOT, "origin/main")
+
+    def on_main(sha):
+        return subprocess.run(["git", "-C", ROOT, "merge-base", "--is-ancestor", sha, "origin/main"]).returncode == 0
+
+    why = first_failure(body, commits, exempt=ci.merged_from_main(commits, on_main))
     if not why:
         why = step(sys.executable, os.path.join(TOOLS, "tailnet_host_guard.py"))
     if not why and not args.no_tests:

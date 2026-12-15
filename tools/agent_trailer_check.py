@@ -3,7 +3,8 @@
     python tools/agent_trailer_check.py        reads the pull request event from GITHUB_EVENT_PATH; GITHUB_TOKEN is optional
 
 Every commit message and the pull request description must carry one line `Agent: <place>-<program><N>` (place ORCA, APP or VSC; program CC or CX;
-N 1 to 99; for example `Agent: ORCA-CC1`) or `Agent: Jim`. Only counts and short commit ids are printed. A pull request event is the only one checked; the merge queue
+N 1 to 99; for example `Agent: ORCA-CC1`) or `Agent: Jim`. A merge commit whose other parents are already on main (main merged into the branch)
+needs no trailer: an agent cannot amend it without a force-push. tools/ci_fast_checks.py runs the same functions locally before a push. Only counts and short commit ids are printed. A pull request event is the only one checked; the merge queue
 and pushes to main pass. If GitHub's commit list cannot be read the check warns and passes, so an outage cannot hold up
 every merge."""
 
@@ -56,9 +57,26 @@ def private_code_hits(texts, hashes):
     ]
 
 
-def missing(body, commits):
-    """-> (description_ok, [short ids of commits without the trailer]) for a description and [(sha, message)]."""
-    return bool(TRAILER.search(body or "")), [sha[:7] for sha, message in commits if not TRAILER.search(message or "")]
+def missing(body, commits, exempt=()):
+    """-> (description_ok, [short ids of commits without the trailer]) for a description and [(sha, message[, parents])];
+    a commit in `exempt` (a merge of main, see merged_from_main) needs no trailer."""
+    return bool(TRAILER.search(body or "")), [
+        c[0][:7] for c in commits if c[0] not in exempt and not TRAILER.search(c[1] or "")
+    ]
+
+
+def merged_from_main(commits, on_main):
+    """-> the shas of the merge commits whose parents after the first are all on main (`on_main(sha)` is True), from
+    [(sha, message, parents)]; a commit without a parent list is never exempt."""
+    return {c[0] for c in commits if len(c) > 2 and len(c[2]) > 1 and all(on_main(parent) for parent in c[2][1:])}
+
+
+def commits_error(bad):
+    """The one CI line for commits without the trailer (tools/ci_fast_checks.py prints the same line before a push)."""
+    return (
+        f"::error::{len(bad)} commit(s) have no `Agent:` trailer ({', '.join(bad[:10])}); "
+        "add it as the last line of the message\n"
+    )
 
 
 def receipt_lines(body):
@@ -72,7 +90,8 @@ def tokens_line(body):
     return bool(TOKENS.search(body or ""))
 
 
-def fetch_commits(repo, number, token, opener=urllib.request.urlopen):
+def fetch_commits(repo, number, token, opener=urllib.request.urlopen, with_parents=False):
+    """-> [(sha, message)] of a pull request, or [(sha, message, [parent shas])] with `with_parents`."""
     commits, page = [], 1
     while True:
         url = f"https://api.github.com/repos/{repo}/pulls/{number}/commits?per_page=100&page={page}"
@@ -81,13 +100,36 @@ def fetch_commits(repo, number, token, opener=urllib.request.urlopen):
             headers["Authorization"] = "Bearer " + token
         with opener(urllib.request.Request(url, headers=headers), timeout=30) as response:
             rows = json.loads(response.read())
-        commits += [(row["sha"], row["commit"]["message"]) for row in rows]
+        commits += [
+            (row["sha"], row["commit"]["message"], [p["sha"] for p in row.get("parents") or []])
+            if with_parents
+            else (row["sha"], row["commit"]["message"])
+            for row in rows
+        ]
         if len(rows) < 100:
             return commits
         page += 1
 
 
-def run(event_name, event, repo, token, fetch=fetch_commits, out=sys.stdout, hashes=None):
+def on_main_api(repo, base, token, opener=urllib.request.urlopen):
+    """-> on_main(sha): True when GitHub says the commit is already in the base branch (compare status behind or identical);
+    any error means False, so the trailer stays required."""
+
+    def on_main(sha):
+        url = f"https://api.github.com/repos/{repo}/compare/{base}...{sha}"
+        headers = {"Accept": "application/vnd.github+json", "User-Agent": "lifeos-agent-trailer-check"}
+        if token:
+            headers["Authorization"] = "Bearer " + token
+        try:
+            with opener(urllib.request.Request(url, headers=headers), timeout=30) as response:
+                return json.loads(response.read()).get("status") in ("behind", "identical")
+        except Exception:  # noqa: BLE001
+            return False
+
+    return on_main
+
+
+def run(event_name, event, repo, token, fetch=None, out=sys.stdout, hashes=None, on_main=None):
     """-> exit code: 0 passes (or skips), 1 fails."""
     if event_name != "pull_request":
         out.write("agent trailer: skipped (not a pull request event)\n")
@@ -96,17 +138,24 @@ def run(event_name, event, repo, token, fetch=fetch_commits, out=sys.stdout, has
     if str(pull.get("created_at") or "") < FROM:  # ISO times in one format sort as text; a missing time is checked
         out.write("agent trailer: skipped (pull request opened before the rule began)\n")
         return 0
+    if fetch is None:
+
+        def fetch(r, n, t):
+            return fetch_commits(r, n, t, with_parents=True)
+
     try:
         commits = fetch(repo, pull["number"], token)
     except Exception:  # noqa: BLE001
         out.write("::warning::agent trailer: the commit list could not be read, so the commits were not checked\n")
         commits = None
-    body_ok, bad = missing(pull.get("body"), commits or [])
+    if on_main is None:
+        on_main = on_main_api(repo, (pull.get("base") or {}).get("ref") or "main", token)
+    body_ok, bad = missing(pull.get("body"), commits or [], merged_from_main(commits or [], on_main))
     receipt = str(pull.get("created_at") or "") < RECEIPT_FROM or receipt_lines(pull.get("body"))
     tokens = str(pull.get("created_at") or "") < TOKENS_FROM or tokens_line(pull.get("body"))
     texts = [("description", pull.get("body")), ("title", pull.get("title"))]
     hits = private_code_hits(
-        texts + [(f"commit {sha[:7]}", m) for sha, m in commits or []], private_hashes() if hashes is None else hashes
+        texts + [(f"commit {c[0][:7]}", c[1]) for c in commits or []], private_hashes() if hashes is None else hashes
     )
     if body_ok and not bad and receipt and tokens and not hits:
         out.write("agent trailer: ok (%s commits and the description)\n" % ("?" if commits is None else len(commits)))
@@ -116,9 +165,7 @@ def run(event_name, event, repo, token, fetch=fetch_commits, out=sys.stdout, has
             f"::error::the pull request description has no `Agent:` trailer line ({NAMES}); add `Agent: ORCA-CC1` (or yours)\n"
         )
     if bad:
-        out.write(
-            f"::error::{len(bad)} commit(s) have no `Agent:` trailer ({', '.join(bad[:10])}); add it as the last line of the message\n"
-        )
+        out.write(commits_error(bad))
     if not receipt:
         out.write(
             "::error::the description needs `Local tests: <sh scripts/test-local line, or none>` and "
