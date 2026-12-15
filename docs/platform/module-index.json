@@ -409,6 +409,7 @@
 "lifeos/platform/release_proof.py":"A proof run after every deploy (docs/platform/release-proof.md).",
 "lifeos/platform/rest.py":"One retrying JSON call for the API clients.",
 "lifeos/platform/router.py":"The hourly router contract for the ChatGPT-native `LIFE OS Daily Runs` task.",
+"lifeos/platform/rule_materializer.py":"Materialize the REQ-83 changing lock into its checked-in consumer copies.",
 "lifeos/platform/runs_today.py":"The Command Center's `Runs OK today` card: hourly ticks today that finished without a failure.",
 "lifeos/platform/runtime.py":"Bounded execution primitives: a deadline and a run id.",
 "lifeos/platform/runtime_config.py":"The Runtime Configuration data source reader: V7's one settings source, addressed by ID, never by title.",

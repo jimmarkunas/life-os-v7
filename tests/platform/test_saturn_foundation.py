@@ -22,7 +22,8 @@ class Reference(unittest.TestCase):
     def test_it_holds_stable_names_and_ids_only_with_no_private_identifier_or_snapshot(self):
         text = json.dumps(REF)
         self.assertIsNone(re.search(r"[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-", text))
-        self.assertNotIn("revision\":", text)
+        self.assertRegex(REF["doctrine"]["canon_revision"], r"^[0-9a-f]{8}$")
+        self.assertEqual(REF["doctrine"]["changing_lock"]["master"], "lifeos/platform/assistant_rules.md")
         self.assertEqual(REF["principles"], [f"SAT-P{n:02d}" for n in range(1, 18)])
         self.assertEqual(list(REF["scenarios"]), [f"AS-{n:02d}" for n in range(1, 15)])
         self.assertTrue(all(w.startswith("saturn:walled/") for w in REF["walled"]))
