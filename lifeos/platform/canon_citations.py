@@ -11,7 +11,9 @@ import json
 import re
 from collections.abc import Callable, Iterable, Mapping
 
-REVISION = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$")
+REVISION = re.compile(
+    r"^(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})|[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$"
+)
 MAX_CITATIONS = 20
 MAX_BYTES = 12_000
 
@@ -58,22 +60,29 @@ def parse(raw: object) -> tuple[dict[str, str], ...]:
 
 def verify(
     raw: object,
-    required_sources: Iterable[str] | None,
-    read_source: Callable[[str], Mapping[str, object]],
+    required_sources: Iterable[str | Mapping[str, object]] | None,
+    read_source: Callable[[str, Mapping[str, object] | None], Mapping[str, object]],
 ) -> tuple[dict[str, str], ...]:
     """Verify completeness, canon status, and exact current revision for each citation."""
     if required_sources is None:
         raise CitationError("canon_routes_unavailable")
-    required = {source for source in required_sources if isinstance(source, str) and source.strip()}
-    if not required:
+    route_sources: dict[str, Mapping[str, object] | None] = {}
+    for item in required_sources:
+        if isinstance(item, str) and item.strip():
+            route_sources[item.strip()] = None
+        elif isinstance(item, Mapping):
+            stable_id = item.get("stable_id")
+            if isinstance(stable_id, str) and stable_id.strip():
+                route_sources[stable_id] = item
+    if not route_sources:
         raise CitationError("canon_routes_unavailable")
     citations = parse(raw)
     by_source = {item["source"]: item for item in citations}
-    if not required.issubset(by_source):
+    if not set(route_sources).issubset(by_source):
         raise CitationError("canon_citations_incomplete")
     for citation in citations:
         try:
-            current = read_source(citation["source"])
+            current = read_source(citation["source"], route_sources.get(citation["source"]))
         except Exception:  # noqa: BLE001 - source errors fail closed without leaking details
             raise CitationError("canon_source_unavailable") from None
         if not isinstance(current, Mapping):

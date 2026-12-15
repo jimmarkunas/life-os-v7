@@ -432,13 +432,15 @@ def _canon_required_sources(ticket, text):
     stable_ids = [source.get("stable_id") for source in sources if isinstance(source, dict)]
     if len(stable_ids) != len(sources) or any(not isinstance(source, str) or not source for source in stable_ids):
         raise ValueError("canon_routes_unavailable")
-    return tuple(stable_ids)
+    return tuple(sources)
 
 
-def _canon_source_read(source):
+def _canon_source_read(source, descriptor=None):
     """Read a route source live through the existing read-only canon reader."""
     canon_reading = import_module("lifeos.platform.canon_reading")
-    record = canon_reading.read_live_source(source, credentials(os.environ))
+    if not isinstance(descriptor, dict) or descriptor.get("stable_id") != source:
+        raise ValueError("canon_source_unverified")
+    record = canon_reading.read_live_source(descriptor, credentials(os.environ))
     if not isinstance(record, dict):
         raise ValueError("canon_source_unavailable")
     return record

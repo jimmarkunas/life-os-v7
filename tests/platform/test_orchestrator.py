@@ -45,8 +45,8 @@ def state(gate=None, ticket="Agent Go", inbox=True, mac=None, notes=None):
         "ticket_state": (lambda key: ticket) if ticket != "none" else None,
         "inbox": {"client": FakeClient(), "now": lambda: NOW} if inbox else None,
         "seen": {},
-        "canon_required_sources": lambda ticket_key, text: ("REQ-83",),
-        "canon_source_read": lambda source: {
+        "canon_required_sources": lambda ticket_key, text: ({"stable_id": "REQ-83", "url": "req-83"},),
+        "canon_source_read": lambda source, descriptor: {
             "stable_id": source,
             "revision": "2026-12-15T08:29:53.826Z",
             "approved": True,
