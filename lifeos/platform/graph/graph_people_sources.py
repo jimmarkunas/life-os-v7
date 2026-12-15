@@ -31,7 +31,7 @@ PREFIX = {
 LINKS = {"works_at": "WORKS_AT", "co_founder_of": "CO_FOUNDER_OF", "worked_for": "WORKED_FOR", "advises": "ADVISES"}
 RUN = "people2"
 GMAIL_DAYS, QUIET_DAYS = 365, 183
-MAX_GMAIL_PAGES = 100
+MAX_GMAIL_PAGES = 400
 MAX_SOURCE_PAGES = 500
 CALENDAR_DAYS = 365
 GRANOLA_DAYS = 30
@@ -53,7 +53,7 @@ def _gmail_people(read, after, excluded):
     page_token = None
     for page in range(MAX_GMAIL_PAGES):
         try:
-            arguments = {"account": "personal", "after": after, "limit": 100}
+            arguments = {"account": "personal", "after": after, "limit": 25}
             if page_token:
                 arguments["page_token"] = page_token
             reply = read("gmail_headers", arguments)
