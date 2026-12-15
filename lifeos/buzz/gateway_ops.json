@@ -877,7 +877,7 @@
     {
       "name": "auradb_related",
       "kind": "read",
-      "summary": "Find related AuraDB nodes by exact name or typed node id. Returns relationship type, source, evidence day, and read time; read-only, maximum 25 results. See [graph and AuraDB](https://github.com/jimmarkunas/life-os-v7/blob/main/docs/agent/commands.md#graph-and-auradb).",
+      "summary": "Find related AuraDB nodes by exact name or typed node id, including people, companies and meetings (Person:<name> or the key a link returns). Returns relationship type, source, evidence day, read time and the namespace that answered; an ambiguous name returns up to 3 candidate ids and nothing else. Read-only, maximum 25 results. See [graph and AuraDB](https://github.com/jimmarkunas/life-os-v7/blob/main/docs/agent/commands.md#graph-and-auradb).",
       "parameters": {
         "node": {
           "type": "str",
