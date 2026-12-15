@@ -19,3 +19,7 @@ V7 is the active LIFE OS implementation. The retired systems are read-only refer
 | [agent/sessions.md](agent/sessions.md) | checking session state and dispatch replies |
 | [agent/platform-runbook.md](agent/platform-runbook.md) | revoking agent-start access and rolling back its existing installation |
 | [agent/concord.md](agent/concord.md) | the Concord workflow text (source of the per-tool files) |
+| [agent/job.md](agent/job.md) | picking, starting, building, landing or closing a ticket |
+| [agent/always.md](agent/always.md) | the standing rules: Buzz, Oracle, coordination, name, done, chats, lanes, surface, approvals, Jira, system rule |
+| [agent/canon-first.md](agent/canon-first.md) | designing or planning: read and cite the routed canon first |
+| [agent/assistant-rules.md](agent/assistant-rules.md) | the full text behind a gateway master rule marked ->Rn |

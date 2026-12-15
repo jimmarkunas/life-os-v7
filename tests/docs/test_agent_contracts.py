@@ -8,9 +8,9 @@ import subprocess
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-AGENTS_CAP_BYTES = 5632
+AGENTS_CAP_BYTES = 2500
 TASK_FILE_CAP_BYTES = 8192
-START_TOTAL_CAP_BYTES = 12288
+START_TOTAL_CAP_BYTES = 6665
 RATCHET = ROOT / "docs" / "agent" / "contract-size-ratchet.json"
 RULE_ID = re.compile(r"<!--\s*rule:([a-z0-9][a-z0-9-]*)\s*-->")
 DUPLICATE_WORDS = 12
