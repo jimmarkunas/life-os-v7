@@ -41,7 +41,8 @@ case "${1:-}" in
     install -m 755 "$src/lifeos/edge/ticker/oracle/install-ticker.sh" "$OPT/install-ticker.sh"
     : > "$OPT/lifeos/__init__.py"; : > "$OPT/lifeos/platform/__init__.py"
     for m in $MODULES; do install -d -m 755 "$(dirname "$OPT/lifeos/platform/$m")"; install -m 644 "$src/lifeos/platform/$m" "$OPT/lifeos/platform/$m"; done
-    rm -f "$OPT/lifeos/platform/gate.py"  # the old one-file layout: it shadows gate/ and failed every tick from 2:17 PM CT Dec 15
+    # the old one-file layout shadows gate/ (every tick failed from 2:17 PM CT Dec 15)
+    rm -f "$OPT/lifeos/platform/gate.py"
     for u in $UNIT_FILES; do install -m 644 "$src/lifeos/edge/ticker/oracle/$u" "$UNITS/$u"; done
     systemctl daemon-reload
     say "installed the ticker and its units at $(git -C "$src" rev-parse --short HEAD 2>/dev/null || echo unknown); no timer is enabled (credential github, credential ntfy, dry, enable come next)" ;;
