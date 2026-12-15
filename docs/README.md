@@ -62,6 +62,7 @@ Every markdown file under `docs/`, grouped by area, with what it is for and whet
 - [platform/agent-directory-discovery.md](platform/agent-directory-discovery.md): Agent Directory resolver and live-discovery gate. Current.
 - [platform/agent-inbox.md](platform/agent-inbox.md): the Agent Inbox where agents write to Jim. Current.
 - [platform/people-mail-cache.md](platform/people-mail-cache.md): the Gmail people cache: tables, who fills it, how an agent reads it. Current.
+- [platform/people-table.md](platform/people-table.md): the one people table: six sources, each with its own job and cache; the refresh reads only the table. Current.
 - [platform/agent-jira-settings.md](platform/agent-jira-settings.md): how to keep Jira tool answers small. Current.
 - [platform/agent-loop-baseline.md](platform/agent-loop-baseline.md): agent-loop timing baseline from 20 merged PRs. Historical measurement.
 - [platform/assistant-access-matrix.md](platform/assistant-access-matrix.md): who may do what per assistant, mismatches and the owner-click table; nothing applied. Current.

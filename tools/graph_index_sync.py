@@ -40,6 +40,7 @@ from lifeos.platform.graph import (
     graph_jfm_sources,
     graph_life_live,
     graph_notion_sources,
+    graph_people_jobs,
     graph_people_sources,
     graph_repo_sources,
     graph_sources,
@@ -335,65 +336,20 @@ def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=
                 counts["inbox_items"] = len(state["items"])
             out(mode="people", **counts, people=len(people))
         elif real and args.source == "real" and args.ns == "prod" and not records:
-            read = graph_life_live.gateway_read((environ.get("LIFEOS_GATEWAY_KEY") or "").strip())
             if (
                 environ is os.environ
-            ):  # the LinkedIn reader opens the Hostinger tunnel from these, in this process only; absent means DEGRADED
+            ):  # the people table lives in the Hostinger store, reached through the tunnel opened from these, in this process only
                 graph_people_sources.use_hostinger_settings(
                     load_secrets({}, optional=graph_people_sources.HOSTINGER_NAMES)
                 )
-            local_rows = graph_people_sources.load_rows(args.people_file) if args.people_file else ()
-            p_nodes, p_edges = graph_people_sources.live_people_records(
-                read,
+            p_nodes, p_edges, report = graph_people_jobs.table_people_records(
                 now().replace(tzinfo=timezone.utc).astimezone(ZoneInfo("America/Chicago")).date().isoformat(),
                 excluded,
-                additional_rows=local_rows,
-                additional_sources=("contacts",) if args.people_file else (),
             )
             have = {gi.node_id(n) for n in nodes}
             nodes = [*nodes, *(n for n in p_nodes if gi.node_id(n) not in have)]
             edges = [*edges, *p_edges]
-            out(
-                mode="people-sources",
-                gmail_messages=excluded.get("people_gmail_messages", 0),
-                gmail_rows=excluded.get("people_gmail_rows", 0),
-                gmail_unavailable=excluded.get("people_gmail_unavailable", 0),
-                gmail_partial=excluded.get("people_gmail_partial", 0),
-                gmail_covered_days=excluded.get("people_gmail_covered_days", 0),
-                gmail_people=excluded.get("people_from_gmail", 0),
-                calendar_events=excluded.get("people_calendar_events", 0),
-                calendar_rows=excluded.get("people_calendar_rows", 0),
-                calendar_people=excluded.get("people_from_calendar", 0),
-                calendar_unavailable=excluded.get("people_calendar_unavailable", 0),
-                granola_meetings=excluded.get("people_granola_meetings", 0),
-                granola_rows=excluded.get("people_granola_rows", 0),
-                granola_people=excluded.get("people_from_granola", 0),
-                granola_unavailable=excluded.get("people_granola_unavailable", 0),
-                memory_items=excluded.get("people_memory_items", 0),
-                memory_rows=excluded.get("people_memory_rows", 0),
-                memory_people=excluded.get("people_from_memory", 0),
-                memory_unavailable=excluded.get("people_memory_unavailable", 0),
-                contacts_people=excluded.get("people_from_contacts", 0),
-                contacts_rows=excluded.get("people_contacts_rows", 0),
-                contacts_unavailable=excluded.get("people_contacts_unavailable", 0),
-                linkedin_people=excluded.get("people_from_linkedin", 0),
-                linkedin_rows=excluded.get("people_linkedin_rows", 0),
-                linkedin_unavailable=excluded.get("people_linkedin_unavailable", 0),
-                linkedin_degraded=excluded.get("people_linkedin_degraded", 0),
-                gmail_reason=excluded.get("people_gmail_reason", "") + ":" + excluded.get("people_gmail_error", ""),
-                calendar_reason=excluded.get("people_calendar_reason", "")
-                + ":"
-                + excluded.get("people_calendar_error", ""),
-                granola_reason=excluded.get("people_granola_reason", "")
-                + ":"
-                + excluded.get("people_granola_error", ""),
-                memory_reason=excluded.get("people_memory_reason", "") + ":" + excluded.get("people_memory_error", ""),
-                linkedin_reason=excluded.get("people_linkedin_reason", "")
-                + ":"
-                + excluded.get("people_linkedin_error", ""),
-                contacts_reason="no_mac_stream" if excluded.get("people_contacts_unavailable") else "",
-                linkedin_status=excluded.get("people_linkedin_status", "LinkedIn last updated unknown"),
-            )
+            out(mode="people-sources", sources=report, people=excluded.get("people_live_records", 0))
         if args.live:
             client, store = (client, store) if client else live_parts()
         else:
