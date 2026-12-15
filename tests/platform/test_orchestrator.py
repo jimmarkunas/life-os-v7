@@ -529,9 +529,15 @@ class _NativePreface(unittest.TestCase):
         self.assertIn(ARGS["text"], sent)
         self.assertIn("Canon citations (validated by the gateway):", sent)
 
-    def test_the_preface_shares_the_4000_budget_and_never_clips_the_task(self):
-        with self.assertRaises(O.OrchestratorError):
-            O.run("agent_dispatch", {**ARGS, "text": "x" * 3900}, state())
+    def test_a_whole_4000_character_task_goes_out_after_the_preface_uncut(self):
+        gate = Gate()
+        task = "y" * 3999 + "Z"
+        O.run("agent_dispatch", {**ARGS, "text": task}, state(gate=gate))
+        sent = gate.calls[0][2]["text"]
+        self.assertIn("TOOL ORDER", sent)
+        self.assertIn(task, sent)  # the preface and citations leave the published task limit intact
+        self.assertTrue(sent.endswith("REQ-83 @ 2026-12-15T08:29:53.826Z"))
+        self.assertLessEqual(len(sent), O.agent_start.DISPATCH_TEXT_MAX)
 
     def test_a_program_or_unrecorded_window_is_told_to_report_what_it_holds(self):
         gate = Gate()

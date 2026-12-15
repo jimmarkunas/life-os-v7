@@ -5,7 +5,6 @@ needs an OAuth access token (lifeos.buzz.auth), and writes also need the buzz:wr
 channel). Output is one {ok, contract, operation, data, next_cursor} envelope or a stable error code; audit lines carry
 no token, key or text. Config comes from BUZZ_* environment or systemd credentials (docs/buzz-remote-mcp-deploy.md)."""
 import hashlib, json, os, sys
-from importlib import import_module
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -84,7 +83,7 @@ def _lift(module, op, state):
 
 
 try:
-    from lifeos.platform import call_limit, chatgpt_trigger, google_read, google_write, granola_read, native_first, orchestrator, source_lookup, todoist_governed, todoist_guard, window_assertion; from lifeos.platform.buzz import buzz_channel, buzz_production, buzz_receipts, buzz_wake, window_keys; from lifeos.platform.gate import mcp_access; from lifeos.platform.graph import auradb_tools, graph_tools; from lifeos.platform.inbox import inbox_send; from lifeos.platform.jira import jira_ticket; from lifeos.platform.notion import notion_write
+    from lifeos.platform import call_limit, canon_reading, chatgpt_trigger, google_read, google_write, granola_read, native_first, orchestrator, source_lookup, todoist_governed, todoist_guard, window_assertion; from lifeos.platform.buzz import buzz_channel, buzz_production, buzz_receipts, buzz_wake, window_keys; from lifeos.platform.gate import mcp_access; from lifeos.platform.graph import auradb_tools, graph_tools; from lifeos.platform.inbox import inbox_send; from lifeos.platform.jira import jira_ticket; from lifeos.platform.notion import notion_write
     for _module, _state in ((source_lookup, LOOKUP), (google_read, GOOGLE), (google_write, GOOGLE), (inbox_send, INBOX), (orchestrator, ORCH), (todoist_governed, TODOIST), (graph_tools, GRAPH), (auradb_tools, GRAPH), (jira_ticket, JIRAT), (notion_write, NOTIONW), (chatgpt_trigger, CHATGPT), (granola_read, GRANR), (native_first, NATIVEF)):
         READ.update({op: (f"{description} See [graph and AuraDB](https://github.com/jimmarkunas/life-os-v7/blob/main/docs/agent/commands.md#graph-and-auradb)." if op.startswith("graph_") or op == "auradb_related" else description, params, _lift(_module, op, _state)) for op, (description, params) in _module.OPS.items()})
         ROUTES.update({op: _module.route for op in _module.OPS})
@@ -424,7 +423,6 @@ def credentials(env):
 
 def _canon_required_sources(ticket, text):
     """Resolve the live task route through the existing read-only canon reader."""
-    canon_reading = import_module("lifeos.platform.canon_reading")
     route = canon_reading.resolve_sources(ticket, text, credentials(os.environ))
     sources = route.get("sources") if isinstance(route, dict) else None
     if not isinstance(sources, list) or not sources:
@@ -437,7 +435,6 @@ def _canon_required_sources(ticket, text):
 
 def _canon_source_read(source, descriptor=None):
     """Read a route source live through the existing read-only canon reader."""
-    canon_reading = import_module("lifeos.platform.canon_reading")
     if not isinstance(descriptor, dict) or descriptor.get("stable_id") != source:
         raise ValueError("canon_source_unverified")
     record = canon_reading.read_live_source(descriptor, credentials(os.environ))

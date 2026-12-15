@@ -8,7 +8,12 @@ from lifeos.platform.graph import graph_life_key as K
 
 def prov(facts, source=None):
     def call(_q):
-        return {"facts": facts, "freshness": "fresh", "provenance": "rev1", **({"as_source": source} if source else {})}
+        return {
+            "facts": facts,
+            "freshness": "fresh",
+            "provenance": {"revision": "rev1", "fetched_at": "Dec 12 2026, 3:40 AM CT"},
+            **({"as_source": source} if source else {}),
+        }
 
     return call
 

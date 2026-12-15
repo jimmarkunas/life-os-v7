@@ -20,4 +20,4 @@ Use this procedure only for the existing, approved remote agent-start installati
 2. From the approved checkout, run `sh tools/install_agent_start.sh --rollback` to restore the installer backups. Stop if a required backup is missing; do not substitute an unverified copy.
 3. Restore the gateway to its previous immutable release using [the Buzz deployment rollback procedure](../buzz-remote-mcp-deploy.md). Keep the switch present because the previous gateway release may not have the current start path.
 4. Revert the repository change with a reviewed revert commit; do not reset shared history.
-5. Verify the gateway health check and Mac session state. Remove `DISABLED` only after a separately approved release is validated.
+5. Verify the gateway health check and Mac session state. Remove `DISABLED` only after a release under the Gateway release rule (Development Policy section 5) is read back.

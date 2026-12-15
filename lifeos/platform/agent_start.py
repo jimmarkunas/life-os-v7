@@ -47,6 +47,9 @@ TAB = re.compile(
 )
 REPLY_STATE = re.compile(r"^reply_state=(replied|working|no_reply_yet|dispatch_not_found|held|failed_[a-z_]{3,30})$")
 REPLY_MAX = 6100  # the Mac cuts a reply at 6,000 characters and says so
+# The dispatch text carried to the Mac and to Concord: the caller's task (at most 4,000 characters, the published limit) after the
+# gateway's tool-order preface (under 2,000). 8,000 always holds both, and is what the Mac's hold keeps, so nothing on the way cuts the task.
+DISPATCH_TEXT_MAX = 8000
 STARTED = re.compile(r"^started ([a-z0-9][a-z0-9_.-]{0,39}) orca$")
 
 
@@ -88,7 +91,9 @@ def make(environ, run=subprocess.run):
             " ".join(words),
         ]
         try:
-            done = run(argv, input=str(text or "")[:4000].encode(), capture_output=True, timeout=wait, check=False)
+            done = run(
+                argv, input=str(text or "")[:DISPATCH_TEXT_MAX].encode(), capture_output=True, timeout=wait, check=False
+            )
         except subprocess.TimeoutExpired:
             return None, "ssh_timeout"
         except OSError:

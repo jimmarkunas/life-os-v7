@@ -137,7 +137,11 @@ class Fallback(unittest.TestCase):
 
 
 def fact(subject, value, source_key="rev1"):
-    return {"facts": [{"subject": subject, "value": value}], "freshness": "fresh", "provenance": {"ref": source_key}}
+    return {
+        "facts": [{"subject": subject, "value": value}],
+        "freshness": "fresh",
+        "provenance": {"ref": source_key, "fetched_at": "Dec 12 2026, 3:40 AM CT"},
+    }
 
 
 class Reasoning(unittest.TestCase):
@@ -182,7 +186,7 @@ class Reasoning(unittest.TestCase):
         found = {"graph": lambda q: fact("a", 1), "notion": lambda q: None, "github": lambda q: stale}
         out = r.reason(self.QUESTION, found, allow())
         self.assertEqual(out["status"], "DEGRADED")
-        self.assertEqual(out["skipped"], {"notion": "unavailable", "github": "incomplete"})
+        self.assertEqual(out["skipped"], {"notion": "unavailable", "github": "stale"})
         calls = []
         out = r.reason(
             self.QUESTION,
@@ -196,6 +200,30 @@ class Reasoning(unittest.TestCase):
         out = r.reason("hello", {"notion": lambda q: fact("a", 1)}, lambda s, ph: next(phases), sources=("notion",))
         self.assertEqual((out["status"], out["facts"], out["skipped"]), ("denied", [], {"notion": "denied"}))
 
+    def test_a_source_label_without_a_date_or_revision_is_incomplete_not_a_citation(self):
+        unlabeled = {"facts": [{"subject": "x", "value": 1}], "freshness": "fresh", "provenance": {"source": "jira"}}
+        out = r.reason("hello", {"notion": lambda q: unlabeled}, allow(), sources=("notion",))
+        self.assertEqual((out["status"], out["facts"], out["skipped"]), ("DEGRADED", [], {"notion": "incomplete"}))
+
+    def test_item_level_stale_facts_are_excluded_and_reported_as_stale(self):
+        old = {
+            "facts": [{"subject": "meeting", "value": "old", "stale": True}],
+            "freshness": "fresh",
+            "provenance": {"fetched_at": "Dec 15 2026, 4:30 PM CT"},
+        }
+        out = r.reason("hello", {"notion": lambda q: old}, allow(), sources=("notion",))
+        self.assertEqual((out["status"], out["facts"], out["skipped"]), ("DEGRADED", [], {"notion": "stale"}))
+
+        mixed = {
+            **old,
+            "facts": [
+                {"subject": "meeting", "value": "old", "stale": True},
+                {"subject": "meeting", "value": "recent"},
+            ],
+        }
+        out = r.reason("hello", {"notion": lambda q: mixed}, allow(), sources=("notion",))
+        self.assertEqual(([f["value"] for f in out["facts"]], out["skipped"]), (["recent"], {"notion": "stale"}))
+
     def test_nothing_found_is_unknown_and_everything_down_is_degraded_never_invented(self):
         self.assertEqual(r.reason("hello", {}, allow(), sources=())["status"], "UNKNOWN")
         out = r.reason("hello", {"notion": lambda q: None, "github": lambda q: None}, allow())
@@ -206,19 +234,20 @@ class Reasoning(unittest.TestCase):
     def test_the_same_subject_and_value_from_two_sources_is_one_cited_fact_and_the_canonical_citation_stays(self):
         status = {"subject": "status LIFE-1", "value": "Human UAT"}
         providers = {
-            "graph": lambda q: {"facts": [status], "freshness": "fresh", "provenance": "graph-cite"},
-            "jira": lambda q: {"facts": [status], "freshness": "fresh", "provenance": "jira-cite"},
+            "graph": lambda q: fact(status["subject"], status["value"], "graph-cite"),
+            "jira": lambda q: fact(status["subject"], status["value"], "jira-cite"),
         }
         for order in (("graph", "jira"), ("jira", "graph")):
             out = r.reason("hello", providers, allow(), sources=order)
             self.assertEqual(len(out["facts"]), 1)
-            self.assertEqual((out["facts"][0]["authority"], out["facts"][0]["cite"]), ("canonical", "jira-cite"))
+            self.assertEqual(out["facts"][0]["authority"], "canonical")
+            self.assertEqual(out["facts"][0]["cite"]["ref"], "jira-cite")
+            self.assertTrue(out["facts"][0]["cite"]["fetched_at"])
 
     def test_two_canonical_sources_with_the_same_fact_collapse(self):
-        a = {"facts": [{"subject": "x", "value": 1}], "freshness": "fresh", "provenance": "a"}
-        b = {"facts": [{"subject": "x", "value": 1}], "freshness": "fresh", "provenance": "b"}
+        a, b = fact("x", 1, "a"), fact("x", 1, "b")
         out = r.reason("hello", {"notion": lambda q: a, "github": lambda q: b}, allow(), sources=("notion", "github"))
-        self.assertEqual([(f["value"], f["cite"]) for f in out["facts"]], [(1, "a")])
+        self.assertEqual([(f["value"], f["cite"]["ref"]) for f in out["facts"]], [(1, "a")])
 
     def test_the_newest_fetch_of_a_subject_is_the_answer_and_the_older_is_listed_as_a_conflict(self):
         def read(value, at, as_source=None):
@@ -272,7 +301,12 @@ class Reasoning(unittest.TestCase):
             {"subject": "e4", "value": "no basis"},
         ]
         # a provider that read the owner just now (as_source jira) still cannot make an inferred edge canonical
-        got = {"facts": facts, "freshness": "fresh", "provenance": "p", "as_source": "jira"}
+        got = {
+            "facts": facts,
+            "freshness": "fresh",
+            "provenance": {"source": "jira", "fetched_at": "Dec 12 2026, 3:40 AM CT"},
+            "as_source": "jira",
+        }
         out = r.reason("hello", {"graph": lambda q: got}, allow(), sources=("graph",))
         self.assertEqual(
             {f["subject"]: f["authority"] for f in out["facts"]},

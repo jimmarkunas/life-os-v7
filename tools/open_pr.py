@@ -82,7 +82,6 @@ def main(argv=None):
         refuse(
             f"commit(s) {', '.join(bad) or '?'} lack the `Agent: <place>-<program><N>` last line (for example ORCA-CC1) (amend the message)"
         )
-    started = time.time()
     lint = sh(
         "bash", "tools/test.sh", "--lint", check=False
     )  # CI's format and lint job; it formats in place, so a changed tree means commit and rerun
@@ -91,18 +90,17 @@ def main(argv=None):
             "`bash tools/test.sh --lint` failed or reformatted files: commit them (git add -u; git commit --amend --no-edit) and rerun:\n"
             + (lint.stdout + lint.stderr)[-600:]
         )
-    run = sh("sh", "tools/preflight.sh", check=False)
-    ran = re.search(r"(\d+) tests ran, exit 0, (\d+) s", run.stdout + run.stderr)
+    run = sh("sh", "tools/preflight.sh", check=False)  # CI's fast checks and lint, no local tests: CI runs them
+    ran = re.search(r"preflight: PASS \S+ in (\d+) s", run.stdout + run.stderr)
     if run.returncode or not ran:
         refuse("`sh tools/preflight.sh` did not PASS:\n" + (run.stdout + run.stderr)[-800:])
     first = int(sh("git", "log", "--reverse", "--format=%ct", "origin/main..HEAD").stdout.split()[0])
     total = max(1, round((time.time() - first) / 60))
-    local = max(1, round((time.time() - started) / 60))
     agent = AGENT.search(commits[-1][1]).group(1)
     body = (
         open(args.summary, encoding="utf-8").read().strip()
-        + f"\n\nLocal tests: {ran.group(1)} tests, {ran.group(2)} s, exit 0 (sh tools/preflight.sh PASS)\n"
-        + f"Time: total {total} min, local tests {local} min, CI waits 3 min, rework {args.rework} min\n"
+        + f"\n\nLocal tests: none, CI runs them (sh tools/preflight.sh fast checks and lint PASS in {ran.group(1)} s)\n"
+        + f"Time: total {total} min, local tests 0 min, CI waits 3 min, rework {args.rework} min\n"
         + f"{tokens_line()}\n\nAgent: {agent}\n"
     )
     if not (ci.missing(body, commits)[0] and ci.receipt_lines(body) and ci.tokens_line(body)):

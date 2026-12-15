@@ -116,7 +116,10 @@ class Frames(unittest.TestCase):
             request("agent_messages", limit=51),
             request("agent_dispatch", agent="orca-cc1", ticket="LIFE-1", text="x", idempotency_key="k", mode="unsafe"),
             request("agent_messages", cursor="-1"),
-            b"x" * 30000 + b"\n",
+            request(
+                "agent_dispatch", agent="orca-cc1", ticket="LIFE-1", text="x" * (G.TEXT_MAX + 1), idempotency_key="k"
+            ),
+            b"x" * (G.MAX_LINE + 10) + b"\n",
         ):
             reply = G.answer(raw, popen=FakeConcord)
             self.assertEqual(reply["ok"], False, raw[:40])
@@ -199,6 +202,18 @@ class Dispatch(unittest.TestCase):
 
         reply = go(request("agent_dispatch", **self.ARGS), update_work=prompt)
         return reply, sent
+
+    def test_a_preface_and_a_whole_4000_character_task_reach_concord_uncut(self):
+        sent = []
+        text = (
+            "\u2014" * 3000 + "y" * 4999 + "Z"
+        )  # 8,000 characters; the dashes JSON-escape to 6 bytes each, past the old 20,000-byte line
+        reply = go(
+            request("agent_dispatch", **{**self.ARGS, "text": text}),
+            update_work=lambda args: sent.append(args) or {"messageId": "m-1", "deliveryStatus": "delivered"},
+        )
+        self.assertEqual(reply["ok"], True, reply)
+        self.assertTrue(sent[0]["content"].endswith(text))
 
     def test_delivered_and_acknowledged_are_reported_as_concord_reports_them(self):
         for state in ("delivered", "acknowledged"):
