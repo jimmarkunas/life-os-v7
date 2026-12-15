@@ -33,5 +33,6 @@ Shared rules (LIFE-1143): (1) For Jim's own world use the sources above; never i
 
 <!-- BEGIN GENERATED CANON RULE: REQ-83 -->
 Canon revision: 2026-12-15T08:29:53.826Z
+Canon base SHA256: b385567a4980a6b44aaaa0408bbffeeef2606f28f4deac6b493c80c217f6b6e0
 a decision is written only on the canon page it changes; sheet rows, Jira text, AGENTS.md, gateway rules, role files and the Saturn machine copy are generated from canon with a source revision stamp; a drift check inside the existing V7 tick flags stale copies to the Agent Inbox.
 <!-- END GENERATED CANON RULE: REQ-83 -->

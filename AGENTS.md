@@ -27,5 +27,6 @@ One line per topic; the detail is in the linked file.
 
 <!-- BEGIN GENERATED CANON RULE: REQ-83 -->
 Canon revision: 2026-12-15T08:29:53.826Z
+Canon base SHA256: d98ce2ce3429f99037b0d40fc2668fe46cbcd9b43985e8ea5c61d0be099c5b10
 a decision is written only on the canon page it changes; sheet rows, Jira text, AGENTS.md, gateway rules, role files and the Saturn machine copy are generated from canon with a source revision stamp; a drift check inside the existing V7 tick flags stale copies to the Agent Inbox.
 <!-- END GENERATED CANON RULE: REQ-83 -->

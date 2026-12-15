@@ -2,7 +2,7 @@
 
 The Notion page is the authority. This module reads it through the existing V7
 Notion client and token, writes only the managed rule block (and the Saturn
-machine copy), and keeps a hash manifest so the tick can detect hand edits.
+machine copy), and embeds a base digest in each generated copy for drift checks.
 """
 
 from __future__ import annotations
@@ -21,7 +21,6 @@ from lifeos.platform.notion.notion_adapter import Client, NotionError
 from lifeos.platform.source_lookup import LookupError_, notion_fetch
 
 ROOT = Path(__file__).resolve().parents[2]
-MANIFEST = Path("docs/platform/rule-copy-manifest.json")
 BEGIN = "<!-- BEGIN GENERATED CANON RULE: REQ-83 -->"
 END = "<!-- END GENERATED CANON RULE: REQ-83 -->"
 DRIFT_KEY = "canon-rule-copy-drift"
@@ -61,13 +60,22 @@ def _targets(root: Path) -> list[Path]:
 
 
 def _text_output(original: str, revision: str, rule: str) -> str:
-    block = f"{BEGIN}\nCanon revision: {revision}\n{rule}\n{END}"
+    base = _text_base(original)
+    block = f"{BEGIN}\nCanon revision: {revision}\nCanon base SHA256: {_sha(base.encode('utf-8'))}\n{rule}\n{END}"
     pattern = re.compile(re.escape(BEGIN) + r".*?" + re.escape(END), flags=re.DOTALL)
     if pattern.search(original):
-        rendered = pattern.sub(lambda _: block, original)
-    else:
-        rendered = original.rstrip() + "\n\n" + block + "\n"
-    return rendered
+        return pattern.sub(lambda _: block, original)
+    return original + "\n\n" + block + "\n"
+
+
+def _text_base(original: str) -> str:
+    """Return exact source text before the generated rule, preserving all whitespace."""
+    pattern = re.compile(re.escape(BEGIN) + r".*?" + re.escape(END), flags=re.DOTALL)
+    match = pattern.search(original)
+    if not match:
+        return original
+    prefix = original[: match.start()]
+    return prefix[:-2] if prefix.endswith("\n\n") else prefix
 
 
 def _saturn_output(raw: str, revision: str, rule: str) -> str:
@@ -76,9 +84,13 @@ def _saturn_output(raw: str, revision: str, rule: str) -> str:
         doctrine = doc["doctrine"]
     except (ValueError, KeyError, TypeError):
         raise RuleMaterializationError("saturn_copy_invalid") from None
+    for key in ("canon_revision", "changing_lock", "generated_from", "copy_base_sha256"):
+        doctrine.pop(key, None)
+    base = json.dumps(doc, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
     doctrine["canon_revision"] = revision
     doctrine["changing_lock"] = rule
     doctrine["generated_from"] = "REQ-83"
+    doctrine["copy_base_sha256"] = _sha(base)
     return json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
 
 
@@ -101,16 +113,6 @@ def render(root: Path, revision: str, canon_text: str) -> dict[str, bytes]:
         raise RuleMaterializationError("saturn_copy_unavailable") from None
     rendered[saturn.as_posix()] = _saturn_output(raw, revision, rule).encode("utf-8")
     return rendered
-
-
-def _manifest(revision: str, rendered: dict[str, bytes]) -> bytes:
-    value = {
-        "schema": "canon-rule-copies/1",
-        "source": "REQ-83",
-        "revision": revision,
-        "files": {path: _sha(data) for path, data in sorted(rendered.items())},
-    }
-    return (json.dumps(value, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
 
 def _live_canon(environ=None, client=None, now=None):
@@ -163,28 +165,25 @@ def _notion_title(page: dict) -> str:
 
 def inspect(root: Path, revision: str, canon_text: str) -> list[str]:
     expected = render(root, revision, canon_text)
-    try:
-        manifest = json.loads((root / MANIFEST).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return ["manifest"]
-    drift = []
-    if manifest.get("schema") != "canon-rule-copies/1" or manifest.get("source") != "REQ-83":
-        return ["manifest"]
-    if manifest.get("revision") != revision:
-        drift.append("stale-revision")
-    recorded = manifest.get("files")
-    if not isinstance(recorded, dict):
-        return ["manifest"]
+    drift, stale = [], False
     for rel, data in expected.items():
         try:
             actual = (root / rel).read_bytes()
         except OSError:
             drift.append(rel)
             continue
-        if _sha(actual) != recorded.get(rel) or actual != data:
+        if rel == "docs/platform/saturn-foundation.json":
+            try:
+                stale |= json.loads(actual).get("doctrine", {}).get("canon_revision") != revision
+            except (ValueError, AttributeError):
+                stale = True
+        else:
+            found = re.search(rb"Canon revision: ([^\r\n]+)", actual)
+            stale |= bool(found and found.group(1).decode("ascii", errors="replace") != revision)
+        if actual != data:
             drift.append(rel)
-    if set(recorded) != set(expected):
-        drift.append("manifest-targets")
+    if stale:
+        drift.insert(0, "stale-revision")
     return list(dict.fromkeys(drift))
 
 
@@ -196,11 +195,6 @@ def materialize(root: Path, revision: str, canon_text: str) -> list[str]:
         if not target.exists() or target.read_bytes() != data:
             target.write_bytes(data)
             changed.append(rel)
-    manifest = _manifest(revision, rendered)
-    target = root / MANIFEST
-    if not target.exists() or target.read_bytes() != manifest:
-        target.write_bytes(manifest)
-        changed.append(MANIFEST.as_posix())
     return changed
 
 

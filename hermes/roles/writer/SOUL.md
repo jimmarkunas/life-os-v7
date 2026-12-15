@@ -12,5 +12,6 @@ Shared rules (LIFE-1143): (1) Recall before answering about Jim's history, peopl
 
 <!-- BEGIN GENERATED CANON RULE: REQ-83 -->
 Canon revision: 2026-12-15T08:29:53.826Z
+Canon base SHA256: e79199d08f173ea03e210e5ed2c179cc1709999d0429eab054d3fc72efdb4e07
 a decision is written only on the canon page it changes; sheet rows, Jira text, AGENTS.md, gateway rules, role files and the Saturn machine copy are generated from canon with a source revision stamp; a drift check inside the existing V7 tick flags stale copies to the Agent Inbox.
 <!-- END GENERATED CANON RULE: REQ-83 -->

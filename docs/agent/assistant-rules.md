@@ -40,5 +40,6 @@ Sources and tool order: AGENTS.md (Tool order) is the one authority: your own bu
 
 <!-- BEGIN GENERATED CANON RULE: REQ-83 -->
 Canon revision: 2026-12-15T08:29:53.826Z
+Canon base SHA256: 17ba1b3f5b2724efc100293ca5293a4cde3056b58c489b180e64d400b82ce669
 a decision is written only on the canon page it changes; sheet rows, Jira text, AGENTS.md, gateway rules, role files and the Saturn machine copy are generated from canon with a source revision stamp; a drift check inside the existing V7 tick flags stale copies to the Agent Inbox.
 <!-- END GENERATED CANON RULE: REQ-83 -->
