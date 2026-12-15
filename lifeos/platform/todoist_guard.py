@@ -30,7 +30,7 @@ ROUTINE = (
 )
 APPROVED_ONLY = ("todoist_task_move",)
 WRITES = ROUTINE + APPROVED_ONLY
-CLIENTS = (  # the eight clients that hold Todoist grants; each may use the routine verbs only
+CLIENTS = (  # the clients that hold Todoist grants; each may use the routine verbs only
     "claude-chat",
     "chatgpt-chat",
     "claude-code-mac",
@@ -38,6 +38,9 @@ CLIENTS = (  # the eight clients that hold Todoist grants; each may use the rout
     "oracle-claude-code",
     "openclaw",
     "hermes-librarian",
+    "hermes-main",
+    "hermes-writer",
+    "hermes-claude-hermes",
     "codex",
 )
 QUIET_S, RATE_N, RATE_S, HOURS = 24 * 3600, 30, 600, range(6, 23)

@@ -290,7 +290,9 @@ class CredentialCases(Credentials):
             "calendar_event_update",
         )
         clients = ("claude-chat", "mac-claude-code", "oracle-claude-code", "openclaw", "hermes-librarian")
-        principals = clients + tuple(c + "-bytalos" for c in clients)
+        principals = (
+            clients + tuple(c + "-bytalos" for c in clients) + ("hermes-main", "hermes-writer", "hermes-claude-hermes")
+        )  # the librarian's grants under three own logins, Personal only (Jim, Dec 14 2026)
         for tool in writes:
             self.assertEqual(doc["tool_purpose"][tool], "governed-google-write")
             rows = [g for g in doc["grants"] if g["tool"] == tool]

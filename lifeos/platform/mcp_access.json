@@ -145,13 +145,22 @@
     "buzz": "write"
    },
    "6035c857a21489da78e687b174d9277ec8ad90b2f2b5c1a3cdcb5fe1646c959d": {
-    "buzz": "read"
+    "buzz": "write",
+    "honcho": "write",
+    "notion": "write",
+    "todoist": "write"
    },
    "bc6e8e2788fbff4500f27cfec606fc2b6e7b712843ce3590063d706c6c2847b2": {
-    "buzz": "read"
+    "buzz": "write",
+    "honcho": "write",
+    "notion": "write",
+    "todoist": "write"
    },
    "cd5208fd38f745bb9c63800e6851877abc50c86bdb7303cd8ceffadf25f80f52": {
-    "buzz": "read"
+    "buzz": "write",
+    "honcho": "write",
+    "notion": "write",
+    "todoist": "write"
    }
   }
  },
@@ -6950,10 +6959,637 @@
    ],
    "credential_ref": "mcp-credential-hermes-main",
    "expires": "2027-02-22",
-   "revoked": false,
-   "pages": [
-    "79fa30bfba14f8ca498b09c87b054e9e42dc9488d22f45060655165a8ae43f51"
-   ]
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-agent_lookup",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "agent_lookup",
+   "purpose": "agent-lookup",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-main",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-gmail_search",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "gmail_search",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-personal-gmail",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-gmail_read",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "gmail_read",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-personal-gmail",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-drive_search",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_search",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-personal-drive",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-drive_read",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_read",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-personal-drive",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-memory_store-pm",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "honcho",
+   "tool": "memory_store",
+   "purpose": "personal-memory",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "mcp-credential-hermes-main",
+   "expires": "2099-12-31",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-memory_recall-pm",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "honcho",
+   "tool": "memory_recall",
+   "purpose": "personal-memory",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-main",
+   "expires": "2099-12-31",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-memory_correct-pm",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "honcho",
+   "tool": "memory_correct",
+   "purpose": "personal-memory",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "mcp-credential-hermes-main",
+   "expires": "2099-12-31",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-memory_revoke-pm",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "honcho",
+   "tool": "memory_revoke",
+   "purpose": "personal-memory",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "mcp-credential-hermes-main",
+   "expires": "2099-12-31",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-memory_ask-pm",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "honcho",
+   "tool": "memory_ask",
+   "purpose": "personal-memory",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-main",
+   "expires": "2099-12-31",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-send_to_jim",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "agent-inbox",
+   "tool": "send_to_jim",
+   "purpose": "agent-inbox",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "notion-readonly-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-todoist_tasks",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "todoist-primary",
+   "tool": "todoist_tasks",
+   "purpose": "todoist-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "todoist-access-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-todoist_projects",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "todoist-primary",
+   "tool": "todoist_projects",
+   "purpose": "todoist-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "todoist-access-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-todoist_comments",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "todoist-primary",
+   "tool": "todoist_comments",
+   "purpose": "todoist-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "todoist-access-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-todoist_task_create",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "todoist-primary",
+   "tool": "todoist_task_create",
+   "purpose": "todoist-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "todoist-access-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-todoist_task_update",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "todoist-primary",
+   "tool": "todoist_task_update",
+   "purpose": "todoist-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "todoist-access-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-todoist_task_move",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "todoist-primary",
+   "tool": "todoist_task_move",
+   "purpose": "todoist-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "todoist-access-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-todoist_task_complete",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "todoist-primary",
+   "tool": "todoist_task_complete",
+   "purpose": "todoist-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "todoist-access-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-todoist_task_reopen",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "todoist-primary",
+   "tool": "todoist_task_reopen",
+   "purpose": "todoist-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "todoist-access-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-todoist_comment_add",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "todoist-primary",
+   "tool": "todoist_comment_add",
+   "purpose": "todoist-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "todoist-access-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-graph_dependency_chain",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_dependency_chain",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-main",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-graph_blockers_of",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_blockers_of",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-main",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-graph_related",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_related",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-main",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-ask_sources",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "ask_sources",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-main",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-system_status",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "system_status",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-main",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-graph_tickets_for_requirement",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_tickets_for_requirement",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-main",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-graph_requirements_for_ticket",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_requirements_for_ticket",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-main",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-graph_delivered_by",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_delivered_by",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-main",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-jira_ticket",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "jira_ticket",
+   "purpose": "jira-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-main",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-calendar_list",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_list",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-calendar_events",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_events",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-gmail_draft_create",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "gmail_draft_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-gmail_label_modify",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "gmail_label_modify",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-drive_file_create",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_file_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-drive_file_update",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_file_update",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-calendar_event_create",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_event_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-calendar_event_update",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_event_update",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-jira_open_work",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "jira_open_work",
+   "purpose": "jira-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-main",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-notion_write",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "notion-write",
+   "tool": "notion_write",
+   "purpose": "notion-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "notion-readonly-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-notion_search",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "notion-write",
+   "tool": "notion_search",
+   "purpose": "notion-write",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "notion-readonly-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-granola_search",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "granola-read",
+   "tool": "granola_search",
+   "purpose": "granola-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "gran-helper-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-granola_read",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "granola-read",
+   "tool": "granola_read",
+   "purpose": "granola-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "gran-helper-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-notion_rows",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "notion_rows",
+   "purpose": "source-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-main",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-notion_block_parent",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "notion_block_parent",
+   "purpose": "source-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-main",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-agent_native",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "agent_native",
+   "purpose": "agent-lookup",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-main",
+   "expires": "2027-02-22",
+   "revoked": false
   },
   {
    "id": "g-hermes-writer-personal-buzz_capabilities",
@@ -6995,10 +7631,637 @@
    ],
    "credential_ref": "mcp-credential-hermes-writer",
    "expires": "2027-02-22",
-   "revoked": false,
-   "pages": [
-    "fe37fcf10012dfa7dba5444c36f4142493657683c41153a537b8d8b566ff0923"
-   ]
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-agent_lookup",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "agent_lookup",
+   "purpose": "agent-lookup",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-writer",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-gmail_search",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "gmail_search",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-personal-gmail",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-gmail_read",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "gmail_read",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-personal-gmail",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-drive_search",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_search",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-personal-drive",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-drive_read",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_read",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-personal-drive",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-memory_store-pm",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "honcho",
+   "tool": "memory_store",
+   "purpose": "personal-memory",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "mcp-credential-hermes-writer",
+   "expires": "2099-12-31",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-memory_recall-pm",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "honcho",
+   "tool": "memory_recall",
+   "purpose": "personal-memory",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-writer",
+   "expires": "2099-12-31",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-memory_correct-pm",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "honcho",
+   "tool": "memory_correct",
+   "purpose": "personal-memory",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "mcp-credential-hermes-writer",
+   "expires": "2099-12-31",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-memory_revoke-pm",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "honcho",
+   "tool": "memory_revoke",
+   "purpose": "personal-memory",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "mcp-credential-hermes-writer",
+   "expires": "2099-12-31",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-memory_ask-pm",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "honcho",
+   "tool": "memory_ask",
+   "purpose": "personal-memory",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-writer",
+   "expires": "2099-12-31",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-send_to_jim",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "agent-inbox",
+   "tool": "send_to_jim",
+   "purpose": "agent-inbox",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "notion-readonly-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-todoist_tasks",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "todoist-primary",
+   "tool": "todoist_tasks",
+   "purpose": "todoist-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "todoist-access-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-todoist_projects",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "todoist-primary",
+   "tool": "todoist_projects",
+   "purpose": "todoist-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "todoist-access-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-todoist_comments",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "todoist-primary",
+   "tool": "todoist_comments",
+   "purpose": "todoist-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "todoist-access-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-todoist_task_create",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "todoist-primary",
+   "tool": "todoist_task_create",
+   "purpose": "todoist-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "todoist-access-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-todoist_task_update",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "todoist-primary",
+   "tool": "todoist_task_update",
+   "purpose": "todoist-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "todoist-access-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-todoist_task_move",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "todoist-primary",
+   "tool": "todoist_task_move",
+   "purpose": "todoist-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "todoist-access-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-todoist_task_complete",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "todoist-primary",
+   "tool": "todoist_task_complete",
+   "purpose": "todoist-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "todoist-access-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-todoist_task_reopen",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "todoist-primary",
+   "tool": "todoist_task_reopen",
+   "purpose": "todoist-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "todoist-access-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-todoist_comment_add",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "todoist-primary",
+   "tool": "todoist_comment_add",
+   "purpose": "todoist-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "todoist-access-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-graph_dependency_chain",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_dependency_chain",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-writer",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-graph_blockers_of",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_blockers_of",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-writer",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-graph_related",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_related",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-writer",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-ask_sources",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "ask_sources",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-writer",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-system_status",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "system_status",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-writer",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-graph_tickets_for_requirement",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_tickets_for_requirement",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-writer",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-graph_requirements_for_ticket",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_requirements_for_ticket",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-writer",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-graph_delivered_by",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_delivered_by",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-writer",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-jira_ticket",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "jira_ticket",
+   "purpose": "jira-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-writer",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-calendar_list",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_list",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-calendar_events",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_events",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-gmail_draft_create",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "gmail_draft_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-gmail_label_modify",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "gmail_label_modify",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-drive_file_create",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_file_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-drive_file_update",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_file_update",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-calendar_event_create",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_event_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-calendar_event_update",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_event_update",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-jira_open_work",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "jira_open_work",
+   "purpose": "jira-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-writer",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-notion_write",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "notion-write",
+   "tool": "notion_write",
+   "purpose": "notion-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "notion-readonly-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-notion_search",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "notion-write",
+   "tool": "notion_search",
+   "purpose": "notion-write",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "notion-readonly-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-granola_search",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "granola-read",
+   "tool": "granola_search",
+   "purpose": "granola-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "gran-helper-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-granola_read",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "granola-read",
+   "tool": "granola_read",
+   "purpose": "granola-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "gran-helper-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-notion_rows",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "notion_rows",
+   "purpose": "source-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-writer",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-notion_block_parent",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "notion_block_parent",
+   "purpose": "source-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-writer",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-agent_native",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "agent_native",
+   "purpose": "agent-lookup",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-writer",
+   "expires": "2027-02-22",
+   "revoked": false
   },
   {
    "id": "g-hermes-claude-hermes-personal-buzz_capabilities",
@@ -7040,10 +8303,637 @@
    ],
    "credential_ref": "mcp-credential-hermes-claude-hermes",
    "expires": "2027-02-22",
-   "revoked": false,
-   "pages": [
-    "7270fd512a9a3c75541819459e7aae3bcd8c1250226eb003b62806846823bd6e"
-   ]
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-agent_lookup",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "agent_lookup",
+   "purpose": "agent-lookup",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-claude-hermes",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-gmail_search",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "gmail_search",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-personal-gmail",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-gmail_read",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "gmail_read",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-personal-gmail",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-drive_search",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_search",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-personal-drive",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-drive_read",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_read",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-personal-drive",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-memory_store-pm",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "honcho",
+   "tool": "memory_store",
+   "purpose": "personal-memory",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "mcp-credential-hermes-claude-hermes",
+   "expires": "2099-12-31",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-memory_recall-pm",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "honcho",
+   "tool": "memory_recall",
+   "purpose": "personal-memory",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-claude-hermes",
+   "expires": "2099-12-31",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-memory_correct-pm",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "honcho",
+   "tool": "memory_correct",
+   "purpose": "personal-memory",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "mcp-credential-hermes-claude-hermes",
+   "expires": "2099-12-31",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-memory_revoke-pm",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "honcho",
+   "tool": "memory_revoke",
+   "purpose": "personal-memory",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "mcp-credential-hermes-claude-hermes",
+   "expires": "2099-12-31",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-memory_ask-pm",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "honcho",
+   "tool": "memory_ask",
+   "purpose": "personal-memory",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-claude-hermes",
+   "expires": "2099-12-31",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-send_to_jim",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "agent-inbox",
+   "tool": "send_to_jim",
+   "purpose": "agent-inbox",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "notion-readonly-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-todoist_tasks",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "todoist-primary",
+   "tool": "todoist_tasks",
+   "purpose": "todoist-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "todoist-access-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-todoist_projects",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "todoist-primary",
+   "tool": "todoist_projects",
+   "purpose": "todoist-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "todoist-access-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-todoist_comments",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "todoist-primary",
+   "tool": "todoist_comments",
+   "purpose": "todoist-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "todoist-access-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-todoist_task_create",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "todoist-primary",
+   "tool": "todoist_task_create",
+   "purpose": "todoist-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "todoist-access-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-todoist_task_update",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "todoist-primary",
+   "tool": "todoist_task_update",
+   "purpose": "todoist-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "todoist-access-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-todoist_task_move",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "todoist-primary",
+   "tool": "todoist_task_move",
+   "purpose": "todoist-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "todoist-access-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-todoist_task_complete",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "todoist-primary",
+   "tool": "todoist_task_complete",
+   "purpose": "todoist-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "todoist-access-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-todoist_task_reopen",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "todoist-primary",
+   "tool": "todoist_task_reopen",
+   "purpose": "todoist-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "todoist-access-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-todoist_comment_add",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "todoist-primary",
+   "tool": "todoist_comment_add",
+   "purpose": "todoist-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "todoist-access-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-graph_dependency_chain",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_dependency_chain",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-claude-hermes",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-graph_blockers_of",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_blockers_of",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-claude-hermes",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-graph_related",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_related",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-claude-hermes",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-ask_sources",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "ask_sources",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-claude-hermes",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-system_status",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "system_status",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-claude-hermes",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-graph_tickets_for_requirement",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_tickets_for_requirement",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-claude-hermes",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-graph_requirements_for_ticket",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_requirements_for_ticket",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-claude-hermes",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-graph_delivered_by",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "graph_delivered_by",
+   "purpose": "graph-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-claude-hermes",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-jira_ticket",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "jira_ticket",
+   "purpose": "jira-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-claude-hermes",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-calendar_list",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_list",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-calendar_events",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_events",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-gmail_draft_create",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "gmail_draft_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-gmail_label_modify",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "gmail_label_modify",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-drive_file_create",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_file_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-drive_file_update",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_file_update",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-calendar_event_create",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_event_create",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-calendar_event_update",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "calendar_event_update",
+   "purpose": "governed-google-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "google-rw-personal",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-jira_open_work",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "jira_open_work",
+   "purpose": "jira-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-claude-hermes",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-notion_write",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "notion-write",
+   "tool": "notion_write",
+   "purpose": "notion-write",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "notion-readonly-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-notion_search",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "notion-write",
+   "tool": "notion_search",
+   "purpose": "notion-write",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "notion-readonly-token",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-granola_search",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "granola-read",
+   "tool": "granola_search",
+   "purpose": "granola-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "gran-helper-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-granola_read",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "granola-read",
+   "tool": "granola_read",
+   "purpose": "granola-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "gran-helper-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-notion_rows",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "notion_rows",
+   "purpose": "source-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-claude-hermes",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-notion_block_parent",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "notion_block_parent",
+   "purpose": "source-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-claude-hermes",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-agent_native",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "agent_native",
+   "purpose": "agent-lookup",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-claude-hermes",
+   "expires": "2027-02-22",
+   "revoked": false
   }
  ],
  "credentials": [
