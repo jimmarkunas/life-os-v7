@@ -6,12 +6,12 @@ touches it. Input: REVIEW_COMPANY (a substring of the company name or of the sou
 """
 
 from datetime import datetime
-from zoneinfo import ZoneInfo
 import os
 
 from lifeos.jobs import ledger, store
 from lifeos.jobs.funnel import reason_code
 from lifeos.platform.notion.notion_adapter import Client, NotionError, rich_text
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
 MAX_ROWS = 600
 
@@ -80,7 +80,7 @@ def run(limit, live, environ=os.environ):
     if ledger.verify(client) != ledger.OK:
         counts["target"] = "not_ok"
         return counts
-    title = f"Fit Review - {', '.join(names)[:80]} - {datetime.now(ZoneInfo('America/Chicago')).date().isoformat()}"
+    title = f"Fit Review - {', '.join(names)[:80]} - {datetime.now(CENTRAL_ZONE).date().isoformat()}"
     try:
         client.create({"Job": {"title": rich_text(title)}}, blocks)
     except NotionError:

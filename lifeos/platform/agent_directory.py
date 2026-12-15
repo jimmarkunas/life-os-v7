@@ -12,12 +12,12 @@ import logging
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
 
 from lifeos.platform.gate import access_policy
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
 LOG = logging.getLogger("lifeos.agent_directory")
-CENTRAL = ZoneInfo("America/Chicago")
+CENTRAL = CENTRAL_ZONE
 MAX_AGE = timedelta(days=7)
 PROOF_TTL = timedelta(hours=1)
 STATUSES = ("manual-only", "configured-untested", "not-reachable", "routable-verified")

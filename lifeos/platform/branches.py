@@ -18,10 +18,10 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
-from zoneinfo import ZoneInfo
 
 from lifeos.platform import ct_stamp, router
 from lifeos.platform.notion import report_region
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
 API = "https://api.github.com"
 DEFAULT = "main"
@@ -31,7 +31,7 @@ IDLE_DELETE_DAYS = 14
 # The repo switch for deleting unmerged and abandoned branches: the file's text is exactly "on" to delete;
 # anything else, or a missing file, is off (dry run: the report lists what it would delete and nothing is written).
 SWITCH_FILE = Path(__file__).resolve().parents[2] / ".github" / "branch-deletes"
-TZ = ZoneInfo("America/Chicago")
+TZ = CENTRAL_ZONE
 MODULE = "v7-repo-hygiene"
 
 

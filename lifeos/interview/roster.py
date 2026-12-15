@@ -6,11 +6,11 @@ never writes a round page or lists a hand-made one; a row whose round is gone is
 
 import re
 from datetime import datetime
-from zoneinfo import ZoneInfo
 from lifeos.platform import ct_stamp
 from lifeos.platform.names import split_title
 from lifeos.platform.notion.notion_adapter import NotionError, rich_text
 from . import held, notion
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
 TITLE = "Interviews"
 NV = "Not verified"
@@ -35,7 +35,7 @@ LIMIT = 100
 
 
 def _today():
-    return datetime.now(ZoneInfo("America/Chicago")).strftime("%Y-%m-%d")
+    return datetime.now(CENTRAL_ZONE).strftime("%Y-%m-%d")
 
 
 def find_source(client, root, context=None):

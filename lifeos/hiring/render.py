@@ -6,13 +6,13 @@ when exactly one parent was resolved, else `Needs Notes`."""
 import re
 from datetime import datetime, timedelta
 from urllib.parse import urlencode
-from zoneinfo import ZoneInfo
 
 from lifeos.platform import ct_stamp
 
 from . import models as M
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
-TZ = ZoneInfo("America/Chicago")
+TZ = CENTRAL_ZONE
 STALE_HOURS = 6
 MAX_ROWS = 80
 NOTES_URL = "https://www.notion.so/"

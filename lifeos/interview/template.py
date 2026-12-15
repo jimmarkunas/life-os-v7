@@ -8,7 +8,6 @@ import hashlib
 import re
 from datetime import date, datetime
 from urllib.parse import urlencode
-from zoneinfo import ZoneInfo
 
 from .view import (
     HOLD_LINE,
@@ -24,8 +23,9 @@ from .view import (
     sent_material,  # noqa: F401 - the *_LINE are
     stage,
 )  # this writer's carried line formats
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
-CENTRAL = ZoneInfo("America/Chicago")
+CENTRAL = CENTRAL_ZONE
 HOLD_LABEL = {"paused": "Paused", "waiting": "Waiting on employer"}
 
 GRAY, NV = "gray", "Not verified"

@@ -6,13 +6,13 @@
 # and the status says `STALE since <when>`.
 import re
 from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
 
 from lifeos.oraclecloud import backup_watch
 from lifeos.oraclecloud.linked import Linked
 from lifeos.platform import credit_window, honcho_status
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
-TZ = ZoneInfo("America/Chicago")
+TZ = CENTRAL_ZONE
 BAR = 10
 STALE_AFTER = timedelta(hours=2)
 ORANGE_AT, RED_AT = 70, 90

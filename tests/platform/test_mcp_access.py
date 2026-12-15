@@ -354,13 +354,21 @@ MEMORY_CLIENTS = (
     "hermes-claude-hermes",
     "openclaw",
     "duet-chat",
+    "claude-code-web",
 )
 HERMES_ROLES = (
     "hermes-main",
     "hermes-writer",
     "hermes-claude-hermes",
 )  # the librarian's grants under their own logins (Jim, Dec 14 2026)
-MEMORY_CREDENTIALS = ("openclaw", "hermes-librarian", *HERMES_ROLES, "mac-claude-code", "oracle-claude-code")
+MEMORY_CREDENTIALS = (
+    "openclaw",
+    "hermes-librarian",
+    *HERMES_ROLES,
+    "mac-claude-code",
+    "oracle-claude-code",
+    "claude-code-web",
+)
 
 
 ORCHESTRATOR_TOOLS = (
@@ -409,6 +417,7 @@ GRAPH_TOOLS = (
     "system_status",
     "graph_requirements_for_ticket",
     "graph_tickets_for_requirement",
+    "auradb_related",
 )
 
 

@@ -12,17 +12,17 @@ import json
 import subprocess
 from datetime import datetime
 from html import escape as e
-from zoneinfo import ZoneInfo
 
 from lifeos.hiring import close_screen as S
 from lifeos.platform import alert_registry as registry, alert_settings as settings, alert_store, alerts, credentials
 from lifeos.sources.apps import close_app as C
 from lifeos.sources.apps.signed import invalid
+from lifeos.platform import clock as central_clock
 
 PATH, TAB = "LIFE OS / Command Center / Alert settings", "Alert settings"
 SWITCH, MUTE, DOC = settings.ENABLED_VARIABLE, alerts.MUTE_VARIABLE, settings.SETTINGS_VARIABLE
 LABELS = {"ntfy": "Phone", "telegram": "Telegram", "whatsapp": "WhatsApp"}
-CENTRAL = ZoneInfo("America/Chicago")
+CENTRAL = central_clock.CT
 CSS = """.switchrow{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;border-top:1px solid var(--border)}.switchrow:first-of-type{border-top:0}
 .switchrow strong{display:block}.switchrow small{color:var(--muted)}
 .sw{position:relative;display:inline-block;width:52px;height:30px;flex:none}.sw input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;z-index:2}

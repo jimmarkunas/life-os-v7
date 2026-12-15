@@ -9,11 +9,12 @@ import json
 import threading
 import urllib.request
 from datetime import datetime, time, timedelta
-from zoneinfo import ZoneInfo
+from lifeos.platform import clock
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
 NAME = "day_snapshot"
 NEEDS = ("calendar_events", "todoist_tasks")
-ZONE = ZoneInfo("America/Chicago")
+ZONE = CENTRAL_ZONE
 DESCRIPTION = (
     "Everything a day plan needs from this server in ONE call, read in parallel: today's events from the personal and "
     "bytalos Google calendars (America/Chicago day), the open Todoist tasks and Jim's open Jira work (15 rows). Each source answers on its own: "
@@ -99,7 +100,7 @@ def run(msg, handler, post=_post, now=None):
     for t in threads:
         t.join(TIMEOUT + 5)
     result = {key: out.get(key, {"ok": False, "error": "timeout"}) for key in plan}
-    text = json.dumps({"ok": True, "date": day, "timezone": "America/Chicago", **result})
+    text = json.dumps({"ok": True, "date": day, "timezone": clock.NAME, **result})
     return {"jsonrpc": "2.0", "id": msg.get("id"), "result": {"content": [{"type": "text", "text": text}]}}
 
 

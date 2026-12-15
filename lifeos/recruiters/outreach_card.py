@@ -9,13 +9,13 @@ import os
 import re
 from datetime import datetime, timezone
 from urllib.parse import quote
-from zoneinfo import ZoneInfo
 
 from lifeos.platform.notion import report_region as R
 from lifeos.platform.notion.notion_adapter import Client, NotionError
 from . import notion as store
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
-CHICAGO = ZoneInfo("America/Chicago")
+CHICAGO = CENTRAL_ZONE
 SETTING = "RECRUITER_COUNT_BLOCK_ID"
 
 

@@ -9,11 +9,11 @@ import json
 import os
 import sys
 import threading
-from zoneinfo import ZoneInfo
 
 from lifeos.platform import api_counts
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
-CENTRAL = ZoneInfo("America/Chicago")
+CENTRAL = CENTRAL_ZONE
 _local = threading.local()
 _lock = threading.Lock()
 _waits = {}

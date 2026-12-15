@@ -13,12 +13,12 @@ crons stay as a backup.
 import datetime as dt
 import os
 import sys
-from zoneinfo import ZoneInfo
 
 from lifeos.platform import limits, switches
 from lifeos.platform.gate import gate
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
-CENTRAL = ZoneInfo("America/Chicago")
+CENTRAL = CENTRAL_ZONE
 SLOTS_CT = ((1, 0), (7, 0), (13, 0), (19, 0))
 WORKFLOW = "boards.yml"
 CRAWL_JOB = "boards"

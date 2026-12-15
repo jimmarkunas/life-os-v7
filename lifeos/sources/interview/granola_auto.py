@@ -9,7 +9,6 @@ import hashlib
 import os
 import uuid
 from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
 
 from lifeos.interview import create, granola_match, granola_oracle, granola_write, notion
 from lifeos.interview.granola_bridge import Stop, meetings
@@ -23,8 +22,9 @@ from lifeos.platform.notion.notion_adapter import NotionError
 from lifeos.platform.runtime import DeadlineExceeded, RunContext
 from lifeos.sources.interview import granola_clients
 from lifeos.sources.interview import interview_evidence
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
-TZ = ZoneInfo("America/Chicago")
+TZ = CENTRAL_ZONE
 PER_RUN = 3
 DONE = ("carried", "carried_purged")
 NOTE_LIMIT = 60_000

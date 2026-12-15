@@ -17,9 +17,9 @@ case "${1:-}" in
     install -d -m 755 "$OPT/releases/$name"
     tar -xzf "$tgz" -C "$OPT/releases/$name" --no-same-owner
     chmod -R go+rX,go-w "$OPT/releases/$name"   # the tarball root was a private temp dir (0700); the service user must read the release
-    for f in tools/graph_index_sync.py tools/graph_index_clean.py tools/graph_index_clean_scheduled.py bin/graph-refresh-alert lifeos/platform/graph/graph_index.py; do [ -f "$OPT/releases/$name/$f" ] || die "the release lacks $f"; done
+    for f in tools/graph_index_sync.py tools/graph_people_job.py tools/graph_index_clean.py tools/graph_index_clean_scheduled.py bin/graph-refresh-alert lifeos/platform/graph/graph_index.py; do [ -f "$OPT/releases/$name/$f" ] || die "the release lacks $f"; done
     chmod 755 "$OPT/releases/$name/bin/graph-refresh-alert"
-    for u in lifeos-graph-refresh.service lifeos-graph-refresh-failed.service lifeos-graph-refresh-rebuild.service lifeos-graph-refresh.timer; do
+    for u in lifeos-graph-refresh.service lifeos-graph-refresh-failed.service lifeos-graph-refresh-rebuild.service lifeos-graph-refresh.timer lifeos-people-jobs.service lifeos-people-jobs.timer; do
       install -m 644 "$OPT/releases/$name/deploy/$u" "$UNITS/$u"
     done
     ln -sfn "releases/$name" "$OPT/current"
@@ -40,8 +40,10 @@ case "${1:-}" in
     systemctl show $u.service -p Result,ExecMainStatus --no-pager; journalctl -u $u.service -n 14 --no-pager -o cat | cut -c1-400 ;;
   arm-cleanup) install -d -m 755 /var/lib/lifeos-graph-refresh; : > /var/lib/lifeos-graph-refresh/cleanup-armed; say "cleanup armed: the next run applies, backup first" ;;
   disarm-cleanup) rm -f /var/lib/lifeos-graph-refresh/cleanup-armed; say "cleanup is a dry run again" ;;
+  enable-people) systemctl enable --now lifeos-people-jobs.timer; systemctl list-timers lifeos-people-jobs.timer --no-pager ;;
+  disable-people) systemctl disable --now lifeos-people-jobs.timer ;;
   enable) systemctl enable --now lifeos-graph-refresh.timer; systemctl list-timers lifeos-graph-refresh.timer --no-pager ;;
   disable) systemctl disable --now lifeos-graph-refresh.timer ;;
   status|verify) systemctl list-timers lifeos-graph-refresh.timer --no-pager; systemctl show lifeos-graph-refresh.service -p Result,ExecMainStatus,ActiveEnterTimestamp --no-pager; cat /var/lib/lifeos-graph-refresh/failures 2>/dev/null || true ;;
-  *) die "usage: install|set-env|run-now|run-rebuild|arm-cleanup|disarm-cleanup|enable|disable|status" ;;
+  *) die "usage: install|set-env|run-now|run-rebuild|arm-cleanup|disarm-cleanup|enable|disable|enable-people|disable-people|status" ;;
 esac

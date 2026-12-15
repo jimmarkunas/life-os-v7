@@ -5,9 +5,9 @@ once per client. Wrong or unreadable target = no write.
 """
 
 from datetime import timezone
-from zoneinfo import ZoneInfo
 
 from lifeos.platform.notion.notion_adapter import NotionError
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
 REQUIRED = {
     "Job": "title",
@@ -23,7 +23,7 @@ REQUIRED = {
     "LIFE OS Fit": "number",
 }
 OK, UNREADABLE, MISMATCH = "ok", "target_unreadable", "target_mismatch"
-CT = ZoneInfo("America/Chicago")
+CT = CENTRAL_ZONE
 
 
 def ct_day(moment):

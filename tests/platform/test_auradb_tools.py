@@ -1,0 +1,134 @@
+"""Bounded AuraDB relation reads use the published, fresh graph only."""
+
+from datetime import datetime, timedelta
+import unittest
+
+from lifeos.buzz import mcp
+from lifeos.platform.gate import mcp_access
+from lifeos.platform.graph import auradb_tools, graph_index
+
+T0 = datetime(2026, 12, 14, 12, 0)
+PERSON = "0123456789abcdef"
+COMPANY = "fedcba9876543210"
+
+
+class AuraRelated(unittest.TestCase):
+    def setUp(self):
+        self.client, self.store = graph_index.MemoryClient(), graph_index.MemoryStore()
+        nodes = [
+            {"kind": "Person", "person": PERSON, "name": "Jordan Example"},
+            {"kind": "Company", "co": COMPANY, "name": "Example Works"},
+        ]
+        edges = [
+            {
+                "type": "WORKS_AT",
+                "src": f"Person:{PERSON}",
+                "dst": f"Company:{COMPANY}",
+                "ws": "Personal",
+                "evidence_at": "2026-12-13",
+                "basis": "confirmed",
+                "ref": "notion:example-record",
+            }
+        ]
+        graph_index.apply(self.client, self.store, graph_index.NS_PROD, nodes, edges, T0)
+        self.state = {"client": self.client, "store": self.store, "now": lambda: T0 + timedelta(hours=1)}
+
+    def test_name_lookup_returns_bounded_related_nodes_and_provenance(self):
+        result = auradb_tools.run("auradb_related", {"node": "Jordan Example", "limit": 1}, self.state)
+
+        self.assertEqual(result["target"]["node_id"], f"Person:{PERSON}")
+        self.assertEqual(len(result["related"]), 1)
+        self.assertEqual(result["related"][0]["node_id"], f"Company:{COMPANY}")
+        self.assertEqual(result["related"][0]["relationship_type"], "WORKS_AT")
+        self.assertEqual(result["related"][0]["source"], "notion:example-record")
+        self.assertEqual(result["related"][0]["evidence_day"], "2026-12-13")
+        self.assertEqual(result["provenance"]["source"], "auradb")
+        self.assertTrue(result["provenance"]["read_at"])
+
+    def test_typed_node_id_uses_the_same_read_path(self):
+        result = auradb_tools.run("auradb_related", {"node": f"Person:{PERSON}"}, self.state)
+
+        self.assertEqual(result["target"]["name"], "Jordan Example")
+        self.assertEqual(result["related"][0]["source"], "notion:example-record")
+
+    def test_ambiguous_names_fail_closed(self):
+        client, store = graph_index.MemoryClient(), graph_index.MemoryStore()
+        graph_index.apply(
+            client,
+            store,
+            graph_index.NS_PROD,
+            [
+                {"kind": "Person", "person": PERSON, "name": "Jordan Example"},
+                {"kind": "Person", "person": "1111111111111111", "name": "Jordan Example"},
+            ],
+            [],
+            T0,
+        )
+
+        with self.assertRaises(auradb_tools.AuraRelatedError) as error:
+            auradb_tools.run(
+                "auradb_related",
+                {"node": "Jordan Example"},
+                {"client": client, "store": store, "now": lambda: T0 + timedelta(hours=1)},
+            )
+        self.assertEqual(error.exception.reason, "invalid_argument")
+
+    def test_raw_query_arguments_and_limits_above_25_are_refused(self):
+        for args in (
+            {"node": "Jordan Example", "query": "MATCH (n) RETURN n"},
+            {"node": "Jordan Example", "limit": 26},
+        ):
+            with self.subTest(args=args), self.assertRaises(auradb_tools.AuraRelatedError) as error:
+                auradb_tools.run("auradb_related", args, self.state)
+            self.assertEqual(error.exception.reason, "invalid_argument")
+
+    def test_stale_checkpoint_is_not_served(self):
+        self.state["now"] = lambda: T0 + timedelta(hours=graph_index.FRESH_HOURS + 1)
+
+        with self.assertRaises(auradb_tools.AuraRelatedError) as error:
+            auradb_tools.run("auradb_related", {"node": "Jordan Example"}, self.state)
+        self.assertEqual(error.exception.reason, "stale_source")
+
+    def test_capability_descriptions_link_to_the_single_graph_and_auradb_section(self):
+        for operation in (*[op for op in mcp.graph_tools.OPS if op.startswith("graph_")], "auradb_related"):
+            with self.subTest(operation=operation):
+                self.assertIn("docs/agent/commands.md#graph-and-auradb", mcp.READ[operation][0])
+
+    def test_ticket_identities_have_all_memory_tools_and_only_read_only_auradb_grants(self):
+        access = mcp_access.load()
+        principals = {
+            "claude-chat",
+            "chatgpt-chat",
+            "duet-chat",
+            "hermes-main",
+            "openclaw",
+            "muse-chat",
+            "codex",
+            "claude-code-web",
+            "mac-claude-code",
+            "oracle-claude-code",
+        }
+        aura = [grant for grant in access.grants if grant.tool == "auradb_related"]
+        self.assertEqual({grant.principal for grant in aura}, principals)
+        self.assertTrue(
+            all(
+                (grant.tenant, grant.account, grant.purpose, grant.actions)
+                == ("personal", "buzz", "graph-read", ("read",))
+                for grant in aura
+            )
+        )
+        memory = [
+            grant for grant in access.grants if grant.principal in principals and grant.tool.startswith("memory_")
+        ]
+        self.assertEqual(
+            {(grant.principal, grant.tool) for grant in memory},
+            {
+                (principal, tool)
+                for principal in principals
+                for tool in ("memory_ask", "memory_correct", "memory_recall", "memory_revoke", "memory_store")
+            },
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

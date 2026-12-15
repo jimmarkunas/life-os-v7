@@ -11,17 +11,17 @@ after and must be identical. Live writes need JOB_PAGE_OUTREACH=on as well as --
 import os
 from datetime import date, datetime
 from urllib.parse import quote
-from zoneinfo import ZoneInfo
 
 from lifeos.network import surface as N
 from lifeos.platform import hidden, isolate
 from lifeos.platform.notion import report_region as R
 from lifeos.platform.notion.notion_adapter import Client, NotionError
 from lifeos.recruiters import notion as store, outreach as O
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
 TITLE = "🤝 Outreach"
 HEADERS = ("Person — Employer", "Channel · Role", "Initial outreach · Conversation", "Next step · Due")
-CT = ZoneInfo("America/Chicago")
+CT = CENTRAL_ZONE
 
 
 class JobPageOutreachError(NotionError):

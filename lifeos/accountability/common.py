@@ -4,15 +4,15 @@ A person whose Jira read fails gets a DEGRADED stamp (body kept); the other is s
 
 import os
 from datetime import datetime
-from zoneinfo import ZoneInfo
 
 from lifeos.accountability import region
 from lifeos.accountability.read import PEOPLE, site_url
 from lifeos.accountability.render import degraded_stamp
 from lifeos.platform.jira.jira_adapter import Jira, JiraError
 from lifeos.platform.notion.notion_adapter import Client
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
-CHI = ZoneInfo("America/Chicago")
+CHI = CENTRAL_ZONE
 
 
 def notion_writer(environ):

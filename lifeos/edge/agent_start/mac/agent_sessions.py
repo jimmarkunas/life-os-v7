@@ -36,7 +36,7 @@ standard library only; the options only point at other places in tests):
   register <orca|app|vsc> <cc|cx> <surface> <pid,pid,...>   a session Jim started himself asks for its name: it takes the lowest free one at its place and is then listed (key `registered`); `cancel` ends it when it is a claude process
   take <name> <pid,pid,...> <surface> [thread]   Jim says "you are <name>": the closest claude or codex process takes exactly that label (any label is accepted); a live window already holding it is relabeled with the next free number; one line `<NAME>`
   natives                   one json line {name: {category: {state, confirmed}}} of what each live window says it can do with its own tools
-  native <pid,pid,...> <cat=state,...>   a window records its own native tools (notion, jira, github, google, todoist, buzz = native | native_denied | none) in its registry entry, with the time confirmed
+  native <pid,pid,...> <cat=state,...> [thread]   a window (a VS Code Codex thread by its CODEX_THREAD_ID) records its own native tools (notion, jira, github, google, todoist, buzz and the Tool Inventory rows gmail, calendar, drive, docs, granola, slack, microsoft365, hubspot, linkedin, memory, dispatch, browser, money, other = native | native_denied | none) in its registry entry, with the time confirmed
   rename <old> <new> [id]   change the name of a live window in the registry (the one entry the other verbs and tools/agent_name.sh read), then tell the window in one line; a live window already holding <new> is relabeled with the next free number
 A window's name is a plain label. A window with no name is numbered `<place>-<program><N>` (orca, app or vsc; cc or cx; for example `orca-cc1`); any other label is accepted as given. A session is found by the marker `lifeos-agent=<name>:<ticket>:<key>` (Orca: the tab title; Claude sessions: the first prompt in the session's own
 transcript, which also holds `lifeos-surface=<surface>`). Answers are fixed words; no session text is ever turned into a command."""
@@ -134,6 +134,12 @@ def main(argv):
             mac_base.PROJECTS = value
     verb = argv[1] if len(argv) > 1 else ""
     arg = argv[2] if len(argv) > 2 else ""
+    if verb == "roster" and mac_base.valid_name(arg):  # what the Agent Directory says about this name
+        row = mac_base.roster().get(arg.lower())
+        print(
+            f"directory: {row['surface']} commit={'yes' if row['commit'] else 'no'}" if row else "directory: NOT LISTED"
+        )
+        return 0 if row else 1
     if verb == "live" and mac_base.valid_name(arg):
         rows = mac_list.live(arg)
         print(
@@ -281,8 +287,8 @@ def main(argv):
     if verb == "natives":
         print(json.dumps(mac_name.natives(), separators=(",", ":")))
         return 0
-    if verb == "native" and pids and len(argv) == 4:
-        answer, code = mac_name.set_native(pids, argv[3])
+    if verb == "native" and pids and len(argv) in (4, 5):
+        answer, code = mac_name.set_native(pids, argv[3], argv[4] if len(argv) == 5 else "")
         print(answer)
         return code
     if verb == "rename" and len(argv) in (4, 5) and (len(argv) == 4 or argv[4].isdigit()):

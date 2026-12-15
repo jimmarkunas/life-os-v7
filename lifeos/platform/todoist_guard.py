@@ -16,10 +16,10 @@ import threading
 import time
 from collections import deque
 from datetime import datetime, timezone
-from zoneinfo import ZoneInfo
 
 from lifeos.platform import memory_monitor
 from lifeos.platform.todoist_governed import GovernedError
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
 ROUTINE = (
     "todoist_task_create",
@@ -45,7 +45,7 @@ CLIENTS = (  # the clients that hold Todoist grants; each may use the routine ve
 )
 QUIET_S, RATE_N, RATE_S, HOURS = 24 * 3600, 30, 600, range(6, 23)
 APPROVAL_TTL_S, RECEIPT_S = 300, 7 * 86400
-SENDER, CT = "todoist-guard", ZoneInfo("America/Chicago")
+SENDER, CT = "todoist-guard", CENTRAL_ZONE
 OUTSIDE = "outside"
 
 

@@ -45,6 +45,7 @@ class Surface(NamedTuple):
 
 
 _TICKER_MODULES = (
+    "clock.py",
     "gate/gate.py",
     "alerts.py",
     "alert_registry.py",

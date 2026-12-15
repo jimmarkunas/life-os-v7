@@ -9,7 +9,7 @@ agent with no default is a deny. CAP limits each service's level.
 import json
 import re
 from datetime import datetime
-from zoneinfo import ZoneInfo
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
 LEVELS = ("off", "read", "write")
 SERVICES = ("jira", "notion", "github", "gmail", "drive", "calendar", "buzz", "honcho", "todoist")
@@ -27,7 +27,7 @@ CAP = {
 KINDS = ("read", "write", "delete", "bulk")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 BULK_DEFAULT = 10
-CENTRAL = ZoneInfo("America/Chicago")
+CENTRAL = CENTRAL_ZONE
 
 
 class PolicyError(ValueError):
