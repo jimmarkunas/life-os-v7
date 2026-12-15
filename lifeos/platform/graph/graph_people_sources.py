@@ -602,7 +602,8 @@ def _row(raw):
         raise SourceError("SOURCE_SHAPE")
     if any(raw.get(f) is not None and not isinstance(raw[f], str) for f in _FIELDS):
         raise SourceError("SOURCE_SHAPE")
-    row = {f: " ".join((raw.get(f) or "").split()) for f in _FIELDS}
+    # one line of printable text: an emoji joiner or other invisible character in a name is refused by the graph, so it goes here
+    row = {f: " ".join("".join(c for c in raw.get(f) or "" if c.isprintable() or c.isspace()).split()) for f in _FIELDS}
     emails = sorted({e for e in re.split(r"[\s,;]+", row["emails"].lower()) if _EMAIL.match(e)})
     phones = sorted({p for p in (_phone(t) for t in row["phones"].split(",")) if p})
     return {**row, "s": raw["s"], "email": row["email"].lower(), "emails": " ".join(emails), "phones": " ".join(phones)}
