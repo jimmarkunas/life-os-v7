@@ -191,7 +191,10 @@ def rpc(relay, msg, who=None):
         return None
     if method == "initialize":
         want = (msg.get("params") or {}).get("protocolVersion") if isinstance(msg.get("params"), dict) else None
-        res = {"protocolVersion": buzz_events.version(EVENTS.get("on"), who, want, VERSIONS, PROTOCOL) if buzz_events else (want if want in VERSIONS else PROTOCOL), "capabilities": {"tools": {}, **(buzz_events.capabilities(EVENTS.get("on"), who) if buzz_events else {}), **(buzz_watch.capabilities(who) if buzz_watch else {})}, "serverInfo": {"name": "life-os-buzz-bridge", "version": "0.2.0"}, **({"instructions": memory_tools.rules_text()} if memory_tools and memory_tools.rules_text() else {})}
+        instructions = memory_tools.rules_text() if memory_tools and memory_tools.rules_text() else ""
+        if instructions:
+            instructions += "\nWhen native Google Calendar access is unavailable, use the gateway's read-only calendar_events fallback."
+        res = {"protocolVersion": buzz_events.version(EVENTS.get("on"), who, want, VERSIONS, PROTOCOL) if buzz_events else (want if want in VERSIONS else PROTOCOL), "capabilities": {"tools": {}, **(buzz_events.capabilities(EVENTS.get("on"), who) if buzz_events else {}), **(buzz_watch.capabilities(who) if buzz_watch else {})}, "serverInfo": {"name": "life-os-buzz-bridge", "version": "0.2.0"}, **({"instructions": instructions} if instructions else {})}
     elif method == "ping":
         res = {}
     elif method == "tools/list":
