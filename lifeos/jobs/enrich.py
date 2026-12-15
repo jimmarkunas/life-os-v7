@@ -6,6 +6,7 @@ only.
 """
 
 from datetime import date, datetime, timedelta, timezone
+from lifeos.platform import clock
 import html as htmllib
 import json
 import re
@@ -255,7 +256,7 @@ def finish(
         title, found_title, desc["full_text"][:1500] if source_kind in ("page_text", "next_data") else "", strict=strict
     ):
         return {"outcome": "mismatch"}
-    today = _now().date()
+    today = clock.date_ct(_now())
     if valid_through and valid_through < today:
         return {"outcome": "closed"}
     max_age = lanes.first_party_age(lane) if first_party else lanes.POLICIES[lanes.lane_for(lane)].max_age_days

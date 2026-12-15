@@ -7,6 +7,7 @@ one class is counted in each class and once in the distinct total (by company ke
 """
 
 from datetime import date, datetime, timezone
+from lifeos.platform import clock
 
 from lifeos.hiring import render as hiring_render, snapshot as hiring_snapshot
 from lifeos.network import match, parse
@@ -20,7 +21,7 @@ INTERVIEW_KINDS = ("hiring_manager", "interview", "recruiter_screen", "assessmen
 
 
 def _today():
-    return datetime.now(timezone.utc).date()
+    return clock.today_ct()
 
 
 def _read(connection):

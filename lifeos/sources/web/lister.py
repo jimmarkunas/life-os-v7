@@ -4,6 +4,7 @@ FAILED carries a fixed reason, is never "zero jobs" and never implies a removal.
 
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
+from lifeos.platform import clock
 import html as htmllib
 import json
 import re
@@ -238,7 +239,7 @@ def _posted_on(text, today):
 
 
 def _workday(source, fetcher, today=None):
-    today = today or date.today()
+    today = today or clock.today_ct()
     list_url, base = workday_urls(source)
     jobs, offset, total = [], 0, None
     while offset < WORKDAY_MAX:

@@ -5,6 +5,7 @@ apply it in read-back chunks, mark it COMPLETE. Replaying the same file changes 
 
 import os
 from datetime import date
+from lifeos.platform import clock
 
 from lifeos.platform import db
 from lifeos.platform.notion.notion_adapter import Client
@@ -20,7 +21,7 @@ def run(limit, live, environ=os.environ, client=None, opener=None, connection=No
     if not blocks:
         raise NetworkError("NETWORK_NO_FILE")
     chosen = source.newest(blocks)
-    exported = source.export_date(chosen["name"]) or date.today().isoformat()
+    exported = source.export_date(chosen["name"]) or clock.today_ct().isoformat()
     rows, malformed = parse.read_rows(source.download(chosen["url"], *([opener] if opener else [])))
     plan = identity.classify(rows, malformed)
     counts = {

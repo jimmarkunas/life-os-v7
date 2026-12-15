@@ -60,7 +60,9 @@ class Record(unittest.TestCase):
             {"board_reads": 110, "board_failed": 6},
         )
         daily.record("boards-backfill", {"complete": 50, "failed": 0, "failed_why": {}}, self.connect, now)
-        self.assertEqual(self.rows(), {("2026-10-26", "board_reads"): 160, ("2026-10-26", "board_failed"): 6})
+        self.assertEqual(
+            self.rows(), {("2026-10-25", "board_reads"): 160, ("2026-10-25", "board_failed"): 6}
+        )  # 10 PM CDT
 
     def test_a_stage_with_nothing_to_record_does_not_open_the_store(self):
         self.assertEqual(daily.record("publish", {"created": 3}, self.connect), {})

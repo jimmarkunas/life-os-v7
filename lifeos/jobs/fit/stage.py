@@ -5,6 +5,7 @@ With V7_FIT_GATE=true an EXCLUDE READY job becomes EXCLUDED_FIT; without it deci
 
 """
 from datetime import datetime
+from lifeos.platform import clock
 import json
 import os
 import time
@@ -244,7 +245,7 @@ def retire_stuck(cursor):
 def cloud_promoter(profile, gate, counts, register):
     def promote(job_id, judgment, model):
         with store.connect() as connection, connection.cursor() as cursor:
-            return promote_cloud(cursor, job_id, judgment, model, profile, _now().date(), gate, counts, register)
+            return promote_cloud(cursor, job_id, judgment, model, profile, clock.date_ct(_now()), gate, counts, register)
     return promote
 
 
@@ -329,15 +330,15 @@ def run(limit, live, environ=os.environ):
     register = sponsors.load()
     if live and gate:
         with store.connect() as connection, connection.cursor() as cursor:
-            counts["cloud_held_released"], counts["cloud_held_failed"] = release_held(cursor, profile, _now().date(), gate, counts, register)
-            counts["kept_redecided"], counts["kept_redecide_failed"] = repromote_kept(cursor, profile, _now().date(), gate, counts, register)
+            counts["cloud_held_released"], counts["cloud_held_failed"] = release_held(cursor, profile, clock.date_ct(_now()), gate, counts, register)
+            counts["kept_redecided"], counts["kept_redecide_failed"] = repromote_kept(cursor, profile, clock.date_ct(_now()), gate, counts, register)
             counts["kept_reasked"] = reask_kept(cursor)
             counts["scale_up_reopened"] = reopen_scale_up(cursor)
             counts["jim_retired"] = retire_stuck(cursor)
     progress("maintained", started)
     progress("scoring", started, picked=len(rows))
     for start in range(0, len(rows), CHUNK):
-        scored = score_rows(rows[start:start + CHUNK], profile, _now().date(), matcher, register)
+        scored = score_rows(rows[start:start + CHUNK], profile, clock.date_ct(_now()), matcher, register)
         tally(counts, scored)
         if live and scored:
             with store.connect() as connection, connection.cursor() as cursor:
