@@ -9,6 +9,7 @@ it can be reversed. A relationship (co-founder, worked for, advises) is written 
 is a proposal for the Agent Inbox. Only the Personal workspace. Names stay in this process, the Inbox and Aura."""
 
 import json
+import os
 import re
 import time
 from datetime import date, datetime, timedelta, timezone
@@ -352,6 +353,28 @@ def _memory_people(read, run_day, excluded):
     excluded["people_memory_items"] = len(items)
     excluded["people_memory_rows"] = len(rows)
     return rows
+
+
+# Jim, Dec 15 2026 (Jira 18820): Oracle's Bitwarden machine account may read exactly these nine existing secrets, per secret.
+HOSTINGER_NAMES = {
+    "LIFEOS_ACQ_" + f: "lifeos/github-actions/LIFEOS_ACQ_" + f
+    for f in (
+        "DB_NAME",
+        "DB_PASSWORD",
+        "DB_USER",
+        "SSH_HOST",
+        "SSH_JUMP_KEY",
+        "SSH_KNOWN_HOSTS",
+        "SSH_PORT",
+        "SSH_PRIVATE_KEY",
+        "SSH_USER",
+    )
+}
+
+
+def use_hostinger_settings(values):
+    """Put the granted settings into this process only (never a file or a log); the LinkedIn reader's tunnel reads them from there."""
+    os.environ.update(values)
 
 
 def _linkedin_people(run_day, excluded):
