@@ -255,15 +255,42 @@ class People(unittest.TestCase):
             def fetchall(self):
                 return self.rows
 
-        Connection.rows = [("a" * 64, "Alex Example", None, "2026-12-13", "Acme", "Engineer", "2026-12-13", "CURRENT", datetime(2026, 12, 13, 18))]
+        Connection.rows = [
+            (
+                "a" * 64,
+                "Alex Example",
+                None,
+                "2026-12-13",
+                "Acme",
+                "Engineer",
+                "2026-12-13",
+                "CURRENT",
+                datetime(2026, 12, 13, 18),
+            )
+        ]
         excluded = {}
         with patch("lifeos.platform.db.connect", return_value=Connection()):
             rows = P._linkedin_people(DAY, excluded)
-        self.assertEqual([(r["s"], r["name"], r["company"], r["source_key"]) for r in rows], [("linkedin", "Alex Example", "Acme", "a" * 64)])
+        self.assertEqual(
+            [(r["s"], r["name"], r["company"], r["source_key"]) for r in rows],
+            [("linkedin", "Alex Example", "Acme", "a" * 64)],
+        )
         self.assertEqual(excluded["people_linkedin_last_update_ct"], "2026-12-13 12:00 PM CT")
         self.assertNotIn("people_linkedin_degraded", excluded)
 
-        Connection.rows = [("b" * 64, "Alex Example", None, "2026-12-01", "Acme", "Engineer", "2026-12-01", "CURRENT", datetime(2026, 12, 1, 18))]
+        Connection.rows = [
+            (
+                "b" * 64,
+                "Alex Example",
+                None,
+                "2026-12-01",
+                "Acme",
+                "Engineer",
+                "2026-12-01",
+                "CURRENT",
+                datetime(2026, 12, 1, 18),
+            )
+        ]
         with patch("lifeos.platform.db.connect", return_value=Connection()):
             rows = P._linkedin_people(DAY, excluded := {})
         self.assertEqual(rows, [])

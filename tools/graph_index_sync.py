@@ -334,7 +334,9 @@ def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=
             read = graph_life_live.gateway_read((environ.get("LIFEOS_GATEWAY_KEY") or "").strip())
             local_rows = graph_people_sources.load_rows(args.people_file) if args.people_file else ()
             p_nodes, p_edges = graph_people_sources.live_people_records(
-                read, now().replace(tzinfo=timezone.utc).astimezone(ZoneInfo("America/Chicago")).date().isoformat(), excluded,
+                read,
+                now().replace(tzinfo=timezone.utc).astimezone(ZoneInfo("America/Chicago")).date().isoformat(),
+                excluded,
                 additional_rows=local_rows,
                 additional_sources=("contacts",) if args.people_file else (),
             )

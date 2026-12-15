@@ -410,7 +410,9 @@ def live_people_records(read, run_day, excluded=None, now=None, additional_rows=
     """-> graph records from the approved Personal source rows."""
     excluded = {} if excluded is None else excluded
     rows = [*live_people_rows(read, run_day, excluded, now), *additional_rows]
-    if "contacts" in additional_sources or any(isinstance(row, dict) and row.get("s") == "contacts" for row in additional_rows):
+    if "contacts" in additional_sources or any(
+        isinstance(row, dict) and row.get("s") == "contacts" for row in additional_rows
+    ):
         excluded.pop("people_contacts_unavailable", None)
         excluded["people_contacts_rows"] = sum(
             1 for row in additional_rows if isinstance(row, dict) and row.get("s") == "contacts"
