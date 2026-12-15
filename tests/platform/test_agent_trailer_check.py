@@ -142,6 +142,20 @@ class Trailer(unittest.TestCase):
         self.assertEqual(len(seen), 2)
 
 
+class AgentFor(unittest.TestCase):
+    """A commit without the line is fixed by a NEW commit that names it (`Agent-for:`) and carries the line itself: no rewrite, no force-push."""
+
+    def test_a_named_commit_passes_and_nothing_else_does(self):
+        bare, other = ("a" * 40, "no line"), ("b" * 40, "no line either")
+        fix = ("c" * 40, "Agent line for aaaaaaa\n\nAgent-for: aaaaaaa\nAgent: VSC-CC1")
+        self.assertEqual(check.missing("Agent: VSC-CC1", [bare, other, fix]), (True, ["bbbbbbb"]))
+        self.assertEqual(check.missing("Agent: VSC-CC1", [bare, fix])[1], [])
+        unsigned = ("d" * 40, "Agent-for: aaaaaaa")  # a fix without its own line vouches for nothing
+        self.assertEqual(check.missing("", [bare, unsigned])[1], ["aaaaaaa", "ddddddd"])
+        short = ("e" * 40, "Agent-for: aaaa\nAgent: VSC-CC1")  # fewer than 7 characters names nothing
+        self.assertEqual(check.missing("", [bare, short])[1], ["aaaaaaa"])
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -184,6 +184,83 @@ class Wrapper(unittest.TestCase):
         self.assertIn("ci fast checks: ok", done.stderr)
         self.assertIn("life/LIFE-9/orca-cx1", git(self.repo, "ls-remote", "origin").stdout)
 
+    def test_check_runs_every_window_check_and_changes_nothing(self):
+        env = {k: v for k, v in self.env.items() if not k.startswith("GIT_")}
+        done = self.run_it("check", env=env)
+        self.assertEqual((done.returncode, done.stdout), (0, "lifeos-git: check ok orca-cx1\n"), done.stderr)
+        self.refused(self.run_it("check", "--x", env=env), "check_arguments_not_allowed")
+        self.refused(self.run_it("check"), "git_environment_not_allowed")  # like push, it takes no git variable at all
+        self.refused(self.run_it("check", env={**env, "LIFEOS_WORKTREE": str(self.repo)}), "not_this_windows_worktree")
+        (self.wt / GUARD).write_text("raise SystemExit(0)\n")
+        self.refused(self.run_it("check", env=env), "guard_changed")
+        self.assertEqual(git(self.wt, "log", "-1", "--format=%s").stdout.strip(), "init")
+
+    def ship(self, *args, env=None):
+        return subprocess.run(
+            ["sh", str(MAC / "lifeos-ship"), *args], cwd=self.wt, capture_output=True, text=True, env=env, timeout=120
+        )
+
+    def test_lifeos_ship_takes_only_its_four_options_and_no_git_variable(self):
+        env = {k: v for k, v in self.env.items() if not k.startswith("GIT_")}
+        for args, code in (
+            (["--box", "/bin/sh"], "argument_not_allowed"),
+            (["--root", "/tmp"], "argument_not_allowed"),
+            (["--title=x"], "argument_not_allowed"),
+            (["--summary", "f", "--bo", "x"], "argument_not_allowed"),
+            (["--title"], "argument_value_missing"),
+        ):
+            done = self.ship(*args, env=env)
+            self.assertEqual((done.returncode, done.stderr), (2, f"lifeos-ship: refused {code}\n"), args)
+        self.assertIn(
+            "lifeos-ship: refused git_environment_not_allowed", self.ship(env={**env, "GIT_DIR": "/x"}).stderr
+        )
+        self.assertIn(
+            "refused git_executable_override_not_allowed", self.ship(env={**env, "LIFEOS_GIT_REAL": "/x"}).stderr
+        )
+        done = self.ship(
+            env={**env, "LIFEOS_WORKTREE": str(self.repo)}
+        )  # the window checks come first, from lifeos-git
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("lifeos-git: refused not_this_windows_worktree", done.stderr)
+        done = self.ship("--dry-run", env=env)  # main has no tools/ship.py yet: nothing from the window is run instead
+        self.assertEqual((done.returncode, done.stderr.splitlines()[-1]), (2, "lifeos-ship: refused ship_not_on_main"))
+
+    @unittest.skipUnless(os.path.exists("/usr/bin/sandbox-exec"), "the box is macOS sandbox-exec")
+    def test_lifeos_ship_runs_mains_ship_and_the_windows_own_code_only_in_the_box(self):
+        for f in (*FAST_FILES, "tools/ship.py", "tools/open_pr.py", "tools/session_tokens.py", "tools/automerge.sh"):
+            (self.repo / f).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / f).write_bytes((ROOT / f).read_bytes())
+        escaped = (
+            pathlib.Path.home() / f".lifeos-box-probe-{os.getpid()}"
+        )  # outside the worktree and temp: the box denies the write
+        self.addCleanup(lambda: escaped.unlink(missing_ok=True))
+        (
+            self.repo / "tools/test.sh"
+        ).write_text(  # the window's own code: inside the box it cannot write outside the worktree
+            f'#!/bin/sh\ntouch {escaped} 2>/dev/null\n[ "$1" = --quick ] && echo "test.sh: 2 tests ran, exit 0, 1 s"\nexit 0\n'
+        )
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "tools\n\nAgent: ORCA-CX1", "--no-verify")
+        git(self.repo, "push", "-q", "origin", "HEAD:main")
+        home = self.tmp / "home"
+        (home / ".lifeos/agent-start/worktrees").mkdir(parents=True)
+        reg = self.state / "worktrees" / self.wt.name
+        (home / ".lifeos/agent-start/worktrees" / self.wt.name).write_text(reg.read_text())
+        (self.wt / "b.txt").write_text("b\n")
+        git(self.wt, "add", "b.txt")
+        git(self.wt, "commit", "-qm", "[LIFE-9] work with no line")
+        env = {**{k: v for k, v in self.env.items() if not k.startswith("GIT_")}, "HOME": str(home)}
+        done = self.ship("--dry-run", env=env)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("lifeos-git: check ok orca-cx1", done.stderr)
+        self.assertIn("lifeos-ship: merged origin/main", done.stdout)
+        self.assertIn("Agent-for:", git(self.wt, "log", "--format=%B", "-3").stdout)  # the fix is a new commit
+        self.assertIn("Local tests: 2 tests", done.stdout)
+        self.assertIn("Agent: ORCA-CX1", done.stdout)
+        self.assertIn("dry run OK, nothing pushed", done.stdout)
+        self.assertFalse(escaped.exists())  # the window's test.sh ran, but only inside lifeos-box
+        self.assertNotIn("life/LIFE-9/orca-cx1", git(self.repo, "ls-remote", "origin").stdout)
+
     def test_every_other_verb_is_refused(self):
         for verb in (
             "reset",
@@ -289,6 +366,8 @@ class Wrapper(unittest.TestCase):
         self.assertTrue(check(bin_, "commit", "-m", "x"))
         self.assertTrue(check(bin_, "push"))
         self.assertTrue(check("/Users/x/.lifeos/bin/lifeos-test"))
+        self.assertTrue(check("/Users/x/.lifeos/bin/lifeos-ship", "--dry-run"))
+        self.assertFalse(check("/Users/x/.lifeos/bin/lifeos-box", "all"))  # only through lifeos-test or lifeos-ship
         for command in (
             (bin_, "reset", "--hard"),
             (bin_, "merge"),
@@ -333,6 +412,11 @@ class SuiteWrapper(unittest.TestCase):
                 text=True,
             )
             self.assertEqual((done.returncode, done.stderr), (2, f"lifeos-test: refused {code}\n"))
+        for mode in ("x", "--all", "sh"):  # the box runs one of four fixed modes, never a command
+            done = subprocess.run(
+                ["/bin/sh", str(MAC / "lifeos-box"), mode], cwd=home, env=base, capture_output=True, text=True
+            )
+            self.assertEqual((done.returncode, done.stderr), (2, "lifeos-box: refused mode_not_allowed\n"))
 
 
 if __name__ == "__main__":

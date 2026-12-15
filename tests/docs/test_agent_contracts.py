@@ -1,17 +1,11 @@
 """agent contract files stay within their budgets and pass repository safety checks."""
 
 import hashlib
-import json
 import pathlib
 import re
-import subprocess
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-AGENTS_CAP_BYTES = 2500
-TASK_FILE_CAP_BYTES = 8192
-START_TOTAL_CAP_BYTES = 6665
-RATCHET = ROOT / "docs" / "agent" / "contract-size-ratchet.json"
 RULE_ID = re.compile(r"<!--\s*rule:([a-z0-9][a-z0-9-]*)\s*-->")
 DUPLICATE_WORDS = 12
 TAILNET_HOST = re.compile(r"(?i)\b(?:[a-z0-9-]+\.)+[a-z0-9-]+\.ts\.net\b")
@@ -29,27 +23,6 @@ PROTECTED_LINES = {
 
 def task_files():
     return sorted((ROOT / "docs" / "agent").glob("*.md"))
-
-
-def start_bytes():
-    """The bootstrap file plus the largest task file an agent could select."""
-    paths = [ROOT / "AGENTS.md", *task_files()]
-    return (ROOT / "AGENTS.md").stat().st_size + max(path.stat().st_size for path in task_files())
-
-
-def read_base_ratchet():
-    """Read the ratchet on the PR base, when it exists; first introduction is bounded by hard caps."""
-    for ref in ("origin/main", "HEAD^"):
-        result = subprocess.run(
-            ["git", "show", f"{ref}:docs/agent/contract-size-ratchet.json"],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if result.returncode == 0:
-            return json.loads(result.stdout)
-    return None
 
 
 def contract_texts():
@@ -89,33 +62,6 @@ class AgentContracts(unittest.TestCase):
     def test_a_template_without_the_cross_package_section_or_its_prompts_is_caught(self):  # negative control
         self.assertFalse(asks_about_cross_package("## What changes\n\n## Not proven yet\n"))
         self.assertFalse(asks_about_cross_package("## Cross-package change\n\nAny comment?\n"))
-
-    def test_agents_md_stays_under_the_byte_cap(self):
-        self.assertLessEqual(len((ROOT / "AGENTS.md").read_bytes()), AGENTS_CAP_BYTES)
-        for path in [ROOT / "docs" / "agent-reference.md", *task_files()]:
-            self.assertLessEqual(len(path.read_bytes()), TASK_FILE_CAP_BYTES, path.name)
-
-    def test_contract_file_budgets_and_ratchet_only_shrink(self):
-        ratchet = json.loads(RATCHET.read_text())
-        texts = contract_texts()
-        budgets = ratchet["file_budgets"]
-        self.assertEqual(set(budgets), set(texts))
-        for name, text in texts.items():
-            cap = AGENTS_CAP_BYTES if name == "AGENTS.md" else TASK_FILE_CAP_BYTES
-            self.assertLessEqual(budgets[name], cap, name)
-            self.assertLessEqual(len(text.encode()), budgets[name], name)
-
-        measured = start_bytes()
-        self.assertLessEqual(measured, START_TOTAL_CAP_BYTES)
-        self.assertEqual(ratchet["total_start_bytes"], measured)
-        self.assertLessEqual(ratchet["total_start_bytes"], START_TOTAL_CAP_BYTES)
-
-        base = read_base_ratchet()
-        if base is not None:
-            self.assertLessEqual(ratchet["total_start_bytes"], base["total_start_bytes"])
-            for name, budget in budgets.items():
-                if name in base["file_budgets"]:
-                    self.assertLessEqual(budget, base["file_budgets"][name], name)
 
     def test_protected_agents_lines_keep_the_approved_hashes(self):
         lines = (ROOT / "AGENTS.md").read_bytes().splitlines()

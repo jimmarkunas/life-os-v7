@@ -10,12 +10,13 @@ from tests.fakes.jira import FakeJira
 
 SHA = "a" * 40
 NOW = datetime(2026, 11, 16, 15, 4, tzinfo=ZoneInfo("America/Chicago"))
+TIMES = ("--code-done", "2026-11-16T20:50:00Z", "--merged", "2026-11-16T21:01:30Z")
 
 
 def run(jira, *extra, keys=("LIFE-1",)):
     out = io.StringIO()
     code = closeout.main(
-        [*keys, "--pr", "9", "--sha", SHA, "--run", "55", "--proof", "LIFE-1=ran the suite", *extra],
+        [*keys, "--pr", "9", "--sha", SHA, "--run", "55", "--proof", "LIFE-1=ran the suite", *TIMES, *extra],
         jira=jira,
         now=NOW,
         out=out,
@@ -84,6 +85,22 @@ class Closeout(unittest.TestCase):
     def test_bad_keys_and_shas_are_refused_before_any_call(self):
         out = io.StringIO()
         self.assertEqual(closeout.main(["nope", "--pr", "1", "--sha", "x", "--run", "1"], jira=object(), out=out), 2)
+
+
+class CodeDoneToMerged(unittest.TestCase):
+    """Every closeout carries the code-done and merged times and the minutes between."""
+
+    def test_the_receipt_line_and_what_it_says_when_a_time_is_missing(self):
+        text = closeout.receipt(["LIFE-1"], 9, SHA, 55, {}, NOW, (TIMES[1], TIMES[3]))
+        self.assertEqual(
+            text.splitlines()[1],
+            "Code done Nov 16 2026, 2:50 PM CT, merged Nov 16 2026, 3:01 PM CT: 12 min code-done to merged.",
+        )
+        self.assertEqual(closeout.timing("", TIMES[3]), "Code done to merged: unknown (no code-done time).")
+        self.assertEqual(closeout.timing("x", ""), "Code done to merged: unknown (no code-done and merged time).")
+        self.assertEqual(
+            closeout.CODE_DONE.search("a\nCode done: 2026-12-15T21:05:00Z\n").group(1), "2026-12-15T21:05:00Z"
+        )
 
 
 if __name__ == "__main__":

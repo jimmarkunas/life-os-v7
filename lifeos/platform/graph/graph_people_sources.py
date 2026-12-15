@@ -3,8 +3,9 @@
 Manual rows can come from one private local file (JSON lines, outside the repository, deleted after the load); approved live readers add bounded Gmail
 header and structured memory rows in memory. A person row is (source, name, company, email, a day,
 for an attendee the meeting) or a fact row (source "fact": a relationship conclusion, its evidence source, a pointer and a day; never the text read).
-One Person per human: the same email, or the same full first-and-last name from different sources, is one record and its company changes are dated
-history (WORKS_AT). Two records from one source, a one-word name or an initial stay apart. A name merge is tagged `name-match` on its source reference so
+One Person per human: the same email (a Contacts card's every email counts), the same phone number on records whose first names agree, or the same
+full first-and-last name from different sources, is one record and its company changes are dated history (WORKS_AT). A phone that records with
+different first names share (a switchboard, a household line) joins nothing. Otherwise two records from one source, a one-word name or an initial stay apart. A name merge is tagged `name-match` on its source reference so
 it can be reversed. A relationship (co-founder, worked for, advises) is written only when two independent sources agree or Jim said it; one inferred source
 is a proposal for the Agent Inbox. Only the Personal workspace. Names stay in this process, the Inbox and Aura."""
 
@@ -43,7 +44,23 @@ RETRY_WAITS = (5, 30, 60)  # one transient provider fault must not discard every
 CALENDAR_DAYS = 365
 GRANOLA_DAYS = 30
 _DAY = gi._PATTERN["start"]
-_FIELDS = ("name", "company", "email", "day", "mid", "mtitle", "kind", "src", "rel", "stated", "up", "source_key")
+_FIELDS = (
+    "name",
+    "company",
+    "email",
+    "day",
+    "mid",
+    "mtitle",
+    "kind",
+    "src",
+    "rel",
+    "stated",
+    "up",
+    "source_key",
+    "emails",
+    "phones",
+)
+_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _MEMORY_RELATION = re.compile(
     r"^(?P<name>[A-Z][A-Za-z.'-]+(?:\s+[A-Z][A-Za-z.'-]+)+)\s+"
     r"(?P<verb>works|worked)\s+(?P<prep>at|for)\s+"
@@ -586,7 +603,17 @@ def _row(raw):
     if any(raw.get(f) is not None and not isinstance(raw[f], str) for f in _FIELDS):
         raise SourceError("SOURCE_SHAPE")
     row = {f: " ".join((raw.get(f) or "").split()) for f in _FIELDS}
-    return {**row, "s": raw["s"], "email": row["email"].lower()}
+    emails = sorted({e for e in re.split(r"[\s,;]+", row["emails"].lower()) if _EMAIL.match(e)})
+    phones = sorted({p for p in (_phone(t) for t in row["phones"].split(",")) if p})
+    return {**row, "s": raw["s"], "email": row["email"].lower(), "emails": " ".join(emails), "phones": " ".join(phones)}
+
+
+def _phone(text):
+    """-> the number as digits, a North American number without its leading 1; "" for anything under ten digits (an extension, a short code)."""
+    digits = re.sub(r"\D", "", text)
+    if len(digits) == 11 and digits.startswith("1"):
+        digits = digits[1:]
+    return digits if len(digits) >= 10 else ""
 
 
 def _full(name):
@@ -596,7 +623,8 @@ def _full(name):
 
 
 def _clusters(rows, counts):
-    """-> (groups of row numbers, the rows a name match joined). Union-find: a shared email, the same name and company, or the same full name from different sources is one person."""
+    """-> (groups of row numbers, the rows a name match joined). Union-find: a shared email, a shared phone on rows whose first names agree, the same
+    name and company, or the same full name from different sources is one person."""
     parent = list(range(len(rows)))
 
     def find(i):
@@ -610,7 +638,16 @@ def _clusters(rows, counts):
         for i, mark in marks:
             parent[find(i)] = find(seen.setdefault(mark, i))
 
-    union([(i, ("e", r["email"])) for i, r in enumerate(rows) if r["email"]])
+    before = len({find(i) for i in range(len(rows))})
+    union([(i, ("e", e)) for i, r in enumerate(rows) for e in {r["email"], *r["emails"].split()} if e])
+    first = {}  # a phone joins only rows whose first names agree; one that different first names share joins nothing
+    for i, r in enumerate(rows):
+        for p in r["phones"].split():
+            first.setdefault(p, {}).setdefault((norm(r["name"]).split() or [""])[0], []).append(i)
+    shared = [p for p, names in first.items() if len(names) > 1]
+    counts["people_phone_shared_skipped"] = len(shared)
+    union([(i, ("p", p)) for p, names in first.items() if len(names) == 1 for idx in names.values() for i in idx])
+    counts["people_email_phone_merged"] = before - len({find(i) for i in range(len(rows))})
     union([(i, ("li", r["source_key"])) for i, r in enumerate(rows) if r["s"] == "linkedin" and r["source_key"]])
     union([(i, ("c", norm(r["name"]), norm(r["company"]))) for i, r in enumerate(rows) if norm(r["company"])])
     named, joined = {}, set()
