@@ -109,6 +109,7 @@
     "- [platform/health-model.md](platform/health-model.md): what pages the phone, what only shows on the report. Current.",
     "- [platform/ledger-claim.md](platform/ledger-claim.md): the claim every Job Ledger row creation takes first. Current.",
     "- [platform/lint-baseline.md](platform/lint-baseline.md): advisory Ruff starting counts. Historical baseline.",
+    "- [platform/service-owners.md](platform/service-owners.md): hosts and running services with their owners, read-only check Dec 15 2026. Current.",
     "- [platform/mcp-grants-proposed.md](platform/mcp-grants-proposed.md): Buzz publish grants for the chat clients. Current, active despite the filename.",
     "- [platform/monitoring-finish.md](platform/monitoring-finish.md): monitoring wrap-up as of Nov 10. Historical.",
     "- [platform/notion-rate-limits.md](platform/notion-rate-limits.md): Notion API limits and the one rule, tied to `limits.py`. Current.",
