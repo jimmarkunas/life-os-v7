@@ -77,6 +77,8 @@ These four need Jim's yes. Put them in **Jim must do first** whenever they are k
 
 **Standing approvals (Jim, Nov 22, 2026):** no stop for a job reusing a secret or Bitwarden name its workflow already loads; deploying or restarting a LIFE OS service on Oracle with a recorded rollback; a root read of config showing names only; a read-only grant expiring within 90 days; a workflow edit widening no permission. Name the class in the PR's `[approvals]` line. Everything else in this list still stops.
 
+**Gateway release (Jim, Dec 15 2026, LIFE-1354: "I don't need to approve gates, we have a fucking approved plan"):** a release of the Buzz gateway needs no per-release approval from Jim. A merged commit on a ticket in Agent Go deploys without asking when (1) CI on that commit is green, (2) the grant list is unchanged, or the grant change is listed on the ticket before release, (3) the deploy is read back (service active, expected HTTP code, release directory), and (4) the rollback command is posted on the ticket. This is the one place the rule is written; every other doc points here.
+
 Everything else is pre-approved, including workflow edits and test or registry edits that follow from an approved change, as long as no check is loosened.
 
 Also never, without Jim:

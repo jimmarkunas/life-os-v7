@@ -502,7 +502,11 @@ def _asked(source, args, state, now):
                 {"workspace": "Personal", "query": args["question"][:300], "top_k": 3, "_client": args.get("_client")}
             )
             facts = [{"subject": s, "value": v} for s, v in (_memory_fact(i, args) for i in got.get("items") or [])]
-            return {"facts": facts, "freshness": "fresh", "provenance": {"source": "honcho", "count": len(facts)}}
+            return {
+                "facts": facts,
+                "freshness": "fresh",
+                "provenance": {"source": "honcho", "count": len(facts), "fetched_at": ct_stamp.stamp(now)},
+            }
         if source == "jira":
             key = args.get("ticket")
             record = state["jira_read"](key)
