@@ -21,7 +21,9 @@ ENV.update(
 )
 NAMES = ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL")
 # a stand-in preflight and lint for the temporary repository (the real ones need this repository's whole tree)
-PREFLIGHT = '#!/bin/sh\necho "test.sh: 3 tests ran, exit 0, 1 s"\n'
+PREFLIGHT = (
+    '#!/bin/sh\necho "preflight: PASS 0123abcd in 1 s (CI\'s fast checks and lint; no local tests, CI runs them)"\n'
+)
 LINT = '#!/bin/sh\n[ "$1" = --lint ] || exit 0\ngrep -q "x=1" f.py || exit 0\nsed -i.bak "s/x=1/x = 1/" f.py && rm -f f.py.bak\necho "lint: CI\'s format check would have failed; ruff format has now fixed them" >&2\nexit 1\n'
 
 
@@ -111,7 +113,14 @@ class Ship(unittest.TestCase):
         self.advance_main()
         self.assertIsNone(self.ship.ship(dry_run=True))
         body = "\n".join(self.lines)
-        for line in ("Local tests: 3 tests", "Time: total", "Tokens: ", "Code done: 20", "Agent: VSC-CC1", "[LIFE-9]"):
+        for line in (
+            "Local tests: none, CI runs them",
+            "Time: total",
+            "Tokens: ",
+            "Code done: 20",
+            "Agent: VSC-CC1",
+            "[LIFE-9]",
+        ):
             self.assertIn(line, body)
         self.assertIn("Fixed by lifeos-ship: Agent line for", body)
         self.assertEqual(ci_fast_checks.failures(self.repo, "origin/main"), [])
