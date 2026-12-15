@@ -23,4 +23,3 @@ V7 is the active LIFE OS implementation. The retired systems are read-only refer
 | [agent/always.md](agent/always.md) | the standing rules: Buzz, Oracle, coordination, name, done, chats, lanes, surface, approvals, Jira, system rule |
 | [agent/canon-first.md](agent/canon-first.md) | designing or planning: read and cite the routed canon first |
 | [agent/assistant-rules.md](agent/assistant-rules.md) | the full text behind a gateway master rule marked ->Rn |
-| [agent/people-mail.md](agent/people-mail.md) | reading or extending the Gmail people cache (who wrote to Jim, filled by the graph refresh) |
