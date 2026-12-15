@@ -8,7 +8,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from datetime import datetime, timezone
-from unittest.mock import patch
+from unittest.mock import mock_open, patch
 
 from lifeos.platform.graph import graph_index as gi, graph_people_sources as P
 from lifeos.platform.graph.graph_life_key import id_key, key
@@ -191,6 +191,19 @@ class People(unittest.TestCase):
                     else:
                         P._calendar_people(read, None, excluded)
                 self.assertEqual(excluded.get("people_" + name + "_unavailable", 0), unavailable)
+
+    def test_the_nine_hostinger_settings_are_read_by_name_and_a_missing_one_is_simply_absent(self):
+        self.assertEqual(len(P.HOSTINGER_NAMES), 9)
+        self.assertTrue(all(v == "lifeos/github-actions/" + k for k, v in P.HOSTINGER_NAMES.items()))
+        listed = [{"key": v, "value": "x"} for k, v in P.HOSTINGER_NAMES.items() if k != "LIFEOS_ACQ_SSH_JUMP_KEY"]
+        done = type("Done", (), {"returncode": 0, "stdout": json.dumps(listed)})()
+        with (
+            patch.object(sync.subprocess, "run", return_value=done),
+            patch("builtins.open", mock_open(read_data="BWS_ACCESS_TOKEN=t\n")),
+        ):
+            got = sync.load_secrets({}, optional=P.HOSTINGER_NAMES)
+        self.assertEqual(len(got), 8)
+        self.assertNotIn("LIFEOS_ACQ_SSH_JUMP_KEY", got)
 
     def test_live_memory_reader_keeps_only_explicit_structured_employment_rows(self):
         calls = []

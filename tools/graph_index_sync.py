@@ -332,6 +332,12 @@ def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=
             out(mode="people", **counts, people=len(people))
         elif real and args.source == "real" and args.ns == "prod" and not records:
             read = graph_life_live.gateway_read((environ.get("LIFEOS_GATEWAY_KEY") or "").strip())
+            if (
+                environ is os.environ
+            ):  # the LinkedIn reader opens the Hostinger tunnel from these, in this process only; absent means DEGRADED
+                graph_people_sources.use_hostinger_settings(
+                    load_secrets({}, optional=graph_people_sources.HOSTINGER_NAMES)
+                )
             local_rows = graph_people_sources.load_rows(args.people_file) if args.people_file else ()
             p_nodes, p_edges = graph_people_sources.live_people_records(
                 read,
