@@ -29,6 +29,7 @@ DATA = (
     "lifeos/platform/agent_roster.json",
     "lifeos/platform/assistant_rules.md",
     "lifeos/platform/skills.json",
+    "lifeos/platform/service_owners.json",
     "lifeos/platform/buzz_watch_view.html",
 )
 VENDOR = "deploy/buzz-mcp/vendor"  # packages the service imports that the system Python does not have; shipped as vendor/<package>/...

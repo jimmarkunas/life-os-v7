@@ -9,7 +9,15 @@ import re
 import sys
 import time
 
-from lifeos.platform import context_gate, ct_stamp, memory_router, skill_manifest, source_lookup, window_assertion
+from lifeos.platform import (
+    context_gate,
+    ct_stamp,
+    memory_router,
+    service_owners,
+    skill_manifest,
+    source_lookup,
+    window_assertion,
+)
 from lifeos.platform.graph import graph_aura, graph_canonical, graph_index, graph_life_key
 from lifeos.platform.inbox import agent_inbox, inbox_send
 from lifeos.platform.jira import jira_ticket
@@ -76,7 +84,7 @@ OPS = {
         },
     ),
     "system_status": (
-        "Read-only status of Oracle (the gateway host), AuraDB and Honcho: reachable yes, no or unknown, the CT time of the last successful read, and record counts (Oracle graph generation, nodes and edges; AuraDB nodes and relationships; Honcho memory count). Status words and counts only; a source that cannot be read is unknown and named.",
+        "Read-only status of Oracle (the gateway host), AuraDB and Honcho: reachable yes, no or unknown, the CT time of the last successful read, and record counts (Oracle graph generation, nodes and edges; AuraDB nodes and relationships; Honcho memory count). Status words and counts only; a source that cannot be read is unknown and named Also `hosts`: one row per host from the service-owner health check (Oracle, MacBook Pro, Mac mini, Tailscale) with reachable, when it was checked, its service count and how many have no known owner, and `owners_unknown` naming those services.",
         {**_WORKSPACE},
     ),
     "graph_delivered_by": (
@@ -341,7 +349,8 @@ def run(op, args, state):
 
 
 def system_status(state):
-    """Oracle, AuraDB and Honcho: one fixed read each, from the connections the gateway already holds. Counts and words only."""
+    """Oracle, AuraDB and Honcho: one fixed read each, from the connections the gateway already holds; plus the hosts from the
+    service-owner table the release carries. Counts and words only."""
     now = ct_stamp.stamp(datetime.now(timezone.utc))
 
     def probe(name, read, fields):
@@ -366,7 +375,16 @@ def system_status(state):
         probe("auradb", aura and aura.totals, ("nodes", "relationships")),
         probe("honcho", honcho and (lambda: (len(honcho.listing("personal")),)), ("memories",)),
     ]
-    return {"systems": systems, "provenance": {"source": "system_status", "read_at": now}}
+    try:
+        table = service_owners.status(service_owners.load())
+    except Exception:  # noqa: BLE001  a missing or broken table is unknown, never a failed status
+        table = {"hosts": [], "owners_unknown": [], "checked": "unknown"}
+    return {
+        "systems": systems,
+        "hosts": table["hosts"],
+        "owners_unknown": table["owners_unknown"],
+        "provenance": {"source": "system_status", "read_at": now, "service_owners_checked": table["checked"]},
+    }
 
 
 def _cause(op, start, why):

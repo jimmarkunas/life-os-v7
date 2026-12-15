@@ -1,0 +1,79 @@
+{
+  "about": "Read-only health check of the LIFE OS hosts: every running service and its owner. Nothing was restarted or changed. No addresses, keys or personal identifiers. Owner is the ticket or doc that defines the service; Jim is the accountable human for all of them. `unknown` marks a service whose owner no doc or ticket names. docs/platform/service-owners.md is generated from this file (tools/service_owners.py).",
+  "checked": "Dec 15 2026, 5:39 PM CT",
+  "hosts": [
+    {
+      "key": "oracle",
+      "name": "Oracle `lifeos-edge-01`",
+      "reachable": "yes",
+      "checked": "Dec 15 2026, 5:39 PM CT",
+      "by": "ORCA-CC2, rechecked by APP-CC2",
+      "evidence": "ssh answered; up 7 days; disk 72% of 45G; tailnet link direct; containers listed with sudo (read only)"
+    },
+    {
+      "key": "macbook-pro",
+      "name": "MacBook Pro",
+      "reachable": "yes",
+      "checked": "Dec 15 2026, 4:23 PM CT",
+      "by": "ORCA-CC2",
+      "evidence": "the checking session runs on it"
+    },
+    {
+      "key": "mac-mini",
+      "name": "Mac mini",
+      "reachable": "yes",
+      "checked": "Dec 15 2026, 5:39 PM CT",
+      "by": "APP-CC2",
+      "evidence": "ssh from Oracle over the tailnet with the existing read-only key; macOS 15.8.3, up 7 days; launchd agents, daemons, programs and listening ports read"
+    },
+    {
+      "key": "tailscale",
+      "name": "Tailscale (tailnet)",
+      "reachable": "yes",
+      "checked": "Dec 15 2026, 5:39 PM CT",
+      "by": "ORCA-CC2, rechecked by APP-CC2",
+      "evidence": "Oracle, the Mac mini and the MacBook Pro active and direct; the Buzz and Duet nodes on Oracle idle by design; muse-1 offline, last seen Dec 15 2026, 1:54 PM CT"
+    }
+  ],
+  "services": [
+    {"host": "oracle", "service": "lifeos-buzz-mcp", "what": "Buzz remote MCP gateway", "owner": "[buzz-remote-mcp-deploy.md](../buzz-remote-mcp-deploy.md)"},
+    {"host": "oracle", "service": "tailscaled, tailscaled-buzz, tailscaled-duet", "what": "Tailnet node and the two Funnel nodes for the gateway", "owner": "[buzz-remote-mcp-deploy.md](../buzz-remote-mcp-deploy.md)"},
+    {"host": "oracle", "service": "honcho-api, honcho-deriver, honcho-database, honcho-redis (containers)", "what": "The retained Honcho memory store", "owner": "[buzz-remote-mcp-deploy.md](../buzz-remote-mcp-deploy.md)"},
+    {"host": "oracle", "service": "lifeos-honcho-meter", "what": "Honcho metering proxy ($25 a month cap)", "owner": "LIFE-867"},
+    {"host": "oracle", "service": "lifeos-buzz-selfhost relay, postgres, redis, minio (containers)", "what": "The private Buzz relay (minio-init ran once and exited)", "owner": "[buzz-selfhost-relay.md](../buzz-selfhost-relay.md)"},
+    {"host": "oracle", "service": "lifeos-botstudio", "what": "Bot Studio static page, loopback, served by tailscale serve", "owner": "LIFE-327"},
+    {"host": "oracle", "service": "lifeos-wa-attention", "what": "WhatsApp attention counts, own user", "owner": "Production Contract, platform"},
+    {"host": "oracle", "service": "hermes-eval-backend, hermes-eval-buzz", "what": "Hermes desktop backend and gateway", "owner": "LIFE-278"},
+    {"host": "oracle", "service": "hermes-eval-nft", "what": "Hermes egress filter", "owner": "LIFE-275"},
+    {"host": "oracle", "service": "ollama", "what": "Local model server", "owner": "[EDGE_GATEWAY_SCOPE.md](../EDGE_GATEWAY_SCOPE.md)"},
+    {"host": "oracle", "service": "docker, containerd", "what": "Container runtime for the containers above", "owner": "Oracle base image"},
+    {"host": "oracle", "service": "unified-monitoring-agent, snap oracle-cloud-agent", "what": "Oracle Cloud agents", "owner": "Oracle Cloud (provider)"},
+    {"host": "oracle", "service": "ssh, cron, systemd-*, snapd, multipathd, iscsid, polkit, rsyslog, udisks2, unattended-upgrades", "what": "Operating system", "owner": "Ubuntu base image"},
+    {"host": "oracle", "service": "lifeos-buzz-mcp-watch (timer)", "what": "Gateway watch", "owner": "[buzz-remote-mcp-deploy.md](../buzz-remote-mcp-deploy.md)"},
+    {"host": "oracle", "service": "lifeos-buzz-selfhost-health (timer)", "what": "Private relay health", "owner": "LIFE-870"},
+    {"host": "oracle", "service": "lifeos-close-release (timer)", "what": "Release proof", "owner": "[release-proof.md](release-proof.md)"},
+    {"host": "oracle", "service": "lifeos-graph-refresh, lifeos-people-jobs (timers)", "what": "Graph refresh and people jobs", "owner": "[production-contract/02-platform.md](../production-contract/02-platform.md)"},
+    {"host": "oracle", "service": "lifeos-grooming-report, lifeos-notion-grooming (timers)", "what": "Grooming", "owner": "[production-contract/02-platform.md](../production-contract/02-platform.md)"},
+    {"host": "oracle", "service": "lifeos-honcho-backup, lifeos-honcho-token-renew, lifeos-offsite-backup (timers)", "what": "Backups and token renewal", "owner": "[production-contract/02-platform.md](../production-contract/02-platform.md)"},
+    {"host": "oracle", "service": "lifeos-ticker-tick, lifeos-ticker-safety, lifeos-ticker-watch (timers)", "what": "Ticker", "owner": "[health-model.md](health-model.md)"},
+    {"host": "macbook-pro", "service": "Tailscale", "what": "Tailnet node", "owner": "Tailnet, Jim"},
+    {"host": "macbook-pro", "service": "Orca (app, terminals, updater)", "what": "Agent workspace app", "owner": "Jim's agent workspace app"},
+    {"host": "macbook-pro", "service": "com.lifeos.mac-backup", "what": "Weekly Mac backup", "owner": "[production-contract/02-platform.md](../production-contract/02-platform.md)"},
+    {"host": "macbook-pro", "service": "ai.lifeos.prune-worktrees, ai.lifeos.restore-windows, ai.lifeos.people-contacts", "what": "Agent start and the Contacts people job", "owner": "agent-start, [production-contract/02-platform.md](../production-contract/02-platform.md)"},
+    {"host": "mac-mini", "service": "ai.lifeos.imessage-attention", "what": "Read-only Messages reader (signed helper), starts on demand", "owner": "COMM-1.4 (`lifeos/imessage/mac`)"},
+    {"host": "mac-mini", "service": "ai.lifeos.imessage-relay", "what": "Tailnet-only relay to the Messages reader, starts on demand", "owner": "COMM-1.4 (`lifeos/imessage/mac/relay.sh`)"},
+    {"host": "mac-mini", "service": "OpenClaw (ai.openclaw.mac, openclaw-node-worker)", "what": "OpenClaw app and its node worker", "owner": "EDGE-1.2, [EDGE_GATEWAY_SCOPE.md](../EDGE_GATEWAY_SCOPE.md)"},
+    {"host": "mac-mini", "service": "Tailscale (app, network extension)", "what": "Tailnet node", "owner": "Tailnet, Jim"},
+    {"host": "mac-mini", "service": "Claude, ChatGPT, Codex (apps and updaters)", "what": "Jim's assistant apps", "owner": "Jim (assistant apps)"},
+    {"host": "mac-mini", "service": "Google Chrome (app, updater, keystone agents)", "what": "Browser", "owner": "Jim (personal apps)"},
+    {"host": "mac-mini", "service": "Logic Pro and its audio vendor helpers (Universal Audio, Waves, Antares, PACE and CodeMeter licensing, Solid State Logic, Audinate Dante, Line 6, Native Instruments, Plugin Alliance, Slate, Softube, Toontrack, XLN)", "what": "Music production; not part of LIFE OS", "owner": "Jim (personal apps)"},
+    {"host": "mac-mini", "service": "us.zoom.ZoomDaemon", "what": "Zoom helper", "owner": "Jim (personal apps)"},
+    {"host": "mac-mini", "service": "sshd, rapportd, AirPlay receiver, media sharing", "what": "Operating system (remote login is how Oracle reads this host)", "owner": "macOS"},
+    {"host": "tailscale", "service": "muse-1 (tailnet node, offline)", "what": "Node on Jim's tailnet, created Oct 28 2026, OS not reported; no doc, ticket or roster names it", "owner": "unknown"}
+  ],
+  "findings": [
+    "muse-1: owner unknown. It is a node on Jim's tailnet, created Oct 28 2026, last seen Dec 15 2026, 1:54 PM CT, with no OS reported. No repo doc, Jira ticket or agent roster names it (Muse itself is Meta-hosted and reaches LIFE OS by bearer credential, LIFE-923, not by a tailnet node). It stays listed as unknown until Jim names its owner or removes it.",
+    "Oracle has 6 failed one-off units (`run-u*.service`: probe scripts and a `graph_people_job.py contacts` run). Not recurring services; clearing them needs `systemctl reset-failed`, a change this check does not make.",
+    "The Mac mini is reached from Oracle, not from the MacBook Pro: the MacBook Pro's ssh to it fails host-key verification and the key file was left alone."
+  ]
+}
