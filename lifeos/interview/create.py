@@ -6,7 +6,6 @@ import re
 from collections import Counter
 from dataclasses import replace
 from datetime import datetime
-from zoneinfo import ZoneInfo
 from lifeos.platform import ledger_claim
 from lifeos.platform.names import core, norm, same_company, same_role, split_title
 from lifeos.platform.notion.notion_adapter import NotionError, rich_text
@@ -34,6 +33,7 @@ from .template import (
     round_page,
     transcript_lines,
 )
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
 IDENTITY_PREFIX = "v7-interview-identity:1;"
 
@@ -157,7 +157,7 @@ def cause_of(error):
 
 
 def today():
-    return datetime.now(ZoneInfo("America/Chicago")).date().isoformat()
+    return datetime.now(CENTRAL_ZONE).date().isoformat()
 
 
 def rendered(current, adopted=None, tail=0):
@@ -221,7 +221,7 @@ def _undone(nodes):
 
 
 def _clock():
-    return datetime.now(ZoneInfo("America/Chicago")).strftime("%I:%M %p").lstrip("0")
+    return datetime.now(CENTRAL_ZONE).strftime("%I:%M %p").lstrip("0")
 
 
 NOTHING = "No text to copy: the edit emptied, added, removed or moved a block."

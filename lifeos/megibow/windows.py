@@ -1,9 +1,9 @@
 """MegIBOW weeks: Monday to Sunday in America/Chicago, the current week plus the prior seven. Pure."""
 
 from datetime import datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
-CHI = ZoneInfo("America/Chicago")
+CHI = CENTRAL_ZONE
 VISIBLE = 8
 
 

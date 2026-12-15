@@ -8,12 +8,12 @@ and never counted.
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
 
 from lifeos.inbox.model import InboxError
 from lifeos.inbox import sources
 from lifeos.inbox.sources import _Source, refuse_live
 from lifeos.platform import ct_stamp
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
 FOLLOWUP_PROJECTION_OWNER = "lifeos.inbox.followup_stage"
 STALE_AFTER = timedelta(hours=2)
@@ -112,7 +112,7 @@ def _dt(text):
     if not isinstance(text, str):
         return None
     parsed = datetime.fromisoformat(text)
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=ZoneInfo("America/Chicago"))
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=CENTRAL_ZONE)
 
 
 def project(evidence, now, workspace="personal"):

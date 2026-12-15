@@ -13,9 +13,9 @@ import subprocess
 import sys
 import urllib.request
 from pathlib import Path
-from zoneinfo import ZoneInfo
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
-CT = ZoneInfo("America/Chicago")
+CT = CENTRAL_ZONE
 ON_TIME, LATE, MISSING, NOT_DUE, UNKNOWN = "on time", "late", "missing", "not due", "unknown"
 
 

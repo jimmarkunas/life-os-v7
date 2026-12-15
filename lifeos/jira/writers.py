@@ -11,13 +11,13 @@ import re
 import sys
 import time
 from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
 
 from lifeos.platform.jira import jira_adapter as jira_module
 from lifeos.platform.jira.jira_adapter import Jira, JiraError
 
 from . import reconcile as rc
 from .boards import boards
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
 TEST_PREFIX = "ZZ-LIFE918-TEST"
 ISSUE_KEY = re.compile(r"^[A-Z][A-Z0-9]{1,9}-\d{1,7}$")
@@ -322,7 +322,7 @@ def verify(client, configured, board, issue_key, live, now=None, sleep=None, kee
         raise JiraError("JIRA_VERIFY_CONTRACT_FAILED")
     if not keep and not (check["permissions"].get(board) or {}).get("DELETE_ISSUES"):
         raise JiraError("JIRA_VERIFY_NO_DELETE_PERMISSION")
-    tz = ZoneInfo("America/Chicago")
+    tz = CENTRAL_ZONE
     now = now or datetime.now(tz)
     start = datetime.combine(now.astimezone(tz).date() + timedelta(days=60), datetime.min.time(), tzinfo=tz)
     name = _test_sprint_name(now)

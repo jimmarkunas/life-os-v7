@@ -13,9 +13,9 @@ import hashlib
 import json
 import re
 from datetime import date, datetime, timedelta
-from zoneinfo import ZoneInfo
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
-CENTRAL = ZoneInfo("America/Chicago")
+CENTRAL = CENTRAL_ZONE
 TARGET = (2027, 1)
 FIRST_RUN_HOUR = 8
 STABLE_FOR = timedelta(hours=24)

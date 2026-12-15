@@ -7,16 +7,16 @@ proof marks its still-open row Done; nothing else sets Status. Counts and fixed 
 """
 
 from datetime import datetime, timezone
-from zoneinfo import ZoneInfo
 
 from lifeos.inbox import agent_inbox
 from lifeos.inbox.followup_store import thread_id as store_thread_id
 from lifeos.inbox.model import InboxError
 from lifeos.platform.notion.notion_adapter import NotionError
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
 SENDER = "Followup"
 KEY_PREFIX = "followup-"
-LOCAL = ZoneInfo("America/Chicago")
+LOCAL = CENTRAL_ZONE
 # needs_action_today is Now (overdue) or Today, decided from the checkpoint
 STATE_URGENCY = {"waiting_aging": "This week", "upcoming": "FYI", "review_needed": "This week"}
 STATE_WORDS = {

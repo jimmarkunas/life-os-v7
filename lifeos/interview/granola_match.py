@@ -8,11 +8,11 @@ are never logged."""
 
 from dataclasses import dataclass
 from datetime import datetime
-from zoneinfo import ZoneInfo
 
 from lifeos.platform.names import core, norm, tokens
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
-CENTRAL = ZoneInfo("America/Chicago")
+CENTRAL = CENTRAL_ZONE
 ROLE_STOP = {"and", "for", "the", "of", "to", "in", "at", "with", "senior", "sr", "lead", "manager", "principal"}
 
 

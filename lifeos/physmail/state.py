@@ -7,10 +7,10 @@ DEGRADED."""
 
 import copy
 import re
-from zoneinfo import ZoneInfo
 from datetime import datetime, timedelta, timezone
 
 from . import chains
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
 SCHEMA = 1
 REPLAY = 2  # parser version that built the row: an older row is rebuilt once from the anchor
@@ -117,7 +117,7 @@ def _shipment_view(state, tracking):
         return tracking
     view = {**tracking, "state": ship["state"]}
     if ship.get("delivered"):
-        view["delivered"] = _at(ship["at"]).astimezone(ZoneInfo("America/Chicago")).strftime("%Y-%m-%d")
+        view["delivered"] = _at(ship["at"]).astimezone(CENTRAL_ZONE).strftime("%Y-%m-%d")
     return view
 
 

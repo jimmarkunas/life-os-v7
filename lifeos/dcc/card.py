@@ -7,15 +7,15 @@ import os
 import re
 from datetime import datetime, timedelta
 from urllib.parse import quote
-from zoneinfo import ZoneInfo
 
 from lifeos.platform import ct_stamp, router, runs_today
 from lifeos.platform.gate import due
 from lifeos.platform.notion import report_region
 from lifeos.platform.notion.notion_adapter import Client, NotionError
 from lifeos.platform.notion.notion_text import plain
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
-TZ = ZoneInfo("America/Chicago")
+TZ = CENTRAL_ZONE
 TITLE = router.DCC_REGION
 MODULE = router.OWNERS[TITLE]
 FRESH_MINUTES = 90

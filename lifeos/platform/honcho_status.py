@@ -6,11 +6,11 @@ ACTUAL (billed spend) are never swapped. Red only for ALERT and STOPPED."""
 import json
 import socket
 from datetime import datetime
-from zoneinfo import ZoneInfo
 
 from lifeos.platform import credit_window
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
-TZ = ZoneInfo("America/Chicago")
+TZ = CENTRAL_ZONE
 PROMO_USD = credit_window.PROMO_USD
 NEAR_REMAINING = 25
 PORT, MAX_REPLY, WAIT, TTL = 47341, 4096, 100, 600

@@ -19,6 +19,7 @@ import uuid
 from lifeos.jobs import audit, classify, lanes, store
 from lifeos.jobs.fit import edge, judge
 from lifeos.jobs.fit.score import evaluate
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
 MODES = ("off", "shadow", "canary", "on")
 MAX_PER_RUN = 1
@@ -463,11 +464,7 @@ def quota_summary(readings):
             if a is not None and b is not None and b >= a:
                 rise, calls = rise + b - a, calls + 1
         try:
-            reset = (
-                datetime.fromisoformat(w["reset_at"])
-                .astimezone(ZoneInfo("America/Chicago"))
-                .strftime("%b %d %I:%M %p %Z")
-            )
+            reset = datetime.fromisoformat(w["reset_at"]).astimezone(CENTRAL_ZONE).strftime("%b %d %I:%M %p %Z")
         except ValueError:
             reset = None
         row = {"used_first": series[0], "used_last": w["used"], "resets": reset, "basis_calls": calls}

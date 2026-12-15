@@ -8,11 +8,11 @@ the same key never adds a second row. Output is counts and fixed reason words on
 import hashlib
 import re
 from datetime import datetime, time, timedelta, timezone
-from zoneinfo import ZoneInfo
 
 from lifeos.platform.notion import notion_pages
 from lifeos.platform.inbox.inbox_error import InboxError
 from lifeos.platform.notion.notion_adapter import Client, NotionError
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
 DB_TITLE = "Agent Inbox list"
 PAGE_TITLE = "Agent Inbox"
@@ -32,7 +32,7 @@ TILES = (
 )
 SUBJECT_MAX, DETAILS_MAX, FROM_MAX, LINK_MAX, KEY_MAX = 160, 1500, 60, 500, 64
 RATE_PER_HOUR = 20
-CT = ZoneInfo("America/Chicago")
+CT = CENTRAL_ZONE
 DETAILS_LINE_MAX, BODY_BLOCKS_MAX, CELL_MAX = 120, 90, 300
 
 _FROM = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.:/-]{0,59}$")

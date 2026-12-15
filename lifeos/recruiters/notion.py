@@ -7,13 +7,13 @@ non-empty Source URL that differs only in a blank Company or Role is enriched in
 A Waiting row gets a Follow-up Date two business days out and returns to Needs Action when due."""
 
 from datetime import date, datetime, timedelta
-from zoneinfo import ZoneInfo
 from urllib.parse import quote
 
 from lifeos.platform.fixed_code import fixed
 from lifeos.platform.notion.notion_adapter import NotionError, rich_text
 from lifeos.platform.notion.notion_pages import query
 from .identity import key, norm
+from lifeos.platform import clock as central_clock
 
 SCHEMA = {
     "Recruiter": "title",
@@ -368,7 +368,7 @@ def own_row(notion, page_id, source=None):
 
 
 CLOSED_FLAGS = {"Done": {"checkbox": True}, "Active": {"checkbox": False}, "Needs review": {"checkbox": False}}
-CHICAGO = ZoneInfo("America/Chicago")
+CHICAGO = central_clock.CT
 
 
 def _closed_flags(row):

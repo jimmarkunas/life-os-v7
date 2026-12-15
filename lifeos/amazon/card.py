@@ -6,7 +6,6 @@ DEGRADED and the last accepted orders stay visible."""
 import os
 from urllib.parse import quote
 from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
 
 from lifeos.platform import ct_stamp, router
 from lifeos.platform.notion import notion_pages, report_region
@@ -14,8 +13,9 @@ from lifeos.platform.fixed_code import fixed
 from lifeos.platform.gmail_adapter import Gmail, GmailError
 from lifeos.platform.notion.notion_adapter import Client, NotionError, rich_text
 from . import packages as packages_mod, stage
+from lifeos.platform.clock import CT as CENTRAL_ZONE
 
-TZ = ZoneInfo("America/Chicago")
+TZ = CENTRAL_ZONE
 TITLE = router.AMAZON_REGION
 MODULE = router.OWNERS[TITLE]
 DELIVERED_DAYS = 7
