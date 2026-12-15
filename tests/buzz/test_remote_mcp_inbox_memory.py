@@ -119,8 +119,8 @@ class CredentialCases(Credentials):
                 {"buzz_capabilities", "buzz_read"} <= names,
                 "buzz_publish" in names or "buzz_post_message" in names,
             ),
-            (16, True, False),
-        )  # 6 Buzz tools plus its 5 granted first-class memory tools
+            (22, True, False),
+        )  # existing tools plus its granted first-class memory, Google and Granola reads
         status, caps = self.tool(tok, "buzz_capabilities")
         self.assertEqual((status, caps["ok"], caps["data"]["identity"]["communities"]), (200, True, {}))
         self.assertEqual(
@@ -173,8 +173,8 @@ class CredentialCases(Credentials):
         tok = self.tok("openclaw")
         names = {t["name"] for t in self.rpc(tok, "tools/list")[1]["result"]["tools"]}
         self.assertEqual(
-            (len(names), {"buzz_capabilities", "buzz_read", "buzz_publish"} <= names), (13, True)
-        )  # 3 Buzz tools (a private-only identity gets no hosted legacy tools) plus its 5 granted first-class memory tools
+            (len(names), {"buzz_capabilities", "buzz_read", "buzz_publish"} <= names), (17, True)
+        )  # 3 Buzz tools plus its granted first-class memory, Google and Granola reads
         status, caps = self.tool(tok, "buzz_capabilities")
         self.assertEqual(
             (status, caps["ok"], sorted(caps["data"]["identity"]["communities"]), caps["data"]["writable_channels"]),
