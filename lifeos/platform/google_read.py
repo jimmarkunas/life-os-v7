@@ -189,7 +189,7 @@ class Google:
             }
         )
 
-    def gmail_headers(self, account, after, limit=100, page_token=None):
+    def gmail_headers(self, account, after, limit=100, page_token=None, before=None):
         """Read only From/To metadata for recent Personal mail. No snippet, subject or body is requested or returned."""
         if account != "personal":
             raise GoogleError("unknown_account")
@@ -200,13 +200,24 @@ class Google:
             cutoff = date.fromisoformat(after)
         except ValueError:
             raise GoogleError("bad_date") from None
+        end = None
+        if (
+            before is not None
+        ):  # an optional upper day (Gmail's `before` leaves that day out), so older mail can be read in resumable pages
+            if not isinstance(before, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", before):
+                raise GoogleError("bad_date")
+            try:
+                end = date.fromisoformat(before)
+            except ValueError:
+                raise GoogleError("bad_date") from None
         if type(limit) is not int or limit < 1:
             raise GoogleError("bad_limit")
         if page_token is not None and (not isinstance(page_token, str) or not page_token or len(page_token) > 4096):
             raise GoogleError("bad_page_token")
         limit = min(limit, 100)
-        # The query is constructed here (date only); callers cannot search bodies or supply Gmail query syntax.
-        query = {"q": f"after:{cutoff:%Y/%m/%d}", "maxResults": limit, "fields": "messages(id),nextPageToken"}
+        # The query is constructed here (dates only); callers cannot search bodies or supply Gmail query syntax.
+        window = f"after:{cutoff:%Y/%m/%d}" + (f" before:{end:%Y/%m/%d}" if end else "")
+        query = {"q": window, "maxResults": limit, "fields": "messages(id),nextPageToken"}
         if page_token is not None:
             query["pageToken"] = page_token
         q = urllib.parse.urlencode(query)
@@ -518,7 +529,13 @@ OPS = {
     ),
     "gmail_headers": (
         "Read Personal Gmail sender and recipient headers only after a date. Results are paged with an opaque page token; no body is read or returned.",
-        {"account": ("str", True), "after": ("str", True), "limit": ("int", False), "page_token": ("str", False)},
+        {
+            "account": ("str", True),
+            "after": ("str", True),
+            "limit": ("int", False),
+            "page_token": ("str", False),
+            "before": ("str", False),
+        },
     ),
     "drive_search": (
         "Search one Google Drive account (the named account is required) by text. Read-only; returns file ids, names and types.",

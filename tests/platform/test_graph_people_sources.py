@@ -13,6 +13,7 @@ from unittest.mock import mock_open, patch
 from lifeos.platform.graph import graph_index as gi, graph_people_sources as P
 from lifeos.platform.graph.graph_life_key import id_key, key
 from lifeos.platform.graph.graph_sources import SourceError
+from tests.platform.test_people_mail import MemoryCache
 
 DAY = "2026-12-12"
 ROOT = Path(__file__).resolve().parents[2]
@@ -39,6 +40,13 @@ def fact(name, kind, company, src, day="2026-11-01", **more):
 
 
 class People(unittest.TestCase):
+    def setUp(self):
+        MemoryCache.reset()
+        self.addCleanup(MemoryCache.reset)
+        patcher = patch.object(P.people_mail, "Cache", MemoryCache)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def build(self, rows):
         excluded, proposals, info = {}, [], {}
         nodes, edges, people = P.people_records(rows, DAY, excluded, proposals, info)
@@ -188,6 +196,7 @@ class People(unittest.TestCase):
             for raises in (True, False):
                 for fails, unavailable in ((1, 0), (9, 1)):
                     excluded = {}
+                    MemoryCache.reset()  # each case starts with an empty Gmail cache
                     read = flaky(operation, fails, raises)
                     with patch.object(P, "RETRY_WAITS", (0, 0)):
                         if name == "gmail":

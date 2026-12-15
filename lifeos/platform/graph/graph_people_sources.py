@@ -16,6 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 from email.utils import getaddresses
 from zoneinfo import ZoneInfo
 
+from lifeos.platform import people_mail
 from lifeos.platform.graph import graph_index as gi
 from lifeos.platform.graph.graph_life_key import id_key, key, norm
 from lifeos.platform.graph.graph_sources import SourceError
@@ -94,57 +95,116 @@ def _retry(read, operation, arguments):
         time.sleep(wait)
 
 
-def _gmail_people(read, after, excluded):
-    """-> bounded Gmail person rows from From/To only; the gateway operation never returns a message body."""
-    if read is None:
-        _fail(excluded, "gmail", "no_key")
-        return []
-    rows, message_ids, page_tokens = [], set(), set()
-    page_token, started = None, time.monotonic()
-    for page in range(MAX_GMAIL_PAGES):
+def _gmail_pages(read, cache, after, before, started, on_page):
+    """Read Gmail newest-first from `after` (up to, not including, `before`), page by page. Each page is validated, stored in
+    the cache, and reported to `on_page(oldest day on the page)`. -> (code, error): ("", "") when every page was read."""
+    page_token, page_tokens = None, set()
+    for _ in range(MAX_GMAIL_PAGES):
         if time.monotonic() - started > GMAIL_SECONDS:
-            _fail(excluded, "gmail", "time_cap")
-            return []
+            return "time_cap", ""
+        arguments = {"account": "personal", "after": after.isoformat(), "limit": 25}
+        if before is not None:
+            arguments["before"] = before.isoformat()
+        if page_token:
+            arguments["page_token"] = page_token
         try:
-            arguments = {"account": "personal", "after": after, "limit": 25}
-            if page_token:
-                arguments["page_token"] = page_token
             reply = _retry(read, "gmail_headers", arguments)
         except SourceError:
-            _fail(excluded, "gmail", "source_error")
-            return []
+            return "source_error", ""
         data = reply.get("data") if isinstance(reply, dict) else None
         messages = data.get("results") if isinstance(data, dict) else None
         if not isinstance(reply, dict) or reply.get("ok") is not True or not isinstance(messages, list):
-            _fail(excluded, "gmail", "bad_reply", reply)
-            return []
+            error = reply.get("error") if isinstance(reply, dict) else None
+            return "bad_reply", error if isinstance(error, str) and re.fullmatch(r"[a-z_]{3,40}", error) else ""
+        stored, days = [], []
         for message in messages:
-            if not isinstance(message, dict) or not isinstance(message.get("id"), str) or message["id"] in message_ids:
-                _fail(excluded, "gmail", "bad_shape")
-                return []
-            message_ids.add(message["id"])
-        page_rows = _gmail_message_rows(messages)
-        if page_rows is None:
-            _fail(excluded, "gmail", "bad_shape")
-            return []
-        rows.extend(page_rows)
+            rows = _gmail_message_rows([message]) if isinstance(message, dict) else None
+            if rows is None or not isinstance(message.get("id"), str):
+                return "bad_shape", ""
+            day = datetime.fromtimestamp(int(message["internal_date"]) / 1000, timezone.utc).date()
+            days.append(day)
+            stored.append((message["id"], day, [[r["name"], r["email"]] for r in rows]))
+        try:
+            on_page(stored, min(days) if days else None)
+        except Exception:  # noqa: BLE001 - the store faulted; the page is simply read again next run
+            return "store_error", ""
         page_token = data.get("next_page_token")
-        truncated = bool(data.get("truncated"))
-        if not truncated:
-            if page_token is not None:
-                _fail(excluded, "gmail", "bad_page_token")
-                return []
-            break
+        if not data.get("truncated"):
+            return ("", "") if page_token is None else ("bad_page_token", "")
         if not isinstance(page_token, str) or not page_token or page_token in page_tokens:
-            _fail(excluded, "gmail", "bad_page_token")
-            return []
+            return "bad_page_token", ""
         page_tokens.add(page_token)
-    else:
-        excluded["people_gmail_truncated"] = 1
-        _fail(excluded, "gmail", "too_many_pages")
+    return "too_many_pages", ""
+
+
+def _gmail_people(read, after, excluded, cache=None):
+    """-> Gmail person rows (From/To only) for the last twelve months, from the Gmail people cache. Each run reads only mail
+    newer than the cache holds, then fills older months until the time cap; the rest waits for the next run (reason
+    `backfill` while the window is not yet whole). The gateway operation never returns a message body."""
+    if read is None:
+        _fail(excluded, "gmail", "no_key")
         return []
-    excluded["people_gmail_truncated"] = int(truncated)
-    excluded["people_gmail_messages"] = len(message_ids)
+    try:
+        cache = cache or people_mail.Cache()
+        newest, oldest = cache.cover()
+    except Exception:  # noqa: BLE001 - fixed code only; no driver detail escapes
+        _fail(excluded, "gmail", "store_error")
+        return []
+    horizon = date.fromisoformat(after)
+    today = horizon + timedelta(days=GMAIL_DAYS)
+    started = time.monotonic()
+    state = {"newest": newest, "oldest": oldest}
+    code, error = "", ""
+    if (
+        newest is not None and newest < today
+    ):  # new mail since the last run; two days back so a late-arriving message is not missed
+
+        def forward(stored, _day):
+            cache.commit_page(stored)
+
+        code, error = _gmail_pages(read, cache, max(newest - timedelta(days=2), horizon), None, started, forward)
+        if not code:
+            cache.commit_page([], newest=today)
+            state["newest"] = today
+    if not code and (state["oldest"] is None or state["oldest"] > horizon):
+
+        def back(stored, day):
+            move = {}
+            if state["newest"] is None:
+                move["newest"] = today
+                state["newest"] = today
+            if day is not None and (state["oldest"] is None or day < state["oldest"]):
+                move["oldest"] = day
+                state["oldest"] = day
+            cache.commit_page(stored, **move)
+
+        before = state["oldest"] + timedelta(days=1) if state["oldest"] is not None else None
+        code, error = _gmail_pages(read, cache, horizon, before, started, back)
+        if not code:
+            cache.commit_page([], oldest=horizon)
+            state["oldest"] = horizon
+    try:
+        held = cache.load(horizon)
+    except Exception:  # noqa: BLE001
+        _fail(excluded, "gmail", "store_error")
+        return []
+    rows = [
+        {"s": "gmail", "name": name, "email": email, "day": day.isoformat()}
+        for day, people in held
+        for name, email in people
+    ]
+    if not rows and code:  # nothing held and the read failed: the source is unavailable, with the reason
+        _fail(excluded, "gmail", code)
+        if error:
+            excluded["people_gmail_error"] = error
+        return []
+    if code or (state["oldest"] is not None and state["oldest"] > horizon):
+        excluded["people_gmail_partial"] = 1
+        excluded["people_gmail_reason"] = code or "backfill"
+        if error:
+            excluded["people_gmail_error"] = error
+    excluded["people_gmail_covered_days"] = (today - state["oldest"]).days if state["oldest"] else 0
+    excluded["people_gmail_messages"] = len(held)
     excluded["people_gmail_rows"] = len(rows)
     return rows
 
