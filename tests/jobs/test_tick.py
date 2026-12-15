@@ -83,6 +83,10 @@ class _TickTests(unittest.TestCase):
         names = [s.name for s in tick.PLAN]
         self.assertEqual(names[-4:], ["drain-audit-ready", "drain-publish", "drain-enrich", "drain-fit"])
         self.assertTrue(all(s.bulk for s in tick.PLAN[-4:]))
+        groom = next(s for s in tick.PLAN if s.name == "agent-rules-groom")
+        self.assertEqual(groom.module, "lifeos.platform.agent_rules_groom")
+        self.assertFalse(groom.bulk)
+        self.assertLess(names.index("agent-rules-groom"), names.index("drain-audit-ready"))
         step = next(s for s in tick.PLAN if s.name == "drain-publish")
         self.assertLessEqual(step.limit, limits.NOTION_PER_RUN)
         self.assertLessEqual(step.limit * 6, step.budget)  # twice today's ~3 s a page

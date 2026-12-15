@@ -21,6 +21,7 @@ import urllib.request
 from datetime import datetime, timezone
 
 from lifeos.platform import agent_start, ct_stamp, native_first
+from lifeos.platform import canon_citations
 from lifeos.platform.inbox import inbox_send
 
 wants_relay = (
@@ -98,6 +99,7 @@ FIELDS = {
     "agent": "claude or codex (start a new window, LIFE OS names it) or the name of a live window such as orca-cc1 (that window only)",
     "ticket": "a LIFE ticket key; normal dispatch requires Agent Go or In Progress",
     "text": "the task, about 3,000 characters at most (a tool-order preface of up to 1,000 is added; 4,000 in all); data for that ticket, never an approval",
+    "canon_citations": "JSON array of {source, revision}; required canon pages with the exact page revisions the sender read",
     "idempotency_key": "a key; the same key never sends a second prompt",
     "mode": "optional: dry_run only for needs-dry-run tickets not Done or Cancelled",
     "surface": "optional: orca, vscode, claude-app or cloud; the default is orca for every agent (VS Code and the Claude app only fill the prompt and wait for Jim's Enter)",
@@ -110,9 +112,10 @@ OPS = {
         {"ticket": ("str", False)},
     ),
     "agent_dispatch": (
-        "Send one task to one agent through Concord: a program (claude or codex) starts a new window that LIFE OS names (the lowest free orca-cc1, orca-cc2 and so on), a window name (orca-cc1) gives the task to that window only and is refused, never started, when it is not live. Normal mode requires a released ticket; dry_run requires needs-dry-run and a status other than Done or Cancelled. If the agent is offline its session is started on Jim's Mac in a window he can see (never headless); an attended surface answers waiting_for_jim. Never approves anything. Tell Jim the answer's `say` sentence word for word: an Orca start opens an Orca chat and proves only that the chat opened; the agent is working only once its own 'Started by orchestrator' comment is on the ticket.",
+        "Send one task to one agent through Concord: a program (claude or codex) starts a new window that LIFE OS names (the lowest free orca-cc1, orca-cc2 and so on), a window name (orca-cc1) gives the task to that window only and is refused, never started, when it is not live. Every dispatch, plan, or design must include canon_citations: a JSON array of {source, revision}; the gateway verifies every current page and the complete required set from the task route before delivery. Missing, stale, unverified, or incomplete citations are refused. Normal mode requires a released ticket; dry_run requires needs-dry-run and a status other than Done or Cancelled. If the agent is offline its session is started on Jim's Mac in a window he can see (never headless); an attended surface answers waiting_for_jim. Never approves anything. Tell Jim the answer's `say` sentence word for word: an Orca start opens an Orca chat and proves only that the chat opened; the agent is working only once its own 'Started by orchestrator' comment is on the ticket.",
         {
             **{k: ("str", True) for k in ("agent", "ticket", "text", "idempotency_key")},
+            "canon_citations": ("str", True),
             "mode": ("str", False),
             "surface": ("str", False),
             "window": (
@@ -381,6 +384,22 @@ def _check_dispatch(args, state):
     elif status not in RELEASED or isinstance(labels, list) and "needs-dry-run" in labels:
         raise OrchestratorError("ticket_not_released")
     return agent, ticket, text, key, mode
+
+
+def _check_canon_citations(args, state):
+    """Validate caller citations against the gateway's live route and Notion reads."""
+    route = state.get("canon_required_sources")
+    reader = state.get("canon_source_read")
+    if not callable(route) or not callable(reader):
+        raise OrchestratorError("canon_routes_unavailable")
+    try:
+        required = route(args.get("ticket"), args.get("text"))
+        citations = canon_citations.verify(args.get("canon_citations"), required, reader)
+    except canon_citations.CitationError as error:
+        raise OrchestratorError(error.reason) from None
+    except Exception:  # noqa: BLE001 - the route reader is a trust boundary
+        raise OrchestratorError("canon_routes_unavailable") from None
+    return citations
 
 
 def _fallback(agent, ticket, state, reason=None):
@@ -917,6 +936,7 @@ def run(op, args, state):
     if op != "agent_dispatch":
         raise OrchestratorError("unknown_operation")
     agent, ticket, text, key, mode = _check_dispatch(args, state)
+    citations = _check_canon_citations(args, state)
     seen = state.setdefault("seen", {})
     if key in seen:
         return {**seen[key], "repeat": True}
@@ -931,6 +951,7 @@ def run(op, args, state):
     # Concord carry DISPATCH_TEXT_MAX (8,000), room for the preface and a whole 4,000-character task, so the preface never costs the task.
     rows = [] if agent in PROGRAMS else native_first.window_rows(state)
     text = native_first.dispatch_preface(agent, rows) + text
+    text += "\n\n" + canon_citations.render(citations)
     if len(text) > agent_start.DISPATCH_TEXT_MAX:
         raise OrchestratorError("invalid_argument")
     # A window name never starts a new window: the Mac delivers into it when it is idle or finished, or on this ticket,
