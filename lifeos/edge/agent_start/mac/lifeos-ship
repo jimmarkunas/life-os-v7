@@ -11,7 +11,7 @@ BIN=$(cd "$(dirname "$0")" && pwd -P)
 GIT=/usr/bin/git
 PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin; export PATH
 [ -z "${LIFEOS_GIT_REAL:-}" ] || refuse "git_executable_override_not_allowed"
-unset GIT_PAGER
+unset GIT_PAGER GIT_EDITOR  # every window carries one of these (Codex GIT_PAGER, Claude Code GIT_EDITOR); ship never pages or opens an editor
 [ -z "$(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p')" ] || refuse "git_environment_not_allowed"
 value=
 for a in "$@"; do

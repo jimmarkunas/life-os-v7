@@ -214,6 +214,9 @@ class Wrapper(unittest.TestCase):
         self.assertIn(
             "lifeos-ship: refused git_environment_not_allowed", self.ship(env={**env, "GIT_DIR": "/x"}).stderr
         )
+        for carried in ("GIT_EDITOR", "GIT_PAGER"):  # a real window carries these; they are dropped, never refused
+            done = self.ship("--box", "x", env={**env, carried: "touch /tmp/never"})
+            self.assertEqual(done.stderr, "lifeos-ship: refused argument_not_allowed\n", carried)
         self.assertIn(
             "refused git_executable_override_not_allowed", self.ship(env={**env, "LIFEOS_GIT_REAL": "/x"}).stderr
         )
