@@ -76,6 +76,7 @@ lifeos/platform/source_lookup.py
 lifeos/platform/todoist_governed.py
 lifeos/platform/todoist_guard.py
 lifeos/platform/todoist_refresh.py
+lifeos/platform/tool_inventory.py
 lifeos/platform/window_assertion.py
 vendor/pymysql/LICENSE
 vendor/pymysql/__init__.py

@@ -1,10 +1,13 @@
 """The Tool Inventory tab, written from `agent_native`: one command builds columns B to H, so no cell there is typed by hand.
 
-`python3 -m lifeos.platform.tool_inventory [--labels FILE|-]` runs on the Mac. It reads the record the gateway's `agent_native`
-answers (native_first.run, with the live windows read from this Mac's own registry, the same `natives` the gateway asks for) and prints
-one JSON object: the sheet range, the values for B1 to H<n> and the Central-time read time. `--labels` takes the tab's column A as a JSON
-list (row 1 first), so each row lines up with its label; without it the default rows are used. A label this module does not know gets
-empty cells. The agent that ran it writes the values with its own Google Sheets tool: no credential on Oracle has a Sheets route.
+`python3 -m lifeos.platform.tool_inventory --oracle` is the writer: the hourly V7 tick starts it on Oracle after each tick
+(lifeos-tool-inventory.service). It reads the same `agent_native` answer the gateway gives (the live windows from the Mac through the
+gateway's existing Mac key, the clients' own reports from the gateway's state folder), reads the tab's column A and writes B1 to H<n>
+with the Central-time read time, through the Google write module's one Tool Inventory route and Oracle's existing Google login.
+
+`python3 -m lifeos.platform.tool_inventory [--labels FILE|-]` on the Mac only previews: it prints the range and values as JSON, with
+the live windows from this Mac's own registry (`--labels` takes column A as a JSON list, row 1 first). It cannot see the clients' own
+reports, which live on Oracle. A label this module does not know gets empty cells.
 """
 
 import argparse
@@ -92,13 +95,16 @@ def client_cell(record, parts):
 
 
 def windows_cell(records, names, parts):
-    """Live windows of one program: 'native: app-cc1, app-cc2 | unknown: orca-cc1', one such group list per named part."""
+    """Live windows of one program: 'native: app-cc1, app-cc2 (seed) | unknown: orca-cc1', one such group list per named part. A
+    window shown from its program's Dec 15 seed, not its own report, carries '(seed)'."""
     out = []
     for name, category, fallback in parts:
         groups = {}
         for agent in names:
-            state, _confirmed, _via = _entry(records.get(agent) or {}, category, fallback)
-            groups.setdefault(state, []).append(agent)
+            record = records.get(agent) or {}
+            state, _confirmed, via = _entry(record, category, fallback)
+            seed = (record.get(fallback if via else category) or {}).get("source") == native_first.SEED_SOURCE
+            groups.setdefault(state, []).append(agent + (" (seed)" if seed else ""))
         text = " | ".join(f"{s}: {', '.join(groups[s])}" for s in ORDER if s in groups) or "no window"
         out.append(f"{name}: {text}" if name else text)
     return "; ".join(out)
@@ -106,11 +112,13 @@ def windows_cell(records, names, parts):
 
 def build(answer, roster_names, labels, read_ct):
     """The agent_native answer -> rows of seven cells (B to H), one per label."""
-    windows, clients = answer.get("windows") or {}, answer.get("clients") or {}
+    windows, clients, seeds = answer.get("windows") or {}, answer.get("clients") or {}, answer.get("seeds") or {}
     program = {
         kind: sorted({n for n in set(roster_names) | set(windows) if n.split("-")[-1].startswith(kind)})
         for kind in ("cc", "cx")
     }
+    # a Directory window that never reported anything shows its program's Dec 15 inventory seed
+    windows = {**{n: seeds[k] for k, names in program.items() if k in seeds for n in names}, **windows}
     rows = []
     for label in labels:
         label = str(label or "").strip()
@@ -119,8 +127,10 @@ def build(answer, roster_names, labels, read_ct):
         elif label == NOTE:
             rows.append(
                 [
-                    f"Columns B to H are written from agent_native by `python3 -m lifeos.platform.tool_inventory`, read {read_ct}."
-                    " Do not edit them by hand: an agent records its own tools with `sh tools/agent_name.sh --native`."
+                    f"Columns B to H are written from agent_native every hour after the V7 tick, read {read_ct}. Do not edit them"
+                    " by hand: a window records its own tools with `sh tools/agent_name.sh --native`; Hermes, OpenClaw and Muse"
+                    " with the gateway's agent_native_report. A window marked (seed) has not reported that row yet and shows the"
+                    " tab as it stood before 2:32 PM CT Dec 15 2026 (LIFE-1333 comments 18838, 18839)."
                 ]
                 + [""] * (len(COLUMNS) - 1)
             )
@@ -154,10 +164,61 @@ def roster_names():
     return agent_roster.names(agent_roster.INSTALLED if os.path.exists(agent_roster.INSTALLED) else agent_roster.COPY)
 
 
+def credentials(environ):
+    """The environment plus each systemd credential file as an upper-case name (the gateway's own rule)."""
+    out = dict(environ)
+    folder = environ.get("CREDENTIALS_DIRECTORY")
+    for name in sorted(os.listdir(folder)) if folder and os.path.isdir(folder) else ():
+        with open(os.path.join(folder, name), encoding="utf-8") as f:
+            out[name.upper()] = f.read().strip()
+    return out
+
+
+def oracle(environ, writer=None, mac=None, stamp=ct_stamp.stamp):
+    """The hourly job on Oracle -> (exit code, one JSON receipt with no cell text). Fixed reasons only."""
+    from lifeos.platform import agent_start, google_read, google_write
+
+    env = credentials(environ)
+    sheet = str(env.get("TOOL_INVENTORY_SHEET") or "").strip()
+    if not sheet:
+        return 3, {"result": "refused", "reason": "not_configured"}
+    if writer is None:
+        creds = google_read.creds_from_env(env)
+        if creds is None:
+            return 3, {"result": "refused", "reason": "not_configured"}
+        writer = google_write.GoogleWrite(creds)
+    try:
+        labels = writer.inventory_labels("personal", sheet)
+        if HEADER not in labels:
+            return 4, {"result": "refused", "reason": "labels_not_found"}
+        answer = native_first.run(
+            "agent_native", {}, {"orch": {"mac": mac if mac is not None else agent_start.make(env)}, "environ": env}
+        )
+        read_ct = stamp()
+        values = build(answer, agent_roster.names(agent_roster.COPY), labels, read_ct)
+        done = writer.inventory_write("personal", sheet, values)
+    except google_write.GoogleError as error:
+        return 5, {"result": "failed", "reason": error.reason if hasattr(error, "reason") else str(error)}
+    unknown = sum(1 for row in values for cell in row if "unknown" in cell)
+    return 0, {
+        "result": "written",
+        "range": done["range"],
+        "cells": done["cells"],
+        "unknown_cells": unknown,
+        "windows": len(answer.get("windows") or {}),
+        "read_ct": read_ct,
+    }
+
+
 def main(argv, stdin=sys.stdin, natives=mac_natives):
     parser = argparse.ArgumentParser(prog="python3 -m lifeos.platform.tool_inventory")
     parser.add_argument("--labels", help="column A as a JSON list, row 1 first (a file, or - for stdin)")
+    parser.add_argument("--oracle", action="store_true", help="the hourly job on Oracle: read column A, write B to H")
     args = parser.parse_args(argv)
+    if args.oracle:
+        code, receipt = oracle(os.environ)
+        print(json.dumps(receipt))
+        return code
     labels = DEFAULT_LABELS
     if args.labels:
         text = stdin.read() if args.labels == "-" else open(args.labels, encoding="utf-8").read()

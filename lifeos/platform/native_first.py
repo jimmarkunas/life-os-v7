@@ -1,11 +1,13 @@
 """Native tools first: what each agent can do with its own installed tools, and what the shared gateway adds.
 
-Three parts, all read-only:
+Three parts, read-only except one client's own record:
 
 * The capability record. Per agent and tool category: `native` (installed and signed in), `native_denied` (installed but refused or
   signed out), `none`, or `unknown` (never confirmed: never assumed). A window's record is kept in the one registry the Mac
   already keeps for `agent_sessions` and `agent_status` (see agent_sessions.py `native`); a chat client that has no window has a
-  fixed baseline here, with the day it was confirmed. The record is data about access, not a grant.
+  fixed baseline here, with the day it was confirmed, and Hermes, OpenClaw and Muse add to it through `agent_native_report` (their own
+  record only). A window that never reported a category shows the Dec 15 inventory seed for its program, with that source. The record is
+  data about access, not a grant.
 * The decision. For a fallback operation whose category the caller's record says is `native`, the gateway answers `use_native` with the
   native tool's name and does not serve the read. For `native_denied`, `none` and `unknown` it serves. An `extra` operation (nothing native
   does it) is always served.
@@ -13,7 +15,10 @@ Three parts, all read-only:
   Both reuse the Notion read token `source_read` uses; output passes the same secret filter.
 """
 
+import json
+import os
 import re
+import time
 
 from lifeos.platform import agent_directory
 from lifeos.platform.notion.notion_adapter import Client, NotionError
@@ -214,6 +219,150 @@ INVENTORY_BASELINE = {
         "other": "none",
     },
 }
+
+
+# The Tool Inventory as it stood on Dec 15 2026 before the 2:32 PM CT rewrite (the sheet's version history and the two agents' own Jira
+# answers named in SEED_SOURCE): its Claude Code column (cc) and its Codex column (cx), one value per program. It fills only what a window never reported, in
+# the agent_native answer and the tab, with this source; a window's own report always wins, and a seed never decides a gateway call.
+SEED_CONFIRMED = "2026-12-15"
+SEED_SOURCE = "Tool Inventory before 2:32 PM CT Dec 15 2026 (LIFE-1333 comments 18838, 18839)"
+_CC_NATIVE = (
+    "gmail",
+    "calendar",
+    "drive",
+    "granola",
+    "notion",
+    "jira",
+    "todoist",
+    "slack",
+    "microsoft365",
+    "hubspot",
+    "buzz",
+)
+WINDOW_SEED = {
+    "cc": {
+        **{c: "native" for c in _CC_NATIVE},
+        "docs": "none",
+        "linkedin": "native_denied",
+        "memory": "native",
+        "dispatch": "none",
+        "browser": "native",
+        "money": "native",
+        "other": "none",
+    },
+    "cx": {
+        c: "native"
+        for c in (
+            "gmail",
+            "calendar",
+            "drive",
+            "docs",
+            "granola",
+            "notion",
+            "jira",
+            "todoist",
+            "slack",
+            "microsoft365",
+            "hubspot",
+            "linkedin",
+            "buzz",
+            "memory",
+            "dispatch",
+            "browser",
+            "money",
+            "other",
+        )
+    },
+}
+PROGRAM = re.compile(r"-(cc|cx)[0-9]+$")
+SEED_COVERED_BY = {
+    "gmail": "google",
+    "calendar": "google",
+    "drive": "google",
+}  # a window's own report of the wider category wins
+
+
+def seeded(agent_or_program, record):
+    """-> the record with every category it leaves `unknown` filled from its program's seed (marked with the seed's source)."""
+    found = PROGRAM.search(agent_or_program or "")
+    program = found.group(1) if found else agent_or_program
+    out = dict(record)
+    for category, state in WINDOW_SEED.get(program, {}).items():
+        covered = (
+            out.get(SEED_COVERED_BY.get(category), {}).get("state", UNKNOWN) != UNKNOWN
+        )  # its own `google` covers Gmail
+        if out[category]["state"] == UNKNOWN and not covered:
+            out[category] = {"state": state, "confirmed": SEED_CONFIRMED, "source": SEED_SOURCE}
+    return out
+
+
+# The clients with no window report their own tools through agent_native_report: gateway credential -> inventory client. A report is
+# kept in the gateway's state folder, one file per client, and wins over that client's baseline.
+REPORTERS = {"hermes-main": "hermes-app", "openclaw": "openclaw-app", "muse": "muse-app"}
+REPORT_PAIR = re.compile(r"^([a-z0-9]{2,20})=(native|native_denied|none)$")
+
+
+def reports_folder(environ):
+    """The folder of the clients' own reports: LIFEOS_NATIVE_REPORTS, else native-reports in the gateway's systemd state folder, else ''."""
+    environ = environ or {}
+    if environ.get("LIFEOS_NATIVE_REPORTS"):
+        return environ["LIFEOS_NATIVE_REPORTS"]
+    return os.path.join(environ["STATE_DIRECTORY"], "native-reports") if environ.get("STATE_DIRECTORY") else ""
+
+
+def read_report(folder, client):
+    """-> {category: {"state", "confirmed"}} a client recorded itself, or {} (no file, unreadable or malformed)."""
+    if not folder or client not in REPORTERS.values():
+        return {}
+    try:
+        with open(os.path.join(folder, client + ".json"), encoding="utf-8") as f:
+            found = json.loads(f.read(65536))
+    except (OSError, ValueError):
+        return {}
+    return {
+        c: {"state": e["state"], "confirmed": e["confirmed"]}
+        for c, e in (found.items() if isinstance(found, dict) else ())
+        if c in CATEGORIES and isinstance(e, dict) and e.get("state") in STATES and isinstance(e.get("confirmed"), str)
+    }
+
+
+def client_record(client, folder):
+    """-> a client's inventory record: its baseline, with what it reported itself on top (marked self-report)."""
+    out = baseline(client) or normalize(None)
+    for category, entry in read_report(folder, client).items():
+        out[category] = {**entry, "source": "self-report"}
+    return out
+
+
+def report(args, environ, now=None):
+    """agent_native_report: the calling client's own `pairs` (gmail=native,slack=none) merged into its own record only."""
+    client = REPORTERS.get(args.get("_client"))
+    if client is None:
+        raise NativeError("unknown_agent")
+    pairs = [p.strip() for p in str(args.get("pairs") or "").split(",") if p.strip()]
+    wanted = {}
+    for pair in pairs:
+        found = REPORT_PAIR.match(pair)
+        if not found or found.group(1) not in CATEGORIES or found.group(1) in wanted:
+            raise NativeError("bad_request")
+        wanted[found.group(1)] = found.group(2)
+    if not wanted or len(wanted) > len(CATEGORIES):
+        raise NativeError("bad_request")
+    folder = reports_folder(environ)
+    if not folder:
+        raise NativeError("source_unavailable")
+    when = now or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    kept = read_report(folder, client)
+    kept.update({c: {"state": s, "confirmed": when} for c, s in wanted.items()})
+    try:
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        path = os.path.join(folder, client + ".json")
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            f.write(json.dumps(kept, sort_keys=True))
+        os.replace(path + ".tmp", path)
+    except OSError:
+        raise NativeError("source_unavailable") from None
+    return {"client": client, "recorded": wanted, "confirmed": when}
 
 
 def baseline(client):
@@ -577,8 +726,12 @@ OPS = {
         {"blocks": ("str", True)},
     ),
     "agent_native": (
-        "What each agent can do with its own installed tools (extra: nothing native knows it). Per live window and per client without a window, per category (notion, jira, github, google, todoist, buzz, then one per Tool Inventory row: gmail, calendar, drive, docs, granola, slack, microsoft365, hubspot, linkedin, memory, dispatch, browser, money, other): native, native_denied, none or unknown, with the time last confirmed. Read-only.",
+        "What each agent can do with its own installed tools (extra: nothing native knows it). Per live window and per client without a window, per category (notion, jira, github, google, todoist, buzz, then one per Tool Inventory row: gmail, calendar, drive, docs, granola, slack, microsoft365, hubspot, linkedin, memory, dispatch, browser, money, other): native, native_denied, none or unknown, with the time last confirmed. A value an agent did not report itself names its source (the Dec 15 inventory seed, or self-report for a client). Read-only.",
         {"agent": ("str", False)},
+    ),
+    "agent_native_report": (
+        "A client with no window (Hermes, OpenClaw, Muse) records which tools it has natively (extra). pairs: a comma list of category=state, state native, native_denied or none, categories as agent_native lists them, e.g. gmail=native,slack=none. Writes only your own record (other categories keep their value); any other caller is unknown_agent. Read it back with agent_native; the Tool Inventory tab shows it after the next hourly tick.",
+        {"pairs": ("str", True)},
     ),
 }
 
@@ -593,21 +746,25 @@ def run(op, args, state):
         found = window_rows(state.get("orch"))
         want = args.get("agent")
         table = {
-            r["agent"]: normalize(r.get("native"))
+            r["agent"]: seeded(r["agent"], normalize(r.get("native")))
             for r in found
             if isinstance(r, dict) and r.get("agent") and (not want or r["agent"] == want)
         }
-        clients = {c: baseline(c) for c in {**BASELINE, **INVENTORY_BASELINE}}
+        folder = reports_folder(environ)
+        clients = {c: client_record(c, folder) for c in {**BASELINE, **INVENTORY_BASELINE}}
         return {
             "windows": table,
             "clients": clients if not want else {},
+            "seeds": {p: seeded(p, normalize(None)) for p in WINDOW_SEED} if not want else {},
             "tags": {"fallback": sorted(FALLBACK), "extra_rule": "every other operation"},
         }
+    if op == "agent_native_report":
+        return report(args, environ)
     raise NativeError("unknown_operation")
 
 
 def route(op, args, tenant):
-    return "personal", "read", "buzz", "buzz"
+    return "personal", "write" if op == "agent_native_report" else "read", "buzz", "buzz"
 
 
 def wire(environ, state):

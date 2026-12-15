@@ -60,6 +60,7 @@
   "notion_rows": "source-read",
   "notion_block_parent": "source-read",
   "agent_native": "agent-lookup",
+  "agent_native_report": "agent-report",
   "chatgpt_trigger": "chatgpt-trigger",
   "auradb_related": "graph-read"
  },
@@ -9021,6 +9022,20 @@
    "revoked": false
   },
   {
+   "id": "g-hermes-main-personal-agent_native_report",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "agent_native_report",
+   "purpose": "agent-report",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "mcp-credential-hermes-main",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
    "id": "g-openclaw-personal-auradb_related",
    "principal": "openclaw",
    "tenant": "personal",
@@ -9035,6 +9050,20 @@
    "revoked": false
   },
   {
+   "id": "g-openclaw-personal-agent_native_report",
+   "principal": "openclaw",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "agent_native_report",
+   "purpose": "agent-report",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "mcp-credential-openclaw",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
    "id": "g-muse-chat-personal-auradb_related",
    "principal": "muse-chat",
    "tenant": "personal",
@@ -9043,6 +9072,20 @@
    "purpose": "graph-read",
    "actions": [
     "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-muse-chat-personal-agent_native_report",
+   "principal": "muse-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "agent_native_report",
+   "purpose": "agent-report",
+   "actions": [
+    "write"
    ],
    "credential_ref": "buzz-scoped-member-key",
    "expires": "2027-02-22",
