@@ -146,6 +146,72 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class MergeFromMain(unittest.TestCase):
+    """A merge of main into the branch carries no trailer and cannot be amended without a force-push, so it passes."""
+
+    def go(self, commits, on_main):
+        event = {
+            "pull_request": {"number": 7, "body": "a\nAgent: ORCA-CC1" + RECEIPT, "created_at": "2026-12-01T00:00:00Z"}
+        }
+        out = io.StringIO()
+        return check.run(
+            "pull_request", event, "o/r", "", fetch=lambda *_: commits, out=out, on_main=on_main
+        ), out.getvalue()
+
+    def test_a_merge_of_main_passes_without_a_trailer_and_every_other_commit_still_needs_one(self):
+        main_sha, mine = "m" * 40, "a" * 40
+        merge = ("c" * 40, "Merge branch 'main' into life/LIFE-1/x", [mine, main_sha])
+        code, text = self.go([(mine, OK, ["p" * 40]), merge], lambda sha: sha == main_sha)
+        self.assertEqual((code, "ok (2 commits" in text), (0, True))
+        code, text = self.go([(mine, "no trailer", ["p" * 40]), merge], lambda sha: sha == main_sha)
+        self.assertEqual(code, 1)
+        self.assertIn("1 commit(s)", text)
+        self.assertIn("aaaaaaa", text)
+
+    def test_a_merge_of_anything_not_on_main_still_needs_the_trailer(self):
+        merge = ("c" * 40, "Merge branch 'other'", ["a" * 40, "o" * 40])
+        code, text = self.go([merge], lambda sha: False)
+        self.assertEqual(code, 1)
+        self.assertIn("ccccccc", text)
+        plain = ("d" * 40, "no trailer", ["a" * 40])  # one parent: never a merge
+        self.assertEqual(self.go([plain], lambda sha: True)[0], 1)
+
+    def test_github_says_on_main_only_for_behind_or_identical_and_an_error_means_not(self):
+        class Response:
+            def __init__(self, status):
+                self.status = status
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self):
+                return ('{"status": "%s"}' % self.status).encode()
+
+        seen = []
+
+        def opener(status):
+            def open_(request, timeout=0):
+                seen.append(request.full_url)
+                if status is None:
+                    raise OSError("down")
+                return Response(status)
+
+            return open_
+
+        for status, want in (
+            ("behind", True),
+            ("identical", True),
+            ("ahead", False),
+            ("diverged", False),
+            (None, False),
+        ):
+            self.assertEqual(check.on_main_api("o/r", "main", "", opener=opener(status))("m" * 40), want, status)
+        self.assertEqual(seen[0], "https://api.github.com/repos/o/r/compare/main..." + "m" * 40)
+
+
 class PrivateCodes(unittest.TestCase):
     def test_a_private_code_in_the_description_or_a_commit_fails_and_is_never_printed(self):
         import hashlib

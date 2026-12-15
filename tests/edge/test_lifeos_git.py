@@ -16,6 +16,16 @@ RULES = MAC / "lifeos-git.rules.tmpl"
 CODEX = shutil.which("codex") or str(pathlib.Path.home() / ".local/bin/codex")
 GUARD = "lifeos/platform/public_repo_guard.py"
 CLEAN_ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+FAST_FILES = (  # what the wrapper takes from origin/main to run CI's fast checks before a push
+    "tools/ci_fast_checks.py",
+    "tools/agent_trailer_check.py",
+    "tools/secret_diff.py",
+    "tools/tailnet_host_guard.py",
+    "tests/__init__.py",
+    "tests/contracts/__init__.py",
+    "tests/contracts/test_privacy.py",
+    "tests/contracts/private_text_hashes.txt",
+)
 
 
 def git(cwd, *args, check=True):
@@ -139,6 +149,40 @@ class Wrapper(unittest.TestCase):
         self.assertNotEqual(done.returncode, 0)
         self.assertNotIn("lifeos-git: refused", done.stderr)  # git's own hook said no
         self.assertEqual(git(self.wt, "log", "-1", "--format=%s").stdout.strip(), "real guard")
+
+    def with_fast_checks_on_main(self):
+        """origin/main gets CI's fast-check scripts, the copy the wrapper runs; -> an environment push accepts (no GIT_*)."""
+        for f in FAST_FILES:
+            (self.repo / f).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(ROOT / f, self.repo / f)
+        git(self.repo, "add", *FAST_FILES)
+        git(self.repo, "commit", "-qm", "fast checks\n\nAgent: VSC-CC1", "--no-verify")
+        git(self.repo, "push", "-q", "origin", "HEAD:main")
+        git(self.wt, "fetch", "-q", "origin", "main")
+        git(self.wt, "rebase", "-q", "origin/main")
+        return {k: v for k, v in self.env.items() if not k.startswith("GIT_")}
+
+    def test_push_runs_cis_fast_checks_from_main_and_refuses_a_commit_without_the_trailer(self):
+        for f in FAST_FILES:  # the wrapper archives exactly these from main
+            self.assertIn(f, WRAPPER.read_text())
+        env = self.with_fast_checks_on_main()
+        (self.wt / "b.txt").write_text("b\n")
+        self.assertEqual(self.run_it("add", "b.txt").returncode, 0)
+        self.assertEqual(self.run_it("commit", "-m", "no trailer").returncode, 0)
+        done = self.run_it("push", env=env)
+        self.refused(done, "ci_fast_checks_failed")
+        self.assertIn("1 commit(s) have no `Agent:` trailer", done.stderr)
+        self.assertNotIn("life/LIFE-9/orca-cx1", git(self.repo, "ls-remote", "origin").stdout)  # nothing was pushed
+
+    def test_push_with_the_fast_checks_passing_reaches_origin(self):
+        env = self.with_fast_checks_on_main()
+        (self.wt / "b.txt").write_text("b\n")
+        self.assertEqual(self.run_it("add", "b.txt").returncode, 0)
+        self.assertEqual(self.run_it("commit", "-m", "b\n\nAgent: ORCA-CX1").returncode, 0)
+        done = self.run_it("push", env=env)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("ci fast checks: ok", done.stderr)
+        self.assertIn("life/LIFE-9/orca-cx1", git(self.repo, "ls-remote", "origin").stdout)
 
     def test_every_other_verb_is_refused(self):
         for verb in (
