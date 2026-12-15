@@ -28,6 +28,10 @@ from zoneinfo import ZoneInfo
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+# The gateway release carries the database driver in vendor/ (a repo checkout has it installed instead). It goes on the path
+# here, before any source is read, because the LinkedIn reader needs it before the Aura client is built.
+if (ROOT / "vendor").is_dir() and str(ROOT / "vendor") not in sys.path:
+    sys.path.append(str(ROOT / "vendor"))
 
 from lifeos.platform.graph import (
     graph_aura,
