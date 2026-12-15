@@ -1,4 +1,5 @@
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -33,13 +34,26 @@ class SkillAdapters(unittest.TestCase):
         for name, text in hermes.items():
             self.assertIn("mcp__lifeos_buzz__buzz_read", text)
             self.assertNotIn("MCP.lifeosBuzz", text)
+
+            def body(rendered):
+                return "\n".join(row for row in rendered.splitlines() if not row.startswith("description: "))
+
             self.assertEqual(
-                text.replace("mcp__lifeos_buzz__buzz_read", "X"),
-                openclaw[name].replace("buzz_read (in exec code: MCP.lifeosBuzz.buzzRead)", "X"),
+                body(text).replace("mcp__lifeos_buzz__buzz_read", "X"),
+                body(openclaw[name]).replace("buzz_read (in exec code: MCP.lifeosBuzz.buzzRead)", "X"),
             )
             self.assertLess(len(text), 1200)
         with self.assertRaises(skill_adapters.AdapterError):
             skill_adapters.render(skill_manifest.load()[0], target="nowhere")
+
+    def test_a_hermes_description_survives_the_sixty_character_index_line_and_says_the_trigger(self):
+        for skill in skill_manifest.load():
+            text = skill_adapters.render(skill, "hermes")
+            line = next(row for row in text.splitlines() if row.startswith("description: "))[len("description: ") :]
+            self.assertLessEqual(len(line), skill_adapters.HERMES_DESC_LIMIT, skill["id"])
+            trigger_words = set(re.findall(r"[a-z]+", skill["trigger"].lower()))
+            self.assertTrue(set(re.findall(r"[a-z]+", line.lower())) <= trigger_words | {"question"}, skill["id"])
+        self.assertIn("past-decision", skill_adapters.render(skill_manifest.load()[0], "hermes"))
 
     def test_every_call_is_a_real_gateway_operation(self):
         for name, (operation, arguments) in skill_adapters.CALLS.items():

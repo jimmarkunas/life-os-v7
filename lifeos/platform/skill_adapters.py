@@ -41,6 +41,22 @@ TOOL_PHRASE = {
 }
 
 
+# Hermes shows only the first 60 characters of a skill description in its skills index (SKILL_PROMPT_DESC_LIMIT) and picks a skill from that line, so its
+# description is the trigger alone, without the leading article, and nothing after it. One trigger is 61 characters even then; it gets this shorter line.
+HERMES_DESC_LIMIT = 60
+HERMES_SHORT = {"context-discovery": "Person, company, commitment or past-decision question"}
+
+
+def description(skill, target):
+    trigger = skill["trigger"]
+    if target != "hermes":
+        return f"{trigger[0].upper() + trigger[1:]}. Calls the LIFE OS gateway; holds no logic of its own."
+    words = trigger.split(" ", 1)
+    text = words[1] if words[0] in ("a", "an", "the") else trigger
+    text = text[0].upper() + text[1:]
+    return text if len(text) <= HERMES_DESC_LIMIT else HERMES_SHORT[skill["id"]]
+
+
 def render(skill, target="openclaw"):
     if skill["id"] not in CALLS:
         raise AdapterError("no_call")
@@ -48,7 +64,7 @@ def render(skill, target="openclaw"):
         raise AdapterError("no_target")
     operation, arguments = CALLS[skill["id"]]
     return (
-        f"---\nname: {skill['id']}\ndescription: {skill['trigger'][0].upper() + skill['trigger'][1:]}. Calls the LIFE OS gateway; holds no logic of its own.\n---\n\n"
+        f"---\nname: {skill['id']}\ndescription: {description(skill, target)}\n---\n\n"
         f"# {skill['id']} (skills.json v{skill['version']})\n\n"
         f"Use when: {skill['trigger']}.\n\n"
         f"Call {TOOL_PHRASE[target]} with operation {operation} and arguments {arguments}. "
