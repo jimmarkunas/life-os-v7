@@ -213,7 +213,7 @@ class SeededGrants(unittest.TestCase):
                 )
                 for g in google
                 if not g.principal.startswith("hermes-")
-                and g.principal not in ("graph-refresh", "chatgpt-chat-bytalos")
+                and g.principal not in ("graph-refresh", "chatgpt-chat-bytalos", "muse-chat-bytalos")
             ),
             sorted(
                 (
@@ -262,7 +262,7 @@ class SeededGrants(unittest.TestCase):
             for c in CATALOG["capabilities"]
             if c["tool"] in GOOGLE_TOOLS
             and not c["principal"].startswith("hermes-")
-            and c["principal"] not in ("graph-refresh", "chatgpt-chat-bytalos")
+            and c["principal"] not in ("graph-refresh", "chatgpt-chat-bytalos", "muse-chat-bytalos")
         }
         self.assertEqual(
             catalog,
@@ -501,9 +501,7 @@ class SeededGrants(unittest.TestCase):
         cred = next(c for c in access.credentials if c["id"] == "jira-capture")
         self.assertEqual((cred["buzz_identity"], cred.get("write", False), cred["revoked"]), (None, False, False))
 
-    def test_muse_holds_the_four_personal_grants_jim_approved_plus_the_five_memory_tools_and_nothing_on_gmail_drive_or_bytalos(
-        self,
-    ):
+    def test_muse_holds_its_personal_grants_plus_the_two_bytalos_drive_reads_and_no_gmail(self):
         """Buzz read and publish in life-os plus send_to_jim, Personal only, expiring Feb 22 2027."""
         access = M.load()
         mine = [g for g in access.grants if g.principal == "muse-chat"]
@@ -521,9 +519,12 @@ class SeededGrants(unittest.TestCase):
                     "jira_ticket",
                     "source_read",
                     "agent_native_report",
+                    "granola_search",
+                    "granola_read",
+                    "followup_threads",
                 ]
             ),
-        )  # the five memory tools for every client, the five graph questions and the Jira lookup and read-only source_read;
+        )  # Granola and Followup reads (Jim, Dec 16 2026, LIFE-1336); the five memory tools for every client, the five graph questions and the Jira lookup and read-only source_read;
         # agent_native_report records Muse's own tools only (Jim, Dec 15 2026)
         self.assertEqual(
             {(g.tenant, g.expires.date().isoformat(), g.revoked) for g in mine if not g.tool.startswith("memory_")},
@@ -533,6 +534,10 @@ class SeededGrants(unittest.TestCase):
             [c["facts"] for c in json.loads(M.FILE.read_text())["clients"] if c["id"] == "muse-chat"],
             [{"credential": "muse"}],
         )  # identified by its own bearer credential row only
+        self.assertEqual(
+            sorted((g.tenant, g.tool, g.credential_ref) for g in access.grants if g.principal == "muse-chat-bytalos"),
+            [("bytalos", t, "google-read-bytalos-drive") for t in ("drive_read", "drive_search")],
+        )  # Bytalos Drive reads only (Jim, Dec 16 2026, LIFE-1336)
         self.assertEqual(M.identify(access, "http", {"credential": "muse"})["id"], "muse-chat")
         with self.assertRaises(M.AccessError):  # an unknown client is refused
             M.identify(access, "http", {"credential": "muse2"})
@@ -591,7 +596,7 @@ class SeededGrants(unittest.TestCase):
         self.assertEqual(shape("duet-chat"), shape("claude-chat"))  # the same rows, the same scope, no widening
         self.assertEqual(
             {g.principal for g in access.grants if g.tool == "followup_threads"},
-            {"hermes-main", "openclaw", "chatgpt-chat", "claude-chat"},
+            {"hermes-main", "openclaw", "chatgpt-chat", "claude-chat", "muse-chat", "duet-chat"},
         )
         self.assertEqual(
             [g.id for g in access.grants if g.principal.startswith("duet-chat") and g.tool in GOOGLE_TOOLS], []
@@ -605,6 +610,7 @@ class SeededGrants(unittest.TestCase):
                 *HERMES_ROLES,
                 *(r + "-bytalos" for r in HERMES_ROLES),  # Bytalos Gmail and Drive reads for Hermes (Jim, Dec 15 2026)
                 "chatgpt-chat-bytalos",  # and for ChatGPT (Jim, Dec 15 2026 7:13 PM CT)
+                "muse-chat-bytalos",  # Bytalos Drive reads for Muse (Jim, Dec 16 2026, LIFE-1336)
                 "graph-refresh",
             },
         )  # Google belongs to claude-chat (not Duet), the three local clients, and the graph refresh job (calendar_events only)
@@ -621,6 +627,9 @@ class SeededGrants(unittest.TestCase):
                     "jira_ticket",
                     "send_to_jim",
                     "source_read",
+                    "granola_search",
+                    "granola_read",
+                    "followup_threads",
                 ]
             ),
         )
