@@ -150,7 +150,7 @@ Loops over external items with no `try` inside, read by hand on Nov 14 2026. Non
 
 | Module | Function | Iterable | Verdict |
 | --- | --- | --- | --- |
-| `inbox.followup_apply` | `apply` | `TABLES` | The read-back after the create: a mismatch must fail the stage (FOLLOWUP_SCHEMA_VERIFY_FAILED). |
+| `inbox.followup_store` | `apply` | `TABLES` | The read-back after the create: a mismatch must fail the stage (FOLLOWUP_SCHEMA_VERIFY_FAILED). |
 | `inbox.apply_schema` | `apply` | `schema.TABLES` | The read-back after the create: a mismatch must fail the stage (INBOX_SCHEMA_VERIFY_FAILED). |
 | `hiring.outcomes` | `contacts` | `sorted(messages, key=_received)` | Pure: it attributes already-read messages to rows; no client is called (the scan matched `search`, a regex search). |
 | `imessage.comms_card` | `write` | `rows.items()` | The read-back after the writes: a mismatch must fail the stage, because a write that cannot be verified is not a write. |
