@@ -1,4 +1,4 @@
-"""LIFE-1336 (Jim, Dec 15 2026: "Build Buzz listeners for OpenClaw and Muse"): OpenClaw answers Buzz questions in life-os-test through its vendor's own
+"""Jim, Dec 15 2026 ("Build Buzz listeners for OpenClaw and Muse"): OpenClaw answers Buzz questions in life-os-test through its vendor's own
 Buzz channel plugin (@openclaw/buzz, installed by `openclaw plugins install`), signed with OpenClaw's existing Buzz Production key.
 
   sudo PYTHONPATH=/opt/lifeos-buzz-mcp/current python3 -s -B buzz_channel.py --room <uuid>   DRY RUN: what would change. Writes nothing.
