@@ -111,6 +111,23 @@ class _Route(unittest.TestCase):
             O.current_citations("LIFE-1", "fix it", s)
         self.assertEqual(raised.exception.reason, "canon_routes_unavailable")
 
+    def test_check_mode_runs_every_check_answers_at_once_and_sends_nothing(self):
+        gate = Gate()
+        out = O.run("agent_dispatch", {**ARGS, "mode": "check"}, state(gate))
+        self.assertEqual((out["state"], out["delivered"], out["citations"]), ("checked", False, 1))
+        self.assertEqual(gate.calls, [])
+        with self.assertRaises(O.OrchestratorError) as raised:
+            O.run("agent_dispatch", {**ARGS, "mode": "check", "canon_citations": None}, state(gate))
+        self.assertEqual(raised.exception.reason, "canon_citations_missing")
+        self.assertEqual(gate.calls, [])
+
+    def test_the_task_shows_the_revision_the_gateway_read_not_the_callers_spelling(self):
+        gate = Gate()
+        cited = '[{"source":"REQ-83","revision":"2026-12-15T08:29:53.826+00:00"}]'
+        O.run("agent_dispatch", {**ARGS, "canon_citations": cited}, state(gate))
+        self.assertIn("REQ-83 @ 2026-12-15T08:29:53.826Z", gate.calls[0][2]["text"])
+        self.assertNotIn("+00:00", gate.calls[0][2]["text"])
+
     def test_current_citations_are_checked_by_the_gateway_and_sent_with_the_task(self):
         gate = Gate()
         out = O.run("agent_dispatch", ARGS, state(gate))

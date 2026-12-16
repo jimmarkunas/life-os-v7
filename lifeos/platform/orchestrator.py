@@ -101,7 +101,7 @@ FIELDS = {
     "text": "the task, about 3,000 characters at most (a tool-order preface of up to 1,000 is added; 4,000 in all); data for that ticket, never an approval",
     "canon_citations": "JSON array of {source, revision}, one per required canon source, with the revision you read now. A refusal (canon_citations_missing or canon_citations_incomplete) lists the required sources: source is its stable id; read each with source_read and cite its revision: a Notion page's last_edited_time, a repo file's blob_sha, the repository's commit_sha",
     "idempotency_key": "a key; the same key never sends a second prompt",
-    "mode": "optional: dry_run only for needs-dry-run tickets not Done or Cancelled",
+    "mode": "optional: dry_run only for needs-dry-run tickets not Done or Cancelled; check runs every check a normal dispatch runs (released ticket, text, canon citations) and answers at once with state checked: nothing is sent to any window, so a proof never comes back as a task",
     "surface": "optional: orca, vscode, claude-app or cloud; the default is orca for every agent (VS Code and the Claude app only fill the prompt and wait for Jim's Enter)",
     "limit": "page size, 1 to 50 (default 20)",
     "cursor": "the next_cursor of the previous page",
@@ -112,7 +112,7 @@ OPS = {
         {"ticket": ("str", False)},
     ),
     "agent_dispatch": (
-        "Send one task to one agent through Concord: a program (claude or codex) starts a new window that LIFE OS names (the lowest free orca-cc1, orca-cc2 and so on), a window name (orca-cc1) gives the task to that window only and is refused, never started, when it is not live. Every dispatch, plan, or design must include canon_citations: a JSON array of {source, revision}; the gateway verifies every current page and the complete required set from the task route before delivery. Missing, stale, unverified, or incomplete citations are refused. Normal mode requires a released ticket; dry_run requires needs-dry-run and a status other than Done or Cancelled. If the agent is offline its session is started on Jim's Mac in a window he can see (never headless); an attended surface answers waiting_for_jim. Never approves anything. Tell Jim the answer's `say` sentence word for word: an Orca start opens an Orca chat and proves only that the chat opened; the agent is working only once its own 'Started by orchestrator' comment is on the ticket.",
+        "Send one task to one agent through Concord: a program (claude or codex) starts a new window that LIFE OS names (the lowest free orca-cc1, orca-cc2 and so on), a window name (orca-cc1) gives the task to that window only and is refused, never started, when it is not live. Every dispatch, plan, or design must include canon_citations: a JSON array of {source, revision}; the gateway verifies every current page and the complete required set from the task route before delivery. Missing, stale, unverified, or incomplete citations are refused. mode check runs every check and sends nothing (state checked), for a proof. Normal mode requires a released ticket; dry_run requires needs-dry-run and a status other than Done or Cancelled. If the agent is offline its session is started on Jim's Mac in a window he can see (never headless); an attended surface answers waiting_for_jim. Never approves anything. Tell Jim the answer's `say` sentence word for word: an Orca start opens an Orca chat and proves only that the chat opened; the agent is working only once its own 'Started by orchestrator' comment is on the ticket.",
         {
             **{k: ("str", True) for k in ("agent", "ticket", "text", "idempotency_key")},
             "canon_citations": ("str", True),
@@ -353,7 +353,7 @@ def _check_dispatch(args, state):
         or not 1 <= len(text) <= 4000
         or not isinstance(key, str)
         or not IDEM.match(key)
-        or mode not in ("normal", "dry_run")
+        or mode not in ("normal", "dry_run", "check")
         or args.get("surface") not in (None, *agent_start.SURFACES)
         or not _window_ok(args.get("window"))
     ):
@@ -979,6 +979,15 @@ def run(op, args, state):
         raise OrchestratorError("unknown_operation")
     agent, ticket, text, key, mode = _check_dispatch(args, state)
     citations = _check_canon_citations(args, state)
+    if mode == "check":  # a proof: every check passed, nothing is sent, nothing is held for later
+        return {
+            "agent": agent,
+            "ticket": ticket,
+            "state": "checked",
+            "delivered": False,
+            "citations": len(citations),
+            "say": "Checked: the ticket, the text and the canon citations pass. Nothing was sent to any window.",
+        }
     seen = state.setdefault("seen", {})
     if key in seen:
         return {**seen[key], "repeat": True}
