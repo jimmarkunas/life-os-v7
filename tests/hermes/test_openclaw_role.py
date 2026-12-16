@@ -111,6 +111,35 @@ class OpenClawRole(unittest.TestCase):
         self.assertIn("secret", out)
         self.assertEqual(self.live_text(), LIVE)
 
+    def test_a_role_too_big_for_one_file_installs_as_a_master_and_reference_files(self):
+        big, mail = "- Jira: " + "x" * 10000 + "\n", "- Gmail: " + "y" * 10000 + "\n"
+        code, out = self.run_script(LIVE + big + mail)
+        self.assertIn("over 19000", out)
+        split = "\n".join(
+            [
+                "AGENTS.md (master)",
+                page(LIVE + "- Before using Jira, read reference/jira.md once per session.\n"),
+                "file: reference/jira.md",
+                page(big + "- Jira approval.\n"),
+                "## file: reference/gmail.md",
+                page(mail),
+            ]
+        )
+        code, out = self.run_script(split, "--apply", raw=True)
+        self.assertEqual(code, 0, out)
+        self.assertTrue(self.live_text().endswith("read reference/jira.md once per session.\n"))
+        with open(os.path.join(self.home, "reference", "jira.md")) as handle:
+            self.assertEqual(handle.read(), big + "- Jira approval.\n")
+        self.assertEqual(os.stat(os.path.join(self.home, "reference", "gmail.md")).st_mode & 0o777, 0o600)
+        self.assertIn("ROLLBACK: rm " + os.path.join(self.home, "reference", "gmail.md"), out)
+        code, out = self.run_script(split, raw=True)
+        self.assertIn("0 diff", out)
+        for bad in (
+            split.replace("AGENTS.md (master)", "file: reference/x.md", 1),
+            split.replace("gmail.md", "rules.md"),
+        ):
+            self.assertEqual(self.run_script(bad, raw=True)[0], 1)
+
     def test_the_hermes_mode_still_refuses_unknown_arguments(self):
         done = subprocess.run(["bash", SCRIPT, "--bogus"], capture_output=True, text=True)
         self.assertEqual(done.returncode, 2)
