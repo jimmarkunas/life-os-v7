@@ -13,7 +13,7 @@ import importlib
 import sys
 from typing import Callable
 
-from lifeos.platform.clock import CT  # the one Central-time setting, never a copy of the zone
+from lifeos.platform.clock import CT
 
 DAILY_HOUR = 0
 GENERATOR_MODULE = "lifeos.platform.rule_materializer"
