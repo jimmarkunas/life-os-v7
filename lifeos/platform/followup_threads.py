@@ -2,6 +2,9 @@
 
 from datetime import datetime, timezone
 import json
+import os
+from pathlib import Path
+import sys
 
 from lifeos.platform import ct_stamp, db
 
@@ -87,7 +90,7 @@ def run(op, args, state):
             out.extend(current)
     except FollowupThreadsError:
         raise
-    except (OSError, ValueError, TypeError):
+    except (OSError, ValueError, TypeError, db.StoreError):
         raise FollowupThreadsError("source_unavailable") from None
     out.sort(key=lambda row: (row["checkpoint_due"] or "9999", row["id"]))
     selected = out[:limit]
@@ -99,9 +102,28 @@ def run(op, args, state):
     }
 
 
+def _store_settings(environ=None):
+    """The LIFEOS_ACQ_* store settings: the process environment, then the service's own systemd credentials
+    (lifeos_acq_<field> files, which the gateway never copies into the environment)."""
+    env = dict(os.environ if environ is None else environ)
+    folder = env.get("CREDENTIALS_DIRECTORY")
+    for path in Path(folder).iterdir() if folder and Path(folder).is_dir() else ():
+        if path.name.startswith("lifeos_acq_"):
+            env.setdefault(path.name.upper(), path.read_text().strip())
+    return env
+
+
+def _vendor_driver():
+    """The release carries PyMySQL in vendor/ (the gateway's system Python has no packages)."""
+    vendor = str(Path(__file__).resolve().parents[2] / "vendor")
+    if vendor not in sys.path and Path(vendor).is_dir():
+        sys.path.append(vendor)
+
+
 def _read_personal():
     """Bounded read of the accepted payloads and open rows; creates or changes no schema/data."""
-    with db.connect() as connection:
+    _vendor_driver()
+    with db.connect(_store_settings()) as connection:
         cursor = connection.cursor()
         cursor.execute(
             "SELECT scope_key, payload, generated_at, state FROM v7_followup_payload "

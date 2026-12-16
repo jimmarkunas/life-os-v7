@@ -5,7 +5,7 @@ Each connect() is its own short MySQL session through it.
 """
 
 import atexit
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, suppress
 import os
 from pathlib import Path
@@ -57,23 +57,26 @@ class StoreError(RuntimeError):
     """Message is always a fixed code, never host names, users or driver text."""
 
 
-def _cfg() -> dict[str, str]:
-    missing = [f for f in FIELDS if not os.environ.get("LIFEOS_ACQ_" + f)]
+def _cfg(environ: Mapping[str, str] | None = None) -> dict[str, str]:
+    env = os.environ if environ is None else environ
+    missing = [f for f in FIELDS if not env.get("LIFEOS_ACQ_" + f)]
     if missing:
         raise StoreError("STORE_CONFIG_MISSING:" + ",".join(missing))
-    return {f: os.environ["LIFEOS_ACQ_" + f] for f in FIELDS}
+    return {f: env["LIFEOS_ACQ_" + f] for f in FIELDS}
 
 
-def _jump_cfg() -> dict[str, str] | None:
-    values = {f: (os.environ.get("LIFEOS_ACQ_" + f) or "").strip() for f in JUMP_FIELDS}
+def _jump_cfg(environ: Mapping[str, str] | None = None) -> dict[str, str] | None:
+    env = os.environ if environ is None else environ
+    values = {f: (env.get("LIFEOS_ACQ_" + f) or "").strip() for f in JUMP_FIELDS}
     return values if all(values.values()) else None
 
 
 _route: dict[str, bool] = {"jump": False}  # after a direct timeout, later tunnels in this process use Oracle
 
 
-def _forced() -> bool:
-    return (os.environ.get("LIFEOS_ACQ_SSH_VIA") or "").strip().lower() == "oracle"
+def _forced(environ: Mapping[str, str] | None = None) -> bool:
+    env = os.environ if environ is None else environ
+    return (env.get("LIFEOS_ACQ_SSH_VIA") or "").strip().lower() == "oracle"
 
 
 def _ssh_code(error: BaseException) -> str:
@@ -263,7 +266,8 @@ class _Cursor:
 
 
 class _Connection:
-    def __init__(self, raw: Any) -> None:
+    def __init__(self, raw: Any, environ: Mapping[str, str] | None = None) -> None:
+        self._environ = environ
         self._raw = raw
 
     def __getattr__(self, name: str) -> Any:
@@ -288,8 +292,8 @@ class _Connection:
             with _lock:
                 if not _alive():
                     _close_tunnel()
-                    jump = _jump_cfg()
-                    _open_tunnel(_cfg(), jump if jump and _route["jump"] else None)
+                    jump = _jump_cfg(self._environ)
+                    _open_tunnel(_cfg(self._environ), jump if jump and _route["jump"] else None)
                 port = _tunnel["port"]
             self._raw.port = port
             self._raw.ping(reconnect=True)
@@ -298,13 +302,14 @@ class _Connection:
 
 
 @contextmanager
-def connect() -> Iterator[_Connection]:
-    cfg, jump = _cfg(), _jump_cfg()
+def connect(environ: Mapping[str, str] | None = None) -> Iterator[_Connection]:
+    """environ: where the LIFEOS_ACQ_* settings are read (default os.environ), e.g. a service's credentials mapping."""
+    cfg, jump = _cfg(environ), _jump_cfg(environ)
     connection: Any
     last: str | None
     connection, last = None, None
     for attempt in range(len(RETRY_WAITS)):
-        if (last == "STORE_SSH_TCP_TIMEOUT" or _forced()) and jump:
+        if (last == "STORE_SSH_TCP_TIMEOUT" or _forced(environ)) and jump:
             _route["jump"] = True
         via = bool(jump) and _route["jump"]
         wait = (QUIET_WAITS if last == "STORE_SSH_TCP_TIMEOUT" and not via else RETRY_WAITS)[attempt]
@@ -353,7 +358,7 @@ def connect() -> Iterator[_Connection]:
             if not transient or attempt == len(RETRY_WAITS) - 1:
                 raise
     try:
-        yield _Connection(connection)
+        yield _Connection(connection, environ)
     finally:
         with suppress(Exception):
             connection.close()
