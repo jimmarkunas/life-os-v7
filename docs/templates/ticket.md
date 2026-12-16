@@ -26,6 +26,9 @@ The read-only checklist of everything the build will touch. The executing agent 
 - Required tools are loaded; stopped actions are pre-approved or listed as a human step.
 - The target is reachable in scope on current data; each wait is a `UAT for LIFE-nnn` under LIFE-615.
 
+## Access needed
+Each grant, write right or tick permission the work needs, with Jim's approval comment id (`comment 19044`); or `none`. The release gate refuses a ticket without it.
+
 ## Decisions pre-made
 
 "If X, do Y" for every fork; Jim approves them when he releases the ticket.
@@ -37,6 +40,9 @@ One Task and PR, label `package`; fill **Outcome**, **Candidate POCs**, **Integr
 One `Given ... when ... then ...` per behavior; a tick needs cited proof. Include the lifecycle risks that apply (mutable-source edit, stale or missing data, repeat, recovery, consumers; policy §2), or `N/A` with a reason.
 
 Testing (every build ticket): run `CI=1 sh tools/test.sh --all` before push when possible; otherwise open the PR after first push and use CI. A deletion or test split receipt shows every touched test file still runs.
+
+## Live proof
+Filled at close, on the ticket or in the closing comment: `Release:` the running release id, `Time:` when it ran, `Event:` a live event or read-back id. Done is refused without it, and a fixture, dry run or test suite alone is not live proof.
 
 ## Story Points (Jim, Dec 13 2026)
 The author sets the Story Points field (`customfield_10038`) when writing the ticket; Jim only overrides. Bands: 1 = under 2 hours; 2 = half a day; 3 = a day; 5 = two days or more. An agent that passes its time box stops and posts a blocker instead of continuing.

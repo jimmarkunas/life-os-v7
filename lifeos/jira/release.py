@@ -1,15 +1,18 @@
 """Move tickets from To Do to Agent Go by themselves, in rank order, when their blockers are Done and their epic carries the label `auto-release`.
 
 A child also needs: never in Agent Go before, every required section (`SECTIONS`: Outcome, Done when, Jim must do first, Not in scope,
-Buzz route, Who verifies; a missing one is refused as `missing_section:<name>`), a Done-when line, a complete Jim must do first
-section, no `needs-jim` label; at most RELEASE_LIMIT per run. `gate` returns the fixed refusal reasons shared with promote and readiness. Dry
-run unless live.
+Buzz route, Who verifies, Access needed; a missing one is refused as `missing_section:<name>`), an Access needed section that lists each
+grant, write right or tick permission with Jim's approval comment id or says `none` (`access_not_approved:<item>`), a Done-when line, a
+complete Jim must do first section, no `needs-jim` label; at most RELEASE_LIMIT per run. `gate` returns the fixed refusal reasons shared with
+promote and readiness. `done_reason` is the Done gate every close path shares: a LIFE ticket moves to Done only with a `Live proof` section
+naming the running release, the time and a live event or read-back id (`lifeos/jira/live_proof.py`). Dry run unless live.
 """
 
 import os
 import re
 
 from lifeos.jira import package
+from lifeos.jira.live_proof import access_reason, done_reason, message as done_message  # noqa: F401  (the close paths share them)
 from lifeos.jira.search import search
 from lifeos.platform.jira.jira_adapter import Jira, JiraError
 
@@ -45,7 +48,7 @@ def has_done_when(description):
     return False
 
 
-SECTIONS = ("Outcome", "Done when", "Jim must do first", "Not in scope", "Buzz route", "Who verifies")
+SECTIONS = ("Outcome", "Done when", "Jim must do first", "Not in scope", "Buzz route", "Who verifies", "Access needed")
 
 
 def missing_section(description):
@@ -59,9 +62,11 @@ def missing_section(description):
 
 
 def section_reason(description):
-    """-> `missing_section:<name>` or None; the one refusal every path to Agent Go shares."""
+    """-> `missing_section:<name>`, an Access needed refusal, or None; the one refusal every path to Agent Go shares."""
     name = missing_section(description)
-    return None if name is None else f"missing_section:{name}"
+    if name is not None:
+        return f"missing_section:{name}"
+    return access_reason(text_of(description))
 
 
 JIM_FIRST = re.compile(r"^[#*\s]*jim must do first\b", re.I)
