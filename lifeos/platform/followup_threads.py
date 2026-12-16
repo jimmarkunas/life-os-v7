@@ -80,7 +80,7 @@ def run(op, args, state):
         scopes, thread_rows = _read_personal()
         if not scopes:
             raise _refuse("no_payload")
-        out, stamps = [], []
+        out, stamps, stale = [], [], 0
         for account, payload in scopes:
             try:
                 generated = datetime.fromisoformat(payload["generated_at"])
@@ -89,8 +89,13 @@ def run(op, args, state):
             age = (now - generated.astimezone(timezone.utc)).total_seconds()
             if payload.get("state") not in ("PASS", "DEGRADED"):
                 raise _refuse("payload_state")
-            if age < -300 or age > MAX_AGE_SECONDS:
-                raise _refuse("payload_stale" if age > 0 else "payload_future")
+            if age < -300:
+                raise _refuse("payload_future")
+            if age > MAX_AGE_SECONDS:
+                # A scope the last run did not refresh (an account no longer configured, or one whose run failed)
+                # is counted, never served: its threads may be out of date.
+                stale += 1
+                continue
             stamps.append(generated)
             current = [describe_thread(thread, generated) for thread in thread_rows.get(account, [])]
             if payload["state"] == "DEGRADED" and not current:
@@ -100,12 +105,17 @@ def run(op, args, state):
         raise
     except (OSError, ValueError, TypeError, db.StoreError) as error:
         raise _refuse(f"store_{type(error).__name__}") from None
+    if not stamps:
+        raise _refuse("payload_stale")
+    if stale:
+        print(f"followup_threads_stale_scopes n={stale}", file=sys.stderr)
     out.sort(key=lambda row: (row["checkpoint_due"] or "9999", row["id"]))
     selected = out[:limit]
     return {
         "threads": selected,
         "count": len(selected),
         "truncated": len(out) > len(selected),
+        "stale_scopes": stale,
         "freshness_ct": ct_stamp.when(max(stamps)) if stamps else None,
     }
 
