@@ -207,6 +207,14 @@ class LiveCheckCostTests(unittest.TestCase):
         route = canon_reading.resolve_sources("LIFE-1", "fix the code", self.env)
         return [canon_reading.read_live_source(source, self.env) for source in route["sources"]]
 
+    def test_a_client_serves_one_check_only_so_a_rate_limit_slowdown_never_outlives_it(self):
+        canon_reading._CLIENTS.clear()
+        self.enterContext(mock.patch.object(canon_reading, "PAGE_TTL", 5))
+        first = canon_reading._client_for("t")
+        self.assertIs(canon_reading._client_for("t"), first)  # within one check
+        with mock.patch.object(canon_reading.time, "monotonic", return_value=canon_reading.time.monotonic() + 6):
+            self.assertIsNot(canon_reading._client_for("t"), first)
+
     def test_the_second_check_makes_no_search_and_no_body_read_and_an_edited_bootstrap_is_read_again(self):
         first = self.check()
         self.assertEqual([r["revision"] for r in first], ["2026-12-15T22:53:00+00:00", "2026-12-01T10:00:00+00:00"])
