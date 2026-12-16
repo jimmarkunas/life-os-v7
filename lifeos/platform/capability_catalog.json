@@ -11,6 +11,7 @@
     {"id": "duet-chat-bytalos", "kind": "agent", "workspace": "bytalos"},
     {"id": "chatgpt-chat", "kind": "agent", "workspace": "personal"},
     {"id": "chatgpt-chat-bytalos", "kind": "agent", "workspace": "bytalos"},
+    {"id": "muse-chat-bytalos", "kind": "agent", "workspace": "bytalos"},
     {"id": "claude-code-mac", "kind": "agent", "workspace": "personal"},
     {"id": "mac-claude-code", "kind": "agent", "workspace": "personal"},
     {"id": "codex", "kind": "agent", "workspace": "personal"},

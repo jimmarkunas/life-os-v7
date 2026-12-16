@@ -59,7 +59,7 @@ def describe_thread(thread, generated_at):
 def route(op, args, tenant):
     if op not in OPS:
         raise FollowupThreadsError("unknown_operation")
-    return tenant, "read", "followup", "followup"
+    return tenant, "read", "followup", "buzz"
 
 
 def run(op, args, state):
