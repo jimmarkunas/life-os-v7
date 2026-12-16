@@ -3,18 +3,16 @@
 `FollowupStore(connect)`: `connect` is a context manager yielding a connection. Tables (created only by
 `ensure_schema`, which nothing runs automatically): v7_followup_threads, _checkpoints (one cursor per workspace,
 account and source), _overrides (user checkpoint overrides; never edit a source due date), _suppressions (evidence
-that must never reopen a thread) and _payload (ONE payload per scope, plus
-one row under TILE_MARKS_KEY: the Agent Inbox tile counts last written). The one write path, `accept(batch)`, validates,
+that must never reopen a thread) and _payload (ONE payload per scope). The one write path, `accept(batch)`, validates,
 writes threads and cursor in ONE transaction, reads back and compares, then commits; any failure rolls back. Stores
 hashes, fixed words, UTC times, bounded labels and https/concord links only; TGP and unknown workspaces are refused.
 """
 
 import json
-from datetime import datetime, timezone
-
 from lifeos.inbox.ledger import digest, stamp
 from lifeos.inbox.model import UNRELEASED_WORKSPACES, WORKSPACES
 from lifeos.platform.fixed_code import fixed
+from lifeos.platform.followup_readers import SOURCES
 
 SCHEMA = (
     """CREATE TABLE IF NOT EXISTS v7_followup_threads (
@@ -46,7 +44,6 @@ TABLES = (
     "v7_followup_suppressions",
     "v7_followup_payload",
 )
-SOURCES = ("gmail", "outlook", "calendar", "jira", "todoist", "notion", "interview_os")
 CLASSES = ("waiting", "owed", "value_add", "outcome_thread")
 OWNERS = ("jim", "external", "ambiguous")
 STATES = ("needs_action", "waiting", "upcoming", "review")
@@ -54,7 +51,6 @@ BASES = ("source", "suggested", "")
 CONFIDENCE = ("low", "medium", "high")
 RESOLUTIONS = ("open", "closed", "dismissed")
 PAYLOAD_STATES = ("PASS", "DEGRADED")
-TILE_MARKS_KEY = "agent-inbox|tiles"  # one keyed row in v7_followup_payload: the Agent Inbox tile counts last written
 PAYLOAD_MAX = 1_000_000  # characters of JSON per payload; the column is MEDIUMTEXT (16 MB)
 THREAD_COLUMNS = (
     "thread_id",
@@ -281,19 +277,10 @@ class FollowupStore:
     @staticmethod
     def _advance(cursor, workspace, account, source, cursor_value, stamped):
         cursor.execute(
-            "SELECT 1 FROM v7_followup_checkpoints WHERE workspace=%s AND account=%s AND source=%s",
-            (workspace, account, source),
+            "INSERT INTO v7_followup_checkpoints (workspace, account, source, cursor_value, accepted_at) "
+            "VALUES (%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE cursor_value=VALUES(cursor_value), accepted_at=VALUES(accepted_at)",
+            (workspace, account, source, cursor_value, stamped),
         )
-        if cursor.fetchone():
-            cursor.execute(
-                "UPDATE v7_followup_checkpoints SET cursor_value=%s, accepted_at=%s WHERE workspace=%s AND account=%s AND source=%s",
-                (cursor_value, stamped, workspace, account, source),
-            )
-        else:
-            cursor.execute(
-                "INSERT INTO v7_followup_checkpoints (workspace, account, source, cursor_value, accepted_at) VALUES (%s,%s,%s,%s,%s)",
-                (workspace, account, source, cursor_value, stamped),
-            )
 
     def resolve(self, workspace, account, identity_key, resolution, evidence_fp, now):
         _scope(workspace, account)
@@ -337,17 +324,11 @@ class FollowupStore:
             )
             if not cursor.fetchone():
                 return False
-            cursor.execute("SELECT 1 FROM v7_followup_overrides WHERE thread_id=%s", (tid,))
-            if cursor.fetchone():
-                cursor.execute(
-                    "UPDATE v7_followup_overrides SET checkpoint_at=%s, set_by=%s, set_at=%s WHERE thread_id=%s",
-                    (checkpoint_at, set_by, stamp(now), tid),
-                )
-            else:
-                cursor.execute(
-                    "INSERT INTO v7_followup_overrides (thread_id, checkpoint_at, set_by, set_at) VALUES (%s,%s,%s,%s)",
-                    (tid, checkpoint_at, set_by, stamp(now)),
-                )
+            cursor.execute(
+                "INSERT INTO v7_followup_overrides (thread_id, checkpoint_at, set_by, set_at) VALUES (%s,%s,%s,%s) "
+                "ON DUPLICATE KEY UPDATE checkpoint_at=VALUES(checkpoint_at), set_by=VALUES(set_by), set_at=VALUES(set_at)",
+                (tid, checkpoint_at, set_by, stamp(now)),
+            )
         return True
 
     def threads(self, workspace, account):
@@ -424,37 +405,35 @@ class FollowupStore:
             raise FollowupStoreError("FOLLOWUP_READBACK_MISMATCH")
         return payload
 
-    def tile_marks(self):
-        """The Agent Inbox tile counts last written to the report page and when, as ({label: n}, aware UTC time), or None."""
-        row = self._read(
-            "SELECT payload, generated_at, state FROM v7_followup_payload WHERE scope_key=%s", (TILE_MARKS_KEY,), "one"
+    def payload_scopes(self, workspace):
+        """Read the bounded set of accepted payloads for one released workspace."""
+        _scope(workspace, "scope")
+        prefix = workspace + "|"
+        rows = self._read(
+            "SELECT scope_key, payload, generated_at, state FROM v7_followup_payload "
+            "WHERE LEFT(scope_key,%s)=%s ORDER BY scope_key LIMIT 20",
+            (len(prefix), prefix),
         )
-        if not row:
-            return None
-        try:
-            marks = json.loads(row[0])
-            at = datetime.strptime(row[1], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-        except (TypeError, ValueError):
-            return None
-        counts = marks.get("counts") if isinstance(marks, dict) else None
-        if not isinstance(counts, dict) or not all(isinstance(v, int) for v in counts.values()):
-            return None
-        return counts, at
-
-    def save_tile_marks(self, counts, now):
-        _need(isinstance(counts, dict) and all(isinstance(v, int) for v in counts.values()), "tile_marks_invalid")
-        text = json.dumps({"counts": counts}, sort_keys=True)
-        with (
-            fixed(Exception, FollowupStoreError, "FOLLOWUP_STORE_UNAVAILABLE"),
-            self._connect() as connection,
-            connection.cursor() as cursor,
-        ):
-            cursor.execute(
-                "INSERT INTO v7_followup_payload (scope_key, payload, generated_at, state) VALUES (%s,%s,%s,%s) "
-                "ON DUPLICATE KEY UPDATE payload=VALUES(payload), generated_at=VALUES(generated_at), state=VALUES(state)",
-                (TILE_MARKS_KEY, text, stamp(now), "PASS"),
-            )
-        return True
+        out = []
+        for scope, raw, generated, state in rows:
+            if not isinstance(scope, str) or not scope.startswith(prefix):
+                raise FollowupStoreError("FOLLOWUP_READBACK_MISMATCH")
+            account = scope[len(prefix) :]
+            try:
+                payload = json.loads(raw)
+            except (TypeError, ValueError):
+                raise FollowupStoreError("FOLLOWUP_READBACK_MISMATCH") from None
+            if (
+                not account
+                or not isinstance(payload, dict)
+                or payload.get("workspace") != workspace
+                or payload.get("account") != account
+                or payload.get("generated_at") != generated
+                or payload.get("state") != state
+            ):
+                raise FollowupStoreError("FOLLOWUP_READBACK_MISMATCH")
+            out.append((account, payload))
+        return out
 
 
 __all__ = [

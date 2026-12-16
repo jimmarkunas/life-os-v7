@@ -297,12 +297,12 @@ class Dry(unittest.TestCase):
 
 class Payload(unittest.TestCase):
     def test_the_sink_refuses_a_store_without_the_payload_table(self):
-        sink = W.make_sink(object(), lambda: T0)
+        sink = W.make_sink(object())
         with self.assertRaises(W.WiringError) as caught:
             sink({"workspace": "personal", "account": "jira-personal"})
         self.assertEqual(str(caught.exception), "FOLLOWUP_PAYLOAD_STORE_MISSING")
 
-    def test_the_sink_and_loader_round_trip_through_a_store_with_the_payload_table(self):
+    def test_the_sink_writes_the_payload_to_its_scope(self):
         class Fake:
             saved = {}
 
@@ -314,10 +314,8 @@ class Payload(unittest.TestCase):
 
         store = Fake()
         payload = {"component": "followup", "workspace": "personal", "account": "jira-personal"}
-        W.make_sink(store, lambda: T0)(payload)
-        self.assertEqual(W.payload_loader(store, "personal", "jira-personal")("ignored"), payload)
-        self.assertIsNone(W.payload_loader(store, "bytalos", "jira-bytalos")("ignored"))
-        self.assertIsNone(W.payload_loader(object(), "personal", "jira-personal")("ignored"))
+        W.make_sink(store)(payload)
+        self.assertEqual(store.saved["personal", "jira-personal"], payload)
 
     def test_the_sink_calls_the_real_store_with_arguments_that_bind_to_save_payload(self):
         """the first live run failed every scope because the sink passed one argument more than
@@ -331,7 +329,7 @@ class Payload(unittest.TestCase):
             def save_payload(self, *args, **kwargs):
                 seen.append((args, kwargs))
 
-        W.make_sink(Spy(), lambda: T0)(
+        W.make_sink(Spy())(
             {
                 "workspace": "personal",
                 "account": "jira-personal",

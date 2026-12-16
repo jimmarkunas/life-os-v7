@@ -191,7 +191,7 @@ class DryStore:
         raise WiringError("FOLLOWUP_DRY_RUN_NO_WRITE")
 
 
-def make_sink(store, clock):
+def make_sink(store):
     def sink(payload):
         save = getattr(store, "save_payload", None)
         if save is None:
@@ -199,14 +199,6 @@ def make_sink(store, clock):
         save(payload["workspace"], payload["account"], payload)
 
     return sink
-
-
-def payload_loader(store, workspace, account):
-    def load(_credential_ref):
-        read = getattr(store, "load_payload", None)
-        return read(workspace, account) if read else None
-
-    return load
 
 
 def fetcher_environment(environ):
@@ -257,10 +249,8 @@ def build(environ, live=False, clock=None):
         grants=grants_for(environ, credential_names()),
         fetchers=fetchers,
         audit=make_audit(Ledger(shared.connect)),
-        sink=make_sink(real, clock),
+        sink=make_sink(real),
         clock=clock,
-        production=True,
-        env=environ,
         jira_base=JIRA_SITE,
         classify=classify_and_propose,
         close=shared.close,
@@ -286,7 +276,6 @@ __all__ = [
     "make_audit",
     "DryStore",
     "make_sink",
-    "payload_loader",
     "fetcher_environment",
     "build",
 ]

@@ -11,17 +11,16 @@ are never read.
 import json
 import os
 import re
-import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable
 
 from lifeos.inbox import followup, followup_classify
-from lifeos.inbox.followup_store import FollowupRejected, FollowupStoreError, SOURCES, thread_id
+from lifeos.inbox.followup_store import FollowupRejected, FollowupStoreError, SOURCES
 from lifeos.inbox.ledger import digest
 from lifeos.inbox.model import UNRELEASED_WORKSPACES, WORKSPACES
 from lifeos.platform import followup_readers as readers
-from lifeos.platform import ct_stamp, isolate, switches
+from lifeos.platform import ct_stamp, isolate
 
 COMPONENT = "followup"
 TGP_DOMAINS = ("tgpinternational.com",)
@@ -53,56 +52,6 @@ def observe(item):
     return None
 
 
-class Timer:
-    """Seconds and calls per part of the run, for one `followup-timing` line."""
-
-    def __init__(self, clock=time.monotonic):
-        self.clock, self.spent = clock, {}
-
-    def wrap(self, name, fn):
-        def timed(*args, **kwargs):
-            began = self.clock()
-            try:
-                return fn(*args, **kwargs)
-            finally:
-                seconds, calls = self.spent.get(name, (0.0, 0))
-                self.spent[name] = (seconds + self.clock() - began, calls + 1)
-
-        return timed
-
-    def line(self, total):
-        parts = sorted(self.spent.items(), key=lambda kv: -kv[1][0])
-        listed = sum(seconds for seconds, _ in self.spent.values())
-        return "followup-timing " + " ".join(
-            [f"total={total:.1f}"]
-            + [f"{name}={seconds:.1f}/{calls}" for name, (seconds, calls) in parts]
-            + [f"other={max(total - listed, 0.0):.1f}"]
-        )
-
-
-class TimedStore:
-    """The store with each method call timed as store_<method>."""
-
-    def __init__(self, store, timer):
-        self._store, self._timer = store, timer
-
-    def __getattr__(self, name):
-        found = getattr(self._store, name)
-        return self._timer.wrap(f"store_{name}", found) if callable(found) else found
-
-
-def timed_wiring(wiring, timer):
-    return Wiring(
-        **{
-            **wiring.__dict__,
-            "store": TimedStore(wiring.store, timer),
-            "audit": timer.wrap("audit", wiring.audit),
-            "sink": timer.wrap("sink", wiring.sink),
-            "fetchers": {s: timer.wrap(f"read_{s}", f) for s, f in wiring.fetchers.items()},
-        }
-    )
-
-
 @dataclass(frozen=True)
 class Scope:
     workspace: str
@@ -122,8 +71,6 @@ class Wiring:
     classify: Callable = observe
     captures: Callable = lambda workspace, account: []
     jira_base: str = ""
-    env: Any = None
-    production: bool = False
     close: Callable = lambda: None  # ends the stage's shared store connection
 
 
@@ -275,6 +222,8 @@ def reconcile(wiring, scope, live, now):
                         "observed_at": found.get("observed_at") or item["observed_at"],
                     }
                 )
+    for line in source_lines(workspace, report):
+        print(line)
     stored = [
         t
         for t in wiring.store.threads(workspace, account)
@@ -287,7 +236,6 @@ def reconcile(wiring, scope, live, now):
     groups = _group(i for i in evidence if i.get("workspace") == workspace)
     rows = [_row(key, groups[key], state) for key, state in sorted(projection.states.items()) if key in groups]
     counts["threads"], counts["review"] = len(projection.native), len(projection.review)
-    failed, closed = None, []
     if live:
         ok_sources = [r["source"] for r in report if r["status"] == "ok"]
         try:
@@ -300,8 +248,6 @@ def reconcile(wiring, scope, live, now):
                 proof = digest(json.dumps(sorted({i["link"] for i in groups[key]}) + ["closed"]))
                 shut = wiring.store.resolve(workspace, account, key, "closed", proof, now)
                 counts["closed"] += shut
-                if shut:
-                    closed.append(thread_id(workspace, account, key))
             first = (ok_sources or [s for s in wanted if s in SOURCES])[:1]
             for source in first:
                 cursor = (deltas[(source, workspace, account)].next_checkpoint or now).isoformat() if ok_sources else ""
@@ -311,8 +257,7 @@ def reconcile(wiring, scope, live, now):
             for source in ok_sources[1:]:
                 delta = deltas[(source, workspace, account)]
                 wiring.store.accept(workspace, account, source, [], (delta.next_checkpoint or now).isoformat(), now)
-        except (FollowupRejected, FollowupStoreError) as error:
-            failed = str(error)[:40]
+        except (FollowupRejected, FollowupStoreError):
             degraded = True
     payload = {
         "component": COMPONENT,
@@ -321,68 +266,8 @@ def reconcile(wiring, scope, live, now):
         "account": account,
         "generated_at": now.isoformat(),
         "last_accepted": max((r["last_accepted"] for r in report if r["last_accepted"]), default=None),
-        "counts": projection.counts,
-        "threads": [
-            {**t, "id": thread_id(workspace, account, t["id"]), "title": t["id"], "state": projection.states[t["id"]]}
-            for t in projection.native
-        ],
-        "review": projection.review,
-        "closed": closed,
-        "sources": report,
-        "provenance": {
-            "store": "v7_followup",
-            "readers": "lifeos.platform.followup_readers",
-            "derived": "lifeos.inbox.followup.project",
-            "write_error": failed,
-        },
     }
     return payload, counts
-
-
-def deliver_loops(payloads, now, environ=None, deliver=None):
-    env = os.environ if environ is None else environ
-    if not switches.state("ACTION_INBOX_VIEW", env):
-        return None
-    if deliver is None:
-        from lifeos.inbox import followup_deliver  # noqa: PLC0415
-
-        deliver = followup_deliver.deliver
-    counts = deliver(payloads, now=now, environ=env)
-    print("followup-inbox " + " ".join(f"{k}={v}" for k, v in sorted(counts.items())))
-    return counts
-
-
-class TileMarks:
-    """The tile counts last written, kept in the Followup store; a store failure reads as none and saves nothing."""
-
-    def __init__(self, store):
-        self._store = store
-
-    def load(self):
-        try:
-            return self._store.tile_marks()
-        except FollowupStoreError:
-            return None
-
-    def save(self, counts, now):
-        try:
-            return bool(self._store.save_tile_marks(counts, now))
-        except (FollowupRejected, FollowupStoreError):
-            return False
-
-
-def refresh_tiles(environ=None, refresh=None, store=None):
-    env = os.environ if environ is None else environ
-    if not switches.state("ACTION_INBOX_VIEW", env):
-        return None
-    if refresh is None:
-        from lifeos.inbox import agent_inbox_stage  # noqa: PLC0415
-
-        refresh = agent_inbox_stage.refresh
-    result = refresh(env, marks=TileMarks(store)) if store is not None else refresh(env)
-    if isinstance(result, dict) and "failed" not in result:
-        print("inbox-tiles " + " ".join(f"{k}={v}" for k, v in sorted(result.items())))
-    return result
 
 
 TOTALS = (
@@ -416,8 +301,6 @@ def run(limit, live, wiring=None):
 
 def _run(wiring, live):
     totals = dict.fromkeys(TOTALS, 0)
-    began, timer, store = time.monotonic(), Timer(), wiring.store
-    wiring = timed_wiring(wiring, timer)
     now = wiring.clock()
     allowed = [
         s
@@ -426,24 +309,14 @@ def _run(wiring, live):
     ]
     totals["refused"] = len(wiring.scopes) - len(allowed)
 
-    published = []
-
     def one(scope):
         payload, counts = reconcile(wiring, scope, live, now)
-        for line in source_lines(scope.workspace, payload.get("sources") or ()):
-            print(line)
         if live:
             wiring.sink(payload)
             counts["published"] = 1
-            published.append(payload)
         return counts
 
     isolated = isolate.run_items(allowed, one)
-    if live and published and wiring.production:
-        env = wiring.env if wiring.env is not None else {}
-        timer.wrap("deliver", deliver_loops)(published, now, env)
-        timer.wrap("tiles", refresh_tiles)(env, store=store)
-    print(timer.line(time.monotonic() - began))
     for _, counts in isolated.results:
         totals["scopes"] += 1
         for key, value in counts.items():
@@ -455,10 +328,6 @@ __all__ = [
     "Scope",
     "Wiring",
     "production_wiring",
-    "deliver_loops",
-    "refresh_tiles",
-    "TileMarks",
-    "Timer",
     "reconcile",
     "run",
     "observe",
