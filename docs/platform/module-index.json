@@ -80,7 +80,7 @@
 "lifeos/edge/hermes/pack/files/parse.py":"Pack helper: reads one tool output on stdin and prints only a date, fixed method words or yes/no. Nothing else can leave this file. status -> `date=YYYY-MM-DD|unknown` an",
 "lifeos/edge/honcho/meter_proxy.py":"Spend guard in front of every Anthropic call Honcho makes, plus a free path to local embeddings.",
 "lifeos/edge/honcho/renew_token.py":"Keep the Honcho memory token alive. The Oracle MCP reads HONCHO_MEMORY_TOKEN (a Honcho JWT for the `personal` workspace) from /etc/lifeos-buzz-mcp/config.env. Run daily (",
-"lifeos/edge/openclaw/buzz_channel.py":"LIFE-1336 (Jim, Dec 15 2026: \"Build Buzz listeners for OpenClaw and Muse\"): OpenClaw answers Buzz questions in life-os-test through its vendor's own Buzz channel plugin (",
+"lifeos/edge/openclaw/buzz_channel.py":"Jim, Dec 15 2026 (\"Build Buzz listeners for OpenClaw and Muse\"): OpenClaw answers Buzz questions in life-os-test through its vendor's own Buzz channel plugin (@openclaw/b",
 "lifeos/edge/oracle/close_release.py":"Stdlib-only helper used by install-close.sh as root; changes nothing live. `stage COMMIT DEST`: a full SHA on main; exactly the Edge files plus the closure the Career ent",
 "lifeos/edge/runner/__init__.py":"The script-pack runner (lifeos/edge/runner/runner.py) and its installer.",
 "lifeos/edge/runner/runner.py":"The script-pack runner: one root-owned program, one `sudo` command, run on lifeos-edge-01.",
