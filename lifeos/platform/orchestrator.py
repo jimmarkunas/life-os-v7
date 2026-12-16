@@ -444,6 +444,20 @@ def current_citations(ticket, text, state):
     return json.dumps(cited)
 
 
+def _task_start_preface(agent, text, state):
+    """Read and attach the gateway's complete task-start canon receipt."""
+    reader = state.get("canon_task_start_preface")
+    if not callable(reader):
+        raise OrchestratorError("canon_task_start_unavailable")
+    try:
+        preface = reader(agent, text)
+    except Exception:  # noqa: BLE001 - receipt failures block dispatch without leaking provider details
+        raise OrchestratorError("canon_task_start_unavailable") from None
+    if not isinstance(preface, str) or not preface.startswith("TASK-START CANON RECEIPT"):
+        raise OrchestratorError("canon_task_start_unavailable")
+    return preface
+
+
 def _fallback(agent, ticket, state, reason=None):
     """Send ONE Agent Inbox item per offline agent (same key, so a repeat updates it) -> "created" | "updated" | "duplicate" | "unavailable"."""
     inbox = state.get("inbox") or {}
@@ -1000,8 +1014,9 @@ def run(op, args, state):
         )
     # A program starts a window nobody has a record for. The preface (tier order, own tools) goes before the task; the Mac and
     # Concord carry DISPATCH_TEXT_MAX (8,000), room for the preface and a whole 4,000-character task, so the preface never costs the task.
+    canon_preface = _task_start_preface(agent, text, state)  # after the repeat check: a repeat never re-reads canon
     rows = [] if agent in PROGRAMS else native_first.window_rows(state)
-    text = native_first.dispatch_preface(agent, rows) + text
+    text = native_first.dispatch_preface(agent, rows) + canon_preface + text
     text += "\n\n" + canon_citations.render(citations)
     if len(text) > agent_start.DISPATCH_TEXT_MAX:
         raise OrchestratorError("invalid_argument")

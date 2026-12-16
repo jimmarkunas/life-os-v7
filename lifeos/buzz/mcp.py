@@ -443,6 +443,11 @@ def _canon_source_read(source, descriptor=None):
     return record
 
 
+def _canon_task_start_preface(agent, text):
+    """Build the task-start receipt from the current routed canon, never from caller data."""
+    return canon_reading.task_start_preface(agent, text, credentials(os.environ))
+
+
 def main():
     try:
         relays, auth, base, origins = from_env(credentials(os.environ))
@@ -457,6 +462,7 @@ def main():
             ORCH["canon_required_sources"] = _canon_required_sources
             ORCH["canon_source_read"] = _canon_source_read
             threading.Thread(target=canon_reading.warm, args=(credentials(os.environ),), daemon=True).start()  # first dispatch pays no Bootstrap search
+            ORCH["canon_task_start_preface"] = _canon_task_start_preface
         memory_monitor and memory_monitor.wire(MEMORY, inbox_send, INBOX)  # event-driven memory alerts; no timer
         GOOGLE["creds"] = google_read.creds_from_env(credentials(os.environ)); notion_write and notion_write.wire(credentials(os.environ), NOTIONW); chatgpt_trigger and chatgpt_trigger.wire(credentials(os.environ), CHATGPT); native_first and native_first.wire(credentials(os.environ), NATIVEF); NATIVEF["orch"] = ORCH; granola_read and granola_read.wire(credentials(os.environ), GRANR)
         todoist_governed and todoist_governed.wire(credentials(os.environ), TODOIST)

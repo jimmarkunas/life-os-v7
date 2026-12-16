@@ -6,6 +6,7 @@ import json
 import socket
 import unittest
 from datetime import datetime, timezone
+from unittest.mock import patch
 
 from lifeos.buzz import mcp
 from lifeos.buzz.relay import BuzzError
@@ -53,6 +54,7 @@ def state(gate=None, ticket="Agent Go", inbox=True, mac=None, notes=None):
             "canonical": True,
             "completeness": True,
         },
+        "canon_task_start_preface": lambda agent, text: "TASK-START CANON RECEIPT: current for " + agent,
         "mac": mac,
         "note": (lambda key, text: notes.append((key, text)) or True) if notes is not None else None,
     }
@@ -133,6 +135,26 @@ class _Route(unittest.TestCase):
         out = O.run("agent_dispatch", ARGS, state(gate))
         self.assertEqual(out["state"], "started")
         self.assertIn("REQ-83 @ 2026-12-15T08:29:53.826Z", gate.calls[0][2]["text"])
+        self.assertIn("TASK-START CANON RECEIPT: current for orca-cc1", gate.calls[0][2]["text"])
+
+    def test_dispatch_fails_closed_when_task_start_receipt_is_unavailable(self):
+        gate = Gate()
+        s = state(gate)
+        s.pop("canon_task_start_preface")
+        with self.assertRaises(O.OrchestratorError) as raised:
+            O.run("agent_dispatch", ARGS, s)
+        self.assertEqual(raised.exception.reason, "canon_task_start_unavailable")
+        self.assertEqual(gate.calls, [])
+
+    def test_bridge_builds_the_task_start_receipt_from_its_live_canon_reader(self):
+        receipt = "TASK-START CANON RECEIPT (pages read whole; bodies not injected):\n{}\n\n"
+        env = {}
+        with (
+            patch.object(mcp, "credentials", return_value=env),
+            patch.object(mcp.canon_reading, "task_start_preface", return_value=receipt) as read,
+        ):
+            self.assertEqual(mcp._canon_task_start_preface("orca-cc1", "fix gateway dispatch"), receipt)
+        read.assert_called_once_with("orca-cc1", "fix gateway dispatch", env)
 
     def test_dispatch_fails_closed_when_the_task_route_is_missing(self):
         gate = Gate()
