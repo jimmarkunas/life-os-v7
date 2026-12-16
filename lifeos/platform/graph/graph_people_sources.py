@@ -38,7 +38,7 @@ MAX_GMAIL_PAGES = 400
 GMAIL_SECONDS = 240  # one source may not use the whole unit's time; past this it fails with the reason time_cap
 MAX_SOURCE_PAGES = 500
 CALLS_PER_MINUTE = (
-    50  # the gateway refuses a caller over 60 calls a minute (HTTP 429); stay under it and never ask it to loosen
+    50  # the gateway refuses a caller over its call limit (HTTP 429); stay well under it and never ask it to loosen
 )
 RETRY_WAITS = (5, 30, 60)  # one transient provider fault must not discard every page already read
 CALENDAR_DAYS = 365
