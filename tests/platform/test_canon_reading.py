@@ -1,5 +1,7 @@
+import json
 import subprocess
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from lifeos.platform import canon_reading
@@ -124,6 +126,91 @@ class CanonReadingTests(unittest.TestCase):
             canon_reading._route_pages(index, "coding", plain)
         routes = canon_reading._route_pages(index, "coding", plain, dispatch=True)
         self.assertTrue(any(key == "component_owner:Platform/runtime" for key, _ in routes))
+
+
+class LiveCheckCostTests(unittest.TestCase):
+    """A dispatch check reads revisions, not bodies: after the first, one GET per Notion page and no search."""
+
+    BOOT = "12345678123412341234123456789abc"
+    ROUTE = "22222222222222222222222222222222"
+
+    def setUp(self):
+        for held in (canon_reading._CLIENTS, canon_reading._BOOTSTRAP, canon_reading._INDEX, canon_reading._PAGES):
+            held.clear()
+        self.calls, self.edited = [], "2026-12-15T22:53:00.000Z"
+        index = {
+            "schema": "lifeos.navigation.v1",
+            "routes": [
+                {
+                    "key": "platform_canon",
+                    "url": "https://app.notion.com/p/" + self.ROUTE,
+                    "availability": "approved_canon",
+                }
+            ],
+            "task_type_routes": [{"task_type": "coding", "must_read": ["platform_canon"]}],
+        }
+        test = self
+
+        class Client:
+            def __init__(self, *a, **k):
+                pass
+
+            def call(self, method, path, body=None):
+                test.calls.append("search")
+                title = {"type": "title", "title": [{"plain_text": canon_reading.BOOTSTRAP_TITLE}]}
+                return {"results": [{"id": test.BOOT, "properties": {"t": title}}], "has_more": False}
+
+            def get_page(self, page_id):
+                test.calls.append("page " + page_id[:4])
+                title = canon_reading.BOOTSTRAP_TITLE if page_id == test.BOOT else "Platform"
+                when = test.edited if page_id == test.BOOT else "2026-12-01T10:00:00.000Z"
+                return {
+                    "id": page_id,
+                    "last_edited_time": when,
+                    "properties": {"t": {"type": "title", "title": [{"plain_text": title}]}},
+                }
+
+        def fetch(client):
+            def read(page_id):
+                test.calls.append("body " + page_id[:4])
+                from datetime import datetime
+
+                modified = datetime.fromisoformat(test.edited.replace("Z", "+00:00"))
+                return {"text": "```json\n" + json.dumps(index) + "\n```", "modified": modified, "title": "Bootstrap"}
+
+            return read
+
+        self.patches = [
+            mock.patch.object(canon_reading, "Client", Client),
+            mock.patch.object(canon_reading.source_lookup, "notion_fetch", fetch),
+            mock.patch.object(canon_reading, "PAGE_TTL", 0),
+        ]
+        for patch in self.patches:
+            patch.start()
+        self.env = {"NOTION_READONLY_TOKEN": "t"}
+
+    def tearDown(self):
+        for patch in self.patches:
+            patch.stop()
+
+    def check(self):
+        route = canon_reading.resolve_sources("LIFE-1", "fix the code", self.env)
+        return [canon_reading.read_live_source(source, self.env) for source in route["sources"]]
+
+    def test_the_second_check_makes_no_search_and_no_body_read_and_an_edited_bootstrap_is_read_again(self):
+        first = self.check()
+        self.assertEqual([r["revision"] for r in first], ["2026-12-15T22:53:00+00:00", "2026-12-01T10:00:00+00:00"])
+        self.calls.clear()
+        self.check()
+        self.assertEqual(
+            self.calls,
+            ["page " + self.BOOT[:4], "page " + self.BOOT[:4], "page " + self.BOOT[:4], "page " + self.ROUTE[:4]],
+        )
+        self.calls.clear()
+        self.edited = "2026-12-16T01:00:00.000Z"
+        self.assertEqual(self.check()[0]["revision"], "2026-12-16T01:00:00+00:00")
+        self.assertIn("body " + self.BOOT[:4], self.calls)
+        self.assertNotIn("search", self.calls)
 
 
 if __name__ == "__main__":
