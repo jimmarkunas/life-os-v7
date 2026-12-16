@@ -72,20 +72,24 @@ def windows(gw):
     return [r for r in data.get("sessions") or [] if r.get("surface") in SURFACES]
 
 
-def revision_of(data):
-    for k in ("revision", "last_edited_time", "blob_sha", "commit_sha"):
-        if isinstance(data.get(k), str) and data[k]:
-            return data[k]
-    return None
+def read_for(row):
+    """-> (source_read arguments, the revision field to cite) for one required citation row."""
+    url = row.get("url") or ""
+    if "github.com/" in url and "/blob/" in url:
+        return {"source": "github", "path": url.split("/blob/", 1)[1].split("/", 1)[1], "max_chars": 200}, "blob_sha"
+    if "github.com/" in url:  # the repository itself: its commit
+        return {"source": "github", "path": "README.md", "max_chars": 200}, "commit_sha"
+    return {"source": "notion", "page_id": row["source"], "max_chars": 200}, "last_edited_time"
 
 
 def citations_for(gw, required):
     out = []
     for row in required:
-        ok, data = gw.call("buzz_read", "source_read", {"source": row["source"]})
-        rev = revision_of(data) if ok else None
+        args, field = read_for(row)
+        ok, data = gw.call("buzz_read", "source_read", args)
+        rev = ((data or {}).get("revision") or {}).get(field) if ok else None
         if not rev:
-            raise SystemExit(f"source_read {row['source']}: {data.get('error') if not ok else 'no revision'}")
+            raise SystemExit(f"source_read {row['source']}: {data.get('error') if not ok else 'no ' + field}")
         out.append({"source": row["source"], "revision": rev})
     return out
 
@@ -100,9 +104,12 @@ def dispatch(gw, row, ticket, requester, stamp, cites):
     }
     for _ in range(2):
         ok, data = gw.call(
-            "buzz_publish", "agent_dispatch", {**args, **({"canon_citations": cites} if cites else {})}, wait=240
+            "buzz_read",
+            "agent_dispatch",
+            {**args, **({"canon_citations": json.dumps(cites)} if cites else {})},
+            wait=240,
         )
-        detail = (data or {}).get("detail") or {}
+        detail = (data or {}).get("detail") or data or {}  # the refusal carries required at its top level
         if (
             not ok
             and data.get("error") in ("canon_citations_missing", "canon_citations_incomplete")
