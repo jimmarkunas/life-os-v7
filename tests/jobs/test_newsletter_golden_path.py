@@ -5,12 +5,13 @@ back to Gmail.
 import json
 import time
 import unittest
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 from lifeos.jobs import enrich, publish, store
 from lifeos.jobs.fit import stage as fit_stage
 from lifeos.jobs.resolve import stage as resolve_stage
+from lifeos.platform import clock
 from lifeos.platform.http import Fetched
 from lifeos.platform.notion.notion_adapter import NotionError
 from lifeos.sources.newsletters import config, finalize, ingest, sweep
@@ -60,7 +61,7 @@ def page(title, company, body):
         "@type": "JobPosting",
         "title": title,
         "hiringOrganization": {"@type": "Organization", "name": company},
-        "datePosted": date.today().isoformat(),
+        "datePosted": clock.today_ct().isoformat(),  # the Central day the stages use
         "description": body.replace('"', "'"),
     }
     return "<html><title>%s</title><script type='application/ld+json'>%s</script></html>" % (title, json.dumps(ld))
