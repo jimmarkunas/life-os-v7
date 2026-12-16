@@ -3,9 +3,9 @@
 It reads the canon page and the checked-in rule copies through `source_read` (the gateway's own readers, so no token
 leaves the gateway), compares them with `rule_materializer.inspect`, and keeps one flag. The flag carries the canon
 source and its revision and the repository commit it read; it clears on the first check that finds the copies match
-again. A destination is written only when CANON_DRIFT_DESTINATION names one: it stays off until Jim's yes, and the
-System Plan sheet has no writer yet (the gateway's Google writer may write the inventory tab only), so a named
-destination is reported `unwired` and nothing is written.
+again. The gateway writes nowhere else. After each V7 tick, `--rows` (lifeos-tool-inventory.service on Oracle) writes
+the flag to the System Plan (E2E) tab as one deduplicated row per stale copy, turned Cleared when the copy matches
+again (Jim, Dec 15 2026 9:02 PM CT); CANON_DRIFT_DESTINATION=system-plan-sheet turns it on.
 """
 
 from __future__ import annotations
@@ -29,7 +29,6 @@ READ_WINDOW_SECONDS = 31_536_000  # source_read's largest freshness window: an o
 PAGE = 40_000
 SATURN = "docs/platform/saturn-foundation.json"
 STATE_FILE = "canon-drift.json"
-DESTINATIONS = ("system-plan-sheet",)
 _PAGE_ID = {}
 
 
@@ -133,19 +132,7 @@ def record(path, result, now, ref="main"):
     return state, changed
 
 
-def deliver(state, environ, writer=None):
-    """The write destination: `off` unless CANON_DRIFT_DESTINATION names one (Jim's yes), else the destination's name,
-    or `unwired` while it has no writer. Nothing is written while it is off or unwired."""
-    name = (environ.get("CANON_DRIFT_DESTINATION") or "off").strip().lower()
-    if name in ("", "off"):
-        return "off"
-    if name not in DESTINATIONS or writer is None:
-        return "unwired"
-    writer(state)
-    return name
-
-
-def run_once(environ, fetchers, audit, now=None, ref=None, writer=None):
+def run_once(environ, fetchers, audit, now=None, ref=None):
     """One check end to end -> the flag's state. Every outcome leaves one audit line with the source and revision."""
     now = now or datetime.now(timezone.utc)
     ref = ref or "main"
@@ -159,7 +146,6 @@ def run_once(environ, fetchers, audit, now=None, ref=None, writer=None):
         result = {"error": f"check_failed:{type(error).__name__}"}
     folder = (environ.get("STATE_DIRECTORY") or "").split(":")[0] or tempfile.gettempdir()
     state, changed = record(os.path.join(folder, STATE_FILE), result, now, ref=ref)
-    destination = deliver(state, environ, writer) if changed and state["status"] != "clear" else "unchanged"
     audit(
         {
             "event": "canon_drift",
@@ -169,7 +155,7 @@ def run_once(environ, fetchers, audit, now=None, ref=None, writer=None):
             "copies": state["copies"],
             "drift": state.get("drift"),
             "reason": state.get("reason"),
-            "destination": destination,
+            "rows": "System Plan (E2E), written after each V7 tick",
         }
     )
     return state
@@ -192,13 +178,116 @@ def start(environ, fetchers, audit, interval=INTERVAL, sleep=time.sleep):
     return thread
 
 
+def _row(key, status, text, state):
+    """One A to P row of the System Plan (E2E) tab for one stale copy (or the canon page itself)."""
+    source, copies = state.get("source") or {}, state.get("copies") or {}
+    commit = (copies.get("commit_sha") or "")[:8]
+    return [
+        "",
+        f"S06-DRIFT:{key}",
+        "0B Sustainability",
+        "3 Brain",
+        status,
+        "LIFE-1334",
+        "Canon drift check (gateway), written after each V7 tick",
+        f"Regenerate {key} from canon" if key != "canon" else "Make the canon page readable to the drift check",
+        text,
+        "S-06: a stale generated copy is flagged where the plan is read",
+        "REQ-83 changing lock; Jim Dec 15 2026 9:02 PM CT (LIFE-1334 comment 19093)",
+        "S-06",
+        "Cleared when the next check finds the copy matches canon again",
+        "",
+        "",
+        f"source_read {source.get('canon')} revision {source.get('revision')}; {copies.get('ref')} at {commit}; "
+        f"checked {state.get('checked_at')}",
+    ]
+
+
+def rows(state, table):
+    """-> [(row number, 16 cells)] to write: one row per stale copy, found again by its ID (deduplicated), and each
+    open row turned Cleared once the check no longer finds it. `table` is columns B to E, row 1 first."""
+    source, copies = state.get("source") or {}, state.get("copies") or {}
+    commit = (copies.get("commit_sha") or "")[:8]
+    held = {r[0]: (n, r[3]) for n, r in enumerate(table, start=1) if r and r[0].startswith("S06-DRIFT:")}
+    if state.get("status") == "raised":
+        stale = [d for d in state.get("drift") or [] if d != "stale-revision"]
+    elif state.get("status") == "unreadable":
+        stale = ["canon"]
+    else:
+        stale = []
+    free = len(table) + 1
+    out = []
+    for key in stale:
+        name = f"S06-DRIFT:{key}"
+        row, status = held.get(name, (None, ""))
+        if status == "Stale":
+            continue  # already open: one row per stale copy, never a second
+        if row is None:
+            row, free = free, free + 1
+        why = state.get("reason")
+        text = (
+            f"{key} does not match REQ-83 at revision {source.get('revision')} (copies read at {commit}); flagged {state.get('since')}"
+            if key != "canon"
+            else f"The canon page could not be checked: {why}; flagged {state.get('since')}"
+        )
+        out.append((row, _row(key, "Stale", text, state)))
+    for name, (row, status) in sorted(held.items()):
+        key = name.split(":", 1)[1]
+        if status == "Stale" and key not in stale:
+            text = f"{key} matches REQ-83 again at revision {source.get('revision')} (copies read at {commit}); cleared {state.get('checked_at')}"
+            out.append((row, _row(key, "Cleared", text, state)))
+    return out
+
+
+def rows_job(environ):
+    """After each V7 tick on Oracle (lifeos-tool-inventory.service): write the flag's rows -> (exit code, receipt)."""
+    from lifeos.platform import google_read, google_write
+
+    env = dict(environ)
+    folder = env.get("CREDENTIALS_DIRECTORY") or ""
+    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else ():
+        with open(os.path.join(folder, name), encoding="utf-8") as handle:
+            env[name.upper()] = handle.read().strip()
+    if (env.get("CANON_DRIFT_DESTINATION") or "off").strip().lower() != "system-plan-sheet":
+        return 0, {"result": "off"}
+    sheet, creds = env.get("TOOL_INVENTORY_SHEET"), google_read.creds_from_env(env)  # the same spreadsheet
+    if not sheet or creds is None:
+        return 3, {"result": "refused", "reason": "not_configured"}
+    path = os.path.join((env.get("STATE_DIRECTORY") or "").split(":")[0], STATE_FILE)
+    try:
+        state = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 0, {"result": "no_flag"}
+    writer = google_write.GoogleWrite(creds)
+    written = []
+    try:
+        for row, values in rows(state, writer.plan_rows("personal", sheet)):
+            done = writer.plan_row_write("personal", sheet, row, values)
+            written.append({"row": row, "id": values[1], "status": values[4], "cells": done["cells"]})
+    except google_write.GoogleError as error:
+        return 5, {"result": "failed", "reason": str(error), "written": written}
+    return 0, {
+        "result": "written" if written else "unchanged",
+        "flag": state.get("status"),
+        "revision": (state.get("source") or {}).get("revision"),
+        "commit": (state.get("copies") or {}).get("commit_sha"),
+        "rows": written,
+    }
+
+
 def main(argv=None) -> int:
-    """One check from the command line with this process's own environment (no gateway state is changed)."""
+    """One check from the command line with this process's own environment (no gateway state is changed), or with
+    --rows the System Plan rows from the gateway's flag."""
     from lifeos.platform.source_lookup import github_fetch, notion_fetch
 
     parser = argparse.ArgumentParser(prog="canon-drift")
     parser.add_argument("--ref", default="main")
+    parser.add_argument("--rows", action="store_true", help="after a V7 tick on Oracle: write the flag's sheet rows")
     args = parser.parse_args(argv)
+    if args.rows:
+        code, receipt = rows_job(os.environ)
+        print(json.dumps(receipt))
+        return code
     client = rules.canon_client(os.environ)
     fetchers = {
         "github": github_fetch(token=(os.environ.get("GITHUB_READ_TOKEN") or "").strip()),
