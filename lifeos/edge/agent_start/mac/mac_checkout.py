@@ -1,4 +1,4 @@
-"""LIFE-1333 (Jim, Dec 16 2026, Jira comment 19146): dispatch sets up the ticket's code checkout itself before it hands a live window a task.
+"""Dispatch sets up the ticket's code checkout itself before it hands a live window a task.
 If it cannot, the task goes to a live window that already has one, never to a window that will stall at "no registered checkout".
 
 A checkout is one linked worktree of the repository plus one registry file in ~/.lifeos/agent-start/worktrees/ (path, branch, agent, ticket, key),
@@ -24,8 +24,11 @@ FREE = ("idle", "finished")
 TICKET = re.compile(r"^LIFE-[0-9]{1,6}$")
 
 
+REPO = os.path.join(mac_base.HOME, "Developer", "LIFEOS", "life-os-v7")  # start-agent passes its own repository
+
+
 def repo():
-    return os.environ.get("LIFEOS_AGENT_START_REPO") or os.path.join(mac_base.HOME, "Developer", "LIFEOS", "life-os-v7")
+    return REPO
 
 
 def registry_dir():

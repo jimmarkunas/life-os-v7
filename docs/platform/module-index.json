@@ -58,7 +58,7 @@
 "lifeos/edge/agent_start/mac/buzz_selfcheck.py":"Start-of-session Buzz self-check: prints ONE line, OK or MISSING <the exact thing>. It reads the capabilities of the client's own credential through the same Mac bridge t",
 "lifeos/edge/agent_start/mac/mac_base.py":"Settings and the small system calls every job shares. A caller that points elsewhere (main's options, a test) sets them here.",
 "lifeos/edge/agent_start/mac/mac_cancel.py":"Cancel: stop a window on its own surface and say gone only when it is.",
-"lifeos/edge/agent_start/mac/mac_checkout.py":"LIFE-1333 (Jim, Dec 16 2026, Jira comment 19146): dispatch sets up the ticket's code checkout itself before it hands a live window a task. If it cannot, the task goes to ",
+"lifeos/edge/agent_start/mac/mac_checkout.py":"Dispatch sets up the ticket's code checkout itself before it hands a live window a task. If it cannot, the task goes to a live window that already has one, never to a win",
 "lifeos/edge/agent_start/mac/mac_list.py":"What is running: the process table, Orca's tabs, Claude's and Codex's own records, and the tabs left to close.",
 "lifeos/edge/agent_start/mac/mac_name.py":"Naming: the registry of window names, their native tools, name slots, rename and take.",
 "lifeos/edge/agent_start/mac/mac_report.py":"Reporting: a window's state, last lines and its answer to a dispatch, read from its screen or transcript.",

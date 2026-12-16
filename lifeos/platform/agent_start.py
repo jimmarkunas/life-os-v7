@@ -127,7 +127,7 @@ def make(environ, run=subprocess.run):
                     "state": "delivered",
                     "agent": handed.group(
                         1
-                    ),  # LIFE-1333: the window that took it; another one when the named window had no checkout
+                    ),  # the window that took it; another one when the named window had no checkout
                     **(
                         {
                             "rerouted_from": moved[1],

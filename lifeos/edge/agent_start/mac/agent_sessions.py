@@ -16,7 +16,7 @@ standard library only; the options only point at other places in tests):
                             its line has id `ended` and `state=finished`. Read-only, like status
   cancel <name> [id]        stop it (or the window with that id) on its own surface, rescan, say `cancelled ... gone` only when it is truly gone
   link <vscode|claude-app> <prompt-file> <folder>   the deep link that opens the session with the prompt filled in
-  checkout <name> <ticket> <key>      make that window's checkout for the ticket ready (LIFE-1333): `ready <path> <branch> registered|switched|created`,
+  checkout <name> <ticket> <key> [repo]  make that window's checkout for the ticket ready: `ready <path> <branch> registered|switched|created`,
                                       `busy` (exit 17: working on another ticket, untouched) or `refused <reason>` (exit 18)
   checkout-holder <ticket> <exclude>  `<name> <id>` of another live window that has a ready checkout for the ticket and can take it now, or `none`
   deliver <name> <text-file> [ticket]  give a new task to the named window (for that ticket (or a window Jim started himself; never a
@@ -246,13 +246,16 @@ def main(argv):
         answer, code = mac_wake.deliver(arg, argv[3], ticket, argv[5] if len(argv) == 6 else None)
         print(answer)
         return code
-    if (  # LIFE-1333: the ticket's checkout, made ready before a task is handed over (mac_checkout.py)
+    if (  # the ticket's checkout, made ready before a task is handed over (mac_checkout.py)
         verb == "checkout"
         and mac_base.valid_name(arg)
-        and len(argv) == 5
+        and len(argv) in (5, 6)
         and re.fullmatch(r"LIFE-[0-9]{1,6}", argv[3])
         and re.fullmatch(r"[A-Za-z0-9_.:@-]{1,128}", argv[4])
+        and (len(argv) == 5 or argv[5].startswith("/"))
     ):
+        if len(argv) == 6:
+            mac_checkout.REPO = argv[5]
         answer, code = mac_checkout.prepare(arg, argv[3], argv[4])
         print(answer)
         return code

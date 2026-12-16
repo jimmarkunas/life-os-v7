@@ -602,7 +602,7 @@ def _confirmed(agent, key, window, state):
 
 
 def _rerouted(agent, began, out):
-    """LIFE-1333: the Mac gave the task to another live window because `agent` had no checkout for the ticket -> (window, its id) that took it."""
+    """The Mac gave the task to another live window because `agent` had no checkout for the ticket -> (window, its id) that took it."""
     took = began.get("agent") or agent
     if out is not None and took != agent:
         out["window"], out["rerouted_from"] = took, agent
@@ -644,9 +644,7 @@ def _live_final(out, word, reason=None):
         "not_confirmed": CHECK.format(who, out.get("ticket")),
         "no_checkout": f"Not started: {str(out.get('agent')).upper()} has no checkout for {out.get('ticket')} and none could be made, and no live window has one.",
     }.get(reason or word, f"Not started: {reason}. Nothing is running for {out.get('ticket')}.")
-    if out.get(
-        "rerouted_from"
-    ):  # LIFE-1333: the named window could not have a checkout, so one that has it took the task
+    if out.get("rerouted_from"):  # the named window could not have a checkout, so one that has it took the task
         out["say"] += (
             f" Rerouted from {out['rerouted_from'].upper()}: it had no checkout for the ticket ({out.get('reroute_why')})."
         )
