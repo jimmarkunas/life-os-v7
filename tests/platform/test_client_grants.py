@@ -169,6 +169,11 @@ class SeededGrants(unittest.TestCase):
                 if not tool.startswith("calendar_")
             }
             | {
+                (p + "-bytalos", tool, "governed-google-read", ("read",), google_credential(p + "-bytalos", tool))
+                for p in HERMES_ROLES
+                for tool in ("gmail_search", "gmail_read", "drive_search", "drive_read")
+            }  # Bytalos Gmail and Drive reads for the three Hermes roles, nothing else (Jim, Dec 15 2026)
+            | {
                 (
                     p,
                     tool,
@@ -561,7 +566,16 @@ class SeededGrants(unittest.TestCase):
         )
         self.assertEqual(
             {g.principal for g in access.grants if g.tool in GOOGLE_TOOLS},
-            {*GOOGLE_PRINCIPALS, "hermes-librarian", "hermes-librarian-bytalos", *HERMES_ROLES, "graph-refresh"},
+            {
+                *GOOGLE_PRINCIPALS,
+                "hermes-librarian",
+                "hermes-librarian-bytalos",
+                *HERMES_ROLES,
+                *(
+                    r + "-bytalos" for r in HERMES_ROLES
+                ),  # Bytalos Gmail and Drive reads for Hermes only (Jim, Dec 15 2026)
+                "graph-refresh",
+            },
         )  # Google belongs to claude-chat (not Duet), the three local clients, and the graph refresh job (calendar_events only)
         self.assertEqual(
             sorted({g.tool for g in access.grants if g.principal.startswith("duet-chat")}),

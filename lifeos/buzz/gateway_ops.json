@@ -2398,6 +2398,174 @@
       "revoked": false
     },
     {
+      "id": "g-hermes-main-bytalos-gmail_search",
+      "principal": "hermes-main-bytalos",
+      "tenant": "bytalos",
+      "account": "bytalos",
+      "tool": "gmail_search",
+      "purpose": "governed-google-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "google-read-bytalos-gmail",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-hermes-main-bytalos-gmail_read",
+      "principal": "hermes-main-bytalos",
+      "tenant": "bytalos",
+      "account": "bytalos",
+      "tool": "gmail_read",
+      "purpose": "governed-google-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "google-read-bytalos-gmail",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-hermes-main-bytalos-drive_search",
+      "principal": "hermes-main-bytalos",
+      "tenant": "bytalos",
+      "account": "bytalos",
+      "tool": "drive_search",
+      "purpose": "governed-google-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "google-read-bytalos-drive",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-hermes-main-bytalos-drive_read",
+      "principal": "hermes-main-bytalos",
+      "tenant": "bytalos",
+      "account": "bytalos",
+      "tool": "drive_read",
+      "purpose": "governed-google-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "google-read-bytalos-drive",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-hermes-writer-bytalos-gmail_search",
+      "principal": "hermes-writer-bytalos",
+      "tenant": "bytalos",
+      "account": "bytalos",
+      "tool": "gmail_search",
+      "purpose": "governed-google-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "google-read-bytalos-gmail",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-hermes-writer-bytalos-gmail_read",
+      "principal": "hermes-writer-bytalos",
+      "tenant": "bytalos",
+      "account": "bytalos",
+      "tool": "gmail_read",
+      "purpose": "governed-google-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "google-read-bytalos-gmail",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-hermes-writer-bytalos-drive_search",
+      "principal": "hermes-writer-bytalos",
+      "tenant": "bytalos",
+      "account": "bytalos",
+      "tool": "drive_search",
+      "purpose": "governed-google-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "google-read-bytalos-drive",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-hermes-writer-bytalos-drive_read",
+      "principal": "hermes-writer-bytalos",
+      "tenant": "bytalos",
+      "account": "bytalos",
+      "tool": "drive_read",
+      "purpose": "governed-google-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "google-read-bytalos-drive",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-hermes-claude-hermes-bytalos-gmail_search",
+      "principal": "hermes-claude-hermes-bytalos",
+      "tenant": "bytalos",
+      "account": "bytalos",
+      "tool": "gmail_search",
+      "purpose": "governed-google-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "google-read-bytalos-gmail",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-hermes-claude-hermes-bytalos-gmail_read",
+      "principal": "hermes-claude-hermes-bytalos",
+      "tenant": "bytalos",
+      "account": "bytalos",
+      "tool": "gmail_read",
+      "purpose": "governed-google-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "google-read-bytalos-gmail",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-hermes-claude-hermes-bytalos-drive_search",
+      "principal": "hermes-claude-hermes-bytalos",
+      "tenant": "bytalos",
+      "account": "bytalos",
+      "tool": "drive_search",
+      "purpose": "governed-google-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "google-read-bytalos-drive",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-hermes-claude-hermes-bytalos-drive_read",
+      "principal": "hermes-claude-hermes-bytalos",
+      "tenant": "bytalos",
+      "account": "bytalos",
+      "tool": "drive_read",
+      "purpose": "governed-google-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "google-read-bytalos-drive",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
       "id": "g-claude-chat-personal-memory_store-pm",
       "principal": "claude-chat",
       "tenant": "personal",
@@ -11358,6 +11526,150 @@
       "status": "working"
     },
     {
+      "principal": "hermes-main-bytalos",
+      "tool": "gmail_search",
+      "action": "read",
+      "provider": "google",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/google_read.py",
+      "as_of": "2026-12-15",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "hermes-main-bytalos",
+      "tool": "gmail_read",
+      "action": "read",
+      "provider": "google",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/google_read.py",
+      "as_of": "2026-12-15",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "hermes-main-bytalos",
+      "tool": "drive_search",
+      "action": "read",
+      "provider": "google",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/google_read.py",
+      "as_of": "2026-12-15",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "hermes-main-bytalos",
+      "tool": "drive_read",
+      "action": "read",
+      "provider": "google",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/google_read.py",
+      "as_of": "2026-12-15",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "hermes-writer-bytalos",
+      "tool": "gmail_search",
+      "action": "read",
+      "provider": "google",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/google_read.py",
+      "as_of": "2026-12-15",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "hermes-writer-bytalos",
+      "tool": "gmail_read",
+      "action": "read",
+      "provider": "google",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/google_read.py",
+      "as_of": "2026-12-15",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "hermes-writer-bytalos",
+      "tool": "drive_search",
+      "action": "read",
+      "provider": "google",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/google_read.py",
+      "as_of": "2026-12-15",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "hermes-writer-bytalos",
+      "tool": "drive_read",
+      "action": "read",
+      "provider": "google",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/google_read.py",
+      "as_of": "2026-12-15",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "hermes-claude-hermes-bytalos",
+      "tool": "gmail_search",
+      "action": "read",
+      "provider": "google",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/google_read.py",
+      "as_of": "2026-12-15",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "hermes-claude-hermes-bytalos",
+      "tool": "gmail_read",
+      "action": "read",
+      "provider": "google",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/google_read.py",
+      "as_of": "2026-12-15",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "hermes-claude-hermes-bytalos",
+      "tool": "drive_search",
+      "action": "read",
+      "provider": "google",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/google_read.py",
+      "as_of": "2026-12-15",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "hermes-claude-hermes-bytalos",
+      "tool": "drive_read",
+      "action": "read",
+      "provider": "google",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/google_read.py",
+      "as_of": "2026-12-15",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
       "principal": "openclaw",
       "tool": "memory_store",
       "action": "write",
@@ -18498,6 +18810,21 @@
       },
       {
         "id": "hermes-librarian-bytalos",
+        "kind": "agent",
+        "workspace": "bytalos"
+      },
+      {
+        "id": "hermes-main-bytalos",
+        "kind": "agent",
+        "workspace": "bytalos"
+      },
+      {
+        "id": "hermes-writer-bytalos",
+        "kind": "agent",
+        "workspace": "bytalos"
+      },
+      {
+        "id": "hermes-claude-hermes-bytalos",
         "kind": "agent",
         "workspace": "bytalos"
       },
