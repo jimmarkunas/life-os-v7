@@ -85,5 +85,58 @@ class PersonRouting(unittest.TestCase):
         self.assertIn("graph_read_failed ns=gi3-prod-v1 try=1/3 class=OSError", written)
 
 
+def graph(st, nodes, edges):
+    gi.apply(st["client"], st["store"], gt.NS, nodes, edges, T0)
+    return st
+
+
+class NamedPeople(unittest.TestCase):
+    """The live failures of Dec 16 2026: a bare full name, a lowercase one, a shared one and a topic people question."""
+
+    def test_a_full_name_is_found_capitalized_bare_or_lowercase(self):
+        st = served(gi.MemoryClient, ["Pat Quill", "Other Person"])
+        for question in ("Pat Quill", "Who is Pat Quill?", "who is pat quill", "what does pat quill do"):
+            target, ambiguous = gt._discover_target(question, st, None)
+            self.assertEqual((target, ambiguous), ({"entity": "Person:Pat Quill"}, False), question)
+
+    def test_two_people_with_one_name_are_the_candidates_each_with_why(self):
+        st = {"client": gi.MemoryClient(), "store": gi.MemoryStore(), "now": lambda: T0 + timedelta(hours=1)}
+        nodes, edges = [], []
+        for mark, company in (("a@example.com", "Acme 0"), ("b@example.com", "Acme 1")):
+            who, co = graph_life_key.key("person", f"pat quill {mark}"), graph_life_key.key("co", company)
+            nodes += [
+                {"kind": "Person", "person": who, "name": "Pat Quill"},
+                {"kind": "Company", "co": co, "name": company},
+            ]
+            edges.append({"type": "WORKS_AT", "src": f"Person:{who}", "dst": f"Company:{co}", **PROV})
+        target, ambiguous = gt._discover_target("Who is Pat Quill?", graph(st, nodes, edges), None)
+        self.assertIsNone(target)
+        self.assertEqual(sorted(c["company"] for c in ambiguous), ["Acme 0", "Acme 1"])
+        self.assertTrue(all(c["name"] == "Pat Quill" and "Acme" in c["why"] and c["last_seen"] for c in ambiguous))
+
+    def test_a_people_question_naming_no_one_returns_the_people_its_words_point_to(self):
+        st = {"client": gi.MemoryClient(), "store": gi.MemoryStore(), "now": lambda: T0 + timedelta(hours=1)}
+        pat, meet = "Person:" + graph_life_key.key("person", "Pat Quill"), graph_life_key.key("meet", "m1")
+        nodes, edges = people(["Pat Quill", "Lee Ross", "Kim Vale"])
+        nodes.append({"kind": "Meeting", "meet": meet, "name": "Harbor relocation prep"})
+        edges.append({"type": "ATTENDED", "src": pat, "dst": f"Meeting:{meet}", **PROV})
+        graph(st, nodes, edges)
+        with (
+            mock.patch.object(gt, "_canonical_allowed", return_value=True),
+            mock.patch.object(gt, "_title_match") as titled,
+        ):
+            out = gt.ask_sources({"question": "people who could help with the Harbor move", "_client": "c"}, st)
+        self.assertEqual(
+            (out["status"], [p["name"] for p in out["people"]], out["matched"]), ("OK", ["Pat Quill"], ["harbor"])
+        )
+        self.assertIn("attended Harbor relocation prep", out["people"][0]["why"])
+        self.assertEqual(
+            (out["facts"][0]["cite"]["source"], out["people"][0]["last_seen"]), ("graph_index", "2026-11-30")
+        )
+        titled.assert_not_called()
+        with mock.patch.object(gt, "_canonical_allowed", return_value=False):  # no live graph grant: no people
+            self.assertNotIn("people", gt.ask_sources({"question": "people who know Harbor", "_client": "c"}, st))
+
+
 if __name__ == "__main__":
     unittest.main()

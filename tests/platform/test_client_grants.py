@@ -391,6 +391,9 @@ class SeededGrants(unittest.TestCase):
                 ("codex", "personal", "chatgpt_trigger", ("write",))
             }  # Jim, Dec 6 2026: agents start a ChatGPT agent conversation
             | {
+                ("codex", "personal", "followup_threads", ("read",))
+            }  # Jim, Dec 16 2026: every assistant identity reads Followup threads
+            | {
                 (
                     "codex",
                     "personal",
@@ -594,8 +597,17 @@ class SeededGrants(unittest.TestCase):
         self.assertEqual(shape("duet-chat"), shape("claude-chat"))  # the same rows, the same scope, no widening
         self.assertEqual(
             {g.principal for g in access.grants if g.tool == "followup_threads"},
-            {"hermes-main", "openclaw", "chatgpt-chat", "claude-chat", "muse-chat", "duet-chat"},
-        )
+            {
+                "hermes-main",
+                "openclaw",
+                "chatgpt-chat",
+                "claude-chat",
+                "muse-chat",
+                "duet-chat",
+                *("mac-claude-code", "oracle-claude-code", "claude-code-web", "codex"),
+                *("hermes-writer", "hermes-librarian", "hermes-claude-hermes"),
+            },
+        )  # every assistant identity reads Followup threads with its existing credential (Jim, Dec 16 2026 1:28 PM CT)
         self.assertEqual(
             [g.id for g in access.grants if g.principal.startswith("duet-chat") and g.tool in GOOGLE_TOOLS], []
         )

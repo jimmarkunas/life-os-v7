@@ -9777,6 +9777,104 @@
    "credential_ref": "buzz-scoped-member-key",
    "expires": "2027-02-22",
    "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-personal-followup_threads",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "followup",
+   "tool": "followup_threads",
+   "purpose": "followup-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-mac-claude-code",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-personal-followup_threads",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "followup",
+   "tool": "followup_threads",
+   "purpose": "followup-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-oracle-claude-code",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-code-web-personal-followup_threads",
+   "principal": "claude-code-web",
+   "tenant": "personal",
+   "account": "followup",
+   "tool": "followup_threads",
+   "purpose": "followup-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-claude-code-web",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-codex-personal-followup_threads",
+   "principal": "codex",
+   "tenant": "personal",
+   "account": "followup",
+   "tool": "followup_threads",
+   "purpose": "followup-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-codex",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-followup_threads",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "followup",
+   "tool": "followup_threads",
+   "purpose": "followup-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-writer",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-librarian-personal-followup_threads",
+   "principal": "hermes-librarian",
+   "tenant": "personal",
+   "account": "followup",
+   "tool": "followup_threads",
+   "purpose": "followup-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-librarian",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-followup_threads",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "followup",
+   "tool": "followup_threads",
+   "purpose": "followup-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-claude-hermes",
+   "expires": "2027-02-22",
+   "revoked": false
   }
  ],
  "credentials": [
