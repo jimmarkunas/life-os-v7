@@ -229,7 +229,14 @@ class Apply(unittest.TestCase):
         source = pathlib.Path(fs.__file__).read_text()
         raised = {part.split('"')[1] for part in source.split("SchemaError(")[1:] if part.startswith('"')}
         self.assertEqual(
-            raised, {"FOLLOWUP_SCHEMA_NOT_READY", "FOLLOWUP_SCHEMA_TABLES_EXIST", "FOLLOWUP_SCHEMA_VERIFY_FAILED"}
+            raised,
+            {
+                "FOLLOWUP_SCHEMA_NOT_READY",
+                "FOLLOWUP_SCHEMA_TABLES_EXIST",
+                "FOLLOWUP_SCHEMA_VERIFY_FAILED",
+                "FOLLOWUP_PRUNE_TOO_MANY",
+                "FOLLOWUP_PRUNE_VERIFY_FAILED",
+            },
         )
 
 

@@ -398,6 +398,15 @@
    "status": "helper",
    "why": "Scopes (workspace and account) run through `isolate.run_items`; partial failure keeps the stage green, all-failed fails it."
   },
+  "followup-payload-prune": {
+   "basis": "no measured step: the table default 600 s; in each workflow never above that job's limit minus 2 minutes; the largest of its workflows' values",
+   "exits_1": false,
+   "module": "inbox.followup_store",
+   "required": false,
+   "seconds": 600,
+   "status": "exempt",
+   "why": "A one-time delete of old Followup payload rows: a failed delete or read-back must fail the stage, and no row may be skipped."
+  },
   "followup-schema-apply": {
    "basis": "no measured step: the table default 600 s; in each workflow never above that job's limit minus 2 minutes; the largest of its workflows' values",
    "exits_1": false,

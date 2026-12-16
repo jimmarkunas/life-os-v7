@@ -321,6 +321,7 @@ class WorkflowTests(unittest.TestCase):
                     "inbox-schema-apply",
                     "followup-schema-check",
                     "followup-schema-apply",
+                    "followup-payload-prune",
                 ],
                 "scale-up-holds",
             ),
