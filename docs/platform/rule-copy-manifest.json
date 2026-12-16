@@ -3,8 +3,8 @@
   "canon_sha256": "6fe4c6b1c402ba1f666657bcd5472be8aaebe924843e59bea44c08866aa19e2a",
   "copies": {
     "AGENTS.md": {
-      "base_sha256": "d98ce2ce3429f99037b0d40fc2668fe46cbcd9b43985e8ea5c61d0be099c5b10",
-      "output_sha256": "be73b03c67bd1859381e348b6a519edf3aa18744683d44e54881641712a18a50"
+      "base_sha256": "f635c1236de38c59ea9b403144a9eae8123dce3636cad88d2634be9faaee80f5",
+      "output_sha256": "0157fb71c3748b64c6f56765bf3943b8f0e321154ca0c24a4c0cfff60350f5bc"
     },
     "docs/agent/assistant-rules.md": {
       "base_sha256": "17ba1b3f5b2724efc100293ca5293a4cde3056b58c489b180e64d400b82ce669",

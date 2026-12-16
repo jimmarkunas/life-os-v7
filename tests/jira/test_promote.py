@@ -25,6 +25,7 @@ READY = (
     "Nothing else.",
     "Buzz route",
     "Channel `life-os-test`; recipient `chat-cl1`.",
+    "Access needed: none",
     "Who verifies",
     "Agent UAT.",
 )

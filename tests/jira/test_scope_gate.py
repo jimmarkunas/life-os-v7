@@ -5,6 +5,14 @@ import unittest
 
 from lifeos.jira import closeout, release, scope_gate
 
+LIVE_PROOF = (
+    "--release",
+    "releases/8a789edd3a5a",
+    "--proved-at",
+    "Dec 15 2026, 8:02 PM CT",
+    "--event",
+    "hourly-49697607923",
+)
 NA = "Feasibility: not applicable - a rule change with no external target to reach.\n"
 COMPLETE = (
     "## Requirements covered\n\nQ08, REQ-85 BM-06.\n\nDelivers: complete\n\n"
@@ -108,7 +116,9 @@ class Closure(unittest.TestCase):
                 return {}
 
         jira, out = Jira(), io.StringIO()
-        code = closeout.main(["LIFE-1", "--pr", "9", "--sha", "a" * 40, "--run", "5", "--live"], jira=jira, out=out)
+        code = closeout.main(
+            ["LIFE-1", "--pr", "9", "--sha", "a" * 40, "--run", "5", *LIVE_PROOF, "--live"], jira=jira, out=out
+        )
         self.assertEqual((code, jira.writes), (1, []))
         self.assertIn("LIFE-1 refused: no_live_proof", out.getvalue())
 
@@ -190,7 +200,7 @@ class EpicCloseout(unittest.TestCase):
         out = io.StringIO()
         proof = "LIFE-10=live run, first-live Dec 5 2026, 4 of 4"
         code = closeout.main(
-            ["LIFE-10", "--pr", "9", "--sha", "a" * 40, "--run", "5", "--proof", proof], jira=jira, out=out
+            ["LIFE-10", "--pr", "9", "--sha", "a" * 40, "--run", "5", "--proof", proof, *LIVE_PROOF], jira=jira, out=out
         )
         return code, out.getvalue()
 
@@ -313,6 +323,7 @@ class Operational(unittest.TestCase):
         code = closeout.main(
             [
                 "LIFE-1161",
+                *LIVE_PROOF,
                 "--pr",
                 "1",
                 "--sha",
