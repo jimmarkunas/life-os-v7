@@ -10,7 +10,7 @@ Read-only health check of the LIFE OS hosts: every running service and its owner
 |---|---|---|---|
 | Oracle `lifeos-edge-01` | yes | Dec 15 2026, 5:39 PM CT, ORCA-CC2, rechecked by APP-CC2 | ssh answered; up 7 days; disk 72% of 45G; tailnet link direct; containers listed with sudo (read only) |
 | MacBook Pro | yes | Dec 15 2026, 4:23 PM CT, ORCA-CC2 | the checking session runs on it |
-| Mac mini | yes | Dec 15 2026, 5:39 PM CT, APP-CC2 | ssh from Oracle over the tailnet with the existing read-only key; macOS 15.8.3, up 7 days; launchd agents, daemons, programs and listening ports read |
+| Mac mini | yes | Dec 15 2026, 5:39 PM CT, APP-CC2 | ssh from Oracle (existing read-only key) and, since Dec 15 2026, 6:08 PM CT, from the MacBook Pro (its own key for this host); macOS 15.8.3, up 7 days; launchd agents, daemons, programs and listening ports read |
 | Tailscale (tailnet) | yes | Dec 15 2026, 5:39 PM CT, ORCA-CC2, rechecked by APP-CC2 | Oracle, the Mac mini and the MacBook Pro active and direct; the Buzz and Duet nodes on Oracle idle by design; muse-1 offline, last seen Dec 15 2026, 1:54 PM CT |
 
 ## Oracle `lifeos-edge-01`
@@ -70,5 +70,5 @@ Read-only health check of the LIFE OS hosts: every running service and its owner
 ## Findings
 
 1. muse-1 is Muse's node (Jim, Dec 15 2026). It is offline at the check, last seen Dec 15 2026, 1:54 PM CT; Muse also reaches LIFE OS by its own bearer credential (LIFE-923).
-2. Oracle has 6 failed one-off units (`run-u*.service`: probe scripts and a `graph_people_job.py contacts` run). Not recurring services; clearing them needs `systemctl reset-failed`, a change this check does not make.
-3. The Mac mini is reached from Oracle, not from the MacBook Pro: the MacBook Pro's ssh to it fails host-key verification and the key file was left alone.
+2. Oracle had 6 failed one-off units (`run-u*.service`: probe scripts, a Contacts people-job run and two count reads), not services. Cleared with `systemctl reset-failed` on Dec 15 2026 (Jim); Oracle now reports 0 failed units and `running`.
+3. The MacBook Pro now reaches the Mac mini over ssh (Jim, Dec 15 2026): its known hosts list the mini by name with the fingerprint the mini reports for itself, and a key made only for this host is authorized there. Revoke by removing the `lifeos-mac-to-mini` line from the mini's authorized keys.
