@@ -111,7 +111,6 @@
 "lifeos/inbox/apply_schema.py":"One-time apply of the four Action Inbox tables (stage `inbox-schema-apply`).",
 "lifeos/inbox/concord_reader.py":"The one live read the Action Inbox allows: Concord's health, over the private endpoint's `concord1` request.",
 "lifeos/inbox/followup.py":"Pure projection of accepted Followup evidence into open-loop states.",
-"lifeos/inbox/followup_apply.py":"Confirm-gated creation and readback of the five Followup tables.",
 "lifeos/inbox/followup_schema.py":"Read-only Followup table checks and DDL-derived row-format limits.",
 "lifeos/inbox/followup_stage.py":"Reconcile source deltas into scoped Followup threads; failed reads never advance cursors.",
 "lifeos/inbox/followup_store.py":"Transactional, scoped Followup persistence with fixed errors and readback checks.",
