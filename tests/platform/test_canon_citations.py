@@ -47,6 +47,32 @@ class _CanonCitations(unittest.TestCase):
         raw = json.dumps([{"source": "REQ-83", "revision": "2026-12-15T08:29:53.826+00:00"}])
         self.assertEqual(len(verify(raw, ({"stable_id": "REQ-83", "url": "req-83"},), self.read)), 1)
 
+    def test_a_citation_the_route_does_not_require_is_never_read_and_never_a_refusal(self):
+        raw = json.dumps(
+            [{"source": "REQ-83", "revision": REVISION}, {"source": "route:agent_directory", "revision": REVISION}]
+        )
+        citations = verify(raw, ({"stable_id": "REQ-83", "url": "req-83"},), self.read)
+        self.assertEqual(citations, ({"source": "REQ-83", "revision": REVISION},))
+        self.assertEqual(self.reads, ["REQ-83"])
+
+    def test_a_refusal_names_the_failing_source_and_the_readers_word_never_a_revision(self):
+        class Unreadable(Exception):
+            reason = "canon_stale"
+
+        def read(source, descriptor=None):
+            raise Unreadable("Notion said: secret detail")
+
+        raw = json.dumps([{"source": "REQ-83", "revision": REVISION}])
+        with self.assertRaises(CitationError) as raised:
+            verify(raw, ({"stable_id": "REQ-83", "url": "req-83"},), read)
+        self.assertEqual(
+            (raised.exception.reason, raised.exception.source, raised.exception.why),
+            ("canon_source_unavailable", "REQ-83", "canon_stale"),
+        )
+        with self.assertRaises(CitationError) as raised:
+            verify(raw, ({"stable_id": "REQ-83", "url": "req-83"},), lambda s, d=None: 1 / 0)
+        self.assertEqual(raised.exception.why, "read_failed")  # a message that is not a fixed word is never passed on
+
     def test_stale_revision_is_refused(self):
         raw = json.dumps([{"source": "REQ-83", "revision": "2026-12-14T08:29:53.826Z"}])
         with self.assertRaises(CitationError) as raised:

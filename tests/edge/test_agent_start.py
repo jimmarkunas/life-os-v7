@@ -400,20 +400,14 @@ class _Refusals(Base):
         self.assertEqual(self.terminals(), [])
         self.assertFalse((self.home / "opened.log").exists())
 
-    def test_codex_in_vs_code_starts_through_its_own_link_and_ipc_and_answers_waiting_for_jim(self):
-        from lifeos.platform.agent_start import WAITING
-
-        done = self.run_script("start codex LIFE-1 k vscode", text="x" * 3000)
-        answer = self.out(done)
-        self.assertEqual(done.returncode, 0)
-        self.assertTrue(answer.startswith("waiting_for_jim vsc-cx1 vscode VS Code: "), answer)
-        self.assertTrue(WAITING.match(answer), answer)
-        prompt = (self.state / "prompts" / "vsc-cx1-LIFE-1.txt").read_text()
-        self.assertIn("x" * 3000, prompt)  # through Codex's IPC, not a link: the longer dispatch text is kept
-        self.assertIn("Do not run tools/end_session.sh here", prompt)
-        self.assertIn("lifeos-agent=vsc-cx1:LIFE-1:k lifeos-surface=vscode", prompt)
-        (self.home / "app-off").write_text("")
-        self.assertEqual(self.out(self.run_script("start codex LIFE-1 k2 vscode")), "refused app_not_running")
+    def test_a_program_on_vscode_is_refused_before_any_name_is_taken_and_opens_nothing(self):
+        for command in ("start claude LIFE-1 k vscode", "start codex LIFE-1 k vscode"):
+            done = self.run_script(command, text="task")
+            self.assertEqual((done.returncode, self.out(done)), (7, "refused vscode_new_window"), command)
+        self.assertEqual(self.terminals(), [])
+        self.assertFalse((self.home / "opened.log").exists())
+        self.assertFalse((self.state / "prompts").exists())  # no vsc-ccN or vsc-cxN prompt: no name was numbered up
+        self.assertNotIn("vsc-c", (self.state / "start.log").read_text())
 
 
 class _Helper(unittest.TestCase):
@@ -547,8 +541,9 @@ class _TokenGuardrails(Base):
         )
         self.assertEqual(held.read_text(encoding="utf-8"), long + "\n")  # the whole text, nothing cut
         self.assertNotIn("[cut:", prompt)
-        self.assertEqual(self.run_script("start claude LIFE-9 key-3 vscode", "short task").returncode, 0)
-        prompt = (self.state / "prompts" / "vsc-cc1-LIFE-9.txt").read_text(encoding="utf-8")
+        self.end_agents()
+        self.assertEqual(self.run_script("start claude LIFE-9 key-3 claude-app", "short task").returncode, 0)
+        prompt = (self.state / "prompts" / "app-cc1-LIFE-9.txt").read_text(encoding="utf-8")
         self.assertIn("Dispatch text:\nshort task", prompt)  # a short text stays in the link
 
     def test_the_start_prompt_tells_the_agent_to_end_its_window_and_report_tokens(self):
