@@ -168,7 +168,7 @@ class Reader(unittest.TestCase):
             self.assertNotIn(
                 "LIVE_READ_SOURCES", path.read_text(), path.name
             )  # no other module widens or reads the allow-list
-        self.assertIn("refuse_live", (root / "followup.py").read_text())
+        self.assertIn(sources.refuse_live, sources._Source.__init__.__defaults__)  # every source's default reader
         with self.assertRaises(sources.InboxError) as caught:
             sources.refuse_live("cred:x")
         self.assertEqual(str(caught.exception), "live_reads_not_authorized")
