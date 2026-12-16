@@ -231,5 +231,37 @@ class LiveCheckCostTests(unittest.TestCase):
         self.assertNotIn("search", self.calls)
 
 
+class TaskStartPrefaceDispatchTests(unittest.TestCase):
+    def test_a_task_naming_no_component_still_gets_a_receipt_from_the_platform_runtime_owner(self):
+        page = {"revision": "r", "completeness": "complete"}
+        seen = {}
+
+        def routes(index, kind, text, dispatch=False):
+            seen["dispatch"] = dispatch
+            return []
+
+        with (
+            mock.patch.object(canon_reading, "Client"),
+            mock.patch.object(canon_reading.source_lookup, "notion_fetch", return_value=lambda _id: {"text": ""}),
+            mock.patch.object(canon_reading, "_find_bootstrap", return_value="b" * 32),
+            mock.patch.object(
+                canon_reading, "_read_complete", side_effect=lambda _c, pid, _f: {**page, "page_id": pid}
+            ),
+            mock.patch.object(
+                canon_reading,
+                "_index_text",
+                return_value={
+                    "routes": [{"key": "shared_access_requirements"}],
+                    "assistant_role": {"memory_pointer": "https://app.notion.com/p/" + "c" * 32},
+                },
+            ),
+            mock.patch.object(canon_reading, "_role_page", return_value="https://app.notion.com/p/" + "d" * 32),
+            mock.patch.object(canon_reading, "_route_pages", side_effect=routes),
+        ):
+            out = canon_reading.task_start_preface("claude", "implement nothing, repo proof", {"NOTION_READONLY_TOKEN": "t"})
+        self.assertTrue(seen["dispatch"])
+        self.assertTrue(out.startswith("TASK-START CANON RECEIPT"))
+
+
 if __name__ == "__main__":
     unittest.main()

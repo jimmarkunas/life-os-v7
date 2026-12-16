@@ -668,7 +668,7 @@ def task_start_preface(agent, text, environ=None):
             raise CanonReadError("role_page_missing") from None
         pages.append({"page_id": role, "revision": hashlib.sha256(role_bytes).hexdigest(), "completeness": "complete"})
     pages.append(_read_complete(client, memory_id, fetch))
-    for key, url in _route_pages(index, kind, str(text or "")):
+    for key, url in _route_pages(index, kind, str(text or ""), dispatch=True):  # every receipt is for a gateway dispatch: no component named takes platform/runtime
         route = {"url": url}
         row = _read_route(client, route, fetch)
         if row["page_id"] not in {item["page_id"] for item in pages}:
