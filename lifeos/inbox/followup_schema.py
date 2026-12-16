@@ -1,9 +1,4 @@
-"""Read-only check of the V7 database for the five Followup tables (stage `followup-schema-check`) and the DDL plan.
-
-`check(cursor)` runs five SELECT/SHOW statements and returns fixed flags and counts only: server version, row format,
-which tables exist, whether the account may create and write them, and whether the largest key (computed from the DDL)
-fits the row format. It creates nothing; the apply is `followup_apply`.
-"""
+"""Read-only Followup table checks and DDL-derived row-format limits."""
 
 import re
 
@@ -35,7 +30,7 @@ def _parts(statement):
 
 
 def column_counts():
-    """Returns {table: number of columns}, counted from the DDL (key definitions are not columns)."""
+    """Count each table's columns from the canonical DDL."""
     return {
         table: sum(1 for part in _parts(statement) if not re.match(r"(PRIMARY|UNIQUE|KEY)\b", part))
         for table, statement in zip(TABLES, plan(), strict=True)
@@ -43,7 +38,7 @@ def column_counts():
 
 
 def key_bytes():
-    """Returns {table: largest key in bytes at 4 bytes per utf8mb4 character, plus 1 or 2 length bytes for a VARCHAR}."""
+    """Compute the largest index width per table under utf8mb4."""
     out = {}
     for table, statement in zip(TABLES, plan(), strict=True):
         widths = {}

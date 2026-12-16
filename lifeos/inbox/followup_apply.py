@@ -1,9 +1,4 @@
-"""One-time apply of the five Followup tables (stage `followup-schema-apply`).
-
-Refuses unless `followup_schema.check` says ready and none of the five tables exists; runs the planned CREATE TABLE IF
-NOT EXISTS statements and nothing else, then reads back column counts and emptiness. Without SCHEMA_CONFIRM=APPLY it
-only checks.
-"""
+"""Confirm-gated creation and readback of the five Followup tables."""
 
 import os
 

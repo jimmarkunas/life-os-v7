@@ -1,12 +1,4 @@
-"""State store for Followup threads in the V7 MySQL store.
-
-`FollowupStore(connect)`: `connect` is a context manager yielding a connection. Tables (created only by
-`ensure_schema`, which nothing runs automatically): v7_followup_threads, _checkpoints (one cursor per workspace,
-account and source), _overrides (user checkpoint overrides; never edit a source due date), _suppressions (evidence
-that must never reopen a thread) and _payload (ONE payload per scope). The one write path, `accept(batch)`, validates,
-writes threads and cursor in ONE transaction, reads back and compares, then commits; any failure rolls back. Stores
-hashes, fixed words, UTC times, bounded labels and https/concord links only; TGP and unknown workspaces are refused.
-"""
+"""Transactional, scoped Followup persistence with fixed errors and readback checks."""
 
 import json
 import re
@@ -156,10 +148,7 @@ class FollowupStore:
                 raise
 
     def accept(self, workspace, account, source, items, cursor_value, now, complete=True):
-        """Validate, write every thread and (when `complete`) the source cursor in one transaction, read back,
-        compare, commit. Returns {"written", "unchanged", "suppressed", "cursor_advanced"}. `complete=False` (a
-        failed, denied or truncated source read) never advances the cursor.
-        """
+        """Atomically upsert threads and optionally advance a fully-read source cursor."""
         _scope(workspace, account)
         _need(source in SOURCES, "source_not_approved")
         _need(isinstance(cursor_value, str) and len(cursor_value) <= 200, "cursor_invalid")
@@ -306,11 +295,7 @@ class FollowupStore:
         return {"cursor": row[0], "accepted_at": row[1]} if row else None
 
     def save_payload(self, workspace, account, payload):
-        """Validate, write ONE row for this scope and read it back; True when it equals the payload. Refused with
-        nothing written: TGP or unknown workspace, a non-dict or another scope's payload, a state other than PASS
-        or DEGRADED, a missing or over-32-character generated_at, non-JSON, or over PAYLOAD_MAX. Failures raise
-        FOLLOWUP_STORE_UNAVAILABLE or FOLLOWUP_READBACK_MISMATCH.
-        """
+        """Validate, upsert, and verify the single payload row for this scope."""
         _scope(workspace, account)
         _need(isinstance(payload, dict), "payload_invalid")
         _need(payload.get("workspace") == workspace and payload.get("account") == account, "payload_scope_mismatch")

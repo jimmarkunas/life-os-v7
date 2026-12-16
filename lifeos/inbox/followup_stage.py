@@ -1,46 +1,35 @@
-"""The `followup` stage: reconciles stored Followup threads with source deltas and publishes ONE payload.
-
-`run(limit, live, wiring=None)` with no wiring does nothing. Per (workspace, account): read each source delta since
-its accepted cursor, classify items into evidence (default: observation only), add explicit captures and stored open
-threads, `followup.project()`, then (live only) `FollowupStore.accept` and ONE payload. A failed, denied or stale
-source keeps the last accepted state and its cursor does not advance. A created thread has identity_key == outcome (a
-label of at most 120 characters), so a stored row can be re-derived without a second identity column. TGP and Asana
-are never read.
-"""
+"""Reconcile source deltas into scoped Followup threads; failed reads never advance cursors."""
 
 import json
 import os
 import re
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from lifeos.inbox import followup, followup_classify
-from lifeos.inbox.followup_store import FollowupRejected, FollowupStoreError, SOURCES
-from lifeos.inbox.ledger import digest
+from lifeos.inbox import followup
+from lifeos.inbox.followup_store import FollowupRejected, FollowupStore, FollowupStoreError, SOURCES
+from lifeos.inbox.ledger import Ledger, digest
 from lifeos.inbox.model import UNRELEASED_WORKSPACES, WORKSPACES
+from lifeos.platform import db, gcal, switches
 from lifeos.platform import followup_readers as readers
 from lifeos.platform import ct_stamp, isolate
 
 COMPONENT = "followup"
 TGP_DOMAINS = ("tgpinternational.com",)
-STATE_OF = {
-    "needs_action_today": "needs_action",
-    "waiting_aging": "waiting",
-    "upcoming": "upcoming",
-    "review_needed": "review",
-}
-KLASS_OF = {
-    "waiting_on": "waiting",
-    "promise": "owed",
-    "deliverable": "owed",
-    "jim_capture": "owed",
-    "implied_promise": "owed",
-    "value_add": "value_add",
-    "outcome_thread": "outcome_thread",
-}
-KIND_OF = {"waiting": "waiting_on", "owed": "deliverable", "value_add": "value_add", "outcome_thread": "outcome_thread"}
+STATE_OF = dict(
+    zip(
+        ("needs_action_today", "waiting_aging", "upcoming", "review_needed"),
+        ("needs_action", "waiting", "upcoming", "review"),
+        strict=True,
+    )
+)
 KLASS_ORDER = ("waiting_on", "promise", "deliverable", "jim_capture", "implied_promise", "value_add", "outcome_thread")
+KLASS_OF = dict(
+    zip(KLASS_ORDER, ("waiting", "owed", "owed", "owed", "owed", "value_add", "outcome_thread"), strict=True)
+)
+KIND_OF = {"waiting": "waiting_on", "owed": "deliverable", "value_add": "value_add", "outcome_thread": "outcome_thread"}
 
 
 def tgp_account(account):
@@ -74,9 +63,7 @@ class Wiring:
 
 
 def production_wiring(environ=None, live=False):
-    from lifeos.inbox import followup_wiring  # function-level import: followup_wiring imports this module
-
-    return followup_wiring.build(os.environ if environ is None else environ, live)
+    return build(os.environ if environ is None else environ, live)
 
 
 def _utc(text):
@@ -148,7 +135,7 @@ _WORD = re.compile(r"[^A-Za-z0-9_-]+")
 
 
 def _stamp(text):
-    """A checkpoint as one log word in CT (`12/1_9:14_PM_CT`); `none` for a first read, `-` when unreadable."""
+    """Format a checkpoint as one CT log word, or a fixed missing/invalid marker."""
     try:
         return ct_stamp.when(datetime.fromisoformat(text)).replace(" · ", "_").replace(" ", "_") if text else "none"
     except (TypeError, ValueError):
@@ -156,8 +143,7 @@ def _stamp(text):
 
 
 def source_lines(workspace, report):
-    """One line per source: status and reason, then rows read and the checkpoint read from (`since`) and proposed
-    (`next`), so a backlog that drains over several runs is visible in the log."""
+    """Render one safe status and checkpoint summary per source."""
     clean = lambda value, width: _WORD.sub("_", str(value or "-"))[:width]
     return [
         f"followup-source {clean(workspace, 20)} {clean(r.get('source'), 20)} {clean(r.get('status'), 12)} {clean(r.get('reason'), 60)}"
@@ -172,16 +158,7 @@ def source_lines(workspace, report):
 
 def reconcile(wiring, scope, live, now):
     workspace, account = scope.workspace, scope.account
-    counts = {
-        "written": 0,
-        "unchanged": 0,
-        "suppressed": 0,
-        "closed": 0,
-        "sources_ok": 0,
-        "sources_degraded": 0,
-        "threads": 0,
-        "review": 0,
-    }
+    counts = dict.fromkeys(TOTALS[4:], 0)
     wanted = [s for s in scope.sources if s != "asana"]
     since = {(s, workspace, account): _cursor(wiring.store, workspace, account, s) for s in wanted if s in SOURCES}
     deltas = readers.read_all(
@@ -226,7 +203,7 @@ def reconcile(wiring, scope, live, now):
     stored = [
         t
         for t in wiring.store.threads(workspace, account)
-        if t["resolution"] == "open" and all(followup_classify.link_ok(r) for r in t.get("source_refs") or ())
+        if t["resolution"] == "open" and all(followup.link_ok(r) for r in t.get("source_refs") or ())
     ]  # a thread read from an engineering Jira ticket is no commitment, so it leaves the projection
     evidence += [_stored_evidence(t) for t in stored]
     evidence = [e for e in evidence if e.get("outcome_key") and len(e["outcome_key"]) <= 120]
@@ -321,6 +298,228 @@ def _run(wiring, live):
         for key, value in counts.items():
             totals[key] = totals.get(key, 0) + value
     return isolate.record(totals, isolated)
+
+
+# Production wiring lives beside the stage that consumes it.
+SWITCH = "FOLLOWUP_WIRING"
+PRINCIPAL = "followup-stage"
+RELEASED = tuple(w for w in WORKSPACES if w not in UNRELEASED_WORKSPACES)
+ALLOWED_SOURCES = ("gmail", "calendar", "jira", "todoist")
+SOURCE_WORKSPACES = {source: ("personal",) for source in ALLOWED_SOURCES}
+JIRA_SITE = "https://jimmarkunas.atlassian.net"
+FIXED_ACCOUNTS = {("jira", "personal"): "jira-personal"}
+DEFAULT_LABELS = {
+    ("calendar", "personal", 1): "personal calendar",
+    ("gmail", "personal", 1): "personal inbox",
+    ("todoist", "personal", 1): "personal todoist",
+}
+INVENTORY = {
+    "JIRA_API_TOKEN": "jira_api_token",
+    "GCAL_SERVICE_ACCOUNT_JSON": "gcal_service_account",
+    "GMAIL_OAUTH_REFRESH_TOKEN": "gmail_oauth_refresh_token",
+    "FOLLOWUP_TODOIST_PERSONAL_TOKEN": "followup_todoist_personal_token",
+}
+NO_EXPIRY = "2099-12-31"
+EXPIRES = {}
+
+
+class WiringError(RuntimeError):
+    """The message is always a fixed code."""
+
+
+def _fetchers():
+    try:
+        from lifeos.platform import followup_fetchers
+    except ImportError:
+        return None
+    return followup_fetchers
+
+
+def credential_names():
+    return dict(getattr(_fetchers(), "GRANT_REFS", {}) or {})
+
+
+def accounts(environ, source, workspace):
+    if workspace not in RELEASED or workspace not in SOURCE_WORKSPACES.get(source, ()):
+        return []
+    if (source, workspace) in FIXED_ACCOUNTS:
+        return [(1, FIXED_ACCOUNTS[(source, workspace)])]
+    fetchers = _fetchers()
+    names = getattr(fetchers, "CREDENTIAL_NAMES", {}) or {}
+    slots = getattr(fetchers, "ACCOUNT_NAMES", {}) or {}
+    keys = sorted((key for key in names if key[:2] == (source, workspace)), key=lambda key: key[2])
+    out = []
+    for key in keys:
+        stored = bool(fetchers) and key[0] in fetchers.STORED_TOKENS
+        signed_in = ((environ.get("OUTLOOK_CLIENT_ID") if stored else environ.get(names[key])) or "").strip()
+        if not signed_in and source == "calendar":
+            signed_in = gcal.keyless_available(environ)
+        label = (
+            (environ.get(slots.get(key, "")) or "").strip()
+            or (DEFAULT_LABELS.get(key, "") if names[key] and signed_in else "")
+        )[:80]
+        if label and not tgp_account(label) and all(label != seen for _, seen in out):
+            out.append((key[2], label))
+    return out
+
+
+def configured(environ):
+    scopes = {}
+    for workspace in RELEASED:
+        covered = set()
+        for source in SOURCES:
+            for slot, label in accounts(environ, source, workspace):
+                scopes.setdefault((workspace, label), []).append((source, slot))
+                covered.add(source)
+        mine = sorted(key for key in scopes if key[0] == workspace)
+        if mine:
+            scopes[mine[0]] += [
+                (source, None)
+                for source in SOURCES
+                if workspace in SOURCE_WORKSPACES.get(source, ()) and source not in covered
+            ]
+    return scopes
+
+
+def expiry_table():
+    from lifeos.platform.credential_list import CREDENTIALS  # noqa: PLC0415
+
+    rows = {row.get("key"): row for row in CREDENTIALS}
+    table = {
+        key: row.get("expires") or NO_EXPIRY
+        for key, raw in (getattr(_fetchers(), "CREDENTIAL_NAMES", {}) or {}).items()
+        if (row := rows.get(INVENTORY.get(raw)))
+    }
+    table.update(EXPIRES)
+    return table
+
+
+def grants_for(environ, names, expires=None):
+    expires = expiry_table() if expires is None else expires
+    out = []
+    for (workspace, label), members in sorted(configured(environ).items()):
+        for source, slot in sorted(members, key=lambda member: (member[0], member[1] or 0)):
+            key = (source, workspace, slot or 1)
+            name, day = names.get(key), expires.get(key)
+            if not slot or not name or not day:
+                continue
+            out.append(readers.Grant(source, workspace, label, name, datetime.fromisoformat(day + "T23:59:59+00:00")))
+    return tuple(out)
+
+
+def receipt_id(receipt):
+    return digest("|".join(str(receipt.get(key, "")) for key in ("t", "source", "tenant", "account", "request_id")))
+
+
+def make_audit(ledger):
+    def audit(receipt):
+        request = receipt_id(receipt)
+        try:
+            if receipt["outcome"] in ("allow", "deny"):
+                ledger.record_access(
+                    {
+                        "request_id": request,
+                        "principal_id": PRINCIPAL,
+                        "source": receipt["source"],
+                        "workspace": receipt["tenant"],
+                        "account": receipt["account"][:80],
+                        "decision": receipt["outcome"],
+                        "reason": str(receipt["reason"])[:40],
+                    },
+                    datetime.fromisoformat(receipt["t"]),
+                )
+            else:
+                ledger.settle_access(request, str(receipt["outcome"])[:24])
+        except Exception:  # noqa: BLE001
+            raise WiringError("FOLLOWUP_AUDIT_UNAVAILABLE") from None
+
+    return audit
+
+
+class DryStore:
+    def __init__(self, store):
+        self._store = store
+
+    def cursor_for(self, workspace, account, source):
+        try:
+            return self._store.cursor_for(workspace, account, source)
+        except FollowupStoreError:
+            return None
+
+    def threads(self, workspace, account):
+        try:
+            return self._store.threads(workspace, account)
+        except FollowupStoreError:
+            return []
+
+    def __getattr__(self, name):
+        raise WiringError("FOLLOWUP_DRY_RUN_NO_WRITE")
+
+
+def make_sink(store):
+    def sink(payload):
+        save = getattr(store, "save_payload", None)
+        if save is None:
+            raise WiringError("FOLLOWUP_PAYLOAD_STORE_MISSING")
+        save(payload["workspace"], payload["account"], payload)
+
+    return sink
+
+
+def fetcher_environment(environ):
+    out = dict(environ)
+    out.setdefault("JIRA_BASE_URL", JIRA_SITE)
+    return out
+
+
+class SharedConnection:
+    def __init__(self, connect):
+        self._open, self._stack, self._connection = connect, ExitStack(), None
+
+    @contextmanager
+    def connect(self):
+        if self._connection is None:
+            self._connection = self._stack.enter_context(self._open())
+        yield self._connection
+
+    def close(self):
+        self._connection = None
+        self._stack.close()
+
+
+def build(environ, live=False, clock=None):
+    if not switches.state(SWITCH, environ):
+        return None
+    scopes = configured(environ)
+    if not scopes:
+        return None
+    clock = clock or (lambda: datetime.now(timezone.utc))
+    shared = SharedConnection(db.connect)
+    real = FollowupStore(shared.connect)
+    store = real if live else DryStore(real)
+    module = _fetchers()
+    fetchers = module.build_fetchers(fetcher_environment(environ)) if module and hasattr(module, "build_fetchers") else {}
+    made = tuple(
+        Scope(workspace, label, tuple(sorted({source for source, _ in members})))
+        for (workspace, label), members in sorted(scopes.items())
+    )
+    return Wiring(
+        store=store,
+        scopes=made,
+        grants=grants_for(environ, credential_names()),
+        fetchers=fetchers,
+        audit=make_audit(Ledger(shared.connect)),
+        sink=make_sink(real),
+        clock=clock,
+        jira_base=JIRA_SITE,
+        classify=classify_and_propose,
+        close=shared.close,
+    )
+
+
+def classify_and_propose(item):
+    found = followup.classify(item)
+    return {**found, "proposal": followup._proposal(found)} if found else None
 
 
 __all__ = [
