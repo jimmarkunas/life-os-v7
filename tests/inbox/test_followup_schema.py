@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 from lifeos import run
-from lifeos.inbox import followup_schema as fs, followup_store
+from lifeos.inbox import followup_store as fs
 
 READY_GRANT = "GRANT SELECT, INSERT, UPDATE, CREATE ON `x`.* TO `u`@`%`"
 
@@ -79,8 +79,8 @@ def stage_cursor(server):
 
 class Plan(unittest.TestCase):
     def test_the_plan_is_exactly_the_stores_schema_for_the_five_followup_tables(self):
-        self.assertEqual(fs.plan(), list(followup_store.SCHEMA))
-        self.assertEqual([s.split("EXISTS ")[1].split(" ")[0] for s in fs.plan()], list(followup_store.TABLES))
+        self.assertEqual(fs.plan(), list(fs.SCHEMA))
+        self.assertEqual([s.split("EXISTS ")[1].split(" ")[0] for s in fs.plan()], list(fs.TABLES))
         self.assertTrue(all(t.startswith("v7_followup_") for t in fs.TABLES))
 
     def test_column_counts_and_key_sizes_come_from_the_ddl(self):
@@ -94,7 +94,7 @@ class Plan(unittest.TestCase):
                 "v7_followup_payload": 4,
             },
         )
-        self.assertEqual(fs.column_counts()["v7_followup_threads"], len(followup_store.THREAD_COLUMNS))
+        self.assertEqual(fs.column_counts()["v7_followup_threads"], len(fs.THREAD_COLUMNS))
         self.assertEqual(
             fs.key_bytes(),
             {
@@ -112,7 +112,7 @@ class Plan(unittest.TestCase):
         self.assertIn("followup-schema-apply", run.STAGES)
         self.assertEqual(
             (run.STAGES["followup-schema-check"].target[0], run.STAGES["followup-schema-apply"].target[0]),
-            ("lifeos.inbox.followup_schema", "lifeos.inbox.followup_schema"),
+            ("lifeos.inbox.followup_store", "lifeos.inbox.followup_store"),
         )
         codes = json.loads((pathlib.Path(fs.__file__).parent / "codes.json").read_text())
         for code in ("FOLLOWUP_SCHEMA_NOT_READY", "FOLLOWUP_SCHEMA_TABLES_EXIST", "FOLLOWUP_SCHEMA_VERIFY_FAILED"):
