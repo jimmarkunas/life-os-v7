@@ -27,6 +27,6 @@ One line per topic; the detail is in the linked file.
 - Live proof is the check (Jim, Dec 15 2026): write no new tests except to reproduce a live failure; a LIFE ticket moves to Done only with a `Live proof` section (Release, Time, Event) and to Agent Go only with an `Access needed` section ([proof-and-tests.md](docs/policy/proof-and-tests.md)).
 
 <!-- BEGIN GENERATED CANON RULE: REQ-83 -->
-Canon revision: b4894675
+Canon revision: 0075f598
 For Lock 3, follow the generated gateway rule in `lifeos/platform/assistant_rules.md`.
 <!-- END GENERATED CANON RULE: REQ-83 -->

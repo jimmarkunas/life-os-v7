@@ -210,6 +210,8 @@ def rows(state, table):
     source, copies = state.get("source") or {}, state.get("copies") or {}
     commit = (copies.get("commit_sha") or "")[:8]
     held = {r[1]: (n, r[4]) for n, r in enumerate(table, start=1) if len(r) > 4 and r[1].startswith("S06-DRIFT:")}
+    cited = {r[1]: r[15] for r in table if len(r) > 15 and r[1].startswith("S06-DRIFT:")}
+    mark = f"revision {source.get('revision')};"
     if state.get("status") == "raised":
         stale = [d for d in state.get("drift") or [] if d != "stale-revision"]
     elif state.get("status") == "unreadable":
@@ -221,8 +223,8 @@ def rows(state, table):
     for key in stale:
         name = f"S06-DRIFT:{key}"
         row, status = held.get(name, (None, ""))
-        if status == "Stale":
-            continue  # already open: one row per stale copy, never a second
+        if status == "Stale" and mark in cited.get(name, ""):
+            continue  # already open at this revision: one row per stale copy, never a second
         if row is None:
             row, free = free, free + 1
         why = state.get("reason")

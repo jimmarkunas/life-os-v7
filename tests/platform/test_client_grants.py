@@ -172,8 +172,15 @@ class SeededGrants(unittest.TestCase):
             | {
                 (p + "-bytalos", tool, "governed-google-read", ("read",), google_credential(p + "-bytalos", tool))
                 for p in HERMES_ROLES
-                for tool in ("gmail_search", "gmail_read", "drive_search", "drive_read")
-            }  # Bytalos Gmail and Drive reads for the three Hermes roles, nothing else (Jim, Dec 15 2026)
+                for tool in (
+                    "gmail_search",
+                    "gmail_read",
+                    "drive_search",
+                    "drive_read",
+                    "calendar_list",
+                    "calendar_events",
+                )
+            }  # Bytalos Gmail, Drive (Jim, Dec 15 2026) and Calendar reads (10:13 PM CT) for the three Hermes roles
             | {
                 (
                     p,
@@ -530,16 +537,23 @@ class SeededGrants(unittest.TestCase):
         with self.assertRaises(M.AccessError):  # an unknown client is refused
             M.identify(access, "http", {"credential": "muse2"})
 
-    def test_chatgpt_holds_the_four_bytalos_reads_and_no_other_google(self):
+    def test_chatgpt_holds_the_six_bytalos_reads_and_no_other_google(self):
         access = M.load()
         mine = [g for g in access.grants if g.principal.startswith("chatgpt-chat") and g.tool in GOOGLE_TOOLS]
         self.assertEqual(
             sorted((g.principal, g.tenant, g.tool, g.credential_ref, g.actions) for g in mine),
             sorted(
                 ("chatgpt-chat-bytalos", "bytalos", t, google_credential("chatgpt-chat-bytalos", t), ("read",))
-                for t in ("gmail_search", "gmail_read", "drive_search", "drive_read")
+                for t in (
+                    "gmail_search",
+                    "gmail_read",
+                    "drive_search",
+                    "drive_read",
+                    "calendar_list",
+                    "calendar_events",
+                )
             ),
-        )  # Jim, Dec 15 2026 7:13 PM CT: no Personal Google, no Calendar, no write
+        )  # Jim, Dec 15 2026 7:13 PM CT (Gmail, Drive) and 10:13 PM CT (Calendar): no Personal Google, no write
 
     def test_duet_holds_exactly_the_grants_claude_holds_under_its_own_client_and_nothing_wider(self):
         """the claude client's Buzz read and publish in Personal and Bytalos plus send_to_jim in Personal, expiring Feb

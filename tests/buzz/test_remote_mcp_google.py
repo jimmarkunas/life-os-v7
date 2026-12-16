@@ -154,9 +154,9 @@ class CredentialCases(Credentials):
             status, out = self.tool(hermes, "calendar_events", account="bytalos", time_min=T0, time_max=T1)
             self.assertEqual((status, out["ok"], out["account"], len(out["results"])), (200, True, "bytalos", 2))
             reached = len(fake.requests)
-            chatgpt = token(sub="user-chatgpt")
-            self.assertNotIn("calendar_events", self.names_of(chatgpt))
-            status, out = self.tool(chatgpt, "calendar_events", account="personal", time_min=T0, time_max=T1)
+            codex = self.tok("codex")  # no Calendar grant (ChatGPT holds Bytalos Calendar reads since Dec 15 2026)
+            self.assertNotIn("calendar_events", self.names_of(codex))
+            status, out = self.tool(codex, "calendar_events", account="personal", time_min=T0, time_max=T1)
             self.assertEqual((out["ok"], out["error"], out["reason"]), (False, "access_denied", "no_grant"))
             self.assertEqual(len(fake.requests), reached)
             status, out = self.tool(hermes, "buzz_read", operation="calendar_list", arguments={"account": "personal"})
@@ -212,14 +212,14 @@ class CredentialCases(Credentials):
         ):
             hermes = self.tok("hermes-librarian")
             self.assertIn("day_snapshot", self.names_of(hermes))
-            self.assertNotIn("day_snapshot", self.names_of(token(sub="user-chatgpt")))
+            self.assertNotIn("day_snapshot", self.names_of(self.tok("codex")))  # no Calendar grant
             status, out = self.tool(hermes, "day_snapshot")
             self.assertEqual((status, out["ok"], out["timezone"]), (200, True, "America/Chicago"))
             for key in ("calendar_personal", "calendar_bytalos"):
                 self.assertTrue(out[key]["ok"], key)
             self.assertIn("ok", out["todoist"])
             reached = len(fake.requests)
-            status, out = self.tool(token(sub="user-chatgpt"), "day_snapshot")
+            status, out = self.tool(self.tok("codex"), "day_snapshot")
             self.assertEqual(
                 [out[k].get("error") for k in ("calendar_personal", "calendar_bytalos")], ["access_denied"] * 2
             )
@@ -346,6 +346,12 @@ class CredentialCases(Credentials):
                     (tenant, tenant, "governed-google-write", ["write"], "google-rw-" + tenant, "2027-11-28", False),
                     g["id"],
                 )
+        bytalos_reads = (
+            "hermes-main-bytalos",
+            "hermes-writer-bytalos",
+            "hermes-claude-hermes-bytalos",
+            "chatgpt-chat-bytalos",
+        )  # Bytalos Calendar reads only, no write (Jim, Dec 15 2026 10:13 PM CT)
         self.assertEqual(doc["tool_purpose"]["calendar_events"], "governed-google-read")
         self.assertEqual(doc["tool_purpose"]["calendar_list"], "governed-google-read")
         for tool in ("calendar_list", "calendar_events"):
@@ -354,10 +360,11 @@ class CredentialCases(Credentials):
                 ["graph-refresh"] if tool == "calendar_events" else []
             )  # the graph refresh job reads Calendar events (personal) only
             self.assertEqual(
-                sorted(g["principal"] for g in rows), sorted([*principals, *extra]), tool
+                sorted(g["principal"] for g in rows), sorted([*principals, *extra, *bytalos_reads]), tool
             )  # not the Librarian
             for g in rows:
                 tenant = "bytalos" if g["principal"].endswith("-bytalos") else "personal"
+                expires = "2027-02-22" if g["principal"] in bytalos_reads else "2027-11-28"
                 self.assertEqual(
                     (
                         g["tenant"],
@@ -368,12 +375,12 @@ class CredentialCases(Credentials):
                         g["expires"],
                         g["revoked"],
                     ),
-                    (tenant, tenant, "governed-google-read", ["read"], "google-rw-" + tenant, "2027-11-28", False),
+                    (tenant, tenant, "governed-google-read", ["read"], "google-rw-" + tenant, expires, False),
                     g["id"],
                 )
         self.assertEqual(  # no write-capable grant to anyone else, whatever the tool
             {g["principal"] for g in doc["grants"] if g["tool"] in writes or g["tool"].startswith("calendar_")},
-            {*principals, "graph-refresh"},  # plus the graph refresh job: one personal Calendar read
+            {*principals, *bytalos_reads, "graph-refresh"},  # plus the graph refresh job: one personal Calendar read
         )
 
     def test_a_revoked_google_consent_and_an_unwired_service_have_fixed_reasons(self):
