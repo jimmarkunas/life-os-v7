@@ -617,6 +617,53 @@ def _phone(text):
     return digits if len(digits) >= 10 else ""
 
 
+# Not people: a meeting notetaker, a bot, a bulk sender, or a handle. Jim, Dec 15 2026: none of these is a Person node.
+_VIA = re.compile(r"^(?P<who>.*?)\s*(?:\(\s*via\s+(?P<paren>[^)]*)\)|\s+via\s+\S.*|\s+from\s+\S.*)$", re.I)
+_VIA_PERSON = re.compile(
+    r"^(google\s+(docs|sheets|slides|drive|forms|calendar|meet)|calendly)$", re.I
+)  # a person's own name, sent through the service
+_BOT_NAME = re.compile(
+    r"\[bot\]|\bnote ?taker\b|\bfireflies\b|\botter\b|\bread\.ai\b|\bfathom\b|\bmeeting ?bot\b|\bnoreply\b|\bno-reply\b|\bassistant\b"
+    r"|^AI[\s-]|[\s-]AI$|\.\.\.|\u2026"
+)
+_BOT_DOMAIN = (
+    "fireflies.ai", "otter.ai", "read.ai", "fathom.video", "tldv.io", "grain.com", "meetgeek.ai", "avoma.com", "sembly.ai",
+    "supernormal.com", "krisp.ai", "noota.io", "resource.calendar.google.com", "group.calendar.google.com",
+)  # fmt: skip
+_BOT_MAILBOX = re.compile(r"note-?taker|\bbot\b|\[bot\]", re.I)
+_SYSTEM_MAILBOX = re.compile(
+    r"^(no-?reply|do-?not-?reply|donotreply|notifications?|mailer-daemon|calendar-notification|drive-shares[\w-]*|bounces?[\w-]*)([+.@-]|$)",
+    re.I,
+)
+
+
+def _clean_person_row(row):
+    """-> (row, why): the row with a service suffix stripped from its name and a system address cleared, or (None, "bot") when it is
+    not a person (a notetaker, a bot, a bulk sender, a truncated name). A system address (no-reply, shared notifications) is never an identity."""
+    name, email = row["name"], row["email"]
+    domain = email.rsplit("@", 1)[-1]
+    local = email.split("@", 1)[0]
+    if domain in _BOT_DOMAIN or domain.endswith(tuple("." + d for d in _BOT_DOMAIN)) or _BOT_MAILBOX.search(local):
+        return None, "bot"
+    via = _VIA.match(name)
+    if via:
+        if via["paren"] is None or not _VIA_PERSON.match(via["paren"].strip()) or not via["who"].strip():
+            return None, "bot"
+        name = " ".join(via["who"].split())
+    if _BOT_NAME.search(name):
+        return None, "bot"
+    cleared = "" if _SYSTEM_MAILBOX.match(local) else email
+    return {**row, "name": name, "email": cleared}, ""
+
+
+def _weak(row):
+    """A handle, not a person's name: a one-word or digit-bearing name from a source that is not Jim's own Contacts or the LinkedIn network."""
+    if row["s"] in ("contacts", "linkedin"):
+        return False
+    words = row["name"].split()
+    return len(words) < 2 or any(re.search(r"\d", w) for w in words)
+
+
 def _full(name):
     """A first-and-last name: at least two words, none of them an initial."""
     words = norm(name).split()
@@ -640,7 +687,21 @@ def _clusters(rows, counts):
             parent[find(i)] = find(seen.setdefault(mark, i))
 
     before = len({find(i) for i in range(len(rows))})
-    union([(i, ("e", e)) for i, r in enumerate(rows) for e in {r["email"], *r["emails"].split()} if e])
+    names_on = {}  # an address that more than three different names share (a team or shared mailbox) is nobody's identity
+    for r in rows:
+        for e in {r["email"], *r["emails"].split()}:
+            if e:
+                names_on.setdefault(e, set()).add(norm(r["name"]))
+    shared_mail = {e for e, names in names_on.items() if len(names) > 3}
+    counts["people_email_shared_skipped"] = len(shared_mail)
+    union(
+        [
+            (i, ("e", e))
+            for i, r in enumerate(rows)
+            for e in {r["email"], *r["emails"].split()}
+            if e and e not in shared_mail
+        ]
+    )
     first = {}  # a phone joins only rows whose first names agree; one that different first names share joins nothing
     for i, r in enumerate(rows):
         for p in r["phones"].split():
@@ -676,12 +737,34 @@ def people_records(raw_rows, run_day, excluded=None, proposals=None, info=None):
     excluded = {} if excluded is None else excluded
     proposals, info = ([] if proposals is None else proposals), ({} if info is None else info)
     raw = [_row(r) for r in raw_rows]
+    cleaned, tally = [], {"bot": 0, "via": 0, "system_email": 0}
+    for r in raw:
+        if r["s"] == "fact":
+            cleaned.append(r)
+            continue
+        before = r
+        r, why = _clean_person_row(r)
+        if r is None:
+            tally["bot"] += 1
+            continue
+        cleaned.append(r)
+        tally["via"] += r["name"] != before["name"]
+        tally["system_email"] += r["email"] != before["email"]
+    raw = cleaned
+    excluded.update(
+        people_bots_dropped=tally["bot"],
+        people_via_stripped=tally["via"],
+        people_system_email_cleared=tally["system_email"],
+    )
     rows = [r for r in raw if r["s"] != "fact" and len(norm(r["name"])) >= 4]
     facts = [r for r in raw if r["s"] == "fact" and len(norm(r["name"])) >= 4]
     excluded.update(
         people_rows=len(rows), people_rows_no_name=len(raw) - len(facts) - len(rows), people_fact_rows=len(facts)
     )
     groups, joined = _clusters(rows, excluded)
+    kept = [sorted(g, key=lambda i: _weak(rows[i])) for g in groups if any(not _weak(rows[i]) for i in g)]
+    excluded["people_handles_dropped"] = len(groups) - len(kept)
+    groups = kept
     by_name = {}
     for group in groups:
         by_name.setdefault(norm(rows[group[0]]["name"]), []).append(group)

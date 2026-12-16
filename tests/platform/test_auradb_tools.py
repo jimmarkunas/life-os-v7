@@ -14,6 +14,7 @@ COMPANY = "fedcba9876543210"
 
 class AuraRelated(unittest.TestCase):
     def setUp(self):
+        auradb_tools._HELD.clear()
         self.client, self.store = graph_index.MemoryClient(), graph_index.MemoryStore()
         nodes = [
             {"kind": "Person", "person": PERSON, "name": "Jordan Example"},
@@ -218,6 +219,64 @@ class AuraRelated(unittest.TestCase):
                 for tool in ("memory_ask", "memory_correct", "memory_recall", "memory_revoke", "memory_store")
             },
         )
+
+
+class CountingClient(graph_index.MemoryClient):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.reads = 0
+
+    def read_namespace(self, ns):
+        self.reads += 1
+        return super().read_namespace(ns)
+
+
+class HeldRead(unittest.TestCase):
+    """Parallel person questions share one Aura read while the checkpoint is unchanged (they ran the gateway out of memory)."""
+
+    def setUp(self):
+        auradb_tools._HELD.clear()
+        self.client, self.store = CountingClient(), graph_index.MemoryStore()
+        nodes = [{"kind": "Person", "person": PERSON, "name": "Jordan Example"}]
+        graph_index.apply(self.client, self.store, graph_index.NS_PROD, nodes, [], T0)
+        self.client.reads = 0
+        self.state = {"client": self.client, "store": self.store, "now": lambda: T0 + timedelta(hours=1)}
+
+    def ask(self):
+        return auradb_tools.run("auradb_related", {"node": "Jordan Example"}, self.state)
+
+    def test_repeated_and_parallel_questions_read_aura_once(self):
+        import threading
+
+        results = []
+        threads = [threading.Thread(target=lambda: results.append(self.ask())) for _ in range(6)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.ask()
+
+        self.assertEqual(len(results), 6)
+        self.assertTrue(all(r["target"]["node_id"] == f"Person:{PERSON}" for r in results))
+        self.assertEqual(self.client.reads, 1)
+
+    def test_a_new_checkpoint_is_read_again(self):
+        self.ask()
+        nodes = [{"kind": "Person", "person": "aaaaaaaaaaaaaaaa", "name": "Casey Example"}]
+        graph_index.apply(self.client, self.store, graph_index.NS_PROD, nodes, [], T0 + timedelta(minutes=30))
+        before = self.client.reads
+        found = auradb_tools.run("auradb_related", {"node": "Casey Example"}, self.state)
+
+        self.assertEqual(found["target"]["name"], "Casey Example")
+        self.assertEqual(self.client.reads, before + 1)
+
+    def test_an_expired_checkpoint_is_never_served_from_the_held_copy(self):
+        self.ask()
+        self.state["now"] = lambda: T0 + timedelta(hours=graph_index.FRESH_HOURS + 1)
+
+        with self.assertRaises(auradb_tools.AuraRelatedError) as raised:
+            self.ask()
+        self.assertEqual(raised.exception.reason, "stale_source")
 
 
 if __name__ == "__main__":
