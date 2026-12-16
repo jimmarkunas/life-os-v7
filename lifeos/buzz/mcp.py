@@ -4,7 +4,7 @@ Loopback only behind a TLS proxy. Three permanent tools (buzz_capabilities, buzz
 needs an OAuth access token (lifeos.buzz.auth), and writes also need the buzz:write scope and an allowlisted (community,
 channel). Output is one {ok, contract, operation, data, next_cursor} envelope or a stable error code; audit lines carry
 no token, key or text. Config comes from BUZZ_* environment or systemd credentials (docs/buzz-remote-mcp-deploy.md)."""
-import hashlib, json, os, sys
+import hashlib, json, os, sys, threading
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -456,6 +456,7 @@ def main():
         if orchestrator:
             ORCH["canon_required_sources"] = _canon_required_sources
             ORCH["canon_source_read"] = _canon_source_read
+            threading.Thread(target=canon_reading.warm, args=(credentials(os.environ),), daemon=True).start()  # first dispatch pays no Bootstrap search
         memory_monitor and memory_monitor.wire(MEMORY, inbox_send, INBOX)  # event-driven memory alerts; no timer
         GOOGLE["creds"] = google_read.creds_from_env(credentials(os.environ)); notion_write and notion_write.wire(credentials(os.environ), NOTIONW); chatgpt_trigger and chatgpt_trigger.wire(credentials(os.environ), CHATGPT); native_first and native_first.wire(credentials(os.environ), NATIVEF); NATIVEF["orch"] = ORCH; granola_read and granola_read.wire(credentials(os.environ), GRANR)
         todoist_governed and todoist_governed.wire(credentials(os.environ), TODOIST)
