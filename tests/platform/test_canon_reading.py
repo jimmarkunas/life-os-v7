@@ -1,4 +1,6 @@
+import subprocess
 import unittest
+from pathlib import Path
 
 from lifeos.platform import canon_reading
 
@@ -61,6 +63,30 @@ class CanonReadingTests(unittest.TestCase):
         with self.assertRaisesRegex(canon_reading.CanonReadError, "route_page_missing"):
             canon_reading._route_pages(index, "assistant_design", "design an assistant")
 
+    def test_the_bootstrap_search_pages_through_notion_and_finds_the_one_index_page(self):
+        page = {
+            "id": "12345678-1234-1234-1234-123456789abc",
+            "properties": {"title": {"type": "title", "title": [{"plain_text": canon_reading.BOOTSTRAP_TITLE}]}},
+        }
+
+        class Client:
+            def call(self, method, path, body):
+                return {"results": [page], "has_more": False}
+
+        self.assertEqual(canon_reading._find_bootstrap(Client()), "12345678123412341234123456789abc")
+
+    def test_a_repo_file_revision_is_its_git_blob_id_from_the_checkout_or_github_main(self):
+        root = Path(canon_reading.__file__).resolve().parents[2]
+        url = "https://github.com/jimmarkunas/life-os-v7/blob/main/AGENTS.md"
+        blob = subprocess.run(
+            ["git", "-C", str(root), "hash-object", "AGENTS.md"], capture_output=True, text=True
+        ).stdout.strip()
+        self.assertEqual(canon_reading._read_route(None, {"url": url}, None)["revision"], blob)
+        github = lambda path, ref: {"commit": "c" * 40, "blob": "b" * 40, "text": "x"}  # noqa: E731
+        self.assertEqual(canon_reading._read_route(None, {"url": url}, None, github)["revision"], "b" * 40)
+        root_url = "https://github.com/jimmarkunas/life-os-v7"
+        self.assertEqual(canon_reading._read_route(None, {"url": root_url}, None, github)["revision"], "c" * 40)
+
     def test_platform_gateway_coding_route_uses_platform_owner(self):
         index = {
             "routes": [
@@ -92,6 +118,11 @@ class CanonReadingTests(unittest.TestCase):
             ],
         }
         routes = canon_reading._route_pages(index, "coding", "implement gateway dispatch routing")
+        self.assertTrue(any(key == "component_owner:Platform/runtime" for key, _ in routes))
+        plain = "LIFE-1 proof: confirm the fix. No work."
+        with self.assertRaisesRegex(canon_reading.CanonReadError, "component_owner_missing"):
+            canon_reading._route_pages(index, "coding", plain)
+        routes = canon_reading._route_pages(index, "coding", plain, dispatch=True)
         self.assertTrue(any(key == "component_owner:Platform/runtime" for key, _ in routes))
 
 

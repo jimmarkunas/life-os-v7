@@ -10,6 +10,7 @@ import json
 import os
 import re
 import subprocess
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
@@ -33,6 +34,9 @@ ROUTE_KEYS = {
     "operations": ("production_contract",),
 }
 _UUID = re.compile(r"^[0-9a-f]{32}$")
+REPO_OWNER, REPO_NAME = "jimmarkunas", "life-os-v7"
+INDEX_TTL = 30  # seconds one live routing-index read serves the route and its per-source checks
+_INDEX_CACHE = {}
 
 
 class CanonReadError(ValueError):
@@ -137,8 +141,24 @@ def _read_complete(client, page_id, fetch):
     }
 
 
-def _read_route(client, row, fetch):
-    """Read a routed Notion page or verify a repo canon file from the running checkout."""
+def _blob_sha(raw):
+    """The git blob id of these bytes: the same revision GitHub reports as blob_sha."""
+    return hashlib.sha1(b"blob %d\0" % len(raw) + raw).hexdigest()
+
+
+def _read_github(github, path):
+    try:
+        return github(path, "main")
+    except source_lookup.LookupError_ as exc:
+        raise CanonReadError("canon_" + exc.reason) from None
+    except Exception:  # noqa: BLE001 - a failed live read fails closed
+        raise CanonReadError("canon_unavailable") from None
+
+
+def _read_route(client, row, fetch, github=None):
+    """Read a routed Notion page, or a repo canon file: live from GitHub main when `github` is given (a gateway release
+    has no checkout), else from the running checkout. A repo file's revision is its git blob id, the repository's
+    is the commit; both are what source_lookup reports."""
     url = str(row.get("url") or "")
     parsed = urlparse(url)
     if parsed.hostname in ("app.notion.com", "www.notion.so", "notion.so"):
@@ -146,9 +166,19 @@ def _read_route(client, row, fetch):
     if parsed.hostname not in ("github.com", "www.github.com"):
         raise CanonReadError("route_page_missing")
     parts = [part for part in parsed.path.split("/") if part]
-    if len(parts) < 2 or parts[0] != "jimmarkunas" or parts[1] != "life-os-v7":
+    if len(parts) < 2 or parts[0] != REPO_OWNER or parts[1] != REPO_NAME:
         raise CanonReadError("route_page_unknown")
     repo = Path(__file__).resolve().parents[2]
+    if len(parts) == 2 and github is not None:
+        revision = _read_github(github, "AGENTS.md").get("commit")
+        if not isinstance(revision, str) or not revision:
+            raise CanonReadError("canon_revision_unavailable")
+        return {
+            "page_id": "repo:life-os-v7",
+            "revision": revision,
+            "completeness": "complete",
+            "content_sha256": revision,
+        }
     if len(parts) == 2:
         try:
             revision = subprocess.run(
@@ -172,18 +202,28 @@ def _read_route(client, row, fetch):
     rel_path = "/".join(path_parts)
     if not rel_path or ".." in Path(rel_path).parts:
         raise CanonReadError("route_page_missing")
+    if github is not None:
+        got = _read_github(github, rel_path)
+        blob, text = got.get("blob"), got.get("text")
+        if not isinstance(blob, str) or not blob or not isinstance(text, str) or not text:
+            raise CanonReadError("canon_incomplete")
+        return {
+            "page_id": "repo:life-os-v7/" + rel_path,
+            "revision": blob,
+            "completeness": "complete",
+            "content_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        }
     try:
         raw = (repo / rel_path).read_bytes()
     except OSError:
         raise CanonReadError("canon_unavailable") from None
     if not raw:
         raise CanonReadError("canon_incomplete")
-    digest = hashlib.sha256(raw).hexdigest()
     return {
         "page_id": "repo:life-os-v7/" + rel_path,
-        "revision": digest,
+        "revision": _blob_sha(raw),
         "completeness": "complete",
-        "content_sha256": digest,
+        "content_sha256": hashlib.sha256(raw).hexdigest(),
     }
 
 
@@ -211,7 +251,11 @@ def _live_status(client, source):
 def _find_bootstrap(client):
     try:
         results = notion_pages.search_all(
-            client, BOOTSTRAP_TITLE, "page", lambda _code: CanonReadError("routing_index_unavailable")
+            client,
+            BOOTSTRAP_TITLE,
+            "page",
+            lambda _code: CanonReadError("routing_index_unavailable"),
+            incomplete="routing_index_incomplete",
         )
     except CanonReadError:
         raise
@@ -222,10 +266,23 @@ def _find_bootstrap(client):
 
 
 def _current_index(environ=None):
+    """The live routing index, read at most once per INDEX_TTL seconds for one token (one dispatch reads it for the
+    route and again for each cited source)."""
     env = os.environ if environ is None else environ
     token = (env.get("NOTION_READONLY_TOKEN") or "").strip()
     if not token:
         raise CanonReadError("notion_read_denied")
+    key = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    held = _INDEX_CACHE.get(key)
+    if held and time.monotonic() - held[0] < INDEX_TTL:
+        return held[1]
+    got = _read_index(token)
+    _INDEX_CACHE.clear()
+    _INDEX_CACHE[key] = (time.monotonic(), got)
+    return got
+
+
+def _read_index(token):
     client = Client(
         {"NOTION_READONLY_TOKEN": token, "NATIVE_SOURCE": "canon_reading"},
         token_name="NOTION_READONLY_TOKEN",
@@ -241,10 +298,14 @@ def _current_index(environ=None):
 
 
 def resolve_sources(ticket, text, environ=None):
-    """Resolve the live index into stable source descriptors for the gateway's validator."""
-    kind = task_type(text)
+    """Resolve the live index into stable source descriptors for the gateway's validator. A dispatch goes to a coding
+    agent, so task language that names no other task type takes the coding route."""
+    try:
+        kind = task_type(text)
+    except CanonReadError:
+        kind = "coding"
     _, _, index, bootstrap = _current_index(environ)
-    routed = _route_pages(index, kind, str(text or ""))
+    routed = _route_pages(index, kind, str(text or ""), dispatch=True)
     descriptors = [{"stable_id": bootstrap["page_id"], "url": "Agent Bootstrap", "approved": True, "canonical": True}]
     for key, url in routed:
         if key.startswith("component_owner:"):
@@ -343,7 +404,8 @@ def read_live_source(source, environ=None):
         raise CanonReadError("route_changed")
     source = {**source, **current, "stable_id": stable}
     fetch = source_lookup.notion_fetch(client)
-    result = bootstrap if stable == bootstrap["page_id"] else _read_route(client, source, fetch)
+    github = source_lookup.github_fetch(token=(env.get("GITHUB_READ_TOKEN") or "").strip(), log=lambda _line: None)
+    result = bootstrap if stable == bootstrap["page_id"] else _read_route(client, source, fetch, github)
     status = (
         _live_status(client, source)
         if stable != bootstrap["page_id"]
@@ -358,13 +420,15 @@ def read_live_source(source, environ=None):
     return {
         "stable_id": source.get("stable_id") or result["page_id"],
         "revision": result["revision"],
-        "completeness": result["completeness"],
+        "completeness": result["completeness"] == "complete",
         "approved": approved,
         "canonical": source.get("canonical") is True,
     }
 
 
-def _route_pages(index, kind, text):
+def _route_pages(index, kind, text, dispatch=False):
+    """The must-read (key, url) pairs for one task. A component owner comes from the components the text names; with
+    none named, work about the platform, and every gateway dispatch (`dispatch`), takes the platform/runtime owner."""
     routes = {row.get("key"): row for row in index.get("routes", []) if isinstance(row, dict)}
     task_route = next(
         (row for row in index.get("task_type_routes", []) if isinstance(row, dict) and row.get("task_type") == kind),
@@ -386,7 +450,9 @@ def _route_pages(index, kind, text):
                 matched.append(row)
                 selected.append({"key": "component_owner:" + row["component"], "url": row.get("owner")})
         if not matched:
-            if any(word in lower for word in ("gateway", "orchestrator", "dispatch", "runtime", "platform")):
+            if dispatch or any(
+                word in lower for word in ("gateway", "orchestrator", "dispatch", "runtime", "platform")
+            ):
                 fallback = next(
                     (
                         row

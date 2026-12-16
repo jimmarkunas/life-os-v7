@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable, Iterable, Mapping
+from datetime import datetime
 
 REVISION = re.compile(
     r"^(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})|[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$"
@@ -58,6 +59,18 @@ def parse(raw: object) -> tuple[dict[str, str], ...]:
     return tuple(out)
 
 
+def same_revision(cited: str, current: str) -> bool:
+    """Exact match; two timestamps match when they name the same instant (".000Z" and "+00:00" are one revision)."""
+    if cited == current:
+        return True
+    try:
+        a = datetime.fromisoformat(cited.replace("Z", "+00:00"))
+        b = datetime.fromisoformat(current.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return a.tzinfo is not None and b.tzinfo is not None and a == b
+
+
 def verify(
     raw: object,
     required_sources: Iterable[str | Mapping[str, object]] | None,
@@ -96,7 +109,7 @@ def verify(
         revision = current.get("revision")
         if not isinstance(revision, str) or not REVISION.fullmatch(revision):
             raise CitationError("canon_source_unavailable")
-        if citation["revision"] != revision:
+        if not same_revision(citation["revision"], revision):
             raise CitationError("canon_revision_stale")
     return citations
 

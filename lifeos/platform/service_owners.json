@@ -1,22 +1,22 @@
 {
   "about": "Read-only health check of the LIFE OS hosts: every running service and its owner. Nothing was restarted or changed. No addresses, keys or personal identifiers. Owner is the ticket or doc that defines the service; Jim is the accountable human for all of them. `unknown` marks a service whose owner no doc or ticket names. docs/platform/service-owners.md is generated from this file (tools/service_owners.py).",
-  "checked": "Dec 15 2026, 5:39 PM CT",
+  "checked": "Dec 15 2026, 6:12 PM CT",
   "hosts": [
     {
       "key": "oracle",
       "name": "Oracle `lifeos-edge-01`",
       "reachable": "yes",
-      "checked": "Dec 15 2026, 5:39 PM CT",
-      "by": "ORCA-CC2, rechecked by APP-CC2",
-      "evidence": "ssh answered; up 7 days; disk 72% of 45G; tailnet link direct; containers listed with sudo (read only)"
+      "checked": "Dec 15 2026, 6:12 PM CT",
+      "by": "ORCA-CC2, rechecked in full by APP-CC2",
+      "evidence": "ssh answered; up 7 days; tailnet link direct; read with sudo, read only: system services, sockets, timers, containers and the services of the ubuntu user"
     },
     {
       "key": "macbook-pro",
       "name": "MacBook Pro",
       "reachable": "yes",
-      "checked": "Dec 15 2026, 4:23 PM CT",
-      "by": "ORCA-CC2",
-      "evidence": "the checking session runs on it"
+      "checked": "Dec 15 2026, 6:12 PM CT",
+      "by": "ORCA-CC2, rechecked in full by APP-CC2",
+      "evidence": "the checking session runs on it; launchd agents, daemons, programs and listening ports read"
     },
     {
       "key": "mac-mini",
@@ -24,7 +24,7 @@
       "reachable": "yes",
       "checked": "Dec 15 2026, 5:39 PM CT",
       "by": "APP-CC2",
-      "evidence": "ssh from Oracle over the tailnet with the existing read-only key; macOS 15.8.3, up 7 days; launchd agents, daemons, programs and listening ports read"
+      "evidence": "ssh from Oracle (existing read-only key) and, since Dec 15 2026, 6:08 PM CT, from the MacBook Pro (its own key for this host); macOS 15.8.3, up 7 days; launchd agents, daemons, programs and listening ports read"
     },
     {
       "key": "tailscale",
@@ -42,13 +42,25 @@
     {"host": "oracle", "service": "lifeos-honcho-meter", "what": "Honcho metering proxy ($25 a month cap)", "owner": "LIFE-867"},
     {"host": "oracle", "service": "lifeos-buzz-selfhost relay, postgres, redis, minio (containers)", "what": "The private Buzz relay (minio-init ran once and exited)", "owner": "[buzz-selfhost-relay.md](../buzz-selfhost-relay.md)"},
     {"host": "oracle", "service": "lifeos-botstudio", "what": "Bot Studio static page, loopback, served by tailscale serve", "owner": "LIFE-327"},
-    {"host": "oracle", "service": "lifeos-wa-attention", "what": "WhatsApp attention counts, own user", "owner": "Production Contract, platform"},
+    {"host": "oracle", "service": "lifeos-wa-attention (service and socket)", "what": "WhatsApp attention counts, own user", "owner": "Production Contract, platform"},
     {"host": "oracle", "service": "hermes-eval-backend, hermes-eval-buzz", "what": "Hermes desktop backend and gateway", "owner": "LIFE-278"},
     {"host": "oracle", "service": "hermes-eval-nft", "what": "Hermes egress filter", "owner": "LIFE-275"},
     {"host": "oracle", "service": "ollama", "what": "Local model server", "owner": "[EDGE_GATEWAY_SCOPE.md](../EDGE_GATEWAY_SCOPE.md)"},
     {"host": "oracle", "service": "docker, containerd", "what": "Container runtime for the containers above", "owner": "Oracle base image"},
     {"host": "oracle", "service": "unified-monitoring-agent, snap oracle-cloud-agent", "what": "Oracle Cloud agents", "owner": "Oracle Cloud (provider)"},
     {"host": "oracle", "service": "ssh, cron, systemd-*, snapd, multipathd, iscsid, polkit, rsyslog, udisks2, unattended-upgrades", "what": "Operating system", "owner": "Ubuntu base image"},
+    {"host": "oracle", "service": "lifeos-close (socket)", "what": "Close service on the tailnet, one worker per connection", "owner": "LIFE-47"},
+    {"host": "oracle", "service": "lifeos-concord (socket)", "what": "Read-only Concord health helper", "owner": "LIFE-977"},
+    {"host": "oracle", "service": "lifeos-concord-gateway (socket, one instance per connection)", "what": "Concord gateway for the orchestrator", "owner": "LIFE-987"},
+    {"host": "oracle", "service": "lifeos-drive (socket)", "what": "Read-only Drive weekly-count helper", "owner": "LIFE-945"},
+    {"host": "oracle", "service": "lifeos-gran, lifeos-gran-gateway (sockets)", "what": "Granola helper and its gateway socket", "owner": "LIFE-37, [buzz-remote-mcp-deploy.md](../buzz-remote-mcp-deploy.md)"},
+    {"host": "oracle", "service": "lifeos-anthropic-report (socket)", "what": "Anthropic usage and cost report reader", "owner": "LIFE-921"},
+    {"host": "oracle", "service": "lifeos-resume (socket)", "what": "Tailored resume builder (Luna), on demand", "owner": "D234"},
+    {"host": "oracle", "service": "claude-handoff (socket)", "what": "Hermes to claude-svc handoff, fixed modes only", "owner": "LIFE-300, [hermes-files.md](../hermes-files.md)"},
+    {"host": "oracle", "service": "openclaw-gateway (ubuntu user service)", "what": "OpenClaw gateway", "owner": "EDGE-1.2, [EDGE_GATEWAY_SCOPE.md](../EDGE_GATEWAY_SCOPE.md)"},
+    {"host": "oracle", "service": "lifeos-alerts-whatsapp (ubuntu user service)", "what": "Copies LIFE OS alerts to Jim's WhatsApp self-chat via OpenClaw", "owner": "COMM-1.1 (LIFE-28)"},
+    {"host": "oracle", "service": "lifeos-fit-gw (ubuntu user service)", "what": "Fit gateway helper: one loaded OpenClaw client on a private socket", "owner": "LIFE-41"},
+    {"host": "oracle", "service": "lifeos-imessage-alerts (ubuntu user socket)", "what": "Private iMessage alert-metadata endpoint", "owner": "COMM-1.4b (LIFE-31)"},
     {"host": "oracle", "service": "lifeos-buzz-mcp-watch (timer)", "what": "Gateway watch", "owner": "[buzz-remote-mcp-deploy.md](../buzz-remote-mcp-deploy.md)"},
     {"host": "oracle", "service": "lifeos-buzz-selfhost-health (timer)", "what": "Private relay health", "owner": "LIFE-870"},
     {"host": "oracle", "service": "lifeos-close-release (timer)", "what": "Release proof", "owner": "[release-proof.md](release-proof.md)"},
@@ -60,6 +72,12 @@
     {"host": "macbook-pro", "service": "Orca (app, terminals, updater)", "what": "Agent workspace app", "owner": "Jim's agent workspace app"},
     {"host": "macbook-pro", "service": "com.lifeos.mac-backup", "what": "Weekly Mac backup", "owner": "[production-contract/02-platform.md](../production-contract/02-platform.md)"},
     {"host": "macbook-pro", "service": "ai.lifeos.prune-worktrees, ai.lifeos.restore-windows, ai.lifeos.people-contacts", "what": "Agent start and the Contacts people job", "owner": "agent-start, [production-contract/02-platform.md](../production-contract/02-platform.md)"},
+    {"host": "macbook-pro", "service": "Hermes (app, runtime agent, gateway)", "what": "Hermes desktop app and its local gateway", "owner": "LIFE-278, [hermes-files.md](../hermes-files.md)"},
+    {"host": "macbook-pro", "service": "OpenClaw (app, node worker)", "what": "OpenClaw app and its node worker", "owner": "EDGE-1.2, [EDGE_GATEWAY_SCOPE.md](../EDGE_GATEWAY_SCOPE.md)"},
+    {"host": "macbook-pro", "service": "Claude, ChatGPT, Codex, VS Code with Copilot, Antigravity, Granola, Figma (apps, helpers and updaters)", "what": "Jim's assistant and work apps", "owner": "Jim (assistant and work apps)"},
+    {"host": "macbook-pro", "service": "Google Drive, Box, OneDrive, Microsoft Office, Grammarly, Adobe, Zoom, Discord, Docker (apps, helpers and updaters)", "what": "Storage and productivity apps; not part of LIFE OS", "owner": "Jim (personal apps)"},
+    {"host": "macbook-pro", "service": "Device and vendor helpers (Canon, Western Digital, Line 6, CleverFiles, GlobalProtect, Kindle Previewer, audio drivers)", "what": "Hardware and vendor helpers; not part of LIFE OS", "owner": "Jim (personal apps)"},
+    {"host": "macbook-pro", "service": "ssh-agent, Remote Management agent, AirPlay receiver, rapportd", "what": "Operating system", "owner": "macOS"},
     {"host": "mac-mini", "service": "ai.lifeos.imessage-attention", "what": "Read-only Messages reader (signed helper), starts on demand", "owner": "COMM-1.4 (`lifeos/imessage/mac`)"},
     {"host": "mac-mini", "service": "ai.lifeos.imessage-relay", "what": "Tailnet-only relay to the Messages reader, starts on demand", "owner": "COMM-1.4 (`lifeos/imessage/mac/relay.sh`)"},
     {"host": "mac-mini", "service": "OpenClaw (ai.openclaw.mac, openclaw-node-worker)", "what": "OpenClaw app and its node worker", "owner": "EDGE-1.2, [EDGE_GATEWAY_SCOPE.md](../EDGE_GATEWAY_SCOPE.md)"},
@@ -73,7 +91,8 @@
   ],
   "findings": [
     "muse-1 is Muse's node (Jim, Dec 15 2026). It is offline at the check, last seen Dec 15 2026, 1:54 PM CT; Muse also reaches LIFE OS by its own bearer credential (LIFE-923).",
-    "Oracle has 6 failed one-off units (`run-u*.service`: probe scripts and a `graph_people_job.py contacts` run). Not recurring services; clearing them needs `systemctl reset-failed`, a change this check does not make.",
-    "The Mac mini is reached from Oracle, not from the MacBook Pro: the MacBook Pro's ssh to it fails host-key verification and the key file was left alone."
+    "Oracle had 6 failed one-off units (`run-u*.service`: probe scripts, a Contacts people-job run and two count reads), not services. Cleared with `systemctl reset-failed` on Dec 15 2026 (Jim); Oracle now reports 0 failed units and `running`. A later full recheck (Dec 15 2026, 6:12 PM CT) found one failed one-connection Concord gateway instance (1 of 1,289 connections since Dec 14), left for review.",
+    "The MacBook Pro now reaches the Mac mini over ssh (Jim, Dec 15 2026): its known hosts list the mini by name with the fingerprint the mini reports for itself, and a key made only for this host is authorized there. Revoke by removing the `lifeos-mac-to-mini` line from the mini's authorized keys.",
+    "Full recheck (Dec 15 2026, 6:12 PM CT): the first check listed only running system services, so it missed 8 socket-started LIFE OS services and the claude-handoff socket on Oracle, 4 units run by Oracle's ubuntu user, and the MacBook Pro's Hermes gateway and OpenClaw. All are now listed with their owners."
   ]
 }
