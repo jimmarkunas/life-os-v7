@@ -114,8 +114,35 @@ def events(out):
             continue
 
 
+# A headless Claude session cannot answer a permission prompt, so every tool not allowed up front is refused. These are the
+# read-only tools a truth-test question needs, and nothing that writes.
+CLAUDE_READ_TOOLS = (
+    "mcp__lifeos-buzz__buzz_read",
+    "mcp__lifeos-buzz__buzz_capabilities",
+    "mcp__lifeos-buzz__memory_recall",
+    "mcp__lifeos-buzz__jim_context",
+    "mcp__claude_ai_Notion__notion-fetch",
+    "mcp__claude_ai_Notion__notion-search",
+    "mcp__claude_ai_Atlassian_MCP__getJiraIssue",
+    "mcp__claude_ai_Atlassian_MCP__searchJiraIssuesUsingJql",
+)
+
+
 def ask_claude(q):
-    done = sh(["claude", "-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence"], q, 960)
+    done = sh(
+        [
+            "claude",
+            "-p",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--no-session-persistence",
+            "--allowedTools",
+            ",".join(CLAUDE_READ_TOOLS),
+        ],
+        q,
+        960,
+    )
     text, tools, session = "", [], ""
     for ev in events(done.stdout):
         session = ev.get("session_id") or session

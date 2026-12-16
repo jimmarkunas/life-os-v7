@@ -72,6 +72,10 @@ DIRECT = {
         {"project_id": ("str", False), "limit": ("int", False)},
     ),
     "todoist_projects": ("Todoist projects. Read-only.", {}),
+    "jim_context": (
+        "Who Jim is now, read live from canon: current goals and quarter, location plan, key people with relationships, Todoist commitments, Followup threads and Jira projects; each item sourced and CT-stamped. Read-only; call it before answering about Jim's goals, plans, people or priorities.",
+        {},
+    ),
 }
 
 

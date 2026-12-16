@@ -118,6 +118,7 @@ class Direct(unittest.TestCase):
                 "granola_read",
                 "todoist_tasks",
                 "todoist_projects",
+                "jim_context",
             ),
         )
         for name, entry in entries.items():
