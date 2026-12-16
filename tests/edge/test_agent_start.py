@@ -528,19 +528,28 @@ class _TokenGuardrails(Base):
             self.assertIn("session_tokens.py\" --hook", event[0]["hooks"][0]["command"])
             self.assertIn("LIFEOS_TOKEN_GUARD", event[0]["hooks"][0]["command"])  # silent in Jim's own windows
 
-    def test_a_new_orca_window_gets_the_whole_8000_and_a_link_window_says_where_its_text_was_cut(self):
+    def test_a_new_orca_window_gets_the_whole_8000_and_a_link_window_reads_a_long_text_from_a_file(self):
         text = "z" * 7999 + "E"
         self.assertEqual(self.run_script("start claude LIFE-9 key-1 orca", text).returncode, 0)
         prompt = (self.state / "prompts" / "orca-cc1-LIFE-9.txt").read_text(encoding="utf-8")
         self.assertIn("z" * 7999 + "E", prompt)
         self.assertNotIn("[cut:", prompt)
-        done = self.run_script("start claude LIFE-9 key-2 claude-app", "w" * 1600 + "LOST")
+        long = "w" * 6000 + "KEPT"
+        done = self.run_script("start claude LIFE-9 key-2 claude-app", long)
         self.assertEqual(done.returncode, 0, self.out(done))
         prompt = (self.state / "prompts" / "app-cc1-LIFE-9.txt").read_text(encoding="utf-8")
-        self.assertNotIn("LOST", prompt)  # a link carries only 1,500 of it
+        held = self.home / "repo" / ".lifeos-dispatch" / "app-cc1-LIFE-9.txt"
+        self.assertNotIn("w" * 1600, prompt)  # the link stays small
         self.assertIn(
-            "[cut: this dispatch text is longer than the 1500 bytes this window takes; read the whole task", prompt
+            "This dispatch text is 6004 bytes, longer than a link carries, so it is in a file. Before anything else, read the whole"
+            f" file with your Read tool: {held}",
+            prompt,
         )
+        self.assertEqual(held.read_text(encoding="utf-8"), long + "\n")  # the whole text, nothing cut
+        self.assertNotIn("[cut:", prompt)
+        self.assertEqual(self.run_script("start claude LIFE-9 key-3 vscode", "short task").returncode, 0)
+        prompt = (self.state / "prompts" / "vsc-cc1-LIFE-9.txt").read_text(encoding="utf-8")
+        self.assertIn("Dispatch text:\nshort task", prompt)  # a short text stays in the link
 
     def test_the_start_prompt_tells_the_agent_to_end_its_window_and_report_tokens(self):
         self.assertEqual(self.run_script("start claude LIFE-9 key-1 orca").returncode, 0)

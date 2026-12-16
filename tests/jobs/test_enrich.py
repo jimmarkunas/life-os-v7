@@ -4,6 +4,7 @@ from datetime import datetime
 from unittest import mock
 
 from lifeos.jobs import enrich
+from lifeos.platform import clock
 from tests.kit import shared
 from tests.kit.db import FakeConn
 
@@ -179,7 +180,7 @@ class _FreshnessAuthority(unittest.TestCase):
         """US Remote 14 days, Scale-Up 30"""
         from datetime import timedelta
 
-        today = enrich._now().date()
+        today = clock.date_ct(enrich._now())  # the stage's own Central day, not the UTC date
         read = lambda lane, days: enrich.finish(
             "Program Manager",
             self.desc(),
