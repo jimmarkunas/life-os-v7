@@ -202,8 +202,11 @@ def _people(state, now):
     if read is None:
         return _unknown(source)
     try:
-        got = read(now.astimezone(state["zone"]).date() - timedelta(days=CONTACT_DAYS))
-        ranked = rank_people(got["contacts"], now.astimezone(state["zone"]).date())
+        with ThreadPoolExecutor(max_workers=2) as pool:  # the Notion page and the store read side by side
+            known_page = pool.submit(_key_people, state)
+            got = read(now.astimezone(state["zone"]).date() - timedelta(days=CONTACT_DAYS))
+            key_people = known_page.result()
+        ranked = rank_people(got["contacts"], now.astimezone(state["zone"]).date(), key_people["aliases"])
         by_email, by_name = {}, {}
         for other, email, name in got["others"]:
             if email:
@@ -211,7 +214,9 @@ def _people(state, now):
             by_name.setdefault(_norm(name), set()).add(other)
         present, rows = {}, []
         for row in ranked:
-            found = set(by_name.get(_norm(row["name"]), ()))
+            found = set()
+            for name in key_people["names_of"].get(_norm(row["name"]), {_norm(row["name"])}):
+                found |= by_name.get(name, set())
             for email in row["emails"]:
                 found |= by_email.get(email, set())
             if found or set(row["sources"]) - {"gmail"}:
@@ -233,17 +238,54 @@ def _people(state, now):
     for row in rows:
         names = present.get(row["key"], set())
         sources = [s for s in (*CONTACT_SOURCES, *OTHER_SOURCES) if s in row["sources"] or s in names]
+        said = key_people["words"].get(_norm(row["name"]))
         people.append(
             {
                 "name": row["name"],
-                "relationship": (relationship or {}).get(_norm(row["name"])) if relationship is not None else "unknown",
+                "relationship": said[0]
+                if said
+                else ((relationship or {}).get(_norm(row["name"])) if relationship is not None else "unknown"),
+                "relationship_source": f"Jim's words, {said[1]} (Notion: Key people (Jim))" if said else "people graph",
                 "last_contact": row["last"].isoformat(),
                 "contact_days": row["days"],
                 "score": round(row["score"], 1),
                 "sources": [{"source": s, "fresh_ct": fresh.get(s, "unknown")} for s in sources],
             }
         )
-    return {"status": "ok", "people": people, "source": source, "fetched_ct": _ct(now)}
+    return {
+        "status": "ok",
+        "people": people,
+        "source": source,
+        "key_people_page": key_people["status"],
+        "fetched_ct": _ct(now),
+    }
+
+
+def _key_people(state):
+    """Jim's own words for how he knows people, from the Key people (Jim) page (People Identity canon, exception of
+    Dec 16 2026): -> {"aliases": other name -> name, "names_of": name -> every name, "words": name -> (words, said),
+    "status"}. A row is `Name | Also appears as | Relationship | Said`; a missing or unreadable page leaves all empty."""
+    out = {"aliases": {}, "names_of": {}, "words": {}, "status": "unknown"}
+    fetch, page = state.get("fetch"), state["ids"]("KEY_PEOPLE_PAGE_ID")
+    if not (fetch and page):
+        return out
+    try:
+        text = str(fetch(str(page).replace("-", "").lower()).get("text") or "")
+    except Exception:  # noqa: BLE001 - provider detail stays private
+        return out
+    for line in text.splitlines():
+        cells = [" ".join(cell.split()) for cell in line.split("|")]
+        if len(cells) != 4 or not cells[0] or not cells[2] or _norm(cells[0]) == "name":
+            continue
+        name = _norm(cells[0])
+        others = {_norm(alias) for alias in re.split(r"[;,]", cells[1]) if _norm(alias)}
+        out["words"][name] = (cells[2][:TITLE_CHARS], cells[3][:40])
+        out["names_of"][name] = {name, *others}
+        for alias in others:
+            out["aliases"][alias] = cells[0]
+            out["words"][alias] = out["words"][name]
+    out["status"] = "ok"
+    return out
 
 
 def _norm(name):
@@ -263,9 +305,10 @@ def _person(name, email):
     return name, "" if SYSTEM_MAILBOX.match(local) else email
 
 
-def rank_people(contacts, today):
+def rank_people(contacts, today, aliases=None):
     """-> every person, best first, from (source, email, name, day, rows) contact rows: one identity per address (or per full name
-    with no address), joined across sources by the same full name; each distinct contact day counts 0.5 ** (age / 30)."""
+    with no address), joined across sources by the same full name, or by a name Jim listed as the same person (`aliases`:
+    other name -> name); each distinct contact day counts 0.5 ** (age / 30)."""
     totals, per_address = {}, {}
     for source, email, _name, _day, count in contacts:
         totals[source] = totals.get(source, 0) + count
@@ -293,6 +336,7 @@ def rank_people(contacts, today):
     by_name = {}
     for key in sorted(people):
         name = max(people[key]["names"], key=lambda n: (people[key]["names"][n], n))
+        name = (aliases or {}).get(_norm(name), name)
         merged = by_name.setdefault(_norm(name), {"key": key, "name": name, "days": set(), "emails": set()})
         merged["days"] |= people[key]["days"]
         merged["emails"] |= people[key]["emails"]
