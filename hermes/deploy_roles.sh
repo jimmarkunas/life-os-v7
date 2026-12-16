@@ -24,11 +24,46 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-# LIFE-1145 (OpenClaw role from Notion): --target openclaw renders the OpenClaw `main` AGENTS.md from its Notion role page. Same shape as above, same rules:
+# LIFE-1333 (Jim, Dec 16 2026: "approved, split it"): a role page is either one fenced block (the block is the whole role file) or a master and reference files:
+#   ## AGENTS.md (master)  (SOUL.md for Hermes), then one ```markdown block: the role file itself
+#   ## file: reference/<name>.md, then one ```markdown block: that file, beside the role file; as many as needed (source_read drops the "## "; both forms are read)
+# Only blank lines may sit between sections. render_page writes OUT/master and OUT/reference/<name>.md and fails on anything else, and on reference/rules.md (kept by hand).
+render_page() {
+  python3 -I - "$1" "$2" "$3" <<'PY'
+import os, re, sys
+text, master, out = open(sys.argv[1], encoding="utf-8").read(), sys.argv[2], sys.argv[3]
+files = {}
+if text.startswith("```markdown\n") and text.endswith("\n```") and text.count("```") == 2:
+    files["master"] = text[len("```markdown\n"):-len("\n```")]
+else:
+    head = re.compile(r"(?:## )?(?:(" + re.escape(master) + r") \(master\)|file: (reference/[a-z0-9][a-z0-9-]*\.md))")
+    lines, i = text.split("\n"), 0
+    while i < len(lines):
+        if not lines[i].strip():
+            i += 1
+            continue
+        m = head.fullmatch(lines[i])
+        if not m or lines[i + 1:i + 2] != ["```markdown"] or "```" not in lines[i + 2:]:
+            sys.exit(5)
+        end = lines.index("```", i + 2)
+        body, key = "\n".join(lines[i + 2:end]), "master" if m.group(1) else m.group(2)
+        if not body.strip() or "```" in body or key in files or (key == "master") != (not files):
+            sys.exit(5)
+        files[key], i = body, end + 1
+    if "master" not in files or "reference/rules.md" in files:
+        sys.exit(5)
+os.makedirs(os.path.join(out, "reference"))
+for key, body in files.items():
+    with open(os.path.join(out, key), "w", encoding="utf-8", newline="") as handle:
+        handle.write(body + "\n")
+PY
+}
+# LIFE-1145 (OpenClaw role from Notion): --target openclaw renders the OpenClaw `main` AGENTS.md, and its reference files, from its Notion role page. Same shape as above, same rules:
 #   bash deploy_roles.sh --target openclaw --page-text FILE --sha SHA256 [--home DIR]           DRY RUN (default)
-#   bash deploy_roles.sh --target openclaw --page-text FILE --sha SHA256 [--home DIR] --apply   timestamped backup beside the file, install, read back
+#   bash deploy_roles.sh --target openclaw --page-text FILE --sha SHA256 [--home DIR] --apply   timestamped backup beside each file, install, read back
 # FILE is the page text exactly as buzz_read source_read returned it (complete: true) and SHA256 is that read's content_sha256: the script refuses unless they match, so a stale,
-# partial or edited fetch is never applied. The page holds one fenced block; the block is the file. It restarts NOTHING (a new OpenClaw session reads the file; a restart is Jim's separate decision).
+# partial or edited fetch is never applied. Each file is capped and secret-scanned on its own. A reference file not on the page is left alone. It restarts NOTHING (a new OpenClaw
+# session reads the files; a restart is Jim's separate decision). Run it as the workspace owner (sudo -u ubuntu) so new files get that owner.
 if [ "$TARGET" = openclaw ]; then
   h12() { sha256sum "$1" | cut -c1-12; }
   OC_HOME=/home/ubuntu/.openclaw/workspace; [ "$HOME_DIR" = /var/lib/hermeseval/home/.hermes ] || OC_HOME=$HOME_DIR
@@ -36,30 +71,46 @@ if [ "$TARGET" = openclaw ]; then
   OC_SECRET='sk-[A-Za-z0-9]{10,}|nsec1[a-z0-9]{20,}|BEGIN [A-Z ]*PRIVATE KEY|(api[_-]?key|password|token|secret)[[:space:]]*[:=][[:space:]]*[^[:space:]]{6,}'
   [ -f "$PAGE_TEXT" ] && [ -n "$PAGE_SHA" ] || { echo "REFUSED: --page-text FILE and --sha (the read's content_sha256) are both required"; exit 2; }
   [ "$(sha256sum "$PAGE_TEXT" | cut -d' ' -f1)" = "$PAGE_SHA" ] || { echo "REFUSED: page text does not match --sha (stale, partial or edited read)"; exit 1; }
-  OC_BUILD=$(mktemp -d); trap 'rm -rf "$OC_BUILD"' EXIT; OC_NEW="$OC_BUILD/AGENTS.md"
-  python3 -I - "$PAGE_TEXT" "$OC_NEW" <<'PY' || { echo "REFUSED: the page is not exactly one fenced block"; exit 1; }
-import sys
-t = open(sys.argv[1], encoding="utf-8").read()
-if not t.startswith("```markdown\n") or not t.endswith("\n```") or t.count("\n```") != 1 or t.count("```") != 2:
-    sys.exit(1)
-open(sys.argv[2], "w", encoding="utf-8", newline="").write(t[len("```markdown\n"):-len("\n```")] + "\n")
-PY
-  size=$(wc -m < "$OC_NEW" | tr -d ' ')
-  [ "$size" -gt 0 ] && [ "$size" -le "$OC_MAX" ] || { echo "REFUSED: rendered role is empty or over $OC_MAX characters ($size)"; exit 1; }
-  if grep -E -i -q "$OC_SECRET" "$OC_NEW"; then echo "REFUSED: the rendered role looks like it contains a secret"; exit 1; fi
+  OC_BUILD=$(mktemp -d); trap 'rm -rf "$OC_BUILD"' EXIT
+  render_page "$PAGE_TEXT" AGENTS.md "$OC_BUILD/out" || { echo "REFUSED: the page is not exactly one fenced block, nor a master block with reference files"; exit 1; }
+  OC_FILES="AGENTS.md"; for f in "$OC_BUILD"/out/reference/*.md; do [ -f "$f" ] && OC_FILES="$OC_FILES reference/$(basename "$f")"; done
+  src_of() { if [ "$1" = AGENTS.md ]; then echo "$OC_BUILD/out/master"; else echo "$OC_BUILD/out/$1"; fi; }
+  for rel in $OC_FILES; do
+    size=$(wc -m < "$(src_of "$rel")" | tr -d ' ')
+    [ "$size" -gt 0 ] && [ "$size" -le "$OC_MAX" ] || { echo "REFUSED: rendered $rel is empty or over $OC_MAX characters ($size)"; exit 1; }
+    if grep -E -i -q "$OC_SECRET" "$(src_of "$rel")"; then echo "REFUSED: the rendered $rel looks like it contains a secret"; exit 1; fi
+  done
   DST="$OC_HOME/AGENTS.md"; [ -f "$DST" ] || { echo "REFUSED: no live file at $DST"; exit 1; }
-  cur=$(h12 "$DST"); new=$(h12 "$OC_NEW"); state=SAME; [ "$cur" = "$new" ] || state=CHANGED
-  echo "== $([ "$APPLY" = yes ] && echo APPLY || echo 'DRY RUN (nothing is written)'): Notion role page -> $DST =="
-  printf '  openclaw-main  current=%-12s page=%-12s %s  (%s of %s characters)\n' "$cur" "$new" "$state" "$size" "$OC_MAX"
-  if [ "$state" = SAME ]; then echo "== 0 diff: the live file equals the page =="; exit 0; fi
-  [ "$APPLY" = yes ] || { echo "== diff: $(diff "$DST" "$OC_NEW" | grep -c '^[<>]') changed line(s) =="; echo "Dry run only. To apply: bash $0 --target openclaw --page-text $PAGE_TEXT --sha $PAGE_SHA --apply"; exit 0; }
-  OC_BAK="$DST.bak-life1145-$(date -u +%Y%m%dT%H%M%SZ)"; [ ! -e "$OC_BAK" ] || { echo "REFUSED: backup name exists"; exit 1; }
-  cp -p "$DST" "$OC_BAK"
-  OC_TMP="$DST.tmp-life1145-$$"; cp "$OC_NEW" "$OC_TMP"; chmod --reference="$DST" "$OC_TMP" 2>/dev/null || chmod "$(stat -c %a "$DST" 2>/dev/null || stat -f %Lp "$DST")" "$OC_TMP"
-  mv "$OC_TMP" "$DST"
-  [ "$(h12 "$DST")" = "$new" ] || { echo "READ-BACK FAILED; restore: cp -p $OC_BAK $DST"; exit 1; }
-  echo "  installed openclaw-main ($(h12 "$DST")); read-back OK"
-  echo "No restart was done. ROLLBACK: cp -p $OC_BAK $DST"
+  echo "== $([ "$APPLY" = yes ] && echo APPLY || echo 'DRY RUN (nothing is written)'): Notion role page -> $OC_HOME =="
+  OC_CHANGED=""
+  for rel in $OC_FILES; do
+    src=$(src_of "$rel"); cur=missing; [ -f "$OC_HOME/$rel" ] && cur=$(h12 "$OC_HOME/$rel"); new=$(h12 "$src"); state=SAME
+    [ "$cur" = "$new" ] || { state=CHANGED; OC_CHANGED="$OC_CHANGED $rel"; }
+    printf '  %-44s current=%-12s page=%-12s %s  (%s of %s characters)\n' "$rel" "$cur" "$new" "$state" "$(wc -m < "$src" | tr -d ' ')" "$OC_MAX"
+  done
+  if [ -z "$OC_CHANGED" ]; then echo "== 0 diff: the live files equal the page =="; exit 0; fi
+  if [ "$APPLY" != yes ]; then
+    for rel in $OC_CHANGED; do [ -f "$OC_HOME/$rel" ] && echo "== $rel diff: $(diff "$OC_HOME/$rel" "$(src_of "$rel")" | grep -c '^[<>]') changed line(s) =="; done
+    echo "Dry run only. To apply: bash $0 --target openclaw --page-text $PAGE_TEXT --sha $PAGE_SHA --apply"; exit 0
+  fi
+  STAMP=$(date -u +%Y%m%dT%H%M%SZ); ROLLBACK=""
+  for rel in $OC_CHANGED; do
+    dst="$OC_HOME/$rel"; src=$(src_of "$rel")
+    if [ -f "$dst" ]; then
+      bak="$dst.bak-life1145-$STAMP"; [ ! -e "$bak" ] || { echo "REFUSED: backup name exists"; exit 1; }
+      cp -p "$dst" "$bak"; ROLLBACK="$ROLLBACK
+ROLLBACK: cp -p $bak $dst"; mode_ref=$dst
+    else
+      [ -d "$(dirname "$dst")" ] || install -d -m 0700 "$(dirname "$dst")"
+      ROLLBACK="$ROLLBACK
+ROLLBACK: rm $dst"; mode_ref=$DST
+    fi
+    tmp="$dst.tmp-life1145-$$"; cp "$src" "$tmp"; chmod --reference="$mode_ref" "$tmp" 2>/dev/null || chmod "$(stat -c %a "$mode_ref" 2>/dev/null || stat -f %Lp "$mode_ref")" "$tmp"
+    mv "$tmp" "$dst"
+    [ "$(h12 "$dst")" = "$(h12 "$src")" ] || { echo "READ-BACK FAILED for $rel; see the rollback lines:$ROLLBACK"; exit 1; }
+    echo "  installed $rel ($(h12 "$dst")); read-back OK"
+  done
+  echo "No restart was done."; printf '%s\n' "$ROLLBACK" | sed '/^$/d'
   exit 0
 fi
 # LIFE-1330 (roadmap step 8, LIFE-1144 step 4): --target hermes-skills puts the thin shared-skill adapters into every Hermes home as <home>/skills/<id>/SKILL.md.
@@ -139,45 +190,49 @@ STYLE="$HERE/roles/STYLE.md"
 [ -f "$STYLE" ] || { echo "REFUSED: missing roles/STYLE.md"; exit 1; }
 BUILD=$(mktemp -d); trap 'rm -rf "$BUILD"' EXIT
 # LIFE-1144 (step 2, Jim approved D1 to D6, LIFE-1141 comment 18260): --notion-dir DIR takes every role's text from its Notion page instead of the repo seed. DIR holds, per role,
-# <role>.txt (the page text exactly as buzz_read source_read returned it, complete: true) and <role>.sha (that read's content_sha256). The page is one fenced block and the block is the
-# role text; STYLE.md is still appended here. The script refuses a role whose text does not match its hash, a page that is not exactly one fenced block, or a missing role: all four or none.
-# The repo hermes/roles/*/SOUL.md files are only the migration seeds. All the size, secret, backup, owner, read-back and no-restart checks below apply unchanged.
+# <role>.txt (the page text exactly as buzz_read source_read returned it, complete: true) and <role>.sha (that read's content_sha256). The page is one fenced block (the role text), or a
+# SOUL.md master block plus reference files (LIFE-1333, render_page above); STYLE.md is appended to the role text only. A reference file goes to reference/<name>.md beside that role's
+# SOUL.md, where the role reads it on demand with read_file. The script refuses a role whose text does not match its hash, a page in neither form, or a missing role: all four or none.
+# The repo hermes/roles/*/SOUL.md files are only the migration seeds. All the size, secret, backup, owner, read-back and no-restart checks below apply to every file, reference files too.
 role_text() {
   if [ -z "$NOTION_DIR" ]; then cat "$HERE/roles/$1/SOUL.md"; return; fi
-  python3 -I - "$NOTION_DIR/$1.txt" "$NOTION_DIR/$1.sha" <<'PY'
-import hashlib, sys
-text_path, sha_path = sys.argv[1], sys.argv[2]
-try:
-    raw = open(text_path, "rb").read()
-    want = open(sha_path).read().strip()
-except OSError:
-    sys.exit(3)
-if hashlib.sha256(raw).hexdigest() != want:
-    sys.exit(4)
-t = raw.decode("utf-8")
-if not t.startswith("```markdown\n") or not t.endswith("\n```") or t.count("\n```") != 1 or t.count("```") != 2:
-    sys.exit(5)
-sys.stdout.buffer.write((t[len("```markdown\n"):-len("\n```")] + "\n").encode("utf-8"))
-PY
+  [ -f "$NOTION_DIR/$1.txt" ] && [ -f "$NOTION_DIR/$1.sha" ] || return 3
+  [ "$(sha256sum "$NOTION_DIR/$1.txt" | cut -d' ' -f1)" = "$(tr -d '[:space:]' < "$NOTION_DIR/$1.sha")" ] || return 4
+  render_page "$NOTION_DIR/$1.txt" SOUL.md "$BUILD/$1.page" || return 5
+  cat "$BUILD/$1.page/master"
 }
-built() { out="$BUILD/$1.SOUL.md"; [ -f "$out" ] || { role_text "$1" > "$BUILD/$1.role" || { echo "REFUSED: $1 Notion page text missing, not matching its hash, or not one fenced block" >&2; exit 1; }; cat "$BUILD/$1.role"; printf '\n\n'; cat "$STYLE"; } > "$out"; echo "$out"; }
+built() { out="$BUILD/$1.SOUL.md"; [ -f "$out" ] || { role_text "$1" > "$BUILD/$1.role" || { echo "REFUSED: $1 Notion page text missing, not matching its hash, or not one fenced block nor a master with reference files" >&2; exit 1; }; cat "$BUILD/$1.role"; printf '\n\n'; cat "$STYLE"; } > "$out"; echo "$out"; }
 echo "== $([ "$APPLY" = yes ] && echo APPLY || echo 'DRY RUN (nothing is written)'): $([ -n "$NOTION_DIR" ] && echo 'Notion role pages' || echo 'repo roles') -> $HOME_DIR =="
-# 1) every repo file must exist, be small, and be free of anything that looks like a secret, before anything is touched
+# 1) every role file must exist, be small, and be free of anything that looks like a secret, before anything is touched. ITEMS lists every file as "label src dst" (role file first).
+ITEMS=""
 for pair in $MAP; do
-  name=${pair%%:*}
+  name=${pair%%:*}; rel=${pair#*:}
   [ -n "$NOTION_DIR" ] || [ -f "$HERE/roles/$name/SOUL.md" ] || { echo "REFUSED: missing repo file for $name"; exit 1; }
   src=$(built "$name") || exit 1
-  size=$(wc -c < "$src"); [ "$size" -gt 0 ] && [ "$size" -le 8192 ] || { echo "REFUSED: $name is empty or over 8192 bytes"; exit 1; }
-  if grep -E -i -q "$SECRET" "$src"; then echo "REFUSED: $name looks like it contains a secret"; exit 1; fi
+  ITEMS="$ITEMS
+$name $src $HOME_DIR/$rel"
+  for ref in "$BUILD/$name.page"/reference/*.md; do
+    [ -f "$ref" ] || continue
+    ITEMS="$ITEMS
+$name/reference/$(basename "$ref") $ref $(dirname "$HOME_DIR/$rel")/reference/$(basename "$ref")"
+  done
 done
+ITEMS=$(printf '%s\n' "$ITEMS" | sed '/^$/d')
+while read -r label src dst; do
+  size=$(wc -c < "$src"); [ "$size" -gt 0 ] && [ "$size" -le 8192 ] || { echo "REFUSED: $label is empty or over 8192 bytes"; exit 1; }
+  if grep -E -i -q "$SECRET" "$src"; then echo "REFUSED: $label looks like it contains a secret"; exit 1; fi
+done <<EOF
+$ITEMS
+EOF
 # 2) compare
 changed=0
-for pair in $MAP; do
-  name=${pair%%:*}; rel=${pair#*:}; src=$(built "$name"); dst="$HOME_DIR/$rel"
+while read -r label src dst; do
   cur="missing"; [ -f "$dst" ] && cur=$(h12 "$dst")
   new=$(h12 "$src"); state=SAME; [ "$cur" = "$new" ] || { state=CHANGED; changed=$((changed+1)); }
-  printf '  %-14s current=%-12s repo=%-12s %s\n' "$name" "$cur" "$new" "$state"
-done
+  printf '  %-14s current=%-12s repo=%-12s %s\n' "$label" "$cur" "$new" "$state"
+done <<EOF
+$ITEMS
+EOF
 echo "== $changed file(s) would change =="
 [ "$APPLY" = yes ] || { echo "Dry run only. To apply: sudo bash $0 ${NOTION_DIR:+--notion-dir $NOTION_DIR }--apply"; exit 0; }
 [ "$changed" -gt 0 ] || { echo "Nothing to do."; exit 0; }
@@ -185,19 +240,23 @@ echo "== $changed file(s) would change =="
 [ -n "$BACKUP" ] || BACKUP=/root/hermes-roles-$(TZ=America/Chicago date +%Y%m%d-%H%M%S)
 install -d -m 0700 "$BACKUP"
 OWNER=""; if [ "$(id -u)" = 0 ] && id hermes >/dev/null 2>&1; then OWNER="-o hermes -g hermes"; fi
-for pair in $MAP; do
-  name=${pair%%:*}; rel=${pair#*:}; src=$(built "$name"); dst="$HOME_DIR/$rel"
+ROLLBACK=""
+while read -r label src dst; do
   [ -f "$dst" ] && [ "$(h12 "$dst")" = "$(h12 "$src")" ] && continue
-  [ -f "$dst" ] && cp -p "$dst" "$BACKUP/$name.SOUL.md"
+  case "$label" in */*) keep="$BACKUP/$(echo "$label" | tr '/' '.')" ;; *) keep="$BACKUP/$label.SOUL.md" ;; esac
+  if [ -f "$dst" ]; then cp -p "$dst" "$keep"; ROLLBACK="$ROLLBACK
+ROLLBACK $label: cp -p $keep $dst"; else ROLLBACK="$ROLLBACK
+ROLLBACK $label: rm $dst"; fi
+  # shellcheck disable=SC2086
+  [ -d "$(dirname "$dst")" ] || install $OWNER -d -m 0700 "$(dirname "$dst")"
   # shellcheck disable=SC2086
   install $OWNER -m 0600 "$src" "$dst"
-  [ "$(h12 "$dst")" = "$(h12 "$src")" ] || { echo "READ-BACK FAILED for $name; restore from $BACKUP"; exit 1; }
-  echo "  installed $name ($(h12 "$dst"))"
-done
+  [ "$(h12 "$dst")" = "$(h12 "$src")" ] || { echo "READ-BACK FAILED for $label; restore from $BACKUP"; exit 1; }
+  echo "  installed $label ($(h12 "$dst"))"
+done <<EOF
+$ITEMS
+EOF
 echo "== read-back OK: every installed file's hash equals the repo hash =="
 echo "No restart was done or needed for new sessions."
-for pair in $MAP; do
-  name=${pair%%:*}; rel=${pair#*:}
-  [ -f "$BACKUP/$name.SOUL.md" ] && echo "ROLLBACK $name: cp -p $BACKUP/$name.SOUL.md $HOME_DIR/$rel"
-done
+printf '%s\n' "$ROLLBACK" | sed '/^$/d'
 exit 0
