@@ -3,9 +3,11 @@
 It reads the canon page and the checked-in rule copies through `source_read` (the gateway's own readers, so no token
 leaves the gateway), compares them with `rule_materializer.inspect`, and keeps one flag. The flag carries the canon
 source and its revision and the repository commit it read; it clears on the first check that finds the copies match
-again. The gateway writes nowhere else. After each V7 tick, `--rows` (lifeos-tool-inventory.service on Oracle) writes
-the flag to the System Plan (E2E) tab as one deduplicated row per stale copy, turned Cleared when the copy matches
-again (Jim, Dec 15 2026 9:02 PM CT); CANON_DRIFT_DESTINATION=system-plan-sheet turns it on.
+again. A copy is stale only when its rule text differs from canon (`rule_materializer.inspect`), so an edit elsewhere
+on the page flags nothing. The gateway writes nowhere else. After each V7 tick, `--rows` (lifeos-tool-inventory.service
+on Oracle) writes the flag to the Drift Check tab of the System Plan sheet as one deduplicated row per stale copy,
+turned Cleared when the copy matches again (Jim, Dec 15 2026 9:02 PM and 10:34 PM CT);
+CANON_DRIFT_DESTINATION=system-plan-sheet turns it on.
 """
 
 from __future__ import annotations
@@ -155,7 +157,7 @@ def run_once(environ, fetchers, audit, now=None, ref=None):
             "copies": state["copies"],
             "drift": state.get("drift"),
             "reason": state.get("reason"),
-            "rows": "System Plan (E2E), written after each V7 tick",
+            "rows": "Drift Check tab of the System Plan sheet, written after each V7 tick",
         }
     )
     return state
@@ -179,7 +181,7 @@ def start(environ, fetchers, audit, interval=INTERVAL, sleep=time.sleep):
 
 
 def _row(key, status, text, state):
-    """One A to P row of the System Plan (E2E) tab for one stale copy (or the canon page itself)."""
+    """One A to P row of the Drift Check tab for one stale copy (or the canon page itself)."""
     source, copies = state.get("source") or {}, state.get("copies") or {}
     commit = (copies.get("commit_sha") or "")[:8]
     return [
@@ -193,7 +195,7 @@ def _row(key, status, text, state):
         f"Regenerate {key} from canon" if key != "canon" else "Make the canon page readable to the drift check",
         text,
         "S-06: a stale generated copy is flagged where the plan is read",
-        "REQ-83 changing lock; Jim Dec 15 2026 9:02 PM CT (LIFE-1334 comment 19093)",
+        "REQ-83 changing lock; Jim Dec 15 2026 9:02 PM and 10:34 PM CT (LIFE-1334 comments 19093, 19113)",
         "S-06",
         "Cleared when the next check finds the copy matches canon again",
         "",
@@ -264,8 +266,8 @@ def rows_job(environ):
     writer = google_write.GoogleWrite(creds)
     written = []
     try:
-        for row, values in rows(state, writer.plan_rows("personal", sheet)):
-            done = writer.plan_row_write("personal", sheet, row, values)
+        for row, values in rows(state, writer.drift_rows("personal", sheet)):
+            done = writer.drift_row_write("personal", sheet, row, values)
             written.append({"row": row, "id": values[1], "status": values[4], "cells": done["cells"]})
     except google_write.GoogleError as error:
         return 5, {"result": "failed", "reason": str(error), "written": written}
@@ -280,12 +282,14 @@ def rows_job(environ):
 
 def main(argv=None) -> int:
     """One check from the command line with this process's own environment (no gateway state is changed), or with
-    --rows the System Plan rows from the gateway's flag."""
+    --rows the Drift Check rows from the gateway's flag."""
     from lifeos.platform.source_lookup import github_fetch, notion_fetch
 
     parser = argparse.ArgumentParser(prog="canon-drift")
     parser.add_argument("--ref", default="main")
-    parser.add_argument("--rows", action="store_true", help="after a V7 tick on Oracle: write the flag's sheet rows")
+    parser.add_argument(
+        "--rows", action="store_true", help="after a V7 tick on Oracle: write the flag's Drift Check rows"
+    )
     args = parser.parse_args(argv)
     if args.rows:
         code, receipt = rows_job(os.environ)

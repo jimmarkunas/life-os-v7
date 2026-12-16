@@ -59,12 +59,10 @@ SHEETS = "https://sheets.googleapis.com/v4/spreadsheets"
 INVENTORY_TAB = "Tool Inventory"
 _TAB = re.escape(urllib.parse.quote(f"'{INVENTORY_TAB}'!", safe=""))
 INVENTORY_ROWS = 60
-PLAN_TAB = (
-    "System Plan (E2E)"  # the drift check's rows only (Jim, Dec 15 2026 9:02 PM CT): read B to E, write one A to P row
-)
-_PLAN = re.escape(urllib.parse.quote(f"'{PLAN_TAB}'!", safe=""))
-PLAN_ROWS = 400
-PLAN_ROW_PREFIX = "S06-DRIFT:"  # a row is written only when its ID cell is empty or already starts with this
+DRIFT_TAB = "Drift Check"  # the drift check's own tab (Jim, Dec 15 2026 10:34 PM CT): read A to P, write one A to P row
+_DRIFT = re.escape(urllib.parse.quote(f"'{DRIFT_TAB}'!", safe=""))
+DRIFT_ROWS = 400
+DRIFT_ROW_PREFIX = "S06-DRIFT:"  # a row is written only when its ID cell is empty or already starts with this
 
 
 def _sheet(sheet):
@@ -92,12 +90,12 @@ ROUTES = (
     # the Tool Inventory tab only: read column A, write B1 to H<n>
     ("GET", "sheets.googleapis.com", rf"/v4/spreadsheets/{_ID}/values/{_TAB}A1%3AA[0-9]{{1,2}}", ()),
     ("PUT", "sheets.googleapis.com", rf"/v4/spreadsheets/{_ID}/values/{_TAB}B1%3AH[0-9]{{1,2}}", ("valueInputOption",)),
-    # the System Plan (E2E) tab: read A to P, write one whole A to P row (the drift check's own rows; see plan_row_write)
-    ("GET", "sheets.googleapis.com", rf"/v4/spreadsheets/{_ID}/values/{_PLAN}A1%3AP[0-9]{{1,3}}", ()),
+    # the Drift Check tab: read A to P, write one whole A to P row (the drift check's own rows; see drift_row_write)
+    ("GET", "sheets.googleapis.com", rf"/v4/spreadsheets/{_ID}/values/{_DRIFT}A1%3AP[0-9]{{1,3}}", ()),
     (
         "PUT",
         "sheets.googleapis.com",
-        rf"/v4/spreadsheets/{_ID}/values/{_PLAN}A([0-9]{{1,3}})%3AP\1",
+        rf"/v4/spreadsheets/{_ID}/values/{_DRIFT}A([0-9]{{1,3}})%3AP\1",
         ("valueInputOption",),
     ),
 )
@@ -525,33 +523,33 @@ class GoogleWrite:
             raise GoogleError("outcome_unknown")
         return {"range": a1, "cells": got["updatedCells"]}
 
-    # ---- the System Plan (E2E) tab: the canon drift check's rows ---------------------------------------------------
-    def plan_rows(self, account, sheet):
-        """-> columns A to P of the System Plan (E2E) tab (row 1 first), each row as sixteen text cells."""
-        a1 = urllib.parse.quote(f"'{PLAN_TAB}'!A1:P{PLAN_ROWS}", safe="")
+    # ---- the Drift Check tab of the System Plan sheet: the canon drift check's rows ----------------------------------
+    def drift_rows(self, account, sheet):
+        """-> columns A to P of the Drift Check tab (row 1 first), each row as sixteen text cells."""
+        a1 = urllib.parse.quote(f"'{DRIFT_TAB}'!A1:P{DRIFT_ROWS}", safe="")
         got = self._go(check_account(account), "GET", f"{SHEETS}/{_sheet(sheet)}/values/{a1}") or {}
         return [[str(c) for c in (r + [""] * 16)[:16]] for r in got.get("values") or []]
 
-    def plan_row_write(self, account, sheet, row, values):
-        """Write one whole A to P row of the System Plan (E2E) tab -> {"range", "cells"}. Only a drift row: its ID (B)
-        starts with PLAN_ROW_PREFIX, and the row is read first and must be wholly empty (every cell A to P) or already
+    def drift_row_write(self, account, sheet, row, values):
+        """Write one whole A to P row of the Drift Check tab -> {"range", "cells"}. Only a drift row: its ID (B)
+        starts with DRIFT_ROW_PREFIX, and the row is read first and must be wholly empty (every cell A to P) or already
         that same ID, so no plan row or note is ever overwritten."""
         if (
             type(row) is not int
-            or not 2 <= row <= PLAN_ROWS
+            or not 2 <= row <= DRIFT_ROWS
             or not isinstance(values, list)
             or len(values) != 16
             or not all(isinstance(c, str) and len(c) <= 2000 for c in values)
-            or not values[1].startswith(PLAN_ROW_PREFIX)
+            or not values[1].startswith(DRIFT_ROW_PREFIX)
         ):
             raise GoogleError("bad_argument")
         if any(SECRET.search(c) for c in values):
             raise GoogleError("content_has_secret")
-        current = self.plan_rows(account, sheet)
+        current = self.drift_rows(account, sheet)
         held = current[row - 1] if row <= len(current) else [""] * 16
         if held[1] != values[1] and any(held):
             raise GoogleError("row_not_ours")
-        a1 = f"'{PLAN_TAB}'!A{row}:P{row}"
+        a1 = f"'{DRIFT_TAB}'!A{row}:P{row}"
         url = f"{SHEETS}/{_sheet(sheet)}/values/{urllib.parse.quote(a1, safe='')}?valueInputOption=RAW"
         got = (
             self._go(check_account(account), "PUT", url, {"range": a1, "majorDimension": "ROWS", "values": [values]})
