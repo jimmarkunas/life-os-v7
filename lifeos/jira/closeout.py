@@ -13,7 +13,7 @@ import sys
 from datetime import datetime
 
 from lifeos.jira import scope_gate
-from lifeos.jira.release import text_of
+from lifeos.jira.release import done_message, done_reason, text_of
 from lifeos.platform.ct_stamp import stamp
 from lifeos.platform.jira.jira_adapter import Jira
 
@@ -57,14 +57,16 @@ def timing(code_done, merged):
     return f"Code done {stamp(start)}, merged {stamp(end)}: {minutes} min code-done to merged."
 
 
-def receipt(keys, pr, sha, run, proofs, now=None, times=None):
-    """-> the receipt text: an idempotency marker line (PR and short sha), the code-done-to-merged line when `times` is given, then one line
-    per ticket with its proof."""
+def receipt(keys, pr, sha, run, proofs, now=None, times=None, live=None):
+    """-> the receipt text: an idempotency marker line (PR and short sha), the code-done-to-merged line when `times` is given, one line
+    per ticket with its proof, then the `Live proof` section (release, time, event) when `live` is given."""
     lines = [f"[receipt] {stamp(now)}: merged {REPO_PULL}{pr} at {sha[:8]}; same-head CI green {REPO_RUN}{run}."]
     if times is not None:
         lines.append(timing(*times))
     for key in keys:
         lines.append(f"{key}: {proofs.get(key) or 'local proof as in the PR'}")
+    if live:
+        lines += ["Live proof", f"Release: {live[0]}", f"Time: {live[1]}", f"Event: {live[2]}"]
     return "\n".join(lines)
 
 
@@ -121,6 +123,9 @@ def main(argv=None, jira=None, now=None, out=sys.stdout):
     ap.add_argument("--proof", action="append", default=[], help="KEY=text, once per ticket")
     ap.add_argument("--code-done", default="", help="ISO time the code was done (default: the PR's `Code done:` line)")
     ap.add_argument("--merged", default="", help="ISO merge time (default: GitHub's)")
+    ap.add_argument("--release", default="", help="the running release id the live proof ran on")
+    ap.add_argument("--proved-at", default="", help="when the live proof ran (a date and time)")
+    ap.add_argument("--event", default="", help="the live event or read-back id")
     ap.add_argument("--live", action="store_true")
     args = ap.parse_args(argv)
     bad = [k for k in args.keys if not KEY.match(k)] + ([] if re.fullmatch(r"[0-9a-f]{40}", args.sha) else ["sha"])
@@ -133,12 +138,22 @@ def main(argv=None, jira=None, now=None, out=sys.stdout):
     if not all(times):
         read = pr_times(args.pr)
         times = (args.code_done or read[0], args.merged or read[1])
-    text, mark = receipt(args.keys, args.pr, args.sha, args.run, proofs, now, times), marker(args.pr, args.sha)
+    live = (args.release, args.proved_at, args.event) if any((args.release, args.proved_at, args.event)) else None
+    text, mark = receipt(args.keys, args.pr, args.sha, args.run, proofs, now, times, live), marker(args.pr, args.sha)
     worst = 0
     for key in args.keys:
         fields = (jira.get(f"/rest/api/3/issue/{key}", {"fields": "labels,description,issuetype"}) or {}).get(
             "fields"
         ) or {}
+        found = jira.get(f"/rest/api/3/issue/{key}/comment", {"orderBy": "-created", "maxResults": 100}) or {}
+        said = [text_of(fields.get("description")), text] + [
+            text_of(c.get("body")) for c in found.get("comments") or []
+        ]
+        held = done_reason(key, said)  # the Done gate: a LIFE ticket moves only on live proof of the running release
+        if held:
+            print(f"closeout: {key} refused: {held[0]}: {done_message(key, held)}", file=out)
+            worst = 1
+            continue
         refused = scope_gate.closure_reason(fields, proofs.get(key), key)
         if not refused and ((fields.get("issuetype") or {}).get("name") or "").lower() == "epic":
             refused = scope_gate.epic_closure_reason(

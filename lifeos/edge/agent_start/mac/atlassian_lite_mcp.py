@@ -16,6 +16,14 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+sys.path.insert(
+    0, os.path.dirname(os.path.abspath(__file__))
+)  # live_proof.py is installed beside this file (run with -I)
+try:
+    import live_proof
+except ImportError:  # in the repository
+    from lifeos.jira import live_proof
+
 CRED = os.environ.get("LIFEOS_JIRA_LITE_CRED") or os.path.expanduser("~/.lifeos/agent-start/secret/jira.json")
 KEY = re.compile(r"^LIFE-[0-9]{1,6}$")
 FIELD = re.compile(r"^[A-Za-z][A-Za-z0-9_.]{0,60}$")
@@ -169,14 +177,41 @@ def transitions(args, **kw):
     }
 
 
+def _plain(node):
+    if isinstance(node, str):
+        return node
+    if isinstance(node, list):
+        return "\n".join(_plain(n) for n in node)
+    if isinstance(node, dict):
+        inner = _plain(node.get("content") or []) if node.get("content") else node.get("text", "")
+        return inner + ("\n" if node.get("type") in ("paragraph", "listItem", "heading", "bulletList") else "")
+    return ""
+
+
+def _done_gate(key, **kw):
+    """The Done gate (Jim, Dec 15 2026): refuse the move unless the ticket or a comment has a complete Live proof section."""
+    issue = _call("GET", f"/rest/api/3/issue/{key}?fields=description", **kw)
+    found = _call("GET", f"/rest/api/3/issue/{key}/comment?orderBy=-created&maxResults=100", **kw)
+    texts = [_plain((issue.get("fields") or {}).get("description"))] + [
+        _plain(c.get("body")) for c in found.get("comments") or []
+    ]
+    why = live_proof.done_reason(key, texts)
+    if why:
+        raise ToolError(f"done_refused_{why[0]}: {live_proof.message(key, why)}")
+
+
 def transition(args, **kw):
     key = _key(args)
     tid = args.get("transitionId")
+    listed = transitions(args, **kw)["transitions"]
     if tid is None and args.get("transitionName"):
         wanted = str(args["transitionName"])
-        tid = next((t["id"] for t in transitions(args, **kw)["transitions"] if t["name"] == wanted), None)
+        tid = next((t["id"] for t in listed if t["name"] == wanted), None)
     if tid is None or not re.match(r"^[0-9]{1,6}$", str(tid)):
         raise ToolError("unknown_transition")
+    target = next((t.get("to") or t.get("name") for t in listed if str(t["id"]) == str(tid)), "")
+    if str(target).strip().lower() == "done":
+        _done_gate(key, **kw)
     _call("POST", f"/rest/api/3/issue/{key}/transitions", {"transition": {"id": str(tid)}}, **kw)
     return {"ok": True, "issue": key, "transition": str(tid)}
 
@@ -290,7 +325,7 @@ TOOLS = {
         _schema(issueIdOrKey="string"),
     ),
     "transitionJiraIssue": (
-        "Move a LIFE ticket with transitionId or transitionName.",
+        "Move a LIFE ticket with transitionId or transitionName. A move to Done needs a Live proof section on the ticket or a comment (Release:, Time:, Event:), else it is refused with the reason.",
         transition,
         _schema(issueIdOrKey="string", transitionId="string", transitionName="string"),
     ),

@@ -116,11 +116,6 @@ class FollowupProjection(unittest.TestCase):
     def test_stale_denied_or_missing_evidence_is_degraded_never_a_trustworthy_zero(self):
         p = self.project([ev("promise", "a", stale=True), ev("promise", "b", denied=True), ev("promise", "c", link="")])
         self.assertEqual((p.native, p.degraded), ([], True))
-        with self.assertRaises(InboxError) as caught:
-            followup.SyntheticFollowupSource(
-                "personal", "jim-personal", "jim", [ev("promise", "a", stale=True)], self.now
-            ).fetch("cred")
-        self.assertEqual(caught.exception.reason, "evidence_degraded")
 
     def test_trustworthy_evidence_survives_alongside_degraded_evidence(self):
         p = self.project(

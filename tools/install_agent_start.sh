@@ -109,6 +109,16 @@ fi
 if [ -f "$LITE" ] && ! cmp -s "$LITE_SRC" "$LITE"; then cp -p "$LITE" "$LITE.rollback"; fi
 cp "$LITE_SRC" "$BIN/.atlassian_lite_mcp.py.new" && chmod 755 "$BIN/.atlassian_lite_mcp.py.new" && mv -f "$BIN/.atlassian_lite_mcp.py.new" "$LITE"
 echo "installed atlassian_lite_mcp.py $(shasum -a 256 "$LITE" 2>/dev/null | cut -c1-12 || sha256sum "$LITE" | cut -c1-12)"
+# the Done gate the Jira tool applies (Jim, Dec 15 2026): the shared stdlib rules, installed beside it
+GATE_SRC="$ROOT/lifeos/jira/live_proof.py"; GATE="$BIN/live_proof.py"
+if [ -z "${LIFEOS_INSTALL_SKIP_GIT_CHECK:-}" ]; then
+  [ "$(git -C "$ROOT" rev-parse HEAD:lifeos/jira/live_proof.py)" = "$(git -C "$ROOT" rev-parse origin/main:lifeos/jira/live_proof.py)" ] \
+    || { echo "install_agent_start: refused not_main (lifeos/jira/live_proof.py differs from origin/main; check out main first)"; exit 3; }
+fi
+if [ -f "$GATE_SRC" ]; then
+  cp "$GATE_SRC" "$BIN/.live_proof.py.new" && chmod 644 "$BIN/.live_proof.py.new" && mv -f "$BIN/.live_proof.py.new" "$GATE"
+  echo "installed live_proof.py $(shasum -a 256 "$GATE" 2>/dev/null | cut -c1-12 || sha256sum "$GATE" | cut -c1-12)"
+fi
 # LIFE-1287: the Concord stdio wrapper every window's concord-oracle server runs (fills the caller's own Concord id); same baseline rule, never removed on --rollback
 CW_SRC="$ROOT/tools/lifeos_concord_stdio.py"; CW="$BIN/lifeos_concord_stdio.py"
 [ -f "$CW_SRC" ] || { echo "install_agent_start: refused no_concord_wrapper_source"; exit 3; }

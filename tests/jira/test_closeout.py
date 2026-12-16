@@ -11,12 +11,13 @@ from tests.fakes.jira import FakeJira
 SHA = "a" * 40
 NOW = datetime(2026, 11, 16, 15, 4, tzinfo=ZoneInfo("America/Chicago"))
 TIMES = ("--code-done", "2026-11-16T20:50:00Z", "--merged", "2026-11-16T21:01:30Z")
+LIVE = ("--release", "releases/8a789edd3a5a", "--proved-at", "Dec 15 2026, 8:02 PM CT", "--event", "hourly-49697607923")
 
 
 def run(jira, *extra, keys=("LIFE-1",)):
     out = io.StringIO()
     code = closeout.main(
-        [*keys, "--pr", "9", "--sha", SHA, "--run", "55", "--proof", "LIFE-1=ran the suite", *TIMES, *extra],
+        [*keys, "--pr", "9", "--sha", SHA, "--run", "55", "--proof", "LIFE-1=ran the suite", *TIMES, *LIVE, *extra],
         jira=jira,
         now=NOW,
         out=out,

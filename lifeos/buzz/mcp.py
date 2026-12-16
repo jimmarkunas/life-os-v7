@@ -83,12 +83,12 @@ def _lift(module, op, state):
 
 
 try:
-    from lifeos.platform import call_limit, canon_reading, chatgpt_trigger, google_read, google_write, granola_read, native_first, orchestrator, source_lookup, todoist_governed, todoist_guard, window_assertion; from lifeos.platform.buzz import buzz_channel, buzz_production, buzz_receipts, buzz_wake, window_keys; from lifeos.platform.gate import mcp_access; from lifeos.platform.graph import auradb_tools, graph_tools; from lifeos.platform.inbox import inbox_send; from lifeos.platform.jira import jira_ticket; from lifeos.platform.notion import notion_write
-    for _module, _state in ((source_lookup, LOOKUP), (google_read, GOOGLE), (google_write, GOOGLE), (inbox_send, INBOX), (orchestrator, ORCH), (todoist_governed, TODOIST), (graph_tools, GRAPH), (auradb_tools, GRAPH), (jira_ticket, JIRAT), (notion_write, NOTIONW), (chatgpt_trigger, CHATGPT), (granola_read, GRANR), (native_first, NATIVEF)):
+    from lifeos.platform import call_limit, canon_reading, chatgpt_trigger, followup_threads, google_read, google_write, granola_read, native_first, orchestrator, source_lookup, todoist_governed, todoist_guard, window_assertion; from lifeos.platform.buzz import buzz_channel, buzz_production, buzz_receipts, buzz_wake, window_keys; from lifeos.platform.gate import mcp_access; from lifeos.platform.graph import auradb_tools, graph_tools; from lifeos.platform.inbox import inbox_send; from lifeos.platform.jira import jira_ticket; from lifeos.platform.notion import notion_write
+    for _module, _state in ((source_lookup, LOOKUP), (google_read, GOOGLE), (google_write, GOOGLE), (inbox_send, INBOX), (orchestrator, ORCH), (todoist_governed, TODOIST), (graph_tools, GRAPH), (auradb_tools, GRAPH), (jira_ticket, JIRAT), (notion_write, NOTIONW), (chatgpt_trigger, CHATGPT), (granola_read, GRANR), (native_first, NATIVEF), (followup_threads, {})):
         READ.update({op: (f"{description} See [graph and AuraDB](https://github.com/jimmarkunas/life-os-v7/blob/main/docs/agent/commands.md#graph-and-auradb)." if op.startswith("graph_") or op == "auradb_related" else description, params, _lift(_module, op, _state)) for op, (description, params) in _module.OPS.items()})
         ROUTES.update({op: _module.route for op in _module.OPS})
 except ImportError:
-    auradb_tools = call_limit = chatgpt_trigger = google_read = google_write = granola_read = graph_tools = inbox_send = jira_ticket = mcp_access = native_first = notion_write = orchestrator = buzz_channel = buzz_production = buzz_receipts = buzz_wake = source_lookup = todoist_governed = todoist_guard = window_assertion = window_keys = None
+    auradb_tools = call_limit = chatgpt_trigger = followup_threads = google_read = google_write = granola_read = graph_tools = inbox_send = jira_ticket = mcp_access = native_first = notion_write = orchestrator = buzz_channel = buzz_production = buzz_receipts = buzz_wake = source_lookup = todoist_governed = todoist_guard = window_assertion = window_keys = None
 try:
     from lifeos.platform import mcp_modern, memory_honcho, memory_monitor, memory_tools; from lifeos.platform.buzz import buzz_events, buzz_watch
     memory_honcho.register(READ, _lift, MEMORY)
@@ -168,7 +168,7 @@ def capabilities(relay, who):
             "publish": {n: {"summary": mcp_access.brief(d), "parameters": {k: {"type": t, "required": q} for k, (t, q) in {**POST_ARGS, "case": ("str", nc), "reply_to": ("str", nr)}.items()}, "scope": "buzz:write", "event_type": et,
                             "available": n not in DISABLED and reason("buzz:write", None if any(writable.values()) else "write_disabled") is None,
                             "reason": DISABLED.get(n) or reason("buzz:write", None if any(writable.values()) else "write_disabled")} for n, (d, et, nc, nr) in PUBLISH.items()},
-            "summaries": "shortened to the first sentence; a parameter list and an unknown_operation reply give the rest", "addressing": {"enabled": relay.may_address and any(agents.values()), "reason": None if relay.may_address and any(agents.values()) else "addressing_off", "agents": agents},
+            "summaries": "Brief; params/errors give details.", "addressing": {"enabled": relay.may_address and any(agents.values()), "reason": None if relay.may_address and any(agents.values()) else "addressing_off", "agents": agents},
             "writable_channels": writable, "event_types": {"publish": list(ETYPES), "council_read_only": list(COUNCIL_TYPES)}, "errors": ERRORS}
 
 
@@ -414,6 +414,12 @@ def from_env(env):
     return {i: Relay(urls, ks, writes, recipients=recipients, may_address=i in senders) if ks and i not in PRIVATE_ONLY else Relay({}, {}, (), recipients=recipients, may_address=i in senders) for i, ks in keys.items() if ks or i in PRIVATE_ONLY}, auth, base, tuple(x for x in env.get("BUZZ_MCP_ORIGINS", "").split(",") if x)
 
 
+try:
+    from lifeos.platform import canon_drift
+except ImportError:
+    canon_drift = None
+
+
 def credentials(env):
     out = dict(env)
     for f in Path(env["CREDENTIALS_DIRECTORY"]).iterdir() if env.get("CREDENTIALS_DIRECTORY") else ():
@@ -468,6 +474,8 @@ def main():
         todoist_governed and todoist_governed.wire(credentials(os.environ), TODOIST)
         todoist_guard and todoist_guard.wire(credentials(os.environ), TODOIST, inbox_send, INBOX)  # off unless TODOIST_GUARD=on
         source_lookup.wire(credentials(os.environ), LOOKUP); graph_tools and graph_tools.wire(credentials(os.environ), GRAPH); GRAPH["claims"] = (lambda a: orchestrator.run("agent_status", a, ORCH)) if orchestrator else None; GRAPH["completed"] = lambda ticket, key, window: any(window_keys.completed(r, "buzz-production", ticket, key, window) for r in relays.values() if "buzz-production" in r.keys); GRAPH["attest"] = (lambda c, p, t, th="": window_assertion.attest_from(ORCH["mac"])(c, p, t, th) if ORCH.get("mac") else {"refused": "attest_unavailable"}) if orchestrator and window_assertion else None; jira_ticket and jira_ticket.wire(credentials(os.environ), JIRAT)
+    if canon_drift and source_lookup and LOOKUP["fetchers"].get("notion"):
+        canon_drift.start(credentials(os.environ), LOOKUP["fetchers"], _audit)  # the canon rule-copy drift check, hourly, read through source_read
     ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("buzz_mcp_port".upper(), "8787"))), handler(relays, auth, base, origins)).serve_forever()
 
 

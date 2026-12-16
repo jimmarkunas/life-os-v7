@@ -3,7 +3,7 @@
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from lifeos.inbox import followup, followup_classify as C, followup_stage as S
+from lifeos.inbox import followup, followup as C, followup_stage as S
 from lifeos.platform import followup_readers as R
 from tests.inbox.test_followup_stage import ACCOUNT, BASE, Rig, T0
 
@@ -163,13 +163,12 @@ class Stage(unittest.TestCase):
     def test_a_live_run_turns_marked_todoist_tasks_into_loops_and_the_rest_into_nothing(self):
         rig = self.rig()
         counts = rig.run()
-        (payload,) = rig.published
         self.assertEqual((counts["threads"], counts["review"], counts["written"]), (1, 1, 2))
-        self.assertEqual(
-            [(t["title"], t["state"]) for t in payload["threads"]], [("Dana for the signed quote", "waiting_aging")]
+        threads = rig.store.threads("personal", ACCOUNT)
+        self.assertCountEqual(
+            [(t["outcome"], t["owner"]) for t in threads],
+            [("Dana for the signed quote", "external"), ("with Sam about the lease", "jim")],
         )
-        self.assertEqual(len(payload["review"]), 1)
-        self.assertEqual(payload["counts"], {"needs_action_today": 0, "waiting_aging": 1, "upcoming": 0})
 
     def test_a_second_run_creates_no_duplicate_thread(self):
         rig = self.rig()
@@ -193,13 +192,13 @@ class Stage(unittest.TestCase):
         rig.run(at=T0 + timedelta(hours=1))
         payload = rig.published[-1]
         self.assertEqual(payload["state"], "DEGRADED")
-        self.assertEqual(payload["counts"]["waiting_aging"], 1)
+        self.assertCountEqual([t["state"] for t in rig.store.threads("personal", ACCOUNT)], ["waiting", "review"])
 
     def test_production_wiring_uses_this_classifier(self):
         import inspect
-        from lifeos.inbox import followup_wiring
+        from lifeos.inbox import followup_stage
 
-        self.assertIn("classify=classify_and_propose", inspect.getsource(followup_wiring.build))
+        self.assertIn("classify=classify_and_propose", inspect.getsource(followup_stage.build))
 
 
 class Reader(unittest.TestCase):

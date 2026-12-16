@@ -1,0 +1,149 @@
+"""Read accepted Followup threads through the existing MySQL store."""
+
+from datetime import datetime, timezone
+import json
+
+from lifeos.platform import ct_stamp, db
+
+OPS = {
+    "followup_threads": (
+        "Threads.",
+        {},
+    ),
+}
+MAX_THREADS = 100
+MAX_AGE_SECONDS = 2 * 60 * 60
+NEXT_MOVE = {
+    "needs_action": "act",
+    "waiting": "wait",
+    "upcoming": "wait_until_checkpoint",
+    "review": "review",
+}
+DIRECTION = {"jim": "owed_by_jim", "external": "owed_to_jim", "ambiguous": "ambiguous"}
+CLASSES = {"waiting", "owed", "value_add", "outcome_thread"}
+
+
+class FollowupThreadsError(ValueError):
+    """A fixed, safe read refusal."""
+
+
+def describe_thread(thread, generated_at):
+    """Return the permitted fields only; thread titles and outcomes stay in their source systems."""
+    state, owner, klass = thread.get("state"), thread.get("owner"), thread.get("klass")
+    ident, refs = thread.get("thread_id"), thread.get("source_refs")
+    if (
+        not isinstance(ident, str)
+        or len(ident) != 64
+        or klass not in CLASSES
+        or owner not in DIRECTION
+        or state not in NEXT_MOVE
+        or not isinstance(refs, list)
+        or not refs
+        or not all(isinstance(ref, str) and ref.startswith(("https://", "concord://")) for ref in refs)
+    ):
+        raise FollowupThreadsError("source_unavailable")
+    checkpoint = thread.get("effective_checkpoint") or None
+    return {
+        "id": ident,
+        "class": klass,
+        "direction": DIRECTION[owner],
+        "owner": owner,
+        "next_move": NEXT_MOVE[state],
+        "checkpoint_due": checkpoint,
+        "state": state,
+        "source_refs": refs,
+        "freshness_ct": ct_stamp.when(generated_at),
+    }
+
+
+def route(op, args, tenant):
+    if op not in OPS:
+        raise FollowupThreadsError("unknown_operation")
+    return tenant, "read", "followup", "followup"
+
+
+def run(op, args, state):
+    if op != "followup_threads":
+        raise FollowupThreadsError("unknown_operation")
+    limit = 50
+    now = datetime.now(timezone.utc)
+    try:
+        scopes, thread_rows = _read_personal()
+        if not scopes:
+            raise FollowupThreadsError("source_unavailable")
+        out, stamps = [], []
+        for account, payload in scopes:
+            try:
+                generated = datetime.fromisoformat(payload["generated_at"])
+            except (KeyError, TypeError, ValueError):
+                raise FollowupThreadsError("source_unavailable") from None
+            age = (now - generated.astimezone(timezone.utc)).total_seconds()
+            if payload.get("state") not in ("PASS", "DEGRADED") or age < -300 or age > MAX_AGE_SECONDS:
+                raise FollowupThreadsError("source_unavailable")
+            stamps.append(generated)
+            current = [describe_thread(thread, generated) for thread in thread_rows.get(account, [])]
+            if payload["state"] == "DEGRADED" and not current:
+                raise FollowupThreadsError("source_unavailable")
+            out.extend(current)
+    except FollowupThreadsError:
+        raise
+    except (OSError, ValueError, TypeError):
+        raise FollowupThreadsError("source_unavailable") from None
+    out.sort(key=lambda row: (row["checkpoint_due"] or "9999", row["id"]))
+    selected = out[:limit]
+    return {
+        "threads": selected,
+        "count": len(selected),
+        "truncated": len(out) > len(selected),
+        "freshness_ct": ct_stamp.when(max(stamps)) if stamps else None,
+    }
+
+
+def _read_personal():
+    """Bounded read of the accepted payloads and open rows; creates or changes no schema/data."""
+    with db.connect() as connection:
+        cursor = connection.cursor()
+        cursor.execute(
+            "SELECT scope_key, payload, generated_at, state FROM v7_followup_payload "
+            "WHERE LEFT(scope_key,9)='personal|' ORDER BY scope_key LIMIT 20"
+        )
+        scopes, accounts = [], []
+        for key, raw, stamp, status in cursor.fetchall():
+            account = key[9:] if isinstance(key, str) else ""
+            payload = json.loads(raw)
+            if (
+                not account
+                or payload.get("workspace") != "personal"
+                or payload.get("account") != account
+                or payload.get("generated_at") != stamp
+                or payload.get("state") != status
+            ):
+                raise FollowupThreadsError("source_unavailable")
+            scopes.append((account, payload))
+            accounts.append(account)
+        if not accounts:
+            return scopes, {}
+        marks = ",".join(["%s"] * len(accounts))
+        cursor.execute(
+            "SELECT t.account,t.thread_id,t.klass,t.owner,t.state,t.resolution,t.source_refs,t.checkpoint_at,o.checkpoint_at "
+            f"FROM v7_followup_threads t LEFT JOIN v7_followup_overrides o ON o.thread_id=t.thread_id "
+            f"WHERE t.workspace=%s AND t.account IN ({marks}) ORDER BY t.thread_id LIMIT 1000",
+            ("personal", *accounts),
+        )
+        grouped = {account: [] for account in accounts}
+        for account, ident, klass, owner, status, resolution, refs, checkpoint, override in cursor.fetchall():
+            if resolution == "open" and account in grouped:
+                grouped[account].append(
+                    {
+                        "thread_id": ident,
+                        "klass": klass,
+                        "owner": owner,
+                        "state": status,
+                        "source_refs": json.loads(refs),
+                        "effective_checkpoint": override or checkpoint,
+                    }
+                )
+    return scopes, grouped
+
+
+__all__ = ["OPS", "FollowupThreadsError", "describe_thread", "route", "run"]

@@ -27,6 +27,7 @@ lifeos/platform/buzz/window_keys.py
 lifeos/platform/buzz_watch_view.html
 lifeos/platform/call_limit.py
 lifeos/platform/canon_citations.py
+lifeos/platform/canon_drift.py
 lifeos/platform/canon_reading.py
 lifeos/platform/capability_catalog.json
 lifeos/platform/capability_catalog.py
@@ -35,6 +36,8 @@ lifeos/platform/clock.py
 lifeos/platform/context_gate.py
 lifeos/platform/ct_stamp.py
 lifeos/platform/day_snapshot.py
+lifeos/platform/db.py
+lifeos/platform/followup_threads.py
 lifeos/platform/gate/access_policy.py
 lifeos/platform/gate/authorization_gate.py
 lifeos/platform/gate/mcp_access.py
@@ -74,6 +77,7 @@ lifeos/platform/notion/notion_write.py
 lifeos/platform/notion/reconstruction.py
 lifeos/platform/orchestrator.py
 lifeos/platform/rest.py
+lifeos/platform/rule_materializer.py
 lifeos/platform/service_owners.json
 lifeos/platform/service_owners.py
 lifeos/platform/skill_manifest.py

@@ -1,4 +1,5 @@
 # LIFE-1348: rewrites the Tool Inventory tab; lifeos-ticker-tick.service starts it after each tick. Only the gateway's existing credentials.
+# S-06: first writes the canon drift flag's System Plan (E2E) rows (Jim, Dec 15 2026 9:02 PM CT); a failure there never stops the inventory.
 # Install: copy to /etc/systemd/system, daemon-reload. /etc/lifeos-tool-inventory/env (root:buzz-mcp 640): TOOL_INVENTORY_SHEET, AGENT_START_HOST/USER.
 [Unit]
 Description=LIFE OS Tool Inventory tab (after each V7 tick)
@@ -9,6 +10,8 @@ User=buzz-mcp
 Environment=PYTHONPATH=/opt/lifeos-buzz-mcp/current TZ=America/Chicago STATE_DIRECTORY=/var/lib/lifeos-buzz-mcp
 Environment=AGENT_START_KNOWN_HOSTS=/run/credentials/lifeos-tool-inventory.service/agent_start_hostkey
 EnvironmentFile=/etc/lifeos-tool-inventory/env
+Environment=CANON_DRIFT_DESTINATION=system-plan-sheet
+ExecStart=-/usr/bin/python3 -s -B -m lifeos.platform.canon_drift --rows
 ExecStart=/usr/bin/python3 -s -B -m lifeos.platform.tool_inventory --oracle
 LoadCredentialEncrypted=google_read_client_id:/etc/lifeos-buzz-mcp/google_read_client_id.cred
 LoadCredentialEncrypted=google_read_client_secret:/etc/lifeos-buzz-mcp/google_read_client_secret.cred

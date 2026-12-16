@@ -1,22 +1,11 @@
-"""Followup source for the Action Inbox: reads the `followup` stage's payload, plus a bounded SYNTHETIC projection.
-
-`FollowupSource` reads the payload through an injected loader and refuses while LIVE_READS_ENABLED is False. A
-missing, stale, mismatched or degraded-and-empty payload is `unavailable`, never a trustworthy zero. `project()` is
-pure: it turns evidence into native dicts for `adapters.followup` (provenance links only), with Review Needed apart
-and never counted.
-"""
+"""Pure projection of accepted Followup evidence into open-loop states."""
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
+import re
 
-from lifeos.inbox.model import InboxError
-from lifeos.inbox import sources
-from lifeos.inbox.sources import _Source, refuse_live
-from lifeos.platform import ct_stamp
 from lifeos.platform.clock import CT as CENTRAL_ZONE
 
-FOLLOWUP_PROJECTION_OWNER = "lifeos.inbox.followup_stage"
-STALE_AFTER = timedelta(hours=2)
 CLASSES = ("waiting_on_someone", "deliverable_owed", "post_interaction_value_add", "temporary_outcome_thread")
 CREATES_LOOP = frozenset({"promise", "waiting_on", "deliverable", "value_add", "outcome_thread", "jim_capture"})
 IMPLIED = frozenset({"implied_promise"})
@@ -24,79 +13,21 @@ NEVER_ALONE = frozenset({"unread_mail", "meeting_ended", "open_jira_task", "open
 OUTCOME_ENDED = frozenset({"outcome_ended", "jim_resolved", "jim_abandoned"})
 INTERMEDIATE = frozenset({"jira_done", "todoist_done", "chase_sent", "calendar_ended"})
 ACTIVE = ("needs_action_today", "waiting_aging", "upcoming")
-
-
-def refuse_followup(credential_ref):
-    refuse_live(credential_ref)
-
-
-def payload_reader(load):
-    def open_reader(credential_ref):
-        if not sources.LIVE_READS_ENABLED:
-            refuse_live(credential_ref)
-        return lambda: load(credential_ref)
-
-    return open_reader
-
-
-class FollowupSource(_Source):
-    """Reads the stage's payload; `now` is an aware datetime (UTC when omitted). Returns the active threads only."""
-
-    source = "followup"
-
-    def __init__(self, workspace, account, identity, open_reader=refuse_followup, now=None, **kwargs):
-        super().__init__(workspace, account, identity, open_reader=open_reader, **kwargs)
-        self._now = now
-
-    def _read(self, read):
-        payload = read()
-        if payload is None:
-            raise InboxError("followup_projection_missing")
-        threads = payload.get("threads") if isinstance(payload, dict) else None
-        if (
-            not isinstance(threads, list)
-            or payload.get("component") != "followup"
-            or payload.get("state") not in ("PASS", "DEGRADED")
-        ):
-            raise InboxError("listing_incomplete")
-        if payload.get("workspace") != self.workspace or payload.get("account") != self.account:
-            raise InboxError("payload_scope_mismatch")
-        try:
-            generated = _dt(payload.get("generated_at"))
-        except (TypeError, ValueError):
-            generated = None
-        now = self._now or datetime.now(timezone.utc)
-        if generated is None or generated > now + timedelta(minutes=5) or now - generated > STALE_AFTER:
-            raise InboxError("evidence_stale")
-        if payload["state"] == "DEGRADED":
-            if not threads:
-                raise InboxError("evidence_degraded")
-            try:
-                accepted = ct_stamp.when(_dt(payload.get("last_accepted")))
-            except (TypeError, ValueError, AttributeError):
-                accepted = "an unknown time"
-            note = "; DEGRADED, last accepted " + accepted
-            return [{**t, "notes": f"{t.get('notes', '')}{note}"} for t in threads if isinstance(t, dict)]
-        return threads
-
-    def _native(self, loop):
-        return {k: v for k, v in loop.items() if k != "state"}
-
-
-class SyntheticFollowupSource(_Source):
-    """Test and design aid ONLY: projects evidence handed in by the caller. Never registered as a live feed."""
-
-    source = "followup"
-
-    def __init__(self, workspace, account, identity, evidence, now, **kwargs):
-        super().__init__(workspace, account, identity, open_reader=refuse_live, **kwargs)
-        self._evidence, self._now = evidence, now
-
-    def fetch(self, credential_ref):
-        result = project(self._evidence, self._now, self.workspace)
-        if result.degraded and not result.native:
-            raise InboxError("evidence_degraded")
-        return result.native
+ELIGIBLE = frozenset({"todoist", "jira", "notion", "interview_os"})
+JIRA_PROJECTS = frozenset({"JFM"})
+BROWSE = re.compile(r"/browse/([A-Z][A-Z0-9]+)-\d+")
+MAX_KEY = 120
+MARKERS = (
+    (re.compile(r"^\s*(?:waiting\s+(?:on|for)\b|wfr\s*:)[\s:.\-]*", re.I), "waiting_on", "external"),
+    (re.compile(r"^\s*(?:follow[\s\-]?up\b|fu\s*:)[\s:.\-]*", re.I), "jim_capture", "jim"),
+    (re.compile(r"^\s*(?:i\s+owe\b|owe\b|promised\b|promise\s*:)[\s:.\-]*", re.I), "promise", "jim"),
+    (re.compile(r"^\s*deliverable\s*:\s*", re.I), "deliverable", "jim"),
+    (re.compile(r"^\s*value[\s\-]?add\s*:\s*", re.I), "value_add", "jim"),
+    (re.compile(r"(?=(?P<o>.+?)\s*\(\s*owed\s+to\s+jim\s*\)\s*$)", re.I), "waiting_on", "external"),  # fmt: skip
+    (re.compile(r"(?=(?P<o>.+?)\s*\(\s*jim\s+owes\s*\)\s*$)", re.I), "promise", "jim"),  # fmt: skip
+)
+LABELS = {"owed-to-jim": ("waiting_on", "external"), "owed-by-jim": ("promise", "jim")}
+_SPACE = re.compile(r"\s+")
 
 
 @dataclass(frozen=True)
@@ -115,11 +46,64 @@ def _dt(text):
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=CENTRAL_ZONE)
 
 
+def outcome_of(title):
+    text = _SPACE.sub(" ", str(title or "")).strip().rstrip(".,;:!").strip()
+    return text if 3 <= len(text) <= MAX_KEY else None
+
+
+def link_ok(link):
+    found = BROWSE.search(str(link or ""))
+    return found is None or found.group(1) in JIRA_PROJECTS
+
+
+def classify(item):
+    if not isinstance(item, dict) or item.get("source") not in ELIGIBLE:
+        return None
+    if item.get("source") == "jira" and not link_ok(item.get("link")):
+        return None
+    title = str(item.get("title") or "")
+    label = next((LABELS[x] for x in item.get("labels") or () if x in LABELS), None)
+    hit = next(((m, k, o) for p, k, o in MARKERS if (m := p.match(title))), None)
+    text = (hit[0].groupdict().get("o") or title[hit[0].end() :]) if hit else title
+    outcome = outcome_of(text) if hit or label else None
+    if outcome is None:
+        return None
+    kind, owner = label or hit[1:]
+    return {
+        "kind": kind,
+        "outcome_key": outcome,
+        "owner": owner,
+        "who": "",
+        "title": outcome,
+        "link": item["link"],
+        "checkpoint": item.get("due") or None,
+        "checkpoint_source": "source" if item.get("due") else "suggested",
+        "observed_at": item["observed_at"],
+    }
+
+
+def _proposal(found, now_date=None):
+    due = found["checkpoint"] if found["checkpoint_source"] == "source" else None
+    status = "overdue" if due and now_date and str(due)[:10] < str(now_date)[:10] else "open"
+    return {
+        "id": found["outcome_key"].lower(),
+        "direction": "owed_to_jim" if found["owner"] == "external" else "owed_by_jim",
+        "owner": found["owner"],
+        "outcome": found["outcome_key"],
+        "due": due,
+        "status": status,
+        "evidence": found["link"],
+        "proposal_only": True,
+    }
+
+
+def propose(item, now_date=None):
+    found = classify(item)
+    return _proposal(found, now_date) if found else None
+
+
 def project(evidence, now, workspace="personal"):
-    """`evidence`: dicts {kind, outcome_key, workspace, owner (jim|external|ambiguous), who, title, link (https),
-    checkpoint, checkpoint_source (source|suggested), override, observed_at, stale, denied}. Returns a Projection;
-    evidence for another workspace or TGP is dropped.
-    """
+    """Project evidence for one workspace into native and review-only open-loop states."""
     degraded, groups = False, {}
     for item in evidence:
         if item.get("workspace") != workspace:
