@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest import mock
 from tests import wftext  # noqa: E402
 
-from lifeos.inbox import followup_stage as S, followup_wiring as W
+from lifeos.inbox import followup_stage as S, followup_stage as W
 from lifeos.inbox.followup_store import FollowupStore
 from lifeos.inbox.ledger import Ledger
 from lifeos.platform import followup_fetchers as F, followup_readers as R
@@ -376,7 +376,7 @@ class Job(unittest.TestCase):
         names = {line.split()[-1] for line in str(loaded["with"].get("secrets", "")).splitlines() if line.strip()}
         for name in names:
             self.assertRegex(name, r"^[A-Z0-9_]+$")
-        self.assertFalse(any(marker in text for marker in W.stage.TGP_DOMAINS))
+        self.assertFalse(any(marker in text for marker in S.TGP_DOMAINS))
         self.assertEqual(
             json.loads((self.ROOT / "lifeos/platform/due_table.json").read_text())["jobs"]["followup"],
             {"every_hours": 1},

@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from unittest import mock
 
 from lifeos.inbox import followup_stage as S
-from lifeos.inbox.followup_wiring import SharedConnection
+from lifeos.inbox.followup_stage import SharedConnection
 from tests.inbox.test_followup_stage import Rig
 
 

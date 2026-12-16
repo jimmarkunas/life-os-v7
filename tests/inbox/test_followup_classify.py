@@ -3,7 +3,7 @@
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from lifeos.inbox import followup, followup_classify as C, followup_stage as S
+from lifeos.inbox import followup, followup as C, followup_stage as S
 from lifeos.platform import followup_readers as R
 from tests.inbox.test_followup_stage import ACCOUNT, BASE, Rig, T0
 
@@ -196,9 +196,9 @@ class Stage(unittest.TestCase):
 
     def test_production_wiring_uses_this_classifier(self):
         import inspect
-        from lifeos.inbox import followup_wiring
+        from lifeos.inbox import followup_stage
 
-        self.assertIn("classify=classify_and_propose", inspect.getsource(followup_wiring.build))
+        self.assertIn("classify=classify_and_propose", inspect.getsource(followup_stage.build))
 
 
 class Reader(unittest.TestCase):
