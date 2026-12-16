@@ -48,6 +48,7 @@ _CLIENTS = {}  # token digest -> (monotonic time, Notion client) shared by one c
 _BOOTSTRAP = {}  # token digest -> the Agent Bootstrap page id (found once by search, then checked by title)
 _INDEX = {}  # token digest -> (page id, revision, parsed index, record): the body is re-read only when it changes
 _PAGES = {}  # (token digest, page id) -> (monotonic time, page)
+_WHOLE = {}  # (token digest, page id) -> (revision, the page read whole then): read again only when the revision changes
 
 
 class CanonReadError(ValueError):
@@ -626,22 +627,49 @@ def _role_page(agent, index):
     raise CanonReadError("role_page_missing")
 
 
+def _whole(client, key, page_id, fetch):
+    """A Notion page read whole at its current revision (one GET for the revision). A revision's body never changes,
+    so the body is read again only when the page's revision does."""
+    revision = _revision(_page(client, key, page_id))
+    with _LOCK:
+        held = _WHOLE.get((key, page_id))
+    if held and held[0] == revision:
+        return held[1]
+    record = _read_complete(client, page_id, fetch)
+    with _LOCK:
+        _WHOLE[(key, page_id)] = (revision, record)
+    return record
+
+
+def _repo_record(page_id, url, env):
+    """A repo canon source live from GitHub main, one call: a gateway release has no checkout to read. A file's
+    revision is its blob id and the repository's its head commit; both name the whole content."""
+    return {"page_id": page_id, "revision": _github_revision(url, env), "completeness": "complete"}
+
+
+def _receipt_page(client, key, url, fetch, env):
+    if urlparse(url).hostname in NOTION_HOSTS:
+        return _whole(client, key, _page_id(url), fetch)
+    if urlparse(url).hostname in ("github.com", "www.github.com"):
+        parts = [part for part in urlparse(url).path.split("/") if part]
+        rel = "/".join(parts[parts.index("blob") + 2 :]) if "blob" in parts else ""
+        return _repo_record("repo:life-os-v7" + ("/" + rel if rel else ""), url, env)
+    raise CanonReadError("route_page_missing")
+
+
 def task_start_preface(agent, text, environ=None):
-    """Return a current, complete routing receipt or fail closed before the dispatch is sent."""
+    """Return a current, complete routing receipt or fail closed before the dispatch is sent. Every page is current
+    and whole; a page unchanged since the last dispatch costs one revision read, never its body again."""
     env = os.environ if environ is None else environ
     token = (env.get("NOTION_READONLY_TOKEN") or "").strip()
     if not token:
         raise CanonReadError("notion_read_denied")
-    client = Client(
-        {"NOTION_READONLY_TOKEN": token, "NATIVE_SOURCE": "canon_reading"},
-        token_name="NOTION_READONLY_TOKEN",
-        source_name="NATIVE_SOURCE",
-    )
-    fetch = source_lookup.notion_fetch(client)
-    bootstrap_id = _find_bootstrap(client)
-    bootstrap = _read_complete(client, bootstrap_id, fetch)
-    index = _index_text(fetch(bootstrap_id)["text"])
-    kind = task_type(text)
+    client, fetch, index, bootstrap = _current_index(env)
+    key = _digest(token)
+    try:
+        kind = task_type(text)
+    except CanonReadError:
+        kind = "coding"  # a dispatch goes to a coding agent, as resolve_sources routes it
     role = _role_page(agent, index)
     memory_route = next(
         (
@@ -656,25 +684,21 @@ def task_start_preface(agent, text, environ=None):
     memory_pointer = "notion:MEMORY.md"
     # Validate MEMORY.md and the per-role page live, but never include their bodies.
     memory_id = _page_id(index.get("assistant_role", {}).get("memory_pointer"))
-    pages = [bootstrap]
+    pages = [{k: bootstrap[k] for k in ("page_id", "revision", "completeness")}]
     if role.startswith("https://"):
-        pages.append(_read_complete(client, _page_id(role), fetch))
+        pages.append(_whole(client, key, _page_id(role), fetch))
     else:
         repo_path = role[len("repo:") :]
-        repo_root = Path(__file__).resolve().parents[2]
-        try:
-            role_bytes = (repo_root / repo_path).read_bytes()
-        except OSError:
-            raise CanonReadError("role_page_missing") from None
-        pages.append({"page_id": role, "revision": hashlib.sha256(role_bytes).hexdigest(), "completeness": "complete"})
-    pages.append(_read_complete(client, memory_id, fetch))
-    for key, url in _route_pages(
+        if not repo_path or ".." in Path(repo_path).parts:
+            raise CanonReadError("role_page_missing")
+        pages.append(_repo_record(role, f"https://github.com/{REPO_OWNER}/{REPO_NAME}/blob/main/{repo_path}", env))
+    pages.append(_whole(client, key, memory_id, fetch))
+    for route_key, url in _route_pages(
         index, kind, str(text or ""), dispatch=True
     ):  # every receipt is for a gateway dispatch: no component named takes platform/runtime
-        route = {"url": url}
-        row = _read_route(client, route, fetch)
+        row = dict(_receipt_page(client, key, url, fetch, env))
         if row["page_id"] not in {item["page_id"] for item in pages}:
-            row["route"] = key
+            row["route"] = route_key
             pages.append(row)
     proof = receipt(kind, role, memory_pointer, pages)
     return (
