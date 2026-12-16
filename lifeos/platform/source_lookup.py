@@ -566,6 +566,7 @@ def wire(environ, state):
         )
         state["fetchers"]["notion"] = notion_fetch(client)
         state["fetchers"]["resolve"] = lambda name: _resolve(name, environ)
+        state["client"] = client
         state["rows"] = directory_rows(client, source) if source else None
 
 

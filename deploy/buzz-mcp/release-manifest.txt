@@ -55,6 +55,7 @@ lifeos/platform/hidden.py
 lifeos/platform/inbox/agent_inbox.py
 lifeos/platform/inbox/inbox_error.py
 lifeos/platform/inbox/inbox_send.py
+lifeos/platform/jim_context.py
 lifeos/platform/jira/jira.py
 lifeos/platform/jira/jira_adapter.py
 lifeos/platform/jira/jira_port.py

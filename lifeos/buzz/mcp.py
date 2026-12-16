@@ -65,6 +65,7 @@ READ = {
                      lambda r, c, a: _page(r.evidence_page(c, a.get("type"), a.get("case"), a.get("channel"), a.get("limit"), a.get("cursor")))),
 }
 LOOKUP = {"fetchers": {}, "rows": None}
+JIMCTX = {}  # the jim_context pack: filled from the readers below once they are wired
 GOOGLE = {"creds": None, "opener": None}; NOTIONW = {"client": None, "parents": {}}; CHATGPT = {"config": None}; GRANR = {"path": None, "send": None}; NATIVEF = {"client": None, "environ": {}, "orch": None}  # governed Notion writes: off until a token and LIFEOS_NOTION_WRITE_PARENTS are placed
 TODOIST = {"read_token": None, "write_token": None, "writes_enabled": False, "allowed_projects": set(), "bws": None, "cache": {}}  # no operation answers until a client holds a grant; writes stay off until TODOIST_WRITES=on
 # shared memory on Honcho, one gate tool per operation; memory_not_configured until HONCHO_MEMORY_TOKEN is set
@@ -83,12 +84,12 @@ def _lift(module, op, state):
 
 
 try:
-    from lifeos.platform import call_limit, canon_reading, chatgpt_trigger, followup_threads, google_read, google_write, granola_read, native_first, orchestrator, source_lookup, todoist_governed, todoist_guard, window_assertion; from lifeos.platform.buzz import buzz_channel, buzz_production, buzz_receipts, buzz_wake, window_keys; from lifeos.platform.gate import mcp_access; from lifeos.platform.graph import auradb_tools, graph_tools; from lifeos.platform.inbox import inbox_send; from lifeos.platform.jira import jira_ticket; from lifeos.platform.notion import notion_write
-    for _module, _state in ((source_lookup, LOOKUP), (google_read, GOOGLE), (google_write, GOOGLE), (inbox_send, INBOX), (orchestrator, ORCH), (todoist_governed, TODOIST), (graph_tools, GRAPH), (auradb_tools, GRAPH), (jira_ticket, JIRAT), (notion_write, NOTIONW), (chatgpt_trigger, CHATGPT), (granola_read, GRANR), (native_first, NATIVEF), (followup_threads, {})):
+    from lifeos.platform import call_limit, canon_reading, chatgpt_trigger, followup_threads, google_read, google_write, granola_read, jim_context, native_first, orchestrator, source_lookup, todoist_governed, todoist_guard, window_assertion; from lifeos.platform.buzz import buzz_channel, buzz_production, buzz_receipts, buzz_wake, window_keys; from lifeos.platform.gate import mcp_access; from lifeos.platform.graph import auradb_tools, graph_tools; from lifeos.platform.inbox import inbox_send; from lifeos.platform.jira import jira_ticket; from lifeos.platform.notion import notion_write
+    for _module, _state in ((source_lookup, LOOKUP), (google_read, GOOGLE), (google_write, GOOGLE), (inbox_send, INBOX), (orchestrator, ORCH), (todoist_governed, TODOIST), (graph_tools, GRAPH), (auradb_tools, GRAPH), (jira_ticket, JIRAT), (notion_write, NOTIONW), (chatgpt_trigger, CHATGPT), (granola_read, GRANR), (native_first, NATIVEF), (followup_threads, {}), (jim_context, JIMCTX)):
         READ.update({op: (f"{description} See [graph and AuraDB](https://github.com/jimmarkunas/life-os-v7/blob/main/docs/agent/commands.md#graph-and-auradb)." if op.startswith("graph_") or op == "auradb_related" else description, params, _lift(_module, op, _state)) for op, (description, params) in _module.OPS.items()})
         ROUTES.update({op: _module.route for op in _module.OPS})
 except ImportError:
-    auradb_tools = call_limit = chatgpt_trigger = followup_threads = google_read = google_write = granola_read = graph_tools = inbox_send = jira_ticket = mcp_access = native_first = notion_write = orchestrator = buzz_channel = buzz_production = buzz_receipts = buzz_wake = source_lookup = todoist_governed = todoist_guard = window_assertion = window_keys = None
+    auradb_tools = call_limit = chatgpt_trigger = followup_threads = google_read = google_write = granola_read = jim_context = graph_tools = inbox_send = jira_ticket = mcp_access = native_first = notion_write = orchestrator = buzz_channel = buzz_production = buzz_receipts = buzz_wake = source_lookup = todoist_governed = todoist_guard = window_assertion = window_keys = None
 try:
     from lifeos.platform import mcp_modern, memory_honcho, memory_monitor, memory_tools; from lifeos.platform.buzz import buzz_events, buzz_watch
     memory_honcho.register(READ, _lift, MEMORY)
@@ -474,6 +475,12 @@ def main():
         todoist_governed and todoist_governed.wire(credentials(os.environ), TODOIST)
         todoist_guard and todoist_guard.wire(credentials(os.environ), TODOIST, inbox_send, INBOX)  # off unless TODOIST_GUARD=on
         source_lookup.wire(credentials(os.environ), LOOKUP); graph_tools and graph_tools.wire(credentials(os.environ), GRAPH); GRAPH["claims"] = (lambda a: orchestrator.run("agent_status", a, ORCH)) if orchestrator else None; GRAPH["completed"] = lambda ticket, key, window: any(window_keys.completed(r, "buzz-production", ticket, key, window) for r in relays.values() if "buzz-production" in r.keys); GRAPH["attest"] = (lambda c, p, t, th="": window_assertion.attest_from(ORCH["mac"])(c, p, t, th) if ORCH.get("mac") else {"refused": "attest_unavailable"}) if orchestrator and window_assertion else None; jira_ticket and jira_ticket.wire(credentials(os.environ), JIRAT)
+    jim_context and jim_context.wire(credentials(os.environ), JIMCTX, {
+        "notion": LOOKUP.get("client"), "fetch": LOOKUP["fetchers"].get("notion"),
+        "people": (lambda n: auradb_tools.key_people(GRAPH, n)) if auradb_tools and GRAPH.get("client") and GRAPH.get("store") else None,
+        "todoist": (lambda: todoist_governed.run("todoist_tasks", {"limit": 200}, TODOIST)) if todoist_governed else None,
+        "followup": (lambda: followup_threads.run("followup_threads", {}, {})) if followup_threads else None,
+        "jira": JIRAT.get("search_active")})
     if canon_drift and source_lookup and LOOKUP["fetchers"].get("notion"):
         canon_drift.start(credentials(os.environ), LOOKUP["fetchers"], _audit)  # the canon rule-copy drift check, hourly, read through source_read
     ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("buzz_mcp_port".upper(), "8787"))), handler(relays, auth, base, origins)).serve_forever()

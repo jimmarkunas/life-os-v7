@@ -45,8 +45,7 @@ class SeededGrants(unittest.TestCase):
                     "granola_read",
                     "granola_search",
                     *GRAPH_TOOLS,
-                    "jira_open_work",
-                    "jira_ticket",
+                    *READ_PACK,
                     "memory_ask",
                     "memory_correct",
                     "memory_recall",
@@ -382,7 +381,7 @@ class SeededGrants(unittest.TestCase):
                 ("codex", "personal", "buzz_publish", ("write",)),  # Codex's own Buzz identity
             }
             | {("codex", "personal", op, ("read",) if op in TODOIST_READS else ("write",)) for op in TODOIST_TOOLS}
-            | {("codex", "personal", op, ("read",)) for op in (*GRAPH_TOOLS, "jira_open_work", "jira_ticket")}
+            | {("codex", "personal", op, ("read",)) for op in (*GRAPH_TOOLS, *READ_PACK)}
             | {
                 ("codex", "personal", op, ("read",) if op in ORCH_READS else ("write",))
                 for op in ORCH_READS + ("agent_dispatch", "agent_cancel", "agent_rename")
@@ -514,8 +513,7 @@ class SeededGrants(unittest.TestCase):
                     "send_to_jim",
                     *MEMORY_TOOLS,
                     *GRAPH_TOOLS,
-                    "jira_open_work",
-                    "jira_ticket",
+                    *READ_PACK,
                     "source_read",
                     "agent_native_report",
                     *("granola_search", "granola_read", "followup_threads"),
@@ -621,8 +619,7 @@ class SeededGrants(unittest.TestCase):
                     "buzz_read",
                     *MEMORY_TOOLS,
                     *GRAPH_TOOLS,
-                    "jira_open_work",
-                    "jira_ticket",
+                    *READ_PACK,
                     "send_to_jim",
                     "source_read",
                     *("granola_search", "granola_read", "followup_threads"),
