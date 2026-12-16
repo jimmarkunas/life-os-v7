@@ -140,6 +140,21 @@ class FollowupStore:
             cursor.execute(sql, tuple(args))
             return cursor.fetchone() if fetch == "one" else cursor.fetchall()
 
+    @contextmanager
+    def _transaction(self, keep=None):
+        with (
+            fixed(Exception, FollowupStoreError, "FOLLOWUP_STORE_UNAVAILABLE", keep=keep or ()),
+            self._connect() as connection,
+        ):
+            connection.begin()
+            try:
+                with connection.cursor() as cursor:
+                    yield cursor
+                connection.commit()
+            except BaseException:
+                connection.rollback()
+                raise
+
     def accept(self, workspace, account, source, items, cursor_value, now, complete=True):
         """Validate, write every thread and (when `complete`) the source cursor in one transaction, read back,
         compare, commit. Returns {"written", "unchanged", "suppressed", "cursor_advanced"}. `complete=False` (a
@@ -153,35 +168,25 @@ class FollowupStore:
         stamped = stamp(now)
         out = {"written": 0, "unchanged": 0, "suppressed": 0, "cursor_advanced": False}
         expected = []
-        with (
-            fixed(Exception, FollowupStoreError, "FOLLOWUP_STORE_UNAVAILABLE", keep=FollowupStoreError),
-            self._connect() as connection,
-        ):
-            connection.begin()
-            try:
-                with connection.cursor() as cursor:
-                    for row in rows:
-                        wanted = self._upsert(cursor, row, stamped, out)
-                        if wanted:
-                            expected.append(wanted)
-                    for wanted in expected:
-                        cursor.execute(
-                            f"SELECT {', '.join(THREAD_COLUMNS)} FROM v7_followup_threads WHERE thread_id=%s AND workspace=%s AND account=%s",
-                            (wanted["thread_id"], workspace, account),
-                        )
-                        found = cursor.fetchone()
-                        if not found or any(
-                            dict(zip(THREAD_COLUMNS, found, strict=True))[k] != wanted[k]
-                            for k in CONTENT + ("thread_id", "resolution")
-                        ):
-                            raise FollowupStoreError("FOLLOWUP_READBACK_MISMATCH")
-                    if complete:
-                        self._advance(cursor, workspace, account, source, cursor_value, stamped)
-                        out["cursor_advanced"] = True
-                connection.commit()
-            except BaseException:
-                connection.rollback()
-                raise
+        with self._transaction(FollowupStoreError) as cursor:
+            for row in rows:
+                wanted = self._upsert(cursor, row, stamped, out)
+                if wanted:
+                    expected.append(wanted)
+            for wanted in expected:
+                cursor.execute(
+                    f"SELECT {', '.join(THREAD_COLUMNS)} FROM v7_followup_threads WHERE thread_id=%s AND workspace=%s AND account=%s",
+                    (wanted["thread_id"], workspace, account),
+                )
+                found = cursor.fetchone()
+                if not found or any(
+                    dict(zip(THREAD_COLUMNS, found, strict=True))[k] != wanted[k]
+                    for k in CONTENT + ("thread_id", "resolution")
+                ):
+                    raise FollowupStoreError("FOLLOWUP_READBACK_MISMATCH")
+            if complete:
+                self._advance(cursor, workspace, account, source, cursor_value, stamped)
+                out["cursor_advanced"] = True
         return out
 
     def _upsert(self, cursor, row, stamped, out):
@@ -211,33 +216,17 @@ class FollowupStore:
         if not reopen and all(current[k] == row[k] for k in CONTENT):
             out["unchanged"] += 1
             return {**current}
+        fields = CONTENT + ("resolution", "last_accepted", "version")
         changes = {
             **{k: row[k] for k in CONTENT},
             "resolution": "open",
             "last_accepted": stamped,
             "version": current["version"] + 1,
         }
+        assignments = ", ".join(f"{key}=%s" for key in fields)
         cursor.execute(
-            "UPDATE v7_followup_threads SET outcome=%s, klass=%s, owner=%s, state=%s, checkpoint_at=%s, checkpoint_basis=%s, confidence=%s, source_refs=%s, evidence_fp=%s, resolution=%s, "
-            "last_accepted=%s, version=%s WHERE thread_id=%s AND version=%s",
-            [
-                changes[k]
-                for k in (
-                    "outcome",
-                    "klass",
-                    "owner",
-                    "state",
-                    "checkpoint_at",
-                    "checkpoint_basis",
-                    "confidence",
-                    "source_refs",
-                    "evidence_fp",
-                    "resolution",
-                    "last_accepted",
-                    "version",
-                )
-            ]
-            + [row["thread_id"], current["version"]],
+            f"UPDATE v7_followup_threads SET {assignments} WHERE thread_id=%s AND version=%s",
+            [changes[k] for k in fields] + [row["thread_id"], current["version"]],
         )
         if cursor.rowcount != 1:
             raise FollowupStoreError("FOLLOWUP_STORE_UNAVAILABLE")
@@ -257,23 +246,16 @@ class FollowupStore:
         _need(resolution in ("closed", "dismissed"), "resolution_unknown")
         _need(isinstance(evidence_fp, str) and len(evidence_fp) == 64, "evidence_fp_invalid")
         tid = thread_id(workspace, account, identity_key)
-        with fixed(Exception, FollowupStoreError, "FOLLOWUP_STORE_UNAVAILABLE"), self._connect() as connection:
-            connection.begin()
-            try:
-                with connection.cursor() as cursor:
-                    cursor.execute(
-                        "INSERT IGNORE INTO v7_followup_suppressions (thread_id, fingerprint, reason, at) VALUES (%s,%s,%s,%s)",
-                        (tid, evidence_fp, resolution, stamp(now)),
-                    )
-                    cursor.execute(
-                        "UPDATE v7_followup_threads SET resolution=%s, version=version+1, last_accepted=%s WHERE thread_id=%s AND workspace=%s AND account=%s AND resolution='open'",
-                        (resolution, stamp(now), tid, workspace, account),
-                    )
-                    changed = cursor.rowcount == 1
-                connection.commit()
-            except BaseException:
-                connection.rollback()
-                raise
+        with self._transaction() as cursor:
+            cursor.execute(
+                "INSERT IGNORE INTO v7_followup_suppressions (thread_id, fingerprint, reason, at) VALUES (%s,%s,%s,%s)",
+                (tid, evidence_fp, resolution, stamp(now)),
+            )
+            cursor.execute(
+                "UPDATE v7_followup_threads SET resolution=%s, version=version+1, last_accepted=%s WHERE thread_id=%s AND workspace=%s AND account=%s AND resolution='open'",
+                (resolution, stamp(now), tid, workspace, account),
+            )
+            changed = cursor.rowcount == 1
         return changed
 
     def set_override(self, workspace, account, identity_key, checkpoint_at, set_by, now):

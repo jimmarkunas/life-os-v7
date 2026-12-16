@@ -64,14 +64,7 @@ def classify(item):
     }
 
 
-def propose(item, now_date=None):
-    """WP3: a classified item as one commitment PROPOSAL (both directions), or None. Never a write, never a second ledger.
-
-    Fields: direction, owner, outcome, due (the source's date only), status (open, or overdue when `now_date` is past the
-    due date), evidence (the source link). The proposal id is the outcome key, so the same input twice is one proposal."""
-    found = classify(item)
-    if found is None:
-        return None
+def _proposal(found, now_date=None):
     due = found["checkpoint"] if found["checkpoint_source"] == "source" else None
     status = "open"
     if due and now_date and str(due)[:10] < str(now_date)[:10]:
@@ -86,6 +79,11 @@ def propose(item, now_date=None):
         "evidence": found["link"],
         "proposal_only": True,
     }
+
+
+def propose(item, now_date=None):
+    found = classify(item)
+    return _proposal(found, now_date) if found else None
 
 
 __all__ = ["ELIGIBLE", "JIRA_PROJECTS", "MARKERS", "classify", "link_ok", "outcome_of", "propose"]

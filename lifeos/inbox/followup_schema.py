@@ -45,13 +45,13 @@ def column_counts():
 def key_bytes():
     """Returns {table: largest key in bytes at 4 bytes per utf8mb4 character, plus 1 or 2 length bytes for a VARCHAR}."""
     out = {}
-    for statement in plan():
+    for table, statement in zip(TABLES, plan(), strict=True):
         widths = {}
         for name, kind, size in _COLUMN.findall(statement):
             chars = int(size) * 4
             widths[name] = chars + (0 if kind == "CHAR" else (1 if chars <= 255 else 2))
         keys = [sum(widths[c.strip()] for c in cols.split(",")) for cols in _KEY.findall(statement)]
-        out[_table(statement)] = max(keys)
+        out[table] = max(keys)
     return out
 
 
@@ -67,30 +67,31 @@ def check(cursor):
         "key_limit_bytes": None,
         "keys_fit": None,
     }
-    try:
-        version = str(inbox_schema._one(cursor, "SELECT VERSION()") or "")
+
+    def attempt(read, default=None):
+        try:
+            return read()
+        except Exception:  # noqa: BLE001
+            return default
+
+    version = attempt(lambda: str(inbox_schema._one(cursor, "SELECT VERSION()") or ""))
+    if version is not None:
         out["server"] = "mariadb" if "mariadb" in version.lower() else "mysql"
         found = re.match(r"(\d+)\.(\d+)", version)
         out["version"] = f"{found.group(1)}.{found.group(2)}" if found else None
-    except Exception:  # noqa: BLE001  a refused statement is a fixed None
-        pass
-    try:
-        out["row_format"] = str(inbox_schema._one(cursor, "SELECT @@innodb_default_row_format")).lower()
+    out["row_format"] = attempt(lambda: str(inbox_schema._one(cursor, "SELECT @@innodb_default_row_format")).lower())
+    if out["row_format"] is not None:
         out["key_limit_bytes"] = KEY_LIMITS.get(out["row_format"])
         out["keys_fit"] = None if out["key_limit_bytes"] is None else largest <= out["key_limit_bytes"]
-    except Exception:  # noqa: BLE001
-        pass
-    try:
-        cursor.execute("SHOW TABLES LIKE 'v7\\_followup\\_%'")
-        out["tables_present"] = sorted(str(row[0]) for row in cursor.fetchall() if str(row[0]) in TABLES)
-    except Exception:  # noqa: BLE001
-        pass
-    try:
-        out["grants"] = inbox_schema._grants(cursor)
-    except Exception:  # noqa: BLE001
-        pass
+    out["tables_present"] = attempt(lambda: sorted(str(row[0]) for row in _tables(cursor) if str(row[0]) in TABLES), [])
+    out["grants"] = attempt(lambda: inbox_schema._grants(cursor))
     out["ready"] = bool(out["keys_fit"] and out["grants"] and all(out["grants"].values()))
     return out
+
+
+def _tables(cursor):
+    cursor.execute("SHOW TABLES LIKE 'v7\\_followup\\_%'")
+    return cursor.fetchall()
 
 
 def run(limit, live):

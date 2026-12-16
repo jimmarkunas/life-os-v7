@@ -260,7 +260,7 @@ def build(environ, live=False, clock=None):
 def classify_and_propose(item):
     """The classifier the stage runs, plus WP3's commitment proposal beside it: a proposal only, carried on the evidence, never a write."""
     found = followup_classify.classify(item)
-    return {**found, "proposal": followup_classify.propose(item)} if found else None
+    return {**found, "proposal": followup_classify._proposal(found)} if found else None
 
 
 __all__ = [
