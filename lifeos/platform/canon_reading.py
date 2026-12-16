@@ -44,7 +44,7 @@ NOTION_HOSTS = ("app.notion.com", "www.notion.so", "notion.so")
 # serves them for PAGE_TTL seconds. Everything else is read live on every check.
 PAGE_TTL = 5
 _LOCK = threading.Lock()
-_CLIENTS = {}  # token digest -> the one Notion client, so its call pacing spans dispatches
+_CLIENTS = {}  # token digest -> (monotonic time, Notion client) shared by one check, at most PAGE_TTL seconds
 _BOOTSTRAP = {}  # token digest -> the Agent Bootstrap page id (found once by search, then checked by title)
 _INDEX = {}  # token digest -> (page id, revision, parsed index, record): the body is re-read only when it changes
 _PAGES = {}  # (token digest, page id) -> (monotonic time, page)
@@ -279,17 +279,22 @@ def _digest(token):
 
 
 def _client_for(token):
-    key = _digest(token)
+    """One client per check: a rate-limited call widens a client's call gap for good (up to 3.2 s), so a client kept
+    for the gateway's life would slow every later dispatch after one 429."""
+    key, now = _digest(token), time.monotonic()
     with _LOCK:
-        client = _CLIENTS.get(key)
-        if client is None:
+        held = _CLIENTS.get(key)
+        if held is None or now - held[0] >= PAGE_TTL:
             _CLIENTS.clear()
-            client = _CLIENTS[key] = Client(
-                {"NOTION_READONLY_TOKEN": token, "NATIVE_SOURCE": "canon_reading"},
-                token_name="NOTION_READONLY_TOKEN",
-                source_name="NATIVE_SOURCE",
+            held = _CLIENTS[key] = (
+                now,
+                Client(
+                    {"NOTION_READONLY_TOKEN": token, "NATIVE_SOURCE": "canon_reading"},
+                    token_name="NOTION_READONLY_TOKEN",
+                    source_name="NATIVE_SOURCE",
+                ),
             )
-    return client
+    return held[1]
 
 
 def _page(client, key, page_id):
