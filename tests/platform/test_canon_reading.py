@@ -258,7 +258,9 @@ class TaskStartPrefaceDispatchTests(unittest.TestCase):
             mock.patch.object(canon_reading, "_role_page", return_value="https://app.notion.com/p/" + "d" * 32),
             mock.patch.object(canon_reading, "_route_pages", side_effect=routes),
         ):
-            out = canon_reading.task_start_preface("claude", "implement nothing, repo proof", {"NOTION_READONLY_TOKEN": "t"})
+            out = canon_reading.task_start_preface(
+                "claude", "implement nothing, repo proof", {"NOTION_READONLY_TOKEN": "t"}
+            )
         self.assertTrue(seen["dispatch"])
         self.assertTrue(out.startswith("TASK-START CANON RECEIPT"))
 
