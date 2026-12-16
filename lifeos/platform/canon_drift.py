@@ -25,7 +25,7 @@ from lifeos.platform.source_lookup import LookupError_, read_source
 
 INTERVAL = 3600  # one check an hour, the first one at gateway start
 FIRST_DELAY = 30  # let the gateway finish starting before the first read
-MAX_AGE = 31_536_000  # source_read's largest freshness window: an old unchanged file is not a failure here
+READ_WINDOW_SECONDS = 31_536_000  # source_read's largest freshness window: an old unchanged file is not a failure here
 PAGE = 40_000
 SATURN = "docs/platform/saturn-foundation.json"
 STATE_FILE = "canon-drift.json"
@@ -35,7 +35,7 @@ _PAGE_ID = {}
 
 def _whole(fetchers, now, args):
     """-> (revision, text): one source read whole through source_read, page by page, pinned to one content digest."""
-    base = {**args, "max_age_seconds": MAX_AGE, "max_chars": PAGE}
+    base = {**args, "max_age_seconds": READ_WINDOW_SECONDS, "max_chars": PAGE}
     got = read_source(base, fetchers, now)
     parts = [got["content"]]
     while got["truncated"]:
@@ -64,7 +64,12 @@ def check(fetchers, page_id, ref="main", now=None):
             _, body = _whole(fetchers, now, {"source": "github", "path": name, "ref": commit})
             (root / name).parent.mkdir(parents=True, exist_ok=True)
             (root / name).write_text(body, encoding="utf-8")
-        drift = rules.inspect(root, revision, text)
+        try:
+            drift = rules.inspect(root, revision, text)
+        except (
+            rules.RuleMaterializationError
+        ) as error:  # the page was read but does not parse: the flag keeps its revision
+            return {"error": str(error), "canon_revision": revision, "commit": commit}
     return {"drift": drift, "canon_revision": revision, "commit": commit}
 
 
@@ -85,7 +90,7 @@ def record(path, result, now, ref="main"):
             "flag": rules.DRIFT_KEY,
             "status": "unreadable",
             "reason": result["error"],
-            "source": _source((prior.get("source") or {}).get("revision")),
+            "source": _source(result.get("canon_revision") or (prior.get("source") or {}).get("revision")),
             "copies": copies,
             "since": prior.get("since") if prior.get("status") == "unreadable" else stamp,
         }
@@ -143,7 +148,7 @@ def deliver(state, environ, writer=None):
 def run_once(environ, fetchers, audit, now=None, ref=None, writer=None):
     """One check end to end -> the flag's state. Every outcome leaves one audit line with the source and revision."""
     now = now or datetime.now(timezone.utc)
-    ref = ref or (environ.get("CANON_DRIFT_REF") or "main").strip()
+    ref = ref or "main"
     try:
         if "id" not in _PAGE_ID:
             _PAGE_ID["id"] = rules.canon_page_id(rules.canon_client(environ))

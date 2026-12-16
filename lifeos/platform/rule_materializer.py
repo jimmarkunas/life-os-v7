@@ -47,10 +47,14 @@ def _sha(data: bytes) -> str:
 
 
 def _plain_canon_rule(text: str) -> str:
-    match = re.search(r"3\.\s*(?:<b>)?Changing:(?:</b>)?(.*?)(?:\n|$)", text, flags=re.IGNORECASE)
-    if not match:
+    # The changing lock is the one line that starts "Changing:", numbered "3." or not (the page dropped the numbers
+    # on Dec 16 2026); a second such line is ambiguous, never guessed.
+    found = re.findall(r"^[\s*_-]*(?:3\.\s*)?(?:<b>)?Changing:(?:</b>)?(.*)$", text, flags=re.IGNORECASE | re.MULTILINE)
+    if not found:
         raise RuleMaterializationError("canon_rule_missing")
-    rule = html.unescape(re.sub(r"<[^>]+>", "", match.group(1))).strip()
+    if len(found) > 1:
+        raise RuleMaterializationError("canon_rule_ambiguous")
+    rule = html.unescape(re.sub(r"<[^>]+>", "", found[0])).strip()
     if not rule or "revision" not in rule.lower() or "agent inbox" not in rule.lower():
         raise RuleMaterializationError("canon_rule_incomplete")
     return rule
