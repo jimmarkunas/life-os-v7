@@ -498,7 +498,9 @@ def build(environ, live=False, clock=None):
     real = FollowupStore(shared.connect)
     store = real if live else DryStore(real)
     module = _fetchers()
-    fetchers = module.build_fetchers(fetcher_environment(environ)) if module and hasattr(module, "build_fetchers") else {}
+    fetchers = (
+        module.build_fetchers(fetcher_environment(environ)) if module and hasattr(module, "build_fetchers") else {}
+    )
     made = tuple(
         Scope(workspace, label, tuple(sorted({source for source, _ in members})))
         for (workspace, label), members in sorted(scopes.items())
