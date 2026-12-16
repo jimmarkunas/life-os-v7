@@ -168,7 +168,7 @@ def capabilities(relay, who):
             "publish": {n: {"summary": mcp_access.brief(d), "parameters": {k: {"type": t, "required": q} for k, (t, q) in {**POST_ARGS, "case": ("str", nc), "reply_to": ("str", nr)}.items()}, "scope": "buzz:write", "event_type": et,
                             "available": n not in DISABLED and reason("buzz:write", None if any(writable.values()) else "write_disabled") is None,
                             "reason": DISABLED.get(n) or reason("buzz:write", None if any(writable.values()) else "write_disabled")} for n, (d, et, nc, nr) in PUBLISH.items()},
-            "summaries": "shortened to the first sentence; a parameter list and an unknown_operation reply give the rest", "addressing": {"enabled": relay.may_address and any(agents.values()), "reason": None if relay.may_address and any(agents.values()) else "addressing_off", "agents": agents},
+            "summaries": "Brief; params/errors give details.", "addressing": {"enabled": relay.may_address and any(agents.values()), "reason": None if relay.may_address and any(agents.values()) else "addressing_off", "agents": agents},
             "writable_channels": writable, "event_types": {"publish": list(ETYPES), "council_read_only": list(COUNCIL_TYPES)}, "errors": ERRORS}
 
 
