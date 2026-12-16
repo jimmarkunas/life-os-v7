@@ -101,6 +101,24 @@ def _read(client, store, namespace, now):
         raise AuraRelatedError("source_unavailable") from None
 
 
+def key_people(state, limit):
+    """-> (rows, published_at): people with a stated relationship (high confidence first, then by name) from the served checkpoint."""
+    now = _now(state)
+    nodes, _ = _read(state["client"], state["store"], graph_index.NS_PROD, now)
+    rows = sorted(
+        (
+            {"name": n["name"], "relationship": n["rel"], "confidence": n.get("relc") or "low"}
+            for n in nodes.values()
+            if n.get("kind") == "Person"
+            and isinstance(n.get("name"), str)
+            and isinstance(n.get("rel"), str)
+            and n["rel"]
+        ),
+        key=lambda row: (row["confidence"] != "high", row["name"].casefold()),
+    )
+    return rows[:limit], state["store"].latest(graph_index.NS_PROD)["published_at"]
+
+
 def _related(start, nodes, edges, limit, offset):
     """One page of links: identity links first, then meetings newest first, with a meeting summary and a cursor."""
     links, meetings = [], []

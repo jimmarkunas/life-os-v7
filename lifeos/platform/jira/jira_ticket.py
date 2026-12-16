@@ -27,6 +27,7 @@ WORK_JQL = (
     "ORDER BY priority DESC, duedate ASC"
 )
 WORK_FIELDS = "summary,status,priority,duedate,updated"
+ACTIVE_JQL = 'project = JFM AND status = "In Progress" ORDER BY priority DESC, updated DESC'
 WORK_DEFAULT, WORK_MAX, SUMMARY_MAX = 15, 25, 120
 TITLE_ROWS, TITLE_WORDS, TITLE_CLEAR = 50, 6, 1.25
 STOP = frozenset(
@@ -101,12 +102,12 @@ def reader(base, email, token, opener=urllib.request.urlopen):
     return fetch
 
 
-def searcher(base, email, token, opener=urllib.request.urlopen):
-    """-> search(limit): the fixed open-work query, rows of key, trimmed summary, status, priority, due and updated."""
+def searcher(base, email, token, opener=urllib.request.urlopen, jql=WORK_JQL):
+    """-> search(limit): the fixed query (open work unless `jql` is given), rows of key, trimmed summary, status, priority, due and updated."""
     auth = "Basic " + base64.b64encode(f"{email}:{token}".encode()).decode()
 
     def search(limit):
-        query = urllib.parse.urlencode({"jql": WORK_JQL, "fields": WORK_FIELDS, "maxResults": limit})
+        query = urllib.parse.urlencode({"jql": jql, "fields": WORK_FIELDS, "maxResults": limit})
         request = urllib.request.Request(
             f"{base.rstrip('/')}/rest/api/3/search/jql?{query}",
             headers={"Authorization": auth, "Accept": "application/json"},
@@ -242,4 +243,5 @@ def wire(environ, state):
     if base.startswith("https://") and email and token and "\n" not in base + email + token:
         state["read"] = reader(base, email, token)
         state["search"] = searcher(base, email, token)
+        state["search_active"] = searcher(base, email, token, jql=ACTIVE_JQL)
         state["find"] = finder(base, email, token)
