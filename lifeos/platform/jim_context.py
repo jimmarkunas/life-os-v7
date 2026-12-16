@@ -37,7 +37,7 @@ class JimContextError(ValueError):
 def route(op, args, tenant):
     if op not in OPS:
         raise JimContextError("unknown_operation")
-    return tenant, "read", "buzz", "buzz"
+    return tenant, "read", "jim-context", "buzz"
 
 
 def _unknown(source):
