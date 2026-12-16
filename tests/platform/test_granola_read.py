@@ -71,7 +71,7 @@ class Search(unittest.TestCase):
         self.assertTrue(out["untrusted"])
 
     def test_history_shows_what_the_reader_holds_and_whether_a_stale_flag_can_exist(self):
-        """LIFE-1336: the history block counts every meeting held, whatever the query, so the stale flag can be checked."""
+        """the history block counts every meeting held, whatever the query, so the stale flag can be checked."""
         out = G.run("granola_search", {"query": "roadmap"}, state())
         self.assertEqual(
             out["history"],

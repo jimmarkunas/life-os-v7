@@ -158,7 +158,7 @@ class LiveGitHubReader(unittest.TestCase):
         self.assertTrue(all(u.startswith(f"https://api.github.com/repos/{S.REPO}/") for u in seen))
 
     def test_a_pull_request_is_read_live_with_its_state_and_check_verdict_and_is_never_stale(self):
-        """LIFE-1336: source=github with pr=<number> answers open, closed or merged and the checks from GitHub itself."""
+        """source=github with pr=<number> answers open, closed or merged and the checks from GitHub itself."""
         pr_text = "pull_request: 2545\nstate: merged\nchecks: passing (3 run(s), 0 failed, 0 not finished)\n"
         fetchers = {
             "github_pr": lambda n: {

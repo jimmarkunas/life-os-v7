@@ -158,7 +158,7 @@ class Google:
         return _http(request, self.opener)[0]
 
     def gmail_search(self, account, query, limit=MAX_HITS):
-        """Hits sorted by Gmail's internal date, newest first (LIFE-1336): each carries its internal date, so "the latest
+        """Hits sorted by Gmail's internal date, newest first: each carries its internal date, so "the latest
         message" is the first row and an assistant never has to guess the order from ids."""
         check_account(account)
         q = urllib.parse.urlencode({"q": query, "maxResults": min(max(int(limit), 1), MAX_HITS)})

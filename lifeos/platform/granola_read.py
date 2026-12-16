@@ -146,7 +146,7 @@ def _staleness(value, now):
 
 def _history(starts, now):
     """What the reader itself holds, whatever the query: how many meetings, the oldest and newest start, and whether any is
-    older than 30 days (LIFE-1336). A stale flag can only appear on such a meeting, so when none is held the flag is
+    older than 30 days. A stale flag can only appear on such a meeting, so when none is held the flag is
     unprovable here and the answer must say so (the Granola plan may limit the history) instead of claiming a stale meeting."""
     dated = sorted((s, _staleness(s, now)) for s in starts if _staleness(s, now)[1] is not None)
     holds_old = any(stale for _, (stale, _) in dated)

@@ -77,7 +77,7 @@ def read_source(args, fetchers, now):
         raise LookupError_("bad_request")
     if (
         source == "github" and pr is not None
-    ):  # one pull request's live state (LIFE-1336); always read now, never refused as old
+    ):  # one pull request's live state; always read now, never refused as old
         got = _fetch(fetchers.get("github_pr"), pr)
         ident = {"repo": REPO, "pr": pr}
         revision = {"head_sha": got["commit"], "updated_at": got["modified"].isoformat()}
@@ -308,7 +308,7 @@ def github_fetch(opener=urllib.request.urlopen, repo=REPO, token="", sleep=time.
 
 
 def github_pr_fetch(opener=urllib.request.urlopen, repo=REPO, token="", sleep=time.sleep, log=None):
-    """The live state of one pull request (LIFE-1336): open, closed or merged, draft, head commit, merge time and the head commit's check runs, read now, so an
+    """The live state of one pull request: open, closed or merged, draft, head commit, merge time and the head commit's check runs, read now, so an
     assistant answers "is PR n merged, are its checks green" from GitHub itself, never from memory. Same token and retry rules as the file reader."""
     get = _github_get(opener, token, sleep, log)
 

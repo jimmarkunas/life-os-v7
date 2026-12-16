@@ -172,7 +172,7 @@ class SeededGrants(unittest.TestCase):
                 (p + "-bytalos", tool, "governed-google-read", ("read",), google_credential(p + "-bytalos", tool))
                 for p in HERMES_ROLES
                 for tool in ("gmail_search", "gmail_read", "drive_search", "drive_read")
-            }  # Bytalos Gmail and Drive reads for the three Hermes roles, nothing else (Jim, Dec 15 2026, LIFE-1336)
+            }  # Bytalos Gmail and Drive reads for the three Hermes roles, nothing else (Jim, Dec 15 2026)
             | {
                 (
                     p,
@@ -573,7 +573,7 @@ class SeededGrants(unittest.TestCase):
                 *HERMES_ROLES,
                 *(
                     r + "-bytalos" for r in HERMES_ROLES
-                ),  # Bytalos Gmail and Drive reads for Hermes only (Jim, Dec 15 2026, LIFE-1336)
+                ),  # Bytalos Gmail and Drive reads for Hermes only (Jim, Dec 15 2026)
                 "graph-refresh",
             },
         )  # Google belongs to claude-chat (not Duet), the three local clients, and the graph refresh job (calendar_events only)
