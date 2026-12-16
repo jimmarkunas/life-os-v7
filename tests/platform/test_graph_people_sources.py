@@ -459,7 +459,8 @@ class People(unittest.TestCase):
         _, _, people, ex, _, _ = self.build(
             [row("contacts", "Alexander", "A Co"), row("gmail", "Alexander", "", "x@example.com")]
         )
-        self.assertEqual((len(people), ex["people_apart_short_name"]), (2, 2))
+        # a one-word name from Gmail is a handle, not a person: it never makes a Person, Jim's own contact stays
+        self.assertEqual((len(people), ex["people_apart_short_name"], ex["people_handles_dropped"]), (1, 2, 1))
         _, _, people, _, _, _ = self.build(
             [row("contacts", "A. Example", "A Co"), row("gmail", "A. Example", "", "x@example.com")]
         )
@@ -565,6 +566,58 @@ class People(unittest.TestCase):
         kept_nodes, kept_edges = P.carry(*client.read_namespace("gi3-prod-v1")[:2])
         self.assertEqual((len(kept_nodes), len(kept_edges)), (len(nodes), len(edges)))
         self.assertTrue(all("suppressed" not in x for x in (*kept_nodes, *kept_edges)))
+
+    def test_notetakers_bots_and_handles_are_not_people_and_a_service_suffix_is_stripped(self):
+        rows = [
+            row("calendar", "Pat Example (via Google Sheets)", email="drive-shares-dm-noreply@example.com", mid="m1"),
+            row("calendar", "Sam Other (via Google Docs)", email="drive-shares-dm-noreply@example.com", mid="m2"),
+            row("contacts", "Pat Example", "Acme Co"),
+            row("calendar", "AI-Pat Example", mid="m3"),
+            row("calendar", "Pat Example - AI", mid="m3"),
+            row("calendar", "Fred from Fireflies.ai"),
+            row("calendar", "Taylor Real", email="notetaker@example.com"),
+            row("calendar", "rahul example via Read AI"),
+            row("calendar", "Some Conference 2026 (via Sessionize)"),
+            row("calendar", "handle42"),
+            row("calendar", "360Daysofrandomness"),
+            row("calendar", "Quinn Potter", mid="m4"),
+            row("contacts", "Nickname"),
+        ]
+        counts = {}
+        nodes, _edges, _people = P.people_records(rows, "2026-12-15", counts)
+
+        names = sorted(n["name"] for n in nodes if n["kind"] == "Person")
+        self.assertEqual(names, ["Nickname", "Pat Example", "Quinn Potter", "Sam Other"])
+        self.assertEqual(counts["people_bots_dropped"], 6)
+        self.assertEqual(counts["people_handles_dropped"], 2)
+        self.assertEqual(counts["people_via_stripped"], 2)
+        self.assertEqual(counts["people_system_email_cleared"], 2)
+
+    def test_an_address_that_more_than_three_names_share_joins_nobody(self):
+        rows = [
+            row(
+                "gmail",
+                f"Person{n} Example".replace("1", "One").replace("2", "Two").replace("3", "Three").replace("4", "Four"),
+                email="team@example.com",
+            )
+            for n in range(1, 5)
+        ]
+        counts = {}
+        nodes, _edges, _people = P.people_records(rows, "2026-12-15", counts)
+
+        self.assertEqual(len([n for n in nodes if n["kind"] == "Person"]), 4)
+        self.assertEqual(counts["people_email_shared_skipped"], 1)
+
+    def test_a_handle_that_shares_an_email_with_a_real_person_joins_that_person(self):
+        rows = [
+            row("contacts", "Real Person", "Acme Co", email="rp@example.com"),
+            row("gmail", "rp9", email="rp@example.com"),
+        ]
+        counts = {}
+        nodes, _edges, people = P.people_records(rows, "2026-12-15", counts)
+
+        self.assertEqual(len(people), 1)
+        self.assertEqual(counts["people_handles_dropped"], 0)
 
     def test_short_names_are_counted_and_a_row_of_the_wrong_shape_stops_the_load(self):
         _, _, people, ex, _, _ = self.build([row("contacts", "Al"), row("contacts", "Alex Example")])
