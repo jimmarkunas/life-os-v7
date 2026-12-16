@@ -158,17 +158,33 @@ class Google:
         return _http(request, self.opener)[0]
 
     def gmail_search(self, account, query, limit=MAX_HITS):
+        """Hits sorted by Gmail's internal date, newest first (LIFE-1336): each carries its internal date, so "the latest
+        message" is the first row and an assistant never has to guess the order from ids."""
         check_account(account)
         q = urllib.parse.urlencode({"q": query, "maxResults": min(max(int(limit), 1), MAX_HITS)})
         data = self._get(account, "gmail", f"{GMAIL}/messages?{q}") or {}
-        return {
-            "account": account,
-            "service": "gmail",
-            "results": [
-                {"account": account, "id": m["id"], "thread_id": m.get("threadId")}
-                for m in data.get("messages", [])[:MAX_HITS]
-            ],
-        }
+        rows = []
+        for m in data.get("messages", [])[:MAX_HITS]:
+            row = {"account": account, "id": m["id"], "thread_id": m.get("threadId")}
+            stamp = self._internal_date(account, m["id"])
+            if stamp is not None:
+                row["internal_date"] = stamp
+                row["date_ct"] = _central_time(_utc_iso(stamp))
+            rows.append(row)
+        rows.sort(key=lambda r: int(r.get("internal_date", 0)), reverse=True)
+        return {"account": account, "service": "gmail", "order": "internal_date_newest_first", "results": rows}
+
+    def _internal_date(self, account, message_id):
+        """The message's Gmail internal date in epoch milliseconds (a digit string), or None when Google gives none."""
+        if not isinstance(message_id, str) or not ID.match(message_id):
+            return None
+        fields = urllib.parse.urlencode({"format": "minimal", "fields": "id,internalDate"})
+        try:
+            got = self._get(account, "gmail", f"{GMAIL}/messages/{urllib.parse.quote(message_id)}?{fields}")
+        except GoogleError:
+            return None
+        stamp = got.get("internalDate") if isinstance(got, dict) else None
+        return stamp if isinstance(stamp, str) and stamp.isdigit() else None
 
     def gmail_read(self, account, message_id):
         check_account(account)
@@ -187,6 +203,7 @@ class Google:
                 "service": "gmail",
                 "id": data.get("id"),
                 "thread_id": data.get("threadId"),
+                **_dated(data.get("internalDate")),
                 "headers": headers,
                 "snippet": data.get("snippet", "")[:300],
                 "text": text,
@@ -463,6 +480,19 @@ def _event(item, include_attendees=False):
             if isinstance(a, dict) and not a.get("self")
         ]
     return result
+
+
+def _utc_iso(stamp):
+    """Epoch milliseconds (a digit string) -> an ISO UTC timestamp."""
+    moment = datetime.datetime.fromtimestamp(int(stamp) / 1000, tz=datetime.timezone.utc)
+    return moment.isoformat().replace("+00:00", "Z")
+
+
+def _dated(stamp):
+    """The internal date and its Central rendering as fields, or nothing when Google sent none."""
+    if not isinstance(stamp, str) or not stamp.isdigit():
+        return {}
+    return {"internal_date": stamp, "date_ct": _central_time(_utc_iso(stamp))}
 
 
 def _central_time(value):

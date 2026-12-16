@@ -90,8 +90,21 @@ class FakeGoogle:
         if "/events?" in url:
             return self._reply({"items": EVENTS, "nextPageToken": "more"})
         if "/messages?" in url:
+            if "q=latest" in url:  # LIFE-1336: the older message is listed first
+                return self._reply(
+                    {
+                        "messages": [
+                            {"id": "msg111111", "threadId": "thr222222"},
+                            {"id": "msg333333", "threadId": "thr444444"},
+                        ]
+                    }
+                )
             return self._reply({"messages": [{"id": "msg111111", "threadId": "thr222222"}]})
         if "/messages/" in url:
+            if "format=minimal" in url:  # LIFE-1336: the older id is listed first, the newer date belongs to the second
+                dates = {"msg111111": "1796083200000", "msg333333": "1796169600000"}
+                mid = url.split("/messages/")[1].split("?")[0]
+                return self._reply({"id": mid, "internalDate": dates[mid]})
             if "format=metadata" in url:
                 return self._reply(
                     {
@@ -241,11 +254,17 @@ class Reads(unittest.TestCase):
 
     def test_each_tool_returns_the_account_and_ids_and_trims_text(self):
         client, fake = google()
-        out = client.gmail_search("personal", "from:x")
+        out = client.gmail_search("personal", "latest")
+        self.assertEqual(out["account"], "personal")
         self.assertEqual(
-            (out["account"], out["results"]),
-            ("personal", [{"account": "personal", "id": "msg111111", "thread_id": "thr222222"}]),
-        )
+            [(r["id"], r["internal_date"]) for r in out["results"]],
+            [("msg333333", "1796169600000"), ("msg111111", "1796083200000")],
+        )  # sorted by internal date, newest first, whatever order Google listed them in (LIFE-1336)
+        self.assertEqual(out["order"], "internal_date_newest_first")
+        self.assertEqual(out["results"][0]["date_ct"], "Dec 1, 2026, 6:00 PM CT")
+        self.assertEqual(
+            client.gmail_search("personal", "from:x")["results"][0]["id"], "msg111111"
+        )  # one hit stays one hit
         mail = client.gmail_read("bytalos", "msg111111")
         self.assertEqual(
             (mail["account"], mail["id"], mail["headers"], mail["text"]),

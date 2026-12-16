@@ -3,6 +3,7 @@
 from tests.fakes.notion import FakeNotion as SharedNotion
 
 
+import io
 import json
 import unittest
 import urllib.error
@@ -154,6 +155,74 @@ class LiveGitHubReader(unittest.TestCase):
         S.github_fetch(opener, token="secret-read-token")("docs/x.md", "main")
         self.assertEqual((got["commit"], got["last_change"], got["blob"], got["text"]), (SHA, LAST, BLOB, "hello"))
         self.assertTrue(seen[2].endswith(f"?ref={SHA}"))
+        self.assertTrue(all(u.startswith(f"https://api.github.com/repos/{S.REPO}/") for u in seen))
+
+    def test_a_pull_request_is_read_live_with_its_state_and_check_verdict_and_is_never_stale(self):
+        """LIFE-1336: source=github with pr=<number> answers open, closed or merged and the checks from GitHub itself."""
+        pr_text = "pull_request: 2545\nstate: merged\nchecks: passing (3 run(s), 0 failed, 0 not finished)\n"
+        fetchers = {
+            "github_pr": lambda n: {
+                "commit": SHA,
+                "last_change": SHA,
+                "blob": SHA,
+                "modified": NOW - timedelta(days=400),  # an old pull request is still read, not refused
+                "text": pr_text,
+            }
+        }
+        out = S.read_source({"source": "github", "pr": 2545}, fetchers, NOW)
+        self.assertEqual((out["pr"], out["freshness"], out["revision"]["head_sha"]), (2545, "fresh", SHA))
+        self.assertIn("state: merged", out["content"])
+        self.assertEqual(out["read_at"], S._ct(NOW))
+        for bad in ({"pr": 0}, {"pr": "7"}, {"pr": True}, {"pr": 1.5}):
+            self.assertEqual(refused({"source": "github", **bad}, fetchers), "bad_request", bad)
+        self.assertEqual(refused({"source": "notion", "pr": 5}, fetchers), "bad_request")
+        self.assertEqual(refused({"source": "github", "pr": 5}, {}), "source_unavailable")
+
+    def test_the_pull_request_reader_reports_merged_state_and_failing_checks_from_two_github_calls(self):
+        seen = []
+
+        def opener(request, timeout=None):
+            seen.append(request.full_url)
+
+            class Reply(io.BytesIO):
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *a):
+                    return False
+
+            if "/pulls/77" in request.full_url:
+                return Reply(
+                    json.dumps(
+                        {
+                            "title": "t",
+                            "state": "closed",
+                            "draft": False,
+                            "merged_at": "2026-12-15T20:00:00Z",
+                            "merge_commit_sha": "m" * 40,
+                            "head": {"sha": SHA},
+                            "base": {"ref": "main"},
+                            "created_at": "2026-12-15T19:00:00Z",
+                            "updated_at": "2026-12-15T20:00:00Z",
+                        }
+                    ).encode()
+                )
+            return Reply(
+                json.dumps(
+                    {
+                        "check_runs": [
+                            {"name": "lint", "status": "completed", "conclusion": "success"},
+                            {"name": "tests", "status": "completed", "conclusion": "failure"},
+                        ]
+                    }
+                ).encode()
+            )
+
+        got = S.github_pr_fetch(opener, token="t0k")(77)
+        self.assertIn("state: merged", got["text"])
+        self.assertIn("checks: failing (2 run(s), 1 failed, 0 not finished)", got["text"])
+        self.assertIn("failed_check: tests", got["text"])
+        self.assertEqual(got["commit"], SHA)
         self.assertTrue(all(u.startswith(f"https://api.github.com/repos/{S.REPO}/") for u in seen))
 
     def test_a_missing_path_is_unknown_source_and_a_server_error_is_source_unavailable(self):
@@ -382,10 +451,10 @@ class LiveNotion(unittest.TestCase):
     def test_wire_turns_notion_on_only_with_the_token_and_the_directory_only_with_its_source_id(self):
         state = {"fetchers": {}, "rows": None}
         S.wire({}, state)
-        self.assertEqual((sorted(state["fetchers"]), state["rows"]), (["github"], None))
+        self.assertEqual((sorted(state["fetchers"]), state["rows"]), (["github", "github_pr"], None))
         state = {"fetchers": {}, "rows": None}
         S.wire({"NOTION_READONLY_TOKEN": "tok-synthetic-12345"}, state)
-        self.assertEqual((sorted(state["fetchers"]), state["rows"]), (["github", "notion"], None))
+        self.assertEqual((sorted(state["fetchers"]), state["rows"]), (["github", "github_pr", "notion"], None))
         state = {"fetchers": {}, "rows": None}
         S.wire(
             {
