@@ -20,11 +20,22 @@ MAX_BYTES = 12_000
 
 
 class CitationError(ValueError):
-    """A fixed refusal reason safe to return to a caller."""
+    """A fixed refusal reason safe to return to a caller; `source` names the required source it is about, if any."""
 
-    def __init__(self, reason: str):
+    def __init__(self, reason: str, source: str | None = None, why: str | None = None):
         super().__init__(reason)
         self.reason = reason
+        self.source = source
+        self.why = why
+
+
+_WHY = re.compile(r"^[a-z][a-z0-9_]{0,47}$")
+
+
+def _why(error: Exception) -> str:
+    """The reader's own fixed reason word (route_changed, canon_unavailable, canon_stale ...), never its message."""
+    word = getattr(error, "reason", None) or (error.args[0] if error.args else None)
+    return word if isinstance(word, str) and _WHY.fullmatch(word) else "read_failed"
 
 
 def parse(raw: object) -> tuple[dict[str, str], ...]:
@@ -94,25 +105,28 @@ def verify(
     verified = []  # each citation at the revision the gateway read, the one form the receiving agent is shown
     if not set(route_sources).issubset(by_source):
         raise CitationError("canon_citations_incomplete")
-    for citation in citations:
+    # Only the route's required sources are checked and shown: a citation the route does not require (an extra page
+    # the sender also read) proves nothing here and is left out, never read and never a refusal.
+    for source, descriptor in route_sources.items():
+        citation = by_source[source]
         try:
-            current = read_source(citation["source"], route_sources.get(citation["source"]))
-        except Exception:  # noqa: BLE001 - source errors fail closed without leaking details
-            raise CitationError("canon_source_unavailable") from None
+            current = read_source(source, descriptor)
+        except Exception as error:  # noqa: BLE001 - a source error fails closed, naming the source and the reader's word
+            raise CitationError("canon_source_unavailable", source, _why(error)) from None
         if not isinstance(current, Mapping):
-            raise CitationError("canon_source_unavailable")
-        if current.get("stable_id", citation["source"]) != citation["source"]:
-            raise CitationError("canon_source_unverified")
+            raise CitationError("canon_source_unavailable", source, "no_record")
+        if current.get("stable_id", source) != source:
+            raise CitationError("canon_source_unverified", source, "route_changed")
         if current.get("approved") is not True or current.get("canonical") is not True:
-            raise CitationError("canon_source_unverified")
+            raise CitationError("canon_source_unverified", source, "not_approved_canon")
         if current.get("completeness", True) is not True:
-            raise CitationError("canon_source_unverified")
+            raise CitationError("canon_source_unverified", source, "incomplete")
         revision = current.get("revision")
         if not isinstance(revision, str) or not REVISION.fullmatch(revision):
-            raise CitationError("canon_source_unavailable")
+            raise CitationError("canon_source_unavailable", source, "no_revision")
         if not same_revision(citation["revision"], revision):
-            raise CitationError("canon_revision_stale")
-        verified.append({"source": citation["source"], "revision": revision})
+            raise CitationError("canon_revision_stale", source, "edited_since_read")
+        verified.append({"source": source, "revision": revision})
     return tuple(verified)
 
 

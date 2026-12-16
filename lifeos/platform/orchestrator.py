@@ -102,7 +102,7 @@ FIELDS = {
     "canon_citations": "JSON array of {source, revision}, one per required canon source, with the revision you read now. A refusal (canon_citations_missing or canon_citations_incomplete) lists the required sources: source is its stable id; read each with source_read and cite its revision: a Notion page's last_edited_time, a repo file's blob_sha, the repository's commit_sha",
     "idempotency_key": "a key; the same key never sends a second prompt",
     "mode": "optional: dry_run only for needs-dry-run tickets not Done or Cancelled; check runs every check a normal dispatch runs (released ticket, text, canon citations) and answers at once with state checked: nothing is sent to any window, so a proof never comes back as a task",
-    "surface": "optional: orca, vscode, claude-app or cloud; the default is orca for every agent (VS Code and the Claude app only fill the prompt and wait for Jim's Enter)",
+    "surface": "optional: orca, vscode, claude-app or cloud; the default is orca for every agent (the Claude app only fills the prompt and waits for Jim's Enter). A program (claude, codex) on vscode is refused vscode_new_window_refused: no new VS Code window is ever opened; a window name (vsc-cc1) gets its task in that window only",
     "limit": "page size, 1 to 50 (default 20)",
     "cursor": "the next_cursor of the previous page",
 }
@@ -358,6 +358,10 @@ def _check_dispatch(args, state):
         or not _window_ok(args.get("window"))
     ):
         raise OrchestratorError("invalid_argument")
+    if agent in PROGRAMS and args.get("surface") == "vscode":
+        # Jim, Dec 15 2026: never open a new VS Code window, test or not. Refused before anything is named or started;
+        # a window name (vsc-cc1) still gets its task in that window only.
+        raise OrchestratorError("vscode_new_window_refused", {"next": _VSCODE_NEXT})
     _refuse_text(text)
     lookup = state.get("ticket_state")
     if not callable(lookup):
@@ -402,6 +406,8 @@ def _check_canon_citations(args, state):
         detail = None
         if error.reason in ("canon_citations_missing", "canon_citations_incomplete"):
             detail = {"required": _required_rows(required), "next": _CITE_NEXT}
+        elif error.source:  # the one source that failed and the reader's word for it; never a revision
+            detail = {"source": error.source, "why": error.why, "next": _SOURCE_NEXT}
         raise OrchestratorError(error.reason, detail) from None
     except Exception:  # noqa: BLE001 - the route reader is a trust boundary
         raise OrchestratorError("canon_routes_unavailable") from None
@@ -412,6 +418,17 @@ _CITE_NEXT = (
     "Read each required source live with source_read and send canon_citations again: "
     '[{"source": <its source>, "revision": <the revision source_read gives>}, ...]. A Notion page cites its '
     "last_edited_time, a repo file its blob_sha, the repository its commit_sha. The revisions are never given here."
+)
+
+
+_VSCODE_NEXT = (
+    "No new VS Code window is ever opened (Jim, Dec 15 2026). Send the task to a live window by its name (vsc-cc1), "
+    "or start a new one in Orca (surface orca, the default)."
+)
+
+_SOURCE_NEXT = (
+    "Read that source again with source_read and cite the revision it gives now; if it still fails, the gateway cannot "
+    "read it (why names the reader's reason): tell the orchestrator. Citations of sources the route does not require are ignored."
 )
 
 
