@@ -68,7 +68,7 @@ class PageScope(unittest.TestCase):
     def test_the_three_hermes_roles_hold_exactly_the_librarians_grants_with_no_page_limit(self):
         access = M.load()
         self.assertEqual([g for g in access.grants if g.pages is not None], [])  # the field stays in the code, unused
-        main_only = ("agent_native_report", "auradb_related")  # held by hermes-main alone
+        main_only = ("agent_native_report", "auradb_related", "followup_threads")  # held by hermes-main alone
         lib = [g for g in access.grants if g.principal == "hermes-librarian" and g.tool not in main_only]
         shape = lambda g: (g.tool, g.tenant, g.account, g.purpose, g.actions, g.expires, g.revoked)  # noqa: E731
         for who in ROLES:

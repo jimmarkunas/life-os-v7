@@ -23,7 +23,7 @@ def bind_read(handlers, source=None):
     return {
         name: (
             spec["summary"],
-            {key: (param["type"], param["required"]) for key, param in spec["parameters"].items()},
+            {key: (param["type"], param["required"]) for key, param in spec.get("parameters", {}).items()},
             handlers[name][2],
         )
         for name, spec in specs.items()

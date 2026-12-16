@@ -422,7 +422,7 @@ PROVIDED = {
     'names': ['CI', 'PATH', 'SUDO_USER', 'CREDENTIALS_DIRECTORY', 'STATE_DIRECTORY', 'HOME'],
 }
 PATTERNS = [
-    {'file': 'lifeos/inbox/followup_wiring.py', 'match': ['FOLLOWUP_ACCOUNT_*']},
+    {'file': 'lifeos/inbox/followup_stage.py', 'match': ['FOLLOWUP_ACCOUNT_*']},
     {'file': 'lifeos/amazon/card.py', 'match': ['*_CARD_BLOCK_ID', 'GMAIL_OAUTH_*']},
     {'file': 'lifeos/buzz/mcp.py', 'match': ['BUZZ_*']},
     {'file': 'lifeos/dcc/card.py', 'match': ['*_BLOCK_ID']},

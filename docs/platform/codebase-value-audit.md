@@ -66,7 +66,7 @@ Honest read: **the "theater" is real but mostly friction, not seconds.** Test se
 
 Nothing Jim sees depends on them. **Verdict: Delete (needs Jim's yes, Q4). Rollback: git revert.**
 
-Separate: `followup_deliver` (142) and `followup_classify` (46) are still reachable (merged in PR #1308 for the cancelled LIFE-716). They run, so deleting them changes behavior. **Ask Jim.**
+Separate: `followup_classify` (46) remains active. LIFE-1336 (Jim approval, comment 18995) keeps Followup Agent Inbox delivery off; the Followup-specific delivery and tile-mark path was retired in that change. The separate Agent Inbox stage remains available.
 
 ## Guardrail layer (audited separately)
 
@@ -93,7 +93,7 @@ Workflow YAML: the Bitwarden load/retry pair is repeated across 44 jobs. A share
 |---|---|---|---|
 | Delete 7 dead Inbox modules + tests | ~1,630 | <1 | 0 |
 | Merge 10 doc-pin tests into 1 | ~700 | ~1 | 0 |
-| Revert followup_deliver/classify (if Jim says yes) | ~560 | <1 | small (stage runs) |
+| Retire Followup Inbox delivery under LIFE-1336 approval; retain the active classifier | ~300 | <1 | small |
 | Simplify ticket-management code in `lifeos/jira` (rollover, readiness_record, snapshot, watch, stalled, release, boards, search, store = 828 + about 900 tests) | ~1,700 | ~1 | ~80 s (jira stage) at most |
 | Workflow YAML Bitwarden dedupe (estimate) | ~700 | 0 | 0 |
 | **Total** | **~5,300 of ~130,000 (about 4%)** | **~3-4 s of 154.7** | **~80 s at most** |

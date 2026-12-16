@@ -41,6 +41,7 @@ class SeededGrants(unittest.TestCase):
                     "buzz_read",
                     *GOOGLE_TOOLS,
                     "gmail_headers",
+                    "followup_threads",
                     "granola_read",
                     "granola_search",
                     *GRAPH_TOOLS,
@@ -584,9 +585,14 @@ class SeededGrants(unittest.TestCase):
                 "notion_search",
                 "granola_search",
                 "granola_read",
+                "followup_threads",
             )
         )  # notion_write: not Duet; source_read: Jim granted it to Duet too (Dec 14 2026, 12:32 PM CT)
         self.assertEqual(shape("duet-chat"), shape("claude-chat"))  # the same rows, the same scope, no widening
+        self.assertEqual(
+            {g.principal for g in access.grants if g.tool == "followup_threads"},
+            {"hermes-main", "openclaw", "chatgpt-chat", "claude-chat"},
+        )
         self.assertEqual(
             [g.id for g in access.grants if g.principal.startswith("duet-chat") and g.tool in GOOGLE_TOOLS], []
         )

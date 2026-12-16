@@ -2,7 +2,7 @@
 
 import unittest
 
-from lifeos.inbox import followup_classify as C
+from lifeos.inbox import followup as C
 
 ITEM = {
     "source": "todoist",
@@ -36,7 +36,7 @@ class ProposeTests(unittest.TestCase):
 
 class WiredWithClassify(unittest.TestCase):
     def test_the_production_classifier_carries_the_proposal_beside_the_classification(self):
-        from lifeos.inbox import followup_wiring as W
+        from lifeos.inbox import followup_stage as W
 
         found = W.classify_and_propose(ITEM)
         self.assertEqual(found["proposal"], C.propose(ITEM))
