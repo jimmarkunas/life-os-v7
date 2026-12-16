@@ -70,6 +70,8 @@ class _Route(unittest.TestCase):
             self.assertIn(op, mcp.ROUTES)
             self.assertNotIn(op, str(mcp.FROZEN))
             self.assertNotIn(op, mcp.NEEDS_COMMUNITY)
+            # the gateway's bound schema accepts every parameter the operation reads, or a caller can never send it
+            self.assertEqual(sorted(mcp.READ[op][1]), sorted(O.OPS[op][1]), op)
         self.assertEqual(
             sorted(O.OPS["agent_dispatch"][1]),
             ["agent", "canon_citations", "idempotency_key", "mode", "surface", "text", "ticket", "window"],
@@ -95,7 +97,7 @@ class _Route(unittest.TestCase):
             with self.subTest(citations=citations), self.assertRaises(O.OrchestratorError) as raised:
                 O.run("agent_dispatch", {**ARGS, "canon_citations": citations}, state(Gate()))
             self.assertEqual(raised.exception.detail["required"], [{"source": "REQ-83", "url": "req-83"}])
-            self.assertIn("source_lookup", raised.exception.detail["next"])
+            self.assertIn("source_read", raised.exception.detail["next"])
             self.assertNotIn("08:29", str(raised.exception.detail))
 
     def test_the_gateways_own_dispatch_cites_the_live_route_and_is_accepted(self):
