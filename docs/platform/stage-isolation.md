@@ -67,6 +67,7 @@ This table is rendered from `lifeos/platform/stages.json` (LIFE-768): edit a sta
 | `fit-profile-sync` | `jobs.fit.profile_sync` | `single` | No loop over external items: one read or write unit, so its failure is the stage's own. | no |
 | `fit-review` | `jobs.review` | `single` | No loop over external items: one read or write unit, so its failure is the stage's own. | no |
 | `followup` | `inbox.followup_stage` | `helper` | Scopes (workspace and account) run through `isolate.run_items`; partial failure keeps the stage green, all-failed fails it. | no |
+| `followup-payload-prune` | `inbox.followup_store` | `exempt` | A one-time delete of old Followup payload rows: a failed delete or read-back must fail the stage, and no row may be skipped. | no |
 | `followup-schema-apply` | `inbox.followup_store` | `exempt` | A one-time DDL apply: a failed statement or a failed read-back must fail the stage, and no item may be skipped, because a half-applied schema is not a result. | no |
 | `followup-schema-check` | `inbox.followup_store` | `exempt` | A read-only schema check shares its module with the separately registered one-time DDL apply; the check itself only reads flags and metadata. | no |
 | `funnel` | `jobs.funnel` | `single` | No loop over external items: one read or write unit, so its failure is the stage's own. | no |

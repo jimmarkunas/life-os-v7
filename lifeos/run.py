@@ -110,6 +110,9 @@ STAGES = {
         "lifeos.inbox.followup_store", "apply_stage"
     ),  # creates the v7_followup_* tables once, only when SCHEMA_CONFIRM is APPLY
     "followup-schema-check": lazy("lifeos.inbox.followup_store"),
+    "followup-payload-prune": lazy(
+        "lifeos.inbox.followup_store", "prune_stage"
+    ),  # deletes personal Followup payload rows over 24 h old, only when SCHEMA_CONFIRM is DELETE
     "accountability-week": lazy("lifeos.accountability.week"),
     "accountability-goals": lazy("lifeos.accountability.goals"),
     "accountability-review": lazy("lifeos.accountability.review"),

@@ -457,6 +457,50 @@ def apply_stage(limit, live):
         return apply(cursor)
 
 
+PRUNE_AGE_HOURS = 24  # the Followup run refreshes every personal scope it still serves each hour
+PRUNE_MAX = 10
+
+
+def prune_stage(limit, live):
+    """Personal Followup payload rows no run has refreshed for 24 hours (an account no longer configured): counts and ages
+    only, never a scope name. Deletes those rows only when SCHEMA_CONFIRM is DELETE (Jim, Dec 16 2026), at most ten, and
+    reads the table back; threads, checkpoints and every fresh payload stay."""
+    from datetime import datetime, timezone  # noqa: PLC0415
+
+    now = datetime.now(timezone.utc)
+    with db.connect() as connection, connection.cursor() as cursor:
+        cursor.execute("SELECT scope_key, generated_at FROM v7_followup_payload WHERE LEFT(scope_key,9)='personal|'")
+        rows = cursor.fetchall()
+        old, ages, unreadable = [], [], 0
+        for key, generated in rows:
+            try:
+                at = datetime.fromisoformat(str(generated))
+            except ValueError:
+                unreadable += 1
+                continue
+            if at.tzinfo is None:
+                unreadable += 1
+                continue
+            age = (now - at).total_seconds() / 3600
+            if age > PRUNE_AGE_HOURS:
+                old.append((key, generated))
+                ages.append(round(age, 1))
+        out = {"personal_rows": len(rows), "old": len(old), "old_age_hours": sorted(ages), "unreadable": unreadable}
+        if os.environ.get("SCHEMA_CONFIRM") != "DELETE":
+            return {"dry_run": True, **out}
+        if len(old) > PRUNE_MAX:
+            raise SchemaError("FOLLOWUP_PRUNE_TOO_MANY")
+        deleted = 0
+        for key, generated in old:
+            cursor.execute("DELETE FROM v7_followup_payload WHERE scope_key=%s AND generated_at=%s", (key, generated))
+            deleted += cursor.rowcount
+        cursor.execute("SELECT COUNT(*) FROM v7_followup_payload WHERE LEFT(scope_key,9)='personal|'")
+        left = int(cursor.fetchone()[0])
+    if deleted != len(old) or left != len(rows) - deleted:
+        raise SchemaError("FOLLOWUP_PRUNE_VERIFY_FAILED")
+    return {**out, "deleted": deleted, "personal_rows_left": left}
+
+
 __all__ = [
     "FollowupStore",
     "FollowupRejected",
