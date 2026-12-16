@@ -20,11 +20,11 @@
       "migration_proof": "kept apart as history; informational, never a gate on a current read",
       "otherwise": "DEGRADED"
     },
-    "canon_revision": "819a4c82",
+    "canon_revision": "b4894675",
     "changing_lock": {
       "source": "REQ-83",
       "master": "lifeos/platform/assistant_rules.md",
-      "revision": "819a4c82"
+      "revision": "b4894675"
     },
     "generated_from": "REQ-83"
   },
