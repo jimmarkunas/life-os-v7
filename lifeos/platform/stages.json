@@ -401,7 +401,7 @@
   "followup-schema-apply": {
    "basis": "no measured step: the table default 600 s; in each workflow never above that job's limit minus 2 minutes; the largest of its workflows' values",
    "exits_1": false,
-   "module": "inbox.followup_apply",
+   "module": "inbox.followup_schema",
    "required": false,
    "seconds": 600,
    "status": "exempt",

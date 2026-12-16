@@ -107,7 +107,7 @@ STAGES = {
     "inbox-schema-check": lazy("lifeos.inbox.schema"),
     "inbox-view": lazy("lifeos.inbox.agent_inbox_stage"),  # hourly only when ACTION_INBOX_VIEW is set
     "followup-schema-apply": lazy(
-        "lifeos.inbox.followup_apply", "apply_stage"
+        "lifeos.inbox.followup_schema", "apply_stage"
     ),  # creates the v7_followup_* tables once, only when SCHEMA_CONFIRM is APPLY
     "followup-schema-check": lazy("lifeos.inbox.followup_schema"),
     "accountability-week": lazy("lifeos.accountability.week"),

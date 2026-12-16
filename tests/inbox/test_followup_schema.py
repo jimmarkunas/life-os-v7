@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 from lifeos import run
-from lifeos.inbox import followup_apply as fa, followup_schema as fs, followup_store
+from lifeos.inbox import followup_schema as fs, followup_store
 
 READY_GRANT = "GRANT SELECT, INSERT, UPDATE, CREATE ON `x`.* TO `u`@`%`"
 
@@ -112,7 +112,7 @@ class Plan(unittest.TestCase):
         self.assertIn("followup-schema-apply", run.STAGES)
         self.assertEqual(
             (run.STAGES["followup-schema-check"].target[0], run.STAGES["followup-schema-apply"].target[0]),
-            ("lifeos.inbox.followup_schema", "lifeos.inbox.followup_apply"),
+            ("lifeos.inbox.followup_schema", "lifeos.inbox.followup_schema"),
         )
         codes = json.loads((pathlib.Path(fs.__file__).parent / "codes.json").read_text())
         for code in ("FOLLOWUP_SCHEMA_NOT_READY", "FOLLOWUP_SCHEMA_TABLES_EXIST", "FOLLOWUP_SCHEMA_VERIFY_FAILED"):
@@ -168,7 +168,7 @@ class Check(unittest.TestCase):
 class Apply(unittest.TestCase):
     def test_apply_creates_the_five_tables_and_reads_them_back(self):
         server = Server()
-        result = fa.apply(server)
+        result = fs.apply(server)
         self.assertEqual(
             (result["created"], result["verified"], result["rows"]),
             (sorted(fs.TABLES), True, {t: 0 for t in fs.TABLES}),
@@ -184,49 +184,49 @@ class Apply(unittest.TestCase):
 
     def test_apply_refuses_a_server_that_is_not_ready(self):
         server = Server(grants=("GRANT SELECT ON `x`.* TO `u`@`%`",))
-        with self.assertRaises(fa.SchemaError) as caught:
-            fa.apply(server)
+        with self.assertRaises(fs.SchemaError) as caught:
+            fs.apply(server)
         self.assertEqual(str(caught.exception), "FOLLOWUP_SCHEMA_NOT_READY")
         self.assertFalse([s for s in server.sql if s.startswith("CREATE")])
 
     def test_apply_refuses_when_any_table_exists_and_touches_nothing(self):
         server = Server(tables=("v7_followup_overrides",))
-        with self.assertRaises(fa.SchemaError) as caught:
-            fa.apply(server)
+        with self.assertRaises(fs.SchemaError) as caught:
+            fs.apply(server)
         self.assertEqual(str(caught.exception), "FOLLOWUP_SCHEMA_TABLES_EXIST")
         self.assertEqual(server.made, ["v7_followup_overrides"])
         self.assertFalse([s for s in server.sql if s.startswith("CREATE")])
 
     def test_a_failed_read_back_fails_the_stage_with_a_fixed_code(self):
         wrong_columns = dict(fs.column_counts(), v7_followup_threads=15)
-        with self.assertRaises(fa.SchemaError) as caught:
-            fa.apply(Server(columns=wrong_columns))
+        with self.assertRaises(fs.SchemaError) as caught:
+            fs.apply(Server(columns=wrong_columns))
         self.assertEqual(str(caught.exception), "FOLLOWUP_SCHEMA_VERIFY_FAILED")
-        with self.assertRaises(fa.SchemaError) as caught:
-            fa.apply(Server(count=1))
+        with self.assertRaises(fs.SchemaError) as caught:
+            fs.apply(Server(count=1))
         self.assertEqual(str(caught.exception), "FOLLOWUP_SCHEMA_VERIFY_FAILED")
 
     def test_the_apply_stage_only_checks_without_the_exact_confirmation_word(self):
         for word in ("", "apply", "APPLY ", "yes"):
             server = Server()
             with (
-                mock.patch.object(fa.db, "connect", return_value=stage_cursor(server)),
+                mock.patch.object(fs.db, "connect", return_value=stage_cursor(server)),
                 mock.patch.dict("os.environ", {"SCHEMA_CONFIRM": word}),
             ):
-                result = fa.apply_stage(0, True)
+                result = fs.apply_stage(0, True)
             self.assertEqual((result["dry_run"], result["check"]["ready"]), (True, True), word)
             self.assertFalse([s for s in server.sql if s.startswith("CREATE")], word)
         server = Server()
         with (
-            mock.patch.object(fa.db, "connect", return_value=stage_cursor(server)),
+            mock.patch.object(fs.db, "connect", return_value=stage_cursor(server)),
             mock.patch.dict("os.environ", {"SCHEMA_CONFIRM": "APPLY"}),
         ):
-            applied = fa.apply_stage(0, False)
+            applied = fs.apply_stage(0, False)
         self.assertTrue(applied["verified"])
         self.assertEqual([s for s in server.sql if s.startswith("CREATE")], fs.plan())
 
     def test_every_error_the_module_raises_is_a_fixed_code(self):
-        source = pathlib.Path(fa.__file__).read_text()
+        source = pathlib.Path(fs.__file__).read_text()
         raised = {part.split('"')[1] for part in source.split("SchemaError(")[1:] if part.startswith('"')}
         self.assertEqual(
             raised, {"FOLLOWUP_SCHEMA_NOT_READY", "FOLLOWUP_SCHEMA_TABLES_EXIST", "FOLLOWUP_SCHEMA_VERIFY_FAILED"}
