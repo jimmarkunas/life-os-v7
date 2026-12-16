@@ -120,7 +120,7 @@ def run(op, args, state):
     }
 
 
-def _store_settings(environ=None):
+def store_settings(environ=None):
     """The LIFEOS_ACQ_* store settings: the process environment, then the service's own systemd credentials
     (lifeos_acq_<field> files, which the gateway never copies into the environment)."""
     env = dict(os.environ if environ is None else environ)
@@ -131,7 +131,7 @@ def _store_settings(environ=None):
     return env
 
 
-def _vendor_driver():
+def vendor_driver():
     """The release carries PyMySQL in vendor/ (the gateway's system Python has no packages)."""
     vendor = str(Path(__file__).resolve().parents[2] / "vendor")
     if vendor not in sys.path and Path(vendor).is_dir():
@@ -140,8 +140,8 @@ def _vendor_driver():
 
 def _read_personal():
     """Bounded read of the accepted payloads and open rows; creates or changes no schema/data."""
-    _vendor_driver()
-    with db.connect(_store_settings()) as connection:
+    vendor_driver()
+    with db.connect(store_settings()) as connection:
         cursor = connection.cursor()
         cursor.execute(
             "SELECT scope_key, payload, generated_at, state FROM v7_followup_payload "
