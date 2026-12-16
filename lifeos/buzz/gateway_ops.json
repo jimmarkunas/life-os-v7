@@ -11076,6 +11076,174 @@
       "credential_ref": "buzz-scoped-member-key",
       "expires": "2027-02-22",
       "revoked": false
+    },
+    {
+      "id": "g-openclaw-personal-granola_search",
+      "principal": "openclaw",
+      "tenant": "personal",
+      "account": "granola-read",
+      "tool": "granola_search",
+      "purpose": "granola-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "gran-helper-socket",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-openclaw-personal-granola_read",
+      "principal": "openclaw",
+      "tenant": "personal",
+      "account": "granola-read",
+      "tool": "granola_read",
+      "purpose": "granola-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "gran-helper-socket",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-chatgpt-chat-personal-granola_search",
+      "principal": "chatgpt-chat",
+      "tenant": "personal",
+      "account": "granola-read",
+      "tool": "granola_search",
+      "purpose": "granola-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "gran-helper-socket",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-chatgpt-chat-personal-granola_read",
+      "principal": "chatgpt-chat",
+      "tenant": "personal",
+      "account": "granola-read",
+      "tool": "granola_read",
+      "purpose": "granola-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "gran-helper-socket",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-muse-chat-personal-granola_search",
+      "principal": "muse-chat",
+      "tenant": "personal",
+      "account": "granola-read",
+      "tool": "granola_search",
+      "purpose": "granola-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "gran-helper-socket",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-muse-chat-personal-granola_read",
+      "principal": "muse-chat",
+      "tenant": "personal",
+      "account": "granola-read",
+      "tool": "granola_read",
+      "purpose": "granola-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "gran-helper-socket",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-duet-chat-personal-granola_search",
+      "principal": "duet-chat",
+      "tenant": "personal",
+      "account": "granola-read",
+      "tool": "granola_search",
+      "purpose": "granola-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "gran-helper-socket",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-duet-chat-personal-granola_read",
+      "principal": "duet-chat",
+      "tenant": "personal",
+      "account": "granola-read",
+      "tool": "granola_read",
+      "purpose": "granola-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "gran-helper-socket",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-muse-chat-bytalos-drive_search",
+      "principal": "muse-chat-bytalos",
+      "tenant": "bytalos",
+      "account": "bytalos",
+      "tool": "drive_search",
+      "purpose": "governed-google-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "google-read-bytalos-drive",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-muse-chat-bytalos-drive_read",
+      "principal": "muse-chat-bytalos",
+      "tenant": "bytalos",
+      "account": "bytalos",
+      "tool": "drive_read",
+      "purpose": "governed-google-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "google-read-bytalos-drive",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-muse-chat-personal-followup_threads",
+      "principal": "muse-chat",
+      "tenant": "personal",
+      "account": "followup",
+      "tool": "followup_threads",
+      "purpose": "followup-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "buzz-scoped-member-key",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-duet-chat-personal-followup_threads",
+      "principal": "duet-chat",
+      "tenant": "personal",
+      "account": "followup",
+      "tool": "followup_threads",
+      "purpose": "followup-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "buzz-scoped-member-key",
+      "expires": "2027-02-22",
+      "revoked": false
     }
   ],
   "capabilities": [
@@ -19116,6 +19284,150 @@
       "host": "oracle-edge",
       "source": "lifeos/platform/followup_threads.py",
       "as_of": "2026-12-15",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "openclaw",
+      "tool": "granola_search",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/granola_read.py",
+      "as_of": "2026-12-16",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "openclaw",
+      "tool": "granola_read",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/granola_read.py",
+      "as_of": "2026-12-16",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "chatgpt-chat",
+      "tool": "granola_search",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/granola_read.py",
+      "as_of": "2026-12-16",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "chatgpt-chat",
+      "tool": "granola_read",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/granola_read.py",
+      "as_of": "2026-12-16",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "muse-chat",
+      "tool": "granola_search",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/granola_read.py",
+      "as_of": "2026-12-16",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "muse-chat",
+      "tool": "granola_read",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/granola_read.py",
+      "as_of": "2026-12-16",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "duet-chat",
+      "tool": "granola_search",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/granola_read.py",
+      "as_of": "2026-12-16",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "duet-chat",
+      "tool": "granola_read",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/granola_read.py",
+      "as_of": "2026-12-16",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "muse-chat-bytalos",
+      "tool": "drive_search",
+      "action": "read",
+      "provider": "google",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/google_read.py",
+      "as_of": "2026-12-16",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "muse-chat-bytalos",
+      "tool": "drive_read",
+      "action": "read",
+      "provider": "google",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/google_read.py",
+      "as_of": "2026-12-16",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "muse-chat",
+      "tool": "followup_threads",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/followup_threads.py",
+      "as_of": "2026-12-16",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "duet-chat",
+      "tool": "followup_threads",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/followup_threads.py",
+      "as_of": "2026-12-16",
       "max_age_days": 90,
       "status": "synthetic"
     }
