@@ -92,8 +92,8 @@ ROUTES = (
     # the Tool Inventory tab only: read column A, write B1 to H<n>
     ("GET", "sheets.googleapis.com", rf"/v4/spreadsheets/{_ID}/values/{_TAB}A1%3AA[0-9]{{1,2}}", ()),
     ("PUT", "sheets.googleapis.com", rf"/v4/spreadsheets/{_ID}/values/{_TAB}B1%3AH[0-9]{{1,2}}", ("valueInputOption",)),
-    # the System Plan (E2E) tab: read B to E, write one whole A to P row (the drift check's own rows; see plan_row_write)
-    ("GET", "sheets.googleapis.com", rf"/v4/spreadsheets/{_ID}/values/{_PLAN}B1%3AE[0-9]{{1,3}}", ()),
+    # the System Plan (E2E) tab: read A to P, write one whole A to P row (the drift check's own rows; see plan_row_write)
+    ("GET", "sheets.googleapis.com", rf"/v4/spreadsheets/{_ID}/values/{_PLAN}A1%3AP[0-9]{{1,3}}", ()),
     (
         "PUT",
         "sheets.googleapis.com",
@@ -527,15 +527,15 @@ class GoogleWrite:
 
     # ---- the System Plan (E2E) tab: the canon drift check's rows ---------------------------------------------------
     def plan_rows(self, account, sheet):
-        """-> columns B to E of the System Plan (E2E) tab (row 1 first), each row as four text cells."""
-        a1 = urllib.parse.quote(f"'{PLAN_TAB}'!B1:E{PLAN_ROWS}", safe="")
+        """-> columns A to P of the System Plan (E2E) tab (row 1 first), each row as sixteen text cells."""
+        a1 = urllib.parse.quote(f"'{PLAN_TAB}'!A1:P{PLAN_ROWS}", safe="")
         got = self._go(check_account(account), "GET", f"{SHEETS}/{_sheet(sheet)}/values/{a1}") or {}
-        return [[str(c) for c in (r + ["", "", "", ""])[:4]] for r in got.get("values") or []]
+        return [[str(c) for c in (r + [""] * 16)[:16]] for r in got.get("values") or []]
 
     def plan_row_write(self, account, sheet, row, values):
         """Write one whole A to P row of the System Plan (E2E) tab -> {"range", "cells"}. Only a drift row: its ID (B)
-        starts with PLAN_ROW_PREFIX, and the row is read first and must be empty or already that same ID, so a plan row
-        is never overwritten."""
+        starts with PLAN_ROW_PREFIX, and the row is read first and must be wholly empty (every cell A to P) or already
+        that same ID, so no plan row or note is ever overwritten."""
         if (
             type(row) is not int
             or not 2 <= row <= PLAN_ROWS
@@ -548,8 +548,8 @@ class GoogleWrite:
         if any(SECRET.search(c) for c in values):
             raise GoogleError("content_has_secret")
         current = self.plan_rows(account, sheet)
-        held = current[row - 1][0] if row <= len(current) else ""
-        if held not in ("", values[1]):
+        held = current[row - 1] if row <= len(current) else [""] * 16
+        if held[1] != values[1] and any(held):
             raise GoogleError("row_not_ours")
         a1 = f"'{PLAN_TAB}'!A{row}:P{row}"
         url = f"{SHEETS}/{_sheet(sheet)}/values/{urllib.parse.quote(a1, safe='')}?valueInputOption=RAW"

@@ -205,10 +205,11 @@ def _row(key, status, text, state):
 
 def rows(state, table):
     """-> [(row number, 16 cells)] to write: one row per stale copy, found again by its ID (deduplicated), and each
-    open row turned Cleared once the check no longer finds it. `table` is columns B to E, row 1 first."""
+    open row turned Cleared once the check no longer finds it. `table` is columns A to P, row 1 first; a new row goes
+    after the last row holding anything, so no note is overwritten."""
     source, copies = state.get("source") or {}, state.get("copies") or {}
     commit = (copies.get("commit_sha") or "")[:8]
-    held = {r[0]: (n, r[3]) for n, r in enumerate(table, start=1) if r and r[0].startswith("S06-DRIFT:")}
+    held = {r[1]: (n, r[4]) for n, r in enumerate(table, start=1) if len(r) > 4 and r[1].startswith("S06-DRIFT:")}
     if state.get("status") == "raised":
         stale = [d for d in state.get("drift") or [] if d != "stale-revision"]
     elif state.get("status") == "unreadable":
