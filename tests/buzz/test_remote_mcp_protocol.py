@@ -306,16 +306,14 @@ class DualClient(Server):
 class GrantLimitedCapabilities(Server):
     """Refusal-only tests: no Gmail or Drive adapter is invoked."""
 
-    def test_chatgpt_sees_google_unavailable_and_gets_no_grant_without_a_read(self):
-        """ChatGPT holds no Google grant (Jim approved Claude chat and three local clients, Nov 29 2026)"""
+    def test_chatgpt_holds_only_the_bytalos_reads_and_is_refused_on_personal_before_any_read(self):
+        """ChatGPT holds the four Bytalos Gmail and Drive reads (Jim, Dec 15 2026 7:13 PM CT) and no Personal Google grant"""
         self.start(access=False)
         tok = token(sub="user-chatgpt")
         status, caps = self.tool(tok, "buzz_capabilities")
         self.assertEqual(status, 200)
         for op in ("gmail_search", "gmail_read", "drive_search", "drive_read"):
-            self.assertEqual(
-                (caps["data"]["read"][op]["available"], caps["data"]["read"][op]["reason"]), (False, "no_grant")
-            )
+            self.assertEqual((caps["data"]["read"][op]["available"], caps["data"]["read"][op]["reason"]), (True, None))
         status, refused = self.tool(
             tok,
             "buzz_read",
