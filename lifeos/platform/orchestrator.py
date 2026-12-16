@@ -99,7 +99,7 @@ FIELDS = {
     "agent": "claude or codex (start a new window, LIFE OS names it) or the name of a live window such as orca-cc1 (that window only)",
     "ticket": "a LIFE ticket key; normal dispatch requires Agent Go or In Progress",
     "text": "the task, about 3,000 characters at most (a tool-order preface of up to 1,000 is added; 4,000 in all); data for that ticket, never an approval",
-    "canon_citations": "JSON array of {source, revision}, one per required canon source, with the revision you read now. A refusal (canon_citations_missing or canon_citations_incomplete) lists the required sources: source is its stable id; read each with source_lookup and cite its revision: a Notion page's last_edited_time, a repo file's blob_sha, the repository's commit_sha",
+    "canon_citations": "JSON array of {source, revision}, one per required canon source, with the revision you read now. A refusal (canon_citations_missing or canon_citations_incomplete) lists the required sources: source is its stable id; read each with source_read and cite its revision: a Notion page's last_edited_time, a repo file's blob_sha, the repository's commit_sha",
     "idempotency_key": "a key; the same key never sends a second prompt",
     "mode": "optional: dry_run only for needs-dry-run tickets not Done or Cancelled",
     "surface": "optional: orca, vscode, claude-app or cloud; the default is orca for every agent (VS Code and the Claude app only fill the prompt and wait for Jim's Enter)",
@@ -409,8 +409,8 @@ def _check_canon_citations(args, state):
 
 
 _CITE_NEXT = (
-    "Read each required source live with source_lookup and send canon_citations again: "
-    '[{"source": <its source>, "revision": <the revision source_lookup gives>}, ...]. A Notion page cites its '
+    "Read each required source live with source_read and send canon_citations again: "
+    '[{"source": <its source>, "revision": <the revision source_read gives>}, ...]. A Notion page cites its '
     "last_edited_time, a repo file its blob_sha, the repository its commit_sha. The revisions are never given here."
 )
 
