@@ -142,9 +142,13 @@ def busy_elsewhere(agent, ticket):
 
 
 def prepare(agent, ticket, key, check_busy=True):
-    """-> (answer, code): `ready <path> <branch> registered|switched|created`, 0; `busy`, 17; or `refused <reason>`, 18."""
+    """-> (answer, code): `ready <path> <branch> registered|switched|created`, 0; `skip no_repository`, 0; `busy`, 17; or `refused <reason>`, 18."""
     if not mac_base.valid_name(agent) or not TICKET.match(ticket or ""):
         return "refused bad_request", 2
+    if (
+        git("-C", repo(), "rev-parse", "--git-dir")[0] != 0
+    ):  # no repository on this host: nothing to prepare, the task goes as before
+        return "skip no_repository", 0
     if check_busy and busy_elsewhere(agent, ticket):
         return "busy", 17
     mine = [r for r in entries() if r.get("agent") == agent]

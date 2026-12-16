@@ -119,7 +119,7 @@ class CredentialCases(Credentials):
                 {"buzz_capabilities", "buzz_read"} <= names,
                 "buzz_publish" in names or "buzz_post_message" in names,
             ),
-            (22, True, False),
+            (23, True, False),
         )  # existing tools plus its granted first-class memory, Google and Granola reads
         status, caps = self.tool(tok, "buzz_capabilities")
         self.assertEqual((status, caps["ok"], caps["data"]["identity"]["communities"]), (200, True, {}))
@@ -173,7 +173,7 @@ class CredentialCases(Credentials):
         tok = self.tok("openclaw")
         names = {t["name"] for t in self.rpc(tok, "tools/list")[1]["result"]["tools"]}
         self.assertEqual(
-            (len(names), {"buzz_capabilities", "buzz_read", "buzz_publish"} <= names), (19, True)
+            (len(names), {"buzz_capabilities", "buzz_read", "buzz_publish"} <= names), (20, True)
         )  # 3 Buzz tools plus its granted first-class memory, Google and Granola reads
         status, caps = self.tool(tok, "buzz_capabilities")
         self.assertEqual(

@@ -163,7 +163,7 @@ if [ -n "$named" ]; then
       set -- $prep
       case "$5" in registered) how="your registered checkout" ;; switched) how="your own folder, switched to this ticket's branch; the old branch is kept" ;; *) how="a new checkout made for you" ;; esac
       printf '\nYour checkout for %s is ready (%s; prepared on the host by dispatch, repository hooks installed): %s on branch %s. Work and commit only there; a Codex window stages, commits and pushes with lifeos-git from that folder.\n' "$ticket" "$how" "$2" "$3" >> "$task" ;;
-    busy) ;;
+    busy|"skip "*) ;;
     *)
       why=${prep#refused }; [ -n "$why" ] || why=checkout_unknown
       other=$(sessions checkout-holder "$ticket" "$named" 2>/dev/null | head -n 1)
