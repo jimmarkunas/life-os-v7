@@ -603,6 +603,106 @@ def _route_pages(index, kind, text, dispatch=False):
     return list(deduped.items())
 
 
+_CHILD = re.compile(r"^\[child_page ([0-9a-f-]{32,36}) (.+)\]$")
+# the documented path to Jim's vision (assistant rules, Goals and vision): LIFE OS home, Jim & Matt V3, Vision Master (Jim)
+VISION_PATH = ("Jim & Matt V3", "Vision Master (Jim)")
+NOTION_URL_ID = re.compile(r"([0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12})$")
+
+
+def notion_url_id(text):
+    """The page id at the end of a Notion link (bare, dashed or after a title slug), or None."""
+    parsed = urlparse(str(text or "").strip())
+    if parsed.hostname not in NOTION_HOSTS:
+        return None
+    match = NOTION_URL_ID.search(parsed.path.rstrip("/").lower())
+    return match.group(1).replace("-", "") if match else None
+
+
+def _child(fetch, page_id, title):
+    """The one child page of `page_id` whose title is `title` (case aside), from the page's own child markers."""
+    try:
+        text = fetch(page_id).get("text") or ""
+    except source_lookup.LookupError_ as exc:
+        raise CanonReadError("canon_" + exc.reason) from None
+    found = [
+        m.group(1).replace("-", "")
+        for m in (_CHILD.match(line.strip()) for line in text.splitlines())
+        if m and m.group(2).strip().casefold() == title.casefold()
+    ]
+    if len(found) != 1:
+        raise CanonReadError("route_page_missing")
+    return found[0]
+
+
+def _repo_path(url):
+    parts = [part for part in urlparse(url).path.split("/") if part]
+    if parts[:2] != [REPO_OWNER, REPO_NAME] or "blob" not in parts:
+        raise CanonReadError("route_page_missing")
+    rel = "/".join(parts[parts.index("blob") + 2 :])
+    if not rel or ".." in Path(rel).parts:
+        raise CanonReadError("route_page_missing")
+    return rel
+
+
+def resolve_page(name, environ=None):
+    """A source the routing index names -> {"source": "notion", "page_id"} or {"source": "github", "path"}.
+
+    Accepted, case aside: a Notion link; the stable ids the task-start receipt cites (`component:<owner>`,
+    `route:<key>`, `notion:MEMORY.md`, the Bootstrap); a route key, component, role (`role:<role>` or the role's name),
+    `assistant_role`, `landing_page`; Vision Master by its documented path; or one child page of LIFE OS home by title.
+    Anything else, or a name two pages share, is CanonReadError; nothing is searched or guessed."""
+    text = str(name or "").strip()
+    linked = notion_url_id(text)
+    if linked:
+        return {"source": "notion", "page_id": linked}
+    _, fetch, index, bootstrap = _current_index(environ)
+    want = text.casefold()
+    for prefix in ("notion:", "page:"):
+        if want.startswith(prefix):
+            want = want[len(prefix) :].strip()
+    url = None
+    if want in ("agent bootstrap", BOOTSTRAP_TITLE.casefold(), "bootstrap", "cold_start_page"):
+        return {"source": "notion", "page_id": bootstrap["page_id"]}
+    role = index.get("assistant_role") or {}
+    if want in ("memory.md", "memory", "memory_pointer"):
+        url = role.get("memory_pointer")
+    elif want in ("assistant_role", "central assistant configuration"):
+        url = role.get("source")
+    elif want in ("landing_page", "life os home", "home"):
+        url = index.get("landing_page")
+    elif want in ("vision master", "vision master (jim)", "vision"):
+        page = _page_id(index.get("landing_page"))
+        for title in VISION_PATH:
+            page = _child(fetch, page, title)
+        return {"source": "notion", "page_id": page}
+    else:
+        kind, _, rest = want.partition(":")
+        rows = {
+            "component": [
+                (str(r.get("component", "")), r.get("owner"))
+                for r in index.get("component_owners", [])
+                if isinstance(r, dict)
+            ],
+            "route": [(str(r.get("key", "")), r.get("url")) for r in index.get("routes", []) if isinstance(r, dict)],
+            "role": [
+                (str(r.get("role", "")), r.get("url")) for r in index.get("role_pages", []) if isinstance(r, dict)
+            ],
+        }
+        kinds = [kind] if rest and kind in rows else list(rows)
+        key = rest.strip() if rest and kind in rows else want
+        hits = {u for k in kinds for label, u in rows[k] if label.casefold() == key and u}
+        if len(hits) > 1:
+            raise CanonReadError("route_page_ambiguous")
+        url = next(iter(hits), None)
+        if url is None and not (rest and kind in rows):
+            return {"source": "notion", "page_id": _child(fetch, _page_id(index.get("landing_page")), want)}
+    if not isinstance(url, str) or not url:
+        raise CanonReadError("route_page_missing")
+    if urlparse(url).hostname in ("github.com", "www.github.com"):
+        return {"source": "github", "path": _repo_path(url)}
+    return {"source": "notion", "page_id": _page_id(url)}
+
+
 def _role_page(agent, index):
     name = str(agent or "").lower()
     if any(tag in name for tag in ("codex", "orca-", "app-cc", "vsc-", "claude-code")):

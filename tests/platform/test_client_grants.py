@@ -386,9 +386,8 @@ class SeededGrants(unittest.TestCase):
                 ("codex", "personal", op, ("read",) if op in ORCH_READS else ("write",))
                 for op in ORCH_READS + ("agent_dispatch", "agent_cancel", "agent_rename")
             }  # Jim, Dec 2 2026: "Read and dispatch" for the coding agents
-            | {
-                ("codex", "personal", "chatgpt_trigger", ("write",))
-            }  # Jim, Dec 6 2026: agents start a ChatGPT agent conversation
+            | {("codex", "personal", "chatgpt_trigger", ("write",))}  # Jim, Dec 6 2026: agents start ChatGPT
+            | {("codex", "personal", "followup_threads", ("read",))}  # Jim, Dec 16 2026: Followup reads
             | {
                 (
                     "codex",
@@ -592,8 +591,9 @@ class SeededGrants(unittest.TestCase):
         self.assertEqual(shape("duet-chat"), shape("claude-chat"))  # the same rows, the same scope, no widening
         self.assertEqual(
             {g.principal for g in access.grants if g.tool == "followup_threads"},
-            {"hermes-main", "openclaw", "chatgpt-chat", "claude-chat", "muse-chat", "duet-chat"},
-        )
+            {*HERMES_ROLES, "hermes-librarian", "openclaw", "chatgpt-chat", "claude-chat", "muse-chat", "duet-chat"}
+            | {"mac-claude-code", "oracle-claude-code", "claude-code-web", "codex"},
+        )  # every assistant identity reads Followup threads (Jim, Dec 16 2026 1:28 PM CT)
         self.assertEqual(
             [g.id for g in access.grants if g.principal.startswith("duet-chat") and g.tool in GOOGLE_TOOLS], []
         )
