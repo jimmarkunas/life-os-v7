@@ -91,6 +91,7 @@ def verify(
         raise CitationError("canon_routes_unavailable")
     citations = parse(raw)
     by_source = {item["source"]: item for item in citations}
+    verified = []  # each citation at the revision the gateway read, the one form the receiving agent is shown
     if not set(route_sources).issubset(by_source):
         raise CitationError("canon_citations_incomplete")
     for citation in citations:
@@ -111,7 +112,8 @@ def verify(
             raise CitationError("canon_source_unavailable")
         if not same_revision(citation["revision"], revision):
             raise CitationError("canon_revision_stale")
-    return citations
+        verified.append({"source": citation["source"], "revision": revision})
+    return tuple(verified)
 
 
 def render(citations: Iterable[Mapping[str, str]]) -> str:
