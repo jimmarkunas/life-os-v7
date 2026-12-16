@@ -138,14 +138,20 @@ class CanonReadingTests(unittest.TestCase):
         self.assertIn("component_owner:Platform/runtime", routes)
 
 
-class LiveCheckCostTests(unittest.TestCase):
-    """A dispatch check reads revisions, not bodies: after the first, one GET per Notion page and no search."""
+class FakeNotion(unittest.TestCase):
+    """A Notion that records every search, page GET and body read."""
 
     BOOT = "12345678123412341234123456789abc"
     ROUTE = "22222222222222222222222222222222"
 
     def setUp(self):
-        for held in (canon_reading._CLIENTS, canon_reading._BOOTSTRAP, canon_reading._INDEX, canon_reading._PAGES):
+        for held in (
+            canon_reading._CLIENTS,
+            canon_reading._BOOTSTRAP,
+            canon_reading._INDEX,
+            canon_reading._PAGES,
+            canon_reading._WHOLE,
+        ):
             held.clear()
         self.calls, self.edited = [], "2026-12-15T22:53:00.000Z"
         index = {
@@ -207,6 +213,10 @@ class LiveCheckCostTests(unittest.TestCase):
         route = canon_reading.resolve_sources("LIFE-1", "fix the code", self.env)
         return [canon_reading.read_live_source(source, self.env) for source in route["sources"]]
 
+
+class LiveCheckCostTests(FakeNotion):
+    """A dispatch check reads revisions, not bodies: after the first, one GET per Notion page and no search."""
+
     def test_a_client_serves_one_check_only_so_a_rate_limit_slowdown_never_outlives_it(self):
         canon_reading._CLIENTS.clear()
         self.enterContext(mock.patch.object(canon_reading, "PAGE_TTL", 5))
@@ -240,21 +250,15 @@ class TaskStartPrefaceDispatchTests(unittest.TestCase):
             seen["dispatch"] = dispatch
             return []
 
+        index = {
+            "routes": [{"key": "shared_access_requirements"}],
+            "assistant_role": {"memory_pointer": "https://app.notion.com/p/" + "c" * 32},
+        }
         with (
-            mock.patch.object(canon_reading, "Client"),
-            mock.patch.object(canon_reading.source_lookup, "notion_fetch", return_value=lambda _id: {"text": ""}),
-            mock.patch.object(canon_reading, "_find_bootstrap", return_value="b" * 32),
             mock.patch.object(
-                canon_reading, "_read_complete", side_effect=lambda _c, pid, _f: {**page, "page_id": pid}
+                canon_reading, "_current_index", return_value=(None, None, index, {**page, "page_id": "b" * 32})
             ),
-            mock.patch.object(
-                canon_reading,
-                "_index_text",
-                return_value={
-                    "routes": [{"key": "shared_access_requirements"}],
-                    "assistant_role": {"memory_pointer": "https://app.notion.com/p/" + "c" * 32},
-                },
-            ),
+            mock.patch.object(canon_reading, "_whole", side_effect=lambda _c, _k, pid, _f: {**page, "page_id": pid}),
             mock.patch.object(canon_reading, "_role_page", return_value="https://app.notion.com/p/" + "d" * 32),
             mock.patch.object(canon_reading, "_route_pages", side_effect=routes),
         ):
@@ -263,6 +267,60 @@ class TaskStartPrefaceDispatchTests(unittest.TestCase):
             )
         self.assertTrue(seen["dispatch"])
         self.assertTrue(out.startswith("TASK-START CANON RECEIPT"))
+
+
+class TaskStartReceiptOnReleaseTests(FakeNotion):
+    """A gateway release has no checkout: repo canon and AGENTS.md come from GitHub main, and a receipt after the
+    first reads no page body again until that page changes."""
+
+    MEMORY = "33333333333333333333333333333333"
+
+    def setUp(self):
+        super().setUp()
+        repo = "https://github.com/jimmarkunas/life-os-v7"
+        index = {
+            "schema": "lifeos.navigation.v1",
+            "routes": [
+                {"key": "platform_canon", "url": "https://app.notion.com/p/" + self.ROUTE},
+                {"key": "shared_access_requirements", "url": "https://app.notion.com/p/" + self.ROUTE},
+                {"key": "development_policy", "url": repo + "/blob/main/docs/policy.md"},
+                {"key": "implementation", "url": repo},
+            ],
+            "task_type_routes": [
+                {"task_type": "coding", "must_read": ["platform_canon", "development_policy", "implementation"]}
+            ],
+            "assistant_role": {"memory_pointer": "https://app.notion.com/p/" + self.MEMORY},
+        }
+        self.enterContext(mock.patch.object(canon_reading, "_index_text", return_value=index))
+        self.github = []
+
+        def revision(url, _env):
+            self.github.append(url.rsplit("/", 1)[-1])
+            return "f" * 40
+
+        self.enterContext(mock.patch.object(canon_reading, "_github_revision", side_effect=revision))
+        self.enterContext(mock.patch.object(canon_reading.Path, "read_bytes", side_effect=AssertionError("disk")))
+
+    def receipt(self):
+        out = canon_reading.task_start_preface("vsc-cc9", "say hello", self.env)
+        return json.loads(out.split("\n", 1)[1])
+
+    def test_repo_canon_and_the_coding_role_page_come_from_github_and_plain_text_takes_the_coding_route(self):
+        got = self.receipt()
+        self.assertEqual(got["task_type"], "coding")
+        self.assertEqual(got["role_page"], "repo:AGENTS.md")
+        self.assertEqual(sorted(self.github), ["AGENTS.md", "life-os-v7", "policy.md"])
+        ids = [page["page_id"] for page in got["canon"]]
+        self.assertEqual(ids[1:3], ["repo:AGENTS.md", self.MEMORY])
+        self.assertIn("repo:life-os-v7/docs/policy.md", ids)
+        self.assertIn("repo:life-os-v7", ids)
+
+    def test_a_second_receipt_reads_no_body_and_makes_no_search(self):
+        self.receipt()
+        self.calls.clear()
+        self.receipt()
+        self.assertNotIn("search", self.calls)
+        self.assertFalse([call for call in self.calls if call.startswith("body")])
 
 
 if __name__ == "__main__":
