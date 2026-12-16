@@ -146,7 +146,8 @@ def source_lines(workspace, report):
     """Render one safe status and checkpoint summary per source."""
     clean = lambda value, width: _WORD.sub("_", str(value or "-"))[:width]
     return [
-        f"followup-source {clean(workspace, 20)} {clean(r.get('source'), 20)} {clean(r.get('status'), 12)} {clean(r.get('reason'), 60)}"
+        f"followup-source {clean(workspace, 20)} {clean(r.get('source'), 20)} {clean(r.get('status'), 12)} "
+        f"{clean(r.get('reason'), 60)}"
         + (
             f" items={int(r['items'])} since={_stamp(r.get('last_accepted'))} next={_stamp(r.get('next_checkpoint'))}"
             if isinstance(r.get("items"), int)
