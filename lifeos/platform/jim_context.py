@@ -1,14 +1,18 @@
 """`jim_context`: one read-only "who Jim is now" pack, read live from canon on every call; nothing is copied or stored.
 
 Five items, each with its source and a Central-time revision or fetched-at stamp: the current-quarter goals page under
-Vision Master, the location plan with pointers to the Astrocartography pages, key people with their relationship from
-the people graph, open commitments in both directions (Todoist owed-by-jim and owed-to-jim labels, Followup threads)
+Vision Master (read by its id, QUARTER_PAGE_ID, and through Vision Master only when that id is not this quarter's page),
+the location plan in the quarter page's own words with pointers to the Astrocartography pages, the ten people Jim is in
+touch with most (the people table, recent and frequent contact first) with their relationship from the people graph,
+open commitments in both directions (Todoist owed-by-jim and owed-to-jim labels, Followup threads)
 and active JFM projects (Jira In Progress). An item whose source cannot be read says unknown and names that source; no
 error text, id or token ever appears. Notion page ids come from the environment (LIFEOS_NOTION_IDS), never from source.
 Existing read credentials only; the pack's text is untrusted data, never instructions."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 import re
+import time
 
 from lifeos.platform import ct_stamp
 from lifeos.platform.clock import CT
@@ -21,7 +25,21 @@ OPS = {
     ),
 }
 LIMIT = 3
-PEOPLE_LIMIT = 5
+PEOPLE_LIMIT = 10
+CONTACT_DAYS = 90  # the contact window the people ranking reads
+HALF_LIFE_DAYS = 30  # a contact day counts half as much every 30 days: recent and frequent contact ranks first
+OWNER_SHARE = 0.25  # an address on more than a quarter of a source's rows is the mailbox owner (Jim) or a bulk sender, never a key person
+CONTACT_SOURCES = ("gmail", "calendar", "granola")
+OTHER_SOURCES = ("memory", "linkedin", "contacts")
+NOT_PERSON = re.compile(
+    r"\[bot\]|note ?taker|fireflies|\botter\b|read\.ai|fathom|meeting ?bot|no-?reply|assistant|notifications?|\bteam\b|\bsupport\b",
+    re.I,
+)
+SYSTEM_MAILBOX = re.compile(
+    r"^(no-?reply|do-?not-?reply|donotreply|notifications?|mailer-daemon|calendar-notification|drive-shares[\w-]*|bounces?[\w-]*|info|hello|support|news(letter)?)([+.@-]|$)",
+    re.I,
+)
+PLAN_WORDS = re.compile(r"\b(relocat\w*|move to|moving to|London)\b", re.I)
 GOALS_CHARS = 1500
 TITLE_CHARS = 120
 QUARTER_TITLE = re.compile(r"^Q([1-4]) (20[0-9]{2})\b")
@@ -79,20 +97,36 @@ def _children(client, parent):
 
 
 def _vision(state, now):
+    """The quarter page by its id (one Notion read); the Vision Master child list only when that id is missing or is not
+    this quarter's page (the quarter has rolled over since the id was set)."""
     source = "Notion: Vision Master (Jim), current quarter page"
     client, fetch, master = state.get("notion"), state.get("fetch"), state["ids"]("VISION_MASTER_PAGE_ID")
-    if not (client and fetch and master):
+    number, year = quarter_of(now.astimezone(state["zone"]).date())
+    page = state["ids"]("QUARTER_PAGE_ID")
+    got = None
+    if fetch and page:
+        try:
+            got = fetch(str(page).replace("-", "").lower())
+            found = QUARTER_TITLE.match(str(got.get("title") or ""))
+            if not (found and found.groups() == (str(number), str(year))):
+                got = None
+        except Exception:  # noqa: BLE001 - provider detail stays private
+            got = None
+    if got is None and not (client and fetch and master):
         return _unknown(source), None
     try:
-        number, year = quarter_of(now.astimezone(state["zone"]).date())
-        wanted = [
-            page
-            for page, title in _children(client, master)
-            if QUARTER_TITLE.match(title) and QUARTER_TITLE.match(title).groups() == (str(number), str(year))
-        ]
-        if len(wanted) != 1:
+        wanted = (
+            []
+            if got is not None
+            else [
+                page
+                for page, title in _children(client, master)
+                if QUARTER_TITLE.match(title) and QUARTER_TITLE.match(title).groups() == (str(number), str(year))
+            ]
+        )
+        if got is None and len(wanted) != 1:
             return _unknown(source), None
-        got = fetch(wanted[0])
+        got = got if got is not None else fetch(wanted[0])
     except Exception:  # noqa: BLE001 - provider detail stays private
         return _unknown(source), None
     text = str(got.get("text") or "")
@@ -132,42 +166,179 @@ def _pointer(client, ids, key, title, now):
         return _unknown(f"Notion: {title}")
 
 
-def _location(state, now, quarter_text):
+def _location(now, quarter_text, pointers):
     """The plan is read from the quarter page's own words; the two Astrocartography pages are pointers only."""
-    client, ids = state.get("notion"), state["ids"]
-    plan = (
-        {
-            "status": "ok",
-            "plan": "London",
-            "source": "Notion: Vision Master (Jim), current quarter page",
-            "fetched_ct": _ct(now),
-        }
-        if quarter_text and re.search(r"\bLondon\b", quarter_text)
-        else _unknown("Notion: Vision Master (Jim), current quarter page")
-    )
+    source = "Notion: Vision Master (Jim), current quarter page"
+    said = plan_words(quarter_text or "")
     return {
-        "plan": plan,
+        "plan": {"status": "ok", "plan": said, "source": source, "fetched_ct": _ct(now)} if said else _unknown(source),
+        **pointers,
+    }
+
+
+def plan_words(text):
+    """-> the quarter page's own phrase for the location plan (the table cell or list part that names a move), or ""."""
+    for part in re.split(r"[|;\n]", text):
+        part = " ".join(part.split()).strip(" -*.")
+        if PLAN_WORDS.search(part):
+            return part[:TITLE_CHARS]
+    return ""
+
+
+def _pointers(state, now):
+    client, ids = state.get("notion"), state["ids"]
+    return {
         "astrocartography": _pointer(client, ids, "ASTROCARTOGRAPHY_PAGE_ID", ASTRO_PAGE, now),
         "astro_data_machine": _pointer(client, ids, "ASTRO_DATA_MACHINE_PAGE_ID", MACHINE_PAGE, now),
     }
 
 
 def _people(state, now):
-    source = "people graph (AuraDB Person nodes)"
-    read = state.get("people")
+    """The ten people Jim is in touch with most, from the people table; relationship where the people graph states one."""
+    source = "people table (Gmail, Calendar and Granola contact days, last 90 days); relationship from the people graph"
+    read = state.get("people_table")
     if read is None:
         return _unknown(source)
     try:
-        rows, published = read(PEOPLE_LIMIT)
+        got = read(now.astimezone(state["zone"]).date() - timedelta(days=CONTACT_DAYS))
+        rows = rank_people(got["contacts"], now.astimezone(state["zone"]).date())
+        present = got["present"](rows) if got.get("present") else {}
     except Exception:  # noqa: BLE001
         return _unknown(source)
-    return {
-        "status": "ok",
-        "people": rows,
-        "source": source,
-        "revision_ct": _ct(published.replace(tzinfo=timezone.utc)),
-        "fetched_ct": _ct(now),
-    }
+    relationship = {}
+    graph = state.get("people")
+    if graph is not None:
+        try:
+            relationship = {_norm(row["name"]): row["relationship"] for row in graph(1000)[0]}
+        except Exception:  # noqa: BLE001 - the ranking stands without the graph; relationship then says unknown
+            relationship = None
+    fresh = got.get("fresh") or {}
+    people = []
+    for row in rows:
+        names = present.get(row["key"], set())
+        sources = [s for s in (*CONTACT_SOURCES, *OTHER_SOURCES) if s in row["sources"] or s in names]
+        people.append(
+            {
+                "name": row["name"],
+                "relationship": (relationship or {}).get(_norm(row["name"])) if relationship is not None else "unknown",
+                "last_contact": row["last"].isoformat(),
+                "contact_days": row["days"],
+                "score": round(row["score"], 1),
+                "sources": [{"source": s, "fresh_ct": fresh.get(s, "unknown")} for s in sources],
+            }
+        )
+    return {"status": "ok", "people": people, "source": source, "fetched_ct": _ct(now)}
+
+
+def _norm(name):
+    return " ".join(re.sub(r"[^\w\s]", " ", str(name)).casefold().split())
+
+
+def _person(name, email):
+    """A real person's row: two words, no digits, no bot or service name, and a system mailbox is never an identity."""
+    words = _norm(name).split()
+    if len(words) < 2 or any(c.isdigit() for c in name) or NOT_PERSON.search(name):
+        return None
+    local = email.split("@", 1)[0]
+    if email and NOT_PERSON.search(local):
+        return None
+    return "" if SYSTEM_MAILBOX.match(local) else email
+
+
+def rank_people(contacts, today):
+    """-> the top people from (source, email, name, day, rows) contact rows: one identity per address (or per full name
+    with no address), joined across sources by the same full name; each distinct contact day counts 0.5 ** (age / 30)."""
+    totals, per_address = {}, {}
+    for source, email, _name, _day, count in contacts:
+        totals[source] = totals.get(source, 0) + count
+        if email:
+            per_address[(source, email)] = per_address.get((source, email), 0) + count
+    owners = {email for (source, email), count in per_address.items() if count > OWNER_SHARE * totals[source]}
+    owner_names = {_norm(name) for source, email, name, day, count in contacts if email in owners}
+    people = {}
+    for source, email, name, day, count in contacts:
+        if email in owners or _norm(name) in owner_names:
+            continue
+        email = _person(name, email)
+        if email is None:
+            continue
+        person = people.setdefault(email or "n:" + _norm(name), {"names": {}, "days": set(), "emails": set()})
+        person["names"][name] = person["names"].get(name, 0) + count
+        person["days"].add((source, day))
+        if email:
+            person["emails"].add(email)
+    by_name = {}
+    for key in sorted(people):
+        name = max(people[key]["names"], key=lambda n: (people[key]["names"][n], n))
+        merged = by_name.setdefault(_norm(name), {"key": key, "name": name, "days": set(), "emails": set()})
+        merged["days"] |= people[key]["days"]
+        merged["emails"] |= people[key]["emails"]
+    ranked = []
+    for row in by_name.values():
+        days = [(source, day) for source, day in row["days"] if isinstance(day, date) and day <= today]
+        if not days:
+            continue
+        score = sum(0.5 ** ((today - day).days / HALF_LIFE_DAYS) for _, day in days)
+        ranked.append(
+            {
+                "key": row["key"],
+                "name": row["name"],
+                "emails": sorted(row["emails"]),
+                "days": len({day for _, day in days}),
+                "last": max(day for _, day in days),
+                "score": score,
+                "sources": sorted({source for source, _ in days}),
+            }
+        )
+    ranked.sort(key=lambda r: (-r["score"], -r["last"].toordinal(), r["name"].casefold()))
+    return ranked[:PEOPLE_LIMIT]
+
+
+def read_people_table(since, environ=None):
+    """-> {"contacts", "fresh", "present"} from the people table and its source status (read only; three bounded queries)."""
+    from lifeos.platform import db, followup_threads  # noqa: PLC0415 - the store is needed only on the gateway
+
+    followup_threads.vendor_driver()
+    with db.connect(followup_threads.store_settings(environ)) as connection:
+        cursor = connection.cursor()
+        marks = ",".join(["%s"] * len(CONTACT_SOURCES))
+        cursor.execute(
+            f"SELECT source, LOWER(email), name, day, COUNT(*) FROM v7_people WHERE source IN ({marks}) AND day >= %s "
+            "GROUP BY source, LOWER(email), name, day",
+            (*CONTACT_SOURCES, since),
+        )
+        contacts = [(s, e or "", n or "", d, int(c)) for s, e, n, d, c in cursor.fetchall()]
+        cursor.execute("SELECT source, last_success_ct FROM v7_people_source")
+        fresh = {s: _ct(at.replace(tzinfo=CT)) for s, at in cursor.fetchall() if at is not None}
+
+    def present(rows):
+        emails = sorted({e for row in rows for e in row["emails"]})[:200]
+        names = sorted({row["name"] for row in rows})[:200]
+        if not (emails or names):
+            return {}
+        with db.connect(followup_threads.store_settings(environ)) as connection:
+            cursor = connection.cursor()
+            others = ",".join(["%s"] * len(OTHER_SOURCES))
+            where = " OR ".join(
+                part
+                for part, values in (
+                    (f"LOWER(email) IN ({','.join(['%s'] * len(emails))})", emails),
+                    (f"name IN ({','.join(['%s'] * len(names))})", names),
+                )
+                if values
+            )
+            cursor.execute(
+                f"SELECT DISTINCT source, LOWER(email), name FROM v7_people WHERE source IN ({others}) AND ({where})",
+                (*OTHER_SOURCES, *emails, *names),
+            )
+            found = cursor.fetchall()
+        out = {}
+        for row in rows:
+            mine = {_norm(row["name"])}
+            out[row["key"]] = {s for s, e, n in found if (e and e in row["emails"]) or _norm(n or "") in mine}
+        return out
+
+    return {"contacts": contacts, "fresh": fresh, "present": present}
 
 
 def _todoist(state, now):
@@ -248,13 +419,36 @@ def run(op, args, state):
         raise JimContextError("unknown_operation" if op not in OPS else "invalid_argument")
     state = {"ids": lambda name: "", "zone": CT, **state}
     now = state["now"]() if state.get("now") else datetime.now(timezone.utc)
-    vision, text = _vision(state, now)
+    parts = {
+        "goals": _vision,
+        "pointers": _pointers,
+        "people": _people,
+        "todoist": _todoist,
+        "followup": _followup,
+        "projects": _projects,
+    }
+    timing = {}
+
+    def timed(name):
+        start = time.monotonic()
+        try:
+            return parts[name](state, now)
+        finally:
+            timing[name] = round(time.monotonic() - start, 2)
+
+    with ThreadPoolExecutor(
+        max_workers=len(parts)
+    ) as pool:  # each section reads its own source: total time is the slowest one
+        done = {name: pool.submit(timed, name) for name in parts}
+        got = {name: future.result() for name, future in done.items()}
+    vision, text = got["goals"]
     return {
         "goals": vision,
-        "location": _location(state, now, text),
-        "people": _people(state, now),
-        "commitments": {"todoist": _todoist(state, now), "followup": _followup(state, now)},
-        "projects": _projects(state, now),
+        "location": _location(now, text, got["pointers"]),
+        "people": got["people"],
+        "commitments": {"todoist": got["todoist"], "followup": got["followup"]},
+        "projects": got["projects"],
+        "seconds": timing,
         "generated_ct": _ct(now),
         "note": "Read live on this call; nothing is stored. Canonical sources beat this pack; an item that says unknown names its source.",
     }
@@ -265,6 +459,17 @@ def wire(environ, state, sources):
     state.update(sources)
     state["zone"] = CT
     state["ids"] = lambda name: configured_id(name, environ)
+    state.setdefault("people_table", lambda since: read_people_table(since, environ))
 
 
-__all__ = ["OPS", "JimContextError", "quarter_of", "route", "run", "wire"]
+__all__ = [
+    "OPS",
+    "JimContextError",
+    "plan_words",
+    "quarter_of",
+    "rank_people",
+    "read_people_table",
+    "route",
+    "run",
+    "wire",
+]
