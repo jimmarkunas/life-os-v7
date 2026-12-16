@@ -164,10 +164,59 @@ class AuraRelated(unittest.TestCase):
                 self.assertEqual(result["provenance"]["namespace"], graph_index.NS_PROD)
         self.assertEqual(answers[0], answers[1])
 
+    def test_a_person_with_many_meetings_still_shows_the_company_first(self):
+        meetings = [{"kind": "Meeting", "meet": f"{n:016x}", "name": f"Sync {n:02d}"} for n in range(30)]
+        attended = [
+            {
+                "type": "ATTENDED",
+                "src": f"Person:{PERSON}",
+                "dst": f"Meeting:{n:016x}",
+                "ws": "Personal",
+                "evidence_at": f"2026-11-{n % 28 + 1:02d}",
+                "basis": "inferred",
+                "ref": "calendar:example",
+            }
+            for n in range(30)
+        ]
+        works_at = {
+            "type": "WORKS_AT",
+            "src": f"Person:{PERSON}",
+            "dst": f"Company:{COMPANY}",
+            "ws": "Personal",
+            "evidence_at": "2026-12-13",
+            "basis": "confirmed",
+            "ref": "notion:example-record",
+        }
+        people = [
+            {"kind": "Person", "person": PERSON, "name": "Jordan Example"},
+            {"kind": "Company", "co": COMPANY, "name": "Example Works"},
+        ]
+        graph_index.apply(self.client, self.store, graph_index.NS_PROD, people + meetings, [*attended, works_at], T0)
+
+        first = auradb_tools.run("auradb_related", {"node": "Jordan Example"}, self.state)
+
+        self.assertEqual(first["related"][0]["relationship_type"], "WORKS_AT")
+        self.assertEqual(first["related"][0]["name"], "Example Works")
+        self.assertEqual(len(first["related"]), 25)
+        self.assertEqual(first["meetings"]["count"], 30)
+        newest = [row["evidence_day"] for row in first["meetings"]["latest"]]
+        self.assertEqual(newest, sorted(newest, reverse=True))
+        self.assertEqual(newest[0], "2026-11-28")
+        self.assertEqual(first["next_cursor"], "25")
+
+        rest = auradb_tools.run("auradb_related", {"node": "Jordan Example", "cursor": "25"}, self.state)
+
+        self.assertEqual(len(rest["related"]), 6)
+        self.assertIsNone(rest["next_cursor"])
+        seen = {row["node_id"] for row in first["related"] + rest["related"]}
+        self.assertEqual(len(seen), 31)
+
     def test_raw_query_arguments_and_limits_above_25_are_refused(self):
         for args in (
             {"node": "Jordan Example", "query": "MATCH (n) RETURN n"},
             {"node": "Jordan Example", "limit": 26},
+            {"node": "Jordan Example", "cursor": "-1"},
+            {"node": "Jordan Example", "cursor": 25},
         ):
             with self.subTest(args=args), self.assertRaises(auradb_tools.AuraRelatedError) as error:
                 auradb_tools.run("auradb_related", args, self.state)

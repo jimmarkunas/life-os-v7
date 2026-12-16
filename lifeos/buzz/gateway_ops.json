@@ -885,7 +885,7 @@
     {
       "name": "auradb_related",
       "kind": "read",
-      "summary": "Find related AuraDB nodes by exact name or typed node id, including people, companies and meetings (Person:<name> or the key a link returns). Returns relationship type, source, evidence day, read time and the namespace that answered; an ambiguous name returns up to 3 candidate ids and nothing else. Read-only, maximum 25 results. See [graph and AuraDB](https://github.com/jimmarkunas/life-os-v7/blob/main/docs/agent/commands.md#graph-and-auradb).",
+      "summary": "Find related AuraDB nodes by exact name or typed node id, including people, companies and meetings (Person:<name> or the key a link returns). Returns relationship type, source, evidence day, read time and the namespace that answered; an ambiguous name returns up to 3 candidate ids and nothing else. Identity links (works at, founded, worked for and every other non-meeting link) come first, then meetings newest first; meetings gives the meeting count and the 3 newest. Read-only, maximum 25 results a page: pass the answer's next_cursor as cursor for the next page. See [graph and AuraDB](https://github.com/jimmarkunas/life-os-v7/blob/main/docs/agent/commands.md#graph-and-auradb).",
       "parameters": {
         "node": {
           "type": "str",
@@ -893,6 +893,10 @@
         },
         "limit": {
           "type": "int",
+          "required": false
+        },
+        "cursor": {
+          "type": "str",
           "required": false
         },
         "workspace": {

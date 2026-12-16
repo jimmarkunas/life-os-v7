@@ -10,7 +10,7 @@ Read when: running a command, finding code, Jira ids, GitHub from a session. Ind
 
 ## Graph and AuraDB
 
-`graph_*` and `auradb_related` read only published, fresh AuraDB namespaces matching the checkpoint: `build-v1` (agents, tickets) and `gi3-prod-v1` (people, companies, meetings). AuraDB holds derived, sourced edges; Jira and Notion stay canonical. `auradb_related` takes a name, `Person:<name>` or typed id; it returns up to 25 related nodes with edge sources, read time and namespace, or 3 ids if ambiguous.
+`graph_*` and `auradb_related` read only published, fresh AuraDB namespaces matching the checkpoint: `build-v1` (agents, tickets) and `gi3-prod-v1` (people, companies, meetings). AuraDB holds derived, sourced edges; Jira and Notion stay canonical. `auradb_related` takes a name, `Person:<name>` or typed id; it returns up to 25 related nodes a page with edge sources, read time and namespace, or 3 ids if ambiguous. Identity links (works at, founded, worked for) come first, then meetings newest first; `meetings` gives the meeting count and the 3 newest, and `next_cursor` passed back as `cursor` reads the next page.
 
 ## Commands
 
