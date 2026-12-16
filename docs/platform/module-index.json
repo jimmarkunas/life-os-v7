@@ -358,6 +358,7 @@
 "lifeos/platform/inbox/inbox_error.py":"The one error of the Agent Inbox writer, shared by the inbox package and the governed MCP.",
 "lifeos/platform/inbox/inbox_send.py":"The governed send_to_jim operation of the Oracle MCP and the one Agent Inbox delivery.",
 "lifeos/platform/isolate.py":"One bad item never fails a stage: run a list of items, keep the successes, record each failure under a fixed code.",
+"lifeos/platform/jim_context.py":"`jim_context`: one read-only \"who Jim is now\" pack, read live from canon on every call; nothing is copied or stored.",
 "lifeos/platform/jira/jira.py":"Minimal Jira Cloud REST client (stdlib only).",
 "lifeos/platform/jira/jira_adapter.py":"Adapt the Jira REST client to the application port.",
 "lifeos/platform/jira/jira_port.py":"The Jira operations used by LIFE OS callers.",

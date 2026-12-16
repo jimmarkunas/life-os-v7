@@ -531,6 +531,7 @@ def wire(environ, state):
             source_name="LOOKUP_SOURCE",
         )
         state["fetchers"]["notion"] = notion_fetch(client)
+        state["client"] = client
         state["rows"] = directory_rows(client, source) if source else None
 
 

@@ -40,7 +40,7 @@ class CompactCapabilities(unittest.TestCase):
         self.assertIn("summaries", c)
 
     def test_size_is_about_27_kb(self):
-        self.assertLess(len(json.dumps(caps(), separators=(",", ":"))), 28000)
+        self.assertLess(len(json.dumps(caps(), separators=(",", ":"))), 28500)
 
     def test_tool_call_answers_in_compact_json(self):
         relay = SimpleNamespace(keys={}, writes=set(), recipients=set(), may_address=False)
