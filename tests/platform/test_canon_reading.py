@@ -126,6 +126,16 @@ class CanonReadingTests(unittest.TestCase):
             canon_reading._route_pages(index, "coding", plain)
         routes = canon_reading._route_pages(index, "coding", plain, dispatch=True)
         self.assertTrue(any(key == "component_owner:Platform/runtime" for key, _ in routes))
+        index["component_owners"].append(
+            {
+                "component": "AuraDB",
+                "owner": "https://app.notion.com/p/66666666666666666666666666666666",
+                "approved": False,
+            }
+        )
+        routes = dict(canon_reading._route_pages(index, "coding", "fix the AuraDB sync", dispatch=True))
+        self.assertNotIn("component_owner:AuraDB", routes)  # a research page is never a required source
+        self.assertIn("component_owner:Platform/runtime", routes)
 
 
 class LiveCheckCostTests(unittest.TestCase):
