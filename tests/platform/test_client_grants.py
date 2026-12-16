@@ -170,6 +170,11 @@ class SeededGrants(unittest.TestCase):
                 if not tool.startswith("calendar_")
             }
             | {
+                (p + "-bytalos", tool, "governed-google-read", ("read",), google_credential(p + "-bytalos", tool))
+                for p in HERMES_ROLES
+                for tool in ("gmail_search", "gmail_read", "drive_search", "drive_read")
+            }  # Bytalos Gmail and Drive reads for the three Hermes roles, nothing else (Jim, Dec 15 2026)
+            | {
                 (
                     p,
                     tool,
@@ -200,7 +205,8 @@ class SeededGrants(unittest.TestCase):
                     g.revoked,
                 )
                 for g in google
-                if not g.principal.startswith("hermes-") and g.principal != "graph-refresh"
+                if not g.principal.startswith("hermes-")
+                and g.principal not in ("graph-refresh", "chatgpt-chat-bytalos")
             ),
             sorted(
                 (
@@ -249,7 +255,7 @@ class SeededGrants(unittest.TestCase):
             for c in CATALOG["capabilities"]
             if c["tool"] in GOOGLE_TOOLS
             and not c["principal"].startswith("hermes-")
-            and c["principal"] != "graph-refresh"
+            and c["principal"] not in ("graph-refresh", "chatgpt-chat-bytalos")
         }
         self.assertEqual(
             catalog,
@@ -524,6 +530,17 @@ class SeededGrants(unittest.TestCase):
         with self.assertRaises(M.AccessError):  # an unknown client is refused
             M.identify(access, "http", {"credential": "muse2"})
 
+    def test_chatgpt_holds_the_four_bytalos_reads_and_no_other_google(self):
+        access = M.load()
+        mine = [g for g in access.grants if g.principal.startswith("chatgpt-chat") and g.tool in GOOGLE_TOOLS]
+        self.assertEqual(
+            sorted((g.principal, g.tenant, g.tool, g.credential_ref, g.actions) for g in mine),
+            sorted(
+                ("chatgpt-chat-bytalos", "bytalos", t, google_credential("chatgpt-chat-bytalos", t), ("read",))
+                for t in ("gmail_search", "gmail_read", "drive_search", "drive_read")
+            ),
+        )  # Jim, Dec 15 2026 7:13 PM CT: no Personal Google, no Calendar, no write
+
     def test_duet_holds_exactly_the_grants_claude_holds_under_its_own_client_and_nothing_wider(self):
         """the claude client's Buzz read and publish in Personal and Bytalos plus send_to_jim in Personal, expiring Feb
         22 2027
@@ -567,7 +584,15 @@ class SeededGrants(unittest.TestCase):
         )
         self.assertEqual(
             {g.principal for g in access.grants if g.tool in GOOGLE_TOOLS},
-            {*GOOGLE_PRINCIPALS, "hermes-librarian", "hermes-librarian-bytalos", *HERMES_ROLES, "graph-refresh"},
+            {
+                *GOOGLE_PRINCIPALS,
+                "hermes-librarian",
+                "hermes-librarian-bytalos",
+                *HERMES_ROLES,
+                *(r + "-bytalos" for r in HERMES_ROLES),  # Bytalos Gmail and Drive reads for Hermes (Jim, Dec 15 2026)
+                "chatgpt-chat-bytalos",  # and for ChatGPT (Jim, Dec 15 2026 7:13 PM CT)
+                "graph-refresh",
+            },
         )  # Google belongs to claude-chat (not Duet), the three local clients, and the graph refresh job (calendar_events only)
         self.assertEqual(
             sorted({g.tool for g in access.grants if g.principal.startswith("duet-chat")}),

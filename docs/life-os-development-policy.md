@@ -108,7 +108,7 @@ One platform, one live implementation per behavior; no second scheduler, orchest
 
 ## 9. Proof and tests
 
-Prove with a fixture, clock test or replay, never on a live run; fail closed; a natural run never gates a build ticket's Done. Full section: [`policy/proof-and-tests.md`](policy/proof-and-tests.md).
+Prove with fixtures, clock tests or replay during build; live-run proof is prohibited except when an approved ticket explicitly requires acceptance of a drift check on the existing V7 tick. That check may read canon and generated copies and emit a deduplicated Agent Inbox flag, but must not write canon or change the schedule. A reversible edit to one derived copy may set up the approved proof; restore it after the tick and verify the flag clears. Fail closed. A natural run still never gates a build ticket's Done. Full section: [`policy/proof-and-tests.md`](policy/proof-and-tests.md).
 
 ## 10. Exceptions in force
 

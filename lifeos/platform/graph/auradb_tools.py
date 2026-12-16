@@ -1,7 +1,8 @@
 """Bounded relationship lookup over the checkpoint-verified AuraDB graph."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import re
+import threading
 
 from lifeos.platform import ct_stamp
 from lifeos.platform.graph import graph_index, graph_life_key, graph_tools
@@ -10,10 +11,12 @@ _WORKSPACE = {"workspace": ("str", False)}
 _TARGET_PART = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/#-]{0,119}$")
 MAX_RELATED = 25
 MAX_CANDIDATES = 3
+LATEST_MEETINGS = 3
+MAX_OFFSET = 100000
 OPS = {
     "auradb_related": (
-        "Find related AuraDB nodes by exact name or typed node id, including people, companies and meetings (Person:<name> or the key a link returns). Returns relationship type, source, evidence day, read time and the namespace that answered; an ambiguous name returns up to 3 named candidates with companies, links to Jim and sources. Read-only, maximum 25 results.",
-        {"node": ("str", True), "limit": ("int", False), **_WORKSPACE},
+        "Find related AuraDB nodes by exact name or typed node id, including people, companies and meetings (Person:<name> or the key a link returns). Returns relationship type, source, evidence day, read time and the namespace that answered; an ambiguous name returns up to 3 named candidates with companies, links to Jim and sources. Identity links (works at, founded, worked for and every other non-meeting link) come first, then meetings newest first; `meetings` gives the meeting count and the 3 newest. Read-only, maximum 25 results a page: pass the answer's next_cursor as cursor for the next page.",
+        {"node": ("str", True), "limit": ("int", False), "cursor": ("str", False), **_WORKSPACE},
     ),
 }
 
@@ -60,20 +63,47 @@ def _now(state):
     return value.astimezone(timezone.utc)
 
 
+# One Aura read at a time, and one held copy per namespace while its checkpoint stays the same. Each read of the people graph held ~115 MB
+# (the unit allows 256 MB), so a burst of parallel person questions ran the gateway out of memory and answered source_unavailable
+# (Dec 15 2026, 7:24 PM CT). The checkpoint row is read every time and the copy is reused only while the row is the very
+# one the copy was verified against and is still fresh, so a new refresh or an expired checkpoint is never served from the copy.
+_LOCK = threading.Lock()
+_HELD = {}
+
+
 def _read(client, store, namespace, now):
     try:
-        nodes, edges = graph_index.serve(client, store, namespace, now.replace(tzinfo=None))
+        with _LOCK:
+            row = store.latest(namespace)
+            mark = row and (
+                row.get("generation"),
+                row.get("status"),
+                row.get("published_at"),
+                row.get("checksum"),
+                row.get("membership_digest"),
+            )
+            held = _HELD.get(namespace)
+            fresh = (
+                row
+                and row.get("published_at")
+                and now.replace(tzinfo=None) - row["published_at"] <= timedelta(hours=graph_index.FRESH_HOURS)
+            )
+            if held and mark and held[0] == mark and row.get("status") == "published" and fresh:
+                return held[1], held[2]
+            nodes, edges = graph_index.serve(client, store, namespace, now.replace(tzinfo=None))
+            _HELD[namespace] = (mark, nodes, edges)
+            return nodes, edges
     except graph_index.Unserved as error:
         if str(error) == "CHECKPOINT_STALE":
             raise AuraRelatedError("stale_source") from None
         raise AuraRelatedError("source_unavailable") from None
     except Exception:  # noqa: BLE001  Aura, checkpoint, and provider details stay private
         raise AuraRelatedError("source_unavailable") from None
-    return nodes, edges
 
 
-def _related(start, nodes, edges, limit):
-    rows = []
+def _related(start, nodes, edges, limit, offset):
+    """One page of links: identity links first, then meetings newest first, with a meeting summary and a cursor."""
+    links, meetings = [], []
     for edge in edges.values():
         if edge["src"] == start:
             direction, other_id = "out", edge["dst"]
@@ -85,31 +115,38 @@ def _related(start, nodes, edges, limit):
         source = edge.get("ref")
         if other is None or not isinstance(source, str) or not source:
             continue
-        rows.append(
-            {
-                "node_id": other_id,
-                **({"name": other["name"]} if isinstance(other.get("name"), str) else {}),
-                "relationship_type": edge["type"],
-                "direction": direction,
-                "source": source,
-                "basis": edge.get("basis"),
-                "evidence_day": edge.get("evidence_at"),
-            }
-        )
-    rows.sort(key=lambda row: (row["relationship_type"], row["direction"], row["node_id"]))
-    return rows[:limit]
+        row = {
+            "node_id": other_id,
+            **({"name": other["name"]} if isinstance(other.get("name"), str) else {}),
+            "relationship_type": edge["type"],
+            "direction": direction,
+            "source": source,
+            "basis": edge.get("basis"),
+            "evidence_day": edge.get("evidence_at"),
+        }
+        (meetings if other.get("kind") == "Meeting" else links).append(row)
+    links.sort(key=lambda row: (row["relationship_type"], row["direction"], row["node_id"]))
+    meetings.sort(key=lambda row: (str(row["evidence_day"] or ""), row["node_id"]), reverse=True)
+    ordered = links + meetings
+    end = offset + limit
+    summary = {"count": len(meetings), "latest": meetings[:LATEST_MEETINGS]}
+    return ordered[offset:end], summary, (str(end) if end < len(ordered) else None)
 
 
 def run(op, args, state):
     if op not in OPS:
         raise AuraRelatedError("unknown_operation")
-    if not isinstance(args, dict) or set(args) - {"node", "limit", "workspace"}:
+    if not isinstance(args, dict) or set(args) - {"node", "limit", "cursor", "workspace"}:
         raise AuraRelatedError("invalid_argument")
     if args.get("workspace", "Personal") != "Personal":
         raise AuraRelatedError("invalid_argument")
     limit = args.get("limit", MAX_RELATED)
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_RELATED:
         raise AuraRelatedError("invalid_argument")
+    cursor = args.get("cursor", "0")
+    if not isinstance(cursor, str) or not cursor.isdigit() or len(cursor) > 6 or int(cursor) > MAX_OFFSET:
+        raise AuraRelatedError("invalid_argument")
+    offset = int(cursor)
 
     mode, value, parts = _target(args.get("node"))
     client, store = state.get("client"), state.get("store")
@@ -159,12 +196,15 @@ def run(op, args, state):
     target = nodes.get(start)
     if target is None:
         raise AuraRelatedError("not_found")
+    page, meetings, next_cursor = _related(start, nodes, edges, limit, offset)
     return {
         "target": {
             "node_id": start,
             **({"name": target["name"]} if isinstance(target.get("name"), str) else {}),
         },
-        "related": _related(start, nodes, edges, limit),
+        "related": page,
+        "meetings": meetings,
+        "next_cursor": next_cursor,
         "provenance": {**provenance, "namespace": namespace},
     }
 

@@ -127,12 +127,10 @@ class PeopleMail(unittest.TestCase):
             def __init__(self):
                 raise RuntimeError("private driver detail")
 
-        excluded = {}
-        rows = P._gmail_people(
-            lambda op, a: self.fail("no gateway read without a cache"), HORIZON, excluded, cache=None
-        )
-        self.assertEqual(rows, [])
         with patch.object(P.people_mail, "Cache", Broken):
+            excluded = {}
+            rows = P._gmail_people(lambda op, a: self.fail("no gateway read without a cache"), HORIZON, excluded)
+            self.assertEqual(rows, [])
             excluded = {}
             self.assertEqual(P._gmail_people(lambda op, a: self.fail("no read"), HORIZON, excluded), [])
         self.assertEqual((excluded["people_gmail_unavailable"], excluded["people_gmail_reason"]), (1, "store_error"))

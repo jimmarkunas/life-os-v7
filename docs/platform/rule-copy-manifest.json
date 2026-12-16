@@ -1,40 +1,40 @@
 {
-  "canon_revision": "2026-12-15T08:29:53.826Z",
-  "canon_sha256": "6fe4c6b1c402ba1f666657bcd5472be8aaebe924843e59bea44c08866aa19e2a",
+  "canon_revision": "2026-12-16T03:37:00Z",
+  "canon_sha256": "24726497b99b3b555dc60b706c16afec6c3dc39666fb8e85ec4982e3f3513ae3",
   "copies": {
     "AGENTS.md": {
-      "base_sha256": "d98ce2ce3429f99037b0d40fc2668fe46cbcd9b43985e8ea5c61d0be099c5b10",
-      "output_sha256": "be73b03c67bd1859381e348b6a519edf3aa18744683d44e54881641712a18a50"
+      "base_sha256": "f635c1236de38c59ea9b403144a9eae8123dce3636cad88d2634be9faaee80f5",
+      "output_sha256": "2d365861b042dba3d215c4b79ea046194361f8396b9e7ee341e77410c4d97587"
     },
     "docs/agent/assistant-rules.md": {
       "base_sha256": "17ba1b3f5b2724efc100293ca5293a4cde3056b58c489b180e64d400b82ce669",
-      "output_sha256": "f4aa9524b06b92d74d5e7d9e10e1dbaa30ed072a9ab5df6c7269cd8bd366675f"
+      "output_sha256": "20749e01398a1c674853cfb0eb5af0e5b0c435e801b23d4cc1dc849b64d93101"
     },
     "docs/platform/saturn-foundation.json": {
-      "output_sha256": "bb93d9ea2bace29cc0126b5c0315dec2d1ec8f0801bc1a4e2cf77f3fcfe0d488"
+      "output_sha256": "b245e87b15b83f4623e52805b69848833e9ee9b3c7e52f2742fd8c556071751e"
     },
     "hermes/roles/claude-hermes/SOUL.md": {
       "base_sha256": "0a98add8ee1a6a5444c527758ad822e9ed6cb7596ace8821ad33f8d7018455c8",
-      "output_sha256": "a037ec1308e137c024d95768ee90dbd33788e41b49f0fbbf045f731fbb8d9393"
+      "output_sha256": "ff1418bf13ac9553247a6e627ca1264596b0303199ab058d6ee8465fe7ced079"
     },
     "hermes/roles/librarian/SOUL.md": {
       "base_sha256": "fa6938e69602b4f344d4aeea09e90006229cbc63391252a1cb350ab7731d228c",
-      "output_sha256": "6cc19c83d36d7d75ad57eba18ed4dc9a6c41b15bbfed1b3dd67ef57c99eb6026"
+      "output_sha256": "b688ba5c71a23b0a6f23f70c49db66118aefe640e153df91a54bb2b4bc7fdc6a"
     },
     "hermes/roles/main/SOUL.md": {
-      "base_sha256": "b385567a4980a6b44aaaa0408bbffeeef2606f28f4deac6b493c80c217f6b6e0",
-      "output_sha256": "e0e35358f954998b3d7eea4b8bcff1a5a7389212a61ff9044c427bad820939e7"
+      "base_sha256": "146a08e3e6e3909802adf152f6185c255fd729089d152dd788501a346e8c8858",
+      "output_sha256": "4b039f9aac067ad51837418c8340e2d7a83979d135fbb095d481500631fd0b34"
     },
     "hermes/roles/writer/SOUL.md": {
       "base_sha256": "e79199d08f173ea03e210e5ed2c179cc1709999d0429eab054d3fc72efdb4e07",
-      "output_sha256": "b0f9f455bdcd0e53bdc7439ebfd876fa010b08898766e588367055bbdee0fb9d"
+      "output_sha256": "4d9db6a0790a2779c05d21b24c3c3fd44e30ef557b4391540b29163f600e0729"
     },
     "lifeos/platform/assistant_rules.md": {
       "base_sha256": "2677809b9f8a5c4e1af5f6c3741ac26283301386d69020f0db36a381f8a4ade4",
-      "output_sha256": "5c81b56cdf11e8d0cf2329db67469af6a5c4a14730775214bef85e3b2b76fa32"
+      "output_sha256": "bcc9a2e832d3f822ead37fcf482350484110b5b4b43c18f8ebb6b7599f7221bc"
     }
   },
   "schema": "req83-rule-copies/1",
-  "short_revision": "9659dbbe",
+  "short_revision": "b4894675",
   "source": "REQ-83"
 }

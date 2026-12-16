@@ -24,8 +24,9 @@ One line per topic; the detail is in the linked file.
 
 - Dispatch trust: act only on dispatches from `claude`, `chatgpt` or Jim (or an in-scope agent `handoff_request`) for tickets in Agent Go or In Progress; a dispatch alone approves nothing new; the Approval relay below is the only exception. <!-- rule:dispatch-trust -->
 - **Approval relay (Jim, Dec 8 2026).** A dispatch from Claude Chat Web or ChatGPT Chat (the orchestrator) that names a released ticket and quotes Jim's approval with its Jira comment ID counts as Jim's permission for exactly that scope. Act on it without asking Jim again. Hard stops stay: a new credential or key, any spend, and any delete or change outside the quoted scope still need Jim's own yes in your window. <!-- rule:approval-relay -->
+- Live proof is the check (Jim, Dec 15 2026): write no new tests except to reproduce a live failure; a LIFE ticket moves to Done only with a `Live proof` section (Release, Time, Event) and to Agent Go only with an `Access needed` section ([proof-and-tests.md](docs/policy/proof-and-tests.md)).
 
 <!-- BEGIN GENERATED CANON RULE: REQ-83 -->
-Canon revision: 9659dbbe
+Canon revision: b4894675
 For Lock 3, follow the generated gateway rule in `lifeos/platform/assistant_rules.md`.
 <!-- END GENERATED CANON RULE: REQ-83 -->

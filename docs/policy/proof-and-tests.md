@@ -2,7 +2,8 @@
 
 Policy section 9's proof-and-test rules, followed by the task-specific rules that were already here.
 
-- **Prove:** a fixture or clock test, or a replay of one recorded real input; never on a live run.
+- **Prove:** use fixtures, clock tests or a replay during build. Live-run proof is prohibited except when an approved ticket explicitly requires acceptance of a drift check on the existing V7 tick. That check may read canon and generated copies and emit a deduplicated Agent Inbox flag, but must not write canon or change the schedule. A reversible edit to one derived copy may set up the approved proof; restore it after the tick and verify the flag clears.
+- **Live proof is the check (Jim, Dec 15 2026):** write no new tests except to reproduce a live failure. A LIFE ticket moves to Done only with a `Live proof` section on the ticket or a comment: `Release:` the running release id, `Time:` when it ran, `Event:` a live event or read-back id; a fixture, dry run, mock, synthetic run or test suite alone is refused with the reason (`lifeos/jira/live_proof.py`, applied by `closeout` and the agents' Jira tool). Before Agent Go, `Access needed` lists each grant, write right or tick permission with Jim's approval comment id, or says `none`.
 - **Natural runs, one rule:** a natural run never gates a build ticket's Done; its UAT ticket checks it, and a fault is filed as a Bug under LIFE-615.
 - **Fail closed:** a full result or an error, never a partial one. Dry run is the default; writes need `--live`.
 - **Keep the suite under 90 s;** delete tests with the code they covered.

@@ -57,7 +57,7 @@ class Orca(Base):
         self.assertEqual(self.out(self.run_script("start claude LIFE-1 k1 orca")), "started orca-cc1 orca")
         self.assertEqual(self.out(self.run_script("start codex LIFE-1 k2 orca")), "started orca-cx1 orca")
         self.assertEqual(self.out(self.run_script("start codex LIFE-1 k3 orca")), "started orca-cx2 orca")
-        self.assertEqual(self.out(self.run_script("start claude LIFE-1 k4 vscode")).split()[1], "vsc-cc1")
+        self.assertEqual(self.out(self.run_script("start claude LIFE-1 k4 vscode")), "refused vscode_new_window")
         self.assertEqual(self.out(self.run_script("start claude LIFE-1 k5 claude-app")).split()[1], "app-cc1")
 
     def test_a_name_gives_the_task_to_that_window_only_and_never_starts_one(self):

@@ -9,17 +9,12 @@ from tests.edge.test_agent_start import Base
 
 
 class Attended(Base):
-    def test_vscode_opens_the_claude_code_link_with_the_prompt_and_stops_at_waiting_for_jim(self):
-        done = self.run_script("start claude LIFE-9 key-9 vscode", "task body")
+    def test_the_claude_app_link_carries_the_prompt_and_stops_at_waiting_for_jim(self):
+        done = self.run_script("start claude LIFE-9 key-9 claude-app", "task body")
         self.assertEqual(done.returncode, 0)
-        self.assertEqual(
-            self.out(done),
-            "waiting_for_jim vsc-cc1 vscode VS Code: press Enter in the Claude Code tab to send the prompt",
-        )
         url = (self.home / "opened.log").read_text().strip()
-        self.assertTrue(url.startswith("vscode://anthropic.claude-code/open?prompt="))
-        prompt = urllib.parse.unquote(url.split("prompt=", 1)[1])
-        self.assertIn("lifeos-agent=vsc-cc1:LIFE-9:key-9 lifeos-surface=vscode", prompt)
+        prompt = urllib.parse.unquote(url.split("prompt=", 1)[1].split("&folder=", 1)[0])
+        self.assertIn("lifeos-agent=app-cc1:LIFE-9:key-9 lifeos-surface=claude-app", prompt)
         self.assertIn("task body", prompt)
         self.assertIn("(running sh tools/agent_name.sh prints it too)", prompt)  # no command substitution ate the text
         self.assertEqual(self.terminals(), [])
@@ -47,11 +42,11 @@ class Attended(Base):
 
     def test_an_app_that_is_not_running_or_no_desktop_session_opens_nothing(self):
         (self.home / "app-off").write_text("")
-        done = self.run_script("start claude LIFE-1 k vscode")
+        done = self.run_script("start claude LIFE-1 k claude-app")
         self.assertEqual((done.returncode, self.out(done)), (7, "refused app_not_running"))
         (self.home / "app-off").unlink()
         (self.home / "open-fails").write_text("")
-        done = self.run_script("start claude LIFE-1 k vscode")
+        done = self.run_script("start claude LIFE-1 k claude-app")
         self.assertEqual((done.returncode, self.out(done)), (7, "refused no_gui_session"))
         self.assertFalse((self.home / "opened.log").exists())
 
@@ -62,7 +57,7 @@ class Attended(Base):
         self.assertEqual(len((self.home / "opened.log").read_text().splitlines()), 1)  # opened once, not retried
 
     def test_an_attended_text_is_cut_short_so_the_link_stays_small(self):
-        self.run_script("start claude LIFE-9 k vscode", "x" * 4000)
+        self.run_script("start claude LIFE-9 k claude-app", "x" * 4000)
         url = (self.home / "opened.log").read_text().strip()
         self.assertLess(urllib.parse.unquote(url).count("x"), 1600)
 

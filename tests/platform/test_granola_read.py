@@ -70,6 +70,30 @@ class Search(unittest.TestCase):
         self.assertNotIn("example.com", json.dumps(out))
         self.assertTrue(out["untrusted"])
 
+    def test_history_shows_what_the_reader_holds_and_whether_a_stale_flag_can_exist(self):
+        """the history block counts every meeting held, whatever the query, so the stale flag can be checked."""
+        out = G.run("granola_search", {"query": "roadmap"}, state())
+        self.assertEqual(
+            out["history"],
+            {
+                "meetings_held": 2,
+                "undated": 0,
+                "oldest_start": "2026-10-02T15:00:00Z",
+                "oldest_age_days": 74,
+                "newest_start": "2026-11-20T15:00:00Z",
+                "holds_older_than_30_days": True,
+                "stale_flag_verifiable": True,
+            },
+        )
+        recent = Helper(meetings=[MEETINGS[0]])
+        limited = G.run("granola_search", {}, state(recent))["history"]
+        self.assertEqual((limited["holds_older_than_30_days"], limited["stale_flag_verifiable"]), (False, False))
+        self.assertIn("cannot show a stale meeting", limited["note"])
+        empty = G.run("granola_search", {}, state(Helper(meetings=[])))["history"]
+        self.assertEqual(
+            (empty["meetings_held"], empty["oldest_start"], empty["stale_flag_verifiable"]), (0, None, False)
+        )
+
     def test_words_match_title_and_attendees_and_dates_filter(self):
         self.assertEqual([m["id"] for m in G.run("granola_search", {"query": "ROADMAP"}, state())["meetings"]], [DOC])
         self.assertEqual([m["id"] for m in G.run("granola_search", {"query": "ann"}, state())["meetings"]], [DOC])

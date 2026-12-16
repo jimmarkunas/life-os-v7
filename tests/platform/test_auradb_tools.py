@@ -14,6 +14,7 @@ COMPANY = "fedcba9876543210"
 
 class AuraRelated(unittest.TestCase):
     def setUp(self):
+        auradb_tools._HELD.clear()
         self.client, self.store = graph_index.MemoryClient(), graph_index.MemoryStore()
         nodes = [
             {"kind": "Person", "person": PERSON, "name": "Jordan Example"},
@@ -163,10 +164,59 @@ class AuraRelated(unittest.TestCase):
                 self.assertEqual(result["provenance"]["namespace"], graph_index.NS_PROD)
         self.assertEqual(answers[0], answers[1])
 
+    def test_a_person_with_many_meetings_still_shows_the_company_first(self):
+        meetings = [{"kind": "Meeting", "meet": f"{n:016x}", "name": f"Sync {n:02d}"} for n in range(30)]
+        attended = [
+            {
+                "type": "ATTENDED",
+                "src": f"Person:{PERSON}",
+                "dst": f"Meeting:{n:016x}",
+                "ws": "Personal",
+                "evidence_at": f"2026-11-{n % 28 + 1:02d}",
+                "basis": "inferred",
+                "ref": "calendar:example",
+            }
+            for n in range(30)
+        ]
+        works_at = {
+            "type": "WORKS_AT",
+            "src": f"Person:{PERSON}",
+            "dst": f"Company:{COMPANY}",
+            "ws": "Personal",
+            "evidence_at": "2026-12-13",
+            "basis": "confirmed",
+            "ref": "notion:example-record",
+        }
+        people = [
+            {"kind": "Person", "person": PERSON, "name": "Jordan Example"},
+            {"kind": "Company", "co": COMPANY, "name": "Example Works"},
+        ]
+        graph_index.apply(self.client, self.store, graph_index.NS_PROD, people + meetings, [*attended, works_at], T0)
+
+        first = auradb_tools.run("auradb_related", {"node": "Jordan Example"}, self.state)
+
+        self.assertEqual(first["related"][0]["relationship_type"], "WORKS_AT")
+        self.assertEqual(first["related"][0]["name"], "Example Works")
+        self.assertEqual(len(first["related"]), 25)
+        self.assertEqual(first["meetings"]["count"], 30)
+        newest = [row["evidence_day"] for row in first["meetings"]["latest"]]
+        self.assertEqual(newest, sorted(newest, reverse=True))
+        self.assertEqual(newest[0], "2026-11-28")
+        self.assertEqual(first["next_cursor"], "25")
+
+        rest = auradb_tools.run("auradb_related", {"node": "Jordan Example", "cursor": "25"}, self.state)
+
+        self.assertEqual(len(rest["related"]), 6)
+        self.assertIsNone(rest["next_cursor"])
+        seen = {row["node_id"] for row in first["related"] + rest["related"]}
+        self.assertEqual(len(seen), 31)
+
     def test_raw_query_arguments_and_limits_above_25_are_refused(self):
         for args in (
             {"node": "Jordan Example", "query": "MATCH (n) RETURN n"},
             {"node": "Jordan Example", "limit": 26},
+            {"node": "Jordan Example", "cursor": "-1"},
+            {"node": "Jordan Example", "cursor": 25},
         ):
             with self.subTest(args=args), self.assertRaises(auradb_tools.AuraRelatedError) as error:
                 auradb_tools.run("auradb_related", args, self.state)
@@ -218,6 +268,64 @@ class AuraRelated(unittest.TestCase):
                 for tool in ("memory_ask", "memory_correct", "memory_recall", "memory_revoke", "memory_store")
             },
         )
+
+
+class CountingClient(graph_index.MemoryClient):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.reads = 0
+
+    def read_namespace(self, ns):
+        self.reads += 1
+        return super().read_namespace(ns)
+
+
+class HeldRead(unittest.TestCase):
+    """Parallel person questions share one Aura read while the checkpoint is unchanged (they ran the gateway out of memory)."""
+
+    def setUp(self):
+        auradb_tools._HELD.clear()
+        self.client, self.store = CountingClient(), graph_index.MemoryStore()
+        nodes = [{"kind": "Person", "person": PERSON, "name": "Jordan Example"}]
+        graph_index.apply(self.client, self.store, graph_index.NS_PROD, nodes, [], T0)
+        self.client.reads = 0
+        self.state = {"client": self.client, "store": self.store, "now": lambda: T0 + timedelta(hours=1)}
+
+    def ask(self):
+        return auradb_tools.run("auradb_related", {"node": "Jordan Example"}, self.state)
+
+    def test_repeated_and_parallel_questions_read_aura_once(self):
+        import threading
+
+        results = []
+        threads = [threading.Thread(target=lambda: results.append(self.ask())) for _ in range(6)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.ask()
+
+        self.assertEqual(len(results), 6)
+        self.assertTrue(all(r["target"]["node_id"] == f"Person:{PERSON}" for r in results))
+        self.assertEqual(self.client.reads, 1)
+
+    def test_a_new_checkpoint_is_read_again(self):
+        self.ask()
+        nodes = [{"kind": "Person", "person": "aaaaaaaaaaaaaaaa", "name": "Casey Example"}]
+        graph_index.apply(self.client, self.store, graph_index.NS_PROD, nodes, [], T0 + timedelta(minutes=30))
+        before = self.client.reads
+        found = auradb_tools.run("auradb_related", {"node": "Casey Example"}, self.state)
+
+        self.assertEqual(found["target"]["name"], "Casey Example")
+        self.assertEqual(self.client.reads, before + 1)
+
+    def test_an_expired_checkpoint_is_never_served_from_the_held_copy(self):
+        self.ask()
+        self.state["now"] = lambda: T0 + timedelta(hours=graph_index.FRESH_HOURS + 1)
+
+        with self.assertRaises(auradb_tools.AuraRelatedError) as raised:
+            self.ask()
+        self.assertEqual(raised.exception.reason, "stale_source")
 
 
 if __name__ == "__main__":

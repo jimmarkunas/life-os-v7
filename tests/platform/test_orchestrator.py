@@ -123,6 +123,32 @@ class _Route(unittest.TestCase):
         self.assertEqual(raised.exception.reason, "canon_citations_missing")
         self.assertEqual(gate.calls, [])
 
+    def test_a_program_on_vscode_is_refused_before_any_check_and_a_name_on_vscode_still_goes_to_its_window(self):
+        for program in ("claude", "codex"):
+            gate = Gate()
+            looked = []
+            st = {**state(gate), "ticket_state": lambda key, seen=looked: seen.append(key) or "Agent Go"}
+            with self.assertRaises(O.OrchestratorError) as raised:
+                O.run("agent_dispatch", {**ARGS, "agent": program, "surface": "vscode"}, st)
+            self.assertEqual(raised.exception.reason, "vscode_new_window_refused")
+            self.assertIn("No new VS Code window is ever opened", raised.exception.detail["next"])
+            self.assertEqual((gate.calls, looked), ([], []))  # refused before the ticket, the canon or any window
+        out = O.run("agent_dispatch", {**ARGS, "agent": "vsc-cc1", "surface": "vscode", "mode": "check"}, state(Gate()))
+        self.assertEqual(out["state"], "checked")
+
+    def test_a_failing_source_is_named_with_the_readers_word_and_an_extra_citation_is_ignored(self):
+        st = state(Gate())
+        st["canon_source_read"] = lambda source, descriptor: (_ for _ in ()).throw(ValueError("route_changed"))
+        with self.assertRaises(O.OrchestratorError) as raised:
+            O.run("agent_dispatch", {**ARGS, "mode": "check"}, st)
+        self.assertEqual(raised.exception.reason, "canon_source_unavailable")
+        self.assertEqual(
+            (raised.exception.detail["source"], raised.exception.detail["why"]), ("REQ-83", "route_changed")
+        )
+        extra = '[{"source":"REQ-83","revision":"2026-12-15T08:29:53.826Z"},{"source":"route:agent_directory","revision":"2026-12-15T20:00:00Z"}]'
+        out = O.run("agent_dispatch", {**ARGS, "mode": "check", "canon_citations": extra}, state(Gate()))
+        self.assertEqual((out["state"], out["citations"]), ("checked", 1))
+
     def test_the_task_shows_the_revision_the_gateway_read_not_the_callers_spelling(self):
         gate = Gate()
         cited = '[{"source":"REQ-83","revision":"2026-12-15T08:29:53.826+00:00"}]'

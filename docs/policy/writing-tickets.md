@@ -10,6 +10,8 @@ The field list is [`docs/jira/issue-schema.v1.json`](jira/issue-schema.v1.json).
 - **Jim must do first:** see §4.
 - **Not in scope.**
 - **Who verifies,** by reading or clicking, never by running commands.
+- **Access needed:** each grant, write right or tick permission with Jim's approval comment id, or `none` (the release gate refuses it missing).
+- **Live proof** at close: `Release:`, `Time:`, `Event:` on the running system (the Done gate refuses it missing).
 
 Keep the description under 4,000 characters; one ticket is one PR. Reference secrets by identifier only. Link the Notion requirement instead of copying it. The description beats comments: a scope change is an edit to the description, never a comment alone.
 
