@@ -2570,6 +2570,62 @@
       "revoked": false
     },
     {
+      "id": "g-chatgpt-chat-bytalos-gmail_search",
+      "principal": "chatgpt-chat-bytalos",
+      "tenant": "bytalos",
+      "account": "bytalos",
+      "tool": "gmail_search",
+      "purpose": "governed-google-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "google-read-bytalos-gmail",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-chatgpt-chat-bytalos-gmail_read",
+      "principal": "chatgpt-chat-bytalos",
+      "tenant": "bytalos",
+      "account": "bytalos",
+      "tool": "gmail_read",
+      "purpose": "governed-google-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "google-read-bytalos-gmail",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-chatgpt-chat-bytalos-drive_search",
+      "principal": "chatgpt-chat-bytalos",
+      "tenant": "bytalos",
+      "account": "bytalos",
+      "tool": "drive_search",
+      "purpose": "governed-google-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "google-read-bytalos-drive",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-chatgpt-chat-bytalos-drive_read",
+      "principal": "chatgpt-chat-bytalos",
+      "tenant": "bytalos",
+      "account": "bytalos",
+      "tool": "drive_read",
+      "purpose": "governed-google-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "google-read-bytalos-drive",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
       "id": "g-claude-chat-personal-memory_store-pm",
       "principal": "claude-chat",
       "tenant": "personal",
@@ -11663,6 +11719,54 @@
     },
     {
       "principal": "hermes-claude-hermes-bytalos",
+      "tool": "drive_read",
+      "action": "read",
+      "provider": "google",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/google_read.py",
+      "as_of": "2026-12-15",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "chatgpt-chat-bytalos",
+      "tool": "gmail_search",
+      "action": "read",
+      "provider": "google",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/google_read.py",
+      "as_of": "2026-12-15",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "chatgpt-chat-bytalos",
+      "tool": "gmail_read",
+      "action": "read",
+      "provider": "google",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/google_read.py",
+      "as_of": "2026-12-15",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "chatgpt-chat-bytalos",
+      "tool": "drive_search",
+      "action": "read",
+      "provider": "google",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/google_read.py",
+      "as_of": "2026-12-15",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "chatgpt-chat-bytalos",
       "tool": "drive_read",
       "action": "read",
       "provider": "google",
