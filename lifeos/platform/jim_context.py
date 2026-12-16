@@ -28,7 +28,7 @@ LIMIT = 3
 PEOPLE_LIMIT = 10
 CONTACT_DAYS = 90  # the contact window the people ranking reads
 HALF_LIFE_DAYS = 30  # a contact day counts half as much every 30 days: recent and frequent contact ranks first
-OWNER_SHARE = 0.25  # an address on more than a quarter of a source's rows is the mailbox owner (Jim) or a bulk sender, never a key person
+OWNER_SHARE = 0.25  # an address on more than a quarter of the Gmail rows is the mailbox owner (Jim) or a bulk sender, never a key person
 CONTACT_SOURCES = ("gmail", "calendar", "granola")
 OTHER_SOURCES = ("memory", "linkedin", "contacts")
 NOT_PERSON = re.compile(
@@ -194,15 +194,31 @@ def _pointers(state, now):
 
 
 def _people(state, now):
-    """The ten people Jim is in touch with most, from the people table; relationship where the people graph states one."""
+    """The ten people Jim is in touch with most, from the people table; relationship where the people graph states one.
+    A Gmail correspondent counts only when a meeting (Calendar, Granola), Contacts, LinkedIn or Memory also knows them:
+    a brand or a newsletter writes often but is in none of those."""
     source = "people table (Gmail, Calendar and Granola contact days, last 90 days); relationship from the people graph"
     read = state.get("people_table")
     if read is None:
         return _unknown(source)
     try:
         got = read(now.astimezone(state["zone"]).date() - timedelta(days=CONTACT_DAYS))
-        rows = rank_people(got["contacts"], now.astimezone(state["zone"]).date())
-        present = got["present"](rows) if got.get("present") else {}
+        ranked = rank_people(got["contacts"], now.astimezone(state["zone"]).date())
+        by_email, by_name = {}, {}
+        for other, email, name in got["others"]:
+            if email:
+                by_email.setdefault(email, set()).add(other)
+            by_name.setdefault(_norm(name), set()).add(other)
+        present, rows = {}, []
+        for row in ranked:
+            found = set(by_name.get(_norm(row["name"]), ()))
+            for email in row["emails"]:
+                found |= by_email.get(email, set())
+            if found or set(row["sources"]) - {"gmail"}:
+                present[row["key"]] = found
+                rows.append(row)
+            if len(rows) == PEOPLE_LIMIT:
+                break
     except Exception:  # noqa: BLE001
         return _unknown(source)
     relationship = {}
@@ -235,33 +251,40 @@ def _norm(name):
 
 
 def _person(name, email):
-    """A real person's row: two words, no digits, no bot or service name, and a system mailbox is never an identity."""
+    """-> (name, email) for a real person's row, or None: a trailing service tag such as "(Jira)" is dropped; two words,
+    letters only (no digits, symbols or slashes), no bot or service name; a system mailbox is never an identity."""
+    name = " ".join(re.sub(r"\s*\([^)]*\)\s*$", "", name).split())
     words = _norm(name).split()
-    if len(words) < 2 or any(c.isdigit() for c in name) or NOT_PERSON.search(name):
+    if len(words) < 2 or re.search(r"[^\w\s.'-]|[\d_]", name) or NOT_PERSON.search(name):
         return None
     local = email.split("@", 1)[0]
     if email and NOT_PERSON.search(local):
         return None
-    return "" if SYSTEM_MAILBOX.match(local) else email
+    return name, "" if SYSTEM_MAILBOX.match(local) else email
 
 
 def rank_people(contacts, today):
-    """-> the top people from (source, email, name, day, rows) contact rows: one identity per address (or per full name
+    """-> every person, best first, from (source, email, name, day, rows) contact rows: one identity per address (or per full name
     with no address), joined across sources by the same full name; each distinct contact day counts 0.5 ** (age / 30)."""
     totals, per_address = {}, {}
     for source, email, _name, _day, count in contacts:
         totals[source] = totals.get(source, 0) + count
         if email:
             per_address[(source, email)] = per_address.get((source, email), 0) + count
-    owners = {email for (source, email), count in per_address.items() if count > OWNER_SHARE * totals[source]}
+    owners = {  # Gmail only: the mailbox owner is on every message; a busy collaborator can fill a quarter of the meetings
+        email
+        for (source, email), count in per_address.items()
+        if source == "gmail" and count > OWNER_SHARE * totals[source]
+    }
     owner_names = {_norm(name) for source, email, name, day, count in contacts if email in owners}
     people = {}
     for source, email, name, day, count in contacts:
         if email in owners or _norm(name) in owner_names:
             continue
-        email = _person(name, email)
-        if email is None:
+        cleaned = _person(name, email)
+        if cleaned is None:
             continue
+        name, email = cleaned
         person = people.setdefault(email or "n:" + _norm(name), {"names": {}, "days": set(), "emails": set()})
         person["names"][name] = person["names"].get(name, 0) + count
         person["days"].add((source, day))
@@ -291,11 +314,12 @@ def rank_people(contacts, today):
             }
         )
     ranked.sort(key=lambda r: (-r["score"], -r["last"].toordinal(), r["name"].casefold()))
-    return ranked[:PEOPLE_LIMIT]
+    return ranked
 
 
 def read_people_table(since, environ=None):
-    """-> {"contacts", "fresh", "present"} from the people table and its source status (read only; three bounded queries)."""
+    """-> {"contacts", "fresh", "others"} from the people table and its source status: three bounded read-only queries
+    on one connection."""
     from lifeos.platform import db, followup_threads  # noqa: PLC0415 - the store is needed only on the gateway
 
     followup_threads.vendor_driver()
@@ -308,37 +332,14 @@ def read_people_table(since, environ=None):
             (*CONTACT_SOURCES, since),
         )
         contacts = [(s, e or "", n or "", d, int(c)) for s, e, n, d, c in cursor.fetchall()]
+        others = ",".join(["%s"] * len(OTHER_SOURCES))
+        cursor.execute(
+            f"SELECT DISTINCT source, LOWER(email), name FROM v7_people WHERE source IN ({others})", OTHER_SOURCES
+        )
+        known = [(s, e or "", n or "") for s, e, n in cursor.fetchall()]
         cursor.execute("SELECT source, last_success_ct FROM v7_people_source")
         fresh = {s: _ct(at.replace(tzinfo=CT)) for s, at in cursor.fetchall() if at is not None}
-
-    def present(rows):
-        emails = sorted({e for row in rows for e in row["emails"]})[:200]
-        names = sorted({row["name"] for row in rows})[:200]
-        if not (emails or names):
-            return {}
-        with db.connect(followup_threads.store_settings(environ)) as connection:
-            cursor = connection.cursor()
-            others = ",".join(["%s"] * len(OTHER_SOURCES))
-            where = " OR ".join(
-                part
-                for part, values in (
-                    (f"LOWER(email) IN ({','.join(['%s'] * len(emails))})", emails),
-                    (f"name IN ({','.join(['%s'] * len(names))})", names),
-                )
-                if values
-            )
-            cursor.execute(
-                f"SELECT DISTINCT source, LOWER(email), name FROM v7_people WHERE source IN ({others}) AND ({where})",
-                (*OTHER_SOURCES, *emails, *names),
-            )
-            found = cursor.fetchall()
-        out = {}
-        for row in rows:
-            mine = {_norm(row["name"])}
-            out[row["key"]] = {s for s, e, n in found if (e and e in row["emails"]) or _norm(n or "") in mine}
-        return out
-
-    return {"contacts": contacts, "fresh": fresh, "present": present}
+    return {"contacts": contacts, "fresh": fresh, "others": known}
 
 
 def _todoist(state, now):
