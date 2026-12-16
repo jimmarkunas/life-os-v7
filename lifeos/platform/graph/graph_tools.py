@@ -739,18 +739,200 @@ def _availability(claim_note, rows):
 
 NAME = re.compile(r"[A-Z][a-z]+(?: [A-Z][a-z]+)*")
 MAX_NAMES = 3
+# words that open a question or fill it, never a name: "Who is Bob Balch?" names Bob Balch, not "Who"
+LEAD = frozenset(
+    "who whom whose what where when why how which is are was were does do did can could would should will tell find "
+    "show list give get the a an about please has have any status".split()
+)
+WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9'&.-]*")
+PEOPLE_QUESTION = re.compile(r"\b(people|persons?|someone|somebody|anyone|anybody|contacts?|who)\b", re.I)
+TOPIC_SKIP = LEAD | frozenset(
+    "people person persons someone somebody anyone anybody contact contacts help helps helping with for and from into "
+    "that this these those know knows knew some our my me us might may jim".split()
+)
+TOPIC_SHARE = 0.15  # a word that more than this share of people match says nothing about any one of them
+LINK_WORDS = {
+    "WORKS_AT": "works at",
+    "WORKED_FOR": "worked for",
+    "ADVISES": "advises",
+    "CO_FOUNDER_OF": "co-founder of",
+    "CONTACT_FOR": "contact for",
+    "ATTENDED": "attended",
+}
+
+
+def _capitalized(question):
+    """The capitalized names in a question, without its opening or filler words."""
+    names = []
+    for span in NAME.findall(question):
+        words = span.split()
+        while words and words[0].casefold() in LEAD:
+            words.pop(0)
+        if words:
+            names.append(" ".join(words))
+    return list(dict.fromkeys(names))[:MAX_NAMES]
+
+
+def _seen(node_id, edges):
+    """-> (source refs, newest evidence day) of one node, from its DOCUMENTED_IN links and every link's evidence day."""
+    refs, days = set(), set()
+    for (kind, src, dst), edge in edges.items():
+        if node_id in (src, dst):
+            if kind == "DOCUMENTED_IN" and src == node_id and edge.get("ref"):
+                refs.add(edge["ref"])
+            if edge.get("evidence_at"):
+                days.add(str(edge["evidence_at"]))
+    return sorted(refs), max(days) if days else None
+
+
+def _clash(ids, nodes, edges, asked):
+    """Every record that carries one asked name, with what tells them apart: kind, company, sources and last day seen."""
+    out = []
+    for node_id in ids:
+        refs, day = _seen(node_id, edges)
+        row = {
+            **_candidate(node_id, nodes, edges),
+            "kind": node_id.split(":", 1)[0],
+            "name": nodes[node_id].get("name") or asked,
+            "sources": refs[:3],
+            "last_seen": day,
+        }
+        row["why"] = "; ".join(
+            part
+            for part in (
+                f"{row['kind'].lower()} named {row['name']}",
+                f"company {row['company']}" if row.get("company") else "no company on record",
+                f"seen in {', '.join(row['sources'])}" if row["sources"] else "",
+                f"last seen {day}" if day else "",
+            )
+            if part
+        )
+        out.append(row)
+    return out
+
+
+def _named_in(question, state):
+    """People and companies a question names in two to four words, capitalized or not, matched to the served graph in one
+    read -> ([{"entity"}], clash), or None when the graph cannot be read. A name two records carry is the clash, never a pick."""
+    try:
+        nodes, edges, _ = _serve(state)
+    except GraphError:
+        return None
+    labels = {}
+    for node_id, node in nodes.items():
+        if node.get("kind") in ("Person", "Company"):
+            for label in (node.get("name"), *str(node.get("alias") or "").split("; ")):
+                text = graph_life_key.norm(label)
+                if " " in text:
+                    labels.setdefault(text, set()).add(node_id)
+    words, targets, i = WORD.findall(question), [], 0
+    while i < len(words):
+        for size in (4, 3, 2):
+            span = " ".join(words[i : i + size])
+            ids = labels.get(graph_life_key.norm(span)) if i + size <= len(words) else None
+            if ids:
+                if len(ids) > 1:
+                    return [], _clash(sorted(ids), nodes, edges, span)
+                (node_id,) = ids  # the record's own name, so the graph read resolves it exactly as stored
+                targets.append({"entity": f"{node_id.split(':', 1)[0]}:{nodes[node_id].get('name') or span}"})
+                i += size
+                break
+        else:
+            i += 1
+    return targets[:MAX_NAMES], []
+
+
+def _people_about(question, state, args):
+    """A people question that names no one: the people whose own records carry the question's words (name, relationship,
+    companies, meetings), at most three, each with why, its sources and the day last seen. None when nothing matches, the
+    graph cannot be read, or the caller holds no live graph grant."""
+    if not PEOPLE_QUESTION.search(question) or not _canonical_allowed(args, state, SOURCE_TOOL["graph"]):
+        return None
+    terms = list(
+        dict.fromkeys(w for w in re.findall(r"[a-z0-9]+", question.casefold()) if len(w) >= 3 and w not in TOPIC_SKIP)
+    )
+    if not terms:
+        return None
+    try:
+        nodes, edges, provenance = _serve(state)
+    except GraphError:
+        return None
+    texts = {n: [] for n, node in nodes.items() if node.get("kind") == "Person"}
+    for n in texts:
+        node = nodes[n]
+        texts[n] += [
+            (f"known as {node[f]}" if f != "rel" else f"relationship {node[f]}", node[f])
+            for f in ("alias", "rel")
+            if node.get(f)
+        ]
+    for (kind, src, dst), edge in sorted(edges.items()):
+        name = nodes.get(dst, {}).get("name")
+        if src in texts and name and kind != "DOCUMENTED_IN":
+            day = f" ({edge['evidence_at']})" if edge.get("evidence_at") else ""
+            texts[src].append((f"{LINK_WORDS.get(kind, kind.lower())} {name}{day}", name))
+    hits = {}
+    for term in terms:
+        found = {
+            n: why for n, rows in texts.items() for why, text in rows if f" {term} " in f" {graph_life_key.norm(text)} "
+        }
+        if found and len(found) <= max(3, TOPIC_SHARE * len(texts)):
+            hits[term] = found
+    if not hits:
+        return None
+    score, why = {}, {}
+    for found in hits.values():
+        for n, reason in found.items():
+            score[n] = score.get(n, 0) + 1 / len(found)
+            why.setdefault(n, []).append(reason)
+    seen = {n: _seen(n, edges) for n in score}
+    ranked = sorted(score, key=lambda n: (-score[n], -(int((seen[n][1] or "0").replace("-", "") or 0)), n))[:3]
+    people = [
+        {
+            "name": nodes[n].get("name") or n,
+            "key": n.split(":", 1)[1],
+            "why": "; ".join(dict.fromkeys(why[n]))[:FACT_MAX],
+            "sources": seen[n][0][:3],
+            "last_seen": seen[n][1],
+        }
+        for n in ranked
+    ]
+    facts = [
+        {
+            "subject": f"person {p['name']}",
+            "value": "; ".join(
+                x
+                for x in (
+                    p["why"],
+                    f"sources {', '.join(p['sources'])}" if p["sources"] else "",
+                    f"last seen {p['last_seen']}" if p["last_seen"] else "",
+                )
+                if x
+            )[:FACT_MAX],
+            "source": "graph",
+            "authority": "derived",
+            "cite": {**provenance, "key": p["key"]},
+        }
+        for p in people
+    ]
+    return {"facts": facts, "people": people, "terms": sorted(hits)}
 
 
 def _discover_target(question, state, args=None):
     """WP1/WP2: the one graph or ticket target a natural question names, from the question alone.
 
-    -> ({"ticket", "entity"} | {"entity"} | None, ambiguous). A LIFE-n key in the text is a ticket. A capitalized name is
+    -> ({"ticket", "entity"} | {"entity"} | None, ambiguous). A LIFE-n key in the text is a ticket. A person or company
+    named in two to four words, in any case, is matched to the served graph's names (two records with that name are the
+    candidates, each with why). Failing that, a capitalized name (without the question's opening words) is
     resolved by `graph_life_key.resolve` against the person and company keys the graph holds; a name under both kinds, or
     two different targets, is ambiguous and never guessed. With neither, the words of the question are matched to ticket
     titles through the Jira read the caller's own `jira_ticket` grant covers: one clear title is the ticket, close ones
     are ambiguous (a list of at most three keys and titles), none is no target."""
     found = [{"ticket": k, "entity": k} for k in dict.fromkeys(re.findall(r"\bLIFE-[0-9]{1,6}\b", question))]
-    for name in list(dict.fromkeys(NAME.findall(question[1:] if question[:1].isupper() else question)))[:MAX_NAMES]:
+    spoken = _named_in(question, state)
+    if spoken and spoken[1]:
+        return None, spoken[1]
+    found += spoken[0] if spoken else []
+    for name in [] if spoken and spoken[0] else _capitalized(question):
         known = set()
         for kind in ("Person", "Company"):
             try:
@@ -924,7 +1106,34 @@ def ask_sources(args, state):
         return weekly_risk(state, now)
     natural = not any(args.get(k) for k in ("entity", "ticket", "github_path", "notion_page", "check"))
     if natural:
-        target, ambiguous = _discover_target(question, state, args)
+        asks_people = bool(PEOPLE_QUESTION.search(question))
+        target, ambiguous = _discover_target(question, state, None if asks_people else args)
+        if (
+            asks_people and not target and not ambiguous
+        ):  # a people question naming no one: people first, then ticket titles
+            about = _people_about(question, state, args)
+            if about:
+                out = _gate(
+                    {"status": "OK", "facts": about["facts"], "conflicts": [], "used": ["graph"], "skipped": {}},
+                    state,
+                    args,
+                    True,
+                )
+                shown = {f["subject"] for f in out["facts"]}
+                return {
+                    **out,
+                    "people": [p for p in about["people"] if f"person {p['name']}" in shown],
+                    "matched": about["terms"],
+                    "untrusted_text": True,
+                    "skill": _skill("context-discovery"),
+                    "plan": ["graph"],
+                    "fetched_at": ct_stamp.stamp(now),
+                }
+            titled = _title_match(question, state, args)
+            if len(titled) == 1:
+                target = {"ticket": titled[0]["key"], "entity": titled[0]["key"]}
+            elif titled:
+                ambiguous = titled
         if ambiguous:
             return {
                 "status": "AMBIGUOUS",
@@ -933,6 +1142,13 @@ def ask_sources(args, state):
                         "candidates": [
                             {"key": r["key"], "title": r["summary"]} if "summary" in r else r for r in ambiguous
                         ],
+                        **(
+                            {
+                                "why": f"{len(ambiguous)} records carry the name you asked; each candidate says how it differs"
+                            }
+                            if any("why" in r for r in ambiguous)
+                            else {}
+                        ),
                         **({"untrusted_text": True} if any("summary" in r for r in ambiguous) else {}),
                     }
                     if ambiguous is not True
@@ -1163,11 +1379,19 @@ def _note_failed(ns, attempt, word):
 
 def _served(op, start, state, entity=None):
     """The graph answer from the served records, or GraphError(reason)."""
+    ns = NS_BUILD if op == "graph_untraced_work" or start.split(":", 1)[0] in graph_index.BUILD_KINDS else NS
+    nodes, edges, provenance = _serve(state, ns)
+    start = _resolve(start, entity, nodes, edges)
+    data = answer(op, start, nodes, edges)
+    return {**data, "provenance": {**provenance, "key": start.split(":", 1)[1]}}
+
+
+def _serve(state, ns=NS):
+    """-> (nodes, edges, provenance) of the served checkpoint, or GraphError(reason)."""
     client, store = state.get("client"), state.get("store")
     if client is None or store is None:
         raise GraphError("source_unavailable")
     now = state["now"]() if state.get("now") else datetime.now(timezone.utc).replace(tzinfo=None)
-    ns = NS_BUILD if op == "graph_untraced_work" or start.split(":", 1)[0] in graph_index.BUILD_KINDS else NS
     for attempt in range(
         READ_TRIES
     ):  # a read that fails in transit or overlaps a write is tried again, never answered from
@@ -1187,19 +1411,17 @@ def _served(op, start, state, entity=None):
                 time.sleep(READ_PAUSE)
                 continue
             raise GraphError("source_unavailable") from None
-    start = _resolve(start, entity, nodes, edges)
-    data = answer(op, start, nodes, edges)
-    return {
-        **data,
-        "provenance": {
+    return (
+        nodes,
+        edges,
+        {
             "source": "graph_index",
             "ns": ns,
-            "key": start.split(":", 1)[1],
             "generation": row["generation"],
             "published_at": ct_stamp.stamp(row["published_at"].replace(tzinfo=timezone.utc)),
             "fetched_at": ct_stamp.stamp(now.replace(tzinfo=timezone.utc)),
         },
-    }
+    )
 
 
 def wire(environ, state):

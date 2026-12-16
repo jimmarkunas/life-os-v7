@@ -454,7 +454,9 @@ class LiveNotion(unittest.TestCase):
         self.assertEqual((sorted(state["fetchers"]), state["rows"]), (["github", "github_pr"], None))
         state = {"fetchers": {}, "rows": None}
         S.wire({"NOTION_READONLY_TOKEN": "tok-synthetic-12345"}, state)
-        self.assertEqual((sorted(state["fetchers"]), state["rows"]), (["github", "github_pr", "notion"], None))
+        self.assertEqual(
+            (sorted(state["fetchers"]), state["rows"]), (["github", "github_pr", "notion", "resolve"], None)
+        )  # resolve: a page the routing index names, through the same token
         state = {"fetchers": {}, "rows": None}
         S.wire(
             {
