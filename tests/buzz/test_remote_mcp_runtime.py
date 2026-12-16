@@ -333,6 +333,7 @@ class FirstClassMemoryTools(Server):
                 "buzz_capabilities",
                 "buzz_publish",
                 "buzz_read",
+                "jim_context",
                 "memory_ask",
                 "memory_correct",
                 "memory_recall",
