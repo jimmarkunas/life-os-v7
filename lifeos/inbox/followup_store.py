@@ -1,20 +1,15 @@
-"""State store for Followup threads in the V7 MySQL store.
-
-`FollowupStore(connect)`: `connect` is a context manager yielding a connection. Tables (created only by
-`ensure_schema`, which nothing runs automatically): v7_followup_threads, _checkpoints (one cursor per workspace,
-account and source), _overrides (user checkpoint overrides; never edit a source due date), _suppressions (evidence
-that must never reopen a thread) and _payload (ONE payload per scope, plus
-one row under TILE_MARKS_KEY: the Agent Inbox tile counts last written). The one write path, `accept(batch)`, validates,
-writes threads and cursor in ONE transaction, reads back and compares, then commits; any failure rolls back. Stores
-hashes, fixed words, UTC times, bounded labels and https/concord links only; TGP and unknown workspaces are refused.
-"""
+"""Transactional, scoped Followup persistence with fixed errors and readback checks."""
 
 import json
-from datetime import datetime, timezone
-
+import os
+import re
+from contextlib import contextmanager
+from lifeos.inbox import schema as inbox_schema
 from lifeos.inbox.ledger import digest, stamp
 from lifeos.inbox.model import UNRELEASED_WORKSPACES, WORKSPACES
 from lifeos.platform.fixed_code import fixed
+from lifeos.platform import db
+from lifeos.platform.followup_readers import SOURCES
 
 SCHEMA = (
     """CREATE TABLE IF NOT EXISTS v7_followup_threads (
@@ -39,14 +34,7 @@ SCHEMA = (
         PRIMARY KEY (scope_key)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4""",
 )
-TABLES = (
-    "v7_followup_threads",
-    "v7_followup_checkpoints",
-    "v7_followup_overrides",
-    "v7_followup_suppressions",
-    "v7_followup_payload",
-)
-SOURCES = ("gmail", "outlook", "calendar", "jira", "todoist", "notion", "interview_os")
+TABLES = tuple(statement.split("EXISTS ")[1].split(" ")[0] for statement in SCHEMA)
 CLASSES = ("waiting", "owed", "value_add", "outcome_thread")
 OWNERS = ("jim", "external", "ambiguous")
 STATES = ("needs_action", "waiting", "upcoming", "review")
@@ -54,37 +42,9 @@ BASES = ("source", "suggested", "")
 CONFIDENCE = ("low", "medium", "high")
 RESOLUTIONS = ("open", "closed", "dismissed")
 PAYLOAD_STATES = ("PASS", "DEGRADED")
-TILE_MARKS_KEY = "agent-inbox|tiles"  # one keyed row in v7_followup_payload: the Agent Inbox tile counts last written
 PAYLOAD_MAX = 1_000_000  # characters of JSON per payload; the column is MEDIUMTEXT (16 MB)
-THREAD_COLUMNS = (
-    "thread_id",
-    "workspace",
-    "account",
-    "outcome",
-    "klass",
-    "owner",
-    "state",
-    "checkpoint_at",
-    "checkpoint_basis",
-    "confidence",
-    "source_refs",
-    "evidence_fp",
-    "resolution",
-    "version",
-    "first_seen",
-    "last_accepted",
-)
-CONTENT = (
-    "outcome",
-    "klass",
-    "owner",
-    "state",
-    "checkpoint_at",
-    "checkpoint_basis",
-    "confidence",
-    "source_refs",
-    "evidence_fp",
-)
+THREAD_COLUMNS = tuple(re.findall(r"(?:^|,)\s*(\w+)\s+\w+", SCHEMA[0].split("PRIMARY KEY", 1)[0].split("(", 1)[1]))
+CONTENT = THREAD_COLUMNS[3:12]
 
 
 class FollowupRejected(ValueError):
@@ -156,29 +116,42 @@ class FollowupStore:
     def __init__(self, connect):
         self._connect = connect
 
-    def ensure_schema(self):
+    @contextmanager
+    def _cursor(self):
         with (
             fixed(Exception, FollowupStoreError, "FOLLOWUP_STORE_UNAVAILABLE"),
             self._connect() as connection,
             connection.cursor() as cursor,
         ):
+            yield connection, cursor
+
+    def ensure_schema(self):
+        with self._cursor() as (_, cursor):
             for statement in SCHEMA:
                 cursor.execute(statement)
 
     def _read(self, sql, args=(), fetch="all"):
-        with (
-            fixed(Exception, FollowupStoreError, "FOLLOWUP_STORE_UNAVAILABLE"),
-            self._connect() as connection,
-            connection.cursor() as cursor,
-        ):
+        with self._cursor() as (_, cursor):
             cursor.execute(sql, tuple(args))
             return cursor.fetchone() if fetch == "one" else cursor.fetchall()
 
+    @contextmanager
+    def _transaction(self, keep=None):
+        with (
+            fixed(Exception, FollowupStoreError, "FOLLOWUP_STORE_UNAVAILABLE", keep=keep or ()),
+            self._connect() as connection,
+        ):
+            connection.begin()
+            try:
+                with connection.cursor() as cursor:
+                    yield cursor
+                connection.commit()
+            except BaseException:
+                connection.rollback()
+                raise
+
     def accept(self, workspace, account, source, items, cursor_value, now, complete=True):
-        """Validate, write every thread and (when `complete`) the source cursor in one transaction, read back,
-        compare, commit. Returns {"written", "unchanged", "suppressed", "cursor_advanced"}. `complete=False` (a
-        failed, denied or truncated source read) never advances the cursor.
-        """
+        """Atomically upsert threads and optionally advance a fully-read source cursor."""
         _scope(workspace, account)
         _need(source in SOURCES, "source_not_approved")
         _need(isinstance(cursor_value, str) and len(cursor_value) <= 200, "cursor_invalid")
@@ -187,35 +160,25 @@ class FollowupStore:
         stamped = stamp(now)
         out = {"written": 0, "unchanged": 0, "suppressed": 0, "cursor_advanced": False}
         expected = []
-        with (
-            fixed(Exception, FollowupStoreError, "FOLLOWUP_STORE_UNAVAILABLE", keep=FollowupStoreError),
-            self._connect() as connection,
-        ):
-            connection.begin()
-            try:
-                with connection.cursor() as cursor:
-                    for row in rows:
-                        wanted = self._upsert(cursor, row, stamped, out)
-                        if wanted:
-                            expected.append(wanted)
-                    for wanted in expected:
-                        cursor.execute(
-                            f"SELECT {', '.join(THREAD_COLUMNS)} FROM v7_followup_threads WHERE thread_id=%s AND workspace=%s AND account=%s",
-                            (wanted["thread_id"], workspace, account),
-                        )
-                        found = cursor.fetchone()
-                        if not found or any(
-                            dict(zip(THREAD_COLUMNS, found, strict=True))[k] != wanted[k]
-                            for k in CONTENT + ("thread_id", "resolution")
-                        ):
-                            raise FollowupStoreError("FOLLOWUP_READBACK_MISMATCH")
-                    if complete:
-                        self._advance(cursor, workspace, account, source, cursor_value, stamped)
-                        out["cursor_advanced"] = True
-                connection.commit()
-            except BaseException:
-                connection.rollback()
-                raise
+        with self._transaction(FollowupStoreError) as cursor:
+            for row in rows:
+                wanted = self._upsert(cursor, row, stamped, out)
+                if wanted:
+                    expected.append(wanted)
+            for wanted in expected:
+                cursor.execute(
+                    f"SELECT {', '.join(THREAD_COLUMNS)} FROM v7_followup_threads WHERE thread_id=%s AND workspace=%s AND account=%s",
+                    (wanted["thread_id"], workspace, account),
+                )
+                found = cursor.fetchone()
+                if not found or any(
+                    dict(zip(THREAD_COLUMNS, found, strict=True))[k] != wanted[k]
+                    for k in CONTENT + ("thread_id", "resolution")
+                ):
+                    raise FollowupStoreError("FOLLOWUP_READBACK_MISMATCH")
+            if complete:
+                self._advance(cursor, workspace, account, source, cursor_value, stamped)
+                out["cursor_advanced"] = True
         return out
 
     def _upsert(self, cursor, row, stamped, out):
@@ -245,33 +208,17 @@ class FollowupStore:
         if not reopen and all(current[k] == row[k] for k in CONTENT):
             out["unchanged"] += 1
             return {**current}
+        fields = CONTENT + ("resolution", "last_accepted", "version")
         changes = {
             **{k: row[k] for k in CONTENT},
             "resolution": "open",
             "last_accepted": stamped,
             "version": current["version"] + 1,
         }
+        assignments = ", ".join(f"{key}=%s" for key in fields)
         cursor.execute(
-            "UPDATE v7_followup_threads SET outcome=%s, klass=%s, owner=%s, state=%s, checkpoint_at=%s, checkpoint_basis=%s, confidence=%s, source_refs=%s, evidence_fp=%s, resolution=%s, "
-            "last_accepted=%s, version=%s WHERE thread_id=%s AND version=%s",
-            [
-                changes[k]
-                for k in (
-                    "outcome",
-                    "klass",
-                    "owner",
-                    "state",
-                    "checkpoint_at",
-                    "checkpoint_basis",
-                    "confidence",
-                    "source_refs",
-                    "evidence_fp",
-                    "resolution",
-                    "last_accepted",
-                    "version",
-                )
-            ]
-            + [row["thread_id"], current["version"]],
+            f"UPDATE v7_followup_threads SET {assignments} WHERE thread_id=%s AND version=%s",
+            [changes[k] for k in fields] + [row["thread_id"], current["version"]],
         )
         if cursor.rowcount != 1:
             raise FollowupStoreError("FOLLOWUP_STORE_UNAVAILABLE")
@@ -281,42 +228,26 @@ class FollowupStore:
     @staticmethod
     def _advance(cursor, workspace, account, source, cursor_value, stamped):
         cursor.execute(
-            "SELECT 1 FROM v7_followup_checkpoints WHERE workspace=%s AND account=%s AND source=%s",
-            (workspace, account, source),
+            "INSERT INTO v7_followup_checkpoints (workspace, account, source, cursor_value, accepted_at) "
+            "VALUES (%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE cursor_value=VALUES(cursor_value), accepted_at=VALUES(accepted_at)",
+            (workspace, account, source, cursor_value, stamped),
         )
-        if cursor.fetchone():
-            cursor.execute(
-                "UPDATE v7_followup_checkpoints SET cursor_value=%s, accepted_at=%s WHERE workspace=%s AND account=%s AND source=%s",
-                (cursor_value, stamped, workspace, account, source),
-            )
-        else:
-            cursor.execute(
-                "INSERT INTO v7_followup_checkpoints (workspace, account, source, cursor_value, accepted_at) VALUES (%s,%s,%s,%s,%s)",
-                (workspace, account, source, cursor_value, stamped),
-            )
 
     def resolve(self, workspace, account, identity_key, resolution, evidence_fp, now):
         _scope(workspace, account)
         _need(resolution in ("closed", "dismissed"), "resolution_unknown")
         _need(isinstance(evidence_fp, str) and len(evidence_fp) == 64, "evidence_fp_invalid")
         tid = thread_id(workspace, account, identity_key)
-        with fixed(Exception, FollowupStoreError, "FOLLOWUP_STORE_UNAVAILABLE"), self._connect() as connection:
-            connection.begin()
-            try:
-                with connection.cursor() as cursor:
-                    cursor.execute(
-                        "INSERT IGNORE INTO v7_followup_suppressions (thread_id, fingerprint, reason, at) VALUES (%s,%s,%s,%s)",
-                        (tid, evidence_fp, resolution, stamp(now)),
-                    )
-                    cursor.execute(
-                        "UPDATE v7_followup_threads SET resolution=%s, version=version+1, last_accepted=%s WHERE thread_id=%s AND workspace=%s AND account=%s AND resolution='open'",
-                        (resolution, stamp(now), tid, workspace, account),
-                    )
-                    changed = cursor.rowcount == 1
-                connection.commit()
-            except BaseException:
-                connection.rollback()
-                raise
+        with self._transaction() as cursor:
+            cursor.execute(
+                "INSERT IGNORE INTO v7_followup_suppressions (thread_id, fingerprint, reason, at) VALUES (%s,%s,%s,%s)",
+                (tid, evidence_fp, resolution, stamp(now)),
+            )
+            cursor.execute(
+                "UPDATE v7_followup_threads SET resolution=%s, version=version+1, last_accepted=%s WHERE thread_id=%s AND workspace=%s AND account=%s AND resolution='open'",
+                (resolution, stamp(now), tid, workspace, account),
+            )
+            changed = cursor.rowcount == 1
         return changed
 
     def set_override(self, workspace, account, identity_key, checkpoint_at, set_by, now):
@@ -326,28 +257,18 @@ class FollowupStore:
             "checkpoint_not_utc",
         )
         tid = thread_id(workspace, account, identity_key)
-        with (
-            fixed(Exception, FollowupStoreError, "FOLLOWUP_STORE_UNAVAILABLE"),
-            self._connect() as connection,
-            connection.cursor() as cursor,
-        ):
+        with self._cursor() as (_, cursor):
             cursor.execute(
                 "SELECT 1 FROM v7_followup_threads WHERE thread_id=%s AND workspace=%s AND account=%s",
                 (tid, workspace, account),
             )
             if not cursor.fetchone():
                 return False
-            cursor.execute("SELECT 1 FROM v7_followup_overrides WHERE thread_id=%s", (tid,))
-            if cursor.fetchone():
-                cursor.execute(
-                    "UPDATE v7_followup_overrides SET checkpoint_at=%s, set_by=%s, set_at=%s WHERE thread_id=%s",
-                    (checkpoint_at, set_by, stamp(now), tid),
-                )
-            else:
-                cursor.execute(
-                    "INSERT INTO v7_followup_overrides (thread_id, checkpoint_at, set_by, set_at) VALUES (%s,%s,%s,%s)",
-                    (tid, checkpoint_at, set_by, stamp(now)),
-                )
+            cursor.execute(
+                "INSERT INTO v7_followup_overrides (thread_id, checkpoint_at, set_by, set_at) VALUES (%s,%s,%s,%s) "
+                "ON DUPLICATE KEY UPDATE checkpoint_at=VALUES(checkpoint_at), set_by=VALUES(set_by), set_at=VALUES(set_at)",
+                (tid, checkpoint_at, set_by, stamp(now)),
+            )
         return True
 
     def threads(self, workspace, account):
@@ -377,11 +298,7 @@ class FollowupStore:
         return {"cursor": row[0], "accepted_at": row[1]} if row else None
 
     def save_payload(self, workspace, account, payload):
-        """Validate, write ONE row for this scope and read it back; True when it equals the payload. Refused with
-        nothing written: TGP or unknown workspace, a non-dict or another scope's payload, a state other than PASS
-        or DEGRADED, a missing or over-32-character generated_at, non-JSON, or over PAYLOAD_MAX. Failures raise
-        FOLLOWUP_STORE_UNAVAILABLE or FOLLOWUP_READBACK_MISMATCH.
-        """
+        """Validate, upsert, and verify the single payload row for this scope."""
         _scope(workspace, account)
         _need(isinstance(payload, dict), "payload_invalid")
         _need(payload.get("workspace") == workspace and payload.get("account") == account, "payload_scope_mismatch")
@@ -393,11 +310,7 @@ class FollowupStore:
         except (TypeError, ValueError):
             raise FollowupRejected("payload_invalid") from None
         _need(len(text) <= PAYLOAD_MAX, "payload_too_large")
-        with (
-            fixed(Exception, FollowupStoreError, "FOLLOWUP_STORE_UNAVAILABLE"),
-            self._connect() as connection,
-            connection.cursor() as cursor,
-        ):
+        with self._cursor() as (_, cursor):
             cursor.execute(
                 "INSERT INTO v7_followup_payload (scope_key, payload, generated_at, state) VALUES (%s,%s,%s,%s) "
                 "ON DUPLICATE KEY UPDATE payload=VALUES(payload), generated_at=VALUES(generated_at), state=VALUES(state)",
@@ -424,37 +337,124 @@ class FollowupStore:
             raise FollowupStoreError("FOLLOWUP_READBACK_MISMATCH")
         return payload
 
-    def tile_marks(self):
-        """The Agent Inbox tile counts last written to the report page and when, as ({label: n}, aware UTC time), or None."""
-        row = self._read(
-            "SELECT payload, generated_at, state FROM v7_followup_payload WHERE scope_key=%s", (TILE_MARKS_KEY,), "one"
-        )
-        if not row:
-            return None
-        try:
-            marks = json.loads(row[0])
-            at = datetime.strptime(row[1], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-        except (TypeError, ValueError):
-            return None
-        counts = marks.get("counts") if isinstance(marks, dict) else None
-        if not isinstance(counts, dict) or not all(isinstance(v, int) for v in counts.values()):
-            return None
-        return counts, at
 
-    def save_tile_marks(self, counts, now):
-        _need(isinstance(counts, dict) and all(isinstance(v, int) for v in counts.values()), "tile_marks_invalid")
-        text = json.dumps({"counts": counts}, sort_keys=True)
-        with (
-            fixed(Exception, FollowupStoreError, "FOLLOWUP_STORE_UNAVAILABLE"),
-            self._connect() as connection,
-            connection.cursor() as cursor,
-        ):
-            cursor.execute(
-                "INSERT INTO v7_followup_payload (scope_key, payload, generated_at, state) VALUES (%s,%s,%s,%s) "
-                "ON DUPLICATE KEY UPDATE payload=VALUES(payload), generated_at=VALUES(generated_at), state=VALUES(state)",
-                (TILE_MARKS_KEY, text, stamp(now), "PASS"),
-            )
-        return True
+KEY_LIMITS = {"dynamic": 3072, "compressed": 3072, "compact": 767, "redundant": 767}
+_COLUMN = re.compile(r"(\w+)\s+(CHAR|VARCHAR)\((\d+)\)")
+_KEY = re.compile(r"\bKEY\s*(?:\w+\s*)?\(([^)]*)\)")
+
+
+def plan():
+    return list(SCHEMA)
+
+
+def _parts(statement):
+    body = statement[statement.index("(") + 1 : statement.rindex(")")]
+    parts, depth, current = [], 0, ""
+    for char in body:
+        depth += (char == "(") - (char == ")")
+        if char == "," and depth == 0:
+            parts.append(current.strip())
+            current = ""
+        else:
+            current += char
+    return parts + [current.strip()]
+
+
+def column_counts():
+    """Count each table's columns from the canonical DDL."""
+    return {
+        table: sum(1 for part in _parts(statement) if not re.match(r"(PRIMARY|UNIQUE|KEY)\b", part))
+        for table, statement in zip(TABLES, SCHEMA, strict=True)
+    }
+
+
+def key_bytes():
+    """Compute the largest index width per table under utf8mb4."""
+    out = {}
+    for table, statement in zip(TABLES, SCHEMA, strict=True):
+        widths = {}
+        for name, kind, size in _COLUMN.findall(statement):
+            chars = int(size) * 4
+            widths[name] = chars + (0 if kind == "CHAR" else (1 if chars <= 255 else 2))
+        keys = [sum(widths[column.strip()] for column in cols.split(",")) for cols in _KEY.findall(statement)]
+        out[table] = max(keys)
+    return out
+
+
+def check(cursor):
+    largest = max(key_bytes().values())
+    out = {
+        "server": None,
+        "version": None,
+        "row_format": None,
+        "tables_present": [],
+        "grants": None,
+        "largest_key_bytes": largest,
+        "key_limit_bytes": None,
+        "keys_fit": None,
+    }
+
+    def attempt(read, default=None):
+        try:
+            return read()
+        except Exception:  # noqa: BLE001
+            return default
+
+    version = attempt(lambda: str(inbox_schema._one(cursor, "SELECT VERSION()") or ""))
+    if version is not None:
+        out["server"] = "mariadb" if "mariadb" in version.lower() else "mysql"
+        found = re.match(r"(\d+)\.(\d+)", version)
+        out["version"] = f"{found.group(1)}.{found.group(2)}" if found else None
+    out["row_format"] = attempt(lambda: str(inbox_schema._one(cursor, "SELECT @@innodb_default_row_format")).lower())
+    if out["row_format"] is not None:
+        out["key_limit_bytes"] = KEY_LIMITS.get(out["row_format"])
+        out["keys_fit"] = None if out["key_limit_bytes"] is None else largest <= out["key_limit_bytes"]
+    out["tables_present"] = attempt(lambda: sorted(str(row[0]) for row in _tables(cursor) if str(row[0]) in TABLES), [])
+    out["grants"] = attempt(lambda: inbox_schema._grants(cursor))
+    out["ready"] = bool(out["keys_fit"] and out["grants"] and all(out["grants"].values()))
+    return out
+
+
+def _tables(cursor):
+    cursor.execute("SHOW TABLES LIKE 'v7\\_followup\\_%'")
+    return cursor.fetchall()
+
+
+def run(limit, live):
+    with db.connect() as connection, connection.cursor() as cursor:
+        return {"check": check(cursor), "tables_in_plan": len(SCHEMA)}
+
+
+class SchemaError(RuntimeError):
+    """The message is always a fixed code."""
+
+
+def apply(cursor):
+    before = check(cursor)
+    if not before["ready"]:
+        raise SchemaError("FOLLOWUP_SCHEMA_NOT_READY")
+    if before["tables_present"]:
+        raise SchemaError("FOLLOWUP_SCHEMA_TABLES_EXIST")
+    for statement in SCHEMA:
+        cursor.execute(statement)
+    after = check(cursor)
+    expected, columns, rows = column_counts(), {}, {}
+    for table in TABLES:
+        cursor.execute(f"SHOW COLUMNS FROM {table}")
+        columns[table] = len(cursor.fetchall())
+        cursor.execute(f"SELECT COUNT(*) FROM {table}")
+        rows[table] = int(cursor.fetchone()[0])
+    verified = after["tables_present"] == sorted(TABLES) and columns == expected and not any(rows.values())
+    if not verified:
+        raise SchemaError("FOLLOWUP_SCHEMA_VERIFY_FAILED")
+    return {"created": sorted(TABLES), "columns": columns, "rows": rows, "verified": True}
+
+
+def apply_stage(limit, live):
+    with db.connect() as connection, connection.cursor() as cursor:
+        if os.environ.get("SCHEMA_CONFIRM") != "APPLY":
+            return {"dry_run": True, "check": check(cursor)}
+        return apply(cursor)
 
 
 __all__ = [
@@ -467,4 +467,13 @@ __all__ = [
     "thread_id",
     "scope_key",
     "normalize",
+    "KEY_LIMITS",
+    "plan",
+    "column_counts",
+    "key_bytes",
+    "check",
+    "run",
+    "SchemaError",
+    "apply",
+    "apply_stage",
 ]

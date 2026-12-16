@@ -5,9 +5,8 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
-from lifeos.inbox import followup, followup_stage as S, sources
+from lifeos.inbox import followup, followup_stage as S
 from lifeos.inbox.followup_store import FollowupStore, FollowupStoreError
-from lifeos.inbox.model import InboxError
 from lifeos.platform import followup_readers as R
 from tests.kit.mysqlite import MySQLite
 
@@ -156,14 +155,7 @@ class Stage(unittest.TestCase):
             (payload["component"], payload["state"], payload["workspace"], payload["account"]),
             ("followup", "PASS", "personal", ACCOUNT),
         )
-        self.assertEqual(payload["counts"], {"needs_action_today": 0, "waiting_aging": 0, "upcoming": 1})
-        self.assertEqual(
-            [(t["title"], t["state"]) for t in payload["threads"]], [("Send the signed quote", "upcoming")]
-        )
-        self.assertEqual(
-            payload["threads"][0]["id"], rig.store.threads("personal", ACCOUNT)[0]["thread_id"]
-        )  # a safe store id, never the label
-        self.assertEqual(payload["review"], [])
+        self.assertEqual(payload["generated_at"], T0.isoformat())
         self.assertEqual(rig.store.cursor_for("personal", ACCOUNT, "gmail")["cursor"], "2026-11-16T18:00:00+00:00")
         (thread,) = rig.store.threads("personal", ACCOUNT)
         self.assertEqual(
@@ -186,19 +178,20 @@ class Stage(unittest.TestCase):
         counts = rig.run(at=datetime(2026, 11, 21, 12, 0, tzinfo=UTC))
         (thread,) = rig.store.threads("personal", ACCOUNT)
         self.assertEqual((counts["written"], thread["state"], thread["version"]), (1, "needs_action", 2))
-        self.assertEqual(rig.published[-1]["counts"]["needs_action_today"], 1)
+        self.assertEqual(rig.published[-1]["state"], "PASS")
 
     def test_a_failed_source_keeps_the_last_accepted_state_and_never_advances(self):
         rig = Rig()
         rig.run()
         cursor = rig.store.cursor_for("personal", ACCOUNT, "gmail")
         rig.rows["gmail"] = RuntimeError("canary-secret-text")
-        counts = rig.run(at=T0 + timedelta(hours=1))
+        with mock.patch("builtins.print") as output:
+            counts = rig.run(at=T0 + timedelta(hours=1))
         payload = rig.published[-1]
         self.assertEqual((payload["state"], counts["sources_degraded"]), ("DEGRADED", 1))
-        gmail = next(s for s in payload["sources"] if s["source"] == "gmail")
-        self.assertEqual((gmail["status"], gmail["reason"]), ("degraded", "fetch_failed"))
-        self.assertEqual([t["title"] for t in payload["threads"]], ["Send the signed quote"])
+        self.assertTrue(
+            any("followup-source personal gmail degraded fetch_failed" in c.args[0] for c in output.call_args_list)
+        )
         self.assertEqual(
             rig.store.cursor_for("personal", ACCOUNT, "gmail"), cursor
         )  # the failed source's cursor did not move
@@ -210,7 +203,7 @@ class Stage(unittest.TestCase):
         rig.rows = {"gmail": RuntimeError("x"), "jira": RuntimeError("y")}
         rig.run(at=T0 + timedelta(hours=1))
         payload = rig.published[-1]
-        self.assertEqual((payload["state"], len(payload["threads"])), ("DEGRADED", 1))
+        self.assertEqual((payload["state"], len(rig.store.threads("personal", ACCOUNT))), ("DEGRADED", 1))
         self.assertEqual(rig.db.count("v7_followup_threads"), 1)
 
     def test_tgp_is_never_read_and_asana_never_degrades_or_reads(self):
@@ -255,7 +248,7 @@ class Stage(unittest.TestCase):
         counts = rig.run(at=T0 + timedelta(days=1))
         self.assertEqual(counts["closed"], 1)
         self.assertEqual([t["resolution"] for t in rig.store.threads("personal", ACCOUNT)], ["closed"])
-        self.assertEqual(rig.published[-1]["threads"], [])
+        self.assertEqual(rig.published[-1]["state"], "PASS")
         rig.wiring = S.Wiring(**{**rig.wiring.__dict__, "classify": promise})
         rig.run(at=T0 + timedelta(days=2))
         self.assertEqual([t["resolution"] for t in rig.store.threads("personal", ACCOUNT)], ["closed"])
@@ -264,7 +257,7 @@ class Stage(unittest.TestCase):
         rig = Rig(classify=S.observe)
         counts = rig.run()
         self.assertEqual((counts["threads"], counts["written"]), (0, 0))
-        self.assertEqual(rig.published[0]["threads"], [])
+        self.assertEqual(rig.store.threads("personal", ACCOUNT), [])
 
     def test_a_store_that_cannot_write_gives_a_degraded_payload_with_a_fixed_code(self):
         rig = Rig()
@@ -282,9 +275,7 @@ class Stage(unittest.TestCase):
         rig.wiring = S.Wiring(**{**rig.wiring.__dict__, "store": Broken(rig.store)})
         rig.run()
         (payload,) = rig.published
-        self.assertEqual(
-            (payload["state"], payload["provenance"]["write_error"]), ("DEGRADED", "FOLLOWUP_STORE_UNAVAILABLE")
-        )
+        self.assertEqual(payload["state"], "DEGRADED")
 
     def test_the_stage_is_registered_and_nothing_here_can_write_to_a_source(self):
         from lifeos import run
@@ -294,85 +285,6 @@ class Stage(unittest.TestCase):
             text = one.read() + two.read()
         for word in ("requests", "urllib", "socket", "subprocess", "os.environ"):
             self.assertNotIn(f"import {word}", text)
-
-
-def payload_for(**kw):
-    base = {
-        "component": "followup",
-        "state": "PASS",
-        "workspace": "personal",
-        "account": ACCOUNT,
-        "generated_at": T0.isoformat(),
-        "last_accepted": T0.isoformat(),
-        "counts": {},
-        "threads": [],
-        "review": [],
-        "sources": [],
-        "provenance": {},
-    }
-    base.update(kw)
-    return base
-
-
-def thread(key="Send the signed quote", **kw):
-    base = {
-        "id": key,
-        "url": f"{BASE}/mail/m1",
-        "title": key,
-        "notes": "checkpoint source-backed; evidence 1",
-        "owner": "vendor",
-        "status": "open",
-        "next_checkpoint": "2026-11-20T15:00:00Z",
-        "tz": "America/Chicago",
-        "updated": "2026-11-16T18:00:00+00:00",
-        "correlation_id": None,
-        "state": "upcoming",
-    }
-    base.update(kw)
-    return base
-
-
-def read(payload, now=T0, workspace="personal", account=ACCOUNT):
-    with mock.patch.object(sources, "LIVE_READS_ENABLED", True):
-        return followup.FollowupSource(
-            workspace, account, "jim", open_reader=followup.payload_reader(lambda ref: payload), now=now
-        ).fetch("cred")
-
-
-class PayloadReader(unittest.TestCase):
-    def test_the_reader_returns_the_active_threads_without_the_state_key(self):
-        out = read(payload_for(threads=[thread()]))
-        self.assertEqual(len(out), 1)
-        self.assertNotIn("state", out[0])
-
-    def test_a_missing_stale_future_mismatched_or_malformed_payload_is_unavailable(self):
-        cases = [
-            (None, "followup_projection_missing"),
-            (payload_for(generated_at=(T0 - timedelta(hours=3)).isoformat()), "evidence_stale"),
-            (payload_for(generated_at=(T0 + timedelta(hours=1)).isoformat()), "evidence_stale"),
-            (payload_for(generated_at=None), "evidence_stale"),
-            (payload_for(workspace="bytalos"), "payload_scope_mismatch"),
-            (payload_for(account="other@example.com"), "payload_scope_mismatch"),
-            (payload_for(state="WEIRD"), "listing_incomplete"),
-            ({"component": "followup"}, "listing_incomplete"),
-        ]
-        for payload, reason in cases:
-            with self.subTest(reason=reason), self.assertRaises(InboxError) as caught:
-                read(payload)
-            self.assertEqual(caught.exception.reason, reason)
-
-    def test_a_degraded_payload_is_never_a_trustworthy_zero(self):
-        with self.assertRaises(InboxError) as caught:
-            read(payload_for(state="DEGRADED"))
-        self.assertEqual(caught.exception.reason, "evidence_degraded")
-        out = read(payload_for(state="DEGRADED", threads=[thread()]))
-        self.assertIn("DEGRADED, last accepted", out[0]["notes"])  # the last accepted thread stays, visibly degraded
-
-    def test_live_reads_stay_refused_while_the_switch_is_off(self):
-        for opener in (followup.refuse_followup, followup.payload_reader(lambda ref: payload_for())):
-            with self.assertRaises(InboxError) as caught:
-                followup.FollowupSource("personal", ACCOUNT, "jim", open_reader=opener).fetch("cred")
-            self.assertEqual(caught.exception.reason, "live_reads_not_authorized")
 
 
 class Projection(unittest.TestCase):

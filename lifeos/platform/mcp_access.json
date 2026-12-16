@@ -62,7 +62,8 @@
   "agent_native": "agent-lookup",
   "agent_native_report": "agent-report",
   "chatgpt_trigger": "chatgpt-trigger",
-  "auradb_related": "graph-read"
+  "auradb_related": "graph-read",
+  "followup_threads": "followup-read"
  },
  "communities": {
   "life-os": "personal",
@@ -9551,6 +9552,62 @@
    ],
    "credential_ref": "mcp-credential-claude-code-web",
    "expires": "2099-12-31",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-followup_threads",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "followup",
+   "tool": "followup_threads",
+   "purpose": "followup-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-main",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-personal-followup_threads",
+   "principal": "openclaw",
+   "tenant": "personal",
+   "account": "followup",
+   "tool": "followup_threads",
+   "purpose": "followup-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-openclaw",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-chatgpt-chat-personal-followup_threads",
+   "principal": "chatgpt-chat",
+   "tenant": "personal",
+   "account": "followup",
+   "tool": "followup_threads",
+   "purpose": "followup-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-personal-followup_threads",
+   "principal": "claude-chat",
+   "tenant": "personal",
+   "account": "followup",
+   "tool": "followup_threads",
+   "purpose": "followup-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
+   "expires": "2027-02-22",
    "revoked": false
   }
  ],

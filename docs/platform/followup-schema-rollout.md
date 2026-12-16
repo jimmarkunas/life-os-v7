@@ -1,6 +1,6 @@
 # Followup tables: check, apply and rollback (LIFE-756, Nov 16 2026)
 
-Under LIFE-696 / LIFE-737. Authority: Jim approved the `v7_followup_*` table family (D258), said "Go on all 3" (tables, source credential grants, the workflow step) at 3:15 PM CT, and in the complete-build scope addition added a fifth table, `v7_followup_payload`. Code: `lifeos/inbox/followup_store.py` (the DDL and the only writers), `lifeos/inbox/followup_schema.py` (stage `followup-schema-check`), `lifeos/inbox/followup_apply.py` (stage `followup-schema-apply`), tests `tests/inbox/test_followup_schema.py` and `tests/inbox/test_followup_store.py`. Merging the PR that holds this file creates no table.
+Under LIFE-696 / LIFE-737. Authority: Jim approved the `v7_followup_*` table family (D258), said "Go on all 3" (tables, source credential grants, the workflow step) at 3:15 PM CT, and in the complete-build scope addition added a fifth table, `v7_followup_payload`. Code: `lifeos/inbox/followup_store.py` (the DDL, schema checks and apply, and the only writers), tests `tests/inbox/test_followup_schema.py` and `tests/inbox/test_followup_store.py`. Merging the PR that holds this file creates no table.
 
 ## The five tables
 
