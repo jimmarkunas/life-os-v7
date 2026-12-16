@@ -122,8 +122,20 @@ def make(environ, run=subprocess.run):
             first = out.splitlines()[0] if out else ""
             handed = DELIVERED.match(first) if code == 0 else None
             if handed:
+                moved = out.splitlines()[1].split() if len(out.splitlines()) > 1 else []
                 return {
                     "state": "delivered",
+                    "agent": handed.group(
+                        1
+                    ),  # LIFE-1333: the window that took it; another one when the named window had no checkout
+                    **(
+                        {
+                            "rerouted_from": moved[1],
+                            "reroute_why": moved[2] if len(moved) > 2 and WORD.match(moved[2]) else "no_checkout",
+                        }
+                        if len(moved) >= 2 and moved[0] == "rerouted_from" and NAME.match(moved[1])
+                        else {}
+                    ),
                     "surface": handed.group(2),
                     "id": handed.group(3),
                     "via": handed.group(4),

@@ -16,6 +16,9 @@ standard library only; the options only point at other places in tests):
                             its line has id `ended` and `state=finished`. Read-only, like status
   cancel <name> [id]        stop it (or the window with that id) on its own surface, rescan, say `cancelled ... gone` only when it is truly gone
   link <vscode|claude-app> <prompt-file> <folder>   the deep link that opens the session with the prompt filled in
+  checkout <name> <ticket> <key>      make that window's checkout for the ticket ready (LIFE-1333): `ready <path> <branch> registered|switched|created`,
+                                      `busy` (exit 17: working on another ticket, untouched) or `refused <reason>` (exit 18)
+  checkout-holder <ticket> <exclude>  `<name> <id>` of another live window that has a ready checkout for the ticket and can take it now, or `none`
   deliver <name> <text-file> [ticket]  give a new task to the named window (for that ticket (or a window Jim started himself; never a
                             session the orchestrator started for another ticket, which start-agent leaves alone and starts a fresh window beside): typed into its Orca tab with Orca's own send (one replay of the same request,
                             one re-find of a recreated tab), sent to an app window's own message socket, or (a Codex window in VS Code) handed to the
@@ -55,6 +58,7 @@ import mac_name  # noqa: E402
 import mac_wake  # noqa: E402
 import mac_start  # noqa: E402
 import mac_cancel  # noqa: E402
+import mac_checkout  # noqa: E402
 
 # the names callers import from here
 from mac_list import (
@@ -242,6 +246,25 @@ def main(argv):
         answer, code = mac_wake.deliver(arg, argv[3], ticket, argv[5] if len(argv) == 6 else None)
         print(answer)
         return code
+    if (  # LIFE-1333: the ticket's checkout, made ready before a task is handed over (mac_checkout.py)
+        verb == "checkout"
+        and mac_base.valid_name(arg)
+        and len(argv) == 5
+        and re.fullmatch(r"LIFE-[0-9]{1,6}", argv[3])
+        and re.fullmatch(r"[A-Za-z0-9_.:@-]{1,128}", argv[4])
+    ):
+        answer, code = mac_checkout.prepare(arg, argv[3], argv[4])
+        print(answer)
+        return code
+    if (
+        verb == "checkout-holder"
+        and re.fullmatch(r"LIFE-[0-9]{1,6}", arg)
+        and len(argv) == 4
+        and mac_base.valid_name(argv[3])
+    ):
+        found = mac_checkout.holder(arg, argv[3])
+        print(found or "none")
+        return 0 if found else 1
     if verb == "hold" and len(argv) in (5, 6, 7):
         surface_ = argv[5] if len(argv) >= 6 and not argv[5].isdigit() else ""
         window_ = argv[-1] if len(argv) >= 6 and argv[-1].isdigit() else ""
