@@ -68,7 +68,7 @@ This table is rendered from `lifeos/platform/stages.json` (LIFE-768): edit a sta
 | `fit-review` | `jobs.review` | `single` | No loop over external items: one read or write unit, so its failure is the stage's own. | no |
 | `followup` | `inbox.followup_stage` | `helper` | Scopes (workspace and account) run through `isolate.run_items`; partial failure keeps the stage green, all-failed fails it. | no |
 | `followup-schema-apply` | `inbox.followup_store` | `exempt` | A one-time DDL apply: a failed statement or a failed read-back must fail the stage, and no item may be skipped, because a half-applied schema is not a result. | no |
-| `followup-schema-check` | `inbox.followup_store` | `single` | No loop over external items: one read or write unit, so its failure is the stage's own. | no |
+| `followup-schema-check` | `inbox.followup_store` | `exempt` | A read-only schema check shares its module with the separately registered one-time DDL apply; the check itself only reads flags and metadata. | no |
 | `funnel` | `jobs.funnel` | `single` | No loop over external items: one read or write unit, so its failure is the stage's own. | no |
 | `granola` | `interview.granola_bridge` | `single` | No loop over external items: one read or write unit, so its failure is the stage's own. | no |
 | `granola-auto` | `sources.interview.granola_auto` | `partial-red` | Each meeting that is left on Oracle with `failed` counts toward the stage's `failed`, and a stage-level stop (a Notion error, a deadline, a store failure) is a second path into the same count; one state machine, so moving it needs its own change (next ticket). | yes |
