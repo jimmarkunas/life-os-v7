@@ -119,6 +119,11 @@ class CanonReadingTests(unittest.TestCase):
         }
         routes = canon_reading._route_pages(index, "coding", "implement gateway dispatch routing")
         self.assertTrue(any(key == "component_owner:Platform/runtime" for key, _ in routes))
+        plain = "LIFE-1 proof: confirm the fix. No work."
+        with self.assertRaisesRegex(canon_reading.CanonReadError, "component_owner_missing"):
+            canon_reading._route_pages(index, "coding", plain)
+        routes = canon_reading._route_pages(index, "coding", plain, dispatch=True)
+        self.assertTrue(any(key == "component_owner:Platform/runtime" for key, _ in routes))
 
 
 if __name__ == "__main__":

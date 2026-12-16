@@ -305,7 +305,7 @@ def resolve_sources(ticket, text, environ=None):
     except CanonReadError:
         kind = "coding"
     _, _, index, bootstrap = _current_index(environ)
-    routed = _route_pages(index, kind, str(text or ""))
+    routed = _route_pages(index, kind, str(text or ""), dispatch=True)
     descriptors = [{"stable_id": bootstrap["page_id"], "url": "Agent Bootstrap", "approved": True, "canonical": True}]
     for key, url in routed:
         if key.startswith("component_owner:"):
@@ -426,7 +426,9 @@ def read_live_source(source, environ=None):
     }
 
 
-def _route_pages(index, kind, text):
+def _route_pages(index, kind, text, dispatch=False):
+    """The must-read (key, url) pairs for one task. A component owner comes from the components the text names; with
+    none named, work about the platform, and every gateway dispatch (`dispatch`), takes the platform/runtime owner."""
     routes = {row.get("key"): row for row in index.get("routes", []) if isinstance(row, dict)}
     task_route = next(
         (row for row in index.get("task_type_routes", []) if isinstance(row, dict) and row.get("task_type") == kind),
@@ -448,7 +450,9 @@ def _route_pages(index, kind, text):
                 matched.append(row)
                 selected.append({"key": "component_owner:" + row["component"], "url": row.get("owner")})
         if not matched:
-            if any(word in lower for word in ("gateway", "orchestrator", "dispatch", "runtime", "platform")):
+            if dispatch or any(
+                word in lower for word in ("gateway", "orchestrator", "dispatch", "runtime", "platform")
+            ):
                 fallback = next(
                     (
                         row
