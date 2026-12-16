@@ -2462,6 +2462,34 @@
       "revoked": false
     },
     {
+      "id": "g-hermes-main-bytalos-calendar_list",
+      "principal": "hermes-main-bytalos",
+      "tenant": "bytalos",
+      "account": "bytalos",
+      "tool": "calendar_list",
+      "purpose": "governed-google-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "google-rw-bytalos",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-hermes-main-bytalos-calendar_events",
+      "principal": "hermes-main-bytalos",
+      "tenant": "bytalos",
+      "account": "bytalos",
+      "tool": "calendar_events",
+      "purpose": "governed-google-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "google-rw-bytalos",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
       "id": "g-hermes-writer-bytalos-gmail_search",
       "principal": "hermes-writer-bytalos",
       "tenant": "bytalos",
@@ -2514,6 +2542,34 @@
         "read"
       ],
       "credential_ref": "google-read-bytalos-drive",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-hermes-writer-bytalos-calendar_list",
+      "principal": "hermes-writer-bytalos",
+      "tenant": "bytalos",
+      "account": "bytalos",
+      "tool": "calendar_list",
+      "purpose": "governed-google-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "google-rw-bytalos",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-hermes-writer-bytalos-calendar_events",
+      "principal": "hermes-writer-bytalos",
+      "tenant": "bytalos",
+      "account": "bytalos",
+      "tool": "calendar_events",
+      "purpose": "governed-google-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "google-rw-bytalos",
       "expires": "2027-02-22",
       "revoked": false
     },
@@ -2574,6 +2630,34 @@
       "revoked": false
     },
     {
+      "id": "g-hermes-claude-hermes-bytalos-calendar_list",
+      "principal": "hermes-claude-hermes-bytalos",
+      "tenant": "bytalos",
+      "account": "bytalos",
+      "tool": "calendar_list",
+      "purpose": "governed-google-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "google-rw-bytalos",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-hermes-claude-hermes-bytalos-calendar_events",
+      "principal": "hermes-claude-hermes-bytalos",
+      "tenant": "bytalos",
+      "account": "bytalos",
+      "tool": "calendar_events",
+      "purpose": "governed-google-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "google-rw-bytalos",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
       "id": "g-chatgpt-chat-bytalos-gmail_search",
       "principal": "chatgpt-chat-bytalos",
       "tenant": "bytalos",
@@ -2626,6 +2710,34 @@
         "read"
       ],
       "credential_ref": "google-read-bytalos-drive",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-chatgpt-chat-bytalos-calendar_list",
+      "principal": "chatgpt-chat-bytalos",
+      "tenant": "bytalos",
+      "account": "bytalos",
+      "tool": "calendar_list",
+      "purpose": "governed-google-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "google-rw-bytalos",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-chatgpt-chat-bytalos-calendar_events",
+      "principal": "chatgpt-chat-bytalos",
+      "tenant": "bytalos",
+      "account": "bytalos",
+      "tool": "calendar_events",
+      "purpose": "governed-google-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "google-rw-bytalos",
       "expires": "2027-02-22",
       "revoked": false
     },
@@ -11638,6 +11750,30 @@
       "status": "synthetic"
     },
     {
+      "principal": "hermes-main-bytalos",
+      "tool": "calendar_list",
+      "action": "read",
+      "provider": "google",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/google_read.py",
+      "as_of": "2026-12-15",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "hermes-main-bytalos",
+      "tool": "calendar_events",
+      "action": "read",
+      "provider": "google",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/google_read.py",
+      "as_of": "2026-12-15",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
       "principal": "hermes-writer-bytalos",
       "tool": "gmail_search",
       "action": "read",
@@ -11686,6 +11822,30 @@
       "status": "synthetic"
     },
     {
+      "principal": "hermes-writer-bytalos",
+      "tool": "calendar_list",
+      "action": "read",
+      "provider": "google",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/google_read.py",
+      "as_of": "2026-12-15",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "hermes-writer-bytalos",
+      "tool": "calendar_events",
+      "action": "read",
+      "provider": "google",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/google_read.py",
+      "as_of": "2026-12-15",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
       "principal": "hermes-claude-hermes-bytalos",
       "tool": "gmail_search",
       "action": "read",
@@ -11734,6 +11894,30 @@
       "status": "synthetic"
     },
     {
+      "principal": "hermes-claude-hermes-bytalos",
+      "tool": "calendar_list",
+      "action": "read",
+      "provider": "google",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/google_read.py",
+      "as_of": "2026-12-15",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "hermes-claude-hermes-bytalos",
+      "tool": "calendar_events",
+      "action": "read",
+      "provider": "google",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/google_read.py",
+      "as_of": "2026-12-15",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
       "principal": "chatgpt-chat-bytalos",
       "tool": "gmail_search",
       "action": "read",
@@ -11772,6 +11956,30 @@
     {
       "principal": "chatgpt-chat-bytalos",
       "tool": "drive_read",
+      "action": "read",
+      "provider": "google",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/google_read.py",
+      "as_of": "2026-12-15",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "chatgpt-chat-bytalos",
+      "tool": "calendar_list",
+      "action": "read",
+      "provider": "google",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/google_read.py",
+      "as_of": "2026-12-15",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "chatgpt-chat-bytalos",
+      "tool": "calendar_events",
       "action": "read",
       "provider": "google",
       "account_alias": null,
