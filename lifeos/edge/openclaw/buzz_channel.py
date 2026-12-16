@@ -1,11 +1,12 @@
-"""Jim, Dec 15 2026 ("Build Buzz listeners for OpenClaw and Muse"): OpenClaw answers Buzz questions in life-os-test through its vendor's own
+"""Jim, Dec 15 2026 ("Build Buzz listeners for OpenClaw and Muse"): OpenClaw answers Buzz questions in every LIFE OS room through its vendor's own
 Buzz channel plugin (@openclaw/buzz, installed by `openclaw plugins install`), signed with OpenClaw's existing Buzz Production key.
 
-  sudo PYTHONPATH=/opt/lifeos-buzz-mcp/current python3 -s -B buzz_channel.py --room <uuid>   DRY RUN: what would change. Writes nothing.
-  ... buzz_channel.py --apply   the relay owner gives OpenClaw the Bot role in the room; channels.buzz is written into openclaw.json (backup first); OpenClaw restarts.
+  sudo PYTHONPATH=/opt/lifeos-buzz-mcp/current python3 -s -B buzz_channel.py   DRY RUN: what would change. Writes nothing.
+  ... buzz_channel.py --apply   the relay owner gives OpenClaw the Bot role in each room; channels.buzz is written into openclaw.json (backup first); OpenClaw restarts.
   ... buzz_channel.py --alias   the gateway's BUZZ_RECIPIENTS gains `openclaw`, so agents can address it (backup first); lifeos-buzz-mcp restarts.
 
-Who can wake it: the one room, a mention required, and only CHAT-CL1 and the agent windows (Jim, Dec 15 2026: "Yes, allow them"). Its key stays in Bitwarden
+Rooms: the gateway's BUZZ_PRODUCTION_CHANNEL list, every LIFE OS room in buzz-production (Jim, Dec 15 2026: "OpenClaw needs to wake on
+all channels, we won't always be using life-os-test"). Who can wake it: a mention required, and only CHAT-CL1 and the agent windows (Jim, Dec 15 2026: "Yes, allow them"). Its key stays in Bitwarden
 (`lifeos/edge/BUZZ_SELFHOST_AGENT_OPENCLAW`) and OpenClaw's own resolver reads it: no key is created, copied or printed. Output is counts and short ids only.
 Rollback: copy the printed backup over the file, then restart the same unit.
 """
@@ -22,7 +23,6 @@ import time
 
 from lifeos.buzz import nip98
 
-ROOM = ""  # --room <channel uuid> (life-os-test): the one room OpenClaw listens in
 CFG = "/etc/lifeos-buzz-mcp"
 CLAW = "/home/ubuntu/.openclaw/openclaw.json"
 KEY_ID = "lifeos/edge/BUZZ_SELFHOST_AGENT_OPENCLAW"
@@ -63,8 +63,8 @@ def owner_cli(*args):
     return run(BUZZ, *args, env={**os.environ, "BUZZ_PRIVATE_KEY": owner.hex(), "BUZZ_RELAY_URL": probe.RELAY_URL})
 
 
-def role(pk):
-    done = owner_cli("channels", "members", "--channel", ROOM)
+def role(pk, room):
+    done = owner_cli("channels", "members", "--channel", room)
     rows = json.loads(done.stdout or "null")
     rows = rows.get("members", rows) if isinstance(rows, dict) else rows
     return next((r.get("role") for r in rows or [] if isinstance(r, dict) and r.get("pubkey") == pk), None)
@@ -83,40 +83,36 @@ def write(path, text):
 
 
 def main(argv):
-    global ROOM
-    ROOM = (
-        argv[argv.index("--room") + 1]
-        if "--room" in argv[:-1]
-        else sys.exit("usage: buzz_channel.py --room <channel uuid> [--apply] [--alias]")
-    )
     env = env_file()
+    rooms = [r for r in env.get("BUZZ_PRODUCTION_CHANNEL", "").split(",") if r] or sys.exit(
+        "no BUZZ_PRODUCTION_CHANNEL rooms"
+    )
     relay = env.get("RELAY_URL", "").replace("https://", "wss://")
     claw_pk = pub(f"{CFG}/buzz_key_openclaw_production.cred")
     allow = senders(env)
+    conf = json.load(open(CLAW))
+    has = conf.get("channels", {}).get("buzz")
     want = {
         "name": "OpenClaw",
         "relayUrl": relay,
         "privateKey": {"source": "exec", "provider": "bws", "id": KEY_ID},
         "groupPolicy": "allowlist",
         "groupAllowFrom": allow,
-        "groups": {ROOM: {"requireMention": True}},
-        "defaultTo": ROOM,
+        "groups": {r: {"requireMention": True} for r in rooms},
+        "defaultTo": (has or {}).get("defaultTo") if (has or {}).get("defaultTo") in rooms else rooms[0],
     }
-    conf = json.load(open(CLAW))
-    has = conf.get("channels", {}).get("buzz")
-    now_role = role(claw_pk)
+    roles = {r: role(claw_pk, r) for r in rooms}
     alias = f"openclaw:buzz-production:{claw_pk}"
     aliased = alias in env.get("BUZZ_RECIPIENTS", "").split(",")
     print(
-        f"openclaw {claw_pk[:8]}: room role {now_role}; channels.buzz {'same' if has == want else 'differs' if has else 'absent'}; "
+        f"openclaw {claw_pk[:8]}: bot in {sum(v == 'bot' for v in roles.values())} of {len(rooms)} rooms; channels.buzz {'same' if has == want else 'differs' if has else 'absent'}; "
         f"{len(allow)} senders; relay {relay.split('//')[-1]}; gateway alias {'present' if aliased else 'absent'}"
     )
     if "--apply" in argv:
-        if now_role != "bot":
-            done = owner_cli("channels", "add-member", "--channel", ROOM, "--pubkey", claw_pk, "--role", "bot")
-            now_role = role(claw_pk)
-            print(f"bot role: exit {done.returncode}, read back {now_role}")
-            if now_role != "bot":
+        for r in (r for r in rooms if roles[r] != "bot"):
+            done = owner_cli("channels", "add-member", "--channel", r, "--pubkey", claw_pk, "--role", "bot")
+            print(f"bot role in {r[:8]}: exit {done.returncode}, read back {role(claw_pk, r)}")
+            if role(claw_pk, r) != "bot":
                 sys.exit("the relay did not give OpenClaw the Bot role")
         if has != want:
             conf.setdefault("channels", {})["buzz"] = want
