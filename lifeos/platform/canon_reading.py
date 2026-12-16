@@ -10,14 +10,18 @@ import json
 import os
 import re
 import subprocess
+import threading
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
 from lifeos.platform import source_lookup
 from lifeos.platform.notion import notion_pages
-from lifeos.platform.notion.notion_adapter import Client
+from lifeos.platform.notion.notion_adapter import Client, NotionError
 
 
 BOOTSTRAP_TITLE = "LIFE OS — Agent Bootstrap"
@@ -35,8 +39,15 @@ ROUTE_KEYS = {
 }
 _UUID = re.compile(r"^[0-9a-f]{32}$")
 REPO_OWNER, REPO_NAME = "jimmarkunas", "life-os-v7"
-INDEX_TTL = 30  # seconds one live routing-index read serves the route and its per-source checks
-_INDEX_CACHE = {}
+NOTION_HOSTS = ("app.notion.com", "www.notion.so", "notion.so")
+# A dispatch check reads one page for its route and again for its citation, and two routes can share a page: one GET
+# serves them for PAGE_TTL seconds. Everything else is read live on every check.
+PAGE_TTL = 5
+_LOCK = threading.Lock()
+_CLIENTS = {}  # token digest -> the one Notion client, so its call pacing spans dispatches
+_BOOTSTRAP = {}  # token digest -> the Agent Bootstrap page id (found once by search, then checked by title)
+_INDEX = {}  # token digest -> (page id, revision, parsed index, record): the body is re-read only when it changes
+_PAGES = {}  # (token digest, page id) -> (monotonic time, page)
 
 
 class CanonReadError(ValueError):
@@ -123,6 +134,10 @@ def _read_complete(client, page_id, fetch):
         got = fetch(page_id)
     except source_lookup.LookupError_ as exc:
         raise CanonReadError("canon_" + exc.reason) from None
+    return _complete_record(page_id, got)
+
+
+def _complete_record(page_id, got):
     text = got.get("text")
     revision = got.get("modified")
     if not isinstance(text, str) or not text.strip() or not revision:
@@ -227,13 +242,7 @@ def _read_route(client, row, fetch, github=None):
     }
 
 
-def _live_status(client, source):
-    """Return an explicit Notion status when present, else None for sources governed by the index."""
-    try:
-        page_id = _page_id(source.get("url"))
-        page = client.get_page(page_id)
-    except Exception:  # noqa: BLE001 - a status lookup failure is handled as unknown by the caller
-        return None
+def _status_of(page):
     for name, value in (page.get("properties") or {}).items():
         if str(name).lower() not in {"status", "decision", "record role"} or not isinstance(value, dict):
             continue
@@ -265,36 +274,141 @@ def _find_bootstrap(client):
     return matches[0]["id"].replace("-", "").lower()
 
 
+def _digest(token):
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _client_for(token):
+    key = _digest(token)
+    with _LOCK:
+        client = _CLIENTS.get(key)
+        if client is None:
+            _CLIENTS.clear()
+            client = _CLIENTS[key] = Client(
+                {"NOTION_READONLY_TOKEN": token, "NATIVE_SOURCE": "canon_reading"},
+                token_name="NOTION_READONLY_TOKEN",
+                source_name="NATIVE_SOURCE",
+            )
+    return client
+
+
+def _page(client, key, page_id):
+    """One page's properties and last_edited_time (its revision), one GET; refused when missing, archived or in trash."""
+    now = time.monotonic()
+    with _LOCK:
+        held = _PAGES.get((key, page_id))
+    if held and now - held[0] < PAGE_TTL:
+        return held[1]
+    try:
+        page = client.get_page(page_id)
+    except NotionError:
+        raise CanonReadError("canon_unavailable") from None
+    if not isinstance(page, dict) or page.get("archived") or page.get("in_trash"):
+        raise CanonReadError("canon_missing")
+    with _LOCK:
+        for old in [k for k, (at, _) in _PAGES.items() if now - at >= PAGE_TTL]:
+            _PAGES.pop(old, None)
+        _PAGES[(key, page_id)] = (now, page)
+    return page
+
+
+def _revision(page):
+    """A page's revision, as the full reader reports it; older than 90 days is stale."""
+    try:
+        revision = datetime.fromisoformat(str(page.get("last_edited_time")).replace("Z", "+00:00"))
+    except ValueError:
+        raise CanonReadError("canon_stale") from None
+    if revision.tzinfo is None or (datetime.now(timezone.utc) - revision).total_seconds() > 90 * 86400:
+        raise CanonReadError("canon_stale")
+    return revision.isoformat()
+
+
 def _current_index(environ=None):
-    """The live routing index, read at most once per INDEX_TTL seconds for one token (one dispatch reads it for the
-    route and again for each cited source)."""
+    """The live routing index. The Bootstrap is found by search once, then its revision is read live (one GET) on
+    every call; its body is read again only when that revision changes."""
     env = os.environ if environ is None else environ
     token = (env.get("NOTION_READONLY_TOKEN") or "").strip()
     if not token:
         raise CanonReadError("notion_read_denied")
-    key = hashlib.sha256(token.encode("utf-8")).hexdigest()
-    held = _INDEX_CACHE.get(key)
-    if held and time.monotonic() - held[0] < INDEX_TTL:
-        return held[1]
-    got = _read_index(token)
-    _INDEX_CACHE.clear()
-    _INDEX_CACHE[key] = (time.monotonic(), got)
-    return got
-
-
-def _read_index(token):
-    client = Client(
-        {"NOTION_READONLY_TOKEN": token, "NATIVE_SOURCE": "canon_reading"},
-        token_name="NOTION_READONLY_TOKEN",
-        source_name="NATIVE_SOURCE",
-    )
+    key, client = _digest(token), _client_for(token)
     fetch = source_lookup.notion_fetch(client)
-    page_id = _find_bootstrap(client)
-    got = _read_complete(client, page_id, fetch)
-    content = fetch(page_id).get("text")
-    if not isinstance(content, str):
-        raise CanonReadError("routing_index_incomplete")
-    return client, fetch, _index_text(content), got
+    page_id, page = _BOOTSTRAP.get(key), None
+    if page_id:
+        try:
+            page = _page(client, key, page_id)
+        except CanonReadError:
+            page = None
+        if page is None or _plain_title(page) != BOOTSTRAP_TITLE:
+            page_id = None
+    if page_id is None:
+        page_id = _find_bootstrap(client)
+        page = _page(client, key, page_id)
+        with _LOCK:
+            _BOOTSTRAP.clear()
+            _BOOTSTRAP[key] = page_id
+    revision = _revision(page)
+    held = _INDEX.get(key)
+    if held and held[0] == page_id and held[1] == revision:
+        return client, fetch, held[2], held[3]
+    try:
+        got = fetch(page_id)
+    except source_lookup.LookupError_ as exc:
+        raise CanonReadError("canon_" + exc.reason) from None
+    record = _complete_record(page_id, got)
+    index = _index_text(got.get("text") or "")
+    with _LOCK:
+        _INDEX.clear()
+        _INDEX[key] = (page_id, record["revision"], index, record)
+    return client, fetch, index, record
+
+
+def warm(environ=None):
+    """Find the Agent Bootstrap and read the index once, off the request path, so the first dispatch after a restart
+    pays no search; a failure here changes nothing (the dispatch reads it again and fails closed itself)."""
+    try:
+        _current_index(environ)
+    except Exception:  # noqa: BLE001 - warming is best effort; every dispatch check is still live and fail-closed
+        pass
+
+
+def _github_revision(url, env):
+    """A repo canon source's revision live from GitHub main, one call: a file's blob id, the repository's head commit."""
+    parts = [part for part in urlparse(url).path.split("/") if part]
+    if len(parts) < 2 or parts[0] != REPO_OWNER or parts[1] != REPO_NAME:
+        raise CanonReadError("route_page_unknown")
+    base = f"https://api.github.com/repos/{REPO_OWNER}/{REPO_NAME}"
+    if len(parts) == 2:
+        target, accept = base + "/commits/main", "application/vnd.github.sha"
+    else:
+        try:
+            rel = "/".join(parts[parts.index("blob") + 2 :])
+        except ValueError:
+            raise CanonReadError("route_page_missing") from None
+        if not rel or ".." in Path(rel).parts:
+            raise CanonReadError("route_page_missing")
+        target, accept = f"{base}/contents/{urllib.parse.quote(rel)}?ref=main", "application/vnd.github.object+json"
+    headers = {"Accept": accept, "User-Agent": "life-os-canon-check"}
+    token = (env.get("GITHUB_READ_TOKEN") or "").strip()
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    try:
+        with urllib.request.urlopen(urllib.request.Request(target, headers=headers), timeout=10) as reply:
+            body = reply.read()
+    except (OSError, urllib.error.URLError):
+        raise CanonReadError("canon_unavailable") from None
+    if len(parts) == 2:
+        revision = body.decode("ascii", "replace").strip()
+    else:
+        try:
+            got = json.loads(body)
+        except ValueError:
+            raise CanonReadError("canon_unavailable") from None
+        if not isinstance(got, dict) or got.get("type") != "file":
+            raise CanonReadError("route_page_missing")
+        revision = str(got.get("sha") or "")
+    if not re.fullmatch(r"[0-9a-f]{40}", revision):
+        raise CanonReadError("canon_revision_unavailable")
+    return revision
 
 
 def resolve_sources(ticket, text, environ=None):
@@ -403,24 +517,27 @@ def read_live_source(source, environ=None):
     if current is None or current.get("url") != source.get("url"):
         raise CanonReadError("route_changed")
     source = {**source, **current, "stable_id": stable}
-    fetch = source_lookup.notion_fetch(client)
-    github = source_lookup.github_fetch(token=(env.get("GITHUB_READ_TOKEN") or "").strip(), log=lambda _line: None)
-    result = bootstrap if stable == bootstrap["page_id"] else _read_route(client, source, fetch, github)
-    status = (
-        _live_status(client, source)
-        if stable != bootstrap["page_id"]
-        and urlparse(source["url"]).hostname in ("app.notion.com", "www.notion.so", "notion.so")
-        else None
-    )
+    # The revision is all a citation is checked against: one GET for a Notion page (its last_edited_time, the same
+    # value the full reader reports, and its status from the same read), one GitHub call for a repo source.
+    status = None
+    if stable == bootstrap["page_id"]:
+        revision = bootstrap["revision"]
+    elif urlparse(source["url"]).hostname in NOTION_HOSTS:
+        page = _page(client, _digest(token), _page_id(source["url"]))
+        revision, status = _revision(page), _status_of(page)
+    elif urlparse(source["url"]).hostname in ("github.com", "www.github.com"):
+        revision = _github_revision(source["url"], env)
+    else:
+        raise CanonReadError("route_page_missing")
     approved = source.get("approved") is True
     if status in ("proposed", "draft", "needs verification", "rejected", "superseded", "historical", "reference"):
         approved = False
     elif status in ("approved", "current", "active"):
         approved = True
     return {
-        "stable_id": source.get("stable_id") or result["page_id"],
-        "revision": result["revision"],
-        "completeness": result["completeness"] == "complete",
+        "stable_id": stable,
+        "revision": revision,
+        "completeness": True,
         "approved": approved,
         "canonical": source.get("canonical") is True,
     }
