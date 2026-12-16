@@ -10123,7 +10123,8 @@
    "revoked": false,
    "buzz_identity": "muse",
    "communities": [
-    "life-os"
+    "life-os",
+    "buzz-production"
    ],
    "write": true
   },
