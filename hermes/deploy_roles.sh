@@ -55,7 +55,7 @@ PY
   [ "$APPLY" = yes ] || { echo "== diff: $(diff "$DST" "$OC_NEW" | grep -c '^[<>]') changed line(s) =="; echo "Dry run only. To apply: bash $0 --target openclaw --page-text $PAGE_TEXT --sha $PAGE_SHA --apply"; exit 0; }
   OC_BAK="$DST.bak-life1145-$(date -u +%Y%m%dT%H%M%SZ)"; [ ! -e "$OC_BAK" ] || { echo "REFUSED: backup name exists"; exit 1; }
   cp -p "$DST" "$OC_BAK"
-  OC_TMP="$DST.tmp-life1145-$$"; cp "$OC_NEW" "$OC_TMP"; chmod --reference="$DST" "$OC_TMP" 2>/dev/null || chmod "$(stat -c %a "$DST" 2>/dev/null || stat -f %Lp "$DST")" "$OC_TMP"
+  OC_TMP="$DST.tmp-life1145-$$"; cp -p "$DST" "$OC_TMP"; cat "$OC_NEW" > "$OC_TMP"; chmod --reference="$DST" "$OC_TMP" 2>/dev/null || chmod "$(stat -c %a "$DST" 2>/dev/null || stat -f %Lp "$DST")" "$OC_TMP"
   mv "$OC_TMP" "$DST"
   [ "$(h12 "$DST")" = "$new" ] || { echo "READ-BACK FAILED; restore: cp -p $OC_BAK $DST"; exit 1; }
   echo "  installed openclaw-main ($(h12 "$DST")); read-back OK"
