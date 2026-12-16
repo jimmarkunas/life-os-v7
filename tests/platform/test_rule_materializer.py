@@ -42,7 +42,7 @@ class RuleMaterializerTests(unittest.TestCase):
         self.assertNotIn(CANON_PLAIN.split(": ", 1)[1], (self.root / "AGENTS.md").read_text())
         metadata = json.loads((self.root / rules.MANIFEST).read_text())
         self.assertEqual(metadata["canon_revision"], "2026-12-15T19:20:29Z")
-        self.assertEqual(len(metadata["canon_sha256"]), 64)
+        self.assertEqual(len(metadata["rule_sha256"]), 64)
         self.assertEqual(rules.inspect(self.root, "2026-12-15T19:20:29Z", CANON), [])
         saturn = json.loads((self.root / "docs/platform/saturn-foundation.json").read_text())
         self.assertEqual(saturn["doctrine"]["canon_revision"], short_revision)
@@ -52,7 +52,7 @@ class RuleMaterializerTests(unittest.TestCase):
         rules.materialize(self.root, "r1", CANON)
         target = self.root / "AGENTS.md"
         target.write_text(target.read_text() + "hand edit\n")
-        drift = rules.inspect(self.root, "r2", CANON)
+        drift = rules.inspect(self.root, "r2", CANON.replace("the Agent Inbox", "the Agent Inbox at once"))
         self.assertIn("stale-revision", drift)
         self.assertIn("AGENTS.md", drift)
 
