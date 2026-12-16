@@ -9,6 +9,7 @@ hashes, fixed words, UTC times, bounded labels and https/concord links only; TGP
 """
 
 import json
+import re
 from contextlib import contextmanager
 from lifeos.inbox.ledger import digest, stamp
 from lifeos.inbox.model import UNRELEASED_WORKSPACES, WORKSPACES
@@ -38,13 +39,7 @@ SCHEMA = (
         PRIMARY KEY (scope_key)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4""",
 )
-TABLES = (
-    "v7_followup_threads",
-    "v7_followup_checkpoints",
-    "v7_followup_overrides",
-    "v7_followup_suppressions",
-    "v7_followup_payload",
-)
+TABLES = tuple(statement.split("EXISTS ")[1].split(" ")[0] for statement in SCHEMA)
 CLASSES = ("waiting", "owed", "value_add", "outcome_thread")
 OWNERS = ("jim", "external", "ambiguous")
 STATES = ("needs_action", "waiting", "upcoming", "review")
@@ -53,35 +48,8 @@ CONFIDENCE = ("low", "medium", "high")
 RESOLUTIONS = ("open", "closed", "dismissed")
 PAYLOAD_STATES = ("PASS", "DEGRADED")
 PAYLOAD_MAX = 1_000_000  # characters of JSON per payload; the column is MEDIUMTEXT (16 MB)
-THREAD_COLUMNS = (
-    "thread_id",
-    "workspace",
-    "account",
-    "outcome",
-    "klass",
-    "owner",
-    "state",
-    "checkpoint_at",
-    "checkpoint_basis",
-    "confidence",
-    "source_refs",
-    "evidence_fp",
-    "resolution",
-    "version",
-    "first_seen",
-    "last_accepted",
-)
-CONTENT = (
-    "outcome",
-    "klass",
-    "owner",
-    "state",
-    "checkpoint_at",
-    "checkpoint_basis",
-    "confidence",
-    "source_refs",
-    "evidence_fp",
-)
+THREAD_COLUMNS = tuple(re.findall(r"(?:^|,)\s*(\w+)\s+\w+", SCHEMA[0].split("PRIMARY KEY", 1)[0].split("(", 1)[1]))
+CONTENT = THREAD_COLUMNS[3:12]
 
 
 class FollowupRejected(ValueError):

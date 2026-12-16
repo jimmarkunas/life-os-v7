@@ -21,10 +21,6 @@ def plan():
     return list(followup_store.SCHEMA)
 
 
-def _table(statement):
-    return statement.split("EXISTS ")[1].split(" ")[0]
-
-
 def _parts(statement):
     body = statement[statement.index("(") + 1 : statement.rindex(")")]
     parts, depth, current = [], 0, ""
@@ -40,7 +36,10 @@ def _parts(statement):
 
 def column_counts():
     """Returns {table: number of columns}, counted from the DDL (key definitions are not columns)."""
-    return {_table(s): sum(1 for p in _parts(s) if not re.match(r"(PRIMARY|UNIQUE|KEY)\b", p)) for s in plan()}
+    return {
+        table: sum(1 for part in _parts(statement) if not re.match(r"(PRIMARY|UNIQUE|KEY)\b", part))
+        for table, statement in zip(TABLES, plan(), strict=True)
+    }
 
 
 def key_bytes():
