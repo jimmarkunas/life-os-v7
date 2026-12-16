@@ -545,7 +545,9 @@ def read_live_source(source, environ=None):
 
 def _route_pages(index, kind, text, dispatch=False):
     """The must-read (key, url) pairs for one task. A component owner comes from the components the text names; with
-    none named, work about the platform, and every gateway dispatch (`dispatch`), takes the platform/runtime owner."""
+    none named, work about the platform, and every gateway dispatch (`dispatch`), takes the platform/runtime owner.
+    A route requires only approved canon: a component whose owner the index marks approved: false (a research page)
+    is never required, so a task naming it takes the same fallback."""
     routes = {row.get("key"): row for row in index.get("routes", []) if isinstance(row, dict)}
     task_route = next(
         (row for row in index.get("task_type_routes", []) if isinstance(row, dict) and row.get("task_type") == kind),
@@ -560,7 +562,7 @@ def _route_pages(index, kind, text, dispatch=False):
         lower = text.lower()
         matched = []
         for row in index.get("component_owners", []):
-            if not isinstance(row, dict) or not isinstance(row.get("component"), str):
+            if not isinstance(row, dict) or not isinstance(row.get("component"), str) or row.get("approved") is False:
                 continue
             terms = [term for term in re.findall(r"[a-z0-9_]+", row["component"].lower()) if len(term) > 3]
             if any(term in lower for term in terms):
