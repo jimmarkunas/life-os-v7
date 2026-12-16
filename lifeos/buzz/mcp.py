@@ -414,6 +414,12 @@ def from_env(env):
     return {i: Relay(urls, ks, writes, recipients=recipients, may_address=i in senders) if ks and i not in PRIVATE_ONLY else Relay({}, {}, (), recipients=recipients, may_address=i in senders) for i, ks in keys.items() if ks or i in PRIVATE_ONLY}, auth, base, tuple(x for x in env.get("BUZZ_MCP_ORIGINS", "").split(",") if x)
 
 
+try:
+    from lifeos.platform import canon_drift
+except ImportError:
+    canon_drift = None
+
+
 def credentials(env):
     out = dict(env)
     for f in Path(env["CREDENTIALS_DIRECTORY"]).iterdir() if env.get("CREDENTIALS_DIRECTORY") else ():
@@ -468,6 +474,8 @@ def main():
         todoist_governed and todoist_governed.wire(credentials(os.environ), TODOIST)
         todoist_guard and todoist_guard.wire(credentials(os.environ), TODOIST, inbox_send, INBOX)  # off unless TODOIST_GUARD=on
         source_lookup.wire(credentials(os.environ), LOOKUP); graph_tools and graph_tools.wire(credentials(os.environ), GRAPH); GRAPH["claims"] = (lambda a: orchestrator.run("agent_status", a, ORCH)) if orchestrator else None; GRAPH["completed"] = lambda ticket, key, window: any(window_keys.completed(r, "buzz-production", ticket, key, window) for r in relays.values() if "buzz-production" in r.keys); GRAPH["attest"] = (lambda c, p, t, th="": window_assertion.attest_from(ORCH["mac"])(c, p, t, th) if ORCH.get("mac") else {"refused": "attest_unavailable"}) if orchestrator and window_assertion else None; jira_ticket and jira_ticket.wire(credentials(os.environ), JIRAT)
+    if canon_drift and source_lookup and LOOKUP["fetchers"].get("notion"):
+        canon_drift.start(credentials(os.environ), LOOKUP["fetchers"], _audit)  # the canon rule-copy drift check, hourly, read through source_read
     ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("buzz_mcp_port".upper(), "8787"))), handler(relays, auth, base, origins)).serve_forever()
 
 

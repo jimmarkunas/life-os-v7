@@ -40,7 +40,6 @@ class Step:
 
 
 PLAN = (
-    Step("canon-rules-drift", 60, module="lifeos.platform.rule_materializer"),
     Step("resolve-jobright", 600, 40, group="A", providers=("jobright",)),
     Step("resolve-linkedin", 420, 150, group="A", providers=("linkedin",)),
     Step("resolve-dice", 180, 15, group="A", providers=("dice",)),

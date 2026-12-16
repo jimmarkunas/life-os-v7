@@ -3,6 +3,8 @@
 The Notion page is the authority. This module reads it through the existing V7
 Notion client and token, writes only the managed rule block (and the Saturn
 machine copy), and embeds a base digest in each generated copy for drift checks.
+The hourly drift check runs inside the Buzz gateway (`lifeos.platform.canon_drift`), which reads the page and the
+copies through source_read; `--check` here is the same comparison for a caller that holds the Notion read token.
 """
 
 from __future__ import annotations
@@ -145,29 +147,43 @@ def render(root: Path, revision: str, canon_text: str) -> dict[str, bytes]:
     return rendered
 
 
-def _live_canon(environ=None, client=None, now=None):
-    environ = os.environ if environ is None else environ
+def canon_client(environ):
+    """-> the read-only Notion client for the canon page, or raises `canon_source_unconfigured`."""
     token = (environ.get("NOTION_READONLY_TOKEN") or "").strip()
     if not token:
         raise RuleMaterializationError("canon_source_unconfigured")
-    client = client or Client(
+    return Client(
         {"NOTION_READONLY_TOKEN": token, "RULE_SOURCE": "unused"},
         token_name="NOTION_READONLY_TOKEN",
         source_name="RULE_SOURCE",
     )
+
+
+def canon_page_id(client) -> str:
+    """Resolve the canon page by its stable title and require exactly one exact match. The real Notion id stays in
+    the API response, never in this repo."""
+    reply = client.call(
+        "POST",
+        "/search",
+        {"query": CANON_TITLE, "page_size": 100, "filter": {"property": "object", "value": "page"}},
+    )
+    matches = [page for page in reply.get("results", []) if _notion_title(page) == CANON_TITLE]
+    if len(matches) != 1:
+        raise RuleMaterializationError("canon_source_missing" if not matches else "canon_source_ambiguous")
+    return matches[0].get("id")
+
+
+def canon_revision(modified: datetime) -> str:
+    """The one spelling of a canon revision, shared by the writer and every drift check."""
+    return modified.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _live_canon(environ=None, client=None, now=None):
+    environ = os.environ if environ is None else environ
+    token_client = canon_client(environ)
+    client = client or token_client
     try:
-        # Resolve by the stable title, then require exactly one exact match. The
-        # real Notion id stays in the existing API response, never in this repo.
-        reply = client.call(
-            "POST",
-            "/search",
-            {"query": CANON_TITLE, "page_size": 100, "filter": {"property": "object", "value": "page"}},
-        )
-        matches = [page for page in reply.get("results", []) if _notion_title(page) == CANON_TITLE]
-        if len(matches) != 1:
-            raise RuleMaterializationError("canon_source_missing" if not matches else "canon_source_ambiguous")
-        page_id = matches[0].get("id")
-        page = notion_fetch(client)(page_id)
+        page = notion_fetch(client)(canon_page_id(client))
     except RuleMaterializationError:
         raise
     except LookupError_ as error:
@@ -176,8 +192,7 @@ def _live_canon(environ=None, client=None, now=None):
         raise RuleMaterializationError("canon_source_unavailable") from None
     except Exception:  # noqa: BLE001 - live-source failures stay fixed and secret-free
         raise RuleMaterializationError("canon_source_unavailable") from None
-    revision = page["modified"].astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
-    return revision, page["text"]
+    return canon_revision(page["modified"]), page["text"]
 
 
 def _notion_title(page: dict) -> str:
