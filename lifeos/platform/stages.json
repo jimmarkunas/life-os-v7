@@ -413,8 +413,8 @@
    "module": "inbox.followup_store",
    "required": false,
    "seconds": 600,
-   "status": "single",
-   "why": "No loop over external items: one read or write unit, so its failure is the stage's own."
+   "status": "exempt",
+   "why": "A read-only schema check shares its module with the separately registered one-time DDL apply; the check itself only reads flags and metadata."
   },
   "funnel": {
    "basis": "no measured step: the table default 600 s; in each workflow never above that job's limit minus 2 minutes; the largest of its workflows' values",
