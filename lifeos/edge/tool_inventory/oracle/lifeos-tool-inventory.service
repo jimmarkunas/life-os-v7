@@ -1,5 +1,5 @@
 # LIFE-1348: rewrites the Tool Inventory tab; lifeos-ticker-tick.service starts it after each tick. Only the gateway's existing credentials.
-# S-06: first writes the canon drift flag's rows to the Drift Check tab of the same sheet (Jim, Dec 15 2026 9:02 PM and 10:34 PM CT); a failure there never stops the inventory.
+# S-06 drift rows go to Drift Check; S-09 groom rows go to System Plan (E2E) through this existing writer.
 # Install: copy to /etc/systemd/system, daemon-reload. /etc/lifeos-tool-inventory/env (root:buzz-mcp 640): TOOL_INVENTORY_SHEET, AGENT_START_HOST/USER.
 [Unit]
 Description=LIFE OS Tool Inventory tab (after each V7 tick)
