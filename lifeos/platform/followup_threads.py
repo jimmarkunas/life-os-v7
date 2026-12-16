@@ -30,6 +30,12 @@ class FollowupThreadsError(ValueError):
     """A fixed, safe read refusal."""
 
 
+def _refuse(reason):
+    """One journal line naming which check refused (a fixed word, never a row, id or link), then the refusal."""
+    print(f"followup_threads_refused reason={reason}", file=sys.stderr)
+    return FollowupThreadsError("source_unavailable")
+
+
 def describe_thread(thread, generated_at):
     """Return the permitted fields only; thread titles and outcomes stay in their source systems."""
     state, owner, klass = thread.get("state"), thread.get("owner"), thread.get("klass")
@@ -44,7 +50,7 @@ def describe_thread(thread, generated_at):
         or not refs
         or not all(isinstance(ref, str) and ref.startswith(("https://", "concord://")) for ref in refs)
     ):
-        raise FollowupThreadsError("source_unavailable")
+        raise _refuse("thread_invalid")
     checkpoint = thread.get("effective_checkpoint") or None
     return {
         "id": ident,
@@ -73,25 +79,27 @@ def run(op, args, state):
     try:
         scopes, thread_rows = _read_personal()
         if not scopes:
-            raise FollowupThreadsError("source_unavailable")
+            raise _refuse("no_payload")
         out, stamps = [], []
         for account, payload in scopes:
             try:
                 generated = datetime.fromisoformat(payload["generated_at"])
             except (KeyError, TypeError, ValueError):
-                raise FollowupThreadsError("source_unavailable") from None
+                raise _refuse("payload_time_invalid") from None
             age = (now - generated.astimezone(timezone.utc)).total_seconds()
-            if payload.get("state") not in ("PASS", "DEGRADED") or age < -300 or age > MAX_AGE_SECONDS:
-                raise FollowupThreadsError("source_unavailable")
+            if payload.get("state") not in ("PASS", "DEGRADED"):
+                raise _refuse("payload_state")
+            if age < -300 or age > MAX_AGE_SECONDS:
+                raise _refuse("payload_stale" if age > 0 else "payload_future")
             stamps.append(generated)
             current = [describe_thread(thread, generated) for thread in thread_rows.get(account, [])]
             if payload["state"] == "DEGRADED" and not current:
-                raise FollowupThreadsError("source_unavailable")
+                raise _refuse("degraded_empty")
             out.extend(current)
     except FollowupThreadsError:
         raise
-    except (OSError, ValueError, TypeError, db.StoreError):
-        raise FollowupThreadsError("source_unavailable") from None
+    except (OSError, ValueError, TypeError, db.StoreError) as error:
+        raise _refuse(f"store_{type(error).__name__}") from None
     out.sort(key=lambda row: (row["checkpoint_due"] or "9999", row["id"]))
     selected = out[:limit]
     return {
@@ -140,7 +148,7 @@ def _read_personal():
                 or payload.get("generated_at") != stamp
                 or payload.get("state") != status
             ):
-                raise FollowupThreadsError("source_unavailable")
+                raise _refuse("payload_mismatch")
             scopes.append((account, payload))
             accounts.append(account)
         if not accounts:
