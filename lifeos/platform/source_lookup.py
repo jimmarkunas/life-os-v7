@@ -75,7 +75,9 @@ def read_source(args, fetchers, now):
     pr = args.get("pr")
     if pr is not None and (source != "github" or type(pr) is not int or not 1 <= pr <= 10_000_000):
         raise LookupError_("bad_request")
-    if source == "github" and pr is not None:  # one pull request's live state (LIFE-1336); always read now, never refused as old
+    if (
+        source == "github" and pr is not None
+    ):  # one pull request's live state (LIFE-1336); always read now, never refused as old
         got = _fetch(fetchers.get("github_pr"), pr)
         ident = {"repo": REPO, "pr": pr}
         revision = {"head_sha": got["commit"], "updated_at": got["modified"].isoformat()}

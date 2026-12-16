@@ -90,7 +90,9 @@ class Search(unittest.TestCase):
         self.assertEqual((limited["holds_older_than_30_days"], limited["stale_flag_verifiable"]), (False, False))
         self.assertIn("cannot show a stale meeting", limited["note"])
         empty = G.run("granola_search", {}, state(Helper(meetings=[])))["history"]
-        self.assertEqual((empty["meetings_held"], empty["oldest_start"], empty["stale_flag_verifiable"]), (0, None, False))
+        self.assertEqual(
+            (empty["meetings_held"], empty["oldest_start"], empty["stale_flag_verifiable"]), (0, None, False)
+        )
 
     def test_words_match_title_and_attendees_and_dates_filter(self):
         self.assertEqual([m["id"] for m in G.run("granola_search", {"query": "ROADMAP"}, state())["meetings"]], [DOC])

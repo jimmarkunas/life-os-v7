@@ -571,7 +571,9 @@ class SeededGrants(unittest.TestCase):
                 "hermes-librarian",
                 "hermes-librarian-bytalos",
                 *HERMES_ROLES,
-                *(r + "-bytalos" for r in HERMES_ROLES),  # Bytalos Gmail and Drive reads for Hermes only (Jim, Dec 15 2026, LIFE-1336)
+                *(
+                    r + "-bytalos" for r in HERMES_ROLES
+                ),  # Bytalos Gmail and Drive reads for Hermes only (Jim, Dec 15 2026, LIFE-1336)
                 "graph-refresh",
             },
         )  # Google belongs to claude-chat (not Duet), the three local clients, and the graph refresh job (calendar_events only)
