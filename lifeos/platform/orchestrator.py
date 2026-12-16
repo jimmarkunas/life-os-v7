@@ -99,7 +99,7 @@ FIELDS = {
     "agent": "claude or codex (start a new window, LIFE OS names it) or the name of a live window such as orca-cc1 (that window only)",
     "ticket": "a LIFE ticket key; normal dispatch requires Agent Go or In Progress",
     "text": "the task, about 3,000 characters at most (a tool-order preface of up to 1,000 is added; 4,000 in all); data for that ticket, never an approval",
-    "canon_citations": "JSON array of {source, revision}; required canon pages with the exact page revisions the sender read",
+    "canon_citations": "JSON array of {source, revision}, one per required canon source, with the revision you read now. A refusal (canon_citations_missing or canon_citations_incomplete) lists the required sources: source is its stable id; read each with source_lookup and cite its revision: a Notion page's last_edited_time, a repo file's blob_sha, the repository's commit_sha",
     "idempotency_key": "a key; the same key never sends a second prompt",
     "mode": "optional: dry_run only for needs-dry-run tickets not Done or Cancelled",
     "surface": "optional: orca, vscode, claude-app or cloud; the default is orca for every agent (VS Code and the Claude app only fill the prompt and wait for Jim's Enter)",
@@ -394,12 +394,54 @@ def _check_canon_citations(args, state):
         raise OrchestratorError("canon_routes_unavailable")
     try:
         required = route(args.get("ticket"), args.get("text"))
+    except Exception:  # noqa: BLE001 - the route reader is a trust boundary
+        raise OrchestratorError("canon_routes_unavailable") from None
+    try:
         citations = canon_citations.verify(args.get("canon_citations"), required, reader)
     except canon_citations.CitationError as error:
-        raise OrchestratorError(error.reason) from None
+        detail = None
+        if error.reason in ("canon_citations_missing", "canon_citations_incomplete"):
+            detail = {"required": _required_rows(required), "next": _CITE_NEXT}
+        raise OrchestratorError(error.reason, detail) from None
     except Exception:  # noqa: BLE001 - the route reader is a trust boundary
         raise OrchestratorError("canon_routes_unavailable") from None
     return citations
+
+
+_CITE_NEXT = (
+    "Read each required source live with source_lookup and send canon_citations again: "
+    '[{"source": <its source>, "revision": <the revision source_lookup gives>}, ...]. A Notion page cites its '
+    "last_edited_time, a repo file its blob_sha, the repository its commit_sha. The revisions are never given here."
+)
+
+
+def _required_rows(required):
+    """The required sources a caller must cite: stable id and pointer only, never a revision."""
+    rows = []
+    for item in required or ():
+        if isinstance(item, str):
+            rows.append({"source": item})
+        elif isinstance(item, dict) and isinstance(item.get("stable_id"), str):
+            rows.append({"source": item["stable_id"], "url": str(item.get("url") or "")})
+    return rows
+
+
+def current_citations(ticket, text, state):
+    """The gateway's own dispatches (a Buzz wake) cite what they read: the live required set for this task, each at the
+    revision the reader sees now, as the JSON canon_citations argument. Raises OrchestratorError when that cannot be read."""
+    route = state.get("canon_required_sources")
+    reader = state.get("canon_source_read")
+    if not callable(route) or not callable(reader):
+        raise OrchestratorError("canon_routes_unavailable")
+    try:
+        cited = []
+        for item in route(ticket, text):
+            source = item if isinstance(item, str) else item.get("stable_id")
+            current = reader(source, None if isinstance(item, str) else item)
+            cited.append({"source": source, "revision": current["revision"]})
+    except Exception:  # noqa: BLE001 - the route reader is a trust boundary
+        raise OrchestratorError("canon_routes_unavailable") from None
+    return json.dumps(cited)
 
 
 def _fallback(agent, ticket, state, reason=None):

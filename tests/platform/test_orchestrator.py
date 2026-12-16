@@ -90,6 +90,25 @@ class _Route(unittest.TestCase):
                 self.assertEqual(raised.exception.reason, reason)
         self.assertEqual(gate.calls, [])
 
+    def test_a_missing_or_incomplete_refusal_names_the_required_sources_and_never_a_revision(self):
+        for citations in (None, '[{"source":"forged","revision":"2026-12-15T08:29:53.826Z"}]'):
+            with self.subTest(citations=citations), self.assertRaises(O.OrchestratorError) as raised:
+                O.run("agent_dispatch", {**ARGS, "canon_citations": citations}, state(Gate()))
+            self.assertEqual(raised.exception.detail["required"], [{"source": "REQ-83", "url": "req-83"}])
+            self.assertIn("source_lookup", raised.exception.detail["next"])
+            self.assertNotIn("08:29", str(raised.exception.detail))
+
+    def test_the_gateways_own_dispatch_cites_the_live_route_and_is_accepted(self):
+        gate = Gate()
+        s = state(gate)
+        cited = O.current_citations("LIFE-1", "fix it", s)
+        self.assertEqual(json.loads(cited), [{"source": "REQ-83", "revision": "2026-12-15T08:29:53.826Z"}])
+        self.assertEqual(O.run("agent_dispatch", {**ARGS, "canon_citations": cited}, s)["state"], "started")
+        s.pop("canon_source_read")
+        with self.assertRaises(O.OrchestratorError) as raised:
+            O.current_citations("LIFE-1", "fix it", s)
+        self.assertEqual(raised.exception.reason, "canon_routes_unavailable")
+
     def test_current_citations_are_checked_by_the_gateway_and_sent_with_the_task(self):
         gate = Gate()
         out = O.run("agent_dispatch", ARGS, state(gate))
