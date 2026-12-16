@@ -9,6 +9,7 @@ hashes, fixed words, UTC times, bounded labels and https/concord links only; TGP
 """
 
 import json
+from contextlib import contextmanager
 from lifeos.inbox.ledger import digest, stamp
 from lifeos.inbox.model import UNRELEASED_WORKSPACES, WORKSPACES
 from lifeos.platform.fixed_code import fixed
@@ -152,21 +153,22 @@ class FollowupStore:
     def __init__(self, connect):
         self._connect = connect
 
-    def ensure_schema(self):
+    @contextmanager
+    def _cursor(self):
         with (
             fixed(Exception, FollowupStoreError, "FOLLOWUP_STORE_UNAVAILABLE"),
             self._connect() as connection,
             connection.cursor() as cursor,
         ):
+            yield connection, cursor
+
+    def ensure_schema(self):
+        with self._cursor() as (_, cursor):
             for statement in SCHEMA:
                 cursor.execute(statement)
 
     def _read(self, sql, args=(), fetch="all"):
-        with (
-            fixed(Exception, FollowupStoreError, "FOLLOWUP_STORE_UNAVAILABLE"),
-            self._connect() as connection,
-            connection.cursor() as cursor,
-        ):
+        with self._cursor() as (_, cursor):
             cursor.execute(sql, tuple(args))
             return cursor.fetchone() if fetch == "one" else cursor.fetchall()
 
@@ -313,11 +315,7 @@ class FollowupStore:
             "checkpoint_not_utc",
         )
         tid = thread_id(workspace, account, identity_key)
-        with (
-            fixed(Exception, FollowupStoreError, "FOLLOWUP_STORE_UNAVAILABLE"),
-            self._connect() as connection,
-            connection.cursor() as cursor,
-        ):
+        with self._cursor() as (_, cursor):
             cursor.execute(
                 "SELECT 1 FROM v7_followup_threads WHERE thread_id=%s AND workspace=%s AND account=%s",
                 (tid, workspace, account),
@@ -374,11 +372,7 @@ class FollowupStore:
         except (TypeError, ValueError):
             raise FollowupRejected("payload_invalid") from None
         _need(len(text) <= PAYLOAD_MAX, "payload_too_large")
-        with (
-            fixed(Exception, FollowupStoreError, "FOLLOWUP_STORE_UNAVAILABLE"),
-            self._connect() as connection,
-            connection.cursor() as cursor,
-        ):
+        with self._cursor() as (_, cursor):
             cursor.execute(
                 "INSERT INTO v7_followup_payload (scope_key, payload, generated_at, state) VALUES (%s,%s,%s,%s) "
                 "ON DUPLICATE KEY UPDATE payload=VALUES(payload), generated_at=VALUES(generated_at), state=VALUES(state)",
@@ -404,36 +398,6 @@ class FollowupStore:
         if not isinstance(payload, dict) or payload.get("generated_at") != row[1] or payload.get("state") != row[2]:
             raise FollowupStoreError("FOLLOWUP_READBACK_MISMATCH")
         return payload
-
-    def payload_scopes(self, workspace):
-        """Read the bounded set of accepted payloads for one released workspace."""
-        _scope(workspace, "scope")
-        prefix = workspace + "|"
-        rows = self._read(
-            "SELECT scope_key, payload, generated_at, state FROM v7_followup_payload "
-            "WHERE LEFT(scope_key,%s)=%s ORDER BY scope_key LIMIT 20",
-            (len(prefix), prefix),
-        )
-        out = []
-        for scope, raw, generated, state in rows:
-            if not isinstance(scope, str) or not scope.startswith(prefix):
-                raise FollowupStoreError("FOLLOWUP_READBACK_MISMATCH")
-            account = scope[len(prefix) :]
-            try:
-                payload = json.loads(raw)
-            except (TypeError, ValueError):
-                raise FollowupStoreError("FOLLOWUP_READBACK_MISMATCH") from None
-            if (
-                not account
-                or not isinstance(payload, dict)
-                or payload.get("workspace") != workspace
-                or payload.get("account") != account
-                or payload.get("generated_at") != generated
-                or payload.get("state") != state
-            ):
-                raise FollowupStoreError("FOLLOWUP_READBACK_MISMATCH")
-            out.append((account, payload))
-        return out
 
 
 __all__ = [

@@ -41,7 +41,6 @@ KLASS_OF = {
 }
 KIND_OF = {"waiting": "waiting_on", "owed": "deliverable", "value_add": "value_add", "outcome_thread": "outcome_thread"}
 KLASS_ORDER = ("waiting_on", "promise", "deliverable", "jim_capture", "implied_promise", "value_add", "outcome_thread")
-OBSERVED = "observed"
 
 
 def tgp_account(account):

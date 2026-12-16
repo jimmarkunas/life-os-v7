@@ -7,7 +7,7 @@ fits the row format. It creates nothing; the apply is `followup_apply`.
 
 import re
 
-from lifeos.inbox import followup_store
+from lifeos.inbox import followup_store, schema as inbox_schema
 from lifeos.platform import db
 
 TABLES = followup_store.TABLES
@@ -56,19 +56,6 @@ def key_bytes():
     return out
 
 
-def _one(cursor, sql):
-    cursor.execute(sql)
-    row = cursor.fetchone()
-    return row[0] if row else None
-
-
-def _grants(cursor):
-    cursor.execute("SHOW GRANTS FOR CURRENT_USER()")
-    text = " ".join(str(row[0]).upper() for row in cursor.fetchall())
-    everything = "ALL PRIVILEGES" in text
-    return {name: everything or bool(re.search(rf"\b{name}\b", text)) for name in NEEDED}
-
-
 def check(cursor):
     largest = max(key_bytes().values())
     out = {
@@ -82,14 +69,14 @@ def check(cursor):
         "keys_fit": None,
     }
     try:
-        version = str(_one(cursor, "SELECT VERSION()") or "")
+        version = str(inbox_schema._one(cursor, "SELECT VERSION()") or "")
         out["server"] = "mariadb" if "mariadb" in version.lower() else "mysql"
         found = re.match(r"(\d+)\.(\d+)", version)
         out["version"] = f"{found.group(1)}.{found.group(2)}" if found else None
     except Exception:  # noqa: BLE001  a refused statement is a fixed None
         pass
     try:
-        out["row_format"] = str(_one(cursor, "SELECT @@innodb_default_row_format")).lower()
+        out["row_format"] = str(inbox_schema._one(cursor, "SELECT @@innodb_default_row_format")).lower()
         out["key_limit_bytes"] = KEY_LIMITS.get(out["row_format"])
         out["keys_fit"] = None if out["key_limit_bytes"] is None else largest <= out["key_limit_bytes"]
     except Exception:  # noqa: BLE001
@@ -100,7 +87,7 @@ def check(cursor):
     except Exception:  # noqa: BLE001
         pass
     try:
-        out["grants"] = _grants(cursor)
+        out["grants"] = inbox_schema._grants(cursor)
     except Exception:  # noqa: BLE001
         pass
     out["ready"] = bool(out["keys_fit"] and out["grants"] and all(out["grants"].values()))
