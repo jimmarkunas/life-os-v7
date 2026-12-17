@@ -3,6 +3,7 @@
 Served only while the caller holds a live grant, the input is a plain LIFE-n or REQ-n key, and the checkpoint is published, fresh and equal to what is stored (`graph_index.serve`). Anything else is a fixed refusal, never a value, and the router answers from the canonical source."""
 
 from contextlib import suppress
+import contextvars
 from datetime import datetime, timezone
 from pathlib import Path
 import re
@@ -965,12 +966,7 @@ def _people_named(first, state):
     """The people whose first name is `first`: [] when none or unreadable, [True] for exactly one (never guessed), else at most
     three {"key", "company"} candidates (no names)."""
     try:
-        nodes, edges = graph_index.serve(
-            state["client"],
-            state["store"],
-            NS,
-            state["now"]() if state.get("now") else datetime.now(timezone.utc).replace(tzinfo=None),
-        )
+        nodes, edges, _ = _serve(state)
     except Exception:  # noqa: BLE001  unreadable: the old title fallback stands
         return []
     ids = sorted(
@@ -1134,8 +1130,21 @@ def _owner_facts(question, args, state):
     return facts
 
 
+SERVE_MEMO = contextvars.ContextVar(
+    "serve_memo", default=None
+)  # the graph one ask_sources call has read, per namespace
+
+
 def ask_sources(args, state):
     """The governed multi-source answer: `memory_router.reason` over the sources the question needs, each checked against the caller's own live grant."""
+    token = SERVE_MEMO.set({})  # one graph read for the whole call; each request thread has its own context
+    try:
+        return _ask_sources(args, state)
+    finally:
+        SERVE_MEMO.reset(token)
+
+
+def _ask_sources(args, state):
     question = args.get("question")
     if not isinstance(question, str) or not 3 <= len(question) <= 500:
         raise GraphError("invalid_argument")
@@ -1454,7 +1463,12 @@ def _served(op, start, state, entity=None):
 
 
 def _serve(state, ns=NS):
-    """-> (nodes, edges, provenance) of the served checkpoint, or GraphError(reason)."""
+    """-> (nodes, edges, provenance) of the served checkpoint, or GraphError(reason). Within one ask_sources call
+    (SERVE_MEMO) the graph is read once: a question naming one word read it four times, about 30 seconds, and
+    OpenClaw's tool call stopped waiting before the answer came."""
+    memo = SERVE_MEMO.get()
+    if memo is not None and ns in memo:
+        return memo[ns]
     client, store = state.get("client"), state.get("store")
     if client is None or store is None:
         raise GraphError("source_unavailable")
@@ -1478,7 +1492,7 @@ def _serve(state, ns=NS):
                 time.sleep(READ_PAUSE)
                 continue
             raise GraphError("source_unavailable") from None
-    return (
+    served = (
         nodes,
         edges,
         {
@@ -1489,6 +1503,9 @@ def _serve(state, ns=NS):
             "fetched_at": ct_stamp.stamp(now.replace(tzinfo=timezone.utc)),
         },
     )
+    if memo is not None:
+        memo[ns] = served
+    return served
 
 
 def wire(environ, state):
