@@ -57,6 +57,44 @@ def timing(code_done, merged):
     return f"Code done {stamp(start)}, merged {stamp(end)}: {minutes} min code-done to merged."
 
 
+def gh_json(args, run=subprocess.run):
+    """-> the parsed JSON of one read-only `gh` call, or None when gh is denied, missing, times out or returns no JSON."""
+    try:
+        done = run(["gh", *args], capture_output=True, text=True, timeout=30)
+        return json.loads(done.stdout) if done.returncode == 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def delivery_facts(pr, run_id, run=subprocess.run):
+    """-> {"merged_sha", "pr_head", "ci", "ci_head"} read from GitHub; a value is "" when it cannot be read (denied access reads as empty)."""
+    view = gh_json(["pr", "view", str(pr), "--json", "state,mergeCommit,headRefOid"], run) or {}
+    ci = gh_json(["run", "view", str(run_id), "--json", "conclusion,headSha"], run) or {}
+    return {
+        "merged_sha": ((view.get("mergeCommit") or {}).get("oid") or "") if view.get("state") == "MERGED" else "",
+        "pr_head": view.get("headRefOid") or "",
+        "ci": ci.get("conclusion") or "",
+        "ci_head": ci.get("headSha") or "",
+    }
+
+
+def missing_evidence(key, sha, proofs, facts):
+    """-> what a delivery claim for `key` lacks: a merged PR whose merge commit is `sha`, a green CI run on that same head (the merge
+    commit or the PR's last head, so a run on an older head is stale), and a first proof given for the ticket. [] means verified."""
+    lacks = []
+    if not facts["merged_sha"]:
+        lacks.append("the PR is not merged, or GitHub could not be read")
+    elif facts["merged_sha"] != sha:
+        lacks.append(f"the PR merged at {facts['merged_sha'][:8]}, not {sha[:8]}")
+    if facts["ci"] != "success":
+        lacks.append(f"CI is {facts['ci'] or 'unreadable'}, not success")
+    elif facts["ci_head"] not in (sha, facts["pr_head"]) or not facts["ci_head"]:
+        lacks.append("the green CI run is on a different head (stale)")
+    if not (proofs.get(key) or "").strip():
+        lacks.append("no first proof (--proof KEY=text)")
+    return lacks
+
+
 def receipt(keys, pr, sha, run, proofs, now=None, times=None, live=None):
     """-> the receipt text: an idempotency marker line (PR and short sha), the code-done-to-merged line when `times` is given, one line
     per ticket with its proof, then the `Live proof` section (release, time, event) when `live` is given."""
@@ -114,7 +152,7 @@ def close(jira, key, text, mark, live=False):
     return {"key": key, "outcome": "partial" if problems else "closed", "problems": problems}
 
 
-def main(argv=None, jira=None, now=None, out=sys.stdout):
+def main(argv=None, jira=None, now=None, out=sys.stdout, facts=delivery_facts):
     ap = argparse.ArgumentParser(prog="python -m lifeos.jira.closeout", description=__doc__.splitlines()[0])
     ap.add_argument("keys", nargs="+")
     ap.add_argument("--pr", required=True, type=int)
@@ -141,7 +179,13 @@ def main(argv=None, jira=None, now=None, out=sys.stdout):
     live = (args.release, args.proved_at, args.event) if any((args.release, args.proved_at, args.event)) else None
     text, mark = receipt(args.keys, args.pr, args.sha, args.run, proofs, now, times, live), marker(args.pr, args.sha)
     worst = 0
+    delivered = facts(args.pr, args.run)
     for key in args.keys:
+        lacks = missing_evidence(key, args.sha, proofs, delivered)
+        if lacks:  # a delivery claim without matching proof stays unverified: nothing is written, the gap is named
+            print(f"closeout: {key} unverified: " + "; ".join(lacks), file=out)
+            worst = 1
+            continue
         fields = (jira.get(f"/rest/api/3/issue/{key}", {"fields": "labels,description,issuetype"}) or {}).get(
             "fields"
         ) or {}
