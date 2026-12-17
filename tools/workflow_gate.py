@@ -282,7 +282,9 @@ def approved_items(description):
                 and all(lvl in ("read", "write") for _, lvl in pairs)
             ):
                 for path, job in sorted(path_jobs):
-                    found.append({"path": path, "job": job, "scopes": scopes})
+                    candidate = {"path": path, "job": job, "scopes": scopes}
+                    if candidate not in found:
+                        found.append(candidate)
         break
     return found
 
