@@ -12,7 +12,7 @@ class AgentRulesGroom(unittest.TestCase):
         output = StringIO()
         with patch.object(groom.rule_groom, "find") as scan, patch.object(groom, "_finding_pr") as make_pr:
             with redirect_stdout(output):
-                result = groom.run({"AGENT_RULES_GROOM": "0"}, root=Path("."))
+                result = groom.run({"AGENT_RULES_GROOM": "off"}, root=Path("."))
         self.assertEqual(result, 0)
         self.assertEqual(output.getvalue().strip(), "agent-rules-groom: off")
         scan.assert_not_called()
@@ -20,7 +20,7 @@ class AgentRulesGroom(unittest.TestCase):
 
     def test_missing_or_wrong_repository_token_is_refused_before_scanning(self):
         output = StringIO()
-        env = {"AGENT_RULES_GROOM": "1", "GITHUB_REPOSITORY": "someone/else"}
+        env = {"AGENT_RULES_GROOM": "on", "GITHUB_REPOSITORY": "someone/else"}
         with patch.object(groom.rule_groom, "find") as scan:
             with redirect_stdout(output):
                 result = groom.run(env, root=Path("."))
@@ -31,7 +31,7 @@ class AgentRulesGroom(unittest.TestCase):
     def test_enabled_tick_records_findings_without_printing_the_token(self):
         output = StringIO()
         env = {
-            "AGENT_RULES_GROOM": "1",
+            "AGENT_RULES_GROOM": "on",
             "GITHUB_REPOSITORY": groom.REPO,
             "GITHUB_TOKEN": "test-token-never-print",
         }
@@ -51,7 +51,7 @@ class AgentRulesGroom(unittest.TestCase):
     def test_scan_errors_return_a_fixed_receipt_without_exception_text(self):
         output = StringIO()
         env = {
-            "AGENT_RULES_GROOM": "1",
+            "AGENT_RULES_GROOM": "on",
             "GITHUB_REPOSITORY": groom.REPO,
             "GITHUB_TOKEN": "test-token-never-print",
         }

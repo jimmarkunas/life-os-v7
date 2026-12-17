@@ -98,6 +98,14 @@ class CredentialSets(unittest.TestCase):
         self.assertEqual(same, [])
         self.assertTrue(any("new credential" in r and "BRAND_NEW" in r for r in more), more)
 
+    def test_an_existing_bitwarden_id_may_be_reused_under_a_new_environment_name(self):
+        renamed = gate.reasons_for(
+            ".github/workflows/demo.yml",
+            gate.expand_sets(self.FLOW, self.OLD),
+            gate.expand_sets(self.FLOW, self.OLD + "  11111111-1111-1111-1111-111111111111 > RENAMED_ITEM\n"),
+        )
+        self.assertEqual(renamed, [])
+
     def test_a_set_reference_expands_to_the_inline_block(self):
         self.assertIn(
             "secrets: |\n            11111111-1111-1111-1111-111111111111 > KNOWN_ITEM",

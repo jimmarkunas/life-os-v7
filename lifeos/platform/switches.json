@@ -1,8 +1,8 @@
 {
   "AGENT_RULES_GROOM": {
-    "state": "off",
+    "state": "on",
     "bounds": "S-09: on a V7 tick, find exact duplicate nonblank lines only in AGENTS.md and lifeos/platform/assistant_rules.md; open one repository PR per finding and let the existing after-tick System Plan writer log each finding. Off means no GitHub or Sheets writes; no credentials or new scheduler.",
-    "turned_on": ""
+    "turned_on": "LIFE-1334 approved live groom, Dec 17 2026"
   },
   "HIRING_AUTO_CLOSE": {
     "state": "on",
