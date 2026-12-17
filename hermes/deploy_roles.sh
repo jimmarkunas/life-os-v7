@@ -106,6 +106,7 @@ ROLLBACK: cp -p $bak $dst"; mode_ref=$dst
 ROLLBACK: rm $dst"; mode_ref=$DST
     fi
     tmp="$dst.tmp-life1145-$$"; cp "$src" "$tmp"; chmod --reference="$mode_ref" "$tmp" 2>/dev/null || chmod "$(stat -c %a "$mode_ref" 2>/dev/null || stat -f %Lp "$mode_ref")" "$tmp"
+    chown --reference="$mode_ref" "$tmp" 2>/dev/null || true  # LIFE-1333: the new file keeps the owner of the one it replaces (a root-owned AGENTS.md made OpenClaw fail with EACCES)
     mv "$tmp" "$dst"
     [ "$(h12 "$dst")" = "$(h12 "$src")" ] || { echo "READ-BACK FAILED for $rel; see the rollback lines:$ROLLBACK"; exit 1; }
     echo "  installed $rel ($(h12 "$dst")); read-back OK"
