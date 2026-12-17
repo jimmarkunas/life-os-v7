@@ -111,6 +111,9 @@ _INTENT = (
         ),
     ),
     ("honcho", _BEHAVIOR),
+    # The current-understanding skill asks "current understanding of <subject>": Jim's approved understanding of a subject
+    # is held in memory, and Notion alone needs a named page, so that question read nothing and came back UNKNOWN.
+    ("honcho", re.compile(r"\b(?:current|approved) understanding\b|\bunderstanding of\b", re.I)),
     (
         "notion",
         re.compile(
