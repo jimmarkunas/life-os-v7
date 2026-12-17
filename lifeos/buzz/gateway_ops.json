@@ -2,25 +2,6 @@
   "version": 1,
   "operations": [
     {
-      "name": "canon_revisions",
-      "kind": "read",
-      "summary": "Live canon revisions for a released ticket and task text, in canon_citations shape; agent_dispatch independently verifies every citation before handoff.",
-      "parameters": {
-        "agent": {
-          "type": "str",
-          "required": true
-        },
-        "ticket": {
-          "type": "str",
-          "required": true
-        },
-        "text": {
-          "type": "str",
-          "required": true
-        }
-      }
-    },
-    {
       "name": "list_communities",
       "kind": "read",
       "summary": "Communities this identity may use.",
@@ -614,7 +595,7 @@
     {
       "name": "agent_dispatch",
       "kind": "read",
-      "summary": "Send one task to one agent through Concord: a program (claude or codex) starts a new window that LIFE OS names (the lowest free orca-cc1, orca-cc2 and so on), a window name (orca-cc1) gives the task to that window only and is refused, never started, when it is not live. A program on surface vscode is refused vscode_new_window_refused: no new VS Code window is ever opened. Every dispatch, plan or design carries canon_citations: a JSON array of {source, revision} for every source the task's canon route requires, at the revision you read now; the gateway reads each live and refuses missing, stale, forged or incomplete ones (any other citation refusal names the failing source and why; a citation the route does not require is ignored; a missing or incomplete refusal lists the required sources: read each with source_read and cite a Notion page's last_edited_time, a repo file's blob_sha, the repository's commit_sha). mode check runs every check and sends nothing (state checked), for a proof. Normal mode requires a released ticket; dry_run requires needs-dry-run and a status other than Done or Cancelled. If the agent is offline its session is started on Jim's Mac in a window he can see (never headless); an attended surface answers waiting_for_jim. Never approves anything. Tell Jim the answer's `say` sentence word for word: an Orca start opens an Orca chat and proves only that the chat opened; the agent is working only once its own 'Started by orchestrator' comment is on the ticket.",
+      "summary": "Send one task to one agent through Concord: a program (claude or codex) starts a new window that LIFE OS names (the lowest free orca-cc1, orca-cc2 and so on), a window name (orca-cc1) gives the task to that window only and is refused, never started, when it is not live. A program on surface vscode is refused vscode_new_window_refused: no new VS Code window is ever opened. mode check runs every check and sends nothing (state checked), for a proof. Normal mode requires a released ticket; dry_run requires needs-dry-run and a status other than Done or Cancelled. If the agent is offline its session is started on Jim's Mac in a window he can see (never headless); an attended surface answers waiting_for_jim. Never approves anything. Tell Jim the answer's `say` sentence word for word: an Orca start opens an Orca chat and proves only that the chat opened; the agent is working only once its own 'Started by orchestrator' comment is on the ticket.",
       "parameters": {
         "agent": {
           "type": "str",
@@ -631,10 +612,6 @@
         "idempotency_key": {
           "type": "str",
           "required": true
-        },
-        "canon_citations": {
-          "type": "str",
-          "required": false
         },
         "mode": {
           "type": "str",

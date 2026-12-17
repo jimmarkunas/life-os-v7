@@ -6,7 +6,7 @@ window and a verdict; exit 0 only when every window started.
   python3 tools/dispatch_window_check.py --ticket LIFE-1333 [--list] [--hold-minutes 25] [--requester chat-cl1]
 
 --list prints the windows it would send to and sends nothing. Every call goes through the stdio bridge (tools/lifeos_mcp_stdio.py, or the copy
-in ~/.lifeos/bin), whose secret stays in the Keychain. Canon citations are read live with source_read, never written here.
+in ~/.lifeos/bin), whose secret stays in the Keychain.
 """
 
 import argparse
@@ -72,29 +72,7 @@ def windows(gw):
     return [r for r in data.get("sessions") or [] if r.get("surface") in SURFACES]
 
 
-def read_for(row):
-    """-> (source_read arguments, the revision field to cite) for one required citation row."""
-    url = row.get("url") or ""
-    if "github.com/" in url and "/blob/" in url:
-        return {"source": "github", "path": url.split("/blob/", 1)[1].split("/", 1)[1], "max_chars": 200}, "blob_sha"
-    if "github.com/" in url:  # the repository itself: its commit
-        return {"source": "github", "path": "README.md", "max_chars": 200}, "commit_sha"
-    return {"source": "notion", "page_id": row["source"], "max_chars": 200}, "last_edited_time"
-
-
-def citations_for(gw, required):
-    out = []
-    for row in required:
-        args, field = read_for(row)
-        ok, data = gw.call("buzz_read", "source_read", args)
-        rev = ((data or {}).get("revision") or {}).get(field) if ok else None
-        if not rev:
-            raise SystemExit(f"source_read {row['source']}: {data.get('error') if not ok else 'no ' + field}")
-        out.append({"source": row["source"], "revision": rev})
-    return out
-
-
-def dispatch(gw, row, ticket, requester, stamp, cites):
+def dispatch(gw, row, ticket, requester, stamp):
     args = {
         "agent": row["agent"],
         "ticket": ticket,
@@ -102,22 +80,7 @@ def dispatch(gw, row, ticket, requester, stamp, cites):
         "idempotency_key": f"{ticket.lower()}-window-check-{row['agent']}-{stamp}",
         "window": str(row["id"]),
     }
-    for _ in range(2):
-        ok, data = gw.call(
-            "buzz_read",
-            "agent_dispatch",
-            {**args, **({"canon_citations": json.dumps(cites)} if cites else {})},
-            wait=240,
-        )
-        detail = (data or {}).get("detail") or data or {}  # the refusal carries required at its top level
-        if (
-            not ok
-            and data.get("error") in ("canon_citations_missing", "canon_citations_incomplete")
-            and detail.get("required")
-        ):
-            cites[:] = citations_for(gw, detail["required"])
-            continue
-        return args["idempotency_key"], ok, data
+    ok, data = gw.call("buzz_read", "agent_dispatch", args, wait=240)
     return args["idempotency_key"], ok, data
 
 
@@ -156,9 +119,9 @@ def main(argv=None):
         for r in rows:
             print(f"{r['agent']} {r['surface']} {r['id']} ticket={r.get('ticket')} screen={r.get('screen')}")
         return 0
-    stamp, cites, results = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()), [], []
+    stamp, results = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()), []
     for r in rows:
-        key, ok, data = dispatch(gw, r, a.ticket, a.requester, stamp, cites)
+        key, ok, data = dispatch(gw, r, a.ticket, a.requester, stamp)
         took = (data or {}).get("window") or r["agent"]
         state = (data or {}).get("state") if ok else f"refused {data.get('error')}"
         result = "PASS" if ok and state == "started" else None

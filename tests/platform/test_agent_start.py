@@ -72,7 +72,8 @@ class Start(unittest.TestCase):
         self.assertEqual(argv[argv.index("-i") + 1], "/run/credentials/x/agent_start_key")
         self.assertTrue(kwargs["input"].startswith(b"TOOL ORDER"))  # the tier order goes before the task
         self.assertIn(b"Please do the test.", kwargs["input"])
-        self.assertTrue(kwargs["input"].endswith(b"REQ-83 @ 2026-12-15T08:29:53.826Z"))
+        self.assertTrue(kwargs["input"].endswith(b"Please do the test."))
+        self.assertNotIn(b"Canon citations", kwargs["input"])
         self.assertNotIn("shell", kwargs)
 
     def test_no_surface_named_sends_none_so_the_mac_applies_the_default(self):
