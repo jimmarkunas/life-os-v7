@@ -13,7 +13,7 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$ROOT/lifeos/edge/agent_start/mac"
 BIN="${LIFEOS_AGENT_START_BIN:-$HOME/.lifeos/bin}"
-FILES="start-agent mac_base.py mac_list.py mac_report.py mac_name.py mac_wake.py mac_start.py mac_cancel.py agent_sessions.py token-guard-settings.json lifeos-ssh buzz_selfcheck.py lifeos-git lifeos-test lifeos-box lifeos-ship"
+FILES="start-agent mac_base.py mac_list.py mac_report.py mac_name.py mac_wake.py mac_start.py mac_cancel.py mac_checkout.py agent_sessions.py token-guard-settings.json lifeos-ssh buzz_selfcheck.py lifeos-git lifeos-test lifeos-box lifeos-ship"
 RULES_DIR="$HOME/.lifeos/agent-start/codex-home/rules"  # LIFE-1172: Codex reads its exec-policy rules from <CODEX_HOME>/rules/*.rules
 
 # LIFE-1300: this opt-in path installs only lifeos-pr and its one allow rule. The default

@@ -601,7 +601,16 @@ def _confirmed(agent, key, window, state):
         sleep(REPLY_POLL)
 
 
-def _deliver_live(agent, ticket, text, key, args, state, window):
+def _rerouted(agent, began, out):
+    """The Mac gave the task to another live window because `agent` had no checkout for the ticket -> (window, its id) that took it."""
+    took = began.get("agent") or agent
+    if out is not None and took != agent:
+        out["window"], out["rerouted_from"] = took, agent
+        out["reroute_why"] = began.get("reroute_why") or "no_checkout"
+    return took, (str(began.get("id")) if took != agent else None)
+
+
+def _deliver_live(agent, ticket, text, key, args, state, window, out=None):
     """-> (word, reason): started | held_until_idle | refused | failed. The tag must be in the transcript AND the reply must say working or replied."""
     began = _begin(agent, ticket, text, key, args.get("surface"), state, window)
     if not began:
@@ -609,7 +618,8 @@ def _deliver_live(agent, ticket, text, key, args, state, window):
     if began["state"] == "failed" and began.get("reason") == "ssh_timeout":
         began = _after_timeout(ticket, key, state, agent)  # the Mac may have delivered anyway: its live list says
     if began["state"] == "delivered":
-        if began.get("confirmed") and _confirmed(agent, key, window, state):
+        took, moved = _rerouted(agent, began, out)
+        if began.get("confirmed") and _confirmed(took, key, moved or window, state):
             return "started", None
         return "failed", "not_confirmed"
     if began["state"] == "refused":
@@ -627,12 +637,17 @@ def _live_final(out, word, reason=None):
     out.pop("reason", None)
     if reason:
         out["reason"] = reason
-    who = str(out.get("agent") or "the window").upper()
+    who = str(out.get("window") or out.get("agent") or "the window").upper()
     out["say"] = {
         "started": f"Started: {who} shows the task for {out.get('ticket')} and its reply is under way.",
         "held_until_idle": f"Held: {who} is mid-turn, nothing was typed; it is delivered at its next idle moment.",
         "not_confirmed": CHECK.format(who, out.get("ticket")),
+        "no_checkout": f"Not started: {str(out.get('agent')).upper()} has no checkout for {out.get('ticket')} and none could be made, and no live window has one.",
     }.get(reason or word, f"Not started: {reason}. Nothing is running for {out.get('ticket')}.")
+    if out.get("rerouted_from"):  # the named window could not have a checkout, so one that has it took the task
+        out["say"] += (
+            f" Rerouted from {out['rerouted_from'].upper()}: it had no checkout for the ticket ({out.get('reroute_why')})."
+        )
     return out
 
 
@@ -650,7 +665,7 @@ def _hold(agent, ticket, text, key, args, state, window, out):
                 return
             if _working(row):
                 continue
-            word, reason = _deliver_live(agent, ticket, text, key, args, state, window)
+            word, reason = _deliver_live(agent, ticket, text, key, args, state, window, out)
             if word == "held_until_idle":
                 continue
             _live_final(out, word, reason)
@@ -665,7 +680,9 @@ def _live_dispatch(agent, ticket, text, key, args, state, row):
     out = {"agent": agent, "ticket": ticket}
     window = str(row.get("id") or "") or None
     word, reason = (
-        ("held_until_idle", None) if _working(row) else _deliver_live(agent, ticket, text, key, args, state, window)
+        ("held_until_idle", None)
+        if _working(row)
+        else _deliver_live(agent, ticket, text, key, args, state, window, out)
     )
     _live_final(out, word, reason)
     if word == "held_until_idle":
@@ -1107,6 +1124,7 @@ def run(op, args, state):
                         f"Start of {named} on {began['surface']} not confirmed live (start_unconfirmed), dispatch {key}.",
                     )
             elif began and began["state"] == "delivered":
+                took, _ = _rerouted(agent, began, out)
                 out["delivered_to_live_session"] = True
                 out["surface"] = began["surface"]
                 out["via"] = began["via"]
@@ -1117,8 +1135,10 @@ def run(op, args, state):
                 out["ticket_line"] = _line(
                     state,
                     ticket,
-                    f"Sent the task to {agent}'s live session on {began['surface']} (id {began['id']}, via {began['via']}, "
-                    f"{'seen there' if began['confirmed'] else 'not yet seen there'}), dispatch {key}.",
+                    f"Sent the task to {took}'s live session on {began['surface']} (id {began['id']}, via {began['via']}, "
+                    f"{'seen there' if began['confirmed'] else 'not yet seen there'})"
+                    + (f", rerouted from {agent} ({out['reroute_why']})" if took != agent else "")
+                    + f", dispatch {key}.",
                 )
             elif began and began["state"] == "waiting_for_jim":
                 out["waiting_for_jim"] = f"{began['app']}: {began['click']}"
