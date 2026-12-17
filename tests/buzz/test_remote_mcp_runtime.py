@@ -397,7 +397,7 @@ class FirstClassMemoryTools(Server):
             self.assertEqual(set(data["tools"]), memory, cid)
             self.assertTrue(memory, cid)
             self.assertFalse({n for n in data["read"] if n.startswith("memory_")}, cid)
-            self.assertTrue(all(e["available"] for e in data["tools"].values()))
+            self.assertFalse([e for e in data["tools"].values() if "unavailable" in e])
         self.assertEqual(
             set(self.tool(self.tok("codex"), "buzz_capabilities")[1]["data"]["tools"]),
             {"memory_ask", "memory_correct", "memory_recall", "memory_revoke", "memory_store"},

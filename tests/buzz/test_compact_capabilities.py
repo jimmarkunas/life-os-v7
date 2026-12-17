@@ -1,4 +1,4 @@
-"""buzz_capabilities answers with short summaries; names, parameters and the frozen fingerprint do not change."""
+"""buzz_capabilities answers with one short line per read operation; names, parameters and the frozen fingerprint do not change."""
 
 import json
 import unittest
@@ -25,22 +25,29 @@ class CompactCapabilities(unittest.TestCase):
         self.assertEqual(set(c["read"]), set(mcp.READ))
         self.assertEqual(set(c["publish"]), set(mcp.PUBLISH))
         for n, (_, params, _) in mcp.READ.items():
-            self.assertEqual(
-                c["read"][n]["parameters"], {k: {"type": t, "required": q} for k, (t, q) in params.items()}
-            )
-            for key in ("scope", "available", "reason"):
-                self.assertIn(key, c["read"][n])
+            if params:
+                self.assertIn(f"({mcp.capability_args(params)})", c["read"][n])
+            self.assertNotIn("unavailable", c["read"][n])
+        for n, entry in c["publish"].items():
+            for key in ("args", "available", "reason"):
+                self.assertIn(key, entry, n)
+        self.assertEqual(
+            mcp.capability_args({"channel": ("str", True), "limit": ("int", False)}), "channel, limit?:int"
+        )
 
     def test_every_summary_is_short(self):
         c = caps()
-        for section in ("read", "publish"):
-            for n, v in c[section].items():
-                self.assertLessEqual(len(v["summary"]), 64, n)
-                self.assertTrue(v["summary"], n)
-        self.assertIn("summaries", c)
+        for n, (d, _, _) in mcp.READ.items():
+            self.assertTrue(c["read"][n].startswith(mcp_access.brief(d)), n)
+        for n, v in c["publish"].items():
+            self.assertLessEqual(len(v["summary"]), 64, n)
+            self.assertTrue(v["summary"], n)
+        self.assertIn("format", c)
 
-    def test_size_is_about_27_kb(self):
-        self.assertLess(len(json.dumps(caps(), separators=(",", ":"))), 28500)
+    def test_size_fits_a_20000_character_tool_result_escaped_twice(self):
+        # OpenClaw cuts an exec result at 20,000 characters; the report reaches it as JSON inside JSON inside JSON
+        text = json.dumps(caps(), separators=(",", ":"))
+        self.assertLess(len(json.dumps([{"text": json.dumps({"content": [{"text": text}]})}])), 17000)
 
     def test_tool_call_answers_in_compact_json(self):
         relay = SimpleNamespace(keys={}, writes=set(), recipients=set(), may_address=False)

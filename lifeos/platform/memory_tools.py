@@ -253,18 +253,22 @@ def capabilities(reply, msg, who, access, memory_ops):
     except (IndexError, KeyError, TypeError, ValueError):
         return reply
     granted = _granted(who, access)
+    kinds = {schema: kind for kind, schema in TYPES.items()}
     tools = {
-        name: {
-            "summary": e["description"],
-            "parameters": e["inputSchema"]["properties"],
-            "required": e["inputSchema"]["required"],
-            "available": True,
-            "reason": None,
-        }
+        name: (
+            f"{mcp_access.brief(e['description'])} ("
+            + ", ".join(
+                k
+                + ("" if k in e["inputSchema"]["required"] else "?")
+                + ("" if s.get("type") == "string" else ":" + kinds.get(s.get("type"), str(s.get("type"))))
+                for k, s in e["inputSchema"]["properties"].items()
+            )
+            + ")"
+        )
         for name, e in tool_entries().items()
         if name in granted
-    }
-    text = json.dumps({**payload, "data": {**data, "read": read, "tools": tools}})
+    }  # one line each, in the read section's format: the full schemas are in tools/list
+    text = json.dumps({**payload, "data": {**data, "read": read, "tools": tools}}, separators=(",", ":"))
     return {**reply, "result": {**reply["result"], "content": [{"type": "text", "text": text}]}}
 
 

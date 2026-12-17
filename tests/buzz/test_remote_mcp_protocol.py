@@ -313,7 +313,7 @@ class GrantLimitedCapabilities(Server):
         status, caps = self.tool(tok, "buzz_capabilities")
         self.assertEqual(status, 200)
         for op in ("gmail_search", "gmail_read", "drive_search", "drive_read"):
-            self.assertEqual((caps["data"]["read"][op]["available"], caps["data"]["read"][op]["reason"]), (True, None))
+            self.assertNotIn("unavailable", caps["data"]["read"][op])
         status, refused = self.tool(
             tok,
             "buzz_read",

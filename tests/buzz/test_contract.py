@@ -219,7 +219,7 @@ class _Discovery(unittest.TestCase):
         )
         self.assertEqual(caps["identity"]["communities"]["life-os"], ACTOR)
         self.assertTrue(caps["publish"]["message"]["available"] and caps["addressing"]["enabled"])
-        need = lambda op: sorted(k for k, v in caps["publish"][op]["parameters"].items() if v["required"])
+        need = lambda op: sorted(a for a in caps["publish"][op]["args"].split(", ") if not a.endswith("?"))
         self.assertEqual(
             (need("message"), need("reply"), need("handoff_request")),
             (
@@ -247,7 +247,8 @@ class _Discovery(unittest.TestCase):
         )
         caps = tool(relay, "buzz_capabilities", {**WHO, "scopes": {"buzz:read"}})[1]["data"]
         self.assertEqual(
-            (caps["read"]["get_messages"]["available"], caps["publish"]["message"]["reason"]), (True, "missing_scope")
+            ("unavailable" in caps["read"]["get_messages"], caps["publish"]["message"]["reason"]),
+            (False, "missing_scope"),
         )
 
     def test_capabilities_never_reveal_a_community_the_caller_may_not_use(self):
