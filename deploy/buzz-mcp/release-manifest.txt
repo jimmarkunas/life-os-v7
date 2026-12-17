@@ -51,6 +51,7 @@ lifeos/platform/graph/graph_index.py
 lifeos/platform/graph/graph_life_key.py
 lifeos/platform/graph/graph_sources.py
 lifeos/platform/graph/graph_tools.py
+lifeos/platform/figma_revision.py
 lifeos/platform/hidden.py
 lifeos/platform/inbox/agent_inbox.py
 lifeos/platform/inbox/inbox_error.py

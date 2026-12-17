@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
-from lifeos.platform import source_lookup
+from lifeos.platform import figma_revision, source_lookup
 from lifeos.platform.notion import notion_pages
 from lifeos.platform.notion.notion_adapter import Client, NotionError
 
@@ -533,6 +533,8 @@ def read_live_source(source, environ=None):
         revision, status = _revision(page), _status_of(page)
     elif urlparse(source["url"]).hostname in ("github.com", "www.github.com"):
         revision = _github_revision(source["url"], env)
+    elif urlparse(source["url"]).hostname in figma_revision.HOSTS:
+        revision = _figma_revision(source["url"], env)
     else:
         raise CanonReadError("route_page_missing")
     approved = source.get("approved") is True
@@ -547,6 +549,14 @@ def read_live_source(source, environ=None):
         "approved": approved,
         "canonical": source.get("canonical") is True,
     }
+
+
+def _figma_revision(url, env):
+    """A Figma canon source's revision live from Figma: the file's current version id. A missing key, file, token or answer fails closed."""
+    try:
+        return figma_revision.fetch(url, env)["revision"]
+    except figma_revision.FigmaError as error:
+        raise CanonReadError("canon_" + {"not_configured": "unavailable", "denied": "denied"}.get(error.reason, error.reason)) from None
 
 
 def _route_pages(index, kind, text, dispatch=False):
@@ -754,6 +764,9 @@ def _receipt_page(client, key, url, fetch, env):
         parts = [part for part in urlparse(url).path.split("/") if part]
         rel = "/".join(parts[parts.index("blob") + 2 :]) if "blob" in parts else ""
         return _repo_record("repo:life-os-v7" + ("/" + rel if rel else ""), url, env)
+    if urlparse(url).hostname in figma_revision.HOSTS:
+        revision = _figma_revision(url, env)
+        return {"page_id": "figma:" + figma_revision.file_key(url), "revision": revision, "completeness": "complete"}
     raise CanonReadError("route_page_missing")
 
 

@@ -20,7 +20,7 @@ import os
 import re
 import time
 
-from lifeos.platform import agent_directory
+from lifeos.platform import agent_directory, figma_revision
 from lifeos.platform.notion.notion_adapter import Client, NotionError
 from lifeos.platform.notion.notion_ids import configured_id
 
@@ -46,6 +46,7 @@ CATEGORIES = (
     "dispatch",
     "browser",
     "money",
+    "figma",
     "other",
 )
 STATES = ("native", "native_denied", "none")
@@ -73,6 +74,7 @@ NATIVE_TOOLS = {
     "dispatch": "agent_dispatch and agent_status on your own Buzz connector",
     "browser": "your browser tools",
     "money": "your money connectors (read only)",
+    "figma": "your Figma connector (get_design_context, get_metadata, get_screenshot)",
     "other": "your other connectors",
 }
 
@@ -102,6 +104,7 @@ FALLBACK = {
     "todoist_task_create": "todoist",
     "todoist_task_update": "todoist",
     "todoist_task_move": "todoist",
+    "figma_revision": "figma",
     "todoist_task_complete": "todoist",
     "todoist_task_reopen": "todoist",
     "todoist_comment_add": "todoist",
@@ -226,7 +229,7 @@ INVENTORY_BASELINE = {
 # the agent_native answer and the tab, with this source; a window's own report always wins, and a seed never decides a gateway call.
 SEED_CONFIRMED = "2026-12-15"
 SEED_SOURCE = "Tool Inventory before 2:32 PM CT Dec 15 2026 (LIFE-1333 comments 18838, 18839)"
-_ALL = {c: "native" for c in CATEGORIES if c not in ("github", "google")}
+_ALL = {c: "native" for c in CATEGORIES if c not in ("github", "google", "figma")}  # figma was never inventoried: unknown until a window reports
 # what each program's windows had before 2:32 PM CT; a window's own report wins, and the seed never decides a gateway call
 WINDOW_SEED = {
     "cx": _ALL,
@@ -376,6 +379,15 @@ def decide(op, args, record):
     if category is None or category == "buzz":
         return None
     entry = (record or {}).get(category) or {}
+    if category == "figma" and entry.get("state") != "native":
+        # the gateway's Figma read tools serve only an agent that reported it holds no Figma tool of its own
+        return None if entry.get("state") == "none" else {
+            "result": "figma_state_required",
+            "operation": op,
+            "category": category,
+            "state": entry.get("state") or UNKNOWN,
+            "note": "the gateway serves Figma reads only to an agent whose figma state is none: report it with tools/agent_name.sh --native figma=none (or figma=native and use your own Figma tool).",
+        }
     if entry.get("state") != "native":
         return None
     return {
@@ -664,8 +676,12 @@ OPS = {
         {"blocks": ("str", True)},
     ),
     "agent_native": (
-        "What each agent can do with its own installed tools (extra: nothing native knows it). Per live window and per client without a window, per category (notion, jira, github, google, todoist, buzz, then one per Tool Inventory row: gmail, calendar, drive, docs, granola, slack, microsoft365, hubspot, linkedin, memory, dispatch, browser, money, other): native, native_denied, none or unknown, with the time last confirmed. A value an agent did not report itself names its source (the Dec 15 inventory seed, or self-report for a client). Read-only.",
+        "What each agent can do with its own installed tools (extra: nothing native knows it). Per live window and per client without a window, per category (notion, jira, github, google, todoist, buzz, then one per Tool Inventory row: gmail, calendar, drive, docs, granola, slack, microsoft365, hubspot, linkedin, memory, dispatch, browser, money, figma, other): native, native_denied, none or unknown, with the time last confirmed. A value an agent did not report itself names its source (the Dec 15 inventory seed, or self-report for a client). Read-only.",
         {"agent": ("str", False)},
+    ),
+    "figma_revision": (
+        "A Figma file's current revision (read-only; file key or figma.com link in, revision and last-modified out): what a canon citation of a Figma file is checked against. Served only to an agent whose figma state is none; an agent with its own Figma tool uses that (use_native).",
+        {"file_key": ("str", True)},
     ),
     "agent_native_report": (
         "A client with no window (Hermes, OpenClaw, Muse) records which tools it has natively (extra). pairs: a comma list of category=state, state native, native_denied or none, categories as agent_native lists them, e.g. gmail=native,slack=none. Writes only your own record (other categories keep their value); any other caller is unknown_agent. Read it back with agent_native; the Tool Inventory tab shows it after the next hourly tick.",
@@ -697,6 +713,11 @@ def run(op, args, state):
         }
     if op == "agent_native_report":
         return report(args, environ)
+    if op == "figma_revision":
+        try:
+            return {**figma_revision.fetch(args.get("file_key"), environ), "note": "read-only; compare a Figma citation to `revision`"}
+        except figma_revision.FigmaError as error:
+            raise NativeError(error.reason) from None
     raise NativeError("unknown_operation")
 
 
