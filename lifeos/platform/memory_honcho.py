@@ -341,11 +341,38 @@ def _screen(state, client, ct, text, source):
         _refuse_sensitive(state, client, ct, category)
 
 
+POOL = 30  # candidates read from Honcho's rank before they are ordered by the query's own words
+STOP = frozenset(
+    "the and for with about from that this what which who whom when where why how are was were has have had not but "
+    "into than then they them their his her its our your you jim".split()
+)
+
+
+def _words(text):
+    return {w for w in re.findall(r"[a-z0-9]+", text.casefold()) if len(w) > 2 and w not in STOP}
+
+
+def _ranked(rows, query):
+    """Honcho ranks by topic alone: "Dec 12 2026 small SaaS product acquisition both Millionaire Mindset" put three other
+    decisions first and left out the one fact holding those very words. The pool is ordered by how many of the query's
+    words each fact's text holds, Honcho's rank breaking ties, so the fact that states what was asked comes first."""
+    want = _words(query)
+
+    def score(pair):
+        rank, row = pair
+        env = _envelope(row)
+        text = env.get("text") if env else None
+        return (-len(want & _words(text)) if isinstance(text, str) else 0, rank)
+
+    return [row for _, row in sorted(enumerate(rows), key=score)]
+
+
 def _recall(honcho, ws, query, top_k, dead):
-    """-> (items, excluded): at most top_k current facts in Honcho's rank order. Each candidate is read again just
-    before output; one that is gone or whose stored envelope changed since the query is dropped and counted."""
+    """-> (items, excluded): at most top_k current facts, those holding most of the query's words first, then in
+    Honcho's rank order. Each candidate is read again just before output; one that is gone or whose stored envelope
+    changed since the query is dropped and counted."""
     items, excluded = [], {"revoked": 0, "changed_since_read": 0}
-    for row in honcho.query(ws, query, top_k * 3):
+    for row in _ranked(honcho.query(ws, query, max(top_k * 3, POOL)), query):
         if len(items) >= top_k:
             break
         env = _envelope(row)
