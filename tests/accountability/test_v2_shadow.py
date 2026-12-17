@@ -177,7 +177,7 @@ class Table(unittest.TestCase):
             table(notion, "jim"),
             [
                 ["Lane", "Progress", "Done / all", "Status"],
-                ["Career", "██████", "1 / 2", "NEEDS Q1 MEMBER LIST"],
+                ["Career", "██████", "1 / 2", "Q1 prep · NEEDS Q1 MEMBER LIST"],
             ],
         )
         order = notion.kids["b-jim-goals"]
@@ -213,18 +213,18 @@ class Table(unittest.TestCase):
     def test_jfm_without_its_own_list_reads_needs_q1_member_list_in_red_even_when_mej_is_approved(self):
         frozen = approved({"MEJ-20": {"parent": "MEJ-2", "goal": "MEJ-2"}})
         _, notion, _ = run_goals([kid("JFM-20", "JFM-9", True), kid("MEJ-20", "MEJ-2", True)], membership=frozen)
-        self.assertEqual(table(notion, "jim")[1][3:], ["NEEDS Q1 MEMBER LIST"])
+        self.assertEqual(table(notion, "jim")[1][3:], ["Q1 prep · NEEDS Q1 MEMBER LIST"])
         self.assertEqual(table(notion, "matt")[1][2:], ["1 / 1", "OK"])
 
     def test_matt_needs_the_q1_member_list_while_none_is_approved_and_legacy_stays_official(self):
         _, notion, _ = run_goals(
             [kid("MEJ-20", "MEJ-2", True), kid("MEJ-21", "MEJ-2")], membership={"schema_version": 1, "quarters": {}}
         )
-        self.assertEqual(table(notion, "matt")[1], ["Creative", "██████", "1 / 2", "NEEDS Q1 MEMBER LIST"])
+        self.assertEqual(table(notion, "matt")[1], ["Creative", "██████", "1 / 2", "Q1 prep · NEEDS Q1 MEMBER LIST"])
         status = notion.blocks[
             notion.kids[next(k for k in notion.kids["b-matt-goals"] if notion.blocks[k]["type"] == "table")][1]
         ]["table_row"]["cells"][3][0]
-        self.assertEqual(status["annotations"]["color"], "red")
+        self.assertEqual(status["annotations"]["color"], "orange")
 
     def test_an_approved_list_shows_only_the_official_count_and_an_ok_status(self):
         frozen = approved(
@@ -324,8 +324,8 @@ class Render(unittest.TestCase):
         with contextlib.redirect_stdout(out), mock.patch("socket.socket", side_effect=AssertionError("network")):
             self.assertEqual(preview.main(["--synthetic"]), 0)
         text = out.getvalue()
-        self.assertIn("██████ · 5 / 26 · NEEDS Q1 MEMBER LIST", text)
-        self.assertIn("██████ · 12 / 29 · NEEDS Q1 MEMBER LIST", text)
+        self.assertIn("██████ · 5 / 26 · Q1 prep · NEEDS Q1 MEMBER LIST", text)
+        self.assertIn("██████ · 12 / 29 · Q1 prep · NEEDS Q1 MEMBER LIST", text)
 
     def test_any_other_argument_is_refused(self):
         with contextlib.redirect_stdout(io.StringIO()):

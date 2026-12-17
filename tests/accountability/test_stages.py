@@ -379,6 +379,7 @@ class IndexPages(unittest.TestCase):
                 ("Jim | Q3 2026 | past → Quarterly review — Jim — Q3 2026", "https://www.notion.so/" + "1" * 32),
                 ("Jim | Q4 2026 | current → Quarterly review — Jim — Q4 2026", "https://www.notion.so/" + "2" * 32),
                 ("Matt | Q4 2026 | current → Quarterly review — Matt — Q4 2026", "https://www.notion.so/" + "3" * 32),
+                ("Jim | Q1 2027 | upcoming → Quarterly review — Jim — Q1 2027", "https://www.notion.so/" + "4" * 32),
             ],
         )
         return notion
@@ -390,6 +391,7 @@ class IndexPages(unittest.TestCase):
                 index.reviews(notion, "Jim"),
                 [
                     ("Q4 2026 (current)", "https://www.notion.so/" + "2" * 32),
+                    ("Q1 2027 (upcoming)", "https://www.notion.so/" + "4" * 32),
                     ("Q3 2026", "https://www.notion.so/" + "1" * 32),
                 ],
             )

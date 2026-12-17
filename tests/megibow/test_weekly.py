@@ -35,7 +35,7 @@ def wrow(monday, nums, source="Sheet", over=None, edited="2026-11-01T00:00:00Z")
         "Source": {"select": {"name": source}},
         **{a: {"number": n} for a, n in zip(C.ACTIVITIES, nums, strict=True)},
         **{o: {"number": (over or {}).get(a)} for a, o in weekly.OVERRIDE.items()},
-        **{n: {"number": None} for n in weekly.DISPLAY_FIELDS.values()},
+        **{f"Displayed {a}": {"number": None} for a in C.ACTIVITIES},
         weekly.RESOLVE_FIELD: {"checkbox": False},
         weekly.VISIBLE_FIELD: {"checkbox": False},
     }
@@ -127,16 +127,30 @@ class WeeklyPage(T.Page):
 
 
 class NativeWeeklyPage(WeeklyPage):
+    def __init__(self, jim_rows, **kwargs):
+        migrated = []
+        for row in jim_rows:
+            row = {**row, "properties": dict(row.get("properties") or {})}
+            props = row["properties"]
+            for activity in C.ACTIVITIES:
+                if activity in props:
+                    props[weekly.RAW_FIELDS[activity]] = props.pop(activity)
+                old_display = f"Displayed {activity}"
+                if old_display in props:
+                    props[activity] = props.pop(old_display)
+            migrated.append(row)
+        super().__init__(migrated, **kwargs)
+
     def call(self, method, path, body=None):
         result = super().call(method, path, body)
         if method == "GET" and path.replace(T.JIM_DB_ID, "jimdb") == "/data_sources/jimdb":
-            result["properties"].update({n: {"type": "number"} for n in weekly.DISPLAY_FIELDS.values()})
-            result["properties"][weekly.RESOLVE_FIELD] = {"type": "checkbox"}
-            result["properties"][weekly.VISIBLE_FIELD] = {"type": "checkbox"}
-            result["properties"]["Week"] = {"type": "title"}
-            result["properties"]["Total"] = {
-                "type": "formula",
-                "formula": {"expression": weekly.TOTAL_FORMULA},
+            result["properties"] = {
+                name: (
+                    {"type": "formula", "formula": {"expression": weekly.TOTAL_FORMULA}}
+                    if name == "Total"
+                    else {"type": kind}
+                )
+                for name, kind in weekly.NATIVE_FIELDS.items()
             }
         return result
 
@@ -218,7 +232,7 @@ class History(unittest.TestCase):
         self.assertEqual(page.cells("jim")[1][-3], "1")
 
     def test_native_display_upsert_persists_current_values_without_touching_manual_inputs(self):
-        class NativePage(WeeklyPage):
+        class NativePage(NativeWeeklyPage):
             def call(self, method, path, body=None):
                 result = super().call(method, path, body)
                 if method == "GET" and path == "/data_sources/jimdb":
@@ -235,11 +249,11 @@ class History(unittest.TestCase):
         rows, _ = weekly.read(page, "jimdb", native=True)
         displayed = {a: 4 for a in C.ACTIVITIES}
         weekly.sync_displayed(page, "jimdb", rows, {week: displayed, date(2026, 11, 2): None}, True)
-        self.assertEqual(manual_row["properties"]["Outreach"]["number"], 2)
+        self.assertEqual(manual_row["properties"][weekly.RAW_FIELDS["Outreach"]]["number"], 2)
         self.assertEqual(manual_row["properties"][weekly.OVERRIDE["Outreach"]]["number"], 3)
         self.assertEqual(manual_row["properties"][weekly.DISPLAY_FIELDS["Outreach"]]["number"], 4)
         new_row = next(r for r in page.jim_rows if r["properties"]["Week Start"]["date"]["start"] == "2026-11-02")
-        self.assertEqual(new_row["properties"]["Outreach"]["number"], None)
+        self.assertEqual(new_row["properties"][weekly.RAW_FIELDS["Outreach"]]["number"], None)
         self.assertIsNone(new_row["properties"][weekly.DISPLAY_FIELDS["Outreach"]]["number"])
         rows_after, _ = weekly.read(page, "jimdb", native=True)
         self.assertEqual(rows_after[date(2026, 11, 2)]["stored"], None)
@@ -253,7 +267,7 @@ class History(unittest.TestCase):
         weekly.verify_native(page, "jimdb", rows_after, {week: displayed, date(2026, 11, 2): None}, lifetime)
 
     def test_native_resolution_checkbox_is_consumed_after_state_is_saved(self):
-        class NativePage(WeeklyPage):
+        class NativePage(NativeWeeklyPage):
             def call(self, method, path, body=None):
                 result = super().call(method, path, body)
                 if method == "GET" and path == "/data_sources/jimdb":
@@ -274,7 +288,7 @@ class History(unittest.TestCase):
         self.assertEqual(after[date(2026, 11, 9)]["over"]["Outreach"], 3)
 
     def test_resolution_clear_refuses_a_newer_row_revision(self):
-        class NativePage(WeeklyPage):
+        class NativePage(NativeWeeklyPage):
             def call(self, method, path, body=None):
                 result = super().call(method, path, body)
                 if method == "GET" and path == "/data_sources/jimdb":
@@ -298,7 +312,7 @@ class History(unittest.TestCase):
         self.assertTrue(item["properties"][weekly.RESOLVE_FIELD]["checkbox"])
 
     def test_concurrent_blank_to_zero_edit_fails_readback_without_overwriting_input(self):
-        class NativePage(WeeklyPage):
+        class NativePage(NativeWeeklyPage):
             def call(self, method, path, body=None):
                 result = super().call(method, path, body)
                 if method == "GET" and path == "/data_sources/jimdb":
@@ -313,7 +327,7 @@ class History(unittest.TestCase):
                 return result
 
             def update_page_properties(self, page_id, props):
-                self.jim_rows[0]["properties"]["Scheduled"]["number"] = 0
+                self.jim_rows[0]["properties"][weekly.RAW_FIELDS["Scheduled"]]["number"] = 0
                 return super().update_page_properties(page_id, props)
 
         week = date(2026, 11, 9)
@@ -438,7 +452,7 @@ class Reader(unittest.TestCase):
         flags = [r["properties"][weekly.VISIBLE_FIELD]["checkbox"] for r in page.jim_rows]
         self.assertEqual(flags, [False, False, True, True, True, True, True, True, True])
         self.assertEqual(len(page.jim_rows), 9)  # nothing deleted
-        self.assertTrue(all(r["properties"]["Outreach"]["number"] == 1 for r in page.jim_rows[:8]))
+        self.assertTrue(all(r["properties"][weekly.RAW_FIELDS["Outreach"]]["number"] == 1 for r in page.jim_rows[:8]))
         self.assertTrue(all(r["properties"]["Outreach override"]["number"] == 2 for r in page.jim_rows[:8]))
         self.assertEqual(weekly.sync_visibility(page, "jimdb", window, True), 0)  # replay writes nothing
 
@@ -465,7 +479,7 @@ class Reader(unittest.TestCase):
     def test_a_concurrent_typed_edit_during_a_visibility_write_fails_closed(self):
         class Racing(NativeWeeklyPage):
             def update_page_properties(self, page_id, props):
-                self.jim_rows[0]["properties"]["Outreach"]["number"] = 9
+                self.jim_rows[0]["properties"][weekly.RAW_FIELDS["Outreach"]]["number"] = 9
                 return super().update_page_properties(page_id, props)
 
         mondays = [date(2026, 10, 5) + timedelta(days=7 * i) for i in range(8)]
@@ -484,7 +498,7 @@ class Reader(unittest.TestCase):
 
     def test_native_malformed_jim_row_degrades_receipt_and_preserves_last_display(self):
         bad = wrow(date(2026, 11, 2), (1, 0, 0, 0, 0))
-        bad["properties"][C.OUTREACH]["number"] = -2
+        bad["properties"][weekly.RAW_FIELDS[C.OUTREACH]]["number"] = -2
         page = NativeWeeklyPage([bad])
         page.blocks["jim-view"] = {
             "id": "jim-view",
