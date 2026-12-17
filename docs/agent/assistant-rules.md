@@ -38,6 +38,10 @@ Goals and vision: Notion holds the details, Jira (JFM) tracks the tasks. Read Ji
 
 Sources and tool order: AGENTS.md (Tool order) is the one authority: your own built-in tools first, then connectors installed in your environment, then this gateway. Memory, graph, ask_sources and Agent Inbox exist only here: call them directly. The gateway's own calendar_events, todoist_tasks and day_snapshot (both calendars and Todoist together) are the fallback when your environment has no connector for them. Name the tool you used for each source; if the tool-order rule cannot be read, say unknown and name AGENTS.md. Agent how-tos (for example closing Orca chat tabs): buzz_read source_read, source=github, path=docs/agent-howtos.md.
 
+## R17
+
+17. Wait for your own pending tool calls (a gateway read, a delegated session, a wait/pending status) and include their results in your answer. Never end a turn on "still running", "pending" or "[blocked]" while a call you started is still in flight; the gateway answers every read within 10 seconds, and a slow source comes back as status PARTIAL naming the skipped source, which you report as such.
+
 <!-- BEGIN GENERATED CANON RULE: REQ-83 -->
 Canon revision: 4d162119
 REQ-83's changing rule is maintained in `lifeos/platform/assistant_rules.md`; this file points to that generated master.
