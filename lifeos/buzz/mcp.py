@@ -156,6 +156,21 @@ def dispatch(relay, name, args, who):
     return {"ok": True, "contract": CONTRACT, "operation": op, "data": data, "next_cursor": nxt}
 
 
+def capability_args(params):
+    """`channel, limit?:int`: every parameter, `?` when it is optional, `:type` when it is not a string."""
+    return ", ".join(k + ("" if q else "?") + ("" if t == "str" else ":" + t) for k, (t, q) in params.items())
+
+
+def capability_line(summary, params, *notes):
+    """One read operation on one line, so the whole report fits a 20,000-character tool result (OpenClaw's exec cut it at
+    that size and the assistant refused the task): `summary (arguments) | fallback: <category> | unavailable: <reason>`."""
+    return " | ".join([f"{summary} ({capability_args(params)})" if params else summary, *(n for n in notes if n)])
+
+
+CAPABILITY_FORMAT = ("read: one line per operation, `summary (arguments) | fallback: <your native tool category> | unavailable: <reason>`; an argument "
+                     "ending in ? is optional, :type marks one that is not a string. Every read needs scope buzz:read, every publish buzz:write.")
+
+
 def capabilities(relay, who):
     comms, scopes = [c for c in who["communities"] if c in relay.keys], who["scopes"]
     writable = {c: sorted(ch for cc, ch in relay.writes if cc == c) for c in comms}
@@ -166,11 +181,12 @@ def capabilities(relay, who):
             "identity": {"client": who["client"], "communities": {c: "key:" + nip98.pubkey(relay.keys[c])[:16] for c in comms}},
             "limits": {"page_max": 50, "text_max": MAX_TEXT, "request_max_bytes": MAX_BODY, "response_max_bytes": MAX_RESPONSE, "cursor_ttl_seconds": CURSOR_TTL},
             "pagination": {"cursor": "opaque, signed, bound to its query; send it back unchanged", "lossless": True, "unsupported_boundary": f"more than {RELAY_MAX} matching events in a single second", "search": "one relevance-ordered page, not lossless"},
-            "read": {n: {"summary": mcp_access.brief(d), "parameters": {k: {"type": t, "required": q} for k, (t, q) in p.items()}, "scope": "buzz:read", "available": reason("buzz:read") is None, "reason": reason("buzz:read"), **({"tag": native_first.tag(n), **({"native_category": native_first.FALLBACK[n]} if n in native_first.FALLBACK else {})} if native_first else {})} for n, (d, p, _) in READ.items()},
-            "publish": {n: {"summary": mcp_access.brief(d), "parameters": {k: {"type": t, "required": q} for k, (t, q) in {**POST_ARGS, "case": ("str", nc), "reply_to": ("str", nr)}.items()}, "scope": "buzz:write", "event_type": et,
+            "format": CAPABILITY_FORMAT,
+            "read": {n: capability_line(mcp_access.brief(d), p, native_first and n in native_first.FALLBACK and "fallback: " + native_first.FALLBACK[n], reason("buzz:read") and "unavailable: " + reason("buzz:read")) for n, (d, p, _) in READ.items()},
+            "publish": {n: {"summary": mcp_access.brief(d), "args": capability_args({**POST_ARGS, "case": ("str", nc), "reply_to": ("str", nr)}), "event_type": et,
                             "available": n not in DISABLED and reason("buzz:write", None if any(writable.values()) else "write_disabled") is None,
                             "reason": DISABLED.get(n) or reason("buzz:write", None if any(writable.values()) else "write_disabled")} for n, (d, et, nc, nr) in PUBLISH.items()},
-            "summaries": "Brief; params/errors give details.", "addressing": {"enabled": relay.may_address and any(agents.values()), "reason": None if relay.may_address and any(agents.values()) else "addressing_off", "agents": agents},
+            "addressing": {"enabled": relay.may_address and any(agents.values()), "reason": None if relay.may_address and any(agents.values()) else "addressing_off", "agents": agents},
             "writable_channels": writable, "event_types": {"publish": list(ETYPES), "council_read_only": list(COUNCIL_TYPES)}, "errors": ERRORS}
 
 
@@ -482,6 +498,8 @@ def main():
         "todoist": (lambda: todoist_governed.run("todoist_tasks", {"limit": 200}, TODOIST)) if todoist_governed else None,
         "followup": (lambda: followup_threads.run("followup_threads", {}, {})) if followup_threads else None,
         "jira": JIRAT.get("search_active")})
+    if jim_context and graph_tools:
+        GRAPH["jim_context"] = lambda: jim_context.run("jim_context", {}, JIMCTX)  # an owner question naming no record answers from the pack
     if canon_drift and source_lookup and LOOKUP["fetchers"].get("notion"):
         canon_drift.start(credentials(os.environ), LOOKUP["fetchers"], _audit)  # the canon rule-copy drift check, hourly, read through source_read
     ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("buzz_mcp_port".upper(), "8787"))), handler(relays, auth, base, origins)).serve_forever()

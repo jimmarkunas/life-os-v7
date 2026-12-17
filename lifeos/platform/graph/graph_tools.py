@@ -1077,6 +1077,63 @@ def weekly_risk(state, now):
     return out
 
 
+OWNER_WORDS = OWNER | {"my", "me"}
+
+
+def _owner_facts(question, args, state):
+    """A question about the owner that names no record ("What should Jim focus on this week?") read nothing: every canonical
+    source needs a named target. It is answered from the jim_context pack, under the caller's own live jim_context grant:
+    the current quarter's goals, the active projects and what he owes, each a cited fact. Nothing when the pack or the
+    grant is missing."""
+    read = state.get("jim_context")
+    if read is None or not OWNER_WORDS & {w.casefold() for w in re.findall(r"[A-Za-z]+", question)}:
+        return []
+    if not _canonical_allowed(args, state, "jim_context"):
+        return []
+    try:
+        pack = read()
+    except Exception:  # noqa: BLE001  an unreadable pack is no facts, never the cause
+        return []
+    facts = []
+    goals = pack.get("goals") or {}
+    if goals.get("status") == "ok" and goals.get("goals"):
+        cite = {"source": goals["source"], "revision": goals.get("revision_ct")}
+        facts.append(
+            {
+                "subject": f"goals {goals['quarter']}",
+                "value": goals["goals"][:FACT_MAX],
+                "authority": "canonical",
+                "cite": cite,
+            }
+        )
+    projects = pack.get("projects") or {}
+    if projects.get("status") == "ok" and projects.get("projects"):
+        value = "; ".join(
+            f"{p['key']} {p['summary']} ({p['status']}{', due ' + p['due'] if p.get('due') else ''})"
+            for p in projects["projects"]
+        )
+        cite = {"source": projects["source"], "revision": projects.get("fetched_ct")}
+        facts.append({"subject": "active projects", "value": value[:FACT_MAX], "authority": "canonical", "cite": cite})
+    owed, sources = [], []
+    commitments = pack.get("commitments") or {}
+    todoist, followup = commitments.get("todoist") or {}, commitments.get("followup") or {}
+    if todoist.get("status") == "ok" and todoist["owed_by_jim"]["items"]:
+        owed += [t["text"] + (f" (due {t['due']})" if t.get("due") else "") for t in todoist["owed_by_jim"]["items"]]
+        sources.append(todoist["source"])
+    if followup.get("status") == "ok" and followup["owed_by_jim"]["items"]:
+        owed += [
+            t["next_move"] + (f" (by {t['checkpoint_due']})" if t.get("checkpoint_due") else "")
+            for t in followup["owed_by_jim"]["items"]
+        ]
+        sources.append(followup["source"])
+    if owed:
+        cite = {"source": " + ".join(sources), "revision": pack.get("generated_ct")}
+        facts.append(
+            {"subject": "owed by Jim", "value": "; ".join(owed)[:FACT_MAX], "authority": "canonical", "cite": cite}
+        )
+    return facts
+
+
 def ask_sources(args, state):
     """The governed multi-source answer: `memory_router.reason` over the sources the question needs, each checked against the caller's own live grant."""
     question = args.get("question")
@@ -1210,6 +1267,11 @@ def ask_sources(args, state):
     if missing:
         out["skipped"].update(missing)
         out["status"] = "DEGRADED" if out["facts"] else "UNKNOWN" if out["status"] == "UNKNOWN" else out["status"]
+    if natural and not out["facts"] and not any(args.get(k) for k in targets.values()):
+        owner = _owner_facts(question, args, state)
+        if owner:
+            out.update(status="OK", facts=owner, used=[*out["used"], "jim_context"])
+            planned = [*planned, "jim_context"]
     out = _gate(out, state, args, natural)
     skill = {"skill": _skill("context-discovery")} if natural else {}
     return {**out, **skill, "plan": planned, "fetched_at": ct_stamp.stamp(now)}

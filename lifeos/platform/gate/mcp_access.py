@@ -185,10 +185,11 @@ def capabilities_for_client(reply, who, access, limited, response_max):
     except Exception:  # noqa:
         granted = set()
     payload = json.loads(reply["result"]["content"][0]["text"])
+    read = payload.get("data", {}).get("read", {})
     for operation in limited:
-        entry = payload.get("data", {}).get("read", {}).get(operation)
-        if entry is not None and operation not in granted:
-            entry.update(available=False, reason="no_grant")
+        entry = read.get(operation)
+        if isinstance(entry, str) and operation not in granted and " | unavailable: " not in entry:
+            read[operation] = entry + " | unavailable: no_grant"
     result = json.dumps(payload, separators=(",", ":"))
     if len(result) > response_max:
         return {
