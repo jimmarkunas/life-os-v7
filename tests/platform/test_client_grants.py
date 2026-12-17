@@ -1,5 +1,7 @@
 from tests.platform.test_mcp_access import *
 
+OWN_GOOGLE = ("graph-refresh", "chatgpt-chat-bytalos", "muse-chat-bytalos", "duet-chat", "duet-chat-bytalos")
+
 
 class SeededGrants(unittest.TestCase):
     def test_every_seed_is_complete_expiring_named_and_in_the_catalog(self):
@@ -211,8 +213,7 @@ class SeededGrants(unittest.TestCase):
                     g.revoked,
                 )
                 for g in google
-                if not g.principal.startswith("hermes-")
-                and g.principal not in ("graph-refresh", "chatgpt-chat-bytalos", "muse-chat-bytalos")
+                if not g.principal.startswith("hermes-") and g.principal not in OWN_GOOGLE
             ),
             sorted(
                 (
@@ -261,7 +262,7 @@ class SeededGrants(unittest.TestCase):
             for c in CATALOG["capabilities"]
             if c["tool"] in GOOGLE_TOOLS
             and not c["principal"].startswith("hermes-")
-            and c["principal"] not in ("graph-refresh", "chatgpt-chat-bytalos", "muse-chat-bytalos")
+            and c["principal"] not in OWN_GOOGLE
         }
         self.assertEqual(
             catalog,
@@ -595,7 +596,8 @@ class SeededGrants(unittest.TestCase):
             | {"mac-claude-code", "oracle-claude-code", "claude-code-web", "codex"},
         )  # every assistant identity reads Followup threads (Jim, Dec 16 2026 1:28 PM CT)
         self.assertEqual(
-            [g.id for g in access.grants if g.principal.startswith("duet-chat") and g.tool in GOOGLE_TOOLS], []
+            [g.id for g in access.grants if g.principal.startswith("duet-chat") and g.tool in GOOGLE_TOOLS],
+            [f"g-duet-chat{b}-drive_{t}" for b in ("", "-bytalos") for t in ("search", "read")],
         )
         self.assertEqual(
             {g.principal for g in access.grants if g.tool in GOOGLE_TOOLS},
@@ -607,9 +609,10 @@ class SeededGrants(unittest.TestCase):
                 *(r + "-bytalos" for r in HERMES_ROLES),  # Bytalos Gmail and Drive reads for Hermes (Jim, Dec 15 2026)
                 "chatgpt-chat-bytalos",  # and for ChatGPT (Jim, Dec 15 2026 7:13 PM CT)
                 "muse-chat-bytalos",  # Bytalos Drive reads for Muse (Jim, Dec 16 2026)
+                *("duet-chat", "duet-chat-bytalos"),  # Drive reads for Duet (Jim, Dec 17 2026)
                 "graph-refresh",
             },
-        )  # Google belongs to claude-chat (not Duet), the three local clients, and the graph refresh job (calendar_events only)
+        )  # Google belongs to claude-chat, Duet (Drive reads only), the three local clients, and the graph refresh job (calendar_events only)
         self.assertEqual(
             sorted({g.tool for g in access.grants if g.principal.startswith("duet-chat")}),
             sorted(
@@ -622,7 +625,7 @@ class SeededGrants(unittest.TestCase):
                     *READ_PACK,
                     "send_to_jim",
                     "source_read",
-                    *("granola_search", "granola_read", "followup_threads"),
+                    *("granola_search", "granola_read", "followup_threads", "drive_search", "drive_read"),
                 ]
             ),
         )
