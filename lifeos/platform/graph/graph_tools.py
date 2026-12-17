@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import re
 import sys
+import threading
 import time
 
 from lifeos.platform import (
@@ -305,7 +306,39 @@ def answer(op, start, nodes, edges):
     }
 
 
+READ_BUDGET = 10.0  # seconds: no gateway read hangs longer; on timeout the answer is PARTIAL and names the skipped source
+
+
 def run(op, args, state):
+    """-> the answer with its provenance, or raises GraphError(reason); a read that is still running after READ_BUDGET seconds
+    answers status PARTIAL naming the op in `skipped` (ask_sources returns what it gathered, see memory_router.reason)."""
+    box, context = {}, contextvars.copy_context()
+
+    def work():
+        try:
+            box["out"] = _run(op, args, state)
+        except BaseException as error:  # noqa: BLE001  re-raised below, in the caller's thread
+            box["error"] = error
+
+    worker = threading.Thread(target=context.run, args=(work,), daemon=True)
+    worker.start()
+    worker.join(READ_BUDGET)
+    if worker.is_alive():
+        return {
+            "status": "PARTIAL",
+            "facts": [],
+            "conflicts": [],
+            "used": [],
+            "skipped": {op: "timeout"},
+            "plan": [],
+            "fetched_at": ct_stamp.stamp(datetime.now(timezone.utc)),
+        }
+    if "error" in box:
+        raise box["error"]
+    return box["out"]
+
+
+def _run(op, args, state):
     """-> the answer with its provenance, or raises GraphError(reason). Zero reads of the graph while the input is not a plain key, or the checkpoint cannot be served."""
     if op not in OPS:
         raise GraphError("unknown_operation")
@@ -1216,7 +1249,6 @@ def _ask_sources(args, state):
             ambiguous
             if isinstance(ambiguous, list)
             and all("summary" in r for r in ambiguous)
-            and "honcho" in memory_router.plan(question)
             else None
         )
         if ambiguous:
@@ -1250,7 +1282,7 @@ def _ask_sources(args, state):
                 return vague
         args = {**args, **(target or {})}
     targets = {"graph": "entity", "notion": "notion_page", "github": "github_path", "jira": "ticket"}
-    wanted = {s for s in memory_router.plan(question) if s != "jira" or args.get("ticket")}
+    wanted = {s for s in memory_router.plan(question, named=not natural) if s != "jira" or args.get("ticket")}
     wanted |= {"honcho"} if args.get("ticket") and not natural and "status" in question.casefold() else set()
     wanted.update(s for s, key in targets.items() if args.get(key))
     planned = (
@@ -1270,6 +1302,8 @@ def _ask_sources(args, state):
         )  # before any read or cache, and again after
 
     out = memory_router.reason(question, providers, authorized, sources=order)
+    if natural and not out["facts"] and out["status"] == "DEGRADED" and set(out["skipped"].values()) == {"incomplete"}:
+        out["status"] = "UNKNOWN"  # memory is always asked now; a source that answered with nothing is not an outage
     seen = note.get("graph")
     if seen and out["skipped"].get("graph") == "unavailable":
         if "candidates" in seen:
@@ -1293,7 +1327,8 @@ def _ask_sources(args, state):
     }  # a canonical source can only be read by naming its target
     if missing:
         out["skipped"].update(missing)
-        out["status"] = "DEGRADED" if out["facts"] else "UNKNOWN" if out["status"] == "UNKNOWN" else out["status"]
+        if out["status"] != "PARTIAL":
+            out["status"] = "DEGRADED" if out["facts"] else "UNKNOWN" if out["status"] == "UNKNOWN" else out["status"]
     if natural and titles and not out["facts"]:
         return vague
     if natural and not out["facts"] and not any(args.get(k) for k in targets.values()):

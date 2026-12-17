@@ -518,15 +518,15 @@ class _AskSources(unittest.TestCase):
 
         out, calls = self.titled("What is the status of the shared intelligence build?", ROWS)
         self.assertEqual(
-            (out["plan"], "status LIFE-9001" in [f["subject"] for f in out["facts"]]), (["graph", "jira"], False)
+            (out["plan"], "status LIFE-9001" in [f["subject"] for f in out["facts"]]), (["graph", "honcho", "jira"], False)
         )
         self.assertIn("status LIFE-1148", [f["subject"] for f in out["facts"]])
         self.assertEqual(calls, [["shared", "intelligence", "build"]])
-        out, _ = self.titled("the Todoist build", ROWS)
+        out, _ = self.titled("the Todoist build", ROWS, honcho=lambda recall: {"items": []})
         self.assertEqual(
             (out["status"], out["facts"], len(out["candidates"]), out["untrusted_text"]), ("AMBIGUOUS", [], 3, True)
         )
-        out, _ = self.titled("the quarterly bonus plan", ROWS)
+        out, _ = self.titled("the quarterly bonus plan", ROWS, honcho=lambda recall: {"items": []})
         self.assertEqual((out["status"], out["facts"]), ("UNKNOWN", []))
         out, calls = self.titled("what is the status of LIFE-9001", ROWS)
         self.assertEqual(calls, [])  # a key in the question needs no title search
@@ -536,13 +536,21 @@ class _AskSources(unittest.TestCase):
         from tests.platform.test_jira_ticket import ROWS
         from lifeos.platform.jira import jira_ticket as jt
 
-        out, calls = self.titled("the shared intelligence build", ROWS, access=access_without("jira_ticket", "revoked"))
+        out, calls = self.titled(
+            "the shared intelligence build",
+            ROWS,
+            access=access_without("jira_ticket", "revoked"),
+            honcho=lambda recall: {"items": []},
+        )
         self.assertEqual((calls, out["facts"]), ([], []))
 
         def down(_words):
             raise jt.TicketError("source_unavailable")
 
-        self.assertEqual(self.natural("the shared intelligence build", jira_find=down)["status"], "UNKNOWN")
+        self.assertEqual(
+            self.natural("the shared intelligence build", jira_find=down, honcho=lambda recall: {"items": []})["status"],
+            "UNKNOWN",
+        )
 
     def test_a_repeated_question_shows_its_canonical_status_again_once_and_a_changed_status_is_new(self):
         st = {"shown": {}}
@@ -560,7 +568,7 @@ class _AskSources(unittest.TestCase):
     def test_two_targets_are_ambiguous_and_a_name_the_graph_does_not_hold_is_unknown(self):
         out = self.natural("does LIFE-9001 block LIFE-9002")
         self.assertEqual((out["status"], out["facts"]), ("AMBIGUOUS", []))
-        out = self.natural("What do I owe Matt?")
+        out = self.natural("What do I owe Matt?", honcho=lambda recall: {"items": []})
         self.assertEqual((out["status"], out["facts"]), ("UNKNOWN", []))
 
     def test_a_name_that_is_both_a_person_and_a_company_is_ambiguous_and_one_kind_resolves(self):

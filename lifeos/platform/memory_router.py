@@ -2,7 +2,10 @@
 
 `route` and `answer` run one store behind an authorization check made before the provider is called and again before its output is returned; a graph answer that cannot be served falls back to the canonical source under the fallback rules. `plan` picks the fewest sources a question needs; `reason` asks only those, names any denied or failed source, flags conflicts, lets the canonical fact win, cites every fact and says UNKNOWN or DEGRADED when evidence is missing. Never a blind union, never a mandatory Jira step, never an invented grant. Fixed codes only."""
 
+import contextvars
 import re
+import threading
+import time
 
 from lifeos.platform import ct_stamp
 
@@ -111,12 +114,6 @@ _INTENT = (
         ),
     ),
     ("honcho", _BEHAVIOR),
-    # The current-understanding skill asks "current understanding of <subject>": Jim's approved understanding of a subject
-    # is held in memory, and Notion alone needs a named page, so that question read nothing and came back UNKNOWN.
-    ("honcho", re.compile(r"\b(?:current|approved) understanding\b|\bunderstanding of\b", re.I)),
-    # Jim's approved decisions and the Saturn principles he set are stored in memory: "Saturn OS decision doctrine and how
-    # it applies to the approved Dec 12 decision" matched ticket titles only and came back AMBIGUOUS.
-    ("honcho", re.compile(r"\b(?:approved|saturn|doctrine)\b", re.I)),
     (
         "notion",
         re.compile(
@@ -135,12 +132,32 @@ _INTENT = (
 )
 
 
-def plan(question):
-    """-> the sources a question needs, fewest first, in a fixed order; a question that matches nothing asks Notion and GitHub, never Jira alone."""
+_ABOUT_JIM = re.compile(r"\bjim(?:'s)?\b", re.I)
+
+
+def plan(question, named=True):
+    """-> the sources a question needs, fewest first, in a fixed order; a question that matches nothing asks Notion and GitHub, never Jira alone.
+
+    One rule for memory: a question the caller passes with `named` False (no named target), or any question about Jim, always includes memory (honcho)."""
     text = question if isinstance(question, str) else ""
     wanted = {source for source, pattern in _INTENT if pattern.search(text)}
     wanted = wanted or {"notion", "github"}
+    if not named or _ABOUT_JIM.search(text):
+        wanted.add("honcho")
     return tuple(source for source in (*DERIVED, *CANONICAL_SOURCES) if source in wanted)
+
+
+BUDGET = 8.0  # seconds one reasoning call may spend reading sources; the gateway answers within 10 s (graph_tools.run)
+_LATE = object()
+
+
+def _bounded(provider, question, deadline):
+    """-> the provider's result (None when it failed), or _LATE when it did not finish before `deadline` (monotonic seconds)."""
+    box, context = {}, contextvars.copy_context()
+    worker = threading.Thread(target=context.run, args=(lambda: box.update(result=_call(provider, question)),), daemon=True)
+    worker.start()
+    worker.join(max(0.0, deadline - time.monotonic()))
+    return _LATE if worker.is_alive() else box["result"]
 
 
 def _facts(result):
@@ -191,7 +208,7 @@ def _fetched(fact):
     return (int(year), ct_stamp.MONTHS.index(month), int(day), int(hour) % 12 + (12 if half == "P" else 0), int(minute))
 
 
-def reason(question, providers, authorize, sources=None):
+def reason(question, providers, authorize, sources=None, budget=BUDGET):
     """-> {"status": OK | DEGRADED | UNKNOWN | denied, "facts", "conflicts", "used", "skipped"}.
 
     `providers` maps a source name to a function of the question returning {"facts": [{"subject", "value"}], "freshness", "provenance"}.
@@ -200,12 +217,16 @@ def reason(question, providers, authorize, sources=None):
     removed and the pair is listed in `conflicts`. Every kept fact carries its source and authority."""
     chosen = tuple(sources) if sources is not None else plan(question)
     kept, skipped, used = [], {}, []
+    deadline = time.monotonic() + budget
     for source in chosen:
         provider = providers.get(source)
         if provider is None or not authorize(source, "before"):
             skipped[source] = "denied" if provider is not None else "unavailable"
             continue
-        result = _call(provider, question)
+        result = _bounded(provider, question, deadline)
+        if result is _LATE:  # out of time: keep what was gathered and name this source
+            skipped[source] = "timeout"
+            continue
         if not authorize(source, "after"):
             skipped[source] = "denied"
             continue
@@ -262,7 +283,9 @@ def reason(question, providers, authorize, sources=None):
     for fact in final:
         del fact["_via"]
     final = _collapse(final)
-    if not final:
+    if "timeout" in skipped.values():
+        status = "PARTIAL"
+    elif not final:
         status = "denied" if skipped and set(skipped.values()) == {"denied"} else "DEGRADED" if skipped else "UNKNOWN"
     else:
         status = "DEGRADED" if skipped else "OK"
@@ -315,6 +338,6 @@ def discover(question, providers, authorize, targets=None, workspace=None, limit
         failed = {
             v for v in out["skipped"].values() if v != "incomplete"
         }  # an empty answer from a working source is UNKNOWN
-        status = "denied" if failed == {"denied"} else "DEGRADED" if failed else "UNKNOWN"
+        status = "PARTIAL" if "timeout" in failed else "denied" if failed == {"denied"} else "DEGRADED" if failed else "UNKNOWN"
         return {"status": status, "facts": [], "excluded": excluded, "reason": "no_evidence"}
     return {"status": out["status"], "facts": kept[: max(0, int(limit))], "excluded": excluded, "reason": ""}

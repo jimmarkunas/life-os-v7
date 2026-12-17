@@ -6,8 +6,8 @@
       "output_sha256": "ffc70d0e5cd295988b4da4af3cb4c52f38c6c0d2f1e17dacf8505c3d1760fb35"
     },
     "docs/agent/assistant-rules.md": {
-      "base_sha256": "17ba1b3f5b2724efc100293ca5293a4cde3056b58c489b180e64d400b82ce669",
-      "output_sha256": "73a61488399f5bf1aac9c4bedc64c6a30951bb57932e7f9af45ee885293f2236"
+      "base_sha256": "95303b084a54b93d142ab07f83dd4ffe413ff27f77344158fa5cdd649304848f",
+      "output_sha256": "0743333f28b21a54bd83ccddda87af13909882a9535134c3020f7d6278818655"
     },
     "docs/platform/saturn-foundation.json": {
       "output_sha256": "b2b249f9c45056a5dd0dc8968cbc2d3d41b296db417556a0a4b39f2097ce48dc"
@@ -29,8 +29,8 @@
       "output_sha256": "01af5a702ca1fc0d51ef94efdea2ce666a7b2d8060c5fb5a80408ac66cd5b9e6"
     },
     "lifeos/platform/assistant_rules.md": {
-      "base_sha256": "2677809b9f8a5c4e1af5f6c3741ac26283301386d69020f0db36a381f8a4ade4",
-      "output_sha256": "fcfa48178cdb30833363f087efb9add245249221657d5453e010f1a82bf9a042"
+      "base_sha256": "87235c068e73751d3f7e97b767796e21281b8067c9103ae57984378a97c5d162",
+      "output_sha256": "f713386404e24a243febf5cf2ab9ece2e079e1c61bc5402f05089bebe66b16ee"
     }
   },
   "rule_sha256": "cbb61cd3f4ab21fb665c0a419cc1f7e6204a831de678e0346de025feaaa9a478",

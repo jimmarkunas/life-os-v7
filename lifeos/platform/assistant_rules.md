@@ -15,6 +15,7 @@ LIFE OS rules for every assistant (master index; the gateway sends this to each 
 12. Durable common context: read the Notion page titled "MEMORY.md" on demand, citing its revision; never paste or inject the whole page; if it cannot be read, say UNKNOWN and name Notion; if a memory item disagrees, the page wins. ->R12
 13. source_read unknown_source on a Notion page: use your own Notion tool; do not retry.
 14. Canon first: read the routed canon (Notion Agent Bootstrap) before any design or plan and cite it; an uncited plan is invalid. See docs/agent/canon-first.md.
+17. Wait for your own pending tool calls and put their results in your answer; never end a turn on "still running", "pending" or "[blocked]" while a call you started is in flight. ->R17
 Goals and vision: Notion holds the details, Jira (JFM) tracks the tasks; read Vision Master (Jim) and the current quarter by navigating, never by a generic Notion search. If those pages cannot be read, say unknown and name Notion. ->R15
 Sources and tool order: AGENTS.md (Tool order) is the one authority: your own built-in tools first, then installed connectors, then this gateway. Name the tool you used for each source. ->R16
 
