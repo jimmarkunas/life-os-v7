@@ -5,6 +5,8 @@ import unittest
 
 from lifeos.jira import closeout, release, scope_gate
 
+VERIFIED = lambda pr, run_id: {"merged_sha": "a" * 40, "pr_head": "b" * 40, "ci": "success", "ci_head": "a" * 40}  # noqa: E731
+
 LIVE_PROOF = (
     "--release",
     "releases/8a789edd3a5a",
@@ -200,7 +202,10 @@ class EpicCloseout(unittest.TestCase):
         out = io.StringIO()
         proof = "LIFE-10=live run, first-live Dec 5 2026, 4 of 4"
         code = closeout.main(
-            ["LIFE-10", "--pr", "9", "--sha", "a" * 40, "--run", "5", "--proof", proof, *LIVE_PROOF], jira=jira, out=out
+            ["LIFE-10", "--pr", "9", "--sha", "a" * 40, "--run", "5", "--proof", proof, *LIVE_PROOF],
+            jira=jira,
+            out=out,
+            facts=VERIFIED,
         )
         return code, out.getvalue()
 
@@ -336,6 +341,7 @@ class Operational(unittest.TestCase):
             ],
             jira=jira,
             out=out,
+            facts=VERIFIED,
         )
         self.assertEqual((code, jira.posts), (1, []))
         self.assertIn("operational_outcome_failed:pages_2_of_1360", out.getvalue())
