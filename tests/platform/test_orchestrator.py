@@ -20,7 +20,6 @@ ARGS = {
     "ticket": "LIFE-987",
     "text": "Please run the gateway smoke test.",
     "idempotency_key": "idem-1",
-    "canon_citations": '[{"source":"REQ-83","revision":"2026-12-15T08:29:53.826Z"}]',
     "_client": "claude",
 }
 
@@ -46,15 +45,6 @@ def state(gate=None, ticket="Agent Go", inbox=True, mac=None, notes=None):
         "ticket_state": (lambda key: ticket) if ticket != "none" else None,
         "inbox": {"client": FakeClient(), "now": lambda: NOW} if inbox else None,
         "seen": {},
-        "canon_required_sources": lambda ticket_key, text: ({"stable_id": "REQ-83", "url": "req-83"},),
-        "canon_source_read": lambda source, descriptor: {
-            "stable_id": source,
-            "revision": "2026-12-15T08:29:53.826Z",
-            "approved": True,
-            "canonical": True,
-            "completeness": True,
-        },
-        "canon_task_start_preface": lambda agent, text: "TASK-START CANON RECEIPT: current for " + agent,
         "mac": mac,
         "note": (lambda key, text: notes.append((key, text)) or True) if notes is not None else None,
     }
@@ -76,62 +66,24 @@ class _Route(unittest.TestCase):
             self.assertEqual(sorted(mcp.READ[op][1]), sorted(O.OPS[op][1]), op)
         self.assertEqual(
             sorted(O.OPS["agent_dispatch"][1]),
-            ["agent", "canon_citations", "idempotency_key", "mode", "surface", "text", "ticket", "window"],
+            ["agent", "idempotency_key", "mode", "surface", "text", "ticket", "window"],
         )
 
-    def test_dispatch_requires_current_complete_gateway_verified_citations_before_handoff(self):
+    def test_dispatch_without_canon_citations_is_accepted(self):
         gate = Gate()
-        s = state(gate)
-        for citations, reason in (
-            (None, "canon_citations_missing"),
-            ('[{"source":"REQ-83","revision":"2026-12-14T08:29:53.826Z"}]', "canon_revision_stale"),
-            ('[{"source":"forged","revision":"2026-12-15T08:29:53.826Z"}]', "canon_citations_incomplete"),
-        ):
-            with self.subTest(reason=reason):
-                args = {**ARGS, "canon_citations": citations}
-                with self.assertRaises(O.OrchestratorError) as raised:
-                    O.run("agent_dispatch", args, s)
-                self.assertEqual(raised.exception.reason, reason)
-        self.assertEqual(gate.calls, [])
-
-    def test_a_missing_or_incomplete_refusal_names_the_required_sources_and_never_a_revision(self):
-        for citations in (None, '[{"source":"forged","revision":"2026-12-15T08:29:53.826Z"}]'):
-            with self.subTest(citations=citations), self.assertRaises(O.OrchestratorError) as raised:
-                O.run("agent_dispatch", {**ARGS, "canon_citations": citations}, state(Gate()))
-            self.assertEqual(raised.exception.detail["required"], [{"source": "REQ-83", "url": "req-83"}])
-            self.assertIn("source_read", raised.exception.detail["next"])
-            self.assertNotIn("08:29", str(raised.exception.detail))
-
-    def test_the_gateways_own_dispatch_cites_the_live_route_and_is_accepted(self):
-        gate = Gate()
-        s = state(gate)
-        cited = O.current_citations("LIFE-1", "fix it", s)
-        self.assertEqual(json.loads(cited), [{"source": "REQ-83", "revision": "2026-12-15T08:29:53.826Z"}])
-        self.assertEqual(O.run("agent_dispatch", {**ARGS, "canon_citations": cited}, s)["state"], "started")
-        s.pop("canon_source_read")
-        with self.assertRaises(O.OrchestratorError) as raised:
-            O.current_citations("LIFE-1", "fix it", s)
-        self.assertEqual(raised.exception.reason, "canon_routes_unavailable")
-
-    def test_canon_revisions_returns_the_same_live_citation_shape_without_replacing_dispatch_validation(self):
-        s = state(Gate())
-        out = O.canon_revisions(
-            {"agent": "orca-cc1", "ticket": "LIFE-987", "text": "Please run the gateway smoke test."}, s
-        )
-        self.assertEqual(out, [{"source": "REQ-83", "revision": "2026-12-15T08:29:53.826Z"}])
-        self.assertEqual(O.run("agent_dispatch", {**ARGS, "canon_citations": json.dumps(out)}, s)["state"], "started")
-        with self.assertRaises(O.OrchestratorError) as raised:
-            O.canon_revisions({"agent": "orca-cc1", "ticket": "LIFE-987", "text": ""}, s)
-        self.assertEqual(raised.exception.reason, "invalid_argument")
+        out = O.run("agent_dispatch", ARGS, state(gate))
+        self.assertEqual(out["state"], "started")
+        self.assertEqual(len(gate.calls), 1)
+        self.assertNotIn("canon_citations", gate.calls[0][2])
 
     def test_check_mode_runs_every_check_answers_at_once_and_sends_nothing(self):
         gate = Gate()
         out = O.run("agent_dispatch", {**ARGS, "mode": "check"}, state(gate))
-        self.assertEqual((out["state"], out["delivered"], out["citations"]), ("checked", False, 1))
+        self.assertEqual((out["state"], out["delivered"]), ("checked", False))
         self.assertEqual(gate.calls, [])
         with self.assertRaises(O.OrchestratorError) as raised:
-            O.run("agent_dispatch", {**ARGS, "mode": "check", "canon_citations": None}, state(gate))
-        self.assertEqual(raised.exception.reason, "canon_citations_missing")
+            O.run("agent_dispatch", {**ARGS, "mode": "check", "text": ""}, state(gate))
+        self.assertEqual(raised.exception.reason, "invalid_argument")
         self.assertEqual(gate.calls, [])
 
     def test_a_program_on_vscode_is_refused_before_any_check_and_a_name_on_vscode_still_goes_to_its_window(self):
@@ -147,60 +99,13 @@ class _Route(unittest.TestCase):
         out = O.run("agent_dispatch", {**ARGS, "agent": "vsc-cc1", "surface": "vscode", "mode": "check"}, state(Gate()))
         self.assertEqual(out["state"], "checked")
 
-    def test_a_failing_source_is_named_with_the_readers_word_and_an_extra_citation_is_ignored(self):
-        st = state(Gate())
-        st["canon_source_read"] = lambda source, descriptor: (_ for _ in ()).throw(ValueError("route_changed"))
-        with self.assertRaises(O.OrchestratorError) as raised:
-            O.run("agent_dispatch", {**ARGS, "mode": "check"}, st)
-        self.assertEqual(raised.exception.reason, "canon_source_unavailable")
-        self.assertEqual(
-            (raised.exception.detail["source"], raised.exception.detail["why"]), ("REQ-83", "route_changed")
-        )
-        extra = '[{"source":"REQ-83","revision":"2026-12-15T08:29:53.826Z"},{"source":"route:agent_directory","revision":"2026-12-15T20:00:00Z"}]'
-        out = O.run("agent_dispatch", {**ARGS, "mode": "check", "canon_citations": extra}, state(Gate()))
-        self.assertEqual((out["state"], out["citations"]), ("checked", 1))
-
-    def test_the_task_shows_the_revision_the_gateway_read_not_the_callers_spelling(self):
-        gate = Gate()
-        cited = '[{"source":"REQ-83","revision":"2026-12-15T08:29:53.826+00:00"}]'
-        O.run("agent_dispatch", {**ARGS, "canon_citations": cited}, state(gate))
-        self.assertIn("REQ-83 @ 2026-12-15T08:29:53.826Z", gate.calls[0][2]["text"])
-        self.assertNotIn("+00:00", gate.calls[0][2]["text"])
-
-    def test_current_citations_are_checked_by_the_gateway_and_sent_with_the_task(self):
+    def test_dispatch_keeps_native_tool_order_preface_without_a_canon_receipt(self):
         gate = Gate()
         out = O.run("agent_dispatch", ARGS, state(gate))
         self.assertEqual(out["state"], "started")
-        self.assertIn("REQ-83 @ 2026-12-15T08:29:53.826Z", gate.calls[0][2]["text"])
-        self.assertIn("TASK-START CANON RECEIPT: current for orca-cc1", gate.calls[0][2]["text"])
-
-    def test_dispatch_fails_closed_when_task_start_receipt_is_unavailable(self):
-        gate = Gate()
-        s = state(gate)
-        s.pop("canon_task_start_preface")
-        with self.assertRaises(O.OrchestratorError) as raised:
-            O.run("agent_dispatch", ARGS, s)
-        self.assertEqual(raised.exception.reason, "canon_task_start_unavailable")
-        self.assertEqual(gate.calls, [])
-
-    def test_bridge_builds_the_task_start_receipt_from_its_live_canon_reader(self):
-        receipt = "TASK-START CANON RECEIPT (pages read whole; bodies not injected):\n{}\n\n"
-        env = {}
-        with (
-            patch.object(mcp, "credentials", return_value=env),
-            patch.object(mcp.canon_reading, "task_start_preface", return_value=receipt) as read,
-        ):
-            self.assertEqual(mcp._canon_task_start_preface("orca-cc1", "fix gateway dispatch"), receipt)
-        read.assert_called_once_with("orca-cc1", "fix gateway dispatch", env)
-
-    def test_dispatch_fails_closed_when_the_task_route_is_missing(self):
-        gate = Gate()
-        s = state(gate)
-        s.pop("canon_required_sources")
-        with self.assertRaises(O.OrchestratorError) as raised:
-            O.run("agent_dispatch", ARGS, s)
-        self.assertEqual(raised.exception.reason, "canon_routes_unavailable")
-        self.assertEqual(gate.calls, [])
+        self.assertIn("TOOL ORDER", gate.calls[0][2]["text"])
+        self.assertNotIn("TASK-START CANON RECEIPT", gate.calls[0][2]["text"])
+        self.assertNotIn("Canon citations", gate.calls[0][2]["text"])
 
 
 class _Socket(unittest.TestCase):
@@ -624,7 +529,7 @@ class _NativePreface(unittest.TestCase):
         self.assertIn("github (none)", sent)
         self.assertIn("Unknown, so report before starting", sent)
         self.assertIn(ARGS["text"], sent)
-        self.assertIn("Canon citations (validated by the gateway):", sent)
+        self.assertNotIn("Canon citations", sent)
 
     def test_a_whole_4000_character_task_goes_out_after_the_preface_uncut(self):
         gate = Gate()
@@ -632,8 +537,8 @@ class _NativePreface(unittest.TestCase):
         O.run("agent_dispatch", {**ARGS, "text": task}, state(gate=gate))
         sent = gate.calls[0][2]["text"]
         self.assertIn("TOOL ORDER", sent)
-        self.assertIn(task, sent)  # the preface and citations leave the published task limit intact
-        self.assertTrue(sent.endswith("REQ-83 @ 2026-12-15T08:29:53.826Z"))
+        self.assertIn(task, sent)  # the native tool order preface leaves the task intact
+        self.assertTrue(sent.endswith(task))
         self.assertLessEqual(len(sent), O.agent_start.DISPATCH_TEXT_MAX)
 
     def test_a_program_or_unrecorded_window_is_told_to_report_what_it_holds(self):

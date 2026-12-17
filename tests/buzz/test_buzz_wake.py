@@ -220,16 +220,8 @@ ENVELOPE = (
 
 
 class WakeCitationTests(unittest.TestCase):
-    def test_a_wake_dispatch_carries_the_citations_the_gateway_reads_now(self):
-        state = {
-            "canon_required_sources": lambda ticket, text: ({"stable_id": "REQ-83", "url": "req-83"},),
-            "canon_source_read": lambda source, descriptor: {"revision": "2026-12-15T08:29:53.826Z"},
-        }
-        out = bw._cited("agent_dispatch", {"ticket": "LIFE-1", "text": "go"}, state)
-        self.assertEqual(out["canon_citations"], '[{"source": "REQ-83", "revision": "2026-12-15T08:29:53.826Z"}]')
-        self.assertEqual(bw._cited("agent_status", {}, state), {})
-        with self.assertRaises(O.OrchestratorError):
-            bw._cited("agent_dispatch", {"ticket": "LIFE-1", "text": "go"}, {})
+    def test_a_wake_dispatch_has_no_citation_generation_helper(self):
+        self.assertFalse(hasattr(bw, "_cited"))
 
 
 class HandoffEnvelopeTests(unittest.TestCase):
