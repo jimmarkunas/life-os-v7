@@ -2,6 +2,25 @@
   "version": 1,
   "operations": [
     {
+      "name": "canon_revisions",
+      "kind": "read",
+      "summary": "Live canon revisions for a released ticket and task text, in canon_citations shape; agent_dispatch independently verifies every citation before handoff.",
+      "parameters": {
+        "agent": {
+          "type": "str",
+          "required": true
+        },
+        "ticket": {
+          "type": "str",
+          "required": true
+        },
+        "text": {
+          "type": "str",
+          "required": true
+        }
+      }
+    },
+    {
       "name": "list_communities",
       "kind": "read",
       "summary": "Communities this identity may use.",
