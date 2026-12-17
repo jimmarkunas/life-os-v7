@@ -537,12 +537,8 @@ class _AskSources(unittest.TestCase):
         from tests.platform.test_jira_ticket import ROWS
         from lifeos.platform.jira import jira_ticket as jt
 
-        out, calls = self.titled(
-            "the shared intelligence build",
-            ROWS,
-            access=access_without("jira_ticket", "revoked"),
-            honcho=lambda recall: {"items": []},
-        )
+        none = {"honcho": lambda recall: {"items": []}}
+        out, calls = self.titled("the shared intelligence build", ROWS, access=access_without("jira_ticket", "revoked"), **none)
         self.assertEqual((calls, out["facts"]), ([], []))
 
         def down(_words):
