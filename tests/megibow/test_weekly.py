@@ -130,14 +130,15 @@ class NativeWeeklyPage(WeeklyPage):
     def __init__(self, jim_rows, **kwargs):
         migrated = []
         for row in jim_rows:
-            row = {**row, "properties": dict(row.get("properties") or {})}
             props = row["properties"]
-            for activity in C.ACTIVITIES:
-                if activity in props:
-                    props[weekly.RAW_FIELDS[activity]] = props.pop(activity)
-                old_display = f"Displayed {activity}"
-                if old_display in props:
-                    props[activity] = props.pop(old_display)
+            source = ((props.get("Source") or {}).get("select") or {}).get("name")
+            if source != weekly.SUMMARY_SOURCE:
+                for activity in C.ACTIVITIES:
+                    if activity in props:
+                        props[weekly.RAW_FIELDS[activity]] = props.pop(activity)
+                    old_display = f"Displayed {activity}"
+                    if old_display in props:
+                        props[activity] = props.pop(old_display)
             migrated.append(row)
         super().__init__(migrated, **kwargs)
 
