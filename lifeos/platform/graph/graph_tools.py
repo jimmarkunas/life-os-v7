@@ -390,8 +390,8 @@ def _run(op, args, state):
 
 def system_status(state):
     """AuraDB and Honcho: one fixed read each, from the connections the gateway already holds; plus the hosts from the
-    service-owner table the release carries. The Oracle-side graph checkpoint is serving metadata, not a graph store, so it is
-    deliberately absent from the graph counts. Counts and words only."""
+    service-owner table the release carries. AuraDB is the one graph store (LIFE-1355): no
+    other graph count exists. Counts and words only."""
     now = ct_stamp.stamp(datetime.now(timezone.utc))
 
     def probe(name, read, fields):
@@ -1528,7 +1528,7 @@ def _serve(state, ns=NS):
     ):  # a read that fails in transit or overlaps a write is tried again, never answered from
         try:
             nodes, edges = graph_index.serve(client, store, ns, now)
-            row = store.latest(ns)
+            row = store.latest(ns) if getattr(store, "gate", True) else None  # AuraDB is the one store: no second record to read
             break
         except graph_index.Unserved as unserved:
             _note_failed(ns, attempt, str(unserved))
@@ -1548,8 +1548,8 @@ def _serve(state, ns=NS):
         {
             "source": "graph_index",
             "ns": ns,
-            "generation": row["generation"],
-            "published_at": ct_stamp.stamp(row["published_at"].replace(tzinfo=timezone.utc)),
+            "generation": row["generation"] if row else 0,
+            "published_at": ct_stamp.stamp((row["published_at"] if row else now).replace(tzinfo=timezone.utc)),
             "fetched_at": ct_stamp.stamp(now.replace(tzinfo=timezone.utc)),
         },
     )
@@ -1559,17 +1559,8 @@ def _serve(state, ns=NS):
 
 
 def wire(environ, state):
-    """Fill the state from the environment: the checkpoint store when all four CKPT_DB names are present, and a read-only Aura
-    client (a standard-library HTTPS reader that can send only the fixed read statements) when the three Aura names are.
-    Either one missing leaves the graph unavailable."""
-    config = {
-        "host": (environ.get("CKPT_DB_HOST") or "").strip(),
-        "name": (environ.get("CKPT_DB_NAME") or "").strip(),
-        "user": (environ.get("CKPT_DB_USER") or "").strip(),
-        "password": (environ.get("CKPT_DB_PASSWORD") or "").strip(),
-    }
-    if all(config.values()):
-        state["store"] = graph_index.CheckpointStore(_connect(config))
+    """Fill the state from the environment: a read-only Aura client (a standard-library HTTPS reader that can send only the fixed read
+    statements) when the three Aura names are present, and with it the one store (AuraDB itself). Without them the graph is unavailable."""
     aura = [
         (environ.get("NEO4J_AURA_FREE_URI") or "").strip(),
         (environ.get("NEO4J_AURA_FREE_USERNAME") or "").strip(),
@@ -1593,15 +1584,6 @@ def wire(environ, state):
     if all(aura):
         try:
             state["client"] = graph_index.AuraClient(graph_aura.HttpDriver(*aura, read_only=True))
+            state["store"] = graph_index.AuraStore(state["client"])
         except graph_aura.AuraHttpError:
             state["client"] = None
-
-
-def _connect(config):
-    def connect():
-        vendor = str(Path(__file__).resolve().parents[3] / "vendor")
-        if vendor not in sys.path and Path(vendor).is_dir():
-            sys.path.append(vendor)
-        return graph_index.connect_checkpoint(config)()
-
-    return connect

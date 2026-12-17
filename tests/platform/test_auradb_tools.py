@@ -309,23 +309,16 @@ class HeldRead(unittest.TestCase):
         self.assertTrue(all(r["target"]["node_id"] == f"Person:{PERSON}" for r in results))
         self.assertEqual(self.client.reads, 1)
 
-    def test_a_new_checkpoint_is_read_again(self):
+    def test_a_held_copy_expires_and_is_read_again(self):  # LIFE-1355: AuraDB is the one store, so time alone bounds the held copy
         self.ask()
         nodes = [{"kind": "Person", "person": "aaaaaaaaaaaaaaaa", "name": "Casey Example"}]
         graph_index.apply(self.client, self.store, graph_index.NS_PROD, nodes, [], T0 + timedelta(minutes=30))
         before = self.client.reads
+        self.state["now"] = lambda: T0 + timedelta(hours=1, seconds=auradb_tools.HOLD_SECONDS + 1)
         found = auradb_tools.run("auradb_related", {"node": "Casey Example"}, self.state)
 
         self.assertEqual(found["target"]["name"], "Casey Example")
         self.assertEqual(self.client.reads, before + 1)
-
-    def test_an_expired_checkpoint_is_never_served_from_the_held_copy(self):
-        self.ask()
-        self.state["now"] = lambda: T0 + timedelta(hours=graph_index.FRESH_HOURS + 1)
-
-        with self.assertRaises(auradb_tools.AuraRelatedError) as raised:
-            self.ask()
-        self.assertEqual(raised.exception.reason, "stale_source")
 
 
 if __name__ == "__main__":

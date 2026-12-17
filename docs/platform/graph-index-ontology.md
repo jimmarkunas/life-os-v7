@@ -27,24 +27,13 @@ Sources, in order. **The repository source is built** (`lifeos/platform/graph/gr
 * **Idempotent:** loading the same records twice gives the same graph and the same checksums. A live load into a namespace that holds anything other than the same records is refused.
 * **Dry run first:** the command plans against an empty in-memory graph by default. A remote write needs `--apply` and `--live`, and runs on Oracle with the Bitwarden credentials by name.
 
-## The checkpoint
+## One store (LIFE-1355, Jim, Dec 17 2026)
 
-Table `v7_graph_index_checkpoint`, in its **own** MySQL database (Bitwarden `lifeos/edge/CKPT_DB_HOST`, `_NAME`, `_USER`, `_PASSWORD`). It is not in the V7 store, and nothing in this code imports the V7 store connection or uses an SSH key or tunnel.
-
-| Column | Meaning |
-| --- | --- |
-| `ns`, `generation` | primary key; one row per run, generation counts up from 1 |
-| `status` | `building` when the run opens, `published` when it ends cleanly |
-| `nodes`, `edges` | counts of everything stored, suppressed included |
-| `checksum` | sha256 of every stored record (the graph as written) |
-| `membership_digest` | sha256 of the active (not suppressed) records: the set a reader may serve |
-| `created_at`, `published_at` | UTC |
-
-Rules: a run inserts its row as `building`, writes, **reads the namespace back**, and only then marks the same row `published`; it never updates a published row and never deletes or replaces one. Two runs that pick the same generation collide on the primary key and the second stops; a `building` row younger than 15 minutes blocks a new run. A run that fails after it opened leaves its row `building`, so no half-built graph is ever served.
+AuraDB is the only graph store. There is no second record of the graph on Oracle or anywhere else: the former MySQL table `v7_graph_index_checkpoint` is retired (its rows were metadata only: generation, status, counts and digests) and no code reads or writes it. A load reads the namespace, merges, **reads it back** and compares it with what it meant to write; a refused or failed load leaves the previous records in place and says so in its exit code. `AuraStore` (`graph_index.py`) is the stateless store the refresh and every reader use; `MemoryStore` stays as the test double that still gates.
 
 ## What a reader may serve
 
-Only the active records of the namespace, and only while the newest row is `published`, is at most **24 hours** old, and equals what is stored (checksum and membership digest). Otherwise the graph is **unserved**: `CHECKPOINT_MISSING`, `CHECKPOINT_BUILDING`, `CHECKPOINT_STALE` or `CHECKPOINT_MISMATCH`. A suppressed record, and an edge that touches one, is outside the membership and is never returned. There is no schedule: the bound only says how old a published generation may be.
+Only the active records of the namespace as AuraDB holds them now. Foreign content in the namespace is `GRAPH_FOREIGN` and the graph is unserved. A suppressed record, and an edge that touches one, is outside the membership and is never returned. There is no age gate, writer lock or parity check any more (accepted by Jim's order): a refresh that fails halfway can leave a partly updated graph until the next refresh, and an "as of" time in an answer is the read time.
 
 ## Not here
 

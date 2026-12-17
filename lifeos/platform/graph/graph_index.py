@@ -1,10 +1,10 @@
 """GI-1: the deterministic loader for the derived AuraDB relationship index.
 
 Aura holds only ids, repo-scoped PR numbers, typed edges and an allowlisted status, in one namespace per load. It is derived and rebuildable: Jira, Notion and
-GitHub stay canonical. Removal is additive (a `suppressed` flag); this module never deletes anything remotely. The checkpoint lives only in its own MySQL
-database (table v7_graph_index_checkpoint), never in the V7 store. Every error is a fixed code, never a value."""
+GitHub stay canonical. Removal is additive (a `suppressed` flag); this module never deletes anything remotely. AuraDB is the one graph store (LIFE-1355):
+nothing about the graph is kept anywhere else. Every error is a fixed code, never a value."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import re
@@ -26,13 +26,6 @@ ROUTINE_KINDS = frozenset(
 NODE_CAP, REL_CAP = 20000, 40000
 FRESH_HOURS = 24
 BUILDING_GRACE_MINUTES = 15
-TABLE = "v7_graph_index_checkpoint"
-CREATE = (
-    f"CREATE TABLE IF NOT EXISTS {TABLE} (ns VARCHAR(64) NOT NULL, generation INT NOT NULL,"
-    " status ENUM('building','published') NOT NULL, nodes INT NOT NULL, edges INT NOT NULL, checksum CHAR(64) NOT NULL,"
-    " membership_digest CHAR(64) NOT NULL, created_at DATETIME NOT NULL, published_at DATETIME NULL,"
-    " PRIMARY KEY (ns, generation)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
-)
 
 # node kind -> (identifying properties, other properties besides `suppressed`, status property or None, allowed statuses). Anything else fails validation.
 # The first three kinds are the Jira/GitHub/Notion-id slice; the rest are the original REQ-85 relationship ontology: what the assistants and tools are, and
@@ -597,7 +590,10 @@ class AuraClient:
 
 
 class MemoryStore:
-    """An in-memory stand-in for the checkpoint table, with the same rules (insert once, publish once, never overwrite)."""
+    """An in-memory stand-in for a gating store, with its rules (insert once, publish once, never overwrite). A test double only: production
+    reads and writes AuraDB alone through AuraStore."""
+
+    gate = True
 
     def __init__(self):
         self.rows = {}
@@ -639,99 +635,37 @@ class MemoryStore:
         )
 
 
-class CheckpointStore:
-    """The checkpoint table in its own MySQL database. `connect` returns a DB-API connection (pymysql). Only this table is
-    named; there is no DELETE, REPLACE, DROP or TRUNCATE, and the V7 store module is never imported."""
+class AuraStore:
+    """The store a reader and the refresh use in production: none. AuraDB is the only graph store, so there is no second record to keep in step
+    with it. `latest` describes what AuraDB holds right now (read from it, never saved); `begin` and `publish` save nothing; `gate` False tells
+    `serve` that nothing else decides what is served."""
 
-    def __init__(self, connect):
-        self._connect = connect
+    gate = False
 
-    def _cursor_run(self, work):
-        connection = self._connect()
-        try:
-            with connection.cursor() as cursor:
-                return work(cursor)
-        finally:
-            connection.close()
-
-    def ensure_table(self):
-        self._cursor_run(lambda c: c.execute(CREATE))
+    def __init__(self, client, clock=None):
+        self._client = client
+        self._clock = clock
 
     def latest(self, ns):
-        def work(cursor):
-            cursor.execute(
-                f"SELECT ns, generation, status, nodes, edges, checksum, membership_digest, created_at, published_at FROM {TABLE} WHERE ns=%s ORDER BY generation DESC LIMIT 1",
-                (ns,),
-            )
-            row = cursor.fetchone()
-            keys = (
-                "ns",
-                "generation",
-                "status",
-                "nodes",
-                "edges",
-                "checksum",
-                "membership_digest",
-                "created_at",
-                "published_at",
-            )
-            return dict(zip(keys, row, strict=True)) if row else None
-
-        return self._cursor_run(work)
+        nodes, edges, foreign = self._client.read_namespace(ns)
+        when = self._clock() if self._clock else datetime.now(timezone.utc).replace(tzinfo=None)
+        return {
+            "ns": ns,
+            "generation": 0,
+            "status": "published" if not foreign else "building",
+            "nodes": len(nodes),
+            "edges": len(edges),
+            "checksum": checksum(nodes, edges),
+            "membership_digest": membership_digest(nodes, edges),
+            "created_at": when,
+            "published_at": when,
+        }
 
     def begin(self, ns, now):
-        last = self.latest(ns)
-        if (
-            last
-            and last["status"] == "building"
-            and now - last["created_at"] < timedelta(minutes=BUILDING_GRACE_MINUTES)
-        ):
-            raise Failed("CHECKPOINT_BUSY")
-        generation = (last["generation"] if last else 0) + 1
-
-        def work(cursor):
-            cursor.execute(
-                f"INSERT INTO {TABLE} (ns, generation, status, nodes, edges, checksum, membership_digest, created_at) VALUES (%s, %s, 'building', 0, 0, %s, %s, %s)",
-                (ns, generation, "0" * 64, "0" * 64, now),
-            )
-
-        try:
-            self._cursor_run(work)
-        except Exception:
-            raise Failed("CHECKPOINT_RACE") from None  # a duplicate generation: another run opened it first
-        return generation
+        return 0
 
     def publish(self, ns, generation, nodes, edges, check, digest, now):
-        def work(cursor):
-            cursor.execute(
-                f"UPDATE {TABLE} SET status='published', nodes=%s, edges=%s, checksum=%s, membership_digest=%s, published_at=%s WHERE ns=%s AND generation=%s AND status='building'",
-                (nodes, edges, check, digest, now, ns, generation),
-            )
-            return cursor.rowcount
-
-        if self._cursor_run(work) != 1:
-            raise Failed("CHECKPOINT_NOT_BUILDING")
-
-
-def connect_checkpoint(config, driver=None):
-    """-> a connect() for CheckpointStore. `config` has host, name, user, password (from Bitwarden), `driver` is pymysql."""
-    if driver is None:
-        import pymysql as driver
-
-    def connect():
-        return driver.connect(
-            host=config["host"],
-            user=config["user"],
-            password=config["password"],
-            database=config["name"],
-            charset="utf8mb4",
-            autocommit=True,
-            connect_timeout=10,
-            read_timeout=20,
-            write_timeout=20,
-        )
-
-    return connect
+        return None
 
 
 # ---------------------------------------------------------------------------------------------- the run
@@ -781,10 +715,16 @@ def apply(client, store, ns, nodes, edges, now, live=False):
 
 
 def serve(client, store, ns, now, fresh_hours=FRESH_HOURS):
-    """What a reader may serve: the active records of `ns`, only while the newest checkpoint is published, fresh and equal to
-    what is stored. Anything else raises Unserved with the reason (the graph is then not served)."""
+    """What a reader may serve: the active records of `ns`. With AuraStore (`gate` False) AuraDB alone decides: its records are served unless
+    foreign content is present. A gating test double also needs its newest row published, fresh and equal to what is stored. Anything else
+    raises Unserved with the reason (the graph is then not served)."""
     if ns in NEVER_SERVED:
         raise Unserved("NAMESPACE_NEVER_SERVED")
+    if not getattr(store, "gate", True):
+        nodes, edges, foreign = client.read_namespace(ns)
+        if foreign:
+            raise Unserved("GRAPH_FOREIGN")
+        return _active(nodes, edges)
     row = store.latest(ns)
     if row is None:
         raise Unserved("CHECKPOINT_MISSING")
@@ -799,6 +739,10 @@ def serve(client, store, ns, now, fresh_hours=FRESH_HOURS):
         or checksum(nodes, edges) != row["checksum"]
     ):
         raise Unserved("CHECKPOINT_MISMATCH")
+    return _active(nodes, edges)
+
+
+def _active(nodes, edges):
     return (
         {k: v for k, v in nodes.items() if not v["suppressed"]},
         {
