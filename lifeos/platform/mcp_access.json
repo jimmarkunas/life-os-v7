@@ -9752,6 +9752,62 @@
    "revoked": false
   },
   {
+   "id": "g-duet-chat-drive_search",
+   "principal": "duet-chat",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_search",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-personal-drive",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-duet-chat-drive_read",
+   "principal": "duet-chat",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_read",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-personal-drive",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-duet-chat-bytalos-drive_search",
+   "principal": "duet-chat-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "drive_search",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-bytalos-drive",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-duet-chat-bytalos-drive_read",
+   "principal": "duet-chat-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "drive_read",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-bytalos-drive",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
    "id": "g-muse-chat-personal-followup_threads",
    "principal": "muse-chat",
    "tenant": "personal",
