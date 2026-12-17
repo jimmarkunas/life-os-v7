@@ -86,7 +86,7 @@ OPS = {
         },
     ),
     "system_status": (
-        "Read-only status of Oracle (the gateway host), AuraDB and Honcho: reachable yes, no or unknown, the CT time of the last successful read, and record counts (Oracle graph generation, nodes and edges; AuraDB nodes and relationships; Honcho memory count). Status words and counts only; a source that cannot be read is unknown and named Also `hosts`: one row per host from the service-owner health check (Oracle, MacBook Pro, Mac mini, Tailscale) with reachable, when it was checked, its service count and how many have no known owner, and `owners_unknown` naming those services.",
+        "Read-only status of AuraDB and Honcho: reachable yes, no or unknown, the CT time of the last successful read, and record counts (AuraDB nodes and relationships; Honcho memory count). Status words and counts only; a source that cannot be read is unknown and named. Also `hosts`: one row per host from the service-owner health check (Oracle, MacBook Pro, Mac mini, Tailscale) with reachable, when it was checked, its service count and how many have no known owner, and `owners_unknown` naming those services.",
         {**_WORKSPACE},
     ),
     "graph_delivered_by": (
@@ -389,8 +389,9 @@ def _run(op, args, state):
 
 
 def system_status(state):
-    """Oracle, AuraDB and Honcho: one fixed read each, from the connections the gateway already holds; plus the hosts from the
-    service-owner table the release carries. Counts and words only."""
+    """AuraDB and Honcho: one fixed read each, from the connections the gateway already holds; plus the hosts from the
+    service-owner table the release carries. The Oracle-side graph checkpoint is serving metadata, not a graph store, so it is
+    deliberately absent from the graph counts. Counts and words only."""
     now = ct_stamp.stamp(datetime.now(timezone.utc))
 
     def probe(name, read, fields):
@@ -403,15 +404,9 @@ def system_status(state):
                 out["reachable"] = "no"
         return out
 
-    store, aura, honcho = state.get("store"), state.get("client"), state.get("honcho_client")
+    aura, honcho = state.get("client"), state.get("honcho_client")
 
-    def oracle():
-        row = store.latest(NS)
-        return row["generation"], row["nodes"], row["edges"]
-
-    host = {"reachable": "yes", "last_read": now}  # the gateway answering is the host answering
     systems = [
-        {**probe("oracle", store and oracle, ("graph_generation", "graph_nodes", "graph_edges")), **host},
         probe("auradb", aura and aura.totals, ("nodes", "relationships")),
         probe("honcho", honcho and (lambda: (len(honcho.listing("personal")),)), ("memories",)),
     ]
