@@ -409,6 +409,7 @@ TODOIST_CLIENTS = (  # the named clients only, the three Hermes roles with the l
 
 
 READ_PACK = ("jim_context", "jira_open_work", "jira_ticket")
+FIGMA_TOOLS = ("figma_revision",)
 GRAPH_TOOLS = (
     "graph_blockers_of",
     "graph_delivered_by",

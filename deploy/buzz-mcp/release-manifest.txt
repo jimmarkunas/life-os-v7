@@ -37,6 +37,7 @@ lifeos/platform/context_gate.py
 lifeos/platform/ct_stamp.py
 lifeos/platform/day_snapshot.py
 lifeos/platform/db.py
+lifeos/platform/figma_revision.py
 lifeos/platform/followup_threads.py
 lifeos/platform/gate/access_policy.py
 lifeos/platform/gate/authorization_gate.py
