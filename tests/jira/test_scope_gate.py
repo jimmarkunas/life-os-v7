@@ -202,7 +202,10 @@ class EpicCloseout(unittest.TestCase):
         out = io.StringIO()
         proof = "LIFE-10=live run, first-live Dec 5 2026, 4 of 4"
         code = closeout.main(
-            ["LIFE-10", "--pr", "9", "--sha", "a" * 40, "--run", "5", "--proof", proof, *LIVE_PROOF], jira=jira, out=out, facts=VERIFIED
+            ["LIFE-10", "--pr", "9", "--sha", "a" * 40, "--run", "5", "--proof", proof, *LIVE_PROOF],
+            jira=jira,
+            out=out,
+            facts=VERIFIED,
         )
         return code, out.getvalue()
 
