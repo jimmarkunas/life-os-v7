@@ -12,7 +12,7 @@ class NamedPages(unittest.TestCase):
         """The live failure of Dec 16 2026: component:, notion:MEMORY.md, role and Vision Master names were unknown_source."""
         from unittest import mock
 
-        from lifeos.platform import canon_reading as C
+        from lifeos.platform import canon_pages as C
 
         ids = {
             k: f"{n:032x}"

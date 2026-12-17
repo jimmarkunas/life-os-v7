@@ -543,9 +543,9 @@ def directory_rows(client, source_id):
 
 
 def _resolve(name, environ):
-    from lifeos.platform import canon_reading  # noqa: PLC0415  canon_reading reads pages through this module
+    from lifeos.platform import canon_pages  # noqa: PLC0415  named-page lookup reads through this module
 
-    return canon_reading.resolve_page(name, environ)
+    return canon_pages.resolve_page(name, environ)
 
 
 def wire(environ, state):

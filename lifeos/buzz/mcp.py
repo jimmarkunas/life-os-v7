@@ -50,11 +50,6 @@ FROZEN = {
 }
 PAGE = {"limit": ("int", False), "cursor": ("str", False)}
 READ = {
-    "canon_revisions": (
-        "Live canon revisions for a released ticket and task text, in canon_citations shape; agent_dispatch independently verifies every citation before handoff.",
-        {"agent": ("str", True), "ticket": ("str", True), "text": ("str", True)},
-        lambda r, c, a: _canon_revisions_read(r, c, a),
-    ),
     "list_communities": ("Communities this identity may use.", {}, lambda r, c, a: (None, None)),
     "list_channels": ("Channels visible to this identity.", {"limit": ("int", False)}, lambda r, c, a: (r.list_channels(c, a.get("limit")), None)),
     "channel_info": ("Channel metadata and its current member list.", {"channel": ("str", True)}, lambda r, c, a: (r.channel_info(c, a["channel"]), None)),
@@ -88,16 +83,8 @@ def _lift(module, op, state):
     return run
 
 
-def _canon_revisions_read(_relay, _community, args):
-    """Call the same live route and reader the dispatch validator uses; return fixed errors only."""
-    try:
-        return orchestrator.canon_revisions(args, ORCH), None
-    except ValueError as error:
-        raise BuzzError(getattr(error, "reason", "canon_routes_unavailable"), **getattr(error, "detail", {})) from None
-
-
 try:
-    from lifeos.platform import call_limit, canon_reading, chatgpt_trigger, followup_threads, google_read, google_write, granola_read, jim_context, native_first, orchestrator, source_lookup, todoist_governed, todoist_guard, window_assertion; from lifeos.platform.buzz import buzz_channel, buzz_production, buzz_receipts, buzz_wake, window_keys; from lifeos.platform.gate import mcp_access; from lifeos.platform.graph import auradb_tools, graph_tools; from lifeos.platform.inbox import inbox_send; from lifeos.platform.jira import jira_ticket; from lifeos.platform.notion import notion_write
+    from lifeos.platform import call_limit, chatgpt_trigger, followup_threads, google_read, google_write, granola_read, jim_context, native_first, orchestrator, source_lookup, todoist_governed, todoist_guard, window_assertion; from lifeos.platform.buzz import buzz_channel, buzz_production, buzz_receipts, buzz_wake, window_keys; from lifeos.platform.gate import mcp_access; from lifeos.platform.graph import auradb_tools, graph_tools; from lifeos.platform.inbox import inbox_send; from lifeos.platform.jira import jira_ticket; from lifeos.platform.notion import notion_write
     for _module, _state in ((source_lookup, LOOKUP), (google_read, GOOGLE), (google_write, GOOGLE), (inbox_send, INBOX), (orchestrator, ORCH), (todoist_governed, TODOIST), (graph_tools, GRAPH), (auradb_tools, GRAPH), (jira_ticket, JIRAT), (notion_write, NOTIONW), (chatgpt_trigger, CHATGPT), (granola_read, GRANR), (native_first, NATIVEF), (followup_threads, {}), (jim_context, JIMCTX)):
         READ.update({op: (f"{description} See [graph and AuraDB](https://github.com/jimmarkunas/life-os-v7/blob/main/docs/agent/commands.md#graph-and-auradb)." if op.startswith("graph_") or op == "auradb_related" else description, params, _lift(_module, op, _state)) for op, (description, params) in _module.OPS.items()})
         ROUTES.update({op: _module.route for op in _module.OPS})
@@ -463,33 +450,6 @@ def credentials(env):
     return out
 
 
-def _canon_required_sources(ticket, text):
-    """Resolve the live task route through the existing read-only canon reader."""
-    route = canon_reading.resolve_sources(ticket, text, credentials(os.environ))
-    sources = route.get("sources") if isinstance(route, dict) else None
-    if not isinstance(sources, list) or not sources:
-        raise ValueError("canon_routes_unavailable")
-    stable_ids = [source.get("stable_id") for source in sources if isinstance(source, dict)]
-    if len(stable_ids) != len(sources) or any(not isinstance(source, str) or not source for source in stable_ids):
-        raise ValueError("canon_routes_unavailable")
-    return tuple(sources)
-
-
-def _canon_source_read(source, descriptor=None):
-    """Read a route source live through the existing read-only canon reader."""
-    if not isinstance(descriptor, dict) or descriptor.get("stable_id") != source:
-        raise ValueError("canon_source_unverified")
-    record = canon_reading.read_live_source(descriptor, credentials(os.environ))
-    if not isinstance(record, dict):
-        raise ValueError("canon_source_unavailable")
-    return record
-
-
-def _canon_task_start_preface(agent, text):
-    """Build the task-start receipt from the current routed canon, never from caller data."""
-    return canon_reading.task_start_preface(agent, text, credentials(os.environ))
-
-
 def main():
     try:
         relays, auth, base, origins = from_env(credentials(os.environ))
@@ -500,11 +460,6 @@ def main():
         # the Agent Inbox write (service's Notion integration); None until placed. The Jira ticket-state lookup needs the three
         # JIRA_* names, else agent_dispatch fails closed
         orchestrator and orchestrator.wire(credentials(os.environ), ORCH); inbox_send.wire(credentials(os.environ), INBOX)
-        if orchestrator:
-            ORCH["canon_required_sources"] = _canon_required_sources
-            ORCH["canon_source_read"] = _canon_source_read
-            threading.Thread(target=canon_reading.warm, args=(credentials(os.environ),), daemon=True).start()  # first dispatch pays no Bootstrap search
-            ORCH["canon_task_start_preface"] = _canon_task_start_preface
         memory_monitor and memory_monitor.wire(MEMORY, inbox_send, INBOX)  # event-driven memory alerts; no timer
         GOOGLE["creds"] = google_read.creds_from_env(credentials(os.environ)); notion_write and notion_write.wire(credentials(os.environ), NOTIONW); chatgpt_trigger and chatgpt_trigger.wire(credentials(os.environ), CHATGPT); native_first and native_first.wire(credentials(os.environ), NATIVEF); NATIVEF["orch"] = ORCH; granola_read and granola_read.wire(credentials(os.environ), GRANR)
         todoist_governed and todoist_governed.wire(credentials(os.environ), TODOIST)

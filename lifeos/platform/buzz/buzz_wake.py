@@ -329,13 +329,6 @@ class Wake:
         )
 
 
-def _cited(op, args, state):
-    """A wake dispatch is the gateway's own: it carries the canon citations the gateway reads now for that task."""
-    if op != "agent_dispatch" or "canon_citations" in args:
-        return args
-    return {**args, "canon_citations": orchestrator.current_citations(args.get("ticket"), args.get("text"), state)}
-
-
 def wire(env, relays, pubkey, state, audit):
     """-> the Wake, or None (off) unless BUZZ_WAKE=on and its clients, senders and channels are valid; never raises. Defaults follow the Buzz watch settings."""
     if env.get("BUZZ_WAKE") != "on":
@@ -373,7 +366,7 @@ def wire(env, relays, pubkey, state, audit):
             senders,
             channels,
             pubkeys,
-            lambda op, a: orchestrator.run(op, _cited(op, {**a, "_client": CLIENT}, state), state),
+            lambda op, a: orchestrator.run(op, {**a, "_client": CLIENT}, state),
             audit,
             lambda: state.get("mac"),
             publish=publish,
