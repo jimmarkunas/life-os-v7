@@ -66,6 +66,7 @@ NATIVE_CATEGORIES = (
     "dispatch",
     "browser",
     "money",
+    "figma",
     "other",
 )
 NATIVE_STATES = ("native", "native_denied", "none")

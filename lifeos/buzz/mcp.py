@@ -50,6 +50,11 @@ FROZEN = {
 }
 PAGE = {"limit": ("int", False), "cursor": ("str", False)}
 READ = {
+    "canon_revisions": (
+        "Live canon revisions for a released ticket and task text, in canon_citations shape; agent_dispatch independently verifies every citation before handoff.",
+        {"agent": ("str", True), "ticket": ("str", True), "text": ("str", True)},
+        lambda r, c, a: _canon_revisions_read(r, c, a),
+    ),
     "list_communities": ("Communities this identity may use.", {}, lambda r, c, a: (None, None)),
     "list_channels": ("Channels visible to this identity.", {"limit": ("int", False)}, lambda r, c, a: (r.list_channels(c, a.get("limit")), None)),
     "channel_info": ("Channel metadata and its current member list.", {"channel": ("str", True)}, lambda r, c, a: (r.channel_info(c, a["channel"]), None)),
@@ -81,6 +86,14 @@ def _lift(module, op, state):
         except ValueError as error:
             raise BuzzError(getattr(error, "reason", "invalid_argument"), **getattr(error, "detail", {})) from None
     return run
+
+
+def _canon_revisions_read(_relay, _community, args):
+    """Call the same live route and reader the dispatch validator uses; return fixed errors only."""
+    try:
+        return orchestrator.canon_revisions(args, ORCH), None
+    except ValueError as error:
+        raise BuzzError(getattr(error, "reason", "canon_routes_unavailable"), **getattr(error, "detail", {})) from None
 
 
 try:

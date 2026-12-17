@@ -33,15 +33,13 @@ class _Status(unittest.TestCase):
         out = gt.run("system_status", {}, {k: v for k, v in have.items() if v is not None})
         return {row["system"]: row for row in out["systems"]}, out
 
-    def test_all_three_answer_with_counts_and_no_other_text(self):
+    def test_graph_counts_are_reported_only_for_auradb(self):
         rows, out = self.status()
-        self.assertEqual(
-            {k: v["reachable"] for k, v in rows.items()}, dict.fromkeys(("oracle", "auradb", "honcho"), "yes")
-        )
+        self.assertEqual({k: v["reachable"] for k, v in rows.items()}, dict.fromkeys(("auradb", "honcho"), "yes"))
+        self.assertEqual(set(rows), {"auradb", "honcho"})
         self.assertEqual(
             (rows["auradb"]["nodes"], rows["auradb"]["relationships"], rows["honcho"]["memories"]), (7, 9, 3)
         )
-        self.assertEqual(rows["oracle"]["graph_generation"], 1)
         self.assertRegex(rows["auradb"]["last_read"], r"CT$")
         self.assertEqual(set(rows["honcho"]), {"system", "reachable", "last_read", "memories"})
 
@@ -49,7 +47,7 @@ class _Status(unittest.TestCase):
         rows, out = self.status(client=self.Down(), honcho_client=None)
         self.assertEqual((rows["auradb"]["reachable"], rows["auradb"]["nodes"]), ("no", "unknown"))
         self.assertEqual((rows["honcho"]["reachable"], rows["honcho"]["memories"]), ("unknown", "unknown"))
-        self.assertEqual(rows["oracle"]["reachable"], "yes")
+        self.assertNotIn("oracle", rows)
         self.assertNotIn("secret", json.dumps(out))
 
     def test_every_host_of_the_service_owner_table_is_a_row_with_counts_and_every_service_has_a_known_owner(self):

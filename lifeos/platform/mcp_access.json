@@ -64,7 +64,8 @@
   "chatgpt_trigger": "chatgpt-trigger",
   "auradb_related": "graph-read",
   "followup_threads": "followup-read",
-  "jim_context": "jim-context-read"
+  "jim_context": "jim-context-read",
+  "figma_revision": "figma-read"
  },
  "communities": {
   "life-os": "personal",
@@ -10112,6 +10113,118 @@
     "read"
    ],
    "credential_ref": "mcp-credential-hermes-claude-hermes",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-mac-claude-code-personal-figma_revision",
+   "principal": "mac-claude-code",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "figma_revision",
+   "purpose": "figma-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-mac-claude-code",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-oracle-claude-code-personal-figma_revision",
+   "principal": "oracle-claude-code",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "figma_revision",
+   "purpose": "figma-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-oracle-claude-code",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-openclaw-personal-figma_revision",
+   "principal": "openclaw",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "figma_revision",
+   "purpose": "figma-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-openclaw",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-librarian-personal-figma_revision",
+   "principal": "hermes-librarian",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "figma_revision",
+   "purpose": "figma-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-librarian",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-main-personal-figma_revision",
+   "principal": "hermes-main",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "figma_revision",
+   "purpose": "figma-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-main",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-writer-personal-figma_revision",
+   "principal": "hermes-writer",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "figma_revision",
+   "purpose": "figma-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-writer",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-hermes-claude-hermes-personal-figma_revision",
+   "principal": "hermes-claude-hermes",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "figma_revision",
+   "purpose": "figma-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-hermes-claude-hermes",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-claude-chat-personal-figma_revision",
+   "principal": "claude-chat",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "figma_revision",
+   "purpose": "figma-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "buzz-scoped-member-key",
    "expires": "2027-02-22",
    "revoked": false
   }

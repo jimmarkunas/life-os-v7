@@ -113,6 +113,17 @@ class _Route(unittest.TestCase):
             O.current_citations("LIFE-1", "fix it", s)
         self.assertEqual(raised.exception.reason, "canon_routes_unavailable")
 
+    def test_canon_revisions_returns_the_same_live_citation_shape_without_replacing_dispatch_validation(self):
+        s = state(Gate())
+        out = O.canon_revisions(
+            {"agent": "orca-cc1", "ticket": "LIFE-987", "text": "Please run the gateway smoke test."}, s
+        )
+        self.assertEqual(out, [{"source": "REQ-83", "revision": "2026-12-15T08:29:53.826Z"}])
+        self.assertEqual(O.run("agent_dispatch", {**ARGS, "canon_citations": json.dumps(out)}, s)["state"], "started")
+        with self.assertRaises(O.OrchestratorError) as raised:
+            O.canon_revisions({"agent": "orca-cc1", "ticket": "LIFE-987", "text": ""}, s)
+        self.assertEqual(raised.exception.reason, "invalid_argument")
+
     def test_check_mode_runs_every_check_answers_at_once_and_sends_nothing(self):
         gate = Gate()
         out = O.run("agent_dispatch", {**ARGS, "mode": "check"}, state(gate))

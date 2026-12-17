@@ -51,6 +51,7 @@ ROWS = {
     "Agent dispatch / sessions": ((None, "dispatch", None),),
     "Browser": ((None, "browser", None),),
     "Money connectors (risk)": ((None, "money", None),),
+    "Figma": ((None, "figma", None),),
     "Other Claude-only connectors": ((None, "other", None),),
 }
 HEADER, NOTE = "Capability", "How this was checked"

@@ -85,7 +85,7 @@ if [ "${1:-}" = "--ping" ]; then
 fi
 
 if [ "${1:-}" = "--native" ]; then
-  # Record what this window can do with its own installed tools: sh tools/agent_name.sh --native notion=native,jira=native,github=none (native | native_denied | none per category: notion jira github google todoist buzz gmail calendar drive docs granola slack microsoft365 hubspot linkedin memory dispatch browser money other). Run again when a native call is refused.
+  # Record what this window can do with its own installed tools: sh tools/agent_name.sh --native notion=native,jira=native,github=none (native | native_denied | none per category: notion jira github google todoist buzz gmail calendar drive docs granola slack microsoft365 hubspot linkedin memory dispatch browser money figma other). Run again when a native call is refused.
   [ -n "${2:-}" ] || { echo "usage: sh tools/agent_name.sh --native notion=native,jira=native" >&2; exit 2; }
   [ -f "$helper" ] || { echo "no helper at $helper: this machine does not list sessions" >&2; exit 3; }
   "$python" -I "$helper" native "$pids" "$2" "${CODEX_THREAD_ID:-}"

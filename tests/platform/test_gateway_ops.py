@@ -17,6 +17,7 @@ class GatewayOps(unittest.TestCase):
         publishes = {row["name"] for row in source["operations"] if row["kind"] == "publish"}
         self.assertEqual(reads, set(mcp.READ))
         self.assertEqual(publishes, set(mcp.PUBLISH))
+        self.assertNotIn("canon_revisions", mcp.ROUTES)  # covered by existing buzz_read grants; no grant expansion
 
     def test_source_grants_and_capability_catalog_are_exact_generated_tables(self):
         source = gateway_ops.load()

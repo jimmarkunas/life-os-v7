@@ -2,6 +2,25 @@
   "version": 1,
   "operations": [
     {
+      "name": "canon_revisions",
+      "kind": "read",
+      "summary": "Live canon revisions for a released ticket and task text, in canon_citations shape; agent_dispatch independently verifies every citation before handoff.",
+      "parameters": {
+        "agent": {
+          "type": "str",
+          "required": true
+        },
+        "ticket": {
+          "type": "str",
+          "required": true
+        },
+        "text": {
+          "type": "str",
+          "required": true
+        }
+      }
+    },
+    {
       "name": "list_communities",
       "kind": "read",
       "summary": "Communities this identity may use.",
@@ -1018,7 +1037,7 @@
     {
       "name": "system_status",
       "kind": "read",
-      "summary": "Read-only status of Oracle (the gateway host), AuraDB and Honcho: reachable yes, no or unknown, the CT time of the last successful read, and record counts (Oracle graph generation, nodes and edges; AuraDB nodes and relationships; Honcho memory count). Status words and counts only; a source that cannot be read is unknown and named Also `hosts`: one row per host from the service-owner health check (Oracle, MacBook Pro, Mac mini, Tailscale) with reachable, when it was checked, its service count and how many have no known owner, and `owners_unknown` naming those services.",
+      "summary": "Read-only status of AuraDB and Honcho: reachable yes, no or unknown, the CT time of the last successful read, and record counts (AuraDB nodes and relationships; Honcho memory count). Status words and counts only; a source that cannot be read is unknown and named. Also `hosts`: one row per host from the service-owner health check (Oracle, MacBook Pro, Mac mini, Tailscale) with reachable, when it was checked, its service count and how many have no known owner, and `owners_unknown` naming those services.",
       "parameters": {
         "workspace": {
           "type": "str",
@@ -1240,7 +1259,7 @@
     {
       "name": "agent_native",
       "kind": "read",
-      "summary": "What each agent can do with its own installed tools (extra: nothing native knows it). Per live window and per client without a window, per category (notion, jira, github, google, todoist, buzz, then one per Tool Inventory row: gmail, calendar, drive, docs, granola, slack, microsoft365, hubspot, linkedin, memory, dispatch, browser, money, other): native, native_denied, none or unknown, with the time last confirmed. A value an agent did not report itself names its source (the Dec 15 inventory seed, or self-report for a client). Read-only.",
+      "summary": "What each agent can do with its own installed tools (extra: nothing native knows it). Per live window and per client without a window, per category (notion, jira, github, google, todoist, buzz, then one per Tool Inventory row: gmail, calendar, drive, docs, granola, slack, microsoft365, hubspot, linkedin, memory, dispatch, browser, money, figma, other): native, native_denied, none or unknown, with the time last confirmed. A value an agent did not report itself names its source (the Dec 15 inventory seed, or self-report for a client). Read-only.",
       "parameters": {
         "agent": {
           "type": "str",
@@ -1720,6 +1739,17 @@
       "kind": "read",
       "summary": "A live 'who Jim is now' pack from canon: goals, location, people, commitments, projects; each item sourced and CT-stamped.",
       "parameters": {}
+    },
+    {
+      "name": "figma_revision",
+      "kind": "read",
+      "summary": "A Figma file's current revision (read-only; file key or figma.com link in, revision and last-modified out): what a canon citation of a Figma file is checked against. Served only to an agent whose figma state is none; an agent with its own Figma tool uses that (use_native).",
+      "parameters": {
+        "file_key": {
+          "type": "str",
+          "required": true
+        }
+      }
     }
   ],
   "tool_purpose": {
@@ -1785,7 +1815,8 @@
     "chatgpt_trigger": "chatgpt-trigger",
     "auradb_related": "graph-read",
     "followup_threads": "followup-read",
-    "jim_context": "jim-context-read"
+    "jim_context": "jim-context-read",
+    "figma_revision": "figma-read"
   },
   "grants": [
     {
@@ -11587,6 +11618,118 @@
       "credential_ref": "mcp-credential-hermes-claude-hermes",
       "expires": "2027-02-22",
       "revoked": false
+    },
+    {
+      "id": "g-mac-claude-code-personal-figma_revision",
+      "principal": "mac-claude-code",
+      "tenant": "personal",
+      "account": "buzz",
+      "tool": "figma_revision",
+      "purpose": "figma-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "mcp-credential-mac-claude-code",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-oracle-claude-code-personal-figma_revision",
+      "principal": "oracle-claude-code",
+      "tenant": "personal",
+      "account": "buzz",
+      "tool": "figma_revision",
+      "purpose": "figma-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "mcp-credential-oracle-claude-code",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-openclaw-personal-figma_revision",
+      "principal": "openclaw",
+      "tenant": "personal",
+      "account": "buzz",
+      "tool": "figma_revision",
+      "purpose": "figma-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "mcp-credential-openclaw",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-hermes-librarian-personal-figma_revision",
+      "principal": "hermes-librarian",
+      "tenant": "personal",
+      "account": "buzz",
+      "tool": "figma_revision",
+      "purpose": "figma-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "mcp-credential-hermes-librarian",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-hermes-main-personal-figma_revision",
+      "principal": "hermes-main",
+      "tenant": "personal",
+      "account": "buzz",
+      "tool": "figma_revision",
+      "purpose": "figma-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "mcp-credential-hermes-main",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-hermes-writer-personal-figma_revision",
+      "principal": "hermes-writer",
+      "tenant": "personal",
+      "account": "buzz",
+      "tool": "figma_revision",
+      "purpose": "figma-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "mcp-credential-hermes-writer",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-hermes-claude-hermes-personal-figma_revision",
+      "principal": "hermes-claude-hermes",
+      "tenant": "personal",
+      "account": "buzz",
+      "tool": "figma_revision",
+      "purpose": "figma-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "mcp-credential-hermes-claude-hermes",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-claude-chat-personal-figma_revision",
+      "principal": "claude-chat",
+      "tenant": "personal",
+      "account": "buzz",
+      "tool": "figma_revision",
+      "purpose": "figma-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "buzz-scoped-member-key",
+      "expires": "2027-02-22",
+      "revoked": false
     }
   ],
   "capabilities": [
@@ -20059,6 +20202,102 @@
       "host": "oracle-edge",
       "source": "lifeos/platform/followup_threads.py",
       "as_of": "2026-12-16",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "mac-claude-code",
+      "tool": "figma_revision",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/native_first.py",
+      "as_of": "2026-12-17",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "oracle-claude-code",
+      "tool": "figma_revision",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/native_first.py",
+      "as_of": "2026-12-17",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "openclaw",
+      "tool": "figma_revision",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/native_first.py",
+      "as_of": "2026-12-17",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "hermes-librarian",
+      "tool": "figma_revision",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/native_first.py",
+      "as_of": "2026-12-17",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "hermes-main",
+      "tool": "figma_revision",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/native_first.py",
+      "as_of": "2026-12-17",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "hermes-writer",
+      "tool": "figma_revision",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/native_first.py",
+      "as_of": "2026-12-17",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "hermes-claude-hermes",
+      "tool": "figma_revision",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/native_first.py",
+      "as_of": "2026-12-17",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "claude-chat",
+      "tool": "figma_revision",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/native_first.py",
+      "as_of": "2026-12-17",
       "max_age_days": 90,
       "status": "synthetic"
     }
