@@ -36,9 +36,10 @@ class AgentRulesGroom(unittest.TestCase):
             "GITHUB_TOKEN": "test-token-never-print",
         }
         findings = [{"id": "finding-a", "path": "AGENTS.md"}, {"id": "finding-b", "path": "docs/agent/job.md"}]
-        with patch.object(groom.rule_groom, "find", return_value=findings) as scan, patch.object(
-            groom, "_finding_pr", side_effect=[("opened", 51), ("existing", 52)]
-        ) as make_pr:
+        with (
+            patch.object(groom.rule_groom, "find", return_value=findings) as scan,
+            patch.object(groom, "_finding_pr", side_effect=[("opened", 51), ("existing", 52)]) as make_pr,
+        ):
             with redirect_stdout(output):
                 result = groom.run(env, root=Path("."))
         self.assertEqual(result, 0)
