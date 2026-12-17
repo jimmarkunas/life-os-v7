@@ -179,13 +179,8 @@ def main(argv=None, jira=None, now=None, out=sys.stdout, facts=delivery_facts):
     live = (args.release, args.proved_at, args.event) if any((args.release, args.proved_at, args.event)) else None
     text, mark = receipt(args.keys, args.pr, args.sha, args.run, proofs, now, times, live), marker(args.pr, args.sha)
     worst = 0
-    delivered = facts(args.pr, args.run)
+    delivered = []  # GitHub is read once, and only when a ticket gets past the gates
     for key in args.keys:
-        lacks = missing_evidence(key, args.sha, proofs, delivered)
-        if lacks:  # a delivery claim without matching proof stays unverified: nothing is written, the gap is named
-            print(f"closeout: {key} unverified: " + "; ".join(lacks), file=out)
-            worst = 1
-            continue
         fields = (jira.get(f"/rest/api/3/issue/{key}", {"fields": "labels,description,issuetype"}) or {}).get(
             "fields"
         ) or {}
@@ -205,6 +200,12 @@ def main(argv=None, jira=None, now=None, out=sys.stdout, facts=delivery_facts):
             )  # scope gate 4 for an Epic: every child delivered on live proof
         if refused:  # scope gate 4: a requirement ticket closes on live proof, never on the default or a synthetic one
             print(f"closeout: {key} refused: {refused}", file=out)
+            worst = 1
+            continue
+        delivered = delivered or [facts(args.pr, args.run)]
+        lacks = missing_evidence(key, args.sha, proofs, delivered[0])
+        if lacks:  # a delivery claim without matching proof stays unverified: nothing is written, the gap is named
+            print(f"closeout: {key} unverified: " + "; ".join(lacks), file=out)
             worst = 1
             continue
         result = close(jira, key, text, mark, args.live)
