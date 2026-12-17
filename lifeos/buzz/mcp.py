@@ -117,11 +117,16 @@ def fingerprint():
 
 
 def _check(params, args):
-    if not isinstance(args, dict) or set(args) - set(params) or any(req and k not in args for k, (_, req) in params.items()):
-        raise BuzzError("invalid_argument")
+    """A refused argument names what was wrong and what is allowed, so the caller can correct the call itself: a bare
+    invalid_argument left OpenClaw guessing and it gave up on the request."""
+    if not isinstance(args, dict):
+        raise BuzzError("invalid_argument", allowed=capability_args(params))
+    unexpected, missing = sorted(set(args) - set(params)), [k for k, (_, req) in params.items() if req and k not in args]
+    if unexpected or missing:
+        raise BuzzError("invalid_argument", **({"unexpected": unexpected} if unexpected else {}), **({"missing": missing} if missing else {}), allowed=capability_args(params))
     for k, v in args.items():
         if not (isinstance(v, str) if params[k][0] == "str" else isinstance(v, int) and not isinstance(v, bool)):
-            raise BuzzError("invalid_argument")
+            raise BuzzError("invalid_argument", field=k, expected=params[k][0])
 
 
 def dispatch(relay, name, args, who):
