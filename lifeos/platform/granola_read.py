@@ -119,7 +119,7 @@ def _int(value, default, low, high):
 
 
 def _day(value):
-    if value is None:
+    if value is None or value == "":
         return None
     if not isinstance(value, str) or not DAY.match(value):
         raise GranolaError("invalid_argument")

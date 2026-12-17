@@ -101,6 +101,10 @@ class Search(unittest.TestCase):
             [m["id"] for m in G.run("granola_search", {"from_date": "2026-11-01"}, state())["meetings"]], [DOC]
         )
         self.assertEqual(G.run("granola_search", {"to_date": "2026-10-31"}, state())["matched"], 1)
+        blank = {"query": "", "from_date": "", "to_date": ""}
+        self.assertEqual(
+            G.run("granola_search", blank, state()), G.run("granola_search", {}, state())
+        )  # blank is no filter
 
     def test_limit_and_bad_arguments(self):
         self.assertEqual(len(G.run("granola_search", {"limit": 1}, state())["meetings"]), 1)
