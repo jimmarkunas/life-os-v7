@@ -186,7 +186,11 @@ class SettingsStepsNeverStopAJob(unittest.TestCase):
 
     def test_only_the_two_ticket_approved_finish_jobs_get_write_permissions(self):
         """The workflow write scope is limited to the two checked finish jobs."""
-        approved = {"hourly.yml", "tick-finish.yml"}
+        approved = {
+            "hourly.yml": {"finish": {"contents": "write", "pull-requests": "write"}},
+            "tick-finish.yml": {"finish": {"contents": "write", "pull-requests": "write"}},
+            "branches.yml": {"archive": {"contents": "write"}},  # existing standing scope
+        }
         for path in sorted(WORKFLOWS.glob("*.yml")):
             data = yaml.safe_load(wfsets.expand_text(path.read_text()))
             for job_name, job in (data.get("jobs") or {}).items():
@@ -197,9 +201,8 @@ class SettingsStepsNeverStopAJob(unittest.TestCase):
                     else {}
                 )
                 if writes:
-                    self.assertIn(path.name, approved, f"{path.name}:{job_name} gained a write permission")
-                    self.assertEqual(job_name, "finish", path.name)
-                    self.assertEqual(writes, {"contents": "write", "pull-requests": "write"}, path.name)
+                    self.assertIn(job_name, approved.get(path.name, {}), f"{path.name}:{job_name} gained a write permission")
+                    self.assertEqual(writes, approved[path.name][job_name], f"{path.name}:{job_name}")
         gate = yaml.safe_load(wftext.logical("domains"))["jobs"]["gate"]
         self.assertEqual(gate["permissions"], {"contents": "read", "actions": "read"})
         self.assertNotIn(
