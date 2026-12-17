@@ -48,7 +48,11 @@ def text_of(node):
             mark = "[x] " if state == "DONE" else "[ ] "
             if not re.match(r"^\\?\[[ xX]\\?\]", inner.strip()):
                 inner = mark + inner
-        return inner + ("\n" if kind in ("paragraph", "listItem", "heading", "bulletList", "orderedList", "taskList", "taskItem") else "")
+        return inner + (
+            "\n"
+            if kind in ("paragraph", "listItem", "heading", "bulletList", "orderedList", "taskList", "taskItem")
+            else ""
+        )
     return ""
 
 
@@ -95,9 +99,7 @@ def section_reason(description):
         if not item or NONE_LINE.match(item):
             continue
         refs = {
-            match.group(1) or match.group(2)
-            for match in COMMENT_ID.finditer(item)
-            if match.group(1) or match.group(2)
+            match.group(1) or match.group(2) for match in COMMENT_ID.finditer(item) if match.group(1) or match.group(2)
         }
         if len(refs) > 1:
             return "access_not_approved:" + re.sub(r"[^\w .,/-]", "", item)[:60].strip()

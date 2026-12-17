@@ -86,11 +86,14 @@ class RecordTests(unittest.TestCase):
 
     def test_scoped_approval_is_identical_for_escaped_bullets_and_adf_task_items(self):
         decision = "Approve the Figma credential step (proof: comment 19252; status: done)"
-        markdown = (DESC + "\n\n**Outcome:** Keep the approved scope.\n\n**Not in scope:** Nothing else.\n\n"
-                    "**Buzz route:** life-os-main.\n\n**Who verifies:** Agent.")
-        markdown = markdown.replace(
-            "**Decisions:** None open.", f"**Decisions:**\n\n- \\[x\\] {decision}"
-        ) + "\n\n**Access needed:** Figma token placement, owner Jim, comment 19252"
+        markdown = (
+            DESC + "\n\n**Outcome:** Keep the approved scope.\n\n**Not in scope:** Nothing else.\n\n"
+            "**Buzz route:** life-os-main.\n\n**Who verifies:** Agent."
+        )
+        markdown = (
+            markdown.replace("**Decisions:** None open.", f"**Decisions:**\n\n- \\[x\\] {decision}")
+            + "\n\n**Access needed:** Figma token placement, owner Jim, comment 19252"
+        )
 
         def para(value):
             return {"type": "paragraph", "content": [{"type": "text", "text": value}]}
@@ -102,11 +105,37 @@ class RecordTests(unittest.TestCase):
                 para("**Outcome:** Keep the approved scope."),
                 para("**Jim must do first:** None"),
                 para("**Done when:**"),
-                {"type": "bulletList", "content": [{"type": "listItem", "content": [para("Given a ready issue, when the check runs, then it reports ready.")]}]},
+                {
+                    "type": "bulletList",
+                    "content": [
+                        {
+                            "type": "listItem",
+                            "content": [para("Given a ready issue, when the check runs, then it reports ready.")],
+                        }
+                    ],
+                },
                 para("**Needs before development:**"),
-                {"type": "taskList", "content": [{"type": "taskItem", "attrs": {"state": "DONE"}, "content": [{"type": "text", "text": "Parent named: LIFE-900 (proof: Parent field set)."}]}]},
+                {
+                    "type": "taskList",
+                    "content": [
+                        {
+                            "type": "taskItem",
+                            "attrs": {"state": "DONE"},
+                            "content": [{"type": "text", "text": "Parent named: LIFE-900 (proof: Parent field set)."}],
+                        }
+                    ],
+                },
                 para("**Decisions:**"),
-                {"type": "taskList", "content": [{"type": "taskItem", "attrs": {"state": "DONE"}, "content": [{"type": "text", "text": decision}]}]},
+                {
+                    "type": "taskList",
+                    "content": [
+                        {
+                            "type": "taskItem",
+                            "attrs": {"state": "DONE"},
+                            "content": [{"type": "text", "text": decision}],
+                        }
+                    ],
+                },
                 para("**Build:** code and tests, one PR."),
                 para("**Not in scope:** Nothing else."),
                 para("**Buzz route:** life-os-main."),
@@ -117,11 +146,16 @@ class RecordTests(unittest.TestCase):
         text_record = rr.normalize(raw(markdown))
         adf_record = rr.normalize(raw(adf))
         self.assertEqual(text_record["decisions"], adf_record["decisions"])
-        self.assertEqual(text_record["decisions"], [{
-            "what": "Approve the Figma credential step",
-            "proof": "comment 19252",
-            "status": "done",
-        }])
+        self.assertEqual(
+            text_record["decisions"],
+            [
+                {
+                    "what": "Approve the Figma credential step",
+                    "proof": "comment 19252",
+                    "status": "done",
+                }
+            ],
+        )
         self.assertEqual(text_record["gate"], "")
         self.assertEqual(text_record["authorization"]["approved_by"], adf_record["authorization"]["approved_by"])
         self.assertEqual(text_record["authorization"]["scope"], ["Figma token placement, owner Jim, comment 19252"])
@@ -130,22 +164,29 @@ class RecordTests(unittest.TestCase):
     def test_credential_prerequisite_is_surfaced_as_an_open_owner_step_without_token_access(self):
         desc = DESC + "\n\n**Build:**\n\nPlace the Figma read token before release."
         record = rr.normalize(raw(desc))
-        self.assertEqual(record["owner_steps"], [{
-            "owner": "Jim",
-            "step": "Complete the credential prerequisite before release.",
-            "scope": "credential",
-            "provenance": "ticket description",
-            "status": "open",
-        }])
+        self.assertEqual(
+            record["owner_steps"],
+            [
+                {
+                    "owner": "Jim",
+                    "step": "Complete the credential prerequisite before release.",
+                    "scope": "credential",
+                    "provenance": "ticket description",
+                    "status": "open",
+                }
+            ],
+        )
         self.assertTrue(record["jim_first"]["present"])
         self.assertEqual(record["jim_first"]["open"], 1)
         refusals, _ = readiness.check_issue(record)
         self.assertIn("jim_first_open", [row["code"] for row in refusals])
 
     def test_missing_approval_keeps_the_named_scope_refused_and_repeat_normalization_is_stable(self):
-        desc = (DESC + "\n\n**Outcome:** Keep the approved scope.\n\n**Not in scope:** Nothing else.\n\n"
-                "**Buzz route:** life-os-main.\n\n**Who verifies:** Agent.\n\n"
-                "**Access needed:** Figma token placement, owner Jim")
+        desc = (
+            DESC + "\n\n**Outcome:** Keep the approved scope.\n\n**Not in scope:** Nothing else.\n\n"
+            "**Buzz route:** life-os-main.\n\n**Who verifies:** Agent.\n\n"
+            "**Access needed:** Figma token placement, owner Jim"
+        )
         first = rr.normalize(raw(desc))
         second = rr.normalize(raw(desc))
         self.assertEqual(first, second)

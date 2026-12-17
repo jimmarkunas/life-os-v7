@@ -21,7 +21,9 @@ REQ_PAGE = re.compile(
     r"\bREQ-\d+\b.*?(https://(?:www\.)?(?:app\.)?notion\.(?:com|so)/\S+)|(https://(?:www\.)?(?:app\.)?notion\.(?:com|so)/\S+).*?\bREQ-\d+\b"
 )
 APPROVAL = re.compile(r"^\*{0,2}Origin\s*/\s*approval:\*{0,2}\s*(.+)$", re.I)
-FIGMA_CREDENTIAL = re.compile(r"\bfigma\b.{0,80}\b(?:token|credential|secret)\b|\b(?:token|credential|secret)\b.{0,80}\bfigma\b", re.I)
+FIGMA_CREDENTIAL = re.compile(
+    r"\bfigma\b.{0,80}\b(?:token|credential|secret)\b|\b(?:token|credential|secret)\b.{0,80}\bfigma\b", re.I
+)
 
 
 def lines(node, out=None):
@@ -124,11 +126,11 @@ def normalize(raw):
     if len(approval_lines) == 1:
         approval = approval_lines[0]
         lead = approval.split(",", 1)[0].strip(" *")
-        found = re.search(
-            r"\b(?:owner|approved by|by|from)\s*[:=]?\s*([A-Z][\w.'-]*(?:\s+[A-Z][\w.'-]*)*)", approval
-        )
-        who = found.group(1).strip() if found else (
-            lead if re.fullmatch(r"[A-Z][\w.'-]*(?: [A-Z][\w.'-]*)*", lead) else ""
+        found = re.search(r"\b(?:owner|approved by|by|from)\s*[:=]?\s*([A-Z][\w.'-]*(?:\s+[A-Z][\w.'-]*)*)", approval)
+        who = (
+            found.group(1).strip()
+            if found
+            else (lead if re.fullmatch(r"[A-Z][\w.'-]*(?: [A-Z][\w.'-]*)*", lead) else "")
         )
         parent = (f.get("parent") or {}).get("key")
         record["origin"] = {"parent": parent, "approved": bool(who)} if parent else {"approved": False}
@@ -195,15 +197,19 @@ def normalize(raw):
     credential_needed = "credential" in protected_steps(f.get("description")) or bool(
         FIGMA_CREDENTIAL.search(protected_text)
     )
-    owner_steps = [
-        {
-            "owner": "Jim",
-            "step": "Complete the credential prerequisite before release.",
-            "scope": "credential",
-            "provenance": "ticket description",
-            "status": "open",
-        }
-    ] if credential_needed else []
+    owner_steps = (
+        [
+            {
+                "owner": "Jim",
+                "step": "Complete the credential prerequisite before release.",
+                "scope": "credential",
+                "provenance": "ticket description",
+                "status": "open",
+            }
+        ]
+        if credential_needed
+        else []
+    )
     if (
         access_items
         and (
