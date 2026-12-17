@@ -42,16 +42,18 @@ HERMES_PY = (
     "g=lambda k:(re.search('^'+k+'=(.*)$',e,re.M) or [0,''])[1].strip().strip('\\'\"');"
     "r=u.Request('http://100.74.214.71:%s/v1/chat/completions'%(g('API_SERVER_PORT') or '8642'),"
     "json.dumps({'model':'hermes-agent','messages':[{'role':'user','content':sys.stdin.read()}],'stream':False}).encode(),"
-    "{'Content-Type':'application/json','Authorization':'Bearer '+g('API_SERVER_KEY')});"
+    "{'Content-Type':'application/json','Authorization':'Bearer '+g('API_SERVER_KEY'),'X-Hermes-Session-Id':sys.argv[1]});"
     "print(u.urlopen(r,timeout=900).read().decode())"
 )
+# Hermes names a session from its system prompt and first user message, so the same question asked again reopens the old
+# session and its history. Each question gets its own new session id instead, and its tools are read from that session.
 HERMES_STATE_PY = (
     "import json,sqlite3,sys;"
-    "c=sqlite3.connect('file:/var/lib/hermeseval/home/.hermes/state.db?mode=ro&immutable=1',uri=True);"
-    "b,e=float(sys.argv[1])-2,float(sys.argv[2])+2;"
-    "s=[r[0] for r in c.execute(\"select id from sessions where source='api_server' and started_at between ? and ? order by started_at\",(b,e))];"
-    "t=[r[0] for i in s for r in c.execute(\"select tool_name from messages where session_id=? and role='tool' and tool_name is not null\",(i,))];"
-    "print(json.dumps({'session':s[-1] if s else '','tools':t}))"
+    "c=sqlite3.connect('file:/var/lib/hermeseval/home/.hermes/state.db?mode=ro',uri=True);"
+    "i=sys.argv[1];"
+    "s=c.execute('select id from sessions where id=?',(i,)).fetchone();"
+    "t=[r[0] for r in c.execute(\"select tool_name from messages where session_id=? and role='tool' and tool_name is not null\",(i,))];"
+    "print(json.dumps({'session':s[0] if s else '','tools':t}))"
 )
 OPENCLAW_SH = (
     "f=$(mktemp /tmp/ttq.XXXXXX); cat > $f; chmod 644 $f; "
@@ -87,11 +89,11 @@ def host(script, text, limit, *args):
 
 
 def ask_hermes(q):
-    begin = time.time()
-    doc = host(HERMES_PY, q, 960)
+    session = "truthtest-" + uuid.uuid4().hex[:16]
+    doc = host(HERMES_PY, q, 960, session)
     text = (((doc.get("choices") or [{}])[0]).get("message") or {}).get("content") or ""
     time.sleep(SETTLE)
-    state = host(HERMES_STATE_PY, "", 120, str(begin), str(time.time()))
+    state = host(HERMES_STATE_PY, "", 120, session)
     return text, state["tools"], state["session"] or doc.get("id", "")
 
 
