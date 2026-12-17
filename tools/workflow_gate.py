@@ -313,8 +313,17 @@ def jira_issue(key, environ, read_file, now=time.time):
             # Atlassian MCP's full getJiraIssue view is a {data: {key, fields}} object;
             # keep the saved read untouched and adapt its shape only for the shared normalizer.
             direct = envelope.get("data") if isinstance(envelope, dict) else None
-            if isinstance(direct, dict) and direct.get("key") == key and isinstance(direct.get("fields"), dict):
-                envelope = {"issues": {"nodes": [{"key": direct["key"], "fields": direct["fields"]}]}}
+            if isinstance(direct, dict):
+                if direct.get("key") != key:
+                    return None, "", "KEY_MISMATCH"
+                fields = direct.get("fields")
+                if not isinstance(fields, dict) or not isinstance(fields.get("status"), dict) or not isinstance(
+                    fields.get("description"), str
+                ):
+                    return None, "", "INCOMPLETE:status_or_description"
+                # This gate consumes only status and description. Atlassian omits empty issue-link
+                # fields from its direct issue result, so do not require unrelated readiness fields.
+                return {"key": key, "fields": fields}, "mcp-read file (session-saved, cannot be proven unmodified)", ""
             return (
                 rr.from_mcp(envelope, key),
                 "mcp-read file (session-saved, cannot be proven unmodified)",
