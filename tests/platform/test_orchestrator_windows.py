@@ -126,47 +126,69 @@ class OneWindowPerTicket(unittest.TestCase):
             (len(mac.started), first["answer"], again["answer"], again["repeat"]), (1, "started", "started", True)
         )
 
-    def test_a_window_mid_turn_is_held_with_nothing_typed_then_delivered_once_at_its_next_idle_moment(self):
-        mac = self.live(self.DELIVERED, screen="working")
-        later = []
-        out, stt = self.go(mac, spawn=later.append)
-        self.assertEqual((out["answer"], out["delivered"], mac.started), ("held_until_idle", False, []))
-        screens = iter(["working", "working", "idle"])
+    def sibling(self, mac, screen="idle", name="vsc-cc2"):
+        """The Mac's list: vsc-cc1 as given plus one more vsc-cc window."""
+        first = mac.sessions()["sessions"][0]
         mac.sessions = lambda: {
-            "sessions": [
-                {"agent": "vsc-cc1", "surface": "vscode", "id": "25037", "screen": next(screens), "state": "x"}
-            ]
+            "sessions": [first, {"agent": name, "surface": "vscode", "id": "25038", "screen": screen, "state": "x"}]
         }
-        later[0]()  # the orchestrator's own wait runs: still working twice, then idle
-        self.assertEqual(len(mac.started), 1)
-        self.assertEqual((out["answer"], out["held_then"]), ("started", True))
-        again = O.run("agent_dispatch", {**ARGS, "agent": "vsc-cc1", "idempotency_key": "idem-live"}, stt)
-        self.assertEqual((len(mac.started), again["repeat"]), (1, True))
 
-    def test_a_held_message_is_kept_on_the_mac_not_in_a_thread_and_agent_reply_reports_held_then_failed_with_its_reason(
-        self,
-    ):
+    def test_a_busy_window_goes_to_the_next_idle_window_of_the_same_program_and_names_it(self):
         mac = self.live(self.DELIVERED, screen="working")
-        kept = []
-        mac.hold = lambda *a: kept.append(a) or {"state": "held"}
-        later = []
-        out, stt = self.go(mac, spawn=later.append)
-        self.assertEqual((out["answer"], out["held_on"], later, len(kept)), ("held_until_idle", "mac", [], 1))
-        for said, expect in (
-            ({"state": "held"}, {"state": "held_until_idle"}),
-            ({"state": "failed_window_not_promptable"}, {"state": "failed", "reason": "window_not_promptable"}),
-        ):
-            mac.reply = lambda *a, said=said: said
-            got = O._reply({"agent": "vsc-cc1", "dispatch_key": "idem-live"}, stt)
-            self.assertEqual({k: got[k] for k in expect}, expect)
+        self.sibling(mac)
+        out, _ = self.go(mac)
+        self.assertEqual((out["answer"], out["delivered"], len(mac.started)), ("started", True, 1))
+        self.assertEqual(
+            (out["window"], out["fell_back_from"], out["fallback_why"]), ("vsc-cc2", "vsc-cc1", "window_busy")
+        )
+        self.assertIn("VSC-CC2 took it because VSC-CC1 answered window_busy", out["say"])
 
-    def test_a_refusal_the_mac_gives_a_live_window_is_refused_with_its_reason_and_a_busy_one_is_held(self):
+    def test_a_busy_window_with_no_idle_one_is_refused_with_the_reason_and_nothing_is_typed(self):
+        mac = self.live(self.DELIVERED, screen="working")
+        self.sibling(mac, screen="working")
+        out, _ = self.go(mac)
+        self.assertEqual((out["answer"], mac.started), ("refused:window_busy", []))
+        self.assertEqual(out["fell_back_from"], "vsc-cc1")
+
+    def test_a_window_that_is_not_promptable_goes_to_the_next_idle_one(self):
+        mac = self.live({"state": "refused", "reason": "window_not_promptable"})
+        self.sibling(mac)
+        asked = []
+
+        def start(agent, ticket, key, text, surface=None, window=None):
+            asked.append(agent)
+            return (
+                {"state": "refused", "reason": "window_not_promptable"} if agent == "vsc-cc1" else dict(self.DELIVERED)
+            )
+
+        mac.start = start
+        out, _ = self.go(mac)
+        self.assertEqual(
+            (out["answer"], out["window"], out["fallback_why"]), ("started", "vsc-cc2", "window_not_promptable")
+        )
+        self.assertEqual(asked, ["vsc-cc1", "vsc-cc2"])
+
+    def test_when_every_idle_window_refuses_too_the_answer_is_the_refusal_and_no_new_window_opens(self):
+        mac = self.live({"state": "refused", "reason": "window_not_promptable"})
+        self.sibling(mac)
+        out, _ = self.go(mac)
+        self.assertEqual(out["answer"], "refused:window_not_promptable")
+        self.assertIn("No other idle, promptable window", out["say"])
+        self.assertEqual([a[0] for a in mac.started], ["vsc-cc1", "vsc-cc2"])
+
+    def test_a_window_name_that_is_not_live_goes_to_an_idle_sibling_and_never_opens_a_new_window(self):
+        mac = self.live(self.DELIVERED)
+        mac.sessions = lambda: {
+            "sessions": [{"agent": "vsc-cc2", "surface": "vscode", "id": "25038", "screen": "idle", "state": "x"}]
+        }
+        out, _ = self.go(mac)
+        self.assertEqual((out["answer"], out["window"], out["fallback_why"]), ("started", "vsc-cc2", "window_not_live"))
+        self.assertEqual(len(mac.started), 1)
+
+    def test_a_refusal_the_mac_gives_a_live_window_is_refused_with_its_reason(self):
         mac = self.live({"state": "refused", "reason": "window_not_promptable"})
         out, _ = self.go(mac)
         self.assertEqual(out["answer"], "refused:window_not_promptable")
-        mac = self.live({"state": "refused", "reason": "window_busy"})
-        out, _ = self.go(mac, spawn=lambda f: None)
-        self.assertEqual(out["answer"], "held_until_idle")
 
     def test_only_a_program_starts_a_new_window(self):
         mac = self.Mac({"state": "started", "surface": "orca", "agent": "orca-cc2"})

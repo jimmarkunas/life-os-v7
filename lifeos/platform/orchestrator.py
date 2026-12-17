@@ -698,7 +698,62 @@ def _hold(agent, ticket, text, key, args, state, window, out):
     (state.get("spawn") or (lambda f: threading.Thread(target=f, daemon=True).start()))(run)
 
 
-def _live_dispatch(agent, ticket, text, key, args, state, row):
+WINDOW_NAME = re.compile(r"^(?P<program>(?:orca|app|vsc)-c[cx])(?P<n>[0-9]+)$")
+FALLBACK_WHY = ("window_busy", "window_not_promptable", "window_not_live")
+
+
+def _next_idle(agent, state):
+    """-> the live, readable, idle or finished windows of the same surface and program as the window name `agent` (never `agent` itself), by number.
+    The program is the name without its number (orca-cx, app-cc, vsc-cc); the set is only what the Mac already lists, so no window is ever created."""
+    found = WINDOW_NAME.match(agent)
+    if not found:
+        return []
+    same = []
+    for r in _rows(state):
+        other = WINDOW_NAME.match(str(r.get("agent") or ""))
+        if (
+            isinstance(r, dict)
+            and other
+            and other.group("program") == found.group("program")
+            and r.get("agent") != agent
+            and r.get("surface") in ("orca", *LIVE_SURFACES)
+            and r.get("screen") in ("idle", "finished")
+            and r.get("screen") != "unreadable"
+            and r.get("readable") is not False
+        ):
+            same.append((int(other.group("n")), r))
+    return [r for _, r in sorted(same, key=lambda x: x[0])]
+
+
+def _fall_back(agent, ticket, text, key, args, state, why):
+    """The named window answered `why` (window_busy, window_not_promptable or window_not_live): -> the answer from the next idle, promptable window of the same
+    surface and program, naming which window took the task. None when `why` is window_not_live and no such window exists (the old path decides);
+    otherwise a refusal with the reason. Never a new window."""
+    for row in _next_idle(agent, state):
+        out = {"agent": agent, "ticket": ticket, "window": row["agent"], "fell_back_from": agent, "fallback_why": why}
+        word, reason = _deliver_live(
+            row["agent"], ticket, text, key, args, state, str(row.get("id") or "") or None, out
+        )
+        if word == "refused" and reason in FALLBACK_WHY:
+            continue  # this one cannot take it either: the next idle window
+        _live_final(out, word, reason)
+        out["agent"], out["window"] = agent, out.get("window") or row["agent"]
+        if word == "started":
+            out["say"] = (
+                f"Started: {out['window'].upper()} took it because {agent.upper()} answered {why}. " + out["say"]
+            )
+        return out
+    if why == "window_not_live":
+        return None
+    out = {"agent": agent, "ticket": ticket, "fell_back_from": agent, "fallback_why": why}
+    _live_final(out, "refused", why)
+    out["say"] += (
+        " No other idle, promptable window of the same surface and program could take it, and no new window is opened."
+    )
+    return out
+
+
+def _live_dispatch(agent, ticket, text, key, args, state, row, hold=True):
     out = {"agent": agent, "ticket": ticket}
     window = str(row.get("id") or "") or None
     word, reason = (
@@ -707,7 +762,7 @@ def _live_dispatch(agent, ticket, text, key, args, state, row):
         else _deliver_live(agent, ticket, text, key, args, state, window, out)
     )
     _live_final(out, word, reason)
-    if word == "held_until_idle":
+    if word == "held_until_idle" and hold:
         kept = {}
         try:  # the Mac keeps the message on disk and delivers it at idle, so a restart of this service cannot lose it
             kept = state["mac"].hold(agent, ticket, key, text, args.get("surface"), window) if window else {}
@@ -744,15 +799,6 @@ def _after_timeout(ticket, key, state, name=None):
             "confirmed": True,
         }
     return {"state": "started", "surface": row.get("surface"), "agent": row.get("agent")}
-
-
-def _line(state, ticket, text):
-    """One line on the ticket for a start, an attended wait or a cancel -> "posted" | "unavailable". Best effort, never raises."""
-    note = state.get("note")
-    try:
-        return "posted" if callable(note) and note(ticket, text) else "unavailable"
-    except Exception:  # noqa: BLE001
-        return "unavailable"
 
 
 def _audit(state, text, key):
@@ -948,20 +994,7 @@ def _session_ops(op, args, state):
                     )  # the same rule as everything else chat reads: no lines at all, never a part
                 out = {**_watch({k: v for k, v in out.items() if k != "state"}, args, state), "live": True}
         else:
-            before = next(
-                (
-                    r
-                    for r in (mac.sessions().get("sessions") or [])
-                    if r.get("agent") == agent and (window is None or r.get("id") == window)
-                ),
-                None,
-            )
             out = mac.cancel(agent, window) if window else mac.cancel(agent)
-            if before and out.get("state") in ("cancelled", "cancel_failed"):
-                word = "gone" if out["state"] == "cancelled" else "still alive: cancel_failed"
-                out["ticket_line"] = _line(
-                    state, before["ticket"], f"Cancel {agent} on {out['surface']} (id {out['id']}): {word}."
-                )
     if "error" in out:
         raise OrchestratorError(out["error"] if re.match(r"^[a-z_]{3,40}$", str(out["error"])) else "mac_failed")
     return out
@@ -1082,8 +1115,24 @@ def run(op, args, state):
     if mode != "normal":
         dispatch_args["mode"] = mode
     live = None if agent in PROGRAMS or mode != "normal" else _live_row(agent, args.get("window"), state)
+    named = agent not in PROGRAMS and mode == "normal" and bool(WINDOW_NAME.match(agent))
+    if named and live is None:  # the named window is not live: the next idle window of its surface and program takes it
+        fell = _fall_back(agent, ticket, text, key, args, state, "window_not_live")
+        if fell is not None:
+            if len(seen) >= SEEN_MAX:
+                seen.pop(next(iter(seen)))
+            seen[key] = fell
+            return fell
     if live:  # a live window: its own message route is the only route, Concord's queue is never the answer
-        out = _live_dispatch(agent, ticket, text, key, args, state, live)
+        if (
+            _working(live) and named
+        ):  # busy: another idle window of the same kind, else a refusal (never a wait, never a new window)
+            out = _fall_back(agent, ticket, text, key, args, state, "window_busy")
+        else:
+            out = _live_dispatch(agent, ticket, text, key, args, state, live, hold=not named)
+            why = "window_busy" if out.get("state") == "held_until_idle" else out.get("reason")
+            if named and out.get("state") in ("refused", "held_until_idle") and why in FALLBACK_WHY:
+                out = _fall_back(agent, ticket, text, key, args, state, why) or out
         if len(seen) >= SEEN_MAX:
             seen.pop(next(iter(seen)))
         seen[key] = out
@@ -1123,30 +1172,16 @@ def run(op, args, state):
                 began = {"state": "unconfirmed"}  # a window name never starts a window: say so, never "opened"
             if began and began["state"] == "unconfirmed":
                 out["start_unconfirmed"] = out["window"] = agent
-                out["ticket_line"] = _line(
-                    state, ticket, f"Start of {agent} not confirmed (the Mac did not answer in time), dispatch {key}."
-                )
             elif began and began["state"] == "started":
                 out["started"] = True
                 out["surface"] = began["surface"]
                 named = began.get("agent") or agent
                 out["window"] = named
-                if _live_and_readable(named, ticket, state):
-                    out["ticket_line"] = _line(
-                        state,
-                        ticket,
-                        f"Opened {_where(began['surface'])} for {named}, dispatch {key}. Receiver proof: "
-                        f"its working state.",
-                    )
-                else:  # the Mac said started, but the live list does not show a readable window: never `started` without it (one ask, no retry)
+                if not _live_and_readable(named, ticket, state):
+                    # the Mac said started, but the live list does not show a readable window: never `started` without it (one ask, no retry)
                     out["start_unconfirmed"] = named
-                    out["ticket_line"] = _line(
-                        state,
-                        ticket,
-                        f"Start of {named} on {began['surface']} not confirmed live (start_unconfirmed), dispatch {key}.",
-                    )
             elif began and began["state"] == "delivered":
-                took, _ = _rerouted(agent, began, out)
+                _rerouted(agent, began, out)
                 out["delivered_to_live_session"] = True
                 out["surface"] = began["surface"]
                 out["via"] = began["via"]
@@ -1154,24 +1189,11 @@ def run(op, args, state):
                 out["delivered"] = bool(
                     began["confirmed"]
                 )  # delivered only when the text shows on the window's screen or transcript
-                out["ticket_line"] = _line(
-                    state,
-                    ticket,
-                    f"Sent the task to {took}'s live session on {began['surface']} (id {began['id']}, via {began['via']}, "
-                    f"{'seen there' if began['confirmed'] else 'not yet seen there'})"
-                    + (f", rerouted from {agent} ({out['reroute_why']})" if took != agent else "")
-                    + f", dispatch {key}.",
-                )
             elif began and began["state"] == "waiting_for_jim":
                 out["waiting_for_jim"] = f"{began['app']}: {began['click']}"
                 out["surface"] = began["surface"]
                 if began.get("agent"):
                     out["window"] = began["agent"]
-                out["ticket_line"] = _line(
-                    state,
-                    ticket,
-                    f"waiting_for_jim: {began.get('agent') or agent} on {began['app']}, dispatch {key}. Jim: {began['click']}.",
-                )
             elif began and began["state"] == "refused":
                 out["start_refused"] = began["reason"]
                 if began.get("where"):

@@ -82,19 +82,17 @@ class Start(unittest.TestCase):
             [c[0][-1] for c in ssh.calls if c[0][-1].startswith("start")], ["start app-cc2 LIFE-987 idem-1"]
         )
 
-    def test_an_attended_start_says_waiting_for_jim_with_the_app_and_posts_one_ticket_line(self):
+    def test_an_attended_start_says_waiting_for_jim_with_the_app_and_posts_no_ticket_line(self):
         ssh = Ssh(
             {"start": (0, "waiting_for_jim app-cc2 claude-app Claude app: confirm the folder dialog, then press Enter")}
         )
         st = wired(ssh)
         out = dispatch(st)
         self.assertEqual(out["waiting_for_jim"], "Claude app: confirm the folder dialog, then press Enter")
-        self.assertEqual((out["surface"], out["ticket_line"]), ("claude-app", "posted"))
+        self.assertEqual((out["surface"], "ticket_line" in out), ("claude-app", False))
         self.assertNotIn("started", out)
         self.assertEqual(len(st["inbox"]["client"].rows), 0)
-        self.assertEqual(len(st["notes_posted"]), 1)
-        self.assertEqual(st["notes_posted"][0][0], "LIFE-987")
-        self.assertIn("waiting_for_jim", st["notes_posted"][0][1])
+        self.assertEqual(st["notes_posted"], [])
 
     def test_a_program_start_in_vs_code_is_refused_and_the_mac_is_never_asked(self):
         for program in ("claude", "codex"):
@@ -166,7 +164,7 @@ class Start(unittest.TestCase):
         )
         self.assertNotIn("start_refused", out)
         self.assertNotIn("start_item", out)
-        self.assertIn("live session", st["notes_posted"][0][1])
+        self.assertEqual(st["notes_posted"], [])
 
     def test_every_other_refusal_gives_the_inbox_item_with_the_reason_and_starts_nothing(self):
         for code, word in (
@@ -222,8 +220,8 @@ class Start(unittest.TestCase):
             self.assertEqual(out["agent"], program)
             self.assertNotIn("agent_dispatch", [c[0] for c in st["gateway"].calls], program)
             self.assertIn(f"start {program} LIFE-987 idem-1 orca", [c[0][-1] for c in ssh.calls])
-            self.assertEqual(out["ticket_line"], "posted")
-            self.assertIn("orca-cc3", st["notes_posted"][0][1])
+            self.assertNotIn("ticket_line", out)
+            self.assertEqual(st["notes_posted"], [])
             self.assertNotIn("start_item", out)
 
     def test_a_program_start_that_waits_for_jim_names_the_window_too(self):
@@ -345,9 +343,8 @@ class SeeAndCancel(unittest.TestCase):
             self.assertEqual(
                 (out["state"], out["gone"], out["surface"], out["id"]), ("cancelled", True, "orca", "term_abc")
             )
-            self.assertEqual(out["ticket_line"], "posted")
-            self.assertEqual(st["notes_posted"][0][0], "LIFE-1126")
-            self.assertIn("term_abc", st["notes_posted"][0][1])
+            self.assertNotIn("ticket_line", out)
+            self.assertEqual(st["notes_posted"], [])
             self.assertIn("cancel app-cc2", [c[0][-1] for c in ssh.calls])
 
     def test_no_release_is_asked_when_the_session_will_not_stop_or_nothing_runs(self):
@@ -423,7 +420,7 @@ class StartConfirmed(unittest.TestCase):
         out, st, ssh = self.run_dispatch((0, self.LISTED))
         self.assertEqual((out["state"], out["started"], out["window"]), ("started", True, "app-cc2"))
         self.assertNotIn("start_unconfirmed", out)
-        self.assertIn("Opened an Orca chat for app-cc2", st["notes_posted"][0][1])
+        self.assertEqual(st["notes_posted"], [])
 
     def test_an_idle_receiver_without_its_own_comment_is_not_confirmed(self):
         out, _, _ = self.run_dispatch((0, self.LISTED.replace("state=working", "state=idle")))
@@ -440,7 +437,7 @@ class StartConfirmed(unittest.TestCase):
             )
             self.assertIs(out["delivered"], False)
             self.assertNotIn("started", out)
-            self.assertIn("start_unconfirmed", st["notes_posted"][0][1])
+            self.assertEqual(st["notes_posted"], [])
 
     def test_a_window_listed_but_unreadable_or_on_another_ticket_is_start_unconfirmed(self):
         for listing in (
@@ -480,4 +477,4 @@ class TimeoutChecked(unittest.TestCase):
             self.assertEqual((out["state"], out["delivered"]), ("start_unconfirmed", False), listing)
             self.assertNotIn("start_item", out)
             self.assertEqual((out["answer"], "Check agent_sessions" in out["say"]), ("refused start_unconfirmed", True))
-            self.assertIn("not confirmed", st["notes_posted"][0][1])
+        self.assertEqual(st["notes_posted"], [])
