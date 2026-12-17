@@ -6,7 +6,7 @@ it; nothing here invents a pass.
 
 import re
 
-from lifeos.jira.release import gate, jim_first
+from lifeos.jira.release import gate, jim_first, section_reason
 from lifeos.platform.jira.jira_adapter import Jira, JiraError
 
 FIELDS = "summary,status,labels,parent,components,issuelinks,description"
@@ -21,6 +21,7 @@ REQ_PAGE = re.compile(
     r"\bREQ-\d+\b.*?(https://(?:www\.)?(?:app\.)?notion\.(?:com|so)/\S+)|(https://(?:www\.)?(?:app\.)?notion\.(?:com|so)/\S+).*?\bREQ-\d+\b"
 )
 APPROVAL = re.compile(r"^\*{0,2}Origin\s*/\s*approval:\*{0,2}\s*(.+)$", re.I)
+FIGMA_CREDENTIAL = re.compile(r"\bfigma\b.{0,80}\b(?:token|credential|secret)\b|\b(?:token|credential|secret)\b.{0,80}\bfigma\b", re.I)
 
 
 def lines(node, out=None):
@@ -29,11 +30,18 @@ def lines(node, out=None):
         out.extend(re.sub(r"^\s*[*-]\s+", "", x.replace("\\", "")).strip() for x in node.splitlines())
     elif isinstance(node, dict):
         kind = node.get("type")
-        if kind in ("paragraph", "heading", "taskItem") or (
+        if kind in ("paragraph", "heading") or (
             kind == "listItem"
             and not any(isinstance(c, dict) and c.get("type") in ("paragraph",) for c in node.get("content", []))
         ):
             out.append("".join(text(node)).strip())
+        elif kind == "taskItem":
+            body = "".join(text(node)).strip()
+            state = (node.get("attrs") or {}).get("state")
+            mark = "[x] " if state == "DONE" else "[ ] "
+            if not re.match(r"^\\?\[[ xX]\\?\]", body):
+                body = mark + body
+            out.append(body)
         else:
             for child in node.get("content", []) or []:
                 lines(child, out)
@@ -112,24 +120,52 @@ def normalize(raw):
     record["description_chars"] = (
         len(f["description"]) if isinstance(f.get("description"), str) else len("\n".join(rows))
     )
-    for line in rows:
-        m = APPROVAL.match(line)
-        if m:
-            parent = (f.get("parent") or {}).get("key")
-            lead = m.group(1).split(",")[0].strip(" *")
-            found = re.fullmatch(r"[A-Z][\w.'-]*(?: [A-Z][\w.'-]*)*", lead) or re.search(
-                r"\b(?:by|from)\s+([A-Z][\w'-]*)", m.group(1)
-            )
-            who = (found.group(1) if found and found.re.groups else found.group(0)) if found else ""
-            named = bool(who)
-            record["origin"] = {"parent": parent, "approved": named} if parent else {"approved": False}
-            record["authorization"] = {
-                "approved_by": who if named else "",
-                "provenance": "issue description, Origin / approval line" if named else "",
-            }
-            break
+    approval_lines = [m.group(1) for line in rows if (m := APPROVAL.match(line))]
+    if len(approval_lines) == 1:
+        approval = approval_lines[0]
+        lead = approval.split(",", 1)[0].strip(" *")
+        found = re.search(
+            r"\b(?:owner|approved by|by|from)\s*[:=]?\s*([A-Z][\w.'-]*(?:\s+[A-Z][\w.'-]*)*)", approval
+        )
+        who = found.group(1).strip() if found else (
+            lead if re.fullmatch(r"[A-Z][\w.'-]*(?: [A-Z][\w.'-]*)*", lead) else ""
+        )
+        parent = (f.get("parent") or {}).get("key")
+        record["origin"] = {"parent": parent, "approved": bool(who)} if parent else {"approved": False}
+        record["authorization"] = {
+            "approved_by": who,
+            "provenance": "issue description, Origin / approval line" if who else "",
+        }
+    elif approval_lines:
+        record["origin"] = {"parent": (f.get("parent") or {}).get("key"), "approved": False}
+        record["authorization"] = {"approved_by": "", "provenance": ""}
     record.setdefault("origin", {"approved": False})
     record.setdefault("authorization", {"approved_by": "", "provenance": ""})
+    # Keep the existing authorization record, while attaching the scoped access item and its
+    # Jira approval references. The ticket text is source material only; this code never reads
+    # credential values or acts on the prerequisite.
+    from lifeos.jira import live_proof  # noqa: PLC0415
+
+    access = live_proof.section("\n".join(rows), live_proof.ACCESS_HEAD)
+    access_lines = [] if access is None else access[1:]
+    if access:
+        inline = live_proof.ACCESS_HEAD.sub("", access[0], count=1).strip(" :*_")
+        if inline:
+            access_lines.insert(0, inline)
+    access_items = []
+    for line in access_lines:
+        item = line.strip(" *_>•-")
+        if item and not live_proof.NONE_LINE.match(item):
+            access_items.append(item)
+    approval_refs = sorted(
+        {
+            match.group(1) or match.group(2)
+            for match in live_proof.COMMENT_ID.finditer("\n".join(access_items))
+            if match.group(1) or match.group(2)
+        }
+    )
+    record["authorization"]["scope"] = access_items
+    record["authorization"]["approval_refs"] = approval_refs
     pages = sorted(
         {
             (m.group(1) or m.group(2)).rstrip(".,;)*")
@@ -149,9 +185,55 @@ def normalize(raw):
                 {"key": inward.get("key"), "status": ((inward.get("fields") or {}).get("status") or {}).get("name")}
             )
     record["needs"] = checklist(section(rows, "Needs before development"))
+    record["gate"] = gate(f) or section_reason(f.get("description")) or ""
     present, open_items = jim_first(f.get("description"))
-    record["jim_first"] = {"present": present, "open": len(open_items)}
-    record["gate"] = gate(f) or ""
+    from lifeos.jira.promote import protected_steps  # noqa: PLC0415
+
+    from lifeos.jira.promote import scanned_lines  # noqa: PLC0415
+
+    protected_text = "\n".join(scanned_lines(f.get("description")))
+    credential_needed = "credential" in protected_steps(f.get("description")) or bool(
+        FIGMA_CREDENTIAL.search(protected_text)
+    )
+    owner_steps = [
+        {
+            "owner": "Jim",
+            "step": "Complete the credential prerequisite before release.",
+            "scope": "credential",
+            "provenance": "ticket description",
+            "status": "open",
+        }
+    ] if credential_needed else []
+    if (
+        access_items
+        and (
+            not record["authorization"].get("approved_by")
+            or not record["authorization"].get("provenance")
+            or not approval_refs
+        )
+        or record["gate"].startswith("access_not_approved:")
+    ) and not owner_steps:
+        owner_steps.append(
+            {
+                "owner": "Jim",
+                "step": "Resolve the missing or ambiguous approval before release.",
+                "scope": access_items[0] if access_items else record["gate"].split(":", 1)[-1],
+                "provenance": "ticket description",
+                "status": "open",
+            }
+        )
+    record["owner_steps"] = owner_steps
+    record["jim_first"] = {
+        "present": present or bool(owner_steps),
+        "open": len(open_items) + len(owner_steps),
+        "items": [*open_items, *(step["step"] for step in owner_steps)],
+    }
+    if access_items and (
+        not record["authorization"].get("approved_by")
+        or not record["authorization"].get("provenance")
+        or not approval_refs
+    ):
+        record["gate"] = "access_not_approved:" + access_items[0][:60]
     record["decisions"] = checklist(section(rows, "Decisions"))
     if f.get("components") is not None:
         record["components"] = [c.get("name") for c in f["components"] if isinstance(c, dict) and c.get("name")]

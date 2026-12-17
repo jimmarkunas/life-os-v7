@@ -12,7 +12,15 @@ import os
 import re
 
 from lifeos.jira import package
-from lifeos.jira.live_proof import access_reason, done_reason, message as done_message  # noqa: F401  (the close paths share them)
+from lifeos.jira.live_proof import (
+    ACCESS_HEAD,
+    COMMENT_ID,
+    NONE_LINE,
+    access_reason,
+    done_reason,
+    message as done_message,
+    section as live_section,
+)  # noqa: F401  (the close paths share them)
 from lifeos.jira.search import search
 from lifeos.platform.jira.jira_adapter import Jira, JiraError
 
@@ -33,8 +41,14 @@ def text_of(node):
     if isinstance(node, list):
         return "\n".join(text_of(n) for n in node)
     if isinstance(node, dict):
+        kind = node.get("type")
         inner = text_of(node.get("content") or []) if node.get("content") else node.get("text", "")
-        return inner + ("\n" if node.get("type") in ("paragraph", "listItem", "heading", "bulletList") else "")
+        if kind == "taskItem":
+            state = (node.get("attrs") or {}).get("state")
+            mark = "[x] " if state == "DONE" else "[ ] "
+            if not re.match(r"^\\?\[[ xX]\\?\]", inner.strip()):
+                inner = mark + inner
+        return inner + ("\n" if kind in ("paragraph", "listItem", "heading", "bulletList", "orderedList", "taskList", "taskItem") else "")
     return ""
 
 
@@ -66,7 +80,28 @@ def section_reason(description):
     name = missing_section(description)
     if name is not None:
         return f"missing_section:{name}"
-    return access_reason(text_of(description))
+    body = text_of(description)
+    refusal = access_reason(body)
+    if refusal:
+        return refusal
+    access = live_section(body, ACCESS_HEAD)
+    if access:
+        head_rest = ACCESS_HEAD.sub("", access[0], count=1).strip(" :*_")
+        access_items = ([head_rest] if head_rest else []) + access[1:]
+    else:
+        access_items = []
+    for line in access_items:
+        item = line.strip(" *_>•-")
+        if not item or NONE_LINE.match(item):
+            continue
+        refs = {
+            match.group(1) or match.group(2)
+            for match in COMMENT_ID.finditer(item)
+            if match.group(1) or match.group(2)
+        }
+        if len(refs) > 1:
+            return "access_not_approved:" + re.sub(r"[^\w .,/-]", "", item)[:60].strip()
+    return None
 
 
 JIM_FIRST = re.compile(r"^[#*\s]*jim must do first\b", re.I)
