@@ -1,7 +1,7 @@
 """The two Notion index pages the stages read (reviews, artifacts); read only.
 
 A page is found by its V3 block ID register row and accepted only with its expected title, else None. Review
-bullet: `<Person> | <Qn YYYY> | current or past → <record page>`. Artifact bullet: `<Owner> | <Title> | <file id> |
+bullet: `<Person> | <Qn YYYY> | current, upcoming or past → <record page>`. Artifact bullet: `<Owner> | <Title> | <file id> |
 <Jira keys> | <Doc or Sheet> | <verified, unresolved or excluded> | <date>`."""
 
 import re
@@ -63,10 +63,13 @@ def reviews(notion, person):
         quarters = [int(value) for value in re.findall(r"Q([1-4])", row[1])]
         years = re.findall(r"\b(20\d{2})\b", row[1])
         year = int(years[-1]) if years else 0
-        return row[2] != "current", -year, -max(quarters, default=0), row[1].lower()
+        return {"current": 0, "upcoming": 1, "past": 2}.get(row[2], 3), -year, -max(quarters, default=0), row[1].lower()
 
     mine.sort(key=order)
-    return [(quarter + (" (current)" if status == "current" else ""), url) for _, quarter, status, url in mine]
+    return [
+        (quarter + (" (current)" if status == "current" else " (upcoming)" if status == "upcoming" else ""), url)
+        for _, quarter, status, url in mine
+    ]
 
 
 def artifacts(notion, person):

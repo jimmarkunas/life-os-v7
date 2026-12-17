@@ -11,7 +11,7 @@ from lifeos.platform.jira.jira_adapter import JiraError
 
 CODE = re.compile(r"^[A-Z][A-Z0-9_]{2,80}$")
 NOT_APPROVED = "ACCOUNTABILITY_MEJ_MEMBERSHIP_NOT_APPROVED"
-NEEDS, MISSING, GAP = "NEEDS Q1 MEMBER LIST", "DATA MISSING", "BASELINE GAP"
+NEEDS, MISSING, GAP = "Q1 prep · NEEDS Q1 MEMBER LIST", "DATA MISSING", "BASELINE GAP"
 DASH = "—"
 
 
@@ -43,7 +43,7 @@ def cells(found, view):
         if not view["applies"]:
             status = ("OK", render.GREEN)
         elif view["counts"] is None:
-            status = ((NEEDS if view["code"] == NOT_APPROVED else MISSING), render.RED)
+            status = (NEEDS, render.ORANGE) if view["code"] == NOT_APPROVED else (MISSING, render.RED)
         elif view["counts"][key] is None:
             status = (GAP, render.RED)
         else:

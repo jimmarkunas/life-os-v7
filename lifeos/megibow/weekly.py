@@ -31,18 +31,22 @@ FIELDS = {
     **{o: "number" for o in OVERRIDE.values()},
 }
 LEGACY_FIELDS = dict(FIELDS)
-DISPLAY_FIELDS = {a: f"Displayed {a}" for a in C.ACTIVITIES}
+RAW_FIELDS = {a: f"Input {a}" for a in C.ACTIVITIES}
+DISPLAY_FIELDS = {a: a for a in C.ACTIVITIES}
 RESOLVE_FIELD = "Resolve ambiguity"
 VISIBLE_FIELD = "Dashboard visible"  # hidden checkbox the native view filters on; the hourly writer keeps it exact
 NATIVE_FIELDS = {
     "Week": "title",
-    **LEGACY_FIELDS,
+    "Week Start": "date",
+    "Source": "select",
+    **{n: "number" for n in RAW_FIELDS.values()},
+    **{n: "number" for n in OVERRIDE.values()},
     **{n: "number" for n in DISPLAY_FIELDS.values()},
     RESOLVE_FIELD: "checkbox",
     VISIBLE_FIELD: "checkbox",
     "Total": "formula",
 }
-TOTAL_FORMULA = 'if(and(empty(prop("Displayed Outreach")), empty(prop("Displayed Scheduled")), empty(prop("Displayed Networking Calls")), empty(prop("Displayed Recruiter Calls")), empty(prop("Displayed Company Calls"))), "", prop("Displayed Outreach") + prop("Displayed Scheduled") + prop("Displayed Networking Calls") + prop("Displayed Recruiter Calls") + prop("Displayed Company Calls"))'
+TOTAL_FORMULA = 'if(and(empty(prop("Outreach")), empty(prop("Scheduled")), empty(prop("Networking Calls")), empty(prop("Recruiter Calls")), empty(prop("Company Calls"))), "", prop("Outreach") + prop("Scheduled") + prop("Networking Calls") + prop("Recruiter Calls") + prop("Company Calls"))'
 SUMMARY_SOURCE = "Summary"  # the one derived all-time row: excluded from every aggregation and warning
 
 
@@ -70,7 +74,7 @@ def _native_row(p, stamp):
         "Week",
         "Week Start",
         "Source",
-        *C.ACTIVITIES,
+        *RAW_FIELDS.values(),
         *OVERRIDE.values(),
         *DISPLAY_FIELDS.values(),
         RESOLVE_FIELD,
@@ -92,7 +96,7 @@ def _native_row(p, stamp):
         or not isinstance(visible, bool)
     ):
         raise ValueError
-    for name in (*C.ACTIVITIES, *OVERRIDE.values(), *DISPLAY_FIELDS.values()):
+    for name in (*RAW_FIELDS.values(), *OVERRIDE.values(), *DISPLAY_FIELDS.values()):
         if not isinstance(p.get(name), dict) or "number" not in p[name]:
             raise ValueError
         _number(p[name])
@@ -176,7 +180,7 @@ def read(client, source_id, native=False):
                     else (((p.get("Week Start") or {}).get("date") or {}).get("start") or "")
                 )
                 week = monday(date.fromisoformat(start[:10]))
-                stored = {a: _number(p.get(a)) for a in C.ACTIVITIES}
+                stored = {a: _number(p.get(RAW_FIELDS[a] if native else a)) for a in C.ACTIVITIES}
                 over = {a: _number(p.get(o)) for a, o in OVERRIDE.items()}
             except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
                 if native:
@@ -332,7 +336,7 @@ def sync_displayed(client, source_id, rows, displayed, live):
                         "Week": {"title": rich_text(f"Week of {week.strftime('%b')} {week.day}")},
                         "Week Start": {"date": {"start": week.isoformat()}},
                         "Source": {"select": {"name": "Engine"}},
-                        **{a: {"number": None} for a in C.ACTIVITIES},
+                        **{RAW_FIELDS[a]: {"number": None} for a in C.ACTIVITIES},
                         **{o: {"number": None} for o in OVERRIDE.values()},
                         RESOLVE_FIELD: {"checkbox": False},
                         VISIBLE_FIELD: {"checkbox": True},
@@ -442,6 +446,8 @@ def close(client, source_id, rows, proj, live):
         if row is None:
             properties = _props(w, engine, "Engine")
             if rows.native:
+                properties = {k: v for k, v in properties.items() if k not in C.ACTIVITIES}
+                properties.update({RAW_FIELDS[a]: {"number": engine[a]} for a in C.ACTIVITIES})
                 properties.update({o: {"number": None} for o in OVERRIDE.values()})
                 properties.update({n: {"number": None} for n in DISPLAY_FIELDS.values()})
                 properties[RESOLVE_FIELD] = {"checkbox": False}
