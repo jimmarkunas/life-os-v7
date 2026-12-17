@@ -145,6 +145,7 @@ def dispatch(relay, name, args, who):
         out = window_keys.post(relay, who, comm, lambda r: r.post_message(comm, buzz_channel.resolve(r, comm, a["channel"], BuzzError, True), a["text"], a["idempotency_key"], a.get("recipient"), etype, a.get("case"), a.get("reply_to"), flat=(op == "reply")), BuzzError)
         return {"ok": True, "contract": CONTRACT, "operation": op, "data": out}
     params = READ[op][1]; a, declined = native_first.gate(op, a, who, ORCH) if native_first and op in native_first.FALLBACK else (a, None)
+    a = {k: v for k, v in a.items() if v is not None or k not in params or params[k][1]} if isinstance(a, dict) else a  # a null optional field is an omitted one: some clients send "query": null
     _check(params, a)
     if op in NEEDS_COMMUNITY and comm is None:
         raise BuzzError("community_required")
