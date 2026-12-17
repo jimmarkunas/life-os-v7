@@ -461,6 +461,28 @@ def current_citations(ticket, text, state):
     return json.dumps(cited)
 
 
+def canon_revisions(args, state):
+    """Return current route citations so a caller can populate canon_citations.
+
+    This is a read helper only: agent_dispatch still independently checks the complete citation set against
+    the live router and source reader before any handoff.
+    """
+    if not isinstance(args, dict):
+        raise OrchestratorError("invalid_argument")
+    normalized = {
+        "agent": args.get("agent"),
+        "ticket": args.get("ticket"),
+        "text": args.get("text"),
+        "idempotency_key": "canon-revisions-read",
+        "mode": "check",
+    }
+    _agent, ticket, text, _key, _mode = _check_dispatch(normalized, state)
+    try:
+        return json.loads(current_citations(ticket, text, state))
+    except (TypeError, ValueError):
+        raise OrchestratorError("canon_routes_unavailable") from None
+
+
 def _task_start_preface(agent, text, state):
     """Read and attach the gateway's complete task-start canon receipt."""
     reader = state.get("canon_task_start_preface")
