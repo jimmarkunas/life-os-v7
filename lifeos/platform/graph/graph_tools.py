@@ -390,7 +390,7 @@ def _run(op, args, state):
 
 def system_status(state):
     """AuraDB and Honcho: one fixed read each, from the connections the gateway already holds; plus the hosts from the
-    service-owner table the release carries. AuraDB is the one graph store (LIFE-1355): no
+    service-owner table the release carries. AuraDB is the one graph store: no
     other graph count exists. Counts and words only."""
     now = ct_stamp.stamp(datetime.now(timezone.utc))
 

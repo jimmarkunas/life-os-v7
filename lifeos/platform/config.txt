@@ -98,10 +98,10 @@ GRANOLA_READONLY_REPLAY_IDS workflow_only:workflow Comma-separated source UUIDs 
 GRANOLA_LIVE flag:workflow Lets the Granola run write instead of only counting
 HIRING_AUTO_CLOSE flag:workflow Lets the hiring stage close finished opportunities by itself
 HONCHO_MEMORY_TOKEN secret:honcho A workspace-scoped Honcho token the Oracle LIFE OS MCP uses for the synthetic memory operations; unset means memory_not_configured (LIFE-868)
-CKPT_DB_HOST secret:graph Retired (LIFE-1355): no code reads it; AuraDB is the one graph store
-CKPT_DB_NAME secret:graph Retired (LIFE-1355): no code reads it; AuraDB is the one graph store
-CKPT_DB_USER secret:graph Retired (LIFE-1355): no code reads it; AuraDB is the one graph store
-CKPT_DB_PASSWORD secret:graph Retired (LIFE-1355): no code reads it; AuraDB is the one graph store
+CKPT_DB_HOST secret:graph Retired: no code reads it; AuraDB is the one graph store
+CKPT_DB_NAME secret:graph Retired: no code reads it; AuraDB is the one graph store
+CKPT_DB_USER secret:graph Retired: no code reads it; AuraDB is the one graph store
+CKPT_DB_PASSWORD secret:graph Retired: no code reads it; AuraDB is the one graph store
 NEO4J_AURA_FREE_URI secret:graph The Aura instance address of the graph index; read by the Oracle LIFE OS MCP (read-only client) and the graph loader; unset means the graph is not served
 NEO4J_AURA_FREE_USERNAME secret:graph The Aura login name; same readers as the address
 NEO4J_AURA_FREE_PASSWORD secret:graph The Aura password; placed encrypted with place-credentials, never in the repo

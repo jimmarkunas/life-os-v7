@@ -65,7 +65,7 @@ def _now(state):
 
 # One Aura read at a time, and one held copy per namespace for HOLD_SECONDS. Each read of the people graph held ~115 MB (the unit allows
 # 256 MB), so a burst of parallel person questions ran the gateway out of memory and answered source_unavailable (Dec 15 2026, 7:24 PM CT).
-# AuraDB is the one graph store (LIFE-1355), so the copy is held only for this short time and never past it.
+# AuraDB is the one graph store, so the copy is held only for this short time and never past it.
 HOLD_SECONDS = 60
 _LOCK = threading.Lock()
 _HELD = {}

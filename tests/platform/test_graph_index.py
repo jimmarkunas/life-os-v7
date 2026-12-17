@@ -425,7 +425,7 @@ class Live(unittest.TestCase):
 
 
 class Checkpoint(unittest.TestCase):
-    def test_aura_is_the_one_store_so_a_read_and_a_load_touch_nothing_else(self):  # LIFE-1355
+    def test_aura_is_the_one_store_so_a_read_and_a_load_touch_nothing_else(self):
         client = gi.MemoryClient()
         nodes, edges = gi.fixture()
         store = gi.AuraStore(client)

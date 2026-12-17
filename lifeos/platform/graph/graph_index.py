@@ -1,7 +1,7 @@
 """GI-1: the deterministic loader for the derived AuraDB relationship index.
 
 Aura holds only ids, repo-scoped PR numbers, typed edges and an allowlisted status, in one namespace per load. It is derived and rebuildable: Jira, Notion and
-GitHub stay canonical. Removal is additive (a `suppressed` flag); this module never deletes anything remotely. AuraDB is the one graph store (LIFE-1355):
+GitHub stay canonical. Removal is additive (a `suppressed` flag); this module never deletes anything remotely. AuraDB is the one graph store:
 nothing about the graph is kept anywhere else. Every error is a fixed code, never a value."""
 
 from datetime import datetime, timedelta, timezone
@@ -723,7 +723,9 @@ def serve(client, store, ns, now, fresh_hours=FRESH_HOURS):
     if not getattr(store, "gate", True):
         nodes, edges, foreign = client.read_namespace(ns)
         if foreign:
-            raise Unserved("GRAPH_FOREIGN")
+            raise Unserved(
+                "CHECKPOINT_MISMATCH"
+            )  # foreign content in the namespace: the same fixed code a reader already retries
         return _active(nodes, edges)
     row = store.latest(ns)
     if row is None:

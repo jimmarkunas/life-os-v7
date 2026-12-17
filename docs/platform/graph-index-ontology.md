@@ -27,13 +27,13 @@ Sources, in order. **The repository source is built** (`lifeos/platform/graph/gr
 * **Idempotent:** loading the same records twice gives the same graph and the same checksums. A live load into a namespace that holds anything other than the same records is refused.
 * **Dry run first:** the command plans against an empty in-memory graph by default. A remote write needs `--apply` and `--live`, and runs on Oracle with the Bitwarden credentials by name.
 
-## One store (LIFE-1355, Jim, Dec 17 2026)
+## One store (Jim, Dec 17 2026)
 
 AuraDB is the only graph store. There is no second record of the graph on Oracle or anywhere else: the former MySQL table `v7_graph_index_checkpoint` is retired (its rows were metadata only: generation, status, counts and digests) and no code reads or writes it. A load reads the namespace, merges, **reads it back** and compares it with what it meant to write; a refused or failed load leaves the previous records in place and says so in its exit code. `AuraStore` (`graph_index.py`) is the stateless store the refresh and every reader use; `MemoryStore` stays as the test double that still gates.
 
 ## What a reader may serve
 
-Only the active records of the namespace as AuraDB holds them now. Foreign content in the namespace is `GRAPH_FOREIGN` and the graph is unserved. A suppressed record, and an edge that touches one, is outside the membership and is never returned. There is no age gate, writer lock or parity check any more (accepted by Jim's order): a refresh that fails halfway can leave a partly updated graph until the next refresh, and an "as of" time in an answer is the read time.
+Only the active records of the namespace as AuraDB holds them now. Foreign content in the namespace is `CHECKPOINT_MISMATCH` (the one fixed code a reader already retries) and the graph is unserved. A suppressed record, and an edge that touches one, is outside the membership and is never returned. There is no age gate, writer lock or parity check any more (accepted by Jim's order): a refresh that fails halfway can leave a partly updated graph until the next refresh, and an "as of" time in an answer is the read time.
 
 ## Not here
 
