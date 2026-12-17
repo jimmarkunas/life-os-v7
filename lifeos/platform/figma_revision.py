@@ -59,4 +59,9 @@ def fetch(value, environ, opener=urllib.request.urlopen):
     revision, modified = (got or {}).get("version"), (got or {}).get("lastModified")
     if not isinstance(revision, str) or not revision or not isinstance(modified, str) or not modified:
         raise FigmaError("incomplete")
-    return {"file_key": key, "revision": revision, "last_modified": modified, "name": str((got or {}).get("name") or "")[:200]}
+    return {
+        "file_key": key,
+        "revision": revision,
+        "last_modified": modified,
+        "name": str((got or {}).get("name") or "")[:200],
+    }

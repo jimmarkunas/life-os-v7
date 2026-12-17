@@ -229,7 +229,9 @@ INVENTORY_BASELINE = {
 # the agent_native answer and the tab, with this source; a window's own report always wins, and a seed never decides a gateway call.
 SEED_CONFIRMED = "2026-12-15"
 SEED_SOURCE = "Tool Inventory before 2:32 PM CT Dec 15 2026 (LIFE-1333 comments 18838, 18839)"
-_ALL = {c: "native" for c in CATEGORIES if c not in ("github", "google", "figma")}  # figma was never inventoried: unknown until a window reports
+_ALL = {
+    c: "native" for c in CATEGORIES if c not in ("github", "google", "figma")
+}  # figma was never inventoried: unknown until a window reports
 # what each program's windows had before 2:32 PM CT; a window's own report wins, and the seed never decides a gateway call
 WINDOW_SEED = {
     "cx": _ALL,
@@ -381,13 +383,17 @@ def decide(op, args, record):
     entry = (record or {}).get(category) or {}
     if category == "figma" and entry.get("state") != "native":
         # the gateway's Figma read tools serve only an agent that reported it holds no Figma tool of its own
-        return None if entry.get("state") == "none" else {
-            "result": "figma_state_required",
-            "operation": op,
-            "category": category,
-            "state": entry.get("state") or UNKNOWN,
-            "note": "the gateway serves Figma reads only to an agent whose figma state is none: report it with tools/agent_name.sh --native figma=none (or figma=native and use your own Figma tool).",
-        }
+        return (
+            None
+            if entry.get("state") == "none"
+            else {
+                "result": "figma_state_required",
+                "operation": op,
+                "category": category,
+                "state": entry.get("state") or UNKNOWN,
+                "note": "the gateway serves Figma reads only to an agent whose figma state is none: report it with tools/agent_name.sh --native figma=none (or figma=native and use your own Figma tool).",
+            }
+        )
     if entry.get("state") != "native":
         return None
     return {
@@ -715,7 +721,10 @@ def run(op, args, state):
         return report(args, environ)
     if op == "figma_revision":
         try:
-            return {**figma_revision.fetch(args.get("file_key"), environ), "note": "read-only; compare a Figma citation to `revision`"}
+            return {
+                **figma_revision.fetch(args.get("file_key"), environ),
+                "note": "read-only; compare a Figma citation to `revision`",
+            }
         except figma_revision.FigmaError as error:
             raise NativeError(error.reason) from None
     raise NativeError("unknown_operation")

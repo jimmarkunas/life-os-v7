@@ -556,7 +556,9 @@ def _figma_revision(url, env):
     try:
         return figma_revision.fetch(url, env)["revision"]
     except figma_revision.FigmaError as error:
-        raise CanonReadError("canon_" + {"not_configured": "unavailable", "denied": "denied"}.get(error.reason, error.reason)) from None
+        raise CanonReadError(
+            "canon_" + {"not_configured": "unavailable", "denied": "denied"}.get(error.reason, error.reason)
+        ) from None
 
 
 def _route_pages(index, kind, text, dispatch=False):
