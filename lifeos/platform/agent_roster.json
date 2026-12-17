@@ -37,6 +37,11 @@
    "commit": true
   },
   {
+   "agent": "orca-cx5",
+   "surface": "orca",
+   "commit": true
+  },
+  {
    "agent": "vsc-cc1",
    "surface": "vscode",
    "commit": true
