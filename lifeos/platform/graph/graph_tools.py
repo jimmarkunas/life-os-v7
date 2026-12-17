@@ -1421,9 +1421,11 @@ def _canonical_allowed(args, state, tool="jira_ticket"):
                 continue
         if client is None:
             return False
-        account, service = {"memory_recall": ("honcho", "honcho"), "agent_status": ("orchestrator", "buzz")}.get(
-            tool, ("buzz", "buzz")
-        )
+        account, service = {
+            "memory_recall": ("honcho", "honcho"),
+            "agent_status": ("orchestrator", "buzz"),
+            "jim_context": ("jim-context", "buzz"),
+        }.get(tool, ("buzz", "buzz"))
         out = mcp_access.call(access, client, "personal", tool, "read", account, service, lambda: True, lambda _r: None)
         return bool(out.executed)
     except Exception:  # noqa: BLE001  an unreadable grant file is a no
