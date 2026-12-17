@@ -45,7 +45,7 @@ ROWS = {
         ("Microsoft 365", "microsoft365", None),
         ("HubSpot", "hubspot", None),
     ),
-    "LinkedIn (Taplio)": ((None, "linkedin", None),),
+    "LinkedIn (Apify)": ((None, "linkedin", None),),
     "Buzz gateway (LIFE OS)": ((None, "buzz", None),),
     "Memory recall / store": ((None, "memory", None),),
     "Agent dispatch / sessions": ((None, "dispatch", None),),

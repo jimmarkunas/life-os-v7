@@ -68,7 +68,7 @@ NATIVE_TOOLS = {
     "slack": "your Slack connector",
     "microsoft365": "your Microsoft 365 connector",
     "hubspot": "your HubSpot connector",
-    "linkedin": "your LinkedIn (Taplio) connector",
+    "linkedin": "your LinkedIn post search connector (Apify)",
     "memory": "memory_recall and memory_store on your own Buzz connector",
     "dispatch": "agent_dispatch and agent_status on your own Buzz connector",
     "browser": "your browser tools",
