@@ -201,7 +201,9 @@ class SettingsStepsNeverStopAJob(unittest.TestCase):
                     else {}
                 )
                 if writes:
-                    self.assertIn(job_name, approved.get(path.name, {}), f"{path.name}:{job_name} gained a write permission")
+                    self.assertIn(
+                        job_name, approved.get(path.name, {}), f"{path.name}:{job_name} gained a write permission"
+                    )
                     self.assertEqual(writes, approved[path.name][job_name], f"{path.name}:{job_name}")
         gate = yaml.safe_load(wftext.logical("domains"))["jobs"]["gate"]
         self.assertEqual(gate["permissions"], {"contents": "read", "actions": "read"})
