@@ -240,7 +240,7 @@ class CredentialCases(Credentials):
         before = len(self.fake.calls)
         for op, args in (
             ("gmail_search", {"account": "personal", "query": "x"}),
-            ("drive_search", {"account": "personal", "query": "x"}),
+            ("gmail_search", {"account": "bytalos", "query": "x"}),  # Duet reads Drive (Jim, Dec 17 2026), never Gmail
         ):
             status, out = self.tool(tok, "buzz_read", operation=op, community="life-os", arguments=args)
             self.assertEqual((out["error"], out["reason"]), ("access_denied", "no_grant"), op)  # refused by the gate

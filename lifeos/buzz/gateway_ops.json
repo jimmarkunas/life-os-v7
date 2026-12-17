@@ -11225,6 +11225,62 @@
       "revoked": false
     },
     {
+      "id": "g-duet-chat-drive_search",
+      "principal": "duet-chat",
+      "tenant": "personal",
+      "account": "personal",
+      "tool": "drive_search",
+      "purpose": "governed-google-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "google-read-personal-drive",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-duet-chat-drive_read",
+      "principal": "duet-chat",
+      "tenant": "personal",
+      "account": "personal",
+      "tool": "drive_read",
+      "purpose": "governed-google-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "google-read-personal-drive",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-duet-chat-bytalos-drive_search",
+      "principal": "duet-chat-bytalos",
+      "tenant": "bytalos",
+      "account": "bytalos",
+      "tool": "drive_search",
+      "purpose": "governed-google-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "google-read-bytalos-drive",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-duet-chat-bytalos-drive_read",
+      "principal": "duet-chat-bytalos",
+      "tenant": "bytalos",
+      "account": "bytalos",
+      "tool": "drive_read",
+      "purpose": "governed-google-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "google-read-bytalos-drive",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
       "id": "g-muse-chat-personal-followup_threads",
       "principal": "muse-chat",
       "tenant": "personal",
@@ -19691,6 +19747,54 @@
       "host": "oracle-edge",
       "source": "lifeos/platform/google_read.py",
       "as_of": "2026-12-16",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "duet-chat",
+      "tool": "drive_search",
+      "action": "read",
+      "provider": "google",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/google_read.py",
+      "as_of": "2026-12-17",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "duet-chat",
+      "tool": "drive_read",
+      "action": "read",
+      "provider": "google",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/google_read.py",
+      "as_of": "2026-12-17",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "duet-chat-bytalos",
+      "tool": "drive_search",
+      "action": "read",
+      "provider": "google",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/google_read.py",
+      "as_of": "2026-12-17",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "duet-chat-bytalos",
+      "tool": "drive_read",
+      "action": "read",
+      "provider": "google",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/google_read.py",
+      "as_of": "2026-12-17",
       "max_age_days": 90,
       "status": "synthetic"
     },
