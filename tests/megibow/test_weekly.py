@@ -263,7 +263,7 @@ class History(unittest.TestCase):
         read_summary, _ = weekly.read(page, "jimdb", native=True)
         self.assertEqual(read_summary.summary["counts"], lifetime)
         summary_row = next(r for r in page.jim_rows if r["id"] == "summary")
-        self.assertNotIn(C.OUTREACH, summary_row["properties"])
+        self.assertNotIn(weekly.RAW_FIELDS[C.OUTREACH], summary_row["properties"])
         self.assertEqual(summary_row["properties"][weekly.DISPLAY_FIELDS[C.OUTREACH]]["number"], 12)
         weekly.verify_native(page, "jimdb", rows_after, {week: displayed, date(2026, 11, 2): None}, lifetime)
 
@@ -337,7 +337,7 @@ class History(unittest.TestCase):
         rows, _ = weekly.read(page, "jimdb", native=True)
         with self.assertRaisesRegex(weekly.WeeklyError, "MEGIBOW_WEEKLY_CONCURRENT_EDIT"):
             weekly.sync_displayed(page, "jimdb", rows, {week: {a: 2 for a in C.ACTIVITIES}}, True)
-        self.assertEqual(item["properties"]["Scheduled"]["number"], 0)
+        self.assertEqual(item["properties"][weekly.RAW_FIELDS["Scheduled"]]["number"], 0)
 
     def test_an_unreadable_weekly_database_keeps_the_last_table_and_says_degraded(self):
         page = WeeklyPage(sheet_rows(), schema_ok=False)
@@ -499,7 +499,7 @@ class Reader(unittest.TestCase):
 
     def test_native_malformed_jim_row_degrades_receipt_and_preserves_last_display(self):
         bad = wrow(date(2026, 11, 2), (1, 0, 0, 0, 0))
-        bad["properties"][weekly.RAW_FIELDS[C.OUTREACH]]["number"] = -2
+        bad["properties"][C.OUTREACH]["number"] = -2
         page = NativeWeeklyPage([bad])
         page.blocks["jim-view"] = {
             "id": "jim-view",
