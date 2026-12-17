@@ -742,8 +742,11 @@ MAX_NAMES = 3
 # words that open a question or fill it, never a name: "Who is Bob Balch?" names Bob Balch, not "Who"
 LEAD = frozenset(
     "who whom whose what where when why how which is are was were does do did can could would should will tell find "
-    "show list give get the a an about please has have any status".split()
+    "show list give get the a an about please has have any status for no yes not and but or if so then also".split()
 )
+# The owner asks every question, so his first name alone names no one else: three people in the graph share it, and
+# "What should Jim focus on?" was answered AMBIGUOUS with them as candidates.
+OWNER = frozenset({"jim"})
 WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9'&.-]*")
 PEOPLE_QUESTION = re.compile(r"\b(people|persons?|someone|somebody|anyone|anybody|contacts?|who)\b", re.I)
 TOPIC_SKIP = LEAD | frozenset(
@@ -768,7 +771,7 @@ def _capitalized(question):
         words = span.split()
         while words and words[0].casefold() in LEAD:
             words.pop(0)
-        if words:
+        if words and " ".join(words).casefold() not in OWNER:
             names.append(" ".join(words))
     return list(dict.fromkeys(names))[:MAX_NAMES]
 
