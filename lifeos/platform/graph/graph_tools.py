@@ -95,10 +95,14 @@ OPS = {
 }
 
 
+# ask_sources `check` values; with no check the question itself is answered
+CHECKS = ("untraced_work", "eligible_owner", "weekly_risk")
+
+
 class GraphError(ValueError):
-    def __init__(self, reason):
+    def __init__(self, reason, **detail):
         super().__init__(reason)
-        self.reason = reason
+        self.reason, self.detail = reason, detail
 
 
 class Ambiguous(GraphError):
@@ -1166,8 +1170,10 @@ def _ask_sources(args, state):
             or (pattern is not None and not pattern.match(value.lower() if name == "notion_page" else value))
         ):
             raise GraphError("invalid_argument")
-    if args.get("check") not in (None, "untraced_work", "eligible_owner", "weekly_risk"):
-        raise GraphError("invalid_argument")
+    if args.get("check") not in (None, *CHECKS):
+        raise GraphError(
+            "invalid_argument", field="check", valid=list(CHECKS), hint="omit check to answer the question"
+        )
     now = state["now"]() if state.get("now") else datetime.now(timezone.utc)
     if args.get("check") == "eligible_owner":
         return resolve_owner(args, state, now)
