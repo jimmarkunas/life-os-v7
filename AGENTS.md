@@ -19,7 +19,6 @@ One line per topic; the detail is in the linked file.
 
 - Stops for Jim: wider workflow `permissions`, a new or moved credential (secrets manager only; GitHub holds only its bootstrap token), deleting GitHub data, spend over budget.
 - Buzz MCP, Oracle, name, chats, lanes, surface, approvals, Jira, system rule: [always.md](docs/agent/always.md)
-- Ticket comments: an agent posts at most one start comment and one closeout comment per ticket and edits its closeout instead of adding more; the gateway posts none on dispatch, cancel or refusal (LIFE-1361).
 - Public repo: no personal data or secrets (docs/PRIVACY.md).
 - Jira connector only: `mcp__claude_ai_Atlassian_MCP__*` (Claude) or `codex_apps/atlassian` (Codex) ([always.md](docs/agent/always.md)).
 
@@ -31,3 +30,4 @@ One line per topic; the detail is in the linked file.
 Canon revision: 4d162119
 For Lock 3, follow the generated gateway rule in `lifeos/platform/assistant_rules.md`.
 <!-- END GENERATED CANON RULE: REQ-83 -->
+- Ticket comments: an agent posts at most one start comment and one closeout comment per ticket and edits its closeout instead of adding more; the gateway posts none on dispatch, cancel or refusal (LIFE-1361).
