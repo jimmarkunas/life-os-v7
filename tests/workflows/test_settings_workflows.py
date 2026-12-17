@@ -189,7 +189,10 @@ class SettingsStepsNeverStopAJob(unittest.TestCase):
         approved = {
             "hourly.yml": {"finish": {"contents": "write", "pull-requests": "write"}},
             "tick-finish.yml": {"finish": {"contents": "write", "pull-requests": "write"}},
-            "branches.yml": {"archive": {"contents": "write"}},  # existing standing scope
+            "branches.yml": {
+                "archive": {"contents": "write"},  # existing standing scope
+                "report": {"contents": "write"},  # LIFE-1071 standing scope
+            },
         }
         for path in sorted(WORKFLOWS.glob("*.yml")):
             data = yaml.safe_load(wfsets.expand_text(path.read_text()))
