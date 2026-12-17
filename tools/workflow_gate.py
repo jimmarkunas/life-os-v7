@@ -294,7 +294,10 @@ def covered(detail, items):
     return any(
         i["path"] == detail["path"]
         and i["job"] == detail["job"]
-        and all(LEVEL.get(lvl, 99) <= LEVEL.get(i["scopes"].get(scope, "none"), 0) for scope, lvl in detail["scopes"].items())
+        and all(
+            LEVEL.get(lvl, 99) <= LEVEL.get(i["scopes"].get(scope, "none"), 0)
+            for scope, lvl in detail["scopes"].items()
+        )
         for i in items
     )
 
@@ -317,8 +320,10 @@ def jira_issue(key, environ, read_file, now=time.time):
                 if direct.get("key") != key:
                     return None, "", "KEY_MISMATCH"
                 fields = direct.get("fields")
-                if not isinstance(fields, dict) or not isinstance(fields.get("status"), dict) or not isinstance(
-                    fields.get("description"), str
+                if (
+                    not isinstance(fields, dict)
+                    or not isinstance(fields.get("status"), dict)
+                    or not isinstance(fields.get("description"), str)
                 ):
                     return None, "", "INCOMPLETE:status_or_description"
                 # This gate consumes only status and description. Atlassian omits empty issue-link
