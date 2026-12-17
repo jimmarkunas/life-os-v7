@@ -763,7 +763,11 @@ class _Unserved(unittest.TestCase):
 
 class _Wiring(unittest.TestCase):
     def test_the_one_store_is_aura_and_is_wired_only_with_its_client(self):  # LIFE-1355
-        aura = {"NEO4J_AURA_FREE_URI": "neo4j+s://abcd1234.databases.neo4j.io", "NEO4J_AURA_FREE_USERNAME": "u", "NEO4J_AURA_FREE_PASSWORD": "p"}
+        aura = {
+            "NEO4J_AURA_FREE_URI": "neo4j+s://abcd1234.databases.neo4j.io",
+            "NEO4J_AURA_FREE_USERNAME": "u",
+            "NEO4J_AURA_FREE_PASSWORD": "p",
+        }
         wired = {"client": None, "store": None}
         gt.wire(aura, wired)
         self.assertIsInstance(wired["store"], gi.AuraStore)

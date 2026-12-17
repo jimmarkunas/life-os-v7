@@ -431,7 +431,9 @@ class Checkpoint(unittest.TestCase):
         store = gi.AuraStore(client)
         result = gi.apply(client, store, NS, nodes, edges, T0)
         self.assertEqual(result["generation"], 0)  # nothing was opened or published anywhere
-        served_nodes, served_edges = gi.serve(client, store, NS, T0 + timedelta(days=30))  # no age gate: Aura alone decides
+        served_nodes, served_edges = gi.serve(
+            client, store, NS, T0 + timedelta(days=30)
+        )  # no age gate: Aura alone decides
         self.assertEqual((len(served_nodes), len(served_edges)), (len(nodes), len(edges)))
         self.assertFalse(hasattr(gi, "CheckpointStore") or hasattr(gi, "connect_checkpoint") or hasattr(gi, "TABLE"))
 

@@ -1528,7 +1528,9 @@ def _serve(state, ns=NS):
     ):  # a read that fails in transit or overlaps a write is tried again, never answered from
         try:
             nodes, edges = graph_index.serve(client, store, ns, now)
-            row = store.latest(ns) if getattr(store, "gate", True) else None  # AuraDB is the one store: no second record to read
+            row = (
+                store.latest(ns) if getattr(store, "gate", True) else None
+            )  # AuraDB is the one store: no second record to read
             break
         except graph_index.Unserved as unserved:
             _note_failed(ns, attempt, str(unserved))

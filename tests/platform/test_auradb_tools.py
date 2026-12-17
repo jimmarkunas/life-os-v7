@@ -309,7 +309,9 @@ class HeldRead(unittest.TestCase):
         self.assertTrue(all(r["target"]["node_id"] == f"Person:{PERSON}" for r in results))
         self.assertEqual(self.client.reads, 1)
 
-    def test_a_held_copy_expires_and_is_read_again(self):  # LIFE-1355: AuraDB is the one store, so time alone bounds the held copy
+    def test_a_held_copy_expires_and_is_read_again(
+        self,
+    ):  # LIFE-1355: AuraDB is the one store, so time alone bounds the held copy
         self.ask()
         nodes = [{"kind": "Person", "person": "aaaaaaaaaaaaaaaa", "name": "Casey Example"}]
         graph_index.apply(self.client, self.store, graph_index.NS_PROD, nodes, [], T0 + timedelta(minutes=30))
