@@ -154,7 +154,9 @@ _LATE = object()
 def _bounded(provider, question, deadline):
     """-> the provider's result (None when it failed), or _LATE when it did not finish before `deadline` (monotonic seconds)."""
     box, context = {}, contextvars.copy_context()
-    worker = threading.Thread(target=context.run, args=(lambda: box.update(result=_call(provider, question)),), daemon=True)
+    worker = threading.Thread(
+        target=context.run, args=(lambda: box.update(result=_call(provider, question)),), daemon=True
+    )
     worker.start()
     worker.join(max(0.0, deadline - time.monotonic()))
     return _LATE if worker.is_alive() else box["result"]
@@ -338,6 +340,14 @@ def discover(question, providers, authorize, targets=None, workspace=None, limit
         failed = {
             v for v in out["skipped"].values() if v != "incomplete"
         }  # an empty answer from a working source is UNKNOWN
-        status = "PARTIAL" if "timeout" in failed else "denied" if failed == {"denied"} else "DEGRADED" if failed else "UNKNOWN"
+        status = (
+            "PARTIAL"
+            if "timeout" in failed
+            else "denied"
+            if failed == {"denied"}
+            else "DEGRADED"
+            if failed
+            else "UNKNOWN"
+        )
         return {"status": status, "facts": [], "excluded": excluded, "reason": "no_evidence"}
     return {"status": out["status"], "facts": kept[: max(0, int(limit))], "excluded": excluded, "reason": ""}

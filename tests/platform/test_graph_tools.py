@@ -518,7 +518,8 @@ class _AskSources(unittest.TestCase):
 
         out, calls = self.titled("What is the status of the shared intelligence build?", ROWS)
         self.assertEqual(
-            (out["plan"], "status LIFE-9001" in [f["subject"] for f in out["facts"]]), (["graph", "honcho", "jira"], False)
+            (out["plan"], "status LIFE-9001" in [f["subject"] for f in out["facts"]]),
+            (["graph", "honcho", "jira"], False),
         )
         self.assertIn("status LIFE-1148", [f["subject"] for f in out["facts"]])
         self.assertEqual(calls, [["shared", "intelligence", "build"]])
@@ -548,7 +549,9 @@ class _AskSources(unittest.TestCase):
             raise jt.TicketError("source_unavailable")
 
         self.assertEqual(
-            self.natural("the shared intelligence build", jira_find=down, honcho=lambda recall: {"items": []})["status"],
+            self.natural("the shared intelligence build", jira_find=down, honcho=lambda recall: {"items": []})[
+                "status"
+            ],
             "UNKNOWN",
         )
 

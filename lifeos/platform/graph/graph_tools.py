@@ -306,7 +306,9 @@ def answer(op, start, nodes, edges):
     }
 
 
-READ_BUDGET = 10.0  # seconds: no gateway read hangs longer; on timeout the answer is PARTIAL and names the skipped source
+READ_BUDGET = (
+    10.0  # seconds: no gateway read hangs longer; on timeout the answer is PARTIAL and names the skipped source
+)
 
 
 def run(op, args, state):
@@ -1245,12 +1247,7 @@ def _ask_sources(args, state):
                 ambiguous = titled
         # Ticket titles the question's words happen to match do not stop a question memory answers: "current understanding
         # of Jim's decision about ..." matched three decision tickets and came back AMBIGUOUS with the stored decision unread.
-        titles = (
-            ambiguous
-            if isinstance(ambiguous, list)
-            and all("summary" in r for r in ambiguous)
-            else None
-        )
+        titles = ambiguous if isinstance(ambiguous, list) and all("summary" in r for r in ambiguous) else None
         if ambiguous:
             vague = {
                 "status": "AMBIGUOUS",
