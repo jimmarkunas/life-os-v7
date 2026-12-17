@@ -300,6 +300,11 @@ TRANSFER_ITEM = (
     "* \\[x\\] **Approval transfer to agent:** this Jira description is the canonical owner-authorization record. If the ONLY gate reason is `wider permissions (.github/workflows/domains.yml: chain)`, "
     "use `[approvals] LIFE-904: Jim approved domains.yml chain job contents: read and actions: read (ChatGPT Nov 22 2026)` via `LIFEOS_JIM_APPROVED`."
 )
+WRITE_APPROVAL_ITEM = (
+    "- [x] Workflow write scope, APPROVED by Jim: wider permissions (.github/workflows/hourly.yml: finish) and "
+    "wider permissions (.github/workflows/tick-finish.yml: finish). The finish jobs may use contents: write and "
+    "pull-requests: write."
+)
 
 
 def description(*items):
@@ -387,6 +392,22 @@ class JiraApproval(unittest.TestCase):
         code, text = self.run_gate(DOMAINS_BASE + CHAIN % "write")
         self.assertEqual(code, 5)
         self.assertIn("[waiting on] Jim: wider permissions (.github/workflows/domains.yml: chain)", text)
+
+    def test_checked_ticket_approval_covers_only_its_named_write_scopes_and_path_job_pairs(self):
+        items = gate.approved_items(description(WRITE_APPROVAL_ITEM))
+        self.assertEqual(
+            {(item["path"], item["job"]) for item in items},
+            {
+                (".github/workflows/hourly.yml", "finish"),
+                (".github/workflows/tick-finish.yml", "finish"),
+            },
+        )
+        item = "- [x] Workflow write scope, APPROVED by Jim: wider permissions (.github/workflows/domains.yml: chain); actions: write."
+        code, text = self.run_gate(DOMAINS_BASE + CHAIN % "write", issue=envelope(body=description(item)))
+        self.assertEqual(code, 0, text)
+        self.assertIn(".github/workflows/domains.yml: chain", text)
+        self.assertIn("actions:write", text)
+        self.assertIn("[approvals] LIFE-904:", text)
 
     def test_a_scope_the_item_does_not_name_stops(self):
         code, text = self.run_gate(

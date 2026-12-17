@@ -60,6 +60,7 @@ class Ship:
         self.root, self.box, self.tools = str(root), box, Path(tools)
         self.out = out or (lambda line: print(line, flush=True))
         self.fixed = []
+        self.approval_lines = []
 
     def run(self, *cmd, check=True, cwd=None):
         done = subprocess.run(list(cmd), cwd=cwd or self.root, capture_output=True, text=True)
@@ -185,6 +186,7 @@ class Ship:
             self.fix_lint(agent)
             ok, seconds, text = self.preflight()
             if ok:
+                self.approval_lines = [line.strip() for line in text.splitlines() if line.startswith("[approvals] ")]
                 return seconds
             mechanical = "have no `Agent:` trailer" in text or "ruff format" in text or "regen: committed" in text
             if attempt == 2 or not mechanical:
@@ -198,6 +200,7 @@ class Ship:
         total = max(1, round((time.time() - first) / 60))
         return (
             summary.strip()
+            + ("\n\n" + "\n".join(self.approval_lines) if self.approval_lines else "")
             + f"\n\nLocal tests: none, CI runs them (lifeos-ship fast checks and lint PASS in {seconds} s)\n"
             + f"Time: total {total} min, local tests 0 min, CI waits 3 min, rework {rework} min\n"
             + f"{open_pr.tokens_line()}\n"

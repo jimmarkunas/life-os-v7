@@ -68,14 +68,14 @@ Every LIFE ticket includes **Jim must do first** checkbox items for owner-only: 
 
 ## 5. What always stops for Jim
 
-These four need Jim's yes. Put them in **Jim must do first** whenever they are known. `tools/workflow_gate.py`, run by preflight, stops on them:
+These need Jim's yes. Put them in **Jim must do first** whenever they are known. `tools/workflow_gate.py`, run by preflight, checks these against the ticket:
 
-1. Adding or widening a workflow `permissions` block or any write permission.
-2. Adding, moving or exposing a credential. Secrets live in a secrets manager (Bitwarden today; Doppler only if Jim picks it), never in the repo, Jira or chat. GitHub's secret store may hold only one bootstrap token per secrets manager (today `LIFEOS_BWS_RUNTIME_TOKEN`); adding one is still Jim's decision (Jim, Nov 21, 2026).
+1. A workflow permission increase needs a checked **Jim must do first** item on this In Progress ticket that names each exact workflow path, job and permission scope/level. Preflight records the matched scopes in the PR's `[approvals]` line. Unlisted paths, jobs or scopes still stop.
+2. Creating or introducing a new credential, exposing a credential value, deleting or rotating a credential. An existing Bitwarden credential may be reused or re-placed under another name without a stop; its value is never printed. Secrets live in a secrets manager (Bitwarden today; Doppler only if Jim picks it), never in the repo, Jira or chat. GitHub's secret store may hold only one bootstrap token per secrets manager (today `LIFEOS_BWS_RUNTIME_TOKEN`); adding one is still Jim's decision (Jim, Nov 21, 2026).
 3. Deleting a GitHub value or production data.
 4. Spend or a paid model beyond the ticket's budget.
 
-**Standing approvals (Jim, Nov 22, 2026):** no stop for a job reusing a secret or Bitwarden name its workflow already loads; deploying or restarting a LIFE OS service on Oracle with a recorded rollback; a root read of config showing names only; a read-only grant expiring within 90 days; a workflow edit widening no permission. Name the class in the PR's `[approvals]` line. Everything else in this list still stops.
+**Standing approvals (Jim, Nov 22, 2026):** no stop for a job reusing a secret or Bitwarden name its workflow already loads; deploying or restarting a LIFE OS service on Oracle with a recorded rollback; a root read of config showing names only; a read-only grant expiring within 90 days; a workflow edit widening no permission. The ticket-scoped workflow approvals above are also written automatically to the PR's `[approvals]` line. Everything else in this list still stops.
 
 **Gateway release (Jim, Dec 15 2026, LIFE-1354: "I don't need to approve gates, we have a fucking approved plan"):** a release of the Buzz gateway needs no per-release approval from Jim. A merged commit on a ticket in Agent Go deploys without asking when (1) CI on that commit is green, (2) the grant list is unchanged, or the grant change is listed on the ticket before release, (3) the deploy is read back (service active, expected HTTP code, release directory), and (4) the rollback command is posted on the ticket. This is the one place the rule is written; every other doc points here.
 
