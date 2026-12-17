@@ -1180,6 +1180,7 @@ def _ask_sources(args, state):
     if args.get("check") == "weekly_risk":
         return weekly_risk(state, now)
     natural = not any(args.get(k) for k in ("entity", "ticket", "github_path", "notion_page", "check"))
+    titles = None
     if natural:
         asks_people = bool(PEOPLE_QUESTION.search(question))
         target, ambiguous = _discover_target(question, state, None if asks_people else args)
@@ -1209,8 +1210,17 @@ def _ask_sources(args, state):
                 target = {"ticket": titled[0]["key"], "entity": titled[0]["key"]}
             elif titled:
                 ambiguous = titled
+        # Ticket titles the question's words happen to match do not stop a question memory answers: "current understanding
+        # of Jim's decision about ..." matched three decision tickets and came back AMBIGUOUS with the stored decision unread.
+        titles = (
+            ambiguous
+            if isinstance(ambiguous, list)
+            and all("summary" in r for r in ambiguous)
+            and "honcho" in memory_router.plan(question)
+            else None
+        )
         if ambiguous:
-            return {
+            vague = {
                 "status": "AMBIGUOUS",
                 **(
                     {
@@ -1236,6 +1246,8 @@ def _ask_sources(args, state):
                 "plan": [],
                 "fetched_at": ct_stamp.stamp(now),
             }
+            if not titles:
+                return vague
         args = {**args, **(target or {})}
     targets = {"graph": "entity", "notion": "notion_page", "github": "github_path", "jira": "ticket"}
     wanted = {s for s in memory_router.plan(question) if s != "jira" or args.get("ticket")}
@@ -1282,14 +1294,19 @@ def _ask_sources(args, state):
     if missing:
         out["skipped"].update(missing)
         out["status"] = "DEGRADED" if out["facts"] else "UNKNOWN" if out["status"] == "UNKNOWN" else out["status"]
+    if natural and titles and not out["facts"]:
+        return vague
     if natural and not out["facts"] and not any(args.get(k) for k in targets.values()):
         owner = _owner_facts(question, args, state)
         if owner:
             out.update(status="OK", facts=owner, used=[*out["used"], "jim_context"])
             planned = [*planned, "jim_context"]
     out = _gate(out, state, args, natural)
+    if natural and titles and not out["facts"]:
+        return vague
     skill = {"skill": _skill("context-discovery")} if natural else {}
-    return {**out, **skill, "plan": planned, "fetched_at": ct_stamp.stamp(now)}
+    tickets = {"candidates": vague["candidates"], "untrusted_text": True} if natural and titles else {}
+    return {**out, **skill, **tickets, "plan": planned, "fetched_at": ct_stamp.stamp(now)}
 
 
 def _skill(skill_id):
