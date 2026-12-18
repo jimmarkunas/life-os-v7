@@ -54,7 +54,12 @@ def save(root, agent=None, reason="stopped"):
     ahead = git(root, "rev-list", "--count", f"origin/{branch}..HEAD")
     remote_has_branch = git(root, "rev-parse", "-q", "--verify", f"origin/{branch}").returncode == 0
     if remote_has_branch and ahead.stdout.strip() == "0":
-        return True, "nothing to save: the branch is committed and pushed" if not paths else "saved: committed and already pushed"
+        return (
+            True,
+            "nothing to save: the branch is committed and pushed"
+            if not paths
+            else "saved: committed and already pushed",
+        )
     pushed = git(root, "push", "-q", "-u", "origin", branch)
     if pushed.returncode:
         return False, "committed but not pushed: " + pushed.stderr.strip()[-300:]

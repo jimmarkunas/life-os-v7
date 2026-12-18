@@ -36,7 +36,9 @@ def save_checkout(out):
     top = _git("rev-parse", "--show-toplevel").stdout.strip()
     script = os.path.join(top, "tools", "save_work.py") if top else ""
     if script and os.path.isfile(script):
-        done = subprocess.run([sys.executable, script, "--root", top, "--reason", "closeout"], capture_output=True, text=True, check=False)
+        done = subprocess.run(
+            [sys.executable, script, "--root", top, "--reason", "closeout"], capture_output=True, text=True, check=False
+        )
         print((done.stdout or done.stderr).strip(), file=out)
 
 
@@ -64,7 +66,8 @@ def release_checkouts(key, out):
         os.remove(row)
         kept = _git("branch", "-d", branch, cwd=main)
         print(
-            f"closeout: {key} removed checkout {path}" + (f"; branch {branch} kept: {kept.stderr.strip()[-200:]}" if kept.returncode else f" and branch {branch}"),
+            f"closeout: {key} removed checkout {path}"
+            + (f"; branch {branch} kept: {kept.stderr.strip()[-200:]}" if kept.returncode else f" and branch {branch}"),
             file=out,
         )
 
@@ -214,7 +217,9 @@ def main(argv=None, jira=None, now=None, out=sys.stdout, facts=delivery_facts):
         print("closeout: bad argument: " + ", ".join(bad), file=out)
         return 2
     proofs = dict(p.split("=", 1) for p in args.proof if "=" in p)
-    real = jira is None  # a real run (not a test with its own Jira): it saves unsaved work first and clears Done checkouts after
+    real = (
+        jira is None
+    )  # a real run (not a test with its own Jira): it saves unsaved work first and clears Done checkouts after
     if real:
         save_checkout(out)
     jira = jira or Jira.from_env()

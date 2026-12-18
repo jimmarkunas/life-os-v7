@@ -209,7 +209,12 @@ def outstanding():
     lines = []
     for rec in entries():
         path, branch = rec.get("path"), rec.get("branch") or ""
-        if not (rec.get("ticket") and TICKET.match(rec["ticket"]) and branch.startswith(f"life/{rec['ticket']}/") and on_branch(path, branch)):
+        if not (
+            rec.get("ticket")
+            and TICKET.match(rec["ticket"])
+            and branch.startswith(f"life/{rec['ticket']}/")
+            and on_branch(path, branch)
+        ):
             continue
         if git("-C", path, "status", "--porcelain")[1]:
             why = "uncommitted"
