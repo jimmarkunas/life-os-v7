@@ -509,12 +509,12 @@
    "target": 15
   },
   "safety.yml::safety": {
-   "basis": "twice the slowest run (44 s) rounds to 20 min, not below the current 20: unchanged",
-   "current": 20,
+   "basis": "the two database stages each get 420 s so the store's connection ladder (about 6 min) can finish, plus the 600 s audit: 30 min",
+   "current": 30,
    "median_seconds": 22,
    "runs_measured": 12,
    "slowest_seconds": 44,
-   "target": 20
+   "target": 30
   },
   "suite-timing.yml::plan": {
    "basis": "kept: only 4 measured runs (fewer than 10), slowest 4 s",
