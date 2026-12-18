@@ -460,7 +460,9 @@ def gate(op, args, who, orch, environ=None):
     if category_of(op, args) is None:
         return args, None
     record = record_for(named if isinstance(named, str) else None, client, window_rows(orch))
-    own = None if isinstance(named, str) or client not in REPORTERS else _report(REPORTERS[client], environ).get("figma")
+    own = (
+        None if isinstance(named, str) or client not in REPORTERS else _report(REPORTERS[client], environ).get("figma")
+    )
     if own:
         record = {**record, "figma": own}
     return args, decide(op, args, record)
