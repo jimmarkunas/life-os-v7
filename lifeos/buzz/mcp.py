@@ -228,6 +228,10 @@ def read_startup_sources():
     return sources
 
 
+# Clients that carry no session id and start a fresh agent session with a new initialize.
+FRESH_SESSION_ON_INITIALIZE = frozenset({"openclaw"})
+
+
 def startup_session_key(who):
     """A session-scoped, non-reversible key; provider session metadata wins over the verified token id."""
     facts = who.get("facts") if isinstance(who.get("facts"), dict) else {}
@@ -445,6 +449,9 @@ def handler(relays, auth, base, origins=(), audit=_audit, access=None, receipts=
             if not isinstance(msg, dict):
                 return self._send(400, {"error": "bad request"})
             params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+            if msg.get("method") == "initialize" and who.get("client") in FRESH_SESSION_ON_INITIALIZE and (initialize_key := startup_session_key({**who, "session": buzz_watch and buzz_watch.host_session(msg, who)})):
+                with startup_lock:
+                    startup_sessions.pop(initialize_key, None)  # a client with no session id of its own opens a new session by initializing: its startup call counts once per session, not once per 24 hours
             if mcp_modern is None and (self.headers.get("MCP-Protocol-Version", PROTOCOL) not in (*VERSIONS, "2025-11-25") or not ("json" in (accept := self.headers.get("Accept", "application/json")) or "*/*" in accept)): return self._send(400, {"error": "unsupported_protocol_or_accept"})  # without the protocol module: the strict legacy check only, so a modern request is refused, never waved through
             if mcp_modern and (early := mcp_modern.intake(self.headers, msg, who, VERSIONS, EVENTS.get("on"), memory_tools and memory_tools.rules_text)): memory_tools and early[0] == 200 and audit(memory_tools.audit_record(msg, early[1], who)); return self._send(*early)  # both protocol eras: headers, versions, server/discover (audited)
             if msg.get("method") == "tools/call":
