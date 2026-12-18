@@ -28,7 +28,6 @@ DATA = (
     "lifeos/buzz/gateway_ops.json",
     "lifeos/platform/agent_roster.json",
     "lifeos/platform/assistant_rules.md",
-    "lifeos/platform/switches.json",
     "lifeos/platform/skills.json",
     "lifeos/platform/service_owners.json",
     "lifeos/platform/buzz_watch_view.html",

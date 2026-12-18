@@ -59,8 +59,8 @@ PLAN = (
 )
 # registered sources' steps, each after the step it names
 PLAN = registry.with_tick_steps(PLAN, Step)
-# S-09 rule groom: reuse this tick; the module's switch keeps GitHub writes off
-# until the approved one-tick proof is enabled.
+# Daily canon groom: reuse this tick, with the module's CT slot gate
+# ensuring the canon generator is called only once in the midnight hour.
 _rules_groom = Step("agent-rules-groom", 120, module="lifeos.platform.agent_rules_groom")
 _first_drain = next(i for i, step in enumerate(PLAN) if step.name == "drain-audit-ready")
 PLAN = (*PLAN[:_first_drain], _rules_groom, *PLAN[_first_drain:])

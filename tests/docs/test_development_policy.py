@@ -90,7 +90,7 @@ class OneFilePolicy(unittest.TestCase):
 
     def test_the_kept_guardrails_are_stated(self):
         for kept in (
-            "workflow permission increase",
+            "workflow `permissions`",
             "credential",
             "one bootstrap token per secrets manager",
             "Deleting a GitHub value or production data",

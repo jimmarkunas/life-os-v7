@@ -184,8 +184,7 @@ jobs:
     needs: [prep]
     if: ${{ always() && needs.prep.result == 'success' && ((github.event_name == 'workflow_dispatch' && !inputs.tick) || needs.prep.outputs.pipeline == 'true') }}
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
       actions: read
     uses: ./.github/workflows/tick-finish.yml
     with:

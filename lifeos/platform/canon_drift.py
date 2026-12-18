@@ -4,9 +4,10 @@ It reads the canon page and the checked-in rule copies through `source_read` (th
 leaves the gateway), compares them with `rule_materializer.inspect`, and keeps one flag. The flag carries the canon
 source and its revision and the repository commit it read; it clears on the first check that finds the copies match
 again. A copy is stale only when its rule text differs from canon (`rule_materializer.inspect`), so an edit elsewhere
-on the page flags nothing. The gateway writes nowhere else. After each V7 tick, `--rows` writes drift rows to the
-Drift Check tab. When S-09 is enabled, duplicate-rule findings go to System Plan (E2E) through the same writer.
-CANON_DRIFT_DESTINATION=system-plan-sheet enables the row destination.
+on the page flags nothing. The gateway writes nowhere else. After each V7 tick, `--rows` (lifeos-tool-inventory.service
+on Oracle) writes the flag to the Drift Check tab of the System Plan sheet as one deduplicated row per stale copy,
+turned Cleared when the copy matches again (Jim, Dec 15 2026 9:02 PM and 10:34 PM CT);
+CANON_DRIFT_DESTINATION=system-plan-sheet turns it on.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ import tempfile
 import threading
 import time
 
-from lifeos.platform import rule_groom, rule_materializer as rules, switches
+from lifeos.platform import rule_materializer as rules
 from lifeos.platform.source_lookup import LookupError_, read_source
 
 INTERVAL = 3600  # one check an hour, the first one at gateway start
@@ -30,7 +31,6 @@ READ_WINDOW_SECONDS = 31_536_000  # source_read's largest freshness window: an o
 PAGE = 40_000
 SATURN = "docs/platform/saturn-foundation.json"
 STATE_FILE = "canon-drift.json"
-GROOM_SWITCH = "AGENT_RULES_GROOM"
 _PAGE_ID = {}
 
 
@@ -244,75 +244,6 @@ def rows(state, table):
     return out
 
 
-def _groom_row(finding, status, commit, checked_at):
-    finding_id = finding["id"]
-    return [
-        "",
-        f"S09-GROOM:{finding_id}",
-        "0B Sustainability",
-        "3 Brain",
-        status,
-        "LIFE-1334",
-        "Agent rules groom (V7 tick)",
-        f"Remove duplicate line from {finding['path']}",
-        f"Repeated-line hash {finding['line_hash']}; occurrences {','.join(map(str, finding['line_numbers']))}",
-        "S-09: a duplicate rule line is removed by one groom PR on a live V7 tick",
-        "Jim approval: LIFE-1334 comment 19093",
-        "S-09",
-        "Cleared when the merged groom PR removes the duplicate",
-        "",
-        "",
-        f"Public GitHub main at {commit}; checked {checked_at}",
-    ]
-
-
-def groom_rows(findings, table, commit, checked_at):
-    """-> one S-09 row per current duplicate, and a Cleared update for a previously logged duplicate."""
-    held = {
-        row[1]: (number, row[4], row)
-        for number, row in enumerate(table, start=1)
-        if len(row) > 4 and row[1].startswith("S09-GROOM:")
-    }
-    current = {f"S09-GROOM:{finding['id']}": finding for finding in findings}
-    free = len(table) + 1
-    out = []
-    for name, finding in sorted(current.items()):
-        row, status, _ = held.get(name, (None, "", []))
-        if status == "Stale":
-            continue
-        if row is None:
-            row, free = free, free + 1
-        out.append((row, _groom_row(finding, "Stale", commit, checked_at)))
-    for name, (row, status, prior) in sorted(held.items()):
-        if status == "Stale" and name not in current:
-            path = prior[7].removeprefix("Remove duplicate line from ") if len(prior) > 7 else "unknown"
-            details = prior[8] if len(prior) > 8 else ""
-            line_hash = details.removeprefix("Repeated-line hash ").split(";", 1)[0] or "unknown"
-            numbers = details.partition("occurrences ")[2]
-            finding = {
-                "id": name.removeprefix("S09-GROOM:"),
-                "path": path,
-                "line_hash": line_hash,
-                "line_numbers": [int(item) for item in numbers.split(",") if item.isdigit()],
-            }
-            out.append((row, _groom_row(finding, "Cleared", commit, checked_at)))
-    return out
-
-
-def _live_groom_findings():
-    """Read the public rule masters from one pinned main commit, without adding a credential."""
-    from lifeos.platform.source_lookup import github_fetch
-
-    fetch = github_fetch(token="")
-    first = fetch("AGENTS.md", "main")
-    commit = first["commit"]
-    texts = {"AGENTS.md": first["text"]}
-    for path in rule_groom.TARGETS[1:]:
-        texts[path] = fetch(path, commit)["text"]
-    findings = [item for path, body in texts.items() for item in rule_groom.findings_for_text(path, body)]
-    return findings, commit
-
-
 def rows_job(environ):
     """After each V7 tick on Oracle (lifeos-tool-inventory.service): write the flag's rows -> (exit code, receipt)."""
     from lifeos.platform import google_read, google_write
@@ -331,9 +262,6 @@ def rows_job(environ):
     try:
         state = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        state = None
-    groom_enabled = switches.state(GROOM_SWITCH, env)
-    if state is None and not groom_enabled:
         return 0, {"result": "no_flag"}
     writer = google_write.GoogleWrite(creds)
     written = []
@@ -341,25 +269,13 @@ def rows_job(environ):
         for row, values in rows(state, writer.drift_rows("personal", sheet)):
             done = writer.drift_row_write("personal", sheet, row, values)
             written.append({"row": row, "id": values[1], "status": values[4], "cells": done["cells"]})
-        if groom_enabled:
-            table = writer.plan_rows("personal", sheet)
-            findings, commit = _live_groom_findings()
-            checked_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-            for row, values in groom_rows(findings, table, commit, checked_at):
-                done = writer.plan_row_write("personal", sheet, row, values)
-                written.append({"row": row, "id": values[1], "status": values[4], "cells": done["cells"]})
-                while len(table) < row:
-                    table.append([""] * 16)
-                table[row - 1] = values
     except google_write.GoogleError as error:
         return 5, {"result": "failed", "reason": str(error), "written": written}
-    except (LookupError_, OSError, ValueError):
-        return 4, {"result": "failed", "reason": "groom_source_unavailable", "written": written}
     return 0, {
         "result": "written" if written else "unchanged",
-        "flag": state.get("status") if state else None,
-        "revision": (state.get("source") or {}).get("revision") if state else None,
-        "commit": (state.get("copies") or {}).get("commit_sha") if state else None,
+        "flag": state.get("status"),
+        "revision": (state.get("source") or {}).get("revision"),
+        "commit": (state.get("copies") or {}).get("commit_sha"),
         "rows": written,
     }
 

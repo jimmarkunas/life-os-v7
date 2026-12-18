@@ -6,8 +6,7 @@
     if: ${{ always() && needs.prep.result == 'success' && ((github.event_name == 'workflow_dispatch' && !inputs.tick) || needs.prep.outputs.pipeline == 'true') }}  # a parked tick (V7_PIPELINE=false) starts no Jobs job and loads no credentials here
     runs-on: ubuntu-24.04
     permissions:
-      contents: write  # create the approved groom branch and PR with this run's token
-      pull-requests: write  # open one approved groom PR per finding
+      contents: read
       actions: read  # a slower stage row reads earlier ticks' run logs (lifeos/platform/gate/due.py)
     timeout-minutes: 58  # the tick's 35-minute budget, setup (Chromium) and the maintenance steps;: the backlog batch fills the hour to:55
     env:

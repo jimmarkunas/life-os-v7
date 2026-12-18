@@ -3,7 +3,6 @@
 Rules: [Development Policy](docs/life-os-development-policy.md), [Production Contract](docs/life-os-production-contract.md). Index: [docs/agent-reference.md](docs/agent-reference.md), [docs/index.json](docs/index.json).
 
 One line per topic; the detail is in the linked file.
-One line per topic; the detail is in the linked file.
 
 - Job (pick, start, build, test, land, close): [job.md](docs/agent/job.md)
 - Tool order: [tool-order.md](docs/agent/tool-order.md)
