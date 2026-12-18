@@ -79,7 +79,7 @@ class EveryPackage(unittest.TestCase):
 
     def test_the_code_map_lists_the_package_summary(self):
         page = codemap.render()[0]
-        self.assertIn("- `lifeos/buzz/` (5 modules): The Buzz remote MCP", page)
+        self.assertIn("- `lifeos/buzz/` (6 modules): The Buzz remote MCP", page)
 
 
 if __name__ == "__main__":

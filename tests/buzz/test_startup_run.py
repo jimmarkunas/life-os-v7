@@ -4,7 +4,7 @@ import json
 import unittest
 
 from lifeos.buzz import startup_rule
-from tests.buzz.test_remote_mcp import Credentials
+from tests.buzz.test_remote_mcp import Credentials, token
 
 
 class StartupRun(Credentials):
@@ -16,6 +16,34 @@ class StartupRun(Credentials):
             params["_meta"] = {"openai/session": run}
         _status, raw, _ = self.req("POST", "/mcp", {**self.CALL, "params": params}, tok, prime=False)
         return json.loads(json.loads(raw)["result"]["content"][0]["text"])
+
+    def test_startup_returns_both_current_pages_and_revisions_then_allows_this_session(self):
+        self.start()
+        tok = token()
+        call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call"}
+        params = {"name": "buzz_read", "arguments": {"operation": "list_communities"}}
+        status, raw, _ = self.req("POST", "/mcp", {**call, "params": params}, tok, prime=False)
+        denied = json.loads(json.loads(raw)["result"]["content"][0]["text"])
+        self.assertEqual((status, denied["error"]), (200, "startup_required"))
+
+        status, raw, _ = self.req(
+            "POST", "/mcp", {**call, "params": {"name": "buzz_capabilities", "arguments": {}}}, tok
+        )
+        payload = json.loads(json.loads(raw)["result"]["content"][0]["text"])
+        startup = payload["data"]["startup_sources"]
+        self.assertEqual(
+            (status, payload["ok"], startup["agent_bootstrap"]["revision"], startup["memory_md"]["revision"]),
+            (200, True, "2026-12-17T23:41:00+00:00", "2026-12-17T23:22:10+00:00"),
+        )
+        self.assertEqual(
+            (startup["agent_bootstrap"]["content"], startup["memory_md"]["content"]), ("bootstrap", "memory")
+        )
+        logged = next(row for row in reversed(self.audit) if row.get("tool") == "buzz_capabilities")
+        self.assertEqual(logged["startup_revisions"], {key: value["revision"] for key, value in startup.items()})
+
+        status, raw, _ = self.req("POST", "/mcp", {**call, "params": params}, tok)
+        allowed = json.loads(json.loads(raw)["result"]["content"][0]["text"])
+        self.assertEqual((status, allowed["ok"]), (200, True))
 
     def test_the_run_opened_by_the_startup_call_covers_the_models_own_calls(self):
         self.start(access=self.access())
