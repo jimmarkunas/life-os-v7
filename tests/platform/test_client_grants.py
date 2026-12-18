@@ -383,16 +383,13 @@ class SeededGrants(unittest.TestCase):
                 ("codex", "personal", "buzz_publish", ("write",)),  # Codex's own Buzz identity
             }
             | {("codex", "personal", op, ("read",) if op in TODOIST_READS else ("write",)) for op in TODOIST_TOOLS}
-            | {("codex", "personal", op, ("read",)) for op in (*GRAPH_TOOLS, *READ_PACK)}
+            | {("codex", "personal", op, ("read",)) for op in (*GRAPH_TOOLS, *READ_PACK, *FIGMA_TOOLS)}
             | {
                 ("codex", "personal", op, ("read",) if op in ORCH_READS else ("write",))
                 for op in ORCH_READS + ("agent_dispatch", "agent_cancel", "agent_rename")
             }  # Jim, Dec 2 2026: "Read and dispatch" for the coding agents
             | {("codex", "personal", "chatgpt_trigger", ("write",))}  # Jim, Dec 6 2026: agents start ChatGPT
             | {("codex", "personal", "followup_threads", ("read",))}  # Jim, Dec 16 2026: Followup reads
-            | {
-                ("codex", "personal", "figma_revision", ("read",))
-            }  # the Figma revision read, for a Codex window whose figma state is none
             | {
                 (
                     "codex",
