@@ -11597,6 +11597,20 @@
       "revoked": false
     },
     {
+      "id": "g-codex-personal-figma_revision",
+      "principal": "codex",
+      "tenant": "personal",
+      "account": "buzz",
+      "tool": "figma_revision",
+      "purpose": "figma-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "mcp-credential-codex",
+      "expires": "2027-02-25",
+      "revoked": false
+    },
+    {
       "id": "g-mac-claude-code-personal-figma_revision",
       "principal": "mac-claude-code",
       "tenant": "personal",
@@ -20268,6 +20282,18 @@
     },
     {
       "principal": "claude-chat",
+      "tool": "figma_revision",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/native_first.py",
+      "as_of": "2026-12-17",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "codex",
       "tool": "figma_revision",
       "action": "read",
       "provider": "buzz",
