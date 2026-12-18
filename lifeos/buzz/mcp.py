@@ -4,7 +4,7 @@ Loopback only behind a TLS proxy. Three permanent tools (buzz_capabilities, buzz
 needs an OAuth access token (lifeos.buzz.auth), and writes also need the buzz:write scope and an allowlisted (community,
 channel). Output is one {ok, contract, operation, data, next_cursor} envelope or a stable error code; audit lines carry
 no token, key or text. Config comes from BUZZ_* environment or systemd credentials (docs/buzz-remote-mcp-deploy.md)."""
-import hashlib, json, os, sys, threading
+import hashlib, hmac, json, os, secrets, sys, threading, time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -195,6 +195,89 @@ def capabilities(relay, who):
             "writable_channels": writable, "event_types": {"publish": list(ETYPES), "council_read_only": list(COUNCIL_TYPES)}, "errors": ERRORS}
 
 
+def read_startup_sources():
+    """Read the two current shared startup pages completely through the gateway's existing Notion reader."""
+    if source_lookup is None or not LOOKUP.get("fetchers", {}).get("notion"):
+        raise BuzzError("source_unavailable")
+    sources = {}
+    for title, page_name in (("agent_bootstrap", "LIFE OS — Agent Bootstrap"), ("memory_md", "notion:MEMORY.md")):
+        args = {"source": "notion", "page_id": page_name, "max_age_seconds": 7_776_000, "max_chars": 40_000}
+        chunks, digest, revision = [], None, None
+        for _ in range(20):
+            try:
+                page = source_lookup.run("source_read", args, LOOKUP)
+            except Exception as error:  # noqa: BLE001  expose only the source reader's fixed reason
+                raise BuzzError(getattr(error, "reason", "source_unavailable")) from None
+            if page.get("source") != "notion" or not isinstance(page.get("content"), str) or not page.get("complete") and not page.get("truncated"):
+                raise BuzzError("incomplete_source")
+            current_revision = (page.get("revision") or {}).get("last_edited_time")
+            if not isinstance(current_revision, str) or not current_revision:
+                raise BuzzError("incomplete_source")
+            if revision is not None and current_revision != revision:
+                raise BuzzError("revision_changed")
+            revision, digest = current_revision, page.get("content_sha256")
+            chunks.append(page["content"])
+            if not page.get("truncated"):
+                if page.get("complete") is not True:
+                    raise BuzzError("incomplete_source")
+                break
+            args = {**args, "offset": page.get("next_offset"), "expect_sha256": digest}
+        else:
+            raise BuzzError("incomplete_source")
+        sources[title] = {"revision": revision, "content": "".join(chunks)}
+    return sources
+
+
+def startup_session_key(who):
+    """A session-scoped, non-reversible key; provider session metadata wins over the verified token id."""
+    facts = who.get("facts") if isinstance(who.get("facts"), dict) else {}
+    session = who.get("session")
+    identity = "host:" + session if isinstance(session, str) and session else "token:" + str(who.get("tid") or facts.get("credential") or "")
+    if identity == "token:":
+        return None
+    raw = "\0".join((str(who.get("client") or ""), str(who.get("sub") or ""), identity))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def startup_gate_applies(who, access):
+    """Only clients with the existing Buzz read grant are assistant gateway sessions to gate."""
+    if "buzz:read" not in who.get("scopes", ()):
+        return False
+    try:
+        from lifeos.platform.gate import mcp_access
+
+        current = access or mcp_access.load()
+        client = mcp_access.identify(current, "http", who.get("facts") or {"oauth_client": who.get("client")})
+        return "buzz_read" in mcp_access.granted_tools(current, client)
+    except Exception:  # noqa: BLE001  the authorization gate returns the canonical refusal for an unreadable/unknown grant state
+        return False
+
+
+def day_snapshot_internal_proof(secret, subject, expires):
+    material = f"day_snapshot\0{subject}\0{expires}".encode("utf-8")
+    signature = hmac.new(secret, material, hashlib.sha256).hexdigest()
+    return f"{expires}.{signature}"
+
+
+def is_day_snapshot_internal_call(headers, who, operation):
+    """Only accept the gateway's short-lived marker for day_snapshot's nested read operations."""
+    if operation not in {"calendar_events", "todoist_tasks", "jira_open_work"}:
+        return False
+    proof = headers.get("X-LIFEOS-Internal-Call", "")
+    try:
+        expires_text, signature = proof.split(".", 1)
+        expires = int(expires_text)
+    except (AttributeError, TypeError, ValueError):
+        return False
+    if expires < int(time.time()) or expires > int(time.time()) + 60:
+        return False
+    expected = day_snapshot_internal_proof(_INTERNAL_DAY_SNAPSHOT_SECRET, str(who.get("sub") or ""), expires)
+    return hmac.compare_digest(proof, expected)
+
+
+_INTERNAL_DAY_SNAPSHOT_SECRET = secrets.token_bytes(32)
+
+
 def call_tool(relay, name, args):
     if name not in TOOLS or not isinstance(args, dict):
         raise BuzzError("unknown_tool")
@@ -243,6 +326,23 @@ def _fail(msg, code, **extra):
     return {"jsonrpc": "2.0", "id": msg.get("id"), "result": {"content": [{"type": "text", "text": json.dumps({"error": code, **extra})}], "isError": True}}
 
 
+def add_startup_sources(reply):
+    """Attach complete, revision-stamped startup pages to a successful gateway capabilities reply."""
+    try:
+        result = reply["result"]
+        payload = json.loads(result["content"][0]["text"])
+    except (IndexError, KeyError, TypeError, ValueError):
+        return reply
+    if not isinstance(payload, dict) or payload.get("ok") is not True:
+        return reply
+    try:
+        payload["data"]["startup_sources"] = read_startup_sources()
+    except BuzzError as error:
+        payload = {"ok": False, "contract": CONTRACT, "error": error.code, **error.detail}
+        result = {**result, "isError": True}
+    return {**reply, "result": {**result, "content": [{"type": "text", "text": json.dumps(payload, separators=(",", ":"))}]}}
+
+
 GATE_TOOL = {n: "buzz_read" if ro else "buzz_publish" for n, (_, _, _, ro, *_) in TOOLS.items()}
 
 
@@ -280,6 +380,7 @@ def handler(relays, auth, base, origins=(), audit=_audit, access=None, receipts=
     """relays: {client label: Relay}; the key is the verified client label and community, with no fallback identity."""
     bases = {base[8:]: base, **{a[8:-4]: a[:-4] for a in auth.extra_audiences}}
     ids = {(c, k): nip98.pubkey(v)[:16] for c, r in relays.items() for k, v in r.keys.items()}
+    startup_sessions, startup_lock = {}, threading.Lock()
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -343,8 +444,32 @@ def handler(relays, auth, base, origins=(), audit=_audit, access=None, receipts=
                 msg = None
             if not isinstance(msg, dict):
                 return self._send(400, {"error": "bad request"})
+            params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
             if mcp_modern is None and (self.headers.get("MCP-Protocol-Version", PROTOCOL) not in (*VERSIONS, "2025-11-25") or not ("json" in (accept := self.headers.get("Accept", "application/json")) or "*/*" in accept)): return self._send(400, {"error": "unsupported_protocol_or_accept"})  # without the protocol module: the strict legacy check only, so a modern request is refused, never waved through
             if mcp_modern and (early := mcp_modern.intake(self.headers, msg, who, VERSIONS, EVENTS.get("on"), memory_tools and memory_tools.rules_text)): memory_tools and early[0] == 200 and audit(memory_tools.audit_record(msg, early[1], who)); return self._send(*early)  # both protocol eras: headers, versions, server/discover (audited)
+            if msg.get("method") == "tools/call":
+                raw_name = params.get("name")
+                session_who = {**who, "session": buzz_watch and buzz_watch.host_session(msg, who)}
+                internal_snapshot = (
+                    raw_name == "buzz_read"
+                    and is_day_snapshot_internal_call(
+                        self.headers, session_who,
+                        (params.get("arguments") or {}).get("operation") if isinstance(params.get("arguments"), dict) else None,
+                    )
+                )
+                has_gateway_identity = who.get("client") in relays or bool((who.get("facts") or {}).get("credential"))
+                if has_gateway_identity and raw_name != "buzz_capabilities" and startup_gate_applies(session_who, access) and startup_session_key(session_who) not in startup_sessions and not internal_snapshot:
+                    key = startup_session_key(session_who)
+                    audit({"client": who["client"], "sub": who["sub"], "startup_session": (key or "unidentified")[:24],
+                           "tool": str(raw_name or "unknown_tool")[:64], "outcome": "startup_required",
+                           "reason": "call_buzz_capabilities_first"})
+                    reply = _fail(msg, "startup_required", message="Call buzz_capabilities first in this session.")
+                    return self._send(*(mcp_modern.finish(reply, self.headers, msg) if mcp_modern else (200, reply)))
+                if raw_name == "day_snapshot":
+                    expires = int(time.time()) + 45
+                    self._lifeos_internal_call_proof = day_snapshot_internal_proof(
+                        _INTERNAL_DAY_SNAPSHOT_SECRET, str(who.get("sub") or ""), expires
+                    )
             if memory_tools and (moved := memory_tools.retired(msg, MEMORY_OPS, self)):  # day_snapshot is answered here
                 audit(memory_tools.audit_record(msg, moved, who)); return self._send(*(mcp_modern.finish(moved, self.headers, msg) if mcp_modern else (200, moved)))
             claim = {}; msg = window_assertion.intake(msg, self.headers.get("Authorization", ""), who, audit, claim) if window_assertion and who.get("facts", {}).get("credential") and msg.get("method") == "tools/call" else msg  # a signed window claim (SI-04): stripped always, kept only when it checks out
@@ -365,6 +490,8 @@ def handler(relays, auth, base, origins=(), audit=_audit, access=None, receipts=
                 reply = _fail(msg, "client_identity_not_configured")
             else:
                 reply = (governed(who, params["name"], args, msg, lambda: rpc(relay, msg, who), receipts, access) if spec else rpc(relay, msg, who)) if "method" in msg else None
+            if spec and reply and params.get("name") == "buzz_capabilities":
+                reply = add_startup_sources(reply)
             reply = memory_tools.listed(reply, msg, who, access, GATE_TOOL, MEMORY_OPS) if memory_tools and reply else reply
             reply = memory_tools.capabilities(reply, msg, who, access, MEMORY_OPS) if memory_tools and reply else reply
             if memory_tools and reply and msg.get("method") in ("tools/list", "initialize"):
@@ -372,9 +499,22 @@ def handler(relays, auth, base, origins=(), audit=_audit, access=None, receipts=
             if spec and reply:
                 inner = json.loads(reply["result"]["content"][0]["text"])
                 comm = args.get("community") if isinstance(args.get("community"), str) else None
+                data = inner.get("data") if isinstance(inner, dict) else None
+                startup = data.get("startup_sources") if isinstance(data, dict) else None
+                startup_revisions = ({name: row.get("revision") for name, row in startup.items()
+                                      if isinstance(row, dict) and isinstance(row.get("revision"), str)}
+                                     if isinstance(startup, dict) else {})
+                startup_session = startup_session_key(who)
+                if params.get("name") == "buzz_capabilities" and inner.get("ok") is True and set(startup_revisions) == {"agent_bootstrap", "memory_md"} and startup_session:
+                    with startup_lock:
+                        now = time.monotonic()
+                        startup_sessions.update({k: v for k, v in startup_sessions.items() if now - v[0] < 86_400})
+                        startup_sessions[startup_session] = (now, startup_revisions)
                 audit({"client": who["client"], "identity": ids.get((who["client"], comm)), "sub": who["sub"], "iat": who["iat"], "exp": who["exp"], "tid": who["tid"], "session": (who.get("session") or "")[:8] or None, "tool": params["name"] + (":" + args["operation"] if not legacy and args.get("operation") in (*READ, *PUBLISH) else ""), "community": comm,
                        "to": next((r for r in (args.get("recipient"), (args.get("arguments") or {}).get("recipient") if isinstance(args.get("arguments"), dict) else None) if isinstance(r, str) and ALIAS.match(r)), None),
-                       "outcome": inner.get("error", "ok") if isinstance(inner, dict) else "ok", **({"path": "alias_resolved" if msg.get("_alias_resolved") else "first_class"} if msg.get("_memory_tool") else {})})
+                       "outcome": inner.get("error", "ok") if isinstance(inner, dict) else "ok",
+                       **({"startup_session": startup_session[:24], "startup_revisions": startup_revisions} if params.get("name") == "buzz_capabilities" and startup_session else {}),
+                       **({"path": "alias_resolved" if msg.get("_alias_resolved") else "first_class"} if msg.get("_memory_tool") else {})})
             reply = memory_tools.unwrap(reply, msg) if memory_tools and reply else reply
             self._send(202) if reply is None else self._send(*(mcp_modern.finish(reply, self.headers, msg) if mcp_modern else (200, reply)))
 
