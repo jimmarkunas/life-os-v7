@@ -33,7 +33,14 @@ class Switches(unittest.TestCase):
         doc = json.loads(switches.FILE.read_text())
         self.assertEqual(
             sorted(doc),
-            ["ACTION_INBOX_VIEW", "BOARDS_BACKFILL", "BOARDS_IN_TICK", "FOLLOWUP_WIRING", "HIRING_AUTO_CLOSE"],
+            [
+                "ACTION_INBOX_VIEW",
+                "AGENT_RULES_GROOM",
+                "BOARDS_BACKFILL",
+                "BOARDS_IN_TICK",
+                "FOLLOWUP_WIRING",
+                "HIRING_AUTO_CLOSE",
+            ],
         )
         for name, entry in doc.items():
             self.assertIn(entry["state"], ("on", "off"), name)
