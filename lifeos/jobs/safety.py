@@ -178,6 +178,9 @@ def run_fit_golden(limit, live, environ=os.environ, rows=None, golden=None, toda
     }
     if changed:
         raise SafetyError(
-            f"FIT_GOLDEN_CHANGED:{len(changed)}of{len(now)}:" + ",".join(counts["flips"][:6]) + ":ids=" + ",".join(changed[:10])
+            f"FIT_GOLDEN_CHANGED:{len(changed)}of{len(now)}:"
+            + ",".join(counts["flips"][:6])
+            + ":ids="
+            + ",".join(changed[:10])
         )
     return counts
