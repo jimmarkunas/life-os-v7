@@ -33,16 +33,16 @@ def _config_url() -> str:
 
 
 def _token() -> str:
-    token = os.environ.get("LIFEOS_MCP_TOKEN", "").strip()
-    if token:
-        return token
-    try:  # the same expansion Hermes uses for the server's Authorization header
+    """The credential Hermes itself sends to the gateway (the lifeos-buzz server's Authorization header); the environment token is only the fallback."""
+    try:
         from hermes_cli.config import load_config_readonly
         from tools.mcp_tool_config import _interpolate_env_vars
         header = str(_interpolate_env_vars(load_config_readonly()["mcp_servers"]["lifeos-buzz"]["headers"]["Authorization"]))
-        return header.split(None, 1)[1].strip() if header.lower().startswith("bearer ") else ""
+        if header.lower().startswith("bearer ") and header.split(None, 1)[1].strip():
+            return header.split(None, 1)[1].strip()
     except Exception:
-        return ""
+        pass
+    return os.environ.get("LIFEOS_MCP_TOKEN", "").strip()
 
 
 def _rpc(url: str, headers: dict, body: dict, timeout: float) -> tuple[Optional[str], Any]:

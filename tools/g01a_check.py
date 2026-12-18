@@ -17,6 +17,7 @@ import sys
 from collections import defaultdict
 from datetime import datetime
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # run as a script: the repo root first
 try:
     from rep_harness import fetch_journal
     from lifeos.buzz.startup_rule import sources_line
