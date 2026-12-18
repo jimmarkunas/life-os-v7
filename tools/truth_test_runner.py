@@ -224,7 +224,13 @@ def ask_one(target, q):
         time.sleep(SETTLE)
         rows = parse_journal(fetch_journal(begin - timedelta(seconds=2), ct()), JOURNAL_CLIENT[target])
         tools = tools + [r["tool"] for r in rows if r["t"] >= begin - timedelta(seconds=2)]
-    return {"answer": text.strip(), "time": stamp(end), "sources": sorted(set(tools)), "session": session, "calls": CALLS.pop(session, [])}
+    return {
+        "answer": text.strip(),
+        "time": stamp(end),
+        "sources": sorted(set(tools)),
+        "session": session,
+        "calls": CALLS.pop(session, []),
+    }
 
 
 def ledger(run):
