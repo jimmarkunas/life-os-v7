@@ -963,11 +963,11 @@
    "why": "No loop over external items: one read or write unit, so its failure is the stage's own."
   },
   "safety-fit-golden": {
-   "basis": "twice its slowest measured step (12 s), rounded up to 30 s, at least 120 s; in each workflow never above that job's limit minus 2 minutes; the largest of its workflows' values",
+   "basis": "the store's own connection ladder (four tries, waits 0, 30, 60 and 90 s, each try up to about 45 s) takes up to about 6 minutes when the host drops the runner's connection (Dec 14 2026), so the budget covers it; a stop is a failed run, never green; in each workflow never above that job's limit minus 2 minutes; the largest of its workflows' values",
    "exits_1": false,
    "module": "jobs.safety",
-   "required": false,
-   "seconds": 120,
+   "required": true,
+   "seconds": 420,
    "status": "single",
    "why": "No loop over external items: one read or write unit, so its failure is the stage's own."
   },
@@ -981,11 +981,11 @@
    "exits_1": false
   },
   "safety-sql-smoke": {
-   "basis": "twice its slowest measured step (19 s), rounded up to 30 s, at least 120 s; in each workflow never above that job's limit minus 2 minutes; the largest of its workflows' values",
+   "basis": "the store's own connection ladder (four tries, waits 0, 30, 60 and 90 s, each try up to about 45 s) takes up to about 6 minutes when the host drops the runner's connection (Dec 14 2026), so the budget covers it; a stop is a failed run, never green; in each workflow never above that job's limit minus 2 minutes; the largest of its workflows' values",
    "exits_1": false,
    "module": "jobs.safety",
-   "required": false,
-   "seconds": 120,
+   "required": true,
+   "seconds": 420,
    "status": "single",
    "why": "No loop over external items: one read or write unit, so its failure is the stage's own."
   },
