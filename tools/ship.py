@@ -15,8 +15,10 @@ In order, and it stops only where it says so, with the exact error:
  7. opens the PR, or rewrites the open one's description (summary, `Local tests:`, `Time:`, `Tokens:`, `Code done:` and `Agent:` lines);
  8. arms auto-merge (tools/automerge.sh);
  9. waits for the merge (git watches main every 20 s; gh is asked every 2 min, for failed checks or a closed PR; at most 30 min, so run it in
-    the background), then removes this worktree and its branch with the safe commands only: `git worktree remove` without --force and
-    `git branch -d`, never -D. The main checkout is never removed. A rerun after the merge, with no new commit, only cleans up.
+    the background), then KEEPS this worktree, its branch and its registry entry until the ticket is Done (LIFE-1361): the next dispatch for the
+    ticket finds the checkout ready, and `closeout` removes it with the safe commands only (`git worktree remove` without --force, `git branch -d`,
+    never -D) when it moves the ticket to Done. A rerun after the merge, with no new commit, only says so.
+When it stops for any reason it first commits what is in the tree to the ticket branch and pushes it, even when tests are red (tools/save_work.py).
 `Code done:` is when the first run for the open PR started (a rerun keeps it); the closeout turns it and the merge time into code-done-to-merged minutes.
 A started Codex window runs it through ~/.lifeos/bin/lifeos-ship, which checks the window (lifeos-git check), runs main's copy of this file outside
 the sandbox and passes --box: the window's own code (format, lint, tests) then runs only inside lifeos-box."""
@@ -37,6 +39,7 @@ sys.path.insert(0, str(TOOLS))
 import agent_trailer_check as ci  # noqa: E402
 import ci_fast_checks  # noqa: E402
 import open_pr  # noqa: E402
+import save_work  # noqa: E402
 
 TICKET = re.compile(r"\b(LIFE-\d+)\b")
 TITLE = re.compile(r"^\[LIFE-\d+\] \S")
@@ -264,6 +267,13 @@ class Ship:
             time.sleep(poll)
             tick += 1
 
+    def keep_checkout(self, branch, number):
+        """The PR merged: this worktree and branch stay until the ticket is Done (closeout removes them); the next dispatch finds them ready."""
+        self.out(
+            f"lifeos-ship: #{number} merged; kept {self.root} and {branch} until the ticket is Done (closeout removes them)"
+        )
+        return False
+
     def clean_up(self, branch, number):
         """Remove this worktree, then its branch, with the safe commands only: no --force, -d not -D. git itself refuses a worktree with
         changes or untracked files, and a branch not merged into the copy ship pushed; either is then kept and named. -> True when both went."""
@@ -305,10 +315,10 @@ class Ship:
         if branch in ("", "main", "master"):
             raise Stop("be on your work branch, not main")
         if self.dirty():
-            raise Stop("uncommitted changes: commit your work by file name, then run lifeos-ship again")
+            raise Stop("uncommitted changes: they are saved as a WIP commit on your branch; run lifeos-ship again")
         merged = None if dry_run else self.merged_already(branch)
         if merged:
-            self.clean_up(branch, merged)
+            self.keep_checkout(branch, merged)
             return merged
         agent = self.agent()
         self.sync(agent, branch)
@@ -359,7 +369,7 @@ class Ship:
             f"Waiting for the merge (up to {WAIT_MINUTES} min), then removing this worktree and branch."
         )
         self.wait(number)
-        self.clean_up(branch, number)
+        self.keep_checkout(branch, number)
         return number
 
 
@@ -378,6 +388,8 @@ def main(argv=None):
         Ship(root, box=args.box).ship(args.title, summary, args.rework, args.dry_run)
     except Stop as stop:
         print(f"lifeos-ship: STOP: {stop}", file=sys.stderr)
+        saved = save_work.save(root, None, str(stop))
+        print(f"lifeos-ship: {saved[1]}", file=sys.stderr)
         return 1
     return 0
 
