@@ -43,7 +43,8 @@ if ! gate_out="$(bash "$ROOT/tools/test.sh" --workflow-gate 2>&1)"; then   # LIF
   echo "preflight: FAIL: a workflow change needs Jim's yes (the [waiting on] line above). If the ticket's Jim must do first section already records it (checked, naming this path, job and scopes), read the ticket with the Atlassian MCP, save the unmodified result to a file and run: LIFEOS_JIRA_READ=<file> sh tools/preflight.sh. Otherwise ask once, record one [approvals] line, then run: LIFEOS_JIM_APPROVED='<that line>' sh tools/preflight.sh" >&2
   exit 1
 fi
-printf '%s\n' "$gate_out" | grep -E '^workflow gate: (ok|Jim approved)' || true
+printf '%s\n' "$gate_out" | grep -E '^workflow gate: (ok|Jim approved|Jira-approved)' || true
+printf '%s\n' "$gate_out" | grep -E '^\[approvals\] ' || true
 out="$(mktemp)"; trap 'rm -f "$out"' EXIT
 case "${1:-}" in   # the default is CI's lint job (format, ruff, mypy, Node) and no tests: CI runs them
   --all) bash "$ROOT/tools/test.sh" --all > "$out" 2>&1; status=$?; what="fast checks and every test" ;;

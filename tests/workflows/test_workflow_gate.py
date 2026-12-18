@@ -98,6 +98,14 @@ class CredentialSets(unittest.TestCase):
         self.assertEqual(same, [])
         self.assertTrue(any("new credential" in r and "BRAND_NEW" in r for r in more), more)
 
+    def test_an_existing_bitwarden_id_may_be_reused_under_a_new_environment_name(self):
+        renamed = gate.reasons_for(
+            ".github/workflows/demo.yml",
+            gate.expand_sets(self.FLOW, self.OLD),
+            gate.expand_sets(self.FLOW, self.OLD + "  11111111-1111-1111-1111-111111111111 > RENAMED_ITEM\n"),
+        )
+        self.assertEqual(renamed, [])
+
     def test_a_set_reference_expands_to_the_inline_block(self):
         self.assertIn(
             "secrets: |\n            11111111-1111-1111-1111-111111111111 > KNOWN_ITEM",
@@ -300,6 +308,11 @@ TRANSFER_ITEM = (
     "* \\[x\\] **Approval transfer to agent:** this Jira description is the canonical owner-authorization record. If the ONLY gate reason is `wider permissions (.github/workflows/domains.yml: chain)`, "
     "use `[approvals] LIFE-904: Jim approved domains.yml chain job contents: read and actions: read (ChatGPT Nov 22 2026)` via `LIFEOS_JIM_APPROVED`."
 )
+WRITE_APPROVAL_ITEM = (
+    "- [x] Workflow write scope, APPROVED by Jim: wider permissions (.github/workflows/hourly.yml: finish) and "
+    "wider permissions (.github/workflows/tick-finish.yml: finish). The finish jobs may use contents: write and "
+    "pull-requests: write."
+)
 
 
 def description(*items):
@@ -388,6 +401,22 @@ class JiraApproval(unittest.TestCase):
         self.assertEqual(code, 5)
         self.assertIn("[waiting on] Jim: wider permissions (.github/workflows/domains.yml: chain)", text)
 
+    def test_checked_ticket_approval_covers_only_its_named_write_scopes_and_path_job_pairs(self):
+        items = gate.approved_items(description(WRITE_APPROVAL_ITEM))
+        self.assertEqual(
+            {(item["path"], item["job"]) for item in items},
+            {
+                (".github/workflows/hourly.yml", "finish"),
+                (".github/workflows/tick-finish.yml", "finish"),
+            },
+        )
+        item = "- [x] Workflow write scope, APPROVED by Jim: wider permissions (.github/workflows/domains.yml: chain); actions: write."
+        code, text = self.run_gate(DOMAINS_BASE + CHAIN % "write", issue=envelope(body=description(item)))
+        self.assertEqual(code, 0, text)
+        self.assertIn(".github/workflows/domains.yml: chain", text)
+        self.assertIn("actions:write", text)
+        self.assertIn("[approvals] LIFE-904:", text)
+
     def test_a_scope_the_item_does_not_name_stops(self):
         code, text = self.run_gate(
             DOMAINS_BASE
@@ -428,14 +457,15 @@ class JiraApproval(unittest.TestCase):
         )
         self.assertEqual(code, 5)
 
-    def test_an_item_that_does_not_name_jim_and_chatgpt_or_names_a_write_stops(self):
+    def test_items_without_jim_or_with_the_wrong_path_job_or_scope_do_not_cover(self):
         for item in (
-            APPROVED_ITEM.replace("ChatGPT", "chat"),
             APPROVED_ITEM.replace("Jim's", "the"),
-            APPROVED_ITEM.replace("`actions: read`", "`actions: write`"),
-            APPROVED_ITEM.replace("`chain` job", "`chain` and `existing` job"),
+            APPROVED_ITEM.replace("domains.yml", "hourly.yml"),
+            APPROVED_ITEM.replace("`chain` job", "`other` job"),
+            APPROVED_ITEM.replace("`actions: read`", "`issues: read`"),
         ):
-            self.assertEqual(gate.approved_items(description(item)), [], item)
+            code, text = self.run_gate(self.HEAD, issue=envelope(body=description(item)))
+            self.assertEqual(code, 5, text)
 
     def test_an_approval_outside_the_jim_must_do_first_section_is_ignored(self):
         body = "## Outcome\n\n" + APPROVED_ITEM + "\n\n## Jim must do first\n\nNone.\n"

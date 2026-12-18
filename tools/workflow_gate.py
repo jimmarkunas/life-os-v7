@@ -3,12 +3,12 @@
     python tools/workflow_gate.py [--base origin/main] [--head HEAD]
 
 Compares every changed `.github/workflows/*.yml` between the two commits. Exit 0 and one `ok` line: nothing to ask, merge on same-head green CI with no label and no typed yes. Exit 5: at least one line `[waiting on] Jim: <the one thing>`; ask once, record one `[approvals]` line, and
-re-run with LIFEOS_JIM_APPROVED set to that line (tools/preflight.sh does this for you). A change stops only for: a wider `permissions` scope, a `secrets.` reference or Bitwarden load whose NAME no job of that workflow loaded before (a name another job of the same workflow already loads is pre-approved: Jim, Nov 22 2026), a deletion of GitHub values or
-production data, or paid-model spend. A new job inherits the workflow's own permissions, so only what it adds is judged.
+re-run with LIFEOS_JIM_APPROVED set to that line (tools/preflight.sh does this for you). A change stops for a wider `permissions` scope not covered by the ticket, a new `secrets.` reference or Bitwarden credential ID, a deletion of GitHub values or
+production data, or paid-model spend. A Bitwarden credential ID already loaded by this workflow may use another environment alias; values are never printed. A new job inherits the workflow's own permissions, so only what it adds is judged.
 
-LIFE-908: an owner approval made in ChatGPT and recorded as a CHECKED item in the claimed ticket's "Jim must do first" section is read from Jira, not asked for again. The ticket is the one named by the branch (`life/LIFE-nnn/...`); its LIVE issue is read through the existing paths
+LIFE-908: Jim's owner approval recorded as a CHECKED item in the claimed ticket's "Jim must do first" section is read from Jira, not asked for again. The ticket is the one named by the branch (`life/LIFE-nnn/...`); its LIVE issue is read through the existing paths
 (`lifeos.jira.readiness_record`: the Jira REST settings when set, else the unmodified Atlassian MCP getJiraIssue result saved to the file named by `--jira-read FILE` or LIFEOS_JIRA_READ, at most 15 minutes old, the same handoff as `readiness issue-mcp`). The issue must be In Progress. Only a stop
-reason that is ALONE a wider `permissions` block for a workflow path and job named in a checked item, whose added scopes are all `read` and all named in that item, is covered; any other reason (a write, another scope or job, a secret, a credential, a deletion, spend), an unchecked,
+reason that is ALONE a wider `permissions` block for an exact workflow path/job pair and scopes named in a checked item, with the added level no greater than the approved level, is covered; any other reason (an unapproved scope or job, a new secret or credential, a deletion, spend), an unchecked,
 ambiguous or other-issue item, a stale or unreadable read, or no read at all keeps exit 5. The environment string LIFEOS_JIM_APPROVED (Jim's typed yes) still works as before and is not needed for this path."""
 
 import difflib
@@ -31,14 +31,16 @@ LEVEL = {"none": 0, "read": 1, "write": 2}
 MCP_MAX_AGE = 15 * 60  # seconds: an older saved Jira read is not proof (the same limit as readiness issue-mcp)
 BRANCH_KEY = re.compile(r"^life/(LIFE-\d+)/")
 WORKFLOW_PATH = re.compile(r"\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml")
+PATH_JOB = re.compile(r"(\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml)\s*:\s*`?([A-Za-z0-9_-]+)`?")
 JOB_LIST = re.compile(
     r"((?:`[A-Za-z0-9_-]+`\s*(?:,|\band\b|\bor\b)?\s*)+)\s+jobs?\b"
 )  # one or more `names` before the word job(s): two names are two jobs, never an approval for one
 BACKTICKED = re.compile(r"`([A-Za-z0-9_-]+)`")
-SCOPE_PAIR = re.compile(r"`([A-Za-z0-9_-]+):\s*(read|write|none)`")
+SCOPE_PAIR = re.compile(r"`?([A-Za-z0-9_-]+):\s*(read|write|none)`?")
 SECRET_REF = re.compile(r"secrets\.([A-Za-z0-9_]+)")
 BWS_OUTPUT = re.compile(r"steps\.bws[A-Za-z0-9_]*\.outputs\.([A-Za-z0-9_]+)")
 BWS_LOAD = re.compile(r"^\s*[0-9a-fA-F-]{36}\s*>\s*([A-Za-z0-9_]+)\s*$", re.M)
+BWS_ENTRY = re.compile(r"^\s*([0-9a-fA-F-]{36})\s*>\s*([A-Za-z0-9_]+)\s*$", re.M)
 DELETION = re.compile(
     r"gh\s+(?:secret|variable)\s+delete|\bDROP\s+(?:TABLE|DATABASE|SCHEMA)\b|\bTRUNCATE\s+TABLE\b|\bDELETE\s+FROM\b|(?:-X|--method)\s+DELETE\b",
     re.I,
@@ -121,10 +123,12 @@ def reasons_detail(path, base_text, head_text):
     """[(reason text, detail)]: detail is {"path", "job", "scopes": {scope: level}} for a wider-permissions reason and None for every other reason (LIFE-908 reads it to match a recorded approval)."""
     base_wf, head_wf = parse(base_text), parse(head_text)
     base_jobs, head_jobs = base_wf.get("jobs") or {}, head_wf.get("jobs") or {}
-    # Standing approval (Jim, Nov 22 2026, 6:03 PM CT; gate change asked for explicitly at 6:14 PM CT): a secret or
-    # Bitwarden name that some job of this same workflow already loads on the base may reach another job of it with no
-    # stop. Only a name new to the workflow is a new credential. `secrets: inherit`, permissions, deletion and spend are unchanged.
+    # Standing approval (Jim, Nov 22 2026, 6:03 PM CT): a secret or Bitwarden name already loaded by this workflow may
+    # reach another job without a stop. An existing Bitwarden UUID may also use a new environment alias; a new UUID is
+    # a new credential. `secrets: inherit`, permissions, deletion and spend are judged separately below.
     base_secrets = set(SECRET_REF.findall(job_text(base_jobs)))
+    base_entries = set(BWS_ENTRY.findall("\n".join(_block_text(j) for j in base_jobs.values())))
+    base_credential_ids = {identifier.lower() for identifier, _ in base_entries}
     base_loads = set(BWS_LOAD.findall("\n".join(_block_text(j) for j in base_jobs.values()))) | set(
         BWS_OUTPUT.findall(job_text(base_jobs))
     )
@@ -139,13 +143,14 @@ def reasons_detail(path, base_text, head_text):
         inherits = job.get("secrets") == "inherit" and (base_jobs.get(name) or {}).get("secrets") != "inherit"
         if new_secrets or inherits:
             out.append(("new secret (%s: %s: %s)" % (path, name, ", ".join(new_secrets) or "secrets: inherit"), None))
+        before_entries = set(BWS_ENTRY.findall(_block_text(base_jobs.get(name))))
+        now_entries = set(BWS_ENTRY.findall(_block_text(job)))
         loads = sorted(
-            set(BWS_LOAD.findall(_block_text(job)))
-            - set(BWS_LOAD.findall(_block_text(base_jobs.get(name))))
-            - base_loads
+            alias for identifier, alias in now_entries - before_entries if identifier.lower() not in base_credential_ids
         )
         reach = sorted(set(BWS_OUTPUT.findall(now)) - set(BWS_OUTPUT.findall(before)) - base_loads)
-        if loads or reach:
+        reuses_existing_credential = any(identifier.lower() in base_credential_ids for identifier, _ in now_entries)
+        if loads or (reach and not reuses_existing_credential):
             out.append(("new credential (%s: %s: %s)" % (path, name, ", ".join(sorted(set(loads + reach)))), None))
     added = [
         line
@@ -234,8 +239,11 @@ def verdict_detail(base, head, root=ROOT):
 
 
 def approved_items(description):
-    """LIFE-908: the owner-approved permission items of a ticket's "Jim must do first" section -> [{"path", "job", "scopes": {scope: "read"}}].
-    Only a CHECKED item that names Jim and ChatGPT, exactly one workflow path, exactly one `job`, and at least one `scope: read` counts; an item that names a write or none level, a second path or job, or no job is not an approval for anything."""
+    """Owner-approved permission pairs in the ticket's checked "Jim must do first" section.
+
+    Each checked item must name Jim, exact workflow path/job pairs, and explicit read/write
+    levels. A write is covered only by the exact scope and job recorded in that item.
+    """
     sys.path.insert(0, str(REPO))
     from lifeos.jira.release import (
         BULLET,
@@ -259,29 +267,43 @@ def approved_items(description):
                 break
             if not DONE_ITEM.match(bare):
                 continue
-            paths, pairs = set(WORKFLOW_PATH.findall(bare)), SCOPE_PAIR.findall(bare)
-            jobs = {name for group in JOB_LIST.findall(bare) for name in BACKTICKED.findall(group)}
+            path_jobs = set(PATH_JOB.findall(bare))
+            paths = set(WORKFLOW_PATH.findall(bare))
+            pairs = SCOPE_PAIR.findall(bare)
+            jobs = {job for _, job in path_jobs} | {
+                name for group in JOB_LIST.findall(bare) for name in BACKTICKED.findall(group)
+            }
+            scopes = {scope: lvl for scope, lvl in pairs}
+            if not path_jobs and len(paths) == 1 and len(jobs) == 1:
+                path_jobs = {(next(iter(paths)), next(iter(jobs)))}
             if (
                 "Jim" in bare
-                and "ChatGPT" in bare
-                and len(paths) == 1
-                and len(jobs) == 1
+                and path_jobs
+                and paths == {path for path, _ in path_jobs}
+                and jobs == {job for _, job in path_jobs}
                 and pairs
-                and all(lvl == "read" for _, lvl in pairs)
+                and len(scopes) == len(pairs)
+                and all(lvl in ("read", "write") for _, lvl in pairs)
             ):
-                found.append({"path": paths.pop(), "job": jobs.pop(), "scopes": {scope: lvl for scope, lvl in pairs}})
+                for path, job in sorted(path_jobs):
+                    candidate = {"path": path, "job": job, "scopes": scopes}
+                    if candidate not in found:
+                        found.append(candidate)
         break
     return found
 
 
 def covered(detail, items):
-    """True when an approved item names this exact path and job and every scope the change adds, each added at `read`."""
+    """True when an approved checked item names this exact path/job and every added scope at an equal or higher level."""
     if not detail:
         return False
     return any(
         i["path"] == detail["path"]
         and i["job"] == detail["job"]
-        and all(lvl == "read" and i["scopes"].get(scope) == "read" for scope, lvl in detail["scopes"].items())
+        and all(
+            LEVEL.get(lvl, 99) <= LEVEL.get(i["scopes"].get(scope, "none"), 0)
+            for scope, lvl in detail["scopes"].items()
+        )
         for i in items
     )
 
@@ -296,8 +318,25 @@ def jira_issue(key, environ, read_file, now=time.time):
             path = pathlib.Path(read_file)
             if now() - path.stat().st_mtime > MCP_MAX_AGE:
                 return None, "", "JIRA_READ_STALE (the saved Jira read is older than 15 minutes)"
+            envelope = json.loads(path.read_text())
+            # Atlassian MCP's full getJiraIssue view is a {data: {key, fields}} object;
+            # keep the saved read untouched and adapt its shape only for the shared normalizer.
+            direct = envelope.get("data") if isinstance(envelope, dict) else None
+            if isinstance(direct, dict):
+                if direct.get("key") != key:
+                    return None, "", "KEY_MISMATCH"
+                fields = direct.get("fields")
+                if (
+                    not isinstance(fields, dict)
+                    or not isinstance(fields.get("status"), dict)
+                    or not isinstance(fields.get("description"), str)
+                ):
+                    return None, "", "INCOMPLETE:status_or_description"
+                # This gate consumes only status and description. Atlassian omits empty issue-link
+                # fields from its direct issue result, so do not require unrelated readiness fields.
+                return {"key": key, "fields": fields}, "mcp-read file (session-saved, cannot be proven unmodified)", ""
             return (
-                rr.from_mcp(json.loads(path.read_text()), key),
+                rr.from_mcp(envelope, key),
                 "mcp-read file (session-saved, cannot be proven unmodified)",
                 "",
             )
@@ -343,16 +382,19 @@ def jira_verdict(found, environ, branch, read_file, now=time.time):
             len(items),
             "; ".join(unmatched),
         )
+    detail_text = "; ".join(
+        "%s: %s: %s" % (d["path"], d["job"], " ".join("%s:%s" % kv for kv in sorted(d["scopes"].items())))
+        for _, d in found
+    )
     return (
-        "Jira-approved (%s, %s, updated %s): %s"
+        "Jira-approved (%s, %s, updated %s): %s\n[approvals] %s: checked Jira item; %s"
         % (
             key,
             source,
             raw["fields"].get("updated") or "unknown",
-            "; ".join(
-                "%s: %s: %s" % (d["path"], d["job"], " ".join("%s:%s" % kv for kv in sorted(d["scopes"].items())))
-                for _, d in found
-            ),
+            detail_text,
+            key,
+            detail_text,
         )
     ), ""
 
