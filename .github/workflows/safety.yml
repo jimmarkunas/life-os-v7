@@ -21,7 +21,7 @@ concurrency:
 jobs:
   safety:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       STAGE: ${{ inputs.stage || 'all' }}
     steps:
@@ -65,19 +65,17 @@ jobs:
           access_token: ${{ secrets.LIFEOS_BWS_RUNTIME_TOKEN }}
           names: ALERTS_ENABLED,ALERTS_MUTED_UNTIL,ALERT_SETTINGS,LIFEOS_ACQ_SSH_PORT
       - id: smoke
-        continue-on-error: true
         name: SQL smoke test (real driver, real database; EXPLAIN only)
         if: ${{ env.STAGE == 'all' || env.STAGE == 'sql-smoke' }}
         run: python -m lifeos.run safety-sql-smoke
       - id: golden
-        continue-on-error: true
         name: Fit re-check on the saved representative job set
-        if: ${{ env.STAGE == 'all' || env.STAGE == 'fit-golden' }}
+        if: ${{ always() && (env.STAGE == 'all' || env.STAGE == 'fit-golden') && steps.bws_safety.outcome == 'success' }}
         run: python -m lifeos.run safety-fit-golden
       - id: audit
         continue-on-error: true
         name: Security & System Health audit (nine read-only checks; FAIL fails the run, UNVERIFIED never passes silently)
-        if: ${{ env.STAGE == 'all' || env.STAGE == 'security-audit' }}
+        if: ${{ always() && (env.STAGE == 'all' || env.STAGE == 'security-audit') && steps.bws_safety.outcome == 'success' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}   # the run's own read token: branch-protection read only; nothing is written
         run: python -m lifeos.run safety-security-audit
@@ -86,9 +84,9 @@ jobs:
         if: ${{ env.STAGE == 'fit-capture' }}
         run: python -m lifeos.run safety-fit-capture
       - name: Phone alert
-        if: ${{ steps.smoke.outcome == 'failure' || steps.golden.outcome == 'failure' || steps.audit.outcome == 'failure' }}
+        if: ${{ always() && (steps.smoke.outcome == 'failure' || steps.golden.outcome == 'failure' || steps.audit.outcome == 'failure') }}
         run: |
           python3 -m lifeos.platform.alerts push --key safety_failed --title "V7 safety check failed" --body "SQL smoke ${{ steps.smoke.outcome }}, Fit re-check ${{ steps.golden.outcome }}, security audit ${{ steps.audit.outcome }}. Open the safety run in Actions."
       - name: Fail the run when a check failed
-        if: ${{ steps.smoke.outcome == 'failure' || steps.golden.outcome == 'failure' || steps.audit.outcome == 'failure' }}
+        if: ${{ always() && (steps.smoke.outcome == 'failure' || steps.golden.outcome == 'failure' || steps.audit.outcome == 'failure') }}
         run: exit 1

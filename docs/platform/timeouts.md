@@ -281,9 +281,9 @@ The table below is rendered from `lifeos/platform/stages.json` (LIFE-768): edit 
 | `resolve-jobright` | 600 | yes | the Jobs tick plan (lifeos/jobs/tick.py): its own alarm per stage, optional when it is a bulk stage |
 | `resolve-linkedin` | 420 | yes | the Jobs tick plan (lifeos/jobs/tick.py): its own alarm per stage, optional when it is a bulk stage |
 | `safety-fit-capture` | 120 | yes | twice its slowest measured step (10 s), rounded up to 30 s, at least 120 s; in each workflow never above that job's limit minus 2 minutes; the largest of its workflows' values |
-| `safety-fit-golden` | 120 | no | twice its slowest measured step (12 s), rounded up to 30 s, at least 120 s; in each workflow never above that job's limit minus 2 minutes; the largest of its workflows' values |
+| `safety-fit-golden` | 420 | yes | the store's own connection ladder (four tries, waits 0, 30, 60 and 90 s, each try up to about 45 s) takes up to about 6 minutes when the host drops the runner's connection (Dec 14 2026), so the budget covers it; a stop is a failed run, never green; in each workflow never above that job's limit minus 2 minutes; the largest of its workflows' values |
 | `safety-security-audit` | 600 | no | no measured step: the table default 600 s; in each workflow never above that job's limit minus 2 minutes; the largest of its workflows' values |
-| `safety-sql-smoke` | 120 | no | twice its slowest measured step (19 s), rounded up to 30 s, at least 120 s; in each workflow never above that job's limit minus 2 minutes; the largest of its workflows' values |
+| `safety-sql-smoke` | 420 | yes | the store's own connection ladder (four tries, waits 0, 30, 60 and 90 s, each try up to about 45 s) takes up to about 6 minutes when the host drops the runner's connection (Dec 14 2026), so the budget covers it; a stop is a failed run, never green; in each workflow never above that job's limit minus 2 minutes; the largest of its workflows' values |
 | `scale-up-boards` | 600 | no | no workflow runs this stage (manual or developer use): the table default |
 | `scale-up-exclusion-review` | 600 | no | no workflow runs this stage (manual or developer use): the table default |
 | `scale-up-exclusions` | 600 | no | no workflow runs this stage (manual or developer use): the table default |

@@ -177,5 +177,10 @@ def run_fit_golden(limit, live, environ=os.environ, rows=None, golden=None, toda
         "flips": sorted({f"{expected[i][0]}/{expected[i][1]}->{now[i][0]}/{now[i][1]}" for i in changed}),
     }
     if changed:
-        raise SafetyError(f"FIT_GOLDEN_CHANGED:{len(changed)}of{len(now)}:" + ",".join(counts["flips"][:6]))
+        raise SafetyError(
+            f"FIT_GOLDEN_CHANGED:{len(changed)}of{len(now)}:"
+            + ",".join(counts["flips"][:6])
+            + ":ids="
+            + ",".join(changed[:10])
+        )
     return counts
