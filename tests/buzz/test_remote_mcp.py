@@ -99,7 +99,7 @@ class Server(unittest.TestCase):
         )
         startup.start()
         self.addCleanup(startup.stop)
-        self.startup_tokens = set()
+        self.startup_sessions = set()
         self.startup_lock = threading.Lock()
         self.fake, keys = fake or FakeRelay(), KEYS if keys is None else keys
         self.relays = {
@@ -134,6 +134,7 @@ class Server(unittest.TestCase):
     def req(self, method, path, body=None, tok=None, **hdr):
         prime = hdr.pop("prime", True)
         params = body.get("params") if isinstance(body, dict) and isinstance(body.get("params"), dict) else {}
+        session_key = (tok, json.dumps(params.get("_meta"), sort_keys=True, separators=(",", ":")))
         if (
             prime
             and tok
@@ -143,9 +144,12 @@ class Server(unittest.TestCase):
             and params.get("name") != "buzz_capabilities"
         ):
             with self.startup_lock:
-                if tok not in self.startup_tokens:
+                if session_key not in self.startup_sessions:
                     audit_start = len(self.audit)
                     receipt_start = len(self.receipts)
+                    startup_headers = dict(hdr)
+                    if "Mcp_Name" in startup_headers:
+                        startup_headers["Mcp_Name"] = "buzz_capabilities"
                     _status, startup_body, _headers = self.req(
                         "POST",
                         "/mcp",
@@ -161,17 +165,16 @@ class Server(unittest.TestCase):
                         },
                         tok,
                         prime=False,
+                        **startup_headers,
                     )
                     try:
                         startup_payload = json.loads(json.loads(startup_body)["result"]["content"][0]["text"])
                         if startup_payload.get("ok") is True:
-                            self.startup_tokens.add(tok)
+                            self.startup_sessions.add(session_key)
                     except (IndexError, KeyError, TypeError, ValueError):
                         pass
                     self.startup_audit.extend(self.audit[audit_start:])
                     del self.audit[audit_start:]
-                    self.startup_receipts.extend(self.receipts[receipt_start:])
-                    del self.receipts[receipt_start:]
                     self.startup_receipts.extend(self.receipts[receipt_start:])
                     del self.receipts[receipt_start:]
         data = body if isinstance(body, bytes) else json.dumps(body).encode() if body is not None else None
@@ -182,51 +185,34 @@ class Server(unittest.TestCase):
         }
         try:
             with urllib.request.urlopen(urllib.request.Request(self.url + path, data, headers, method=method)) as r:
-                return r.status, r.read(), r.headers
+                response = (r.status, r.read(), r.headers)
         except urllib.error.HTTPError as e:
-            return e.code, e.read(), e.headers
+            response = (e.code, e.read(), e.headers)
+        if (
+            prime
+            and tok
+            and path == "/mcp"
+            and isinstance(body, dict)
+            and body.get("method") == "tools/call"
+            and params.get("name") == "buzz_capabilities"
+            and response[0] == 200
+        ):
+            try:
+                payload = json.loads(json.loads(response[1])["result"]["content"][0]["text"])
+                if payload.get("ok") is True:
+                    with self.startup_lock:
+                        self.startup_sessions.add(session_key)
+            except (IndexError, KeyError, TypeError, ValueError):
+                pass
+        return response
 
     def rpc(self, tok, method, params=None, id=1, **hdr):
         params = params or {}
         name = params.get("name") if method == "tools/call" else None
-        if name and name != "buzz_capabilities":
-            with self.startup_lock:
-                if tok not in self.startup_tokens:
-                    audit_start = len(self.audit)
-                    receipt_start = len(self.receipts)
-                    _status, _body, _headers = self.req(
-                        "POST",
-                        "/mcp",
-                        {
-                            "jsonrpc": "2.0",
-                            "id": id,
-                            "method": "tools/call",
-                            "params": {"name": "buzz_capabilities", "arguments": {}},
-                        },
-                        tok,
-                        **hdr,
-                    )
-                    self.startup_audit.extend(self.audit[audit_start:])
-                    del self.audit[audit_start:]
-                    self.startup_receipts.extend(self.receipts[receipt_start:])
-                    del self.receipts[receipt_start:]
-                    try:
-                        startup_payload = json.loads(json.loads(_body)["result"]["content"][0]["text"])
-                        if startup_payload.get("ok") is True:
-                            self.startup_tokens.add(tok)
-                    except (IndexError, KeyError, TypeError, ValueError):
-                        pass
         status, raw, _ = self.req(
             "POST", "/mcp", {"jsonrpc": "2.0", "id": id, "method": method, "params": params}, tok, **hdr
         )
         parsed = json.loads(raw) if raw else None
-        if name == "buzz_capabilities" and status == 200 and parsed:
-            try:
-                startup_payload = json.loads(parsed["result"]["content"][0]["text"])
-                if startup_payload.get("ok") is True:
-                    self.startup_tokens.add(tok)
-            except (IndexError, KeyError, TypeError, ValueError):
-                pass
         return status, parsed
 
     def tool(self, tok, name, **args):

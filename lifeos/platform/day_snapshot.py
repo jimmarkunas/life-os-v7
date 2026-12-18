@@ -90,6 +90,9 @@ def run(msg, handler, post=_post, now=None):
         "Accept": "application/json",
         "MCP-Protocol-Version": "2025-06-18",  # its own loopback calls are legacy-era whatever era the caller used
     }
+    internal_proof = getattr(handler, "_lifeos_internal_call_proof", None)
+    if isinstance(internal_proof, str) and internal_proof:
+        headers["X-LIFEOS-Internal-Call"] = internal_proof
     port, out = handler.server.server_address[1], {}
     threads = [
         threading.Thread(target=_one, args=(post, port, headers, op, a, out, key), daemon=True)

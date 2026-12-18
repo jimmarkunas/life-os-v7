@@ -4,7 +4,7 @@ Loopback only behind a TLS proxy. Three permanent tools (buzz_capabilities, buzz
 needs an OAuth access token (lifeos.buzz.auth), and writes also need the buzz:write scope and an allowlisted (community,
 channel). Output is one {ok, contract, operation, data, next_cursor} envelope or a stable error code; audit lines carry
 no token, key or text. Config comes from BUZZ_* environment or systemd credentials (docs/buzz-remote-mcp-deploy.md)."""
-import hashlib, json, os, sys, threading, time
+import hashlib, hmac, json, os, secrets, sys, threading, time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -253,6 +253,31 @@ def startup_gate_applies(who, access):
         return False
 
 
+def day_snapshot_internal_proof(secret, subject, expires):
+    material = f"day_snapshot\0{subject}\0{expires}".encode("utf-8")
+    signature = hmac.new(secret, material, hashlib.sha256).hexdigest()
+    return f"{expires}.{signature}"
+
+
+def is_day_snapshot_internal_call(headers, who, operation):
+    """Only accept the gateway's short-lived marker for day_snapshot's nested read operations."""
+    if operation not in {"calendar_events", "todoist_tasks", "jira_open_work"}:
+        return False
+    proof = headers.get("X-LIFEOS-Internal-Call", "")
+    try:
+        expires_text, signature = proof.split(".", 1)
+        expires = int(expires_text)
+    except (AttributeError, TypeError, ValueError):
+        return False
+    if expires < int(time.time()) or expires > int(time.time()) + 60:
+        return False
+    expected = day_snapshot_internal_proof(_INTERNAL_DAY_SNAPSHOT_SECRET, str(who.get("sub") or ""), expires)
+    return hmac.compare_digest(proof, expected)
+
+
+_INTERNAL_DAY_SNAPSHOT_SECRET = secrets.token_bytes(32)
+
+
 def call_tool(relay, name, args):
     if name not in TOOLS or not isinstance(args, dict):
         raise BuzzError("unknown_tool")
@@ -422,6 +447,29 @@ def handler(relays, auth, base, origins=(), audit=_audit, access=None, receipts=
             params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
             if mcp_modern is None and (self.headers.get("MCP-Protocol-Version", PROTOCOL) not in (*VERSIONS, "2025-11-25") or not ("json" in (accept := self.headers.get("Accept", "application/json")) or "*/*" in accept)): return self._send(400, {"error": "unsupported_protocol_or_accept"})  # without the protocol module: the strict legacy check only, so a modern request is refused, never waved through
             if mcp_modern and (early := mcp_modern.intake(self.headers, msg, who, VERSIONS, EVENTS.get("on"), memory_tools and memory_tools.rules_text)): memory_tools and early[0] == 200 and audit(memory_tools.audit_record(msg, early[1], who)); return self._send(*early)  # both protocol eras: headers, versions, server/discover (audited)
+            if msg.get("method") == "tools/call":
+                raw_name = params.get("name")
+                session_who = {**who, "session": buzz_watch and buzz_watch.host_session(msg, who)}
+                internal_snapshot = (
+                    raw_name == "buzz_read"
+                    and is_day_snapshot_internal_call(
+                        self.headers, session_who,
+                        (params.get("arguments") or {}).get("operation") if isinstance(params.get("arguments"), dict) else None,
+                    )
+                )
+                has_gateway_identity = who.get("client") in relays or bool((who.get("facts") or {}).get("credential"))
+                if has_gateway_identity and raw_name != "buzz_capabilities" and startup_gate_applies(session_who, access) and startup_session_key(session_who) not in startup_sessions and not internal_snapshot:
+                    key = startup_session_key(session_who)
+                    audit({"client": who["client"], "sub": who["sub"], "startup_session": (key or "unidentified")[:24],
+                           "tool": str(raw_name or "unknown_tool")[:64], "outcome": "startup_required",
+                           "reason": "call_buzz_capabilities_first"})
+                    reply = _fail(msg, "startup_required", message="Call buzz_capabilities first in this session.")
+                    return self._send(*(mcp_modern.finish(reply, self.headers, msg) if mcp_modern else (200, reply)))
+                if raw_name == "day_snapshot":
+                    expires = int(time.time()) + 45
+                    self._lifeos_internal_call_proof = day_snapshot_internal_proof(
+                        _INTERNAL_DAY_SNAPSHOT_SECRET, str(who.get("sub") or ""), expires
+                    )
             if memory_tools and (moved := memory_tools.retired(msg, MEMORY_OPS, self)):  # day_snapshot is answered here
                 audit(memory_tools.audit_record(msg, moved, who)); return self._send(*(mcp_modern.finish(moved, self.headers, msg) if mcp_modern else (200, moved)))
             claim = {}; msg = window_assertion.intake(msg, self.headers.get("Authorization", ""), who, audit, claim) if window_assertion and who.get("facts", {}).get("credential") and msg.get("method") == "tools/call" else msg  # a signed window claim (SI-04): stripped always, kept only when it checks out
@@ -440,12 +488,6 @@ def handler(relays, auth, base, origins=(), audit=_audit, access=None, receipts=
                 reply = _fail(msg, "community_not_authorized")
             elif spec and relay is None:  # no configured identity: never borrow another client's
                 reply = _fail(msg, "client_identity_not_configured")
-            elif spec and params.get("name") != "buzz_capabilities" and startup_gate_applies(who, access) and startup_session_key(who) not in startup_sessions:
-                key = startup_session_key(who)
-                audit({"client": who["client"], "sub": who["sub"], "startup_session": (key or "unidentified")[:24],
-                       "tool": str(params.get("name") or "unknown_tool")[:64], "outcome": "startup_required",
-                       "reason": "call_buzz_capabilities_first"})
-                reply = _fail(msg, "startup_required", message="Call buzz_capabilities first in this session.")
             else:
                 reply = (governed(who, params["name"], args, msg, lambda: rpc(relay, msg, who), receipts, access) if spec else rpc(relay, msg, who)) if "method" in msg else None
             if spec and reply and params.get("name") == "buzz_capabilities":
