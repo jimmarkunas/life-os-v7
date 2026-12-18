@@ -452,14 +452,17 @@ def window_rows(orch):
         return []
 
 
-def gate(op, args, who, orch):
-    """-> (arguments without the caller's own `as_agent`, the use_native answer or None). The caller may name its window; a client's baseline applies without it."""
+def gate(op, args, who, orch, environ=None):
+    """-> (arguments without the caller's own `as_agent`, the use_native answer or None). The caller may name its window; a client's baseline applies without it, and a client with no window (Hermes, OpenClaw, Muse) adds the figma state it reported itself."""
     args = dict(args)
     named = args.pop("as_agent", None)
     client = (who.get("facts") or {}).get("credential") or who.get("client")
     if category_of(op, args) is None:
         return args, None
     record = record_for(named if isinstance(named, str) else None, client, window_rows(orch))
+    own = None if isinstance(named, str) or client not in REPORTERS else _report(REPORTERS[client], environ).get("figma")
+    if own:
+        record = {**record, "figma": own}
     return args, decide(op, args, record)
 
 
