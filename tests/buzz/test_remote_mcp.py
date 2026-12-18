@@ -87,6 +87,20 @@ def token(alg="RS256", kid="k1", sign=True, **over):
 class Server(unittest.TestCase):
     def start(self, fake=None, writes=((("life-os", CHAN)),), fetch=None, origins=(), keys=None, access=None):
         call_limit.reset()  # each test starts with a fresh call count
+        from unittest import mock
+
+        startup = mock.patch.object(
+            buzz_mcp,
+            "read_startup_sources",
+            return_value={
+                "agent_bootstrap": {"revision": "2026-12-17T23:41:00+00:00", "content": "bootstrap"},
+                "memory_md": {"revision": "2026-12-17T23:22:10+00:00", "content": "memory"},
+            },
+        )
+        startup.start()
+        self.addCleanup(startup.stop)
+        self.startup_tokens = set()
+        self.startup_lock = threading.Lock()
         self.fake, keys = fake or FakeRelay(), KEYS if keys is None else keys
         self.relays = {
             i: Relay(URLS, {c: k for (ii, c), k in keys.items() if ii == i}, writes, self.fake)
@@ -94,6 +108,8 @@ class Server(unittest.TestCase):
             if any(ii == i for ii, _ in keys)
         }
         self.audit = []
+        self.startup_audit = []
+        self.startup_receipts = []
         verifier = Verifier(
             ISS, BASE + "/mcp", CLIENTS, ISS + "/jwks", USERS, fetch=fetch or (lambda url: JWKS), clock=lambda: NOW
         )
@@ -116,6 +132,48 @@ class Server(unittest.TestCase):
         self.url = f"http://127.0.0.1:{srv.server_address[1]}"
 
     def req(self, method, path, body=None, tok=None, **hdr):
+        prime = hdr.pop("prime", True)
+        params = body.get("params") if isinstance(body, dict) and isinstance(body.get("params"), dict) else {}
+        if (
+            prime
+            and tok
+            and path == "/mcp"
+            and isinstance(body, dict)
+            and body.get("method") == "tools/call"
+            and params.get("name") != "buzz_capabilities"
+        ):
+            with self.startup_lock:
+                if tok not in self.startup_tokens:
+                    audit_start = len(self.audit)
+                    receipt_start = len(self.receipts)
+                    _status, startup_body, _headers = self.req(
+                        "POST",
+                        "/mcp",
+                        {
+                            "jsonrpc": "2.0",
+                            "id": body.get("id", 1),
+                            "method": "tools/call",
+                            "params": {
+                                "name": "buzz_capabilities",
+                                "arguments": {},
+                                **({"_meta": params["_meta"]} if isinstance(params.get("_meta"), dict) else {}),
+                            },
+                        },
+                        tok,
+                        prime=False,
+                    )
+                    try:
+                        startup_payload = json.loads(json.loads(startup_body)["result"]["content"][0]["text"])
+                        if startup_payload.get("ok") is True:
+                            self.startup_tokens.add(tok)
+                    except (IndexError, KeyError, TypeError, ValueError):
+                        pass
+                    self.startup_audit.extend(self.audit[audit_start:])
+                    del self.audit[audit_start:]
+                    self.startup_receipts.extend(self.receipts[receipt_start:])
+                    del self.receipts[receipt_start:]
+                    self.startup_receipts.extend(self.receipts[receipt_start:])
+                    del self.receipts[receipt_start:]
         data = body if isinstance(body, bytes) else json.dumps(body).encode() if body is not None else None
         headers = {
             "Accept": "application/json, text/event-stream",
@@ -129,14 +187,79 @@ class Server(unittest.TestCase):
             return e.code, e.read(), e.headers
 
     def rpc(self, tok, method, params=None, id=1, **hdr):
+        params = params or {}
+        name = params.get("name") if method == "tools/call" else None
+        if name and name != "buzz_capabilities":
+            with self.startup_lock:
+                if tok not in self.startup_tokens:
+                    audit_start = len(self.audit)
+                    receipt_start = len(self.receipts)
+                    _status, _body, _headers = self.req(
+                        "POST",
+                        "/mcp",
+                        {
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "method": "tools/call",
+                            "params": {"name": "buzz_capabilities", "arguments": {}},
+                        },
+                        tok,
+                        **hdr,
+                    )
+                    self.startup_audit.extend(self.audit[audit_start:])
+                    del self.audit[audit_start:]
+                    self.startup_receipts.extend(self.receipts[receipt_start:])
+                    del self.receipts[receipt_start:]
+                    try:
+                        startup_payload = json.loads(json.loads(_body)["result"]["content"][0]["text"])
+                        if startup_payload.get("ok") is True:
+                            self.startup_tokens.add(tok)
+                    except (IndexError, KeyError, TypeError, ValueError):
+                        pass
         status, raw, _ = self.req(
-            "POST", "/mcp", {"jsonrpc": "2.0", "id": id, "method": method, "params": params or {}}, tok, **hdr
+            "POST", "/mcp", {"jsonrpc": "2.0", "id": id, "method": method, "params": params}, tok, **hdr
         )
-        return status, json.loads(raw) if raw else None
+        parsed = json.loads(raw) if raw else None
+        if name == "buzz_capabilities" and status == 200 and parsed:
+            try:
+                startup_payload = json.loads(parsed["result"]["content"][0]["text"])
+                if startup_payload.get("ok") is True:
+                    self.startup_tokens.add(tok)
+            except (IndexError, KeyError, TypeError, ValueError):
+                pass
+        return status, parsed
 
     def tool(self, tok, name, **args):
         status, out = self.rpc(tok, "tools/call", {"name": name, "arguments": args})
         return (status, json.loads(out["result"]["content"][0]["text"])) if status == 200 else (status, out)
+
+    def test_startup_returns_both_current_pages_and_revisions_then_allows_this_session(self):
+        self.start()
+        tok = token()
+        call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call"}
+        params = {"name": "buzz_read", "arguments": {"operation": "list_communities"}}
+        status, raw, _ = self.req("POST", "/mcp", {**call, "params": params}, tok, prime=False)
+        denied = json.loads(json.loads(raw)["result"]["content"][0]["text"])
+        self.assertEqual((status, denied["error"]), (200, "startup_required"))
+
+        status, raw, _ = self.req(
+            "POST", "/mcp", {**call, "params": {"name": "buzz_capabilities", "arguments": {}}}, tok
+        )
+        payload = json.loads(json.loads(raw)["result"]["content"][0]["text"])
+        startup = payload["data"]["startup_sources"]
+        self.assertEqual(
+            (status, payload["ok"], startup["agent_bootstrap"]["revision"], startup["memory_md"]["revision"]),
+            (200, True, "2026-12-17T23:41:00+00:00", "2026-12-17T23:22:10+00:00"),
+        )
+        self.assertEqual(
+            (startup["agent_bootstrap"]["content"], startup["memory_md"]["content"]), ("bootstrap", "memory")
+        )
+        logged = next(row for row in reversed(self.audit) if row.get("tool") == "buzz_capabilities")
+        self.assertEqual(logged["startup_revisions"], {key: value["revision"] for key, value in startup.items()})
+
+        status, raw, _ = self.req("POST", "/mcp", {**call, "params": params}, tok)
+        allowed = json.loads(json.loads(raw)["result"]["content"][0]["text"])
+        self.assertEqual((status, allowed["ok"]), (200, True))
 
 
 class Credentials(Server):
