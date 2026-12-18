@@ -1,6 +1,6 @@
 {
- "captured": "2026-11-13",
- "today": "2026-11-13",
+ "captured": "2026-12-18",
+ "today": "2026-12-18",
  "jobs": {
   "910": [
    "Go",
@@ -16,10 +16,6 @@
   ],
   "2979": [
    "No-Go",
-   "EXCLUDE"
-  ],
-  "6795": [
-   "Go",
    "EXCLUDE"
   ],
   "7039": [
@@ -42,20 +38,12 @@
    "No-Go",
    "EXCLUDE"
   ],
-  "10580": [
-   "Go",
-   "EXCLUDE"
-  ],
   "10608": [
    "No-Go",
    "EXCLUDE"
   ],
   "10990": [
    "No-Go",
-   "EXCLUDE"
-  ],
-  "11510": [
-   "Go",
    "EXCLUDE"
   ],
   "13235": [
@@ -66,15 +54,7 @@
    "Go",
    "EXCLUDE"
   ],
-  "21715": [
-   "Go",
-   "EXCLUDE"
-  ],
   "23821": [
-   "Go",
-   "EXCLUDE"
-  ],
-  "23894": [
    "Go",
    "EXCLUDE"
   ],
@@ -84,10 +64,6 @@
   ],
   "25632": [
    "No-Go",
-   "EXCLUDE"
-  ],
-  "26560": [
-   "Go",
    "EXCLUDE"
   ],
   "26586": [
@@ -123,7 +99,7 @@
    "EXCLUDE"
   ],
   "32386": [
-   "Go",
+   "No-Go",
    "EXCLUDE"
   ],
   "32761": [
@@ -134,31 +110,11 @@
    "Go",
    "EXCLUDE"
   ],
-  "33744": [
-   "Go",
-   "EXCLUDE"
-  ],
-  "34163": [
-   "No-Go",
-   "EXCLUDE"
-  ],
   "34531": [
    "Go",
    "EXCLUDE"
   ],
-  "34972": [
-   "No-Go",
-   "EXCLUDE"
-  ],
   "35146": [
-   "Go",
-   "EXCLUDE"
-  ],
-  "35514": [
-   "Go",
-   "EXCLUDE"
-  ],
-  "35629": [
    "Go",
    "EXCLUDE"
   ],
@@ -174,33 +130,77 @@
    "No-Go",
    "EXCLUDE"
   ],
-  "42722": [
+  "46538": [
    "Go",
    "EXCLUDE"
   ],
-  "44931": [
-   "Go",
-   "ADMIT"
-  ],
-  "46538": [
-   "Go",
-   "ADMIT"
-  ],
   "46605": [
    "Go",
-   "ADMIT"
+   "EXCLUDE"
   ],
   "47695": [
    "Go",
-   "ADMIT"
-  ],
-  "48976": [
-   "Go",
-   "ADMIT"
+   "EXCLUDE"
   ],
   "49543": [
    "Go",
+   "EXCLUDE"
+  ],
+  "50321": [
+   "Go",
+   "EXCLUDE"
+  ],
+  "53472": [
+   "Go",
+   "EXCLUDE"
+  ],
+  "57154": [
+   "No-Go",
+   "EXCLUDE"
+  ],
+  "59948": [
+   "Go",
+   "EXCLUDE"
+  ],
+  "60935": [
+   "No-Go",
+   "EXCLUDE"
+  ],
+  "61101": [
+   "No-Go",
+   "EXCLUDE"
+  ],
+  "62200": [
+   "Go",
+   "REVIEW"
+  ],
+  "66793": [
+   "Go",
+   "EXCLUDE"
+  ],
+  "67703": [
+   "No-Go",
+   "EXCLUDE"
+  ],
+  "70202": [
+   "Go",
    "ADMIT"
+  ],
+  "71149": [
+   "No-Go",
+   "EXCLUDE"
+  ],
+  "72193": [
+   "Go",
+   "ADMIT"
+  ],
+  "73551": [
+   "Go",
+   "ADMIT"
+  ],
+  "73912": [
+   "Go",
+   "REVIEW"
   ]
  }
 }
