@@ -753,6 +753,7 @@
     {"principal": "hermes-main", "tool": "figma_revision", "action": "read", "provider": "buzz", "account_alias": null, "host": "oracle-edge", "source": "lifeos/platform/native_first.py", "as_of": "2026-12-17", "max_age_days": 90, "status": "synthetic"},
     {"principal": "hermes-writer", "tool": "figma_revision", "action": "read", "provider": "buzz", "account_alias": null, "host": "oracle-edge", "source": "lifeos/platform/native_first.py", "as_of": "2026-12-17", "max_age_days": 90, "status": "synthetic"},
     {"principal": "hermes-claude-hermes", "tool": "figma_revision", "action": "read", "provider": "buzz", "account_alias": null, "host": "oracle-edge", "source": "lifeos/platform/native_first.py", "as_of": "2026-12-17", "max_age_days": 90, "status": "synthetic"},
-    {"principal": "claude-chat", "tool": "figma_revision", "action": "read", "provider": "buzz", "account_alias": null, "host": "oracle-edge", "source": "lifeos/platform/native_first.py", "as_of": "2026-12-17", "max_age_days": 90, "status": "synthetic"}
+    {"principal": "claude-chat", "tool": "figma_revision", "action": "read", "provider": "buzz", "account_alias": null, "host": "oracle-edge", "source": "lifeos/platform/native_first.py", "as_of": "2026-12-17", "max_age_days": 90, "status": "synthetic"},
+    {"principal": "codex", "tool": "figma_revision", "action": "read", "provider": "buzz", "account_alias": null, "host": "oracle-edge", "source": "lifeos/platform/native_first.py", "as_of": "2026-12-17", "max_age_days": 90, "status": "synthetic"}
   ]
 }

@@ -10117,6 +10117,20 @@
    "revoked": false
   },
   {
+   "id": "g-codex-personal-figma_revision",
+   "principal": "codex",
+   "tenant": "personal",
+   "account": "buzz",
+   "tool": "figma_revision",
+   "purpose": "figma-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "mcp-credential-codex",
+   "expires": "2027-02-25",
+   "revoked": false
+  },
+  {
    "id": "g-mac-claude-code-personal-figma_revision",
    "principal": "mac-claude-code",
    "tenant": "personal",

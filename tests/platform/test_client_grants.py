@@ -383,7 +383,7 @@ class SeededGrants(unittest.TestCase):
                 ("codex", "personal", "buzz_publish", ("write",)),  # Codex's own Buzz identity
             }
             | {("codex", "personal", op, ("read",) if op in TODOIST_READS else ("write",)) for op in TODOIST_TOOLS}
-            | {("codex", "personal", op, ("read",)) for op in (*GRAPH_TOOLS, *READ_PACK)}
+            | {("codex", "personal", op, ("read",)) for op in (*GRAPH_TOOLS, *READ_PACK, *FIGMA_TOOLS)}
             | {
                 ("codex", "personal", op, ("read",) if op in ORCH_READS else ("write",))
                 for op in ORCH_READS + ("agent_dispatch", "agent_cancel", "agent_rename")
