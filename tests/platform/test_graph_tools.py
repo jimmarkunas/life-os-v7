@@ -762,17 +762,14 @@ class _Unserved(unittest.TestCase):
 
 
 class _Wiring(unittest.TestCase):
-    def test_the_store_is_wired_only_when_all_four_names_are_present_and_no_client_is(self):
-        full = {"CKPT_DB_HOST": "h", "CKPT_DB_NAME": "n", "CKPT_DB_USER": "u", "CKPT_DB_PASSWORD": "p"}
+    def test_the_one_store_is_aura_and_the_old_checkpoint_names_wire_nothing(self):
+        names = ("URI", "USERNAME", "PASSWORD")
         wired = {"client": None, "store": None}
-        gt.wire(full, wired)
-        self.assertIsInstance(wired["store"], gi.CheckpointStore)
-        self.assertIsNone(wired["client"])
-        for missing in full:
-            partial = {k: v for k, v in full.items() if k != missing}
-            state_ = {"client": None, "store": None}
-            gt.wire(partial, state_)
-            self.assertIsNone(state_["store"], missing)
+        gt.wire({f"NEO4J_AURA_FREE_{n}": "neo4j+s://abcd1234.databases.neo4j.io" for n in names}, wired)
+        self.assertIsInstance(wired["store"], gi.AuraStore)
+        old = {"client": None, "store": None}
+        gt.wire({f"CKPT_DB_{n}": "x" for n in ("HOST", "NAME", "USER", "PASSWORD")}, old)
+        self.assertIsNone(old["store"])
 
     def test_the_vendored_driver_imports_alone_and_is_the_pinned_version(self):
         done = subprocess.run(

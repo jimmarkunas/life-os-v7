@@ -1,11 +1,11 @@
 """Fill the derived Aura relationship index. Dry run by default; the synthetic fixture unless `--source real` is given.
 
   python tools/graph_index_sync.py                       plan only, against an empty in-memory graph (nothing is sent anywhere)
-  python tools/graph_index_sync.py --apply               apply to the in-memory graph and checkpoint (--times N repeats it)
+  python tools/graph_index_sync.py --apply               apply to the in-memory graph (--times N repeats it)
   python tools/graph_index_sync.py --apply --live        the one additive write of the fixture to Aura namespace gi1-fixture-v1
-  python tools/graph_index_sync.py --readback --live     read-only: the live namespace equals its source or checkpoint, pilot data unchanged
+  python tools/graph_index_sync.py --readback --live     read-only: the live namespace equals its source or holds records, pilot data unchanged
   python tools/graph_index_sync.py --rebuild             wipe and rebuild the in-memory graph only (refused with --live: no live delete)
-  python tools/graph_index_sync.py --source real --preview               read Jira and GitHub and print COUNTS only; no Aura, no checkpoint
+  python tools/graph_index_sync.py --source real --preview               read Jira and GitHub and print COUNTS only; no Aura
   python tools/graph_index_sync.py --source repo --preview               read only this repo's files (agents, tools, hosts, decisions) and print COUNTS; never live
   python tools/graph_index_sync.py --source real --apply --live --ns build   the recurring load into build-v1: architecture records only (agents, tools,
                                                          hosts, decisions, sources), never a ticket, pull request, proof or requirement; --ns prod loads only the personal
@@ -13,8 +13,8 @@
   python tools/graph_index_sync.py --source real --apply --live --ns both    on demand only: the same records into build-v1 and then the never-served twin gi3-rebuild-v1, which prints the rebuild proof
 
 A remote write needs both --apply and --live, and a real load also needs that environment value (the value alone authorizes nothing: Jim's
-approval is on the ticket). Live runs happen on Oracle, as the host user that reads the Bitwarden project, with `pymysql` importable
-(the gateway release carries one under vendor/); Aura is reached over HTTPS with the standard library. Output is counts, booleans and
+approval is on the ticket). Live runs happen on Oracle, as the host user that reads the Bitwarden project, Aura is reached over
+HTTPS with the standard library; nothing else stores graph data. Output is counts, booleans and
 16-character checksums; never a credential, host, id or text. Exit codes: 0 done, 2 refused before any write, 1 failed."""
 
 import argparse
@@ -54,10 +54,6 @@ NAMES = {
     "uri": "lifeos/edge/NEO4J_AURA_FREE_URI",
     "user": "lifeos/edge/NEO4J_AURA_FREE_USERNAME",
     "pw": "lifeos/edge/NEO4J_AURA_FREE_PASSWORD",
-    "host": "lifeos/edge/CKPT_DB_HOST",
-    "name": "lifeos/edge/CKPT_DB_NAME",
-    "user_db": "lifeos/edge/CKPT_DB_USER",
-    "password": "lifeos/edge/CKPT_DB_PASSWORD",
 }
 SOURCE_NAMES = {"notion_token": "lifeos/edge/NOTION_READONLY_TOKEN"}
 JIRA_NAMES = {
@@ -97,18 +93,8 @@ def live_parts(read_only=False, allow_delete=False):
     driver = graph_aura.HttpDriver(
         secrets["uri"], secrets["user"], secrets["pw"], read_only=read_only, allow_delete=allow_delete
     )
-    config = {
-        "host": secrets["host"],
-        "name": secrets["name"],
-        "user": secrets["user_db"],
-        "password": secrets["password"],
-    }
-    vendor = ROOT / "vendor"  # the gateway release carries the driver there; a repo checkout has it installed instead
-    if vendor.is_dir() and str(vendor) not in sys.path:
-        sys.path.append(str(vendor))
-    store = gi.CheckpointStore(gi.connect_checkpoint(config))
-    store.ensure_table()
-    return gi.AuraClient(driver), store
+    client = gi.AuraClient(driver)
+    return client, gi.AuraStore(client)
 
 
 def real_records_live(environ):
@@ -405,12 +391,11 @@ def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=
 
 
 def readback(client, store, ns, nodes, edges, now, out, real=False):
-    """No write: the namespace equals its source (the fixture) or its checkpoint (real data moves), the checkpoint serves it,
+    """No write: the namespace equals its source (the fixture) or, for real data that moves, holds records and no foreign content; AuraDB serves it,
     and the pilot data matches its baseline."""
     live_nodes, live_edges, foreign = client.read_namespace(ns)
-    row = store.latest(ns)
     if real:
-        equal = bool(row) and not foreign and row["checksum"] == gi.checksum(live_nodes, live_edges)
+        equal = bool(live_nodes) and not foreign
     else:
         desired_nodes, desired_edges = gi.validate_all(nodes, edges)
         equal = (live_nodes, live_edges) == (desired_nodes, desired_edges) and not foreign
@@ -432,8 +417,6 @@ def readback(client, store, ns, nodes, edges, now, out, real=False):
         **counts_of(live_nodes, live_edges),
         checksum16=gi.checksum(live_nodes, live_edges)[:16],
         served=served,
-        checkpoint_generation=row["generation"] if row else None,
-        checkpoint_status=row["status"] if row else None,
         pilot_unchanged=pilot_unchanged,
         pilot=pilot,
     )

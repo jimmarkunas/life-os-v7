@@ -424,72 +424,18 @@ class Live(unittest.TestCase):
         self.assertEqual((len(nodes), len(edges), foreign), (1, 0, 2))
 
 
-class FakeConnection:
-    def __init__(self, log, rows=None, fail_insert=False, rowcount=1):
-        self.log, self.rows, self.fail_insert, self.rowcount_value = log, rows or [], fail_insert, rowcount
-
-    def cursor(self):
-        return self
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-    def execute(self, text, params=None):
-        if self.fail_insert and text.startswith("INSERT"):
-            raise RuntimeError("duplicate")
-        self.log.append((text, params))
-        self.rowcount = self.rowcount_value
-
-    def fetchone(self):
-        return self.rows[0] if self.rows else None
-
-    def close(self):
-        pass
-
-
 class Checkpoint(unittest.TestCase):
-    def test_the_store_names_only_its_own_table_and_never_deletes_or_replaces(self):  # acceptance 9
-        log = []
-        store = gi.CheckpointStore(lambda: FakeConnection(log))
-        store.ensure_table()
-        generation = store.begin(NS, T0)
-        store.publish(NS, generation, 12, 11, "a" * 64, "b" * 64, T0)
-        store.latest(NS)
-        self.assertEqual(generation, 1)
-        text = " ".join(t for t, _ in log)
-        self.assertIn("v7_graph_index_checkpoint", text)
-        self.assertEqual(set(re.findall(r"\bv7_[a-z_]+", text)), {"v7_graph_index_checkpoint"})
-        self.assertIsNone(re.search(r"\b(DELETE|REPLACE|DROP|TRUNCATE|ALTER)\b", text))
-        self.assertTrue(any("WHERE ns=%s AND generation=%s AND status='building'" in t for t, _ in log))
-
-    def test_a_duplicate_generation_and_a_publish_that_changes_nothing_fail_closed(self):
-        with self.assertRaisesRegex(gi.Failed, "CHECKPOINT_RACE"):
-            gi.CheckpointStore(lambda: FakeConnection([], fail_insert=True)).begin(NS, T0)
-        with self.assertRaisesRegex(gi.Failed, "CHECKPOINT_NOT_BUILDING"):
-            gi.CheckpointStore(lambda: FakeConnection([], rowcount=0)).publish(NS, 1, 1, 1, "a" * 64, "b" * 64, T0)
-
-    def test_the_latest_row_is_read_back_as_a_dict(self):
-        row = (NS, 3, "published", 12, 11, "a" * 64, "b" * 64, T0, T0)
-        got = gi.CheckpointStore(lambda: FakeConnection([], rows=[row])).latest(NS)
-        self.assertEqual((got["generation"], got["status"], got["nodes"]), (3, "published", 12))
-
-    def test_the_connection_uses_the_checkpoint_login_directly_with_no_tunnel(self):
-        seen = {}
-
-        class Driver:
-            @staticmethod
-            def connect(**kwargs):
-                seen.update(kwargs)
-                return "connection"
-
-        connect = gi.connect_checkpoint({"host": "h", "name": "d", "user": "u", "password": "p"}, driver=Driver)
-        self.assertEqual(connect(), "connection")
-        self.assertEqual((seen["host"], seen["database"], seen["user"]), ("h", "d", "u"))
-        self.assertNotIn("port", seen)
-        self.assertEqual(seen["autocommit"], True)
+    def test_aura_is_the_one_store_so_a_read_and_a_load_touch_nothing_else(self):
+        client = gi.MemoryClient()
+        nodes, edges = gi.fixture()
+        store = gi.AuraStore(client)
+        result = gi.apply(client, store, NS, nodes, edges, T0)
+        self.assertEqual(result["generation"], 0)  # nothing was opened or published anywhere
+        served_nodes, served_edges = gi.serve(
+            client, store, NS, T0 + timedelta(days=30)
+        )  # no age gate: Aura alone decides
+        self.assertEqual((len(served_nodes), len(served_edges)), (len(nodes), len(edges)))
+        self.assertFalse(hasattr(gi, "CheckpointStore") or hasattr(gi, "connect_checkpoint") or hasattr(gi, "TABLE"))
 
     def test_no_code_path_touches_the_v7_store(self):
         for path in (ROOT / "lifeos/platform/graph/graph_index.py", ROOT / "tools/graph_index_sync.py"):
