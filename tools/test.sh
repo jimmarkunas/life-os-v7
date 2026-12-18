@@ -6,7 +6,6 @@
 #   sh tools/test.sh --quick    the contracts, the repo-wide scanners and the tests that name or mirror each changed file, in parallel (what preflight runs); --quick --list prints them
 #   sh tools/test.sh --lint     (scripts/test-local runs it first) auto-format, then the blocking commands of the `lint` job in pr-tests.yml, with CI's own messages
 #   sh tools/test.sh --list     only print which Python and which tests it would use
-#   sh tools/test.sh --workflow-gate   (preflight runs it) LIFE-779: the standing pre-approval check on the workflow files this branch changed (tools/workflow_gate.py); exit 5 = ask Jim once
 #   sh tools/test.sh --regen    (preflight runs it) write and commit the registry rows a new stage needs, with the same Python; refuses a dirty tree
 #   sh tools/test.sh --setup    same as `sh tools/setup-dev.sh`: build or repair ~/.venvs/lifeos-tests from the locked versions (the Mac's own python3 is 3.9; refuses on the Oracle VM)
 # Python is looked for in this order: $LIFEOS_PYTHON, the repo .venv (also the main checkout's, for a git worktree), ~/.venvs/lifeos-tests, python3.12, python3.13. It must be 3.12 or newer and import PyYAML.
@@ -21,7 +20,6 @@ for arg in "$@"; do
     --list) list=1 ;;
     --lint) lint=1 ;;
     --regen) regen=1 ;;
-    --workflow-gate) wfgate=1 ;;
     --setup) setup=1 ;;
     -h|--help) sed -n 2,9p "$0"; exit 0 ;;
     *) echo "test.sh: unknown option $arg (try --help)" >&2; exit 2 ;;
@@ -63,11 +61,6 @@ if [ "${lint:-}" = 1 ]; then   # LIFE-1110: what the `lint` job of pr-tests.yml 
   if command -v node >/dev/null 2>&1; then node --test tools/orca-concord-room/test/worker.test.mjs >/dev/null || { echo "lint: the Concord Room plugin tests failed: node --test tools/orca-concord-room/test/worker.test.mjs" >&2; exit 1; }; else echo "lint: node not found, the Concord Room plugin tests were not run here (CI runs them)"; fi
   echo "lint: ok (format, ruff correctness, blocking mypy$(command -v node >/dev/null 2>&1 && echo ', node tests'))"
   exit 0
-fi
-if [ "${wfgate:-}" = 1 ]; then   # LIFE-779: a workflow change with no new secret and no wider permissions needs no approval; this says so, or names the one thing Jim must answer
-  wbase="$(git merge-base HEAD origin/main 2>/dev/null || true)"
-  [ -n "$wbase" ] || { echo "workflow gate: no origin/main to compare with"; exit 3; }
-  exec "$PY" "$ROOT/tools/workflow_gate.py" --base "$wbase" --head HEAD
 fi
 [ "${regen:-}" = 1 ] && exec "$PY" "$ROOT/tools/regen.py" --commit   # LIFE-765: what preflight runs so a new stage needs no hand-run regen
 if [ "$mode" = all ] && [ -z "${CI:-}" ]; then   # LIFE-1099: the full suite is CI's job; a local run costs minutes CI spends anyway

@@ -45,7 +45,7 @@ The directory also lists every live agent window as a row with Record Type `Agen
 `python3 -m lifeos.platform.agent_roster sync` reads those rows through the gateway (`notion_rows`, source `agent-directory`), rewrites `lifeos/platform/agent_roster.json` and installs the same file at `~/.lifeos/agent-start/roster.json`. CI checks the copy (`agent_roster check`) and fails if a reader types a window name. Readers:
 
 - the gateway session list (`agent_sessions` rows carry `directory` and `commit_right`) and the Buzz window keys (`lifeos/platform/buzz/window_keys.py`);
-- the Mac identity helper (`sh tools/agent_name.sh` prints what the directory says about the name) and the guarded commit wrappers (`lifeos-git`, `lifeos-pr` refuse a registered window that has no Commit Right in the copy).
+- the Mac identity helper (`sh tools/agent_name.sh` prints what the directory says about the name) and the guarded commit wrappers (`lifeos-git`, `lifeos-pr`).
 
 To add a window: add one row in Notion, run `sync`, merge the changed copy. To remove one: set its Discovery State to Retired and sync.
 

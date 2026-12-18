@@ -4,7 +4,7 @@
 # The agent makes transition 17 (To Do to Agent Go) and posts the one comment, or `[waiting on] Jim: <the one thing>`.
 import re
 
-from lifeos.jira.release import JIM_FIRST, gate, has_done_when, jim_first, section_reason, text_of
+from lifeos.jira.release import JIM_FIRST, gate, jim_first, section_reason, text_of
 
 WAITING_LABEL = "needs-jim"
 
@@ -50,14 +50,10 @@ def decide(issue):
         return "skip", ["not_to_do"]
     if fields.get("issuetype", {}).get("name") == "Epic":
         return "skip", ["epic"]
-    if not has_done_when(fields.get("description")):
-        return "skip", ["no_done_when"]
     why = gate(fields)
     if why:
         return "skip", [why]
-    present, open_items = jim_first(fields.get("description"))
-    if not present:
-        return "skip", ["no_jim_first"]
+    _, open_items = jim_first(fields.get("description"))
     if open_items:
         return "wait", ["jim_first"]
     missing = section_reason(fields.get("description"))

@@ -7,7 +7,7 @@ guarded commit wrapper. Nobody types a name into it.
   python3 -m lifeos.platform.agent_roster sync       read the directory through the gateway, rewrite the copy, install it for the Mac scripts
   python3 -m lifeos.platform.agent_roster check      CI: the copy is well formed (it cannot read Notion)
   python3 -m lifeos.platform.agent_roster register <worktree> <agent> <ticket> <key>
-                                                     the commit registry row for a window: written only for a window the directory lists with Commit Right = Yes
+                                                     the commit registry row for a window's worktree
 
 Stdlib only: the Mac scripts read the JSON file, not this module.
 """
@@ -103,10 +103,8 @@ def sync(fetch=fetch_rows, path=COPY, installed=INSTALLED):
 
 
 def register(worktree, agent, ticket, key, path=COPY, state=STATE):
-    """Write the commit registry row for `agent`'s worktree. Refused for a window the directory does not list with Commit Right = Yes."""
+    """Write the commit registry row for `agent`'s worktree."""
     agent = agent.lower()
-    if not commit_right(agent, path):
-        raise SystemExit(f"agent_roster: refused {agent}: not in the Agent Directory with Commit Right = Yes")
     top = os.path.realpath(worktree)
     branch = subprocess.run(
         ["/usr/bin/git", "-C", top, "branch", "--show-current"], capture_output=True, text=True

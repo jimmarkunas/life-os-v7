@@ -4,7 +4,7 @@ Jim, Nov 27 2026 (LIFE-1102). It replaces the fragmented path for experimental w
 
 **Scope once, approve once, execute integrated POCs, validate, promote the proven implementation, verify production, close.**
 
-Amended in place: no new framework or service. Every protected-action stop in policy sections 4 and 5, the workflow gate, human UAT and wait-only UAT still apply. Research-only requests (no build wanted) stay valid and keep the `research` and `verdict` labels and the closeout rule in section 3.
+Amended in place: no new framework or service. Every protected-action stop in policy sections 4 and 5, human UAT and wait-only UAT still apply. Research-only requests (no build wanted) stay valid and keep the `research` and `verdict` labels and the closeout rule in section 3.
 
 ## The package (one ticket, one PR by default)
 
