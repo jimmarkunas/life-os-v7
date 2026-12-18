@@ -2,8 +2,8 @@
   "canon_revision": "2026-12-16T04:34:00Z",
   "copies": {
     "AGENTS.md": {
-      "base_sha256": "20230f752e10eb906bc07d219826b22b9e9b34a4167769e9bb91962712bdab73",
-      "output_sha256": "f295653f7ceaa6568a94c5d43c90bc588f93d476ea32143acafaadab75f6b9fe"
+      "base_sha256": "a1d898089eeb5303e71d83800cd21d59c1bd848af0fb64c757d6f72c695eb79a",
+      "output_sha256": "ac5e97c4b5c3da0a84b111e695f1c1b2e0f5356a73ecc5567198baf04462955b"
     },
     "docs/agent/assistant-rules.md": {
       "base_sha256": "95303b084a54b93d142ab07f83dd4ffe413ff27f77344158fa5cdd649304848f",
