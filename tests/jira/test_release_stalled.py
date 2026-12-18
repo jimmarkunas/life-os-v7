@@ -148,7 +148,7 @@ class Release(unittest.TestCase):
         self.assertEqual(
             out["skipped"],
             {"blocked_by_open": 1, "missing_section:Access needed": 1, "not_ready_label": 1, "jim_first_open": 1},
-        )  # LIFE-12 lacks a Done-when line and the Access needed section: only the second one is a stop now
+        )  # the child with no Done-when line and no Access needed section stops only on the second
         self.assertEqual((out["released"], [p for p, _ in fake.posts][0]), (1, "/rest/api/3/issue/LIFE-15/transitions"))
 
     def test_only_a_child_with_exactly_one_ready_label_is_released(self):
