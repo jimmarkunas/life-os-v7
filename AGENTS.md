@@ -31,3 +31,4 @@ Canon revision: 4d162119
 For Lock 3, follow the generated gateway rule in `lifeos/platform/assistant_rules.md`.
 <!-- END GENERATED CANON RULE: REQ-83 -->
 - Ticket comments: an agent posts at most one start comment and one closeout comment per ticket and edits its closeout instead of adding more; the gateway posts none on dispatch, cancel or refusal (LIFE-1361).
+- Ticket comments: an agent posts at most one start comment and one closeout comment per ticket and edits its closeout instead of adding more; the gateway posts none on dispatch, cancel or refusal (LIFE-1361).
