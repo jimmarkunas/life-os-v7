@@ -1,0 +1,6 @@
+{
+  "id": "lifeos-startup",
+  "name": "LIFE OS Startup",
+  "activation": { "onStartup": true },
+  "configSchema": { "type": "object", "additionalProperties": false }
+}

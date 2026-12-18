@@ -230,6 +230,8 @@ def ask_one(target, q):
         "sources": sorted(set(tools)),
         "session": session,
         "calls": CALLS.pop(session, []),
+        "begin": begin.isoformat(),
+        "end": end.isoformat(),
     }
 
 

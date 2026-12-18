@@ -11,7 +11,7 @@ from pathlib import Path
 from lifeos.buzz import nip98
 from lifeos.buzz.auth import SCOPES, AuthError, Verifier
 from lifeos.buzz.relay import ALIAS, COMMUNITIES, COUNCIL_TYPES, CURSOR_TTL, ETYPES, HEX, MAX_TEXT, RELAY_MAX, URL, BuzzError, Relay, SIGNING
-from lifeos.buzz import gateway_ops
+from lifeos.buzz import gateway_ops, startup_rule
 
 # openclaw, claude-code and codex: the private buzz-production community only; muse: Meta-hosted, own key and grants; duet: the Claude Duet app
 PRIVATE_ONLY = ("openclaw", "claude-code", "codex"); IDENTITIES = ("claude", "chatgpt", "muse", "duet") + PRIVATE_ONLY
@@ -228,8 +228,10 @@ def read_startup_sources():
     return sources
 
 
-# Clients that carry no session id and start a fresh agent session with a new initialize.
-FRESH_SESSION_ON_INITIALIZE = frozenset({"openclaw"})
+# Assistants whose harness opens one run per message with a run id of its own (_meta openai/session) on its startup call. The model's own
+# calls carry no id: they belong to that credential's open run, and with no open run they are refused.
+HARNESS_CREDENTIALS = frozenset({"cred:hermes-main", "cred:openclaw"})
+RUN_SECONDS = 600
 
 
 def startup_session_key(who):
@@ -341,6 +343,7 @@ def add_startup_sources(reply):
         return reply
     try:
         payload["data"]["startup_sources"] = read_startup_sources()
+        payload["data"]["startup_rule"] = startup_rule.rule(payload["data"]["startup_sources"])
     except BuzzError as error:
         payload = {"ok": False, "contract": CONTRACT, "error": error.code, **error.detail}
         result = {**result, "isError": True}
@@ -385,6 +388,16 @@ def handler(relays, auth, base, origins=(), audit=_audit, access=None, receipts=
     bases = {base[8:]: base, **{a[8:-4]: a[:-4] for a in auth.extra_audiences}}
     ids = {(c, k): nip98.pubkey(v)[:16] for c, r in relays.items() for k, v in r.keys.items()}
     startup_sessions, startup_lock = {}, threading.Lock()
+    open_runs = {}
+
+    def run_session(msg, who):
+        """-> the call's own host session, else (harness credentials only) the id of that credential's open run."""
+        explicit = buzz_watch and buzz_watch.host_session(msg, who)
+        if explicit or who.get("sub") not in HARNESS_CREDENTIALS:
+            return explicit
+        with startup_lock:
+            row = open_runs.get(who["sub"])
+        return row[0] if row and time.monotonic() - row[1] < RUN_SECONDS else None
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -449,14 +462,11 @@ def handler(relays, auth, base, origins=(), audit=_audit, access=None, receipts=
             if not isinstance(msg, dict):
                 return self._send(400, {"error": "bad request"})
             params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
-            if msg.get("method") == "initialize" and who.get("client") in FRESH_SESSION_ON_INITIALIZE and (initialize_key := startup_session_key({**who, "session": buzz_watch and buzz_watch.host_session(msg, who)})):
-                with startup_lock:
-                    startup_sessions.pop(initialize_key, None)  # a client with no session id of its own opens a new session by initializing: its startup call counts once per session, not once per 24 hours
             if mcp_modern is None and (self.headers.get("MCP-Protocol-Version", PROTOCOL) not in (*VERSIONS, "2025-11-25") or not ("json" in (accept := self.headers.get("Accept", "application/json")) or "*/*" in accept)): return self._send(400, {"error": "unsupported_protocol_or_accept"})  # without the protocol module: the strict legacy check only, so a modern request is refused, never waved through
             if mcp_modern and (early := mcp_modern.intake(self.headers, msg, who, VERSIONS, EVENTS.get("on"), memory_tools and memory_tools.rules_text)): memory_tools and early[0] == 200 and audit(memory_tools.audit_record(msg, early[1], who)); return self._send(*early)  # both protocol eras: headers, versions, server/discover (audited)
             if msg.get("method") == "tools/call":
                 raw_name = params.get("name")
-                session_who = {**who, "session": buzz_watch and buzz_watch.host_session(msg, who)}
+                session_who = {**who, "session": run_session(msg, who)}
                 internal_snapshot = (
                     raw_name == "buzz_read"
                     and is_day_snapshot_internal_call(
@@ -465,7 +475,7 @@ def handler(relays, auth, base, origins=(), audit=_audit, access=None, receipts=
                     )
                 )
                 has_gateway_identity = who.get("client") in relays or bool((who.get("facts") or {}).get("credential"))
-                if has_gateway_identity and raw_name != "buzz_capabilities" and startup_gate_applies(session_who, access) and startup_session_key(session_who) not in startup_sessions and not internal_snapshot:
+                if has_gateway_identity and raw_name != "buzz_capabilities" and startup_gate_applies(session_who, access) and (startup_session_key(session_who) not in startup_sessions or (who.get("sub") in HARNESS_CREDENTIALS and not session_who["session"])) and not internal_snapshot:
                     key = startup_session_key(session_who)
                     audit({"client": who["client"], "sub": who["sub"], "startup_session": (key or "unidentified")[:24],
                            "tool": str(raw_name or "unknown_tool")[:64], "outcome": "startup_required",
@@ -487,7 +497,7 @@ def handler(relays, auth, base, origins=(), audit=_audit, access=None, receipts=
             if spec and need not in who["scopes"]:
                 return self._deny(403, "insufficient_scope", need)
             args = (mcp_access.lift_flat(params["arguments"], MEMORY_OPS) if mcp_access and params.get("name") == "buzz_read" else params["arguments"]) if isinstance(params.get("arguments"), dict) else {}
-            relay, who = relays.get(who["client"]), {**who, "session": buzz_watch and buzz_watch.host_session(msg, who), "window": claim}  # the host's anonymized conversation id as a keyed hash: correlation only, from _meta, never from arguments
+            relay, who = relays.get(who["client"]), {**who, "session": run_session(msg, who), "window": claim}  # the host's anonymized conversation id as a keyed hash: correlation only, from _meta, never from arguments
             if relay is None and who.get("facts", {}).get("credential") and (params.get("name") == "buzz_capabilities" or (params.get("name") == "buzz_read" and (args.get("operation") not in READ or args.get("operation") in ("list_communities", *ROUTES, *MEMORY_OPS)))):
                 relay = Relay({}, {})
             legacy = params.get("name") in TOOLS
@@ -517,6 +527,8 @@ def handler(relays, auth, base, origins=(), audit=_audit, access=None, receipts=
                         now = time.monotonic()
                         startup_sessions.update({k: v for k, v in startup_sessions.items() if now - v[0] < 86_400})
                         startup_sessions[startup_session] = (now, startup_revisions)
+                        if who.get("sub") in HARNESS_CREDENTIALS and who.get("session"):
+                            open_runs[who["sub"]] = (who["session"], now)
                 audit({"client": who["client"], "identity": ids.get((who["client"], comm)), "sub": who["sub"], "iat": who["iat"], "exp": who["exp"], "tid": who["tid"], "session": (who.get("session") or "")[:8] or None, "tool": params["name"] + (":" + args["operation"] if not legacy and args.get("operation") in (*READ, *PUBLISH) else ""), "community": comm,
                        "to": next((r for r in (args.get("recipient"), (args.get("arguments") or {}).get("recipient") if isinstance(args.get("arguments"), dict) else None) if isinstance(r, str) and ALIAS.match(r)), None),
                        "outcome": inner.get("error", "ok") if isinstance(inner, dict) else "ok",
