@@ -204,7 +204,7 @@ def merged_into_main(path):
 
 
 def outstanding():
-    """LIFE-1361: -> `ticket_work <agent> <ticket> <uncommitted|unmerged>` lines, one per registered checkout whose ticket branch holds work that is not on
+    """-> `ticket_work <agent> <ticket> <uncommitted|unmerged>` lines, one per registered checkout whose ticket branch holds work that is not on
     main: a change in the folder, or commits that origin/main does not have. The gateway's window fallback refuses to move such a ticket to another window."""
     lines = []
     for rec in entries():

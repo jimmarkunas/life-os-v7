@@ -32,7 +32,7 @@ def _git(*args, cwd=None):
 
 
 def save_checkout(out):
-    """LIFE-1361: before it closes anything, an agent's unsaved work in this checkout is committed to its ticket branch and pushed (tools/save_work.py)."""
+    """before it closes anything, an agent's unsaved work in this checkout is committed to its ticket branch and pushed (tools/save_work.py)."""
     top = _git("rev-parse", "--show-toplevel").stdout.strip()
     script = os.path.join(top, "tools", "save_work.py") if top else ""
     if script and os.path.isfile(script):
@@ -43,10 +43,9 @@ def save_checkout(out):
 
 
 def release_checkouts(key, out):
-    """LIFE-1361: the ticket is Done, so the checkouts registered for it go, with the safe commands only (no --force, `branch -d`, never -D);
+    """the ticket is Done, so the checkouts registered for it go, with the safe commands only (no --force, `branch -d`, never -D);
     a checkout with changes or an unmerged branch is kept and named."""
-    state = os.environ.get("LIFEOS_AGENT_START_STATE") or os.path.expanduser("~/.lifeos/agent-start")
-    folder = os.path.join(state, "worktrees")
+    folder = os.path.expanduser("~/.lifeos/agent-start/worktrees")
     for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else ():
         row = os.path.join(folder, name)
         if os.path.islink(row) or not os.path.isfile(row):

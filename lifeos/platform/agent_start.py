@@ -187,7 +187,7 @@ def make(environ, run=subprocess.run):
             rows, tabs, work = [], {"closed": [], "unknown": []}, []
             for line in out.splitlines():
                 held = TICKET_WORK.match(line)
-                if held:  # a ticket branch with uncommitted or unmerged work, and the window that owns it (LIFE-1361)
+                if held:  # a ticket branch with uncommitted or unmerged work, and the window that owns it
                     work.append({"agent": held.group(1), "ticket": held.group(2), "why": held.group(3)})
                     continue
                 found = LINE.match(line)

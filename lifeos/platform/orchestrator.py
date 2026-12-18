@@ -623,7 +623,7 @@ def _next_idle(agent, state):
 
 def _held_work(ticket, state):
     """-> (owning window, "uncommitted" or "unmerged") when a checkout registered for the ticket holds work that is not on main, else None. Read from the
-    Mac's list; an unreadable list proves nothing (LIFE-1361)."""
+    Mac's list; an unreadable list proves nothing."""
     mac = state.get("mac")
     try:
         held = (mac.sessions().get("ticket_work") or []) if mac is not None else []
@@ -639,7 +639,7 @@ def _fall_back(agent, ticket, text, key, args, state, why):
     """The named window answered `why` (window_busy, window_not_promptable or window_not_live): -> the answer from the next idle, promptable window of the same
     surface and program, naming which window took the task. None when `why` is window_not_live and no such window exists (the old path decides);
     otherwise a refusal with the reason. Never a new window. A ticket whose branch holds uncommitted work or an unmerged branch is never moved: the answer
-    refuses and names the window that owns it (LIFE-1361)."""
+    refuses and names the window that owns it."""
     held = _held_work(ticket, state)
     if held:
         owner, what = held
