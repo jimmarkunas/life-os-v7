@@ -47,10 +47,17 @@ QUIET_S, RATE_N, RATE_S, HOURS = 24 * 3600, 30, 600, range(6, 23)
 CAP_WINDOW_S = 3600
 # Three times each client's highest hourly count in the approved 14-day baseline.
 HOURLY_CAPS = {
-    "claude-chat": 0, "chatgpt-chat": 0, "claude-code-mac": 0,
-    "mac-claude-code": 3, "oracle-claude-code": 0, "openclaw": 0,
-    "hermes-librarian": 0, "hermes-main": 0, "hermes-writer": 0,
-    "hermes-claude-hermes": 0, "codex": 6,
+    "claude-chat": 0,
+    "chatgpt-chat": 0,
+    "claude-code-mac": 0,
+    "mac-claude-code": 3,
+    "oracle-claude-code": 0,
+    "openclaw": 0,
+    "hermes-librarian": 0,
+    "hermes-main": 0,
+    "hermes-writer": 0,
+    "hermes-claude-hermes": 0,
+    "codex": 6,
 }
 APPROVAL_TTL_S, RECEIPT_S = 300, 7 * 86400
 SENDER, CT = "todoist-guard", CENTRAL_ZONE
@@ -135,7 +142,9 @@ class Guard:
     """send(item): one Agent Inbox item; approvals: InboxApprovals or a test double; state_dir: where the ledger lives
     (None keeps everything in memory); clock -> epoch seconds."""
 
-    def __init__(self, send, approvals, state_dir=None, clock=time.time, dispatch=_background, report=_report, cap_enabled=True):
+    def __init__(
+        self, send, approvals, state_dir=None, clock=time.time, dispatch=_background, report=_report, cap_enabled=True
+    ):
         self.send, self.approvals, self.state_dir = send, approvals, state_dir
         self.clock, self.dispatch, self.report = clock, dispatch, report
         self.lock = threading.Lock()
@@ -244,11 +253,17 @@ class Guard:
             now = self.clock()
             with self.lock:
                 cap = HOURLY_CAPS[client]
-                count = sum(1 for item in self.ledger if item.get("c") == client and item.get("op") in WRITES and now - item.get("t", 0) < CAP_WINDOW_S)
+                count = sum(
+                    1
+                    for item in self.ledger
+                    if item.get("c") == client and item.get("op") in WRITES and now - item.get("t", 0) < CAP_WINDOW_S
+                )
                 count += self.pending.get(client, 0)
                 if count >= cap:
                     self._alert(
-                        "hourly_cap", client, int(now // CAP_WINDOW_S),
+                        "hourly_cap",
+                        client,
+                        int(now // CAP_WINDOW_S),
                         f"Todoist hourly cap reached for {client}",
                         f"{_ct(now)}; cap {cap} attempted writes in the rolling hour. The write was refused.",
                     )

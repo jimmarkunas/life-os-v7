@@ -310,8 +310,13 @@ class LedgerAndReceipt(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             guard, _, clock = make(folder, cap_enabled=True)
             with open(os.path.join(folder, "todoist-writes.jsonl"), "w") as handle:
-                handle.write(json.dumps({"t": int(NOON), "c": "mac-claude-code", "op": "todoist_task_create", "r": "http_400"}) + "\n")
-                handle.write(json.dumps({"t": int(NOON), "c": "mac-claude-code", "op": "todoist_task_create", "r": "ok"}) + "\n")
+                handle.write(
+                    json.dumps({"t": int(NOON), "c": "mac-claude-code", "op": "todoist_task_create", "r": "http_400"})
+                    + "\n"
+                )
+                handle.write(
+                    json.dumps({"t": int(NOON), "c": "mac-claude-code", "op": "todoist_task_create", "r": "ok"}) + "\n"
+                )
             again, _, _ = make(folder, clock, cap_enabled=True)
             run(again, "todoist_task_complete", {"task_id": "allowed"}, client="mac-claude-code")
             with self.assertRaises(T.GovernedError) as error:
