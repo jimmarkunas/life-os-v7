@@ -135,7 +135,9 @@ class Server(unittest.TestCase):
         prime = hdr.pop("prime", True)
         if (
             tok
-            and tok.startswith(("lm1.openclaw.", "lm1.hermes-main."))  # a harness credential's startup call opens its run
+            and tok.startswith(
+                ("lm1.openclaw.", "lm1.hermes-main.")
+            )  # a harness credential's startup call opens its run
             and isinstance(body, dict)
             and body.get("method") == "tools/call"
             and isinstance(body.get("params"), dict)
