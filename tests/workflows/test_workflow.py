@@ -560,7 +560,7 @@ LOADED = {
     "watchdog": {"watch": {"NTFY_TOPIC"}},
     "parity": {"parity": PARITY_NAMES},
     "parity-sync": {"sync": PARITY_NAMES | {"DOPPLER_WRITE_TOKEN"}},
-    "safety": {"safety": DB | {"FIT_PROFILE_EXTRA_JSON", "FIT_PROFILE_JSON", "NTFY_TOPIC"}},
+    "safety": {"safety": DB | JUMP | {"FIT_PROFILE_EXTRA_JSON", "FIT_PROFILE_JSON", "NTFY_TOPIC"}},
     "amazon": {
         "amazon": {
             "GMAIL_OAUTH_CLIENT_SECRET",
