@@ -32,17 +32,25 @@ def _config_url() -> str:
         return DEFAULT_URL
 
 
-def _token() -> str:
-    """The credential Hermes itself sends to the gateway (the lifeos-buzz server's Authorization header); the environment token is only the fallback."""
+def _file_token(path: str) -> str:
+    """The bearer in the lifeos-buzz server block of this profile's config.yaml (the profile the plugin sits in), or ""."""
     try:
-        from hermes_cli.config import load_config_readonly
-        from tools.mcp_tool_config import _interpolate_env_vars
-        header = str(_interpolate_env_vars(load_config_readonly()["mcp_servers"]["lifeos-buzz"]["headers"]["Authorization"]))
-        if header.lower().startswith("bearer ") and header.split(None, 1)[1].strip():
-            return header.split(None, 1)[1].strip()
-    except Exception:
+        with open(path, encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+        start = next(i for i, line in enumerate(lines) if line.strip() == "lifeos-buzz:")
+        for line in lines[start + 1:start + 20]:
+            found = re.search(r"Authorization:\s*Bearer\s+(\S+)", line)
+            if found and not found.group(1).startswith("$"):
+                return found.group(1).strip("\"'")
+    except (OSError, StopIteration):
         pass
-    return os.environ.get("LIFEOS_MCP_TOKEN", "").strip()
+    return ""
+
+
+def _token() -> str:
+    """The credential Hermes itself sends to the gateway (this profile's lifeos-buzz Authorization header); the environment token is only the fallback."""
+    config = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "config.yaml")
+    return _file_token(config) or os.environ.get("LIFEOS_MCP_TOKEN", "").strip()
 
 
 def _rpc(url: str, headers: dict, body: dict, timeout: float) -> tuple[Optional[str], Any]:
