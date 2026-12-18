@@ -1,8 +1,8 @@
 #!/bin/sh
 # LIFE-1354 (Jim, Dec 15 2026): ships a started window's registered branch in one command: lifeos-ship [--title T] [--summary FILE] [--rework MIN] [--dry-run].
 # For an Orca Codex window one exec-policy rule lets it run outside the sandbox. It checks the window with `lifeos-git check` (the registered worktree
-# and branch, the Agent Directory's commit right, the hooks and an unchanged guard), then runs MAIN's copy of tools/ship.py (taken with git archive,
-# never the window's own code) with --box, so the window's own code (format, lint, the workflow gate, tests) runs only inside lifeos-box. ship.py merges
+# and branch, the hooks and an unchanged guard), then runs MAIN's copy of tools/ship.py (taken with git archive,
+# never the window's own code) with --box, so the window's own code (format, lint, tests) runs only inside lifeos-box. ship.py merges
 # main in (never a rebase), fixes what is mechanical with a new commit, pushes normally (never a force-push), opens or updates the PR, arms auto-merge,
 # waits for the merge and then removes its own worktree and branch (git worktree remove with no --force, git branch -d, never -D).
 # Only the four options above are accepted, PATH and the Python are fixed, and every refusal is `lifeos-ship: refused <code>` and exit 2.

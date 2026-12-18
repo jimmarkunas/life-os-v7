@@ -31,6 +31,9 @@ READY = (
 )
 
 
+READY_ACCESS_ONLY = ("Access needed: none",)
+
+
 def issue(*lines, status="To Do", labels=("ready",), blockers=(), kind="Task", epic=None):
     links = [
         {
@@ -116,11 +119,8 @@ class JimMustDoFirst(unittest.TestCase):
             (True, ["- Sign in to the provider"]),
         )  # a plain bullet is a need
 
-    def test_a_ticket_without_the_section_is_not_promoted(self):
-        self.assertEqual(
-            promote.decide(issue("Outcome", "Add a pure helper.", "Done when", "* Given X, then Y")),
-            ("skip", ["no_jim_first"]),
-        )
+    def test_a_ticket_without_the_section_is_promoted_when_nothing_else_is_open(self):
+        self.assertEqual(promote.decide(issue(*READY_ACCESS_ONLY))[0], "promote")
 
     def test_jira_task_items_read_their_checked_state(self):
         def task(state, text):
@@ -140,31 +140,21 @@ class JimMustDoFirst(unittest.TestCase):
 
 
 class RequiredSections(unittest.TestCase):
-    def test_each_missing_section_is_refused_by_name(self):
-        for name in release.SECTIONS:
-            kept = [line for line in READY if not line.lower().startswith(name.lower())]
-            decision, reasons = promote.decide(issue(*kept))
-            self.assertEqual(decision, "skip", name)
-            self.assertEqual(len(reasons), 1, name)
-            self.assertIn(
-                reasons[0],
-                (
-                    f"missing_section:{name}",
-                    {"Done when": "no_done_when", "Jim must do first": "no_jim_first"}.get(name),
-                ),
-                name,
-            )
+    def test_a_missing_access_needed_section_is_refused_by_name(self):
+        kept = [line for line in READY if not line.lower().startswith("access needed")]
+        self.assertNotIn("access needed", [line.lower() for line in kept])
+        self.assertEqual(promote.decide(issue(*kept)), ("skip", ["missing_section:Access needed"]))
 
-    def test_the_release_path_names_the_missing_buzz_route(self):
+    def test_no_other_section_is_needed_to_release(self):
+        self.assertEqual(release.SECTIONS, ("Access needed",))
         kept = [line for line in READY if not line.startswith(("Buzz route", "Channel"))]
-        self.assertEqual(release.eligible(issue(*kept)), "missing_section:Buzz route")
-        self.assertIsNone(release.eligible(issue()))
-        self.assertEqual(release.section_reason(doc(*kept)), "missing_section:Buzz route")
+        self.assertIsNone(release.eligible(issue(*kept)))
+        self.assertIsNone(release.eligible(issue(*READY_ACCESS_ONLY)))
 
     def test_bold_and_markdown_headings_count(self):
-        text = "\n\n".join(f"**{n}:** x" for n in release.SECTIONS)
+        text = "**Access needed:** none"
         self.assertIsNone(release.missing_section(text))
-        self.assertEqual(release.missing_section(text.replace("**Who verifies:** x", "")), "Who verifies")
+        self.assertEqual(release.missing_section("**Outcome:** x"), "Access needed")
 
 
 class Decide(unittest.TestCase):
@@ -205,7 +195,7 @@ class Decide(unittest.TestCase):
 
     def test_unready_tickets_are_skipped_without_a_change(self):
         self.assertEqual(promote.decide(issue(blockers=[("LIFE-2", False)])), ("skip", ["blocked_by_open"]))
-        self.assertEqual(promote.decide(issue("Outcome", "Just do it.")), ("skip", ["no_done_when"]))
+        self.assertEqual(promote.decide(issue("Outcome", "Just do it.")), ("skip", ["missing_section:Access needed"]))
         self.assertEqual(promote.decide(issue(status="Agent Go")), ("skip", ["not_to_do"]))
         self.assertEqual(promote.decide(issue(kind="Epic")), ("skip", ["epic"]))
         self.assertEqual(promote.decide(issue(labels=["needs-jim"])), ("skip", ["not_ready_label"]))

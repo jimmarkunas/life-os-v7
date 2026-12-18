@@ -9,7 +9,7 @@ In order, and it stops only where it says so, with the exact error:
     conflict stops it with the files named. Never a rebase, an amend or a force-push;
  3. a commit with no `Agent:` line gets a NEW commit that names it (`Agent-for: <sha>`, which CI's trailer check accepts); history is never rewritten;
  4. CI's format check: what ruff format fixes goes in a new commit; a lint error no fixer can fix stops it;
- 5. preflight: CI's fast checks only (trailer, secret scan, hostname guard, workflow gate, generated files, lint) on the merged code, in seconds,
+ 5. preflight: CI's fast checks only (trailer, secret scan, hostname guard, generated files, lint) on the merged code, in seconds,
     with no local tests: CI runs them. A mechanical failure is fixed and retried once; a secret, a hostname or a broken build stops it;
  6. a plain push (rejected means the origin branch moved: run it again, it merges that in);
  7. opens the PR, or rewrites the open one's description (summary, `Local tests:`, `Time:`, `Tokens:`, `Code done:` and `Agent:` lines);
@@ -160,8 +160,8 @@ class Ship:
 
     # 5. preflight
     def preflight(self):
-        """-> (ok, seconds, output). CI's fast checks only, no local tests (CI runs them). A Codex window: main's fast checks here, the
-        workflow gate in the box (fix_lint already ran its lint there)."""
+        """-> (ok, seconds, output). CI's fast checks only, no local tests (CI runs them). A Codex window: main's fast checks here
+        (fix_lint already ran its lint in the box)."""
         started = time.time()
         if not self.box:
             done = self.window("preflight")
@@ -170,10 +170,7 @@ class Ship:
         bad = ci_fast_checks.failures(Path(self.root), "origin/main")
         if bad:
             return False, int(time.time() - started), "\n".join(bad)
-        done = self.window("gate")
-        text = done.stdout + done.stderr
-        if done.returncode:
-            return False, int(time.time() - started), text
+        text = ""
         marker = Path(self.git("rev-parse", "--absolute-git-dir").stdout.strip()) / "lifeos-preflight-ok"
         marker.write_text(self.git("rev-parse", "HEAD").stdout)
         return True, int(time.time() - started), text

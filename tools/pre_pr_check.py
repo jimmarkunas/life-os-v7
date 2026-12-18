@@ -3,7 +3,7 @@
     python3 tools/pre_pr_check.py --body FILE      FILE is the PR text (`-` reads it from stdin)
 
 It reuses CI's own code, so each rule lives in one place: tools/agent_trailer_check.py (the `Agent:` trailer, `Local tests:`, `Time:`
-and `Tokens:` lines, private codes), tools/tailnet_host_guard.py, and tools/test.sh --lint plus tools/preflight.sh (the format check, the workflow gate, the contract and
+and `Tokens:` lines, private codes), tools/tailnet_host_guard.py, and tools/test.sh --lint plus tools/preflight.sh (the format check, the contract and
 protected-line tests, and the tests that name the changed files). It prints one plain line and exits 1 at the first failure, 0 on
 `pre-PR check: ok`. CI stays the backstop.
 """

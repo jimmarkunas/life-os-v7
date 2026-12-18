@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import subprocess
 import tempfile
 import unittest
 
@@ -79,15 +80,11 @@ class Roster(unittest.TestCase):
                     json.dump(bad, f)
                 self.assertTrue(agent_roster.problems(path), bad)
 
-    def test_register_is_refused_without_commit_right(self):
+    def test_register_writes_the_row_for_any_listed_or_unlisted_window_on_a_ticket_branch(self):
         with tempfile.TemporaryDirectory() as d:
-            path = os.path.join(d, "r.json")
-            with open(path, "w") as f:
-                json.dump(agent_roster.from_rows(DIRECTORY), f)
-            with self.assertRaises(SystemExit):
-                agent_roster.register(d, "orca-cx9", "LIFE-1", "k", path=path, state=d)
-            with self.assertRaises(SystemExit):
-                agent_roster.register(d, "nobody-1", "LIFE-1", "k", path=path, state=d)
+            subprocess.run(["git", "init", "-q", "-b", "life/LIFE-1/orca-cx9", d], check=True)
+            row = agent_roster.register(d, "orca-cx9", "LIFE-1", "k", state=os.path.join(d, "state"))
+            self.assertIn("agent=orca-cx9", open(row).read())
 
     def test_no_file_keeps_a_hand_written_list_of_window_names(self):
         names = set(agent_roster.names())

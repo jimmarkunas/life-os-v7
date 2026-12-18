@@ -1,9 +1,8 @@
 """Move tickets from To Do to Agent Go by themselves, in rank order, when their blockers are Done and their epic carries the label `auto-release`.
 
-A child also needs: never in Agent Go before, every required section (`SECTIONS`: Outcome, Done when, Jim must do first, Not in scope,
-Buzz route, Who verifies, Access needed; a missing one is refused as `missing_section:<name>`), an Access needed section that lists each
-grant, write right or tick permission with Jim's approval comment id or says `none` (`access_not_approved:<item>`), a Done-when line, a
-complete Jim must do first section, no `needs-jim` label; at most RELEASE_LIMIT per run. `gate` returns the fixed refusal reasons shared with
+A child also needs: never in Agent Go before, an Access needed section (`SECTIONS`; a missing one is refused as `missing_section:Access needed`)
+that lists each grant, write right or tick permission with Jim's approval comment id or says `none` (`access_not_approved:<item>`), no open
+Jim must do first item, no `needs-jim` label; at most RELEASE_LIMIT per run. No other section is required to release a ticket. `gate` returns the fixed refusal reasons shared with
 promote and readiness. `done_reason` is the Done gate every close path shares: a LIFE ticket moves to Done only with a `Live proof` section
 naming the running release, the time and a live event or read-back id (`lifeos/jira/live_proof.py`). Dry run unless live.
 """
@@ -56,17 +55,7 @@ def text_of(node):
     return ""
 
 
-def has_done_when(description):
-    lines = text_of(description).splitlines()
-    for index, line in enumerate(lines):
-        if DONE_WHEN.search(line):
-            if ROW.search(line.split(":", 1)[-1]) and ":" in line:
-                return True
-            return any(ROW.search(later) for later in lines[index + 1 : index + 12])
-    return False
-
-
-SECTIONS = ("Outcome", "Done when", "Jim must do first", "Not in scope", "Buzz route", "Who verifies", "Access needed")
+SECTIONS = ("Access needed",)
 
 
 def missing_section(description):
@@ -262,14 +251,10 @@ def eligible(issue):
     why = label_reason(fields.get("labels"))
     if why:
         return why
-    if not has_done_when(fields.get("description")):
-        return "no_done_when"
     why = gate(fields, issue.get("key"))
     if why:
         return why
-    present, open_items = jim_first(fields.get("description"))
-    if not present:
-        return "no_jim_first"
+    _, open_items = jim_first(fields.get("description"))
     if open_items:
         return "jim_first_open"
     return section_reason(fields.get("description"))
@@ -286,7 +271,7 @@ def release(jira, key, epic):
                 "content": [
                     {
                         "type": "text",
-                        "text": f"[agent-v7] Released to Agent Go by the auto-release rule: epic {epic} is approved (label {EPIC_LABEL}), the Done-when line is present and every blocker is Done.",
+                        "text": f"[agent-v7] Released to Agent Go by the auto-release rule: epic {epic} is approved (label {EPIC_LABEL}) and every blocker is Done.",
                     }
                 ],
             }

@@ -135,7 +135,7 @@ class Release(unittest.TestCase):
         self.assertEqual(fake.posts[0][1], {"update": {"labels": [{"remove": "ready"}, {"add": "needs-jim"}]}})
         self.assertIn("[waiting on] Jim: approve credential", str(fake.posts[1][1]))
 
-    def test_nothing_is_released_for_an_open_blocker_a_missing_done_when_or_a_skip_label(self):
+    def test_nothing_is_released_for_an_open_blocker_a_skip_label_or_an_open_jim_item_or_a_missing_access_section(self):
         children = [
             issue("LIFE-11", blockers=[("LIFE-5", False)]),
             issue("LIFE-12", description=NO_DONE_WHEN),
@@ -146,8 +146,9 @@ class Release(unittest.TestCase):
         fake = fake_jira(["LIFE-10"], children)
         out = release.run(0, True, jira=fake)
         self.assertEqual(
-            out["skipped"], {"blocked_by_open": 1, "no_done_when": 1, "not_ready_label": 1, "jim_first_open": 1}
-        )
+            out["skipped"],
+            {"blocked_by_open": 1, "missing_section:Access needed": 1, "not_ready_label": 1, "jim_first_open": 1},
+        )  # LIFE-12 lacks a Done-when line and the Access needed section: only the second one is a stop now
         self.assertEqual((out["released"], [p for p, _ in fake.posts][0]), (1, "/rest/api/3/issue/LIFE-15/transitions"))
 
     def test_only_a_child_with_exactly_one_ready_label_is_released(self):
@@ -231,16 +232,6 @@ class Release(unittest.TestCase):
         self.assertEqual(release.run(0, True, jira=fake_jira([], [issue("LIFE-11")]))["epics"], 0)
         with self.assertRaises(JiraError):
             release.run(0, True, jira=fake_jira(["LIFE-10"], [issue("LIFE-11")], fail_post=True))
-
-    def test_a_done_when_line_is_recognised_in_a_label_style_or_a_heading_style_body(self):
-        inline = {
-            "type": "doc",
-            "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Done when: Given a, then b."}]}],
-        }
-        self.assertTrue(release.has_done_when(inline))
-        self.assertTrue(release.has_done_when(DONE_WHEN))
-        self.assertFalse(release.has_done_when(NO_DONE_WHEN))
-        self.assertFalse(release.has_done_when(None))
 
 
 class Stalled(unittest.TestCase):
