@@ -70,7 +70,7 @@ A LIFE ticket lists **Jim must do first** checkbox items for owner-only: secrets
 
 These three need Jim's yes. Put them in **Jim must do first** whenever they are known:
 
-1. Adding, moving or exposing a credential. Secrets live in a secrets manager (Bitwarden today; Doppler only if Jim picks it), never in the repo, Jira or chat. GitHub's secret store may hold only one bootstrap token per secrets manager (today `LIFEOS_BWS_RUNTIME_TOKEN`); adding one is still Jim's decision (Jim, Nov 21, 2026).
+1. Creating or introducing a new credential, exposing a credential value, deleting or rotating a credential. A Bitwarden credential already loaded by this workflow may be reused or re-placed under another environment name without a stop when it keeps the same Bitwarden ID; its value is never printed. A new Bitwarden ID or GitHub secret still needs Jim's yes. Secrets live in a secrets manager (Bitwarden today; Doppler only if Jim picks it), never in the repo, Jira or chat. GitHub's secret store may hold only one bootstrap token per secrets manager (today `LIFEOS_BWS_RUNTIME_TOKEN`); adding one is still Jim's decision (Jim, Nov 21, 2026).
 2. Deleting a GitHub value or production data.
 3. Spend or a paid model beyond the ticket's budget.
 
