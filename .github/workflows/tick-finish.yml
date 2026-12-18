@@ -46,7 +46,8 @@ jobs:
       codes: ${{ steps.lanes.outputs.codes }}
     runs-on: ubuntu-24.04
     permissions:
-      contents: read
+      contents: write
+      pull-requests: write
       actions: read
     timeout-minutes: 58
     env:

@@ -1,52 +1,67 @@
-from datetime import datetime, timezone
-from io import StringIO
 from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
+from unittest.mock import patch
 import unittest
 
-from lifeos.platform import agent_rules_groom as G
+from lifeos.platform import agent_rules_groom as groom
 
 
-class _AgentRulesGroom(unittest.TestCase):
-    def test_daily_slot_uses_central_time_across_the_utc_boundary(self):
-        self.assertTrue(G.due(datetime(2026, 12, 15, 6, 20, tzinfo=timezone.utc)))
-        self.assertFalse(G.due(datetime(2026, 12, 15, 7, 20, tzinfo=timezone.utc)))
-
-    def test_non_daily_ticks_do_not_call_the_generator(self):
-        called = []
+class AgentRulesGroom(unittest.TestCase):
+    def test_switch_off_does_not_scan_or_contact_github(self):
         output = StringIO()
-        with redirect_stdout(output):
-            result = G.run(datetime(2026, 12, 15, 18, 0, tzinfo=timezone.utc), lambda: called.append(True) or 0)
-        self.assertEqual(result, 0)
-        self.assertEqual(called, [])
-        self.assertIn("not_due", output.getvalue())
-
-    def test_daily_tick_calls_the_generator_once_and_reports_its_result(self):
-        called = []
-        output = StringIO()
-        with redirect_stdout(output):
-            result = G.run(datetime(2026, 12, 15, 6, 20, tzinfo=timezone.utc), lambda: called.append(True) or 0)
-        self.assertEqual(result, 0)
-        self.assertEqual(called, [True])
-        self.assertIn("agent-rules-groom: ok", output.getvalue())
-
-    def test_nonzero_generator_result_fails_the_stage(self):
-        output = StringIO()
-        with redirect_stdout(output):
-            result = G.run(datetime(2026, 12, 15, 6, 20, tzinfo=timezone.utc), lambda: 1)
-        self.assertEqual(result, 1)
-        self.assertIn("agent-rules-groom: failed", output.getvalue())
-
-    def test_missing_s05_generator_is_a_safe_stub_noop(self):
-        output = StringIO()
-        old_import = G.importlib.import_module
-        try:
-            G.importlib.import_module = lambda name: (_ for _ in ()).throw(ImportError(name))
+        with patch.object(groom.rule_groom, "find") as scan, patch.object(groom, "_finding_pr") as make_pr:
             with redirect_stdout(output):
-                result = G.run(datetime(2026, 12, 15, 6, 20, tzinfo=timezone.utc))
-        finally:
-            G.importlib.import_module = old_import
+                result = groom.run({"AGENT_RULES_GROOM": "off"}, root=Path("."))
         self.assertEqual(result, 0)
-        self.assertIn("generator_not_merged", output.getvalue())
+        self.assertEqual(output.getvalue().strip(), "agent-rules-groom: off")
+        scan.assert_not_called()
+        make_pr.assert_not_called()
+
+    def test_missing_or_wrong_repository_token_is_refused_before_scanning(self):
+        output = StringIO()
+        env = {"AGENT_RULES_GROOM": "on", "GITHUB_REPOSITORY": "someone/else"}
+        with patch.object(groom.rule_groom, "find") as scan:
+            with redirect_stdout(output):
+                result = groom.run(env, root=Path("."))
+        self.assertEqual(result, 2)
+        self.assertEqual(output.getvalue().strip(), "agent-rules-groom: refused configuration")
+        scan.assert_not_called()
+
+    def test_enabled_tick_records_findings_without_printing_the_token(self):
+        output = StringIO()
+        env = {
+            "AGENT_RULES_GROOM": "on",
+            "GITHUB_REPOSITORY": groom.REPO,
+            "GITHUB_TOKEN": "test-token-never-print",
+        }
+        findings = [{"id": "finding-a", "path": "AGENTS.md"}, {"id": "finding-b", "path": "docs/agent/job.md"}]
+        with (
+            patch.object(groom.rule_groom, "find", return_value=findings) as scan,
+            patch.object(groom, "_finding_pr", side_effect=[("opened", 51), ("existing", 52)]) as make_pr,
+        ):
+            with redirect_stdout(output):
+                result = groom.run(env, root=Path("."))
+        self.assertEqual(result, 0)
+        self.assertIn("findings=2 opened=1 existing=1 prs=51,52", output.getvalue())
+        self.assertNotIn(env["GITHUB_TOKEN"], output.getvalue())
+        scan.assert_called_once_with(Path("."))
+        self.assertEqual(make_pr.call_count, 2)
+
+    def test_scan_errors_return_a_fixed_receipt_without_exception_text(self):
+        output = StringIO()
+        env = {
+            "AGENT_RULES_GROOM": "on",
+            "GITHUB_REPOSITORY": groom.REPO,
+            "GITHUB_TOKEN": "test-token-never-print",
+        }
+        with patch.object(groom.rule_groom, "find", side_effect=OSError("private path")):
+            with redirect_stdout(output):
+                result = groom.run(env, root=Path("."))
+        self.assertEqual(result, 1)
+        self.assertEqual(output.getvalue().strip(), "agent-rules-groom: failed reason=scan_failed")
+        self.assertNotIn("private path", output.getvalue())
+        self.assertNotIn(env["GITHUB_TOKEN"], output.getvalue())
 
 
 if __name__ == "__main__":
