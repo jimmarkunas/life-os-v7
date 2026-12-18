@@ -31,3 +31,4 @@ Canon revision: 4d162119
 For Lock 3, follow the generated gateway rule in `lifeos/platform/assistant_rules.md`.
 <!-- END GENERATED CANON RULE: REQ-83 -->
 - Ticket comments: an agent posts at most one start comment and one closeout comment per ticket and edits its closeout instead of adding more; the gateway posts none on dispatch, cancel or refusal (LIFE-1361).
+- Stopping: an agent that stops for any reason, red tests included, first commits its work to its own ticket branch and pushes it (`tools/save_work.py`; `lifeos-ship` and `closeout` do it). The window fallback never moves a ticket whose branch holds uncommitted or unmerged work: it refuses and names the owning window. `lifeos-ship` keeps the worktree after the merge until the ticket is Done; `closeout` removes it (LIFE-1361).

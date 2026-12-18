@@ -45,6 +45,7 @@ RENAME_REFUSED = ("not_a_label", "unknown_agent", "sessions_unreadable", "rename
 TAB = re.compile(
     r"^orca_tab (closed|unknown) (term_[A-Za-z0-9-]{1,80}) ([A-Za-z0-9_.:@-]{1,40}) ([A-Za-z0-9_.:@-]{1,40})$"
 )
+TICKET_WORK = re.compile(r"^ticket_work ([a-z0-9][a-z0-9_.-]{0,39}) (LIFE-[0-9]{1,6}) (uncommitted|unmerged)$")
 REPLY_STATE = re.compile(r"^reply_state=(replied|working|no_reply_yet|dispatch_not_found|held|failed_[a-z_]{3,30})$")
 REPLY_MAX = 6100  # the Mac cuts a reply at 6,000 characters and says so
 # The dispatch text carried to the Mac and to Concord: the caller's task (at most 4,000 characters, the published limit) after the
@@ -183,8 +184,12 @@ def make(environ, run=subprocess.run):
             code, out = call(["list"])
             if code not in (0, 10):
                 return {"error": "ssh_failed" if code is not None else out}
-            rows, tabs = [], {"closed": [], "unknown": []}
+            rows, tabs, work = [], {"closed": [], "unknown": []}, []
             for line in out.splitlines():
+                held = TICKET_WORK.match(line)
+                if held:  # a ticket branch with uncommitted or unmerged work, and the window that owns it (LIFE-1361)
+                    work.append({"agent": held.group(1), "ticket": held.group(2), "why": held.group(3)})
+                    continue
                 found = LINE.match(line)
                 if found:
                     rows.append(_row(found))
@@ -196,7 +201,7 @@ def make(environ, run=subprocess.run):
                         if kind == "closed"
                         else {"tab": handle, "age": a, "title": b}
                     )
-            return {"sessions": rows, "partial": code == 10, "orca_tabs": tabs}
+            return {"sessions": rows, "partial": code == 10, "orca_tabs": tabs, "ticket_work": work}
 
         @staticmethod
         def window_of(credential, pid, start, thread=""):

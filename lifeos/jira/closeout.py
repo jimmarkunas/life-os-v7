@@ -7,6 +7,7 @@ Output: one line per ticket, key and outcome only."""
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -24,6 +25,48 @@ KEY = re.compile(r"^[A-Z][A-Z0-9]+-\d+$")
 
 
 CODE_DONE = re.compile(r"^Code done: (\S+)\s*$", re.M)
+
+
+def _git(*args, cwd=None):
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=120, check=False)
+
+
+def save_checkout(out):
+    """LIFE-1361: before it closes anything, an agent's unsaved work in this checkout is committed to its ticket branch and pushed (tools/save_work.py)."""
+    top = _git("rev-parse", "--show-toplevel").stdout.strip()
+    script = os.path.join(top, "tools", "save_work.py") if top else ""
+    if script and os.path.isfile(script):
+        done = subprocess.run([sys.executable, script, "--root", top, "--reason", "closeout"], capture_output=True, text=True, check=False)
+        print((done.stdout or done.stderr).strip(), file=out)
+
+
+def release_checkouts(key, out):
+    """LIFE-1361: the ticket is Done, so the checkouts registered for it go, with the safe commands only (no --force, `branch -d`, never -D);
+    a checkout with changes or an unmerged branch is kept and named."""
+    state = os.environ.get("LIFEOS_AGENT_START_STATE") or os.path.expanduser("~/.lifeos/agent-start")
+    folder = os.path.join(state, "worktrees")
+    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else ():
+        row = os.path.join(folder, name)
+        if os.path.islink(row) or not os.path.isfile(row):
+            continue
+        rec = dict(line.rstrip("\n").split("=", 1) for line in open(row, encoding="utf-8") if "=" in line)
+        path, branch = rec.get("path", ""), rec.get("branch", "")
+        if rec.get("ticket") != key or not os.path.isdir(path) or not branch.startswith(f"life/{key}/"):
+            continue
+        common = _git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=path).stdout.strip()
+        main = os.path.dirname(common) if common.endswith("/.git") else ""
+        if not main or os.path.realpath(main) == os.path.realpath(path):
+            continue
+        gone = _git("worktree", "remove", path, cwd=main)
+        if gone.returncode:
+            print(f"closeout: {key} checkout {path} kept: {gone.stderr.strip()[-200:]}", file=out)
+            continue
+        os.remove(row)
+        kept = _git("branch", "-d", branch, cwd=main)
+        print(
+            f"closeout: {key} removed checkout {path}" + (f"; branch {branch} kept: {kept.stderr.strip()[-200:]}" if kept.returncode else f" and branch {branch}"),
+            file=out,
+        )
 
 
 def moment(text):
@@ -171,6 +214,9 @@ def main(argv=None, jira=None, now=None, out=sys.stdout, facts=delivery_facts):
         print("closeout: bad argument: " + ", ".join(bad), file=out)
         return 2
     proofs = dict(p.split("=", 1) for p in args.proof if "=" in p)
+    real = jira is None  # a real run (not a test with its own Jira): it saves unsaved work first and clears Done checkouts after
+    if real:
+        save_checkout(out)
     jira = jira or Jira.from_env()
     times = (args.code_done, args.merged)
     if not all(times):
@@ -206,6 +252,8 @@ def main(argv=None, jira=None, now=None, out=sys.stdout, facts=delivery_facts):
             file=out,
         )
         worst = worst or int(result["outcome"] == "partial")
+        if real and args.live and result["outcome"] == "closed":
+            release_checkouts(key, out)
     return worst
 
 

@@ -621,10 +621,35 @@ def _next_idle(agent, state):
     return [r for _, r in sorted(same, key=lambda x: x[0])]
 
 
+def _held_work(ticket, state):
+    """-> (owning window, "uncommitted" or "unmerged") when a checkout registered for the ticket holds work that is not on main, else None. Read from the
+    Mac's list; an unreadable list proves nothing (LIFE-1361)."""
+    mac = state.get("mac")
+    try:
+        held = (mac.sessions().get("ticket_work") or []) if mac is not None else []
+    except Exception:  # noqa: BLE001
+        return None
+    for entry in held:
+        if isinstance(entry, dict) and entry.get("ticket") == ticket and entry.get("agent"):
+            return str(entry["agent"]), str(entry.get("why") or "unmerged")
+    return None
+
+
 def _fall_back(agent, ticket, text, key, args, state, why):
     """The named window answered `why` (window_busy, window_not_promptable or window_not_live): -> the answer from the next idle, promptable window of the same
     surface and program, naming which window took the task. None when `why` is window_not_live and no such window exists (the old path decides);
-    otherwise a refusal with the reason. Never a new window."""
+    otherwise a refusal with the reason. Never a new window. A ticket whose branch holds uncommitted work or an unmerged branch is never moved: the answer
+    refuses and names the window that owns it (LIFE-1361)."""
+    held = _held_work(ticket, state)
+    if held:
+        owner, what = held
+        out = {"agent": agent, "ticket": ticket, "window": owner, "fell_back_from": agent, "fallback_why": why}
+        _live_final(out, "refused", "ticket_work_held")
+        out["say"] = (
+            f"Not started: {agent.upper()} answered {why}, but {owner.upper()} owns {ticket} and its branch holds {what} work. "
+            f"The task was not sent to another window. Send it to {owner.upper()}, or have {owner.upper()} commit and push first."
+        )
+        return out
     for row in _next_idle(agent, state):
         out = {"agent": agent, "ticket": ticket, "window": row["agent"], "fell_back_from": agent, "fallback_why": why}
         word, reason = _deliver_live(
