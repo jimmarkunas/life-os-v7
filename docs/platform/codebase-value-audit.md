@@ -78,7 +78,7 @@ Separate: `followup_classify` (46) remains active. LIFE-1336 (Jim approval, comm
 | Meta-linter / dependency tests | 395 lines | Dependency bumps, linter config | None simpler | Keep |
 | `DECISIONS.md` + `DECISIONS_INDEX.md` | 1,100 + 259 lines, 253 entries | Why a rule exists | Agents read it on every task | Merge: archive entries older than 90 days into the index only (Ask Jim, Q6) |
 | Policy docs | development-policy 11 parts, 484 lines; AGENTS.md 4 KB; CLAUDE.md 5.6 KB | Agent behavior | Fine size now | Keep |
-| `tools/` | preflight 47, automerge 32, workflow_gate 163, regen 219, test.sh 94 | Fast gate, merge on green, approvals gate | Already minimal | Keep |
+| `tools/` | preflight 47, automerge 32, regen 219, test.sh 94 | Fast gate, merge on green | Already minimal | Keep |
 | Registry/doc generators (`regen.py`) | 219 lines | Stops docs and manifest drifting | One check already | Keep |
 
 Each contract test cites the LIFE ticket for its incident in its docstring, so any one can be traced and reverted individually.

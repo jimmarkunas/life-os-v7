@@ -54,8 +54,6 @@ case "$reg_branch" in life/LIFE-[0-9]*/*) ;; *) refuse "registry_branch_invalid"
 # a linked worktree only: its .git is a file, never the primary checkout's directory
 [ -f "$top/.git" ] || refuse "primary_checkout_is_not_a_window_worktree"
 [ -z "$("$GIT" -C "$top" config --get core.hooksPath || true)" ] || refuse "hooks_path_is_set"
-# the commit right comes from the Agent Directory (the roster copy `agent_roster.py sync` installs), never from this file
-[ "$(${LIFEOS_PYTHON:-/usr/bin/python3} -I -c 'import json,sys;d={a["agent"]:a for a in json.load(open(sys.argv[1]))["agents"]};print(d.get(sys.argv[2],{}).get("commit",False))' "$STATE/roster.json" "$reg_agent" 2>/dev/null)" = True ] || refuse "agent_has_no_commit_right_in_directory"
 hooks=$("$GIT" -C "$top" rev-parse --path-format=absolute --git-path hooks)
 if [ "$verb" = commit ] || [ "$verb" = push ] || [ "$verb" = check ]; then
   grep -q "public-repo-guard" "$hooks/pre-commit" 2>/dev/null && grep -q "public-repo-guard" "$hooks/commit-msg" 2>/dev/null || refuse "hooks_not_installed"

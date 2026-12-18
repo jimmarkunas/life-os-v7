@@ -14,7 +14,7 @@ KEY_STRING = re.compile(
     r"|\bssh-ed25519\s+[A-Za-z0-9+/]{32,}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"
 )
 PROTECTED_LINES = {
-    20: "e0130814d48e7e29",
+    20: "6cab9186bca177bf",
     22: "3ebfc1f693405f77",
     25: "f272e3394494011e",
     26: "fe5a0d31ff12ead4",

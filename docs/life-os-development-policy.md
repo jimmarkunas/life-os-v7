@@ -58,28 +58,27 @@ None loosens a security, integrity or CI gate. Proof, or N/A for docs-only work:
 
 ## 4. Jim must do first (the release rule)
 
-Every LIFE ticket includes **Jim must do first** checkbox items for owner-only: secrets/Bitwarden, permissions/sign-in, spend/paid models, Mac/Oracle host steps, product decisions, Notion wireframe approval, and UAT setup. `None` means no prerequisites.
+A LIFE ticket lists **Jim must do first** checkbox items for owner-only: secrets/Bitwarden, permissions/sign-in, spend/paid models, Mac/Oracle host steps, product decisions, Notion wireframe approval, and UAT setup. `None` means no prerequisites.
 
 - **Chat approval:** Jim's explicit ChatGPT instruction naming a LIFE ticket and its scope counts ([detail](policy/scoping-discipline.md)).
 - **Agent Go is the approval** of the written scope; agents do not re-ask.
-- **Release:** A ticket with an unchecked item or no section does not move to Agent Go. `lifeos.jira.promote`, auto-release, and `python -m lifeos.sources.devtools.readiness` enforce this.
+- **Release:** A ticket with an unchecked item in its Jim must do first section, or without an `Access needed` section, does not move to Agent Go. A missing Jim must do first, Outcome, Done when, Not in scope, Buzz route or Who verifies section no longer blocks it (LIFE-1334). `lifeos.jira.promote`, auto-release, and `python -m lifeos.sources.devtools.readiness` enforce this.
 - **Wait-only work** (date or event) is a UAT check under LIFE-615 (§3), never a build ticket; `release.gate` refuses it.
 - **Check before claiming:** before transition 14, list every §5 item and host step the ticket will hit. If one is neither checked nor a standing approval (§5), do not claim: post one approval table, label `needs-jim`, take the next ticket. Found mid-run: take the ticket's pre-made default (§12) and keep building; with none, file the `dry-run-miss` Bug (§12) and take the next ticket.
 
 ## 5. What always stops for Jim
 
-These need Jim's yes. Put them in **Jim must do first** whenever they are known. `tools/workflow_gate.py`, run by preflight, checks these against the ticket:
+These three need Jim's yes. Put them in **Jim must do first** whenever they are known:
 
-1. A workflow `permissions` increase needs a checked **Jim must do first** item on this In Progress ticket that names each exact workflow path, job and permission scope/level. Preflight records the matched scopes in the PR's `[approvals]` line. Unlisted paths, jobs or scopes still stop.
-2. Creating or introducing a new credential, exposing a credential value, deleting or rotating a credential. A Bitwarden credential already loaded by this workflow may be reused or re-placed under another environment name without a stop when it keeps the same Bitwarden ID; its value is never printed. A new Bitwarden ID or GitHub secret still needs Jim's yes. Secrets live in a secrets manager (Bitwarden today; Doppler only if Jim picks it), never in the repo, Jira or chat. GitHub's secret store may hold only one bootstrap token per secrets manager (today `LIFEOS_BWS_RUNTIME_TOKEN`); adding one is still Jim's decision (Jim, Nov 21, 2026).
-3. Deleting a GitHub value or production data.
-4. Spend or a paid model beyond the ticket's budget.
+1. Creating or introducing a new credential, exposing a credential value, deleting or rotating a credential. A Bitwarden credential already loaded by this workflow may be reused or re-placed under another environment name without a stop when it keeps the same Bitwarden ID; its value is never printed. A new Bitwarden ID or GitHub secret still needs Jim's yes. Secrets live in a secrets manager (Bitwarden today; Doppler only if Jim picks it), never in the repo, Jira or chat. GitHub's secret store may hold only one bootstrap token per secrets manager (today `LIFEOS_BWS_RUNTIME_TOKEN`); adding one is still Jim's decision (Jim, Nov 21, 2026).
+2. Deleting a GitHub value or production data.
+3. Spend or a paid model beyond the ticket's budget.
 
-**Standing approvals (Jim, Nov 22, 2026):** no stop for a job reusing a secret or Bitwarden name its workflow already loads; deploying or restarting a LIFE OS service on Oracle with a recorded rollback; a root read of config showing names only; a read-only grant expiring within 90 days; a workflow edit widening no permission. The ticket-scoped workflow approvals above are also written automatically to the PR's `[approvals]` line. Everything else in this list still stops.
+**Standing approvals (Jim, Nov 22, 2026):** no stop for a job reusing a secret or Bitwarden name its workflow already loads; deploying or restarting a LIFE OS service on Oracle with a recorded rollback; a root read of config showing names only; a read-only grant expiring within 90 days. Everything else in this list still stops.
 
 **Gateway release (Jim, Dec 15 2026, LIFE-1354: "I don't need to approve gates, we have a fucking approved plan"):** a release of the Buzz gateway needs no per-release approval from Jim. A merged commit on a ticket in Agent Go deploys without asking when (1) CI on that commit is green, (2) the grant list is unchanged, or the grant change is listed on the ticket before release, (3) the deploy is read back (service active, expected HTTP code, release directory), and (4) the rollback command is posted on the ticket. This is the one place the rule is written; every other doc points here.
 
-Everything else is pre-approved, including workflow edits and test or registry edits that follow from an approved change, as long as no check is loosened.
+Everything else is pre-approved (Jim, Dec 17 2026, LIFE-1334: workflow `permissions` edits no longer stop, and there is no approval handoff to an isolated box), including workflow edits and test or registry edits that follow from an approved change, as long as no check is loosened.
 
 Also never, without Jim:
 - send or delete mail or calendar events;

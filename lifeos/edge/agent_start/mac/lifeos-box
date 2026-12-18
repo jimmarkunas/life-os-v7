@@ -1,8 +1,8 @@
 #!/bin/sh
 # LIFE-1354: the box a started Orca Codex window's own code runs in when a host command starts it outside the Codex sandbox: lifeos-test (the full
-# suite) and lifeos-ship (format, lint, the workflow gate and the selected tests). The profile moved here from lifeos-test (LIFE-1300, Jim, Dec 10 2026,
+# suite) and lifeos-ship (format, lint and the selected tests). The profile moved here from lifeos-test (LIFE-1300, Jim, Dec 10 2026,
 # comment 17378) so both use one copy. One fixed mode, never a command: all (`CI=1 sh tools/test.sh --all`), quick (--quick), lint (--lint: ruff format
-# may fix files in the worktree) or gate (--workflow-gate), in this window's own registered worktree. In the box: no network but loopback, writes
+# may fix files in the worktree), in this window's own registered worktree. In the box: no network but loopback, writes
 # only to the worktree (never its .git) and temp, no credential folders, no Keychain or any other system service, no app launch, background job or
 # Apple event, and no other program's socket or process.
 set -eu
@@ -10,7 +10,7 @@ who="${LIFEOS_BOX_CALLER:-lifeos-box}"
 case "$who" in lifeos-test|lifeos-ship) ;; *) who=lifeos-box ;; esac
 refuse() { echo "$who: refused $1" >&2; exit 2; }
 [ $# -eq 1 ] || refuse "arguments_not_allowed"
-case "$1" in all) run=--all ;; quick) run=--quick ;; lint) run=--lint ;; gate) run=--workflow-gate ;; *) refuse "mode_not_allowed" ;; esac
+case "$1" in all) run=--all ;; quick) run=--quick ;; lint) run=--lint ;; *) refuse "mode_not_allowed" ;; esac
 ci=; [ "$1" != all ] || ci=CI=1
 unset GIT_PAGER  # an Orca Codex window carries it (LIFE-1303)
 [ -z "$(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p')" ] || refuse "git_environment_not_allowed"

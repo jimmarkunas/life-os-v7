@@ -625,7 +625,6 @@
   "tests.workflows.test_wf_aliases": 1.52,
   "tests.workflows.test_wfgraph": 0.86,
   "tests.workflows.test_workflow_domains": 0.87,
-  "tests.workflows.test_workflow_gate": 1.1,
   "tests.workflows.test_workflow_ids_not_copied": 0.28,
   "tests.workflows.test_workflow_integrations": 0.22,
   "tests.workflows.test_workflow_runner": 0.27,

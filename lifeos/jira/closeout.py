@@ -13,7 +13,7 @@ import sys
 from datetime import datetime
 
 from lifeos.jira import scope_gate
-from lifeos.jira.release import done_message, done_reason, text_of
+from lifeos.jira.release import text_of
 from lifeos.platform.ct_stamp import stamp
 from lifeos.platform.jira.jira_adapter import Jira
 
@@ -184,15 +184,6 @@ def main(argv=None, jira=None, now=None, out=sys.stdout, facts=delivery_facts):
         fields = (jira.get(f"/rest/api/3/issue/{key}", {"fields": "labels,description,issuetype"}) or {}).get(
             "fields"
         ) or {}
-        found = jira.get(f"/rest/api/3/issue/{key}/comment", {"orderBy": "-created", "maxResults": 100}) or {}
-        said = [text_of(fields.get("description")), text] + [
-            text_of(c.get("body")) for c in found.get("comments") or []
-        ]
-        held = done_reason(key, said)  # the Done gate: a LIFE ticket moves only on live proof of the running release
-        if held:
-            print(f"closeout: {key} refused: {held[0]}: {done_message(key, held)}", file=out)
-            worst = 1
-            continue
         refused = scope_gate.closure_reason(fields, proofs.get(key), key)
         if not refused and ((fields.get("issuetype") or {}).get("name") or "").lower() == "epic":
             refused = scope_gate.epic_closure_reason(

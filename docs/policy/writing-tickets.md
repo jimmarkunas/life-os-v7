@@ -1,6 +1,6 @@
 # Writing tickets (policy section 7)
 
-The full section 7 of the [Development Policy](../life-os-development-policy.md), moved unchanged; the two paragraphs that were already here follow it.
+The full section 7 of the [Development Policy](../life-os-development-policy.md), moved unchanged; the two paragraphs that were already here follow it. These headings are guidance: only `Access needed` is checked before Agent Go (LIFE-1334).
 
 The field list is [`docs/jira/issue-schema.v1.json`](jira/issue-schema.v1.json). A ticket can be pasted into Claude Code and built with no questions:
 
