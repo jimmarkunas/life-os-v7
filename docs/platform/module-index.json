@@ -42,6 +42,7 @@
 "lifeos/buzz/mcp.py":"Remote MCP server for Buzz (Streamable HTTP, JSON replies, stateless), shared by Claude Chat and ChatGPT Chat.",
 "lifeos/buzz/nip98.py":"NIP-98 request signing for the Buzz relay: BIP-340 Schnorr over secp256k1 for event kind 27235.",
 "lifeos/buzz/relay.py":"Scoped Buzz relay client: reads through POST /query, writes through POST /events, with an injectable transport so tests never touch a network.",
+"lifeos/buzz/startup_rule.py":"The startup order and the Sources line, written once: the gateway returns them with its startup call, and the Sources-line check and the G-01a count read the same text. A",
 "lifeos/calendar_bridge/__init__.py":"Outlook to Google calendar sync, and the watch that pages when it keeps failing.",
 "lifeos/calendar_bridge/sync.py":"Outlook to Google calendar: one-way, idempotent, never touching events V7 did not write.",
 "lifeos/calendar_bridge/watch.py":"Wraps `sync.run` so a persistently failing sync reaches the phone.",

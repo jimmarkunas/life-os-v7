@@ -1,0 +1,14 @@
+name: lifeos-startup
+label: LIFE OS Startup
+kind: standalone
+version: 1.0.0
+author: LIFE OS
+description: >
+  Before the model sees a message, run the gateway startup under one new run id (buzz_capabilities, then memory_recall, then jim_context). Any failed step ends the turn with
+  "startup failed: <step>" and the model is never called. The model's own gateway calls are attributed to the run by the gateway. The reply ends with the exact Sources line
+  the gateway returned. Fails closed on startup, never on a model answer.
+requires_hermes: ">=0.22.5"
+provides_tools: []
+provides_hooks:
+  - pre_llm_call
+  - transform_llm_output

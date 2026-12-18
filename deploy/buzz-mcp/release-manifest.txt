@@ -8,6 +8,7 @@ lifeos/buzz/gateway_ops.py
 lifeos/buzz/mcp.py
 lifeos/buzz/nip98.py
 lifeos/buzz/relay.py
+lifeos/buzz/startup_rule.py
 lifeos/platform/__init__.py
 lifeos/platform/agent_directory.py
 lifeos/platform/agent_roster.json

@@ -1,103 +1,150 @@
-"""Count G-01a passes from gateway journal windows for fixed fresh sessions.
+"""Count G-01a passes per run from the gateway call log.
 
-    python3 tools/g01a_check.py --sessions FILE
+    python3 tools/g01a_check.py --since ISO --until ISO --runs NAME [--runs NAME ...]
 
-FILE is a JSON array of exactly three rows per assistant. Each row has
-assistant, client, session_id, start, and end; times are aware ISO timestamps.
-"""
+A run is one unique session id in the gateway log of Hermes or OpenClaw (the id their harness sends on its startup call). It passes
+when its first call is a successful buzz_capabilities, a successful memory_recall comes after it, and the final answer of the run ends with
+the exact Sources line for the revisions that buzz_capabilities returned. NAME is a truth-runner record file (~/.lifeos/truth-runs/NAME.jsonl);
+a record belongs to the run whose first call falls inside its begin and end. A record with no run, or a run with calls but no startup, is
+reported "not gated" and is never a pass. The count is read only from the log and the records, so two runs of this script on the same
+window give the same count."""
 
 import argparse
 import json
+import os
 import re
 import sys
 from collections import defaultdict
 from datetime import datetime
 
 try:
-    from rep_harness import fetch_journal, parse_journal
+    from rep_harness import fetch_journal
+    from lifeos.buzz.startup_rule import sources_line
 except ImportError:  # imported as tools.g01a_check by the test runner
-    from tools.rep_harness import fetch_journal, parse_journal
+    from tools.rep_harness import fetch_journal
+    from lifeos.buzz.startup_rule import sources_line
 
-REQUIRED = {"memory_recall", "jim_context"}
-NOTION = re.compile(r"notion[-_](?:fetch|search)$", re.I)
-
-
-def _moment(value):
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except (AttributeError, TypeError, ValueError):
-        raise ValueError("invalid session time") from None
-    if parsed.tzinfo is None:
-        raise ValueError("session time must include a timezone")
-    return parsed
+SUBS = {"cred:hermes-main": "hermes", "cred:openclaw": "openclaw"}
+STAMP = re.compile(r"(\d{4}-\d\d-\d\dT[\d:]+[+-]\d\d:?\d\d)\s")
 
 
-def _validate(sessions):
-    if not isinstance(sessions, list) or not sessions:
-        raise ValueError("sessions must be a nonempty list")
-    grouped = defaultdict(list)
-    seen = set()
-    for row in sessions:
-        if not isinstance(row, dict) or any(
-            not isinstance(row.get(k), str) or not row[k].strip()
-            for k in ("assistant", "client", "session_id", "start", "end")
-        ):
-            raise ValueError("each session needs assistant, client, session_id, start, and end")
-        if row["session_id"] in seen:
-            raise ValueError("session ids must be unique")
-        seen.add(row["session_id"])
-        begin, end = _moment(row["start"]), _moment(row["end"])
-        if end <= begin:
-            raise ValueError("session end must follow its start")
-        grouped[row["assistant"]].append((row, begin, end))
-    if any(len(batch) != 3 for batch in grouped.values()):
-        raise ValueError("each assistant must have exactly three sessions")
-    for batch in grouped.values():
-        ordered = sorted(batch, key=lambda item: item[1])
-        if any(left[2] > right[1] for left, right in zip(ordered, ordered[1:])):
-            raise ValueError("session windows must not overlap")
-    return grouped
+def rows_of(journal):
+    """-> [{t, sub, session, tool, outcome, revisions}] for the harness assistants' own gateway lines."""
+    rows = []
+    for line in journal.splitlines():
+        head, start = STAMP.match(line), line.find("{")
+        if not head or start < 0:
+            continue
+        try:
+            doc = json.loads(line[start:])
+        except ValueError:
+            continue
+        if doc.get("sub") in SUBS and "outcome" in doc and "tool" in doc:
+            rows.append(
+                {
+                    "t": datetime.fromisoformat(head.group(1)),
+                    "sub": doc["sub"],
+                    "session": doc.get("session"),
+                    "tool": str(doc["tool"]).split(":")[-1],
+                    "outcome": doc["outcome"],
+                    "revisions": doc.get("startup_revisions"),
+                }
+            )
+    return rows
 
 
-def _passes(rows):
-    successful = [str(row["tool"]).split(":")[-1].lower() for row in rows if row.get("outcome") == "ok"]
-    if not REQUIRED <= set(successful):
-        return False
-    return sum(bool(NOTION.search(tool)) for tool in successful) >= 2
+def runs_of(rows):
+    """-> {(sub, session): [rows in order]} for rows that carry a run id."""
+    runs = defaultdict(list)
+    for row in sorted(rows, key=lambda r: r["t"]):
+        if row["session"]:
+            runs[(row["sub"], row["session"])].append(row)
+    return runs
 
 
-def check(sessions, fetch=fetch_journal):
-    """Read each declared window and return stable per-assistant pass counts."""
-    counts, details = {}, {}
-    for assistant, batch in sorted(_validate(sessions).items()):
-        passed = []
-        for row, begin, end in batch:
-            journal = fetch(begin, end)
-            rows = parse_journal(journal, row["client"])
-            passed.append(_passes([r for r in rows if begin <= r["t"] <= end]))
-        counts[assistant] = sum(passed)
-        details[assistant] = passed
-    return {"counts": counts, "sessions": details}
+def startup_ok(calls):
+    """-> (passed, revisions): capabilities first and ok, memory_recall ok after it."""
+    first = calls[0]
+    if first["tool"] != "buzz_capabilities" or first["outcome"] != "ok" or not first["revisions"]:
+        return False, None
+    recalled = any(c["tool"] == "memory_recall" and c["outcome"] == "ok" for c in calls[1:])
+    return recalled, first["revisions"]
 
 
-def main(argv=None):
+def check(rows, records):
+    """-> {assistant: [verdict rows]} with a verdict per answer record, matched to its run by time."""
+    runs, report = runs_of(rows), defaultdict(list)
+    used = set()
+    for rec in sorted(records, key=lambda r: r["begin"]):
+        who = rec["target"]
+        match = [
+            k
+            for k, v in runs.items()
+            if SUBS[k[0]] == who and k not in used and rec["begin"] <= v[0]["t"] <= rec["end"]
+        ]
+        if len(match) != 1:
+            report[who].append(
+                {
+                    "session": rec.get("session"),
+                    "result": "not gated",
+                    "why": "no run id in the log" if not match else "several runs",
+                }
+            )
+            continue
+        key = match[0]
+        used.add(key)
+        passed, revisions = startup_ok(runs[key])
+        if not passed:
+            report[who].append(
+                {"session": key[1], "result": "FAIL", "why": "buzz_capabilities first, then memory_recall, not seen"}
+            )
+            continue
+        want = sources_line(revisions["agent_bootstrap"], revisions["memory_md"])
+        ok = any(line.strip() == want for line in (rec.get("answer") or "").splitlines())
+        report[who].append(
+            {
+                "session": key[1],
+                "result": "PASS" if ok else "FAIL",
+                "why": "" if ok else "Sources line missing or wrong",
+            }
+        )
+    return report
+
+
+def load_records(names, root=None):
+    root = root or os.path.join(os.path.expanduser("~"), ".lifeos", "truth-runs")
+    out = []
+    for name in names:
+        with open(os.path.join(root, name + ".jsonl"), encoding="utf-8") as handle:
+            for line in handle:
+                rec = json.loads(line)
+                if rec.get("begin") and rec.get("end") and rec.get("target") in SUBS.values():
+                    rec["begin"], rec["end"] = datetime.fromisoformat(rec["begin"]), datetime.fromisoformat(rec["end"])
+                    out.append(rec)
+    return out
+
+
+def main(argv=None, fetch=fetch_journal):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--sessions", required=True)
+    parser.add_argument("--since", required=True)
+    parser.add_argument("--until", required=True)
+    parser.add_argument("--runs", action="append", required=True)
     args = parser.parse_args(argv)
     try:
-        with open(args.sessions, encoding="utf-8") as handle:
-            sessions = json.load(handle)
-        first = check(sessions)
-        second = check(sessions)
-    except (OSError, ValueError, json.JSONDecodeError) as error:
+        records = load_records(args.runs)
+        journal = fetch(datetime.fromisoformat(args.since), datetime.fromisoformat(args.until))
+        first, second = check(rows_of(journal), records), check(rows_of(journal), records)
+    except (OSError, ValueError, RuntimeError) as error:
         print(f"G-01a check failed: {error}", file=sys.stderr)
         return 2
-    for assistant, count in first["counts"].items():
-        stable = count == second["counts"].get(assistant)
-        print(f"{assistant}: {count}/3 passes; repeat={'same' if stable else 'different'}")
-        if not stable:
-            return 1
-    return 0
+    for who in sorted(first):
+        for row in first[who]:
+            print(f"{who} {row['session']} {row['result']} {row['why']}".rstrip())
+        passes = sum(r["result"] == "PASS" for r in first[who])
+        print(
+            f"{who}: {passes}/{len(first[who])} passes; repeat={'same' if first[who] == second[who] else 'different'}"
+        )
+    return 0 if first == second else 1
 
 
 if __name__ == "__main__":
