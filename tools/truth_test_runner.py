@@ -9,8 +9,8 @@ claude and codex run here as a coding window in this repo. Each question is its 
 one stateless /v1/chat/completions request (the host's own API server key is read in place on the host by root and never printed),
 OpenClaw a new --session-key, Claude and Codex a session that is not saved. Only the final message is kept (no tool-call fragments); a
 question with no final message is recorded as ERROR with a fixed code, never as a partial answer. Sources are the tools that really
-ran: the api_server session's tool rows in Hermes's state.db (read-only), the gateway journal lines of the client inside the question's
-window plus OpenClaw's own receipt, or the tool calls in the Claude or Codex event stream. Records go to ~/.lifeos/truth-runs/NAME.jsonl
+ran: the api_server session's tool rows in Hermes's state.db (read-only; `calls` keeps each call's name and arguments and each result in order, cut to 300 and 200 characters), the gateway journal lines of the client inside the question's
+window plus OpenClaw's own receipt (its `calls` come from the tool events in its agent database, read from a copy), or the tool calls in the Claude or Codex event stream. Records go to ~/.lifeos/truth-runs/NAME.jsonl
 (private, never the repo). `values` prints Target, Q, Answer, Time (CT), Sources, Run rows for the tab; writing them to the sheet is one
 update_values call from a window that holds the Google Sheets connector (this tool holds no Google credential). Standard library only."""
 
@@ -34,6 +34,7 @@ HOST = "opc@lifeos-edge-01"
 RUNS = os.path.join(os.path.expanduser("~"), ".lifeos", "truth-runs")
 TARGETS = ("hermes", "openclaw", "claude", "codex")
 JOURNAL_CLIENT = {"openclaw": "openclaw"}
+CALLS = {}  # session id -> the ordered tool calls and results of a Hermes or OpenClaw session, kept in the run record
 SETTLE = 6
 HEADER = ["Target", "Q", "Answer (verbatim)", "Time (CT)", "Sources used", "Run"]
 HERMES_PY = (
@@ -47,14 +48,45 @@ HERMES_PY = (
 )
 # Hermes names a session from its system prompt and first user message, so the same question asked again reopens the old
 # session and its history. Each question gets its own new session id instead, and its tools are read from that session.
-HERMES_STATE_PY = (
-    "import json,sqlite3,sys;"
-    "c=sqlite3.connect('file:/var/lib/hermeseval/home/.hermes/state.db?mode=ro',uri=True);"
-    "i=sys.argv[1];"
-    "s=c.execute('select id from sessions where id=?',(i,)).fetchone();"
-    "t=[r[0] for r in c.execute(\"select tool_name from messages where session_id=? and role='tool' and tool_name is not null\",(i,))];"
-    "print(json.dumps({'session':s[0] if s else '','tools':t}))"
-)
+HERMES_STATE_PY = """
+import json, sqlite3, sys
+c = sqlite3.connect('file:/var/lib/hermeseval/home/.hermes/state.db?mode=ro', uri=True)
+i = sys.argv[1]
+s = c.execute('select id from sessions where id=?', (i,)).fetchone()
+t = [r[0] for r in c.execute("select tool_name from messages where session_id=? and role='tool' and tool_name is not null", (i,))]
+k = []
+for role, name, calls, body in c.execute('select role, tool_name, tool_calls, content from messages where session_id=? order by id', (i,)):
+    if role == 'assistant' and calls:
+        for x in json.loads(calls):
+            f = x.get('function') or {}
+            k.append({'kind': 'call', 'tool': f.get('name'), 'args': str(f.get('arguments'))[:300]})
+    elif role == 'tool':
+        k.append({'kind': 'result', 'tool': name, 'result': str(body)[:200]})
+print(json.dumps({'session': s[0] if s else '', 'tools': t, 'calls': k}))
+"""
+# OpenClaw keeps each session's tool calls and results, in order, in its agent database; the copy is read-only and removed at once.
+OPENCLAW_TRACE_PY = """
+import json, os, shutil, sqlite3, sys, tempfile
+src = '/home/ubuntu/.openclaw/agents/main/agent/openclaw-agent.sqlite'
+d = tempfile.mkdtemp()
+for ext in ('', '-wal'):
+    if os.path.exists(src + ext):
+        shutil.copy(src + ext, os.path.join(d, 'a.db' + ext))
+c = sqlite3.connect('file:' + os.path.join(d, 'a.db') + '?mode=ro', uri=True)
+k = []
+for e, in c.execute("select event_json from trajectory_runtime_events where session_id=? order by seq", (sys.argv[1],)):
+    v = json.loads(e)
+    x = v.get('data') or {}
+    if v.get('type') not in ('tool.call', 'tool.result'):
+        continue
+    if v.get('type') == 'tool.call':
+        k.append({'kind': 'call', 'tool': x.get('name'), 'args': json.dumps(x.get('args'), ensure_ascii=False)[:300], 't': v.get('ts')})
+    elif v.get('type') == 'tool.result':
+        parts = ((x.get('result') or {}).get('content') or [])
+        k.append({'kind': 'result', 'tool': x.get('name'), 'ok': x.get('success'), 'result': ' '.join(str(p.get('text', '')) for p in parts if isinstance(p, dict))[:200], 't': v.get('ts')})
+shutil.rmtree(d, ignore_errors=True)
+print(json.dumps({'calls': k}))
+"""
 OPENCLAW_SH = (
     "f=$(mktemp /tmp/ttq.XXXXXX); cat > $f; chmod 644 $f; "
     "sudo -n -u ubuntu openclaw agent --agent main --message-file $f --session-key agent:main:truthtest-{key} --json --timeout 900; "
@@ -94,6 +126,7 @@ def ask_hermes(q):
     text = (((doc.get("choices") or [{}])[0]).get("message") or {}).get("content") or ""
     time.sleep(SETTLE)
     state = host(HERMES_STATE_PY, "", 120, session)
+    CALLS[state["session"] or session] = state.get("calls") or []
     return text, state["tools"], state["session"] or doc.get("id", "")
 
 
@@ -105,7 +138,11 @@ def ask_openclaw(q):
     result = doc.get("result") or {}
     text = "\n\n".join(p["text"] for p in result.get("payloads") or [] if p.get("text"))
     receipt = ((result.get("meta") or {}).get("agentMeta") or {}).get("terminalReceipt") or {}
-    return text, list(receipt.get("successfulToolNames") or []), receipt.get("sessionId", "")
+    sid = receipt.get("sessionId", "")
+    if sid:
+        time.sleep(SETTLE)
+        CALLS[sid] = host(OPENCLAW_TRACE_PY, "", 120, sid).get("calls") or []
+    return text, list(receipt.get("successfulToolNames") or []), sid
 
 
 def events(out):
@@ -187,7 +224,13 @@ def ask_one(target, q):
         time.sleep(SETTLE)
         rows = parse_journal(fetch_journal(begin - timedelta(seconds=2), ct()), JOURNAL_CLIENT[target])
         tools = tools + [r["tool"] for r in rows if r["t"] >= begin - timedelta(seconds=2)]
-    return {"answer": text.strip(), "time": stamp(end), "sources": sorted(set(tools)), "session": session}
+    return {
+        "answer": text.strip(),
+        "time": stamp(end),
+        "sources": sorted(set(tools)),
+        "session": session,
+        "calls": CALLS.pop(session, []),
+    }
 
 
 def ledger(run):
