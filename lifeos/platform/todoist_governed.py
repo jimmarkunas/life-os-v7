@@ -200,8 +200,8 @@ def run(op, args, state):
     clean, row = guard.before(client, op, given)
     try:
         out = _run(op, clean, state)
-    except GovernedError as error:
-        guard.after(client, op, str(error), None)
+    except Exception as error:
+        guard.after(client, op, str(error) if isinstance(error, GovernedError) else type(error).__name__, None)
         raise
     guard.after(client, op, "ok", row)
     return out

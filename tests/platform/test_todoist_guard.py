@@ -42,7 +42,7 @@ class Clock:
         return self.now
 
 
-def make(state_dir=None, clock=None, approvals=None):
+def make(state_dir=None, clock=None, approvals=None, cap_enabled=False):
     sent = []
     clock = clock or Clock()
     guard = G.Guard(
@@ -52,6 +52,7 @@ def make(state_dir=None, clock=None, approvals=None):
         clock,
         dispatch=lambda send, item, report: send(item),
         report=lambda r: None,
+        cap_enabled=cap_enabled,
     )
     return guard, sent, clock
 
@@ -296,6 +297,40 @@ class LedgerAndReceipt(unittest.TestCase):
                 self.assertEqual(os.stat(os.path.join(folder, name)).st_mode & 0o777, 0o600)
             with open(os.path.join(folder, "todoist-writes.jsonl")) as handle:
                 self.assertNotIn("t1", handle.read())  # no task text or id
+
+    def test_hourly_cap_refuses_before_provider_and_alerts_once(self):
+        guard, sent, _ = make(cap_enabled=True)
+        guard.ledger.extend({"t": int(NOON), "c": "codex", "op": "todoist_task_complete", "r": "ok"} for _ in range(6))
+        with self.assertRaises(T.GovernedError) as error:
+            run(guard, "todoist_task_complete", {"task_id": "blocked"}, client="codex")
+        self.assertEqual(error.exception.reason, "hourly_cap")
+        self.assertEqual(len([item for item in sent if "hourly cap" in item["subject"]]), 1)
+
+    def test_hourly_cap_counts_persisted_failed_attempts_and_zero_baseline(self):
+        with tempfile.TemporaryDirectory() as folder:
+            guard, _, clock = make(folder, cap_enabled=True)
+            with open(os.path.join(folder, "todoist-writes.jsonl"), "w") as handle:
+                handle.write(
+                    json.dumps({"t": int(NOON), "c": "mac-claude-code", "op": "todoist_task_create", "r": "http_400"})
+                    + "\n"
+                )
+                handle.write(
+                    json.dumps({"t": int(NOON), "c": "mac-claude-code", "op": "todoist_task_create", "r": "ok"}) + "\n"
+                )
+            again, _, _ = make(folder, clock, cap_enabled=True)
+            run(again, "todoist_task_complete", {"task_id": "allowed"}, client="mac-claude-code")
+            with self.assertRaises(T.GovernedError) as error:
+                run(again, "todoist_task_complete", {"task_id": "blocked"}, client="mac-claude-code")
+            self.assertEqual(error.exception.reason, "hourly_cap")
+            with self.assertRaises(T.GovernedError) as zero:
+                run(again, "todoist_task_complete", {"task_id": "never"}, client="claude-chat")
+            self.assertEqual(zero.exception.reason, "hourly_cap")
+
+    def test_hourly_cap_off_switch_does_not_disable_the_guard(self):
+        state = {}
+        with mock.patch("lifeos.platform.inbox.agent_inbox.locate", return_value="src"):
+            G.wire({"TODOIST_GUARD": "on", "TODOIST_HOURLY_CAP": "off"}, state, mock.Mock(), {"client": object()})
+        self.assertFalse(state["guard"].cap_enabled)
 
     def test_the_weekly_receipt_is_sent_once_by_the_first_call_after_seven_days(self):
         guard, sent, clock = make()
