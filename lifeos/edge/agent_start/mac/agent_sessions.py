@@ -155,7 +155,7 @@ def main(argv):
         tidied = mac_list.tidy(rows if not unreadable else None)[
             0
         ]  # every list closes the tabs of ended agents and reports tabs nobody knows
-        print("\n".join(([mac_report.line(r) for r in rows] or ["none_live"]) + tidied))
+        print("\n".join(([mac_report.line(r) for r in rows] or ["none_live"]) + tidied + mac_checkout.outstanding()))
         return 0 if not unreadable else 10
     if verb == "tidy" and len(argv) == 2:
         print("\n".join(mac_list.tidy()[0]))

@@ -191,3 +191,37 @@ def holder(ticket, exclude):
     rows = [r for r in rows if mac_report.state_of(r) in FREE or r.get("ticket") == ticket]
     rows.sort(key=lambda r: mac_report.state_of(r) not in FREE)
     return f"{rows[0]['agent']} {rows[0]['id']}" if rows else ""
+
+
+def merged_into_main(path):
+    """True when the branch's work is on origin/main: its tip is an ancestor of it, or (a squash merge) every file the branch changed reads the same on both."""
+    if git("-C", path, "merge-base", "--is-ancestor", "HEAD", "origin/main")[0] == 0:
+        return True
+    base = git("-C", path, "merge-base", "origin/main", "HEAD")[1]
+    files = git("-C", path, "diff", "--name-only", base, "HEAD")[1].split("\n") if base else []
+    files = [f for f in files if f]
+    return bool(base) and (not files or git("-C", path, "diff", "--quiet", "origin/main", "HEAD", "--", *files)[0] == 0)
+
+
+def outstanding():
+    """-> `ticket_work <agent> <ticket> <uncommitted|unmerged>` lines, one per registered checkout whose ticket branch holds work that is not on
+    main: a change in the folder, or commits that origin/main does not have. The gateway's window fallback refuses to move such a ticket to another window."""
+    lines = []
+    for rec in entries():
+        path, branch = rec.get("path"), rec.get("branch") or ""
+        if not (
+            rec.get("ticket")
+            and TICKET.match(rec["ticket"])
+            and branch.startswith(f"life/{rec['ticket']}/")
+            and on_branch(path, branch)
+        ):
+            continue
+        if git("-C", path, "status", "--porcelain")[1]:
+            why = "uncommitted"
+        elif not merged_into_main(path):
+            why = "unmerged"
+        else:
+            continue
+        if re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,39}", rec.get("agent") or ""):
+            lines.append(f"ticket_work {rec['agent']} {rec['ticket']} {why}")
+    return lines
