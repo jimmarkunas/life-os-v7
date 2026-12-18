@@ -44,6 +44,14 @@ CLIENTS = (  # the clients that hold Todoist grants; each may use the routine ve
     "codex",
 )
 QUIET_S, RATE_N, RATE_S, HOURS = 24 * 3600, 30, 600, range(6, 23)
+CAP_WINDOW_S = 3600
+# Three times each client's highest hourly count in the approved 14-day baseline.
+HOURLY_CAPS = {
+    "claude-chat": 0, "chatgpt-chat": 0, "claude-code-mac": 0,
+    "mac-claude-code": 3, "oracle-claude-code": 0, "openclaw": 0,
+    "hermes-librarian": 0, "hermes-main": 0, "hermes-writer": 0,
+    "hermes-claude-hermes": 0, "codex": 6,
+}
 APPROVAL_TTL_S, RECEIPT_S = 300, 7 * 86400
 SENDER, CT = "todoist-guard", CENTRAL_ZONE
 OUTSIDE = "outside"
@@ -127,12 +135,13 @@ class Guard:
     """send(item): one Agent Inbox item; approvals: InboxApprovals or a test double; state_dir: where the ledger lives
     (None keeps everything in memory); clock -> epoch seconds."""
 
-    def __init__(self, send, approvals, state_dir=None, clock=time.time, dispatch=_background, report=_report):
+    def __init__(self, send, approvals, state_dir=None, clock=time.time, dispatch=_background, report=_report, cap_enabled=True):
         self.send, self.approvals, self.state_dir = send, approvals, state_dir
         self.clock, self.dispatch, self.report = clock, dispatch, report
         self.lock = threading.Lock()
         self.recent, self.alerted, self.last_write, self.last_receipt = {}, set(), {}, None
         self.ledger = []
+        self.cap_enabled, self.pending = cap_enabled, {}
         self._load()
 
     # state kept in the service's state directory
@@ -231,6 +240,20 @@ class Guard:
             if state != "approved":
                 self.denied(client, op, "approval_required")
                 raise GovernedError("approval_required", approval_id=rid, state=state)
+        if self.cap_enabled:
+            now = self.clock()
+            with self.lock:
+                cap = HOURLY_CAPS[client]
+                count = sum(1 for item in self.ledger if item.get("c") == client and item.get("op") in WRITES and now - item.get("t", 0) < CAP_WINDOW_S)
+                count += self.pending.get(client, 0)
+                if count >= cap:
+                    self._alert(
+                        "hourly_cap", client, int(now // CAP_WINDOW_S),
+                        f"Todoist hourly cap reached for {client}",
+                        f"{_ct(now)}; cap {cap} attempted writes in the rolling hour. The write was refused.",
+                    )
+                    raise GovernedError("hourly_cap")
+                self.pending[client] = self.pending.get(client, 0) + 1
         return clean, row
 
     def after(self, client, op, outcome, row=None):
@@ -245,6 +268,10 @@ class Guard:
             self._append({"t": int(now), "c": client, "op": op, "r": outcome})
             if op not in WRITES:
                 return
+            if self.pending.get(client, 0):
+                self.pending[client] -= 1
+                if not self.pending[client]:
+                    del self.pending[client]
             previous = self.last_write.get(client)
             self.last_write[client] = now
             self._save()
@@ -341,4 +368,5 @@ def wire(environ, state, inbox_send, inbox_state):
         state["guard_error"] = "inbox_not_found"
         return
     folder = (environ.get("STATE_DIRECTORY") or "").split(":")[0] or None
-    state["guard"] = Guard(send, InboxApprovals(client, source, send), folder)
+    cap_enabled = (environ.get("TODOIST_HOURLY_CAP") or "on").strip().lower() != "off"
+    state["guard"] = Guard(send, InboxApprovals(client, source, send), folder, cap_enabled=cap_enabled)
