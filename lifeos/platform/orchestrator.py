@@ -75,7 +75,10 @@ def _client_of(args):  # the gateway client of the verified caller, None when it
 
 
 RELEASED = ("Agent Go", "In Progress")
-TICKET = re.compile(r"^LIFE-[0-9]{1,6}$")
+TICKET = re.compile(r"^(?:LIFE|LOS8)-[0-9]{1,6}$")  # a dispatch key: LIFE (this project) or LOS8 (project life-os-v8, LIFE-1318)
+LIFE_TICKET = re.compile(r"^LIFE-[0-9]{1,6}$")  # status reads stay LIFE only
+V8_TICKET = re.compile(r"^LOS8-[0-9]{1,6}$")
+V8_PROJECT = "life-os-v8"  # the `project` a window's registry row carries when the window is bound to V8; no row carries one unless the registry says so
 IDEM = re.compile(r"^[A-Za-z0-9_.:@-]{1,128}$")
 CONNECT_WAIT, REPLY_WAIT, MAX_REPLY = 3, 32, 65536
 SEEN_MAX = 500
@@ -360,6 +363,8 @@ def _check_dispatch(args, state):
         # a window name (vsc-cc1) still gets its task in that window only.
         raise OrchestratorError("vscode_new_window_refused", {"next": _VSCODE_NEXT})
     _refuse_text(text)
+    if V8_TICKET.match(ticket):
+        _v8_gate(agent, args, state)
     lookup = state.get("ticket_state")
     if not callable(lookup):
         raise OrchestratorError("ticket_state_unavailable")
@@ -598,7 +603,28 @@ WINDOW_NAME = re.compile(r"^(?P<program>(?:orca|app|vsc)-c[cx])(?P<n>[0-9]+)$")
 FALLBACK_WHY = ("window_busy", "window_not_promptable", "window_not_live")
 
 
-def _next_idle(agent, state):
+def _v8_gate(agent, args, state):
+    """An LOS8 key goes only to a live window the registry binds to life-os-v8 (LIFE-1318, Jim, Dec 21 2026): never a program (it would start a V7 window),
+    never a V7 or v7-retired-* window, never a name that is not live, and no fallback to another window. Refused before the ticket or any window is touched."""
+    detail = {"next": "an LOS8 ticket goes only to a live window bound to project life-os-v8; name one, or have that window registered first"}
+    if agent in PROGRAMS:
+        raise OrchestratorError("no_v8_window", {**detail, "why": "program_starts_v7_window"})
+    window = args.get("window")
+    rows = [r for r in _rows(state) if isinstance(r, dict) and r.get("agent") == agent]
+    if not rows:
+        raise OrchestratorError("no_v8_window", {**detail, "why": "window_not_live"})
+    for r in rows:
+        if (
+            r.get("project") == V8_PROJECT
+            and (not window or str(r.get("id")) == str(window))
+            and r.get("screen") != "unreadable"
+            and r.get("readable") is not False
+        ):
+            return
+    raise OrchestratorError("no_v8_window", {**detail, "why": "window_not_bound_to_v8"})
+
+
+def _next_idle(agent, state, project=None):
     """-> the live, readable, idle or finished windows of the same surface and program as the window name `agent` (never `agent` itself), by number.
     The program is the name without its number (orca-cx, app-cc, vsc-cc); the set is only what the Mac already lists, so no window is ever created."""
     found = WINDOW_NAME.match(agent)
@@ -612,6 +638,7 @@ def _next_idle(agent, state):
             and other
             and other.group("program") == found.group("program")
             and r.get("agent") != agent
+            and (project is None or r.get("project") == project)
             and r.get("surface") in ("orca", *LIVE_SURFACES)
             and r.get("screen") in ("idle", "finished")
             and r.get("screen") != "unreadable"
@@ -650,7 +677,7 @@ def _fall_back(agent, ticket, text, key, args, state, why):
             f"The task was not sent to another window. Send it to {owner.upper()}, or have {owner.upper()} commit and push first."
         )
         return out
-    for row in _next_idle(agent, state):
+    for row in _next_idle(agent, state, V8_PROJECT if V8_TICKET.match(ticket) else None):
         out = {"agent": agent, "ticket": ticket, "window": row["agent"], "fell_back_from": agent, "fallback_why": why}
         word, reason = _deliver_live(
             row["agent"], ticket, text, key, args, state, str(row.get("id") or "") or None, out
@@ -986,7 +1013,7 @@ def run(op, args, state):
     wire = state.get("gateway") or gateway
     if op == "agent_status":
         ticket = args.get("ticket")
-        if ticket is not None and not (isinstance(ticket, str) and TICKET.match(ticket)):
+        if ticket is not None and not (isinstance(ticket, str) and LIFE_TICKET.match(ticket)):
             raise OrchestratorError("invalid_argument")
         reply = wire("agent_status", client, {"ticket": ticket} if ticket else {})
         return _with_windows(_data(reply), args, state)
