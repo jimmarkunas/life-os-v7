@@ -10,7 +10,9 @@ import zoneinfo
 PLACES, PROGS = ("orca", "app", "vsc"), ("cc", "cx")
 NAME = r"[a-z0-9][a-z0-9_.-]{0,39}"  # a window name is a plain label: any short lowercase word
 NAME_RE = re.compile(r"^(orca|app|vsc)-(cc|cx)([0-9]{1,2})$")  # the shape LIFE OS numbers by itself
-MARKER = re.compile(r"lifeos-agent=(" + NAME + r"):(LIFE-[0-9]{1,6}):([A-Za-z0-9_.:@-]{1,128})")
+KEY = r"(?:LIFE|LOS8)-[0-9]{1,6}"  # a ticket key a window can be dispatched on: LIFE (project life-os-v7) or LOS8 (project life-os-v8)
+MARKER = re.compile(r"lifeos-agent=(" + NAME + r"):(" + KEY + r"):([A-Za-z0-9_.:@-]{1,128})")
+V8 = "life-os-v8"
 
 
 def valid_name(name):
@@ -140,3 +142,47 @@ def codex_thread_ids(pid):
     """-> the Codex thread ids process `pid` holds a writer lock open for (Codex's own `thread-writer-locks/<thread id>.lock`), read from the process's own open files."""
     out = run([LSOF, "-a", "-p", str(pid), "-Fn"])
     return {m.group(1) for x in (out or "").splitlines() if x.startswith("n") for m in [CODEX_LOCK.search(x)] if m}
+
+
+GIT = "/usr/bin/git"
+_REMOTES = {}
+
+
+def project_of_path(path):
+    """-> the project a folder belongs to, read from the folder's own git remote (`life-os-v7` or `life-os-v8`), or None. Evidence only: nothing a message says counts."""
+    path = os.path.realpath(path) if isinstance(path, str) and path.startswith("/") else None
+    if not path or not os.path.isdir(path):
+        return None
+    if path not in _REMOTES:
+        url = (run([GIT, "-C", path, "remote", "get-url", "origin"]) or "").strip()
+        found = re.search(r"[:/]jimmarkunas/(life-os-v[0-9]+)(?:\.git)?/?$", url)
+        _REMOTES[path] = found.group(1) if found else None
+    return _REMOTES[path]
+
+
+def process_cwd(pid):
+    """-> the working directory of a running process of this user (from the process itself), or None."""
+    if not str(pid).isdigit():
+        return None
+    out = run([LSOF, "-a", "-p", str(pid), "-d", "cwd", "-Fn"]) or ""
+    return next((x[1:] for x in out.splitlines() if x.startswith("n/")), None)
+
+
+def rollout_cwd(path):
+    """-> the folder a Codex thread runs in, from the first line of its own rollout (`payload.cwd`), or None."""
+    import json
+
+    try:
+        with open(path, "rb") as f:
+            payload = json.loads(f.readline(262144).decode("utf-8", "replace")).get("payload")
+        cwd = payload.get("cwd") if isinstance(payload, dict) else None
+    except (OSError, ValueError, AttributeError):
+        return None
+    return cwd if isinstance(cwd, str) else None
+
+
+def project_allows(ticket, project):
+    """The project rule at delivery: an LOS8 key goes only to a window of project life-os-v8; a LIFE key never goes to one. No ticket (`-`) is no rule."""
+    if ticket and ticket.startswith("LOS8-"):
+        return project == V8
+    return not (ticket and ticket.startswith("LIFE-") and project == V8)

@@ -369,7 +369,7 @@ def hold(agent, ticket, key, surface, window, text):
     (a retry never holds it again). The 30-second restore job delivers it through the same `start` route and records `delivered` or `failed:<reason>`."""
     if (
         not mac_base.valid_name(agent)
-        or not re.fullmatch(r"LIFE-[0-9]{1,6}", ticket or "")
+        or not re.fullmatch(mac_base.KEY, ticket or "")
         or not re.fullmatch(r"[A-Za-z0-9_.:@-]{1,128}", key or "")
     ):
         return "refused bad_request", 2
@@ -464,6 +464,10 @@ def deliver(agent, path, ticket=None, pid=None):
         rows = [r for r in rows if r["id"] == pid]
     if not rows:
         return f"refused none_live {agent}", 11
+    # the project is read again from the window's own process and folder now: an LOS8 task goes only to a life-os-v8 window, a LIFE task never to one
+    rows = [r for r in rows if mac_base.project_allows(ticket, r.get("project"))]
+    if not rows:
+        return f"refused wrong_project {agent}", 19
     takers = [r for r in rows if ticket is None or r["ticket"] in (ticket, "-")]
     takers += [r for r in rows if r not in takers and mac_report.state_of(r) in FREE]
     if not takers:

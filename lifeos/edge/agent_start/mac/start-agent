@@ -104,7 +104,7 @@ case "$agent" in
   *) name_ok "$agent" || { say "refused unknown_agent"; exit 2; }; named="$agent"; case "$agent" in *-cx*) prog=codex ;; *) prog=claude ;; esac ;;
 esac
 [ -n "$named" ] || [ -z "$session" ] || { say "refused bad_request"; exit 2; }  # a window id only goes with a name
-case "$ticket" in LIFE-[0-9]|LIFE-[0-9][0-9]|LIFE-[0-9][0-9][0-9]|LIFE-[0-9][0-9][0-9][0-9]|LIFE-[0-9][0-9][0-9][0-9][0-9]|LIFE-[0-9][0-9][0-9][0-9][0-9][0-9]) ;; *) say "refused bad_ticket"; exit 2 ;; esac
+case "$ticket" in LIFE-[0-9]|LIFE-[0-9][0-9]|LIFE-[0-9][0-9][0-9]|LIFE-[0-9][0-9][0-9][0-9]|LIFE-[0-9][0-9][0-9][0-9][0-9]|LIFE-[0-9][0-9][0-9][0-9][0-9][0-9]) ;; LOS8-[0-9]|LOS8-[0-9][0-9]|LOS8-[0-9][0-9][0-9]|LOS8-[0-9][0-9][0-9][0-9]|LOS8-[0-9][0-9][0-9][0-9][0-9]|LOS8-[0-9][0-9][0-9][0-9][0-9][0-9]) [ -n "$named" ] || { say "refused v8_needs_named_window"; exit 2; } ;; *) say "refused bad_ticket"; exit 2 ;; esac  # LOS8 (project life-os-v8): only a named window, never started here
 case "$key" in *[!A-Za-z0-9_.:@-]*|'') say "refused bad_key"; exit 2 ;; esac
 [ "${#key}" -le 128 ] || { say "refused bad_key"; exit 2; }
 [ -n "$surface" ] || surface=orca  # Orca is hands-free; VS Code and the Claude app need Jim's Enter (their links only fill the prompt)
@@ -157,7 +157,8 @@ if [ -n "$named" ]; then
   # Jim, Dec 16 2026: the ticket's checkout is made ready before the task is handed over (mac_checkout.py). A window
   # that cannot have one never gets the task: a live window that already has a ready checkout for the ticket gets it (`rerouted_from <name> <why>`
   # on the second line), else `refused no_checkout` (exit 18). A window working on another ticket is not touched (`busy`): deliver refuses it below.
-  prep=$(sessions checkout "$named" "$ticket" "$key" "$REPO" 2>/dev/null | head -n 1); log "checkout $named $ticket: ${prep:-no answer}"
+  case "$ticket" in LOS8-*) prep="skip v8" ;; *) prep=$(sessions checkout "$named" "$ticket" "$key" "$REPO" 2>/dev/null | head -n 1) ;; esac  # an LOS8 task never makes or moves a V7 checkout
+  log "checkout $named $ticket: ${prep:-no answer}"
   case "$prep" in
     "ready "*)
       set -- $prep
@@ -179,6 +180,7 @@ if [ -n "$named" ]; then
     # a live window with no way in but typing (a Claude window without its socket, a Codex window no app has open) is refused with that reason
     "refused window_not_promptable "*|"refused thread_not_open "*) log "refused window_not_promptable $named $ticket: $current ($answer)"; say "refused window_not_promptable"; say "where: $current"; exit 16 ;;
     "refused window_busy "*) log "refused window_busy $named $ticket: $current"; say "refused window_busy"; say "where: $current"; exit 17 ;;
+    "refused wrong_project "*) log "refused wrong_project $named $ticket: $current"; say "refused wrong_project"; say "where: $current"; exit 19 ;;
   esac
   log "refused session_live $named $ticket: $current ($answer)"; say "refused session_live"; say "where: $current"; exit 3
 fi

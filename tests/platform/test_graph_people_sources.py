@@ -22,6 +22,14 @@ sync = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sync)
 
 
+class DayAfterImport(datetime):
+    """A clock fixed near the fixture dates, so freshness does not drift with the real date."""
+
+    @classmethod
+    def now(cls, tz=None):
+        return cls(2026, 12, 14, 12, tzinfo=tz or timezone.utc)
+
+
 def row(s, name, company="", email="", day=DAY, mid="", mtitle="", **more):
     return {"s": s, "name": name, "company": company, "email": email, "day": day, "mid": mid, "mtitle": mtitle, **more}
 
@@ -336,6 +344,7 @@ class People(unittest.TestCase):
         self.assertEqual((nodes, edges), ([], []))
         self.assertEqual((excluded["people_gmail_unavailable"], excluded["people_memory_unavailable"]), (1, 1))
 
+    @patch.object(P, "datetime", DayAfterImport)
     def test_linkedin_reads_the_existing_network_store_and_marks_freshness_in_ct(self):
         class Connection:
             rows = []

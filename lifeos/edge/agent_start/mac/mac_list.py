@@ -350,7 +350,22 @@ def sessions():
     named = {r["agent"] for r in rows if r.get("thread")}
     rows = [r for r in rows if not duplicate_host(r, named)]
     overlay_attribution(rows)
+    for r in rows:
+        r["project"] = project_of(r)
     return rows, a is None or b is None or c is None
+
+
+def project_of(row):
+    """-> the project a window is in (`life-os-v7`, `life-os-v8`) or None, from evidence this Mac reads itself: the working directory of the Codex thread's own
+    rollout, else of the window's own process, and the git remote of that folder. Never from a name, a ticket or anything a message says."""
+    if row.get("chat"):
+        return None
+    where = None
+    if row.get("thread"):
+        where = mac_base.rollout_cwd(row.get("path") or "")
+    elif str(row.get("id")).isdigit():
+        where = mac_base.process_cwd(row["id"])
+    return mac_base.project_of_path(where) if where else None
 
 
 def duplicate_host(row, named):
@@ -398,7 +413,7 @@ def overlay_attribution(rows):
             isinstance(note, dict)
             and note.get("stamp")
             and note["stamp"] == stamp_of(r)
-            and re.fullmatch(r"LIFE-[0-9]{1,6}", str(note.get("ticket")))
+            and re.fullmatch(mac_base.KEY, str(note.get("ticket")))
             and re.fullmatch(r"[A-Za-z0-9_.:@-]{1,128}", str(note.get("key")))
         ):
             r["ticket"], r["key"] = note["ticket"], note["key"]
@@ -427,7 +442,7 @@ def thread_records():
             isinstance(rec, dict)
             and mac_base.UUID.match(str(rec.get("thread") or ""))
             and mac_base.valid_name(str(rec.get("agent") or ""))
-            and re.fullmatch(r"LIFE-[0-9]{1,6}|-", str(rec.get("ticket") or ""))
+            and re.fullmatch(mac_base.KEY + r"|-", str(rec.get("ticket") or ""))
             and re.fullmatch(r"[A-Za-z0-9_.:@-]{1,128}", str(rec.get("key") or ""))
         ):
             out.append(rec)
@@ -496,7 +511,7 @@ def live(agent):
     return [r for r in rows if r["agent"] == agent]
 
 
-TAB_MARK = re.compile(r"lifeos-agent=(" + mac_base.NAME + r"):(LIFE-[0-9]{1,6}):([A-Za-z0-9_.:@-]{1,128})")
+TAB_MARK = re.compile(r"lifeos-agent=(" + mac_base.NAME + r"):(" + mac_base.KEY + r"):([A-Za-z0-9_.:@-]{1,128})")
 FRESH = 180  # seconds: a tab whose prompt file is this new may be starting its agent right now, so it is never closed
 
 
