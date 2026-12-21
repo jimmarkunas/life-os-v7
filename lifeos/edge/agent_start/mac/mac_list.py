@@ -335,7 +335,7 @@ def sessions():
             continue  # a chat's native record, not a second window
         row = next((r for r in rows if r["id"] == pid), None)
         if row is None:
-            opened.append(
+            rows.append(
                 {
                     "agent": agent,
                     "ticket": "-",

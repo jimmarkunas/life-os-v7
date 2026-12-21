@@ -409,7 +409,7 @@ class LostName(unittest.TestCase):
         S.mac_base.STATE, S.mac_base.REGISTRY = self.home, os.path.join(self.home, "registered")
         os.makedirs(S.mac_base.REGISTRY)
         self.began = {"98493": self.BEGAN}
-        S.mac_list.agents_json = lambda config_dir=None: []
+        S.mac_list.agents_json = lambda config_dir=None, require_complete=False: []
         S.mac_base.started_of = lambda pid: self.began.get(str(pid))
         S.mac_base.run = lambda argv, *a, **k: ""
         S.mac_name.slot_lock = lambda: __import__("contextlib").nullcontext()
