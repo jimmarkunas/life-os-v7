@@ -156,13 +156,15 @@ def codex_transcript(pid):
     return max(found)[2] if found else None
 
 
-def agents_json(config_dir=None):
+def agents_json(config_dir=None, require_complete=False):
     """-> Claude's own list of running sessions for one config dir (the default one, or an Orca profile's), [] when it says none, None when it cannot be read."""
     out = mac_base.run(
         [mac_base.CLAUDE, "agents", "--json"]
         if config_dir is None
         else ["/usr/bin/env", "CLAUDE_CONFIG_DIR=" + config_dir, mac_base.CLAUDE, "agents", "--json"]
     )
+    if out is None and require_complete:
+        return None
     try:
         sessions = json.loads(out) if out else []
     except ValueError:
@@ -170,15 +172,20 @@ def agents_json(config_dir=None):
     return sessions if isinstance(sessions, list) else []
 
 
-def claude_rows():
-    sessions = agents_json()
+def claude_rows(require_complete=False):
+    sessions = agents_json(require_complete=True) if require_complete else agents_json()
     if sessions is None:
         return None
     seen = {s.get("pid") for s in sessions if isinstance(s, dict)}
     for home in (
         mac_base.profile_homes()
     ):  # a window Orca runs lists itself in its profile's config dir, which a caller without that variable cannot see
-        for s in agents_json(home) or []:
+        profile_sessions = agents_json(home, require_complete=True) if require_complete else agents_json(home)
+        if profile_sessions is None:
+            if require_complete:
+                return None
+            continue
+        for s in profile_sessions:
             if isinstance(s, dict) and s.get("pid") not in seen:
                 seen.add(s.get("pid"))
                 sessions.append(s)
@@ -199,6 +206,7 @@ def claude_rows():
                 "key": found.group(3),
                 "surface": surface.group(1),
                 "id": str(s.get("pid")),
+                "sessionId": str(s.get("sessionId") or ""),
                 "started": mac_base.when(s.get("startedAt")),
                 "path": path,
             }
@@ -463,14 +471,14 @@ def vscode_threads():
         return []
     path = mac_wake.codex_ipc()
     sock = mac_wake.ipc_open(path) if path else None
-    rows = []
+    opened = []
     try:
         for rec in records:
             began = float(rec.get("started") or 0)
             young = 0 <= time.time() - began <= mac_report.STARTING
             if not young and (sock is None or mac_wake.thread_owner(sock, rec["thread"]) is None):
                 continue
-            rows.append(
+            opened.append(
                 {
                     "agent": rec["agent"],
                     "ticket": rec["ticket"],
@@ -487,7 +495,10 @@ def vscode_threads():
     finally:
         if sock is not None:
             sock.close()
-    return rows
+    by_agent = {}
+    for row in opened:
+        by_agent.setdefault(row["agent"], []).append(row)
+    return [matches[0] for matches in by_agent.values() if len(matches) == 1]
 
 
 def thread_agent(thread, pids):

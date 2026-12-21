@@ -19,6 +19,8 @@ OWNER = {  # the module that holds each name a test replaces
     "REGISTRY": S.mac_base,
     "STATE": S.mac_base,
     "agents_json": S.mac_list,
+    "claude_rows": S.mac_list,
+    "project_of": S.mac_list,
     "pid_exists": S.mac_base,
     "run": S.mac_base,
     "sessions": S.mac_list,
@@ -122,13 +124,34 @@ class Restore(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.mkdtemp()
         self.saved = {
-            k: getattr(OWNER[k], k) for k in ("STATE", "REGISTRY", "agents_json", "started_of", "run", "slot_lock")
+            k: getattr(OWNER[k], k)
+            for k in (
+                "STATE",
+                "REGISTRY",
+                "agents_json",
+                "claude_rows",
+                "project_of",
+                "started_of",
+                "pid_exists",
+                "run",
+                "slot_lock",
+            )
         }
         S.mac_base.STATE, S.mac_base.REGISTRY = self.home, os.path.join(self.home, "registered")
         os.makedirs(S.mac_base.REGISTRY)
         self.opened, self.listed = [], []
         S.mac_list.agents_json = lambda config_dir=None: self.listed
+        self.claude_rows = []
+        S.mac_list.claude_rows = lambda require_complete=False: (
+            self.claude_rows
+            or [
+                {"id": str(row.get("pid")), "sessionId": row.get("sessionId"), "surface": "vscode"}
+                for row in self.listed
+            ]
+        )
+        S.mac_list.project_of = lambda row: row.get("project")
         S.mac_base.started_of = lambda pid: "Tue Dec 8 21:30:00 2026"
+        S.mac_base.pid_exists = lambda pid: False
         S.mac_base.run = lambda argv, *a, **k: self.opened.append(argv) or ""
         S.mac_name.reattach = lambda: []
         S.mac_name.slot_lock = lambda: __import__("contextlib").nullcontext()
@@ -168,6 +191,201 @@ class Restore(unittest.TestCase):
         self.assertEqual(self.opened, [])
         self.assertFalse(os.path.exists(os.path.join(S.mac_base.REGISTRY, "333")))
 
+    def test_a_unique_live_v8_claude_process_rebinds_its_durable_slot_after_its_session_changes(self):
+        self.register("111")
+        self.claude_rows = [{"id": "111", "sessionId": SESSION, "surface": "vscode", "project": "life-os-v8"}]
+        S.restore()
+        os.remove(os.path.join(S.mac_base.REGISTRY, "111"))
+
+        replacement = str(__import__("uuid").UUID(int=0x5E56))
+        self.claude_rows = [{"id": "222", "sessionId": replacement, "surface": "vscode", "project": "life-os-v8"}]
+
+        self.assertIn("reattached vsc-cc1 222", S.restore())
+        self.assertEqual(S.registered(), {"222": ("vsc-cc1", "vscode", False)})
+
+    def test_a_durable_v8_slot_never_rebinds_to_a_v7_process(self):
+        self.register("111")
+        self.claude_rows = [{"id": "111", "sessionId": SESSION, "surface": "vscode", "project": "life-os-v8"}]
+        S.restore()
+        os.remove(os.path.join(S.mac_base.REGISTRY, "111"))
+        self.claude_rows = [
+            {
+                "id": "222",
+                "sessionId": str(__import__("uuid").UUID(int=0x5E56)),
+                "surface": "vscode",
+                "project": "life-os-v7",
+            }
+        ]
+
+        self.assertNotIn("reattached vsc-cc1 222", S.restore())
+        self.assertEqual(S.registered(), {})
+
+    def test_v8_rebind_refuses_multiple_candidate_processes(self):
+        self.register("111")
+        self.claude_rows = [{"id": "111", "sessionId": SESSION, "surface": "vscode", "project": "life-os-v8"}]
+        S.restore()
+        os.remove(os.path.join(S.mac_base.REGISTRY, "111"))
+        self.claude_rows = [
+            {
+                "id": pid,
+                "sessionId": str(__import__("uuid").UUID(int=value)),
+                "surface": "vscode",
+                "project": "life-os-v8",
+            }
+            for pid, value in (("222", 0x5E56), ("333", 0x5E57))
+        ]
+
+        result = S.restore()
+        self.assertIn("waiting vsc-cc1 ambiguous_project_binding", result)
+        self.assertEqual(S.registered(), {})
+
+    def test_v8_rebind_refuses_a_process_without_a_current_start_time(self):
+        self.register("111")
+        self.claude_rows = [{"id": "111", "sessionId": SESSION, "surface": "vscode", "project": "life-os-v8"}]
+        S.restore()
+        os.remove(os.path.join(S.mac_base.REGISTRY, "111"))
+        S.mac_base.started_of = lambda pid: None if str(pid) == "222" else "Tue Dec 8 21:30:00 2026"
+        self.claude_rows = [
+            {
+                "id": "222",
+                "sessionId": str(__import__("uuid").UUID(int=0x5E56)),
+                "surface": "vscode",
+                "project": "life-os-v8",
+            }
+        ]
+
+        result = S.restore()
+        self.assertIn("waiting vsc-cc1 ambiguous_project_binding", result)
+        self.assertEqual(S.registered(), {})
+
+    def test_v8_rebind_refuses_while_the_recorded_process_start_is_still_live(self):
+        self.register("111")
+        self.claude_rows = [{"id": "111", "sessionId": SESSION, "surface": "vscode", "project": "life-os-v8"}]
+        S.restore()
+        os.remove(os.path.join(S.mac_base.REGISTRY, "111"))
+        S.mac_base.pid_exists = lambda pid: str(pid) == "111"
+        self.claude_rows = [
+            {
+                "id": "222",
+                "sessionId": str(__import__("uuid").UUID(int=0x5E56)),
+                "surface": "vscode",
+                "project": "life-os-v8",
+            }
+        ]
+
+        result = S.restore()
+        self.assertNotIn("reattached vsc-cc1 222", result)
+        self.assertEqual(S.registered(), {})
+
+    def test_v8_rebind_refuses_when_native_session_listing_is_incomplete(self):
+        self.register("111")
+        self.claude_rows = [{"id": "111", "sessionId": SESSION, "surface": "vscode", "project": "life-os-v8"}]
+        S.restore()
+        os.remove(os.path.join(S.mac_base.REGISTRY, "111"))
+        self.claude_rows = [
+            {
+                "id": "222",
+                "sessionId": str(__import__("uuid").UUID(int=0x5E56)),
+                "surface": "vscode",
+                "project": "life-os-v8",
+            }
+        ]
+        S.mac_list.claude_rows = lambda require_complete=False: None
+
+        self.assertIn("restore unreadable", S.restore())
+        self.assertEqual(S.registered(), {})
+
+    def test_v8_rebind_refuses_duplicate_durable_slots_for_one_process(self):
+        self.register("111")
+        self.claude_rows = [{"id": "111", "sessionId": SESSION, "surface": "vscode", "project": "life-os-v8"}]
+        S.restore()
+        os.remove(os.path.join(S.mac_base.REGISTRY, "111"))
+        folder = os.path.join(S.mac_base.STATE, "claude-slots")
+        with open(os.path.join(folder, "vsc-cc2.json"), "w") as f:
+            json.dump(
+                {
+                    "agent": "vsc-cc2",
+                    "session": str(__import__("uuid").UUID(int=0x5E57)),
+                    "surface": "vscode",
+                    "project": "life-os-v8",
+                    "pid": "110",
+                    "process_started": "Tue Dec 8 21:30:00 2026",
+                },
+                f,
+            )
+        self.claude_rows = [
+            {
+                "id": "222",
+                "sessionId": str(__import__("uuid").UUID(int=0x5E56)),
+                "surface": "vscode",
+                "project": "life-os-v8",
+            }
+        ]
+
+        result = S.restore()
+        self.assertIn("waiting vsc-cc1 ambiguous_project_binding", result)
+        self.assertIn("waiting vsc-cc2 ambiguous_project_binding", result)
+        self.assertEqual(S.registered(), {})
+
+
+class CodexRestore(unittest.TestCase):
+    THREAD = str(__import__("uuid").UUID(int=0x5E58))
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp()
+        self.saved = {
+            "STATE": S.mac_base.STATE,
+            "CODEX": S.mac_base.CODEX,
+            "project_of_path": S.mac_base.project_of_path,
+            "codex_ipc": S.mac_wake.codex_ipc,
+            "ipc_open": S.mac_wake.ipc_open,
+            "thread_owner": S.mac_wake.thread_owner,
+            "codex_rollout": S.mac_list.codex_rollout,
+        }
+        S.mac_base.STATE = self.home
+        S.mac_base.CODEX = os.path.join(self.home, ".codex")
+        S.mac_base.project_of_path = lambda path: "life-os-v8"
+        S.mac_wake.codex_ipc = lambda: "native-codex-socket"
+        S.mac_wake.ipc_open = lambda path: type("Socket", (), {"close": lambda self: None})()
+        S.mac_wake.thread_owner = lambda sock, thread: thread
+        S.mac_list.codex_rollout = lambda thread: os.path.join(self.home, thread + ".jsonl")
+        with open(S.mac_list.codex_rollout(self.THREAD), "w") as f:
+            f.write(json.dumps({"payload": {"cwd": "/v8"}}) + "\n")
+
+    def tearDown(self):
+        for key, value in self.saved.items():
+            setattr(
+                S.mac_base
+                if key in ("STATE", "CODEX", "project_of_path")
+                else S.mac_wake
+                if key in ("codex_ipc", "ipc_open", "thread_owner")
+                else S.mac_list,
+                key,
+                value,
+            )
+
+    def record(self, thread, agent):
+        folder = os.path.join(S.mac_base.STATE, "vscode-codex")
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, thread + ".json"), "w") as f:
+            json.dump({"agent": agent, "ticket": "LOS8-17", "key": "k1", "thread": thread, "started": 1.0}, f)
+
+    def test_a_resumed_codex_thread_recovers_its_existing_name_only_from_native_thread_ownership(self):
+        self.record(self.THREAD, "vsc-cx1")
+
+        rows = S.mac_list.vscode_threads()
+        self.assertEqual([(row["agent"], row["thread"]) for row in rows], [("vsc-cx1", self.THREAD)])
+        self.assertEqual(S.mac_list.project_of(rows[0]), "life-os-v8")
+
+    def test_a_duplicate_open_codex_thread_binding_is_not_listed(self):
+        self.record(self.THREAD, "vsc-cx1")
+        second = str(__import__("uuid").UUID(int=0x5E59))
+        self.record(second, "vsc-cx1")
+        with open(S.mac_list.codex_rollout(second), "w") as f:
+            f.write(json.dumps({"payload": {"cwd": "/v8"}}) + "\n")
+
+        self.assertEqual(S.mac_list.vscode_threads(), [])
+
 
 class LostName(unittest.TestCase):
     """An open window that lost its registry entry (its name was freed for a slot, or `ps` failed once) gets its last name and Concord line back with nobody typing."""
@@ -191,7 +409,7 @@ class LostName(unittest.TestCase):
         S.mac_base.STATE, S.mac_base.REGISTRY = self.home, os.path.join(self.home, "registered")
         os.makedirs(S.mac_base.REGISTRY)
         self.began = {"98493": self.BEGAN}
-        S.mac_list.agents_json = lambda config_dir=None: []
+        S.mac_list.agents_json = lambda config_dir=None, require_complete=False: []
         S.mac_base.started_of = lambda pid: self.began.get(str(pid))
         S.mac_base.run = lambda argv, *a, **k: ""
         S.mac_name.slot_lock = lambda: __import__("contextlib").nullcontext()
