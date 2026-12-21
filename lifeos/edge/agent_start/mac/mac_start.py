@@ -123,11 +123,18 @@ def restore():
     again = (
         delivered + mac_name.reattach()
     )  # any open window that lost its name gets its last one back, not only a VS Code Claude window
-    listed = mac_list.agents_json()
+    listed = mac_list.claude_rows(require_complete=True)
     if listed is None:
         return "; ".join(again) or "restore unreadable"
-    by_pid = {str(x.get("pid")): x for x in listed if isinstance(x, dict)}
-    by_session = {str(x.get("sessionId")): x for x in listed if isinstance(x, dict) and x.get("sessionId")}
+    by_pid, by_session = {}, {}
+    for row in listed:
+        if not isinstance(row, dict):
+            continue
+        pid, session = str(row.get("id") or ""), str(row.get("sessionId") or "")
+        if pid.isdigit():
+            by_pid.setdefault(pid, []).append(row)
+        if mac_base.UUID.match(session):
+            by_session.setdefault(session, []).append(row)
     folder = os.path.join(mac_base.STATE, CLAUDE_SLOTS)
     os.makedirs(folder, mode=0o700, exist_ok=True)
     live = mac_name.registered()
@@ -135,7 +142,8 @@ def restore():
     done = []
     for pid, (agent, surface, _renamed) in live.items():
         fixed = mac_base.NAME_RE.match(agent)
-        row = by_pid.get(pid)
+        rows = by_pid.get(pid, [])
+        row = rows[0] if len(rows) == 1 else None
         if (
             surface != "vscode"
             or not fixed
@@ -144,14 +152,31 @@ def restore():
             or not row.get("sessionId")
         ):
             continue
+        session = str(row.get("sessionId") or "")
+        project = mac_list.project_of(row)
+        began = mac_base.started_of(pid)
+        if not mac_base.UUID.match(session) or not began:
+            continue
         try:
             with open(os.path.join(folder, agent + ".json"), "w") as f:
-                f.write(json.dumps({"agent": agent, "session": str(row["sessionId"]), "surface": surface}))
+                f.write(
+                    json.dumps(
+                        {
+                            "agent": agent,
+                            "session": session,
+                            "surface": surface,
+                            "project": project,
+                            "pid": pid,
+                            "process_started": began,
+                        }
+                    )
+                )
         except OSError:
             continue
     for name in sorted(n for n in os.listdir(folder) if n.endswith(".json")):
         try:
-            rec = json.loads(open(os.path.join(folder, name)).read())
+            with open(os.path.join(folder, name)) as f:
+                rec = json.load(f)
         except (OSError, ValueError):
             continue
         if not isinstance(rec, dict):
@@ -159,19 +184,107 @@ def restore():
         agent, session = rec.get("agent"), str(rec.get("session") or "")
         if agent in named or not mac_base.valid_name(agent or "") or not mac_base.UUID.match(session):
             continue
-        row = by_session.get(session)
-        if row is not None and str(row.get("pid")).isdigit():
-            began = mac_base.started_of(str(row["pid"]))
-            if began:
+        rows = by_session.get(session, [])
+        row = rows[0] if len(rows) == 1 else None
+        if row is not None and str(row.get("id")).isdigit():
+            pid = str(row["id"])
+            began = mac_base.started_of(pid)
+            project = mac_list.project_of(row)
+            if began and (rec.get("project") is None or rec.get("project") == project):
                 with mac_name.slot_lock():
                     os.makedirs(mac_base.REGISTRY, mode=0o700, exist_ok=True)
-                    with open(os.path.join(mac_base.REGISTRY, str(row["pid"])), "w") as f:
-                        f.write(f"{agent}\n{began}\n{rec.get('surface') or 'vscode'}\n")
-                done.append(f"reattached {agent} {row['pid']}")
+                    current = mac_name.registered()
+                    if pid not in current and agent not in {a for a, _s, _r in current.values()}:
+                        with open(os.path.join(mac_base.REGISTRY, pid), "w") as f:
+                            f.write(f"{agent}\n{began}\n{rec.get('surface') or 'vscode'}\n")
+                        done.append(f"reattached {agent} {pid}")
+                        named.add(agent)
+            else:
+                done.append(f"waiting {agent} wrong_project_or_stale_process")
+            continue
+        if len(rows) > 1:
+            done.append(f"waiting {agent} ambiguous_session_binding")
             continue
         # The exact session is not running: never open a chat by link for it (a link can open a blank one beside the real chat). Say so and wait.
         done.append(f"waiting {agent} session_not_running")
+
+    # A V8 Claude identity outlives its session only when the durable slot and one current native session
+    # identify the same repository, and there is exactly one possible window on each side.
+    dormant = []
+    for name in sorted(n for n in os.listdir(folder) if n.endswith(".json")):
+        try:
+            with open(os.path.join(folder, name)) as f:
+                rec = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if (
+            isinstance(rec, dict)
+            and rec.get("agent") not in named
+            and mac_base.NAME_RE.match(str(rec.get("agent") or ""))
+            and mac_base.NAME_RE.match(str(rec.get("agent") or "")).groups()[:2] == ("vsc", "cc")
+            and rec.get("surface") == "vscode"
+            and rec.get("project") == mac_base.V8
+            and mac_base.UUID.match(str(rec.get("session") or ""))
+            and str(rec.get("pid") or "").isdigit()
+            and rec.get("process_started")
+            and _previous_process_ended(rec)
+            and rec.get("session") not in by_session
+        ):
+            dormant.append(rec)
+    candidates = []
+    occupied = mac_name.registered()
+    for row in listed:
+        pid, session = str(row.get("id") or ""), str(row.get("sessionId") or "")
+        if (
+            row.get("surface") == "vscode"
+            and pid.isdigit()
+            and pid not in occupied
+            and mac_base.UUID.match(session)
+            and mac_list.project_of(row) == mac_base.V8
+            and mac_base.started_of(pid)
+        ):
+            candidates.append((row, mac_base.started_of(pid)))
+    if dormant and (len(dormant) != 1 or len(candidates) != 1):
+        done.extend(f"waiting {rec['agent']} ambiguous_project_binding" for rec in dormant)
+    elif len(dormant) == 1 and len(candidates) == 1:
+        rec, (row, began) = dormant[0], candidates[0]
+        pid, session = str(row["id"]), str(row["sessionId"])
+        with mac_name.slot_lock():
+            current = mac_name.registered()
+            held_names = {a for a, _s, _r in current.values()}
+            if pid not in current and rec["agent"] not in held_names and mac_base.started_of(pid) == began:
+                try:
+                    with open(os.path.join(mac_base.REGISTRY, pid), "w") as f:
+                        f.write(f"{rec['agent']}\n{began}\nvscode\n")
+                    slot_path = os.path.join(folder, rec["agent"] + ".json")
+                    with open(slot_path + ".tmp", "w") as f:
+                        json.dump(
+                            {
+                                "agent": rec["agent"],
+                                "session": session,
+                                "surface": "vscode",
+                                "project": mac_base.V8,
+                                "pid": pid,
+                                "process_started": began,
+                            },
+                            f,
+                        )
+                    os.replace(slot_path + ".tmp", slot_path)
+                    done.append(f"reattached {rec['agent']} {pid}")
+                except OSError:
+                    done.append(f"waiting {rec['agent']} binding_write_failed")
     return "; ".join(again + done) or "restore nothing_to_do"
+
+
+def _previous_process_ended(rec):
+    """A stale V8 session slot is reusable only after its recorded process ended or its PID was reused."""
+    pid, began = str(rec.get("pid") or ""), str(rec.get("process_started") or "")
+    if not pid.isdigit() or not began:
+        return False
+    if not mac_base.pid_exists(pid):
+        return True
+    current = mac_base.started_of(pid)
+    return bool(current and current != began)
 
 
 def link(kind, prompt_file, folder):
