@@ -359,7 +359,14 @@ class Los8KeysRouteOnlyToV8Windows(unittest.TestCase):
             with self.assertRaises(O.OrchestratorError) as raised:
                 O.run("agent_dispatch", {**ARGS, "ticket": bad}, state(mac=self.Mac([self.V8])))
             self.assertEqual(raised.exception.reason, "invalid_argument", bad)
-        for row in (self.V7, self.V8):  # LIFE behaves as before, whatever project the window carries
+        for row in (self.V7, self.RETIRED, {**self.V7, "project": None}):  # LIFE behaves as before
             gate = Gate()
             out = O.run("agent_dispatch", {**ARGS, "agent": row["agent"]}, state(gate=gate, mac=self.Mac([row])))
-            self.assertEqual((len(gate.calls), out["ticket"]), (1, "LIFE-987"), row["agent"])
+            self.assertEqual(out["ticket"], "LIFE-987", row["agent"])
+
+    def test_a_life_key_is_refused_for_a_v8_window(self):
+        gate = Gate()
+        with self.assertRaises(O.OrchestratorError) as raised:
+            O.run("agent_dispatch", {**ARGS, "agent": "orca-cx7"}, state(gate=gate, mac=self.Mac([self.V8])))
+        self.assertEqual(raised.exception.reason, "v8_window_for_life_key")
+        self.assertEqual(gate.calls, [])

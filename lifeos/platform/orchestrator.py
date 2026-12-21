@@ -389,6 +389,8 @@ def _check_dispatch(args, state):
             raise OrchestratorError("ticket_not_dry_run")
     elif status not in RELEASED or isinstance(labels, list) and "needs-dry-run" in labels:
         raise OrchestratorError("ticket_not_released")
+    if not V8_TICKET.match(ticket):
+        _life_gate(agent, args, state)
     return agent, ticket, text, key, mode
 
 
@@ -626,6 +628,24 @@ def _v8_gate(agent, args, state):
     raise OrchestratorError("no_v8_window", {**detail, "why": "window_not_bound_to_v8"})
 
 
+def _life_gate(agent, args, state):
+    """A LIFE key never goes to a window bound to life-os-v8: the named window (the one with `window` when given) must not be one."""
+    if agent in PROGRAMS:
+        return
+    window = args.get("window")
+    for r in _rows(state):
+        if (
+            isinstance(r, dict)
+            and r.get("agent") == agent
+            and (not window or str(r.get("id")) == str(window))
+            and r.get("project") == V8_PROJECT
+        ):
+            raise OrchestratorError(
+                "v8_window_for_life_key",
+                {"next": "a LIFE ticket never goes to a window bound to project life-os-v8; name a V7 window"},
+            )
+
+
 def _next_idle(agent, state, project=None):
     """-> the live, readable, idle or finished windows of the same surface and program as the window name `agent` (never `agent` itself), by number.
     The program is the name without its number (orca-cx, app-cc, vsc-cc); the set is only what the Mac already lists, so no window is ever created."""
@@ -640,7 +660,7 @@ def _next_idle(agent, state, project=None):
             and other
             and other.group("program") == found.group("program")
             and r.get("agent") != agent
-            and (project is None or r.get("project") == project)
+            and ((r.get("project") == V8_PROJECT) == (project == V8_PROJECT))
             and r.get("surface") in ("orca", *LIVE_SURFACES)
             and r.get("screen") in ("idle", "finished")
             and r.get("screen") != "unreadable"
@@ -1051,7 +1071,8 @@ def run(op, args, state):
         )
     # A program starts a window nobody has a record for. The native-tool order preface goes before the task.
     rows = [] if agent in PROGRAMS else native_first.window_rows(state)
-    text = native_first.dispatch_preface(agent, rows) + text
+    if not V8_TICKET.match(ticket):  # the preface names V7 paths (tools/preflight.sh, tools/agent_name.sh): a V8 window never gets it
+        text = native_first.dispatch_preface(agent, rows) + text
     if len(text) > agent_start.DISPATCH_TEXT_MAX:
         raise OrchestratorError("invalid_argument")
     # A window name never starts a new window: the Mac delivers into it when it is idle or finished, or on this ticket,

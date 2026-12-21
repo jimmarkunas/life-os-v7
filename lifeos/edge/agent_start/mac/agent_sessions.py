@@ -236,8 +236,8 @@ def main(argv):
         and mac_base.valid_name(arg)
         and (
             len(argv) == 4
-            or (len(argv) == 5 and re.fullmatch(r"LIFE-[0-9]{1,6}|-", argv[4]))
-            or (len(argv) == 6 and re.fullmatch(r"LIFE-[0-9]{1,6}|-", argv[4]) and argv[5].isdigit())
+            or (len(argv) == 5 and re.fullmatch(mac_base.KEY + r"|-", argv[4]))
+            or (len(argv) == 6 and re.fullmatch(mac_base.KEY + r"|-", argv[4]) and argv[5].isdigit())
         )
     ):
         ticket = (

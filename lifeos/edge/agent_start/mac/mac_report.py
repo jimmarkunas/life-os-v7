@@ -25,7 +25,13 @@ def line(row, with_state=True):
     if not with_state:
         return base
     last = transcript_last(row["path"]) if read_by_transcript(row) else None
-    return base + " state=" + state_of(row) + (" last=" + last if last else "")
+    return (
+        base
+        + " state="
+        + state_of(row)
+        + (" project=" + mac_base.V8 if row.get("project") == mac_base.V8 else "")  # only a V8 window is marked: every other line stays as it was
+        + (" last=" + last if last else "")
+    )
 
 
 EMPTY_PROMPT = re.compile(r"^\s*[\u203a\u276f>]\s*(?:Ask Codex to do anything)?\s*$")
@@ -298,7 +304,9 @@ def dispatch_mark(key):
     return re.compile(
         r"(?:dispatch key |lifeos-agent="
         + mac_base.NAME
-        + r":LIFE-[0-9]{1,6}:)"
+        + r":"
+        + mac_base.KEY
+        + r":)"
         + re.escape(key)
         + r"(?![A-Za-z0-9_.:@-])"
     )
@@ -474,8 +482,8 @@ def ended_transcript(agent, key):
     carries `lifeos-agent=<agent>:<ticket>:<key>`) that holds this dispatch, as its start key or as a task given to it later, and whose process has
     exited, such as after its own end_session; None when there is none. Claude transcripts (~/.claude and each Orca profile) and the Codex rollouts of
     windows started from here. Read-only: the head of each file, and the last 8 MB of one started under that name."""
-    mark = re.compile(r"lifeos-agent=" + re.escape(agent) + r":(LIFE-[0-9]{1,6}):([A-Za-z0-9_.:@-]{1,128})")
-    given = re.compile(r"for (LIFE-[0-9]{1,6}) \(dispatch key " + re.escape(key) + r"\)")
+    mark = re.compile(r"lifeos-agent=" + re.escape(agent) + r":(" + mac_base.KEY + r"):([A-Za-z0-9_.:@-]{1,128})")
+    given = re.compile(r"for (" + mac_base.KEY + r") \(dispatch key " + re.escape(key) + r"\)")
     since, found = time.time() - ENDED_DAYS * 86400, []
     claude = [os.path.join(mac_base.PROJECTS, "*", "*.jsonl")] + [
         os.path.join(h, "projects", "*", "*.jsonl") for h in mac_base.profile_homes()

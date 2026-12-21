@@ -13,17 +13,17 @@ import subprocess
 PROGRAMS = ("claude", "codex")  # a program starts a new window; a name (orca-cc1) is one window that already exists
 NAME = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,39}$")  # a window name is a plain label
 SURFACES = ("orca", "vscode", "claude-app", "cloud")
-TICKET = re.compile(r"^LIFE-[0-9]{1,6}$")
+TICKET = re.compile(r"^(?:LIFE|LOS8)-[0-9]{1,6}$")  # LIFE (project life-os-v7) or LOS8 (project life-os-v8)
 KEY = re.compile(r"^[A-Za-z0-9_.:@-]{1,128}$")
 HOST = re.compile(r"^[A-Za-z0-9.-]{1,80}$")
 USER = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 WORD = re.compile(r"^[a-z_]{3,30}$")
 SSH = "/usr/bin/ssh"
 WAIT = 25
-FIELDS = ("agent", "ticket", "surface", "key", "id", "started", "screen", "last_line_at")
+FIELDS = ("agent", "ticket", "surface", "key", "id", "started", "screen", "project", "last_line_at")
 SCREEN = ("working", "idle", "finished", "unknown", "unreadable")
 LINE = re.compile(
-    r"^([a-z0-9][a-z0-9_.-]{0,39}) (LIFE-[0-9]{1,6}|-) (orca|vscode|claude-app|other) ([A-Za-z0-9_.:@-]{1,128}) ([A-Za-z0-9_.-]{1,80}) (.{1,40}?)(?: state=(working|idle|finished|unknown|unreadable))?(?: last=(.{1,30}))?$"
+    r"^([a-z0-9][a-z0-9_.-]{0,39}) ((?:LIFE|LOS8)-[0-9]{1,6}|-) (orca|vscode|claude-app|other) ([A-Za-z0-9_.:@-]{1,128}) ([A-Za-z0-9_.-]{1,80}) (.{1,40}?)(?: state=(working|idle|finished|unknown|unreadable))?(?: project=(life-os-v[0-9]{1,2}))?(?: last=(.{1,30}))?$"
 )
 CANCELLED = re.compile(r"^cancelled ([a-z0-9][a-z0-9_.-]{0,39}) (orca|vscode|claude-app) ([A-Za-z0-9_.-]{1,80}) gone$")
 FAILED_CANCEL = re.compile(
