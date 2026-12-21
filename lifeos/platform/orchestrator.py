@@ -1071,7 +1071,9 @@ def run(op, args, state):
         )
     # A program starts a window nobody has a record for. The native-tool order preface goes before the task.
     rows = [] if agent in PROGRAMS else native_first.window_rows(state)
-    if not V8_TICKET.match(ticket):  # the preface names V7 paths (tools/preflight.sh, tools/agent_name.sh): a V8 window never gets it
+    if not V8_TICKET.match(
+        ticket
+    ):  # the preface names V7 paths (tools/preflight.sh, tools/agent_name.sh): a V8 window never gets it
         text = native_first.dispatch_preface(agent, rows) + text
     if len(text) > agent_start.DISPATCH_TEXT_MAX:
         raise OrchestratorError("invalid_argument")

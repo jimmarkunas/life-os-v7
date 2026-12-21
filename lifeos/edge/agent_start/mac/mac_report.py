@@ -29,7 +29,9 @@ def line(row, with_state=True):
         base
         + " state="
         + state_of(row)
-        + (" project=" + mac_base.V8 if row.get("project") == mac_base.V8 else "")  # only a V8 window is marked: every other line stays as it was
+        + (
+            " project=" + mac_base.V8 if row.get("project") == mac_base.V8 else ""
+        )  # only a V8 window is marked: every other line stays as it was
         + (" last=" + last if last else "")
     )
 

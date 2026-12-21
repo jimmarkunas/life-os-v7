@@ -17,7 +17,15 @@ import mac_base  # noqa: E402
 import mac_report  # noqa: E402
 import mac_wake  # noqa: E402
 
-V8 = {"agent": "vsc-cc1", "ticket": "-", "id": "100", "surface": "vscode", "key": "registered", "started": "-", "project": "life-os-v8"}
+V8 = {
+    "agent": "vsc-cc1",
+    "ticket": "-",
+    "id": "100",
+    "surface": "vscode",
+    "key": "registered",
+    "started": "-",
+    "project": "life-os-v8",
+}
 V7 = {**V8, "agent": "vsc-cc2", "id": "200", "project": "life-os-v7"}
 
 
@@ -32,8 +40,13 @@ class ProjectEvidence(unittest.TestCase):
     def test_the_project_is_the_git_remote_of_the_folder_and_nothing_else(self):
         mac_base._REMOTES.clear()
         with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b, tempfile.TemporaryDirectory() as c:
-            self.assertEqual(mac_base.project_of_path(repo_with_origin(a, "https://github.com/jimmarkunas/life-os-v8.git")), "life-os-v8")
-            self.assertEqual(mac_base.project_of_path(repo_with_origin(b, "https://github.com/jimmarkunas/life-os-v7")), "life-os-v7")
+            self.assertEqual(
+                mac_base.project_of_path(repo_with_origin(a, "https://github.com/jimmarkunas/life-os-v8.git")),
+                "life-os-v8",
+            )
+            self.assertEqual(
+                mac_base.project_of_path(repo_with_origin(b, "https://github.com/jimmarkunas/life-os-v7")), "life-os-v7"
+            )
             self.assertIsNone(mac_base.project_of_path(c))  # no remote, no project, whatever the folder is called
 
     def test_the_rule_at_delivery(self):
@@ -46,11 +59,16 @@ class ProjectEvidence(unittest.TestCase):
 
     def test_the_session_line_carries_the_project_to_the_gateway_row(self):
         row = {**V8, "path": None}
-        with mock.patch.object(mac_report, "state_of", return_value="idle"), mock.patch.object(mac_report, "read_by_transcript", return_value=False):
+        with (
+            mock.patch.object(mac_report, "state_of", return_value="idle"),
+            mock.patch.object(mac_report, "read_by_transcript", return_value=False),
+        ):
             line = mac_report.line(row)
         self.assertIn(" state=idle project=life-os-v8", line)
         self.assertEqual(agent_start.LINE.match(line).group(8), "life-os-v8")
-        self.assertIsNone(agent_start.LINE.match("vsc-cc2 - vscode registered 5 - state=idle").group(8))  # an older helper's line still parses
+        self.assertIsNone(
+            agent_start.LINE.match("vsc-cc2 - vscode registered 5 - state=idle").group(8)
+        )  # an older helper's line still parses
 
 
 class DeliveryProject(unittest.TestCase):
@@ -68,7 +86,9 @@ class DeliveryProject(unittest.TestCase):
 
     def test_an_los8_task_goes_to_a_v8_window_and_only_there(self):
         self.assertEqual(self.deliver([V8], "LOS8-17"), (("delivered", 0), 1))
-        self.assertEqual(self.deliver([{**V7, "agent": "vsc-cc1"}], "LOS8-17"), (("refused wrong_project vsc-cc1", 19), 0))
+        self.assertEqual(
+            self.deliver([{**V7, "agent": "vsc-cc1"}], "LOS8-17"), (("refused wrong_project vsc-cc1", 19), 0)
+        )
         self.assertEqual(self.deliver([{**V8, "project": None}], "LOS8-17"), (("refused wrong_project vsc-cc1", 19), 0))
 
     def test_a_life_task_never_goes_to_a_v8_window_and_is_otherwise_unchanged(self):
