@@ -123,7 +123,7 @@ def restore():
     again = (
         delivered + mac_name.reattach()
     )  # any open window that lost its name gets its last one back, not only a VS Code Claude window
-    listed = mac_list.claude_rows(require_complete=True)
+    listed = mac_list.native_claude_rows(require_complete=True)
     if listed is None:
         return "; ".join(again) or "restore unreadable"
     by_pid, by_session = {}, {}
@@ -150,27 +150,36 @@ def restore():
             or fixed.groups()[:2] != ("vsc", "cc")
             or not row
             or not row.get("sessionId")
+            or row.get("nativeStartedAt") is None
+            or row.get("kind") != "interactive"
+            or not mac_base.is_vscode_claude_process(pid)
         ):
             continue
         session = str(row.get("sessionId") or "")
         project = mac_list.project_of(row)
         began = mac_base.started_of(pid)
-        if not mac_base.UUID.match(session) or not began:
+        if not mac_base.UUID.match(session) or not began or not project:
             continue
         try:
-            with open(os.path.join(folder, agent + ".json"), "w") as f:
-                f.write(
-                    json.dumps(
-                        {
-                            "agent": agent,
-                            "session": session,
-                            "surface": surface,
-                            "project": project,
-                            "pid": pid,
-                            "process_started": began,
-                        }
-                    )
-                )
+            with mac_name.slot_lock():
+                current = mac_name.registered()
+                current_start = mac_base.started_of(pid)
+                current_row = current.get(pid)
+                if current_row and current_row[:2] == (agent, surface) and current_start == began:
+                    slot_path = os.path.join(folder, agent + ".json")
+                    with open(slot_path + ".tmp", "w") as f:
+                        json.dump(
+                            {
+                                "agent": agent,
+                                "session": session,
+                                "surface": surface,
+                                "project": project,
+                                "pid": pid,
+                                "process_started": began,
+                            },
+                            f,
+                        )
+                    os.replace(slot_path + ".tmp", slot_path)
         except OSError:
             continue
     for name in sorted(n for n in os.listdir(folder) if n.endswith(".json")):
@@ -190,13 +199,24 @@ def restore():
             pid = str(row["id"])
             began = mac_base.started_of(pid)
             project = mac_list.project_of(row)
-            if began and (rec.get("project") is None or rec.get("project") == project):
+            surface = str(rec.get("surface") or "vscode")
+            native_owner = surface != "vscode" or (
+                row.get("kind") == "interactive"
+                and row.get("nativeStartedAt") is not None
+                and mac_base.is_vscode_claude_process(pid)
+            )
+            if began and native_owner and (rec.get("project") is None or rec.get("project") == project):
                 with mac_name.slot_lock():
                     os.makedirs(mac_base.REGISTRY, mode=0o700, exist_ok=True)
                     current = mac_name.registered()
-                    if pid not in current and agent not in {a for a, _s, _r in current.values()}:
+                    if (
+                        pid not in current
+                        and agent not in {a for a, _s, _r in current.values()}
+                        and mac_base.started_of(pid) == began
+                        and (surface != "vscode" or mac_base.is_vscode_claude_process(pid))
+                    ):
                         with open(os.path.join(mac_base.REGISTRY, pid), "w") as f:
-                            f.write(f"{agent}\n{began}\n{rec.get('surface') or 'vscode'}\n")
+                            f.write(f"{agent}\n{began}\n{surface}\n")
                         done.append(f"reattached {agent} {pid}")
                         named.add(agent)
             else:
@@ -236,15 +256,19 @@ def restore():
     for row in listed:
         pid, session = str(row.get("id") or ""), str(row.get("sessionId") or "")
         if (
-            row.get("surface") == "vscode"
+            row.get("kind") == "interactive"
+            and row.get("nativeStartedAt") is not None
             and pid.isdigit()
             and pid not in occupied
             and mac_base.UUID.match(session)
             and mac_list.project_of(row) == mac_base.V8
+            and mac_base.is_vscode_claude_process(pid)
             and mac_base.started_of(pid)
         ):
             candidates.append((row, mac_base.started_of(pid)))
-    if dormant and (len(dormant) != 1 or len(candidates) != 1):
+    if dormant and len(candidates) == 0:
+        done.extend(f"waiting {rec['agent']} no_v8_candidate" for rec in dormant)
+    elif dormant and (len(dormant) != 1 or len(candidates) != 1):
         done.extend(f"waiting {rec['agent']} ambiguous_project_binding" for rec in dormant)
     elif len(dormant) == 1 and len(candidates) == 1:
         rec, (row, began) = dormant[0], candidates[0]

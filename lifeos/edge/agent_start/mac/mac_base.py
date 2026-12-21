@@ -138,6 +138,24 @@ def program_is_claude(pid, program="claude"):
     return bool(out) and any(os.path.basename(w) == program for w in out.split()[:3])
 
 
+def is_vscode_claude_process(pid):
+    """True only when a live Claude process descends from VS Code's plugin host."""
+    if not str(pid).isdigit() or not program_is_claude(pid):
+        return False
+    child = str(pid)
+    for _ in range(25):
+        parent = (run([PS, "-o", "ppid=", "-p", child]) or "").strip()
+        if not parent.isdigit() or int(parent) <= 1:
+            return False
+        command = run([PS, "-o", "command=", "-p", parent])
+        if not command:
+            return False
+        if "Visual Studio Code.app" in command and "Code Helper (Plugin)" in command:
+            return True
+        child = parent
+    return False
+
+
 def codex_thread_ids(pid):
     """-> the Codex thread ids process `pid` holds a writer lock open for (Codex's own `thread-writer-locks/<thread id>.lock`), read from the process's own open files."""
     out = run([LSOF, "-a", "-p", str(pid), "-Fn"])
