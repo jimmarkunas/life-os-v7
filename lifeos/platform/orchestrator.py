@@ -77,7 +77,7 @@ def _client_of(args):  # the gateway client of the verified caller, None when it
 RELEASED = ("Agent Go", "In Progress")
 TICKET = re.compile(
     r"^(?:LIFE|LOS8)-[0-9]{1,6}$"
-)  # a dispatch key: LIFE (this project) or LOS8 (project life-os-v8, LIFE-1318)
+)  # a dispatch key: LIFE (this project) or LOS8 (project life-os-v8)
 LIFE_TICKET = re.compile(r"^LIFE-[0-9]{1,6}$")  # status reads stay LIFE only
 V8_TICKET = re.compile(r"^LOS8-[0-9]{1,6}$")
 V8_PROJECT = "life-os-v8"  # the `project` a window's registry row carries when the window is bound to V8; no row carries one unless the registry says so
@@ -606,7 +606,7 @@ FALLBACK_WHY = ("window_busy", "window_not_promptable", "window_not_live")
 
 
 def _v8_gate(agent, args, state):
-    """An LOS8 key goes only to a live window the registry binds to life-os-v8 (LIFE-1318, Jim, Dec 21 2026): never a program (it would start a V7 window),
+    """An LOS8 key goes only to a live window the registry binds to life-os-v8 (Jim, Dec 21 2026): never a program (it would start a V7 window),
     never a V7 or v7-retired-* window, never a name that is not live, and no fallback to another window. Refused before the ticket or any window is touched."""
     detail = {
         "next": "an LOS8 ticket goes only to a live window bound to project life-os-v8; name one, or have that window registered first"

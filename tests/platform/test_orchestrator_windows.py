@@ -296,7 +296,7 @@ class OneWindowPerTicket(unittest.TestCase):
 
 
 class Los8KeysRouteOnlyToV8Windows(unittest.TestCase):
-    """LIFE-1318 (Jim, Dec 21 2026, comment 19420): an LOS8 key is accepted, but only a live window the registry binds to life-os-v8 may take it."""
+    """(Jim, Dec 21 2026): an LOS8 key is accepted, but only a live window the registry binds to life-os-v8 may take it."""
 
     V8 = {"agent": "orca-cx7", "ticket": "-", "surface": "orca", "id": "700", "screen": "idle", "project": "life-os-v8"}
     V7 = {"agent": "orca-cx8", "ticket": "-", "surface": "orca", "id": "800", "screen": "idle", "project": "life-os-v7"}
