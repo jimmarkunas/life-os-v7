@@ -248,7 +248,10 @@ class Restore(unittest.TestCase):
         self.listed = [self.native_session(111, SESSION)]
         S.restore()
         os.remove(os.path.join(S.mac_base.REGISTRY, "111"))
-        self.listed = [self.native_session(pid, str(__import__("uuid").UUID(int=value))) for pid, value in ((222, 0x5E56), (333, 0x5E57))]
+        self.listed = [
+            self.native_session(pid, str(__import__("uuid").UUID(int=value)))
+            for pid, value in ((222, 0x5E56), (333, 0x5E57))
+        ]
 
         result = S.restore()
         self.assertIn("waiting vsc-cc1 ambiguous_project_binding", result)
@@ -381,7 +384,10 @@ class NativeClaudeOwner(unittest.TestCase):
         S.mac_base.program_is_claude = lambda pid, program="claude": str(pid) == "111"
         self.commands = {
             ("ppid", "111"): "222",
-            ("command", "222"): "/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Plugin).app/Contents/MacOS/Code Helper (Plugin)",
+            (
+                "command",
+                "222",
+            ): "/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Plugin).app/Contents/MacOS/Code Helper (Plugin)",
             ("ppid", "222"): "333",
             ("command", "333"): "/Applications/Visual Studio Code.app/Contents/MacOS/Electron",
             ("ppid", "333"): "1",
