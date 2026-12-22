@@ -11,10 +11,12 @@ either machine, never printed and never logged. Each reply is written as one lin
 get no reply. Stdlib only."""
 
 import argparse
+import base64
 import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import shlex
 import subprocess
@@ -29,6 +31,43 @@ REMOTE = (
     f"curl -s -X POST {URL} -H @/dev/fd/3 -H 'Content-Type: application/json' "
     "-H 'Accept: application/json, text/event-stream' --data-binary @-"
 )
+# Modern (2026-07-28) requests also need MCP-Protocol-Version, Mcp-Method and (tools/call) Mcp-Name headers that match
+# the body (lifeos/platform/mcp_modern.py). They travel on stdin after the bearer line and reach curl on fd 3 like it does;
+# every value is a fixed-prefix line, so no value can end the here-document or add a header.
+REMOTE_MODERN = (
+    'IFS= read -r H; IFS= read -r V; IFS= read -r M; IFS= read -r N; exec 3<<HDR\n$H\n$V\n$M\n$N\nHDR\n'
+    f"curl -s -X POST {URL} -H @/dev/fd/3 -H 'Content-Type: application/json' "
+    "-H 'Accept: application/json, text/event-stream' --data-binary @-"
+)
+MODERN = "2026-07-28"
+META_VERSION = "io.modelcontextprotocol/protocolVersion"
+SAFE_METHOD = re.compile(r"[A-Za-z0-9_./-]{1,100}\Z")
+
+
+def header_text(value):
+    """-> value as a header carries it, mcp_modern.header_value's inverse: plain when visible ASCII with no edge
+    space and no base64 marker, else =?base64?<base64 of UTF-8>?= (newlines and control characters cannot get through)."""
+    plain = all(c == "\t" or " " <= c <= "~" for c in value) and value == value.strip()
+    if plain and not (value.startswith("=?base64?") and value.endswith("?=")):
+        return value
+    return "=?base64?" + base64.b64encode(value.encode("utf-8", "surrogatepass")).decode() + "?="
+
+
+def modern_headers(msg):
+    """-> the three extra header lines for a 2026-07-28 request, else None (legacy: nothing changes)."""
+    params = msg.get("params")
+    meta = params.get("_meta") if isinstance(params, dict) else None
+    method = msg.get("method")
+    if not (isinstance(meta, dict) and meta.get(META_VERSION) == MODERN):
+        return None
+    if not (isinstance(method, str) and SAFE_METHOD.match(method)):
+        return None  # sent as before: the gateway refuses it
+    name = params.get("name") if method == "tools/call" else None
+    return [
+        f"MCP-Protocol-Version: {MODERN}",
+        f"Mcp-Method: {method}",
+        f"Mcp-Name: {header_text(name)}" if isinstance(name, str) else "X-Lifeos-Bridge: 1",
+    ]
 
 
 # A signed window claim. Each tools/call carries params._meta.lifeos_window: this process's id and start time, a time, a nonce and an HMAC
@@ -82,7 +121,7 @@ def keychain_secret(credential, run=subprocess.run):
     return secret if secret.startswith("lm1.") else f"lm1.{credential}.{secret}"
 
 
-def ssh_argv(control_path):
+def ssh_argv(control_path, remote=REMOTE):
     return [
         "/usr/bin/ssh",  # by path: a Codex window puts the guarded `ssh` shim first on PATH, which refuses the connection-sharing options below
         "-o",
@@ -94,7 +133,7 @@ def ssh_argv(control_path):
         "-o",
         "ControlPersist=120",
         HOST,
-        "bash -c " + shlex.quote(REMOTE),
+        "bash -c " + shlex.quote(remote),
     ]
 
 
@@ -111,10 +150,11 @@ def relay_line(line, token, control_path, run=subprocess.run, signer=None):
         signed = json.loads(line)
         signed["params"].setdefault("_meta", {})[WINDOW_KEY] = signer(msg)
         line = json.dumps(signed)
+    extra = modern_headers(msg)
     try:
         out = run(
-            ssh_argv(control_path),
-            input=f"Authorization: Bearer {token}\n{line}",
+            ssh_argv(control_path, REMOTE_MODERN if extra else REMOTE),
+            input=f"Authorization: Bearer {token}\n" + "".join(h + "\n" for h in extra or []) + line,
             capture_output=True,
             text=True,
             timeout=90,

@@ -92,5 +92,107 @@ class SshByPath(unittest.TestCase):
         self.assertIn("ControlPath=/tmp/cp", argv)  # the connection-sharing options the guarded wrapper refuses
 
 
+class ModernHeaders(unittest.TestCase):
+    """A 2026-07-28 request (params._meta names it) also carries MCP-Protocol-Version, Mcp-Method and Mcp-Name headers."""
+
+    META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}
+
+    def relay(self, msg):
+        run = Run(out='{"jsonrpc":"2.0","id":1,"result":{}}')
+        bridge.relay_line(json.dumps(msg), "lm1.codex.S", "/tmp/c", run)
+        argv, kw = run.calls[0]
+        return argv, kw["input"].split("\n")
+
+    def test_a_modern_tools_call_sends_all_three_headers_after_the_bearer_and_the_body_unchanged(self):
+        msg = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "buzz_capabilities", "_meta": self.META},
+        }
+        argv, lines = self.relay(msg)
+        self.assertEqual(lines[0], "Authorization: Bearer lm1.codex.S")
+        self.assertEqual(
+            lines[1:4], ["MCP-Protocol-Version: 2026-07-28", "Mcp-Method: tools/call", "Mcp-Name: buzz_capabilities"]
+        )
+        self.assertEqual(json.loads(lines[4]), msg)
+        self.assertEqual(argv[-1].count("read -r"), 4)
+        self.assertFalse(any("lm1.codex.S" in a for a in argv))
+
+    def test_a_modern_request_without_a_name_sends_no_name_header(self):
+        msg = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {"_meta": self.META}}
+        _, lines = self.relay(msg)
+        self.assertEqual(lines[1:3], ["MCP-Protocol-Version: 2026-07-28", "Mcp-Method: tools/list"])
+        self.assertFalse(any(x.startswith("Mcp-Name") for x in lines[:4]))
+
+    def test_a_legacy_request_is_sent_exactly_as_before(self):
+        for params in (
+            {"name": "x"},
+            {"name": "x", "_meta": {"io.modelcontextprotocol/protocolVersion": "2025-11-25"}},
+            None,
+        ):
+            msg = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}
+            argv, lines = self.relay(msg)
+            self.assertEqual(lines, ["Authorization: Bearer lm1.codex.S", json.dumps(msg)])
+            self.assertEqual(argv[-1], bridge.ssh_argv("/tmp/c")[-1])
+            self.assertEqual(argv[-1].count("read -r"), 1)
+
+    def test_names_that_are_not_plain_header_text_travel_as_base64_that_the_gateway_decodes(self):
+        from lifeos.platform import mcp_modern
+
+        for name in (
+            "tool\r\nX-Evil: 1",
+            "line\nHDR\ntouch /tmp/x",
+            "caf\u00e9",
+            " lead",
+            "trail ",
+            "=?base64?AAAA?=",
+            "a;b$(id)`id`'\"",
+        ):
+            msg = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "_meta": self.META}}
+            _, lines = self.relay(msg)
+            self.assertEqual(len([x for x in lines[:4]]), 4)
+            header = lines[3]
+            self.assertTrue(header.startswith("Mcp-Name: "))
+            self.assertEqual(mcp_modern.header_value(header[len("Mcp-Name: ") :]), name)
+
+    def test_a_method_that_could_inject_is_not_turned_into_a_header(self):
+        for method in ("tools/call\r\nX-Evil: 1", "tools/call; id", "$(id)", "a b", ""):
+            msg = {"jsonrpc": "2.0", "id": 1, "method": method, "params": {"name": "x", "_meta": self.META}}
+            _, lines = self.relay(msg)
+            self.assertEqual(lines[0], "Authorization: Bearer lm1.codex.S")
+            self.assertEqual(len(lines), 2)  # legacy shape: the gateway refuses it
+
+    def test_the_remote_script_hands_curl_exactly_four_header_lines_whatever_the_values_hold(self):
+        import os
+        import shutil
+        import tempfile
+
+        bash = shutil.which("bash")
+        with tempfile.TemporaryDirectory() as d:
+            stub = pathlib.Path(d) / "curl"
+            stub.write_text("#!/bin/sh\ncat /dev/fd/3\nprintf 'BODY:'\ncat\n")
+            stub.chmod(0o755)
+            hostile = "x\nHDR\ntouch " + d + "/pwned\n$(touch " + d + "/pwned2)"
+            msg = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": hostile, "_meta": self.META}}
+            payload = (
+                "Authorization: Bearer T\n" + "".join(h + "\n" for h in bridge.modern_headers(msg)) + json.dumps(msg)
+            )
+            out = subprocess.run(
+                [bash, "-c", bridge.REMOTE_MODERN],
+                input=payload,
+                capture_output=True,
+                text=True,
+                env={"PATH": d + ":/usr/bin:/bin"},
+            ).stdout
+            head, _, body = out.partition("BODY:")
+            self.assertEqual(
+                head.strip().split("\n")[0:2], ["Authorization: Bearer T", "MCP-Protocol-Version: 2026-07-28"]
+            )
+            self.assertEqual(len(head.strip().split("\n")), 4)
+            self.assertEqual(json.loads(body), msg)
+            self.assertFalse(os.path.exists(d + "/pwned") or os.path.exists(d + "/pwned2"))
+
+
 if __name__ == "__main__":
     unittest.main()
