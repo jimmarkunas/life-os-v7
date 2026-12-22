@@ -3,7 +3,7 @@
     python tools/agent_trailer_check.py        reads the pull request event from GITHUB_EVENT_PATH; GITHUB_TOKEN is optional
 
 Every commit message and the pull request description must carry one line `Agent: <place>-<program><N>` (place ORCA, APP or VSC; program CC or CX;
-N 1 to 99; for example `Agent: ORCA-CC1`) or `Agent: Jim`. A merge commit whose other parents are already on main (main merged into the branch)
+N 1 to 99; for example `Agent: ORCA-CC1`) `Agent: CHAT-CL1` (Jim's Claude chat) or `Agent: Jim`. A merge commit whose other parents are already on main (main merged into the branch)
 needs no trailer: an agent cannot amend it without a force-push. Nor does a commit named on a later commit's `Agent-for: <sha>` line when that
 commit carries the trailer (the fix lifeos-ship adds, LIFE-1354). tools/ci_fast_checks.py runs the same functions locally before a push. Only counts and short commit ids are printed. A pull request event is the only one checked; the merge queue
 and pushes to main pass. If GitHub's commit list cannot be read the check warns and passes, so an outage cannot hold up
@@ -26,7 +26,7 @@ TIME = re.compile(
     re.MULTILINE,
 )
 AGENT_FOR = re.compile(r"^Agent-for:[ \t]*([0-9a-f]{7,40}(?:[ \t,]+[0-9a-f]{7,40})*)[ \t]*$", re.MULTILINE)
-TRAILER = re.compile(r"^Agent: ((?:ORCA|APP|VSC|WEB)-(?:CC|CX)(?:[1-9]|[1-9][0-9])|Jim)[ \t]*$", re.MULTILINE)
+TRAILER = re.compile(r"^Agent: ((?:ORCA|APP|VSC|WEB)-(?:CC|CX)(?:[1-9]|[1-9][0-9])|CHAT-CL1|Jim)[ \t]*$", re.MULTILINE)
 # From this moment (Nov 30 2026, 7:00 PM CT) the description also needs the agent's own `Tokens:` line (LIFE-1170).
 TOKENS_FROM = "2026-12-01T01:00:00Z"
 TOKENS = re.compile(

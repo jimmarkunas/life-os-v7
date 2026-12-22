@@ -64,7 +64,7 @@
 "lifeos/edge/agent_start/mac/mac_name.py":"Naming: the registry of window names, their native tools, name slots, rename and take.",
 "lifeos/edge/agent_start/mac/mac_report.py":"Reporting: a window's state, last lines and its answer to a dispatch, read from its screen or transcript.",
 "lifeos/edge/agent_start/mac/mac_start.py":"Start: a Codex window in VS Code, windows reopened after a restart, and the deep link that opens a session.",
-"lifeos/edge/agent_start/mac/mac_wake.py":"Wake: hand a task to a live window (Orca, message socket, Codex IPC), now or held until it is idle.",
+"lifeos/edge/agent_start/mac/mac_wake.py":"Wake: hand a task to a live window (Orca, message socket, codex queue), now or held until it is idle.",
 "lifeos/edge/anthropic_report/__init__.py":"The Anthropic usage and cost report reader on Oracle (names and numbers only; the Admin key lives only in this reader's own credential).",
 "lifeos/edge/anthropic_report/reader.py":"Billed Anthropic spend from the usage and cost report (Admin key), for the Daily Report. A socket-activated unit runs this once per connection and writes one JSON line {\"",
 "lifeos/edge/backup/__init__.py":"The nightly off-site backup of the Oracle state that cannot be rebuilt (see offsite_backup.py, consent.py and oracle/).",

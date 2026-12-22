@@ -110,7 +110,7 @@ case "$key" in *[!A-Za-z0-9_.:@-]*|'') say "refused bad_key"; exit 2 ;; esac
 [ -n "$surface" ] || surface=orca  # Orca is hands-free; VS Code and the Claude app need Jim's Enter (their links only fill the prompt)
 case "$surface" in orca|vscode|claude-app|cloud) ;; *) say "refused bad_surface"; exit 2 ;; esac
 [ -e "$STATE/DISABLED" ] && { log "refused start_disabled $agent $ticket"; say "refused start_disabled"; exit 4; }
-# no hidden start: cloud has no cancel from here; Codex starts in Orca, or in VS Code through its own link and IPC, never in the Claude app
+# no hidden start: cloud has no cancel from here; Codex starts in Orca, or in VS Code through `codex queue`, never in the Claude app
 if [ -z "$named" ] && { [ "$surface" = cloud ] || { [ "$prog" = codex ] && [ "$surface" = claude-app ]; }; }; then
   log "refused surface_unsupported $agent $ticket $surface"; say "refused surface_unsupported"; exit 7
 fi
@@ -372,7 +372,7 @@ case "$surface" in
     exit 0 ;;
   vscode|claude-app)
     if [ "$prog" = codex ]; then
-      # Codex in VS Code: a short seed turn makes the thread, the extension's own link opens it, the start prompt goes in through Codex's IPC.
+      # Codex in VS Code: a short seed turn makes the thread, the extension's own link opens it, the start prompt goes in through `codex queue`.
       # That can take minutes (VS Code opens the thread when its window is shown), so it runs on beside this answer and logs its own.
       "$PGREP" -f 'Visual Studio Code.app/Contents/MacOS' > /dev/null 2>&1 || { log "refused app_not_running $agent $ticket $surface"; say "refused app_not_running"; exit 7; }
       nohup "$PYTHON" -I "$BIN/agent_sessions.py" --home "$HOME_DIR" --via "$ASUSER" --ps "$PS" --poll "$POLL" --codex-bin "$CODEX" --open "$OPEN" \

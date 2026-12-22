@@ -327,17 +327,13 @@ class CodexRestore(unittest.TestCase):
             "STATE": S.mac_base.STATE,
             "CODEX": S.mac_base.CODEX,
             "project_of_path": S.mac_base.project_of_path,
-            "codex_ipc": S.mac_wake.codex_ipc,
-            "ipc_open": S.mac_wake.ipc_open,
-            "thread_owner": S.mac_wake.thread_owner,
+            "codex_open": S.mac_base.codex_open,
             "codex_rollout": S.mac_list.codex_rollout,
         }
         S.mac_base.STATE = self.home
         S.mac_base.CODEX = os.path.join(self.home, ".codex")
         S.mac_base.project_of_path = lambda path: "life-os-v8"
-        S.mac_wake.codex_ipc = lambda: "native-codex-socket"
-        S.mac_wake.ipc_open = lambda path: type("Socket", (), {"close": lambda self: None})()
-        S.mac_wake.thread_owner = lambda sock, thread: thread
+        S.mac_base.codex_open = lambda: {rec["thread"]: "4242" for rec in S.mac_list.thread_records()}
         S.mac_list.codex_rollout = lambda thread: os.path.join(self.home, thread + ".jsonl")
         with open(S.mac_list.codex_rollout(self.THREAD), "w") as f:
             f.write(json.dumps({"payload": {"cwd": "/v8"}}) + "\n")
@@ -345,11 +341,7 @@ class CodexRestore(unittest.TestCase):
     def tearDown(self):
         for key, value in self.saved.items():
             setattr(
-                S.mac_base
-                if key in ("STATE", "CODEX", "project_of_path")
-                else S.mac_wake
-                if key in ("codex_ipc", "ipc_open", "thread_owner")
-                else S.mac_list,
+                S.mac_base if key in ("STATE", "CODEX", "project_of_path", "codex_open") else S.mac_list,
                 key,
                 value,
             )

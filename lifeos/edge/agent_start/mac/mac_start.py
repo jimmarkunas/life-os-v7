@@ -19,8 +19,8 @@ OWN_WAIT = 300  # seconds VS Code may take to open the thread (a VS Code window 
 def vscode_start(agent, ticket, key, prompt_file, folder):
     """Start a Codex window in VS Code for one dispatch -> (answer, exit code). One short read-only seed turn (`codex exec`) makes a new thread in
     Jim's own Codex home whose first prompt carries the start marker. Nothing opens VS Code or the thread (a link makes VS Code take Jim's focus, Dec 11
-    2026): Jim opens the thread when he chooses, and once a VS Code window has it open, the start prompt goes to that window as a turn through Codex's
-    IPC, as delivery does, and the one-time tag in the thread's rollout confirms it. No keys are typed and no credential is new."""
+    2026): Jim opens the thread when he chooses, and once a VS Code window has it open, the start prompt goes to it through `codex queue`,
+    as delivery does, and the one-time tag in the thread's rollout confirms it. No keys are typed and no credential is new."""
     try:
         with open(prompt_file, "rb") as f:
             prompt = f.read().decode("utf-8", "replace")
@@ -42,7 +42,7 @@ def vscode_start(agent, ticket, key, prompt_file, folder):
             None
             if held is not None
             else subprocess.run(
-                [mac_base.CODEX_BIN, "exec", "--json", "--sandbox", "read-only", seed],
+                [mac_base.CODEX_BIN, "exec", "--json", "--sandbox", "read-only", "--model", mac_wake.CODEX_MODEL, seed],
                 cwd=folder,
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
@@ -76,37 +76,16 @@ def vscode_start(agent, ticket, key, prompt_file, folder):
             json.dump({"agent": agent, "ticket": ticket, "key": key, "thread": thread, "started": time.time()}, f)
     except OSError:
         return "refused no_state", 2
-    sock, wait = (
-        None,
-        time.time() + OWN_WAIT,
-    )  # right after a VS Code restart the extension's socket appears a few seconds late
-    while sock is None and time.time() < wait:
-        path = mac_wake.codex_ipc()
-        sock = mac_wake.ipc_open(path) if path else None
-        if sock is None:
-            time.sleep(mac_base.POLL * 3)
-    if sock is None:
-        return f"refused window_not_promptable {where}", 11
+    end = time.time() + OWN_WAIT
+    pid = (mac_base.codex_open() or {}).get(thread)
+    while pid is None and time.time() < end:  # VS Code opens a chat a few seconds late
+        time.sleep(mac_base.POLL * 3)
+        pid = (mac_base.codex_open() or {}).get(thread)
+    if pid is None:
+        return f"refused thread_not_open {where}", 12
     nonce = uuid.uuid4().hex[:10]
-    try:
-        with sock:
-            end, owner = time.time() + OWN_WAIT, None
-            while owner is None and time.time() < end:
-                owner = mac_wake.thread_owner(sock, thread)
-                if owner is None:
-                    time.sleep(mac_base.POLL * 3)
-            if owner is None:
-                return f"refused thread_not_open {where}", 12
-            mac_wake.ipc_request(
-                sock,
-                "thread-follower-start-turn",
-                2,
-                mac_wake.start_turn_params(thread, f"(task {nonce}) {prompt}", mac_wake.CODEX_MODEL),
-                25,
-                owner,
-            )
-    except OSError:
-        pass  # the router's answer can be lost while the turn still starts: the rollout decides
+    if mac_wake.codex_queue(pid, thread, f"(task {nonce}) {prompt}") == "refused":
+        return f"refused deliver_failed {where}", 12
     rollout = mac_list.codex_rollout(thread)
     seen = "confirmed" if rollout and mac_wake.rollout_shows(rollout, nonce, seconds=30) else "unconfirmed"
     return f"delivered {where} codex_ipc {seen}", 0
