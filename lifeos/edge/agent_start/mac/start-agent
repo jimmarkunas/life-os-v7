@@ -65,7 +65,7 @@ v8_deliver() {  # v8_deliver <name> <key> <ticket> <window id>; the task on stdi
   esac
   taken=unconfirmed; tries=0
   while [ "$tries" -lt 12 ]; do  # confirmed only once the chat itself took the task
-    case "$(v8 reply "$2" | head -n 1)" in "taken "*|"answered "*) taken=confirmed; break ;; esac
+    case "$(v8 reply "$2" | head -n 1)" in "taken "*|"answered "*|"stopped "*) taken=confirmed; break ;; esac
     tries=$((tries + 1)); sleep "$POLL"
   done
   via=socket; case "$1" in *-cx*) via=codex_ipc ;; esac  # the gateway knows only these two words
@@ -89,7 +89,7 @@ name_ok() { case "${1:-}" in ''|*[!a-z0-9_.-]*|-*|.*|_*) return 1 ;; esac; [ "${
 case "$verb" in
   list) [ "$#" -eq 1 ] || { say "refused bad_request"; exit 2; }
     rows=$(sessions list); code=$?  # V8's two VS Code chats come from V8's own list, so a break in V7's cannot hide them
-    printf '%s\n' "$rows" | awk '!($3 == "vscode" && / project=life-os-v8/)'; v8 list; exit "$code" ;;
+    { v8 list | sed 's/^/v8 /'; printf '%s\n' "$rows"; } | awk '$1 == "v8" { own[$2] = 1; print substr($0, 4); next } !($1 in own)'; exit "$code" ;;
   reattach) [ "$#" -eq 1 ] || { say "refused bad_request"; exit 2; }; sessions reattach; exit $? ;;  # give every open window that lost its name its last one back (read nothing else)
   natives) [ "$#" -eq 1 ] || { say "refused bad_request"; exit 2; }; sessions natives; exit $? ;;
   window)  # window <credential> <pid> <start> [thread id]: which window is the bridge process that just signed a request; read-only, prints a name or nothing
