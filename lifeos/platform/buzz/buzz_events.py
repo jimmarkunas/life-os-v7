@@ -124,8 +124,11 @@ class Store:
             self.data = json.loads(self.path.read_text())
             if self.data.get("v") != 1 or not all(isinstance(self.data.get(k), dict) for k in ("subs", "seen", "last")):
                 raise ValueError("events state is not understood")
+            self.data.setdefault("peer", {})
+            if not isinstance(self.data["peer"], dict):
+                raise ValueError("events peer state is not understood")
         except FileNotFoundError:
-            self.data = {"v": 1, "subs": {}, "seen": {}, "last": {}}
+            self.data = {"v": 1, "subs": {}, "seen": {}, "last": {}, "peer": {}}
         self.save()
 
     def save(self):
@@ -136,6 +139,89 @@ class Store:
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, self.path)
+
+    def peer_register(self, key, record):
+        """Durably reserve one exact peer return before the task is sent."""
+        with self.lock:
+            old = self.data["peer"].get(key)
+            if old is not None:
+                if any(
+                    old.get(k) != record.get(k)
+                    for k in (
+                        "case",
+                        "channel",
+                        "community",
+                        "origin",
+                        "origin_client",
+                        "origin_pubkey",
+                        "origin_window",
+                        "target",
+                        "target_client",
+                        "target_pubkey",
+                        "target_window",
+                        "completion_tags",
+                    )
+                ):
+                    raise ValueError("peer_dispatch_conflict")
+                return False
+            if len(self.data["peer"]) >= 500:
+                removable = next(
+                    (k for k, v in self.data["peer"].items() if v.get("state") in ("delivered", "refused")), None
+                )
+                if removable is None:
+                    raise ValueError("peer_store_full")
+                self.data["peer"].pop(removable)
+            self.data["peer"][key] = dict(record)
+            self.save()
+            return True
+
+    def peer_queue(self, event):
+        """Accept only the exact authenticated peer completion addressed back to its requester."""
+        with self.lock:
+            for key, row in self.data["peer"].items():
+                if self._peer_matches(row, event):
+                    row.update(state="queued", result_event=event["id"], result_type=event["type"])
+                    self.save()
+                    return key, dict(row)
+        return None
+
+    @staticmethod
+    def _peer_matches(row, event):
+        return bool(
+            row.get("state") == "waiting"
+            and event.get("key") in row.get("completion_tags", ())
+            and event.get("case") == row.get("case")
+            and event.get("community") == row.get("community")
+            and event.get("channel") == row.get("channel")
+            and event.get("source_window") == row.get("target")
+            and event.get("source_key") == row.get("target_pubkey")
+            and event.get("sender") == row.get("target_client")
+            and event.get("recipient_window") == row.get("origin")
+            and event.get("recipient") == row.get("origin_pubkey")
+            and event.get("type") in ("completion", "blocker")
+            and isinstance(event.get("id"), str)
+        )
+
+    def peer_candidate(self, event):
+        with self.lock:
+            return next(
+                ((key, dict(row)) for key, row in self.data["peer"].items() if self._peer_matches(row, event)), None
+            )
+
+    def peer_pending(self):
+        with self.lock:
+            return [(key, dict(row)) for key, row in self.data["peer"].items() if row.get("state") == "queued"]
+
+    def peer_waiting(self):
+        with self.lock:
+            return [(key, dict(row)) for key, row in self.data["peer"].items() if row.get("state") == "waiting"]
+
+    def peer_result(self, key, state):
+        with self.lock:
+            row = self.data["peer"].get(key)
+            if row is not None and row.get("state") == "queued" and state in ("delivered", "refused"):
+                row["state"] = state
+                self.save()
 
 
 class Events:
@@ -550,7 +636,19 @@ def hook(relay, label, emit):
                         "type": tag.get("t"),
                         "case": tag.get("c"),
                         "recipient": tag.get("p"),
-                        "window": tag.get("w"),
+                        "recipient_window": tag.get("w"),
+                        "key": hashlib.sha256(f"{community}|{actor}|{idempotency_key}".encode()).hexdigest()[:32],
+                        # A window identity comes from the event's verified Nostr
+                        # pubkey, never from its text or the recipient tag.
+                        "source_window": next(
+                            (
+                                alias
+                                for (comm, alias), pk in relay.recipients.items()
+                                if comm == community and pk == out.get("pubkey")
+                            ),
+                            None,
+                        ),
+                        "source_key": out.get("pubkey"),
                         "text": text,
                         "reply_to": next((t[1] for t in extra if len(t) > 3 and t[0] == "e" and t[3] == "reply"), None),
                     }
