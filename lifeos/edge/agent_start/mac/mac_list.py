@@ -172,6 +172,53 @@ def agents_json(config_dir=None, require_complete=False):
     return sessions if isinstance(sessions, list) else []
 
 
+def native_claude_rows(require_complete=False):
+    """-> Claude's authenticated native session records, without requiring a transcript launch marker."""
+    sessions = agents_json(require_complete=True) if require_complete else agents_json()
+    if sessions is None:
+        return None
+    seen = {
+        str(s.get("pid")): (str(s.get("sessionId") or ""), s.get("cwd"))
+        for s in sessions
+        if isinstance(s, dict) and s.get("pid") is not None
+    }
+    for home in mac_base.profile_homes():
+        profile_sessions = agents_json(home, require_complete=True) if require_complete else agents_json(home)
+        if profile_sessions is None:
+            if require_complete:
+                return None
+            continue
+        if require_complete and any(not isinstance(s, dict) for s in profile_sessions):
+            return None
+        for session in profile_sessions:
+            if not isinstance(session, dict):
+                continue
+            pid = session.get("pid")
+            if pid is None:
+                sessions.append(session)
+                continue
+            key = str(pid)
+            if key in seen:
+                if require_complete and seen[key] != (str(session.get("sessionId") or ""), session.get("cwd")):
+                    return None
+                continue
+            sessions.append(session)
+            seen[key] = (str(session.get("sessionId") or ""), session.get("cwd"))
+    if require_complete and any(not isinstance(s, dict) for s in sessions):
+        return None
+    return [
+        {
+            "id": str(s.get("pid") or ""),
+            "sessionId": str(s.get("sessionId") or ""),
+            "nativeCwd": s.get("cwd"),
+            "kind": s.get("kind"),
+            "nativeStartedAt": s.get("startedAt"),
+        }
+        for s in sessions
+        if isinstance(s, dict)
+    ]
+
+
 def claude_rows(require_complete=False):
     sessions = agents_json(require_complete=True) if require_complete else agents_json()
     if sessions is None:
@@ -368,11 +415,18 @@ def project_of(row):
     rollout, else of the window's own process, and the git remote of that folder. Never from a name, a ticket or anything a message says."""
     if row.get("chat"):
         return None
-    where = None
+    if "nativeCwd" in row and not (isinstance(row.get("nativeCwd"), str) and row["nativeCwd"].strip()):
+        return None
+    where = row.get("nativeCwd") if isinstance(row.get("nativeCwd"), str) else None
     if row.get("thread"):
         where = mac_base.rollout_cwd(row.get("path") or "")
     elif str(row.get("id")).isdigit():
-        where = mac_base.process_cwd(row["id"])
+        current = mac_base.process_cwd(row["id"])
+        if "nativeCwd" in row and not current:
+            return None
+        if where and current and mac_base.project_of_path(where) != mac_base.project_of_path(current):
+            return None
+        where = current or where
     return mac_base.project_of_path(where) if where else None
 
 

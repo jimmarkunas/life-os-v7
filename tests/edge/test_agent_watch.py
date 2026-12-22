@@ -21,6 +21,10 @@ OWNER = {  # the module that holds each name a test replaces
     "agents_json": S.mac_list,
     "claude_rows": S.mac_list,
     "project_of": S.mac_list,
+    "project_of_path": S.mac_base,
+    "process_cwd": S.mac_base,
+    "is_vscode_claude_process": S.mac_base,
+    "program_is_claude": S.mac_base,
     "pid_exists": S.mac_base,
     "run": S.mac_base,
     "sessions": S.mac_list,
@@ -131,6 +135,10 @@ class Restore(unittest.TestCase):
                 "agents_json",
                 "claude_rows",
                 "project_of",
+                "project_of_path",
+                "process_cwd",
+                "is_vscode_claude_process",
+                "program_is_claude",
                 "started_of",
                 "pid_exists",
                 "run",
@@ -140,16 +148,14 @@ class Restore(unittest.TestCase):
         S.mac_base.STATE, S.mac_base.REGISTRY = self.home, os.path.join(self.home, "registered")
         os.makedirs(S.mac_base.REGISTRY)
         self.opened, self.listed = [], []
-        S.mac_list.agents_json = lambda config_dir=None: self.listed
-        self.claude_rows = []
-        S.mac_list.claude_rows = lambda require_complete=False: (
-            self.claude_rows
-            or [
-                {"id": str(row.get("pid")), "sessionId": row.get("sessionId"), "surface": "vscode"}
-                for row in self.listed
-            ]
+        self.native_cwds = {}
+        S.mac_list.agents_json = lambda config_dir=None, require_complete=False: self.listed
+        S.mac_base.process_cwd = lambda pid: self.native_cwds.get(str(pid))
+        S.mac_base.project_of_path = lambda path: next(
+            (project for project in ("life-os-v8", "life-os-v7") if project in str(path)), None
         )
-        S.mac_list.project_of = lambda row: row.get("project")
+        S.mac_base.is_vscode_claude_process = lambda pid: True
+        S.mac_base.program_is_claude = lambda pid, program="claude": True
         S.mac_base.started_of = lambda pid: "Tue Dec 8 21:30:00 2026"
         S.mac_base.pid_exists = lambda pid: False
         S.mac_base.run = lambda argv, *a, **k: self.opened.append(argv) or ""
@@ -164,11 +170,16 @@ class Restore(unittest.TestCase):
         with open(os.path.join(S.mac_base.REGISTRY, pid), "w") as f:
             f.write("vsc-cc1\nTue Dec 8 21:30:00 2026\nvscode\n")
 
+    def native_session(self, pid, session, project="life-os-v8"):
+        cwd = "/Users/jimmarkunas/Developer/LIFEOS/" + project
+        self.native_cwds[str(pid)] = cwd
+        return {"pid": int(pid), "sessionId": session, "cwd": cwd, "kind": "interactive", "startedAt": 1764286200000}
+
     def test_a_registered_window_is_remembered_then_comes_back_under_a_new_process_with_the_same_name(
         self,
     ):
         self.register("111")
-        self.listed = [{"pid": 111, "sessionId": SESSION}]
+        self.listed = [self.native_session(111, SESSION)]
         S.restore()
         self.assertTrue(os.path.exists(os.path.join(S.mac_base.STATE, "claude-slots", "vsc-cc1.json")))
         os.remove(os.path.join(S.mac_base.REGISTRY, "111"))  # the restart: the old process and its entry are gone
@@ -177,62 +188,69 @@ class Restore(unittest.TestCase):
             "waiting vsc-cc1 session_not_running", S.restore()
         )  # nothing proves the session: no link, a log line
         self.assertEqual(self.opened, [])
-        self.listed = [{"pid": 222, "sessionId": SESSION}]  # the exact session is back under a new process
+        self.listed = [self.native_session(222, SESSION)]  # the exact session is back under a new process
         self.assertIn("reattached vsc-cc1 222", S.restore())
         self.assertEqual(S.registered(), {"222": ("vsc-cc1", "vscode", False)})
 
     def test_nothing_is_reopened_while_vs_code_is_not_running_and_another_window_is_never_touched(self):
         self.register("111")
-        self.listed = [{"pid": 111, "sessionId": SESSION}]
+        self.listed = [self.native_session(111, SESSION)]
         S.restore()
         os.remove(os.path.join(S.mac_base.REGISTRY, "111"))
-        self.listed = [{"pid": 333, "sessionId": "other-session"}]
-        self.assertEqual(S.restore(), "waiting vsc-cc1 session_not_running")
+        self.listed = [self.native_session(333, "other-session")]
+        result = S.restore()
+        self.assertIn("waiting vsc-cc1 session_not_running", result)
+        self.assertIn("waiting vsc-cc1 no_v8_candidate", result)
         self.assertEqual(self.opened, [])
         self.assertFalse(os.path.exists(os.path.join(S.mac_base.REGISTRY, "333")))
 
-    def test_a_unique_live_v8_claude_process_rebinds_its_durable_slot_after_its_session_changes(self):
+    def test_a_unique_unmarked_native_v8_session_updates_and_rebinds_its_durable_slot(self):
         self.register("111")
-        self.claude_rows = [{"id": "111", "sessionId": SESSION, "surface": "vscode", "project": "life-os-v8"}]
+        self.listed = [self.native_session(111, SESSION)]
+        self.assertEqual(S.mac_list.claude_rows(), [])  # the reopened session has no launch marker/transcript row
         S.restore()
+        with open(os.path.join(S.mac_base.STATE, "claude-slots", "vsc-cc1.json")) as f:
+            remembered = json.load(f)
+        self.assertEqual(remembered["project"], "life-os-v8")
+        self.assertEqual(remembered["session"], SESSION)
         os.remove(os.path.join(S.mac_base.REGISTRY, "111"))
 
         replacement = str(__import__("uuid").UUID(int=0x5E56))
-        self.claude_rows = [{"id": "222", "sessionId": replacement, "surface": "vscode", "project": "life-os-v8"}]
+        self.listed = [self.native_session(222, replacement)]
 
         self.assertIn("reattached vsc-cc1 222", S.restore())
         self.assertEqual(S.registered(), {"222": ("vsc-cc1", "vscode", False)})
 
-    def test_a_durable_v8_slot_never_rebinds_to_a_v7_process(self):
+    def test_v8_native_session_without_vscode_parent_never_rebinds(self):
         self.register("111")
-        self.claude_rows = [{"id": "111", "sessionId": SESSION, "surface": "vscode", "project": "life-os-v8"}]
+        self.listed = [self.native_session(111, SESSION)]
         S.restore()
         os.remove(os.path.join(S.mac_base.REGISTRY, "111"))
-        self.claude_rows = [
-            {
-                "id": "222",
-                "sessionId": str(__import__("uuid").UUID(int=0x5E56)),
-                "surface": "vscode",
-                "project": "life-os-v7",
-            }
-        ]
+        self.listed = [self.native_session(222, str(__import__("uuid").UUID(int=0x5E56)))]
+        S.mac_base.is_vscode_claude_process = lambda pid: False
+
+        result = S.restore()
+        self.assertNotIn("reattached vsc-cc1 222", result)
+        self.assertEqual(S.registered(), {})
+
+    def test_a_durable_v8_slot_never_rebinds_to_a_v7_process(self):
+        self.register("111")
+        self.listed = [self.native_session(111, SESSION)]
+        S.restore()
+        os.remove(os.path.join(S.mac_base.REGISTRY, "111"))
+        self.listed = [self.native_session(222, str(__import__("uuid").UUID(int=0x5E56)), "life-os-v7")]
 
         self.assertNotIn("reattached vsc-cc1 222", S.restore())
         self.assertEqual(S.registered(), {})
 
     def test_v8_rebind_refuses_multiple_candidate_processes(self):
         self.register("111")
-        self.claude_rows = [{"id": "111", "sessionId": SESSION, "surface": "vscode", "project": "life-os-v8"}]
+        self.listed = [self.native_session(111, SESSION)]
         S.restore()
         os.remove(os.path.join(S.mac_base.REGISTRY, "111"))
-        self.claude_rows = [
-            {
-                "id": pid,
-                "sessionId": str(__import__("uuid").UUID(int=value)),
-                "surface": "vscode",
-                "project": "life-os-v8",
-            }
-            for pid, value in (("222", 0x5E56), ("333", 0x5E57))
+        self.listed = [
+            self.native_session(pid, str(__import__("uuid").UUID(int=value)))
+            for pid, value in ((222, 0x5E56), (333, 0x5E57))
         ]
 
         result = S.restore()
@@ -241,37 +259,23 @@ class Restore(unittest.TestCase):
 
     def test_v8_rebind_refuses_a_process_without_a_current_start_time(self):
         self.register("111")
-        self.claude_rows = [{"id": "111", "sessionId": SESSION, "surface": "vscode", "project": "life-os-v8"}]
+        self.listed = [self.native_session(111, SESSION)]
         S.restore()
         os.remove(os.path.join(S.mac_base.REGISTRY, "111"))
         S.mac_base.started_of = lambda pid: None if str(pid) == "222" else "Tue Dec 8 21:30:00 2026"
-        self.claude_rows = [
-            {
-                "id": "222",
-                "sessionId": str(__import__("uuid").UUID(int=0x5E56)),
-                "surface": "vscode",
-                "project": "life-os-v8",
-            }
-        ]
+        self.listed = [self.native_session(222, str(__import__("uuid").UUID(int=0x5E56)))]
 
         result = S.restore()
-        self.assertIn("waiting vsc-cc1 ambiguous_project_binding", result)
+        self.assertIn("waiting vsc-cc1 no_v8_candidate", result)
         self.assertEqual(S.registered(), {})
 
     def test_v8_rebind_refuses_while_the_recorded_process_start_is_still_live(self):
         self.register("111")
-        self.claude_rows = [{"id": "111", "sessionId": SESSION, "surface": "vscode", "project": "life-os-v8"}]
+        self.listed = [self.native_session(111, SESSION)]
         S.restore()
         os.remove(os.path.join(S.mac_base.REGISTRY, "111"))
         S.mac_base.pid_exists = lambda pid: str(pid) == "111"
-        self.claude_rows = [
-            {
-                "id": "222",
-                "sessionId": str(__import__("uuid").UUID(int=0x5E56)),
-                "surface": "vscode",
-                "project": "life-os-v8",
-            }
-        ]
+        self.listed = [self.native_session(222, str(__import__("uuid").UUID(int=0x5E56)))]
 
         result = S.restore()
         self.assertNotIn("reattached vsc-cc1 222", result)
@@ -279,25 +283,18 @@ class Restore(unittest.TestCase):
 
     def test_v8_rebind_refuses_when_native_session_listing_is_incomplete(self):
         self.register("111")
-        self.claude_rows = [{"id": "111", "sessionId": SESSION, "surface": "vscode", "project": "life-os-v8"}]
+        self.listed = [self.native_session(111, SESSION)]
         S.restore()
         os.remove(os.path.join(S.mac_base.REGISTRY, "111"))
-        self.claude_rows = [
-            {
-                "id": "222",
-                "sessionId": str(__import__("uuid").UUID(int=0x5E56)),
-                "surface": "vscode",
-                "project": "life-os-v8",
-            }
-        ]
-        S.mac_list.claude_rows = lambda require_complete=False: None
+        self.listed = [self.native_session(222, str(__import__("uuid").UUID(int=0x5E56)))]
+        S.mac_list.agents_json = lambda config_dir=None, require_complete=False: None
 
         self.assertIn("restore unreadable", S.restore())
         self.assertEqual(S.registered(), {})
 
     def test_v8_rebind_refuses_duplicate_durable_slots_for_one_process(self):
         self.register("111")
-        self.claude_rows = [{"id": "111", "sessionId": SESSION, "surface": "vscode", "project": "life-os-v8"}]
+        self.listed = [self.native_session(111, SESSION)]
         S.restore()
         os.remove(os.path.join(S.mac_base.REGISTRY, "111"))
         folder = os.path.join(S.mac_base.STATE, "claude-slots")
@@ -313,14 +310,7 @@ class Restore(unittest.TestCase):
                 },
                 f,
             )
-        self.claude_rows = [
-            {
-                "id": "222",
-                "sessionId": str(__import__("uuid").UUID(int=0x5E56)),
-                "surface": "vscode",
-                "project": "life-os-v8",
-            }
-        ]
+        self.listed = [self.native_session(222, str(__import__("uuid").UUID(int=0x5E56)))]
 
         result = S.restore()
         self.assertIn("waiting vsc-cc1 ambiguous_project_binding", result)
@@ -385,6 +375,33 @@ class CodexRestore(unittest.TestCase):
             f.write(json.dumps({"payload": {"cwd": "/v8"}}) + "\n")
 
         self.assertEqual(S.mac_list.vscode_threads(), [])
+
+
+class NativeClaudeOwner(unittest.TestCase):
+    def setUp(self):
+        self.saved_run = S.mac_base.run
+        self.saved_program_check = S.mac_base.program_is_claude
+        S.mac_base.program_is_claude = lambda pid, program="claude": str(pid) == "111"
+        self.commands = {
+            ("ppid", "111"): "222",
+            (
+                "command",
+                "222",
+            ): "/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Plugin).app/Contents/MacOS/Code Helper (Plugin)",
+            ("ppid", "222"): "333",
+            ("command", "333"): "/Applications/Visual Studio Code.app/Contents/MacOS/Electron",
+            ("ppid", "333"): "1",
+        }
+        S.mac_base.run = lambda argv: self.commands.get((argv[2].removesuffix("="), argv[-1]))
+
+    def tearDown(self):
+        S.mac_base.run = self.saved_run
+        S.mac_base.program_is_claude = self.saved_program_check
+
+    def test_native_claude_process_must_descend_from_vscode_plugin_host(self):
+        self.assertTrue(S.mac_base.is_vscode_claude_process("111"))
+        self.commands[("command", "222")] = "/Applications/Other.app/Contents/Frameworks/Code Helper (Plugin)"
+        self.assertFalse(S.mac_base.is_vscode_claude_process("111"))
 
 
 class LostName(unittest.TestCase):
