@@ -55,6 +55,20 @@ class Relay(unittest.TestCase):
         self.assertIn("opc@lifeos-edge-01", argv)
         self.assertIn("@/dev/fd/3", argv[-1])  # the header reaches curl through a file descriptor, not argv
 
+    def test_a_newer_client_gets_the_headers_its_message_names_and_an_older_one_gets_none(self):
+        run = Run(out="{}")
+        meta = {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}
+        call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"_meta": meta, "name": "a\nX-Evil: 1"}}
+        bridge.relay_line(json.dumps(call), "T", "/tmp/c", run)
+        head, _, body = run.calls[0][1]["input"].partition("\n\n")
+        self.assertEqual(
+            head.split("\n")[1:],
+            ["MCP-Protocol-Version: 2026-07-28", "Mcp-Method: tools/call", "Mcp-Name: =?base64?YQpYLUV2aWw6IDE=?="],
+        )
+        self.assertEqual(json.loads(body), call)
+        bridge.relay_line('{"jsonrpc":"2.0","id":1,"method":"tools/list"}', "T", "/tmp/c", run)
+        self.assertTrue(run.calls[1][1]["input"].startswith("Authorization: Bearer T\n\n{"))
+
     def test_a_notification_and_a_blank_line_get_no_reply(self):
         run = Run(out="")
         self.assertIsNone(

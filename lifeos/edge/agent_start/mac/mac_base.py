@@ -168,7 +168,7 @@ def codex_open():
     "Nothing is open" is believed only with proof of sight: `ps` answers for process 1, and lsof shows the handle this program holds itself. A sandbox
     that hides other processes gives None, never an empty answer."""
     folder = os.path.join(CODEX, "thread-writer-locks")
-    if not (run([PS, "-o", "pid=", "-p", "1"]) or "").strip():
+    if not os.path.isdir(folder) or not (run([PS, "-o", "pid=", "-p", "1"]) or "").strip():
         return None
     try:
         own = os.open(folder, os.O_RDONLY)
