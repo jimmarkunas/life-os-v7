@@ -152,7 +152,6 @@ def codex_queue(pid, thread, text):
         done = subprocess.run(
             [program, "queue", "--thread", thread, "--message=" + text],
             cwd=mac_base.HOME,
-            env={**os.environ, "CODEX_HOME": mac_base.CODEX},
             stdin=subprocess.DEVNULL,
             capture_output=True,
             timeout=8,
