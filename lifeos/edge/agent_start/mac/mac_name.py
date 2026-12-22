@@ -473,8 +473,10 @@ def name_codex_chats():
             if agent is None:
                 continue
             rec = {"agent": agent, "ticket": "-", "key": "registered", "thread": thread, "started": time.time()}
-            with open(os.path.join(folder, thread + ".json"), "w") as f:
+            path = os.path.join(folder, thread + ".json")
+            with open(path + ".tmp", "w") as f:
                 f.write(json.dumps(rec))
+            os.replace(path + ".tmp", path)
             slot_save(agent, thread)
             done.append(f"named {agent} {mac_list.thread_number(thread)}")
     return done
@@ -622,12 +624,10 @@ def take(name, pids, surface, thread=""):
     began = mac_base.started_of(pid) if pid else None
     if not began:
         return "refused no_claude_process", 2
-    if (
-        surface == "vscode"
-        and not thread
-        and mac_base.program_is_claude(pid)
-        and not mac_base.is_vscode_claude_process(pid)
-    ):
+    claude = mac_base.program_is_claude(pid) and not mac_base.codex_thread_ids(
+        pid
+    )  # only a Codex host holds chat locks
+    if surface == "vscode" and claude and not mac_base.is_vscode_claude_process(pid):
         return "refused not_in_vscode", 2  # an environment marker can be inherited; the process's own parents cannot
     rows = mac_list.sessions()[0]
     mine = next((r for r in rows if r["id"] == pid), None)

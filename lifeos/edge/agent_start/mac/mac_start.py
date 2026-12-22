@@ -104,8 +104,8 @@ def restore():
     )  # any open window that lost its name gets its last one back, not only a VS Code Claude window
     try:
         again += mac_name.name_codex_chats()
-    except OSError:
-        again.append("codex_names unwritable")
+    except Exception as error:  # naming a Codex chat must never stop the Claude windows below from being restored
+        again.append(f"codex_names failed {type(error).__name__}")
     listed = mac_list.native_claude_rows(require_complete=True)
     if listed is None:
         return "; ".join(again) or "restore unreadable"
