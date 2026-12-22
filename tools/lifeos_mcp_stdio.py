@@ -11,6 +11,7 @@ either machine, never printed and never logged. Each reply is written as one lin
 get no reply. Stdlib only."""
 
 import argparse
+import base64
 import hashlib
 import hmac
 import json
@@ -23,9 +24,9 @@ import time
 
 HOST = "opc@lifeos-edge-01"
 URL = "http://127.0.0.1:8787/mcp"
-# Remote side: the first stdin line is the header, the rest is the body. The header reaches curl on fd 3 (not argv).
+# Remote side: the header lines come first on stdin, up to an empty line; the rest is the body. The headers reach curl on fd 3 (not argv).
 REMOTE = (
-    'IFS= read -r H; exec 3<<HDR\n$H\nHDR\n'
+    'H=; while IFS= read -r L && [ -n "$L" ]; do H="${H:+$H\n}$L"; done; exec 3<<HDR\n$H\nHDR\n'
     f"curl -s -X POST {URL} -H @/dev/fd/3 -H 'Content-Type: application/json' "
     "-H 'Accept: application/json, text/event-stream' --data-binary @-"
 )
@@ -82,6 +83,25 @@ def keychain_secret(credential, run=subprocess.run):
     return secret if secret.startswith("lm1.") else f"lm1.{credential}.{secret}"
 
 
+def protocol_headers(msg):
+    """-> the header lines a newer MCP client's HTTP transport would send for this message. Such a client names its protocol version inside each request
+    (`params._meta`), and the server wants the same version, the method and the tool name as headers; stdio has no headers, so they are made here
+    from the message, whatever version it names. An older client names none and gets none."""
+    params = msg.get("params") if isinstance(msg, dict) else None
+    meta = params.get("_meta") if isinstance(params, dict) else None
+    version = meta.get("io.modelcontextprotocol/protocolVersion") if isinstance(meta, dict) else None
+    if not isinstance(version, str):
+        return []
+
+    def safe(text):  # one header line whatever the text holds: plain visible ASCII, else the protocol's own base64 form
+        if text and text == text.strip() and all(" " <= c <= "~" for c in text) and not text.startswith("=?"):
+            return text
+        return "=?base64?" + base64.b64encode(text.encode()).decode() + "?="
+
+    named = [("MCP-Protocol-Version", version), ("Mcp-Method", msg.get("method")), ("Mcp-Name", params.get("name"))]
+    return [f"{key}: {safe(value)}" for key, value in named if isinstance(value, str)]
+
+
 def ssh_argv(control_path):
     return [
         "/usr/bin/ssh",  # by path: a Codex window puts the guarded `ssh` shim first on PATH, which refuses the connection-sharing options below
@@ -114,7 +134,7 @@ def relay_line(line, token, control_path, run=subprocess.run, signer=None):
     try:
         out = run(
             ssh_argv(control_path),
-            input=f"Authorization: Bearer {token}\n{line}",
+            input="\n".join([f"Authorization: Bearer {token}", *protocol_headers(msg), "", line]),
             capture_output=True,
             text=True,
             timeout=90,

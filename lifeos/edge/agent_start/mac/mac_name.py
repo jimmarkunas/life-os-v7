@@ -622,7 +622,12 @@ def take(name, pids, surface, thread=""):
     began = mac_base.started_of(pid) if pid else None
     if not began:
         return "refused no_claude_process", 2
-    if surface == "vscode" and mac_base.program_is_claude(pid) and not mac_base.is_vscode_claude_process(pid):
+    if (
+        surface == "vscode"
+        and not thread
+        and mac_base.program_is_claude(pid)
+        and not mac_base.is_vscode_claude_process(pid)
+    ):
         return "refused not_in_vscode", 2  # an environment marker can be inherited; the process's own parents cannot
     rows = mac_list.sessions()[0]
     mine = next((r for r in rows if r["id"] == pid), None)
