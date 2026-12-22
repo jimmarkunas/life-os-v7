@@ -1,8 +1,11 @@
 """Wake on an addressed Buzz message: the holder window, the named idle window, the refusals and the limits. Synthetic only."""
 
 import unittest
+import tempfile
+from pathlib import Path
 
 from lifeos.platform.buzz import buzz_wake as bw
+from lifeos.platform.buzz import buzz_events
 from lifeos.platform import orchestrator as O
 
 PK_CODE, PK_CHAT = "aa" * 32, "bb" * 32
@@ -65,6 +68,132 @@ def agents(*rows):
 
 
 class WakeTests(unittest.TestCase):
+    def peer_store(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        store = buzz_events.Store(Path(folder.name) / "events.json")
+        store.peer_register(
+            "LOS8-17-test",
+            {
+                "state": "waiting",
+                "case": "LOS8-17",
+                "community": "buzz-production",
+                "channel": "chan",
+                "origin": "orca-cx1",
+                "origin_client": "mac-codex",
+                "origin_window": "origin-id",
+                "origin_pubkey": "origin-pk",
+                "target": "orca-cc1",
+                "target_client": "claude-code",
+                "target_pubkey": "target-pk",
+                "target_window": "target-id",
+                "completion_tags": ["turn1"],
+                "continuation_key": "peer-return-stable",
+            },
+        )
+        return store
+
+    def peer_event(self, **extra):
+        return {
+            "id": "peer-event-1",
+            "sender": "claude-code",
+            "community": "buzz-production",
+            "channel": "chan",
+            "type": "completion",
+            "case": "LOS8-17",
+            "key": "turn1",
+            "source_window": "orca-cc1",
+            "source_key": "target-pk",
+            "recipient": "origin-pk",
+            "recipient_window": "orca-cx1",
+            **extra,
+        }
+
+    @staticmethod
+    def live_peers(wake):
+        class Sessions:
+            def sessions(self):
+                return {
+                    "sessions": [
+                        {"agent": "orca-cx1", "id": "origin-id", "project": "life-os-v8", "screen": "idle"},
+                        {"agent": "orca-cc1", "id": "target-id", "project": "life-os-v8", "screen": "idle"},
+                    ]
+                }
+
+        wake.mac = lambda: Sessions()
+
+    def test_authenticated_peer_completion_queues_one_exact_correlated_return(self):
+        store = self.peer_store()
+        wake, calls, _, _, _ = make({"agents": []}, store=store)
+        self.live_peers(wake)
+        wake.emit(self.peer_event())
+        wake.emit(self.peer_event())
+        sent = [args for op, args in calls if op == "agent_dispatch"]
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(
+            (sent[0]["agent"], sent[0]["window"], sent[0]["ticket"], sent[0]["idempotency_key"]),
+            ("orca-cx1", "origin-id", "LOS8-17", "peer-return-stable"),
+        )
+        self.assertEqual(store.data["peer"]["LOS8-17-test"]["state"], "delivered")
+
+    def test_peer_completion_requires_exact_case_sender_key_and_recipient(self):
+        for changed in (
+            {"case": "LOS8-18"},
+            {"source_window": "orca-cc2"},
+            {"source_key": "other-pk"},
+            {"sender": "codex"},
+            {"recipient": "other-pk"},
+            {"recipient_window": "orca-cx2"},
+            {"key": "other"},
+            {"type": "progress"},
+        ):
+            store = self.peer_store()
+            self.assertIsNone(store.peer_queue(self.peer_event(**changed)), changed)
+            self.assertEqual(store.data["peer"]["LOS8-17-test"]["state"], "waiting")
+
+    def test_queued_peer_return_survives_restart_and_reuses_its_idempotency_key(self):
+        store = self.peer_store()
+        self.assertIsNotNone(store.peer_queue(self.peer_event()))
+        calls = []
+        wake, _, _, _, _ = make({"agents": []}, store=store)
+        self.live_peers(wake)
+        wake.run = lambda op, args: calls.append((op, args)) or {"state": "started", "delivered": True}
+        wake.recover()
+        wake.recover()
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][1]["idempotency_key"], "peer-return-stable")
+        self.assertEqual(store.data["peer"]["LOS8-17-test"]["state"], "delivered")
+
+    def test_restart_reconciles_an_accepted_completion_missed_by_the_local_hook(self):
+        store = self.peer_store()
+        event = {
+            "id": "peer-event-1",
+            "pubkey": "target-pk",
+            "tags": [
+                ["k", "turn1"],
+                ["c", "LOS8-17"],
+                ["h", "chan"],
+                ["t", "completion"],
+                ["p", "origin-pk"],
+                ["w", "orca-cx1"],
+            ],
+        }
+
+        class Relay:
+            recipients = {("buzz-production", "orca-cc1"): "target-pk", ("buzz-production", "orca-cx1"): "origin-pk"}
+
+            def _query(self, community, query):
+                self.query = (community, query)
+                return [event]
+
+        relay = Relay()
+        wake, calls, _, _, _ = make({"agents": []}, store=store)
+        self.live_peers(wake)
+        wake.relays = {"claude-code": relay}
+        wake.recover()
+        self.assertEqual(len([1 for op, _ in calls if op == "agent_dispatch"]), 1)
+        self.assertEqual(store.data["peer"]["LOS8-17-test"]["state"], "delivered")
+
     def test_a_message_reaches_the_only_live_window_of_the_program_and_only_that_one(self):
         rows = [
             {"agent": "app-cc2", "online": True, "window": "w2", "state": "working", "ticket": "LIFE-1270"},

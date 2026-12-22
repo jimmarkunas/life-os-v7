@@ -1,4 +1,8 @@
 from tests.platform.test_orchestrator import *
+import tempfile
+from pathlib import Path
+
+from lifeos.platform.buzz import buzz_events
 
 
 class OneWindowPerTicket(unittest.TestCase):
@@ -326,6 +330,106 @@ class Los8KeysRouteOnlyToV8Windows(unittest.TestCase):
         gate, out = self.run_los8([self.V8, self.V7])
         self.assertEqual([c[2]["agent"] for c in gate.calls], ["orca-cx7"])
         self.assertEqual((out["ticket"], out["delivered"]), ("LOS8-17", True))
+
+    def test_authenticated_v8_peer_dispatch_persists_exact_return_binding_before_send(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        store = buzz_events.Store(Path(folder.name) / "events.json")
+        source = {
+            "agent": "orca-cc1",
+            "ticket": "-",
+            "surface": "orca",
+            "id": "origin-id",
+            "screen": "idle",
+            "project": "life-os-v8",
+        }
+        target = {**self.V8, "agent": "orca-cx7", "id": "target-id"}
+        gate = Gate()
+        st = state(gate=gate, mac=self.Mac([source, target]))
+        st.update(
+            peer_store=store,
+            peer_channel="chan",
+            peer_actors={"codex": "key:0123456789abcdef"},
+            peer_windows={"codex": {"orca-cx7": "target-pk"}, "claude-code": {"orca-cc1": "origin-pk"}},
+        )
+        args = {
+            **ARGS,
+            "ticket": "LOS8-17",
+            "agent": "orca-cx7",
+            "_peer_origin": {"agent": "orca-cc1", "window": "origin-id"},
+        }
+        out = O.run("agent_dispatch", args, st)
+        record = store.data["peer"][ARGS["idempotency_key"]]
+        self.assertTrue(out["delivered"])
+        self.assertEqual(
+            (record["origin"], record["target"], record["case"], record["target_window"]),
+            ("orca-cc1", "orca-cx7", "LOS8-17", "target-id"),
+        )
+        sent = [c[2] for c in gate.calls if c[0] == "agent_dispatch"][0]
+        self.assertEqual(sent["window"], "target-id")
+        self.assertIn("addressed to orca-cc1", sent["text"])
+
+    def test_life_dispatch_does_not_create_peer_state(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        store = buzz_events.Store(Path(folder.name) / "events.json")
+        source = {
+            "agent": "orca-cc1",
+            "ticket": "-",
+            "surface": "orca",
+            "id": "origin-id",
+            "screen": "idle",
+            "project": "life-os-v7",
+        }
+        gate = Gate()
+        st = state(gate=gate, mac=self.Mac([source]))
+        st.update(peer_store=store, peer_channel="chan", peer_actors={"codex": "key:0123456789abcdef"}, peer_windows={})
+        out = O.run("agent_dispatch", {**ARGS, "_peer_origin": {"agent": "orca-cc1", "window": "origin-id"}}, st)
+        self.assertTrue(out["delivered"])
+        self.assertEqual(store.data["peer"], {})
+
+    def test_coding_agent_los8_dispatch_without_authenticated_origin_is_refused(self):
+        gate = Gate()
+        with self.assertRaises(O.OrchestratorError) as raised:
+            O.run(
+                "agent_dispatch",
+                {**ARGS, "ticket": "LOS8-17", "agent": "orca-cx7", "_client": "mac-claude-code"},
+                state(gate=gate, mac=self.Mac([self.V8])),
+            )
+        self.assertEqual(raised.exception.reason, "peer_origin_unverified")
+        self.assertEqual(gate.calls, [])
+
+    def test_peer_dispatch_fails_closed_without_durable_store_or_unique_live_v8_origin(self):
+        source = {
+            "agent": "orca-cc1",
+            "ticket": "-",
+            "surface": "orca",
+            "id": "origin-id",
+            "screen": "idle",
+            "project": "life-os-v8",
+        }
+        target = {**self.V8, "agent": "orca-cx7", "id": "target-id"}
+        args = {
+            **ARGS,
+            "ticket": "LOS8-17",
+            "agent": "orca-cx7",
+            "_peer_origin": {"agent": "orca-cc1", "window": "origin-id"},
+        }
+        gate = Gate()
+        with self.assertRaises(O.OrchestratorError) as raised:
+            O.run("agent_dispatch", args, state(gate=gate, mac=self.Mac([source, target])))
+        self.assertEqual(raised.exception.reason, "peer_return_unavailable")
+        duplicate = state(gate=gate, mac=self.Mac([source, target, {**source, "screen": "finished"}]))
+        duplicate.update(
+            peer_store=object(),
+            peer_channel="chan",
+            peer_actors={"codex": "actor"},
+            peer_windows={"codex": {"orca-cx7": "target"}, "claude-code": {"orca-cc1": "origin"}},
+        )
+        with self.assertRaises(O.OrchestratorError) as raised:
+            O.run("agent_dispatch", args, duplicate)
+        self.assertEqual(raised.exception.reason, "peer_origin_unverified")
+        self.assertEqual(gate.calls, [])
 
     def test_an_los8_key_is_refused_for_a_v7_or_retired_window(self):
         self.refused([self.V7], "window_not_bound_to_v8", agent="orca-cx8")
