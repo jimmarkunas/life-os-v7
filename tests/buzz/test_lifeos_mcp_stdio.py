@@ -156,6 +156,11 @@ class ModernHeaders(unittest.TestCase):
             self.assertTrue(header.startswith("Mcp-Name: "))
             self.assertEqual(mcp_modern.header_value(header[len("Mcp-Name: ") :]), name)
 
+    def test_a_non_object_json_line_does_not_crash_the_relay(self):
+        run = Run(out="")
+        self.assertIsNone(bridge.relay_line('[{"jsonrpc":"2.0","method":"ping"}]', "t", "/tmp/c", run))
+        self.assertIsNone(bridge.modern_headers([1]))
+
     def test_a_method_that_could_inject_is_not_turned_into_a_header(self):
         for method in ("tools/call\r\nX-Evil: 1", "tools/call; id", "$(id)", "a b", ""):
             msg = {"jsonrpc": "2.0", "id": 1, "method": method, "params": {"name": "x", "_meta": self.META}}

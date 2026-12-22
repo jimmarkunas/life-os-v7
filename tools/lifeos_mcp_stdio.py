@@ -47,7 +47,7 @@ SAFE_METHOD = re.compile(r"[A-Za-z0-9_./-]{1,100}\Z")
 def header_text(value):
     """-> value as a header carries it, mcp_modern.header_value's inverse: plain when visible ASCII with no edge
     space and no base64 marker, else =?base64?<base64 of UTF-8>?= (newlines and control characters cannot get through)."""
-    plain = all(c == "\t" or " " <= c <= "~" for c in value) and value == value.strip()
+    plain = bool(value) and all(c == "\t" or " " <= c <= "~" for c in value) and value == value.strip()
     if plain and not (value.startswith("=?base64?") and value.endswith("?=")):
         return value
     return "=?base64?" + base64.b64encode(value.encode("utf-8", "surrogatepass")).decode() + "?="
@@ -55,6 +55,8 @@ def header_text(value):
 
 def modern_headers(msg):
     """-> the three extra header lines for a 2026-07-28 request, else None (legacy: nothing changes)."""
+    if not isinstance(msg, dict):
+        return None
     params = msg.get("params")
     meta = params.get("_meta") if isinstance(params, dict) else None
     method = msg.get("method")
