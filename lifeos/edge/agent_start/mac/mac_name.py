@@ -1,5 +1,6 @@
 """Naming: the registry of window names, their native tools, name slots, rename and take."""
 
+import datetime
 import fcntl
 import json
 import os
@@ -423,6 +424,62 @@ def register_thread(place, prog, pid, thread, surface):
     return f"registered {agent} {mac_list.thread_number(thread)}", 0
 
 
+NEW_CHAT = 600  # seconds after its first message a Codex chat counts as new: it takes vsc-cx1, as a new Claude chat takes vsc-cc1
+
+
+def _nameless_chat(thread, pid):
+    """-> the time an open Codex chat began, when it is one Jim has open in VS Code on life-os-v8, else None (a subagent, a `codex exec` run, another
+    project, or a chat in another app). Read from the chat's own first line and the program that holds it open."""
+    program = (mac_base.run([mac_base.PS, "-o", "comm=", "-p", str(pid)]) or "").strip()
+    path = mac_list.codex_rollout(thread)
+    if "/.vscode/extensions/" not in program or not path:
+        return None
+    try:
+        with open(path, "rb") as f:
+            head = json.loads(f.readline(262144).decode("utf-8", "replace"))
+        source = head["payload"].get("source")
+        began = datetime.datetime.fromisoformat(head["timestamp"].replace("Z", "+00:00")).timestamp()
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    mine = source != "exec" and "subagent" not in json.dumps(source)
+    return began if mine and mac_base.project_of_path(mac_base.rollout_cwd(path)) == mac_base.V8 else None
+
+
+def name_codex_chats():
+    """-> [words]: give every nameless Codex chat open in VS Code on life-os-v8 its name, with no hook, approval or typing. A new chat becomes vsc-cx1
+    and the open chat that had it takes the next free number; an older chat opened again takes the lowest free name."""
+    held = mac_base.codex_open() or {}
+    known = {r["thread"] for r in mac_list.thread_records()}
+    found = [(_nameless_chat(t, pid), t) for t, pid in held.items() if t not in known]
+    found = sorted(x for x in found if x[0] is not None)  # the newest last, so it ends with the name
+    if not found:
+        return []
+    done = []
+    retire_stale_threads()  # a closed chat gives its name up
+    with slot_lock():
+        folder = os.path.join(mac_base.STATE, VSCODE_THREADS)
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        for began, thread in found:
+            records = mac_list.thread_records()
+            if any(r["thread"] == thread for r in records):
+                continue
+            agent = next_name("vsc", "cx")
+            holder = next((r for r in records if r["agent"] == "vsc-cx1"), None)
+            if holder and agent and time.time() - began <= NEW_CHAT:
+                if not write_thread_name(holder, agent):
+                    continue
+                done.append(f"relabeled {mac_list.thread_number(holder['thread'])} {agent}")
+                agent = "vsc-cx1"
+            if agent is None:
+                continue
+            rec = {"agent": agent, "ticket": "-", "key": "registered", "thread": thread, "started": time.time()}
+            with open(os.path.join(folder, thread + ".json"), "w") as f:
+                f.write(json.dumps(rec))
+            slot_save(agent, thread)
+            done.append(f"named {agent} {mac_list.thread_number(thread)}")
+    return done
+
+
 def register(place, prog, pids, surface, thread=""):
     """-> (answer, code): a session Jim started himself asks for its name: the closest claude process among these ids takes the lowest free name at
     its place, so Chat lists it by that name (never a number picked by hand)."""
@@ -565,6 +622,8 @@ def take(name, pids, surface, thread=""):
     began = mac_base.started_of(pid) if pid else None
     if not began:
         return "refused no_claude_process", 2
+    if surface == "vscode" and mac_base.program_is_claude(pid) and not mac_base.is_vscode_claude_process(pid):
+        return "refused not_in_vscode", 2  # an environment marker can be inherited; the process's own parents cannot
     rows = mac_list.sessions()[0]
     mine = next((r for r in rows if r["id"] == pid), None)
     if mac_base.UUID.match(thread or "") and thread in mac_base.codex_thread_ids(

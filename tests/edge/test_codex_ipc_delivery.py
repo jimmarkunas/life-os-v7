@@ -321,6 +321,20 @@ class VscodeStart(unittest.TestCase):
         self.mod.retire_stale_threads()
         self.assertEqual([r["thread"] for r in self.mod.thread_records()], [THREAD])  # an active claim is never retired
 
+    def test_a_new_chat_gets_vsc_cx1_by_itself_and_the_older_open_chat_takes_the_next_number(self):
+        self.only_threads()
+        self.codex()
+        self.record("bbbbbbbb-cccc-4ddd-8eee-ffffffffffff", 1.0)
+        both = {THREAD: "4242", "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff": "4242"}
+        with (
+            mock.patch.object(self.mod.mac_base, "codex_open", lambda: both),
+            mock.patch.object(self.mod.mac_name, "_nameless_chat", lambda thread, pid: __import__("time").time()),
+        ):
+            self.assertEqual(len(self.mod.mac_name.name_codex_chats()), 2)
+            self.assertEqual(self.mod.mac_name.name_codex_chats(), [])  # named once
+        names = {r["thread"]: r["agent"] for r in self.mod.thread_records()}
+        self.assertEqual(names, {THREAD: "vsc-cx1", "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff": "vsc-cx2"})
+
     def test_with_no_proof_a_thread_is_closed_the_slot_stays_held_and_nothing_is_retired(self):
         self.only_threads()
         self.record(THREAD, 1.0)  # no lock folder: what is open cannot be read
