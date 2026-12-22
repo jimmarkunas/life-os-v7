@@ -150,7 +150,8 @@ def codex_queue(pid, thread, text):
         return "refused"
     try:
         done = subprocess.run(
-            [program, "queue", "--thread", thread, "--message=" + text],
+            # named outright: a caller inside Orca's Codex carries Orca's own Codex home, and the message would land there
+            ["/usr/bin/env", "CODEX_HOME=" + mac_base.CODEX, program, "queue", "--thread", thread, "--message=" + text],
             cwd=mac_base.HOME,
             stdin=subprocess.DEVNULL,
             capture_output=True,

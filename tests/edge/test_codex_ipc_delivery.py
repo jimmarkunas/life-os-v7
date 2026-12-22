@@ -98,7 +98,7 @@ class CodexIpc(unittest.TestCase):
         real = self.mod.mac_wake.subprocess.run
 
         def slow(argv, **kw):
-            if argv[1:2] == ["queue"]:
+            if "queue" in argv:
                 raise self.mod.mac_wake.subprocess.TimeoutExpired(argv, 8)
             return real(argv, **kw)
 
