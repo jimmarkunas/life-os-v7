@@ -548,6 +548,7 @@ class Accepted(unittest.TestCase):
                 "type": "completion",
                 "case": "LIFE-1",
                 "recipient": None,
+                "window": None,
                 "recipient_window": None,
                 "key": __import__("hashlib")
                 .sha256(f"life-os|key:{nip98.pubkey(KEY_A)[:16]}|k1".encode())

@@ -636,6 +636,9 @@ def hook(relay, label, emit):
                         "type": tag.get("t"),
                         "case": tag.get("c"),
                         "recipient": tag.get("p"),
+                        # Preserve the original event field for the Buzz watch
+                        # consumer; the peer return path uses the clearer alias.
+                        "window": tag.get("w"),
                         "recipient_window": tag.get("w"),
                         "key": hashlib.sha256(f"{community}|{actor}|{idempotency_key}".encode()).hexdigest()[:32],
                         # A window identity comes from the event's verified Nostr
@@ -643,7 +646,7 @@ def hook(relay, label, emit):
                         "source_window": next(
                             (
                                 alias
-                                for (comm, alias), pk in relay.recipients.items()
+                                for (comm, alias), pk in getattr(relay, "recipients", {}).items()
                                 if comm == community and pk == out.get("pubkey")
                             ),
                             None,
