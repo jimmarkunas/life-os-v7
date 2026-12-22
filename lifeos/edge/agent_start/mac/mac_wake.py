@@ -142,11 +142,12 @@ CODEX_MODEL = "gpt-6-luna"  # the model a Codex window LIFE OS opens runs on (Ji
 
 
 def codex_queue(pid, thread, text):
-    """-> True when Codex took `text` for its open chat `thread`, through its own documented command `codex queue`. The program is the one process
+    """-> "taken", "refused" or "unknown": give `text` to the open chat `thread` through Codex's own documented command `codex queue`. A command that
+    ran out of time may still have stored the message, so that is "unknown", never "refused" (a resend would run the task twice). The program is the one process
     `pid` runs (it holds the chat open), so after an update the command always matches the Codex that will read it."""
     program = (mac_base.run([mac_base.PS, "-o", "comm=", "-p", str(pid)]) or "").strip()
     if os.path.basename(program) != "codex" or not os.path.isfile(program):
-        return False
+        return "refused"
     try:
         done = subprocess.run(
             [program, "queue", "--thread", thread, "--message=" + text],
@@ -154,12 +155,14 @@ def codex_queue(pid, thread, text):
             env={**os.environ, "CODEX_HOME": mac_base.CODEX},
             stdin=subprocess.DEVNULL,
             capture_output=True,
-            timeout=30,
+            timeout=8,
             check=False,
         )
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return done.returncode == 0
+    except subprocess.TimeoutExpired:
+        return "unknown"
+    except OSError:
+        return "refused"
+    return "refused" if done.returncode else "taken"
 
 
 def rollout_shows(path, nonce, seconds=4):
@@ -195,7 +198,7 @@ def deliver_codex(agent, row, text, nonce):
     pid = held.get(found.group(1))
     if pid is None:
         return f"refused thread_not_open {where}", 12
-    if not codex_queue(pid, found.group(1), text):
+    if codex_queue(pid, found.group(1), text) == "refused":
         return f"refused deliver_failed {where}", 12
     seen = "confirmed" if rollout_shows(row["path"], nonce, QUEUE_WAIT) else "unconfirmed"
     return f"delivered {where} codex_ipc {seen}", 0  # `codex_ipc` is the word the gateway already reads for this route

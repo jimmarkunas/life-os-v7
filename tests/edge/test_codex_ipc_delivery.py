@@ -38,7 +38,8 @@ def codex_app(mod, tmp, rollout, opened=True, rc=0):
     """One Codex process: it holds the chat's lock when `opened`, and its `codex queue` writes the message to the rollout, as the owner's turn would.
     -> the file with the arguments `codex queue` got."""
     os.makedirs(os.path.join(mod.mac_base.CODEX, "thread-writer-locks"), exist_ok=True)
-    held = f"echo p4242; echo f9; echo n/x/thread-writer-locks/{THREAD}.lock" if opened else "exit 1"
+    held = f"echo p{os.getpid()}; echo f3; echo n/x/thread-writer-locks\n"  # the helper's own handle: lsof can see
+    held += f"echo p4242; echo f9; echo n/x/thread-writer-locks/{THREAD}.lock" if opened else "exit 1"
     mod.mac_base.LSOF = script(tmp, "lsof", held + "\n")
     os.makedirs(os.path.join(tmp, "app"), exist_ok=True)
     asked = os.path.join(tmp, "asked.txt")
@@ -90,6 +91,29 @@ class CodexIpc(unittest.TestCase):
         codex_app(self.mod, self.tmp, self.rollout, rc=2)
         answer = self.mod.deliver_row("vsc-cx1", self.row, "(task abc123) x", "abc123")
         self.assertEqual(answer, ("refused deliver_failed vsc-cx1 vscode 75143", 12))
+
+    def test_a_queue_command_that_runs_out_of_time_is_unconfirmed_never_failed_so_nobody_sends_it_twice(self):
+        codex_app(self.mod, self.tmp, self.rollout)
+        self.mod.mac_wake.QUEUE_WAIT = 0.05
+        real = self.mod.mac_wake.subprocess.run
+
+        def slow(argv, **kw):
+            if argv[1:2] == ["queue"]:
+                raise self.mod.mac_wake.subprocess.TimeoutExpired(argv, 8)
+            return real(argv, **kw)
+
+        with mock.patch.object(self.mod.mac_wake.subprocess, "run", slow):
+            answer = self.mod.deliver_row("vsc-cx1", self.row, "(task abc123) x", "abc123")
+        self.assertEqual(answer, ("delivered vsc-cx1 vscode 75143 codex_ipc unconfirmed", 0))
+
+    def test_a_helper_that_cannot_see_other_processes_never_says_every_chat_is_closed(self):
+        codex_app(self.mod, self.tmp, self.rollout, opened=False)
+        self.assertEqual(self.mod.mac_base.codex_open(), {})  # it can see, and nothing is open
+        self.mod.mac_base.LSOF = script(self.tmp, "lsof", "exit 1\n")  # blind: not even its own handle
+        self.assertIsNone(self.mod.mac_base.codex_open())
+        codex_app(self.mod, self.tmp, self.rollout, opened=False)
+        self.mod.mac_base.PS = "/usr/bin/false"  # a sandbox that hides other processes
+        self.assertIsNone(self.mod.mac_base.codex_open())
 
     def test_a_running_turn_is_refused_window_busy_and_nothing_is_sent(self):
         with open(self.rollout, "a") as f:

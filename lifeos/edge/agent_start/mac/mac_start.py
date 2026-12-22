@@ -84,7 +84,7 @@ def vscode_start(agent, ticket, key, prompt_file, folder):
     if pid is None:
         return f"refused thread_not_open {where}", 12
     nonce = uuid.uuid4().hex[:10]
-    if not mac_wake.codex_queue(pid, thread, f"(task {nonce}) {prompt}"):
+    if mac_wake.codex_queue(pid, thread, f"(task {nonce}) {prompt}") == "refused":
         return f"refused deliver_failed {where}", 12
     rollout = mac_list.codex_rollout(thread)
     seen = "confirmed" if rollout and mac_wake.rollout_shows(rollout, nonce, seconds=30) else "unconfirmed"

@@ -348,8 +348,13 @@ def next_name(place, prog):
     if (place, prog) == (
         "vsc",
         "cx",
-    ) and mac_base.codex_open() is None:  # no proof any thread is closed: every recorded thread keeps its slot
-        used |= {int(mac_base.NAME_RE.match(r["agent"]).group(3)) for r in mac_list.thread_records()}
+    ):  # a recorded chat keeps its slot while it is open, or while what is open cannot be read
+        held = mac_base.codex_open()
+        used |= {
+            int(mac_base.NAME_RE.match(r["agent"]).group(3))
+            for r in mac_list.thread_records()
+            if held is None or r["thread"] in held
+        }
     free = next((n for n in range(1, 100) if n not in used), None)
     return None if free is None else f"{place}-{prog}{free}"
 
@@ -357,9 +362,12 @@ def next_name(place, prog):
 def retire_stale_threads():
     """Move the records of Codex threads that are no longer open (and not just started) out of the live set, to `retired/` beside them: the name is
     free for the next chat, and the old record stays as audit evidence. A thread with no record keeps no name, and a retired one is never read again."""
-    if mac_base.codex_open() is None:  # no proof of death: retire nothing
+    held = mac_base.codex_open()
+    if held is None:  # no proof of death: retire nothing
         return
-    live = {r["thread"] for r in mac_list.vscode_threads()}
+    live = {r["thread"] for r in mac_list.vscode_threads()} | set(
+        held
+    )  # one look decides: a later failed look retires nothing open
     folder = os.path.join(mac_base.STATE, VSCODE_THREADS)
     gone = os.path.join(folder, "retired")
     for rec in mac_list.thread_records():

@@ -164,24 +164,31 @@ def codex_thread_ids(pid):
 
 def codex_open():
     """-> {thread id: process id} of every Codex chat open now, or None when that cannot be read. An open chat's process holds the chat's own
-    writer lock, so this asks the Mac which locks are held; it uses nothing private to the VS Code extension, whose updates may change it."""
+    writer lock, so this asks the Mac which locks are held; it uses nothing private to the VS Code extension, whose updates may change it.
+    "Nothing is open" is believed only with proof of sight: `ps` answers for process 1, and lsof shows the handle this program holds itself. A sandbox
+    that hides other processes gives None, never an empty answer."""
     folder = os.path.join(CODEX, "thread-writer-locks")
-    if not os.path.isdir(folder):
+    if not (run([PS, "-o", "pid=", "-p", "1"]) or "").strip():
         return None
-    try:  # lsof ends 1 when nothing is open there: an answer, unlike a program that did not run or complained
+    try:
+        own = os.open(folder, os.O_RDONLY)
+    except OSError:
+        return None
+    try:  # lsof can end 1 beside a good answer, so its text decides, not its code
         done = subprocess.run([LSOF, "-w", "-Fpn", "+d", folder], capture_output=True, timeout=WAIT, check=False)
     except (OSError, subprocess.TimeoutExpired):
         return None
-    if done.returncode and done.stderr.strip():
-        return None
-    held, pid = {}, ""
+    finally:
+        os.close(own)
+    held, pid, seen = {}, "", False
     for entry in done.stdout.decode("utf-8", "replace").splitlines():
         found = CODEX_LOCK.search(entry) if entry.startswith("n") else None
         if entry.startswith("p"):
             pid = entry[1:]
+            seen = seen or pid == str(os.getpid())
         elif found and pid.isdigit():
             held[found.group(1)] = pid
-    return held
+    return held if seen else None
 
 
 GIT = "/usr/bin/git"
