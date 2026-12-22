@@ -463,13 +463,14 @@ def name_codex_chats():
             records = mac_list.thread_records()
             if any(r["thread"] == thread for r in records):
                 continue
-            agent = next_name("vsc", "cx")
-            holder = next((r for r in records if r["agent"] == "vsc-cx1"), None)
+            place, prog = "vsc", "cx"
+            agent, first = next_name(place, prog), f"{place}-{prog}1"  # the first name goes to the newest chat
+            holder = next((r for r in records if r["agent"] == first), None)
             if holder and agent and time.time() - began <= NEW_CHAT:
                 if not write_thread_name(holder, agent):
                     continue
                 done.append(f"relabeled {mac_list.thread_number(holder['thread'])} {agent}")
-                agent = "vsc-cx1"
+                agent = first
             if agent is None:
                 continue
             rec = {"agent": agent, "ticket": "-", "key": "registered", "thread": thread, "started": time.time()}
