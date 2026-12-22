@@ -10,9 +10,7 @@ import zoneinfo
 
 import mac_base
 import mac_list
-import mac_report
 import mac_name
-import mac_wake
 import mac_start
 
 
@@ -33,37 +31,11 @@ def retire_cancelled(agent, thread):
 
 
 def end_thread(agent, row):
-    """End one Codex chat in VS Code and no other: stop a running turn, tell VS Code that this chat is released (Codex's own `thread-archived`
-    broadcast), then retire its record as cancelled. The Codex process, its other chats and the saved chat itself are left alone."""
+    """Forget one Codex chat in VS Code once it is closed there. Codex documents no way for another program to stop or close a chat that VS Code has
+    open, so an open one is said to be still alive (Jim closes it) and nothing is touched."""
     where, thread = f"{agent} {row['surface']} {row['id']}", row["thread"]
-    path = mac_wake.codex_ipc()
-    sock = mac_wake.ipc_open(path) if path else None
-    if sock is None:
-        return f"cancel_failed {where} still_alive", 9
-    try:
-        with sock:
-            owner = mac_wake.thread_owner(sock, thread)
-            if owner and mac_report.codex_state(row["path"]) == "working":
-                stop_turn = {"conversationId": thread, "mode": "user-stop"}
-                mac_wake.ipc_request(sock, "thread-follower-interrupt-turn", 4, stop_turn, 25, owner)
-            sock.sendall(
-                mac_wake.ipc_frame(
-                    {
-                        "type": "broadcast",
-                        "method": "thread-archived",
-                        "version": 2,
-                        "sourceClientId": "lifeos-dispatch",
-                        "params": {"hostId": "local", "conversationId": thread},
-                    }
-                )
-            )
-            for _ in range(10):
-                if mac_wake.thread_owner(sock, thread) is None:
-                    break
-                time.sleep(mac_base.POLL)
-            else:
-                return f"cancel_failed {where} still_alive", 9
-    except OSError:
+    held = mac_base.codex_open()
+    if held is None or thread in held:
         return f"cancel_failed {where} still_alive", 9
     retire_cancelled(agent, thread)
     return f"cancelled {where} gone", 0

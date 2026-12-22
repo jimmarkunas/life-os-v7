@@ -1,4 +1,4 @@
-"""Wake: hand a task to a live window (Orca, message socket, Codex IPC), now or held until it is idle."""
+"""Wake: hand a task to a live window (Orca, message socket, codex queue), now or held until it is idle."""
 
 import glob
 import json
@@ -6,7 +6,6 @@ import os
 import re
 import socket
 import stat
-import struct
 import subprocess
 import time
 import uuid
@@ -138,138 +137,29 @@ def deliver_socket(agent, row, text, nonce):
 
 
 THREAD_OF = re.compile(r"-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$")
-IPC_MAX = 1048576
+QUEUE_WAIT = 12  # seconds to watch for a queued message in the chat; the gateway's whole call is cut at 25
+CODEX_MODEL = "gpt-6-luna"  # the model a Codex window LIFE OS opens runs on (Jim, Nov 30 2026: Luna); its seed turn names it, and later turns keep the chat's own model
 
 
-def ipc_frame(doc):
-    """One message of Codex's IPC socket: a 4-byte little-endian length, then the JSON."""
-    body = json.dumps(doc).encode()
-    return struct.pack("<I", len(body)) + body
-
-
-def ipc_reply(sock, request, seconds):
-    """-> the response to `request` read from Codex's IPC socket within `seconds`, or None. Broadcasts and other replies are skipped."""
-    buf, end = b"", time.time() + seconds
-    sock.settimeout(0.5)
-    while time.time() < end:
-        try:
-            chunk = sock.recv(65536)
-        except socket.timeout:
-            continue
-        except OSError:
-            return None
-        if not chunk:
-            return None
-        buf += chunk
-        while len(buf) >= 4:
-            size = struct.unpack("<I", buf[:4])[0]
-            if size == 0 or size > IPC_MAX:
-                return None
-            if len(buf) < 4 + size:
-                break
-            try:
-                doc = json.loads(buf[4 : 4 + size].decode("utf-8", "replace"))
-            except ValueError:
-                doc = None
-            buf = buf[4 + size :]
-            if isinstance(doc, dict) and doc.get("type") == "response" and doc.get("requestId") == request:
-                return doc
-    return None
-
-
-def ipc_request(sock, method, version, params, seconds, target=None):
-    """-> the response to one request on an open, initialized Codex IPC connection (None when none came in time). `target`: the client id of
-    the window that owns the thread, as the extension itself addresses a thread's owner."""
-    ask = str(uuid.uuid4())
-    doc = {"type": "request", "requestId": ask, "method": method, "version": version, "params": params}
-    if method.startswith("thread-follower-"):
-        doc["timeoutMs"] = 20000
-    if target:
-        doc["targetClientId"] = target
-    sock.sendall(ipc_frame(doc))
-    return ipc_reply(sock, ask, seconds)
-
-
-def ipc_open(path):
-    """-> a connected, initialized socket to Codex's IPC router, or None."""
-    sock = socket.socket(socket.AF_UNIX)
+def codex_queue(pid, thread, text):
+    """-> True when Codex took `text` for its open chat `thread`, through its own documented command `codex queue`. The program is the one process
+    `pid` runs (it holds the chat open), so after an update the command always matches the Codex that will read it."""
+    program = (mac_base.run([mac_base.PS, "-o", "comm=", "-p", str(pid)]) or "").strip()
+    if os.path.basename(program) != "codex" or not os.path.isfile(program):
+        return False
     try:
-        sock.settimeout(5)
-        sock.connect(path)
-        hello = ipc_request(sock, "initialize", 0, {"clientType": "lifeos-dispatch"}, 5)
-        if (hello or {}).get("resultType") == "success":
-            return sock
-    except OSError:
-        pass
-    sock.close()
-    return None
-
-
-def thread_owner(sock, thread):
-    """-> the client id of the VS Code window that has this Codex thread open (Codex's own `thread-owner-discovery`), or None. Read-only."""
-    found = ipc_request(sock, "thread-owner-discovery", 1, {"hostId": "local", "conversationId": thread}, 8) or {}
-    return found.get("handledByClientId") if found.get("resultType") == "success" else None
-
-
-def thread_model(thread):
-    """-> the model the thread last ran a turn on (from its own rollout), or None."""
-    path = mac_list.codex_rollout(thread)
-    try:
-        with open(path, "rb") as f:
-            f.seek(0, 2)
-            f.seek(max(0, f.tell() - 262144))
-            tail = f.read().decode("utf-8", "replace")
-    except (OSError, TypeError):
-        return None
-    found = re.findall(r'"model"\s*:\s*"([^"]+)"', tail)
-    return found[-1] if found else None
-
-
-CODEX_MODEL = "gpt-6-luna"  # the model a Codex window LIFE OS opens runs on (Jim, Nov 30 2026: Luna); a new window's opening turn names it, never leaving it to ~/.codex/config.toml
-
-
-def start_turn_params(thread, text, model=None):
-    """The IPC `thread-follower-start-turn` params for one turn. `model` names the model outright (an opening turn); without it the thread's own last model is sent."""
-    model = model or thread_model(
-        thread
-    )  # a resumed thread can come back with no model set: the turn then fails on an empty model
-    return {
-        "conversationId": thread,
-        "turnStart": {
-            "request": {
-                "threadId": thread,
-                "clientUserMessageId": str(uuid.uuid4()),
-                "input": [{"type": "text", "text": text, "text_elements": []}],
-                **(
-                    {
-                        "model": model,
-                        "collaborationMode": {
-                            "mode": "default",
-                            "settings": {"model": model, "reasoning_effort": None, "developer_instructions": None},
-                        },
-                    }
-                    if model
-                    else {}
-                ),
-            },
-            "context": {
-                "useAppServerPermissionDefault": True,
-                "inheritThreadSettings": True,
-                "attachments": [],
-                "commentAttachments": [],
-            },
-        },
-    }
-
-
-def codex_ipc():
-    """-> the path of Codex's own IPC socket (the VS Code extension's router, `~/.codex/ipc/ipc.sock`) when it is a socket this user owns, or None."""
-    path = os.path.join(mac_base.CODEX, "ipc", "ipc.sock")
-    try:
-        info = os.stat(path)
-    except OSError:
-        return None
-    return path if stat.S_ISSOCK(info.st_mode) and info.st_uid == os.getuid() and len(path) < 104 else None
+        done = subprocess.run(
+            [program, "queue", "--thread", thread, "--message=" + text],
+            cwd=mac_base.HOME,
+            env={**os.environ, "CODEX_HOME": mac_base.CODEX},
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return done.returncode == 0
 
 
 def rollout_shows(path, nonce, seconds=4):
@@ -290,44 +180,30 @@ def rollout_shows(path, nonce, seconds=4):
 
 
 def deliver_codex(agent, row, text, nonce):
-    """Give the task to a Codex window outside Orca (Codex in VS Code) through Codex's own IPC socket: `thread-follower-start-turn` goes to the window
-    that owns the thread, which starts the turn itself, as when Jim types there (no second writer on the thread, no keys typed, no new credential).
-    Only an idle or finished thread is started; a running turn is refused `window_busy`. The thread's own rollout is read for the one-time tag."""
+    """Give the task to a Codex chat open in VS Code through `codex queue`: the process that has the chat open starts the turn itself, as when Jim types
+    there. Only a chat that is open and idle is given one (a message queued for a closed chat would run whenever it is next opened). The chat's own
+    rollout is read for the one-time tag; Codex looks at its queue every few seconds, so that takes up to about ten."""
     found = THREAD_OF.search(os.path.basename(str(row.get("path") or "")))
     where = f"{agent} {row['surface']} {row['id']}"
     if found is None:
         return f"refused window_not_promptable {where}", 11
     if mac_report.codex_state(row["path"]) == "working":
         return f"refused window_busy {where}", 17
-    path = codex_ipc()
-    if path is None:  # no Codex window that could own the thread is running its router
+    held = mac_base.codex_open()
+    if held is None:
         return f"refused window_not_promptable {where}", 11
-    thread = found.group(1)
-    sock = ipc_open(path)
-    if sock is None:
+    pid = held.get(found.group(1))
+    if pid is None:
+        return f"refused thread_not_open {where}", 12
+    if not codex_queue(pid, found.group(1), text):
         return f"refused deliver_failed {where}", 12
-    try:
-        with sock:
-            owner = thread_owner(sock, thread)  # addressed to the window that has it open, as the extension does
-            answer = (
-                ipc_request(sock, "thread-follower-start-turn", 2, start_turn_params(thread, text), 25, owner) or {}
-            )
-    except OSError:
-        return f"refused deliver_failed {where}", 12
-    if answer.get("resultType") != "success":
-        # the router's answer can be lost while the turn still starts (Dec 4 2026: a timeout, and the turn ran): the thread's own rollout decides
-        if owner and rollout_shows(row["path"], nonce):
-            return f"delivered {agent} {row['surface']} {row['id']} codex_ipc confirmed", 0
-        # no Codex window has this thread open (closed, or moved to another app): nothing to hand it to
-        reason = "thread_not_open" if answer.get("error") == "no-client-found" or not owner else "deliver_failed"
-        return f"refused {reason} {where}", 12
-    seen = "confirmed" if rollout_shows(row["path"], nonce) else "unconfirmed"
-    return f"delivered {agent} {row['surface']} {row['id']} codex_ipc {seen}", 0
+    seen = "confirmed" if rollout_shows(row["path"], nonce, QUEUE_WAIT) else "unconfirmed"
+    return f"delivered {where} codex_ipc {seen}", 0  # `codex_ipc` is the word the gateway already reads for this route
 
 
 def deliver_row(agent, row, text, nonce):
     """The one way in for each kind of window: an Orca tab is typed into with Orca's own send, a Codex window outside Orca gets a turn through
-    Codex's IPC socket, a Claude window a message on its own socket."""
+    `codex queue`, a Claude window a message on its own socket."""
     if row.get("chat"):
         return deliver_chat(agent, row, text, nonce)
     if row["surface"] == "orca" and row.get("handle") and not row.get("registered"):

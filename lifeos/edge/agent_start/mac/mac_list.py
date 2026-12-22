@@ -518,37 +518,29 @@ def codex_rollout(thread):
 
 
 def vscode_threads():
-    """-> rows of the Codex threads started from here in VS Code that a VS Code window has open now (asked of Codex's own owner discovery), and
+    """-> rows of the Codex threads started from here in VS Code that a VS Code window has open now (its writer lock is held), and
     of those started in the last 5 minutes, which VS Code may not have opened yet. Each is its own window `vsc-cx<N>`."""
     records = thread_records()
     if not records:
         return []
-    path = mac_wake.codex_ipc()
-    sock = mac_wake.ipc_open(path) if path else None
+    held = mac_base.codex_open() or {}
     opened = []
-    try:
-        for rec in records:
-            began = float(rec.get("started") or 0)
-            young = 0 <= time.time() - began <= mac_report.STARTING
-            if not young and (sock is None or mac_wake.thread_owner(sock, rec["thread"]) is None):
-                continue
-            opened.append(
-                {
-                    "agent": rec["agent"],
-                    "ticket": rec["ticket"],
-                    "key": rec["key"],
-                    "surface": "vscode",
-                    "id": thread_number(rec["thread"]),
-                    "started": mac_base.when(began * 1000),
-                    "path": codex_rollout(rec["thread"]),
-                    "thread": rec["thread"],
-                }
-            )
-    except OSError:
-        pass
-    finally:
-        if sock is not None:
-            sock.close()
+    for rec in records:
+        began = float(rec.get("started") or 0)
+        if not 0 <= time.time() - began <= mac_report.STARTING and rec["thread"] not in held:
+            continue
+        opened.append(
+            {
+                "agent": rec["agent"],
+                "ticket": rec["ticket"],
+                "key": rec["key"],
+                "surface": "vscode",
+                "id": thread_number(rec["thread"]),
+                "started": mac_base.when(began * 1000),
+                "path": codex_rollout(rec["thread"]),
+                "thread": rec["thread"],
+            }
+        )
     by_agent = {}
     for row in opened:
         by_agent.setdefault(row["agent"], []).append(row)

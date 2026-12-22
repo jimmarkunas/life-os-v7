@@ -22,7 +22,7 @@ standard library only; the options only point at other places in tests):
   deliver <name> <text-file> [ticket]  give a new task to the named window (for that ticket (or a window Jim started himself; never a
                             session the orchestrator started for another ticket, which start-agent leaves alone and starts a fresh window beside): typed into its Orca tab with Orca's own send (one replay of the same request,
                             one re-find of a recreated tab), sent to an app window's own message socket, or (a Codex window in VS Code) handed to the
-                            window that owns its thread through Codex's own IPC socket; either way the answer says whether the one-time tag was then
+                            chat VS Code has open through Codex's own `codex queue`; either way the answer says whether the one-time tag was then
                             seen in the tab or the window's transcript. A window on another ticket takes the task only when it is idle or finished
                             one still working is refused `window_busy`
   tidy                      close the Orca tab of every window started from here whose agent has ended (its own end_session or exit), then one line
@@ -30,7 +30,7 @@ standard library only; the options only point at other places in tests):
                             which is never closed from here. `list` runs it first
   vscode-start <vsc-cxN> <ticket> <key> <prompt-file> <folder>   start a Codex window in VS Code for that dispatch: a short read-only seed
                             turn makes the thread (its first prompt carries the start marker), the Codex extension's own link opens it in VS Code, and
-                            the start prompt goes to it through Codex's IPC once a VS Code window has it open (up to 5 minutes); answers
+                            the start prompt goes to it through `codex queue` once a VS Code window has it open (up to 5 minutes); answers
                             `delivered <name> vscode <id> codex_ipc confirmed|unconfirmed` or `refused <reason>`. Such a thread is listed as its own
                             window, with an 8-digit id made from its thread id, while a VS Code window has it open; `cancel` ends that one chat and it stays ended
   reusable <orca> <cc|cx>   the name and id of a live window started from here at that place and program that is idle or finished, or nothing

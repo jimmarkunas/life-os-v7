@@ -348,26 +348,16 @@ def next_name(place, prog):
     if (place, prog) == (
         "vsc",
         "cx",
-    ) and not ipc_answers():  # no proof any thread is closed: every recorded thread keeps its slot
+    ) and mac_base.codex_open() is None:  # no proof any thread is closed: every recorded thread keeps its slot
         used |= {int(mac_base.NAME_RE.match(r["agent"]).group(3)) for r in mac_list.thread_records()}
     free = next((n for n in range(1, 100) if n not in used), None)
     return None if free is None else f"{place}-{prog}{free}"
 
 
-def ipc_answers():
-    """Can Codex's own owner discovery be asked right now? Without it a closed thread cannot be told from an open one."""
-    path = mac_wake.codex_ipc()
-    sock = mac_wake.ipc_open(path) if path else None
-    if sock is None:
-        return False
-    sock.close()
-    return True
-
-
 def retire_stale_threads():
     """Move the records of Codex threads that are no longer open (and not just started) out of the live set, to `retired/` beside them: the name is
     free for the next chat, and the old record stays as audit evidence. A thread with no record keeps no name, and a retired one is never read again."""
-    if not ipc_answers():  # no proof of death: retire nothing
+    if mac_base.codex_open() is None:  # no proof of death: retire nothing
         return
     live = {r["thread"] for r in mac_list.vscode_threads()}
     folder = os.path.join(mac_base.STATE, VSCODE_THREADS)
@@ -384,15 +374,11 @@ def retire_stale_threads():
 
 def retire_duplicate_hosts():
     """Move the registry entry of a shared Codex host out of the live set (to `registered-retired/`, kept as evidence) when a thread record holds the same
-    name and Codex's own owner discovery says that thread is open now. Only the label goes: the host process is never stopped. No answer from Codex, no move."""
-    path = mac_wake.codex_ipc()
-    sock = mac_wake.ipc_open(path) if path else None
-    if sock is None:
+    name and that thread is open now. Only the label goes: the host process is never stopped. No answer from Codex, no move."""
+    held = mac_base.codex_open()
+    if held is None:
         return
-    try:
-        owned = {r["agent"] for r in mac_list.thread_records() if mac_wake.thread_owner(sock, r["thread"]) is not None}
-    finally:
-        sock.close()
+    owned = {r["agent"] for r in mac_list.thread_records() if r["thread"] in held}
     for pid, (agent, _surface, _renamed) in registered().items():
         if agent in owned and mac_list.shared_codex_host({"agent": agent}, pid):
             gone = os.path.join(os.path.dirname(mac_base.REGISTRY.rstrip("/")), "registered-retired")
