@@ -268,6 +268,52 @@ def matt(page, live=True, now=NOW):
     return stage._matt(page, now, live)
 
 
+class ManualParity(unittest.TestCase):
+    def test_both_native_scorecards_roll_over_without_automated_sources(self):
+        class ManualPage(Page):
+            def call(self, method, path, body=None):
+                if method == "GET" and path in (f"/data_sources/{JIM_DB_ID}", "/data_sources/jimdb"):
+                    meta = super().call("GET", "/data_sources/mattdb")
+                    return {**meta, "title": [{"plain_text": weekly.JIM_SOURCE_TITLE}]}
+                return super().call(method, path, body)
+
+        previous = row(WEEKS[-2], 4, 2)
+        historical = row(WEEKS[0], 3, 1)
+        manual_matt = row(WEEKS[-2], 5, 1)
+        manual_matt["id"] = "matt-manual"
+        page = ManualPage([manual_matt], jim_block=JIM_ID, matt_native=True)
+        page.jim_rows = [historical, previous]
+        page.kids["jim"] = ["jim-h", "jim-stamp", "jim-sum"]
+        page.kids["matt"] = ["matt-h", "matt-stamp", "matt-sum"]
+        from unittest.mock import patch
+
+        with patch.object(stage, "_jim", side_effect=AssertionError("automated path must stay inactive")):
+            first = stage.run_manual(0, True, notion=page, now=NOW)
+            self.assertEqual(first["failed"], 0)
+            self.assertEqual(first["jim"]["status"], "OK")
+            self.assertEqual(first["matt"]["status"], "OK")
+            jim, _ = v3.matt_rows(page, JIM_DB_ID, native=True)
+            self.assertIsNone(jim[WEEKS[-1]])
+            self.assertEqual(jim.summary["counts"][C.OUTREACH], 7)
+            self.assertEqual(jim.summary["counts"][C.SCHEDULED], 3)
+            current_id = jim.meta[WEEKS[-1]]["id"]
+            page.update_page_properties(current_id, {C.OUTREACH: {"number": 2}})
+            second = stage.run_manual(0, True, notion=page, now=NOW)
+            self.assertEqual(second["jim"]["placeholders"], 0)
+            self.assertEqual(second["matt"]["placeholders"], 0)
+            after, _ = v3.matt_rows(page, JIM_DB_ID, native=True)
+            self.assertEqual(after[WEEKS[-1]][C.OUTREACH], 2)
+            self.assertEqual(after.summary["counts"][C.OUTREACH], 9)
+            self.assertEqual(previous["properties"][C.OUTREACH]["number"], 4)
+            self.assertEqual(manual_matt["properties"][C.OUTREACH]["number"], 5)
+            monday_now = NOW + timedelta(days=3)
+            stage.run_manual(0, True, notion=page, now=monday_now)
+            rolled, _ = v3.matt_rows(page, JIM_DB_ID, native=True)
+            next_week = visible_weeks(monday_now.date())[-1]
+            self.assertIsNone(rolled[next_week])
+            self.assertEqual(rolled[WEEKS[-1]][C.OUTREACH], 2)
+
+
 class NativeLayout(unittest.TestCase):
     def test_native_database_targets_are_resolved_only_from_the_stable_register(self):
         page = Page()
