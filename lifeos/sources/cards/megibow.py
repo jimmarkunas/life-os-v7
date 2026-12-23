@@ -1,4 +1,4 @@
-"""MegIBOW stage: sent mail, calendars and review decisions -> the 8-week table, warnings and review list in Notion.
+"""MegIBOW stage: manual Notion scorecards; retained automated path for a future upgrade.
 
 Flow: read every source (a failed source makes the run DEGRADED and leaves the table as it was) -> apply review
 decisions -> classify (pure) -> project -> warnings -> render -> write only the bounded block. Counts and fixed
@@ -106,8 +106,27 @@ def run(
     return counts
 
 
+def run_manual(limit, live, environ=os.environ, notion=None, now=None):
+    """Active weekly reporting: identical manual Notion-only path for both independent sources."""
+    now = (now or datetime.now(timezone.utc)).astimezone(CHI)
+    try:
+        notion = notion or _writer(environ)
+    except NotionError:
+        notion = None
+    jim = _manual(notion, now, live, "Jim")
+    matt = _matt(notion, now, live)
+    if jim["status"] != "OK":
+        print("megibow-matt:", json.dumps(matt, sort_keys=True))
+        raise MegibowError("MEGIBOW_DEGRADED:" + jim["code"])
+    return {"jim": jim, "matt": matt, "failed": int(matt["status"] != "OK")}
+
+
 def _matt(notion, now, live):
-    """Matt's callout from his own database. Never raises: -> {status OK | DEGRADED, code, entered, warnings,
+    return _manual(notion, now, live, "Matt")
+
+
+def _manual(notion, now, live, who):
+    """A person's callout from their own manually maintained database. Never raises: -> {status OK | DEGRADED, code, entered, warnings,
     rows_written, ...}.
     """
     out = {"status": "DEGRADED", "code": "", "entered": 0, "warnings": 0, "rows_written": 0, "ignored": 0}
@@ -115,12 +134,14 @@ def _matt(notion, now, live):
     try:
         if notion is None:
             raise v3.V3Error("MEGIBOW_V3_TARGET_NOT_FOUND")
-        block_id = v3.matt_block(notion)
+        key = f"{who.lower()}.megibow"
+        title = weekly.JIM_SOURCE_TITLE if who == "Jim" else v3.MATT_SOURCE_TITLE
+        block_id = v3.registered(notion, key)
         native = v3.locate(notion, block_id)["mode"] == "native"
         source_id = (
-            v3.registered_source(notion, "matt.megibow.source", v3.MATT_SOURCE_TITLE)
+            v3.registered_source(notion, f"{key}.source", title)
             if native
-            else v3.find(notion, v3.MATT_SOURCE_TITLE, "data_source")
+            else v3.find(notion, title, "data_source")
         )
         try:
             entered, out["ignored"] = v3.matt_rows(notion, source_id, native=native)
@@ -130,7 +151,7 @@ def _matt(notion, now, live):
                 v3.write(
                     notion,
                     block_id,
-                    f"DEGRADED at {ct_stamp.when(now)} — Matt's database could not be read; showing the last accepted rows",
+                    f"DEGRADED at {ct_stamp.when(now)} — {who}'s database could not be read; showing the last accepted rows",
                     None,
                     None,
                     live,
@@ -154,7 +175,7 @@ def _matt(notion, now, live):
             else [W.HEALTHY]
         )
         stamp = f"Last refreshed {when}"
-        link = v3.history_link(notion, "Matt")
+        link = v3.history_link(notion, who)
         notes = [("\n".join(lines) + "\n", None), ("Megibow history", link)] if link else [("\n".join(lines), None)]
         out.update(
             v3.write(
@@ -170,12 +191,12 @@ def _matt(notion, now, live):
             notion,
             out.pop("summary_page"),
             v3.summary(
-                "Matt", stamp, proj["weeks"][-(out.pop("cols") - 2) :], proj["counts"], proj["cumulative"], lines
+                who, stamp, proj["weeks"][-(out.pop("cols") - 2) :], proj["counts"], proj["cumulative"], lines
             ),
             live,
         )
         out.update(status="OK", entered=proj["entered"], warnings=len(warns))
-    except Exception as error:  # noqa: BLE001 - Matt's failure never reaches Jim's result
+    except Exception as error:  # noqa: BLE001 - each report is isolated
         out["code"] = out["code"] or _code(error)
     out.pop("summary_page", None)
     return out
