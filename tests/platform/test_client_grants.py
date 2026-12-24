@@ -131,6 +131,9 @@ class SeededGrants(unittest.TestCase):
                 for tool in ("agent_dispatch", "agent_cancel", "agent_rename")
             }
             | {
+                ("duet-chat", "agent_dispatch", "orchestrator-dispatch", "concord-gateway-socket")
+            }  # no cancel, no rename (Jim, Dec 24 2026)
+            | {
                 (p, "chatgpt_trigger", "chatgpt-trigger", "chatgpt-agent-token")
                 for p in ("mac-claude-code", "oracle-claude-code", "codex")
             }  # Jim, Dec 6 2026: the three coding-agent credentials may trigger the ChatGPT Workspace Agent
@@ -627,6 +630,7 @@ class SeededGrants(unittest.TestCase):
                     "send_to_jim",
                     "source_read",
                     *("granola_search", "granola_read", "followup_threads", "drive_search", "drive_read"),
+                    *("agent_dispatch", "agent_reply"),  # hands work to a coding agent (Jim, Dec 24 2026)
                 ]
             ),
         )
