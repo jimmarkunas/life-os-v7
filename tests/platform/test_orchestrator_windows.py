@@ -468,9 +468,6 @@ class Los8KeysRouteOnlyToV8Windows(unittest.TestCase):
             out = O.run("agent_dispatch", {**ARGS, "agent": row["agent"]}, state(gate=gate, mac=self.Mac([row])))
             self.assertEqual(out["ticket"], "LIFE-987", row["agent"])
 
-    def test_a_life_key_is_refused_for_a_v8_window(self):
-        gate = Gate()
-        with self.assertRaises(O.OrchestratorError) as raised:
-            O.run("agent_dispatch", {**ARGS, "agent": "orca-cx7"}, state(gate=gate, mac=self.Mac([self.V8])))
-        self.assertEqual(raised.exception.reason, "v8_window_for_life_key")
-        self.assertEqual(gate.calls, [])
+    def test_a_life_key_reaches_a_v8_window(self):  # an agent codes wherever its ticket points (Jim, Dec 24 2026)
+        out = O.run("agent_dispatch", {**ARGS, "agent": "orca-cx7"}, state(gate=Gate(), mac=self.Mac([self.V8])))
+        self.assertEqual((out["ticket"], out["delivered"]), ("LIFE-987", True))
