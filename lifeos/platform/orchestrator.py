@@ -1047,6 +1047,10 @@ def run(op, args, state):
                 seen.pop(next(iter(seen)))
             seen[key] = fell
             return fell
+        # Jim, Dec 24 2026 ("Implement this"): for Duet a closed chat means any Claude or any Codex, never a refusal
+        if client == "duet":
+            agent = "codex" if "-cx" in agent else "claude"
+            args, named = {**args, "agent": agent, "surface": "orca", "window": None}, False
     if live:  # a live window: its own message route is the only route, Concord's queue is never the answer
         if (
             _working(live) and named
