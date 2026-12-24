@@ -4,7 +4,8 @@ The gateway holds one restricted key; the Mac's `authorized_keys` line forces th
 words sent here are the whole request (`start <agent> <ticket> <key> [surface]`, `list`, `status <agent>`, `reply <agent> <key>`, `cancel <agent>`); the dispatch text
 travels on stdin as untrusted data. The host key is pinned in a known-hosts file, never learned. Every agent runs in a window Jim can see (Orca,
 VS Code or the Claude app); what is running is asked of the Mac each time, and nothing here retries, schedules, polls or records liveness.
-Every answer is a fixed word."""
+Every answer is a fixed word. Each request names the version it speaks; the Mac refuses any other, and every operation then answers
+`contract_mismatch`, so an update of one side can never be misread by the other."""
 
 import json
 import re
@@ -19,6 +20,7 @@ HOST = re.compile(r"^[A-Za-z0-9.-]{1,80}$")
 USER = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 WORD = re.compile(r"^[a-z_]{3,30}$")
 SSH = "/usr/bin/ssh"
+CONTRACT = "1"  # the version of what this file and the Mac's connector say to each other (CONTRACT in life-os-v8 connector/agents.py)
 WAIT = 25
 FIELDS = ("agent", "ticket", "surface", "key", "id", "started", "screen", "project", "last_line_at")
 SCREEN = ("working", "idle", "finished", "unknown", "unreadable")
@@ -89,6 +91,7 @@ def make(environ, run=subprocess.run):
             "-o",
             "LogLevel=ERROR",
             f"{user}@{host}",
+            "v" + CONTRACT,  # ssh joins this and the words with a space
             " ".join(words),
         ]
         try:
@@ -99,7 +102,10 @@ def make(environ, run=subprocess.run):
             return None, "ssh_timeout"
         except OSError:
             return None, "ssh_unavailable"
-        return done.returncode, done.stdout.decode("utf-8", "replace").strip()
+        said = done.stdout.decode("utf-8", "replace").strip()
+        if said.startswith("refused contract "):  # the Mac speaks another version, and did nothing
+            return None, "contract_mismatch"
+        return done.returncode, said
 
     def valid_agent(agent):
         return isinstance(agent, str) and (agent in PROGRAMS or bool(NAME.match(agent)))
@@ -184,7 +190,7 @@ def make(environ, run=subprocess.run):
             code, out = call(["list"])
             if code not in (0, 10):
                 return {"error": "ssh_failed" if code is not None else out}
-            rows, tabs, work = [], {"closed": [], "unknown": []}, []
+            rows, tabs, work, unread = [], {"closed": [], "unknown": []}, [], False
             for line in out.splitlines():
                 held = TICKET_WORK.match(line)
                 if held:  # a ticket branch with uncommitted or unmerged work, and the window that owns it
@@ -201,7 +207,8 @@ def make(environ, run=subprocess.run):
                         if kind == "closed"
                         else {"tab": handle, "age": a, "title": b}
                     )
-            return {"sessions": rows, "partial": code == 10, "orca_tabs": tabs, "ticket_work": work}
+                unread = unread or not (found or tab or not line.strip() or line == "none_live")
+            return {"sessions": rows, "partial": code == 10 or unread, "orca_tabs": tabs, "ticket_work": work}
 
         @staticmethod
         def window_of(credential, pid, start, thread=""):
