@@ -10,7 +10,6 @@ the Mac's switch (~/.lifeos/agent-start/DISABLED) is on; `agent_sessions`, `agen
 them; `agent_rename` renames a live window in the Mac's registry. Any other case, and any refused or failed start, gets ONE deduplicated Agent Inbox item. Reasons are fixed words."""
 
 import base64
-import hashlib
 import json
 import re
 import socket
@@ -22,7 +21,6 @@ import urllib.request
 from datetime import datetime, timezone
 
 from lifeos.platform import agent_start, ct_stamp, native_first
-from lifeos.platform.buzz import buzz_production
 from lifeos.platform.inbox import inbox_send
 
 wants_relay = (
@@ -392,82 +390,6 @@ def _check_dispatch(args, state):
     elif status not in RELEASED or isinstance(labels, list) and "needs-dry-run" in labels:
         raise OrchestratorError("ticket_not_released")
     return agent, ticket, text, key, mode
-
-
-def _peer_return(args, agent, ticket, key, state):
-    """Bind an authenticated V8 window dispatch to one signed, replay-safe peer return."""
-    origin = args.get("_peer_origin")
-    if (
-        not V8_TICKET.match(ticket) or agent in PROGRAMS
-    ):  # any codex or claude: the text's own "Reply to:" brings the answer back
-        return None
-    if _client_of(args) in ("claude-code", "codex") and not isinstance(origin, dict):
-        raise OrchestratorError("peer_origin_unverified")
-    if not isinstance(origin, dict):
-        return None
-    store, channel = state.get("peer_store"), state.get("peer_channel")
-    if store is None or not isinstance(channel, str):
-        raise OrchestratorError("peer_return_unavailable", {"why": "durable_store_or_unique_channel_unavailable"})
-    source = [
-        row
-        for row in _rows(state)
-        if isinstance(row, dict)
-        and row.get("agent") == origin.get("agent")
-        and str(row.get("id")) == str(origin.get("window"))
-        and row.get("project") == V8_PROJECT
-        and row.get("screen") != "unreadable"
-        and row.get("readable") is not False
-    ]
-    client = "codex" if re.search(r"-cx[0-9]+$", agent) else "claude-code"
-    actors = state.get("peer_actors") or {}
-    origin_client = "codex" if re.search(r"-cx[0-9]+$", origin.get("agent", "")) else "claude-code"
-    windows = state.get("peer_windows") or {}
-    origin_pk = windows.get(origin_client, {}).get(origin.get("agent"))
-    target_pk = windows.get(client, {}).get(agent)
-    targets = [
-        row
-        for row in _rows(state)
-        if isinstance(row, dict)
-        and row.get("agent") == agent
-        and row.get("project") == V8_PROJECT
-        and (not args.get("window") or str(row.get("id")) == str(args["window"]))
-        and row.get("screen") != "unreadable"
-        and row.get("readable") is not False
-    ]
-    if len(source) != 1 or not isinstance(origin.get("agent"), str) or not isinstance(origin.get("window"), str):
-        raise OrchestratorError("peer_origin_unverified")
-    if len(key) > 121:
-        raise OrchestratorError("peer_key_too_long")
-    if len(targets) != 1 or not actors.get(client) or not origin_pk or not target_pk:
-        raise OrchestratorError("peer_target_unverified")
-    target = targets[0]
-    if origin["agent"] == agent and str(origin["window"]) == str(target.get("id")):
-        raise OrchestratorError("peer_self_dispatch")
-    args["window"] = str(target["id"])
-    continuation = "peer-return-" + hashlib.sha256(key.encode()).hexdigest()[:32]
-    tags = [hashlib.sha256(f"{buzz_production.COMMUNITY}|{actors[client]}|{key}-turn-1".encode()).hexdigest()[:32]]
-    row = {
-        "state": "waiting",
-        "case": ticket,
-        "community": buzz_production.COMMUNITY,
-        "channel": channel,
-        "origin": origin["agent"],
-        "origin_client": "mac-codex" if origin_client == "codex" else "mac-claude-code",
-        "origin_pubkey": origin_pk,
-        "origin_window": str(origin["window"]),
-        "target": agent,
-        "target_client": client,
-        "target_pubkey": target_pk,
-        "target_window": str(target["id"]),
-        "completion_tags": tags,
-        "continuation_key": continuation,
-    }
-    return (
-        f"\n\nCorrelated peer return: after this task, post exactly one signed Buzz completion or blocker on channel {channel}, "
-        f"case {ticket}, addressed to {origin['agent']}, with idempotency_key {key}-turn-1. The signed post is the return receipt; "
-        "it reports this task's result and grants no additional scope.",
-        row,
-    )
 
 
 _VSCODE_NEXT = (
@@ -1109,26 +1031,11 @@ def run(op, args, state):
         ticket
     ):  # the preface names V7 paths (tools/preflight.sh, tools/agent_name.sh): a LOS8 task has no use for it
         text = native_first.dispatch_preface(agent, rows) + text
-    peer_record = None
-    if mode == "normal":
-        peer = _peer_return(args, agent, ticket, key, state)
-        if peer:
-            text, peer_record = text + peer[0], peer[1]
     if len(text) > agent_start.DISPATCH_TEXT_MAX:
         raise OrchestratorError("invalid_argument")
-    if peer_record is not None:
-        try:
-            state["peer_store"].peer_register(key, peer_record)
-        except ValueError as failed:
-            reason = str(failed)
-            raise OrchestratorError(
-                reason if reason in ("peer_dispatch_conflict", "peer_store_full") else "peer_store_unavailable"
-            ) from None
     # A window name never starts a new window: the Mac delivers into it when it is idle or finished, or on this ticket,
     # and refuses `window_busy` when it is still working on another ticket. Only a program (claude, codex) may start one.
     dispatch_args = {"agent": agent, "ticket": ticket, "text": text, "idempotency_key": key}
-    if args.get("window"):
-        dispatch_args["window"] = args["window"]
     if mode != "normal":
         dispatch_args["mode"] = mode
     live = None if agent in PROGRAMS or mode != "normal" else _live_row(agent, args.get("window"), state)
@@ -1146,18 +1053,13 @@ def run(op, args, state):
             args, named = {**args, "agent": agent, "surface": "orca", "window": None}, False
     if live:  # a live window: its own message route is the only route, Concord's queue is never the answer
         if (
-            _working(live) and named and not args.get("_peer_continuation")
+            _working(live) and named
         ):  # busy: another idle window of the same kind, else a refusal (never a wait, never a new window)
             out = _fall_back(agent, ticket, text, key, args, state, "window_busy")
         else:
             out = _live_dispatch(agent, ticket, text, key, args, state, live, hold=not named)
             why = "window_busy" if out.get("state") == "held_until_idle" else out.get("reason")
-            if (
-                named
-                and not args.get("_peer_continuation")
-                and out.get("state") in ("refused", "held_until_idle")
-                and why in FALLBACK_WHY
-            ):
+            if named and out.get("state") in ("refused", "held_until_idle") and why in FALLBACK_WHY:
                 out = _fall_back(agent, ticket, text, key, args, state, why) or out
         if len(seen) >= SEEN_MAX:
             seen.pop(next(iter(seen)))
