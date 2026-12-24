@@ -61,7 +61,7 @@ class Start(unittest.TestCase):
         self.assertNotIn("start_item", out)
         argv, kwargs = next(c for c in ssh.calls if c[0][-1].startswith("start"))  # the others only list the windows
         self.assertEqual(argv[0], "/usr/bin/ssh")
-        self.assertEqual(argv[-2:], ["@".join(("someone", "100.64.0.9")), "start claude LIFE-987 idem-1 orca"])
+        self.assertEqual(argv[-3:], ["@".join(("someone", "100.64.0.9")), "v1", "start claude LIFE-987 idem-1 orca"])
         for needed in (
             "BatchMode=yes",
             "StrictHostKeyChecking=yes",
