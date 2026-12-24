@@ -4,6 +4,7 @@ under the caller's own grants, and say unavailable or denied instead of empty. F
 from datetime import datetime, timedelta
 import json
 from pathlib import Path
+import threading
 import unittest
 
 from lifeos.platform.gate import mcp_access
@@ -148,6 +149,33 @@ class Answers(unittest.TestCase):
         first = Counting.reads
         run("graph_requirements_for_ticket", {"ticket": "LIFE-1"}, st)
         self.assertEqual(Counting.reads, first)
+
+    def test_a_slow_reload_answers_from_the_last_copy_and_a_failed_one_is_unavailable(self):
+        jira, query, fetch = sources()
+        gate, now, loads = threading.Event(), [0.0], []
+        gate.set()
+
+        def slow(source_id, body):
+            loads.append(1)
+            gate.wait(5)
+            if len(loads) == 3:
+                raise OSError("down")
+            return query(source_id, body)
+
+        build = canon.builder(jira, slow, "src", fetch, clock=lambda: now[0], wait=0.01)
+        first = build()
+        gate.clear()
+        now[0] = 1000.0
+        self.assertIs(build(), first)  # the reload is still running
+        self.assertIs(build(), first)
+        self.assertEqual(len(loads), 2)  # and every question shares it
+        gate.set()
+        build.start()[0].result(5)
+        now[0] = 2000.0
+        with self.assertRaises(OSError):
+            build.start()[0].result(5)
+        with self.assertRaises(OSError):  # no copy is left to answer from
+            canon.builder(jira, lambda *_: (_ for _ in ()).throw(OSError("down")), "src", fetch)()
 
     def test_an_incomplete_requirement_read_is_unavailable_never_a_partial_answer(self):
         def partial(source_id, body):

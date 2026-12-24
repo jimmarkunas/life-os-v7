@@ -151,13 +151,19 @@ BUDGET = 8.0  # seconds one reasoning call may spend reading sources; the gatewa
 _LATE = object()
 
 
-def _bounded(provider, question, deadline):
-    """-> the provider's result (None when it failed), or _LATE when it did not finish before `deadline` (monotonic seconds)."""
+def _start(provider, question):
+    """-> (thread, box) of one provider call, already running."""
     box, context = {}, contextvars.copy_context()
     worker = threading.Thread(
         target=context.run, args=(lambda: box.update(result=_call(provider, question)),), daemon=True
     )
     worker.start()
+    return worker, box
+
+
+def _finish(running, deadline):
+    """-> the provider's result (None when it failed), or _LATE when it did not finish before `deadline` (monotonic seconds)."""
+    worker, box = running
     worker.join(max(0.0, deadline - time.monotonic()))
     return _LATE if worker.is_alive() else box["result"]
 
@@ -220,12 +226,16 @@ def reason(question, providers, authorize, sources=None, budget=BUDGET):
     chosen = tuple(sources) if sources is not None else plan(question)
     kept, skipped, used = [], {}, []
     deadline = time.monotonic() + budget
+    asked = []  # every allowed source is asked at once, so a slow one does not use up the others' time
     for source in chosen:
         provider = providers.get(source)
-        if provider is None or not authorize(source, "before"):
+        allowed = provider is not None and authorize(source, "before")
+        asked.append((source, provider, _start(provider, question) if allowed else None))
+    for source, provider, running in asked:
+        if running is None:
             skipped[source] = "denied" if provider is not None else "unavailable"
             continue
-        result = _bounded(provider, question, deadline)
+        result = _finish(running, deadline)
         if result is _LATE:  # out of time: keep what was gathered and name this source
             skipped[source] = "timeout"
             continue
