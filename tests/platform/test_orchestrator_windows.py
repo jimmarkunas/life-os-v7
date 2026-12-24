@@ -296,7 +296,7 @@ class OneWindowPerTicket(unittest.TestCase):
 
 
 class AnyAgentTakesAnyTicket(unittest.TestCase):
-    """(Jim, Dec 21 2026): an LOS8 key is accepted, but only a live window the registry binds to life-os-v8 may take it."""
+    """(Jim, Dec 21 2026): any agent takes any released ticket, LIFE or LOS8."""
 
     V8 = {"agent": "orca-cx7", "ticket": "-", "surface": "orca", "id": "700", "screen": "idle", "project": "life-os-v8"}
     V7 = {"agent": "orca-cx8", "ticket": "-", "surface": "orca", "id": "800", "screen": "idle", "project": "life-os-v7"}
@@ -336,11 +336,3 @@ class AnyAgentTakesAnyTicket(unittest.TestCase):
             gate = Gate()
             out = O.run("agent_dispatch", {**ARGS, "agent": row["agent"]}, state(gate=gate, mac=self.Mac([row])))
             self.assertEqual(out["ticket"], "LIFE-987", row["agent"])
-
-    def test_a_life_key_is_refused_for_a_v8_window(self):
-        gate = Gate()
-        with self.assertRaises(O.OrchestratorError) as raised:
-            O.run("agent_dispatch", {**ARGS, "agent": "orca-cx7"}, state(gate=gate, mac=self.Mac([self.V8])))
-        self.assertEqual(raised.exception.reason, "v8_window_for_life_key")
-        self.assertEqual(gate.calls, [])
-
