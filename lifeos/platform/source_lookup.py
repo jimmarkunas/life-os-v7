@@ -79,7 +79,11 @@ def _named(args, fetchers):
         raise LookupError_("unknown_source")
     try:
         target = fetchers["resolve"](page)
-    except Exception:  # noqa: BLE001  a name the index does not hold, or two pages share, is never guessed
+    except Exception as error:  # noqa: BLE001  a name the index does not hold, or two pages share, is never guessed
+        code = (
+            str(error) if re.fullmatch(r"[a-z_]{1,60}", str(error)) else "-"
+        )  # a fixed code only, never page text or a token
+        print(f"source_lookup: name not resolved: {type(error).__name__} {code}", file=sys.stderr, flush=True)
         raise LookupError_("unknown_source") from None
     if target.get("source") == "github":
         if args.get("view") or args.get("as_of_revision") or args.get("block_ids"):

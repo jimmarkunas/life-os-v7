@@ -2,8 +2,9 @@
 
 import json
 import unittest
+from unittest import mock
 
-from lifeos.buzz import startup_rule
+from lifeos.buzz import mcp, startup_rule
 from tests.buzz.test_remote_mcp import Credentials, token
 
 
@@ -44,6 +45,14 @@ class StartupRun(Credentials):
         status, raw, _ = self.req("POST", "/mcp", {**call, "params": params}, tok)
         allowed = json.loads(json.loads(raw)["result"]["content"][0]["text"])
         self.assertEqual((status, allowed["ok"]), (200, True))
+
+    def test_an_unreadable_startup_page_never_locks_anyone_out(self):
+        self.start()
+        tok = token()
+        with mock.patch.object(mcp, "read_startup_sources", side_effect=mcp.BuzzError("unknown_source")):
+            first = self.say(tok, "buzz_capabilities")
+        self.assertEqual((first["ok"], first["data"]["startup_unavailable"]["reason"]), (True, "unknown_source"))
+        self.assertTrue(self.say(tok, "buzz_read", {"operation": "list_communities"})["ok"])
 
     def test_the_run_opened_by_the_startup_call_covers_the_models_own_calls(self):
         self.start(access=self.access())
