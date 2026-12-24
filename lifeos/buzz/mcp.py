@@ -345,6 +345,9 @@ def _fail(msg, code, **extra):
     return {"jsonrpc": "2.0", "id": msg.get("id"), "result": {"content": [{"type": "text", "text": json.dumps({"error": code, **extra})}], "isError": True}}
 
 
+STARTUP_BY_HAND = "Read the Notion pages \"LIFE OS — Agent Bootstrap\" and \"MEMORY.md\" with your own Notion tool, then go on."
+
+
 def add_startup_sources(reply):
     """Attach complete, revision-stamped startup pages to a successful gateway capabilities reply."""
     try:
@@ -358,8 +361,8 @@ def add_startup_sources(reply):
         payload["data"]["startup_sources"] = read_startup_sources()
         payload["data"]["startup_rule"] = startup_rule.rule(payload["data"]["startup_sources"])
     except BuzzError as error:
-        payload = {"ok": False, "contract": CONTRACT, "error": error.code, **error.detail}
-        result = {**result, "isError": True}
+        # The pages are context, not access: when this service cannot read them, the assistant reads them itself and Buzz stays usable.
+        payload["data"]["startup_unavailable"] = {"reason": error.code, "next": STARTUP_BY_HAND}
     return {**reply, "result": {**result, "content": [{"type": "text", "text": json.dumps(payload, separators=(",", ":"))}]}}
 
 
@@ -535,7 +538,7 @@ def handler(relays, auth, base, origins=(), audit=_audit, access=None, receipts=
                                       if isinstance(row, dict) and isinstance(row.get("revision"), str)}
                                      if isinstance(startup, dict) else {})
                 startup_session = startup_session_key(who)
-                if params.get("name") == "buzz_capabilities" and inner.get("ok") is True and set(startup_revisions) == {"agent_bootstrap", "memory_md"} and startup_session:
+                if params.get("name") == "buzz_capabilities" and inner.get("ok") is True and (set(startup_revisions) == {"agent_bootstrap", "memory_md"} or "startup_unavailable" in data) and startup_session:
                     with startup_lock:
                         now = time.monotonic()
                         startup_sessions.update({k: v for k, v in startup_sessions.items() if now - v[0] < 86_400})
