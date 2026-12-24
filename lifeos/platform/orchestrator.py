@@ -395,7 +395,9 @@ def _check_dispatch(args, state):
 def _peer_return(args, agent, ticket, key, state):
     """Bind an authenticated V8 window dispatch to one signed, replay-safe peer return."""
     origin = args.get("_peer_origin")
-    if not V8_TICKET.match(ticket) or agent in PROGRAMS:  # any codex or claude: the text's own "Reply to:" brings the answer back
+    if (
+        not V8_TICKET.match(ticket) or agent in PROGRAMS
+    ):  # any codex or claude: the text's own "Reply to:" brings the answer back
         return None
     if _client_of(args) in ("claude-code", "codex") and not isinstance(origin, dict):
         raise OrchestratorError("peer_origin_unverified")
