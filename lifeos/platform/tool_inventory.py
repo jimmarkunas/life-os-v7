@@ -124,8 +124,8 @@ def build(answer, roster_names, labels, read_ct):
         elif label == NOTE:
             rows.append(
                 [
-                    f"Written from agent_native after each hourly V7 tick, read {read_ct}; do not edit B to H. A window reports"
-                    " with `sh tools/agent_name.sh --native`, Hermes, OpenClaw and Muse with agent_native_report. (seed): not"
+                    f"Written from agent_native after each hourly V7 tick, read {read_ct}; do not edit B to H. Hermes,"
+                    " OpenClaw and Muse report with agent_native_report; a coding window no longer reports. (seed): not"
                     " reported yet, shown as the tab stood before 2:32 PM CT Dec 15 2026."
                 ]
                 + [""] * (len(COLUMNS) - 1)

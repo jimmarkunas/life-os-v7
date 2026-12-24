@@ -391,7 +391,7 @@ def decide(op, args, record):
                 "operation": op,
                 "category": category,
                 "state": entry.get("state") or UNKNOWN,
-                "note": "the gateway serves Figma reads only to an agent whose figma state is none: report it with tools/agent_name.sh --native figma=none (or figma=native and use your own Figma tool).",
+                "note": "the gateway serves Figma reads only to an agent that has no Figma tool of its own: use your own Figma tool, or hand the read to an agent that has one.",
             }
         )
     if entry.get("state") != "native":
@@ -402,7 +402,7 @@ def decide(op, args, record):
         "category": category,
         "native_tool": NATIVE_TOOLS[category],
         "confirmed": entry.get("confirmed"),
-        "note": "your own tool does this; the gateway does not duplicate it. If your native call is refused, report native_denied (tools/agent_name.sh --native) and call again.",
+        "note": "your own tool does this; the gateway does not duplicate it. If your own call is refused, say so and stop there.",
     }
 
 
@@ -410,18 +410,15 @@ def dispatch_preface(agent, rows):
     """-> the native-first block put before a dispatched task: the three-tier order (AGENTS.md, Tool order) and the agent's own tools by category.
 
     Built from the window's record (`rows`, as window_rows gives them). A program name (claude, codex) starts a window nobody has a
-    record for, and a window with no record reads `unknown`: both are told to report what they hold (`sh tools/agent_name.sh --native`)
-    before starting. A category `native_denied` or `none` is named as served by the gateway fallback.
+    record for, and a window with no record reads `unknown`: nothing is said about those. A category `native_denied` or `none` is named as served by the gateway fallback.
     """
     record = record_for(agent, None, rows)
-    own, fallback, unknown = [], [], []
+    own, fallback = [], []
     for category in CATEGORIES:
         state = record[category]["state"]
         if state == "native":
             own.append(f"{category}: {NATIVE_TOOLS[category]}")
-        elif state == UNKNOWN:
-            unknown.append(category)
-        else:
+        elif state != UNKNOWN:
             fallback.append(f"{category} ({state})")
     lines = [
         "TOOL ORDER (AGENTS.md, Tool order): 1) your own built-in tools, 2) tools installed in your environment, 3) the shared gateway last."
@@ -434,12 +431,6 @@ def dispatch_preface(agent, rows):
         lines.append("Your tier 1/2 tools, from the capability record: " + "; ".join(own) + ". Use them first.")
     if fallback:
         lines.append("Served by the gateway fallback: " + ", ".join(fallback) + ".")
-    if unknown:
-        lines.append(
-            "Unknown, so report before starting what you hold natively ("
-            + ", ".join(unknown)
-            + "): sh tools/agent_name.sh --native ..."
-        )
     return "\n".join(lines) + "\n\n"
 
 
