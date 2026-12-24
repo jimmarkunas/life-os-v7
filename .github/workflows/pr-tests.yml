@@ -14,7 +14,7 @@ concurrency:
   group: life-os-v7-pr-tests-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event.action == 'synchronize' }}   # LIFE-604: a newer push replaces the older check; LIFE-1300: a label event queues instead, as a cancelled run on the same commit records a failed `unit-tests`
 jobs:
-  # The repository owner must add `secret-scan` to main's required checks in GitHub.
+  # A failed scan fails the required check `unit-tests`, so it blocks the merge.
   secret-scan:
     name: secret-scan
     runs-on: ubuntu-24.04
@@ -208,13 +208,14 @@ jobs:
         run: node --test tools/orca-concord-room/test/worker.test.mjs
   # THE REQUIRED CHECK (docs/platform/branch-protection.md): runs after the jobs above even if one failed; fails unless each succeeded and gates the whole run.
   unit-tests:
-    needs: [pick, tests, lint]
+    needs: [secret-scan, pick, tests, lint]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Verdict and whole-run time gate (fail at 60 s, warn at 45 s)
         env:
+          SCAN: ${{ needs.secret-scan.result }}
           PICK: ${{ needs.pick.result }}
           TESTS: ${{ needs.tests.result }}
           LINT: ${{ needs.lint.result }}
@@ -224,11 +225,12 @@ jobs:
           T0_LINT: ${{ needs.lint.outputs.t0 }}
         run: |
           bad=0
+          [ "$SCAN" = "success" ] || bad=1
           [ "$PICK" = "success" ] || bad=1
           [ "$LINT" = "success" ] || bad=1
           [ "$TESTS" = "success" ] || bad=1
-          echo "pick=${PICK} tests=${TESTS} lint=${LINT}" | tee -a "$GITHUB_STEP_SUMMARY"
-          if [ "$bad" -ne 0 ]; then echo "::error::a needed job did not succeed (pick=${PICK}, tests=${TESTS}, lint=${LINT})"; exit 1; fi
+          echo "scan=${SCAN} pick=${PICK} tests=${TESTS} lint=${LINT}" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$bad" -ne 0 ]; then echo "::error::a needed job did not succeed (scan=${SCAN}, pick=${PICK}, tests=${TESTS}, lint=${LINT})"; exit 1; fi
           # the whole run is our work: pick's own seconds, then the test jobs from their start to this verdict (lint runs beside both). GitHub's
           # runner start-up between pick and the test jobs is not counted, as before pick existed; with no test start the clock runs from pick's start
           pick_s=0; if [ -n "$T0_PICK" ] && [ -n "$T1_PICK" ]; then pick_s=$(( T1_PICK - T0_PICK )); fi
