@@ -1,9 +1,5 @@
 from tests.platform.test_orchestrator import *
-import tempfile
-from pathlib import Path
 from unittest import mock
-
-from lifeos.platform.buzz import buzz_events
 
 
 class OneWindowPerTicket(unittest.TestCase):
@@ -301,7 +297,7 @@ class OneWindowPerTicket(unittest.TestCase):
 
 
 class AnyAgentTakesAnyTicket(unittest.TestCase):
-    """One system (Jim, Dec 24 2026): an LOS8 key goes where a LIFE key goes, a program included."""
+    """(Jim, Dec 21 2026): any agent takes any released ticket, LIFE or LOS8."""
 
     V8 = {"agent": "orca-cx7", "ticket": "-", "surface": "orca", "id": "700", "screen": "idle", "project": "life-os-v8"}
     V7 = {"agent": "orca-cx8", "ticket": "-", "surface": "orca", "id": "800", "screen": "idle", "project": "life-os-v7"}
@@ -332,106 +328,6 @@ class AnyAgentTakesAnyTicket(unittest.TestCase):
             self.assertEqual((began.call_args.args[0], began.call_args.args[4]), (program, "orca"))
             self.assertEqual(gate.calls, [])  # Concord does not know Duet and is not asked
 
-    def test_authenticated_v8_peer_dispatch_persists_exact_return_binding_before_send(self):
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        store = buzz_events.Store(Path(folder.name) / "events.json")
-        source = {
-            "agent": "orca-cc1",
-            "ticket": "-",
-            "surface": "orca",
-            "id": "origin-id",
-            "screen": "idle",
-            "project": "life-os-v8",
-        }
-        target = {**self.V8, "agent": "orca-cx7", "id": "target-id"}
-        gate = Gate()
-        st = state(gate=gate, mac=self.Mac([source, target]))
-        st.update(
-            peer_store=store,
-            peer_channel="chan",
-            peer_actors={"codex": "key:0123456789abcdef"},
-            peer_windows={"codex": {"orca-cx7": "target-pk"}, "claude-code": {"orca-cc1": "origin-pk"}},
-        )
-        args = {
-            **ARGS,
-            "ticket": "LOS8-17",
-            "agent": "orca-cx7",
-            "_peer_origin": {"agent": "orca-cc1", "window": "origin-id"},
-        }
-        out = O.run("agent_dispatch", args, st)
-        record = store.data["peer"][ARGS["idempotency_key"]]
-        self.assertTrue(out["delivered"])
-        self.assertEqual(
-            (record["origin"], record["target"], record["case"], record["target_window"]),
-            ("orca-cc1", "orca-cx7", "LOS8-17", "target-id"),
-        )
-        sent = [c[2] for c in gate.calls if c[0] == "agent_dispatch"][0]
-        self.assertEqual(sent["window"], "target-id")
-        self.assertIn("addressed to orca-cc1", sent["text"])
-
-    def test_life_dispatch_does_not_create_peer_state(self):
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        store = buzz_events.Store(Path(folder.name) / "events.json")
-        source = {
-            "agent": "orca-cc1",
-            "ticket": "-",
-            "surface": "orca",
-            "id": "origin-id",
-            "screen": "idle",
-            "project": "life-os-v7",
-        }
-        gate = Gate()
-        st = state(gate=gate, mac=self.Mac([source]))
-        st.update(peer_store=store, peer_channel="chan", peer_actors={"codex": "key:0123456789abcdef"}, peer_windows={})
-        out = O.run("agent_dispatch", {**ARGS, "_peer_origin": {"agent": "orca-cc1", "window": "origin-id"}}, st)
-        self.assertTrue(out["delivered"])
-        self.assertEqual(store.data["peer"], {})
-
-    def test_coding_agent_los8_dispatch_without_authenticated_origin_is_refused(self):
-        gate = Gate()
-        with self.assertRaises(O.OrchestratorError) as raised:
-            O.run(
-                "agent_dispatch",
-                {**ARGS, "ticket": "LOS8-17", "agent": "orca-cx7", "_client": "mac-claude-code"},
-                state(gate=gate, mac=self.Mac([self.V8])),
-            )
-        self.assertEqual(raised.exception.reason, "peer_origin_unverified")
-        self.assertEqual(gate.calls, [])
-
-    def test_peer_dispatch_fails_closed_without_durable_store_or_unique_live_v8_origin(self):
-        source = {
-            "agent": "orca-cc1",
-            "ticket": "-",
-            "surface": "orca",
-            "id": "origin-id",
-            "screen": "idle",
-            "project": "life-os-v8",
-        }
-        target = {**self.V8, "agent": "orca-cx7", "id": "target-id"}
-        args = {
-            **ARGS,
-            "ticket": "LOS8-17",
-            "agent": "orca-cx7",
-            "_peer_origin": {"agent": "orca-cc1", "window": "origin-id"},
-        }
-        gate = Gate()
-        with self.assertRaises(O.OrchestratorError) as raised:
-            O.run("agent_dispatch", args, state(gate=gate, mac=self.Mac([source, target])))
-        self.assertEqual(raised.exception.reason, "peer_return_unavailable")
-        duplicate = state(gate=gate, mac=self.Mac([source, target, {**source, "screen": "finished"}]))
-        duplicate.update(
-            peer_store=object(),
-            peer_channel="chan",
-            peer_actors={"codex": "actor"},
-            peer_windows={"codex": {"orca-cx7": "target"}, "claude-code": {"orca-cc1": "origin"}},
-        )
-        with self.assertRaises(O.OrchestratorError) as raised:
-            O.run("agent_dispatch", args, duplicate)
-        self.assertEqual(raised.exception.reason, "peer_origin_unverified")
-        self.assertEqual(gate.calls, [])
-
     def test_a_duplicate_idempotency_key_delivers_once(self):
         st = state(mac=self.Mac([self.V8]))
         args = {**ARGS, "ticket": "LOS8-17", "agent": "orca-cx7"}
@@ -449,11 +345,3 @@ class AnyAgentTakesAnyTicket(unittest.TestCase):
             gate = Gate()
             out = O.run("agent_dispatch", {**ARGS, "agent": row["agent"]}, state(gate=gate, mac=self.Mac([row])))
             self.assertEqual(out["ticket"], "LIFE-987", row["agent"])
-
-    def test_a_life_key_reaches_a_v8_window(self):  # an agent codes wherever its ticket points (Jim, Dec 24 2026)
-        out = O.run("agent_dispatch", {**ARGS, "agent": "orca-cx7"}, state(gate=Gate(), mac=self.Mac([self.V8])))
-        self.assertEqual((out["ticket"], out["delivered"]), ("LIFE-987", True))
-
-    def test_an_los8_key_may_go_to_any_codex(self):
-        _, out = self.run_los8([], agent="codex")
-        self.assertEqual((out["agent"], out["ticket"]), ("codex", "LOS8-17"))  # handed on, not refused

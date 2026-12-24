@@ -138,10 +138,6 @@ def dispatch(relay, name, args, who):
     op, comm, a = args.get("operation"), args.get("community"), mcp_access.operation_arguments(args); comm = buzz_production.default_for(who, comm, name == "buzz_publish" or op in NEEDS_COMMUNITY, PRIVATE_ONLY)
     if set(args) - set(FROZEN[name][1]) or not isinstance(op, str) or op not in (READ if name == "buzz_read" else PUBLISH):
         raise BuzzError("unknown_operation", operation=op[:64], valid=mcp_access.valid_operations(who, name, READ, ROUTES, PUBLISH, DISABLED)) if isinstance(op, str) and not set(args) - set(FROZEN[name][1]) else BuzzError("invalid_argument")
-    if ORCH.get("peer_wake"):
-        # Any authorized tool turn may reconcile a hook lost at restart and retry
-        # a queued return; no timer or background polling is introduced.
-        ORCH["peer_wake"].recover()
     if name == "buzz_publish":
         if op in DISABLED:
             raise BuzzError("operation_disabled", reason=DISABLED[op])
@@ -161,15 +157,6 @@ def dispatch(relay, name, args, who):
     if comm is not None and comm not in who["communities"]:
         raise BuzzError("community_not_authorized")
     a = {**{k: v for k, v in a.items() if k != "_session"}, "_client": (who.get("facts") or {}).get("credential") or who.get("client") or "unknown", **({"_session": who["session"]} if op in ("watch", "agent_dispatch") and who.get("session") else {})} if op in (*MEMORY_OPS, "send_to_jim", "agent_status", "agent_dispatch", "agent_messages", "agent_sessions", "agent_session_status", "agent_reply", "agent_cancel", "agent_rename", "agent_native_report", "chatgpt_trigger", "watch", "calendar_events", "granola_search", *(todoist_governed.OPS if todoist_governed else ()), *(graph_tools.OPS if graph_tools else ())) else a
-    if op == "agent_dispatch" and window_keys and ORCH.get("mac"):
-        # Only the per-window signing key plus the native Mac binding can name
-        # a peer requester; OAuth client labels and caller-supplied fields cannot.
-        origin = window_keys.window_for(who)
-        if origin:
-            rows = orchestrator._rows(ORCH)
-            hits = [r for r in rows if isinstance(r, dict) and r.get("agent") == origin and r.get("screen") != "unreadable" and r.get("readable") is not False]
-            if len(hits) == 1 and hits[0].get("id") is not None:
-                a["_peer_origin"] = {"agent": origin, "window": str(hits[0]["id"])}
     data, nxt = ([c for c in who["communities"] if c in relay.keys], None) if op == "list_communities" else (declined, None) if declined else buzz_receipts.seen(who, READ[op][2](relay, comm, buzz_channel.with_channel(relay, comm, a, params, BuzzError)))
     return {"ok": True, "contract": CONTRACT, "operation": op, "data": data, "next_cursor": nxt}
 
@@ -628,15 +615,13 @@ def credentials(env):
 def main():
     try:
         relays, auth, base, origins = from_env(credentials(os.environ))
-        buzz_production and buzz_production.wire(credentials(os.environ), relays, nip98.secret_from); EVENTS["on"] = buzz_events and buzz_events.from_env(credentials(os.environ), relays, auth, _audit, nip98.pubkey); buzz_watch and buzz_watch.wire(credentials(os.environ), relays, nip98.pubkey, _audit, CHATGPT); window_keys and window_keys.wire(credentials(os.environ), relays, nip98.secret_from, nip98.pubkey, ORCH, SIGNING); buzz_wake and buzz_wake.wire(credentials(os.environ), relays, nip98.pubkey, ORCH, _audit, EVENTS["on"].store if EVENTS.get("on") else None)
+        buzz_production and buzz_production.wire(credentials(os.environ), relays, nip98.secret_from); EVENTS["on"] = buzz_events and buzz_events.from_env(credentials(os.environ), relays, auth, _audit, nip98.pubkey); buzz_watch and buzz_watch.wire(credentials(os.environ), relays, nip98.pubkey, _audit, CHATGPT); buzz_wake and buzz_wake.wire(credentials(os.environ), relays, nip98.pubkey, ORCH, _audit); window_keys and window_keys.wire(credentials(os.environ), relays, nip98.secret_from, nip98.pubkey, ORCH, SIGNING)
     except (ValueError, OSError) as e:
         sys.exit(f"config error: {e}")
     if google_read and source_lookup and inbox_send:
         # the Agent Inbox write (service's Notion integration); None until placed. The Jira ticket-state lookup needs the three
         # JIRA_* names, else agent_dispatch fails closed
         orchestrator and orchestrator.wire(credentials(os.environ), ORCH); inbox_send.wire(credentials(os.environ), INBOX)
-        if ORCH.get("peer_wake"):
-            ORCH["peer_wake"].recover()
         memory_monitor and memory_monitor.wire(MEMORY, inbox_send, INBOX)  # event-driven memory alerts; no timer
         GOOGLE["creds"] = google_read.creds_from_env(credentials(os.environ)); notion_write and notion_write.wire(credentials(os.environ), NOTIONW); chatgpt_trigger and chatgpt_trigger.wire(credentials(os.environ), CHATGPT); native_first and native_first.wire(credentials(os.environ), NATIVEF); NATIVEF["orch"] = ORCH; granola_read and granola_read.wire(credentials(os.environ), GRANR)
         todoist_governed and todoist_governed.wire(credentials(os.environ), TODOIST)

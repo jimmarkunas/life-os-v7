@@ -12,7 +12,6 @@ from pathlib import Path
 
 from lifeos.buzz import mcp as buzz_mcp
 from lifeos.buzz import nip98
-from lifeos.buzz import relay as buzz_relay
 from lifeos.buzz.relay import BuzzError, Relay
 from lifeos.buzz.nip98 import pubkey as PUB
 from lifeos.platform.buzz import buzz_events as ev
@@ -549,12 +548,6 @@ class Accepted(unittest.TestCase):
                 "case": "LIFE-1",
                 "recipient": None,
                 "window": None,
-                "recipient_window": None,
-                "key": __import__("hashlib")
-                .sha256(f"life-os|key:{nip98.pubkey(KEY_A)[:16]}|k1".encode())
-                .hexdigest()[:32],
-                "source_window": None,
-                "source_key": nip98.pubkey(KEY_A),
                 "text": "done",
                 "reply_to": None,
             },
@@ -569,32 +562,6 @@ class Accepted(unittest.TestCase):
         )
         self.assertEqual(got[-1]["type"], "handoff_ack")
         self.assertEqual(got[-1]["reply_to"], original["event_id"])
-
-    def test_hook_binds_a_peer_completion_to_its_signed_window_and_idempotency_key(self):
-        got = []
-        send = FakeRelay()
-        secret = bytes.fromhex("02" * 32)
-        r = Relay(
-            URLS,
-            {"life-os": KEY_A},
-            [("life-os", CHAN)],
-            transport=send,
-            recipients={("life-os", "orca-cc1"): nip98.pubkey(secret)},
-        )
-        ev.hook(r, "claude-code", got.append)
-        token = buzz_relay.SIGNING.set(secret)
-        try:
-            out = r.post_message("life-os", CHAN, "done", "peer-dispatch-turn-1", etype="completion", case="LIFE-1")
-        finally:
-            buzz_relay.SIGNING.reset(token)
-        self.assertEqual(got[0]["source_window"], "orca-cc1")
-        self.assertEqual(
-            got[0]["key"],
-            __import__("hashlib")
-            .sha256(f"life-os|key:{nip98.pubkey(KEY_A)[:16]}|peer-dispatch-turn-1".encode())
-            .hexdigest()[:32],
-        )
-        self.assertEqual(got[0]["id"], out["event_id"])
 
     def test_an_unacked_post_never_calls_it_and_a_hook_fault_never_fails_the_post(self):
         got = []

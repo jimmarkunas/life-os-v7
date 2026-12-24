@@ -94,8 +94,6 @@ class Wake:
         spawn=None,
         watch=None,
         publish=None,
-        store=None,
-        relays=None,
     ):
         self.clients, self.senders, self.channels, self.run, self.audit, self.clock = (
             clients,
@@ -118,7 +116,6 @@ class Wake:
         )
         self.watch = watch or self._thread
         self.pending, self.handoffs = {}, {}
-        self.store, self.peer_processing, self.relays = store, set(), relays or {}
 
     @staticmethod
     def _thread(fn):
@@ -126,19 +123,6 @@ class Wake:
 
     def emit(self, e):
         """The accepted-post hook. Never raises into the post."""
-        if self.store is not None and e.get("type") in ("completion", "blocker"):
-            try:
-                candidate = self.store.peer_candidate(e)
-                if candidate and self._peer_live(candidate[1]):
-                    queued = self.store.peer_queue(e)
-                else:
-                    queued = None
-                if queued:
-                    self._peer_continue(*queued)
-            except Exception:  # noqa: BLE001 - persistence faults never reach the Buzz post
-                self._rec("peer_error", e, "peer_store_error")
-            return
-
         if e.get("type") == "handoff_ack":
             pending = self.pending.get(e.get("reply_to"))
             if (
@@ -200,144 +184,6 @@ class Wake:
             )
         self.spawn(lambda: self.deliver(e, to))
 
-    def _peer_live(self, row):
-        """Both peers must still be the unique readable V8 windows from the saved native bindings."""
-        native = self.mac()
-        try:
-            rows = native.sessions().get("sessions") or []
-        except Exception:  # noqa: BLE001 - missing live evidence refuses the return
-            return False
-        for name, ident in (
-            (row.get("origin"), row.get("origin_window")),
-            (row.get("target"), row.get("target_window")),
-        ):
-            hits = [
-                r
-                for r in rows
-                if isinstance(r, dict)
-                and r.get("agent") == name
-                and str(r.get("id")) == str(ident)
-                and r.get("project") == "life-os-v8"
-                and r.get("screen") != "unreadable"
-                and r.get("readable") is not False
-            ]
-            if len(hits) != 1:
-                return False
-        return True
-
-    def _peer_continue(self, key, row):
-        with self.lock:
-            if key in self.peer_processing:
-                return
-            self.peer_processing.add(key)
-        self.spawn(lambda: self._deliver_peer(key, row))
-
-    def _deliver_peer(self, key, row):
-        """Replay one durable continuation with the same key until exact-window delivery is confirmed."""
-        event = {
-            "id": row.get("result_event"),
-            "sender": row.get("target"),
-            "type": row.get("result_type"),
-            "case": row.get("case"),
-        }
-        try:
-            text = (
-                f"A peer returned {row.get('result_type')} for {row.get('case')} (dispatch {key}). Read the signed canonical Buzz event "
-                f"{row.get('result_event')} with buzz_read get_event on {row.get('community')}. Continue the correlated task from that receipt."
-            )
-            out = self.run(
-                "agent_dispatch",
-                {
-                    "agent": row["origin"],
-                    "window": row["origin_window"],
-                    "ticket": row["case"],
-                    "idempotency_key": row["continuation_key"],
-                    "text": text,
-                    "_trusted_client": row["origin_client"],
-                    "_peer_continuation": True,
-                },
-            )
-            if out.get("state") == "started" and out.get("delivered") is True:
-                self.store.peer_result(key, "delivered")
-                self._rec("peer_return", event, f"{row['origin']}: continuation delivered")
-            else:
-                self._rec("peer_queued", event, f"{row['origin']}: continuation remains queued")
-        except orchestrator.OrchestratorError as failed:
-            self._rec("peer_queued", event, f"{row.get('origin')}: {failed.reason}")
-        except Exception as failed:  # noqa: BLE001 - retain the durable queue for a later replay
-            self._rec("peer_error", event, type(failed).__name__)
-        finally:
-            with self.lock:
-                self.peer_processing.discard(key)
-
-    def recover(self, reconcile=True):
-        """Reconcile accepted peer completions left queued by a prior process lifetime."""
-        if self.store is None:
-            return
-        if reconcile:
-            self._reconcile_peer_events()
-        for key, row in self.store.peer_pending():
-            self._peer_continue(key, row)
-
-    def _reconcile_peer_events(self):
-        """Read exact idempotency tags to close a crash between relay acceptance and durable queueing."""
-        groups = {}
-        for key, row in self.store.peer_waiting():
-            client = "codex" if _of_program(row["target"], "codex") else "claude-code"
-            groups.setdefault(client, []).append((key, row))
-        for client, records in groups.items():
-            relay = self.relays.get(client)
-            if relay is None:
-                continue
-            try:
-                community = records[0][1]["community"]
-                tags_needed = list(dict.fromkeys(tag for _, row in records for tag in row["completion_tags"]))
-                found = relay._query(community, {"kinds": [9], "#k": tags_needed, "limit": 500})
-            except Exception:  # noqa: BLE001 - unreadable evidence remains waiting; never infer delivery
-                self._rec("peer_reconcile_error", {"id": client}, "relay_read_failed")
-                continue
-            for event in found:
-                tags = {tag[0]: tag[1] for tag in event.get("tags", ()) if len(tag) > 1}
-                for key, row in records:
-                    target_pk = relay.recipients.get((row["community"], row["target"]))
-                    origin_pk = relay.recipients.get((row["community"], row["origin"]))
-                    source = next(
-                        (
-                            name
-                            for (comm, name), pk in relay.recipients.items()
-                            if comm == row["community"] and pk == event.get("pubkey")
-                        ),
-                        None,
-                    )
-                    if (
-                        tags.get("k") in row["completion_tags"]
-                        and tags.get("c") == row["case"]
-                        and tags.get("h") == row["channel"]
-                        and tags.get("t") in ("completion", "blocker")
-                        and tags.get("p") == row["origin_pubkey"] == origin_pk
-                        and tags.get("w") == row["origin"]
-                        and source == row["target"]
-                        and event.get("pubkey") == row["target_pubkey"] == target_pk
-                        and client == row["target_client"]
-                        and self._peer_live(row)
-                    ):
-                        self.store.peer_queue(
-                            {
-                                "id": event.get("id"),
-                                "key": tags.get("k"),
-                                "case": tags.get("c"),
-                                "sender": client,
-                                "community": row["community"],
-                                "channel": tags.get("h"),
-                                "type": tags.get("t"),
-                                "source_window": source,
-                                "source_key": event.get("pubkey"),
-                                "recipient": tags.get("p"),
-                                "recipient_window": tags.get("w"),
-                            }
-                        )
-                        break
-
     def deliver(self, e, to):
         try:
             case = e["case"]
@@ -345,7 +191,7 @@ class Wake:
                 {"ok": True, "data": self.run("agent_status", {})}
             )  # a ticket with no task is refused
             rows = [a for a in data.get("agents") or [] if isinstance(a, dict) and a.get("online") and a.get("window")]
-            agent, window = self.target(rows, e.get("text") or "", to, e.get("recipient_window") or e.get("window"))
+            agent, window = self.target(rows, e.get("text") or "", to, e.get("window"))
             if agent is None:
                 candidates = [r for r in rows if _of_program(r.get("agent", ""), to)]
                 reason = "ambiguous" if len(candidates) > 1 else "no_target"
@@ -483,7 +329,7 @@ class Wake:
         )
 
 
-def wire(env, relays, pubkey, state, audit, store=None):
+def wire(env, relays, pubkey, state, audit):
     """-> the Wake, or None (off) unless BUZZ_WAKE=on and its clients, senders and channels are valid; never raises. Defaults follow the Buzz watch settings."""
     if env.get("BUZZ_WAKE") != "on":
         return None
@@ -520,35 +366,11 @@ def wire(env, relays, pubkey, state, audit, store=None):
             senders,
             channels,
             pubkeys,
-            lambda op, a: orchestrator.run(
-                op,
-                {**{k: v for k, v in a.items() if k != "_trusted_client"}, "_client": a.get("_trusted_client", CLIENT)},
-                state,
-            ),
+            lambda op, a: orchestrator.run(op, {**a, "_client": CLIENT}, state),
             audit,
             lambda: state.get("mac"),
             publish=publish,
-            store=store,
-            relays=relays,
         )
-        state["peer_wake"] = wake
-        state["peer_store"] = store
-        peer_channels = [channel for community, channel in wake.channels if community == buzz_production.COMMUNITY]
-        state["peer_channel"] = peer_channels[0] if len(peer_channels) == 1 else None
-        state["peer_actors"] = {
-            client: "key:" + pubkey(relay.keys[buzz_production.COMMUNITY])[:16]
-            for client, relay in relays.items()
-            if client in ("claude-code", "codex") and buzz_production.COMMUNITY in relay.keys
-        }
-        state["peer_windows"] = {
-            client: {
-                name: public
-                for (community, name), public in relay.recipients.items()
-                if community == buzz_production.COMMUNITY and WINDOW.match(name)
-            }
-            for client, relay in relays.items()
-            if client in ("claude-code", "codex")
-        }
     except (ValueError, OSError) as error:
         audit(
             {
