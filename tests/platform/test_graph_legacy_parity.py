@@ -48,7 +48,7 @@ PULL_PAGE = [pr(number, f"[{key(ticket)}] change", "closed", True) for number, t
 
 
 def fetch(url, headers):
-    return 200, None, (PULL_PAGE if "page=1" in url else [])
+    return 200, None, (PULL_PAGE if "page=1" in url and "life-os-v7" in url else [])
 
 
 def query(source_id, body):

@@ -95,6 +95,9 @@ class Lookup(unittest.TestCase):
         self.assertEqual(
             good["provenance"], {"source": "jira", "key": "LIFE-5", "fetched_at": "Nov 28 2026, 12:00 PM CT"}
         )
+        self.assertEqual(
+            jt.run("jira_ticket", {"ticket": "LOS8-5"}, {"read": self.fetch(issue("LOS8-5"))})["key"], "LOS8-5"
+        )
         for bad in ("", "life-5", "LIFE-5; DROP", "MEJ-1", 5, None):
             with self.assertRaisesRegex(jt.TicketError, "invalid_argument"):
                 jt.run("jira_ticket", {"ticket": bad}, {"read": read})
@@ -142,7 +145,7 @@ class TitleSearch(unittest.TestCase):
         self.assertEqual(jt.pick(jt.title_words("the quarterly bonus plan"), ROWS), [])
         self.assertEqual(jt.pick(jt.title_words("Todoist"), ROWS[:1]), [])
 
-    def test_the_search_is_one_fixed_read_only_get_on_the_life_project_with_only_plain_words(self):
+    def test_the_search_is_one_fixed_read_only_get_on_the_two_projects_with_only_plain_words(self):
         sent = []
 
         def opener(request, timeout):
@@ -155,7 +158,7 @@ class TitleSearch(unittest.TestCase):
         rows = find(["shared", 'x" OR project = JFM OR "'])
         self.assertEqual([(r["key"], len(r["summary"])) for r in rows], [("LIFE-7", jt.SUMMARY_MAX)])
         self.assertEqual([m for _, m in sent], ["GET"])
-        self.assertIn("project+%3D+LIFE+AND+%28summary+~+%22shared%22%29", sent[0][0])
+        self.assertIn("project+in+%28LIFE%2C+LOS8%29+AND+%28summary+~+%22shared%22%29", sent[0][0])
         self.assertEqual(find(["; drop"]), [])
         with self.assertRaises(jt.TicketError):
             jt.finder("https://example.test", "a@example.com", "tok", lambda *a, **k: (_ for _ in ()).throw(OSError()))(

@@ -1,7 +1,7 @@
 """The real sources of the graph index, reduced to ids: Jira tickets and their links, GitHub pull requests, requirement numbers.
 
 Only identifiers, a status word and the typed links leave this module. Every Jira summary and description is read once to
-find `REQ-n` numbers and is then dropped, never kept, printed or sent anywhere. A record that is outside the one Jira project,
+find `REQ-n` numbers and is then dropped, never kept, printed or sent anywhere. A record that is outside the two LIFE OS Jira projects,
 has an id that does not fit its pattern, or has an unusable shape stops the whole read with a fixed code, so nothing is
 loaded from incomplete or cross-workspace input; a link that points outside the project is left out and only counted."""
 
@@ -12,12 +12,13 @@ import re
 from lifeos.platform import clock
 from lifeos.platform.graph import graph_index as gi
 
-PROJECT, REPO = "LIFE", "jimmarkunas/life-os-v7"
+PROJECTS, REPO = "project in (LIFE, LOS8)", "jimmarkunas/life-os-v7"
+REPOS = (REPO, "jimmarkunas/life-os-v8")
 FIELDS = "summary,status,issuelinks,parent,description"
-_KEY = re.compile(r"^LIFE-[0-9]{1,6}$")
+_KEY = re.compile(r"^(?:LIFE|LOS8)-[0-9]{1,6}$")
 _REQ = re.compile(r"\bREQ-[0-9]{1,6}\b")
-_PR_TITLE = re.compile(r"^\[(LIFE-[0-9]{1,6})\]")
-_KEY_IN_TEXT = re.compile(r"\bLIFE-[0-9]{1,6}\b")
+_PR_TITLE = re.compile(r"^\[?((?:LIFE|LOS8)-[0-9]{1,6})[\]:]")  # the key in brackets, or the key and a colon
+_KEY_IN_TEXT = re.compile(r"\b(?:LIFE|LOS8)-[0-9]{1,6}\b")
 GITHUB_PAGE, GITHUB_PAGES = 100, 40
 NOTION_PAGES = 40
 REQ_STATUS = {
@@ -87,7 +88,7 @@ def jira_records(jira, excluded=None):
     """-> (nodes, edges) for every ticket of the project; `excluded` (a dict) receives counts only."""
     excluded = {} if excluded is None else excluded
     excluded.update(links_outside_project=0, status_other=0)
-    issues = search(jira, f"project = {PROJECT} ORDER BY key ASC", FIELDS)
+    issues = search(jira, f"{PROJECTS} ORDER BY key ASC", FIELDS)
     if not issues:
         raise SourceError("SOURCE_INCOMPLETE")
     nodes, edges, keys = [], {}, set()
@@ -133,11 +134,11 @@ def jira_records(jira, excluded=None):
     return nodes, [{"type": t, "src": s, "dst": d, **(edges[(t, s, d)] or {})} for (t, s, d) in sorted(edges)]
 
 
-def github_records(pages, ticket_keys, excluded=None):
-    """-> (nodes, edges) for pull requests whose title starts with a ticket key of the project. `pages(n)` returns the nth page
+def github_records(pages, ticket_keys, excluded=None, repo=REPO):
+    """-> (nodes, edges) for pull requests whose title starts with a ticket key of the projects. `pages(n)` returns the nth page
     of the repository's pull requests (a list of dicts) or [] after the last."""
     excluded = {} if excluded is None else excluded
-    excluded.update(pull_requests_without_ticket=0)
+    excluded.setdefault("pull_requests_without_ticket", 0)
     nodes, edges, proofs = {}, {}, {}
     for n in range(1, GITHUB_PAGES + 1):
         page = pages(n)
@@ -154,7 +155,7 @@ def github_records(pages, ticket_keys, excluded=None):
                 excluded["pull_requests_without_ticket"] += 1
                 continue
             state = "merged" if pr.get("merged_at") else ("open" if pr.get("state") == "open" else "closed")
-            node = {"kind": "PullRequest", "repo": REPO, "number": number, "state": state}
+            node = {"kind": "PullRequest", "repo": repo, "number": number, "state": state}
             nodes[number] = node
             edges[(found.group(1), number)] = {
                 "type": "DELIVERED_BY",
@@ -164,7 +165,7 @@ def github_records(pages, ticket_keys, excluded=None):
             if (
                 state == "merged"
             ):  # a merged pull request is the proof that the code for its ticket landed; the link is read from the title, so `inferred`
-                proof = {"kind": "Proof", "proof": f"{REPO}#{number}"}
+                proof = {"kind": "Proof", "proof": f"{repo}#{number}"}
                 proofs[number] = (
                     proof,
                     {
@@ -202,7 +203,7 @@ def _before(stamp, floor):
         return False
 
 
-def github_pages(fetch, cache_path=None):
+def github_pages(fetch, cache_path=None, repo=REPO):
     """-> `pages(n)` for `github_records`. GitHub's unauthenticated limit is 60 calls an hour and the repository has about twenty pages of pull requests,
     so a full read each time cannot fit twice in an hour (a 304 answer is still counted without a token). The pull requests are therefore read newest
     update first and only until a page is older than the last sync (with one hour of margin); the rest come from a private cache file of the four
@@ -219,7 +220,7 @@ def github_pages(fetch, cache_path=None):
     floor, newest = cache["synced"], None
     prs = dict(cache["prs"])
     for n in range(1, GITHUB_PAGES + 1):
-        url = f"https://api.github.com/repos/{REPO}/pulls?state=all&sort=updated&direction=desc&per_page={GITHUB_PAGE}&page={n}"
+        url = f"https://api.github.com/repos/{repo}/pulls?state=all&sort=updated&direction=desc&per_page={GITHUB_PAGE}&page={n}"
         _status, _etag, rows = fetch(
             url, {"Accept": "application/vnd.github+json", "User-Agent": "life-os-graph-index"}
         )
@@ -334,7 +335,7 @@ def receipt_records(jira, ticket_keys, excluded=None):
     excluded = {} if excluded is None else excluded
     excluded.update(receipts_skipped=0)
     nodes, edges = {}, []
-    for found in search(jira, f'project = {PROJECT} AND comment ~ "receipt" ORDER BY key ASC', "comment"):
+    for found in search(jira, f'{PROJECTS} AND comment ~ "receipt" ORDER BY key ASC', "comment"):
         key = found.get("key")
         comments = ((found.get("fields") or {}).get("comment") or {}).get("comments") or []
         if key not in ticket_keys or not isinstance(comments, list):
@@ -366,12 +367,16 @@ def receipt_records(jira, ticket_keys, excluded=None):
 
 
 def real_records(jira, pages, requirement_pages=None, receipts=True):
-    """-> (nodes, edges, excluded counts) from Jira, GitHub and (when given) the requirements database together. A requirement
+    """-> (nodes, edges, excluded counts) from Jira, GitHub and (when given) the requirements database together. `pages` reads one
+    repository, or is a dict of one reader per repository. A requirement
     number that only a ticket mentions keeps status `unknown`; one the database lists takes the database's status."""
     excluded = {}
     jira_nodes, jira_edges = jira_records(jira, excluded)
     keys = {n["key"] for n in jira_nodes if n["kind"] == "Ticket"}
-    pr_nodes, pr_edges = github_records(pages, keys, excluded)
+    pr_nodes, pr_edges = [], []
+    for repo, read in (pages if isinstance(pages, dict) else {REPO: pages}).items():
+        found_nodes, found_edges = github_records(read, keys, excluded, repo)
+        pr_nodes, pr_edges = pr_nodes + found_nodes, pr_edges + found_edges
     receipt_nodes, receipt_edges = receipt_records(jira, keys, excluded) if receipts else ([], [])
     nodes = jira_nodes + pr_nodes + receipt_nodes
     edges = {(e["type"], e["src"], e["dst"]): e for e in jira_edges + pr_edges + receipt_edges}
