@@ -391,8 +391,6 @@ def _check_dispatch(args, state):
             raise OrchestratorError("ticket_not_dry_run")
     elif status not in RELEASED or isinstance(labels, list) and "needs-dry-run" in labels:
         raise OrchestratorError("ticket_not_released")
-    if not V8_TICKET.match(ticket):
-        _life_gate(agent, args, state)
     return agent, ticket, text, key, mode
 
 
@@ -702,24 +700,6 @@ def _v8_gate(agent, args, state):
         ):
             return
     raise OrchestratorError("no_v8_window", {**detail, "why": "window_not_bound_to_v8"})
-
-
-def _life_gate(agent, args, state):
-    """A LIFE key never goes to a window bound to life-os-v8: the named window (the one with `window` when given) must not be one."""
-    if agent in PROGRAMS:
-        return
-    window = args.get("window")
-    for r in _rows(state):
-        if (
-            isinstance(r, dict)
-            and r.get("agent") == agent
-            and (not window or str(r.get("id")) == str(window))
-            and r.get("project") == V8_PROJECT
-        ):
-            raise OrchestratorError(
-                "v8_window_for_life_key",
-                {"next": "a LIFE ticket never goes to a window bound to project life-os-v8; name a V7 window"},
-            )
 
 
 def _next_idle(agent, state, project=None):
