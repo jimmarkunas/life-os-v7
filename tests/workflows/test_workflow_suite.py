@@ -681,7 +681,7 @@ class PullRequestTestsWorkflow(unittest.TestCase):
     def test_the_required_check_is_the_last_job_waits_for_all_the_others_and_gates_the_whole_run(self):
         doc = yaml.safe_load(wftext.read(self.path))
         verdict = doc["jobs"]["unit-tests"]  # the name branch protection requires
-        self.assertEqual(verdict["needs"], ["pick", "tests", "lint"])
+        self.assertEqual(verdict["needs"], ["secret-scan", "pick", "tests", "lint"])
         self.assertEqual(verdict["if"], "${{ always() }}")  # it reports even when a needed job failed or was skipped
         self.assertNotIn("permissions", verdict)
         run = verdict["steps"][0]["run"]
