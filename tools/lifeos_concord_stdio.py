@@ -5,7 +5,7 @@
 
 Runs the ssh command every window ran before (opc@lifeos-edge-01, sudo -u concord, concord-mcp) and passes every JSON-RPC line through in both
 directions, with one addition (LIFE-1294): a start_work, update_work, transfer_work or finish_work that carries no `agent_id` gets this window's own plain name
-from the Mac registry (`agent_sessions.py whoami`), or `window-<pid>` when the window has no name, so Concord can tell windows apart and warn on file overlap.
+from the connector (`v8_agents.py whoami`), or `window-<pid>` when the window has no name, so Concord can tell windows apart and warn on file overlap.
 An `agent_id` the caller passes is kept; nothing is ever refused. Stdlib only."""
 
 import json
@@ -15,7 +15,7 @@ import subprocess
 import sys
 import threading
 
-HELPER = os.path.join(os.path.expanduser("~"), ".lifeos", "bin", "agent_sessions.py")
+HELPER = os.path.join(os.path.expanduser("~"), ".lifeos", "bin", "v8_agents.py")
 WRITERS = ("start_work", "update_work", "transfer_work", "finish_work")
 SSH = "/usr/bin/ssh"
 REMOTE = [

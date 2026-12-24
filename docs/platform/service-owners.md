@@ -57,7 +57,7 @@ Read-only health check of the LIFE OS hosts: every running service and its owner
 | Tailscale | Tailnet node | Tailnet, Jim |
 | Orca (app, terminals, updater) | Agent workspace app | Jim's agent workspace app |
 | com.lifeos.mac-backup | Weekly Mac backup | [production-contract/02-platform.md](../production-contract/02-platform.md) |
-| ai.lifeos.prune-worktrees, ai.lifeos.restore-windows, ai.lifeos.people-contacts | Agent start and the Contacts people job | agent-start, [production-contract/02-platform.md](../production-contract/02-platform.md) |
+| ai.lifeos.prune-worktrees, ai.lifeos.people-contacts | Agent start and the Contacts people job | agent-start, [production-contract/02-platform.md](../production-contract/02-platform.md) |
 | Hermes (app, runtime agent, gateway) | Hermes desktop app and its local gateway | LIFE-278, [hermes-files.md](../hermes-files.md) |
 | OpenClaw (app, node worker) | OpenClaw app and its node worker | EDGE-1.2, [EDGE_GATEWAY_SCOPE.md](../EDGE_GATEWAY_SCOPE.md) |
 | Claude, ChatGPT, Codex, VS Code with Copilot, Antigravity, Granola, Figma (apps, helpers and updaters) | Jim's assistant and work apps | Jim (assistant and work apps) |

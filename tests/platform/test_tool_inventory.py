@@ -10,15 +10,6 @@ from lifeos.platform import native_first as nf, tool_inventory as ti
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
-def mac_name_categories():
-    text = (ROOT / "lifeos/edge/agent_start/mac/mac_name.py").read_text()
-    start = text.index("NATIVE_CATEGORIES = (")
-    end = text.index(")", start)
-    return tuple(
-        part.strip().strip('"') for part in text[start + len("NATIVE_CATEGORIES = (") : end].split(",") if part.strip()
-    )
-
-
 class ToolInventoryTest(unittest.TestCase):
     def answer(self, windows):
         mac = type("Mac", (), {"natives": staticmethod(lambda: windows)})
@@ -30,9 +21,6 @@ class ToolInventoryTest(unittest.TestCase):
                 self.assertIn(category, nf.CATEGORIES, label)
                 self.assertTrue(fallback is None or fallback in nf.CATEGORIES, label)
                 self.assertIn(category, nf.NATIVE_TOOLS, label)
-
-    def test_mac_report_path_takes_the_same_categories(self):
-        self.assertEqual(mac_name_categories(), nf.CATEGORIES)
 
     def test_inventory_clients_never_decide_a_gateway_call(self):
         access = json.loads((ROOT / "lifeos/platform/mcp_access.json").read_text())

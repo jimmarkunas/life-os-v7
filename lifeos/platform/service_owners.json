@@ -71,7 +71,7 @@
     {"host": "macbook-pro", "service": "Tailscale", "what": "Tailnet node", "owner": "Tailnet, Jim"},
     {"host": "macbook-pro", "service": "Orca (app, terminals, updater)", "what": "Agent workspace app", "owner": "Jim's agent workspace app"},
     {"host": "macbook-pro", "service": "com.lifeos.mac-backup", "what": "Weekly Mac backup", "owner": "[production-contract/02-platform.md](../production-contract/02-platform.md)"},
-    {"host": "macbook-pro", "service": "ai.lifeos.prune-worktrees, ai.lifeos.restore-windows, ai.lifeos.people-contacts", "what": "Agent start and the Contacts people job", "owner": "agent-start, [production-contract/02-platform.md](../production-contract/02-platform.md)"},
+    {"host": "macbook-pro", "service": "ai.lifeos.prune-worktrees, ai.lifeos.people-contacts", "what": "Agent start and the Contacts people job", "owner": "agent-start, [production-contract/02-platform.md](../production-contract/02-platform.md)"},
     {"host": "macbook-pro", "service": "Hermes (app, runtime agent, gateway)", "what": "Hermes desktop app and its local gateway", "owner": "LIFE-278, [hermes-files.md](../hermes-files.md)"},
     {"host": "macbook-pro", "service": "OpenClaw (app, node worker)", "what": "OpenClaw app and its node worker", "owner": "EDGE-1.2, [EDGE_GATEWAY_SCOPE.md](../EDGE_GATEWAY_SCOPE.md)"},
     {"host": "macbook-pro", "service": "Claude, ChatGPT, Codex, VS Code with Copilot, Antigravity, Granola, Figma (apps, helpers and updaters)", "what": "Jim's assistant and work apps", "owner": "Jim (assistant and work apps)"},
