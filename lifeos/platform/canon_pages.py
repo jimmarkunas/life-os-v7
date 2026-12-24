@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 from lifeos.platform import source_lookup
 from lifeos.platform.notion import notion_pages
 from lifeos.platform.notion.notion_adapter import Client, NotionError
+from lifeos.platform.notion.notion_ids import configured_id
 
 
 BOOTSTRAP_TITLE = "LIFE OS — Agent Bootstrap"
@@ -23,7 +24,7 @@ NOTION_HOSTS = ("app.notion.com", "www.notion.so", "notion.so")
 PAGE_TTL = 5
 _LOCK = threading.Lock()
 _CLIENTS = {}  # token digest -> (monotonic time, Notion client) shared by one check, at most PAGE_TTL seconds
-_BOOTSTRAP = {}  # token digest -> the Agent Bootstrap page id (found once by search, then checked by title)
+_BOOTSTRAP = {}  # token digest -> the Agent Bootstrap page id (found or configured once, then checked by title)
 _INDEX = {}  # token digest -> (page id, revision, parsed index, record): the body is re-read only when it changes
 _PAGES = {}  # (token digest, page id) -> (monotonic time, page)
 _CHILD = re.compile(r"^\[child_page ([0-9a-f-]{32,36}) (.+)\]$")
@@ -179,8 +180,17 @@ def _current_index(environ=None):
         if page is None or _plain_title(page) != BOOTSTRAP_TITLE:
             page_id = None
     if page_id is None:
-        page_id = _find_bootstrap(client)
-        page = _page(client, key, page_id)
+        page_id = configured_id("AGENT_BOOTSTRAP_PAGE", env) or None
+        if page_id:
+            try:
+                page = _page(client, key, page_id)
+            except CanonReadError:
+                page = None
+            if page is None or _plain_title(page) != BOOTSTRAP_TITLE:
+                page_id = None
+        if page_id is None:
+            page_id = _find_bootstrap(client)
+            page = _page(client, key, page_id)
         with _LOCK:
             _BOOTSTRAP.clear()
             _BOOTSTRAP[key] = page_id
