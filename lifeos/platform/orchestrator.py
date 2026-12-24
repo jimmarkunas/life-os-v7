@@ -66,6 +66,8 @@ CLIENTS = {  # caller -> the client the Concord gateway acts for (orchestrator-<
     "chatgpt": "chatgpt",
     "claude-chat": "claude",
     "chatgpt-chat": "chatgpt",
+    "duet": "duet",  # sends a task and reads its answer, nothing else (Jim, Dec 24 2026: "A", LOS8-24); its two grants decide that
+    "duet-chat": "duet",
     "mac-claude-code": "claude-code",
     "oracle-claude-code": "claude-code",
     "codex": "codex",

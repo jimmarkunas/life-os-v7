@@ -9907,6 +9907,34 @@
    "revoked": false
   },
   {
+   "id": "g-duet-chat-personal-agent_dispatch",
+   "principal": "duet-chat",
+   "tenant": "personal",
+   "account": "orchestrator",
+   "tool": "agent_dispatch",
+   "purpose": "orchestrator-dispatch",
+   "actions": [
+    "write"
+   ],
+   "credential_ref": "concord-gateway-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
+   "id": "g-duet-chat-personal-agent_reply",
+   "principal": "duet-chat",
+   "tenant": "personal",
+   "account": "orchestrator",
+   "tool": "agent_reply",
+   "purpose": "orchestrator-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "concord-gateway-socket",
+   "expires": "2027-02-22",
+   "revoked": false
+  },
+  {
    "id": "g-hermes-claude-hermes-personal-jim_context",
    "principal": "hermes-claude-hermes",
    "tenant": "personal",
