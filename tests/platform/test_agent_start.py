@@ -325,6 +325,18 @@ class SeeAndCancel(unittest.TestCase):
             self.run_op("agent_sessions", Ssh({"list": (255, "")}))
         self.assertEqual(raised.exception.reason, "ssh_failed")
 
+    def test_each_request_names_its_version_and_a_mac_that_speaks_another_is_said_plainly(self):
+        ssh = Ssh({w: (18, "refused contract 2") for w in ("list", "start", "status", "reply", "cancel")})
+        mac = wired(ssh)["mac"]
+        for said in (mac.sessions(), mac.status("app-cc2"), mac.reply("app-cc2", "k"), mac.cancel("app-cc2")):
+            self.assertEqual(said, {"error": "contract_mismatch"})
+        began = mac.start("app-cc2", "LIFE-1", "k", "go")
+        self.assertEqual(began, {"state": "failed", "reason": "contract_mismatch"})
+        self.assertEqual({c[0][-2] for c in ssh.calls}, {"v" + A.CONTRACT})
+
+    def test_a_list_line_that_cannot_be_read_makes_the_list_partial(self):
+        self.assertTrue(self.run_op("agent_sessions", Ssh({"list": (0, ROW + "\nsomething new")}))["partial"])
+
     def test_status_gives_the_line_and_the_last_lines_or_none_live(self):
         ssh = Ssh({"status": (0, ROW + "\nline one\nline two")})
         for client in CLIENTS:
