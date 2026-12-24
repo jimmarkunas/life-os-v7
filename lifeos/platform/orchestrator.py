@@ -363,8 +363,6 @@ def _check_dispatch(args, state):
         # a window name (vsc-cc1) still gets its task in that window only.
         raise OrchestratorError("vscode_new_window_refused", {"next": _VSCODE_NEXT})
     _refuse_text(text)
-    if V8_TICKET.match(ticket):
-        _v8_gate(agent, args, state)
     lookup = state.get("ticket_state")
     if not callable(lookup):
         raise OrchestratorError("ticket_state_unavailable")
@@ -603,30 +601,7 @@ WINDOW_NAME = re.compile(r"^(?P<program>(?:orca|app|vsc)-c[cx])(?P<n>[0-9]+)$")
 FALLBACK_WHY = ("window_busy", "window_not_promptable", "window_not_live")
 
 
-def _v8_gate(agent, args, state):
-    """An LOS8 key goes only to a live window the registry binds to life-os-v8 (Jim, Dec 21 2026): never a program (it would start a V7 window),
-    never a V7 or v7-retired-* window, never a name that is not live, and no fallback to another window. Refused before the ticket or any window is touched."""
-    detail = {
-        "next": "an LOS8 ticket goes only to a live window bound to project life-os-v8; name one, or have that window registered first"
-    }
-    if agent in PROGRAMS:
-        raise OrchestratorError("no_v8_window", {**detail, "why": "program_starts_v7_window"})
-    window = args.get("window")
-    rows = [r for r in _rows(state) if isinstance(r, dict) and r.get("agent") == agent]
-    if not rows:
-        raise OrchestratorError("no_v8_window", {**detail, "why": "window_not_live"})
-    for r in rows:
-        if (
-            r.get("project") == V8_PROJECT
-            and (not window or str(r.get("id")) == str(window))
-            and r.get("screen") != "unreadable"
-            and r.get("readable") is not False
-        ):
-            return
-    raise OrchestratorError("no_v8_window", {**detail, "why": "window_not_bound_to_v8"})
-
-
-def _next_idle(agent, state, project=None):
+def _next_idle(agent, state):
     """-> the live, readable, idle or finished windows of the same surface and program as the window name `agent` (never `agent` itself), by number.
     The program is the name without its number (orca-cx, app-cc, vsc-cc); the set is only what the Mac already lists, so no window is ever created."""
     found = WINDOW_NAME.match(agent)
@@ -640,7 +615,6 @@ def _next_idle(agent, state, project=None):
             and other
             and other.group("program") == found.group("program")
             and r.get("agent") != agent
-            and ((r.get("project") == V8_PROJECT) == (project == V8_PROJECT))
             and r.get("surface") in ("orca", *LIVE_SURFACES)
             and r.get("screen") in ("idle", "finished")
             and r.get("screen") != "unreadable"
@@ -679,7 +653,7 @@ def _fall_back(agent, ticket, text, key, args, state, why):
             f"The task was not sent to another window. Send it to {owner.upper()}, or have {owner.upper()} commit and push first."
         )
         return out
-    for row in _next_idle(agent, state, V8_PROJECT if V8_TICKET.match(ticket) else None):
+    for row in _next_idle(agent, state):
         out = {"agent": agent, "ticket": ticket, "window": row["agent"], "fell_back_from": agent, "fallback_why": why}
         word, reason = _deliver_live(
             row["agent"], ticket, text, key, args, state, str(row.get("id") or "") or None, out
@@ -1053,7 +1027,7 @@ def run(op, args, state):
     rows = [] if agent in PROGRAMS else native_first.window_rows(state)
     if not V8_TICKET.match(
         ticket
-    ):  # the preface names V7 paths (tools/preflight.sh, tools/agent_name.sh): a V8 window never gets it
+    ):  # the preface names V7 paths (tools/preflight.sh, tools/agent_name.sh): a LOS8 task has no use for it
         text = native_first.dispatch_preface(agent, rows) + text
     if len(text) > agent_start.DISPATCH_TEXT_MAX:
         raise OrchestratorError("invalid_argument")
