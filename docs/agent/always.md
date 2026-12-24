@@ -5,7 +5,7 @@ Read when: any run. Index: [agent-reference.md](../agent-reference.md). The pinn
 - Buzz MCP: never change the names, descriptions or schemas of `buzz_capabilities`, `buzz_read`, `buzz_publish` without Jim (docs/buzz-remote-mcp-deploy.md).
 - Oracle: `ssh opc@lifeos-edge-01`; read via `sudo -u ubuntu`; root only for approved steps; nothing else changes.
 - Agent coordination: `start_work` / `finish_work` report overlap only; read handoffs before work and after each step and CI; sign Buzz updates; route human-only actions to the Agent Inbox. [Details](concord.md). <!-- rule:coordination -->
-- Name: run `sh tools/agent_name.sh` first (`--register` on UNKNOWN) and sign every shared write with it, `— ORCA-CC1`. [Details](windows.md). <!-- rule:name -->
+- Name: the first line of your session names you, such as "You are VSC-CC1"; `sh tools/agent_name.sh` prints it too. Sign every shared write with it. UNKNOWN: say so and never guess one. [Details](windows.md). <!-- rule:name -->
 - Done: merge after green CI, deploy, prove, then close. [Details](uat.md). <!-- rule:done -->
 - Chats: CHAT-CL1 is the Claude chat, CHAT-GPT1 the ChatGPT chat.
 - Test lanes: one agent window per Chrome tab group, one chat at a time in the foreground tab.

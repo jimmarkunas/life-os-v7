@@ -92,8 +92,6 @@ class Roster(unittest.TestCase):
             "lifeos/platform/buzz/window_keys.py",
             "lifeos/platform/orchestrator.py",
             "lifeos/platform/native_first.py",
-            "lifeos/edge/agent_start/mac/mac_name.py",
-            "lifeos/edge/agent_start/mac/mac_base.py",
             "tools/agent_name.sh",
         ):
             text = open(os.path.join(ROOT, rel), encoding="utf-8").read()

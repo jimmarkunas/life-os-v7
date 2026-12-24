@@ -81,9 +81,6 @@ class OneSetting(unittest.TestCase):
 
 # standalone files that are copied alone to one host and cannot import lifeos; each keeps its own literal until it moves onto the clock
 STANDALONE = {
-    "lifeos/edge/agent_start/mac/mac_report.py",
-    "lifeos/edge/agent_start/mac/mac_base.py",
-    "lifeos/edge/agent_start/mac/mac_cancel.py",
     "lifeos/edge/anthropic_report/reader.py",
     "lifeos/edge/secrets/lifeos_secret_use.py",
     "lifeos/edge/runner/runner.py",

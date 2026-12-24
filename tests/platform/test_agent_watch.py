@@ -103,14 +103,6 @@ class TaskEvent(unittest.TestCase):
         )
 
 
-class StartText(unittest.TestCase):
-    def test_every_dispatched_agent_is_told_to_report_one_signed_buzz_completion_or_blocker(self):
-        text = Path("lifeos/edge/agent_start/mac/start-agent").read_text()
-        self.assertEqual(
-            text.count("post exactly one signed Buzz completion (or blocker) with buzz_publish"), 2
-        )  # a new window and a task given to a live one
-
-
 VSC = "vsc-cc1 - vscode registered 77440 - state=idle last=Dec 01, 03:28 PM CT"
 ORCA = "orca-cc1 LIFE-9 orca key-1 9548 - state=unreadable"
 MOVED = "orca-cc2 LIFE-1180 orca key-9 3259 Dec 01, 03:33 PM CT state=working last=Dec 01, 03:37 PM CT"

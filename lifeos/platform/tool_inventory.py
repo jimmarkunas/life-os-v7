@@ -15,7 +15,7 @@ import sys
 from lifeos.platform import agent_roster, ct_stamp, native_first
 
 SHEET_TAB = "Tool Inventory"
-HELPER = os.path.join(os.path.expanduser("~"), ".lifeos", "bin", "agent_sessions.py")
+HELPER = os.path.join(os.path.expanduser("~"), ".lifeos", "bin", "v8_agents.py")
 
 # column B to H: (header, where its record comes from). A client is a key of native_first's baselines; windows are the Directory's
 # live windows of one program (cc = Claude Code, cx = Codex), read from the Mac registry.

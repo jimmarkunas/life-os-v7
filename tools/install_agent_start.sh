@@ -1,5 +1,5 @@
 #!/bin/sh
-# LIFE-1175 adds buzz_selfcheck.py (the one-line Buzz Production check a start prints).
+# Naming agents and handing them tasks is not here: that is the connector (repository life-os-v8, connector/).
 # LIFE-1150 (SI-04) adds the Mac stdio client (tools/lifeos_mcp_stdio.py -> lifeos_mcp_stdio.py), kept as .rollback only when it differs from what is installed, so a rerun never replaces the original baseline.
 # LIFE-1233 adds the lifeos-git wrapper (a started Codex window stages and commits only in its own host-made worktree) and its rules file lifeos-git.rules, rolled back on their own.
 # LIFE-1354 adds lifeos-ship (one command ships a window's branch) and lifeos-box (the test box, moved out of lifeos-test so both use it), and one allow rule for lifeos-ship.
@@ -13,7 +13,7 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$ROOT/lifeos/edge/agent_start/mac"
 BIN="${LIFEOS_AGENT_START_BIN:-$HOME/.lifeos/bin}"
-FILES="start-agent mac_base.py mac_list.py mac_report.py mac_name.py mac_wake.py mac_start.py mac_cancel.py mac_checkout.py agent_sessions.py token-guard-settings.json lifeos-ssh buzz_selfcheck.py lifeos-git lifeos-test lifeos-box lifeos-ship"
+FILES="token-guard-settings.json lifeos-ssh lifeos-git lifeos-test lifeos-box lifeos-ship"
 RULES_DIR="$HOME/.lifeos/agent-start/codex-home/rules"  # LIFE-1172: Codex reads its exec-policy rules from <CODEX_HOME>/rules/*.rules
 
 # LIFE-1300: this opt-in path installs only lifeos-pr and its one allow rule. The default
@@ -59,7 +59,7 @@ fi
 
 if [ "${1:-}" = --rollback ]; then
   for f in $FILES; do  # the token guard settings file (LIFE-1170) and lifeos-ssh (LIFE-1172) are new: with no earlier copy, rolling back removes them
-    [ -f "$BIN/$f.rollback" ] || [ "$f" = token-guard-settings.json ] || [ "$f" = lifeos-ssh ] || [ "$f" = buzz_selfcheck.py ] || [ "$f" = lifeos-git ] || [ "$f" = lifeos-test ] || [ "$f" = lifeos-box ] || [ "$f" = lifeos-ship ] || [ "${f#mac_}" != "$f" ] || { echo "install_agent_start: refused no_rollback $f"; exit 2; }
+    [ -f "$BIN/$f.rollback" ] || [ "$f" = token-guard-settings.json ] || [ "$f" = lifeos-ssh ] || [ "$f" = lifeos-git ] || [ "$f" = lifeos-test ] || [ "$f" = lifeos-box ] || [ "$f" = lifeos-ship ] || { echo "install_agent_start: refused no_rollback $f"; exit 2; }
   done
   for f in $FILES; do
     if [ -f "$BIN/$f.rollback" ]; then cp -p "$BIN/$f.rollback" "$BIN/$f"; echo "rolled_back $f"
@@ -144,4 +144,3 @@ if [ -d "$HOME/.lifeos/agent-start/codex-home" ]; then
   echo "installed lifeos-git.rules $(shasum -a 256 "$RULES_DIR/lifeos-git.rules" 2>/dev/null | cut -c1-12 || sha256sum "$RULES_DIR/lifeos-git.rules" | cut -c1-12)"
   echo "installed lifeos-ssh.rules $(shasum -a 256 "$RULES_DIR/lifeos-ssh.rules" 2>/dev/null | cut -c1-12 || sha256sum "$RULES_DIR/lifeos-ssh.rules" | cut -c1-12)"
 fi
-SSH_ORIGINAL_COMMAND=list "$BIN/start-agent" 2>&1 || true  # start-agent reads its verb from the ssh forced command, not from argv

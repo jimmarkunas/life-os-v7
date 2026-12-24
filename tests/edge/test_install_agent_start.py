@@ -1,5 +1,5 @@
 """(synthetic) tools/install_agent_start.sh: the one install path for the agent-start Mac scripts (Jim, Nov 30 2026: "Allow agent-start
-install"). It copies only start-agent and agent_sessions.py, keeps each previous copy as .rollback, and --rollback restores them."""
+install"). It keeps each previous copy as .rollback, and --rollback restores them."""
 
 import os
 import pathlib
@@ -18,8 +18,7 @@ class Install(unittest.TestCase):
         self.tmp = pathlib.Path(tempfile.mkdtemp())
         self.bin = self.tmp / "bin"
         self.bin.mkdir()
-        for f in ("start-agent", "agent_sessions.py"):
-            (self.bin / f).write_text(f"old {f}\n")
+        (self.bin / "lifeos-git").write_text("old lifeos-git\n")
         (self.bin / "atlassian_lite_mcp.py").write_text("untouched\n")
 
     def run_it(self, *args):
@@ -32,24 +31,18 @@ class Install(unittest.TestCase):
         }
         return subprocess.run(["sh", str(SCRIPT), *args], capture_output=True, text=True, env=env, timeout=60)
 
-    def test_installs_only_the_two_scripts_and_the_guard_settings_and_keeps_rollback_copies(self):
+    def test_installs_the_scripts_and_the_guard_settings_and_keeps_rollback_copies(self):
         done = self.run_it()
-        self.assertIn("installed start-agent", done.stdout)
-        self.assertIn("installed agent_sessions.py", done.stdout)
         self.assertIn("installed token-guard-settings.json", done.stdout)
-        for f in ("start-agent", "agent_sessions.py"):
-            self.assertEqual((self.bin / f).read_text(), (SRC / f).read_text())
-            self.assertEqual((self.bin / f"{f}.rollback").read_text(), f"old {f}\n")
+        self.assertEqual((self.bin / "lifeos-git").read_text(), (SRC / "lifeos-git").read_text())
+        self.assertEqual((self.bin / "lifeos-git.rollback").read_text(), "old lifeos-git\n")
+        self.assertFalse((self.bin / "start-agent").exists())  # the connector's, never written from here
         self.assertEqual(
             (self.bin / "token-guard-settings.json").read_text(), (SRC / "token-guard-settings.json").read_text()
         )
         lite = SRC / "atlassian_lite_mcp.py"  # installed with the previous hand copy kept as the rollback baseline
         self.assertEqual((self.bin / "atlassian_lite_mcp.py").read_text(), lite.read_text())
         self.assertEqual((self.bin / "atlassian_lite_mcp.py.rollback").read_text(), "untouched\n")
-        self.assertIn("installed buzz_selfcheck.py", done.stdout)
-        self.assertEqual((self.bin / "buzz_selfcheck.py").read_text(), (SRC / "buzz_selfcheck.py").read_text())
-        helper = [sys.executable, "-I", str(self.bin / "agent_sessions.py"), "link", "vscode", str(SCRIPT), "/x"]
-        subprocess.run(helper, capture_output=True, check=True, timeout=60)  # every module it imports was installed
 
     def test_installs_the_ssh_wrapper_and_the_codex_rules_with_home_filled_in_and_rollback_removes_them(self):
         (self.tmp / ".lifeos/agent-start/codex-home").mkdir(parents=True)
@@ -180,10 +173,8 @@ class Install(unittest.TestCase):
         self.run_it()
         done = self.run_it("--rollback")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        for f in ("start-agent", "agent_sessions.py"):
-            self.assertEqual((self.bin / f).read_text(), f"old {f}\n")
+        self.assertEqual((self.bin / "lifeos-git").read_text(), "old lifeos-git\n")
         self.assertFalse((self.bin / "token-guard-settings.json").exists())  # it had no earlier copy
-        self.assertFalse((self.bin / "buzz_selfcheck.py").exists())  # nor had the Buzz self-check
 
     def test_the_stdio_client_is_installed_with_a_rollback_baseline_that_a_rerun_or_a_manual_copy_never_replaces(self):
         client = self.bin / "lifeos_mcp_stdio.py"
