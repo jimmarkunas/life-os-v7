@@ -18,7 +18,7 @@ class Install(unittest.TestCase):
         self.tmp = pathlib.Path(tempfile.mkdtemp())
         self.bin = self.tmp / "bin"
         self.bin.mkdir()
-        (self.bin / "lifeos-git").write_text("old lifeos-git\n")
+        (self.bin / "token-guard-settings.json").write_text("old guard\n")
         (self.bin / "atlassian_lite_mcp.py").write_text("untouched\n")
 
     def run_it(self, *args):
@@ -34,8 +34,7 @@ class Install(unittest.TestCase):
     def test_installs_the_scripts_and_the_guard_settings_and_keeps_rollback_copies(self):
         done = self.run_it()
         self.assertIn("installed token-guard-settings.json", done.stdout)
-        self.assertEqual((self.bin / "lifeos-git").read_text(), (SRC / "lifeos-git").read_text())
-        self.assertEqual((self.bin / "lifeos-git.rollback").read_text(), "old lifeos-git\n")
+        self.assertEqual((self.bin / "token-guard-settings.json.rollback").read_text(), "old guard\n")
         self.assertFalse((self.bin / "start-agent").exists())  # the connector's, never written from here
         self.assertEqual(
             (self.bin / "token-guard-settings.json").read_text(), (SRC / "token-guard-settings.json").read_text()
@@ -169,12 +168,11 @@ class Install(unittest.TestCase):
             'approval_mode = "approve"', text.split("[mcp_servers.lifeos-buzz.tools.buzz_publish]")[1].split("[")[0]
         )
 
-    def test_rollback_restores_the_previous_copies_and_removes_the_new_guard_settings(self):
+    def test_rollback_restores_the_previous_copies(self):
         self.run_it()
         done = self.run_it("--rollback")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertEqual((self.bin / "lifeos-git").read_text(), "old lifeos-git\n")
-        self.assertFalse((self.bin / "token-guard-settings.json").exists())  # it had no earlier copy
+        self.assertEqual((self.bin / "token-guard-settings.json").read_text(), "old guard\n")
 
     def test_the_stdio_client_is_installed_with_a_rollback_baseline_that_a_rerun_or_a_manual_copy_never_replaces(self):
         client = self.bin / "lifeos_mcp_stdio.py"

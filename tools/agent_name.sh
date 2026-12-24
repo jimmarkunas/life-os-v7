@@ -11,5 +11,6 @@ if [ -z "$name" ]; then
   helper="${LIFEOS_AGENT_HELPER:-$HOME/.lifeos/bin/v8_agents.py}"
   [ ! -f "$helper" ] || name=$("${LIFEOS_AGENT_PYTHON:-/usr/bin/python3}" -I "$helper" whoami "$pids" "${CODEX_THREAD_ID:-}" 2>/dev/null)
 fi
-case "$name" in ''|*[!A-Za-z0-9_.-]*) name=UNKNOWN ;; esac
+case "$name" in ''|*[!A-Za-z0-9_.-]*|-*|.*|_*) name=UNKNOWN ;; esac
+[ "${#name}" -le 40 ] || name=UNKNOWN
 printf '%s\n' "$name" | tr 'a-z' 'A-Z'
