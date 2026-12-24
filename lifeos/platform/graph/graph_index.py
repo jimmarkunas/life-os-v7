@@ -159,11 +159,11 @@ PROVENANCE = (
 WORKSPACES = ("Personal",)  # only Personal is authorized; Bytalos and TGP stay out until Jim says so
 _PATTERN = {
     "id": re.compile(r"^REQ-[0-9]{1,6}$"),
-    "key": re.compile(r"^LIFE-[0-9]{1,6}$"),
+    "key": re.compile(r"^(?:LIFE|LOS8)-[0-9]{1,6}$"),
     "repo": re.compile(r"^[a-z0-9][a-z0-9-]*/[A-Za-z0-9._-]+$"),
     "slug": re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$"),
     "dec": re.compile(r"^DEC-[A-Za-z0-9][A-Za-z0-9._-]{0,60}$"),
-    "proof": re.compile(r"^(LIFE-[0-9]{1,6}#[0-9]{1,8}|[a-z0-9][a-z0-9-]*/[A-Za-z0-9._-]+#[0-9]{1,7})$"),
+    "proof": re.compile(r"^((?:LIFE|LOS8)-[0-9]{1,6}#[0-9]{1,8}|[a-z0-9][a-z0-9-]*/[A-Za-z0-9._-]+#[0-9]{1,7})$"),
     "src": re.compile(
         r"^(repo|jira|notion|calendar|granola|contacts|gmail|drive|memory):[A-Za-z0-9][A-Za-z0-9._/#-]{0,119}$"
     ),

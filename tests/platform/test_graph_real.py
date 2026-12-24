@@ -85,7 +85,7 @@ def fake_jira(issues, receipts=False):
                 ],
                 "isLast": True,
             }
-        assert path == "/rest/api/3/search/jql" and params["jql"].startswith("project = LIFE")
+        assert path == "/rest/api/3/search/jql" and params["jql"].startswith("project in (LIFE, LOS8)")
         return {"issues": issues, "isLast": True}
 
     return FakeJira(handlers={"get": get})
