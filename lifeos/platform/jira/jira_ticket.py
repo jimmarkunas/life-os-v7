@@ -4,7 +4,7 @@
 Nov 30 2026: the unified layer, so no assistant needs its own Jira connector) returns one small page of Jim's open work from
 one fixed query, each issue with its key, a trimmed summary, status, priority and due date. Both send one GET with a fixed
 path to the Jira site the service already reads for dispatch checks, with provenance, behind their own grants. A key that is
-not a plain LIFE-n, a ticket that does not exist, or an unreadable site is a fixed refusal; the graph answers fall back to
+not a plain LIFE-n or LOS8-n, a ticket that does not exist, or an unreadable site is a fixed refusal; the graph answers fall back to
 the ticket lookup as their canonical source."""
 
 import base64
@@ -17,7 +17,7 @@ import urllib.request
 
 from lifeos.platform import ct_stamp
 
-TICKET = re.compile(r"^LIFE-[0-9]{1,6}$")
+TICKET = re.compile(r"^(?:LIFE|LOS8)-[0-9]{1,6}$")
 LINKED = re.compile(r"^[A-Z][A-Z0-9]{1,9}-[0-9]{1,7}$")
 TENANT = {"Personal": "personal"}
 FIELDS = "summary,status,issuelinks,parent"
@@ -171,7 +171,7 @@ def pick(words, rows):
 
 
 def finder(base, email, token, opener=urllib.request.urlopen):
-    """-> find(words): LIFE tickets whose summary holds any of the words, rows of key and trimmed summary (read only)."""
+    """-> find(words): LIFE and LOS8 tickets whose summary holds any of the words, rows of key and trimmed summary (read only)."""
     auth = "Basic " + base64.b64encode(f"{email}:{token}".encode()).decode()
 
     def find(words):
@@ -180,7 +180,7 @@ def finder(base, email, token, opener=urllib.request.urlopen):
             return []
         query = urllib.parse.urlencode(
             {
-                "jql": f"project = LIFE AND ({clause}) ORDER BY updated DESC",
+                "jql": f"project in (LIFE, LOS8) AND ({clause}) ORDER BY updated DESC",
                 "fields": "summary",
                 "maxResults": TITLE_ROWS,
             }

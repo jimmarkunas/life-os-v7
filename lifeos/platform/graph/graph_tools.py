@@ -1,6 +1,6 @@
 """Governed retrieval for the Oracle MCP: fixed read-only graph questions over the derived index, and `ask_sources` across the fewest sources a question needs.
 
-Served only while the caller holds a live grant, the input is a plain LIFE-n or REQ-n key, and the checkpoint is published, fresh and equal to what is stored (`graph_index.serve`). Anything else is a fixed refusal, never a value, and the router answers from the canonical source."""
+Served only while the caller holds a live grant, the input is a plain LIFE-n, LOS8-n or REQ-n key, and the checkpoint is published, fresh and equal to what is stored (`graph_index.serve`). Anything else is a fixed refusal, never a value, and the router answers from the canonical source."""
 
 from contextlib import suppress
 import contextvars
@@ -27,7 +27,7 @@ from lifeos.platform.jira import jira_ticket
 NS = graph_index.NS_PROD  # the served personal graph; the rebuild twin is never served
 NS_BUILD = graph_index.NS_BUILD  # LIFE OS's own build records, served only when the question is about LIFE OS work (a ticket, requirement, agent, tool, host, PR or proof)
 TENANT = {"Personal": "personal"}
-TICKET, REQUIREMENT = re.compile(r"^LIFE-[0-9]{1,6}$"), re.compile(r"^REQ-[0-9]{1,6}$")
+TICKET, REQUIREMENT = re.compile(r"^(?:LIFE|LOS8)-[0-9]{1,6}$"), re.compile(r"^REQ-[0-9]{1,6}$")
 ENTITY = re.compile(
     r"^((Agent|Tool|Host|Decision|Project|Workspace):[A-Za-z0-9][A-Za-z0-9._-]{0,63}"
     r"|Repository:[a-z0-9][a-z0-9-]*/[A-Za-z0-9._-]{1,64}"
@@ -74,7 +74,7 @@ OPS = {
         {"entity": ("str", True), **_WORKSPACE},
     ),
     "ask_sources": (
-        "Answer one question from the fewest authorized sources it needs (Honcho memory, the graph, Notion, GitHub; Jira only for work status), each source checked against your live grant; every fact cited, canonical wins over a derived fact and any conflict is reported, a source that is denied or down is named, and no evidence is UNKNOWN. Optional targets: entity (graph; if given it must carry a kind prefix such as Person:<name>, Company:<name>, a LIFE-n ticket key or REQ-n; for a plain person or company name leave entity out and put the name in the question), github_path, notion_page, ticket. check=untraced_work lists active tickets with no requirement evidence in the graph (absence of evidence, not a verdict); check=eligible_owner with entity=Tool:<name> names the agents that may be routed that tool, after your own live grant check and a claim check (graph relevance never grants). check=weekly_risk returns the newest Weekly Review risk item with its six qualifiers. Read only.",
+        "Answer one question from the fewest authorized sources it needs (Honcho memory, the graph, Notion, GitHub; Jira only for work status), each source checked against your live grant; every fact cited, canonical wins over a derived fact and any conflict is reported, a source that is denied or down is named, and no evidence is UNKNOWN. Optional targets: entity (graph; if given it must carry a kind prefix such as Person:<name>, Company:<name>, a LIFE-n or LOS8-n ticket key or REQ-n; for a plain person or company name leave entity out and put the name in the question), github_path, notion_page, ticket. check=untraced_work lists active tickets with no requirement evidence in the graph (absence of evidence, not a verdict); check=eligible_owner with entity=Tool:<name> names the agents that may be routed that tool, after your own live grant check and a claim check (graph relevance never grants). check=weekly_risk returns the newest Weekly Review risk item with its six qualifiers. Read only.",
         {
             "question": ("str", True),
             "entity": ("str", False),
@@ -958,14 +958,14 @@ def _people_about(question, state, args):
 def _discover_target(question, state, args=None):
     """WP1/WP2: the one graph or ticket target a natural question names, from the question alone.
 
-    -> ({"ticket", "entity"} | {"entity"} | None, ambiguous). A LIFE-n key in the text is a ticket. A person or company
+    -> ({"ticket", "entity"} | {"entity"} | None, ambiguous). A LIFE-n or LOS8-n key in the text is a ticket. A person or company
     named in two to four words, in any case, is matched to the served graph's names (two records with that name are the
     candidates, each with why). Failing that, a capitalized name (without the question's opening words) is
     resolved by `graph_life_key.resolve` against the person and company keys the graph holds; a name under both kinds, or
     two different targets, is ambiguous and never guessed. With neither, the words of the question are matched to ticket
     titles through the Jira read the caller's own `jira_ticket` grant covers: one clear title is the ticket, close ones
     are ambiguous (a list of at most three keys and titles), none is no target."""
-    found = [{"ticket": k, "entity": k} for k in dict.fromkeys(re.findall(r"\bLIFE-[0-9]{1,6}\b", question))]
+    found = [{"ticket": k, "entity": k} for k in dict.fromkeys(re.findall(r"\b(?:LIFE|LOS8)-[0-9]{1,6}\b", question))]
     spoken = _named_in(question, state)
     if spoken and spoken[1]:
         return None, spoken[1]

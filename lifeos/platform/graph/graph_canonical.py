@@ -2,7 +2,7 @@
 
 The recurring loader keeps architecture only, so a question about a ticket's pull requests, a requirement's tickets, a ticket's requirements or
 untraced work is answered here from the sources that own them, read now and held in memory for a few minutes: Jira (tickets, `Blocks` links,
-parents), the repository's pull requests (the ticket key in the title) and the requirements database in Notion (status and `LIFE keys`). It
+parents), the pull requests of both repositories (the ticket key in the title) and the requirements database in Notion (status and `LIFE keys`). It
 reuses the loader's own readers, so the bounds, the shapes and the refusals are the same: a read that is incomplete raises and the caller says
 "unavailable", never "empty". Nothing is written anywhere. Ids and status words only; titles and text are never read into a result."""
 
@@ -45,7 +45,7 @@ def builder(jira, query, source_id, fetch, clock=time.monotonic, ttl=TTL_SECONDS
     def build():
         if held and clock() - held["at"] < ttl:
             return held["nodes"], held["edges"], held["when"]
-        pages = src.github_pages(fetch)
+        pages = {repo: src.github_pages(fetch, repo=repo) for repo in src.REPOS}
         rows = src.requirement_rows(query, source_id)
         nodes, edges, _ = src.real_records(jira, pages, rows, receipts=False)
         by_id, by_edge = gi.validate_all(nodes, edges)

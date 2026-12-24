@@ -40,7 +40,10 @@ def sources(jira=None, rows=None, pulls=None):
         return {"results": rows, "has_more": False}
 
     def fetch(url, headers):
-        return 200, None, ([pr(10, "[LIFE-1] x", "closed", True)] if "page=1" in url and pulls is None else pulls or [])
+        rows = [pr(10, "[LIFE-1] x", "closed", True)] if pulls is None else pulls
+        if "/life-os-v8/" in url:
+            rows = [pr(10, "LOS8-1: y", "closed", True), pr(4, "LOS8-2 z")]
+        return 200, None, rows if "page=1" in url else []
 
     return jira or Counting(ISSUES), query, fetch
 
@@ -73,6 +76,15 @@ class Answers(unittest.TestCase):
         self.assertTrue(out["fallback"])
         self.assertEqual(out["provenance"]["source"], "jira+github+notion")
         self.assertTrue(out["provenance"]["fetched_at"])
+
+    def test_a_v8_ticket_answers_with_the_pull_requests_of_the_v8_repository(self):
+        st = state(build_from(FakeJira([*ISSUES, issue("LOS8-1")])))
+        out = run("graph_delivered_by", {"ticket": "LOS8-1"}, st)
+        self.assertEqual(out["pull_requests"], [{"key": "jimmarkunas/life-os-v8#10", "state": "merged"}])
+        same_number = run("graph_delivered_by", {"ticket": "LIFE-1"}, st)["pull_requests"]
+        self.assertEqual(same_number, [{"key": "jimmarkunas/life-os-v7#10", "state": "merged"}])
+        related = run("graph_related", {"entity": "LOS8-1"}, st)["related"]
+        self.assertIn("Proof:jimmarkunas/life-os-v8#10", [r["node"] for r in related])
 
     def test_the_two_requirement_link_questions_answer_both_ways(self):
         st = state(build_from())
