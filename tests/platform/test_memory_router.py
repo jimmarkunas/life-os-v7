@@ -3,6 +3,7 @@ fallback rules. Fabricated corpus and fake providers only."""
 
 import json
 from pathlib import Path
+import threading
 import unittest
 
 from lifeos.platform import memory_router as r
@@ -199,6 +200,13 @@ class Reasoning(unittest.TestCase):
         phases = iter([True, False])
         out = r.reason("hello", {"notion": lambda q: fact("a", 1)}, lambda s, ph: next(phases), sources=("notion",))
         self.assertEqual((out["status"], out["facts"], out["skipped"]), ("denied", [], {"notion": "denied"}))
+
+    def test_a_slow_source_does_not_use_up_the_time_of_the_others(self):
+        release = threading.Event()
+        found = {"notion": lambda q: release.wait(5) and None, "github": lambda q: fact("a", 1)}
+        out = r.reason("hello", found, allow(), sources=("notion", "github"), budget=0.2)
+        release.set()
+        self.assertEqual((out["used"], out["skipped"]), (["github"], {"notion": "timeout"}))
 
     def test_a_source_label_without_a_date_or_revision_is_incomplete_not_a_citation(self):
         unlabeled = {"facts": [{"subject": "x", "value": 1}], "freshness": "fresh", "provenance": {"source": "jira"}}

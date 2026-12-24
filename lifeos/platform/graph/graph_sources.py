@@ -203,12 +203,13 @@ def _before(stamp, floor):
         return False
 
 
-def github_pages(fetch, cache_path=None, repo=REPO):
+def github_pages(fetch, cache_path=None, repo=REPO, cache=None):
     """-> `pages(n)` for `github_records`. GitHub's unauthenticated limit is 60 calls an hour and the repository has about twenty pages of pull requests,
     so a full read each time cannot fit twice in an hour (a 304 answer is still counted without a token). The pull requests are therefore read newest
     update first and only until a page is older than the last sync (with one hour of margin); the rest come from a private cache file of the four
-    fields a record needs plus the update time (the first run, or an unreadable cache, reads everything). `fetch(url, headers)` -> (status, etag, rows)."""
-    cache = {"synced": None, "prs": {}}
+    fields a record needs plus the update time (the first run, or an unreadable cache, reads everything). A caller that stays running passes `cache`
+    (a dict of `synced` and `prs`) instead of a file; a whole read updates it. `fetch(url, headers)` -> (status, etag, rows)."""
+    held, cache = cache, dict(cache) if cache is not None else {"synced": None, "prs": {}}
     if cache_path:
         try:
             with open(cache_path, encoding="utf-8") as f:
@@ -249,6 +250,8 @@ def github_pages(fetch, cache_path=None, repo=REPO):
             os.replace(tmp, cache_path)
         except OSError:
             pass  # a cache that cannot be written only costs quota next time
+    if held is not None:
+        held.update(synced=max(newest or "", floor or "") or None, prs=prs)
     ordered = [prs[k] for k in sorted(prs, key=int)]
 
     def pages(n):
