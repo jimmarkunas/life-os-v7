@@ -527,7 +527,7 @@ class _NativePreface(unittest.TestCase):
         self.assertIn("notion: your Notion MCP", sent)
         self.assertIn("jira (native_denied)", sent)
         self.assertIn("github (none)", sent)
-        self.assertIn("Unknown, so report before starting", sent)
+        self.assertNotIn("--native", sent)
         self.assertIn(ARGS["text"], sent)
         self.assertNotIn("Canon citations", sent)
 
@@ -541,13 +541,12 @@ class _NativePreface(unittest.TestCase):
         self.assertTrue(sent.endswith(task))
         self.assertLessEqual(len(sent), O.agent_start.DISPATCH_TEXT_MAX)
 
-    def test_a_program_or_unrecorded_window_is_told_to_report_what_it_holds(self):
+    def test_a_program_or_unrecorded_window_is_not_asked_to_report(self):
         gate = Gate()
         O.run("agent_dispatch", {**ARGS, "agent": "orca-cc9"}, state(gate=gate))
         sent = gate.calls[0][2]["text"]
         self.assertIn("TOOL ORDER", sent)
         self.assertNotIn("Your tier 1/2 tools", sent)
-        self.assertIn("notion, jira, github, google, todoist, buzz", sent)
 
 
 if __name__ == "__main__":
