@@ -66,6 +66,8 @@ CLIENTS = {  # caller -> the client the Concord gateway acts for (orchestrator-<
     "chatgpt": "chatgpt",
     "claude-chat": "claude",
     "chatgpt-chat": "chatgpt",
+    "duet": "duet",  # sends a task and reads its answer, nothing else (Jim, Dec 24 2026: "A", LOS8-24); its two grants decide that
+    "duet-chat": "duet",
     "mac-claude-code": "claude-code",
     "oracle-claude-code": "claude-code",
     "codex": "codex",
@@ -1138,6 +1140,10 @@ def run(op, args, state):
                 seen.pop(next(iter(seen)))
             seen[key] = fell
             return fell
+        # Jim, Dec 24 2026 ("Implement this"): for Duet a closed chat means any Claude or any Codex, never a refusal
+        if client == "duet":
+            agent = "codex" if "-cx" in agent else "claude"
+            args, named = {**args, "agent": agent, "surface": "orca", "window": None}, False
     if live:  # a live window: its own message route is the only route, Concord's queue is never the answer
         if (
             _working(live) and named and not args.get("_peer_continuation")

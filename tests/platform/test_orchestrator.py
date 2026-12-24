@@ -287,13 +287,14 @@ class _Trust(unittest.TestCase):
             self.assertEqual(raised.exception.reason, "text_refused")
 
     def test_the_chats_and_the_coding_agents_are_allowed_each_as_itself_and_a_caller_cannot_name_one(self):
-        for client in ("muse", "duet", "openclaw", "hermes-librarian", "", "orchestrator-claude", "claude-code"):
+        for client in ("muse", "openclaw", "hermes-librarian", "", "orchestrator-claude", "claude-code"):
             with self.assertRaises(O.OrchestratorError) as raised:
                 O.run("agent_status", {"_client": client}, state())
             self.assertEqual(raised.exception.reason, "client_not_allowed")
         for caller, acts_as in (
             ("claude-chat", "claude"),
             ("chatgpt-chat", "chatgpt"),
+            ("duet", "duet"),
             ("mac-claude-code", "claude-code"),
             ("oracle-claude-code", "claude-code"),
             ("codex", "codex"),
@@ -477,6 +478,9 @@ class _Grants(unittest.TestCase):
         access = M.load()
         rows = [g for g in access.grants if g.tool in O.OPS]
         holders = ["chatgpt-chat", "claude-chat", "codex", "mac-claude-code", "oracle-claude-code"]
+        duet = [g for g in rows if g.principal == "duet-chat"]  # Jim, Dec 24 2026: it sends a task and reads its answer
+        self.assertEqual(sorted(g.tool for g in duet), ["agent_dispatch", "agent_reply"])
+        rows = [g for g in rows if g not in duet]
         self.assertEqual(sorted({g.principal for g in rows}), holders)
         self.assertEqual(len(rows), 8 * len(holders))
         self.assertEqual(
@@ -503,9 +507,7 @@ class _Grants(unittest.TestCase):
         catalog = {(c["principal"], c["tool"], c["action"]) for c in json.loads(M.CATALOG.read_text())["capabilities"]}
         for g in rows:
             self.assertIn((g.principal, g.tool, g.actions[0]), catalog)
-        self.assertFalse(
-            {"muse-chat", "duet-chat", "claude-code-mac", "openclaw", "hermes-librarian"} & {g.principal for g in rows}
-        )
+        self.assertFalse({"muse-chat", "claude-code-mac", "openclaw", "hermes-librarian"} & {g.principal for g in rows})
 
 
 class _NativePreface(unittest.TestCase):

@@ -130,6 +130,7 @@ class SeededGrants(unittest.TestCase):
                 for p in ("claude-chat", "chatgpt-chat", "mac-claude-code", "oracle-claude-code", "codex")
                 for tool in ("agent_dispatch", "agent_cancel", "agent_rename")
             }
+            | {("duet-chat", "agent_dispatch", "orchestrator-dispatch", "concord-gateway-socket")}
             | {
                 (p, "chatgpt_trigger", "chatgpt-trigger", "chatgpt-agent-token")
                 for p in ("mac-claude-code", "oracle-claude-code", "codex")
@@ -156,7 +157,7 @@ class SeededGrants(unittest.TestCase):
             + 4
             + len(HERMES_ROLES) * 16
             + 3
-            + 3,
+            + 4,
         )  # includes the web Claude Code memory writes and the three agent_native_report grants; the rest are unchanged
         google = [g for g in access.grants if g.tool in GOOGLE_TOOLS]
         self.assertEqual(
@@ -618,9 +619,8 @@ class SeededGrants(unittest.TestCase):
             sorted({g.tool for g in access.grants if g.principal.startswith("duet-chat")}),
             sorted(
                 [
-                    "buzz_capabilities",
-                    "buzz_publish",
-                    "buzz_read",
+                    *("buzz_capabilities", "buzz_publish", "buzz_read"),
+                    *("agent_dispatch", "agent_reply"),  # hands work to a coding agent (Jim, Dec 24 2026)
                     *MEMORY_TOOLS,
                     *GRAPH_TOOLS,
                     *READ_PACK,

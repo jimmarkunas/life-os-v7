@@ -1,6 +1,7 @@
 from tests.platform.test_orchestrator import *
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 from lifeos.platform.buzz import buzz_events
 
@@ -322,6 +323,14 @@ class AnyAgentTakesAnyTicket(unittest.TestCase):
         gate, out = self.run_los8([self.V8])
         self.assertEqual([c[2]["agent"] for c in gate.calls], ["orca-cx7"])
         self.assertEqual((out["ticket"], out["delivered"]), ("LOS8-17", True))
+
+    def test_a_closed_chat_that_duet_names_becomes_any_claude_or_any_codex(self):
+        for name, program in (("vsc-cx9", "codex"), ("app-cc2", "claude")):
+            began = mock.Mock(return_value=None)
+            with mock.patch.object(O, "_begin", began):
+                gate, out = self.run_los8([self.V8], agent=name, surface="vscode", window="9", _client="duet")
+            self.assertEqual((began.call_args.args[0], began.call_args.args[4]), (program, "orca"))
+            self.assertEqual(gate.calls, [])  # Concord does not know Duet and is not asked
 
     def test_authenticated_v8_peer_dispatch_persists_exact_return_binding_before_send(self):
         folder = tempfile.TemporaryDirectory()
