@@ -159,7 +159,8 @@ class SeededGrants(unittest.TestCase):
             + 4
             + len(HERMES_ROLES) * 16
             + 3
-            + 3,
+            + 3
+            + 1,  # Duet's agent_dispatch
         )  # includes the web Claude Code memory writes and the three agent_native_report grants; the rest are unchanged
         google = [g for g in access.grants if g.tool in GOOGLE_TOOLS]
         self.assertEqual(
