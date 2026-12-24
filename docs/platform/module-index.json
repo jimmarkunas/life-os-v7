@@ -467,7 +467,7 @@
 "lifeos/sources/apps/signed.py":"What every signed Close page shares: signing, result page, refusal wrapper, POST guard and one verified write.",
 "lifeos/sources/cards/__init__.py":"Daily Report card sources: Physical Mail filing, the MegIBOW stage and the Oracle Cloud card.",
 "lifeos/sources/cards/mail_filing.py":"File the Physical Mail vendor's notices: mark read and move them from the Inbox to the \"Physical Mail\" Gmail label.",
-"lifeos/sources/cards/megibow.py":"MegIBOW stage: sent mail, calendars and review decisions -> the 8-week table, warnings and review list in Notion.",
+"lifeos/sources/cards/megibow.py":"MegIBOW stage: manual Notion scorecards; retained automated path for a future upgrade.",
 "lifeos/sources/cards/oracle_card.py":"The System card stage: one writer for the Daily Report's System table (the stage name stays `oracle-card`).",
 "lifeos/sources/cards/signin_reminder.py":"The sign-in renewal reminder.",
 "lifeos/sources/devtools/__init__.py":"Agent and CI tools: the code map, decision claiming, the readiness validator and the run and ticket profilers.",

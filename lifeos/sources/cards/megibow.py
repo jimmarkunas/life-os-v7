@@ -139,9 +139,7 @@ def _manual(notion, now, live, who):
         block_id = v3.registered(notion, key)
         native = v3.locate(notion, block_id)["mode"] == "native"
         source_id = (
-            v3.registered_source(notion, f"{key}.source", title)
-            if native
-            else v3.find(notion, title, "data_source")
+            v3.registered_source(notion, f"{key}.source", title) if native else v3.find(notion, title, "data_source")
         )
         try:
             entered, out["ignored"] = v3.matt_rows(notion, source_id, native=native)
@@ -190,9 +188,7 @@ def _manual(notion, now, live, who):
         out["summary_written"] = v3.write_summary(
             notion,
             out.pop("summary_page"),
-            v3.summary(
-                who, stamp, proj["weeks"][-(out.pop("cols") - 2) :], proj["counts"], proj["cumulative"], lines
-            ),
+            v3.summary(who, stamp, proj["weeks"][-(out.pop("cols") - 2) :], proj["counts"], proj["cumulative"], lines),
             live,
         )
         out.update(status="OK", entered=proj["entered"], warnings=len(warns))
