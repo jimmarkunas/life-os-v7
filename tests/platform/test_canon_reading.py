@@ -12,8 +12,9 @@ class CanonPageLookupTests(unittest.TestCase):
         env = {"NOTION_READONLY_TOKEN": token, "LIFEOS_NOTION_AGENT_BOOTSTRAP_PAGE": page_id}
         key, client, fetch = C._digest(token), object(), object()
         page = {"properties": {"title": {"type": "title", "title": [{"plain_text": C.BOOTSTRAP_TITLE}]}}}
-        with patch.dict(C._BOOTSTRAP, {}, clear=True), patch.dict(
-            C._INDEX, {key: (page_id, "revision", {}, {})}, clear=True
+        with (
+            patch.dict(C._BOOTSTRAP, {}, clear=True),
+            patch.dict(C._INDEX, {key: (page_id, "revision", {}, {})}, clear=True),
         ):
             with (
                 patch.object(C, "_client_for", return_value=client),
@@ -33,8 +34,9 @@ class CanonPageLookupTests(unittest.TestCase):
         page_id, key, client, fetch = "found-bootstrap", C._digest(token), object(), object()
         wrong = {"properties": {"title": {"type": "title", "title": [{"plain_text": "Wrong title"}]}}}
         page = {"properties": {"title": {"type": "title", "title": [{"plain_text": C.BOOTSTRAP_TITLE}]}}}
-        with patch.dict(C._BOOTSTRAP, {}, clear=True), patch.dict(
-            C._INDEX, {key: (page_id, "revision", {}, {})}, clear=True
+        with (
+            patch.dict(C._BOOTSTRAP, {}, clear=True),
+            patch.dict(C._INDEX, {key: (page_id, "revision", {}, {})}, clear=True),
         ):
             with (
                 patch.object(C, "_client_for", return_value=client),
