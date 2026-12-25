@@ -10,6 +10,7 @@ paths, slugs and source references only, never a personal record."""
 
 import argparse
 import ast
+import fnmatch
 import json
 import pathlib
 import re
@@ -105,6 +106,20 @@ def _config_rows(root):
     return rows
 
 
+def _code_files(root, words):
+    """-> [(file, 'codes' | 'not_codes')] of the lifeos/<package>/ files that hold one of `words` (the declared codes and the names that are not codes)."""
+    found = []
+    for name, kind in (("codes.json", "codes"), ("not_codes.json", "not_codes")):
+        for p in sorted((root / "lifeos").glob("*/" + name)):
+            try:
+                data = json.loads(_text(p))
+            except ValueError:
+                continue
+            if words & set(data):
+                found.append((p.relative_to(root).as_posix(), kind))
+    return found
+
+
 def _checks(root, path, text):
     """-> the files a check of the repository demands be changed or looked at together with `path`, each with its reason."""
     out = []
@@ -120,17 +135,15 @@ def _checks(root, path, text):
             "generated, one line per module from its first docstring paragraph: regenerate when the module is added, removed or that paragraph changes (python tools/module_index.py)",
             "tests/contracts/test_generated_indexes.py",
         )
-    if py and set(codes.candidates(text)) & (set(codes.CODES) | set(codes.NOT_CODES)):
-        add(
-            "lifeos/platform/codes.json",
-            "every code the code can emit is registered there, with its words",
-            "tests/contracts/test_codes.py",
-        )
-        add(
-            "lifeos/platform/not_codes.json",
-            "a code-shaped word that is not a code is listed there, so the code check passes",
-            "tests/contracts/test_codes.py",
-        )
+    if py and path.startswith("lifeos/"):
+        for file, kind in _code_files(root, set(codes.candidates(text))):
+            add(
+                file,
+                "declares the code-shaped words this file emits"
+                if kind == "codes"
+                else "lists a code-shaped word of this file that is a configuration name, not a code, so the code check passes",
+                "tests/contracts/test_codes.py",
+            )
     if py and path.startswith("lifeos/"):
         names, _ = config_scan.reads_in(text)
         rows, files = _config_rows(root), {}
@@ -143,31 +156,30 @@ def _checks(root, path, text):
                 "registers the environment names it reads: " + ", ".join(named[:3]) + (" …" if len(named) > 3 else ""),
                 "tests/contracts/test_config_registry.py",
             )
-        secrets = [n for n in names if n in rows and rows[n][1] == "secret"]
-        if secrets:
-            add(
-                "deploy/buzz-mcp/place-credentials",
-                "a secret it reads is placed on the host encrypted, by name: " + ", ".join(secrets[:3]),
-                "tests/buzz/test_place_credentials.py",
-            )
-            add(
-                "lifeos/platform/credential_list.py",
-                "the credential inventory (where each is read, when it expires; names and dates only)",
-                "tests/contracts/test_config_registry.py",
-            )
-    if path.startswith("docs/") and path.endswith(".md") or path == "docs/index-source.json":
+    if path == "docs/index-source.json":
         for index in ("INDEX.md", "docs/index.json", "docs/README.md"):
             add(
                 index,
                 "generated from docs/index-source.json: regenerate (python tools/gen_indexes.py)",
                 "tests/contracts/test_generated_indexes.py",
             )
+    if path == "docs/DECISIONS.md" or fnmatch.fnmatch(path, "docs/archive/DECISIONS-*.md"):
+        add(
+            "docs/DECISIONS_INDEX.md",
+            "generated, one line per decision heading: regenerate (python tools/gen_indexes.py)",
+            "tests/contracts/test_generated_indexes.py",
+        )
     ops = []
     try:
         ops = [o["name"] for o in json.loads(_text(root / GATEWAY_OPS)).get("operations", [])]
     except ValueError:
         pass
-    defines = py and sum(f'"{n}"' in text for n in ops) >= 3
+    defines = (
+        py
+        and path.startswith("lifeos/")
+        and sum(f'"{n}"' in text for n in ops) >= 3
+        and (path == "lifeos/buzz/mcp.py" or re.search(r"^OPS\b", text, re.M) is not None)
+    )  # a handler module: it registers the operations by name in a module-level OPS
     if path == GATEWAY_OPS or path == "lifeos/buzz/gateway_ops.py" or defines:
         for item in (GATEWAY_OPS, *GENERATED):
             add(
@@ -342,13 +354,9 @@ def impact(target, root=ROOT, limit=CAP, rev="HEAD"):
         first.setdefault(it["item"], it)  # a check outranks the history
     first = list(first.values())[:FIRST_MAX]
     for it in first:  # a table the change regenerates is read by modules and tests of its own
-        if it["item"] in (GATEWAY_OPS, *GENERATED, "lifeos/platform/credential_list.py"):
-            loaders = (
-                testindex.data_loaders(it["item"], root)
-                if not it["item"].endswith(".py")
-                else {"lifeos.platform.credential_list"}
-            )
-            names = testindex.data_readers(it["item"], root) if not it["item"].endswith(".py") else set()
+        if it["item"] in (GATEWAY_OPS, *GENERATED):
+            loaders = testindex.data_loaders(it["item"], root)
+            names = testindex.data_readers(it["item"], root)
             for t in names | quickselect.reaching_tests(loaders & set(known), root):
                 tests.append(
                     _item(t, "test of a table the change regenerates", "repo:tests/ names or reaches " + it["item"])

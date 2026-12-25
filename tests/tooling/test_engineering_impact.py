@@ -59,6 +59,25 @@ class EngineeringImpact(unittest.TestCase):
             {i["item"] for i in ei.impact("lifeos/platform/graph/graph_tools.py", limit=500)["tests"]["items"]},
         )
 
+    def test_each_habit_rule_names_only_what_the_check_that_enforces_it_demands(self):
+        def first(path):
+            return {
+                i["item"] for i in ei.impact(path)["must_change_or_check"]["items"] if i["source"].startswith("check:")
+            }
+
+        graph = first("lifeos/platform/graph/graph_tools.py")
+        self.assertFalse(
+            graph & {"deploy/buzz-mcp/place-credentials", "lifeos/platform/credential_list.py", "INDEX.md"}
+        )
+        self.assertTrue(all(f.startswith("lifeos/") and f.endswith("codes.json") for f in graph if "codes" in f))
+        self.assertEqual(first("tools/engineering_impact.py") & {"lifeos/platform/codes.json", ei.GATEWAY_OPS}, set())
+        self.assertFalse(first("tests/platform/test_graph_tools.py") & {ei.GATEWAY_OPS})
+        self.assertEqual(first("docs/platform/graph-index-ontology.md"), set())
+        self.assertEqual(first("docs/index-source.json"), {"INDEX.md", "docs/index.json", "docs/README.md"})
+        self.assertEqual(first("docs/DECISIONS.md"), {"docs/DECISIONS_INDEX.md"})
+        self.assertIn(ei.GATEWAY_OPS, first("lifeos/platform/orchestrator.py"))
+        self.assertNotIn(ei.GATEWAY_OPS, first("lifeos/platform/memory_tools.py"))
+
     def test_a_data_file_a_service_and_a_build_record_are_found_and_nothing_else_is(self):
         self.assertIn(
             "lifeos/buzz/gateway_ops.py",
