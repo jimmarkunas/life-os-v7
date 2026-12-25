@@ -264,6 +264,23 @@ class _Ask(unittest.TestCase):
         self.assertTrue(out["withheld"])
         self.assertNotIn("amber", out["answer"])
 
+    def test_an_answer_is_withheld_when_it_repeats_the_old_text_with_other_punctuation_or_a_suppressed_memory_ranks_for_the_question(
+        self,
+    ):
+        h = FakeHoncho()
+        old = run("memory_store", {"workspace": "Personal", "text": OLD, "source": "uat"}, h)
+        run("memory_correct", {"workspace": "Personal", "id": old["id"], "text": NEW, "source": "uat"}, h)
+        ask = lambda q: run("memory_ask", {"workspace": "Personal", "question": q}, h)
+        reworded = " ".join(OLD.replace(".", "").replace(",", "").split()).upper()
+        h.chat = lambda ws, question, level: f"As noted, - {reworded}!! (said twice)"
+        self.assertTrue(ask("What is the launch code?")["withheld"])
+        h.chat = lambda ws, question, level: (
+            "The code was changed recently."
+        )  # no repeated text, but the old memory ranks
+        self.assertTrue(ask("What is the launch code?")["withheld"])
+        h.chat = lambda ws, question, level: "Nothing relevant."
+        self.assertNotIn("withheld", ask("Which bicycle does Pat ride?"))
+
     def test_an_ask_is_labelled_memory_derived_with_the_notice_the_level_and_the_top_hits_it_considered(self):
         for i in range(6):
             run(

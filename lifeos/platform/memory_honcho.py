@@ -261,19 +261,34 @@ def _notion_owner(env):
     facts, so memory alone cannot end them; the page is named so Jim corrects it there."""
     source = env.get("source")
     if isinstance(source, str) and NOTION_SOURCE.search(source):
-        return {"correct_in": source, "note": "this fact is authored in Notion: correct that page, or it will be read back"}
+        return {
+            "correct_in": source,
+            "note": "this fact is authored in Notion: correct that page, or it will be read back",
+        }
     return {}
 
 
-def _repeats_suppressed(honcho, ws, answer):
-    """True when a metered answer repeats, word for word, the text of a corrected or revoked memory. Honcho reasons on
-    its own side, so recall's tombstones cannot cover the answer; the quarantine peer holds the suppressed texts."""
-    said = " ".join(answer.casefold().split())
+def _squash(text):
+    return re.sub(r"\W+", " ", str(text)).casefold().strip()
+
+
+def _suppressed_texts(honcho, ws):
     for row in honcho.listing(ws, QUARANTINE):
         env = _envelope(row)
         fact = env.get("fact") if env and env.get("kind") == "quarantined" else None
-        text = " ".join(str((fact or {}).get("text", "")).casefold().split())
-        if len(text) >= 12 and text in said:
+        if fact and isinstance(fact.get("text"), str):
+            yield fact["text"]
+
+
+def _repeats_suppressed(honcho, ws, answer, question):
+    """True when a metered answer may rest on a corrected or revoked memory: it repeats such a text (ignoring case and
+    punctuation), or such a memory ranks among the hits for the question (holds at least half of its words). Honcho reasons
+    on its own side, so recall's tombstones cannot cover the answer; the quarantine peer holds the suppressed texts."""
+    said, want = f" {_squash(answer)} ", _words(question)
+    for raw in _suppressed_texts(honcho, ws):
+        text = _squash(raw)
+        shared = want & _words(raw)
+        if (len(text) >= 12 and f" {text} " in said) or (shared and 2 * len(shared) >= len(want)):
             return True
     return False
 
@@ -421,10 +436,13 @@ LINK_READ = 10  # the texts one question reads to check every memory-copied link
 
 
 def live_texts(honcho, query):
-    """-> the texts of the current memories nearest `query`, one read for a whole question: a corrected or revoked memory
-    is never among them. The gateway's own recall stays capped at RECALL_MAX; this is for a check, never an answer."""
+    """-> the current memories nearest `query` (id, text, stored day), one read for a whole question: a corrected or revoked
+    memory is never among them. The gateway's own recall stays capped at RECALL_MAX; this is for a check and a summary."""
     ws = _workspace({"workspace": "Personal"})
-    return [i["text"] for i in _recall(honcho, ws, query, LINK_READ, _tombstones(honcho, ws))[0]]
+    return [
+        {"id": i["id"], "text": i["text"], "stored_at_ct": i["stored_at_ct"]}
+        for i in _recall(honcho, ws, query, LINK_READ, _tombstones(honcho, ws))[0]
+    ]
 
 
 def _top_k(args):
@@ -520,13 +538,14 @@ def _run(op, args, state):
             raise MemoryError_("invalid_argument")
         _asks_left(state, client, _clock(state).timestamp())
         answer = honcho.chat(ws, question, level)
-        withheld = _repeats_suppressed(honcho, ws, answer)
+        considered, excluded = _recall(honcho, ws, question, CONSIDERED, _tombstones(honcho, ws))
+        # a suppressed memory among the hits for the question may be what the service reasoned from, in other words
+        withheld = _repeats_suppressed(honcho, ws, answer, question) or excluded["revoked"] > 0
         if withheld:
-            answer = "withheld: the answer repeated a memory that was corrected or revoked; ask again or use memory_recall"
-        considered = [
-            {"id": i["id"], "source": i["source"], "stored_at_ct": i["stored_at_ct"]}
-            for i in _recall(honcho, ws, question, CONSIDERED, _tombstones(honcho, ws))[0]
-        ]
+            answer = (
+                "withheld: the answer repeated a memory that was corrected or revoked; ask again or use memory_recall"
+            )
+        considered = [{"id": i["id"], "source": i["source"], "stored_at_ct": i["stored_at_ct"]} for i in considered]
         out = {
             "label": "memory-derived",
             "answer": answer,

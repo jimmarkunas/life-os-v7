@@ -50,6 +50,7 @@ lifeos/platform/graph/graph_aura.py
 lifeos/platform/graph/graph_canonical.py
 lifeos/platform/graph/graph_index.py
 lifeos/platform/graph/graph_life_key.py
+lifeos/platform/graph/graph_memory_statement.py
 lifeos/platform/graph/graph_sources.py
 lifeos/platform/graph/graph_tools.py
 lifeos/platform/hidden.py

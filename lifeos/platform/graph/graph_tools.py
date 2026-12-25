@@ -21,7 +21,7 @@ from lifeos.platform import (
     source_lookup,
     window_assertion,
 )
-from lifeos.platform.graph import graph_aura, graph_canonical, graph_index, graph_life_key
+from lifeos.platform.graph import graph_aura, graph_canonical, graph_index, graph_life_key, graph_memory_statement
 from lifeos.platform.inbox import agent_inbox, inbox_send
 from lifeos.platform.jira import jira_ticket
 
@@ -485,23 +485,34 @@ def _squash(text):
     return re.sub(r"\W+", " ", str(text)).casefold().strip()
 
 
-def _memory_texts(state, args, subject):
-    """-> the live memory texts nearest `subject`, or None when the memory service does not answer. One read per
-    question: the answer is kept for the rest of the call (SERVE_MEMO)."""
+MEMORY_READ = (
+    2.0  # seconds one memory read may take before memory is treated as silent; it never costs the graph answer
+)
+
+
+def _memory_items(state, args, subject):
+    """-> (items, why): the live memories nearest `subject` as {id, text, stored_at_ct}, or (None, why) when the caller may
+    not read memory ("denied") or the service is silent, late or failing ("unavailable"). One read per question, kept for
+    the rest of the call (SERVE_MEMO), under its own short time limit."""
     memo, key = SERVE_MEMO.get(), ("memory", subject)
     if memo is not None and key in memo:
         return memo[key]
-    try:
-        if state.get("honcho_texts"):
-            got = state["honcho_texts"](subject)
-        elif state.get("honcho"):
-            asked = {"workspace": "Personal", "query": subject[:300], "top_k": 3, "_client": args.get("_client")}
-            got = [i["text"] for i in (state["honcho"](asked) or {"items": None})["items"]]
-        else:
-            got = None
-        got = None if got is None else [_squash(t) for t in got]
-    except Exception:  # noqa: BLE001  the memory service did not answer: only memory-copied links are left out
-        got = None
+    if not _canonical_allowed(args, state, SOURCE_TOOL["honcho"]):
+        got = (None, "denied")
+    else:
+
+        def read(_question):
+            if state.get("honcho_texts"):
+                rows = state["honcho_texts"](subject)
+            elif state.get("honcho"):
+                asked = {"workspace": "Personal", "query": subject[:300], "top_k": 5, "_client": args.get("_client")}
+                rows = (state["honcho"](asked) or {"items": None})["items"]
+            else:
+                return None
+            return [{"text": r} if isinstance(r, str) else dict(r) for r in rows]
+
+        found = memory_router._finish(memory_router._start(read, subject), time.monotonic() + MEMORY_READ)
+        got = (None, "unavailable") if found is memory_router._LATE or found is None else (found, None)
     if memo is not None:
         memo[key] = got
     return got
@@ -511,9 +522,46 @@ def _from_memory(ref):
     return str(ref or "").startswith("memory:")
 
 
-def _both_said(texts, one, other):
-    one, other = _squash(one), _squash(other)
-    return any(one in said and other in said for said in texts)
+def _link_live(items, kind, person, company):
+    """Whether a live memory states this link: the loader's own pattern must read the text as this person, this kind of
+    link and this company (`Pat Doe no longer works at Acme` is not a statement the loader copies)."""
+    for item in items:
+        said = graph_memory_statement.memory_statement(item["text"])
+        if (
+            said
+            and graph_memory_statement.LINK_OF[said["kind"]] == kind
+            and _squash(said["name"]) == _squash(person)
+            and _squash(said["company"]) == _squash(company)
+        ):
+            return True
+    return False
+
+
+def _memory_verified(state, args, nodes, edges, subject, ended=False):
+    """-> (nodes, edges, why): the records without what memory no longer states. A link copied from memory stays only while
+    a live memory states it; a person's own relationship text stays unless every memory-copied link of that person went.
+    `why` is set only when memory-copied links were present and could not be checked. With `ended`, a "worked for" link
+    stays when memory is silent, as the end of that job (never shown), so a job memory ended is not current again."""
+    copied = {k for k, e in edges.items() if _from_memory(e.get("ref"))}
+    if not copied:
+        return nodes, edges, None
+    items, why = _memory_items(state, args, subject)
+    label = lambda n: nodes.get(n, {}).get("name") or n.split(":", 1)[1]
+    kept, live = {}, set()
+    for k, e in edges.items():
+        if k not in copied:
+            kept[k] = e
+        elif items is not None and _link_live(items, k[0], label(k[1]), label(k[2])):
+            kept[k] = e
+            live.add(k[1])
+        elif ended and items is None and k[0] == "WORKED_FOR":
+            kept[k] = {**e, "ended_only": True}
+    people = {k[1] for k in copied} - live
+    nodes = {
+        n: ({f: v for f, v in node.items() if f not in ("rel", "relc")} if n in people else node)
+        for n, node in nodes.items()
+    }
+    return nodes, kept, why
 
 
 def _asked(source, args, state, now):
@@ -575,14 +623,19 @@ def _asked(source, args, state, now):
                     return None
             copied = [k for k in data["related"] if _from_memory(k.get("ref")) and k.get("name")]
             if copied:  # one memory read for all of them; a link no live memory states is not served
-                texts = _memory_texts(state, args, entity.split(":", 1)[-1])
-                if texts is None:
-                    args.get("_note", {})["memory_links"] = "unavailable"
+                about = entity.split(":", 1)[-1]
+                items, why = _memory_items(state, args, about)
+                if why:
+                    args.get("_note", {})["memory_links"] = why
+                person = lambda k: about if k["direction"] == "out" else k["name"]
+                company = lambda k: k["name"] if k["direction"] == "out" else about
                 data["related"] = [
                     k
                     for k in data["related"]
-                    if k not in copied or (texts is not None and _both_said(texts, entity.split(":", 1)[-1], k["name"]))
+                    if k not in copied or (items is not None and _link_live(items, k["type"], person(k), company(k)))
                 ]
+                if data.get("rel") and not any(k in data["related"] for k in copied):
+                    data = {k: v for k, v in data.items() if k not in ("rel", "relc")}
             facts = [
                 {
                     "subject": f"{k['type']} {k['direction']} {k['node']}"
@@ -1001,6 +1054,7 @@ def _people_about(question, state, args):
         nodes, edges, provenance = _serve(state)
     except GraphError:
         return None
+    nodes, edges, _why = _memory_verified(state, args, nodes, edges, " ".join(terms))
     texts = {n: [] for n, node in nodes.items() if node.get("kind") == "Person"}
     for n in texts:
         node = nodes[n]
@@ -1342,7 +1396,7 @@ def _summary(question, args, state, now):
         return None
     kind, name = target.split(":", 1)
 
-    shared_down = []  # set when the memory service did not answer, so memory-copied links were left out
+    shared_down = []  # set when memory could not be read (denied or silent), so memory-copied links were left out
     shared = []  # a name two records carry: never summarized, the question is answered as before (AMBIGUOUS)
 
     def graph(_question):
@@ -1357,31 +1411,25 @@ def _summary(question, args, state, now):
             return {"facts": [], "freshness": "fresh", "provenance": {"fetched_at": ct_stamp.stamp(now)}}
         nodes, edges, provenance = _serve(state)
         start_id = f"{kind}:{data['provenance']['key']}"
-        copied = [k for k, e in edges.items() if _from_memory(e.get("ref")) and start_id in (k[1], k[2])]
-        if copied:  # a link copied from memory stays only while a live memory still states it
-            texts = _memory_texts(state, args, name)
-            if texts is None:
-                shared_down.append(True)
-            label = lambda n: nodes.get(n, {}).get("name") or n.split(":", 1)[1]
-            edges = {
-                k: e
-                for k, e in edges.items()
-                if k not in copied or (texts is not None and _both_said(texts, label(k[1]), label(k[2])))
-            }
+        nodes, edges, why = _memory_verified(state, args, nodes, edges, name, ended=True)
+        if why:
+            shared_down.append(why)
         facts = synthesis.graph_facts(start_id, nodes, edges)
         return {"facts": facts, "freshness": "fresh", "provenance": provenance}
 
     def honcho(_question):
-        got = state["honcho"]({"workspace": "Personal", "query": name, "top_k": 5, "_client": args.get("_client")})
+        items, _why = _memory_items(state, args, name)  # the one read the link check already made
+        if items is None:
+            return None
         facts = [
             {
-                "subject": f"noted {i['id']}",
+                "subject": f"noted {i.get('id')}",
                 "value": str(i["text"])[:FACT_MAX],
                 "revised": _iso(i.get("stored_at_ct")),
-                "ref": f"memory {i['id']}",
+                "ref": f"memory {i.get('id')}",
                 "note": True,
             }
-            for i in got.get("items") or []
+            for i in items
             if _says(str(i.get("text")), name)
         ]
         return {"facts": facts, "freshness": "fresh", "provenance": {"fetched_at": ct_stamp.stamp(now)}}
@@ -1394,7 +1442,9 @@ def _summary(question, args, state, now):
         facts = []
         for f in got["facts"]:
             found = re.match(r"(\S+) \(last changed ([^)]*)\)", f["value"])
-            if found and _says(f["subject"], name):  # a file named for the full subject: when it changed, never its text
+            if found and _says(
+                f["subject"], name
+            ):  # a file named for the full subject: when it changed, never its text
                 facts.append({"subject": f["subject"], "value": "yes", "revised": _iso(found[2]), "ref": found[1]})
         return {**got, "facts": facts}
 
@@ -1416,6 +1466,7 @@ def _summary(question, args, state, now):
         return source != "graph" or not _graph_reads_canonical(args, state) or _canonical_routes_allowed(args, state)
 
     providers = {"graph": graph, "honcho": honcho, "drive": drive, "jira": jira}
+    _memory_items(state, args, name)  # the one read, made before the providers run side by side, so they share it
     order = [s for s in providers if (s != "jira" or row) and (s != "graph" or not row)]
     left = max(0.0, deadline - time.monotonic())
     out = memory_router.reason(question, providers, authorized, sources=order, budget=left)
@@ -1425,7 +1476,7 @@ def _summary(question, args, state, now):
     said = synthesis.summary(out["facts"], kind, _iso(today))
     skipped = {s: why for s, why in out["skipped"].items() if why != "incomplete"}  # an empty answer is not an outage
     if shared_down:
-        skipped["memory_links"] = "unavailable"
+        skipped["memory_links"] = shared_down[0]
     status = (
         "PARTIAL"
         if "timeout" in skipped.values()

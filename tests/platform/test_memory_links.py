@@ -1,7 +1,9 @@
 """Links the graph copied from memory: one memory read per question, a revoked one is not served, a silent service leaves out only those."""
 
+import threading
 import unittest
 from datetime import datetime
+from unittest import mock
 
 from lifeos.platform.gate import mcp_access
 from lifeos.platform.graph import graph_index as gi
@@ -18,7 +20,11 @@ class MemoryLinks(unittest.TestCase):
         pat = key.key("person", "Pat Sample")
         nodes = [{"kind": "Person", "person": pat, "name": "Pat Sample"}]
         edges = []
-        for company, ref in (("Acme Labs", "memory:people-1"), ("Beta Works", "memory:people-1"), ("Gamma Co", "repo:x")):
+        for company, ref in (
+            ("Acme Labs", "memory:people-1"),
+            ("Beta Works", "memory:people-1"),
+            ("Gamma Co", "repo:x"),
+        ):
             nodes.append({"kind": "Company", "co": key.key("co", company), "name": company})
             edges.append(
                 {
@@ -34,23 +40,25 @@ class MemoryLinks(unittest.TestCase):
         self.client, self.store, self.reads = Counting(), gi.MemoryStore(), []
         gi.apply(self.client, self.store, gt.NS, nodes, edges, NOW)
 
-    def ask(self, texts, **over):
+    def ask(self, texts, client="mac-claude-code", **over):
         def read(subject):
             self.reads.append(subject)
             if texts is None:
                 raise RuntimeError("down")
+            if callable(texts):
+                return texts()
             return texts
 
         have = {
             **state(self.client, self.store, NOW),
             "access": mcp_access.load(),
-            "honcho": lambda _q: {"items": []},
+            "honcho": lambda _q: self.reads.append("honcho") or {"items": []},
             "honcho_texts": read,
             "drive_search": lambda *_a: {"results": []},
             "drive_read": lambda *_a: None,
             **over,
         }
-        return gt.run("ask_sources", {"question": ASK, "_client": "mac-claude-code"}, have)
+        return gt.run("ask_sources", {"question": ASK, "_client": client}, have)
 
     def test_one_read_serves_every_link_and_a_link_no_live_memory_states_is_not_served(self):
         out = self.ask(["Pat Sample works at Acme Labs."])
@@ -65,10 +73,73 @@ class MemoryLinks(unittest.TestCase):
             (["works at: Gamma Co"], "unavailable", "DEGRADED"),
         )
 
+    works = staticmethod(lambda out: [r["fact"] for r in out["summary"]["now"] if r["fact"].startswith("works at")])
+
+    def test_a_text_that_holds_both_names_but_denies_or_changes_the_link_does_not_keep_it(self):
+        out = self.ask(["Pat Sample no longer works at Acme Labs.", "Pat Sample worked at Beta Works."])
+        self.assertEqual(self.works(out), ["works at: Gamma Co"])
+
+    def test_a_relationship_text_copied_from_memory_goes_with_its_links_and_stays_while_one_is_stated(self):
+        nodes = {
+            "Person:p": {"kind": "Person", "name": "Pat Sample", "rel": "works at", "relc": "high"},
+            "Company:c": {"kind": "Company", "name": "Acme Labs"},
+        }
+        edges = {("WORKS_AT", "Person:p", "Company:c"): {"ref": "memory:people-1"}}
+        for texts, kept in ((["Pat Sample works at Acme Labs."], True), (["Pat Sample left Acme Labs."], False)):
+            have = {"access": mcp_access.load(), "honcho_texts": lambda _s, t=texts: t}
+            got, links, _why = gt._memory_verified(have, {"_client": "mac-claude-code"}, nodes, edges, "Pat Sample")
+            self.assertEqual(("rel" in got["Person:p"], bool(links)), (kept, kept))
+
+    def test_a_hanging_memory_service_loses_only_its_links_and_a_summary_reads_memory_once(self):
+        release = threading.Event()
+        with mock.patch.object(gt, "MEMORY_READ", 0.2):
+            out = self.ask(lambda: release.wait(5) and [])
+        release.set()
+        self.assertEqual((self.works(out), out["skipped"].get("memory_links")), (["works at: Gamma Co"], "unavailable"))
+        self.reads.clear()
+        self.ask(["Pat Sample works at Acme Labs."])
+        self.assertEqual(len(self.reads), 1)  # the link check and the notes share the one read
+
+    def test_a_caller_who_may_not_read_memory_is_not_served_links_copied_from_it(self):
+        real = gt._canonical_allowed
+        deny = lambda args, state, tool="jira_ticket": tool != "memory_recall" and real(args, state, tool)
+        with mock.patch.object(gt, "_canonical_allowed", deny):
+            out = self.ask(["Pat Sample works at Acme Labs."])
+        self.assertEqual(
+            (self.works(out), self.reads, out["skipped"].get("memory_links")), (["works at: Gamma Co"], [], "denied")
+        )
+
+    def test_a_job_memory_ended_stays_ended_when_memory_is_silent_and_the_end_is_never_shown(self):
+        pat, acme = key.key("person", "Pat Sample"), key.key("co", "Acme Labs")
+        nodes = [
+            {"kind": "Person", "person": pat, "name": "Pat Sample"},
+            {"kind": "Company", "co": acme, "name": "Acme Labs"},
+        ]
+        edge = lambda kind, ref, day: {
+            "type": kind,
+            "src": f"Person:{pat}",
+            "dst": f"Company:{acme}",
+            "ws": "Personal",
+            "evidence_at": day,
+            "basis": "confirmed",
+            "ref": ref,
+        }
+        edges = [edge("WORKS_AT", "repo:x", "2024-05-01"), edge("WORKED_FOR", "memory:people-2", "2026-12-01")]
+        self.client, self.store = Counting(), gi.MemoryStore()
+        gi.apply(self.client, self.store, gt.NS, nodes, edges, NOW)
+        out = self.ask(None)
+        shown = " ".join(r["fact"] for part in ("now", "changed") for r in out["summary"][part])
+        self.assertNotIn("Acme Labs", shown)
+        self.assertEqual(out["skipped"].get("memory_links"), "unavailable")
+
     def test_a_drive_file_is_kept_only_when_its_name_holds_the_full_name(self):
         for title, kept in (("Pat Sample notes", 1), ("Pat Jones notes", 0)):
             doc = {"name": title, "web_view_link": "https://x.test/f", "modified": "2026-12-01", "text": "t"}
-            out = self.ask(["Pat Sample works at Acme Labs."], drive_search=lambda *_a: {"results": [{"id": "f1"}]}, drive_read=lambda *_a, d=doc: d)
+            out = self.ask(
+                ["Pat Sample works at Acme Labs."],
+                drive_search=lambda *_a: {"results": [{"id": "f1"}]},
+                drive_read=lambda *_a, d=doc: d,
+            )
             self.assertEqual(sum(r["fact"].startswith("Drive file") for r in out["summary"]["now"]), kept)
 
 
