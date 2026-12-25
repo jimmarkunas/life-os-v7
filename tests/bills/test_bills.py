@@ -148,14 +148,15 @@ class BillStateTests(unittest.TestCase):
         buckets = state.classify([unpaid, untagged, auto, tagged_paid], TODAY)
         self.assertEqual(buckets["stale_due"], [unpaid, untagged])
         self.assertEqual(buckets["autopay_unconfirmed"], [auto])
-        self.assertEqual(buckets["paid"], [tagged_paid])
+        self.assertEqual((buckets["paid"], buckets["paid_not_moved"]), ([tagged_paid], [tagged_paid]))
         rows = [
             {**row, "Name": f"Bill {i}", "page_id": f"p{i}", "Next Due": None}
-            for i, row in enumerate(buckets["stale_due"] + [auto])
+            for i, row in enumerate(buckets["stale_due"] + [auto, tagged_paid])
         ]
         blocks, counts = card.render(payload_rows(rows), now=datetime(2026, 4, 2, 9, tzinfo=timezone.utc))
         text = blocks[0]["paragraph"]["rich_text"][0]["text"]["content"]
         self.assertIn("2 overdue · 1 autopay past its date, payment not confirmed", text)
+        self.assertIn("1 marked paid, not moved to the next date", text)
         self.assertEqual((counts["overdue"], counts["autopay_unconfirmed"]), (2, 1))
 
     def test_due_today_and_next_seven_days_use_chicago_date(self):
