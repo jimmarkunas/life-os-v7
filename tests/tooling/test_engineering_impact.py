@@ -39,8 +39,20 @@ class EngineeringImpact(unittest.TestCase):
         for part in ("depends_on_it", "it_depends_on", "tests", "release"):
             self.assertGreater(answer[part]["total"], 0, part)
             self.assertTrue(all(i["source"].startswith("repo:") for i in answer[part]["items"]), part)
-        self.assertEqual(answer["release"]["items"][0]["item"], ei.MANIFEST)
+        carried = answer["release"]["items"] + answer["must_change_or_check"]["items"]
+        self.assertIn(ei.MANIFEST, {i["item"] for i in carried})
         self.assertIn("tools/generate_gateway_ops.py", {i["item"] for i in answer["depends_on_it"]["items"]})
+
+    def test_what_changes_together_by_habit_comes_first_short_with_its_reason_and_is_not_repeated(self):
+        answer = ei.impact("lifeos/platform/graph/graph_tools.py")
+        first = answer["must_change_or_check"]
+        names = {i["item"] for i in first["items"]}
+        self.assertLessEqual(first["total"], ei.FIRST_MAX)
+        self.assertTrue({"lifeos/buzz/gateway_ops.json", "lifeos/platform/mcp_access.json", "lifeos/platform/codes.json"} <= names)
+        self.assertTrue(all(i["source"].startswith(("check:", "history:")) and i["kind"] for i in first["items"]))
+        for part in ("depends_on_it", "tests", "release"):
+            self.assertFalse(names & {i["item"] for i in answer[part]["items"]}, part)
+        self.assertIn("tests/platform/test_mcp_access.py", {i["item"] for i in ei.impact("lifeos/platform/graph/graph_tools.py", limit=500)["tests"]["items"]})
 
     def test_a_data_file_a_service_and_a_build_record_are_found_and_nothing_else_is(self):
         self.assertIn(

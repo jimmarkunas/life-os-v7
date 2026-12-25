@@ -12,13 +12,16 @@ import argparse
 import ast
 import json
 import pathlib
+import re
+import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from lifeos.platform import codes  # noqa: E402
 from lifeos.platform.graph import graph_index as gi, graph_repo_sources  # noqa: E402
-from tests import quickselect, testindex  # noqa: E402
+from tests import config_scan, quickselect, testindex  # noqa: E402
 from tools import buzz_release  # noqa: E402
 
 CAP = 40
@@ -79,6 +82,129 @@ def _tools_importing(root, known):
     return out
 
 
+# What changes together by habit, not by import. The first group takes each rule from a check the repository runs (source
+# "check:<test>"); where no check says so, from the merged history (source "history:<n> past changes").
+GENERATED = (
+    "lifeos/platform/mcp_access.json",
+    "lifeos/platform/capability_catalog.json",
+    "docs/agent/commands.md",
+    MANIFEST,
+)
+GATEWAY_OPS = "lifeos/buzz/gateway_ops.json"
+HISTORY_CHANGES, HISTORY_SHARE, HISTORY_MIN, HISTORY_BIG, FIRST_MAX = 60, 0.6, 3, 40, 15
+
+
+def _config_rows(root):
+    """{NAME: (config file, kind)} from every lifeos/<package>/config.txt (the registry tests/contracts/test_config_registry.py checks)."""
+    rows = {}
+    for p in sorted((root / "lifeos").rglob("config.txt")):
+        for line in _text(p).splitlines():
+            parts = line.split(None, 2)
+            if len(parts) >= 2 and config_scan.NAME.match(parts[0]):
+                rows[parts[0]] = (p.relative_to(root).as_posix(), parts[1].split(":", 1)[0])
+    return rows
+
+
+def _checks(root, path, text):
+    """-> the files a check of the repository demands be changed or looked at together with `path`, each with its reason."""
+    out = []
+
+    def add(item, why, check):
+        if item != path:
+            out.append(_item(item, why, "check:" + check))
+
+    py = path.endswith(".py")
+    if py and path.startswith("lifeos/"):
+        add(
+            "docs/platform/module-index.json",
+            "generated, one line per module from its first docstring paragraph: regenerate when the module is added, removed or that paragraph changes (python tools/module_index.py)",
+            "tests/contracts/test_generated_indexes.py",
+        )
+    if py and set(codes.candidates(text)) & (set(codes.CODES) | set(codes.NOT_CODES)):
+        add(
+            "lifeos/platform/codes.json",
+            "every code the code can emit is registered there, with its words",
+            "tests/contracts/test_codes.py",
+        )
+        add(
+            "lifeos/platform/not_codes.json",
+            "a code-shaped word that is not a code is listed there, so the code check passes",
+            "tests/contracts/test_codes.py",
+        )
+    if py and path.startswith("lifeos/"):
+        names, _ = config_scan.reads_in(text)
+        rows, files = _config_rows(root), {}
+        for name in sorted(names):
+            if name in rows:
+                files.setdefault(rows[name][0], []).append(f"{name} ({rows[name][1]})")
+        for file, named in files.items():
+            add(
+                file,
+                "registers the environment names it reads: " + ", ".join(named[:3]) + (" …" if len(named) > 3 else ""),
+                "tests/contracts/test_config_registry.py",
+            )
+        secrets = [n for n in names if n in rows and rows[n][1] == "secret"]
+        if secrets:
+            add(
+                "deploy/buzz-mcp/place-credentials",
+                "a secret it reads is placed on the host encrypted, by name: " + ", ".join(secrets[:3]),
+                "tests/buzz/test_place_credentials.py",
+            )
+            add(
+                "lifeos/platform/credential_list.py",
+                "the credential inventory (where each is read, when it expires; names and dates only)",
+                "tests/contracts/test_config_registry.py",
+            )
+    if path.startswith("docs/") and path.endswith(".md") or path == "docs/index-source.json":
+        for index in ("INDEX.md", "docs/index.json", "docs/README.md"):
+            add(index, "generated from docs/index-source.json: regenerate (python tools/gen_indexes.py)", "tests/contracts/test_generated_indexes.py")
+    ops = []
+    try:
+        ops = [o["name"] for o in json.loads(_text(root / GATEWAY_OPS)).get("operations", [])]
+    except ValueError:
+        pass
+    defines = py and sum(f'"{n}"' in text for n in ops) >= 3
+    if path == GATEWAY_OPS or path == "lifeos/buzz/gateway_ops.py" or defines:
+        for item in (GATEWAY_OPS, *GENERATED):
+            add(
+                item,
+                "the operation list is the one source; the access table, the capability catalog, the commands page and the release manifest are generated from it (python tools/generate_gateway_ops.py)",
+                "tests/platform/test_gateway_ops.py",
+            )
+    if path in (*GENERATED, "lifeos/platform/capability_catalog.json"):
+        add(GATEWAY_OPS, "the generated table is never edited by hand: its source is the operation list", "tests/platform/test_gateway_ops.py")
+    return out
+
+
+def _history(root, path, rev="HEAD"):
+    """-> files that changed with `path` in most of its past changes (at least HISTORY_MIN of them, and HISTORY_SHARE of the changes
+    that were not sweeping), each with how often. Reads only the repository's merged history."""
+    git = ["git", "-C", str(root)]
+    try:
+        shas = subprocess.run(
+            [*git, "log", "--no-merges", f"-n{HISTORY_CHANGES}", "--format=%H", rev, "--", path],
+            capture_output=True, text=True, timeout=30, check=True,
+        ).stdout.split()
+        together = {}
+        used = 0
+        for sha in shas:
+            files = subprocess.run(
+                [*git, "show", "--no-renames", "--name-only", "--format=", sha], capture_output=True, text=True, timeout=30, check=True
+            ).stdout.split()
+            if len(files) > HISTORY_BIG:
+                continue
+            used += 1
+            for f in set(files) - {path}:
+                together[f] = together.get(f, 0) + 1
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [
+        _item(f, f"changed with it in {n} of its last {used} changes", f"history:{n} of {used}")
+        for f, n in sorted(together.items(), key=lambda kv: (-kv[1], kv[0]))
+        if n >= HISTORY_MIN and n / used >= HISTORY_SHARE and (root / f).exists()
+    ]
+
+
 def _item(name, kind, source):
     return {"item": name, "kind": kind, "source": source}
 
@@ -120,7 +246,7 @@ def _find_node(root, text):
     return hit[0] if len(hit) == 1 else None
 
 
-def impact(target, root=ROOT, limit=CAP):
+def impact(target, root=ROOT, limit=CAP, rev="HEAD"):
     """-> {target, kind, depends_on_it, it_depends_on, tests, release} (each a list of {item, kind, source} with its total), or
     None when the target is neither a file, a module, a service nor a record of the build area."""
     root = pathlib.Path(root)
@@ -135,6 +261,7 @@ def impact(target, root=ROOT, limit=CAP):
         return found and {
             "target": nid,
             "kind": "record",
+            "must_change_or_check": {"total": 0, "items": []},
             "depends_on_it": _cap(found["depends_on_it"], limit),
             "it_depends_on": _cap(found["it_depends_on"], limit),
             "tests": _cap([]),
@@ -195,9 +322,32 @@ def impact(target, root=ROOT, limit=CAP):
             ships = rel.startswith(SHIPPING) and p.suffix in {".yml", ".yaml", ".sh", ".service", ".timer"}
             how = "runs or ships it" if ships else "documents it" if docs else "names it"
             (release if ships else needed_by).append(_item(rel, how, "repo:" + rel))
+    first = {}
+    for it in [*_checks(root, path, _text(root / path)), *_history(root, path, rev)]:
+        first.setdefault(it["item"], it)  # a check outranks the history
+    first = list(first.values())[:FIRST_MAX]
+    for it in first:  # a table the change regenerates is read by modules and tests of its own
+        if it["item"] in (GATEWAY_OPS, *GENERATED, "lifeos/platform/credential_list.py"):
+            loaders = testindex.data_loaders(it["item"], root) if not it["item"].endswith(".py") else {"lifeos.platform.credential_list"}
+            names = testindex.data_readers(it["item"], root) if not it["item"].endswith(".py") else set()
+            for t in names | quickselect.reaching_tests(loaders & set(known), root):
+                tests.append(_item(t, "test of a table the change regenerates", "repo:tests/ names or reaches " + it["item"]))
+    have = {i["item"] for i in tests}
+    for p in sorted((root / "tests").rglob("test_*.py")):  # a test file that star-imports a test runs that test's cases too
+        rel = p.relative_to(root).as_posix()
+        for dotted in re.findall(r"^from (tests\.[\w.]+) import \*", _text(p), re.M):
+            if dotted in have and rel not in have:
+                tests.append(_item(rel, "test, star-imports a test", "repo:" + rel))
+    for i in tests:  # a test is named by its file, like everything else here
+        i["item"] = i["item"].replace(".", "/") + ".py" if i["item"].startswith("tests.") else i["item"]
+    named = {i["item"] for i in first}
+    needed_by = [i for i in needed_by if i["item"] not in named]
+    tests = [i for i in tests if i["item"] not in named]
+    release = [i for i in release if i["item"] not in named]
     return {
         "target": path,
         "kind": "file",
+        "must_change_or_check": {"total": len(first), "items": first},
         "depends_on_it": _cap(needed_by, limit),
         "it_depends_on": _cap(needs, limit),
         "tests": _cap(tests, limit),
@@ -219,7 +369,7 @@ def main(argv=None):
         print(json.dumps(answer, indent=1, sort_keys=True))
         return 0
     print(f"{answer['kind']} {answer['target']}")
-    for part in ("depends_on_it", "it_depends_on", "tests", "release"):
+    for part in ("must_change_or_check", "depends_on_it", "it_depends_on", "tests", "release"):
         print(f"{part.replace('_', ' ')}: {answer[part]['total']}")
         for i in answer[part]["items"]:
             print(f"  {i['item']} ({i['kind']}) <- {i['source']}")
