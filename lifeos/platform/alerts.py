@@ -56,7 +56,8 @@ def reconcile(active: list[Alert], state: dict[str, dict[str, Any]], now: dt.dat
             continue
         plan.kept.append(alert)
         last = known.get("last_notified")
-        if last is None or now - last >= dt.timedelta(hours=REMIND_HOURS.get(alert.severity, 24)):
+        once = key.startswith("expiry_soon_")  # a notice is sent one time; the page that follows has its own key
+        if last is None or (not once and now - last >= dt.timedelta(hours=REMIND_HOURS.get(alert.severity, 24))):
             plan.notify.append(("remind", alert))
     for key, known in state.items():
         if key not in live:

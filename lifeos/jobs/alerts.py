@@ -240,9 +240,12 @@ def detect(counts, now, expiries=None):
         )
     for key, item in (expiries or {}).items():
         days = (dt.date.fromisoformat(item["expires"]) - now.date()).days
-        if days <= 7:
+        if days <= credentials.WARN_AHEAD_DAYS:
             state = "expired" if days < 0 else f"expires in {days} day(s)"
             out.append(alerts.Alert(f"expiry_{key}", alerts.PAGE, f"{item['label']} {state}", "", item["renew"]))
+        elif days <= credentials.NOTICE_AHEAD_DAYS:
+            title = f"{item['label']} expires in {days} day(s)"
+            out.append(alerts.Alert(f"expiry_soon_{key}", alerts.INFO, title, "", item["renew"]))
     return out
 
 

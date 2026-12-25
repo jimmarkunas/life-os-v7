@@ -52,6 +52,7 @@ CODES workflow_only:workflow Failure codes collected by an earlier workflow step
 COMPARE_NAMES input Set from the doppler-load action's names input: the secret names the Doppler trial compares (LIFE-863)
 DOMAINS_PHASE input Set from the domains workflow's phase input: tick marks the early run of a tick (LIFE-775)
 DOPPLER_CONFIG input Set from the doppler-load action's config input: the Doppler config, prd (LIFE-863)
+DOPPLER_NAMES_FILE input Runner temp file the parity compare step writes the Doppler names to, names only
 DOPPLER_PROJECT input Set from the doppler-load action's project input: the Doppler project, life-os (LIFE-863)
 DOPPLER_TOKEN input Set from the GitHub secret DOPPLER_TOKEN (the one read-only Doppler service token, parity compares only; LIFE-863)
 FAIL_ON_DRIFT input Set by the daily parity workflow: any non-empty value makes the Bitwarden and Doppler compare exit 1 on any difference

@@ -2,7 +2,8 @@
 
     python -m lifeos.platform.doppler_compare
         env: DOPPLER_TOKEN, DOPPLER_PROJECT, DOPPLER_CONFIG, COMPARE_NAMES (comma list), BITWARDEN (JSON name -> value;
-        a name not in it is read from the job environment), FAIL_ON_DRIFT (non-empty: exit 1 unless every name matched)
+        a name not in it is read from the job environment), DOPPLER_NAMES_FILE (optional: the Doppler
+        names are written there, never a value), FAIL_ON_DRIFT (non-empty: exit 1 unless every name matched)
 
 A name Bitwarden did not load is `not_loaded`, never a false `missing_in_bitwarden`; Doppler names outside COMPARE_NAMES
 are `extra_in_doppler` (information only). Output: one `doppler-compare: {...}` line (counts, NAMES, a code, read time)
@@ -108,6 +109,9 @@ def main(environ=os.environ, fetcher=fetch, clock=time.monotonic, out=print):
         if status != "ok":
             result["code"] = status
         else:
+            if environ.get("DOPPLER_NAMES_FILE"):  # names only, for lifeos.platform.credential_rows
+                with open(environ["DOPPLER_NAMES_FILE"], "w") as handle:
+                    handle.write("\n".join(sorted(doppler)))
             for value in doppler.values():
                 for line in str(
                     value or ""
