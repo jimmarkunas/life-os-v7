@@ -156,6 +156,9 @@ class Reasoning(unittest.TestCase):
         self.assertNotIn("jira", r.plan(self.QUESTION))
         self.assertEqual(r.plan(None), ("notion", "github"))
 
+    def test_plan_routes_sheet_row_references_to_drive(self):
+        self.assertIn("drive", r.plan("What status phrase is stated in row SAMPLE-42?"))
+
     def test_sources_agree_every_fact_is_cited_and_only_planned_sources_are_asked(self):
         p, calls = providers(graph=fact("agent", "hermes"), canonical=fact("req", "x"))
         found = {
