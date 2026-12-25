@@ -157,7 +157,11 @@ def _checks(root, path, text):
             )
     if path.startswith("docs/") and path.endswith(".md") or path == "docs/index-source.json":
         for index in ("INDEX.md", "docs/index.json", "docs/README.md"):
-            add(index, "generated from docs/index-source.json: regenerate (python tools/gen_indexes.py)", "tests/contracts/test_generated_indexes.py")
+            add(
+                index,
+                "generated from docs/index-source.json: regenerate (python tools/gen_indexes.py)",
+                "tests/contracts/test_generated_indexes.py",
+            )
     ops = []
     try:
         ops = [o["name"] for o in json.loads(_text(root / GATEWAY_OPS)).get("operations", [])]
@@ -172,7 +176,11 @@ def _checks(root, path, text):
                 "tests/platform/test_gateway_ops.py",
             )
     if path in (*GENERATED, "lifeos/platform/capability_catalog.json"):
-        add(GATEWAY_OPS, "the generated table is never edited by hand: its source is the operation list", "tests/platform/test_gateway_ops.py")
+        add(
+            GATEWAY_OPS,
+            "the generated table is never edited by hand: its source is the operation list",
+            "tests/platform/test_gateway_ops.py",
+        )
     return out
 
 
@@ -183,13 +191,20 @@ def _history(root, path, rev="HEAD"):
     try:
         shas = subprocess.run(
             [*git, "log", "--no-merges", f"-n{HISTORY_CHANGES}", "--format=%H", rev, "--", path],
-            capture_output=True, text=True, timeout=30, check=True,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=True,
         ).stdout.split()
         together = {}
         used = 0
         for sha in shas:
             files = subprocess.run(
-                [*git, "show", "--no-renames", "--name-only", "--format=", sha], capture_output=True, text=True, timeout=30, check=True
+                [*git, "show", "--no-renames", "--name-only", "--format=", sha],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=True,
             ).stdout.split()
             if len(files) > HISTORY_BIG:
                 continue
@@ -328,12 +343,20 @@ def impact(target, root=ROOT, limit=CAP, rev="HEAD"):
     first = list(first.values())[:FIRST_MAX]
     for it in first:  # a table the change regenerates is read by modules and tests of its own
         if it["item"] in (GATEWAY_OPS, *GENERATED, "lifeos/platform/credential_list.py"):
-            loaders = testindex.data_loaders(it["item"], root) if not it["item"].endswith(".py") else {"lifeos.platform.credential_list"}
+            loaders = (
+                testindex.data_loaders(it["item"], root)
+                if not it["item"].endswith(".py")
+                else {"lifeos.platform.credential_list"}
+            )
             names = testindex.data_readers(it["item"], root) if not it["item"].endswith(".py") else set()
             for t in names | quickselect.reaching_tests(loaders & set(known), root):
-                tests.append(_item(t, "test of a table the change regenerates", "repo:tests/ names or reaches " + it["item"]))
+                tests.append(
+                    _item(t, "test of a table the change regenerates", "repo:tests/ names or reaches " + it["item"])
+                )
     have = {i["item"] for i in tests}
-    for p in sorted((root / "tests").rglob("test_*.py")):  # a test file that star-imports a test runs that test's cases too
+    for p in sorted(
+        (root / "tests").rglob("test_*.py")
+    ):  # a test file that star-imports a test runs that test's cases too
         rel = p.relative_to(root).as_posix()
         for dotted in re.findall(r"^from (tests\.[\w.]+) import \*", _text(p), re.M):
             if dotted in have and rel not in have:
