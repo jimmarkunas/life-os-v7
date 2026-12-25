@@ -33,6 +33,15 @@ PREFIX = {
 }
 LINKS = {"works_at": "WORKS_AT", "co_founder_of": "CO_FOUNDER_OF", "worked_for": "WORKED_FOR", "advises": "ADVISES"}
 RUN = "people2"
+# Owner-approved reversible hides. Keep only hashed graph ids here; removing an id restores it on the next refresh.
+OWNER_SUPPRESSED_PERSON_IDS = frozenset(
+    {
+        "Person:231ca8a296e36320",
+        "Person:c63fc79768903646",
+        "Person:bd8605c15b8087bb",
+        "Person:5348bfabf1b16428",
+    }
+)
 GMAIL_DAYS, QUIET_DAYS = 365, 183
 MAX_GMAIL_PAGES = 400
 GMAIL_SECONDS = 240  # one source may not use the whole unit's time; past this it fails with the reason time_cap
@@ -780,6 +789,7 @@ def people_records(raw_rows, run_day, excluded=None, proposals=None, info=None):
             type=etype, src=src, dst=dst, ws="Personal", evidence_at=day, basis=basis, ref=ref
         )
 
+    owner_suppressed = set()
     for name, same in sorted(by_name.items()):
         for group in same:
             members = [rows[i] for i in group]
@@ -790,6 +800,9 @@ def people_records(raw_rows, run_day, excluded=None, proposals=None, info=None):
                 "person", name if len(same) == 1 else f"{name} {mark or '|'.join(sorted({m['s'] for m in members}))}"
             )
             who = f"Person:{ident}"
+            if who in OWNER_SUPPRESSED_PERSON_IDS:
+                owner_suppressed.add(who)
+                continue
             people.add(who)
             owner.setdefault(name, []).append((who, {norm(m["company"]) for m in members}))
             names = {norm(m["name"]): m["name"] for m in members}
@@ -861,6 +874,7 @@ def people_records(raw_rows, run_day, excluded=None, proposals=None, info=None):
         people_clusters=len(groups),
         people_merged=len(rows) - len(groups),
         people_name_shared=sum(len(g) > 1 for g in by_name.values()),
+        people_owner_suppressed=len(owner_suppressed),
     )
     return list(nodes.values()), list(edges.values()), people
 
@@ -870,7 +884,10 @@ def carry(existing_nodes, existing_edges):
     edges = [
         {k: v for k, v in e.items() if k != "suppressed"}
         for e in existing_edges.values()
-        if not e["suppressed"] and f":{RUN}-" in e.get("ref", "")
+        if not e["suppressed"]
+        and f":{RUN}-" in e.get("ref", "")
+        and e["src"] not in OWNER_SUPPRESSED_PERSON_IDS
+        and e["dst"] not in OWNER_SUPPRESSED_PERSON_IDS
     ]
     ids = {e[end] for e in edges for end in ("src", "dst")}
     return [
