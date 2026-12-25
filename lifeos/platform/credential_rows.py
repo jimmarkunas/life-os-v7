@@ -1,10 +1,10 @@
 """One row per credential in the Notion list Token Expiry: names and dates only, never a value.
 
-    python -m lifeos.platform.credential_rows       env: DOPPLER_TOKEN, DOPPLER_PROJECT, DOPPLER_CONFIG, NOTION_API_TOKEN
+    python -m lifeos.platform.credential_rows       env: DOPPLER_NAMES_FILE, NOTION_API_TOKEN
 
 Names come from the Bitwarden items the daily parity job loads (the `parity` set: the job runs this only when every one of
-them loaded, and a runner cannot list the rest) and from Doppler, whose reply is cut to its names at once. The other
-Bitwarden projects cannot be read here, so each gets one `not readable` row. An existing row keeps every text it has: the
+them loaded, and a runner cannot list the rest) and from the names file the compare step writes for Doppler, so this step
+holds no Doppler token and never sees a value. The other Bitwarden projects cannot be read here, so each gets one `not readable` row. An existing row keeps every text it has: the
 job writes only its own columns (Last checked, Found in, Gap) and fills empty ones. No row is removed. The log carries
 counts, place names and a fixed code.
 """
@@ -16,7 +16,7 @@ import re
 import sys
 from pathlib import Path
 
-from lifeos.platform import clock, credentials, doppler_compare
+from lifeos.platform import clock, credentials
 from lifeos.platform.notion.notion_adapter import Client
 
 SETS = Path(__file__).resolve().parents[2] / ".github" / "actions" / "bws-load" / "sets.yml"
@@ -33,13 +33,12 @@ def parity_names(path=SETS):
     return {line.split(">", 1)[1].strip() for line in block.group(1).splitlines()} if block else set()
 
 
-def doppler_names(environ, fetcher=doppler_compare.fetch):
-    """-> the names in Doppler, or None when it cannot be read. The values never leave this function."""
-    keys = [environ.get("DOPPLER_TOKEN", ""), environ.get("DOPPLER_PROJECT", ""), environ.get("DOPPLER_CONFIG", "")]
-    if not all(keys):
+def doppler_names(environ):
+    """-> the names the compare step read from Doppler, or None when it wrote none."""
+    try:
+        return set(Path(environ.get("DOPPLER_NAMES_FILE", "")).read_text().split()) - DOPPLER_OWN or None
+    except OSError:
         return None
-    status, data = fetcher(*keys)
-    return set(data) - DOPPLER_OWN if status == "ok" else None
 
 
 def mentions(text, name):
@@ -180,9 +179,9 @@ def write(client, rows):
     return created, updated
 
 
-def main(environ=os.environ, fetcher=doppler_compare.fetch, client=None, today=None, out=print):
+def main(environ=os.environ, client=None, today=None, out=print):
     today = today or dt.datetime.now(clock.CT).date().isoformat()
-    found = {ACTIONS: parity_names() or None, DOPPLER: doppler_names(environ, fetcher), **dict.fromkeys(UNREADABLE)}
+    found = {ACTIONS: parity_names() or None, DOPPLER: doppler_names(environ), **dict.fromkeys(UNREADABLE)}
     rows = merge(found, credentials.load(), today)
     result = {
         "code": "ok",

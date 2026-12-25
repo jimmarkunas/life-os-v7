@@ -49,6 +49,7 @@ jobs:
           DOPPLER_CONFIG: prd
           BITWARDEN: "{}"
           FAIL_ON_DRIFT: "1"
+          DOPPLER_NAMES_FILE: ${{ runner.temp }}/doppler-names
           BUZZ_SELFHOST_AGENT_CHATGPT: ${{ steps.bws_parity.outputs.BUZZ_SELFHOST_AGENT_CHATGPT }}
           BUZZ_SELFHOST_AGENT_CLAUDE: ${{ steps.bws_parity.outputs.BUZZ_SELFHOST_AGENT_CLAUDE }}
           BUZZ_SELFHOST_AGENT_CLAUDE_CODE: ${{ steps.bws_parity.outputs.BUZZ_SELFHOST_AGENT_CLAUDE_CODE }}
@@ -106,14 +107,12 @@ jobs:
           NTFY_TOPIC: ${{ steps.bws_parity.outputs.NTFY_TOPIC }}
         run: |
           python3 -m lifeos.platform.alerts push --key store_parity --title "Bitwarden and Doppler differ" --body "The daily parity check found a difference between the two secrets stores (names only in the run log). Open the parity run in Actions."
-      - name: Fail the run when the stores differ
-        if: ${{ steps.compare.outcome == 'failure' }}
-        run: exit 1
       - name: One row per credential in Token Expiry (names and dates only, never a value)
         if: ${{ !cancelled() && steps.bws_parity.outcome == 'success' }}
         env:
-          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
-          DOPPLER_PROJECT: life-os
-          DOPPLER_CONFIG: prd
+          DOPPLER_NAMES_FILE: ${{ runner.temp }}/doppler-names
           NOTION_API_TOKEN: ${{ steps.bws_parity.outputs.NOTION_API_TOKEN }}
         run: python -m lifeos.platform.credential_rows
+      - name: Fail the run when the stores differ
+        if: ${{ steps.compare.outcome == 'failure' }}
+        run: exit 1

@@ -2,10 +2,12 @@
 
 import datetime as dt
 import json
+import pathlib
+import tempfile
 import unittest
 
 from lifeos.jobs import alerts as job_alerts
-from lifeos.platform import credential_rows, credentials
+from lifeos.platform import credential_rows, credentials, doppler_compare
 
 PLANTED = "planted-value-91f3"
 
@@ -44,9 +46,19 @@ class Notion:
 class RowTests(unittest.TestCase):
     def test_a_planted_value_never_appears_in_any_output_and_typed_text_stays(self):
         client, printed = Notion(), []
-        environ = {"DOPPLER_TOKEN": PLANTED, "DOPPLER_PROJECT": "p", "DOPPLER_CONFIG": "c"}
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        environ = {"DOPPLER_NAMES_FILE": str(pathlib.Path(folder.name, "names"))}
+        doppler = {
+            "DOPPLER_TOKEN": PLANTED,
+            "DOPPLER_PROJECT": "p",
+            "DOPPLER_CONFIG": "c",
+            "COMPARE_NAMES": "JIRA_EMAIL",
+        }
         fetcher = lambda *_: ("ok", {"NEW_NAME": PLANTED, "JIRA_EMAIL": PLANTED})
-        self.assertEqual(credential_rows.main(environ, fetcher, client, "2026-12-25", printed.append), 0)
+        doppler_compare.main({**doppler, **environ}, fetcher, out=lambda line: None)
+        self.assertNotIn(PLANTED, pathlib.Path(environ["DOPPLER_NAMES_FILE"]).read_text())
+        self.assertEqual(credential_rows.main(environ, client, "2026-12-25", printed.append), 0)
         everything = json.dumps([client.sent, printed])
         self.assertNotIn(PLANTED, everything)
         self.assertIn("NEW_NAME", everything)
@@ -55,7 +67,7 @@ class RowTests(unittest.TestCase):
         self.assertNotIn("Credential", update)
         client.call = lambda *_: (_ for _ in ()).throw(RuntimeError(PLANTED))
         printed.clear()
-        self.assertEqual(credential_rows.main(environ, fetcher, client, "2026-12-25", printed.append), 1)
+        self.assertEqual(credential_rows.main(environ, client, "2026-12-25", printed.append), 1)
         self.assertNotIn(PLANTED, "".join(printed))
 
     def test_a_planted_expiry_gives_one_row_and_one_alert(self):
