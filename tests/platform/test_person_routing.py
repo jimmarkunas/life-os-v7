@@ -210,6 +210,18 @@ class NamedPeople(unittest.TestCase):
             gt._asked_first("Who is Harbor Works?", "Company:Harbor Works", [role, memory]), [role, memory]
         )
 
+    def test_a_caller_without_the_right_starts_no_read_of_a_capitalized_name(self):
+        nodes, edges = [{"kind": "Company", "co": graph_life_key.key("co", "Quill"), "name": "Quill"}], []
+        client, store = gi.MemoryClient(), gi.MemoryStore()
+        gi.apply(client, store, gt.NS, nodes, edges, T0)
+        st = {"client": client, "store": store, "now": lambda: T0 + timedelta(hours=1)}
+        real = gt._served
+        with mock.patch.object(gt, "_served", side_effect=real) as read:
+            self.assertEqual(gt._discover_target("Who is Quill?", st, None), (None, False))
+            self.assertEqual(read.call_count, 0)  # no right: nothing is probed
+            self.assertEqual(gt._discover_target("Who is Quill?", st, None, True), ({"entity": "Company:Quill"}, False))
+            self.assertEqual(read.call_count, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

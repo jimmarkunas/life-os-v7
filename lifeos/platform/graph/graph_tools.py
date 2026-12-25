@@ -1060,7 +1060,7 @@ def _discover_target(question, state, args=None, reader=False):
     found += spoken[0] if spoken else []
     for name in [] if spoken and spoken[0] else _capitalized(question):
         known = set()
-        for kind in ("Person", "Company"):
+        for kind in ("Person", "Company") if reader else ():  # no right to read people: no read is started
             try:
                 _served("graph_related", _start("graph_related", {"entity": f"{kind}:{name}"}), state)
                 known.add(graph_life_key.key(LIFE_KEY[kind], name))
