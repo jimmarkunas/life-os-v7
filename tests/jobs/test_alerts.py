@@ -157,7 +157,7 @@ class Detect(unittest.TestCase):
 
     def test_expiry_pages_a_week_before_and_after(self):
         exp = {"timer_token": {"label": "Timer token", "expires": "2026-10-31", "renew": "renew it"}}
-        self.assertEqual(self.keys(QUIET, exp, dt.datetime(2026, 10, 23)), [])
+        self.assertEqual(self.keys(QUIET, exp, dt.datetime(2026, 10, 23)), ["expiry_soon_timer_token"])
         a = jobs_alerts.detect(QUIET, dt.datetime(2026, 10, 24), exp)[0]
         self.assertEqual((a.key, a.severity), ("expiry_timer_token", alerts.PAGE))
         self.assertIn("expired", jobs_alerts.detect(QUIET, dt.datetime(2026, 11, 2), exp)[0].title)
