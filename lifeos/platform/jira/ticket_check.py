@@ -15,7 +15,9 @@ PAGES, TIMEOUT = 20, 8
 REASONS = ("independent result", "production bug", "safety boundary", "separate owner at the same time")
 SINGLE_PURPOSE = re.compile(r"^(?:re-?)?(?:review|test|verify|retest|uat|schedule)\b", re.I)
 APPROVAL = re.compile(r'^Approval:\s*Jim\b.*["\u201c][^"\u201d]+["\u201d]', re.M)
-BECAUSE = re.compile(rf"^New ticket because:\s*({'|'.join(REASONS)})\b[\s.:;,\u2014-]*(?!Approval:)([^\n]*)", re.M | re.I)
+BECAUSE = re.compile(
+    rf"^New ticket because:\s*({'|'.join(REASONS)})\b[\s.:;,\u2014-]*(?!Approval:)([^\n]*)", re.M | re.I
+)
 EVIDENCE = re.compile(r"^Evidence:\s*\S", re.M | re.I)
 AGENT = re.compile(r"\b(?:APP|VSC|ORCA|CHAT)-C[CLX][0-9]{1,2}\b")
 
@@ -82,7 +84,8 @@ def check(proposed, inventory):
         need = "task" if kind == "Sub-task" else "epic"
         return answer("ticket_no_parent", f"It needs an open LOS8 {need} as its parent.")
     text = "\n".join(
-        line.replace("**", "").strip().lstrip("*_>\u2022- ") for line in str(proposed.get("description") or "").split("\n")
+        line.replace("**", "").strip().lstrip("*_>\u2022- ")
+        for line in str(proposed.get("description") or "").split("\n")
     )
     because = BECAUSE.search(text)
     reason = because.group(1).lower() if because and len(because.group(2).split()) >= 3 else None
@@ -106,7 +109,9 @@ def check(proposed, inventory):
     if not reason:
         return answer("ticket_no_reason", f'It needs "New ticket because:" ({", ".join(REASONS)}) and one sentence.')
     if (len(steps) == 1 or SINGLE_PURPOSE.match(title)) and reason not in REASONS[2:]:
-        return answer("ticket_one_step", "One step, review, test or schedule belongs on the ticket that owns the result.")
+        return answer(
+            "ticket_one_step", "One step, review, test or schedule belongs on the ticket that owns the result."
+        )
     return answer("ticket_ok", "Allowed.")
 
 

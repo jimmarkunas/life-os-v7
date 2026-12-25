@@ -53,7 +53,9 @@ class Check(unittest.TestCase):
             with self.subTest(code=code, title=proposed["summary"]):
                 self.assertEqual(tc.check(proposed, board)["code"], code)
         self.assertEqual(tc.check(task("Step 63"), BOARD)["reuse"], "LOS8-2")
-        near = tc.check(task("Show the money page now"), {"complete": True, "tickets": [row(1), row(3, "Task", "Show money page")]})
+        near = tc.check(
+            task("Show the money page now"), {"complete": True, "tickets": [row(1), row(3, "Task", "Show money page")]}
+        )
         self.assertEqual((near["allow"], near["similar"]), (True, ["LOS8-3"]))
 
 
@@ -88,7 +90,9 @@ class Places(unittest.TestCase):
     def test_the_gate_refuses_a_new_ticket_that_fails_and_passes_old_or_unreadable_ones(self):
         with self.assertRaises(orchestrator.OrchestratorError) as caught:
             self.dispatch(jira, "LOS8-3")
-        self.assertEqual((caught.exception.reason, caught.exception.detail["code"]), ("ticket_check_failed", "ticket_component"))
+        self.assertEqual(
+            (caught.exception.reason, caught.exception.detail["code"]), ("ticket_check_failed", "ticket_component")
+        )
         self.assertEqual(self.dispatch(jira, "LOS8-2")["state"], "checked")
         self.assertEqual(self.dispatch(down, "LOS8-3")["state"], "checked")
 
