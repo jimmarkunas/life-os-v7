@@ -138,7 +138,11 @@ class LastFourSwitches(unittest.TestCase):
         )
         self.assertEqual(
             [(row["name"], row["gap"]) for row in rows],
-            [("ALERTS_ENABLED", ""), (credential_rows.EDGE, "not readable"), (credential_rows.ALERTS, "partial list")],
+            [
+                ("ALERTS_ENABLED", "not in the inventory"),
+                (credential_rows.EDGE, "not readable"),
+                (credential_rows.ALERTS, "partial list"),
+            ],
         )
         self.assertEqual(
             names,
