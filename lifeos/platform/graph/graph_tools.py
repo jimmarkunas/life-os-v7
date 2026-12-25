@@ -845,12 +845,13 @@ LEAD = frozenset(
 # "What should Jim focus on?" was answered AMBIGUOUS with them as candidates.
 OWNER = frozenset({"jim"})
 WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9'&.-]*")
-# A question that asks for people: "who do I know ...", "anyone at ...", "who is ... at ...". "person" or "who" on its own
-# is not one, so an ordinary word ("records", "lead") is never read as a company or a title and memory is asked.
+# A question that asks for people: "who do I know ...", "who approved the move?", "anyone at ...". "who" followed by any verb
+# asks for a person, not a list of verbs; "who is/are/was/were" asks for one only with "at" or "from" ("who is ... at"), so
+# "Who is the delivery lead?" and a lone "person" or "who" are not: an ordinary word ("records", "lead") is never read as a
+# company or a title and memory is asked.
 PEOPLE_QUESTION = re.compile(
     r"\b(?:(?:people|persons?|someone|somebody|anyone|anybody|contacts?)\s+(?:who|that|at|in|from|with|for|to|i|we|do|does|"
-    r"knows?|helps?|can|could|might|working)|who\s+(?:do|does|did|can|could|would|might|should|has|have|knows?|works?|"
-    r"worked|helps?)|who(?:'s|\s+is|\s+are)\s[^?.]*\b(?:at|from))\b",
+    r"knows?|helps?|can|could|might|working)|who(?:'s|\s+(?:is|are))\s[^?.]*\b(?:at|from)|who\s+(?!(?:is|are|was|were)\b)[a-z]+)\b",
     re.I,
 )
 TOPIC_SKIP = LEAD | frozenset(
@@ -1041,7 +1042,7 @@ def _asked_first(question, entity, facts):
     return sorted(facts, key=lambda f: not (f["authority"] == "canonical" or says(f)))
 
 
-def _discover_target(question, state, args=None):
+def _discover_target(question, state, args=None, reader=False):
     """WP1/WP2: the one graph or ticket target a natural question names, from the question alone.
 
     -> ({"ticket", "entity"} | {"entity"} | None, ambiguous). A LIFE-n or LOS8-n key in the text is a ticket. A person or company
@@ -1050,7 +1051,8 @@ def _discover_target(question, state, args=None):
     resolved by `graph_life_key.resolve` against the person and company keys the graph holds; a name under both kinds, or
     two different targets, is ambiguous and never guessed. With neither, the words of the question are matched to ticket
     titles through the Jira read the caller's own `jira_ticket` grant covers: one clear title is the ticket, close ones
-    are ambiguous (a list of at most three keys and titles), none is no target."""
+    are ambiguous (a list of at most three keys and titles), none is no target. A first name starts a people read only
+    when `reader` says the caller holds the `graph_related` right (the callers check it): without it nothing is read."""
     found = [{"ticket": k, "entity": k} for k in dict.fromkeys(re.findall(r"\b(?:LIFE|LOS8)-[0-9]{1,6}\b", question))]
     spoken = _named_in(question, state)
     if spoken and spoken[1]:
@@ -1067,7 +1069,7 @@ def _discover_target(question, state, args=None):
         hit = graph_life_key.resolve(name, known, kinds=("person", "co"))
         if known and hit is None:
             return None, True
-        if not known:  # a first name alone is a person question: people, never ticket titles
+        if not known and reader:  # a first name alone is a person question: people, never ticket titles
             people = _people_named(name, state)
             if people:
                 return None, ONE_NAMESAKE if people == [True] else people
@@ -1312,7 +1314,9 @@ def _summary(question, args, state, now):
     deadline, row = time.monotonic() + memory_router.BUDGET, None
     target = args.get("entity")
     if not target:
-        found, ambiguous = _discover_target(question, state, None)
+        found, ambiguous = _discover_target(
+            question, state, None, _canonical_allowed(args, state, SOURCE_TOOL["graph"])
+        )
         if ambiguous or (found and found.get("ticket")):
             return None
         target = found["entity"] if found else None
@@ -1462,7 +1466,9 @@ def _ask_sources(args, state):
     target, vague, titles = None, None, None
     if natural:
         asks_people = bool(PEOPLE_QUESTION.search(question))
-        target, ambiguous = _discover_target(question, state, None if asks_people else args)
+        target, ambiguous = _discover_target(
+            question, state, None if asks_people else args, _canonical_allowed(args, state, SOURCE_TOOL["graph"])
+        )
         if (
             asks_people and not target and not ambiguous
         ):  # a people question naming no one: people first, then ticket titles

@@ -48,7 +48,7 @@ class PersonRouting(unittest.TestCase):
         st = served(gi.MemoryClient, ["Sam Alpha", "Sam Beta", "Other Person"])
         titled = mock.Mock(return_value=[{"key": "LIFE-1", "summary": "Sam ticket"}])
         with mock.patch.object(gt, "_title_match", titled):
-            target, ambiguous = gt._discover_target("What does Sam do?", st, {})
+            target, ambiguous = gt._discover_target("What does Sam do?", st, {}, True)
         self.assertIsNone(target)
         self.assertEqual(len(ambiguous), 2)
         self.assertTrue(all(set(c) <= {"key", "company"} and "summary" not in c for c in ambiguous))
@@ -160,8 +160,16 @@ class NamedPeople(unittest.TestCase):
                 out = gt.ask_sources({"question": question, "_client": "c"}, st)
             self.assertNotIn("people", out, question)
             self.assertIn("honcho", [c.args[0] for c in asked.call_args_list], question)
-        for question in ("who do i know at harbor records", "anyone at Harbor?", "Who is the recruiter at Harbor?"):
+        for question in (
+            "who do i know at harbor records",
+            "anyone at Harbor?",
+            "Who is the recruiter at Harbor?",
+            "Who approved the move?",
+            "who signed off the budget",
+        ):
             self.assertTrue(gt.PEOPLE_QUESTION.search(question), question)
+        for question in ("Who is the delivery lead?", "who", "Is anyone's lead merged?"):
+            self.assertFalse(gt.PEOPLE_QUESTION.search(question), question)
 
     def test_a_lone_first_name_offers_the_people_and_still_reads_memory(self):
         st = served(gi.MemoryClient, ["Pat Quill", "Pat Ross"])
@@ -175,6 +183,20 @@ class NamedPeople(unittest.TestCase):
             out = gt.ask_sources({"question": "How are Pat's numbers entered?", "_client": "c"}, st)
         self.assertEqual((out["status"], len(out["candidates"])), ("AMBIGUOUS", 2))
         self.assertEqual([f["subject"] for f in out["facts"]], ["memory m1"])
+
+    def test_a_caller_without_the_graph_right_starts_no_people_read_from_a_first_name(self):
+        st = served(gi.MemoryClient, ["Pat Quill", "Pat Ross"])
+        memory = {"facts": [], "freshness": "fresh", "provenance": {"source": "honcho", "fetched_at": "Nov 28 2026"}}
+        with (
+            mock.patch.object(gt, "_canonical_allowed", return_value=False),
+            mock.patch.object(gt, "_asked", return_value=memory),
+            mock.patch.object(gt, "_title_match", return_value=[]),
+            mock.patch.object(gt, "_people_named") as read,
+        ):
+            out = gt.ask_sources({"question": "How are Pat's numbers?", "_client": "c"}, st)
+            self.assertEqual(gt._discover_target("How are Pat's numbers?", st, None), (None, False))
+        read.assert_not_called()
+        self.assertNotIn("candidates", out)
 
     def test_a_fact_that_only_matches_the_name_does_not_outrank_one_that_says_what_was_asked(self):
         def fact(subject, value, authority="derived"):
