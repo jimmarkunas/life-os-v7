@@ -1,0 +1,207 @@
+"""One row per credential in the Notion list Token Expiry: names and dates only, never a value.
+
+    python -m lifeos.platform.credential_rows       env: DOPPLER_TOKEN, DOPPLER_PROJECT, DOPPLER_CONFIG, NOTION_API_TOKEN
+
+Names come from the Bitwarden items the daily parity job loads (the `parity` set: the job runs this only when every one of
+them loaded, and a runner cannot list the rest) and from Doppler, whose reply is cut to its names at once. The other
+Bitwarden projects cannot be read here, so each gets one `not readable` row. An existing row keeps every text it has: the
+job writes only its own columns (Last checked, Found in, Gap) and fills empty ones. No row is removed. The log carries
+counts, place names and a fixed code.
+"""
+
+import datetime as dt
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+from lifeos.platform import clock, credentials, doppler_compare
+from lifeos.platform.notion.notion_adapter import Client
+
+SETS = Path(__file__).resolve().parents[2] / ".github" / "actions" / "bws-load" / "sets.yml"
+TITLE = "Token Expiry"
+ACTIONS, DOPPLER = "Bitwarden github-actions", "Doppler"
+UNREADABLE = ("Bitwarden LIFE OS EDGE/OPENCLAW", "Bitwarden LIFE OS ALERTS")
+DOPPLER_OWN = frozenset("DOPPLER_" + part for part in ("PROJECT", "CONFIG", "ENVIRONMENT"))
+JOB_COLUMNS = ("Found in", "Gap")
+
+
+def parity_names(path=SETS):
+    """The item names of the `parity` set, read from the file the loader reads (ids are dropped)."""
+    block = re.search(r"^parity: \|\n((?:  .*\n)+)", Path(path).read_text(), re.M)
+    return {line.split(">", 1)[1].strip() for line in block.group(1).splitlines()} if block else set()
+
+
+def doppler_names(environ, fetcher=doppler_compare.fetch):
+    """-> the names in Doppler, or None when it cannot be read. The values never leave this function."""
+    keys = [environ.get("DOPPLER_TOKEN", ""), environ.get("DOPPLER_PROJECT", ""), environ.get("DOPPLER_CONFIG", "")]
+    if not all(keys):
+        return None
+    status, data = fetcher(*keys)
+    return set(data) - DOPPLER_OWN if status == "ok" else None
+
+
+def mentions(text, name):
+    return re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", text, re.I) is not None
+
+
+def claims(entry, name):
+    return name.rsplit("/", 1)[-1].lower() == entry["key"] or mentions(f"{entry['label']} {entry['read_in']}", name)
+
+
+def merge(found, inventory, today):
+    """found: {place: set of names, or None for a place that cannot be read}; inventory: credentials.load().
+    -> one row per credential: each inventory entry (with every found name it claims), each other name once, and one row
+    for each unreadable place.
+    """
+    places = {}
+    for place, names in found.items():
+        for name in names or ():
+            places.setdefault(name, []).append(place)
+    row = {
+        "purpose": "unknown",
+        "reader": "",
+        "expiry": None,
+        "source": "",
+        "provider": "",
+        "last_check": today,
+        "gap": "",
+    }
+    out, taken = [], set()
+    for entry in inventory:
+        names = sorted(n for n in places if n not in taken and claims(entry, n))
+        taken.update(names)
+        out.append(
+            {
+                **row,
+                "name": entry["label"],
+                "names": names,
+                "place": ", ".join(sorted({p for n in names for p in places[n]})),
+                "purpose": entry["used_for"],
+                "reader": entry["read_in"],
+                "expiry": entry["expires"],
+                "source": credentials.SOURCES[entry["expiry_source"]],
+                "provider": entry["provider"],
+                "gap": "" if names else "not found",
+            }
+        )
+    for name in sorted(set(places) - taken):
+        out.append(
+            {**row, "name": name, "names": [name], "place": ", ".join(places[name]), "gap": "not in the inventory"}
+        )
+    for place in sorted(p for p, names in found.items() if names is None):
+        out.append({**row, "name": place, "names": [], "place": place, "gap": "not readable"})
+    return out
+
+
+def text(value):
+    return [{"text": {"content": value[:2000]}}] if value else []
+
+
+def title_of(page):
+    return "".join(part.get("plain_text", "") for part in page["properties"]["Credential"]["title"]).strip()
+
+
+def empty(page, column):
+    prop = page["properties"].get(column) or {}
+    return not (prop.get("rich_text") or prop.get("date") or prop.get("select"))
+
+
+def match(row, pages):
+    """The existing page for a row: the same title, else a title that names one of the row's items."""
+    wanted = {value.casefold() for value in (row["name"], *row["names"])}
+    for page in pages:
+        if title_of(page).casefold() in wanted:
+            return page
+    return next((p for p in pages if any(mentions(title_of(p), n) for n in row["names"])), None)
+
+
+def properties(row, page=None):
+    """A new page gets every column. An existing page gets the job's own columns and any empty one that is known."""
+    typed = {
+        "Used for": {"rich_text": text(row["purpose"])},
+        "Where it is read": {"rich_text": text(row["reader"])},
+        "Provider": {"rich_text": text(row["provider"])},
+    }
+    if row["expiry"]:
+        typed["Expiry date"] = {"date": {"start": row["expiry"]}}
+    if row["source"]:
+        typed["Expiry source"] = {"select": {"name": row["source"]}}
+    if page is not None:
+        typed = {
+            column: value
+            for column, value in typed.items()
+            if empty(page, column) and value.get("rich_text") != [] and value.get("rich_text") != text("unknown")
+        }
+    else:
+        typed["Credential"] = {"title": text(row["name"])}
+    return {
+        **typed,
+        "Last checked": {"date": {"start": row["last_check"]}},
+        "Found in": {"rich_text": text(row["place"])},
+        "Gap": {"rich_text": text(row["gap"])},
+    }
+
+
+def write(client, rows):
+    """Update Token Expiry by name. -> (created, updated)."""
+    reply = client.call("POST", "/search", {"query": TITLE, "filter": {"property": "object", "value": "data_source"}})
+    sources = [
+        item["id"]
+        for item in reply.get("results", [])
+        if "".join(part.get("plain_text", "") for part in item.get("title", [])) == TITLE
+    ]
+    if len(sources) != 1:
+        raise LookupError("token_expiry_not_found")
+    source = sources[0]
+    have = client.call("GET", f"/data_sources/{source}").get("properties", {})
+    missing = {column: {"rich_text": {}} for column in JOB_COLUMNS if column not in have}
+    if missing:
+        client.call("PATCH", f"/data_sources/{source}", {"properties": missing})
+    pages, body = [], {"page_size": 100}
+    while True:
+        reply = client.query_data_source(source, body)
+        pages += reply.get("results", [])
+        if not reply.get("has_more"):
+            break
+        body = {"page_size": 100, "start_cursor": reply["next_cursor"]}
+    created = updated = 0
+    for row in rows:
+        page = match(row, pages)
+        if page is None:
+            parent = {"type": "data_source_id", "data_source_id": source}
+            client.call_once("POST", "/pages", {"parent": parent, "properties": properties(row)})
+            created += 1
+        else:
+            pages.remove(page)
+            client.update_page_properties(page["id"], properties(row, page))
+            updated += 1
+    return created, updated
+
+
+def main(environ=os.environ, fetcher=doppler_compare.fetch, client=None, today=None, out=print):
+    today = today or dt.datetime.now(clock.CT).date().isoformat()
+    found = {ACTIONS: parity_names() or None, DOPPLER: doppler_names(environ, fetcher), **dict.fromkeys(UNREADABLE)}
+    rows = merge(found, credentials.load(), today)
+    result = {
+        "code": "ok",
+        "rows": len(rows),
+        "created": 0,
+        "updated": 0,
+        "names": {place: len(names) for place, names in found.items() if names is not None},
+        "not_readable": [place for place, names in found.items() if names is None],
+    }
+    try:
+        client = client or Client(environ, token_name="NOTION_API_TOKEN", allow_missing_source=True)
+        result["created"], result["updated"] = write(client, rows)
+    except LookupError:
+        result["code"] = "token_expiry_not_found"
+    except Exception:  # noqa: BLE001 - an error text could echo a request or a reply; only a fixed code is printed
+        result["code"] = "notion_failed"
+    out("credential-rows: " + json.dumps(result, sort_keys=True))
+    return 0 if result["code"] == "ok" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

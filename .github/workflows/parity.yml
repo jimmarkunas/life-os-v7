@@ -109,3 +109,11 @@ jobs:
       - name: Fail the run when the stores differ
         if: ${{ steps.compare.outcome == 'failure' }}
         run: exit 1
+      - name: One row per credential in Token Expiry (names and dates only, never a value)
+        if: ${{ !cancelled() && steps.bws_parity.outcome == 'success' }}
+        env:
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
+          DOPPLER_PROJECT: life-os
+          DOPPLER_CONFIG: prd
+          NOTION_API_TOKEN: ${{ steps.bws_parity.outputs.NOTION_API_TOKEN }}
+        run: python -m lifeos.platform.credential_rows

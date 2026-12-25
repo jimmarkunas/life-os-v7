@@ -287,6 +287,7 @@
 "lifeos/platform/connections.py":"The System table's Connections row, and the one writer of the System health database's owned rows.",
 "lifeos/platform/context_gate.py":"WP4: the confidence gate for context items an assistant may show.",
 "lifeos/platform/credential_list.py":"The credential inventory as data: names, providers, purpose, where each is read, an expiry date when known; never a value.",
+"lifeos/platform/credential_rows.py":"One row per credential in the Notion list Token Expiry: names and dates only, never a value.",
 "lifeos/platform/credentials.py":"The list of provider credentials LIFE OS uses, and what is known about each one's expiry.",
 "lifeos/platform/credit_window.py":"The monthly window of the promotional API credit: the 5th at 6:00 PM CT to the next 5th at 6:00 PM CT (America/Chicago, daylight time included).",
 "lifeos/platform/ct_stamp.py":"The one helper that prints the current Central time as receipts and Jira comments show it: `Nov 11 2026, 1:05 PM CT`.",

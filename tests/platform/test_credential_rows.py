@@ -1,0 +1,71 @@
+"""LOS8-39: the credential list carries names and dates only, and a date that is near gives one alert."""
+
+import datetime as dt
+import json
+import unittest
+
+from lifeos.jobs import alerts as job_alerts
+from lifeos.platform import credential_rows, credentials
+
+PLANTED = "planted-value-91f3"
+
+
+class Notion:
+    """The list with one hand-written row; records every request body."""
+
+    def __init__(self):
+        self.sent = []
+        blank = {"rich_text": []}
+        self.page = {
+            "id": "p1",
+            "properties": {
+                "Credential": {"title": [{"plain_text": "My own note on JIRA_EMAIL"}]},
+                "Used for": {"rich_text": [{"plain_text": "typed by hand"}]},
+                "Where it is read": blank,
+            },
+        }
+
+    def call(self, method, path, body=None):
+        self.sent.append(body)
+        if path == "/search":
+            return {"results": [{"id": "s1", "title": [{"plain_text": "Token Expiry"}]}]}
+        return {"properties": {}}
+
+    def query_data_source(self, source, body):
+        return {"results": [self.page]}
+
+    def call_once(self, method, path, body):
+        self.sent.append(body)
+
+    def update_page_properties(self, page_id, properties):
+        self.sent.append({"updated": page_id, **properties})
+
+
+class RowTests(unittest.TestCase):
+    def test_a_planted_value_never_appears_in_any_output_and_typed_text_stays(self):
+        client, printed = Notion(), []
+        environ = {"DOPPLER_TOKEN": PLANTED, "DOPPLER_PROJECT": "p", "DOPPLER_CONFIG": "c"}
+        fetcher = lambda *_: ("ok", {"NEW_NAME": PLANTED, "JIRA_EMAIL": PLANTED})
+        self.assertEqual(credential_rows.main(environ, fetcher, client, "2026-12-25", printed.append), 0)
+        everything = json.dumps([client.sent, printed])
+        self.assertNotIn(PLANTED, everything)
+        self.assertIn("NEW_NAME", everything)
+        (update,) = [body for body in client.sent if body and body.get("updated") == "p1"]
+        self.assertNotIn("Used for", update)
+        self.assertNotIn("Credential", update)
+        client.call = lambda *_: (_ for _ in ()).throw(RuntimeError(PLANTED))
+        printed.clear()
+        self.assertEqual(credential_rows.main(environ, fetcher, client, "2026-12-25", printed.append), 1)
+        self.assertNotIn(PLANTED, "".join(printed))
+
+    def test_a_planted_expiry_gives_one_row_and_one_alert(self):
+        entry = {**credentials.load()[0], "key": "planted", "label": "Planted token", "expires": "2027-01-05"}
+        rows = credential_rows.merge({"Doppler": {"PLANTED"}, "Elsewhere": None}, [entry], "2026-12-25")
+        self.assertEqual([(r["name"], r["gap"]) for r in rows], [("Planted token", ""), ("Elsewhere", "not readable")])
+        counts = {"published": 1, "failing_sources": 0, "apply_today": 1, "failed": 0}
+        found = job_alerts.detect(counts, dt.datetime(2026, 12, 25, 12), credentials.expiries([entry]))
+        self.assertEqual([a.key for a in found if a.key.startswith("expiry_")], ["expiry_planted"])
+
+
+if __name__ == "__main__":
+    unittest.main()

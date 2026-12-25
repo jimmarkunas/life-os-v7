@@ -11,6 +11,7 @@ __all__ = [
     "clock",
     "codes",
     "credential_list",
+    "credential_rows",
     "credentials",
     "ct_stamp",
     "db",
