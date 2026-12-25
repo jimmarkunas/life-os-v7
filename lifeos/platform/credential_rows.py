@@ -22,7 +22,8 @@ from lifeos.platform.notion.notion_adapter import Client
 SETS = Path(__file__).resolve().parents[2] / ".github" / "actions" / "bws-load" / "sets.yml"
 TITLE = "Token Expiry"
 ACTIONS, DOPPLER = "Bitwarden github-actions", "Doppler"
-UNREADABLE = ("Bitwarden LIFE OS EDGE/OPENCLAW", "Bitwarden LIFE OS ALERTS")
+ALERTS = "Bitwarden LIFE OS ALERTS"
+EDGE = "Bitwarden LIFE OS EDGE/OPENCLAW"
 DOPPLER_OWN = frozenset("DOPPLER_" + part for part in ("PROJECT", "CONFIG", "ENVIRONMENT"))
 JOB_COLUMNS = ("Found in", "Gap")
 # inventory label -> the title the hand-written row already has
@@ -46,6 +47,12 @@ def doppler_names(environ):
     return names - DOPPLER_OWN or None
 
 
+def alerts_names(environ):
+    """Names returned by the existing fixed-ID ALERTS reader, or None when it returned none."""
+    names = {name for name in environ.get("BWS_ALERTS_NAMES", "").split(",") if name}
+    return names or None
+
+
 def mentions(text, name):
     return re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", text, re.I) is not None
 
@@ -54,10 +61,10 @@ def claims(entry, name):
     return name.rsplit("/", 1)[-1].lower() == entry["key"] or mentions(f"{entry['label']} {entry['read_in']}", name)
 
 
-def merge(found, inventory, today):
+def merge(found, inventory, today, incomplete=()):
     """found: {place: set of names, or None for a place that cannot be read}; inventory: credentials.load().
     -> one row per credential: each inventory entry (with every found name it claims), each other name once, and one row
-    for each unreadable place.
+    for each unreadable or partially readable place.
     """
     places = {}
     for place, names in found.items():
@@ -98,6 +105,8 @@ def merge(found, inventory, today):
         )
     for place in sorted(p for p, names in found.items() if names is None):
         out.append({**row, "name": place, "names": [], "place": place, "gap": "not readable"})
+    for place in sorted(set(incomplete) - {p for p, names in found.items() if names is None}):
+        out.append({**row, "name": place, "names": [], "place": place, "gap": "partial list"})
     return out
 
 
@@ -191,8 +200,14 @@ def write(client, rows):
 
 def main(environ=os.environ, client=None, today=None, out=print):
     today = today or dt.datetime.now(clock.CT).date().isoformat()
-    found = {ACTIONS: parity_names() or None, DOPPLER: doppler_names(environ), **dict.fromkeys(UNREADABLE)}
-    rows = merge(found, credentials.load(), today)
+    known_alerts = alerts_names(environ)
+    found = {
+        ACTIONS: parity_names() or None,
+        DOPPLER: doppler_names(environ),
+        ALERTS: known_alerts,
+        EDGE: None,
+    }
+    rows = merge(found, credentials.load(), today, incomplete=(ALERTS,) if known_alerts else ())
     result = {
         "code": "ok",
         "rows": len(rows),

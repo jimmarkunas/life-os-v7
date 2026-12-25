@@ -228,9 +228,12 @@ def main(env=os.environ):
         print(f"::error::{error}")
         return 1
     wanted = [n for n in names if n != "LIVE"]
-    exports, report, failures = decide(
-        names, env.get("PLAIN_LIVE_MODE", "false"), read_bitwarden(wanted, env, env.get("PLAIN_HELPER", ""))
-    )
+    bitwarden = read_bitwarden(wanted, env, env.get("PLAIN_HELPER", ""))
+    exports, report, failures = decide(names, env.get("PLAIN_LIVE_MODE", "false"), bitwarden)
+    if env.get("GITHUB_OUTPUT"):
+        readable = ",".join(name for name in wanted if bitwarden is not None and name in bitwarden)
+        with open(env["GITHUB_OUTPUT"], "a") as handle:
+            handle.write(f"readable_names={readable}\n")
     with open(env["GITHUB_ENV"], "a") as handle:
         for name, value in exports.items():
             if "\n" in value or "\r" in value:
