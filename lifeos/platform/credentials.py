@@ -3,7 +3,7 @@
 `credential_list.py` holds NAMES, providers, purpose, where each is read and a date when known; never a value.
 expiry_source: provider_reported | manual | none ("No expiry exposed": the provider gives no date) | no_expiry ("No
 fixed expiry": nothing expires, for a reason in `source_label`). lifeos/jobs/alerts.py turns every entry with a date
-into the `expiry_*` alert (PAGE, 14 days ahead). The Alert settings screen reads this list on Oracle and never Notion,
+into the `expiry_*` alert (PAGE, 7 days ahead; one quiet `expiry_soon_*` notice from 14). The Alert settings screen reads this list on Oracle and never Notion,
 so a Notion problem cannot silence a warning.
 """
 
@@ -19,7 +19,8 @@ SOURCES = {
     "none": "No expiry exposed",
     "no_expiry": "No fixed expiry",
 }
-WARN_AHEAD_DAYS = 14
+WARN_AHEAD_DAYS = 7
+NOTICE_AHEAD_DAYS = 14  # one quiet notice before the page
 REQUIRED = ("key", "label", "provider", "used_for", "read_in", "expiry_source", "expires", "how_read", "renew")
 OPTIONAL = ("source_label",)
 

@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 from lifeos.jobs import alerts as job_alerts
-from lifeos.platform import credential_rows, credentials, doppler_compare
+from lifeos.platform import alert_registry, alerts, credential_rows, credentials, doppler_compare
 
 PLANTED = "planted-value-91f3"
 
@@ -59,6 +59,7 @@ class RowTests(unittest.TestCase):
         doppler_compare.main({**doppler, **environ}, fetcher, out=lambda line: None)
         self.assertNotIn(PLANTED, pathlib.Path(environ["DOPPLER_NAMES_FILE"]).read_text())
         self.assertEqual(credential_rows.main(environ, client, "2026-12-25", printed.append), 0)
+        self.assertFalse(pathlib.Path(environ["DOPPLER_NAMES_FILE"]).exists())
         everything = json.dumps([client.sent, printed])
         self.assertNotIn(PLANTED, everything)
         self.assertIn("NEW_NAME", everything)
@@ -70,13 +71,32 @@ class RowTests(unittest.TestCase):
         self.assertEqual(credential_rows.main(environ, client, "2026-12-25", printed.append), 1)
         self.assertNotIn(PLANTED, "".join(printed))
 
+    def test_a_hand_written_row_is_used_and_an_unsearched_entry_is_not_called_missing(self):
+        def page(title):
+            return {"properties": {"Credential": {"title": [{"plain_text": title}]}}}
+
+        entries = {e["label"]: e for e in credentials.load()}
+        labels = ["Alert settings Bitwarden token", next(n for n in entries if "GCAL_SERVICE" in n)]
+        rows = credential_rows.merge({"Doppler": set(), "Elsewhere": None}, [entries[n] for n in labels], "2026-12-25")
+        pages = [page("Alert settings variables token"), page("Calendar key GCAL_SERVICE_ACCOUNT_JSON")]
+        self.assertEqual([credential_rows.match(r, pages) for r in rows[:2]], pages)
+        self.assertEqual(rows[0]["gap"], "not readable (searched Doppler)")
+
     def test_a_planted_expiry_gives_one_row_and_one_alert(self):
         entry = {**credentials.load()[0], "key": "planted", "label": "Planted token", "expires": "2027-01-05"}
         rows = credential_rows.merge({"Doppler": {"PLANTED"}, "Elsewhere": None}, [entry], "2026-12-25")
         self.assertEqual([(r["name"], r["gap"]) for r in rows], [("Planted token", ""), ("Elsewhere", "not readable")])
         counts = {"published": 1, "failing_sources": 0, "apply_today": 1, "failed": 0}
         found = job_alerts.detect(counts, dt.datetime(2026, 12, 25, 12), credentials.expiries([entry]))
-        self.assertEqual([a.key for a in found if a.key.startswith("expiry_")], ["expiry_planted"])
+        self.assertEqual([a.key for a in found if a.key.startswith("expiry_")], ["expiry_soon_planted"])
+        self.assertEqual(alert_registry.severity("expiry_soon_planted"), alerts.INFO)
+        later = dt.datetime(2026, 12, 29, 12)
+        self.assertEqual(
+            [(a.key, a.severity) for a in job_alerts.detect(counts, later, credentials.expiries([entry]))],
+            [("expiry_planted", alerts.PAGE)],
+        )
+        state = {"expiry_soon_planted": {"severity": alerts.INFO, "last_notified": dt.datetime(2026, 12, 25)}}
+        self.assertEqual(alerts.reconcile(found, state, later).notify, [])
 
 
 if __name__ == "__main__":

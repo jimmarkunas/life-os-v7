@@ -103,7 +103,7 @@ class Rows(unittest.TestCase):
         }
 
     def test_status_follows_the_days_left(self):
-        for days, want in ((-1, "Expired"), (0, "Warning"), (14, "Warning"), (15, "OK"), (300, "OK")):
+        for days, want in ((-1, "Expired"), (0, "Warning"), (7, "Warning"), (8, "OK"), (300, "OK")):
             when = (TODAY + dt.timedelta(days=days)).isoformat()
             self.assertEqual(cred.status(self.entry(when), TODAY), want, days)
         self.assertEqual(cred.status(self.entry(None, "none"), TODAY), "Unknown")
@@ -127,7 +127,7 @@ class Rows(unittest.TestCase):
 
 
 class Warning(unittest.TestCase):
-    def test_a_dated_credential_inside_fourteen_days_raises_the_existing_expiry_alert(self):
+    def test_a_dated_credential_inside_seven_days_raises_the_existing_expiry_alert(self):
         counts = {"stopped_sources": [], "yield_72h": {}, "yield_7d": {}, "daily": {}}
         soon = {
             "k": {"label": "Test token", "expires": (TODAY + dt.timedelta(days=5)).isoformat(), "renew": "renew it"}

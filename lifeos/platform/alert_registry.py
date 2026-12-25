@@ -46,6 +46,7 @@ REGISTRY = {
     "hold_rising": _info("jobs", "The HOLD pile grew on each of the last three days."),
     "hold_not_retried": _info("jobs", "A large, growing HOLD pile with nothing touched in 24 hours."),
     "expiry_*": _page("jobs", "A credential or token expires within a week."),
+    "expiry_soon_*": _info("jobs", "A credential or token expires within two weeks (one notice, 14 to 8 days ahead)."),
     # --- other watchers with their own state
     "jira_rollover_stuck": _page("jira", "The Monday sprint rollover has not worked for 3 hours."),
     "jira_reconcile_failed": _info(

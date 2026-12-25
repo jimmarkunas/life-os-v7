@@ -25,6 +25,8 @@ ACTIONS, DOPPLER = "Bitwarden github-actions", "Doppler"
 UNREADABLE = ("Bitwarden LIFE OS EDGE/OPENCLAW", "Bitwarden LIFE OS ALERTS")
 DOPPLER_OWN = frozenset("DOPPLER_" + part for part in ("PROJECT", "CONFIG", "ENVIRONMENT"))
 JOB_COLUMNS = ("Found in", "Gap")
+# inventory label -> the title the hand-written row already has
+ALIASES = {"Alert settings Bitwarden token": "Alert settings variables token"}
 
 
 def parity_names(path=SETS):
@@ -35,10 +37,13 @@ def parity_names(path=SETS):
 
 def doppler_names(environ):
     """-> the names the compare step read from Doppler, or None when it wrote none."""
+    path = Path(environ.get("DOPPLER_NAMES_FILE", ""))
     try:
-        return set(Path(environ.get("DOPPLER_NAMES_FILE", "")).read_text().split()) - DOPPLER_OWN or None
+        names = set(path.read_text().split())
+        path.unlink()
     except OSError:
         return None
+    return names - DOPPLER_OWN or None
 
 
 def mentions(text, name):
@@ -67,6 +72,8 @@ def merge(found, inventory, today):
         "last_check": today,
         "gap": "",
     }
+    searched = ", ".join(place for place, names in found.items() if names is not None) or "nothing"
+    missing = "not readable" if None in found.values() else "not found"  # an unread place may hold it
     out, taken = [], set()
     for entry in inventory:
         names = sorted(n for n in places if n not in taken and claims(entry, n))
@@ -82,7 +89,7 @@ def merge(found, inventory, today):
                 "expiry": entry["expires"],
                 "source": credentials.SOURCES[entry["expiry_source"]],
                 "provider": entry["provider"],
-                "gap": "" if names else "not found",
+                "gap": "" if names else f"{missing} (searched {searched})",
             }
         )
     for name in sorted(set(places) - taken):
@@ -108,12 +115,15 @@ def empty(page, column):
 
 
 def match(row, pages):
-    """The existing page for a row: the same title, else a title that names one of the row's items."""
-    wanted = {value.casefold() for value in (row["name"], *row["names"])}
+    """The existing page for a row: the same title (or its alias), else a title that names one of the row's items or the
+    upper-case name in the label's parentheses.
+    """
+    wanted = {value.casefold() for value in (row["name"], ALIASES.get(row["name"], row["name"]), *row["names"])}
     for page in pages:
         if title_of(page).casefold() in wanted:
             return page
-    return next((p for p in pages if any(mentions(title_of(p), n) for n in row["names"])), None)
+    items = [*row["names"], *re.findall(r"\(([A-Z][A-Z0-9_]+)\)", row["name"])]
+    return next((p for p in pages if any(mentions(title_of(p), n) for n in items)), None)
 
 
 def properties(row, page=None):
