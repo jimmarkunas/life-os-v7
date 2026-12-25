@@ -140,6 +140,21 @@ class _conn:
 
 
 class Auto(unittest.TestCase):
+    def test_one_unreadable_note_never_stops_the_others_and_a_missing_transcript_is_not_a_failure(self):
+        waiting = {**OTHER, "title": "TGP sync"}  # newest, so read first
+        for code, failed in (("GRAN_NO_TRANSCRIPT", 0), ("GRAN_SYNC_FAILED", 1)):
+            with (
+                mock.patch.object(ga, "inbox_client", lambda environ: None),
+                mock.patch.object(ga.inbox_send, "deliver", return_value={"ok": True}) as inbox,
+            ):
+                out = go(oracle([MEETING, waiting], bad={SECOND: code}), make_notion(), Catalog())
+            c = out["counts"]
+            self.assertEqual(
+                (out["code"], c["carried"], c["failed"], c["why"]), ("GRAN_AUTO_DONE", 1, failed, {code: 1})
+            )
+            keys = [call.args[0]["key"] for call in inbox.call_args_list]
+            self.assertEqual(keys, [] if failed else ["meeting-no-transcript-" + ga.key_of(SECOND)])
+
     def test_a_matched_meeting_is_written_read_back_catalogued_and_only_then_purged_whole(self):
         seen, notion, catalog = [], make_notion(), Catalog()
         out = go(oracle([MEETING], sink=seen), notion, catalog)

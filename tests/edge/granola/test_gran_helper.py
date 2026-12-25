@@ -228,6 +228,18 @@ class Helper(unittest.TestCase):
         for doc in ("99999999-9999-4999-8999-999999999999", "deleted-doc-0001"):
             self.assertEqual(self.call({"op": "show", "id": doc, "nonce": "n"})[0]["code"], "GRAN_NOT_FOUND")
 
+    def test_a_failed_show_of_a_meeting_with_no_transcript_says_so(self):
+        db = sqlite3.connect(self.db)
+        db.execute("delete from transcript_utterances where document_id=?", (DOC,))
+        db.commit()
+        db.close()
+
+        def run(argv, **_):
+            return subprocess.CompletedProcess(argv, int(argv[1] == "show"), b"Signed in.", b"")
+
+        for doc, code in ((DOC, "GRAN_NO_TRANSCRIPT"), (OTHER, "GRAN_SYNC_FAILED")):
+            self.assertEqual(self.call({"op": "show", "id": doc, "nonce": "n"}, run)[0]["code"], code)
+
     def test_show_over_the_contract_limit_is_oversize(self):
         reply, _ = self.call({"op": "show", "id": DOC, "nonce": "n"}, Fake(show_out=b"x" * (gh.MAX_SHOW + 1)))
         self.assertEqual(reply["code"], "GRAN_OVERSIZE")
