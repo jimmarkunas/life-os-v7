@@ -137,6 +137,32 @@ class NamedPeople(unittest.TestCase):
         with mock.patch.object(gt, "_canonical_allowed", return_value=False):  # no live graph grant: no people
             self.assertNotIn("people", gt.ask_sources({"question": "people who know Harbor", "_client": "c"}, st))
 
+    def test_an_ordinary_word_alone_is_not_a_people_question_and_memory_is_asked(self):
+        st = {"client": gi.MemoryClient(), "store": gi.MemoryStore(), "now": lambda: T0 + timedelta(hours=1)}
+        nodes, edges = people(["Pat Quill", "Lee Ross", "Kim Vale"])
+        co = graph_life_key.key("co", "Harbor Records")
+        nodes.append({"kind": "Company", "co": co, "name": "Harbor Records"})
+        pat = "Person:" + graph_life_key.key("person", "Pat Quill")
+        edges.append({"type": "WORKS_AT", "src": pat, "dst": f"Company:{co}", **PROV})
+        meet = graph_life_key.key("meet", "m1")
+        nodes.append({"kind": "Meeting", "meet": meet, "name": "Lead pipeline review"})
+        edges.append({"type": "ATTENDED", "src": pat, "dst": f"Meeting:{meet}", **PROV})
+        graph(st, nodes, edges)
+        for question in (
+            "Are two records with the same person name merged automatically?",
+            "Who is the delivery lead?",
+        ):
+            with (
+                mock.patch.object(gt, "_canonical_allowed", return_value=True),
+                mock.patch.object(gt, "_asked", return_value=[]) as asked,
+                mock.patch.object(gt, "_title_match", return_value=[]),
+            ):
+                out = gt.ask_sources({"question": question, "_client": "c"}, st)
+            self.assertNotIn("people", out, question)
+            self.assertIn("honcho", [c.args[0] for c in asked.call_args_list], question)
+        for question in ("who do i know at harbor records", "anyone at Harbor?", "Who is the recruiter at Harbor?"):
+            self.assertTrue(gt.PEOPLE_QUESTION.search(question), question)
+
 
 if __name__ == "__main__":
     unittest.main()

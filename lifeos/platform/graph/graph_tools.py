@@ -844,7 +844,14 @@ LEAD = frozenset(
 # "What should Jim focus on?" was answered AMBIGUOUS with them as candidates.
 OWNER = frozenset({"jim"})
 WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9'&.-]*")
-PEOPLE_QUESTION = re.compile(r"\b(people|persons?|someone|somebody|anyone|anybody|contacts?|who)\b", re.I)
+# A question that asks for people: "who do I know ...", "anyone at ...", "who is ... at ...". "person" or "who" on its own
+# is not one, so an ordinary word ("records", "lead") is never read as a company or a title and memory is asked.
+PEOPLE_QUESTION = re.compile(
+    r"\b(?:(?:people|persons?|someone|somebody|anyone|anybody|contacts?)\s+(?:who|that|at|in|from|with|for|to|i|we|do|does|"
+    r"knows?|helps?|can|could|might|working)|who\s+(?:do|does|did|can|could|would|might|should|has|have|knows?|works?|"
+    r"worked|helps?)|who(?:'s|\s+is|\s+are)\s[^?.]*\b(?:at|from))\b",
+    re.I,
+)
 TOPIC_SKIP = LEAD | frozenset(
     "people person persons someone somebody anyone anybody contact contacts help helps helping with for and from into "
     "that this these those know knows knew some our my me us might may jim".split()
