@@ -151,6 +151,7 @@ class Reasoning(unittest.TestCase):
     def test_the_plan_is_the_fewest_sources_and_jira_is_never_a_default(self):
         self.assertEqual(r.plan(self.QUESTION), ("graph", "notion", "github"))
         self.assertEqual(r.plan("What does the registry say?"), ("notion",))
+        self.assertEqual(r.plan("What does the Drive document say?"), ("drive",))
         self.assertEqual(r.plan("hello"), ("notion", "github"))
         self.assertNotIn("jira", r.plan(self.QUESTION))
         self.assertEqual(r.plan(None), ("notion", "github"))
@@ -207,6 +208,22 @@ class Reasoning(unittest.TestCase):
         out = r.reason("hello", found, allow(), sources=("notion", "github"), budget=0.2)
         release.set()
         self.assertEqual((out["used"], out["skipped"]), (["github"], {"notion": "timeout"}))
+
+    def test_drive_runs_in_parallel_with_the_other_planned_sources(self):
+        ready = threading.Barrier(2)
+
+        def source(name):
+            ready.wait(1)
+            return fact(name, "answer", name)
+
+        out = r.reason(
+            "What does the document say about implemented code?",
+            {"notion": lambda _q: source("notion"), "drive": lambda _q: source("drive")},
+            allow(),
+            sources=("notion", "drive"),
+        )
+        self.assertEqual(out["used"], ["notion", "drive"])
+        self.assertEqual(out["skipped"], {})
 
     def test_a_source_label_without_a_date_or_revision_is_incomplete_not_a_citation(self):
         unlabeled = {"facts": [{"subject": "x", "value": 1}], "freshness": "fresh", "provenance": {"source": "jira"}}

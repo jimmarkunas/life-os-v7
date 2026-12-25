@@ -151,6 +151,7 @@ class FakeGoogle:
                             "name": "n",
                             "mimeType": "text/plain",
                             "modifiedTime": "2026-11-01T00:00:00Z",
+                            "webViewLink": "https://drive.example/file111111",
                         }
                     ]
                 }
@@ -162,6 +163,7 @@ class FakeGoogle:
                     "name": "n",
                     "mimeType": "application/vnd.google-apps.document" if "doc" in url else "text/plain",
                     "modifiedTime": "2026-11-01T00:00:00Z",
+                    "webViewLink": "https://drive.example/file111111",
                 }
             )
         raise AssertionError(url)
@@ -272,8 +274,10 @@ class Reads(unittest.TestCase):
         )  # plain text, not the html part
         found = client.drive_search("personal", "it's a test")
         self.assertEqual((found["results"][0]["id"], found["results"][0]["account"]), ("file111111", "personal"))
+        self.assertEqual(found["results"][0]["web_view_link"], "https://drive.example/file111111")
         self.assertIn("it%5C%27s", fake.requests[-1][1])  # a quote in the query is escaped, not injected
-        self.assertEqual(client.drive_read("bytalos", "file111111")["text"], "plain file")
+        drive = client.drive_read("bytalos", "file111111")
+        self.assertEqual((drive["text"], drive["web_view_link"]), ("plain file", "https://drive.example/file111111"))
         self.assertEqual(
             client.drive_read("bytalos", "docfile111")["text"], "doc text"
         )  # a Google Doc is exported as plain text
