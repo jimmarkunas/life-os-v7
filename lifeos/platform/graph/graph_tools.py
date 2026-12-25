@@ -21,7 +21,14 @@ from lifeos.platform import (
     source_lookup,
     window_assertion,
 )
-from lifeos.platform.graph import graph_aura, graph_canonical, graph_index, graph_life_key, graph_memory_statement
+from lifeos.platform.graph import (
+    graph_aura,
+    graph_canonical,
+    graph_connected,
+    graph_index,
+    graph_life_key,
+    graph_memory_statement,
+)
 from lifeos.platform.inbox import agent_inbox, inbox_send
 from lifeos.platform.jira import jira_ticket
 
@@ -312,12 +319,17 @@ READ_BUDGET = (
 )
 
 
+DEADLINE = contextvars.ContextVar("graph_tools_deadline", default=None)
+
+
 def run(op, args, state):
     """-> the answer with its provenance, or raises GraphError(reason); a read that is still running after READ_BUDGET seconds
     answers status PARTIAL naming the op in `skipped` (ask_sources returns what it gathered, see memory_router.reason)."""
     box, context = {}, contextvars.copy_context()
+    due = time.monotonic() + READ_BUDGET
 
     def work():
+        DEADLINE.set(due)  # whatever runs inside is told when this limit fires
         try:
             box["out"] = _run(op, args, state)
         except BaseException as error:  # noqa: BLE001  re-raised below, in the caller's thread
@@ -1008,8 +1020,6 @@ def _named_in(question, state, args=None):
         nodes, edges, _ = _serve(state)
     except GraphError:
         return None
-    if args is not None:
-        nodes, edges, _why = _memory_verified(state, args, nodes, edges, question, ended=True)
     labels = {}
     for node_id, node in nodes.items():
         if node.get("kind") in ("Person", "Company"):
@@ -1023,7 +1033,9 @@ def _named_in(question, state, args=None):
             span = " ".join(words[i : i + size])
             ids = labels.get(graph_life_key.norm(span)) if i + size <= len(words) else None
             if ids:
-                if len(ids) > 1:
+                if len(ids) > 1:  # only the candidates are shown, so memory is read now, by the name they share
+                    if args is not None:
+                        nodes, edges, _why = _memory_verified(state, args, nodes, edges, span, ended=True)
                     return [], _clash(sorted(ids), nodes, edges, span)
                 (node_id,) = ids  # the record's own name, so the graph read resolves it exactly as stored
                 targets.append({"entity": f"{node_id.split(':', 1)[0]}:{nodes[node_id].get('name') or span}"})
@@ -1110,7 +1122,7 @@ def _people_about(question, state, args):
     return {"facts": facts, "people": people, "terms": sorted(hits), "gap": gap}
 
 
-def _discover_target(question, state, args=None):
+def _discover_target(question, state, args=None, caller=None):
     """WP1/WP2: the one graph or ticket target a natural question names, from the question alone.
 
     -> ({"ticket", "entity"} | {"entity"} | None, ambiguous). A LIFE-n or LOS8-n key in the text is a ticket. A person or company
@@ -1119,9 +1131,11 @@ def _discover_target(question, state, args=None):
     resolved by `graph_life_key.resolve` against the person and company keys the graph holds; a name under both kinds, or
     two different targets, is ambiguous and never guessed. With neither, the words of the question are matched to ticket
     titles through the Jira read the caller's own `jira_ticket` grant covers: one clear title is the ticket, close ones
-    are ambiguous (a list of at most three keys and titles), none is no target."""
+    are ambiguous (a list of at most three keys and titles), none is no target. `args` (ticket titles) and `caller` (the
+    request, whose memory right and reads leave a withdrawn link out of the candidates) are separate: a people question
+    reads no titles but still checks memory."""
     found = [{"ticket": k, "entity": k} for k in dict.fromkeys(re.findall(r"\b(?:LIFE|LOS8)-[0-9]{1,6}\b", question))]
-    spoken = _named_in(question, state, args)
+    spoken = _named_in(question, state, caller)
     if spoken and spoken[1]:
         return None, spoken[1]
     found += spoken[0] if spoken else []
@@ -1137,7 +1151,7 @@ def _discover_target(question, state, args=None):
         if known and hit is None:
             return None, True
         if not known:  # a first name alone is a person question: people, never ticket titles
-            people = _people_named(name, state, args)
+            people = _people_named(name, state, caller)
             if people:
                 return None, True if people == [True] else people
         if hit:
@@ -1158,13 +1172,13 @@ def _people_named(first, state, args=None):
         nodes, edges, _ = _serve(state)
     except Exception:  # noqa: BLE001  unreadable: the old title fallback stands
         return []
-    if args is not None:
-        nodes, edges, _why = _memory_verified(state, args, nodes, edges, first, ended=True)
     ids = sorted(
         i
         for i, n in nodes.items()
         if n.get("kind") == "Person" and str(n.get("name") or "").split(" ", 1)[0].casefold() == first.casefold()
     )
+    if len(ids) > 1 and args is not None:  # candidates are shown: what memory no longer states is left out of them
+        nodes, edges, _why = _memory_verified(state, args, nodes, edges, first, ended=True)
     return [_candidate(i, nodes, edges) for i in ids[:3]] if len(ids) > 1 else ([True] if ids else [])
 
 
@@ -1383,7 +1397,7 @@ def _summary(question, args, state, now):
     deadline, row = time.monotonic() + memory_router.BUDGET, None
     target = args.get("entity")
     if not target:
-        found, ambiguous = _discover_target(question, state, None)
+        found, ambiguous = _discover_target(question, state, None, args)
         if ambiguous or (found and found.get("ticket")):
             return None
         target = found["entity"] if found else None
@@ -1502,8 +1516,19 @@ def _summary(question, args, state, now):
 def ask_sources(args, state):
     """The governed multi-source answer: `memory_router.reason` over the sources the question needs, each checked against the caller's own live grant."""
     token = SERVE_MEMO.set({})  # one graph read for the whole call; each request thread has its own context
+    started = time.monotonic()
     try:
-        return _ask_sources(args, state)
+        out = _ask_sources(args, state)
+        if not any(args.get(k) for k in ("entity", "ticket", "github_path", "notion_page", "check")):
+            # off by default: nothing is wired and the answer is exactly today's
+            due = DEADLINE.get() or started + READ_BUDGET  # the outer limit of run(), which began before this call
+            left = (
+                due - time.monotonic() - READ_BUDGET / 10
+            )  # less than what is left: the answer is made before it fires
+            extra = graph_connected.for_caller(state.get("connected"), args.get("_client"), args.get("question"), left)
+            if extra:
+                out = {**out, "connected": extra, "untrusted_text": True}
+        return out
     finally:
         SERVE_MEMO.reset(token)
 
@@ -1545,7 +1570,7 @@ def _ask_sources(args, state):
     titles = None
     if natural:
         asks_people = bool(PEOPLE_QUESTION.search(question))
-        target, ambiguous = _discover_target(question, state, None if asks_people else args)
+        target, ambiguous = _discover_target(question, state, None if asks_people else args, args)
         if (
             asks_people and not target and not ambiguous
         ):  # a people question naming no one: people first, then ticket titles
@@ -1993,3 +2018,7 @@ def wire(environ, state):
             state["store"] = graph_index.AuraStore(state["client"])
         except graph_aura.AuraHttpError:
             state["client"] = None
+    try:
+        state["connected"] = graph_connected.wire(environ, aura)
+    except Exception:  # noqa: BLE001  whatever goes wrong, the switch stays off and the gateway starts
+        state["connected"] = None

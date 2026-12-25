@@ -244,6 +244,38 @@ class MemoryLinks(unittest.TestCase):
             got = gt.run("graph_related", {"entity": f"Person:{pat}", "_client": "mac-claude-code"}, have)
             self.assertEqual(got["related"], [])
 
+    def test_the_candidates_of_a_shared_name_in_a_summary_question_leave_out_a_withdrawn_company(self):
+        ids = [key.key("person", "Pat Sample"), key.key("person", "Pat Sample 2")]
+        acme = key.key("co", "Acme Labs")
+        nodes = [{"kind": "Person", "person": i, "name": "Pat Sample"} for i in ids]
+        nodes.append({"kind": "Company", "co": acme, "name": "Acme Labs"})
+        edges = [
+            {
+                "type": "WORKS_AT",
+                "src": f"Person:{i}",
+                "dst": f"Company:{acme}",
+                "ws": "Personal",
+                "evidence_at": "2026-12-20",
+                "basis": "confirmed",
+                "ref": "memory:people-1",
+            }
+            for i in ids
+        ]
+        self.client, self.store = Counting(), gi.MemoryStore()
+        gi.apply(self.client, self.store, gt.NS, nodes, edges, NOW)
+        have = {
+            **state(self.client, self.store, NOW),
+            "access": mcp_access.load(),
+            "honcho": lambda _q: {"items": []},
+            "honcho_texts": lambda _s: ["Pat Sample left Acme Labs."],
+            "drive_search": lambda *_a: {"results": []},
+            "drive_read": lambda *_a: None,
+        }
+        question = "What is the current summary of Pat Sample?"
+        out = gt.run("ask_sources", {"question": question, "_client": "mac-claude-code"}, have)
+        self.assertEqual(out["status"], "AMBIGUOUS")
+        self.assertNotIn("Acme Labs", repr(out))
+
     def test_a_drive_file_is_kept_only_when_its_name_holds_the_full_name(self):
         for title, kept in (("Pat Sample notes", 1), ("Pat Jones notes", 0)):
             doc = {"name": title, "web_view_link": "https://x.test/f", "modified": "2026-12-01", "text": "t"}

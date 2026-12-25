@@ -1,0 +1,192 @@
+"""Connected search: off changes nothing, no workspace shows in another, and an old or withdrawn vector is never used."""
+
+from datetime import date, timedelta
+import threading
+import unittest
+from unittest import mock
+
+from lifeos.platform.graph import graph_connected as gc, graph_index as gi, graph_workspace as gw
+from lifeos.platform.graph import graph_tools as gt, graph_workspace_read as gwr
+from tests.platform.test_graph_workspace import FakeAura
+from tools import graph_vectors as tool
+
+TODAY = date(2026, 12, 25)
+
+
+class Embed:
+    version = "made-up-1"
+
+    def __call__(self, text, query=False):
+        return [1.0] * gc.DIMENSIONS
+
+
+class Fake(FakeAura):
+    """The statements of the search over plain dicts. `leak` answers a vector search with every workspace's vectors."""
+
+    def __init__(self):
+        super().__init__()
+        self.vectors, self.leak, self.sent = {}, False, []
+
+    def __call__(self, text, mode, **q):
+        if text not in gc.READS | tool.LoaderDriver("neo4j+s://abc123.databases.neo4j.io", "u", "p")._allowed:
+            if text not in gwr.STATEMENTS:
+                raise AssertionError("statement is not on an allowlist")
+        self.sent.append(text)
+        if text == gi.READ_VERSION:
+            return [{"version": "5.27-aura"}]
+        if text in gc.WORKSPACE_INDEX.values() or text == gc.FILTERED_INDEX:
+            return []
+        if text == gc.READ_VECTORS:
+            return [{"record": i, **v} for i, v in self.vectors.items()]
+        if text in gc.WRITE_VECTOR.values():
+            self.vectors.update({r["record"]: dict(r["p"]) for r in q["rows"]})
+            return []
+        if text == gc.DROP_VECTOR:
+            for r in q["rows"]:
+                self.vectors[r["record"]].update(state="removed", embedding=None)
+            return []
+        if text == gc.NEAR_FILTERED or text in gc.NEAR_PER_WORKSPACE.values():
+            return [
+                {"id": i, "ws": v["ws"], "score": 1.0}
+                for i, v in self.vectors.items()
+                if (self.leak or v["ws"] == q["ws"])
+                and v["state"] == "active"
+                and v["expires"] > q["today"]
+                and (n := self.nodes.get(i))
+                and not n["suppressed"]
+                and n["source_version"] == v["source_version"]
+            ]
+        seen = {i: n for i, n in self.nodes.items() if n["ws"] in q.get("ws", ()) and not n["suppressed"]}
+        if text == gc.NAMES:
+            return [{"p": n} for n in seen.values() if any(w in n.get("name", "").lower() for w in q["words"])]
+        if text == gc.RECORDS:
+            return [{"p": seen[i]} for i in q["ids"] if i in seen]
+        if text == gc.LINKS:
+            return [
+                {"type": e["t"], "p": e["p"], "src": e["src"], "dst": e["dst"]}
+                for i, e in self.links.items()
+                if i in q["ids"] and e["src"] in seen and e["dst"] in seen
+            ]
+        return self._rows(text, q)
+
+
+class Connected(unittest.TestCase):
+    def setUp(self):
+        gwr._HELD.clear()
+        self.fake = Fake()
+        self.area = gw.AuraArea(self.fake)
+        self.area.run = self.fake
+        self.filtered, self.counts = tool.load(self.area, Embed(), TODAY)
+        self.access = tool.made_up_access(owner=("personal", "bytalos", "tgp"), partner=("bytalos",))
+
+    def reader(self, name, want=None):
+        return gwr.Reader(self.fake, gw.NS_TEST, "http", {"credential": name}, want, access=lambda: self.access)
+
+    def search(self, way, check=gc.made_up_check):
+        return gc.Search(way, check, Embed(), self.filtered, lambda: TODAY)
+
+    def test_the_attack_across_workspaces_and_the_three_ways(self):
+        self.assertFalse(self.filtered)  # 5.27 has no filter inside the search: one index per workspace
+        result = tool.checks(self.fake, Embed(), self.filtered)
+        self.assertTrue(all(result.values()), result)
+        self.fake.leak = True  # a broken index hands over everything: the whole answer is refused
+        with self.assertRaisesRegex(gi.Failed, "ROW_OUTSIDE_SCOPE"):
+            self.search("vectors").answer(self.reader("partner"), "made-up idea")
+        self.fake.sent.clear()
+        for who in (self.reader("nobody"), self.reader("partner", ["Personal"])):
+            with self.assertRaises(gi.Refused):
+                self.search("vectors").answer(who, "made-up idea")
+        self.assertEqual(self.fake.sent, [])
+
+    def test_a_grant_that_ended_is_not_served_from_the_held_answer(self):
+        self.search("graph").answer(self.reader("partner"), "made-up idea")
+        self.access.grants = ()
+        with self.assertRaises(gi.Refused):
+            self.search("graph").answer(self.reader("partner"), "made-up idea")
+
+    def test_an_old_or_withdrawn_vector_is_never_used(self):
+        self.assertEqual(self.counts["embedded"], self.counts["wanted"])
+        ids = [i for i, v in self.fake.vectors.items() if v["ws"] == "Bytalos"]
+        changed, hidden = ids[0], ids[1]
+        self.fake.nodes[changed]["source_version"] = "2"
+        self.fake.nodes[hidden]["suppressed"] = True
+        near = self.search("vectors").near(self.reader("partner"), Embed()("q"))
+        self.assertEqual(set(near), set(ids[2:]))
+        records = self.area.read_area(gw.NS_TEST)[0]
+        counts = gc.sync(self.fake, gw.NS_TEST, records, tool.made_up_text, Embed(), TODAY)
+        self.assertEqual((counts["removed"], counts["embedded"]), (2, 1))  # the changed one is made anew
+        self.assertIsNone(self.fake.vectors[hidden]["embedding"])
+        self.assertFalse(any("text" in v for v in self.fake.vectors.values()))  # never the words
+        later = self.search("vectors")
+        later.today = lambda: TODAY + timedelta(days=gc.DAYS_VALID)
+        self.assertEqual(later.near(self.reader("partner"), Embed()("q")), [])
+
+    def test_a_fact_its_source_no_longer_holds_is_not_stated(self):
+        changed = self.search("graph", lambda source: "2").answer(self.reader("partner"), "made-up person")
+        self.assertEqual((changed["facts"], changed["records"]), ([], []))
+        self.assertTrue(changed["left_out"])
+        gwr._HELD.clear()
+        unknown = self.search("graph", lambda source: None).answer(self.reader("partner"), "made-up person")
+        self.assertEqual(unknown["facts"], [])
+        self.assertTrue(unknown["not_checked"])
+
+    def test_a_search_that_outlasts_the_time_left_answers_unavailable_and_adds_nothing(self):
+        release = threading.Event()
+        search = mock.Mock(way="graph")
+        wired = {"run": self.fake, "search": search}
+        with mock.patch.object(gc, "_for_caller", lambda *a: release.wait(5) or {"status": "OK", "facts": [1]}):
+            slow = gc.for_caller(wired, "owner", "made-up idea", 0.1)
+            spent = gc.for_caller(wired, "owner", "made-up idea", -2.0)
+        release.set()
+        self.assertEqual((slow, spent), ({"way": "graph", "status": "unavailable"},) * 2)
+
+    def test_a_vector_whose_record_moved_to_another_workspace_is_made_anew_there(self):
+        moved = next(i for i, v in self.fake.vectors.items() if v["ws"] == "Bytalos")
+        self.fake.vectors[moved]["ws"] = "Personal"  # the vector was made when the record sat in another workspace
+        records = self.area.read_area(gw.NS_TEST)[0]
+        counts = gc.sync(self.fake, gw.NS_TEST, records, tool.made_up_text, Embed(), TODAY)
+        self.assertEqual((counts["removed"], counts["embedded"]), (1, 1))
+        self.assertEqual(self.fake.vectors[moved]["ws"], "Bytalos")
+
+    def test_a_slow_connected_search_costs_nothing_but_itself_through_run(self):
+        release = threading.Event()
+        search = mock.Mock(way="graph")
+        base = {"status": "OK", "facts": [{"subject": "a"}], "skipped": {}, "used": ["graph"]}
+        args = {"question": "made-up idea", "_client": "owner"}
+        wired = {"run": self.fake, "search": search}
+        with (
+            mock.patch.object(gt, "READ_BUDGET", 1.0),
+            mock.patch.object(gt, "_ask_sources", lambda *_a: dict(base)),
+            mock.patch.object(gc, "_for_caller", lambda *a: release.wait(5) or {"status": "OK", "facts": [1]}),
+        ):
+            off = gt.run("ask_sources", args, {})
+            on = gt.run("ask_sources", args, {"connected": wired})
+        release.set()
+        self.assertEqual((off["status"], on["status"], on["facts"]), ("OK", "OK", base["facts"]))
+        self.assertEqual(on["connected"], {"way": "graph", "status": "unavailable"})
+        self.assertNotIn("timeout", repr(on["skipped"]))
+
+    def test_a_vector_written_again_loses_the_label_of_every_other_workspace(self):
+        for ws, text in gc.WRITE_VECTOR.items():
+            others = [label for other, label in gc.LABEL.items() if other != ws]
+            self.assertIn("REMOVE v:" + ":".join(others), text)
+            self.assertTrue(text.endswith(f"v:{gc.LABEL[ws]}"))
+
+    def test_a_wiring_error_of_any_kind_leaves_the_switch_off_and_the_gateway_starting(self):
+        for error in (RuntimeError("x"), ValueError("y"), KeyError("z")):
+            state = {}
+            with mock.patch.object(gt.graph_connected, "wire", side_effect=error):
+                gt.wire({}, state)
+            self.assertIsNone(state["connected"])
+
+    def test_off_is_the_default_and_adds_nothing(self):
+        for value in (None, "", "on", "yes"):
+            self.assertIsNone(gc.wire({"GRAPH_SEARCH": value} if value else {}, ["a", "b", "c"]))
+        self.assertIsNone(gc.for_caller(None, "owner", "made-up idea"))
+        self.fake.sent.clear()
+        self.assertIsNone(self.search("off").answer(self.reader("owner"), "made-up idea"))
+        self.assertEqual(self.fake.sent, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
