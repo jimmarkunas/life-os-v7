@@ -1,32 +1,83 @@
-"""Adapt existing Personal graph reader output to the approved workspace graph.
+"""Turn what the present Personal readers return into rows of the workspace graph, one row at a time.
 
-This module has no source clients and performs no reads. Callers pass normalized
-output from the existing Career Evidence, JFM, life-ledger/calendar and
-people/LinkedIn/meeting readers. Real-source rows stay closed until a separate,
-reviewed code change records G2 approval. Dry-run examples use fixture sources.
+No source clients and no reads here: callers pass the readers' own output (Career Evidence, JFM goals and quarter
+pages, the people table: contacts, LinkedIn, mail headers, calendar, meeting notes). A row that does not fit is left out
+and counted with its reason; it never stops the rest of its source. A made-up source (`fixture:`) always passes; a real
+one only when gate G2 lists it for its workspace (`graph_workspace.G2_LIST`). TGP is refused whole. Counts carry source
+labels, kinds and reason codes only, never a value.
 """
+
+import re
 
 from lifeos.platform.graph import graph_index as gi, graph_workspace as gw
 
+_CODE = re.compile(r"^[A-Z][A-Z_]{2,63}$")
+_KIND = re.compile(r"^[A-Za-z_]{1,40}$")
+_DATED = re.compile(r"^(.+?)-(20[0-9]{2}-[0-9]{2}-[0-9]{2})$")
+# Calendar and meeting titles that name care are left out: health is outside the approval.
+_HEALTH = re.compile(
+    r"\b(doctor|dr|dentist|dental|therap\w*|physio\w*|clinic|hospital|medical|surgery|pharmacy|prescription|"
+    r"vaccin\w*|psychiatr\w*|psycholog\w*|counsel+ing|dermatolog\w*|optician|eye exam|check-?up|blood test)\b",
+    re.IGNORECASE,
+)
 
-# This is deliberately a code gate, not an environment switch. A later reviewed
-# change may open a source only after Jim approves the G2 list.
-G2_REAL_DATA_APPROVED = False
+
+def _reason(error):
+    code = str(error).split(":", 1)[0]
+    return code if isinstance(error, gi.Refused) and _CODE.match(code) else "SOURCE_SHAPE"
 
 
-def _source_allowed(source):
+def _label(source):
+    """A source label as counts may show it: a well-formed label, else unknown."""
+    try:
+        gw._text(source, gw._SOURCE, "source")
+    except gi.Refused:
+        return gw.UNKNOWN
+    return source
+
+
+def _reject(rejected, source, kind, reason):
+    kind = kind if isinstance(kind, str) and _KIND.match(kind) else gw.UNKNOWN
+    rejected.append({"source": _label(source), "kind": kind, "reason": reason})
+
+
+def _allowed(source, workspace):
     if not isinstance(source, str):
         raise gi.Refused("SOURCE_SHAPE")
-    if source.startswith("fixture:"):
-        return
-    if not G2_REAL_DATA_APPROVED:
+    if not (source.startswith("fixture:") or gw.g2_approved(workspace, source)):
         raise gi.Refused("REAL_DATA_NOT_APPROVED")
 
 
+def stable_source(ref, version):
+    """-> (label, version). A run day at the end of a reader's ref moves to the version, so a link keeps one id from run
+    to run instead of a new one each day."""
+    found = _DATED.match(ref) if isinstance(ref, str) else None
+    return (found.group(1), found.group(2)) if found else (ref, version)
+
+
+def sources_by_record(links, workspace):
+    """-> {reader id: source label}: the label of a link that documents the record, else of a link that touches it; a
+    label the list allows comes first."""
+    documented, touched = {}, {}
+    for link in links:
+        if not isinstance(link, dict) or not isinstance(link.get("ref"), str):
+            continue
+        label = stable_source(link["ref"], "")[0]
+        if link.get("type") == "DOCUMENTED_IN" and isinstance(link.get("src"), str):
+            documented.setdefault(link["src"], set()).add(label)
+        for end in ("src", "dst"):
+            if isinstance(link.get(end), str):
+                touched.setdefault(link[end], set()).add(label)
+
+    def pick(labels):
+        return min(labels, key=lambda label: (not gw.g2_approved(workspace, label), label))
+
+    return {i: pick(labels) for i, labels in touched.items()} | {i: pick(labels) for i, labels in documented.items()}
+
+
 def _field_key(node):
-    """Return the existing graph key without copying the old readable id."""
-    kind = node.get("kind")
-    fields = gi.KINDS.get(kind)
+    """The reader's own key, without its readable id."""
+    fields = gi.KINDS.get(node.get("kind"))
     if not fields:
         raise gi.Refused("NODE_KIND_NOT_ALLOWED")
     key = node.get(fields[0][0])
@@ -37,37 +88,34 @@ def _field_key(node):
 
 def _node_row(old, workspace, source, source_version):
     kind = old.get("kind")
-    key = _field_key(old)
     row = {
         "kind": kind,
         "ws": workspace,
-        "key": key,
+        "key": _field_key(old),
         "source": source,
         "source_version": source_version,
         "suppressed": old.get("suppressed", False),
     }
-    # Only G1-approved properties are copied. Source text and arbitrary reader
-    # fields never cross this boundary.
-    if kind in gw.NAMED and isinstance(old.get("name"), str):
-        row["name"] = old["name"]
+    # Only the fields the model allows cross: a named kind keeps the served graph's own short fields, and the other
+    # kinds their listed ones. Source text and any other reader field stay behind.
+    if kind in gw.NAMED:
+        row.update({f: old[f] for f in gi.OPTIONAL[kind] if old.get(f) not in (None, "")})
     for name in gw._FIELDS.get(kind, {}):
         field = name.rstrip("!")
         if field in old:
             row[field] = old[field]
+    if kind == "Meeting" and _HEALTH.search(str(row.get("name", ""))):
+        raise gi.Refused("HEALTH_LEFT_OUT")
     return gw.validate_node(row)
 
 
-def _link_row(old, ids, workspace, source_version):
+def _link_row(old, ids, workspace, source, source_version):
     if old.get("ws", workspace) != workspace:
         raise gi.Refused("EDGE_CROSSES_WORKSPACES")
-    source = old.get("ref")
-    _source_allowed(source)
     basis = old.get("basis")
     if basis not in ("confirmed", "inferred"):
         raise gi.Refused("SOURCE_SHAPE")
-    # Existing readers record confirmed/inferred, while the new model also
-    # requires confidence. Keep this explicit, deterministic translation.
-    confidence = old.get("confidence") or ("high" if basis == "confirmed" else "medium")
+    # The readers say confirmed or inferred; the model also wants a confidence, so it is derived the same way each time.
     row = {
         "type": old.get("type"),
         "src": ids.get(old.get("src"), ""),
@@ -79,125 +127,158 @@ def _link_row(old, ids, workspace, source_version):
         "source": source,
         "source_version": source_version,
         "basis": basis,
-        "confidence": confidence,
+        "confidence": old.get("confidence") or ("high" if basis == "confirmed" else "medium"),
         "suppressed": old.get("suppressed", False),
     }
     return gw.validate_link(row, set(ids.values()))
 
 
+def _whole(records, links):
+    """The checks over the whole set, still row by row: one record and one link per id (the first is kept), and a
+    confirmed skill link only with the evidence of its work. -> (records, links, rejected, records merged)."""
+    by_id, by_link, rejected = {}, {}, []
+    for row in records:
+        by_id.setdefault(gw.record_id(row), row)
+    for row in links:
+        by_link.setdefault(gw.link_id(row), row)
+    proven = {e["src"] for e in by_link.values() if e["type"] == "SUPPORTED_BY" and not e.get("suppressed")}
+    kept = []
+    for link in by_link.values():
+        if link["type"] == "DEMONSTRATES" and link["basis"] == "confirmed" and link["src"] not in proven:
+            _reject(rejected, link["source"], link["type"], "SKILL_WITHOUT_EVIDENCE")
+        else:
+            kept.append(link)
+    gw.validate_all(list(by_id.values()), kept)  # every row passed alone; a refusal here is a fault in this module
+    return list(by_id.values()), kept, rejected, len(records) - len(by_id)
+
+
 def from_source_rows(records, links):
-    """Validate source-normalized G1 rows, including the seven new kinds.
-
-    Existing readers can provide a row as an approved record plus zero or more
-    approved links. This function does no reads and never retains source prose.
-    All rows in the batch are accepted or none are returned.
-    """
-    made, made_links, rejected = [], [], []
-    for index, row in enumerate(records):
+    """Rows already in the model's shape, the seven new kinds included. -> (records, links, rejected)."""
+    made, dropped, rejected = [], set(), []
+    for row in records:
+        source, kind = (row.get("source"), row.get("kind")) if isinstance(row, dict) else (None, None)
         try:
             if not isinstance(row, dict):
                 raise gi.Refused("SOURCE_SHAPE")
-            _source_allowed(row.get("source"))
+            _allowed(source, row.get("ws"))
             made.append(gw.validate_node(dict(row)))
-        except (gi.Refused, KeyError, TypeError):
-            rejected.append({"row": f"record:{index}", "reason": "SOURCE_ROW_REJECTED"})
-
+        except Exception as error:
+            if isinstance(row, dict) and all(isinstance(row.get(f), str) for f in ("ws", "kind", "key")):
+                dropped.add(gw.record_id(row))
+            _reject(rejected, source, kind, _reason(error))
     ids = {gw.record_id(row) for row in made}
-    for index, row in enumerate(links):
+    made_links = []
+    for row in links:
+        source, kind = (row.get("source"), row.get("type")) if isinstance(row, dict) else (None, None)
         try:
             if not isinstance(row, dict):
                 raise gi.Refused("SOURCE_SHAPE")
-            _source_allowed(row.get("source"))
+            _allowed(source, row.get("ws"))
+            if row.get("src") in dropped or row.get("dst") in dropped:
+                raise gi.Refused("ENDPOINT_LEFT_OUT")
             prepared = dict(row)
             for name in ("true_from", "true_until", "seen_on"):
                 prepared.setdefault(name, gw.UNKNOWN)
             if prepared.get("basis") in ("confirmed", "inferred"):
                 prepared.setdefault("confidence", "high" if prepared["basis"] == "confirmed" else "medium")
             made_links.append(gw.validate_link(prepared, ids))
-        except (gi.Refused, KeyError, TypeError):
-            rejected.append({"row": f"link:{index}", "reason": "SOURCE_ROW_REJECTED"})
-
-    if not rejected:
-        try:
-            gw.validate_all(made, made_links)
-        except gi.Refused:
-            rejected.append({"row": "batch", "reason": "SOURCE_BATCH_REJECTED"})
-    if rejected:
-        return [], [], rejected
-    return made, made_links, []
+        except Exception as error:
+            _reject(rejected, source, kind, _reason(error))
+    made, made_links, more, _ = _whole(made, made_links)
+    return made, made_links, rejected + more
 
 
 def from_reader_output(
     nodes, links, *, workspace="Personal", source, source_version, node_sources=None, versions_by_source=None
 ):
-    """Convert one source-specific output from an existing graph reader.
+    """One present reader's output -> (records, links, rejected).
 
-    `nodes` and `links` are the old reader's already-normalized rows. A batch
-    must describe one source/version unless `node_sources` and
-    `versions_by_source` identify the source of each record/link. Mixed-source
-    links are preserved by their `ref`. SourceRef nodes and their
-    DOCUMENTED_IN edges are omitted because provenance is stored directly on
-    every output record and link in the new model.
+    A record takes the source of the link that documents it (else of a link that touches it, else `source`); a link
+    takes its own `ref`, with a run day at its end moved to the version. SourceRef records and the links to them are
+    dropped: every row carries its source itself. A row that does not fit is left out with its reason, and so is a
+    link whose end was left out.
     """
     if workspace not in ("Personal", "Bytalos"):
-        raise gi.Refused("WORKSPACE_NOT_ALLOWED")
-    _source_allowed(source)
-    if not isinstance(source_version, str):
+        raise gi.Refused("WORKSPACE_NOT_ALLOWED")  # TGP is outside gate G2
+    if not (isinstance(source, str) and isinstance(source_version, str)):
         raise gi.Refused("SOURCE_SHAPE")
-    node_sources = node_sources or {}
-    versions_by_source = versions_by_source or {}
+    node_sources = {**sources_by_record(links, workspace), **(node_sources or {})}
+    versions = versions_by_source or {}
 
-    made, ids, rejected = [], {}, []
-    for index, old in enumerate(nodes):
+    made, ids, dropped, rejected = [], {}, set(), []
+    for old in nodes:
+        kind = old.get("kind") if isinstance(old, dict) else None
+        if kind == "SourceRef":
+            continue
+        legacy, record_source = None, source
         try:
             if not isinstance(old, dict):
                 raise gi.Refused("SOURCE_SHAPE")
-            if old.get("kind") == "SourceRef":
-                continue
-            legacy_id = gi.node_id(old)
-            record_source = node_sources.get(legacy_id, source)
-            _source_allowed(record_source)
-            converted = _node_row(old, workspace, record_source, versions_by_source.get(record_source, source_version))
-            ids[legacy_id] = gw.record_id(converted)
-            made.append(converted)
-        except (gi.Refused, KeyError, TypeError):
-            rejected.append({"row": f"record:{index}", "reason": "SOURCE_ROW_REJECTED"})
+            legacy = gi.node_id(old)
+            record_source = node_sources.get(legacy, source)
+            _allowed(record_source, workspace)
+            converted = _node_row(old, workspace, record_source, versions.get(record_source, source_version))
+        except Exception as error:
+            if legacy:
+                dropped.add(legacy)
+            _reject(rejected, record_source, kind, _reason(error))
+            continue
+        ids[legacy] = gw.record_id(converted)
+        made.append(converted)
 
     made_links = []
-    for index, old in enumerate(links):
+    for old in links:
+        kind, ref = (old.get("type"), old.get("ref")) if isinstance(old, dict) else (None, None)
+        label, version = stable_source(ref, source_version)
         try:
             if not isinstance(old, dict):
                 raise gi.Refused("SOURCE_SHAPE")
-            # Old reader provenance-only edges point to a SourceRef node. G1
-            # carries provenance directly, so these are intentionally omitted.
-            if old.get("type") == "DOCUMENTED_IN" and old.get("dst", "").startswith("SourceRef:"):
+            if kind == "DOCUMENTED_IN" and str(old.get("dst", "")).startswith("SourceRef:"):
                 continue
-            edge_source = old.get("ref")
-            made_links.append(_link_row(old, ids, workspace, versions_by_source.get(edge_source, source_version)))
-        except (gi.Refused, KeyError, TypeError):
-            rejected.append({"row": f"link:{index}", "reason": "SOURCE_ROW_REJECTED"})
+            _allowed(label, workspace)
+            if old.get("src") in dropped or old.get("dst") in dropped:
+                raise gi.Refused("ENDPOINT_LEFT_OUT")
+            made_links.append(_link_row(old, ids, workspace, label, versions.get(label, version)))
+        except Exception as error:
+            _reject(rejected, label, kind, _reason(error))
+    made, made_links, more, _ = _whole(made, made_links)
+    return made, made_links, rejected + more
 
-    if rejected:
-        return [], [], rejected
-    return from_source_rows(made, made_links)
+
+def combine(batches):
+    """Several sources' (records, links, rejected) -> (records, links, rejected, records merged). A record two sources
+    hold is one record; the first source's copy is kept."""
+    records, links, rejected = [], [], []
+    for made, made_links, left in batches:
+        records, links, rejected = records + list(made), links + list(made_links), rejected + list(left)
+    records, links, more, merged = _whole(records, links)
+    return records, links, rejected + more, merged
 
 
-def counts(nodes, links, rejected=()):
-    """Counts only. Rejected row ids are synthetic positions, never source text."""
-    records_by_source, records_by_kind = {}, {}
-    links_by_source, links_by_kind = {}, {}
-    for row in nodes:
-        records_by_source[row["source"]] = records_by_source.get(row["source"], 0) + 1
-        records_by_kind[row["kind"]] = records_by_kind.get(row["kind"], 0) + 1
-    for row in links:
-        links_by_source[row["source"]] = links_by_source.get(row["source"], 0) + 1
-        links_by_kind[row["type"]] = links_by_kind.get(row["type"], 0) + 1
+def counts(nodes, links, rejected=(), merged=0):
+    """Counts only: by source, by kind and by the reason a row was left out."""
+
+    def tally(rows, key):
+        out = {}
+        for row in rows:
+            out[row[key]] = out.get(row[key], 0) + 1
+        return dict(sorted(out.items()))
+
+    by_source = {}
+    for row in rejected:
+        reasons = by_source.setdefault(row["source"], {})
+        reasons[row["reason"]] = reasons.get(row["reason"], 0) + 1
     return {
         "records": len(nodes),
         "links": len(links),
-        "records_by_source": dict(sorted(records_by_source.items())),
-        "records_by_kind": dict(sorted(records_by_kind.items())),
-        "links_by_source": dict(sorted(links_by_source.items())),
-        "links_by_kind": dict(sorted(links_by_kind.items())),
-        "rejected_rows": list(rejected),
+        "records_by_source": tally(nodes, "source"),
+        "records_by_kind": tally(nodes, "kind"),
+        "links_by_source": tally(links, "source"),
+        "links_by_kind": tally(links, "type"),
+        "records_merged": merged,
+        "rejected": len(rejected),
+        "rejected_by_reason": tally(rejected, "reason"),
+        "rejected_by_kind": tally(rejected, "kind"),
+        "rejected_by_source": {s: dict(sorted(r.items())) for s, r in sorted(by_source.items())},
+        "fits_area": len(nodes) <= gi.NODE_CAP and len(links) <= gi.REL_CAP,
     }

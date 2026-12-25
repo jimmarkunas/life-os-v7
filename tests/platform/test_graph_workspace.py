@@ -1,9 +1,16 @@
 """The workspace graph model: what may be written, the limit for the whole database, and the two attacks on every read step."""
 
+import contextlib
+import io
 import json
+import os
+import tempfile
 import unittest
+from datetime import datetime
+from unittest import mock
 
 from lifeos.platform.graph import graph_aura, graph_index as gi, graph_workspace as gw, graph_workspace_read as gwr
+from lifeos.platform.graph import graph_career_sources, graph_jfm_sources, graph_people_sources
 from lifeos.platform.graph import graph_workspace_sources as gws
 from tools import graph_workspace as tool
 
@@ -63,7 +70,7 @@ class FakeAura:
         if text == gw.READ_AREA_NODES:
             return [{"labels": ["WsRecord", n["kind"]], "p": n} for n in self.nodes.values() if n["ns"] == q["ns"]]
         if text == gw.READ_AREA_LINKS:
-            return [{**link, "ans": q["ns"], "bns": q["ns"]} for link in self.links.values()]
+            return [{**e, "ans": q["ns"], "bns": q["ns"]} for e in self.links.values() if e["p"]["ns"] == q["ns"]]
         self.writes += 1
         if text == gw.LOAD_BUMP:
             self.load += 1
@@ -163,12 +170,17 @@ class ReaderAdapter(unittest.TestCase):
         self.assertEqual(by_type["SUPPORTS"]["true_from"], gw.UNKNOWN)
         self.assertEqual(by_type["SUPPORTS"]["basis"], "inferred")
         self.assertEqual(by_type["SUPPORTS"]["confidence"], "medium")
-        self.assertNotIn("status", next(row for row in out if row["kind"] == "Goal"))
+        self.assertEqual(next(row for row in out if row["kind"] == "Goal")["status"], "In Progress")
 
-    def test_real_source_rows_are_closed_until_reviewed_g2_code_change(self):
+    def test_a_source_off_the_list_is_left_out_row_by_row_and_tgp_is_refused_whole(self):
         nodes, edges = self.sample()
-        with self.assertRaisesRegex(gi.Refused, "REAL_DATA_NOT_APPROVED"):
-            gws.from_reader_output(nodes, edges, source="notion:career-evidence", source_version="v1")
+        for edge in edges:
+            edge["ref"] = "notion:directory"
+        out, links, rejected = gws.from_reader_output(nodes, edges, source="notion:directory", source_version="v1")
+        self.assertEqual((out, links), ([], []))
+        self.assertEqual({r["reason"] for r in rejected}, {"REAL_DATA_NOT_APPROVED"})
+        with self.assertRaisesRegex(gi.Refused, "WORKSPACE_NOT_ALLOWED"):
+            gws.from_reader_output(nodes, edges, workspace="TGP", source="fixture:career", source_version="v1")
 
     def test_source_rows_cover_the_complete_approved_model(self):
         nodes, links = gw.fixture()
@@ -178,7 +190,7 @@ class ReaderAdapter(unittest.TestCase):
         new_kinds = {"Concept", "Experience", "Evidence", "Outcome", "Commitment", "Asset", "Place"}
         self.assertTrue(new_kinds <= {row["kind"] for row in out})
 
-    def test_source_rows_reject_real_source_and_source_text_without_partial_output(self):
+    def test_source_rows_leave_out_a_real_source_and_source_text(self):
         node = {
             "kind": "Person",
             "ws": "Personal",
@@ -186,33 +198,32 @@ class ReaderAdapter(unittest.TestCase):
             "source": "notion:directory",
             "source_version": "v1",
         }
-        out, links, rejected = gws.from_source_rows([node], [])
-        self.assertEqual((out, links), ([], []))
-        self.assertEqual(rejected, [{"row": "record:0", "reason": "SOURCE_ROW_REJECTED"}])
         fixture = {**node, "source": "fixture:person", "body": "made-up source text"}
-        out, links, rejected = gws.from_source_rows([fixture], [])
-        self.assertEqual((out, links), ([], []))
-        self.assertEqual(rejected[0]["reason"], "SOURCE_ROW_REJECTED")
+        kept = {**node, "key": "5" * 16, "source": "fixture:person"}
+        out, links, rejected = gws.from_source_rows([node, fixture, kept], [])
+        self.assertEqual((out, links), ([kept], []))
+        self.assertEqual(
+            rejected,
+            [
+                {"source": "notion:directory", "kind": "Person", "reason": "REAL_DATA_NOT_APPROVED"},
+                {"source": "fixture:person", "kind": "Person", "reason": "PROPERTY_NOT_ALLOWED"},
+            ],
+        )
 
-    def test_bad_row_rejects_the_whole_batch_without_partial_output(self):
+    def test_one_bad_row_is_left_out_and_counted_and_the_rest_of_its_source_loads(self):
         nodes, edges = self.sample()
-        edges.append(
-            {
-                "type": "ADVISES",
-                "src": gi.node_id(nodes[1]),
-                "dst": gi.node_id(nodes[2]),
-                "ref": "fixture:career",
-                "basis": "confirmed",
-            }
-        )
+        role, company = gi.node_id(nodes[1]), gi.node_id(nodes[2])
+        bad = {"type": "ADVISES", "src": role, "dst": company, "ref": "fixture:career", "basis": "confirmed"}
+        odd = {"type": "DOCUMENTED_IN", "src": role, "dst": ["not text"], "ref": "fixture:career", "basis": "confirmed"}
         out, links, rejected = gws.from_reader_output(
-            nodes, edges, source="fixture:career", source_version="fixture-v1"
+            [*nodes, "not a row"], [*edges, bad, odd], source="fixture:career", source_version="fixture-v1"
         )
-        self.assertEqual((out, links), ([], []))
-        self.assertEqual(rejected[-1], {"row": "link:3", "reason": "SOURCE_ROW_REJECTED"})
+        self.assertEqual((len(out), len(links)), (3, 2))
         report = gws.counts(out, links, rejected)
-        self.assertEqual(report["records_by_source"], {})
-        self.assertEqual(report["rejected_rows"], rejected)
+        self.assertEqual(report["records_by_source"], {"fixture:career": 3})
+        self.assertEqual(report["rejected"], 3)
+        self.assertEqual(report["rejected_by_reason"], {"EDGE_NOT_ALLOWED": 1, "SOURCE_SHAPE": 2})
+        self.assertEqual(report["rejected_by_source"], {"fixture:career": {"EDGE_NOT_ALLOWED": 1, "SOURCE_SHAPE": 2}})
 
 
 class Load(unittest.TestCase):
@@ -330,11 +341,190 @@ class Read(unittest.TestCase):
         self.assertIn("records_by_source", preview)
         self.assertIn("records_by_kind", preview)
         self.assertIn("links_by_source", preview)
-        self.assertEqual(preview["rejected_rows"], [])
+        self.assertEqual(preview["rejected"], 0)
         self.assertEqual(tool.main(["--apply"], lines.append), 0)
         self.assertEqual(len(lines), 2)
         self.assertEqual(tool.main(["--apply", "--live"], lines.append, self.area), 0)
         self.assertTrue(all(json.loads(lines[-1]).values()))
+
+
+DAY = "2026-12-25"
+
+
+def people_output():
+    """Made-up rows in the people table reader's shape: one person from contacts and memory, one from memory only, a
+    company, a meeting, and a meeting whose title names care."""
+    person = {"kind": "Person", "person": "a" * 16, "name": "Made-up person", "alias": "Made-up alias"}
+    person |= {"rel": "works at", "relc": "high"}
+    remembered = {"kind": "Person", "person": "b" * 16, "name": "Made-up remembered person"}
+    company = {"kind": "Company", "co": "c" * 16, "name": "Made-up company"}
+    meeting = {"kind": "Meeting", "meet": "d" * 16, "name": "Made-up planning call"}
+    care = {"kind": "Meeting", "meet": "e" * 16, "name": "Dentist visit"}
+    ref = {s: f"{s}:people2-{DAY}" for s in ("contacts", "memory", "calendar")}
+    a, b, co, meet, visit = map(gi.node_id, (person, remembered, company, meeting, care))
+
+    def link(kind, src, dst, source):
+        return {"type": kind, "src": src, "dst": dst, "ws": "Personal", "evidence_at": DAY, "basis": "confirmed"} | {
+            "ref": ref[source]
+        }
+
+    nodes = [person, remembered, company, meeting, care, *({"kind": "SourceRef", "src": r} for r in ref.values())]
+    links = [
+        link("DOCUMENTED_IN", a, "SourceRef:" + ref["contacts"], "contacts"),
+        link("DOCUMENTED_IN", a, "SourceRef:" + ref["memory"], "memory"),
+        link("DOCUMENTED_IN", b, "SourceRef:" + ref["memory"], "memory"),
+        link("WORKS_AT", a, co, "contacts"),
+        link("WORKS_AT", b, co, "memory"),
+        link("ATTENDED", a, meet, "calendar"),
+        link("ATTENDED", a, visit, "calendar"),
+        link("ATTENDED", b, meet, "calendar"),
+        link("ADVISES", a, co, "contacts"),
+    ]
+    return nodes, links
+
+
+def career_output():
+    """Made-up rows in the Career Evidence reader's shape; the company has the people output's key."""
+    company = {"kind": "Company", "co": "c" * 16, "name": "Made-up employer"}
+    role = {"kind": "Role", "role": "f" * 16, "name": "Made-up role", "start": "2020-01-01"}
+    link = {"type": "AT", "src": gi.node_id(role), "dst": gi.node_id(company), "ws": "Personal", "evidence_at": DAY}
+    return [company, role], [link | {"basis": "confirmed", "ref": graph_career_sources.CAREER_REF}]
+
+
+def people_rows():
+    return gws.from_reader_output(*people_output(), source="contacts:people2", source_version=DAY)
+
+
+class FakeServed:
+    """The served areas as the backup reads them: empty."""
+
+    def read_namespace(self, ns):
+        return {}, {}, 0
+
+    def _run(self, text, mode, **q):
+        return [{"c": 0}] if text in (gi.READ_TOTAL_NODES, gi.READ_TOTAL_RELS) else []
+
+
+class RealArea(unittest.TestCase):
+    def setUp(self):
+        self.aura = FakeAura()
+        self.area = gw.AuraArea(self.aura)
+
+    def test_the_gate_names_the_list_and_the_present_readers_labels(self):
+        self.assertEqual((len(gw.G2_LIST["Personal"]), len(gw.G2_LIST["Bytalos"])), (13, 7))
+        self.assertNotIn("TGP", gw.G2_LIST)
+        labels = [label for items in gw.G2_LIST.values() for found in items.values() for label in found]
+        self.assertTrue(all(gw._SOURCE.match(label) for label in labels))
+        self.assertFalse(any(gw.g2_approved("TGP", label) for label in labels))
+        self.assertEqual(graph_people_sources.RUN, "people2")
+        for source, prefix in graph_people_sources.PREFIX.items():
+            self.assertEqual(gw.g2_approved("Personal", f"{prefix}:people2"), source != "memory")
+        for label in (graph_career_sources.CAREER_REF, graph_jfm_sources.REF, graph_jfm_sources.QUARTER_REF):
+            self.assertTrue(gw.g2_approved("Personal", label))
+
+    def test_each_bad_row_is_left_out_with_its_reason(self):
+        records, links, rejected = people_rows()
+        by_kind = {r["kind"]: r for r in records}
+        self.assertEqual(sorted(by_kind), ["Company", "Meeting", "Person"])
+        self.assertEqual(by_kind["Person"]["source"], "contacts:people2")
+        self.assertEqual(
+            {k: by_kind["Person"][k] for k in ("alias", "rel", "relc")},
+            {"alias": "Made-up alias"} | {"rel": "works at", "relc": "high"},
+        )
+        self.assertEqual(by_kind["Meeting"]["source"], "calendar:people2")
+        self.assertEqual(sorted(e["type"] for e in links), ["ATTENDED", "WORKS_AT"])
+        self.assertTrue(all(e["source_version"] == DAY and not e["source"].endswith(DAY) for e in links))
+        report = gws.counts(records, links, rejected)
+        self.assertEqual(
+            report["rejected_by_reason"],
+            {"EDGE_NOT_ALLOWED": 1, "ENDPOINT_LEFT_OUT": 2, "HEALTH_LEFT_OUT": 1, "REAL_DATA_NOT_APPROVED": 2},
+        )
+        self.assertEqual(report["rejected_by_source"]["memory:people2"], {"REAL_DATA_NOT_APPROVED": 2})
+        self.assertTrue(report["fits_area"])
+        self.assertNotIn("Made-up", json.dumps(report))
+
+    def test_a_record_two_sources_hold_is_kept_once(self):
+        career = gws.from_reader_output(*career_output(), source="notion:career-evidence", source_version=DAY)
+        records, links, rejected, merged = gws.combine([career, people_rows()])
+        companies = [r for r in records if r["kind"] == "Company"]
+        self.assertEqual((len(companies), merged), (1, 1))
+        self.assertEqual(companies[0]["source"], "notion:career-evidence")
+        self.assertEqual(next(r for r in records if r["kind"] == "Role")["start"], "2020-01-01")
+        self.assertEqual(len(links), 3)
+
+    def test_load_hide_and_load_again_and_nothing_is_deleted(self):
+        records, links, _ = people_rows()
+        self.assertEqual(gw.apply(self.area, gw.NS_REAL, records, links)["records"], 3)
+        self.assertEqual({n["ns"] for n in self.aura.nodes.values()}, {gw.NS_REAL})
+        hidden = gw.hide(self.area)
+        self.assertEqual((hidden["records"], hidden["links"]), (0, 0))
+        self.assertEqual((len(self.aura.nodes), len(self.aura.links)), (3, 2))
+        self.assertTrue(all(n["suppressed"] for n in self.aura.nodes.values()))
+        self.assertEqual(gw.apply(self.area, gw.NS_REAL, records, links)["links"], 2)
+
+    def test_the_real_area_takes_only_listed_sources_and_no_other_area_is_written(self):
+        records, links, _ = people_rows()
+        tgp = {**records[0], "ws": "TGP"}
+        for bad in ([*records, gw.fixture()[0][0]], [*records, tgp]):
+            with self.assertRaisesRegex(gi.Refused, "REAL_DATA_NOT_APPROVED"):
+                gw.apply(self.area, gw.NS_REAL, bad, links)
+        with self.assertRaisesRegex(gi.Refused, "NAMESPACE_NOT_ALLOWED"):
+            gw.apply(self.area, "gi3-prod-v1", records, links)
+        with mock.patch.object(gi, "NODE_CAP", 2), self.assertRaisesRegex(gi.Refused, "CAP_EXCEEDED"):
+            gw.apply(self.area, gw.NS_REAL, records, links)
+        self.assertEqual(self.aura.writes, 0)
+
+    def run_tool(self, argv, readers=None):
+        lines = []
+        readers = readers or {
+            "career evidence": (career_output, "notion:career-evidence"),
+            "people table": (people_output, "contacts:people2"),
+        }
+        code = tool.main(argv, lines.append, self.area, None, readers, FakeServed(), {}, datetime(2026, 12, 25, 18))
+        return code, [json.loads(line) for line in lines]
+
+    def test_the_command_is_a_dry_run_unless_told_and_backs_up_first(self):
+        code, lines = self.run_tool(["--real"])
+        self.assertEqual((code, lines[0]["mode"], lines[0]["records"]), (0, "dry-run", 4))
+        self.assertEqual(lines[0]["sources"], {"career evidence": "read", "people table": "read"})
+        self.assertEqual(lines[0]["records_merged"], 1)
+        self.assertIn("follow-ups", lines[0]["on_the_list_without_a_reader"]["Bytalos"])
+        self.assertEqual(self.run_tool(["--real", "--apply", "--live"])[1][-1], {"refused": "BACKUP_REQUIRED"})
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "backup.json")
+
+            def broken():
+                raise SystemExit("secret_missing")
+
+            code, lines = self.run_tool(
+                ["--real", "--apply", "--live", "--backup", path], {"people table": (broken, "contacts:people2")}
+            )
+            self.assertEqual(
+                (code, lines[0]["sources"], lines[-1]),
+                (2, {"people table": "unavailable:secret_missing"}, {"refused": "SOURCE_INCOMPLETE"}),
+            )
+            self.assertFalse(os.path.exists(path))
+            self.assertEqual(self.aura.writes, 0)
+            code, lines = self.run_tool(["--real", "--apply", "--live", "--backup", path])
+            self.assertEqual([line["mode"] for line in lines], ["dry-run", "backup", "live"])
+            self.assertEqual((code, lines[-1]["records"], oct(os.stat(path).st_mode & 0o777)), (0, 4, "0o600"))
+            with open(path) as saved:
+                self.assertIn(gw.NS_REAL, json.load(saved)["workspace_areas"])
+            self.assertEqual(
+                self.run_tool(["--real", "--apply", "--live", "--backup", path])[1][-1],
+                {"refused": "BACKUP_NOT_DURABLE"},
+            )
+
+    def test_one_command_hides_the_real_area(self):
+        records, links, _ = people_rows()
+        gw.apply(self.area, gw.NS_REAL, records, links)
+        code, lines = self.run_tool(["--real", "--hide"])
+        self.assertEqual((code, len(lines), lines[0]["action"]), (0, 1, "hide"))
+        code, lines = self.run_tool(["--real", "--hide", "--apply", "--live"])
+        self.assertEqual((code, lines[-1]["records"], lines[-1]["links"]), (0, 0, 0))
+        self.assertEqual(len(self.aura.nodes), 3)
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            tool.main(["--hide"], lambda _: None)
 
 
 if __name__ == "__main__":

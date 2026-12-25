@@ -22,7 +22,7 @@ Sources, in order. **The repository source is built** (`lifeos/platform/graph/gr
 
 ## The workspace model (gate G1; not served yet)
 
-`lifeos/platform/graph/graph_workspace.py` holds the next model beside the served one: 22 kinds and 26 links, in an area of its own (`gi4-fixture-v1`) that no gateway tool reads. The served areas, their loaders and their answers do not change. It takes made-up records only; real data needs Jim's separate yes (gate G2).
+`lifeos/platform/graph/graph_workspace.py` holds the next model beside the served one: 22 kinds and 26 links, in two areas of its own that no gateway tool reads. The served areas, their loaders and their answers do not change. The test area (`gi4-fixture-v1`) takes made-up records only. The real area (`gi4-real-v1`) takes only the Personal and Bytalos sources that gate G2 lists in `G2_LIST` (Jim, Dec 25 2026); TGP is refused. `tools/graph_workspace.py --real` reads the present Personal readers and prints counts per source, kind and reason a row was left out; a load needs `--apply --live --backup <new file>`, and `--real --hide --apply --live` hides the whole area without deleting anything.
 
 * **Ids:** a record is `<workspace>/<Kind>:<key>`; a link is `<workspace>/<TYPE>|<from>|<to>|<true from, or unknown>|<source>`. The workspace is Personal, Bytalos, TGP or Build. The same person in two workspaces is two records, and a link never joins two workspaces.
 * **Names (Jim, Dec 25 2026, 11:16 AM CT; REQ-85):** nine kinds may keep a short name (Company, Page, Skill, Industry, Person, Role, Meeting, Goal, Task); the seven new kinds (Concept, Experience, Evidence, Outcome, Commitment, Asset, Place) store no readable words.

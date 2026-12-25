@@ -343,7 +343,7 @@
 "lifeos/platform/graph/graph_tools.py":"Governed retrieval for the Oracle MCP: fixed read-only graph questions over the derived index, and `ask_sources` across the fewest sources a question needs.",
 "lifeos/platform/graph/graph_workspace.py":"The workspace graph model (gate G1): 22 kinds, 26 links, and the workspace in every id. No gateway tool uses it yet.",
 "lifeos/platform/graph/graph_workspace_read.py":"Reads of the workspace graph: which workspaces a reader may see is settled before every single read.",
-"lifeos/platform/graph/graph_workspace_sources.py":"Adapt existing Personal graph reader output to the approved workspace graph.",
+"lifeos/platform/graph/graph_workspace_sources.py":"Turn what the present Personal readers return into rows of the workspace graph, one row at a time.",
 "lifeos/platform/grooming_report.py":"The weekly Honcho and AuraDB grooming report (Production Contract, \"Grooming report\"): zero LLM, read-only, no cleanup.",
 "lifeos/platform/health.py":"The health model: what pages, what only shows, and when an incident closes (docs/platform/health-model.md).",
 "lifeos/platform/hidden.py":"Machine ids that ride in a page unseen: a hidden ref is a zero-width character linked to a fixed address.",

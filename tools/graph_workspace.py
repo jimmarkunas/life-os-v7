@@ -1,19 +1,29 @@
-"""Load the made-up records of the workspace graph model and check that no workspace shows in another.
+"""Load the workspace graph: the made-up records into the test area, and the approved real sources (gate G2) into the real area.
 
-  python tools/graph_workspace.py                    check the records and print counts; nothing is sent
+  python tools/graph_workspace.py                    check the made-up records and print counts; nothing is sent
   python tools/graph_workspace.py --apply --live     on Oracle: load them into their own test area in AuraDB, then run the checks there
   python tools/graph_workspace.py --remove           say what a removal would do; nothing is sent
   python tools/graph_workspace.py --remove --apply --live     on Oracle: take the made-up records and the load number out of the test area
+  python tools/graph_workspace.py --real             on Oracle: read the Personal sources on the G2 list and print counts per source,
+                                                     kind and reason a row was left out; nothing is sent to AuraDB
+  python tools/graph_workspace.py --real --apply --live --backup FILE    on Oracle: write every area to FILE (new, mode 0600),
+                                                     then load the real area within its limits; refused if any source could not be read
+  python tools/graph_workspace.py --real --hide      say what hiding the real area would do; nothing is sent
+  python tools/graph_workspace.py --real --hide --apply --live           on Oracle: hide every record and link of the real area;
+                                                     nothing is deleted, and the next load shows them again
 
-It never reads or writes real data or the served areas. Output is counts and true or false. Exit codes: 0 done, 2 refused,
-1 failed or a check is false."""
+It never writes a served area, and never reads TGP. Output is counts, source labels, codes and true or false; never a
+value. Exit codes: 0 done, 2 refused, 1 failed or a check is false."""
 
 import argparse
 import json
+import os
 import pathlib
+import re
 import sys
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
@@ -21,6 +31,7 @@ from lifeos.platform.gate.authorization_gate import Grant  # noqa: E402
 from lifeos.platform.graph import graph_aura, graph_index as gi  # noqa: E402
 from lifeos.platform.graph import graph_workspace as gw, graph_workspace_read as gwr  # noqa: E402
 from lifeos.platform.graph import graph_workspace_sources as gws  # noqa: E402
+from tools import graph_index_backup as backup  # noqa: E402
 
 # The one delete, and its read-back. The area is written into the text: no argument can name another one.
 _MARKED = "n.ns = 'gi4-fixture-v1' AND (n:WsLoad OR (n:WsRecord AND n.source STARTS WITH 'fixture:'))"
@@ -127,13 +138,156 @@ def checks(run):
     return out
 
 
-def main(argv=None, out=print, area=None, reads=None):
+# ---------------------------------------------------------------------------------------------- the real area
+
+
+def personal_readers(environ, now):
+    """name -> (read, the source label a record takes when no link names one): the present Personal readers whose sources
+    are on the G2 list. The job-search reader is not called (its Job Ledger and Recruiter Outreach are not on the list);
+    the people table's memory rows are refused by the gate. Each read is in this process only."""
+    from tools import graph_index_sync as sync
+
+    excluded, day = {}, now.date().isoformat()
+
+    def career():
+        source = sync.configured_id("CAREER_EVIDENCE_SOURCE", environ)
+        if not source:
+            raise sync.graph_sources.SourceError("SOURCE_INCOMPLETE")
+        token = sync.load_secrets({"notion_token": sync.SOURCE_NAMES["notion_token"]})["notion_token"]
+        notion = sync.Notion(
+            {"NOTION_READONLY_TOKEN": token}, token_name="NOTION_READONLY_TOKEN", allow_missing_source=True
+        )
+        try:
+            return sync.graph_career_sources.live_career_records(notion.query_data_source, source, day, excluded)
+        except sync.NotionError:
+            raise sync.graph_sources.SourceError("SOURCE_INCOMPLETE") from None
+
+    def goals():
+        return sync.jfm_records_live(environ, excluded, now)
+
+    def people():
+        people_sources = sync.graph_people_sources
+        people_sources.use_hostinger_settings(sync.load_secrets({}, optional=people_sources.HOSTINGER_NAMES))
+        central = now.replace(tzinfo=timezone.utc).astimezone(ZoneInfo("America/Chicago")).date().isoformat()
+        nodes, links, _ = sync.graph_people_jobs.table_people_records(central, excluded)
+        return nodes, links
+
+    return {
+        "career evidence": (career, "notion:career-evidence"),
+        "goals, quarter pages and Jira tickets": (goals, "jira:jfm"),
+        "people table": (people, "contacts:people2"),
+    }
+
+
+def _code(error):
+    text = str(error)
+    return text if re.fullmatch(r"[A-Za-z_]{3,48}", text) else "SOURCE_INCOMPLETE"
+
+
+def real_rows(readers, day):
+    """Read each source and turn it into rows; a source that fails or returns nothing is reported, never guessed.
+    -> (records, links, rejected rows, records merged, {source: read or unavailable:<code>})."""
+    batches, status = [], {}
+    for name, (read, fallback) in readers.items():
+        try:
+            nodes, links = read()
+        except (Exception, SystemExit) as error:  # the secret reader stops with SystemExit
+            status[name] = "unavailable:" + _code(error)
+            continue
+        if not nodes:
+            status[name] = "unavailable:SOURCE_INCOMPLETE"
+            continue
+        batches.append(gws.from_reader_output(nodes, links, source=fallback, source_version=day))
+        status[name] = "read"
+    return (*gws.combine(batches), status)
+
+
+def _login():
+    from tools.graph_index_sync import NAMES, load_secrets
+
+    secrets = load_secrets(NAMES)
+    return secrets["uri"], secrets["user"], secrets["pw"]
+
+
+def snapshot(served, area):
+    """Every served area and pilot (as the backup tool reads them) and both workspace areas, hidden rows too."""
+    out = backup.snapshot_all(served)
+    out["workspace_areas"] = {}
+    for ns in (gw.NS_TEST, gw.NS_REAL):
+        nodes, links, foreign = area.read_area(ns)
+        out["workspace_areas"][ns] = {
+            "records": [nodes[k] for k in sorted(nodes)],
+            "links": [links[k] for k in sorted(links)],
+            "foreign": foreign,
+        }
+    return out
+
+
+def real(args, out, area=None, readers=None, served=None, environ=None, now=None):
+    live = args.apply and args.live
+    if args.hide:
+        out(json.dumps({"mode": "dry-run", "action": "hide", "ns": gw.NS_REAL, "deleted": 0}))
+        if not live:
+            return 0
+        area = area or gw.AuraArea(LoaderDriver(*_login()))
+        out(json.dumps({"mode": "live", "action": "hide", **gw.hide(area)}))
+        return 0
+    if live and not args.backup:
+        _refused("BACKUP_REQUIRED")
+    if live and os.path.exists(args.backup):
+        _refused("BACKUP_NOT_DURABLE")  # the backup is always a new file
+    if now is None:
+        now = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
+    readers = readers or personal_readers(os.environ if environ is None else environ, now)
+    records, links, rejected, merged, status = real_rows(readers, now.date().isoformat())
+    waiting = {ws: [name for name, labels in items.items() if not labels] for ws, items in gw.G2_LIST.items()}
+    out(
+        json.dumps(
+            {
+                "mode": "dry-run",
+                "action": "load",
+                "ns": gw.NS_REAL,
+                "approval": gw.G2_APPROVAL,
+                "sources": status,
+                "on_the_list_without_a_reader": waiting,
+                **gws.counts(records, links, rejected, merged),
+            }
+        )
+    )
+    if not live:
+        return 0
+    if any(state != "read" for state in status.values()):
+        _refused("SOURCE_INCOMPLETE")  # a load without a source would hide what an earlier load of it wrote
+    if area is None:
+        from tools.graph_index_sync import live_parts
+
+        area, served = gw.AuraArea(LoaderDriver(*_login())), live_parts(read_only=True)[0]
+    saved = snapshot(served, area)
+    try:
+        digest = backup.write_backup(args.backup, saved)
+    except (OSError, ValueError):
+        _refused("BACKUP_NOT_DURABLE")
+    areas = {ns: [len(v["records"]), len(v["links"])] for ns, v in saved["workspace_areas"].items()}
+    out(json.dumps({"mode": "backup", "sha256": digest, "counts": {**backup.counts(saved), **areas}}))
+    out(json.dumps({"mode": "live", "action": "load", **gw.apply(area, gw.NS_REAL, records, links)}))
+    return 0
+
+
+def main(argv=None, out=print, area=None, reads=None, readers=None, served=None, environ=None, now=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--live", action="store_true")
-    parser.add_argument("--remove", action="store_true")
+    which = parser.add_mutually_exclusive_group()
+    which.add_argument("--remove", action="store_true")
+    which.add_argument("--real", action="store_true")
+    parser.add_argument("--hide", action="store_true")
+    parser.add_argument("--backup")
     args = parser.parse_args(argv)
+    if args.hide and not args.real:
+        parser.error("--hide is for the real area: add --real")
     try:
+        if args.real:
+            return real(args, out, area, readers, served, environ, now)
         nodes, links = gw.validate_all(*gw.fixture())
         action = "remove" if args.remove else "load"
         out(
@@ -149,10 +303,7 @@ def main(argv=None, out=print, area=None, reads=None):
         if not (args.apply and args.live):
             return 0
         if area is None:
-            from tools.graph_index_sync import NAMES, load_secrets
-
-            secrets = load_secrets(NAMES)
-            login = secrets["uri"], secrets["user"], secrets["pw"]
+            login = _login()
             area, reads = gw.AuraArea(LoaderDriver(*login)), gw.AuraArea(gwr.Driver(*login)).run
         if args.remove:
             result = remove(area)
