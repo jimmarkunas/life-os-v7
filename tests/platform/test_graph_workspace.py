@@ -179,7 +179,13 @@ class ReaderAdapter(unittest.TestCase):
         self.assertTrue(new_kinds <= {row["kind"] for row in out})
 
     def test_source_rows_reject_real_source_and_source_text_without_partial_output(self):
-        node = {"kind": "Person", "ws": "Personal", "key": "4" * 16, "source": "notion:directory", "source_version": "v1"}
+        node = {
+            "kind": "Person",
+            "ws": "Personal",
+            "key": "4" * 16,
+            "source": "notion:directory",
+            "source_version": "v1",
+        }
         out, links, rejected = gws.from_source_rows([node], [])
         self.assertEqual((out, links), ([], []))
         self.assertEqual(rejected, [{"row": "record:0", "reason": "SOURCE_ROW_REJECTED"}])
@@ -190,7 +196,15 @@ class ReaderAdapter(unittest.TestCase):
 
     def test_bad_row_rejects_the_whole_batch_without_partial_output(self):
         nodes, edges = self.sample()
-        edges.append({"type": "ADVISES", "src": gi.node_id(nodes[1]), "dst": gi.node_id(nodes[2]), "ref": "fixture:career", "basis": "confirmed"})
+        edges.append(
+            {
+                "type": "ADVISES",
+                "src": gi.node_id(nodes[1]),
+                "dst": gi.node_id(nodes[2]),
+                "ref": "fixture:career",
+                "basis": "confirmed",
+            }
+        )
         out, links, rejected = gws.from_reader_output(
             nodes, edges, source="fixture:career", source_version="fixture-v1"
         )

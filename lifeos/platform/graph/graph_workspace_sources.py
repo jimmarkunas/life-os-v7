@@ -157,9 +157,7 @@ def from_reader_output(
             legacy_id = gi.node_id(old)
             record_source = node_sources.get(legacy_id, source)
             _source_allowed(record_source)
-            converted = _node_row(
-                old, workspace, record_source, versions_by_source.get(record_source, source_version)
-            )
+            converted = _node_row(old, workspace, record_source, versions_by_source.get(record_source, source_version))
             ids[legacy_id] = gw.record_id(converted)
             made.append(converted)
         except (gi.Refused, KeyError, TypeError):
@@ -175,9 +173,7 @@ def from_reader_output(
             if old.get("type") == "DOCUMENTED_IN" and old.get("dst", "").startswith("SourceRef:"):
                 continue
             edge_source = old.get("ref")
-            made_links.append(
-                _link_row(old, ids, workspace, versions_by_source.get(edge_source, source_version))
-            )
+            made_links.append(_link_row(old, ids, workspace, versions_by_source.get(edge_source, source_version)))
         except (gi.Refused, KeyError, TypeError):
             rejected.append({"row": f"link:{index}", "reason": "SOURCE_ROW_REJECTED"})
 
