@@ -12,7 +12,7 @@ from lifeos.platform.store_adapter import Store
 LOCAL_TZ = "America/Chicago"
 SCHEMA_V = 1
 CRITICAL = ("Name", "Status", "Cycle", "Paid", "Due Date", "Next Due")
-FIELDS = CRITICAL + ("Last Paid", "Costs per Cycle", "Last Observed Amount")
+FIELDS = CRITICAL + ("Last Paid", "Costs per Cycle", "Last Observed Amount", "Pay")
 STORE = Store("v7_bills_snapshot")
 
 
@@ -122,6 +122,7 @@ def run(limit, live, environ=os.environ, client=None, now=None, connect=None):
         "active": sum(row["Status"] == "Active" for row in rows),
         "paid": len(buckets["paid"]),
         "stale_due": len(buckets["stale_due"]),
+        "autopay_unconfirmed": len(buckets["autopay_unconfirmed"]),
         "due_today": len(buckets["due_today"]),
         "due_7d": len(buckets["due_next_7_days"]),
         "saved": 0,

@@ -17,6 +17,7 @@ from lifeos.platform import (
     memory_router,
     service_owners,
     skill_manifest,
+    synthesis,
     source_lookup,
     window_assertion,
 )
@@ -1229,6 +1230,167 @@ SERVE_MEMO = contextvars.ContextVar(
 )  # the graph one ask_sources call has read, per namespace
 
 
+SUMMARY = re.compile(
+    r"\b(current (?:understanding|summary|state)|summar(?:y|ise|ize)|what should i know|what(?: has|'s)? changed"
+    r"|what(?:'s| is) (?:new|the latest)|catch me up|brief me)\b",
+    re.IGNORECASE,
+)
+
+
+def _iso(stamp):
+    """`Dec 12 2026, 3:40 AM CT` or an ISO time -> the day, "" when unreadable."""
+    text = str(stamp or "")
+    found = re.match(r"([A-Z][a-z]{2}) (\d{1,2}) (\d{4})", text)
+    if found and found[1] in ct_stamp.MONTHS:
+        return f"{found[3]}-{ct_stamp.MONTHS.index(found[1]) + 1:02d}-{int(found[2]):02d}"
+    return text[:10] if re.match(r"\d{4}-\d{2}-\d{2}", text) else ""
+
+
+def _says(text, name):
+    """Whether a text names the subject in full. A surname alone is not enough: two people can share it."""
+    return (
+        re.search(rf"\b{re.escape(' '.join(name.casefold().split()))}\b", " ".join(text.casefold().split())) is not None
+    )
+
+
+def _project(question, args, state, deadline):
+    """-> ("Project:<name>", its row or None) for the one project the question names, else (None, None). Rows come from
+    the jim_context pack, under the caller's own live jim_context grant; graph projects are matched by slug."""
+    said = f" {graph_life_key.norm(question)} "
+    try:
+        nodes = _serve(state)[0]
+    except GraphError:
+        nodes = {}
+    for node_id in nodes:
+        if node_id.startswith("Project:") and f" {graph_life_key.norm(node_id[8:].replace('-', ' '))} " in said:
+            return node_id, None
+    read = state.get("jim_context")
+    if read is None or not _canonical_allowed(args, state, "jim_context"):
+        return None, None
+    pack = memory_router._finish(memory_router._start(lambda _q: read(), question), deadline)
+    if not isinstance(pack, dict):
+        return None, None
+    projects = pack.get("projects") or {}
+    hits = []
+    for row in projects.get("projects") or []:
+        head = graph_life_key.norm(re.split(r"[(:]| - ", str(row.get("summary") or ""))[0])
+        if len(head) > 3 and f" {head} " in said:
+            hits.append({**row, "name": head, "fetched_ct": projects.get("fetched_ct")})
+    return (f"Project:{hits[0]['name']}", hits[0]) if len(hits) == 1 else (None, None)
+
+
+def _summary(question, args, state, now):
+    """The current summary of the one person, company or project the question names, or None when it names none (the
+    question is then answered as before). The same sources, grants and time budget as any other question."""
+    if any(args.get(k) for k in ("ticket", "github_path", "notion_page", "check")) or not SUMMARY.search(question):
+        return None
+    deadline, row = time.monotonic() + memory_router.BUDGET, None
+    target = args.get("entity")
+    if not target:
+        found, ambiguous = _discover_target(question, state, None)
+        if ambiguous or (found and found.get("ticket")):
+            return None
+        target = found["entity"] if found else None
+        if not target:
+            target, row = _project(question, args, state, deadline)
+    if not target or target.split(":", 1)[0] not in ("Person", "Company", "Project"):
+        return None
+    kind, name = target.split(":", 1)
+
+    shared = []  # a name two records carry: never summarized, the question is answered as before (AMBIGUOUS)
+
+    def graph(_question):
+        try:
+            data = _served("graph_related", _start("graph_related", {"entity": target}), state, target)
+        except Ambiguous:
+            shared.append(True)
+            return None
+        except GraphError as refusal:  # no record of that name is unknown, not an outage
+            if refusal.reason != "not_found":
+                return None
+            return {"facts": [], "freshness": "fresh", "provenance": {"fetched_at": ct_stamp.stamp(now)}}
+        nodes, edges, provenance = _serve(state)
+        facts = synthesis.graph_facts(f"{kind}:{data['provenance']['key']}", nodes, edges)
+        return {"facts": facts, "freshness": "fresh", "provenance": provenance}
+
+    def honcho(_question):
+        got = state["honcho"]({"workspace": "Personal", "query": name, "top_k": 5, "_client": args.get("_client")})
+        facts = [
+            {
+                "subject": f"noted {i['id']}",
+                "value": str(i["text"])[:FACT_MAX],
+                "revised": _iso(i.get("stored_at_ct")),
+                "ref": f"memory {i['id']}",
+                "note": True,
+            }
+            for i in got.get("items") or []
+            if _says(str(i.get("text")), name)
+        ]
+        return {"facts": facts, "freshness": "fresh", "provenance": {"fetched_at": ct_stamp.stamp(now)}}
+
+    def drive(_question):
+        asked = name + (" bytalos" if re.search(r"\bbytalos\b", question, re.I) else "")
+        got = _asked("drive", {**args, "question": asked}, state, now)
+        if got is None:
+            return None
+        facts = []
+        for f in got["facts"]:
+            found = re.match(r"(\S+) \(last changed ([^)]*)\)", f["value"])
+            if found:  # the file and when it changed; its text is not copied into a summary
+                facts.append({"subject": f["subject"], "value": "yes", "revised": _iso(found[2]), "ref": found[1]})
+        return {**got, "facts": facts}
+
+    def jira(_question):
+        more = {"revised": _iso(row.get("updated")), "ref": row["key"]}
+        facts = [{"subject": "status", "value": row.get("status") or "unknown", **more}]
+        if row.get("due"):
+            facts.append({"subject": "due", "value": row["due"], **more})
+        return {"facts": facts, "freshness": "fresh", "provenance": {"fetched_at": row.get("fetched_ct")}}
+
+    def authorized(source, _phase):
+        if source == "drive":
+            account = "bytalos" if re.search(r"\bbytalos\b", question, re.I) else "personal"
+            return all(_drive_allowed(args, state, account, tool) for tool in ("drive_search", "drive_read"))
+        if source == "jira":
+            return _canonical_allowed(args, state, "jim_context")
+        if not _canonical_allowed(args, state, SOURCE_TOOL[source]):
+            return False
+        return source != "graph" or not _graph_reads_canonical(args, state) or _canonical_routes_allowed(args, state)
+
+    providers = {"graph": graph, "honcho": honcho, "drive": drive, "jira": jira}
+    order = [s for s in providers if (s != "jira" or row) and (s != "graph" or not row)]
+    left = max(0.0, deadline - time.monotonic())
+    out = memory_router.reason(question, providers, authorized, sources=order, budget=left)
+    if shared:
+        return None
+    today = ct_stamp.stamp(now)
+    said = synthesis.summary(out["facts"], kind, _iso(today))
+    skipped = {s: why for s, why in out["skipped"].items() if why != "incomplete"}  # an empty answer is not an outage
+    status = (
+        "PARTIAL"
+        if "timeout" in skipped.values()
+        else "denied"
+        if skipped and not said["now"] and not said["notes"] and set(skipped.values()) == {"denied"}
+        else "DEGRADED"
+        if skipped
+        else "OK"
+        if said["now"] or said["notes"]
+        else "UNKNOWN"
+    )
+    return {
+        "status": status,
+        "summary": {"subject": name, "kind": kind.lower(), **said},
+        "facts": [],
+        "conflicts": out["conflicts"],
+        "used": out["used"],
+        "skipped": skipped,
+        "skill": _skill("current-understanding"),
+        "untrusted_text": True,
+        "plan": order,
+        "fetched_at": today,
+    }
+
+
 def ask_sources(args, state):
     """The governed multi-source answer: `memory_router.reason` over the sources the question needs, each checked against the caller's own live grant."""
     token = SERVE_MEMO.set({})  # one graph read for the whole call; each request thread has its own context
@@ -1275,6 +1437,8 @@ def _ask_sources(args, state):
         return resolve_owner(args, state, now)
     if args.get("check") == "weekly_risk":
         return weekly_risk(state, now)
+    if said := _summary(question, args, state, now):
+        return said
     natural = not any(args.get(k) for k in ("entity", "ticket", "github_path", "notion_page", "check"))
     titles = None
     if natural:
