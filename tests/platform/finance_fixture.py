@@ -3,6 +3,8 @@
 A record is named here by a short word only; the graph gets a hash of it. Every label and number lives in VALUES, which
 stands for the live source and is never loaded."""
 
+import hashlib
+
 from lifeos.platform.graph.graph_life_key import key
 
 # word -> (workspace, kind, label, amount, met, due). None means the source does not give it.
@@ -37,14 +39,19 @@ LINKS = (
 )
 
 
+def ident(word):
+    """A made-up source id in the form a real one has: 32 hex characters."""
+    return hashlib.sha256(f"made up {word}".encode()).hexdigest()[:32]
+
+
 def rid(word):
     ws, kind = RECORDS[word][:2]
-    return f"{ws}/{kind}:{key(kind.lower(), f'made up {word}')}"
+    return f"{ws}/{kind}:{key(kind.lower(), ident(word))}"
 
 
 def graph():
     nodes = [
-        {"kind": kind, "ws": ws, "id": f"made up {word}", "source": "fixture:finance", "source_version": "v1"}
+        {"kind": kind, "ws": ws, "id": ident(word), "source": "fixture:finance", "source_version": "v1"}
         for word, (ws, kind, *_) in RECORDS.items()
     ]
     links = [

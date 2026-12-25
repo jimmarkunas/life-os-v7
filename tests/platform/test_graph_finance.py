@@ -72,9 +72,16 @@ class Finance(unittest.TestCase):
         self.assertEqual([a["ws"] for a in out["answers"]], ["Bytalos"])
         self.assertEqual(out["unavailable"], [{"ws": "Personal", "source": "made-up"}])
 
-    def test_an_id_that_could_be_guessed_back_is_refused(self):
+    def test_only_a_hex_id_or_a_uuid_with_a_letter_is_taken(self):
         node = fx.graph()[0][0]
-        for ident in ("acct 123456", "4111-1111-1111 card", "short id"):
+        for ident in ("1234567890ABCDEF1234567890abcdef", "AAAAAAAA-2222-3333-4444-555555555555"):
+            self.assertEqual(len(gf.load([{**node, "id": ident}], [])[0]), 1, ident)
+        for ident in (
+            "Pat Sample Household",
+            "4111111111111111",
+            "+13125550100",
+            "12345678901234567890123456789012",
+        ):
             with self.assertRaisesRegex(gi.Refused, "VALUE_NOT_ALLOWED"):
                 gf.load([{**node, "id": ident}], [])
 

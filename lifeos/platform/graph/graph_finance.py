@@ -3,7 +3,9 @@
 The graph holds records and links and no value: no amount, balance, transaction, name or account number. The loader takes
 only the fields below, in forms a number cannot hide in. Labels and values come from a `Provider` at question time and
 nothing is kept. A record arrives with its source's own id; the loader hashes it into the key, keeps no id and takes no
-key from outside. The hash is plain, so a short or mostly-digit id is refused: it could be guessed back from the key. Ids, workspaces and the reader's scope are those of `graph_workspace`; a link never joins two workspaces.
+key from outside. The hash is plain, so only a 32-character hex id or a UUID with a letter in it is taken: anything else
+could be a number or a name, guessed back from the key. Ids, workspaces and the reader's scope are those of
+`graph_workspace`; a link never joins two workspaces.
 
 A `Provider` is any live source with a `name` and `values(ws, ids) -> {id: {"ws", "label", "amount", "met", "due"}}`, each field but
 `ws` None when the source does not have it. A real one must also check the reader's own grant on its source."""
@@ -29,6 +31,7 @@ _LINK_FIELDS = {"type", "src", "dst", *gw.LINK_FIELDS} - {"suppressed"}
 # No number fits either: a source is the one made-up set and its version is v1.
 _FORMS = {"source": re.compile(r"fixture:finance"), "source_version": re.compile(r"v1")}
 _DAY = gi._PATTERN["due"]
+_ID = re.compile(r"(?=.*[a-f])(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})", re.I)
 
 
 def _refuse(code):
@@ -49,12 +52,6 @@ def _check(row, fields):
         _refuse("VALUE_NOT_ALLOWED")
 
 
-def _guessable(ident):
-    """An id whose plain hash could be turned back into a number: short, or more than half digits."""
-    signs = [c for c in ident if c.isalnum()]
-    return len(ident) < 12 or 2 * sum(c.isdigit() for c in signs) > len(signs)
-
-
 def load(nodes, links):
     """-> ({id: record}, [links]) of the active rows, or Refused with nothing loaded."""
     records = {}
@@ -64,7 +61,7 @@ def load(nodes, links):
             _refuse("NODE_KIND_NOT_ALLOWED")
         if node["ws"] not in WORKSPACES:
             _refuse("WORKSPACE_NOT_ALLOWED")
-        if not isinstance(node["id"], str) or _guessable(node["id"]) or not graph_life_key.norm(node["id"]):
+        if not (isinstance(node["id"], str) and _ID.fullmatch(node["id"])):
             _refuse("VALUE_NOT_ALLOWED")
         record = {k: v for k, v in node.items() if k != "id"}
         record["key"] = graph_life_key.key(node["kind"].lower(), node["id"])
