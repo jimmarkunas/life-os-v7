@@ -480,6 +480,21 @@ def _memory_fact(item, args):
     return f"status {args['ticket']}", match.group(1)
 
 
+def _memory_still_held(link, entity, state, args):
+    """A people link the graph copied from memory is served only while a live recall still states it: a corrected or
+    revoked memory is not read back from the copy (it is rebuilt hourly). Other links pass."""
+    if not str(link.get("ref", "")).startswith("memory:") or not link.get("name") or not state.get("honcho"):
+        return True
+    person, company = (re.sub(r"\W+", " ", s).casefold().strip() for s in (entity.split(":", 1)[-1], link["name"]))
+    got = state["honcho"](
+        {"workspace": "Personal", "query": f"{person} {company}"[:300], "top_k": 3, "_client": args.get("_client")}
+    )
+    return any(
+        person in (said := re.sub(r"\W+", " ", str(i.get("text"))).casefold()) and company in said
+        for i in (got or {}).get("items") or []
+    )
+
+
 def _asked(source, args, state, now):
     """-> {"facts", "freshness", "provenance"} from one source for this question, or None (unavailable). Never raises."""
     try:
@@ -537,6 +552,7 @@ def _asked(source, args, state, now):
                         elif refusal.reason == "not_found":
                             note["graph"] = {"none": True}
                     return None
+            data["related"] = [k for k in data["related"] if _memory_still_held(k, entity, state, args)]
             facts = [
                 {
                     "subject": f"{k['type']} {k['direction']} {k['node']}"

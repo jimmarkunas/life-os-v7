@@ -791,5 +791,15 @@ class _Wiring(unittest.TestCase):
         self.assertIn("PyMySQL==1.1.1", pinned)
 
 
+
+class MemoryCopiedLinks(unittest.TestCase):
+    def test_a_people_link_copied_from_memory_is_served_only_while_a_live_recall_states_it(self):
+        link = {"ref": "memory:people-2026-12-20", "name": "Acme Corp"}
+        live = {"honcho": lambda recall: {"items": [{"text": "Dana Roe works at Acme Corp."}]}}
+        gone = {"honcho": lambda recall: {"items": [{"text": "Dana Roe works at Other Co."}]}}
+        self.assertTrue(gt._memory_still_held(link, "Person:Dana Roe", live, {}))
+        self.assertFalse(gt._memory_still_held(link, "Person:Dana Roe", gone, {}))
+        self.assertTrue(gt._memory_still_held({"ref": "gmail:x", "name": "Acme Corp"}, "Person:Dana Roe", gone, {}))
+
 if __name__ == "__main__":
     unittest.main()

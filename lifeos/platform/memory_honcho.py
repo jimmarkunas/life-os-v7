@@ -31,6 +31,7 @@ QUESTION_MAX, ASK_LEVELS, ASK_LIMIT, ASK_WINDOW, ANSWER_MAX, CONSIDERED = 500, (
 HINT = "Rephrase without the personal detail, or ask Jim. Nothing was stored."
 RECALL_MAX = 3  # Jim, Nov 27 2026: at most three candidates per recall, history rows included
 REFERENCED = re.compile(r"(?:\b[A-Z][A-Z0-9]+-\d+\b|https?://)")  # a ticket key or a link the source names
+NOTION_SOURCE = re.compile(r"notion\.(?:so|site)|\bnotion:", re.I)  # a memory whose stored source is a Notion page
 NOTICE = (
     "This is memory, not a canonical fact. If Notion, Jira or GitHub holds the same fact, the canonical source wins."
 )
@@ -253,6 +254,28 @@ def _suppress(honcho, ws, old, env, why, client, ct):
             QUARANTINE,
         )
     honcho.delete(ws, old)
+
+
+def _notion_owner(env):
+    """-> the owner note for a corrected or revoked fact that came from a Notion page, else {}: Notion owns authored
+    facts, so memory alone cannot end them; the page is named so Jim corrects it there."""
+    source = env.get("source")
+    if isinstance(source, str) and NOTION_SOURCE.search(source):
+        return {"correct_in": source, "note": "this fact is authored in Notion: correct that page, or it will be read back"}
+    return {}
+
+
+def _repeats_suppressed(honcho, ws, answer):
+    """True when a metered answer repeats, word for word, the text of a corrected or revoked memory. Honcho reasons on
+    its own side, so recall's tombstones cannot cover the answer; the quarantine peer holds the suppressed texts."""
+    said = " ".join(answer.casefold().split())
+    for row in honcho.listing(ws, QUARANTINE):
+        env = _envelope(row)
+        fact = env.get("fact") if env and env.get("kind") == "quarantined" else None
+        text = " ".join(str((fact or {}).get("text", "")).casefold().split())
+        if len(text) >= 12 and text in said:
+            return True
+    return False
 
 
 def purge(honcho, ws, old, approval, client, ct):
@@ -487,6 +510,9 @@ def _run(op, args, state):
             raise MemoryError_("invalid_argument")
         _asks_left(state, client, _clock(state).timestamp())
         answer = honcho.chat(ws, question, level)
+        withheld = _repeats_suppressed(honcho, ws, answer)
+        if withheld:
+            answer = "withheld: the answer repeated a memory that was corrected or revoked; ask again or use memory_recall"
         considered = [
             {"id": i["id"], "source": i["source"], "stored_at_ct": i["stored_at_ct"]}
             for i in _recall(honcho, ws, question, CONSIDERED, _tombstones(honcho, ws))[0]
@@ -498,6 +524,7 @@ def _run(op, args, state):
             "considered": considered,
             "considered_note": "the top recall hits for the question; the service gives no evidence list, so these are considered, not proven used",
             "level": level,
+            **({"withheld": True} if withheld else {}),
         }
         if isinstance(args.get("canonical_ref"), str) and args["canonical_ref"]:
             out["canonical"] = {
@@ -527,6 +554,7 @@ def _run(op, args, state):
             "text_deleted": False,
             "suppressed": True,
             "purge": "physical deletion needs Jim's separate approval",
+            **_notion_owner(env),
         }
     if hidden:
         raise MemoryError_("memory_not_found")
@@ -569,6 +597,7 @@ def _run(op, args, state):
         "notice": NOTICE,
         "old_text_deleted": False,
         "old_text_suppressed": True,
+        **_notion_owner(env),
     }
 
 

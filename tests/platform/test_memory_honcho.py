@@ -248,6 +248,22 @@ class _Ask(unittest.TestCase):
             "memory_ask", {"workspace": "Personal", "question": question, "_client": client, **extra}, self.state
         )
 
+    def test_a_corrected_fact_is_not_read_back_by_recall_or_ask_and_a_notion_source_is_named(self):
+        h = FakeHoncho()
+        old = run(
+            "memory_store",
+            {"workspace": "Personal", "text": OLD, "source": "https://www.notion.so/Launch-1"},
+            h,
+        )
+        done = run("memory_correct", {"workspace": "Personal", "id": old["id"], "text": NEW, "source": "uat"}, h)
+        self.assertEqual(done["correct_in"], "https://www.notion.so/Launch-1")
+        got = run("memory_recall", {"workspace": "Personal", "query": "launch code"}, h)
+        self.assertEqual([i["text"] for i in got["items"]], [NEW])
+        h.chat = lambda ws, question, level: "Jim said: " + OLD  # Honcho's own side still repeats the old text
+        out = run("memory_ask", {"workspace": "Personal", "question": "What is the launch code?"}, h)
+        self.assertTrue(out["withheld"])
+        self.assertNotIn("amber", out["answer"])
+
     def test_an_ask_is_labelled_memory_derived_with_the_notice_the_level_and_the_top_hits_it_considered(self):
         for i in range(6):
             run(
