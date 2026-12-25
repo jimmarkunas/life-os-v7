@@ -43,8 +43,7 @@ class Finance(unittest.TestCase):
         for bad in ({**link, "amount": 30000}, {**link, "true_from": "30000"}, {**link, "source_version": 30000}):
             with self.assertRaises(gi.Refused):
                 gf.load(nodes, [bad, *links[1:]])
-        hashed = gf.load([{**node, "id": "378282246310005a"}], [])
-        self.assertNotIn("378282246310005", repr(hashed))
+        self.assertNotIn(node["id"], repr(gf.load([node], [])))
 
     def test_a_link_never_joins_personal_and_business(self):
         nodes, links = fx.graph()
@@ -72,6 +71,25 @@ class Finance(unittest.TestCase):
         out = reader(fx.BOTH, provider).ask("funders", "Six months of runway")
         self.assertEqual([a["ws"] for a in out["answers"]], ["Bytalos"])
         self.assertEqual(out["unavailable"], [{"ws": "Personal", "source": "made-up"}])
+
+    def test_an_id_that_could_be_guessed_back_is_refused(self):
+        node = fx.graph()[0][0]
+        for ident in ("acct 123456", "4111-1111-1111 card", "short id"):
+            with self.assertRaisesRegex(gi.Refused, "VALUE_NOT_ALLOWED"):
+                gf.load([{**node, "id": ident}], [])
+
+    def test_a_day_with_a_trailing_line_is_refused(self):
+        nodes, links = fx.graph()
+        with self.assertRaisesRegex(gi.Refused, "VALUE_NOT_ALLOWED"):
+            gf.load(nodes, [{**links[0], "seen_on": "2026-12-25\n"}])
+
+    def test_a_label_that_is_not_text_or_an_empty_source_is_unavailable(self):
+        provider = fx.Provider()
+        down = {"answers": [], "unavailable": [{"ws": "Personal", "source": "made-up"}]}
+        self.assertEqual(reader(("personal",), provider).ask("blockers", None), down)
+        for nothing in (None, {}):
+            provider.values = lambda ws, ids, out=nothing: out
+            self.assertEqual(reader(("personal",), provider).ask("blockers", "Move to London"), down)
 
     def test_a_row_from_the_wrong_workspace_refuses_the_answer(self):
         provider = fx.Provider()
