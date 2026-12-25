@@ -298,7 +298,7 @@ class Google:
             {
                 "q": f"fullText contains '{_quote(query)}' and trashed = false",
                 "pageSize": min(max(int(limit), 1), MAX_HITS),
-                "fields": "files(id,name,mimeType,modifiedTime)",
+                "fields": "files(id,name,mimeType,modifiedTime,webViewLink)",
             }
         )
         data = self._get(account, "drive", f"{DRIVE}?{q}") or {}
@@ -312,6 +312,7 @@ class Google:
                     "name": f.get("name"),
                     "mime_type": f.get("mimeType"),
                     "modified": f.get("modifiedTime"),
+                    "web_view_link": f.get("webViewLink"),
                 }
                 for f in data.get("files", [])[:MAX_HITS]
             ],
@@ -322,7 +323,7 @@ class Google:
         if not isinstance(file_id, str) or not ID.match(file_id):
             raise GoogleError("bad_id")
         quoted = urllib.parse.quote(file_id)
-        meta = self._get(account, "drive", f"{DRIVE}/{quoted}?fields=id,name,mimeType,modifiedTime,size")
+        meta = self._get(account, "drive", f"{DRIVE}/{quoted}?fields=id,name,mimeType,modifiedTime,size,webViewLink")
         mime, text = meta.get("mimeType", ""), None
         if mime == GOOGLE_DOC:
             text = self._get(account, "drive", f"{DRIVE}/{quoted}/export?mimeType=text/plain", raw=True)
@@ -336,6 +337,7 @@ class Google:
                 "name": meta.get("name"),
                 "mime_type": mime,
                 "modified": meta.get("modifiedTime"),
+                "web_view_link": meta.get("webViewLink"),
                 "text": text,
                 "text_note": None if text is not None else "not_a_text_file",
             }

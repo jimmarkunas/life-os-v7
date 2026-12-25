@@ -103,7 +103,8 @@ def answer(question, providers, authorize, chosen=None):
 
 
 # Sources for a reasoning question. Derived stores (graph, Honcho) only point at or suggest; canonical sources (Notion, GitHub, Jira) decide.
-DERIVED, CANONICAL_SOURCES = ("graph", "honcho"), ("notion", "github", "jira")
+DERIVED, CANONICAL_SOURCES = ("graph", "honcho"), ("notion", "github", "jira", "drive")
+SOURCES = (*DERIVED, *CANONICAL_SOURCES)
 _INTENT = (
     ("graph", _GRAPH),
     (
@@ -128,6 +129,7 @@ _INTENT = (
             re.I,
         ),
     ),
+    ("drive", re.compile(r"\b(?:drive|documents?|files?|spreadsheets?|presentations?)\b", re.I)),
     ("jira", re.compile(r"\b(status|assigned|ticket|in progress|due|work on)\b", re.I)),
 )
 
@@ -144,7 +146,7 @@ def plan(question, named=True):
     wanted = wanted or {"notion", "github"}
     if not named or _ABOUT_JIM.search(text):
         wanted.add("honcho")
-    return tuple(source for source in (*DERIVED, *CANONICAL_SOURCES) if source in wanted)
+    return tuple(source for source in SOURCES if source in wanted)
 
 
 BUDGET = 8.0  # seconds one reasoning call may spend reading sources; the gateway answers within 10 s (graph_tools.run)
