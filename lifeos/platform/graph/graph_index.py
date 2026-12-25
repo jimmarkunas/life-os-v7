@@ -451,6 +451,13 @@ READ_EDGES = (
 )
 READ_TOTAL_NODES = "MATCH (n) RETURN count(n) AS c"
 READ_TOTAL_RELS = "MATCH ()-[r]->() RETURN count(r) AS c"
+# Fixed audit reads for system_status: the server version, records and links per area (the `ns` property), and how many
+# graph analytics procedures the existing login can see. No parameter.
+READ_VERSION = "CALL dbms.components() YIELD name, versions, edition RETURN name, versions[0] AS version, edition"
+READ_AREA_NODES = "MATCH (n) RETURN n.ns AS area, count(n) AS c ORDER BY area"
+READ_AREA_RELS = "MATCH ()-[r]->() RETURN r.ns AS area, count(r) AS c ORDER BY area"
+READ_GDS_PROCEDURES = "SHOW PROCEDURES YIELD name WHERE name STARTS WITH 'gds.' RETURN count(*) AS c"
+DETAIL_CODES = frozenset({"AURA_STATEMENT_REFUSED", "AURA_UNREACHABLE", "AURA_REJECTED", "AURA_BAD_REPLY"})
 # The pilot's own read-only statements (tools/um_aura_pilot.py), used only to prove the pilot data did not change.
 PILOT_NODES = "MATCH (n:UmT4Fake {ns:$ns}) RETURN n.id AS id, n.tenant AS tenant, n.kind AS kind, n.title AS title, n.text AS text, n.revision AS revision, n.status AS status, n.superseded_by AS superseded_by ORDER BY n.id"
 PILOT_EDGES = "MATCH (a:UmT4Fake {ns:$ns})-[r]->(b:UmT4Fake {ns:$ns}) WHERE r.ns = $ns RETURN a.id AS src, type(r) AS type, b.id AS dst, r.tenant AS tenant, r.revoked AS revoked ORDER BY src, type, dst"
@@ -568,6 +575,30 @@ class AuraClient:
 
     def totals(self):
         return self._run(READ_TOTAL_NODES, "READ")[0]["c"], self._run(READ_TOTAL_RELS, "READ")[0]["c"]
+
+    def details(self):
+        """Read-only: version and edition, records and links per area, and the number of `gds.` procedures. Each read
+        stands alone: a refused one is left out and named in `codes` with its fixed code, never the server's message."""
+        out, codes = {}, {}
+
+        def read(names, statement, shape):
+            try:
+                out.update(zip(names, shape(self._run(statement, "READ")), strict=True))
+            except Exception as error:  # noqa: BLE001  only a fixed code is kept
+                codes.update(dict.fromkeys(names, str(error) if str(error) in DETAIL_CODES else "AURA_BAD_REPLY"))
+
+        def version(rows):
+            row = next(r for r in rows if r["name"] == "Neo4j Kernel")
+            return str(row["version"]), str(row["edition"])
+
+        def areas(rows):
+            return ({str(r["area"] or "none"): int(r["c"]) for r in rows},)
+
+        read(("version", "edition"), READ_VERSION, version)
+        read(("records_by_area",), READ_AREA_NODES, areas)
+        read(("links_by_area",), READ_AREA_RELS, areas)
+        read(("gds_procedures",), READ_GDS_PROCEDURES, lambda rows: (int(rows[0]["c"]),))
+        return {**out, "codes": codes}
 
     def pilot_state(self):
         """Read-only: node and relationship counts and the pilot's own content checksum for each pilot namespace."""

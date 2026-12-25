@@ -14,7 +14,18 @@ from lifeos.platform.graph import graph_index as gi
 
 HOST_SUFFIX = ".databases.neo4j.io"
 READS = frozenset(
-    {gi.READ_NODES, gi.READ_EDGES, gi.READ_TOTAL_NODES, gi.READ_TOTAL_RELS, gi.PILOT_NODES, gi.PILOT_EDGES}
+    {
+        gi.READ_NODES,
+        gi.READ_EDGES,
+        gi.READ_TOTAL_NODES,
+        gi.READ_TOTAL_RELS,
+        gi.PILOT_NODES,
+        gi.PILOT_EDGES,
+        gi.READ_VERSION,
+        gi.READ_AREA_NODES,
+        gi.READ_AREA_RELS,
+        gi.READ_GDS_PROCEDURES,
+    }
 )
 WRITES = frozenset({*gi.NODE_WRITE.values(), *gi.EDGE_WRITE.values()})
 DELETES = frozenset(

@@ -4,8 +4,9 @@ from datetime import datetime
 import json
 import unittest
 from unittest import mock
+import urllib.error
 
-from lifeos.platform.graph import graph_index as gi, graph_tools as gt
+from lifeos.platform.graph import graph_aura, graph_index as gi, graph_tools as gt
 
 T0 = datetime(2026, 11, 28, 12, 0, 0)
 
@@ -64,6 +65,35 @@ class _Status(unittest.TestCase):
             rows, out = self.status()
         self.assertEqual((out["hosts"], out["provenance"]["service_owners_checked"]), ([], "unknown"))
         self.assertEqual(rows["auradb"]["reachable"], "yes")
+
+    def test_details_read_fixed_statements_and_a_refused_one_is_unknown_not_down(self):
+        answers = {
+            gi.READ_TOTAL_NODES: (["c"], [[7]]),
+            gi.READ_TOTAL_RELS: (["c"], [[9]]),
+            gi.READ_VERSION: (["name", "version", "edition"], [["Neo4j Kernel", "5.27-aura", "enterprise"]]),
+            gi.READ_AREA_NODES: (["area", "c"], [["gi3-prod-v1", 5], [None, 2]]),
+            gi.READ_AREA_RELS: (["area", "c"], [["gi3-prod-v1", 9]]),
+        }
+
+        def opener(request, timeout):
+            statement = json.loads(request.data)["statement"]
+            if statement not in answers:  # the analytics read is refused by the server
+                raise urllib.error.HTTPError(request.full_url, 403, "secret server text", {}, None)
+            fields, values = answers[statement]
+            return mock.MagicMock(**{"__enter__.return_value.read.return_value": json.dumps({"data": {"fields": fields, "values": values}}).encode()})  # fmt: skip
+
+        driver = graph_aura.HttpDriver("neo4j+s://abc123.databases.neo4j.io", "u", "p", opener=opener)
+        rows, out = self.status(client=gi.AuraClient(driver))
+        details = out["auradb_details"]
+        self.assertEqual((rows["auradb"]["reachable"], rows["auradb"]["nodes"]), ("yes", 7))
+        self.assertEqual((details["version"], details["edition"]), ("5.27-aura", "enterprise"))
+        self.assertEqual(details["records_by_area"], {"gi3-prod-v1": 5, "none": 2})
+        self.assertEqual(details["links_by_area"], {"gi3-prod-v1": 9})
+        self.assertEqual(
+            (details["gds_procedures"], details["codes"]), ("unknown", {"gds_procedures": "AURA_REJECTED"})
+        )
+        self.assertRegex(details["last_read"], r"CT$")
+        self.assertNotIn("secret", json.dumps(out))
 
     def test_the_switch_is_not_needed_and_the_operation_is_read_only_personal(self):
         self.assertEqual(gt.route("system_status", {}, None)[1], "read")
