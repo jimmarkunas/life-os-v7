@@ -1040,11 +1040,15 @@
     {
       "name": "jira_ticket",
       "kind": "read",
-      "summary": "The canonical Jira record of one ticket as ids only: its key, status word, the tickets it blocks, the tickets that block it and its parent key; never any text. Read only, with provenance.",
+      "summary": "The canonical Jira record of one ticket as ids only: its key, status word, the tickets it blocks, the tickets that block it and its parent key; never any text. Or ask before making a LOS8 ticket: give proposed (and no ticket) as JSON text with type, summary, description, parent, components and fix_versions; the answer is allow or refuse with a code, one sentence, the ticket to reuse and similar keys. Read only, with provenance.",
       "parameters": {
         "ticket": {
           "type": "str",
-          "required": true
+          "required": false
+        },
+        "proposed": {
+          "type": "str",
+          "required": false
         },
         "workspace": {
           "type": "str",

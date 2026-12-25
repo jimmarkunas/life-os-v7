@@ -10,6 +10,7 @@ the Mac's switch (~/.lifeos/agent-start/DISABLED) is on; `agent_sessions`, `agen
 them; `agent_rename` renames a live window in the Mac's registry. Any other case, and any refused or failed start, gets ONE deduplicated Agent Inbox item. Reasons are fixed words."""
 
 import base64
+import functools
 import json
 import re
 import socket
@@ -22,6 +23,7 @@ from datetime import datetime, timezone
 
 from lifeos.platform import agent_start, ct_stamp, native_first
 from lifeos.platform.inbox import inbox_send
+from lifeos.platform.jira import ticket_check
 
 wants_relay = (
     True  # the bridge hands this module its Buzz relay (state["relay"]) so a rename can post its one audit line
@@ -307,6 +309,7 @@ def wire(environ, state):
     state["mac"] = agent_start.make(environ)
     if base.startswith("https://") and email and token and "\n" not in base + email + token:
         state["ticket_state"], state["note"] = jira_status(base, email, token), jira_note(base, email, token)
+        state["ticket_check"] = functools.partial(ticket_check.admit, ticket_check.getter(base, email, token))
 
 
 # "No config/credential/grant/spend": a negated slash list names what is excluded, so its words are not requests.
@@ -389,6 +392,10 @@ def _check_dispatch(args, state):
             raise OrchestratorError("ticket_not_dry_run")
     elif status not in RELEASED or isinstance(labels, list) and "needs-dry-run" in labels:
         raise OrchestratorError("ticket_not_released")
+    admit = state.get("ticket_check")
+    refused = admit(ticket) if callable(admit) and V8_TICKET.match(ticket) else None
+    if refused:
+        raise OrchestratorError("ticket_check_failed", {k: refused[k] for k in ("code", "say", "reuse")})
     return agent, ticket, text, key, mode
 
 

@@ -1,12 +1,14 @@
 """Name LIFE tickets idle in In Progress (30 minutes) or Agent Go (2 hours) with no `[waiting on]` last comment.
 
 Read only, no phone push; `needs-jim` tickets are not stalled.
+The result also names the LOS8 tickets that fail the ticket check (keys and codes only).
 """
 
 import os
 from datetime import datetime, timedelta, timezone
 
 from lifeos.jira.search import search
+from lifeos.platform.jira import ticket_check
 from lifeos.platform.jira.jira_adapter import Jira
 
 IN_PROGRESS_MINUTES, AGENT_GO_MINUTES = 30, 120
@@ -50,4 +52,5 @@ def stalled(jira, now):
 def run(limit, live, environ=None, jira=None, now=None):
     jira = jira or Jira.from_env(os.environ if environ is None else environ)
     keys = stalled(jira, now or datetime.now(timezone.utc))
-    return {"stalled": len(keys), "keys": sorted(keys)}
+    failed = ticket_check.sweep(lambda path, params: jira.get(path, params))
+    return {"stalled": len(keys), "keys": sorted(keys), "ticket_check": failed}

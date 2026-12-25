@@ -61,6 +61,7 @@ lifeos/platform/jira/jira.py
 lifeos/platform/jira/jira_adapter.py
 lifeos/platform/jira/jira_port.py
 lifeos/platform/jira/jira_ticket.py
+lifeos/platform/jira/ticket_check.py
 lifeos/platform/limits.py
 lifeos/platform/mcp_access.json
 lifeos/platform/mcp_modern.py
