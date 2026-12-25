@@ -1,10 +1,12 @@
 """Connected search: off changes nothing, no workspace shows in another, and an old or withdrawn vector is never used."""
 
 from datetime import date, timedelta
+import threading
 import unittest
+from unittest import mock
 
 from lifeos.platform.graph import graph_connected as gc, graph_index as gi, graph_workspace as gw
-from lifeos.platform.graph import graph_workspace_read as gwr
+from lifeos.platform.graph import graph_tools as gt, graph_workspace_read as gwr
 from tests.platform.test_graph_workspace import FakeAura
 from tools import graph_vectors as tool
 
@@ -127,6 +129,31 @@ class Connected(unittest.TestCase):
         unknown = self.search("graph", lambda source: None).answer(self.reader("partner"), "made-up person")
         self.assertEqual(unknown["facts"], [])
         self.assertTrue(unknown["not_checked"])
+
+    def test_a_search_that_outlasts_the_time_left_answers_unavailable_and_adds_nothing(self):
+        release = threading.Event()
+        search = mock.Mock(way="graph")
+        wired = {"run": self.fake, "search": search}
+        with mock.patch.object(gc, "_for_caller", lambda *a: release.wait(5) or {"status": "OK", "facts": [1]}):
+            slow = gc.for_caller(wired, "owner", "made-up idea", 0.1)
+            spent = gc.for_caller(wired, "owner", "made-up idea", -2.0)
+        release.set()
+        self.assertEqual((slow, spent), ({"way": "graph", "status": "unavailable"},) * 2)
+
+    def test_a_vector_whose_record_moved_to_another_workspace_is_made_anew_there(self):
+        moved = next(i for i, v in self.fake.vectors.items() if v["ws"] == "Bytalos")
+        self.fake.vectors[moved]["ws"] = "Personal"  # the vector was made when the record sat in another workspace
+        records = self.area.read_area(gw.NS_TEST)[0]
+        counts = gc.sync(self.fake, gw.NS_TEST, records, tool.made_up_text, Embed(), TODAY)
+        self.assertEqual((counts["removed"], counts["embedded"]), (1, 1))
+        self.assertEqual(self.fake.vectors[moved]["ws"], "Bytalos")
+
+    def test_a_wiring_error_of_any_kind_leaves_the_switch_off_and_the_gateway_starting(self):
+        for error in (RuntimeError("x"), ValueError("y"), KeyError("z")):
+            state = {}
+            with mock.patch.object(gt.graph_connected, "wire", side_effect=error):
+                gt.wire({}, state)
+            self.assertIsNone(state["connected"])
 
     def test_off_is_the_default_and_adds_nothing(self):
         for value in (None, "", "on", "yes"):

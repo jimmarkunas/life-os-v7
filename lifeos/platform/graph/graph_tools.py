@@ -1394,11 +1394,13 @@ def _summary(question, args, state, now):
 def ask_sources(args, state):
     """The governed multi-source answer: `memory_router.reason` over the sources the question needs, each checked against the caller's own live grant."""
     token = SERVE_MEMO.set({})  # one graph read for the whole call; each request thread has its own context
+    started = time.monotonic()
     try:
         out = _ask_sources(args, state)
         if not any(args.get(k) for k in ("entity", "ticket", "github_path", "notion_page", "check")):
             # off by default: nothing is wired and the answer is exactly today's
-            extra = graph_connected.for_caller(state.get("connected"), args.get("_client"), args.get("question"))
+            left = READ_BUDGET - (time.monotonic() - started)  # the connected search gets only what is left
+            extra = graph_connected.for_caller(state.get("connected"), args.get("_client"), args.get("question"), left)
             if extra:
                 out = {**out, "connected": extra, "untrusted_text": True}
         return out
@@ -1873,5 +1875,5 @@ def wire(environ, state):
             state["client"] = None
     try:
         state["connected"] = graph_connected.wire(environ, aura)
-    except graph_aura.AuraHttpError:
+    except Exception:  # noqa: BLE001  whatever goes wrong, the switch stays off and the gateway starts
         state["connected"] = None

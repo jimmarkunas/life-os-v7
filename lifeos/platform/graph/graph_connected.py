@@ -8,9 +8,11 @@ cached answer. A vector search is one search per allowed workspace, with the lim
 match is only a starting point, never evidence. A vector is kept apart from the records, in `<area>-vec`, with its model,
 model version, source version, workspace, dates and state, never the words it was made from."""
 
+import contextvars
 import functools
 import json
 import re
+import threading
 import urllib.request
 from datetime import date, timedelta
 
@@ -85,7 +87,7 @@ LINKS = (
 # the loader's side: what is stored, and how an old vector stops being searched (the vector goes, the node stays)
 READ_VECTORS = (
     "MATCH (v:WsVector {ns:$ns}) RETURN v.record AS record, v.source_version AS source_version, v.model AS model, "
-    "v.model_version AS model_version, v.expires AS expires, v.state AS state"
+    "v.model_version AS model_version, v.expires AS expires, v.state AS state, v.ws AS ws"
 )
 WRITE_VECTOR = {
     ws: "UNWIND $rows AS row MERGE (v:WsVector {ns:$ns, record:row.record}) "
@@ -161,8 +163,8 @@ def sync(run, ns, records, text_of, embed, today):
     def current(i):
         row, node = have.get(i), wanted.get(i)
         return bool(row and node) and (
-            (row["state"], row["source_version"], row["model"], row["model_version"])
-            == ("active", node["source_version"], MODEL, version)
+            (row["state"], row["ws"], row["source_version"], row["model"], row["model_version"])
+            == ("active", node["ws"], node["source_version"], MODEL, version)
             and row["expires"] > today.isoformat()
         )
 
@@ -366,10 +368,26 @@ def wire(environ, login, embed=None):
     return {"run": driver.run, "search": search}
 
 
-def for_caller(wired, client_id, question):
-    """The `connected` part of an ask_sources answer for one signed-in caller. It never breaks the answer around it."""
+def for_caller(wired, client_id, question, budget=None):
+    """The `connected` part of an ask_sources answer for one signed-in caller. It never breaks the answer around it, and with
+    a `budget` (seconds left to the whole answer) it runs in a worker and waits only that long: when the time is out the
+    answer is "unavailable" and carries nothing else."""
     if not wired or not isinstance(client_id, str):
         return None
+    if budget is None:
+        return _for_caller(wired, client_id, question)
+    box = {}
+    context = contextvars.copy_context()
+    worker = threading.Thread(
+        target=context.run, args=(lambda: box.update(out=_for_caller(wired, client_id, question)),), daemon=True
+    )
+    if budget > 0:
+        worker.start()
+        worker.join(budget)
+    return box.get("out") if "out" in box else {"way": wired["search"].way, "status": "unavailable"}
+
+
+def _for_caller(wired, client_id, question):
     for facts in ({"credential": client_id}, {"oauth_client": client_id}):
         reader = gwr.Reader(wired["run"], gw.NS_TEST, "http", facts)
         try:
