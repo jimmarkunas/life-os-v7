@@ -83,7 +83,8 @@ def _window(rows, today):
         if (day := state._day(row.get("Next Due"))) is not None and day <= last
     ]
     overdue = sorted(buckets["stale_due"], key=lambda row: (state._day(row["Due Date"]), row["Name"]))
-    late = {row["page_id"] for row in overdue if "page_id" in row}
+    # an Auto bill past its date is neither late nor due: the card names it apart (_summary)
+    late = {row["page_id"] for row in overdue + buckets["autopay_unconfirmed"] if "page_id" in row}
     due = sorted(
         (row for row in due if row.get("page_id") not in late),
         key=lambda row: (state._day(row["Next Due"]), row["Name"]),
@@ -100,7 +101,7 @@ def heading_text(saved, stale):
     return f"{CARD_TITLE} ({_status(saved, stale)})"
 
 
-def _summary(saved, stale, overdue, due):
+def _summary(saved, stale, overdue, due, waiting=()):
     known = [amount for amount in (_amount(row) for row in due) if amount is not None]
     total = len(overdue) + len(due)  # the Daily Command Center's "Bills due" tile reads this count
     parts = [f"{total} bill{'s' if total != 1 else ''} due", f"{len(due)} due through one week from now"]
@@ -110,6 +111,8 @@ def _summary(saved, stale, overdue, due):
             parts.append(f"{len(due) - len(known)} amount missing")
     if overdue:
         parts.append(f"{len(overdue)} overdue")
+    if waiting:
+        parts.append(f"{len(waiting)} autopay past its date, payment not confirmed")
     return " · ".join(parts)
 
 
@@ -131,11 +134,13 @@ def render(saved, stale=False, now=None, tracker_url=None):
     now = _now(now)
     saved = _valid(saved)
     overdue, due = _window(saved["rows"], now.date())
-    blocks = [_paragraph(_summary(saved, stale, overdue, due), "Bill Tracker", tracker_url)]
+    waiting = state.classify(saved["rows"], now.date())["autopay_unconfirmed"]
+    blocks = [_paragraph(_summary(saved, stale, overdue, due, waiting), "Bill Tracker", tracker_url)]
     counts = {
         "rows": len(saved["rows"]),
         "active": sum(row.get("Status") == "Active" for row in saved["rows"]),
         "overdue": len(overdue),
+        "autopay_unconfirmed": len(waiting),
         "due_window": len(due),
         "amount_missing": sum(_amount(row) is None for row in overdue + due),
         "status": "stale" if stale else "fresh",

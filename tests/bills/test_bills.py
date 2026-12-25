@@ -2,7 +2,7 @@ import json
 import unittest
 from datetime import date, datetime, timezone
 
-from lifeos.bills import paid, snapshot, state
+from lifeos.bills import card, paid, snapshot, state
 from lifeos.platform.notion import notion_adapter
 from tests.kit.db import BillsPaidDB, BillsSnapshotDB
 from tests.kit.notion import DataSourcePages, PaidBillTracker
@@ -93,7 +93,17 @@ class BillSnapshotTests(unittest.TestCase):
             connect=lambda database=database: database,
         )
         self.assertEqual(
-            counts, {"rows": 1, "active": 1, "paid": 0, "stale_due": 1, "due_today": 1, "due_7d": 0, "saved": 1}
+            counts,
+            {
+                "rows": 1,
+                "active": 1,
+                "paid": 0,
+                "stale_due": 1,
+                "autopay_unconfirmed": 0,
+                "due_today": 1,
+                "due_7d": 0,
+                "saved": 1,
+            },
         )
         self.assertEqual(snapshot.load(database)["rows"][0]["Next Due"], "2026-04-02")
         dry_counts = snapshot.run(
@@ -102,7 +112,10 @@ class BillSnapshotTests(unittest.TestCase):
             client=DataSourcePages({"results": [page()], "has_more": False}),
             now=datetime(2026, 4, 2, tzinfo=timezone.utc),
         )
-        self.assertEqual(set(dry_counts), {"rows", "active", "paid", "stale_due", "due_today", "due_7d", "saved"})
+        self.assertEqual(
+            set(dry_counts),
+            {"rows", "active", "paid", "stale_due", "autopay_unconfirmed", "due_today", "due_7d", "saved"},
+        )
         self.assertNotIn("Example Cable", repr(dry_counts))
         self.assertNotIn("12.34", repr(dry_counts))
 
@@ -124,6 +137,26 @@ class BillStateTests(unittest.TestCase):
         buckets = state.classify([overdue, *excluded], TODAY)
         self.assertEqual(buckets["stale_due"], [overdue])
         self.assertEqual(len(buckets["paid"]), 1)
+
+    def test_the_pay_tag_decides_overdue_and_an_auto_bill_past_its_date_is_unconfirmed_never_paid(self):
+        # LOS8-31 step 49: the hidden Paid checkbox is always false since the Pay tag (LIFE-978), so an Auto bill the
+        # processor could not advance was counted overdue. Made-up rows.
+        unpaid = {"Status": "Active", "Paid": False, "Cycle": "Monthly", "Due Date": "2026-04-01", "Pay": "Unpaid"}
+        untagged = {**unpaid, "Pay": None}
+        auto = {**unpaid, "Pay": "Auto"}
+        tagged_paid = {**unpaid, "Pay": "Paid"}
+        buckets = state.classify([unpaid, untagged, auto, tagged_paid], TODAY)
+        self.assertEqual(buckets["stale_due"], [unpaid, untagged])
+        self.assertEqual(buckets["autopay_unconfirmed"], [auto])
+        self.assertEqual(buckets["paid"], [tagged_paid])
+        rows = [
+            {**row, "Name": f"Bill {i}", "page_id": f"p{i}", "Next Due": None}
+            for i, row in enumerate(buckets["stale_due"] + [auto])
+        ]
+        blocks, counts = card.render(payload_rows(rows), now=datetime(2026, 4, 2, 9, tzinfo=timezone.utc))
+        text = blocks[0]["paragraph"]["rich_text"][0]["text"]["content"]
+        self.assertIn("2 overdue · 1 autopay past its date, payment not confirmed", text)
+        self.assertEqual((counts["overdue"], counts["autopay_unconfirmed"]), (2, 1))
 
     def test_due_today_and_next_seven_days_use_chicago_date(self):
         today = {"Status": "Active", "Paid": False, "Cycle": "Monthly", "Due Date": None, "Next Due": "2026-04-02"}
