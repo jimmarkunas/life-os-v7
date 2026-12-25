@@ -2,14 +2,15 @@
 
 The graph holds records and links and no value: no amount, balance, transaction, name or account number. The loader takes
 only the fields below, in forms a number cannot hide in. Labels and values come from a `Provider` at question time and
-nothing is kept. Ids, workspaces and the reader's scope are those of `graph_workspace`; a link never joins two workspaces.
+nothing is kept. A record arrives with its source's own id; the loader hashes it into the key, keeps no id and takes no
+key from outside. Ids, workspaces and the reader's scope are those of `graph_workspace`; a link never joins two workspaces.
 
-A `Provider` is any live source with `values(ws, ids) -> {id: {"ws", "label", "amount", "met", "due"}}`, each field but
+A `Provider` is any live source with a `name` and `values(ws, ids) -> {id: {"ws", "label", "amount", "met", "due"}}`, each field but
 `ws` None when the source does not have it. A real one must also check the reader's own grant on its source."""
 
 import re
 
-from lifeos.platform.graph import graph_index as gi, graph_workspace as gw, graph_workspace_read as gwr
+from lifeos.platform.graph import graph_index as gi, graph_life_key, graph_workspace as gw, graph_workspace_read as gwr
 
 WORKSPACES = gw.LIFE
 KINDS = ("FinancialGoal", "Obligation", "IncomeStream", "Milestone", "Asset")
@@ -23,14 +24,10 @@ LINKS = {
 }
 ASKS = ("blockers", "requires", "depends_on", "due_before", "funders", "funds", "total")
 MISSING = "missing"
-_NODE_FIELDS = {"kind", "ws", "key", "source", "source_version"}
+_NODE_FIELDS = {"kind", "ws", "id", "source", "source_version"}
 _LINK_FIELDS = {"type", "src", "dst", *gw.LINK_FIELDS} - {"suppressed"}
-# An amount or account number fits none of these: a key is a hash (never all digits), a source is the one made-up set, a version is v1 to v999.
-_FORMS = {
-    "key": re.compile(r"(?!\d{16}$)[0-9a-f]{16}$"),
-    "source": re.compile(r"fixture:finance$"),
-    "source_version": re.compile(r"v\d{1,3}$"),
-}
+# No number fits either: a source is the one made-up set and its version is v1.
+_FORMS = {"source": re.compile(r"fixture:finance"), "source_version": re.compile(r"v1")}
 _DAY = gi._PATTERN["due"]
 
 
@@ -46,7 +43,7 @@ def _check(row, fields):
     if str(row["source"]).split(":")[0] != "fixture":
         _refuse("REAL_DATA_NOT_APPROVED")  # gate G2
     for name, form in _FORMS.items():
-        if name in fields and not (isinstance(row[name], str) and form.match(row[name])):
+        if not (isinstance(row[name], str) and form.fullmatch(row[name])):
             _refuse("VALUE_NOT_ALLOWED")
     if not isinstance(row.get("suppressed", False), bool):
         _refuse("VALUE_NOT_ALLOWED")
@@ -61,7 +58,13 @@ def load(nodes, links):
             _refuse("NODE_KIND_NOT_ALLOWED")
         if node["ws"] not in WORKSPACES:
             _refuse("WORKSPACE_NOT_ALLOWED")
-        records[gw.record_id(node)] = node
+        if not (isinstance(node["id"], str) and graph_life_key.norm(node["id"])):
+            _refuse("VALUE_NOT_ALLOWED")
+        record = {k: v for k, v in node.items() if k != "id"}
+        record["key"] = graph_life_key.key(node["kind"].lower(), node["id"])
+        if gw.record_id(record) in records:
+            _refuse("VALUE_NOT_ALLOWED")  # two ids that hash to one record would merge them
+        records[gw.record_id(record)] = record
     for link in links:
         _check(link, _LINK_FIELDS)
         if link["type"] not in LINKS:
@@ -119,7 +122,7 @@ class Finance(gwr.Reader):
         self._provider = provider
 
     def ask(self, ask, label):
-        """-> {"answers": [{"ws", "rows", ["total"]}], "unavailable": [workspaces]}, one answer for each workspace the reader may
+        """-> {"answers": [{"ws", "rows", ["total"]}], "unavailable": [{"ws", "source"}]}, one answer for each workspace the reader may
         see that holds a record of that label. Nothing is stored or cached."""
         if ask not in ASKS:
             _refuse("VALUE_NOT_ALLOWED")
@@ -130,11 +133,12 @@ class Finance(gwr.Reader):
             try:
                 values = self._provider.values(ws, ids)
             except Exception:  # noqa: BLE001  a source that cannot answer is said so, never read as empty
-                unavailable.append(ws)
+                unavailable.append({"ws": ws, "source": self._provider.name})
                 continue
             if any(row.get("ws") != ws for row in values.values()):
                 raise gi.Failed("ROW_OUTSIDE_SCOPE")
-            for start in (i for i in ids if str(values.get(i, {}).get("label")).casefold() == label.casefold()):
+            named = {i: _value(values.get(i, {}), "label") for i in ids}
+            for start in (i for i in ids if named[i] != MISSING and named[i].casefold() == label.casefold()):
                 rows = []
                 for i in _linked(self._links, ask, start, self._records):
                     row = values.get(i, {})

@@ -44,7 +44,7 @@ def rid(word):
 
 def graph():
     nodes = [
-        {"kind": kind, "ws": ws, "key": rid(word).split(":")[1], "source": "fixture:finance", "source_version": "v1"}
+        {"kind": kind, "ws": ws, "id": f"made up {word}", "source": "fixture:finance", "source_version": "v1"}
         for word, (ws, kind, *_) in RECORDS.items()
     ]
     links = [
@@ -68,6 +68,8 @@ def graph():
 
 class Provider:
     """The made-up live source."""
+
+    name = "made-up"
 
     def __init__(self):
         self.asked = []

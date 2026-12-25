@@ -34,15 +34,17 @@ class Finance(unittest.TestCase):
         nodes, links = fx.graph()
         node, link = nodes[0], links[0]
         offered = [{**node, name: 30000} for name in ("amount", "balance", "transaction", "account_number", "name")]
-        offered += [{**node, "key": "4111111111111111"}, {**node, "source": "fixture:acct-30000"}]
-        offered += [{**node, "source_version": "30000"}, {**node, "kind": "Transaction"}]
+        offered += [{**node, "key": "378282246310005a"}, {**node, "source": "fixture:acct-30000"}]
+        offered += [{**node, "source_version": "v300"}, {**node, "kind": "Transaction"}]
         for bad in offered:
             with self.assertRaises(gi.Refused) as refused:
                 gf.load([bad, *nodes[1:]], links)
-            self.assertNotRegex(str(refused.exception), "30000|4111")
+            self.assertNotRegex(str(refused.exception), "30000|3782")
         for bad in ({**link, "amount": 30000}, {**link, "true_from": "30000"}, {**link, "source_version": 30000}):
             with self.assertRaises(gi.Refused):
                 gf.load(nodes, [bad, *links[1:]])
+        hashed = gf.load([{**node, "id": "378282246310005a"}], [])
+        self.assertNotIn("378282246310005", repr(hashed))
 
     def test_a_link_never_joins_personal_and_business(self):
         nodes, links = fx.graph()
@@ -51,18 +53,39 @@ class Finance(unittest.TestCase):
         with self.assertRaisesRegex(gi.Refused, "REAL_DATA_NOT_APPROVED"):
             gf.load([{**nodes[0], "source": "quicken:accounts"}], [])
 
-    def test_no_permission_never_reaches_the_source_and_a_dead_source_is_said(self):
+    def test_no_permission_never_reaches_the_source(self):
         provider = fx.Provider()
         with self.assertRaisesRegex(gi.Refused, "NOT_ALLOWED"):
             reader((), provider).ask("blockers", "Move to London")
         self.assertEqual(provider.asked, [])
 
-        def down(ws, ids):
-            raise OSError
+    def test_one_source_down_is_named_while_the_other_answers(self):
+        provider = fx.Provider()
+        live = provider.values
 
-        provider.values = down
-        out = reader(("personal",), provider).ask("total", "Flat deposit saved")
-        self.assertEqual(out, {"answers": [], "unavailable": ["Personal"]})
+        def down_for_personal(ws, ids):
+            if ws == "Personal":
+                raise OSError
+            return live(ws, ids)
+
+        provider.values = down_for_personal
+        out = reader(fx.BOTH, provider).ask("funders", "Six months of runway")
+        self.assertEqual([a["ws"] for a in out["answers"]], ["Bytalos"])
+        self.assertEqual(out["unavailable"], [{"ws": "Personal", "source": "made-up"}])
+
+    def test_a_row_from_the_wrong_workspace_refuses_the_answer(self):
+        provider = fx.Provider()
+        provider.values = lambda ws, ids: {ids[0]: {"ws": "TGP", "label": "Move to London"}}
+        with self.assertRaisesRegex(gi.Failed, "ROW_OUTSIDE_SCOPE"):
+            reader(("personal",), provider).ask("blockers", "Move to London")
+
+    def test_a_business_reader_never_asks_for_personal_and_no_label_is_no_match(self):
+        provider = fx.Provider()
+        reader(("bytalos",), provider).ask("blockers", "Move to London")
+        self.assertEqual(provider.asked, ["Bytalos"])
+        provider.values = lambda ws, ids: {i: {"ws": ws} for i in ids}
+        for asked in ("None", "missing"):
+            self.assertEqual(reader(("personal",), provider).ask("blockers", asked)["answers"], [])
 
 
 if __name__ == "__main__":
