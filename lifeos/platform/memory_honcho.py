@@ -282,13 +282,16 @@ def _suppressed_texts(honcho, ws):
 
 def _repeats_suppressed(honcho, ws, answer, question):
     """True when a metered answer may rest on a corrected or revoked memory: it repeats such a text (ignoring case and
-    punctuation), or such a memory ranks among the hits for the question (holds at least half of its words). Honcho reasons
+    punctuation), or such a memory ranks among the hits for the question (holds at least half of its words and the answer uses a word of it the question lacks). Honcho reasons
     on its own side, so recall's tombstones cannot cover the answer; the quarantine peer holds the suppressed texts."""
-    said, want = f" {_squash(answer)} ", _words(question)
+    said, want, used = f" {_squash(answer)} ", _words(question), _words(answer)
     for raw in _suppressed_texts(honcho, ws):
         text = _squash(raw)
-        shared = want & _words(raw)
-        if (len(text) >= 12 and f" {text} " in said) or (shared and 2 * len(shared) >= len(want)):
+        shared, extra = (
+            want & _words(raw),
+            (_words(raw) - want) & used,
+        )  # a word only the old memory had, now in the answer
+        if (len(text) >= 12 and f" {text} " in said) or (shared and 2 * len(shared) >= len(want) and extra):
             return True
     return False
 

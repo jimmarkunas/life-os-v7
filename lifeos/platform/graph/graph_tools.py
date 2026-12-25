@@ -356,7 +356,7 @@ def _run(op, args, state):
 
     def graph(_question):
         try:
-            return _served(op, start, state, args.get("entity"))
+            return _served(op, start, state, args.get("entity"), args)
         except GraphError as error:
             why["reason"] = error.reason
             return None
@@ -556,7 +556,7 @@ def _memory_verified(state, args, nodes, edges, subject, ended=False):
             live.add(k[1])
         elif ended and items is None and k[0] == "WORKED_FOR":
             kept[k] = {**e, "ended_only": True}
-    people = {k[1] for k in copied} - live
+    people = {k[1] for k in copied if k not in kept or kept[k].get("ended_only")}  # one link withdrawn: its text goes
     nodes = {
         n: ({f: v for f, v in node.items() if f not in ("rel", "relc")} if n in people else node)
         for n, node in nodes.items()
@@ -634,7 +634,7 @@ def _asked(source, args, state, now):
                     for k in data["related"]
                     if k not in copied or (items is not None and _link_live(items, k["type"], person(k), company(k)))
                 ]
-                if data.get("rel") and not any(k in data["related"] for k in copied):
+                if data.get("rel") and not all(k in data["related"] for k in copied):
                     data = {k: v for k, v in data.items() if k not in ("rel", "relc")}
             facts = [
                 {
@@ -1008,13 +1008,15 @@ def _clash(ids, nodes, edges, asked):
     return out
 
 
-def _named_in(question, state):
+def _named_in(question, state, args=None):
     """People and companies a question names in two to four words, capitalized or not, matched to the served graph in one
     read -> ([{"entity"}], clash), or None when the graph cannot be read. A name two records carry is the clash, never a pick."""
     try:
         nodes, edges, _ = _serve(state)
     except GraphError:
         return None
+    if args is not None:
+        nodes, edges, _why = _memory_verified(state, args, nodes, edges, question)
     labels = {}
     for node_id, node in nodes.items():
         if node.get("kind") in ("Person", "Company"):
@@ -1054,7 +1056,8 @@ def _people_about(question, state, args):
         nodes, edges, provenance = _serve(state)
     except GraphError:
         return None
-    nodes, edges, _why = _memory_verified(state, args, nodes, edges, " ".join(terms))
+    nodes, edges, gap = _memory_verified(state, args, nodes, edges, " ".join(terms), ended=True)
+    done = {(s, d): e.get("evidence_at") or "" for (k, s, d), e in edges.items() if k == "WORKED_FOR"}
     texts = {n: [] for n, node in nodes.items() if node.get("kind") == "Person"}
     for n in texts:
         node = nodes[n]
@@ -1065,7 +1068,9 @@ def _people_about(question, state, args):
         ]
     for (kind, src, dst), edge in sorted(edges.items()):
         name = nodes.get(dst, {}).get("name")
-        if src in texts and name and kind != "DOCUMENTED_IN":
+        if kind == "WORKS_AT" and (src, dst) in done and (edge.get("evidence_at") or "") <= done[(src, dst)]:
+            continue  # a worked-for link ends this job: never offered as current
+        if src in texts and name and kind != "DOCUMENTED_IN" and not edge.get("ended_only"):
             day = f" ({edge['evidence_at']})" if edge.get("evidence_at") else ""
             texts[src].append((f"{LINK_WORDS.get(kind, kind.lower())} {name}{day}", name))
     hits = {}
@@ -1112,7 +1117,7 @@ def _people_about(question, state, args):
         }
         for p in people
     ]
-    return {"facts": facts, "people": people, "terms": sorted(hits)}
+    return {"facts": facts, "people": people, "terms": sorted(hits), "gap": gap}
 
 
 def _discover_target(question, state, args=None):
@@ -1126,7 +1131,7 @@ def _discover_target(question, state, args=None):
     titles through the Jira read the caller's own `jira_ticket` grant covers: one clear title is the ticket, close ones
     are ambiguous (a list of at most three keys and titles), none is no target."""
     found = [{"ticket": k, "entity": k} for k in dict.fromkeys(re.findall(r"\b(?:LIFE|LOS8)-[0-9]{1,6}\b", question))]
-    spoken = _named_in(question, state)
+    spoken = _named_in(question, state, args)
     if spoken and spoken[1]:
         return None, spoken[1]
     found += spoken[0] if spoken else []
@@ -1142,7 +1147,7 @@ def _discover_target(question, state, args=None):
         if known and hit is None:
             return None, True
         if not known:  # a first name alone is a person question: people, never ticket titles
-            people = _people_named(name, state)
+            people = _people_named(name, state, args)
             if people:
                 return None, True if people == [True] else people
         if hit:
@@ -1156,13 +1161,15 @@ def _discover_target(question, state, args=None):
     return (found[0], False) if len(found) == 1 else (None, len(found) > 1)
 
 
-def _people_named(first, state):
+def _people_named(first, state, args=None):
     """The people whose first name is `first`: [] when none or unreadable, [True] for exactly one (never guessed), else at most
     three {"key", "company"} candidates (no names)."""
     try:
         nodes, edges, _ = _serve(state)
     except Exception:  # noqa: BLE001  unreadable: the old title fallback stands
         return []
+    if args is not None:
+        nodes, edges, _why = _memory_verified(state, args, nodes, edges, first)
     ids = sorted(
         i
         for i, n in nodes.items()
@@ -1555,7 +1562,13 @@ def _ask_sources(args, state):
             about = _people_about(question, state, args)
             if about:
                 out = _gate(
-                    {"status": "OK", "facts": about["facts"], "conflicts": [], "used": ["graph"], "skipped": {}},
+                    {
+                        "status": "OK",
+                        "facts": about["facts"],
+                        "conflicts": [],
+                        "used": ["graph"],
+                        "skipped": {"memory_links": about["gap"]} if about["gap"] else {},
+                    },
                     state,
                     args,
                     True,
@@ -1893,10 +1906,13 @@ def _note_failed(ns, attempt, word):
     )
 
 
-def _served(op, start, state, entity=None):
-    """The graph answer from the served records, or GraphError(reason)."""
+def _served(op, start, state, entity=None, args=None):
+    """The graph answer from the served records, or GraphError(reason). With `args` (a caller's own read), what memory no
+    longer states is left out first, so neither the answer nor the list of same-named records shows it."""
     ns = NS_BUILD if op == "graph_untraced_work" or start.split(":", 1)[0] in graph_index.BUILD_KINDS else NS
     nodes, edges, provenance = _serve(state, ns)
+    if args is not None and op == "graph_related":
+        nodes, edges, _why = _memory_verified(state, args, nodes, edges, str(entity or start).split(":", 1)[-1])
     start = _resolve(start, entity, nodes, edges)
     data = answer(op, start, nodes, edges)
     return {**data, "provenance": {**provenance, "key": start.split(":", 1)[1]}}

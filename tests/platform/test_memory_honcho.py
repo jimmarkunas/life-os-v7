@@ -275,11 +275,25 @@ class _Ask(unittest.TestCase):
         h.chat = lambda ws, question, level: f"As noted, - {reworded}!! (said twice)"
         self.assertTrue(ask("What is the launch code?")["withheld"])
         h.chat = lambda ws, question, level: (
-            "The code was changed recently."
-        )  # no repeated text, but the old memory ranks
+            "The code was amber until recently."
+        )  # no repeated text, but the old memory ranks and its word is used
         self.assertTrue(ask("What is the launch code?")["withheld"])
         h.chat = lambda ws, question, level: "Nothing relevant."
         self.assertNotIn("withheld", ask("Which bicycle does Pat ride?"))
+
+    def test_an_ordinary_question_sharing_words_with_a_suppressed_memory_is_withheld_only_when_the_answer_uses_its_words(
+        self,
+    ):
+        h = FakeHoncho()
+        old = run("memory_store", {"workspace": "Personal", "text": OLD, "source": "uat"}, h)
+        run("memory_correct", {"workspace": "Personal", "id": old["id"], "text": NEW, "source": "uat"}, h)
+        ask = lambda: run("memory_ask", {"workspace": "Personal", "question": "What is the launch code?"}, h)
+        h.chat = lambda ws, question, level: (
+            "Nothing is stored about that."
+        )  # no word of the old memory beyond the question
+        self.assertNotIn("withheld", ask())
+        h.chat = lambda ws, question, level: "It is amber."
+        self.assertTrue(ask()["withheld"])
 
     def test_an_ask_is_labelled_memory_derived_with_the_notice_the_level_and_the_top_hits_it_considered(self):
         for i in range(6):

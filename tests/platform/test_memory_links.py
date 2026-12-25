@@ -79,16 +79,48 @@ class MemoryLinks(unittest.TestCase):
         out = self.ask(["Pat Sample no longer works at Acme Labs.", "Pat Sample worked at Beta Works."])
         self.assertEqual(self.works(out), ["works at: Gamma Co"])
 
-    def test_a_relationship_text_copied_from_memory_goes_with_its_links_and_stays_while_one_is_stated(self):
+    def test_a_relationship_text_copied_from_memory_goes_as_soon_as_one_of_its_links_is_withdrawn(self):
         nodes = {
             "Person:p": {"kind": "Person", "name": "Pat Sample", "rel": "works at", "relc": "high"},
             "Company:c": {"kind": "Company", "name": "Acme Labs"},
+            "Company:d": {"kind": "Company", "name": "Beta Works"},
         }
-        edges = {("WORKS_AT", "Person:p", "Company:c"): {"ref": "memory:people-1"}}
-        for texts, kept in ((["Pat Sample works at Acme Labs."], True), (["Pat Sample left Acme Labs."], False)):
+        edges = {
+            ("WORKS_AT", "Person:p", "Company:c"): {"ref": "memory:people-1"},
+            ("WORKS_AT", "Person:p", "Company:d"): {"ref": "memory:people-1"},
+        }
+        both = ["Pat Sample works at Acme Labs.", "Pat Sample works at Beta Works."]
+        for texts, kept in ((both, True), (both[:1], False)):  # one live link must not keep the text of a withdrawn one
             have = {"access": mcp_access.load(), "honcho_texts": lambda _s, t=texts: t}
             got, links, _why = gt._memory_verified(have, {"_client": "mac-claude-code"}, nodes, edges, "Pat Sample")
-            self.assertEqual(("rel" in got["Person:p"], bool(links)), (kept, kept))
+            self.assertEqual(("rel" in got["Person:p"], len(links)), (kept, 2 if kept else 1))
+
+    def test_the_graph_read_and_the_list_of_same_named_records_leave_out_what_memory_no_longer_states(self):
+        entity = "Person:Pat Sample"
+        read = lambda texts, client="mac-claude-code": gt.run(
+            "graph_related",
+            {"entity": entity, "_client": client},
+            {**state(self.client, self.store, NOW), "access": mcp_access.load(), "honcho_texts": lambda _s: texts},
+        )
+        names = lambda out: sorted(k["name"] for k in out["related"])
+        self.assertEqual(names(read(["Pat Sample works at Acme Labs."])), ["Acme Labs", "Gamma Co"])
+        self.assertEqual(names(read(["Pat Sample left Acme Labs."])), ["Gamma Co"])
+        real = gt._canonical_allowed
+        with mock.patch.object(
+            gt, "_canonical_allowed", lambda a, s, tool="jira_ticket": tool != "memory_recall" and real(a, s, tool)
+        ):
+            self.assertEqual(names(read(["Pat Sample works at Acme Labs."])), ["Gamma Co"])
+        nodes = {
+            "Person:a": {"kind": "Person", "name": "Pat Sample"},
+            "Person:b": {"kind": "Person", "name": "Pat Sample"},
+            "Company:c": {"kind": "Company", "name": "Acme Labs"},
+        }
+        edges = {("WORKS_AT", "Person:a", "Company:c"): {"ref": "memory:people-1"}}
+        have = {"access": mcp_access.load(), "honcho_texts": lambda _s: []}
+        left, edges, _why = gt._memory_verified(have, {"_client": "mac-claude-code"}, nodes, edges, "Pat Sample")
+        with self.assertRaises(gt.Ambiguous) as clash:
+            gt._resolve("Person:x", "Person:Pat Sample", left, edges)
+        self.assertNotIn("Acme Labs", str(clash.exception.candidates))
 
     def test_a_hanging_memory_service_loses_only_its_links_and_a_summary_reads_memory_once(self):
         release = threading.Event()
@@ -130,6 +162,29 @@ class MemoryLinks(unittest.TestCase):
         out = self.ask(None)
         shown = " ".join(r["fact"] for part in ("now", "changed") for r in out["summary"][part])
         self.assertNotIn("Acme Labs", shown)
+        self.assertEqual(out["skipped"].get("memory_links"), "unavailable")
+
+    def test_a_people_search_never_offers_an_ended_job_and_names_the_gap_when_memory_is_silent(self):
+        pat, acme = key.key("person", "Pat Sample"), key.key("co", "Acme Labs")
+        nodes = [
+            {"kind": "Person", "person": pat, "name": "Pat Sample"},
+            {"kind": "Company", "co": acme, "name": "Acme Labs"},
+        ]
+        edge = lambda kind, ref, day: {
+            "type": kind,
+            "src": f"Person:{pat}",
+            "dst": f"Company:{acme}",
+            "ws": "Personal",
+            "evidence_at": day,
+            "basis": "confirmed",
+            "ref": ref,
+        }
+        edges = [edge("WORKS_AT", "repo:x", "2024-05-01"), edge("WORKED_FOR", "memory:people-2", "2026-12-01")]
+        self.client, self.store = Counting(), gi.MemoryStore()
+        gi.apply(self.client, self.store, gt.NS, nodes, edges, NOW)
+        have = {**state(self.client, self.store, NOW), "access": mcp_access.load(), "honcho_texts": lambda _s: None}
+        out = gt.run("ask_sources", {"question": "Who works at Acme Labs?", "_client": "mac-claude-code"}, have)
+        self.assertNotIn("works at Acme", " ".join(f["value"] for f in out["facts"]))
         self.assertEqual(out["skipped"].get("memory_links"), "unavailable")
 
     def test_a_drive_file_is_kept_only_when_its_name_holds_the_full_name(self):
