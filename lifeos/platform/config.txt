@@ -12,6 +12,7 @@ BUZZ_SELFHOST_AGENT_MUSE workflow_only:workflow Handed to the daily parity compa
 BUZZ_SELFHOST_AGENT_DUET workflow_only:workflow Handed to the daily parity compare step as a masked Bitwarden output (EDGE and OPENCLAW Bitwarden project) so its hash can be compared with Doppler; no code reads it.
 BUZZ_SELFHOST_AGENT_HERMES_DEVELOPER workflow_only:workflow Handed to the daily parity compare step as a masked Bitwarden output (EDGE and OPENCLAW Bitwarden project) so its hash can be compared with Doppler; no code reads it.
 BUZZ_SELFHOST_AGENT_OPENCLAW workflow_only:workflow Handed to the daily parity compare step as a masked Bitwarden output (EDGE and OPENCLAW Bitwarden project) so its hash can be compared with Doppler; no code reads it.
+BWS_ALERTS_NAMES workflow_only:workflow Names only, returned by the existing fixed-ID Bitwarden ALERTS reader for the Token Expiry list
 CHATGPT_AGENT_TOKEN secret The Workspace Agent access token for the one ChatGPT agent the governed gateway may trigger (chatgpt_trigger); read from the credentials directory by the gateway only
 CHATGPT_AGENT_TRIGGER_ID input The public API trigger id (agtch_...) of that ChatGPT Workspace Agent; with the token it switches chatgpt_trigger on
 CONCORD_REAL input Test-only path of the real concord-mcp the Oracle guard starts; unset on Oracle, where it is concord-mcp.real beside the guard
