@@ -290,6 +290,7 @@ def reason(question, providers, authorize, sources=None, budget=BUDGET):
                     "subject": fact["subject"],
                     "derived_source" if fact["authority"] == "derived" else "older_source": fact["source"],
                     "canonical_source": owner["source"],
+                    **({"correct": "the wrong fact is in Notion: correct that page"} if owner["source"] == "notion" else {}),
                 }
             )
         else:

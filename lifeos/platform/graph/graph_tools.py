@@ -481,6 +481,41 @@ def _memory_fact(item, args):
     return f"status {args['ticket']}", match.group(1)
 
 
+def _squash(text):
+    return re.sub(r"\W+", " ", str(text)).casefold().strip()
+
+
+def _memory_texts(state, args, subject):
+    """-> the live memory texts nearest `subject`, or None when the memory service does not answer. One read per
+    question: the answer is kept for the rest of the call (SERVE_MEMO)."""
+    memo, key = SERVE_MEMO.get(), ("memory", subject)
+    if memo is not None and key in memo:
+        return memo[key]
+    try:
+        if state.get("honcho_texts"):
+            got = state["honcho_texts"](subject)
+        elif state.get("honcho"):
+            asked = {"workspace": "Personal", "query": subject[:300], "top_k": 3, "_client": args.get("_client")}
+            got = [i["text"] for i in (state["honcho"](asked) or {"items": None})["items"]]
+        else:
+            got = None
+        got = None if got is None else [_squash(t) for t in got]
+    except Exception:  # noqa: BLE001  the memory service did not answer: only memory-copied links are left out
+        got = None
+    if memo is not None:
+        memo[key] = got
+    return got
+
+
+def _from_memory(ref):
+    return str(ref or "").startswith("memory:")
+
+
+def _both_said(texts, one, other):
+    one, other = _squash(one), _squash(other)
+    return any(one in said and other in said for said in texts)
+
+
 def _asked(source, args, state, now):
     """-> {"facts", "freshness", "provenance"} from one source for this question, or None (unavailable). Never raises."""
     try:
@@ -538,6 +573,16 @@ def _asked(source, args, state, now):
                         elif refusal.reason == "not_found":
                             note["graph"] = {"none": True}
                     return None
+            copied = [k for k in data["related"] if _from_memory(k.get("ref")) and k.get("name")]
+            if copied:  # one memory read for all of them; a link no live memory states is not served
+                texts = _memory_texts(state, args, entity.split(":", 1)[-1])
+                if texts is None:
+                    args.get("_note", {})["memory_links"] = "unavailable"
+                data["related"] = [
+                    k
+                    for k in data["related"]
+                    if k not in copied or (texts is not None and _both_said(texts, entity.split(":", 1)[-1], k["name"]))
+                ]
             facts = [
                 {
                     "subject": f"{k['type']} {k['direction']} {k['node']}"
@@ -1297,6 +1342,7 @@ def _summary(question, args, state, now):
         return None
     kind, name = target.split(":", 1)
 
+    shared_down = []  # set when the memory service did not answer, so memory-copied links were left out
     shared = []  # a name two records carry: never summarized, the question is answered as before (AMBIGUOUS)
 
     def graph(_question):
@@ -1310,7 +1356,19 @@ def _summary(question, args, state, now):
                 return None
             return {"facts": [], "freshness": "fresh", "provenance": {"fetched_at": ct_stamp.stamp(now)}}
         nodes, edges, provenance = _serve(state)
-        facts = synthesis.graph_facts(f"{kind}:{data['provenance']['key']}", nodes, edges)
+        start_id = f"{kind}:{data['provenance']['key']}"
+        copied = [k for k, e in edges.items() if _from_memory(e.get("ref")) and start_id in (k[1], k[2])]
+        if copied:  # a link copied from memory stays only while a live memory still states it
+            texts = _memory_texts(state, args, name)
+            if texts is None:
+                shared_down.append(True)
+            label = lambda n: nodes.get(n, {}).get("name") or n.split(":", 1)[1]
+            edges = {
+                k: e
+                for k, e in edges.items()
+                if k not in copied or (texts is not None and _both_said(texts, label(k[1]), label(k[2])))
+            }
+        facts = synthesis.graph_facts(start_id, nodes, edges)
         return {"facts": facts, "freshness": "fresh", "provenance": provenance}
 
     def honcho(_question):
@@ -1336,7 +1394,7 @@ def _summary(question, args, state, now):
         facts = []
         for f in got["facts"]:
             found = re.match(r"(\S+) \(last changed ([^)]*)\)", f["value"])
-            if found:  # the file and when it changed; its text is not copied into a summary
+            if found and _says(f["subject"], name):  # a file named for the full subject: when it changed, never its text
                 facts.append({"subject": f["subject"], "value": "yes", "revised": _iso(found[2]), "ref": found[1]})
         return {**got, "facts": facts}
 
@@ -1366,6 +1424,8 @@ def _summary(question, args, state, now):
     today = ct_stamp.stamp(now)
     said = synthesis.summary(out["facts"], kind, _iso(today))
     skipped = {s: why for s, why in out["skipped"].items() if why != "incomplete"}  # an empty answer is not an outage
+    if shared_down:
+        skipped["memory_links"] = "unavailable"
     status = (
         "PARTIAL"
         if "timeout" in skipped.values()
@@ -1525,6 +1585,9 @@ def _ask_sources(args, state):
         )  # before any read or cache, and again after
 
     out = memory_router.reason(question, providers, authorized, sources=order)
+    if note.get("memory_links"):  # the answer says which part is missing
+        out["skipped"]["memory_links"] = note["memory_links"]
+        out["status"] = "DEGRADED" if out["status"] == "OK" else out["status"]
     if out["skipped"].get("drive") in ("denied", "incomplete", "stale", "timeout", "unavailable"):
         out["skipped"]["drive"] = "could_not_be_read"
     if natural and not out["facts"] and out["status"] == "DEGRADED" and set(out["skipped"].values()) == {"incomplete"}:
@@ -1859,6 +1922,7 @@ def wire(environ, state):
     honcho = memory_honcho.client_from_env(environ)
     state["honcho_client"] = honcho
     state["honcho"] = lambda recall: memory_honcho.run("memory_recall", recall, {"client": honcho}) if honcho else None
+    state["honcho_texts"] = (lambda subject: memory_honcho.live_texts(honcho, subject)) if honcho else None
     if all(aura):
         try:
             state["client"] = graph_index.AuraClient(graph_aura.HttpDriver(*aura, read_only=True))
