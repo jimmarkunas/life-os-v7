@@ -835,6 +835,7 @@ def _availability(claim_note, rows):
 
 NAME = re.compile(r"[A-Z][a-z]+(?: [A-Z][a-z]+)*")
 MAX_NAMES = 3
+ONE_NAMESAKE = "one_namesake"  # the question has a first name that one person carries: never guessed
 # words that open a question or fill it, never a name: "Who is Bob Balch?" names Bob Balch, not "Who"
 LEAD = frozenset(
     "who whom whose what where when why how which is are was were does do did can could would should will tell find "
@@ -1023,6 +1024,23 @@ def _people_about(question, state, args):
     return {"facts": facts, "people": people, "terms": sorted(hits)}
 
 
+def _asked_first(question, entity, facts):
+    """A question may only mention a name ("is LIFE OS V8 deferred?"). Canonical facts and facts that say one of the
+    question's other words go first, so a fact that merely matches the name does not take their place among the three."""
+    named = set(graph_life_key.norm(entity.split(":", 1)[1]).split())
+    rest = {
+        re.sub(r"(?:ing|ed|es|s)$", "", w) if len(w) > 4 else w
+        for w in graph_life_key.norm(question).split()
+        if w not in TOPIC_SKIP and w not in named and (len(w) > 2 or w[-1].isdigit())
+    }
+
+    def says(fact):
+        words = graph_life_key.norm(f"{fact['subject']} {fact['value']}").split()
+        return any(w == t or (len(t) > 3 and w.startswith(t)) for t in rest for w in words)
+
+    return sorted(facts, key=lambda f: not (f["authority"] == "canonical" or says(f)))
+
+
 def _discover_target(question, state, args=None):
     """WP1/WP2: the one graph or ticket target a natural question names, from the question alone.
 
@@ -1052,7 +1070,7 @@ def _discover_target(question, state, args=None):
         if not known:  # a first name alone is a person question: people, never ticket titles
             people = _people_named(name, state)
             if people:
-                return None, True if people == [True] else people
+                return None, ONE_NAMESAKE if people == [True] else people
         if hit:
             found.append({"entity": ("Person:" if hit == graph_life_key.key("person", name) else "Company:") + name})
     if not found and args is not None:
@@ -1441,7 +1459,7 @@ def _ask_sources(args, state):
     if said := _summary(question, args, state, now):
         return said
     natural = not any(args.get(k) for k in ("entity", "ticket", "github_path", "notion_page", "check"))
-    titles = None
+    target, vague, titles = None, None, None
     if natural:
         asks_people = bool(PEOPLE_QUESTION.search(question))
         target, ambiguous = _discover_target(question, state, None if asks_people else args)
@@ -1474,6 +1492,11 @@ def _ask_sources(args, state):
         # Ticket titles the question's words happen to match do not stop a question memory answers: "current understanding
         # of Jim's decision about ..." matched three decision tickets and came back AMBIGUOUS with the stored decision unread.
         titles = ambiguous if isinstance(ambiguous, list) and all("summary" in r for r in ambiguous) else None
+        # A lone first name ("Matt's numbers") offers the people and still reads memory: the question is often about
+        # something else.
+        lone = ambiguous == ONE_NAMESAKE or (
+            isinstance(ambiguous, list) and all(set(r) <= {"key", "company"} for r in ambiguous)
+        )
         if ambiguous:
             vague = {
                 "status": "AMBIGUOUS",
@@ -1491,7 +1514,7 @@ def _ask_sources(args, state):
                         ),
                         **({"untrusted_text": True} if any("summary" in r for r in ambiguous) else {}),
                     }
-                    if ambiguous is not True
+                    if ambiguous not in (True, ONE_NAMESAKE)
                     else {}
                 ),
                 "facts": [],
@@ -1501,7 +1524,7 @@ def _ask_sources(args, state):
                 "plan": [],
                 "fetched_at": ct_stamp.stamp(now),
             }
-            if not titles:
+            if not (titles or lone):
                 return vague
         args = {**args, **(target or {})}
     targets = {"graph": "entity", "notion": "notion_page", "github": "github_path", "jira": "ticket"}
@@ -1561,22 +1584,26 @@ def _ask_sources(args, state):
         out["skipped"].update(missing)
         if out["status"] != "PARTIAL":
             out["status"] = "DEGRADED" if out["facts"] else "UNKNOWN" if out["status"] == "UNKNOWN" else out["status"]
-    if natural and titles and not out["facts"]:
+    if vague and not out["facts"]:
         return vague
     if natural and not out["facts"] and not any(args.get(k) for k in targets.values()):
         owner = _owner_facts(question, args, state)
         if owner:
             out.update(status="OK", facts=owner, used=[*out["used"], "jim_context"])
             planned = [*planned, "jim_context"]
+    if target and not target.get("ticket"):
+        out["facts"] = _asked_first(question, target["entity"], out["facts"])
     out = _gate(out, state, args, natural)
-    if natural and titles and not out["facts"]:
+    if vague and not out["facts"]:
         return vague
     skill = {"skill": _skill("context-discovery")} if natural else {}
-    tickets = {"candidates": vague["candidates"], "untrusted_text": True} if natural and titles else {}
+    offered = {"candidates": vague["candidates"], "untrusted_text": True} if vague and "candidates" in vague else {}
+    if vague and not titles:  # the name is still unsettled, whatever memory said
+        out["status"] = "AMBIGUOUS"
     return {
         **out,
         **skill,
-        **tickets,
+        **offered,
         **({"untrusted_text": True} if "drive" in out["used"] else {}),
         "plan": planned,
         "fetched_at": ct_stamp.stamp(now),

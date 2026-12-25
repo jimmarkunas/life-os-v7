@@ -163,6 +163,31 @@ class NamedPeople(unittest.TestCase):
         for question in ("who do i know at harbor records", "anyone at Harbor?", "Who is the recruiter at Harbor?"):
             self.assertTrue(gt.PEOPLE_QUESTION.search(question), question)
 
+    def test_a_lone_first_name_offers_the_people_and_still_reads_memory(self):
+        st = served(gi.MemoryClient, ["Pat Quill", "Pat Ross"])
+        memory = {"facts": [{"subject": "memory m1", "value": "Pat's numbers are entered by hand."}]}
+        memory |= {"freshness": "fresh", "provenance": {"source": "honcho", "fetched_at": "Nov 28 2026, 1:00 PM CT"}}
+        with (
+            mock.patch.object(gt, "_canonical_allowed", return_value=True),
+            mock.patch.object(gt, "_asked", return_value=memory),
+            mock.patch.object(gt, "_title_match", return_value=[]),
+        ):
+            out = gt.ask_sources({"question": "How are Pat's numbers entered?", "_client": "c"}, st)
+        self.assertEqual((out["status"], len(out["candidates"])), ("AMBIGUOUS", 2))
+        self.assertEqual([f["subject"] for f in out["facts"]], ["memory m1"])
+
+    def test_a_fact_that_only_matches_the_name_does_not_outrank_one_that_says_what_was_asked(self):
+        def fact(subject, value, authority="derived"):
+            return {"subject": subject, "value": value, "authority": authority}
+
+        role, status = fact("AT in Role:1 (Builder)", "confirmed"), fact("status LOS8-1", "Done", "canonical")
+        memory = fact("memory m1", "Harbor Works V8 is deferred to spring.")
+        got = gt._asked_first("Is Harbor Works V8 deferred?", "Company:Harbor Works", [role, memory, status])
+        self.assertEqual(got, [memory, status, role])
+        self.assertEqual(
+            gt._asked_first("Who is Harbor Works?", "Company:Harbor Works", [role, memory]), [role, memory]
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
