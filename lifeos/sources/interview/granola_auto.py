@@ -28,7 +28,8 @@ TZ = CENTRAL_ZONE
 PER_RUN = 3
 DONE = ("carried", "carried_purged")
 NOTE_LIMIT = 60_000
-PER_MEETING = ("GRAN_NOT_FOUND", "GRAN_OVERSIZE", "GRAN_TIMEOUT")
+# GRAN_SYNC_FAILED from `show` is one meeting's read; from `sync` or `list` it still stops the run.
+PER_MEETING = ("GRAN_NOT_FOUND", "GRAN_OVERSIZE", "GRAN_TIMEOUT", "GRAN_SYNC_FAILED")
 STREAK = 3  # read failures in a row with no read between: the helper is the problem, so the run stops
 READ_TRIES = 5
 RETRY_DAYS = 3
@@ -318,6 +319,13 @@ def run(
             try:
                 shown = ask("show", id=meeting.id)
             except Stop as stop:
+                if stop.code == "GRAN_NO_TRANSCRIPT":
+                    left(stop.code)
+                    if live and not replay:
+                        deliver = lambda item: inbox_send.deliver(item, inbox_client(environ))  # noqa: E731
+                        if not granola_clients.tell_jim_waiting(deliver, meeting, key):
+                            why("GRAN_INBOX_NOT_SENT")
+                    return None
                 if stop.code not in PER_MEETING:
                     raise
                 left(stop.code, int(not replay))

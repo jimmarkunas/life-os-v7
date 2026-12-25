@@ -175,6 +175,16 @@ def unfiled_row(client, meeting, key, live):
 def tell_jim(deliver, meeting, key):
     """One Agent Inbox item per Unfiled meeting; the source key is the item key, so never a second."""
     item = {"from": "granola-auto", "subject": f"Tag this meeting: {title_of(meeting)}"[:160], "urgency": "Today", "key": "meeting-unfiled-" + key, "details": "No rule placed it: set File as (TGP, Bytalos, Personal or Delete) in Meetings; the hourly job then files it word for word."}  # fmt: skip
+    return _send(deliver, item)
+
+
+def tell_jim_waiting(deliver, meeting, key):
+    """One Agent Inbox item per meeting with no transcript yet; the item key makes it once, not every run."""
+    item = {"from": "granola-auto", "subject": f"Meeting has no transcript: {title_of(meeting)}"[:160], "urgency": "Today", "key": "meeting-no-transcript-" + key, "details": "Granola sent the note without a transcript. The hourly job files it when the transcript arrives."}  # fmt: skip
+    return _send(deliver, item)
+
+
+def _send(deliver, item):
     try:
         return bool(deliver(item).get("ok"))
     except Exception:  # noqa: BLE001  never stops the run

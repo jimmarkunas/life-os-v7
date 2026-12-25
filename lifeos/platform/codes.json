@@ -48,6 +48,7 @@
   "GRAN_SYNC_FAILED": ["interview", "degraded", false, "Oracle's Granola sync failed.", "Oracle Claude checks grans on the host."],
   "GRAN_AUTH_EXPIRED": ["interview", "blocked", false, "Oracle's Granola session expired (a Mac refresh can sign it out).", "Jim signs in again for Oracle; Oracle Claude re-seeds the session."],
   "GRAN_TIMEOUT": ["interview", "degraded", false, "Oracle did not answer the Granola request in time.", "Repeat the run."],
+  "GRAN_NO_TRANSCRIPT": ["interview", "degraded", false, "A Granola note has no transcript on Oracle yet.", "None; the next run reads it again."],
   "GRAN_OVERSIZE": ["interview", "terminal", false, "The Granola reply was larger than the contract allows.", "None; the transcript is not written."],
   "GRAN_HASH_MISMATCH": ["interview", "terminal", false, "Oracle refused to purge: the hash did not match its copy.", "Look before any retry; nothing was purged."],
   "GRAN_PIPELINE_INCOMPLETE": ["interview", "degraded", false, "The Interview OS pipeline could not be read completely.", "Repeat the run; nothing was written."],

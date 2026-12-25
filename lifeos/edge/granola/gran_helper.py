@@ -7,7 +7,7 @@ only caller is lifeos/imessage/alerts_endpoint.py. Request `gran1 <len>\\n` + a 
 characters each) and purge ({"id", "content_sha256"} deletes the meeting's transcript utterances only if the hash
 equals the one computed here with lifeos/interview/transcript.py over a fresh show; with "scope": "all" it deletes
 everything held for the meeting, idempotently; any other scope is GRAN_BAD_FRAME). Error codes: GRAN_BAD_FRAME,
-GRAN_BAD_OP, GRAN_NOT_FOUND, GRAN_SYNC_FAILED, GRAN_AUTH_EXPIRED (the Mac and Oracle share one Granola session),
+GRAN_BAD_OP, GRAN_NOT_FOUND, GRAN_NO_TRANSCRIPT, GRAN_SYNC_FAILED, GRAN_AUTH_EXPIRED (the Mac and Oracle share one Granola session),
 GRAN_TIMEOUT, GRAN_OVERSIZE, GRAN_HASH_MISMATCH or the contract's TRANSCRIPT_* code; never a message, path or
 transcript content. Stdlib only.
 """
@@ -174,6 +174,16 @@ def _known(ctx, doc_id):
     return found is not None
 
 
+def _has_transcript(ctx, doc_id):
+    try:
+        db = ctx.database()
+        found = db.execute("select 1 from transcript_utterances where document_id=? limit 1", (doc_id,)).fetchone()
+        db.close()
+    except sqlite3.Error:
+        return True  # unknown stays a failure
+    return found is not None
+
+
 def _show(ctx, doc_id):
     try:
         done = ctx.grans_run(["show", doc_id, "--transcript", "--json", "--no-color"], SHOW_WAIT)
@@ -198,6 +208,8 @@ def op_show(req, ctx, nonce):
     if not _known(ctx, doc_id):
         return fail("GRAN_NOT_FOUND", nonce)
     text, code = _show(ctx, doc_id)
+    if code == "GRAN_SYNC_FAILED" and not _has_transcript(ctx, doc_id):
+        code = "GRAN_NO_TRANSCRIPT"  # LOS8-38: the note waits for its transcript; nothing failed
     if code:
         return fail(code, nonce)
     notes, summary = _notes(ctx, doc_id)
