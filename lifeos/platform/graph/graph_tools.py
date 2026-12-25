@@ -410,12 +410,24 @@ def system_status(state):
         probe("auradb", aura and aura.totals, ("nodes", "relationships")),
         probe("honcho", honcho and (lambda: (len(honcho.listing("personal")),)), ("memories",)),
     ]
+    fields = ("version", "edition", "records_by_area", "links_by_area", "gds_procedures")
+    details = {"system": "auradb_details", "last_read": "unknown", **dict.fromkeys(fields, "unknown"), "codes": {}}
+    read = getattr(aura, "details", None) if aura is not None else None
+    if read is not None:  # a separate probe: a refused read stays unknown with its code and never marks AuraDB down
+        try:
+            got = read()
+            details.update({k: got[k] for k in fields if k in got}, codes=dict(got.get("codes") or {}))
+        except Exception:  # noqa: BLE001  nothing of the failure is repeated
+            details["codes"] = dict.fromkeys(fields, "AURA_BAD_REPLY")
+        if len(details["codes"]) < len(fields):
+            details["last_read"] = now
     try:
         table = service_owners.status(service_owners.load())
     except Exception:  # noqa: BLE001  a missing or broken table is unknown, never a failed status
         table = {"hosts": [], "owners_unknown": [], "checked": "unknown"}
     return {
         "systems": systems,
+        "auradb_details": details,
         "hosts": table["hosts"],
         "owners_unknown": table["owners_unknown"],
         "provenance": {"source": "system_status", "read_at": now, "service_owners_checked": table["checked"]},
