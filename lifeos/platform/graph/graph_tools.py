@@ -484,15 +484,18 @@ def _memory_fact(item, args):
 RECORD_ID = re.compile(r"(?<![\w-])[A-Z][A-Z0-9]*-\d+(?![\w-])")  # an id a question names, such as a sheet row's
 
 
+JIRA_KEY = re.compile(r"(?:LIFE|LOS8|JFM|MEJ|LOS|BAD)-")  # Jira owns these: they never start a Drive search
+
+
 def _id_at(ident, text):
     """-> where `text` holds exactly this id (SAMPLE-4 is not inside SAMPLE-42), or None."""
     return re.search(rf"(?<![\w-]){re.escape(ident)}(?![\w-])", text)
 
 
 def _unheld_id(question, facts):
-    """-> the first id the question names that no found fact holds, or None."""
+    """-> the first id the question names, other than a Jira key, that no found fact holds, or None."""
     said = " ".join(f"{f['subject']} {f['value']}" for f in facts)
-    return next((i for i in RECORD_ID.findall(question) if not _id_at(i, said)), None)
+    return next((i for i in RECORD_ID.findall(question) if not (JIRA_KEY.match(i) or _id_at(i, said))), None)
 
 
 def _asked(source, args, state, now):
@@ -1550,7 +1553,8 @@ def _ask_sources(args, state):
         out["status"] = "UNKNOWN"  # memory is always asked now; a source that answered with nothing is not an outage
     ident = _unheld_id(question, out["facts"]) if natural else None
     left = memory_router.BUDGET - (time.monotonic() - began)
-    if ident and left > 0:  # Drive is asked for the id itself, under the same two rights
+    # Drive is asked for the id itself; a caller without both rights sees no trace of the step
+    if ident and left > 0 and authorized("drive", "before"):
         more = memory_router.reason(
             question,
             {"drive": lambda _q: _asked("drive", {**args, "_find": ident}, state, now)},

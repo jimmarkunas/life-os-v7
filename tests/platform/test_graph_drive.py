@@ -61,7 +61,7 @@ class DriveQuestions(unittest.TestCase):
         self.assertIn("The rollout uses a staged release.", fact["value"])
         self.assertTrue(out["untrusted_text"])
 
-    def ask_row(self, client="mac-claude-code", memory="Unrelated made-up note."):
+    def ask_row(self, client="mac-claude-code", memory="Unrelated made-up note.", ident="SAMPLE-42"):
         searched, text = [], "Header line. " * 200 + "| SAMPLE-42 | waiting on the made-up vendor |"
         doc = {"name": "Made-up tracker", "web_view_link": "https://drive.example/file", "modified": "2026-12-20"}
 
@@ -71,7 +71,7 @@ class DriveQuestions(unittest.TestCase):
 
         out = gt.run(
             "ask_sources",
-            {"question": "What phrase is stated in SAMPLE-42?", "_client": client},
+            {"question": f"What phrase is stated in {ident}?", "_client": client},
             self.st(
                 drive_search=drive_search,
                 drive_read=lambda *_a: {**doc, "text": text},
@@ -100,10 +100,17 @@ class DriveQuestions(unittest.TestCase):
         out, searched = self.ask_row(memory="SAMPLE-42 is parked.")
         self.assertEqual((searched, "drive" in out["plan"]), ([], False))
 
-    def test_an_id_question_without_drive_grants_reads_no_drive(self):
+    def test_an_id_question_without_drive_grants_answers_as_if_there_were_no_drive_step(self):
         out, searched = self.ask_row(client="council-auditor")
+        held = self.ask_row(client="council-auditor", memory="SAMPLE-42 is parked.")[0]  # no Drive step at all
         self.assertEqual(searched, [])
-        self.assertNotIn("drive", out.get("used", []))
+        for part in ("status", "plan", "used", "skipped"):
+            self.assertEqual(out.get(part), held.get(part), part)
+
+    def test_a_jira_ticket_key_never_starts_a_drive_search(self):
+        for ident in ("LIFE-42", "LOS8-42", "JFM-42", "MEJ-42", "LOS-42", "BAD-42"):
+            out, searched = self.ask_row(ident=ident)
+            self.assertEqual((searched, "drive" in out["plan"]), ([], False), ident)
 
     def test_a_caller_without_drive_grants_never_searches_or_reads_drive(self):
         calls = []
