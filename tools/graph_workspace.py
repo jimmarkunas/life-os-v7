@@ -20,6 +20,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from lifeos.platform.gate.authorization_gate import Grant  # noqa: E402
 from lifeos.platform.graph import graph_aura, graph_index as gi  # noqa: E402
 from lifeos.platform.graph import graph_workspace as gw, graph_workspace_read as gwr  # noqa: E402
+from lifeos.platform.graph import graph_workspace_sources as gws  # noqa: E402
 
 # The one delete, and its read-back. The area is written into the text: no argument can name another one.
 _MARKED = "n.ns = 'gi4-fixture-v1' AND (n:WsLoad OR (n:WsRecord AND n.source STARTS WITH 'fixture:'))"
@@ -137,7 +138,12 @@ def main(argv=None, out=print, area=None, reads=None):
         action = "remove" if args.remove else "load"
         out(
             json.dumps(
-                {"mode": "dry-run", "action": action, "ns": gw.NS_TEST, "records": len(nodes), "links": len(links)}
+                {
+                    "mode": "dry-run",
+                    "action": action,
+                    "ns": gw.NS_TEST,
+                    **gws.counts(list(nodes.values()), list(links.values())),
+                }
             )
         )
         if not (args.apply and args.live):

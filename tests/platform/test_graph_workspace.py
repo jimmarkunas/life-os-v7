@@ -4,6 +4,7 @@ import json
 import unittest
 
 from lifeos.platform.graph import graph_aura, graph_index as gi, graph_workspace as gw, graph_workspace_read as gwr
+from lifeos.platform.graph import graph_workspace_sources as gws
 from tools import graph_workspace as tool
 
 LOGIN = ("neo4j+s://abc123.databases.neo4j.io", "u", "p")
@@ -104,6 +105,102 @@ class Model(unittest.TestCase):
         self.refuses("SKILL_WITHOUT_EVIDENCE", links=[e for e in self.links if e["type"] != "SUPPORTED_BY"])
 
 
+class ReaderAdapter(unittest.TestCase):
+    def sample(self):
+        goal = {"kind": "Goal", "goal": "1" * 16, "name": "Made-up goal", "status": "In Progress"}
+        role = {"kind": "Role", "role": "2" * 16, "name": "Made-up role"}
+        company = {"kind": "Company", "co": "3" * 16, "name": "Made-up company"}
+        source_ref = {"kind": "SourceRef", "src": "fixture:career"}
+        goal_id, role_id, company_id = map(gi.node_id, (goal, role, company))
+        edges = [
+            {
+                "type": "AT",
+                "src": role_id,
+                "dst": company_id,
+                "ws": "Personal",
+                "evidence_at": "2026-12-25",
+                "basis": "confirmed",
+                "ref": "fixture:career",
+            },
+            {
+                "type": "SUPPORTS",
+                "src": role_id,
+                "dst": goal_id,
+                "ws": "Personal",
+                "evidence_at": "",
+                "basis": "inferred",
+                "ref": "fixture:career",
+            },
+            {
+                "type": "DOCUMENTED_IN",
+                "src": role_id,
+                "dst": "SourceRef:fixture:career",
+                "ws": "Personal",
+                "evidence_at": "2026-12-25",
+                "basis": "confirmed",
+                "ref": "fixture:career",
+            },
+        ]
+        return [goal, role, company, source_ref], edges
+
+    def test_existing_reader_rows_gain_only_approved_record_and_link_fields(self):
+        nodes, edges = self.sample()
+        out, links, rejected = gws.from_reader_output(
+            nodes, edges, source="fixture:career", source_version="fixture-v1"
+        )
+        self.assertEqual(rejected, [])
+        self.assertEqual(len(out), 3)  # SourceRef is replaced by inline provenance.
+        self.assertEqual(len(links), 2)
+        self.assertTrue(all(row["ws"] == "Personal" for row in out + links))
+        self.assertTrue(all(row["source"] == "fixture:career" for row in out + links))
+        self.assertTrue(all(row["source_version"] == "fixture-v1" for row in out + links))
+        self.assertTrue(all("seen_on" not in row and "basis" not in row for row in out))
+        by_type = {row["type"]: row for row in links}
+        self.assertEqual(by_type["AT"]["seen_on"], "2026-12-25")
+        self.assertEqual(by_type["AT"]["basis"], "confirmed")
+        self.assertEqual(by_type["AT"]["confidence"], "high")
+        self.assertEqual(by_type["SUPPORTS"]["seen_on"], gw.UNKNOWN)
+        self.assertEqual(by_type["SUPPORTS"]["true_from"], gw.UNKNOWN)
+        self.assertEqual(by_type["SUPPORTS"]["basis"], "inferred")
+        self.assertEqual(by_type["SUPPORTS"]["confidence"], "medium")
+        self.assertNotIn("status", next(row for row in out if row["kind"] == "Goal"))
+
+    def test_real_source_rows_are_closed_until_reviewed_g2_code_change(self):
+        nodes, edges = self.sample()
+        with self.assertRaisesRegex(gi.Refused, "REAL_DATA_NOT_APPROVED"):
+            gws.from_reader_output(nodes, edges, source="notion:career-evidence", source_version="v1")
+
+    def test_source_rows_cover_the_complete_approved_model(self):
+        nodes, links = gw.fixture()
+        out, out_links, rejected = gws.from_source_rows(nodes, links)
+        self.assertEqual(rejected, [])
+        self.assertEqual((len(out), len(out_links)), (len(nodes), len(links)))
+        new_kinds = {"Concept", "Experience", "Evidence", "Outcome", "Commitment", "Asset", "Place"}
+        self.assertTrue(new_kinds <= {row["kind"] for row in out})
+
+    def test_source_rows_reject_real_source_and_source_text_without_partial_output(self):
+        node = {"kind": "Person", "ws": "Personal", "key": "4" * 16, "source": "notion:directory", "source_version": "v1"}
+        out, links, rejected = gws.from_source_rows([node], [])
+        self.assertEqual((out, links), ([], []))
+        self.assertEqual(rejected, [{"row": "record:0", "reason": "SOURCE_ROW_REJECTED"}])
+        fixture = {**node, "source": "fixture:person", "body": "made-up source text"}
+        out, links, rejected = gws.from_source_rows([fixture], [])
+        self.assertEqual((out, links), ([], []))
+        self.assertEqual(rejected[0]["reason"], "SOURCE_ROW_REJECTED")
+
+    def test_bad_row_rejects_the_whole_batch_without_partial_output(self):
+        nodes, edges = self.sample()
+        edges.append({"type": "ADVISES", "src": gi.node_id(nodes[1]), "dst": gi.node_id(nodes[2]), "ref": "fixture:career", "basis": "confirmed"})
+        out, links, rejected = gws.from_reader_output(
+            nodes, edges, source="fixture:career", source_version="fixture-v1"
+        )
+        self.assertEqual((out, links), ([], []))
+        self.assertEqual(rejected[-1], {"row": "link:3", "reason": "SOURCE_ROW_REJECTED"})
+        report = gws.counts(out, links, rejected)
+        self.assertEqual(report["records_by_source"], {})
+        self.assertEqual(report["rejected_rows"], rejected)
+
+
 class Load(unittest.TestCase):
     def setUp(self):
         gwr._HELD.clear()
@@ -120,6 +217,18 @@ class Load(unittest.TestCase):
         self.assertEqual((again["written_records"], again["written_links"]), (0, 0))
         self.assertEqual(self.load((nodes, links[1:]))["links"], len(links) - 1)
         self.assertEqual(len(self.aura.links), len(links))
+
+    def test_a_withdrawn_source_record_is_hidden_on_the_next_run(self):
+        old_nodes, old_links = ReaderAdapter().sample()
+        nodes, links, rejected = gws.from_reader_output(
+            old_nodes, old_links, source="fixture:career", source_version="fixture-v1"
+        )
+        self.assertEqual(rejected, [])
+        gw.apply(self.area, gw.NS_TEST, nodes, links)
+        result = gw.apply(self.area, gw.NS_TEST, [], [])
+        self.assertEqual((result["records"], result["links"]), (0, 0))
+        self.assertTrue(all(row["suppressed"] for row in self.aura.nodes.values()))
+        self.assertTrue(all(row["p"]["suppressed"] for row in self.aura.links.values()))
 
     def test_nothing_is_written_over_the_limit_or_with_real_data(self):
         nodes, links = gw.fixture()
@@ -201,8 +310,15 @@ class Read(unittest.TestCase):
 
     def test_the_command_sends_nothing_without_both_flags(self):
         lines = []
+        self.assertEqual(tool.main([], lines.append), 0)
+        preview = json.loads(lines[-1])
+        self.assertEqual(preview["mode"], "dry-run")
+        self.assertIn("records_by_source", preview)
+        self.assertIn("records_by_kind", preview)
+        self.assertIn("links_by_source", preview)
+        self.assertEqual(preview["rejected_rows"], [])
         self.assertEqual(tool.main(["--apply"], lines.append), 0)
-        self.assertEqual(len(lines), 1)
+        self.assertEqual(len(lines), 2)
         self.assertEqual(tool.main(["--apply", "--live"], lines.append, self.area), 0)
         self.assertTrue(all(json.loads(lines[-1]).values()))
 
