@@ -120,7 +120,38 @@ def _code_files(root, words):
     return found
 
 
-def _checks(root, path, text):
+def _doc_line(text):
+    """The first docstring paragraph the module index keeps, or None when the text has none or does not parse."""
+    try:
+        doc = ast.get_docstring(ast.parse(text)) or ""
+    except (SyntaxError, ValueError):
+        return None
+    return " ".join(doc.split("\n\n", 1)[0].split())[:170] or None
+
+
+def _decision_lines(text):
+    """The lines the decisions index is made from: each `## D<n>` heading and each `Amends D<m>.` mark."""
+    return [ln.strip() for ln in text.splitlines() if re.match(r"## D\d+\b", ln) or re.search(r"\bAmends D\d+", ln)]
+
+
+def _changed(root, path, text, rev, extract):
+    """Whether what `extract` reads from `path` differs between `rev` and the working file (a file missing at `rev` is new).
+    False when it is the same, or when git cannot say: the tool then cannot see the change and words the hint "only if"."""
+    try:
+        git = subprocess.run(
+            ["git", "-C", str(root), "show", f"{rev}:{path}"], capture_output=True, text=True, timeout=30, check=False
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    if git.returncode == 0:
+        return extract(git.stdout) != extract(text)
+    exists = subprocess.run(
+        ["git", "-C", str(root), "cat-file", "-e", f"{rev}^{{commit}}"], capture_output=True, check=False, timeout=30
+    )
+    return exists.returncode == 0  # the revision is readable and the file is not in it: the file is new
+
+
+def _checks(root, path, text, rev="HEAD"):
     """-> the files a check of the repository demands be changed or looked at together with `path`, each with its reason."""
     out = []
 
@@ -132,7 +163,9 @@ def _checks(root, path, text):
     if py and path.startswith("lifeos/"):
         add(
             "docs/platform/module-index.json",
-            "generated, one line per module from its first docstring paragraph: regenerate when the module is added, removed or that paragraph changes (python tools/module_index.py)",
+            "generated, one line per module from its first docstring paragraph: this module is new or its first paragraph changed, so regenerate (python tools/module_index.py)"
+            if _changed(root, path, text, rev, _doc_line)
+            else "generated, one line per module from its first docstring paragraph: needed only if the module is added, removed or renamed, or that paragraph changes; an edit inside a function needs nothing (python tools/module_index.py)",
             "tests/contracts/test_generated_indexes.py",
         )
     if py and path.startswith("lifeos/"):
@@ -166,7 +199,9 @@ def _checks(root, path, text):
     if path == "docs/DECISIONS.md" or fnmatch.fnmatch(path, "docs/archive/DECISIONS-*.md"):
         add(
             "docs/DECISIONS_INDEX.md",
-            "generated, one line per decision heading: regenerate (python tools/gen_indexes.py)",
+            "generated, one line per decision heading: a heading or an Amends mark changed, so regenerate (python tools/gen_indexes.py)"
+            if _changed(root, path, text, rev, _decision_lines)
+            else "generated, one line per decision heading: needed only if a `## D<n>` heading or an `Amends D<m>.` line is added, removed or changed; other edits need nothing (python tools/gen_indexes.py)",
             "tests/contracts/test_generated_indexes.py",
         )
     ops = []
@@ -350,7 +385,7 @@ def impact(target, root=ROOT, limit=CAP, rev="HEAD"):
             how = "runs or ships it" if ships else "documents it" if docs else "names it"
             (release if ships else needed_by).append(_item(rel, how, "repo:" + rel))
     first = {}
-    for it in [*_checks(root, path, _text(root / path)), *_history(root, path, rev)]:
+    for it in [*_checks(root, path, _text(root / path), rev), *_history(root, path, rev)]:
         first.setdefault(it["item"], it)  # a check outranks the history
     first = list(first.values())[:FIRST_MAX]
     for it in first:  # a table the change regenerates is read by modules and tests of its own

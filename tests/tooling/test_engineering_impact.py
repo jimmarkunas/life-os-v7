@@ -75,6 +75,23 @@ class EngineeringImpact(unittest.TestCase):
         self.assertEqual(first("docs/platform/graph-index-ontology.md"), set())
         self.assertEqual(first("docs/index-source.json"), {"INDEX.md", "docs/index.json", "docs/README.md"})
         self.assertEqual(first("docs/DECISIONS.md"), {"docs/DECISIONS_INDEX.md"})
+        why = lambda path, name: next(
+            i["kind"] for i in ei.impact(path)["must_change_or_check"]["items"] if i["item"] == name
+        )
+        for path, name in (("lifeos/platform/orchestrator.py", "docs/platform/module-index.json"),) + (
+            (("docs/DECISIONS.md", "docs/DECISIONS_INDEX.md"),)
+        ):
+            with mock.patch.object(ei, "_changed", return_value=False):  # an edit the tool cannot see: "only if"
+                self.assertIn("only if", why(path, name))
+            with mock.patch.object(ei, "_changed", return_value=True):  # a new module, a changed heading: said plainly
+                self.assertNotIn("only if", why(path, name))
+        mod = '"""Doc one.\n\nMore."""\n\ndef f():\n    return 1\n'
+        self.assertEqual((ei._doc_line(mod), ei._doc_line("x = 1")), ("Doc one.", None))
+        self.assertEqual(ei._doc_line(mod.replace("return 1", "return 2")), "Doc one.")  # a body edit is not a change
+        head = (ei.ROOT / "tools/module_index.py").read_text()
+        self.assertFalse(ei._changed(ei.ROOT, "tools/module_index.py", head, "HEAD", ei._doc_line))
+        self.assertTrue(ei._changed(ei.ROOT, "tools/not_a_file_yet.py", head, "HEAD", ei._doc_line))
+        self.assertEqual(ei._decision_lines("## D1 A\nbody\n## D2 B\nAmends D1."), ["## D1 A", "## D2 B", "Amends D1."])
         self.assertIn(ei.GATEWAY_OPS, first("lifeos/platform/orchestrator.py"))
         self.assertNotIn(ei.GATEWAY_OPS, first("lifeos/platform/memory_tools.py"))
 
