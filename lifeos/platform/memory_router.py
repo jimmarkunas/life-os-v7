@@ -129,7 +129,7 @@ _INTENT = (
             re.I,
         ),
     ),
-    ("drive", re.compile(r"\b(?:drive|documents?|files?|spreadsheets?|presentations?|rows?)\b", re.I)),
+    ("drive", re.compile(r"\b(?:drive|documents?|files?|spreadsheets?|presentations?)\b", re.I)),
     ("jira", re.compile(r"\b(status|assigned|ticket|in progress|due|work on)\b", re.I)),
 )
 

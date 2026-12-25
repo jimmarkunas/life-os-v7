@@ -61,6 +61,50 @@ class DriveQuestions(unittest.TestCase):
         self.assertIn("The rollout uses a staged release.", fact["value"])
         self.assertTrue(out["untrusted_text"])
 
+    def ask_row(self, client="mac-claude-code", memory="Unrelated made-up note."):
+        searched, text = [], "Header line. " * 200 + "| SAMPLE-42 | waiting on the made-up vendor |"
+        doc = {"name": "Made-up tracker", "web_view_link": "https://drive.example/file", "modified": "2026-12-20"}
+
+        def drive_search(account, query, limit):
+            searched.append(query)
+            return {"results": [{"id": "file123456", **doc}]}
+
+        out = gt.run(
+            "ask_sources",
+            {"question": "What phrase is stated in SAMPLE-42?", "_client": client},
+            self.st(
+                drive_search=drive_search,
+                drive_read=lambda *_a: {**doc, "text": text},
+                honcho=lambda _recall: {"items": [{"id": "m1", "text": memory}]},
+            ),
+        )
+        return out, searched
+
+    def test_an_id_no_fact_holds_is_searched_in_drive_by_itself_and_its_file_comes_first(self):
+        out, searched = self.ask_row()
+        self.assertEqual(searched, ["SAMPLE-42"])
+        self.assertEqual(
+            (out["facts"][0]["source"], out["facts"][0]["subject"].split(" = ")[0]),
+            ("drive", "Drive file Made-up tracker"),
+        )
+        self.assertIn("drive", out["plan"])
+        self.assertIn("drive", out["used"])
+        self.assertNotIn("drive", out["skipped"])
+
+    def test_the_answer_keeps_the_text_around_the_id_with_the_file_link_and_last_change(self):
+        said = self.ask_row()[0]["facts"][0]["value"]
+        for part in ("waiting on the made-up vendor", "https://drive.example/file", "last changed 2026-12-20"):
+            self.assertIn(part, said)
+
+    def test_an_id_a_found_fact_holds_does_not_ask_drive(self):
+        out, searched = self.ask_row(memory="SAMPLE-42 is parked.")
+        self.assertEqual((searched, "drive" in out["plan"]), ([], False))
+
+    def test_an_id_question_without_drive_grants_reads_no_drive(self):
+        out, searched = self.ask_row(client="council-auditor")
+        self.assertEqual(searched, [])
+        self.assertNotIn("drive", out.get("used", []))
+
     def test_a_caller_without_drive_grants_never_searches_or_reads_drive(self):
         calls = []
         out = gt.run(
