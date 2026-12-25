@@ -356,6 +356,7 @@
 "lifeos/platform/jira/jira_adapter.py":"Adapt the Jira REST client to the application port.",
 "lifeos/platform/jira/jira_port.py":"The Jira operations used by LIFE OS callers.",
 "lifeos/platform/jira/jira_ticket.py":"Two read-only Jira reads for the governed MCP: one ticket's ids, and Jim's open work.",
+"lifeos/platform/jira/ticket_check.py":"Says whether a LOS8 ticket may be made or handed out: `check` is pure, the rest reads Jira for it (GET only).",
 "lifeos/platform/jobnames.py":"The plain name of a workflow job as GitHub's jobs API reports it.",
 "lifeos/platform/ledger_body.py":"The Job Ledger page body (contract v7.jd.1 text, v7.jd.2 layout).",
 "lifeos/platform/ledger_claim.py":"The one cross-process claim every Job Ledger creator takes before it creates a row (docs/platform/ledger-claim.md).",
