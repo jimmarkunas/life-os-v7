@@ -21,4 +21,4 @@ The first line is the time: run `python -m lifeos.platform.ct_stamp` in the same
 **6. How to verify (click only):** <where to click or which comment to read; never a command for Jim>
 ```
 
-Rules that go with it: Jim reads in Central Time (CT, 12-hour); say what an item waits on instead of dates or durations in a receipt that others will reuse; one running comment per ticket that is edited, plus one final receipt; find something unexpected, say it under "What is unverified" or in a short "Found, not done" line before part 5.
+Rules that go with it: Jim reads in Central Time (CT, 12-hour); say what an item waits on instead of dates or durations in a receipt that others will reuse; one short comment per decision, result, blocker or handoff (edit it instead of adding a second one for the same thing), plus one final receipt; find something unexpected, say it under "What is unverified" or in a short "Found, not done" line before part 5.
