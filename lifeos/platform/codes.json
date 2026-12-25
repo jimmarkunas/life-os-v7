@@ -316,6 +316,8 @@
   "READER_UNKNOWN": ["platform", "blocked", false, "The caller of a workspace graph read could not be identified, so nothing was read.", "Sign in as a registered client."],
   "REAL_DATA_NOT_APPROVED": ["platform", "blocked", false, "The workspace graph load held a record that is not made up, so nothing was written.", "Load real data only after Jim's separate yes (gate G2)."],
   "ROW_OUTSIDE_SCOPE": ["platform", "blocked", false, "A graph read returned a row from a workspace the reader may not see, so the whole answer was refused.", "Check the workspace filter of the statement before any further read."],
+  "SOURCE_ROW_REJECTED": ["platform", "blocked", false, "A normalized workspace source row did not satisfy the approved record or link shape, so no rows were returned.", "Fix the normalized source row; no partial batch is accepted."],
+  "SOURCE_BATCH_REJECTED": ["platform", "blocked", false, "A normalized workspace source batch failed graph validation, so no rows were returned.", "Fix the source relationships; no partial batch is accepted."],
   "SCOPE_CHANGED": ["platform", "retry", false, "The reader's grants or the graph changed while an answer was being made, so it was not given.", "Ask again."],
   "SKILL_WITHOUT_EVIDENCE": ["platform", "blocked", false, "A confirmed link says work shows a skill, but no evidence supports that work, so nothing was written.", "Add the evidence link or mark the skill link inferred."],
   "TOO_MANY_LINKS": ["platform", "blocked", false, "A path search met more links than it may read, so it gave no answer instead of a partial one.", "Start from a more specific record or use fewer steps."],
