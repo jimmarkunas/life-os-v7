@@ -1,0 +1,389 @@
+"""Connected search (step 56): find starting points, follow the links, check each fact at its source, answer with evidence.
+
+Three ways are compared, set by GRAPH_SEARCH: `off` (the default: nothing here runs and today's answers are unchanged),
+`graph` (starting points from the names the sources gave) and `vectors` (also from vector matches).
+
+Every read goes through `graph_workspace_read.Reader`, so the workspace limit is settled before each search, step and
+cached answer. A vector search is one search per allowed workspace, with the limit inside the search, then merged. A
+match is only a starting point, never evidence. A vector is kept apart from the records, in `<area>-vec`, with its model,
+model version, source version, workspace, dates and state, never the words it was made from."""
+
+import functools
+import json
+import re
+import urllib.request
+from datetime import date, timedelta
+
+from lifeos.platform import clock
+from lifeos.platform.graph import graph_index as gi, graph_workspace as gw, graph_workspace_read as gwr
+
+WAYS = ("off", "graph", "vectors")
+VECTOR_KINDS = frozenset(("Concept", "Experience", "Evidence", "Outcome", "Asset", "Decision", "Project", "Page"))  # G1
+MODEL, DIMENSIONS, OLLAMA = "nomic-embed-text", 768, "http://127.0.0.1:11434"  # the free service already on Oracle
+DAYS_VALID, NEAR, HOPS, MAX_STARTS, MAX_FACTS = 30, 10, 2, 10, 10
+FILTERED_FROM = (2026, 2)  # Neo4j's first general release of a filter inside a vector search
+INDEX = "ws_vectors"
+
+
+def way(value):
+    value = (value or "").strip().lower()
+    return value if value in WAYS else "off"
+
+
+def vec_ns(ns):
+    return f"{ns}-vec"
+
+
+def filtered_supported(version):
+    """`version` is what READ_VERSION returns, such as "2026.02.0" or "5.27-aura". Anything unclear is no."""
+    found = re.match(r"(\d{4})\.(\d{1,2})", str(version))
+    return bool(found) and (int(found[1]), int(found[2])) >= FILTERED_FROM
+
+
+# ---------------------------------------------------------------------------------------------- statements
+
+_OPTIONS = f"OPTIONS {{indexConfig: {{`vector.dimensions`: {DIMENSIONS}, `vector.similarity_function`: 'cosine'}}}}"
+LABEL = {ws: f"WsVec{ws}" for ws in gw.WORKSPACES}
+FILTERED_INDEX = (
+    f"CYPHER 25 CREATE VECTOR INDEX {INDEX} IF NOT EXISTS FOR (v:WsVector) ON v.embedding "
+    f"WITH [v.ns, v.ws, v.state] {_OPTIONS}"
+)
+WORKSPACE_INDEX = {
+    ws: f"CREATE VECTOR INDEX {INDEX}_{ws.lower()} IF NOT EXISTS FOR (v:{label}) ON v.embedding {_OPTIONS}"
+    for ws, label in LABEL.items()
+}
+# The record is read again, in the same statement: a match whose record is gone, hidden or changed since is not one.
+_CURRENT = (
+    "MATCH (n:WsRecord {ns:$records, id:v.record}) WHERE n.ws = $ws AND n.suppressed = false "
+    "AND n.source_version = v.source_version AND v.model = $model AND v.model_version = $model_version "
+    "AND v.expires > $today RETURN n.id AS id, v.ws AS ws, score ORDER BY score DESC, id"
+)
+NEAR_FILTERED = (
+    f"CYPHER 25 MATCH (v:WsVector) SEARCH v IN (VECTOR INDEX {INDEX} FOR $vector "
+    f"WHERE v.ns = $ns AND v.ws = $ws AND v.state = 'active' LIMIT {NEAR}) SCORE AS score " + _CURRENT
+)
+NEAR_PER_WORKSPACE = {
+    ws: f"CALL db.index.vector.queryNodes('{INDEX}_{ws.lower()}', {NEAR}, $vector) YIELD node AS v, score "
+    "WITH v, score WHERE v.ns = $ns AND v.ws = $ws AND v.state = 'active' " + _CURRENT
+    for ws in gw.WORKSPACES
+}
+
+_ALLOWED = "{v}.ns = $ns AND {v}.ws IN $ws AND {v}.suppressed = false"
+NAMES = (
+    f"MATCH (n:WsRecord) WHERE {_ALLOWED.format(v='n')} "
+    "AND any(w IN $words WHERE toLower(coalesce(n.name, '')) CONTAINS w) "
+    f"RETURN properties(n) AS p ORDER BY n.id LIMIT {MAX_STARTS}"
+)
+RECORDS = f"MATCH (n:WsRecord) WHERE {_ALLOWED.format(v='n')} AND n.id IN $ids RETURN properties(n) AS p ORDER BY n.id"
+LINKS = (
+    "MATCH (a:WsRecord)-[r]->(b:WsRecord) WHERE r.id IN $ids AND "
+    + " AND ".join(_ALLOWED.format(v=v) for v in "abr")
+    + " AND a.ws = r.ws AND b.ws = r.ws "
+    "RETURN type(r) AS type, properties(r) AS p, a.id AS src, b.id AS dst ORDER BY p.id"
+)
+
+# the loader's side: what is stored, and how an old vector stops being searched (the vector goes, the node stays)
+READ_VECTORS = (
+    "MATCH (v:WsVector {ns:$ns}) RETURN v.record AS record, v.source_version AS source_version, v.model AS model, "
+    "v.model_version AS model_version, v.expires AS expires, v.state AS state"
+)
+WRITE_VECTOR = {
+    ws: "UNWIND $rows AS row MERGE (v:WsVector {ns:$ns, record:row.record}) "
+    f"SET v = row.p, v.ns = $ns, v.record = row.record, v:{label}"
+    for ws, label in LABEL.items()
+}
+DROP_VECTOR = (
+    "UNWIND $rows AS row MATCH (v:WsVector {ns:$ns, record:row.record}) REMOVE v.embedding SET v.state = 'removed'"
+)
+
+READS = frozenset({NEAR_FILTERED, *NEAR_PER_WORKSPACE.values(), NAMES, RECORDS, LINKS, gi.READ_VERSION})
+SYNC = frozenset({READ_VECTORS, DROP_VECTOR, gw.LOAD_BUMP, *WRITE_VECTOR.values()})
+
+
+class Driver(gwr.Driver):
+    """The reader's transport with this module's reads added. It cannot write."""
+
+    def __init__(self, uri, user, password, **kw):
+        super().__init__(uri, user, password, **kw)
+        self._allowed = self._allowed | READS
+
+
+# ---------------------------------------------------------------------------------------------- embeddings
+
+
+class Embedder:
+    """The local nomic-embed-text model. `version` is the digest Ollama reports for it, so a changed model is seen."""
+
+    def __init__(self, opener=urllib.request.urlopen, timeout=3):
+        self._opener, self._timeout, self._version = opener, timeout, None
+
+    def _call(self, path, body=None):
+        data = None if body is None else json.dumps(body).encode()
+        request = urllib.request.Request(OLLAMA + path, data, {"Content-Type": "application/json"})
+        try:
+            with self._opener(request, timeout=self._timeout) as reply:
+                return json.loads(reply.read(1_000_000))
+        except (OSError, ValueError):
+            raise gi.Unserved("EMBEDDING_UNREACHABLE") from None
+
+    @property
+    def version(self):
+        if self._version is None:
+            models = self._call("/api/tags").get("models") or []
+            found = [m.get("digest") for m in models if str(m.get("name", "")).split(":")[0] == MODEL]
+            if not found or not found[0]:
+                raise gi.Unserved("EMBEDDING_MODEL_MISSING")
+            self._version = str(found[0])[:12]
+        return self._version
+
+    def __call__(self, text, query=False):
+        task = "search_query" if query else "search_document"  # the two prefixes the model was trained with
+        reply = self._call("/v1/embeddings", {"model": MODEL, "input": f"{task}: {text}"})
+        try:
+            vector = [float(x) for x in reply["data"][0]["embedding"]]
+        except (KeyError, IndexError, TypeError, ValueError):
+            raise gi.Unserved("EMBEDDING_BAD_REPLY") from None
+        if len(vector) != DIMENSIONS:
+            raise gi.Unserved("EMBEDDING_BAD_REPLY")
+        return vector
+
+
+# ---------------------------------------------------------------------------------------------- the refresh
+
+
+def sync(run, ns, records, text_of, embed, today):
+    """Make the vectors of `ns` match `records` ({id: record}, hidden ones included) as read after a load. Old vectors are
+    removed before anything is embedded, so a failed embedding never leaves one searchable. -> counts only."""
+    area, version = vec_ns(ns), embed.version
+    wanted = {i: n for i, n in records.items() if n["kind"] in VECTOR_KINDS and not n.get("suppressed") and text_of(n)}
+    have = {r["record"]: r for r in run(READ_VECTORS, "READ", ns=area)}
+
+    def current(i):
+        row, node = have.get(i), wanted.get(i)
+        return bool(row and node) and (
+            (row["state"], row["source_version"], row["model"], row["model_version"])
+            == ("active", node["source_version"], MODEL, version)
+            and row["expires"] > today.isoformat()
+        )
+
+    stale = [{"record": i} for i, r in have.items() if r["state"] == "active" and not current(i)]
+    missing = [i for i in wanted if not current(i)]
+    if stale or missing:
+        run(gw.LOAD_BUMP, "WRITE", ns=ns)  # no held answer outlives this
+    if stale:
+        run(DROP_VECTOR, "WRITE", ns=area, rows=stale)
+    for ws in gw.WORKSPACES:
+        rows = [
+            {
+                "record": i,
+                "p": {
+                    "ws": ws,
+                    "embedding": embed(text_of(wanted[i])),
+                    "model": MODEL,
+                    "model_version": version,
+                    "source_version": wanted[i]["source_version"],
+                    "made": today.isoformat(),
+                    "expires": (today + timedelta(days=DAYS_VALID)).isoformat(),
+                    "state": "active",
+                },
+            }
+            for i in missing
+            if wanted[i]["ws"] == ws
+        ]
+        if rows:
+            run(WRITE_VECTOR[ws], "WRITE", ns=area, rows=rows)
+    if stale or missing:
+        run(gw.LOAD_BUMP, "WRITE", ns=ns)
+    return {"wanted": len(wanted), "embedded": len(missing), "removed": len(stale)}
+
+
+# ---------------------------------------------------------------------------------------------- the question
+
+_PLAIN = frozenset(
+    "about and are did does for from had has have how its jim our tell the their them there these they was were what "
+    "when where which who whom why with you your".split()
+)
+
+
+def words(question):
+    return [w for w in dict.fromkeys(re.findall(r"[a-z0-9]{3,}", question.lower())) if w not in _PLAIN][:8]
+
+
+class Search:
+    """`check(source)` -> the version the source has now, `GONE` when it says the fact is withdrawn, or None when it
+    cannot be asked. Only a fact whose source still has the stored version is stated."""
+
+    GONE = ""
+
+    def __init__(self, way_, check, embed=None, filtered=False, today=None):
+        self.way, self.check, self.embed, self.filtered = way(way_), check, embed, filtered
+        self.today = today or clock.today_ct
+
+    def answer(self, reader, question):
+        """-> None when the switch is off, else {"way", "facts", "records", "not_checked", "left_out"}."""
+        if self.way == "off":
+            return None
+        today = self.today()
+        found = reader.cached(f"{self.way}|{today}|{question}", lambda r: self._gather(r, question, today))
+        return self._checked(found, today)
+
+    def near(self, reader, vector):
+        """Record ids nearest to `vector`: one search per allowed workspace, the limit inside it, then merged."""
+
+        def one(ws):
+            if ws not in reader._scope()[1]:  # a grant may have ended since the loop began
+                return []
+            statement = NEAR_FILTERED if self.filtered else NEAR_PER_WORKSPACE[ws]
+            return reader._run(
+                statement,
+                "READ",
+                ns=vec_ns(reader._ns),
+                records=reader._ns,
+                ws=ws,
+                vector=vector,
+                model=MODEL,
+                model_version=self.embed.version,
+                today=self.today().isoformat(),
+            )
+
+        rows = reader.per_workspace(one)
+        return [r["id"] for r in sorted(rows, key=lambda r: (-r["score"], r["id"]))]
+
+    def _gather(self, reader, question, today):
+        """The graph part only: ids, then the stored fields of what the links join. Each read settles the scope again."""
+
+        def read(text, workspace_of, **params):
+            _, scope = reader._scope()
+            return reader._read(text, scope, workspace_of, **params)
+
+        asked, starts = words(question), []
+        if asked:
+            starts = [r["p"]["id"] for r in read(NAMES, lambda r: r["p"]["ws"], words=asked)]
+        if self.way == "vectors":
+            starts = [*self.near(reader, self.embed(question, query=True)), *starts]
+        starts = list(dict.fromkeys(starts))[:MAX_STARTS]
+        seen, edge, followed = set(starts), starts, []
+        for _ in range(HOPS):
+            if not edge:
+                break
+            rows = read(gwr.STEP, lambda r: r["ws"], ids=edge, limit=gwr.MAX_ROWS)
+            edge = []
+            for row in rows:
+                followed.append(row["link"])
+                if row["to"] not in seen:
+                    seen.add(row["to"])
+                    edge.append(row["to"])
+        links = read(LINKS, lambda r: r["p"]["ws"], ids=list(dict.fromkeys(followed))) if followed else []
+        ids = [*starts, *(i for i in sorted(seen) if i not in starts)]
+        records = read(RECORDS, lambda r: r["p"]["ws"], ids=ids) if ids else []
+        by_id = {r["p"]["id"]: r["p"] for r in records}
+        return {
+            "records": [by_id[i] for i in ids if i in by_id],
+            "links": [{**r["p"], "type": r["type"], "src": r["src"], "dst": r["dst"]} for r in links],
+            "starts": starts,
+        }
+
+    def _checked(self, found, today):
+        states = {}
+
+        def state(row):
+            key = (row["source"], row["source_version"])
+            if key not in states:
+                now = self.check(row["source"])
+                states[key] = "unknown" if now is None else "same" if now == row["source_version"] else "changed"
+            return states[key]
+
+        records = {n["id"]: n for n in found["records"]}
+        current = {i: n for i, n in records.items() if state(n) == "same"}
+
+        def label(i):
+            return current[i].get("name") or i.split("/", 1)[1].split(":", 1)[0]
+
+        def cite(row):
+            return {"source": row["source"], "source_version": row["source_version"]}
+
+        links = [
+            e
+            for e in found["links"]
+            if e["src"] in current
+            and e["dst"] in current
+            and state(e) == "same"
+            and (e["true_until"] == gw.UNKNOWN or date.fromisoformat(e["true_until"][:10]) >= today)
+        ]
+        rows = [*records.values(), *found["links"]]
+        return {
+            "way": self.way,
+            "facts": [
+                {
+                    "workspace": e["ws"],
+                    "subject": label(e["src"]),
+                    "link": e["type"],
+                    "object": label(e["dst"]),
+                    "from_id": e["src"],
+                    "to_id": e["dst"],
+                    "basis": e["basis"],
+                    "true_from": e["true_from"],
+                    "seen_on": e["seen_on"],
+                    **cite(e),
+                }
+                for e in links[:MAX_FACTS]
+            ],
+            "records": [
+                {"id": i, "workspace": current[i]["ws"], "name": label(i), **cite(current[i])}
+                for i in found["starts"]
+                if i in current
+            ],
+            "not_checked": sorted({r["source"] for r in rows if state(r) == "unknown"}),
+            "left_out": sum(state(r) == "changed" for r in rows),
+        }
+
+
+# ---------------------------------------------------------------------------------------------- the gateway
+
+
+@functools.lru_cache(maxsize=1)
+def _made_up():
+    nodes, links = gw.fixture()
+    return {r["source"]: r["source_version"] for r in (*nodes, *links)}
+
+
+def made_up_check(source):
+    """The only source checker until real data is approved (gate G2): the made-up records' own versions."""
+    return _made_up().get(source)
+
+
+def wire(environ, login, embed=None):
+    """-> the gateway's connected search, or None: the switch is off, or the graph login is missing."""
+    chosen = way(environ.get("GRAPH_SEARCH"))
+    if chosen == "off" or not all(login):
+        return None
+    driver = gw.AuraArea(Driver(*login, timeout=5))
+    search = Search(chosen, made_up_check, embed or (Embedder() if chosen == "vectors" else None))
+    try:
+        search.filtered = filtered_supported(driver.run(gi.READ_VERSION, "READ")[0]["version"])
+    except Exception:  # noqa: BLE001  an unknown version uses the form that works on every version
+        search.filtered = False
+    return {"run": driver.run, "search": search}
+
+
+def for_caller(wired, client_id, question):
+    """The `connected` part of an ask_sources answer for one signed-in caller. It never breaks the answer around it."""
+    if not wired or not isinstance(client_id, str):
+        return None
+    for facts in ({"credential": client_id}, {"oauth_client": client_id}):
+        reader = gwr.Reader(wired["run"], gw.NS_TEST, "http", facts)
+        try:
+            reader._scope()
+        except gi.Refused as error:
+            if str(error) == "READER_UNKNOWN":
+                continue
+            return {"way": wired["search"].way, "status": "denied"}
+        except Exception:  # noqa: BLE001  an unreadable grant file is a no
+            break
+        try:
+            return {**wired["search"].answer(reader, question), "status": "OK"}
+        except gi.Refused:
+            return {"way": wired["search"].way, "status": "denied"}
+        except Exception:  # noqa: BLE001  a fixed word, never a message or a value
+            return {"way": wired["search"].way, "status": "unavailable"}
+    return {"way": wired["search"].way, "status": "denied"}

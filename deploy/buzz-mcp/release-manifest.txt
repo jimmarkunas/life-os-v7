@@ -48,10 +48,13 @@ lifeos/platform/granola_read.py
 lifeos/platform/graph/auradb_tools.py
 lifeos/platform/graph/graph_aura.py
 lifeos/platform/graph/graph_canonical.py
+lifeos/platform/graph/graph_connected.py
 lifeos/platform/graph/graph_index.py
 lifeos/platform/graph/graph_life_key.py
 lifeos/platform/graph/graph_sources.py
 lifeos/platform/graph/graph_tools.py
+lifeos/platform/graph/graph_workspace.py
+lifeos/platform/graph/graph_workspace_read.py
 lifeos/platform/hidden.py
 lifeos/platform/inbox/agent_inbox.py
 lifeos/platform/inbox/inbox_error.py

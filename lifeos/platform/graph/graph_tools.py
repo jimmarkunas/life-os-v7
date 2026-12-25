@@ -20,7 +20,7 @@ from lifeos.platform import (
     source_lookup,
     window_assertion,
 )
-from lifeos.platform.graph import graph_aura, graph_canonical, graph_index, graph_life_key
+from lifeos.platform.graph import graph_aura, graph_canonical, graph_connected, graph_index, graph_life_key
 from lifeos.platform.inbox import agent_inbox, inbox_send
 from lifeos.platform.jira import jira_ticket
 
@@ -1233,7 +1233,13 @@ def ask_sources(args, state):
     """The governed multi-source answer: `memory_router.reason` over the sources the question needs, each checked against the caller's own live grant."""
     token = SERVE_MEMO.set({})  # one graph read for the whole call; each request thread has its own context
     try:
-        return _ask_sources(args, state)
+        out = _ask_sources(args, state)
+        if not any(args.get(k) for k in ("entity", "ticket", "github_path", "notion_page", "check")):
+            # off by default: nothing is wired and the answer is exactly today's
+            extra = graph_connected.for_caller(state.get("connected"), args.get("_client"), args.get("question"))
+            if extra:
+                out = {**out, "connected": extra, "untrusted_text": True}
+        return out
     finally:
         SERVE_MEMO.reset(token)
 
@@ -1701,3 +1707,7 @@ def wire(environ, state):
             state["store"] = graph_index.AuraStore(state["client"])
         except graph_aura.AuraHttpError:
             state["client"] = None
+    try:
+        state["connected"] = graph_connected.wire(environ, aura)
+    except graph_aura.AuraHttpError:
+        state["connected"] = None
