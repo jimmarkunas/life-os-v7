@@ -91,6 +91,7 @@ READ_VECTORS = (
 )
 WRITE_VECTOR = {
     ws: "UNWIND $rows AS row MERGE (v:WsVector {ns:$ns, record:row.record}) "
+    f"REMOVE v:{':'.join(other for other in LABEL.values() if other != label)} "  # a record that moved keeps no old label
     f"SET v = row.p, v.ns = $ns, v.record = row.record, v:{label}"
     for ws, label in LABEL.items()
 }

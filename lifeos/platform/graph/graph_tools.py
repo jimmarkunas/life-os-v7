@@ -312,12 +312,17 @@ READ_BUDGET = (
 )
 
 
+DEADLINE = contextvars.ContextVar("graph_tools_deadline", default=None)
+
+
 def run(op, args, state):
     """-> the answer with its provenance, or raises GraphError(reason); a read that is still running after READ_BUDGET seconds
     answers status PARTIAL naming the op in `skipped` (ask_sources returns what it gathered, see memory_router.reason)."""
     box, context = {}, contextvars.copy_context()
+    due = time.monotonic() + READ_BUDGET
 
     def work():
+        DEADLINE.set(due)  # whatever runs inside is told when this limit fires
         try:
             box["out"] = _run(op, args, state)
         except BaseException as error:  # noqa: BLE001  re-raised below, in the caller's thread
@@ -1399,7 +1404,10 @@ def ask_sources(args, state):
         out = _ask_sources(args, state)
         if not any(args.get(k) for k in ("entity", "ticket", "github_path", "notion_page", "check")):
             # off by default: nothing is wired and the answer is exactly today's
-            left = READ_BUDGET - (time.monotonic() - started)  # the connected search gets only what is left
+            due = DEADLINE.get() or started + READ_BUDGET  # the outer limit of run(), which began before this call
+            left = (
+                due - time.monotonic() - READ_BUDGET / 10
+            )  # less than what is left: the answer is made before it fires
             extra = graph_connected.for_caller(state.get("connected"), args.get("_client"), args.get("question"), left)
             if extra:
                 out = {**out, "connected": extra, "untrusted_text": True}

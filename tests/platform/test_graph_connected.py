@@ -148,6 +148,30 @@ class Connected(unittest.TestCase):
         self.assertEqual((counts["removed"], counts["embedded"]), (1, 1))
         self.assertEqual(self.fake.vectors[moved]["ws"], "Bytalos")
 
+    def test_a_slow_connected_search_costs_nothing_but_itself_through_run(self):
+        release = threading.Event()
+        search = mock.Mock(way="graph")
+        base = {"status": "OK", "facts": [{"subject": "a"}], "skipped": {}, "used": ["graph"]}
+        args = {"question": "made-up idea", "_client": "owner"}
+        wired = {"run": self.fake, "search": search}
+        with (
+            mock.patch.object(gt, "READ_BUDGET", 1.0),
+            mock.patch.object(gt, "_ask_sources", lambda *_a: dict(base)),
+            mock.patch.object(gc, "_for_caller", lambda *a: release.wait(5) or {"status": "OK", "facts": [1]}),
+        ):
+            off = gt.run("ask_sources", args, {})
+            on = gt.run("ask_sources", args, {"connected": wired})
+        release.set()
+        self.assertEqual((off["status"], on["status"], on["facts"]), ("OK", "OK", base["facts"]))
+        self.assertEqual(on["connected"], {"way": "graph", "status": "unavailable"})
+        self.assertNotIn("timeout", repr(on["skipped"]))
+
+    def test_a_vector_written_again_loses_the_label_of_every_other_workspace(self):
+        for ws, text in gc.WRITE_VECTOR.items():
+            others = [label for other, label in gc.LABEL.items() if other != ws]
+            self.assertIn("REMOVE v:" + ":".join(others), text)
+            self.assertTrue(text.endswith(f"v:{gc.LABEL[ws]}"))
+
     def test_a_wiring_error_of_any_kind_leaves_the_switch_off_and_the_gateway_starting(self):
         for error in (RuntimeError("x"), ValueError("y"), KeyError("z")):
             state = {}
