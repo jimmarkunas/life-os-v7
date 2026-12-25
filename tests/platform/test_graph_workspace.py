@@ -6,7 +6,8 @@ import unittest
 from lifeos.platform.graph import graph_aura, graph_index as gi, graph_workspace as gw, graph_workspace_read as gwr
 from tools import graph_workspace as tool
 
-ALLOWED = gwr.Driver("neo4j+s://abc123.databases.neo4j.io", "u", "p")._allowed
+LOGIN = ("neo4j+s://abc123.databases.neo4j.io", "u", "p")
+ALLOWED = gwr.Driver(*LOGIN)._allowed | tool.LoaderDriver(*LOGIN)._allowed
 
 
 class FakeAura:
@@ -50,8 +51,16 @@ class FakeAura:
             return [{"c": self.other[0] + len(self.nodes)}]
         if text == gi.READ_TOTAL_RELS:
             return [{"c": self.other[1] + len(self.links)}]
+        if text in (tool.LEFT, tool.REMOVE):  # the area is in the statement itself
+            marked = [i for i, n in self.nodes.items() if n["ns"] == gw.NS_TEST and n["source"].startswith("fixture:")]
+            if text == tool.LEFT:
+                return [{"c": len(marked) + bool(self.load)}]
+            self.load = 0
+            self.nodes = {i: n for i, n in self.nodes.items() if i not in marked}
+            self.links = {i: e for i, e in self.links.items() if not {e["src"], e["dst"]} & set(marked)}
+            return []
         if text == gw.READ_AREA_NODES:
-            return [{"labels": ["WsRecord", n["kind"]], "p": n} for n in self.nodes.values()]
+            return [{"labels": ["WsRecord", n["kind"]], "p": n} for n in self.nodes.values() if n["ns"] == q["ns"]]
         if text == gw.READ_AREA_LINKS:
             return [{**link, "ans": q["ns"], "bns": q["ns"]} for link in self.links.values()]
         self.writes += 1
@@ -125,6 +134,16 @@ class Load(unittest.TestCase):
             self.load(ns="gi3-prod-v1")
         self.assertEqual(self.aura.writes, 0)
 
+    def test_a_removal_leaves_other_areas_alone(self):
+        self.load()
+        other = {"ns": "gi3-prod-v1", "id": "x", "ws": "Personal", "source": "fixture:other", "suppressed": False}
+        self.aura.nodes["x"] = other
+        self.assertEqual(tool.remove(self.area)["left"], 0)
+        self.assertEqual((self.aura.nodes, self.aura.links), ({"x": other}, {}))
+        for text in (tool.REMOVE, tool.LEFT):
+            self.assertIn(f"n.ns = '{gw.NS_TEST}' AND", text)
+            self.assertNotIn("$", text)
+
 
 class Read(unittest.TestCase):
     def setUp(self):
@@ -137,6 +156,12 @@ class Read(unittest.TestCase):
     def reader(self, run=None, **kw):
         facts = {"credential": "owner"}
         return gwr.Reader(run or self.area.run, gw.NS_TEST, "http", facts, access=lambda: self.access, **kw)
+
+    def test_the_reader_refuses_every_loader_statement(self):
+        session = gwr.Driver(*LOGIN, opener=None).session()
+        for text in gw.LOADER | {tool.REMOVE, tool.LEFT}:
+            with self.assertRaisesRegex(graph_aura.AuraHttpError, "AURA_STATEMENT_REFUSED"):
+                session.run(text)
 
     def test_both_attacks_on_every_step(self):
         result = tool.checks(self.area.run)

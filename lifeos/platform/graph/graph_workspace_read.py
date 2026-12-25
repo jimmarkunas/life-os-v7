@@ -33,12 +33,12 @@ STATEMENTS = frozenset({SEARCH, COUNT, STEP, LOAD})
 
 
 class Driver(graph_aura.HttpDriver):
-    """The transport for the workspace area only: its own fixed statements and the database totals, and no other. The list of
+    """The reader's transport: its own fixed reads and the database totals, and no other, so it cannot write. The list of
     the served graph (graph_aura) is not touched, so the gateway cannot send any of these."""
 
     def __init__(self, uri, user, password, **kw):
         super().__init__(uri, user, password, read_only=True, **kw)
-        self._allowed = gw.LOADER | STATEMENTS | {gi.READ_TOTAL_NODES, gi.READ_TOTAL_RELS}
+        self._allowed = STATEMENTS | {gi.READ_TOTAL_NODES, gi.READ_TOTAL_RELS}
 
 
 _HELD = {}  # (area, reader, workspaces, load, question) -> answer

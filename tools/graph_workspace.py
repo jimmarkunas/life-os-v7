@@ -2,6 +2,8 @@
 
   python tools/graph_workspace.py                    check the records and print counts; nothing is sent
   python tools/graph_workspace.py --apply --live     on Oracle: load them into their own test area in AuraDB, then run the checks there
+  python tools/graph_workspace.py --remove           say what a removal would do; nothing is sent
+  python tools/graph_workspace.py --remove --apply --live     on Oracle: take the made-up records and the load number out of the test area
 
 It never reads or writes real data or the served areas. Output is counts and true or false. Exit codes: 0 done, 2 refused,
 1 failed or a check is false."""
@@ -18,6 +20,34 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from lifeos.platform.gate.authorization_gate import Grant  # noqa: E402
 from lifeos.platform.graph import graph_aura, graph_index as gi  # noqa: E402
 from lifeos.platform.graph import graph_workspace as gw, graph_workspace_read as gwr  # noqa: E402
+
+# The one delete, and its read-back. The area is written into the text: no argument can name another one.
+_MARKED = "n.ns = 'gi4-fixture-v1' AND (n:WsLoad OR (n:WsRecord AND n.source STARTS WITH 'fixture:'))"
+REMOVE = f"MATCH (n) WHERE {_MARKED} DETACH DELETE n"
+LEFT = f"MATCH (n) WHERE {_MARKED} RETURN count(n) AS c"
+
+
+class LoaderDriver(graph_aura.HttpDriver):
+    """The transport that writes, used by this command only: the loader's fixed statements, the removal and the totals."""
+
+    def __init__(self, uri, user, password, **kw):
+        super().__init__(uri, user, password, read_only=True, **kw)
+        self._allowed = gw.LOADER | {REMOVE, LEFT, gi.READ_TOTAL_NODES, gi.READ_TOTAL_RELS}
+
+
+def remove(area):
+    """Take out the marked made-up records and the load record of the test area. -> counts, read back."""
+    if area.read_area(gw.NS_TEST)[2]:
+        _refused("NAMESPACE_OCCUPIED")  # a link into another area would go with its record
+    before = area.run(LEFT, "READ")[0]["c"]
+    if before:
+        area.run(REMOVE, "WRITE")
+    left = area.run(LEFT, "READ")[0]["c"]
+    return {"ns": gw.NS_TEST, "removed": before - left, "left": left}
+
+
+def _refused(code):
+    raise gi.Refused(code)
 
 
 def made_up_access(**tenants):
@@ -96,23 +126,34 @@ def checks(run):
     return out
 
 
-def main(argv=None, out=print, area=None):
+def main(argv=None, out=print, area=None, reads=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--live", action="store_true")
+    parser.add_argument("--remove", action="store_true")
     args = parser.parse_args(argv)
     try:
         nodes, links = gw.validate_all(*gw.fixture())
-        out(json.dumps({"mode": "dry-run", "ns": gw.NS_TEST, "records": len(nodes), "links": len(links)}))
+        action = "remove" if args.remove else "load"
+        out(
+            json.dumps(
+                {"mode": "dry-run", "action": action, "ns": gw.NS_TEST, "records": len(nodes), "links": len(links)}
+            )
+        )
         if not (args.apply and args.live):
             return 0
         if area is None:
             from tools.graph_index_sync import NAMES, load_secrets
 
             secrets = load_secrets(NAMES)
-            area = gw.AuraArea(gwr.Driver(secrets["uri"], secrets["user"], secrets["pw"]))
+            login = secrets["uri"], secrets["user"], secrets["pw"]
+            area, reads = gw.AuraArea(LoaderDriver(*login)), gw.AuraArea(gwr.Driver(*login)).run
+        if args.remove:
+            result = remove(area)
+            out(json.dumps({"mode": "live", **result}))
+            return 0 if not result["left"] else 1
         out(json.dumps({"mode": "live", **gw.apply(area, gw.NS_TEST, *gw.fixture())}))
-        result = checks(area.run)
+        result = checks(reads or area.run)
         out(json.dumps({"mode": "checks", **result}))
         return 0 if all(result.values()) else 1
     except gi.Refused as error:
