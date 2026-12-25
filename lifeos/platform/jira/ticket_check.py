@@ -9,7 +9,7 @@ import re
 from lifeos.platform.jira.jira import Jira, JiraError
 
 # The release time: tickets made before it are never checked.
-CUTOFF = datetime(2026, 12, 26, 6, 0, tzinfo=timezone.utc)
+CUTOFF = datetime(2026, 12, 25, 19, 0, tzinfo=timezone.utc)  # 1 PM in Chicago
 FIELDS = "summary,description,status,issuetype,parent,components,fixVersions,created"
 PAGES, TIMEOUT = 20, 8
 REASONS = ("independent result", "production bug", "safety boundary", "separate owner at the same time")
