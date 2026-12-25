@@ -31,9 +31,9 @@ def _recurring(row):
 
 
 def classify(rows, today):
-    """The Pay tag (LIFE-978) says how a bill is paid; the old Paid checkbox is hidden and kept only for old rows.
+    """The Pay tag says how a bill is paid; the old Paid checkbox is hidden and kept only for old rows.
     Overdue holds only bills Jim must act on. An Auto bill past its date is never overdue and never called paid: its
-    payment is not confirmed until the next run advances it (LIFE-61)."""
+    payment is not confirmed until the next run advances it."""
     active_unpaid = [
         row
         for row in rows

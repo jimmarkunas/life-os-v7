@@ -139,8 +139,8 @@ class BillStateTests(unittest.TestCase):
         self.assertEqual(len(buckets["paid"]), 1)
 
     def test_the_pay_tag_decides_overdue_and_an_auto_bill_past_its_date_is_unconfirmed_never_paid(self):
-        # LOS8-31 step 49: the hidden Paid checkbox is always false since the Pay tag (LIFE-978), so an Auto bill the
-        # processor could not advance was counted overdue. Made-up rows.
+        # The hidden Paid checkbox is always false since the Pay tag replaced it, so an Auto bill the processor could
+        # not advance was counted overdue. Made-up rows.
         unpaid = {"Status": "Active", "Paid": False, "Cycle": "Monthly", "Due Date": "2026-04-01", "Pay": "Unpaid"}
         untagged = {**unpaid, "Pay": None}
         auto = {**unpaid, "Pay": "Auto"}
