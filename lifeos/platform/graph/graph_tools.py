@@ -21,7 +21,7 @@ from lifeos.platform import (
     source_lookup,
     window_assertion,
 )
-from lifeos.platform.graph import graph_aura, graph_canonical, graph_index, graph_life_key
+from lifeos.platform.graph import graph_aura, graph_canonical, graph_connected, graph_index, graph_life_key
 from lifeos.platform.inbox import agent_inbox, inbox_send
 from lifeos.platform.jira import jira_ticket
 
@@ -312,12 +312,17 @@ READ_BUDGET = (
 )
 
 
+DEADLINE = contextvars.ContextVar("graph_tools_deadline", default=None)
+
+
 def run(op, args, state):
     """-> the answer with its provenance, or raises GraphError(reason); a read that is still running after READ_BUDGET seconds
     answers status PARTIAL naming the op in `skipped` (ask_sources returns what it gathered, see memory_router.reason)."""
     box, context = {}, contextvars.copy_context()
+    due = time.monotonic() + READ_BUDGET
 
     def work():
+        DEADLINE.set(due)  # whatever runs inside is told when this limit fires
         try:
             box["out"] = _run(op, args, state)
         except BaseException as error:  # noqa: BLE001  re-raised below, in the caller's thread
@@ -1394,8 +1399,19 @@ def _summary(question, args, state, now):
 def ask_sources(args, state):
     """The governed multi-source answer: `memory_router.reason` over the sources the question needs, each checked against the caller's own live grant."""
     token = SERVE_MEMO.set({})  # one graph read for the whole call; each request thread has its own context
+    started = time.monotonic()
     try:
-        return _ask_sources(args, state)
+        out = _ask_sources(args, state)
+        if not any(args.get(k) for k in ("entity", "ticket", "github_path", "notion_page", "check")):
+            # off by default: nothing is wired and the answer is exactly today's
+            due = DEADLINE.get() or started + READ_BUDGET  # the outer limit of run(), which began before this call
+            left = (
+                due - time.monotonic() - READ_BUDGET / 10
+            )  # less than what is left: the answer is made before it fires
+            extra = graph_connected.for_caller(state.get("connected"), args.get("_client"), args.get("question"), left)
+            if extra:
+                out = {**out, "connected": extra, "untrusted_text": True}
+        return out
     finally:
         SERVE_MEMO.reset(token)
 
@@ -1865,3 +1881,7 @@ def wire(environ, state):
             state["store"] = graph_index.AuraStore(state["client"])
         except graph_aura.AuraHttpError:
             state["client"] = None
+    try:
+        state["connected"] = graph_connected.wire(environ, aura)
+    except Exception:  # noqa: BLE001  whatever goes wrong, the switch stays off and the gateway starts
+        state["connected"] = None
