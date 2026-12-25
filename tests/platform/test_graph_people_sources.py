@@ -276,7 +276,7 @@ class People(unittest.TestCase):
         self.assertEqual(calls[0][1]["top_k"], 3)
         self.assertEqual((excluded["people_memory_items"], excluded["people_memory_rows"]), (2, 2))
 
-    def test_memory_reader_reads_jims_quoted_co_founder_decision_into_two_stated_facts(self):
+    def test_memory_reader_reads_jims_quoted_co_founder_decision_and_never_as_a_former_employee(self):
         text = (
             '[decision] chat (CHAT-XX), Dec 12 2026, Jim: "Alex Example is my business partner/co-founder at Acme, '
             "and I've worked for him on several previous projects\"; the two records are the same person."
@@ -291,7 +291,6 @@ class People(unittest.TestCase):
             [
                 ("memory", "Alex Example", "Acme", None, None),
                 ("fact", "Alex Example", "Acme", "co_founder_of", "1"),
-                ("fact", "Alex Example", "Acme", "worked_for", "1"),
             ],
         )  # an unquoted line is not Jim's own words and adds nothing
         self.assertEqual({r["day"] for r in rows}, {"2026-12-12"})
@@ -299,8 +298,8 @@ class People(unittest.TestCase):
             [*rows, {"s": "contacts", "name": "Alex Example", "day": DAY}], DAY, {}, [], {}
         )
         self.assertEqual(
-            sorted(e["type"] for e in edges if e["type"] in ("CO_FOUNDER_OF", "WORKED_FOR")),
-            ["CO_FOUNDER_OF", "WORKED_FOR"],
+            [e["type"] for e in edges if e["type"] in ("CO_FOUNDER_OF", "WORKED_FOR")],
+            ["CO_FOUNDER_OF"],
         )
         person = next(n for n in nodes if n.get("rel"))
         self.assertEqual((person["rel"], person["relc"]), ("business partner/co-founder at Acme", "high"))

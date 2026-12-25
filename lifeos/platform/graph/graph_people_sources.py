@@ -81,7 +81,6 @@ _MEMORY_CO_FOUNDER = re.compile(
     r"^(?P<name>[A-Z][A-Za-z.'-]+(?:\s+[A-Z][A-Za-z.'-]+)+) is my (?P<role>(?:[a-z ]+/)?co-founder) (?:at|of) "
     r"(?P<company>[A-Z][A-Za-z0-9&.'-]*(?: [A-Z][A-Za-z0-9&.'-]*){0,5})"
 )
-_MEMORY_WORKED_FOR = re.compile(r"\bI(?:'ve| have) worked for (?:him|her|them)\b")
 
 
 def _fail(excluded, source, why, reply=None):
@@ -463,7 +462,7 @@ def _memory_people(read, run_day, excluded):
                 continue
             name, company = match.group("name", "company")
             rel = f"{match['role']} at {company}"
-            facts = [("co_founder_of", rel)] + [("worked_for", rel)] * bool(_MEMORY_WORKED_FOR.search(quote["quote"]))
+            facts = [("co_founder_of", rel)]  # "I've worked for him" says where Jim worked, never that the person left
         day = item.get("stored_at_ct", "")
         day = day[:10] if isinstance(day, str) and _DAY.match(day[:10]) else run_day
         rows.append({"s": "memory", "name": name, "company": company, "day": day})
