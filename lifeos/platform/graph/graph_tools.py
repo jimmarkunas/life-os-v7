@@ -541,7 +541,8 @@ def _memory_verified(state, args, nodes, edges, subject, ended=False):
     """-> (nodes, edges, why): the records without what memory no longer states. A link copied from memory stays only while
     a live memory states it; a person's own relationship text stays unless every memory-copied link of that person went.
     `why` is set only when memory-copied links were present and could not be checked. With `ended`, a "worked for" link
-    stays when memory is silent, as the end of that job (never shown), so a job memory ended is not current again."""
+    stays when memory does not state it, as the end of that job (never shown), and the job it ends is no longer served as
+    current."""
     copied = {k for k, e in edges.items() if _from_memory(e.get("ref"))}
     if not copied:
         return nodes, edges, None
@@ -554,8 +555,15 @@ def _memory_verified(state, args, nodes, edges, subject, ended=False):
         elif items is not None and _link_live(items, k[0], label(k[1]), label(k[2])):
             kept[k] = e
             live.add(k[1])
-        elif ended and items is None and k[0] == "WORKED_FOR":
+        elif ended and k[0] == "WORKED_FOR":  # memory's few lines may not hold it: still the end of that job
             kept[k] = {**e, "ended_only": True}
+    if ended:  # a job a "worked for" link ends is not current, whoever's record states it (a later hire stays)
+        over = {(s, d): e.get("evidence_at") or "" for (t, s, d), e in kept.items() if t == "WORKED_FOR"}
+        kept = {
+            k: e
+            for k, e in kept.items()
+            if not (k[0] == "WORKS_AT" and (k[1], k[2]) in over and (e.get("evidence_at") or "") <= over[(k[1], k[2])])
+        }
     people = {k[1] for k in copied if k not in kept or kept[k].get("ended_only")}  # one link withdrawn: its text goes
     nodes = {
         n: ({f: v for f, v in node.items() if f not in ("rel", "relc")} if n in people else node)
@@ -610,7 +618,7 @@ def _asked(source, args, state, now):
                 canonical = True
             else:
                 try:
-                    data = _served("graph_related", start, state, entity)
+                    data = _served("graph_related", start, state, entity, args)
                 except GraphError as refusal:
                     note = args.get(
                         "_note"
@@ -621,21 +629,6 @@ def _asked(source, args, state, now):
                         elif refusal.reason == "not_found":
                             note["graph"] = {"none": True}
                     return None
-            copied = [k for k in data["related"] if _from_memory(k.get("ref")) and k.get("name")]
-            if copied:  # one memory read for all of them; a link no live memory states is not served
-                about = entity.split(":", 1)[-1]
-                items, why = _memory_items(state, args, about)
-                if why:
-                    args.get("_note", {})["memory_links"] = why
-                person = lambda k: about if k["direction"] == "out" else k["name"]
-                company = lambda k: k["name"] if k["direction"] == "out" else about
-                data["related"] = [
-                    k
-                    for k in data["related"]
-                    if k not in copied or (items is not None and _link_live(items, k["type"], person(k), company(k)))
-                ]
-                if data.get("rel") and not all(k in data["related"] for k in copied):
-                    data = {k: v for k, v in data.items() if k not in ("rel", "relc")}
             facts = [
                 {
                     "subject": f"{k['type']} {k['direction']} {k['node']}"
@@ -1016,7 +1009,7 @@ def _named_in(question, state, args=None):
     except GraphError:
         return None
     if args is not None:
-        nodes, edges, _why = _memory_verified(state, args, nodes, edges, question)
+        nodes, edges, _why = _memory_verified(state, args, nodes, edges, question, ended=True)
     labels = {}
     for node_id, node in nodes.items():
         if node.get("kind") in ("Person", "Company"):
@@ -1057,7 +1050,6 @@ def _people_about(question, state, args):
     except GraphError:
         return None
     nodes, edges, gap = _memory_verified(state, args, nodes, edges, " ".join(terms), ended=True)
-    done = {(s, d): e.get("evidence_at") or "" for (k, s, d), e in edges.items() if k == "WORKED_FOR"}
     texts = {n: [] for n, node in nodes.items() if node.get("kind") == "Person"}
     for n in texts:
         node = nodes[n]
@@ -1068,8 +1060,6 @@ def _people_about(question, state, args):
         ]
     for (kind, src, dst), edge in sorted(edges.items()):
         name = nodes.get(dst, {}).get("name")
-        if kind == "WORKS_AT" and (src, dst) in done and (edge.get("evidence_at") or "") <= done[(src, dst)]:
-            continue  # a worked-for link ends this job: never offered as current
         if src in texts and name and kind != "DOCUMENTED_IN" and not edge.get("ended_only"):
             day = f" ({edge['evidence_at']})" if edge.get("evidence_at") else ""
             texts[src].append((f"{LINK_WORDS.get(kind, kind.lower())} {name}{day}", name))
@@ -1169,7 +1159,7 @@ def _people_named(first, state, args=None):
     except Exception:  # noqa: BLE001  unreadable: the old title fallback stands
         return []
     if args is not None:
-        nodes, edges, _why = _memory_verified(state, args, nodes, edges, first)
+        nodes, edges, _why = _memory_verified(state, args, nodes, edges, first, ended=True)
     ids = sorted(
         i
         for i, n in nodes.items()
@@ -1912,7 +1902,14 @@ def _served(op, start, state, entity=None, args=None):
     ns = NS_BUILD if op == "graph_untraced_work" or start.split(":", 1)[0] in graph_index.BUILD_KINDS else NS
     nodes, edges, provenance = _serve(state, ns)
     if args is not None and op == "graph_related":
-        nodes, edges, _why = _memory_verified(state, args, nodes, edges, str(entity or start).split(":", 1)[-1])
+        node = nodes.get(start) or {}  # memory is searched by the record's name, never by its key
+        nodes, edges, why = _memory_verified(
+            state, args, nodes, edges, node.get("name") or str(entity or start).split(":", 1)[-1], ended=True
+        )
+        edges = {k: e for k, e in edges.items() if not e.get("ended_only")}  # answers are about today
+        note = args.get("_note")
+        if why and isinstance(note, dict):
+            note["memory_links"] = why
     start = _resolve(start, entity, nodes, edges)
     data = answer(op, start, nodes, edges)
     return {**data, "provenance": {**provenance, "key": start.split(":", 1)[1]}}

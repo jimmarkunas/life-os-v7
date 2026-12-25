@@ -295,6 +295,15 @@ class _Ask(unittest.TestCase):
         h.chat = lambda ws, question, level: "It is amber."
         self.assertTrue(ask()["withheld"])
 
+    def test_a_bare_yes_is_withheld_when_a_suppressed_memory_supports_it(self):
+        h = FakeHoncho()
+        old = run("memory_store", {"workspace": "Personal", "text": OLD, "source": "uat"}, h)
+        run("memory_correct", {"workspace": "Personal", "id": old["id"], "text": NEW, "source": "uat"}, h)
+        ask = lambda q: run("memory_ask", {"workspace": "Personal", "question": q}, h)
+        h.chat = lambda ws, question, level: "Yes."
+        self.assertTrue(ask("Is the synthetic launch code amber falcon?")["withheld"])
+        self.assertNotIn("withheld", ask("Which bicycle does Pat ride?"))
+
     def test_an_ask_is_labelled_memory_derived_with_the_notice_the_level_and_the_top_hits_it_considered(self):
         for i in range(6):
             run(

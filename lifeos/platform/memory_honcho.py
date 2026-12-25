@@ -268,6 +268,9 @@ def _notion_owner(env):
     return {}
 
 
+YES = frozenset("yes yeah yep correct true indeed affirmative".split())
+
+
 def _squash(text):
     return re.sub(r"\W+", " ", str(text)).casefold().strip()
 
@@ -285,13 +288,15 @@ def _repeats_suppressed(honcho, ws, answer, question):
     punctuation), or such a memory ranks among the hits for the question (holds at least half of its words and the answer uses a word of it the question lacks). Honcho reasons
     on its own side, so recall's tombstones cannot cover the answer; the quarantine peer holds the suppressed texts."""
     said, want, used = f" {_squash(answer)} ", _words(question), _words(answer)
+    bare_yes = bool(used & YES) and not (used - want - YES)  # "Yes." to "Does Pat work at Acme?" repeats the old fact
     for raw in _suppressed_texts(honcho, ws):
         text = _squash(raw)
         shared, extra = (
             want & _words(raw),
             (_words(raw) - want) & used,
         )  # a word only the old memory had, now in the answer
-        if (len(text) >= 12 and f" {text} " in said) or (shared and 2 * len(shared) >= len(want) and extra):
+        ranks = shared and 2 * len(shared) >= len(want)
+        if (len(text) >= 12 and f" {text} " in said) or (ranks and (extra or bare_yes)):
             return True
     return False
 
