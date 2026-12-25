@@ -1247,10 +1247,10 @@ def _iso(stamp):
 
 
 def _says(text, name):
-    """Whether a text names the subject: the whole name, or its last word when that is a surname of four letters or more."""
-    words = name.casefold().split()
-    wanted = {" ".join(words)} | ({words[-1]} if len(words) > 1 and len(words[-1]) > 3 else set())
-    return any(re.search(rf"\b{re.escape(w)}\b", text.casefold()) for w in wanted)
+    """Whether a text names the subject in full. A surname alone is not enough: two people can share it."""
+    return (
+        re.search(rf"\b{re.escape(' '.join(name.casefold().split()))}\b", " ".join(text.casefold().split())) is not None
+    )
 
 
 def _project(question, args, state, deadline):
@@ -1321,6 +1321,7 @@ def _summary(question, args, state, now):
                 "value": str(i["text"])[:FACT_MAX],
                 "revised": _iso(i.get("stored_at_ct")),
                 "ref": f"memory {i['id']}",
+                "note": True,
             }
             for i in got.get("items") or []
             if _says(str(i.get("text")), name)
@@ -1369,11 +1370,11 @@ def _summary(question, args, state, now):
         "PARTIAL"
         if "timeout" in skipped.values()
         else "denied"
-        if skipped and not said["now"] and set(skipped.values()) == {"denied"}
+        if skipped and not said["now"] and not said["notes"] and set(skipped.values()) == {"denied"}
         else "DEGRADED"
         if skipped
         else "OK"
-        if said["now"]
+        if said["now"] or said["notes"]
         else "UNKNOWN"
     )
     return {

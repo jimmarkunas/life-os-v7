@@ -12,8 +12,17 @@ from datetime import date, timedelta
 from lifeos.platform import memory_filter
 
 RECENT_DAYS = 30
-NOW_MAX, CHANGED_MAX = 10, 6
+NOW_MAX, CHANGED_MAX, NOTES_MAX = 10, 6, 5
 _MONEY = re.compile(memory_filter._MONEY, re.I)
+# Free text (notes, file names, meeting titles, record fields) passed no model filter on its way here, so words that only
+# suggest health or money are enough to leave a line out. A link between two named records is not free text.
+_PRIVATE = re.compile(
+    r"\b(?:hospital\w*|stroke|heart attack|clinic\w*|doctor\w*|disease|disorder|sick|ill|rehab\w*|sober|disab\w*|mental health"
+    r"|health|treatment|earn(?:s|ed|ing|ings)?|salar\w*|wages?|paid|pays?|payments?|incomes?|debts?|loans?|mortgage|rent"
+    r"|revenue|invoic\w*|net worth|compensation|savings)\b"
+    r"|\b\d{1,3}(?:,\d{3})+\b|\b\d+(?:\.\d+)?\s?k\b",
+    re.I,
+)
 # what a summary of each kind says it does not know when no fact fills the slot
 _SLOTS = {"Person": ("works at", "relationship"), "Company": ("people",), "Project": ("status",)}
 _PERSON = {
@@ -53,6 +62,13 @@ def graph_facts(start, nodes, edges):
     """The links of one active record as summary facts. A later employer replaces an earlier one, for the person asked and
     for everyone listed at the company asked; only the newest meeting is current."""
     name = lambda n: nodes.get(n, {}).get("name") or n.split(":", 1)[1]
+    left = {(src, dst): _day(edge) for (kind, src, dst), edge in edges.items() if kind == "WORKED_FOR"}
+    # leaving a company ends the job there, unless a newer source says the person works there again
+    edges = {
+        key: edge
+        for key, edge in edges.items()
+        if key[0] != "WORKS_AT" or key[1:] not in left or left[key[1:]] < _day(edge)
+    }
     employed = {}  # person -> (newest day, companies of that day)
     for (kind, src, dst), edge in edges.items():
         if kind == "WORKS_AT":
@@ -63,7 +79,14 @@ def graph_facts(start, nodes, edges):
 
     def add(subject, value, edge, **more):
         facts.append(
-            {"subject": subject, "value": value, "revised": _day(edge), "ref": edge.get("ref") or "graph", **more}
+            {
+                "subject": subject,
+                "value": value,
+                "revised": _day(edge),
+                "ref": edge.get("ref") or "graph",
+                "link": True,
+                **more,
+            }
         )
 
     for (kind, src, dst), edge in sorted(edges.items()):
@@ -71,7 +94,7 @@ def graph_facts(start, nodes, edges):
             continue
         other = dst if src == start else src
         if kind == "ATTENDED":
-            add("last meeting", name(other), edge, quiet=True)
+            add("last meeting", name(other), edge, quiet=True, link=False)
         elif kind == "WORKS_AT" and src == start:
             jobs.setdefault(_day(edge), []).append((name(dst), edge))
         elif kind == "WORKS_AT" and dst == start:
@@ -92,18 +115,20 @@ def graph_facts(start, nodes, edges):
     node = nodes.get(start, {})
     for field, subject in (("rel", "relationship"), ("status", "status")):
         if node.get(field):
-            add(subject, node[field], {})
+            add(subject, node[field], {}, link=False)
     return facts
 
 
 def summary(facts, kind, as_of):
-    """-> {"now", "changed", "unknown", "left_out"} of one subject. Each line carries its source and its day ("unknown"
-    when the source gives none); a replaced fact appears under changed only, marked as no longer current."""
+    """-> {"now", "changed", "notes", "unknown", "left_out"} of one subject. Each line carries its source and its day
+    ("unknown" when the source gives none); a replaced fact appears under changed only, marked as no longer current.
+    A memory note says what was true on its day, so notes are listed apart and never as what is true now."""
     text = lambda f: f["subject"] if f["value"] == "yes" else f"{f['subject']}: {f['value']}"
     safe = []
     for f in facts:
         said = f"{f['subject']} {f['value']}"
-        if not memory_filter.patterns(said) and not _MONEY.search(said):
+        private = memory_filter.patterns(said) or _MONEY.search(said) or (not f.get("link") and _PRIVATE.search(said))
+        if not private:
             safe.append({**f, "cite": f.get("ref") or f.get("source") or "unknown"})
     merged = synthesize(safe, as_of)
     of = {f["subject"]: f for f in safe}
@@ -115,14 +140,17 @@ def summary(facts, kind, as_of):
 
     since = str(date.fromisoformat(as_of) - timedelta(days=RECENT_DAYS))
     claims = sorted(merged["claims"], key=lambda c: c["revised"], reverse=True)
+    notes = [line(c) for c in claims if of[c["subject"]].get("note")]
+    claims = [c for c in claims if not of[c["subject"]].get("note")]
     now = [line(c) for c in claims if not of[c["subject"]].get("gone")]
     changed = [line(c) for c in claims if c["revised"] >= since or of[c["subject"]].get("gone")]
     changed += [line(f, "no longer current: ") for f in merged["superseded"] if not f.get("quiet")]
     changed.sort(key=lambda row: row["date"] if row["date"] != "unknown" else "", reverse=True)
-    filled = {f.get("slot") or f["subject"] for f in safe}
+    filled = {f.get("slot") or f["subject"] for f in safe if not f.get("note")}
     return {
         "now": now[:NOW_MAX],
         "changed": changed[:CHANGED_MAX],
+        "notes": notes[:NOTES_MAX],
         "unknown": [slot for slot in _SLOTS.get(kind, ()) if slot not in filled],
-        "left_out": max(0, len(now) - NOW_MAX) + max(0, len(changed) - CHANGED_MAX),
+        "left_out": max(0, len(now) - NOW_MAX) + max(0, len(changed) - CHANGED_MAX) + max(0, len(notes) - NOTES_MAX),
     }

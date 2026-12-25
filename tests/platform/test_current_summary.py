@@ -3,6 +3,7 @@
 import unittest
 from datetime import datetime
 
+from lifeos.platform import synthesis
 from lifeos.platform.gate import mcp_access
 from lifeos.platform.graph import graph_index as gi
 from lifeos.platform.graph import graph_life_key
@@ -58,24 +59,43 @@ class CurrentSummary(unittest.TestCase):
             {"id": "m1", "text": "Pat Sample prefers short notes.", "stored_at_ct": "Dec 24 2026, 9:00 AM CT"},
             {"id": "m2", "text": "Pat Sample is in therapy.", "stored_at_ct": "Dec 24 2026, 9:00 AM CT"},
             {"id": "m3", "text": "Pat Sample asked for $250,000.", "stored_at_ct": "Dec 24 2026, 9:00 AM CT"},
+            {"id": "m4", "text": "Pat Sample is in the hospital.", "stored_at_ct": "Dec 24 2026, 9:00 AM CT"},
+            {"id": "m5", "text": "Pat Sample earns 250,000 a year.", "stored_at_ct": "Dec 24 2026, 9:00 AM CT"},
+            {"id": "m6", "text": "Lee Sample is leaving for Gamma.", "stored_at_ct": "Dec 24 2026, 9:00 AM CT"},
+            {"id": "m7", "text": "Pat Sample works at Acme Labs.", "stored_at_ct": "May 1 2024, 9:00 AM CT"},
         ]
         out = self.ask("What should I know before talking to Pat Sample?", honcho=lambda _q: {"items": notes})
         said = out["summary"]
         self.assertEqual((out["status"], said["unknown"]), ("OK", ["relationship"]))
         self.assertEqual(
             [(r["fact"], r["source"], r["date"]) for r in said["now"]],
-            [
-                ("noted m1: Pat Sample prefers short notes.", "honcho: memory m1", "2026-12-24"),
-                ("works at: Beta Works", "graph: repo:docs/x.md", "2026-12-20"),
-            ],
+            [("works at: Beta Works", "graph: repo:docs/x.md", "2026-12-20")],
+        )
+        self.assertEqual(
+            [(r["source"], r["date"]) for r in said["notes"]],
+            [("honcho: memory m1", "2026-12-24"), ("honcho: memory m7", "2024-05-01")],
         )
         self.assertIn("no longer current: works at: Acme Labs", [r["fact"] for r in said["changed"]])
-        self.assertNotRegex(str(out), "therapy|250,000")
+        self.assertNotRegex(str(out), "therapy|250,000|hospital|Gamma")
 
     def test_a_company_does_not_list_someone_who_moved_as_working_there(self):
         said = self.ask("Current understanding of Acme Labs")["summary"]
         self.assertEqual([r["fact"] for r in said["now"]], ["works here: Lee Sample"])
         self.assertEqual([r["fact"] for r in said["changed"]], ["no longer here: Pat Sample: now at Beta Works"])
+
+    def test_leaving_a_company_ends_the_job_there(self):
+        nodes = {
+            "Person:p": {"kind": "Person", "name": "Pat Sample"},
+            "Company:c": {"kind": "Company", "name": "City Clinic"},
+        }
+        works, left = ("WORKS_AT", "Person:p", "Company:c"), ("WORKED_FOR", "Person:p", "Company:c")
+        edges = {works: {"evidence_at": "2026-01-01"}, left: {"evidence_at": "2026-06-01"}}
+        said = lambda start: [f["subject"] for f in synthesis.graph_facts(start, nodes, edges)]
+        self.assertEqual(said("Person:p"), ["formerly worked for City Clinic"])
+        self.assertEqual(said("Company:c"), ["Pat Sample worked for City Clinic"])
+        edges[works]["evidence_at"] = "2026-09-01"  # hired again; a company's own name is never taken for a health fact
+        now = synthesis.summary(synthesis.graph_facts("Person:p", nodes, edges), "Person", "2026-12-25")["now"]
+        self.assertIn("works at: City Clinic", [r["fact"] for r in now])
 
     def test_a_project_answers_from_the_active_projects_and_needs_their_grant(self):
         pack = {
