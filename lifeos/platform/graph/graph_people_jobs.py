@@ -130,9 +130,13 @@ def source_report(table, now=None):
     return report, rows
 
 
-def table_people_records(run_day, excluded, table=None, now=None):
-    """-> (nodes, edges, per-source report) for the personal graph, from the people table only."""
+def table_people_records(run_day, excluded, table=None, now=None, only=None):
+    """-> (nodes, edges, per-source report) for the personal graph, from the people table only. With `only`, no row of
+    another source, nor of one that is stale, partial or failed, takes part in any record."""
     report, rows = source_report(table or people_table.Table(), now)
+    if only is not None:
+        good = {r["source"] for r in report if r["state"] == "ok" and r["source"] in only}
+        rows = [r for r in rows if (r.get("src", "contacts") if r.get("s") == "fact" else r.get("s")) in good]
     counts, proposals, info = {}, [], {}
     nodes, edges, people = P.people_records(rows, run_day, counts, proposals, info)
     excluded.update(counts)

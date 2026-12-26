@@ -141,6 +141,17 @@ class PeopleTable(unittest.TestCase):
         self.assertEqual(excluded["people_live_records"], 2)
         self.assertTrue(nodes)
 
+    def test_with_only_no_word_of_a_stale_or_unlisted_source_is_in_any_record(self):
+        table, later = MemoryTable(), NOW + timedelta(days=30)
+        table.replace("gmail", [row("gmail", "Sam Oldname", "s@example.com")], now=NOW)
+        table.replace("memory", [row("memory", "Sam Memory", "m@example.com")], now=later)
+        table.replace("contacts", [row("contacts", "Sam Sample", "s@example.com")], now=later)
+        nodes, edges, report = J.table_people_records("2027-01-14", {}, table, later, only=("contacts", "gmail"))
+        self.assertEqual({r["source"]: r["state"] for r in report}["gmail"], "stale")
+        self.assertIn("Sam Sample", str(nodes))
+        for old in ("Oldname", "Memory", "gmail:", "memory:"):
+            self.assertNotIn(old, str((nodes, edges)))
+
     def test_an_exception_in_a_reader_is_a_fixed_error_and_never_raises_out_of_the_job(self):
         table = MemoryTable()
 
