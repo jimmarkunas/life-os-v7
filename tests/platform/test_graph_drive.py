@@ -86,7 +86,7 @@ class DriveQuestions(unittest.TestCase):
             {"question": "What phrase is stated in SAMPLE-42?", "_client": "mac-claude-code"},
             self.st(
                 drive_search=lambda a, q, n: {"results": [{"id": i} for i in files][:n]},
-                drive_read=lambda a, i: {**doc, "id": i, "name": files[i][0], "text": files[i][1]},
+                drive_read=lambda a, i, find: {**doc, "id": i, "name": files[i][0], "text": files[i][1]},
             ),
         )
         said = [f["subject"] for f in out["facts"] if f["source"] == "drive"]
@@ -96,7 +96,7 @@ class DriveQuestions(unittest.TestCase):
         doc = {"name": "Made-up note", "web_view_link": "https://drive.example/file", "modified": "2026-12-20"}
         hits = [{"id": "gone12345678", "name": "Made-up gone file"}, {"id": "note12345678"}]
 
-        def drive_read(account, file_id):
+        def drive_read(account, file_id, find):
             if file_id.startswith("gone"):
                 raise OSError("404")
             return {**doc, "id": file_id, "text": "SAMPLE-42 is parked."}
@@ -112,7 +112,7 @@ class DriveQuestions(unittest.TestCase):
     def test_no_file_name_is_given_after_the_drive_right_ends(self):
         allowed = [True]
 
-        def drive_read(account, file_id):
+        def drive_read(account, file_id, find):
             allowed[0] = file_id.startswith("sheet")  # the right ends during the second read
             return {"name": "Made-up sheet", "text": None}
 
@@ -161,6 +161,22 @@ class DriveQuestions(unittest.TestCase):
         said = self.ask_row()[0]["facts"][0]["value"]
         for part in ("waiting on the made-up vendor", "https://drive.example/file", "last changed 2026-12-20"):
             self.assertIn(part, said)
+
+    def test_a_long_row_gives_the_part_that_holds_the_asked_detail_and_a_tab_not_read_is_said(self):
+        row = "SAMPLE-42 | " + "made-up filler " * 60 + "| At 3:07 PM the vendor said parked. | " + "more filler " * 60
+        for text, facts, files in ((row, 1, None), ("SAMPLE-7 | elsewhere", 0, ["Made-up sheet"])):
+            doc = {"name": "Made-up sheet", "web_view_link": "https://drive.example/file", "modified": "2026-12-20"}
+            out = gt.run(
+                "ask_sources",
+                {"question": "What did the vendor say at 3:07 PM in SAMPLE-42?", "_client": "mac-claude-code"},
+                self.st(
+                    drive_search=lambda *_a: {"results": [{"id": "sheet1234567"}]},
+                    drive_read=lambda *_a, d=doc, t=text: {**d, "text": t, "text_note": "first_tab_only"},
+                ),
+            )
+            said = [f["value"] for f in out["facts"] if f["source"] == "drive"]
+            self.assertEqual((len(said), out.get("unreadable_files")), (facts, files))
+            self.assertTrue(all("SAMPLE-42" in v and "3:07 PM the vendor said parked" in v for v in said))
 
     def test_an_id_a_found_fact_holds_does_not_ask_drive(self):
         out, searched = self.ask_row(memory="SAMPLE-42 is parked.")

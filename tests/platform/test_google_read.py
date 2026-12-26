@@ -138,6 +138,8 @@ class FakeGoogle:
                     },
                 }
             )
+        if "text/csv" in url:
+            return self._raw(b'id,note\nS-1,see S-2\nS-2,"two\nlines"\n')
         if "/export?" in url:
             return self._raw(b"doc text")
         if "alt=media" in url:
@@ -161,7 +163,11 @@ class FakeGoogle:
                 {
                     "id": "file111111",
                     "name": "n",
-                    "mimeType": "application/vnd.google-apps.document" if "doc" in url else "text/plain",
+                    "mimeType": "application/vnd.google-apps.document"
+                    if "doc" in url
+                    else G.GOOGLE_SHEET
+                    if "sheet" in url
+                    else "text/plain",
                     "modifiedTime": "2026-11-01T00:00:00Z",
                     "webViewLink": "https://drive.example/file111111",
                 }
@@ -283,6 +289,14 @@ class Reads(unittest.TestCase):
         )  # a Google Doc is exported as plain text
         big = G.Google(creds_for, FakeGoogle()).drive_read("personal", "file111111")
         self.assertFalse(big["truncated"])
+
+    def test_a_sheet_reads_as_rows_and_a_looked_for_id_starts_at_its_own_row(self):
+        client, _ = google()
+        whole = client.drive_read("personal", "sheet11111")
+        self.assertEqual(
+            (whole["text"], whole["text_note"]), ("id | note\nS-1 | see S-2\nS-2 | two lines", "first_tab_only")
+        )
+        self.assertEqual(client.drive_read("personal", "sheet11111", "S-2")["text"], "S-2 | two lines")
 
     def test_every_google_request_is_a_get_except_the_one_token_exchange(self):
         client, fake = google()

@@ -220,8 +220,12 @@ def _provenance(source):
 
 
 def _tombstones(honcho, ws):
+    return _dead(honcho.listing(ws))
+
+
+def _dead(rows):
     dead = {}
-    for row in honcho.listing(ws):
+    for row in rows:
         env = _envelope(row)
         if env and env.get("kind") == "tombstone" and isinstance(env.get("of"), str):
             dead[env["of"]] = {
@@ -375,7 +379,7 @@ def _screen(state, client, ct, text, source):
         _refuse_sensitive(state, client, ct, category)
 
 
-POOL = 30  # candidates read from Honcho's rank before they are ordered by the query's own words
+POOL = 100  # the most Honcho returns: tombstones sit in the same list and took most of a pool of 30
 STOP = frozenset(
     "the and for with about from that this what which who whom when where why how are was were has have had not but "
     "into than then they them their his her its our your you jim".split()
@@ -383,7 +387,20 @@ STOP = frozenset(
 
 
 def _words(text):
-    return {w for w in re.findall(r"[a-z0-9]+", text.casefold()) if len(w) > 2 and w not in STOP}
+    """The words that say what a text is about, without their endings ("ideas" is "idea", "named" is "names"); a short
+    name with a digit ("v8") is one of them."""
+
+    def stem(word):
+        word = re.sub(r"(?:ing|ed|s)$", "", word) if len(word) > 4 else word
+        return word[:-1] if len(word) > 3 and word.endswith("e") else word
+
+    found = re.findall(r"[a-z0-9]+", text.casefold())
+    return {stem(w) for w in found if (len(w) > 2 or re.fullmatch(r"[a-z]\d", w)) and w not in STOP}
+
+
+def shared_words(question, text):
+    """-> how many of the question's own words the text holds."""
+    return len(_words(question) & _words(text))
 
 
 def _ranked(rows, query):
@@ -401,12 +418,24 @@ def _ranked(rows, query):
     return [row for _, row in sorted(enumerate(rows), key=score)]
 
 
-def _recall(honcho, ws, query, top_k, dead):
+def _recall(honcho, ws, query, top_k, listed, dead):
     """-> (items, excluded): at most top_k current facts, those holding most of the query's words first, then in
-    Honcho's rank order. Each candidate is read again just before output; one that is gone or whose stored envelope
-    changed since the query is dropped and counted."""
+    Honcho's rank order. `listed` is the peer's whole list, already read for the tombstones: a fact in it that holds a
+    word of the query is a candidate even when Honcho's rank left it out. Each candidate is read again just before
+    output; one that is gone or whose stored envelope changed since the query is dropped and counted."""
     items, excluded = [], {"revoked": 0, "changed_since_read": 0}
-    for row in _ranked(honcho.query(ws, query, max(top_k * 3, POOL)), query):
+    rows = honcho.query(ws, query, POOL)
+    near = {row.get("id") for row in rows}
+    for row in listed:
+        env = _envelope(row)
+        if (
+            row.get("id") not in near
+            and env
+            and env.get("kind") == "fact"
+            and shared_words(query, str(env.get("text")))
+        ):
+            rows = [*rows, row]
+    for row in _ranked(rows, query):
         if len(items) >= top_k:
             break
         env = _envelope(row)
@@ -435,9 +464,10 @@ def live_texts(honcho, query):
     """-> the current memories nearest `query` (id, text, stored day), one read for a whole question: a corrected or revoked
     memory is never among them. The gateway's own recall stays capped at RECALL_MAX; this is for a check and a summary."""
     ws = _workspace({"workspace": "Personal"})
+    listed = honcho.listing(ws)
     return [
         {"id": i["id"], "text": i["text"], "stored_at_ct": i["stored_at_ct"]}
-        for i in _recall(honcho, ws, query, LINK_READ, _tombstones(honcho, ws))[0]
+        for i in _recall(honcho, ws, query, LINK_READ, listed, _dead(listed))[0]
     ]
 
 
@@ -509,8 +539,9 @@ def _run(op, args, state):
         }
     if op == "memory_recall":
         top_k = _top_k(args)
-        dead = _tombstones(honcho, ws)
-        items, excluded = _recall(honcho, ws, _text(args, "query"), top_k, dead)
+        listed = honcho.listing(ws)
+        dead = _dead(listed)
+        items, excluded = _recall(honcho, ws, _text(args, "query"), top_k, listed, dead)
         if args.get("include_history") == "true":
             items += _history(dead, max(0, top_k - len(items)))
         out = {
@@ -533,8 +564,9 @@ def _run(op, args, state):
         if len(question) > QUESTION_MAX or level not in ASK_LEVELS:
             raise MemoryError_("invalid_argument")
         _asks_left(state, client, _clock(state).timestamp())
-        dead = _tombstones(honcho, ws)
-        considered, excluded = _recall(honcho, ws, question, CONSIDERED, dead)
+        listed = honcho.listing(ws)
+        dead = _dead(listed)
+        considered, excluded = _recall(honcho, ws, question, CONSIDERED, listed, dead)
         try:
             old = excluded["revoked"] > 0 or _unfinished(honcho, ws, dead) or _old_among_hits(honcho, ws, question)
         except MemoryError_:

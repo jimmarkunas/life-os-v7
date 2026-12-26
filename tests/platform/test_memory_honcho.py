@@ -456,6 +456,15 @@ class _RecallSafeguards(unittest.TestCase):
         self.assertEqual(self.recall(top_k=20)["count"], 3)
         self.assertEqual(self.recall(top_k=2)["count"], 2)
 
+    def test_a_fact_honcho_left_out_is_found_by_its_words_whatever_their_ending(self):
+        text = "Made-up kites are stored in the blue shed."
+        kept = run("memory_store", {"workspace": "Personal", "text": text, "source": "chat"}, self.h)["id"]
+        self.h.query = lambda ws, query, top_k, peer=mh.PEER: self.h.mine(peer)[:3]  # its rank never reaches the fact
+        ask = {"workspace": "Personal", "query": "Where is a kite stored?"}
+        self.assertEqual(run("memory_recall", ask, self.h)["items"][0]["id"], kept)
+        run("memory_revoke", {"workspace": "Personal", "id": kept}, self.h)
+        self.assertNotIn(kept, [i["id"] for i in run("memory_recall", ask, self.h)["items"]])
+
     def test_a_top_k_that_is_not_a_positive_integer_is_refused(self):
         for bad in (0, -1, True, 2.5, "3"):
             err = refused(self, "memory_recall", {"workspace": "Personal", "query": "zebra", "top_k": bad}, self.h)

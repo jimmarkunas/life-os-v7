@@ -510,6 +510,21 @@ def _id_at(ident, text):
     return re.search(rf"(?<![\w-]){re.escape(ident)}(?![\w-])", text)
 
 
+def _around_id(text, ident, question):
+    """The part of a file that answers for `ident`: from just before it, or, when its row is longer than a fact may be, the
+    part of that row that holds most of the question's other words and times."""
+    at = _id_at(ident, text).start()
+    end = text.find("\n", at)
+    row = text[at : end if end >= 0 else len(text)]
+    asked = {w for w in re.findall(r"\d{1,2}:\d{2}|[a-z0-9]{4,}", question.replace(ident, " ").casefold())}
+    if len(row) <= FACT_MAX or not asked:
+        return text[max(0, at - 100) :]
+    low = row.casefold()
+    starts = [0, *sorted(max(0, m.start() - 100) for w in asked for m in re.finditer(re.escape(w), low))]
+    best = max(starts, key=lambda s: sum(w in low[s : s + FACT_MAX - 50] for w in asked))
+    return f"{ident} … {row[best:]}" if best else text[max(0, at - 100) :]
+
+
 def _unheld_id(question, facts):
     """-> the first id the question names, other than a Jira key, that no found fact holds, or None."""
     said = " ".join(f"{f['subject']} {f['value']}" for f in facts)
@@ -739,12 +754,15 @@ def _asked(source, args, state, now):
                 if not isinstance(file_id, str) or not _drive_allowed(args, state, account, "drive_read"):
                     return None
                 try:
-                    got = read(account, file_id)
+                    got = read(account, file_id, *([args["_find"]] if args.get("_find") else []))
                 except Exception:  # noqa: BLE001  gone or export refused: this file only, the next hit is tried
                     got = None
                 if not _drive_allowed(args, state, account, "drive_read"):
                     return None
-                if not isinstance(got, dict) or not isinstance(got.get("text"), str):
+                held = isinstance(got, dict) and isinstance(got.get("text"), str)
+                if held and args.get("_find") and got.get("text_note") == "first_tab_only":
+                    held = _id_at(args["_find"], got["text"])  # the id may be on a tab that was not read
+                if not held:
                     note, unread = args.get("_note"), str((got or {}).get("name") or hit.get("name") or file_id)
                     if isinstance(note, dict) and unread not in note.setdefault("unreadable", []):
                         note["unreadable"].append(unread)
@@ -758,9 +776,8 @@ def _asked(source, args, state, now):
             if not isinstance(name, str) or not isinstance(link, str) or not isinstance(modified, str):
                 return None
             text = doc["text"]
-            found_id = _id_at(args["_find"], text) if args.get("_find") else None
-            if found_id:  # the text around the id, not the head of the file
-                text = text[max(0, found_id.start() - 100) :]
+            if args.get("_find") and _id_at(args["_find"], text):  # the text around the id, not the head of the file
+                text = _around_id(text, args["_find"], args["question"])
             return {
                 "facts": [
                     {
@@ -1285,8 +1302,25 @@ def _mark(shown, keys):
         shown.clear()
 
 
+def _keep_memory(question, ranked, room):
+    """The first `room` items. When no memory is among them, the memory that says most of the question's words takes the
+    place of the last fact that is not a status, if it says at least two of them and more than that fact does."""
+    from lifeos.platform.memory_honcho import shared_words  # noqa: PLC0415  (as in `wire`)
+
+    top = ranked[:room]
+    says = lambda i: shared_words(question, i["subject"])
+    memories = [i for i in ranked[room:] if i["fact"]["source"] == "honcho"]
+    places = [n for n, i in enumerate(top) if not i["subject"].startswith("status ")]
+    if memories and places and not any(i["fact"]["source"] == "honcho" for i in top):
+        best = max(memories, key=says)
+        if says(best) >= max(2, says(top[places[-1]]) + 1):
+            top[places[-1]] = best
+    return top
+
+
 def _gate(out, state, args, remember):
-    """WP4: at most three cited facts, canonical first; for a natural question nothing already shown to this client shows again."""
+    """WP4: at most three cited facts, canonical first; for a natural question nothing already shown to this client shows
+    again, and a memory that states what was asked keeps a place."""
     shown = state.setdefault("shown", {}).setdefault(args.get("_client"), set()) if remember else set()
     before = set(shown)
     items = [
@@ -1299,11 +1333,8 @@ def _gate(out, state, args, remember):
         }
         for f in out["facts"]
     ]
-    got = context_gate.gate(items, shown=shown)
-    if remember:
-        keys, later = [i["key"] for i in got["items"]], SHOWN.get()
-        _mark(shown, keys) if later is None else later.append((shown, keys))
-    facts = [i["fact"] for i in got["items"]]
+    got = context_gate.gate(items, shown=shown, limit=len(items))
+    new = [i["fact"] for i in got["items"]]
     status = next(
         (
             i["fact"]
@@ -1311,10 +1342,15 @@ def _gate(out, state, args, remember):
             if i["fact"]["authority"] == "canonical"
             and i["subject"].startswith("status ")
             and context_gate.item_key(i) in before
-            and i["fact"] not in facts
+            and i["fact"] not in new
         ),
         None,
     )  # a repeated question still answers with its canonical status, once
+    room = context_gate.MAX_ITEMS - bool(status)
+    kept = _keep_memory(args["question"], got["items"], room) if remember else got["items"][:room]
+    if remember:
+        keys, later = [i["key"] for i in kept], SHOWN.get()
+        _mark(shown, keys) if later is None else later.append((shown, keys))
     note = (
         {
             "restated": status["subject"],
@@ -1325,7 +1361,7 @@ def _gate(out, state, args, remember):
     )
     return {
         **out,
-        "facts": ([status] if status else []) + facts[: context_gate.MAX_ITEMS - bool(status)],
+        "facts": ([status] if status else []) + [i["fact"] for i in kept],
         "dropped": got["dropped"],
         **note,
     }

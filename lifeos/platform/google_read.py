@@ -5,6 +5,7 @@ omitted or unknown account is refused before Google is called. A credential is h
 and never returned, logged or put in an error. Fixed reasons only."""
 
 import base64
+import csv
 import hashlib
 import datetime
 import json
@@ -47,6 +48,8 @@ SECRET = re.compile(
 )
 TEXT_TYPES = ("text/", "application/json")
 GOOGLE_DOC = "application/vnd.google-apps.document"
+GOOGLE_SHEET = "application/vnd.google-apps.spreadsheet"  # Drive exports its first tab only
+FIND_BYTES = 2_000_000  # the most read of one file when a row or line is looked for
 OWNER_SHA256 = {
     "personal": "46f409d1f24b8a492700db422d65ed2fa94cd8dfc1a2c7e80f8c8401f095a498",
     "bytalos": "cd72ab1e22b5e26f609ac8c9ed57d3ff3ec3db74c5c55a0be34cb35ea425f1d9",
@@ -141,7 +144,7 @@ class Google:
             raise GoogleError("scope_missing")
         return data["access_token"]
 
-    def _get(self, account, service, url, raw=False):
+    def _get(self, account, service, url, raw=False, limit=MAX_TEXT * 4):
         request = urllib.request.Request(
             url,
             headers={"Authorization": "Bearer " + self._token(account, service), "Accept": "application/json"},
@@ -150,7 +153,7 @@ class Google:
         if raw:
             try:
                 with self.opener(request, timeout=15) as reply:
-                    return reply.read(MAX_TEXT * 4).decode("utf-8", "replace")
+                    return reply.read(limit).decode("utf-8", "replace")
             except urllib.error.HTTPError as error:
                 raise GoogleError("not_found" if error.code == 404 else "google_unavailable") from None
             except Exception:  # noqa: BLE001
@@ -318,17 +321,23 @@ class Google:
             ],
         }
 
-    def drive_read(self, account, file_id):
+    def drive_read(self, account, file_id, find=None):
+        """`find` (an id; the gateway's own source question only) starts the text at the row or line that holds it."""
         check_account(account)
         if not isinstance(file_id, str) or not ID.match(file_id):
             raise GoogleError("bad_id")
         quoted = urllib.parse.quote(file_id)
         meta = self._get(account, "drive", f"{DRIVE}/{quoted}?fields=id,name,mimeType,modifiedTime,size,webViewLink")
         mime, text = meta.get("mimeType", ""), None
+        most = {"raw": True, **({"limit": FIND_BYTES} if find else {})}
         if mime == GOOGLE_DOC:
-            text = self._get(account, "drive", f"{DRIVE}/{quoted}/export?mimeType=text/plain", raw=True)
+            text = self._get(account, "drive", f"{DRIVE}/{quoted}/export?mimeType=text/plain", **most)
+        elif mime == GOOGLE_SHEET:
+            text = _rows(self._get(account, "drive", f"{DRIVE}/{quoted}/export?mimeType=text/csv", **most))
         elif mime.startswith(TEXT_TYPES):
-            text = self._get(account, "drive", f"{DRIVE}/{quoted}?alt=media", raw=True)
+            text = self._get(account, "drive", f"{DRIVE}/{quoted}?alt=media", **most)
+        if find and text:
+            text = _from_line(_redact(text, [0]), find)
         return _clean(
             {
                 "account": account,
@@ -339,7 +348,7 @@ class Google:
                 "modified": meta.get("modifiedTime"),
                 "web_view_link": meta.get("webViewLink"),
                 "text": text,
-                "text_note": None if text is not None else "not_a_text_file",
+                "text_note": "not_a_text_file" if text is None else "first_tab_only" if mime == GOOGLE_SHEET else None,
             }
         )
 
@@ -530,6 +539,21 @@ def _redact(value, count):
     if isinstance(value, list):
         return [_redact(v, count) for v in value]
     return value
+
+
+def _rows(text):
+    """An exported sheet as one line per row, its filled cells joined with " | "."""
+    rows = csv.reader(text.splitlines(keepends=True))
+    return "\n".join(" | ".join(" ".join(c.split()) for c in row if c.strip()) for row in rows if any(row))
+
+
+def _from_line(text, find):
+    """The text from the line that holds `find`: a row with a cell that is exactly the id before one that mentions it."""
+    lines = text.splitlines()
+    exact = (n for n, line in enumerate(lines) if find in line.split(" | "))
+    named = (n for n, line in enumerate(lines) if re.search(rf"(?<![\w-]){re.escape(find)}(?![\w-])", line))
+    at = next(exact, next(named, None))
+    return text if at is None else "\n".join(lines[at:])
 
 
 def _clean(out):
