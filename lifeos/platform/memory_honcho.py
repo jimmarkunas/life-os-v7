@@ -295,8 +295,8 @@ def _suppressed_facts(honcho, ws):
 
 def _repeats_suppressed(honcho, ws, answer, question, live=()):
     """True when a metered answer may rest on a corrected or revoked memory: it repeats such a text (ignoring case and
-    punctuation), or such a memory ranks among the hits for the question (holds at least half of its words and the answer
-    uses a word of it the question lacks). Honcho reasons on its own side, so recall's tombstones cannot cover the answer;
+    punctuation), or such a memory ranks among the hits for the question (holds at least half of the question's words and a third of its own,
+    and the answer uses a word of it the question lacks). Honcho reasons on its own side, so recall's tombstones cannot cover the answer;
     the quarantine peer holds the suppressed texts.
     A correction usually keeps most of the old words. So when the answer uses a word only the `live` memory that replaced
     this one has, the words the two share prove nothing and the corrected fact is served; a revoked memory has no
@@ -319,7 +319,9 @@ def _repeats_suppressed(honcho, ws, answer, question, live=()):
             and (_words(now) - _words(raw) - want) & used
         ):
             extra -= _words(now)
-        ranks = shared and 2 * len(shared) >= len(want)
+        # about the question: half of its words, and a real part (a third) of the old memory's own: a long unrelated
+        # memory that shares two common words with a short question is not about it
+        ranks = shared and 2 * len(shared) >= len(want) and 3 * len(shared) >= len(_words(raw))
         if (len(text) >= 12 and f" {text} " in said) or (ranks and (extra or bare_yes)):
             return True
     return False

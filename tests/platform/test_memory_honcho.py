@@ -337,6 +337,15 @@ class _Ask(unittest.TestCase):
         self.assertNotIn("withheld", asked(old, "It is indigo today.", **twice))
         self.assertTrue(asked(old, "It is cobalt today.", **twice)["withheld"])
 
+    def test_a_long_unrelated_old_memory_sharing_two_words_with_the_question_does_not_withhold(self):
+        h = FakeHoncho()
+        long = "The launch step of the live test run used the amber paper form and then filed it with the quarterly review board."
+        old = run("memory_store", {"workspace": "Personal", "text": long, "source": "uat"}, h)
+        run("memory_correct", {"workspace": "Personal", "id": old["id"], "text": NEW, "source": "uat"}, h)
+        h.chat = lambda ws, question, level: "The code is blue, filed in amber folders."
+        out = run("memory_ask", {"workspace": "Personal", "question": "What is the launch code?"}, h)
+        self.assertNotIn("withheld", out)
+
     def test_a_bare_yes_is_withheld_when_a_suppressed_memory_supports_it(self):
         h = FakeHoncho()
         old = run("memory_store", {"workspace": "Personal", "text": OLD, "source": "uat"}, h)

@@ -75,7 +75,7 @@ def graph_facts(start, nodes, edges):
             day, at = employed.get(src, ("", set()))
             if _day(edge) >= day:
                 employed[src] = (_day(edge), (at if _day(edge) == day else set()) | {dst})
-    facts, jobs = [], {}
+    facts, jobs, meetings = [], {}, []
 
     def add(subject, value, edge, **more):
         facts.append(
@@ -94,7 +94,7 @@ def graph_facts(start, nodes, edges):
             continue
         other = dst if src == start else src
         if kind == "ATTENDED":
-            add("last meeting", name(other), edge, quiet=True, link=False)
+            meetings.append((_day(edge), other, edge))
         elif kind == "WORKS_AT" and src == start:
             jobs.setdefault(_day(edge), []).append((name(dst), edge))
         elif kind == "WORKS_AT" and dst == start:
@@ -112,6 +112,12 @@ def graph_facts(start, nodes, edges):
         else:
             words = kind.lower().replace("_", " ")
             add(f"{name(src)} {words} {name(dst)}", "yes", edge, slot="people")
+    if (
+        meetings
+    ):  # the newest one, by its title from the graph; never the internal key, and no title leaves the line out
+        _, other, edge = max(meetings, key=lambda m: m[0])
+        if nodes.get(other, {}).get("name"):
+            add("last meeting", nodes[other]["name"], edge, quiet=True, link=False)
     for rows in jobs.values():  # one fact per day, so two jobs seen the same day are both current
         add("works at", "; ".join(n for n, _ in rows), rows[0][1])
     node = nodes.get(start, {})

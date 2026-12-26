@@ -1496,18 +1496,41 @@ def _summary(question, args, state, now):
         return {"facts": facts, "freshness": "fresh", "provenance": {"fetched_at": ct_stamp.stamp(now)}}
 
     def drive(_question):
-        asked = name + (" bytalos" if re.search(r"\bbytalos\b", question, re.I) else "")
-        got = _asked("drive", {**args, "question": asked}, state, now)
-        if got is None:
+        """One search, no file read: a summary lists a file named for the subject and when it changed, never its text.
+        The read (metadata, then export) was two more calls, each able to take the whole budget, for text never used."""
+        account = "bytalos" if re.search(r"\bbytalos\b", question, re.I) else "personal"
+        search = state.get("drive_search")
+        if not callable(search) or not _drive_allowed(args, state, account, "drive_search"):
             return None
-        facts = []
-        for f in got["facts"]:
-            found = re.match(r"(\S+) \(last changed ([^)]*)\)", f["value"])
-            if found and _says(
-                f["subject"], name
-            ):  # a file named for the full subject: when it changed, never its text
-                facts.append({"subject": f["subject"], "value": "yes", "revised": _iso(found[2]), "ref": found[1]})
-        return {**got, "facts": facts}
+        found = search(account, name + (" bytalos" if account == "bytalos" else ""), 1)
+        rows = (
+            found.get("results")
+            if isinstance(found, dict) and _drive_allowed(args, state, account, "drive_search")
+            else None
+        )
+        if not isinstance(rows, list):
+            return None
+        facts = [
+            {
+                "subject": f"Drive file {r['name']}",
+                "value": "yes",
+                "revised": _iso(r["modified"]),
+                "ref": r["web_view_link"],
+            }
+            for r in rows
+            if isinstance(r, dict)
+            and all(isinstance(r.get(k), str) for k in ("name", "modified", "web_view_link"))
+            and _says(r["name"], name)
+        ]
+        return {
+            "facts": facts,
+            "freshness": "fresh",
+            "provenance": {
+                "source": "drive",
+                "account": account,
+                "fetched_at": found.get("fetched_at") or ct_stamp.stamp(now),
+            },
+        }
 
     def jira(_question):
         more = {"revised": _iso(row.get("updated")), "ref": row["key"]}
