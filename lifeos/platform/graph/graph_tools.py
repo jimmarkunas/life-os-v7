@@ -493,6 +493,23 @@ def _memory_fact(item, args):
     return f"status {args['ticket']}", match.group(1)
 
 
+RECORD_ID = re.compile(r"(?<![\w-])[A-Z][A-Z0-9]*-\d+(?![\w-])")  # an id a question names, such as a sheet row's
+
+
+JIRA_KEY = re.compile(r"(?:LIFE|LOS8|JFM|MEJ|LOS|BAD)-")  # Jira owns these: they never start a Drive search
+
+
+def _id_at(ident, text):
+    """-> where `text` holds exactly this id (SAMPLE-4 is not inside SAMPLE-42), or None."""
+    return re.search(rf"(?<![\w-]){re.escape(ident)}(?![\w-])", text)
+
+
+def _unheld_id(question, facts):
+    """-> the first id the question names, other than a Jira key, that no found fact holds, or None."""
+    said = " ".join(f"{f['subject']} {f['value']}" for f in facts)
+    return next((i for i in RECORD_ID.findall(question) if not (JIRA_KEY.match(i) or _id_at(i, said))), None)
+
+
 def _squash(text):
     return re.sub(r"\W+", " ", str(text)).casefold().strip()
 
@@ -689,7 +706,7 @@ def _asked(source, args, state, now):
             search, read = state.get("drive_search"), state.get("drive_read")
             if not callable(search) or not callable(read) or not _drive_allowed(args, state, account, "drive_search"):
                 return None
-            found = search(account, args["question"][:300], 1)
+            found = search(account, args.get("_find") or args["question"][:300], 1)
             if not _drive_allowed(args, state, account, "drive_search"):
                 return None
             rows = found.get("results") if isinstance(found, dict) else None
@@ -718,11 +735,15 @@ def _asked(source, args, state, now):
             name, link, modified = doc.get("name"), doc.get("web_view_link"), doc.get("modified")
             if not isinstance(name, str) or not isinstance(link, str) or not isinstance(modified, str):
                 return None
+            text = doc["text"]
+            found_id = _id_at(args["_find"], text) if args.get("_find") else None
+            if found_id:  # the text around the id, not the head of the file
+                text = text[max(0, found_id.start() - 100) :]
             return {
                 "facts": [
                     {
                         "subject": f"Drive file {name}",
-                        "value": f"{link} (last changed {modified})\n{doc['text'][:FACT_MAX]}",
+                        "value": f"{link} (last changed {modified})\n{text[:FACT_MAX]}",
                     }
                 ],
                 "freshness": "fresh",
@@ -954,7 +975,7 @@ WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9'&.-]*")
 # company or a title and memory is asked.
 PEOPLE_QUESTION = re.compile(
     r"\b(?:(?:people|persons?|someone|somebody|anyone|anybody|contacts?)\s+(?:who|that|at|in|from|with|for|to|i|we|do|does|"
-    r"knows?|helps?|can|could|might|working)|who(?:'s|\s+(?:is|are|was|were))\s[^?.]*\b(?:at|from)|who(?:'s|\s+(?:is|are))\s+[a-z]{3,}ing\b|who\s+(?!(?:is|are|was|were)\b)[a-z]+)\b",
+    r"knows?|helps?|can|could|might|working)|who(?:'s|\s+(?:is|are|was|were))\s[^?.]*\b(?:at|from)|who(?:'s|\s+(?:is|are))\s+(?-i:[a-z]{3,}ing)\b|who\s+(?!(?:is|are|was|were)\b)[a-z]+)\b",
     re.I,
 )
 TOPIC_SKIP = LEAD | frozenset(
@@ -1588,6 +1609,7 @@ def _ask_sources(args, state):
         raise GraphError(
             "invalid_argument", field="check", valid=list(CHECKS), hint="omit check to answer the question"
         )
+    began = time.monotonic()
     now = state["now"]() if state.get("now") else datetime.now(timezone.utc)
     if args.get("check") == "eligible_owner":
         return resolve_owner(args, state, now)
@@ -1685,7 +1707,7 @@ def _ask_sources(args, state):
         s for s in planned if s in ("honcho", "drive") or args.get(targets[s]) or (s == "graph" and args.get("check"))
     ]
     note = {}
-    args = {**args, "_note": note}
+    args = {**args, "_note": note, "_find": None}  # `_find` is set only below, never by a caller
     providers = {s: (lambda _q, s=s: _asked(s, args, state, now)) for s in order}
     on_demand = _graph_reads_canonical(args, state)
 
@@ -1707,6 +1729,29 @@ def _ask_sources(args, state):
         out["skipped"]["drive"] = "could_not_be_read"
     if natural and not out["facts"] and out["status"] == "DEGRADED" and set(out["skipped"].values()) == {"incomplete"}:
         out["status"] = "UNKNOWN"  # memory is always asked now; a source that answered with nothing is not an outage
+    ident = _unheld_id(question, out["facts"]) if natural else None
+    left = memory_router.BUDGET - (time.monotonic() - began)
+    # Drive is asked for the id itself; a caller without both rights sees no trace of the step
+    if ident and left > 0 and authorized("drive", "before"):
+        more = memory_router.reason(
+            question,
+            {"drive": lambda _q: _asked("drive", {**args, "_find": ident}, state, now)},
+            authorized,
+            sources=["drive"],
+            budget=left,
+        )
+        planned, order = ([*x, "drive"] if "drive" not in x else x for x in (planned, order))
+        hits = [f for f in more["facts"] if _id_at(ident, f"{f['subject']} {f['value']}")]
+        if hits:
+            kept = [f for f in out["facts"] if not f["subject"].startswith("Drive search ")]
+            out.update(facts=[*hits, *kept], used=list(dict.fromkeys([*out["used"], "drive"])))
+            out["skipped"].pop("drive", None)
+            if out["status"] == "UNKNOWN":
+                out["status"] = "OK"
+        elif "drive" in more["skipped"]:
+            out["skipped"]["drive"] = "could_not_be_read"
+            if out["status"] == "OK":
+                out["status"] = "DEGRADED"
     seen = note.get("graph")
     if seen and out["skipped"].get("graph") == "unavailable":
         if "candidates" in seen:

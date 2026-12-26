@@ -241,6 +241,7 @@ class NamedPeople(unittest.TestCase):
         for question in ("Who is helping with records?", "Who was at Harbor?", "Who were at Harbor?"):
             self.assertTrue(gt.PEOPLE_QUESTION.search(question), question)
         self.assertFalse(gt.PEOPLE_QUESTION.search("Who is the delivery lead?"))
+        self.assertFalse(gt.PEOPLE_QUESTION.search("Who is Sterling Bank?"))  # a name that ends in ing is not a verb
 
 
 if __name__ == "__main__":
