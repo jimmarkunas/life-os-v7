@@ -1,0 +1,132 @@
+"""The tabs of a workbook as text, the private lines left out of it, and the part that answers. Made-up data only."""
+
+import io
+import unittest
+import zipfile
+from unittest import mock
+
+from lifeos.platform import drive_text as D
+
+NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+REL = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+
+
+def xlsx(tabs, over=()):
+    """`tabs`: {name: [[cell, ...], ...]}; a number is stored as Excel does, ("date", 46376.5) with a date style."""
+
+    def cell(value):
+        if isinstance(value, tuple):
+            return f'<c s="1"><v>{value[1]}</v></c>'
+        if isinstance(value, (int, float)):
+            return f"<c><v>{value}</v></c>"
+        return f'<c t="inlineStr"><is><t>{value}</t></is></c>'
+
+    names = list(tabs)
+    parts = {
+        "xl/workbook.xml": f"<workbook {NS} {REL}><sheets>"
+        + "".join(f'<sheet name="{t}" sheetId="{n}" r:id="r{n}"/>' for n, t in enumerate(names))
+        + "</sheets></workbook>",
+        "xl/_rels/workbook.xml.rels": "<Relationships>"
+        + "".join(f'<Relationship Id="r{n}" Target="worksheets/s{n}.xml"/>' for n in range(len(names)))
+        + "</Relationships>",
+        "xl/styles.xml": f'<styleSheet {NS}><cellXfs><xf numFmtId="0"/><xf numFmtId="22"/></cellXfs></styleSheet>',
+    }
+    for n, name in enumerate(names):
+        rows = "".join(f"<row>{''.join(map(cell, row))}</row>" for row in tabs[name])
+        parts[f"xl/worksheets/s{n}.xml"] = f"<worksheet {NS}><sheetData>{rows}</sheetData></worksheet>"
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as made:
+        for name, text in {**parts, **dict(over)}.items():
+            made.writestr(name, text)
+    return out.getvalue()
+
+
+class DriveText(unittest.TestCase):
+    def test_every_tab_is_read_and_each_row_names_its_tab(self):
+        text, hidden, unread = D.workbook(
+            xlsx({"Plan": [["Id", "When"], ["S-1", ("date", 46376.5)]], "Old": [["Id", "Note"], ["S-9", 12]]})
+        )
+        self.assertEqual((hidden, unread), (0, []))
+        self.assertEqual(
+            text.split("\n"),
+            ["[Plan, header] Id | When", "[Plan, row 2] S-1 | 2026-12-20 12:00 PM", "[Old, header] Id | Note"]
+            + ["[Old, row 2] S-9 | 12"],
+        )
+
+    def test_a_file_that_unpacks_too_large_or_defines_entities_is_not_read(self):
+        big = xlsx({"Plan": [["Id", "Note"], ["S-1", "x" * 50_000]], "Small": [["Id", "Note"], ["S-2", "kept"]]})
+        self.assertLess(len(big), 5_000)
+        with mock.patch.object(D, "UNPACKED_MAX", 20_000):
+            text, _, unread = D.workbook(big)
+        self.assertEqual((unread, "kept" in text, "xxx" in text), (["Plan"], True, False))
+        with self.assertRaises(ValueError):
+            D.workbook(
+                xlsx({"Plan": [["a", "b"]]}, {"xl/workbook.xml": '<!DOCTYPE x [<!ENTITY a "b">]><x>&a;</x>'}.items())
+            )
+
+    def test_a_line_with_a_password_key_or_id_number_is_left_out_and_ordinary_work_text_is_not(self):
+        private = (
+            "password: made-up-1",
+            "Wifi pw sample99",
+            "pass = sample",
+            "Password | made-up",
+            "login a, passcode is 4471",
+            "API key - abcd1234",
+            "Passport number X1234567",
+            "passport 123456789",
+            "SSN 000-12-3456",
+            "card 3782 822463 10005",
+            "Password for the made-up site: sample",
+            "login: pat / sample",
+            "P<XXXSAMPLE<<PAT<<<<<<<<<<<<<<",
+            "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dF",
+        )
+        for line in private:
+            self.assertEqual(D.without_private(f"before\n{line}\nafter"), (f"before\n{D.LEFT_OUT}\nafter", 1), line)
+        for block in ("Password\nhunter-2x", "Passport\nPat Sample\n123456789", "Site\nPassword\nMail\npat\nab12!cd"):
+            shown = D.without_private(block)[0]
+            self.assertFalse(any(x in shown for x in ("hunter-2x", "123456789", "ab12!cd")), block)
+        key = "-----BEGIN {0}-----\nab/cd+ef\n-----END {0}-----\nafter".format("PRIVATE" + " KEY")
+        self.assertEqual(D.without_private(key)[0].split("\n")[1:], [D.LEFT_OUT, D.LEFT_OUT, "after"])
+        for line in (
+            "Production, credentials and permissions need a yes",
+            "The secret-scan check passed on Dec 20 2026",
+            "Reset the password page design",
+            "https://drive.example/document/d/1aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dF/edit",
+            "docs/platform/made-up-long-path-2026/another-long-part.md",
+            "Two passports were renewed",
+        ):
+            self.assertEqual(D.without_private(line), (line, 0))
+
+    def test_a_table_row_is_left_out_by_the_title_of_its_column(self):
+        text, hidden, _ = D.workbook(
+            xlsx({"Logins": [["Site", "Password", "Note"], ["Mail", "plainword", "x"], ["Shop", "", "none"]]})
+        )
+        self.assertNotIn("plainword", text)
+        self.assertIn("[Logins, row 3] Shop |  | none", text)
+        self.assertIn(D.LEFT_OUT, text)
+        text, _, _ = D.workbook(xlsx({"Cards": [["Name", "Card number"], ["Pat", 4111111111111111]]}))
+        self.assertNotIn("4111", text)
+
+    def test_the_part_that_answers_is_the_header_and_the_best_row_or_the_best_passage(self):
+        rows = [["Id", "Owner", "State"]] + [[f"S-{n}", "Pat", f"made-up filler {n}"] for n in range(200)]
+        rows[150][2] = "waiting for the blue paint"
+        text = D.workbook(xlsx({"First": [["a", "b"]], "Plan": rows}))[0]
+        said = D.passage(text, "Which row waits for blue paint?")
+        self.assertEqual(
+            said.split("\n")[:2],
+            ["[Plan, header] Id | Owner | State", "[Plan, row 151] S-149 | Pat | waiting for the blue paint"],
+        )
+        page = (
+            "Opening words.\n" * 100
+            + "Kite paint\nThe made-up kites are painted blue in May.\n"
+            + "Closing words.\n" * 100
+        )
+        said = D.passage(page, "When are the kites painted?")
+        self.assertIn("painted blue in May", said)
+        self.assertLessEqual(len(said), 600)
+        self.assertEqual(D.passage(page, "Who repairs bicycles?"), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

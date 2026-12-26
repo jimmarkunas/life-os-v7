@@ -297,6 +297,7 @@
 "lifeos/platform/doppler_compare.py":"Bitwarden and Doppler parity: compare each secret name by hash with the value Bitwarden loaded, never printing one.",
 "lifeos/platform/doppler_sync.py":"Bitwarden to Doppler sync: write the named secrets from Bitwarden into Doppler, then read them back by hash, never printing a value.",
 "lifeos/platform/drift.py":"The deployed-version drift check: the watchdog compares each repo-owned file installed on the Oracle VM with `main`.",
+"lifeos/platform/drive_text.py":"What the Drive reader and the question tool may show of a file: every tab of a workbook as text, without the lines that look like a password, a key, or a government or ca",
 "lifeos/platform/drive_week.py":"The Weekly Review's Drive lane, read-only: counts of one Drive account's files made or changed in a window, plus unfiled and duplicate counts.",
 "lifeos/platform/egress.py":"Other ways to reach a page that a plain request from the GitHub runner cannot; each returns lifeos.platform.http.Fetched facts.",
 "lifeos/platform/figma_revision.py":"A Figma file's current revision, read-only: the one fact a canon citation of a Figma file is checked against.",

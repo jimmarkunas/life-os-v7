@@ -14,6 +14,7 @@ import time
 from lifeos.platform import (
     context_gate,
     ct_stamp,
+    drive_text,
     memory_router,
     service_owners,
     skill_manifest,
@@ -510,19 +511,8 @@ def _id_at(ident, text):
     return re.search(rf"(?<![\w-]){re.escape(ident)}(?![\w-])", text)
 
 
-def _around_id(text, ident, question):
-    """The part of a file that answers for `ident`: from just before it, or, when its row is longer than a fact may be, the
-    part of that row that holds most of the question's other words and times."""
-    at = _id_at(ident, text).start()
-    end = text.find("\n", at)
-    row = text[at : end if end >= 0 else len(text)]
-    asked = {w for w in re.findall(r"\d{1,2}:\d{2}|[a-z0-9]{4,}", question.replace(ident, " ").casefold())}
-    if len(row) <= FACT_MAX or not asked:
-        return text[max(0, at - 100) :]
-    low = row.casefold()
-    starts = [0, *sorted(max(0, m.start() - 100) for w in asked for m in re.finditer(re.escape(w), low))]
-    best = max(starts, key=lambda s: sum(w in low[s : s + FACT_MAX - 50] for w in asked))
-    return f"{ident} … {row[best:]}" if best else text[max(0, at - 100) :]
+def _hidden(count):
+    return f"; {count} line(s) that look private were left out" if count else ""
 
 
 def _unheld_id(question, facts):
@@ -748,43 +738,45 @@ def _asked(source, args, state, now):
                     "freshness": "fresh",
                     "provenance": {"source": "drive", "account": account, "fetched_at": fetched or ct_stamp.stamp(now)},
                 }
-            doc = None
+            doc, part, opened, hidden, find = None, "", False, 0, args.get("_find")
             for hit in rows[:DRIVE_HITS]:
                 file_id = hit.get("id") if isinstance(hit, dict) else None
                 if not isinstance(file_id, str) or not _drive_allowed(args, state, account, "drive_read"):
                     return None
                 try:
-                    got = read(account, file_id, *([args["_find"]] if args.get("_find") else []))
+                    got = read(account, file_id, find, args["question"])
                 except Exception:  # noqa: BLE001  gone or export refused: this file only, the next hit is tried
                     got = None
                 if not _drive_allowed(args, state, account, "drive_read"):
                     return None
-                held = isinstance(got, dict) and isinstance(got.get("text"), str)
-                if held and args.get("_find") and got.get("text_note") == "first_tab_only":
-                    held = _id_at(args["_find"], got["text"])  # the id may be on a tab that was not read
-                if not held:
-                    note, unread = args.get("_note"), str((got or {}).get("name") or hit.get("name") or file_id)
-                    if isinstance(note, dict) and unread not in note.setdefault("unreadable", []):
-                        note["unreadable"].append(unread)
-                    continue
-                doc = got
-                if not args.get("_find") or _id_at(args["_find"], doc["text"]):
-                    break
+                got = got if isinstance(got, dict) else {}
+                name = str(got.get("name") or hit.get("name") or file_id)
+                if isinstance(got.get("text"), str):
+                    opened, text = True, drive_text.safe(got["text"])
+                    hidden += got.get("private_lines_left_out") or 0
+                    part = drive_text.passage(text, args["question"], find, FACT_MAX)
+                    if not part and not find and drive_text.answers(name, args["question"]):
+                        part = text[:FACT_MAX]
+                    if part and (find or drive_text.answers(f"{name} {part}", args["question"])):
+                        doc = got
+                        break
+                if not isinstance(got.get("text"), str) or got.get("tabs_not_read"):  # it may hold the answer unread
+                    note = args.get("_note")
+                    if isinstance(note, dict) and name not in note.setdefault("unreadable", []):
+                        note["unreadable"].append(name)
+            if doc is None and not opened:
+                return None
             if doc is None:
-                return None
-            name, link, modified = doc.get("name"), doc.get("web_view_link"), doc.get("modified")
-            if not isinstance(name, str) or not isinstance(link, str) or not isinstance(modified, str):
-                return None
-            text = doc["text"]
-            if args.get("_find") and _id_at(args["_find"], text):  # the text around the id, not the head of the file
-                text = _around_id(text, args["_find"], args["question"])
+                doc, said = {"fetched_at": fetched}, "The files that were found do not state this"
+                facts = [{"subject": f"Drive search {account}", "value": f"{said}{_hidden(hidden)}."}]
+            else:
+                link, modified = doc.get("web_view_link"), doc.get("modified")
+                if not isinstance(doc.get("name"), str) or not isinstance(link, str) or not isinstance(modified, str):
+                    return None
+                said = f"{link} (last changed {modified}{_hidden(hidden)})\n{part}"
+                facts = [{"subject": f"Drive file {name}", "value": said}]
             return {
-                "facts": [
-                    {
-                        "subject": f"Drive file {name}",
-                        "value": f"{link} (last changed {modified})\n{text[:FACT_MAX]}",
-                    }
-                ],
+                "facts": facts,
                 "freshness": "fresh",
                 "provenance": {
                     "source": "drive",
@@ -1318,6 +1310,36 @@ def _keep_memory(question, ranked, room):
     return top
 
 
+ASKS_STATE = re.compile(
+    r"\b(?:status|state|done|finish\w*|complet\w*|ship\w*|progress|cancel\w*|closed?|open|own\w*|assign\w*|block\w*|depend\w*|"
+    r"verif\w*|link\w*|related|tickets?)\b",
+    re.I,
+)
+
+
+def _on_topic(question, out, args):
+    """Leave out what shares no meaning with a natural question: a memory that holds fewer than two of its words (or not its
+    only one), and what Jira says of a ticket only guessed from its title. With nothing left the answer is UNKNOWN."""
+    guessed = args.get("ticket") and args["ticket"].casefold() not in question.casefold()
+
+    def off(fact):
+        text = f"{fact['subject']} {fact['value']}"
+        if fact["source"] == "honcho":
+            return not (str(fact["subject"]).startswith("status ") or drive_text.answers(text, question))
+        return (
+            fact["source"] == "jira"
+            and guessed
+            and not (ASKS_STATE.search(question) or drive_text.answers(text, question))
+        )
+
+    kept = [f for f in out["facts"] if not off(f)]
+    if len(kept) < len(out["facts"]):
+        out["left_out_as_unrelated"] = len(out["facts"]) - len(kept)
+        out["facts"] = kept
+        if not kept and out["status"] == "OK":
+            out["status"] = "UNKNOWN"
+
+
 def _gate(out, state, args, remember):
     """WP4: at most three cited facts, canonical first; for a natural question nothing already shown to this client shows
     again, and a memory that states what was asked keeps a place."""
@@ -1691,7 +1713,8 @@ def ask_sources(args, state):
             extra = graph_connected.for_caller(state.get("connected"), args.get("_client"), args.get("question"), left)
             if extra:
                 out = {**out, "connected": extra, "untrusted_text": True}
-        return out
+        # whatever the source, no password, key, or ID or card number leaves the question tool
+        return {k: v if k == "skill" else drive_text.safe(v) for k, v in out.items()}
     finally:
         SERVE_MEMO.reset(token)
 
@@ -1866,6 +1889,8 @@ def _ask_sources(args, state):
             out["skipped"]["drive"] = "could_not_be_read"
             if out["status"] == "OK":
                 out["status"] = "DEGRADED"
+    if natural:
+        _on_topic(question, out, args)
     seen = note.get("graph")
     if seen and out["skipped"].get("graph") == "unavailable":
         if "candidates" in seen:

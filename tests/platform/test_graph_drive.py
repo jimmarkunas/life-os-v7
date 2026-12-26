@@ -37,7 +37,7 @@ class DriveQuestions(unittest.TestCase):
                 ]
             }
 
-        def drive_read(account, file_id):
+        def drive_read(account, file_id, find, question):
             read.append((account, file_id))
             return {
                 "id": file_id,
@@ -86,7 +86,7 @@ class DriveQuestions(unittest.TestCase):
             {"question": "What phrase is stated in SAMPLE-42?", "_client": "mac-claude-code"},
             self.st(
                 drive_search=lambda a, q, n: {"results": [{"id": i} for i in files][:n]},
-                drive_read=lambda a, i, find: {**doc, "id": i, "name": files[i][0], "text": files[i][1]},
+                drive_read=lambda a, i, find, question: {**doc, "id": i, "name": files[i][0], "text": files[i][1]},
             ),
         )
         said = [f["subject"] for f in out["facts"] if f["source"] == "drive"]
@@ -96,7 +96,7 @@ class DriveQuestions(unittest.TestCase):
         doc = {"name": "Made-up note", "web_view_link": "https://drive.example/file", "modified": "2026-12-20"}
         hits = [{"id": "gone12345678", "name": "Made-up gone file"}, {"id": "note12345678"}]
 
-        def drive_read(account, file_id, find):
+        def drive_read(account, file_id, find, question):
             if file_id.startswith("gone"):
                 raise OSError("404")
             return {**doc, "id": file_id, "text": "SAMPLE-42 is parked."}
@@ -112,7 +112,7 @@ class DriveQuestions(unittest.TestCase):
     def test_no_file_name_is_given_after_the_drive_right_ends(self):
         allowed = [True]
 
-        def drive_read(account, file_id, find):
+        def drive_read(account, file_id, find, question):
             allowed[0] = file_id.startswith("sheet")  # the right ends during the second read
             return {"name": "Made-up sheet", "text": None}
 
@@ -165,25 +165,51 @@ class DriveQuestions(unittest.TestCase):
     def test_a_long_row_gives_the_part_that_holds_the_asked_detail_and_a_tab_not_read_is_said(self):
         row = "SAMPLE-42 | " + "made-up filler " * 60 + "| At 3:07 PM the vendor said parked. | " + "more filler " * 60
         for text, facts, files in ((row, 1, None), ("SAMPLE-7 | elsewhere", 0, ["Made-up sheet"])):
+            unread = ["Tab two"] if files else []
             doc = {"name": "Made-up sheet", "web_view_link": "https://drive.example/file", "modified": "2026-12-20"}
             out = gt.run(
                 "ask_sources",
                 {"question": "What did the vendor say at 3:07 PM in SAMPLE-42?", "_client": "mac-claude-code"},
                 self.st(
                     drive_search=lambda *_a: {"results": [{"id": "sheet1234567"}]},
-                    drive_read=lambda *_a, d=doc, t=text: {**d, "text": t, "text_note": "first_tab_only"},
+                    drive_read=lambda *_a, d=doc, t=text, u=unread: {**d, "text": t, "tabs_not_read": u},
                 ),
             )
             said = [f["value"] for f in out["facts"] if f["source"] == "drive"]
             self.assertEqual((len(said), out.get("unreadable_files")), (facts, files))
             self.assertTrue(all("SAMPLE-42" in v and "3:07 PM the vendor said parked" in v for v in said))
 
+    def test_the_matching_part_is_given_and_a_password_never_is_whatever_the_source(self):
+        doc = {"name": "Kite notes", "web_view_link": "https://drive.example/file", "modified": "2026-12-20"}
+        text = "Opening words.\n" * 100 + "The kites are painted blue in May.\npassword: made-up-1\n"
+        out = gt.run(
+            "ask_sources",
+            {"question": "What does the document say about painted kites?", "_client": "mac-claude-code"},
+            self.st(
+                drive_search=lambda *_a: {"results": [{"id": "note12345678"}]},
+                drive_read=lambda *_a: {**doc, "text": text, "private_lines_left_out": 1},
+                honcho=lambda _r: {"items": [{"id": "m1", "text": "Painted kites: pw made-up-2"}]},
+            ),
+        )
+        said = next(f["value"] for f in out["facts"] if f["source"] == "drive")
+        self.assertIn("painted blue in May", said)
+        self.assertIn("1 line(s) that look private were left out", said)
+        self.assertNotIn("made-up-", str(out))
+
+    def test_what_shares_no_meaning_with_the_question_does_not_fill_the_places(self):
+        out = gt.run(
+            "ask_sources",
+            {"question": "Which vendor repairs the blue bicycles?", "_client": "mac-claude-code"},
+            self.st(honcho=lambda _r: {"items": [{"id": "m1", "text": "Made-up kites are blue."}]}),
+        )
+        self.assertEqual((out["facts"], out["status"], out["left_out_as_unrelated"]), ([], "UNKNOWN", 1))
+
     def test_an_id_a_found_fact_holds_does_not_ask_drive(self):
         out, searched = self.ask_row(memory="SAMPLE-42 is parked.")
         self.assertEqual((searched, "drive" in out["plan"]), ([], False))
 
     def test_an_id_question_without_drive_grants_answers_as_if_there_were_no_drive_step(self):
-        out, searched = self.ask_row(client="council-auditor")
+        out, searched = self.ask_row(client="council-auditor", memory="SAMPLE rows are parked.")
         held = self.ask_row(client="council-auditor", memory="SAMPLE-42 is parked.")[0]  # no Drive step at all
         self.assertEqual(searched, [])
         for part in ("status", "plan", "used", "skipped"):

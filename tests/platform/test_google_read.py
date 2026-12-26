@@ -12,6 +12,7 @@ import urllib.parse
 from pathlib import Path
 
 from lifeos.platform import google_read as G
+from tests.platform.test_drive_text import xlsx
 
 ROOT = Path(__file__).resolve().parents[2]
 CREDS = {"client_id": "cid", "client_secret": "csecret-xxxxxxxx", "refresh_token": "rtoken-xxxxxxxx"}
@@ -138,8 +139,10 @@ class FakeGoogle:
                     },
                 }
             )
-        if "text/csv" in url:
-            return self._raw(b'id,note\nS-1,see S-2\nS-2,"two\nlines"\n')
+        if "spreadsheetml" in url:
+            tabs = {"One": [["id", "note"], ["S-1", "see S-2"]], "Two": [["id", "note"], ["S-2", "two lines"]]}
+            tabs["Two"].append(["S-3", "password: made-up-1"])
+            return self._raw(xlsx(tabs))
         if "/export?" in url:
             return self._raw(b"doc text")
         if "alt=media" in url:
@@ -290,13 +293,17 @@ class Reads(unittest.TestCase):
         big = G.Google(creds_for, FakeGoogle()).drive_read("personal", "file111111")
         self.assertFalse(big["truncated"])
 
-    def test_a_sheet_reads_as_rows_and_a_looked_for_id_starts_at_its_own_row(self):
-        client, _ = google()
+    def test_a_sheet_reads_every_tab_and_gives_a_question_its_row_without_the_private_lines(self):
+        client, fake = google()
         whole = client.drive_read("personal", "sheet11111")
-        self.assertEqual(
-            (whole["text"], whole["text_note"]), ("id | note\nS-1 | see S-2\nS-2 | two lines", "first_tab_only")
-        )
-        self.assertEqual(client.drive_read("personal", "sheet11111", "S-2")["text"], "S-2 | two lines")
+        self.assertIn("[One, row 2] S-1 | see S-2\n[Two, header] id | note", whole["text"])
+        self.assertNotIn("made-up-1", str(whole))
+        self.assertEqual((whole["private_lines_left_out"], whole["text_note"]), (1, None))
+        asked = client.drive_read("personal", "sheet11111", "S-2", "What does S-2 say?")
+        self.assertEqual(asked["text"].split("\n")[:2], ["[Two, header] id | note", "[Two, row 2] S-2 | two lines"])
+        none = client.drive_read("personal", "sheet11111", None, "Who repairs bicycles?")
+        self.assertEqual((none["text"], none["text_note"]), ("", "no_matching_text"))
+        self.assertTrue(all(method == "GET" for method, url, _ in fake.requests if "/files/" in url))
 
     def test_every_google_request_is_a_get_except_the_one_token_exchange(self):
         client, fake = google()
