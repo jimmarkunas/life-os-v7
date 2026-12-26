@@ -7,7 +7,7 @@ MISSING = "missing"
 
 
 def _decimal(value):
-    if value is None:
+    if value is None or value == MISSING:
         return None
     if isinstance(value, bool):
         raise ValueError("amount_invalid")
@@ -28,6 +28,16 @@ def _total(values, complete, *, absolute=False):
     return sum((abs(value) if absolute else value for value in values), Decimal("0"))
 
 
+def _spending(expenses, refunds, complete):
+    if not expenses and not refunds:
+        return Decimal("0") if complete else MISSING
+    expense_total = _total([_decimal(row.get("amount")) for row in expenses], True) if expenses else Decimal("0")
+    refund_total = (
+        _total([_decimal(row.get("amount")) for row in refunds], True, absolute=True) if refunds else Decimal("0")
+    )
+    return MISSING if expense_total == MISSING or refund_total == MISSING else expense_total - refund_total
+
+
 def summarize_transactions(rows, *, as_of, source, coverage, complete=False):
     """Return separate per-workspace/currency summaries; never combine scopes or currencies.
 
@@ -46,22 +56,32 @@ def summarize_transactions(rows, *, as_of, source, coverage, complete=False):
         currency = row.get("currency")
         if not isinstance(workspace, str) or not workspace.strip():
             raise ValueError("workspace_invalid")
-        if currency is not None and (not isinstance(currency, str) or len(currency) != 3 or not currency.isalpha()):
+        if (
+            currency is not None
+            and currency != MISSING
+            and (not isinstance(currency, str) or len(currency) != 3 or not currency.isalpha())
+        ):
             raise ValueError("currency_invalid")
         if row.get("kind") != "transaction":
             raise ValueError("kind_invalid")
-        if row.get("status") not in ("posted", "pending"):
+        if row.get("status") not in ("posted", "pending", "unknown"):
             raise ValueError("status_invalid")
-        if row.get("category") not in ("expense", "income", "own_transfer"):
+        if row.get("category") not in ("expense", "income", "refund", "own_transfer", "unknown"):
             raise ValueError("category_invalid")
-        normalized_currency = currency.upper() if currency else MISSING
+        if currency == MISSING:
+            normalized_currency = MISSING
+        else:
+            normalized_currency = currency.upper() if currency else MISSING
         groups[(workspace.strip(), normalized_currency)].append(row)
 
     workspaces = {}
     for (workspace, currency), items in groups.items():
         posted_expenses = [r for r in items if r["status"] == "posted" and r["category"] == "expense"]
+        posted_refunds = [r for r in items if r["status"] == "posted" and r["category"] == "refund"]
         pending = [r for r in items if r["status"] == "pending"]
         transfers = [r for r in items if r["status"] == "posted" and r["category"] == "own_transfer"]
+        unknown_posted = any(r["status"] in ("posted", "unknown") and r["category"] == "unknown" for r in items)
+        unknown_status = any(r["status"] == "unknown" for r in items)
         by_transfer = defaultdict(list)
         invalid_transfer = False
         for row in transfers:
@@ -83,15 +103,16 @@ def summarize_transactions(rows, *, as_of, source, coverage, complete=False):
             "as_of": as_of if isinstance(as_of, str) and as_of else MISSING,
             "source": source if isinstance(source, str) and source else MISSING,
             "coverage": coverage if isinstance(coverage, str) and coverage else MISSING,
+            "complete": complete,
             "posted_spending": (
                 MISSING
-                if currency == MISSING
-                else _total([_decimal(r.get("amount")) for r in posted_expenses], complete, absolute=True)
+                if currency == MISSING or unknown_posted or unknown_status
+                else _spending(posted_expenses, posted_refunds, complete)
             ),
             "own_transfers": (
                 MISSING if invalid_transfer or currency == MISSING else _total(transfer_amounts, complete)
             ),
-            "pending_count": len(pending) if complete else MISSING,
+            "pending_count": len(pending) if complete and not unknown_status else MISSING,
         }
         workspaces.setdefault(workspace, {})[currency] = result
     return workspaces
