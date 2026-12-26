@@ -293,39 +293,70 @@ def _suppressed_facts(honcho, ws):
     return out
 
 
-def _repeats_suppressed(honcho, ws, answer, question, live=()):
-    """True when a metered answer may rest on a corrected or revoked memory: it repeats such a text (ignoring case and
-    punctuation), or such a memory ranks among the hits for the question (holds at least half of the question's words, and all of them or a third of one sentence's own words, and the
-    answer uses a word of it the question lacks). Honcho reasons on its own side, so recall's tombstones cannot cover the answer;
-    the quarantine peer holds the suppressed texts.
+def _root(word):
+    """A word without its common ending, so "works", "worked" and "working" all meet "work"."""
+    for end, keep in (("ies", "y"), ("ing", ""), ("ed", "")):
+        if word.endswith(end) and len(word) - len(end) >= 3:
+            return word[: -len(end)] + keep
+    if word.endswith("s") and not word.endswith("ss") and len(word) > 3:
+        return word[:-1]
+    return word
+
+
+def _roots(text):
+    return {_root(w) for w in _words(text)}
+
+
+# a sentence that opens with one of these goes on from the one before it ("Pat moved. She works at Acme.")
+_GOES_ON = re.compile(r"^\s*(?:he|she|they|it|his|her|their|its|this|that|there)\b", re.I)
+
+
+def _sentences(text):
+    """-> the root sets of a memory's sentences, a sentence that goes on from the one before joined to it."""
+    out = []
+    for part in (p for p in re.split(r"[.!?;\n]+", text) if p.strip()):
+        if out and _GOES_ON.match(part):
+            out[-1] += " " + part
+        else:
+            out.append(part)
+    return [_roots(part) for part in out]
+
+
+def _repeats_suppressed(honcho, ws, answer, question, live=(), hits=()):
+    """True when a metered answer may rest on a corrected or revoked memory. Honcho reasons on its own side, so recall's
+    tombstones cannot cover the answer; the quarantine peer holds the suppressed texts, and `hits` adds the text of any
+    hidden memory still among the hits for the question.
+    It does when the answer repeats such a text (ignoring case and punctuation), or when one sentence of it is about the
+    question (holds at least half of the question's words, compared by their roots) and the answer uses a word of that
+    same sentence the question lacks, or is a bare yes. A word from another sentence of a long memory proves nothing:
+    the answer then rests on something else.
     A correction usually keeps most of the old words. So when the answer uses a word only the `live` memory that replaced
     this one has, the words the two share prove nothing and the corrected fact is served; a revoked memory has no
     replacement, and a correction that names the old value excuses no word."""
-    said, want, used = f" {_squash(answer)} ", _words(question), _words(answer)
+    said, want, used = f" {_squash(answer)} ", _roots(question), _roots(answer)
     bare_yes = bool(used & YES) and not (used - want - YES)  # "Yes." to "Does Pat work at Acme?" repeats the old fact
-    facts = _suppressed_facts(honcho, ws)
+    facts = {**_suppressed_facts(honcho, ws), **{f"hit:{n}": {"text": t} for n, t in enumerate(hits)}}
     newer = {f["supersedes"]: i for i, f in facts.items() if f.get("supersedes")}  # a correction corrected again
     current = {i["supersedes"]: i["text"] for i in live if i.get("supersedes")}
     for old, fact in facts.items():
         raw, text, last = fact["text"], _squash(fact["text"]), old
+        if len(text) >= 12 and f" {text} " in said:
+            return True
         for _ in facts:
             last = newer.get(last, last)
-        shared, extra = want & _words(raw), (_words(raw) - want) & used  # a word only the old memory had, in the answer
         now = current.get(last)
+        excused = set()
         if (
             now
             and not NAMES_OLD.search(now)
-            and _words(raw) - _words(now)
-            and (_words(now) - _words(raw) - want) & used
+            and _roots(raw) - _roots(now)
+            and (_roots(now) - _roots(raw) - want) & used
         ):
-            extra -= _words(now)
-        # about the question: half of its words, and either the old memory holds every word of the question or one of
-        # its sentences gives a third of its own words to it; a long memory sharing only live, step or test is not about it
-        sentences = (_words(part) for part in re.split(r"[.!?;\n]+", raw))
-        about = want <= _words(raw) or any(w and 3 * len(want & w) >= len(w) for w in sentences)
-        ranks = shared and 2 * len(shared) >= len(want) and about
-        if (len(text) >= 12 and f" {text} " in said) or (ranks and (extra or bare_yes)):
-            return True
+            excused = _roots(now)
+        for words in _sentences(raw):
+            shared = want & words
+            if shared and 2 * len(shared) >= len(want) and (((words - want) & used) - excused or bare_yes):
+                return True
     return False
 
 
@@ -441,7 +472,7 @@ def _ranked(rows, query):
     return [row for _, row in sorted(enumerate(rows), key=score)]
 
 
-def _recall(honcho, ws, query, top_k, dead):
+def _recall(honcho, ws, query, top_k, dead, hidden=None):
     """-> (items, excluded): at most top_k current facts, those holding most of the query's words first, then in
     Honcho's rank order. Each candidate is read again just before output; one that is gone or whose stored envelope
     changed since the query is dropped and counted."""
@@ -454,6 +485,8 @@ def _recall(honcho, ws, query, top_k, dead):
             continue
         if row.get("id") in dead:
             excluded["revoked"] += 1
+            if hidden is not None and isinstance(env.get("text"), str):
+                hidden.append(env["text"])  # still among the hits: the answer is checked against it too
             continue
         try:
             fresh = honcho.get(ws, row["id"])
@@ -574,9 +607,10 @@ def _run(op, args, state):
             raise MemoryError_("invalid_argument")
         _asks_left(state, client, _clock(state).timestamp())
         answer = honcho.chat(ws, question, level)
-        considered, excluded = _recall(honcho, ws, question, CONSIDERED, _tombstones(honcho, ws))
-        # a suppressed memory among the hits for the question may be what the service reasoned from, in other words
-        withheld = _repeats_suppressed(honcho, ws, answer, question, considered) or excluded["revoked"] > 0
+        hidden = []
+        considered, excluded = _recall(honcho, ws, question, CONSIDERED, _tombstones(honcho, ws), hidden)
+        # a suppressed memory among the hits withholds only an answer that rests on it, not one about something else
+        withheld = _repeats_suppressed(honcho, ws, answer, question, considered, hidden)
         if withheld:
             answer = (
                 "withheld: the answer repeated a memory that was corrected or revoked; ask again or use memory_recall"

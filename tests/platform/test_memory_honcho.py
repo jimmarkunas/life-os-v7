@@ -355,6 +355,10 @@ class _Ask(unittest.TestCase):
         unrelated = "At the quarterly step review the team ran a live demo for the board and then filed the test deck. Amber folders held the paper copies for the whole quarterly board."
         out = asked(unrelated, "What is the step 41 live test word?", "The word is cobalt, kept in amber folders.")
         self.assertNotIn("withheld", out)
+        one = "Pat Rowe, whom we first met years ago at a large industry conference, now works at Acme leading the data team."
+        self.assertTrue(asked(one, "Where does Pat Rowe work?", "Pat Rowe works at Acme.", True)["withheld"])
+        self.assertTrue(asked(one, "Does Pat Rowe work at Acme?", "Yes.", True)["withheld"])
+        self.assertNotIn("withheld", asked(one, "What does Pat Rowe drink?", "Pat Rowe prefers tea.", True))
 
     def test_a_bare_yes_is_withheld_when_a_suppressed_memory_supports_it(self):
         h = FakeHoncho()

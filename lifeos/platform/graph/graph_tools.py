@@ -1475,7 +1475,7 @@ def _summary(question, args, state, now):
         nodes, edges, why = _memory_verified(state, args, nodes, edges, name, ended=True)
         if why:
             shared_down.append(why)
-        facts = synthesis.graph_facts(start_id, nodes, edges, _iso(ct_stamp.stamp(now))[:10])
+        facts = synthesis.graph_facts(start_id, nodes, edges, now)
         return {"facts": facts, "freshness": "fresh", "provenance": provenance}
 
     def honcho(_question):
