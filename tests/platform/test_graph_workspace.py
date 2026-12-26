@@ -565,6 +565,29 @@ class RealArea(unittest.TestCase):
             )
             self.assertTrue(os.path.exists(os.path.join(folder, "4.json")))  # the backup is still written first
 
+    def test_a_load_stops_before_it_would_hide_links_or_rows_of_a_source(self):
+        def rows(n, source="notion:career-evidence"):
+            return [{"ws": "Personal", "source": source, "suppressed": False} for _ in range(n)]
+
+        def state(career):
+            items = tool.approved([], {}, {})
+            items["Personal"]["career evidence"]["state"] = career
+            return items
+
+        area = {str(n): row for n, row in enumerate(rows(10))}
+        only_links = {"a": rows(1)[0]}
+        # a link held only by a source that cannot be read stops the load, even with no record of it in the area
+        self.assertEqual(
+            tool.load_stop({}, only_links, [], [], state("unavailable:SOURCE_PARTIAL")), "SOURCE_INCOMPLETE"
+        )
+        self.assertEqual(tool.load_stop(area, {}, [], [], state(tool.EMPTY)), "SOURCE_INCOMPLETE")  # empty: unavailable
+        self.assertEqual(tool.load_stop(area, {}, rows(7), [], state(tool.READ)), "SOURCE_DROPPED")  # 30 percent fewer
+        self.assertIsNone(tool.load_stop(area, {}, rows(7), [], state(tool.READ), allow_drop=True))
+        self.assertIsNone(tool.load_stop(area, {}, rows(8), [], state(tool.READ)))  # 20 percent is not a stop
+        self.assertEqual(tool.load_stop(area, only_links, rows(10), [], state(tool.READ)), "SOURCE_DROPPED")  # its link
+        hidden = {k: {**v, "suppressed": True} for k, v in area.items()}
+        self.assertIsNone(tool.load_stop(hidden, {}, [], [], state("unavailable:SOURCE_INCOMPLETE")))  # nothing to hide
+
     def test_the_old_rows_of_a_stale_people_source_stay_out(self):
         def read(states):
             reader = {"people table": (lambda: (*people_output(), states), "contacts:people2", "Personal")}

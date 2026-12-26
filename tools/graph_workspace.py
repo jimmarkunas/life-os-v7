@@ -8,9 +8,11 @@
                                                      kind and reason a row was left out, and each source as read, read and empty,
                                                      or unavailable with a fixed code; nothing is sent to AuraDB
   python tools/graph_workspace.py --real --apply --live --backup FILE    on Oracle: write every area to FILE (new, mode 0600),
-                                                     then load the real area within its limits; a source that is unavailable
-                                                     is left out, and the load is refused when that source already has
-                                                     records in the area (they would be hidden)
+                                                     then load the real area within its limits; a source never loaded may
+                                                     be unavailable and is left out; the load is refused when a source with
+                                                     records or links in the area is unavailable, partial or empty (they
+                                                     would be hidden), or brings over 20 percent fewer of them, unless
+                                                     --allow-drop is given
   python tools/graph_workspace.py --real --hide      say what hiding the real area would do; nothing is sent
   python tools/graph_workspace.py --real --hide --apply --live           on Oracle: hide every record and link of the real area;
                                                      nothing is deleted, and the next load shows them again
@@ -276,20 +278,34 @@ def approved(records, status, own):
     return out
 
 
-def unreadable_records(have, items):
-    """-> how many active records in the area belong to a list item that cannot be read now. A load leaves out what it
-    does not carry, so a load with such a source would hide its records; a source never loaded has none and is simply
-    left out."""
-    blocked = {
-        (ws, label)
-        for ws, found in items.items()
-        for item, entry in found.items()
-        if entry["state"] not in (READ, EMPTY)
-        for label in gw.G2_LIST[ws][item]
-    }
-    return sum(
-        1 for row in have.values() if not row.get("suppressed") and (row.get("ws"), row.get("source")) in blocked
-    )
+DROP_LIMIT = (
+    0.2  # a read source that brings more than this share fewer records or links than the area holds stops a load
+)
+
+
+def load_stop(have_nodes, have_links, records, links, items, allow_drop=False):
+    """-> the refusal code for a live load, or None. A load hides what it does not carry, so for each list item it
+    compares the active records and links the area holds for that item's sources with what this load brings:
+    - a source that cannot be read now (unavailable or partial) and holds any record or link in the area stops it;
+    - so does one that came back empty, since an empty read would hide all of its earlier rows;
+    - one that brings more than 20 percent fewer records or links stops it unless `allow_drop` is set.
+    A source never loaded holds nothing in the area and is simply left out."""
+
+    def held(rows, ws, labels):
+        return sum(1 for r in rows if not r.get("suppressed") and r.get("ws") == ws and r.get("source") in labels)
+
+    for ws, found in items.items():
+        for item, entry in found.items():
+            labels = gw.G2_LIST[ws][item]
+            area = (held(have_nodes.values(), ws, labels), held(have_links.values(), ws, labels))
+            if not any(area):
+                continue
+            if entry["state"] != READ:
+                return "SOURCE_INCOMPLETE"  # unavailable, partial or empty: its rows in the area would be hidden
+            now = (held(records, ws, labels), held(links, ws, labels))
+            if not allow_drop and any(n < a * (1 - DROP_LIMIT) for n, a in zip(now, area, strict=True)):
+                return "SOURCE_DROPPED"
+    return None
 
 
 def _whole_sources(records, links, rejected, states):
@@ -428,8 +444,12 @@ def real(args, out, area=None, readers=None, served=None, environ=None, now=None
     if missing and not records:
         _refused("SOURCE_INCOMPLETE")  # nothing could be read
     area, served = _back_up(args, out, area, served)
-    if unreadable_records(area.read_area(gw.NS_REAL)[0], approved(records, status, own)):
-        _refused("SOURCE_INCOMPLETE")  # the load would hide the records of a source it cannot read now
+    have_nodes, have_links, _ = area.read_area(gw.NS_REAL)
+    stop = load_stop(
+        have_nodes, have_links, records, links, approved(records, status, own), getattr(args, "allow_drop", False)
+    )
+    if stop:
+        _refused(stop)  # the load would hide records or links of a source it cannot read whole now
     out(json.dumps({"mode": "live", "action": "load", **gw.apply(area, gw.NS_REAL, records, links)}))
     return 0
 
@@ -442,6 +462,7 @@ def main(argv=None, out=print, area=None, reads=None, readers=None, served=None,
     which.add_argument("--remove", action="store_true")
     which.add_argument("--real", action="store_true")
     parser.add_argument("--hide", action="store_true")
+    parser.add_argument("--allow-drop", action="store_true", help="load even when a source brings over 20%% fewer rows")
     parser.add_argument("--backup")
     args = parser.parse_args(argv)
     if args.hide and not args.real:
