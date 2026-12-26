@@ -15,7 +15,6 @@ def paid_page(*, page_id, cycle, next_due="2026-10-10"):
             "Name": {"type": "title", "title": [{"plain_text": "Synthetic recurrence fixture"}]},
             "Status": {"type": "select", "select": {"name": "Active"}},
             "Cycle": {"type": "select", "select": {"name": cycle}},
-            "Paid": {"type": "checkbox", "checkbox": False},
             "Pay": {"type": "select", "select": {"name": "Paid"}},
             "Due Date": {"type": "date", "date": {"start": "2026-10-01"}},
             "Next Due": {"type": "formula", "formula": {"type": "date", "date": {"start": next_due}}},

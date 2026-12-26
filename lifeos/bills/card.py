@@ -18,8 +18,7 @@ STALE_HOURS = 3
 WINDOW_DAYS = 8
 CARD_TITLE = router.BILLS_REGION
 MODULE = router.OWNERS[CARD_TITLE]
-# The card owns only the TEXT in the callout. The linked Bills table inside it is where bills are ticked Paid, so it
-# is never rewritten.
+# The card owns only the TEXT in the callout. The linked Bills table is never rewritten.
 
 
 class CardError(NotionError):
@@ -43,7 +42,7 @@ def _instant(value):
 def _valid(saved):
     if (
         not isinstance(saved, dict)
-        or saved.get("schema") != bills_snapshot.SCHEMA_V
+        or saved.get("schema") not in (1, bills_snapshot.SCHEMA_V)
         or not isinstance(saved.get("rows"), list)
         or not saved["rows"]
     ):
@@ -53,7 +52,6 @@ def _valid(saved):
             not isinstance(row, dict)
             or not isinstance(row.get("Name"), str)
             or not row["Name"].strip()
-            or not isinstance(row.get("Paid"), bool)
             or any(field not in row for field in bills_snapshot.CRITICAL)
         ):
             raise CardError("BILLS_CARD_SNAPSHOT_INVALID")

@@ -11,14 +11,14 @@ from tests.kit.notion import DataSourcePages, PaidBillTracker
 TODAY = date(2026, 4, 2)
 
 
-def page(name="Example Cable", paid=False, status="Active", cycle="Monthly", due="2026-04-01", next_due="2026-04-02"):
+def page(name="Example Cable", status="Active", cycle="Monthly", due="2026-04-01", next_due="2026-04-02"):
     return {
         "id": "synthetic-page",
         "properties": {
             "Name": {"type": "title", "title": [{"plain_text": name}]},
             "Status": {"type": "status", "status": {"name": status}},
             "Cycle": {"type": "select", "select": {"name": cycle} if cycle is not None else None},
-            "Paid": {"type": "checkbox", "checkbox": paid},
+            "Pay": {"type": "select", "select": {"name": "Unpaid"}},
             "Due Date": {"type": "date", "date": {"start": due} if due else None},
             "Next Due": {
                 "type": "formula",
@@ -68,13 +68,24 @@ class BillSnapshotTests(unittest.TestCase):
         self.assertEqual(json.loads(database.payload), old)
         self.assertEqual(database.sql, [])
 
-    def test_errors_never_include_private_property_content(self):
+    def test_snapshot_succeeds_without_the_paid_checkbox(self):
         bad = page(name="Private Synthetic Name")
-        del bad["properties"]["Paid"]
-        with self.assertRaises(snapshot.BillsError) as caught:
-            snapshot.compact(bad)
-        self.assertEqual(str(caught.exception), "BILLS_PROPERTY_MISSING")
-        self.assertNotIn("Private Synthetic Name", str(caught.exception))
+        row = snapshot.compact(bad)
+        self.assertNotIn("Paid", row)
+        self.assertEqual(row["Pay"], "Unpaid")
+        self.assertEqual(snapshot.SCHEMA_V, 2)
+        counts = snapshot.run(
+            1,
+            False,
+            client=DataSourcePages({"results": [bad], "has_more": False}),
+            now=datetime(2026, 4, 2, tzinfo=timezone.utc),
+        )
+        self.assertEqual(counts["rows"], 1)
+
+    def test_snapshot_ignores_legacy_paid_checkbox_if_it_still_exists(self):
+        with_checkbox = page()
+        with_checkbox["properties"]["Paid"] = {"type": "checkbox", "checkbox": True}
+        self.assertEqual(snapshot.compact(with_checkbox), snapshot.compact(page()))
 
     def test_unexpected_read_error_is_replaced_with_a_fixed_code(self):
         client = DataSourcePages(RuntimeError("Private Synthetic Name 12.34"))
@@ -122,9 +133,9 @@ class BillSnapshotTests(unittest.TestCase):
 
 class BillStateTests(unittest.TestCase):
     def test_stale_due_definition_and_every_exclusion(self):
-        overdue = {"Status": "Active", "Paid": False, "Cycle": "Monthly", "Due Date": "2026-04-01"}
+        overdue = {"Status": "Active", "Cycle": "Monthly", "Due Date": "2026-04-01"}
         excluded = [
-            {**overdue, "Paid": True},
+            {**overdue, "Pay": "Paid"},
             {**overdue, "Status": "Inactive"},
             {**overdue, "Cycle": "Lifetime"},
             {**overdue, "Cycle": "One Time"},
@@ -139,9 +150,7 @@ class BillStateTests(unittest.TestCase):
         self.assertEqual(len(buckets["paid"]), 1)
 
     def test_the_pay_tag_decides_overdue_and_an_auto_bill_past_its_date_is_unconfirmed_never_paid(self):
-        # The hidden Paid checkbox is always false since the Pay tag replaced it, so an Auto bill the processor could
-        # not advance was counted overdue. Made-up rows.
-        unpaid = {"Status": "Active", "Paid": False, "Cycle": "Monthly", "Due Date": "2026-04-01", "Pay": "Unpaid"}
+        unpaid = {"Status": "Active", "Cycle": "Monthly", "Due Date": "2026-04-01", "Pay": "Unpaid"}
         untagged = {**unpaid, "Pay": None}
         auto = {**unpaid, "Pay": "Auto"}
         tagged_paid = {**unpaid, "Pay": "Paid"}
@@ -160,7 +169,7 @@ class BillStateTests(unittest.TestCase):
         self.assertEqual((counts["overdue"], counts["autopay_unconfirmed"]), (2, 1))
 
     def test_due_today_and_next_seven_days_use_chicago_date(self):
-        today = {"Status": "Active", "Paid": False, "Cycle": "Monthly", "Due Date": None, "Next Due": "2026-04-02"}
+        today = {"Status": "Active", "Cycle": "Monthly", "Due Date": None, "Next Due": "2026-04-02"}
         seventh = {**today, "Next Due": "2026-04-09"}
         eighth = {**today, "Next Due": "2026-04-10"}
         buckets = state.classify([today, seventh, eighth], TODAY)
@@ -193,7 +202,6 @@ class DisplayFieldTests(unittest.TestCase):
             "Name": {"type": "title", "title": [{"plain_text": "Example Bill"}]},
             "Status": {"type": "select", "select": {"name": "Active"}},
             "Cycle": {"type": "select", "select": {"name": "Monthly"}},
-            "Paid": {"type": "checkbox", "checkbox": False},
             "Due Date": {"type": "date", "date": {"start": "2026-10-01"}},
             "Next Due": {"type": "formula", "formula": {"type": "date", "date": {"start": "2026-11-01"}}},
         }
@@ -214,7 +222,6 @@ def paid_page(
     *,
     page_id="11111111-1111-4111-8111-111111111111",
     cycle="Monthly",
-    paid=False,
     status="Active",
     next_due="2026-10-10",
     pay="Paid",
@@ -227,7 +234,6 @@ def paid_page(
             "Name": {"type": "title", "title": [{"plain_text": "Example Systems"}]},
             "Status": {"type": "select", "select": {"name": status} if status else None},
             "Cycle": {"type": "select", "select": {"name": cycle} if cycle else None},
-            "Paid": {"type": "checkbox", "checkbox": paid},
             "Pay": {"type": "select", "select": {"name": pay} if pay else None},
             "Due Date": {"type": "date", "date": {"start": due}},
             "Next Due": {
@@ -262,7 +268,7 @@ class PaidProcessorTests(unittest.TestCase):
         self.assertEqual(props["Due Date"]["date"]["start"], "2026-10-10")
         self.assertEqual(props["Last Paid"]["date"]["start"], "2026-10-03")
         self.assertGreater(props["Next Due"]["formula"]["date"]["start"], "2026-10-10")
-        self.assertFalse(props["Paid"]["checkbox"])
+        self.assertNotIn("Paid", props)
         self.assertEqual(client.writes, [("Last Paid", "Due Date"), ("Pay",)])
         self.assertEqual(props["Pay"]["select"]["name"], "Unpaid")  # the Paid tag goes back to Unpaid
         first_update = next(i for i, event in enumerate(events) if event[0] == "update")
@@ -278,7 +284,7 @@ class PaidProcessorTests(unittest.TestCase):
         self.assertEqual(props["Status"]["select"]["name"], "Inactive")
         self.assertEqual(props["Due Date"]["date"]["start"], "2026-10-01")
         self.assertEqual(props["Last Paid"]["date"]["start"], "2026-10-03")
-        self.assertFalse(props["Paid"]["checkbox"])
+        self.assertNotIn("Paid", props)
         self.assertEqual(client.writes, [("Last Paid", "Status"), ("Pay",)])
 
     def test_unsupported_or_unknown_cycles_and_missing_next_due_stay_checked(self):
@@ -449,14 +455,21 @@ class PaidProcessorTests(unittest.TestCase):
         )
         calls = []
         client.call_once = lambda method, path, body=None: calls.append((method, path, body)) or {}
-        client.update_page_properties("11111111-1111-4111-8111-111111111111", {"Paid": {"checkbox": False}})
+        client.update_page_properties("11111111-1111-4111-8111-111111111111", {"Pay": {"select": {"name": "Unpaid"}}})
         self.assertEqual(
-            calls, [("PATCH", "/pages/11111111111141118111111111111111", {"properties": {"Paid": {"checkbox": False}}})]
+            calls,
+            [
+                (
+                    "PATCH",
+                    "/pages/11111111111141118111111111111111",
+                    {"properties": {"Pay": {"select": {"name": "Unpaid"}}}},
+                )
+            ],
         )
 
 
 class PayTagTests(unittest.TestCase):
-    """the Pay tag (Unpaid, Paid, Auto) next to the legacy checkbox."""
+    """The Pay select (Unpaid, Paid, Auto) is the only payment marker."""
 
     def setUp(self):
         from zoneinfo import ZoneInfo
@@ -473,7 +486,7 @@ class PayTagTests(unittest.TestCase):
         return client.pages[page["id"]]["properties"]
 
     def test_the_paid_tag_advances_one_cycle_sets_last_paid_today_and_resets_to_unpaid(self):
-        page = paid_page(paid=False, pay="Paid")
+        page = paid_page(pay="Paid")
         client = PaidBillTracker(page)
         counts, _ = self.go(client)
         props = self.props(client, page)
@@ -483,17 +496,16 @@ class PayTagTests(unittest.TestCase):
             ("2026-10-10", "2026-10-03", "Unpaid"),
         )
         self.assertEqual(client.writes, [("Last Paid", "Due Date"), ("Pay",)])
-        self.assertFalse(props["Paid"]["checkbox"])
 
     def test_auto_before_or_on_its_due_date_is_left_alone(self):
         for due in ("2026-10-03", "2026-10-05"):
-            page = paid_page(paid=False, pay="Auto", due=due)
+            page = paid_page(pay="Auto", due=due)
             client = PaidBillTracker(page)
             counts, _ = self.go(client)
             self.assertEqual((counts["auto_rows"], counts["advanced"], client.writes), (0, 0, []), due)
 
     def test_auto_after_its_due_date_advances_once_keeps_auto_and_last_paid_is_the_old_due_date(self):
-        page = paid_page(paid=False, pay="Auto", due="2026-10-01")
+        page = paid_page(pay="Auto", due="2026-10-01")
         client = PaidBillTracker(page)
         counts, database = self.go(client)
         props = self.props(client, page)
@@ -509,7 +521,7 @@ class PayTagTests(unittest.TestCase):
         self.assertEqual((counts["auto_rows"], counts["advanced"], len(client.writes)), (0, 0, writes))
 
     def test_auto_never_advances_twice_on_one_day_even_when_still_behind_after_one_cycle(self):
-        page = paid_page(paid=False, pay="Auto", due="2026-07-01", next_due="2026-08-01")
+        page = paid_page(pay="Auto", due="2026-07-01", next_due="2026-08-01")
         client = PaidBillTracker(page)
         counts, database = self.go(client)
         self.assertEqual(self.props(client, page)["Due Date"]["date"]["start"], "2026-08-01")
@@ -522,7 +534,7 @@ class PayTagTests(unittest.TestCase):
         self.assertEqual(counts["advanced"], 1)  # one cycle per day, never two in a run
 
     def test_auto_resumes_after_a_crash_without_advancing_twice_and_keeps_the_tag(self):
-        page = paid_page(paid=False, pay="Auto", due="2026-10-01")
+        page = paid_page(pay="Auto", due="2026-10-01")
         client = PaidBillTracker(page)
         database = BillsPaidDB(client.event_log, fail_step="verified")
         counts = paid.run(40, True, client=client, now=self.now, connect=lambda database=database: database)
@@ -538,14 +550,11 @@ class PayTagTests(unittest.TestCase):
     def test_auto_whose_formula_date_is_not_after_the_due_date_or_whose_cycle_is_one_time_is_never_written(self):
         stuck = paid_page(
             page_id="00000000-0000-4000-8000-000000000001",
-            paid=False,
             pay="Auto",
             due="2026-10-01",
             next_due="2026-10-01",
         )
-        once = paid_page(
-            page_id="00000000-0000-4000-8000-000000000002", paid=False, pay="Auto", due="2026-10-01", cycle="One Time"
-        )
+        once = paid_page(page_id="00000000-0000-4000-8000-000000000002", pay="Auto", due="2026-10-01", cycle="One Time")
         client = PaidBillTracker(stuck, once)
         counts, _ = self.go(client)
         self.assertEqual((counts["advanced"], counts["one_time"], client.writes), (0, 0, []))
@@ -576,8 +585,8 @@ class PayTagTests(unittest.TestCase):
 
     def test_dry_run_counts_the_pay_work_and_writes_nothing(self):
         pages = [
-            paid_page(page_id="00000000-0000-4000-8000-000000000001", paid=False, pay="Paid"),
-            paid_page(page_id="00000000-0000-4000-8000-000000000002", paid=False, pay="Auto", due="2026-10-01"),
+            paid_page(page_id="00000000-0000-4000-8000-000000000001", pay="Paid"),
+            paid_page(page_id="00000000-0000-4000-8000-000000000002", pay="Auto", due="2026-10-01"),
         ]
         client = PaidBillTracker(*pages)
         counts = paid.run(

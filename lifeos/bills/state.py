@@ -31,10 +31,8 @@ def _recurring(row):
 
 
 def classify(rows, today):
-    """The Pay tag says how a bill is paid; the old Paid checkbox is hidden and kept only for old rows.
-    Overdue holds only bills Jim must act on. An Auto bill past its date is never overdue and never called paid: its
-    payment is not confirmed until the next run advances it."""
-    active = [row for row in rows if row.get("Status") == "Active" and row.get("Paid") is False and _recurring(row)]
+    """Pay is the only payment marker; an Auto bill past its date is never called paid until it advances."""
+    active = [row for row in rows if row.get("Status") == "Active" and _recurring(row)]
     active_unpaid = [row for row in active if row.get("Pay") != "Paid"]
     # tagged Paid and still on a past date: the next run should have moved it on, so it is named and never just gone
     paid_not_moved = [
@@ -50,7 +48,7 @@ def classify(rows, today):
     due_next_7_days = [
         row for row in active_unpaid if (due := _day(row.get("Next Due"))) is not None and today < due <= upper
     ]
-    paid = [row for row in rows if row.get("Paid") is True or row.get("Pay") == "Paid"]
+    paid = [row for row in rows if row.get("Pay") == "Paid"]
     return {
         "stale_due": stale_due,
         "autopay_unconfirmed": autopay_unconfirmed,
