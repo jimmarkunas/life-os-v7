@@ -15,7 +15,8 @@ esac
 if [ "${1:-}" = --list ]; then exec bash "$ROOT/tools/test.sh" --quick --list; fi
 start="$(date +%s)"
 bash "$ROOT/tools/test.sh" --lint || exit $?   # LIFE-1110: format and CI's blocking lint first, so a lint failure never costs a second push
-out="$(mktemp)"; trap 'rm -f "$out"' EXIT
+out="$(mktemp "${TMPDIR:-/tmp}/lifeos-test-local.XXXXXX")" || { echo "test-local: mktemp failed; set TMPDIR to a folder you can write to" >&2; exit 3; }
+trap 'rm -f "$out"' EXIT
 bash "$ROOT/tools/test.sh" --quick > "$out" 2>&1; status=$?
 tail -n 30 "$out"
 ran="$(grep -oE '[0-9]+ tests ran' "$out" | tail -n 1 | grep -oE '^[0-9]+' || true)"

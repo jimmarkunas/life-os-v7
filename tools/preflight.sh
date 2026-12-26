@@ -36,7 +36,8 @@ if ! fast_out="$(python3 "$ROOT/tools/ci_fast_checks.py" --root "$ROOT" 2>&1)"; 
   exit 1
 fi
 printf '%s\n' "$fast_out" | tail -n 1
-out="$(mktemp)"; trap 'rm -f "$out"' EXIT
+out="$(mktemp "${TMPDIR:-/tmp}/lifeos-preflight.XXXXXX")" || { echo "preflight: mktemp failed; set TMPDIR to a folder you can write to" >&2; exit 3; }
+trap 'rm -f "$out"' EXIT
 case "${1:-}" in   # the default is CI's lint job (format, ruff, mypy, Node) and no tests: CI runs them
   --all) bash "$ROOT/tools/test.sh" --all > "$out" 2>&1; status=$?; what="fast checks and every test" ;;
   --tests) bash "$ROOT/tools/test.sh" --quick > "$out" 2>&1; status=$?; what="fast checks and the selected tests" ;;

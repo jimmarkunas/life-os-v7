@@ -21,7 +21,7 @@ class OneWindowPerTicket(unittest.TestCase):
                         "key": "k",
                         "id": "321",
                         "started": "x",
-                        "screen": "working",
+                        "screen": "finished",
                     }
                 ]
             }
@@ -44,12 +44,37 @@ class OneWindowPerTicket(unittest.TestCase):
         out, mac = self.run_with(
             {"state": "delivered", "surface": "orca", "id": "321", "via": "orca", "confirmed": True}
         )
-        self.assertEqual(mac.started, [("orca-cc1", "LIFE-987", None, None)])  # the name itself, never a program
-        self.assertEqual((out["answer"], out["delivered"]), ("delivered", True))
+        self.assertEqual(mac.started, [("orca-cc1", "LIFE-987", None, "321")])  # the name itself, never a program
+        self.assertEqual((out["answer"], out["delivered"]), ("started", True))
         self.assertNotIn("started", out)
+
+    def test_a_named_orca_chat_gets_its_own_task_and_an_idle_one_only_when_it_cannot_start(self):
+        chat = {"surface": "orca", "ticket": "-", "key": "registered"}
+        other = {**chat, "agent": "orca-cc5", "id": "555", "screen": "idle"}
+        done = {"state": "delivered", "surface": "vscode", "id": "0", "via": "socket", "confirmed": True}
+        failed = {"state": "failed", "reason": "connector_not_delivered"}
+        for pid, screen, answers, took, asked in (
+            ("321", "idle", [done], "orca-cc1", [("orca-cc1", "321")]),
+            ("0", "finished", [done], "orca-cc1", [("orca-cc1", None)]),  # closed: the Mac opens it
+            ("0", "finished", [failed, done], "orca-cc5", [("orca-cc1", None), ("orca-cc5", "555")]),
+            ("321", "working", [done], "orca-cc5", [("orca-cc5", "555")]),
+        ):
+            mac = self.Mac(done)
+            named = {**chat, "agent": "orca-cc1", "id": pid, "screen": screen}
+            mac.sessions = lambda named=named: {"sessions": [named, other]}
+            mac.start = mock.Mock(side_effect=answers)
+            gate = Gate()
+            out = O.run("agent_dispatch", ARGS, state(gate=gate, mac=mac))
+            self.assertEqual((out["answer"], out.get("window") or out["agent"]), ("started", took))
+            self.assertEqual(
+                [(c.args[0], c.args[5] if len(c.args) > 5 else None) for c in mac.start.call_args_list], asked
+            )
+            self.assertEqual("ORCA-CC5 took it because ORCA-CC1 answered" in out["say"], took == "orca-cc5")
+            self.assertEqual(gate.calls, [])
 
     def test_a_concord_that_refuses_the_prompt_hands_the_task_to_the_mac(self):
         mac = self.Mac({"state": "delivered", "surface": "orca", "id": "321", "via": "orca", "confirmed": True})
+        mac.sessions = lambda: {"sessions": []}  # not in the live list, so Concord is asked first
         gate = Gate(reply={"ok": False, "reason": "concord_refused"})
         out = O.run("agent_dispatch", ARGS, state(gate=gate, mac=mac))
         self.assertEqual((out["answer"], out["concord_failed"]), ("delivered", "concord_refused"))
@@ -58,7 +83,7 @@ class OneWindowPerTicket(unittest.TestCase):
     def test_a_window_still_working_on_another_ticket_is_refused_window_busy_never_replaced(self):
         out, mac = self.run_with({"state": "refused", "reason": "window_busy"})
         self.assertEqual(len(mac.started), 1)
-        self.assertEqual((out["answer"], out["state"], out["delivered"]), ("refused window_busy", "failed", False))
+        self.assertEqual((out["answer"], out["state"], out["delivered"]), ("refused:window_busy", "refused", False))
 
     def test_codex_in_vs_code_is_delivered_through_its_ipc_and_confirmed(self):
         out, _ = self.run_with(
@@ -305,19 +330,27 @@ class AnyAgentTakesAnyTicket(unittest.TestCase):
 
     class Mac:
         def __init__(self, rows):
-            self.rows = rows
+            self.rows, self.took = rows, []
 
         def sessions(self):
             return {"sessions": self.rows}
 
+        def start(self, agent, *_):
+            self.took.append(agent)
+            return {"state": "delivered", "surface": "orca", "id": "700", "via": "orca", "confirmed": True}
+
+        def reply(self, *_):
+            return {"state": "working"}
+
     def run_los8(self, rows, **extra):
         gate = Gate()
         args = {**ARGS, "ticket": "LOS8-17", "agent": "orca-cx7", **extra}
-        return gate, O.run("agent_dispatch", args, state(gate=gate, mac=self.Mac(rows)))
+        self.mac = self.Mac(rows)
+        return gate, O.run("agent_dispatch", args, state(gate=gate, mac=self.mac))
 
     def test_an_los8_key_goes_to_a_window_bound_to_v8(self):
-        gate, out = self.run_los8([self.V8])
-        self.assertEqual([c[2]["agent"] for c in gate.calls], ["orca-cx7"])
+        _, out = self.run_los8([self.V8])
+        self.assertEqual(self.mac.took, ["orca-cx7"])
         self.assertEqual((out["ticket"], out["delivered"]), ("LOS8-17", True))
 
     def test_a_closed_chat_that_duet_names_becomes_any_claude_or_any_codex(self):
@@ -332,7 +365,7 @@ class AnyAgentTakesAnyTicket(unittest.TestCase):
         st = state(mac=self.Mac([self.V8]))
         args = {**ARGS, "ticket": "LOS8-17", "agent": "orca-cx7"}
         first, again = O.run("agent_dispatch", args, st), O.run("agent_dispatch", args, st)
-        self.assertEqual(len(st["gateway"].calls), 1)
+        self.assertEqual(st["mac"].took, ["orca-cx7"])
         self.assertTrue(again["repeat"])
         self.assertEqual(first["ticket"], "LOS8-17")
 

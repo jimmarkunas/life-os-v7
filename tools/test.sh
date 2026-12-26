@@ -77,7 +77,9 @@ if [ "$mode" = quick ]; then
   echo "test.sh: python $version at $PY; running the quick gate (contracts, repo-wide scanners, tests that name or mirror the changed files)"
   exec "$PY" -m tests.quickselect run --base "$qbase" --jobs "$cores"
 fi
-selected="$(mktemp)"; trap 'rm -f "$selected" "$selected".*' EXIT
+# A full path for mktemp: macOS plain `mktemp` ignores TMPDIR, and a sandbox refuses its default folder. No file, no run: with an empty $selected the cleanup would delete every dot file here.
+selected="$(mktemp "${TMPDIR:-/tmp}/lifeos-test.XXXXXX")" && [ -n "$selected" ] || { echo "test.sh: mktemp failed; set TMPDIR to a folder you can write to" >&2; exit 3; }
+trap 'rm -f "$selected" "$selected".*' EXIT
 if [ "$mode" = all ] || [ "$branch" = main ] || ! git rev-parse --verify -q origin/main >/dev/null 2>&1; then
   echo FULL > "$selected"
 else

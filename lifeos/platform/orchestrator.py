@@ -492,12 +492,14 @@ def _concord_cannot_wake(agent, data, window, state):
     return data.get("state") == "message_only" and _idle_window(agent, window, state)
 
 
-LIVE_SURFACES = ("vscode", "claude-app")
+LIVE_SURFACES = ("vscode", "claude-app", "orca")
+CLOSED = "0"  # the id the Mac lists for a closed Orca chat that a task starts again
 LIVE_CONFIRM, HOLD_POLL, HOLD_MAX = 30, 5, 1200
 
 
 def _live_row(agent, window, state):
-    """-> the Mac's live, readable row for the window `agent` on a surface with its own message route (VS Code, the Claude app), or None."""
+    """-> the Mac's live, readable row for the window `agent` on a surface with its own message route, or None. An Orca chat that
+    is closed but listed counts too: the Mac opens it for the task."""
     for r in _rows(state):
         if (
             isinstance(r, dict)
@@ -608,6 +610,7 @@ def _hold(agent, ticket, text, key, args, state, window, out):
 
 WINDOW_NAME = re.compile(r"^(?P<program>(?:orca|app|vsc)-c[cx])(?P<n>[0-9]+)$")
 FALLBACK_WHY = ("window_busy", "window_not_promptable", "window_not_live")
+NOT_STARTED = "connector_not_delivered"  # the Mac says that the task surely did not reach the Orca chat
 
 
 def _next_idle(agent, state):
@@ -624,7 +627,7 @@ def _next_idle(agent, state):
             and other
             and other.group("program") == found.group("program")
             and r.get("agent") != agent
-            and r.get("surface") in ("orca", *LIVE_SURFACES)
+            and r.get("surface") in LIVE_SURFACES
             and r.get("screen") in ("idle", "finished")
             and r.get("screen") != "unreadable"
             and r.get("readable") is not False
@@ -689,6 +692,8 @@ def _fall_back(agent, ticket, text, key, args, state, why):
 def _live_dispatch(agent, ticket, text, key, args, state, row, hold=True):
     out = {"agent": agent, "ticket": ticket}
     window = str(row.get("id") or "") or None
+    if window == CLOSED and row.get("surface") == "orca":
+        window = None  # there is no process to name: the Mac opens the chat
     word, reason = (
         ("held_until_idle", None)
         if _working(row)
@@ -1066,7 +1071,8 @@ def run(op, args, state):
         else:
             out = _live_dispatch(agent, ticket, text, key, args, state, live, hold=not named)
             why = "window_busy" if out.get("state") == "held_until_idle" else out.get("reason")
-            if named and out.get("state") in ("refused", "held_until_idle") and why in FALLBACK_WHY:
+            unstarted = live.get("surface") == "orca" and why == NOT_STARTED
+            if named and (out.get("state") in ("refused", "held_until_idle") and why in FALLBACK_WHY or unstarted):
                 out = _fall_back(agent, ticket, text, key, args, state, why) or out
         if len(seen) >= SEEN_MAX:
             seen.pop(next(iter(seen)))

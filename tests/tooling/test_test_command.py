@@ -20,7 +20,7 @@ class TestCommand(unittest.TestCase):
         shutil.copy(SCRIPT, self.tmp / "tools" / "test.sh")
 
     def run_script(self, *args, **env):
-        base = {"PATH": "/usr/bin:/bin", "HOME": str(self.tmp)}
+        base = {"PATH": "/usr/bin:/bin", "HOME": str(self.tmp), "TMPDIR": tempfile.gettempdir()}
         return subprocess.run(
             ["bash", str(self.tmp / "tools" / "test.sh"), *args],
             capture_output=True,
@@ -52,6 +52,18 @@ class TestCommand(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("python %d.%d" % sys.version_info[:2], done.stdout)
         self.assertRegex(done.stdout, r"running everything \(\d+ parallel shards\)")
+
+    def test_a_failing_mktemp_stops_the_run_and_deletes_no_dot_file(self):
+        fake = self.tmp / "bin"
+        fake.mkdir()
+        for name, body in (("mktemp", "exit 1"), ("python", "exit 0")):
+            (fake / name).write_text("#!/bin/sh\n" + body + "\n")
+            (fake / name).chmod(0o755)
+        (self.tmp / ".gitignore").write_text("kept\n")
+        done = self.run_script("--list", PATH=f"{fake}:/usr/bin:/bin", LIFEOS_PYTHON=str(fake / "python"), CI="true")
+        self.assertEqual(done.returncode, 3, done.stderr)
+        self.assertIn("mktemp failed", done.stderr)
+        self.assertTrue((self.tmp / ".gitignore").exists())
 
     def test_an_unknown_option_is_refused(self):
         done = self.run_script("--frobnicate")
