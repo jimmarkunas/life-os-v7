@@ -23,6 +23,7 @@ from lifeos.platform import (
 )
 from lifeos.platform.graph import (
     graph_aura,
+    graph_canon_search,
     graph_canonical,
     graph_connected,
     graph_index,
@@ -1772,8 +1773,10 @@ def _ask_sources(args, state):
             if not (titles or lone):
                 return vague
         args = {**args, **(target or {})}
+    canon_search_question = graph_canon_search.untargeted(natural, target, vague)
     targets = {"graph": "entity", "notion": "notion_page", "github": "github_path", "jira": "ticket"}
     wanted = {s for s in memory_router.plan(question, named=not natural) if s != "jira" or args.get("ticket")}
+    wanted = graph_canon_search.include_notion(wanted, natural, target, vague)
     wanted |= {"honcho"} if args.get("ticket") and not natural and "status" in question.casefold() else set()
     wanted.update(s for s, key in targets.items() if args.get(key))
     planned = (
@@ -1782,11 +1785,16 @@ def _ask_sources(args, state):
         else [s for s in ("graph", "honcho", "notion", "github", "jira", "drive") if s in wanted]
     )
     order = [
-        s for s in planned if s in ("honcho", "drive") or args.get(targets[s]) or (s == "graph" and args.get("check"))
+        s
+        for s in planned
+        if s in ("honcho", "drive")
+        or args.get(targets[s])
+        or (s == "notion" and canon_search_question and state.get("canon_search"))
+        or (s == "graph" and args.get("check"))
     ]
     note = {}
     args = {**args, "_note": note, "_find": None}  # `_find` is set only below, never by a caller
-    providers = {s: (lambda _q, s=s: _asked(s, args, state, now)) for s in order}
+    providers = graph_canon_search.provider_map(order, canon_search_question, question, state, args, now, note, _asked)
     on_demand = _graph_reads_canonical(args, state)
 
     def authorized(source, _phase):
@@ -1800,6 +1808,9 @@ def _ask_sources(args, state):
         )  # before any read or cache, and again after
 
     out = memory_router.reason(question, providers, authorized, sources=order)
+    out = graph_canon_search.canonical_memory_wins(out, note.get("canon_terms", set()))
+    if note.get("canon_no_match") and not out["facts"]:
+        out["status"] = "UNKNOWN"
     if note.get("memory_links"):  # the answer says which part is missing
         out["skipped"]["memory_links"] = note["memory_links"]
         out["status"] = "DEGRADED" if out["status"] == "OK" else out["status"]
@@ -2174,6 +2185,7 @@ def wire(environ, state):
     lookup = {"fetchers": {}}
     source_lookup.wire(environ, lookup)
     state["lookup"] = lambda target: source_lookup.read_source(target, lookup["fetchers"], datetime.now(timezone.utc))
+    state["canon_search"] = graph_canon_search.wire(environ, lookup["fetchers"].get("notion"))
     from lifeos.platform import memory_honcho  # noqa: PLC0415  (only the recall path, with the service's own client)
 
     honcho = memory_honcho.client_from_env(environ)

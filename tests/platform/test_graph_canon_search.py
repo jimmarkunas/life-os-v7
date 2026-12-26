@@ -1,0 +1,132 @@
+"""Synthetic, local checks for current-canon passage retrieval."""
+
+from datetime import datetime, timezone
+import unittest
+from unittest.mock import patch
+
+from lifeos.platform.graph import graph_canon_search as canon
+
+
+NOW = datetime(2026, 12, 26, tzinfo=timezone.utc)
+PAGE_A = "a" * 32
+PAGE_B = "b" * 32
+PAGE_TEST = "c" * 32
+
+
+class _Search(unittest.TestCase):
+    def test_passages_keep_heading_and_table_rows_separate(self):
+        self.assertEqual(
+            canon._split("# Decisions\nA decision paragraph.\n\n| Name | Result |\n|---|---|\n| Move | Open |"),
+            [
+                ("Decisions", "A decision paragraph."),
+                ("Decisions", "| Name | Result |"),
+                ("Decisions", "| Move | Open |"),
+            ],
+        )
+
+    def test_notion_block_types_supply_headings_and_rows(self):
+        page = {
+            "top": [
+                {"type": "heading_1", "lines": ["Decisions"]},
+                {"type": "paragraph", "lines": ["A current decision."]},
+                {"type": "table_row", "lines": ["Move | Open"]},
+            ]
+        }
+        self.assertEqual(
+            canon._page_passages(page),
+            [("Decisions", "A current decision."), ("Decisions", "Move | Open")],
+        )
+
+    def test_warm_uses_routed_pages_and_children_but_omits_test_pages(self):
+        pages = {
+            PAGE_A: {
+                "id": PAGE_A,
+                "title": "Fixture A",
+                "modified": NOW,
+                "text": f"# Access\nCanonical access rule.\n[child_page {PAGE_B} More rules]\n"
+                f"[child_page {PAGE_TEST} Test questions]",
+            },
+            PAGE_B: {"id": PAGE_B, "title": "Fixture B", "modified": NOW, "text": "# Section B\nSynthetic content."},
+            PAGE_TEST: {
+                "id": PAGE_TEST,
+                "title": "Test questions",
+                "modified": NOW,
+                "text": "# Answers\nDo not index.",
+            },
+        }
+        fetch = lambda ident: pages[ident]
+        embed = lambda text, query=False: [1.0, 0.0] if query or "access" in text.casefold() else [0.0, 1.0]
+        instance = canon.CanonSearch({}, fetch, embed=embed)
+        fake_index = {"routes": [{"key": "platform_canon"}], "role_pages": []}
+        with (
+            patch.object(canon.canon_pages, "_current_index", return_value=(None, fetch, fake_index, {})),
+            patch.object(canon.canon_pages, "resolve_page", return_value={"source": "notion", "page_id": PAGE_A}),
+        ):
+            instance.warm()
+        self.assertEqual(set(instance._pages), {PAGE_A, PAGE_B})
+        result = instance.search("sample request alpha")
+        self.assertTrue(result["facts"])
+        self.assertIn("Access", result["facts"][0]["subject"])
+        self.assertEqual(result["revision"]["pages"][0]["last_edited_time"], NOW.isoformat())
+
+    def test_changed_candidate_is_reloaded_and_lexical_fallback_works(self):
+        old = {
+            "id": PAGE_A,
+            "title": "Fixture A",
+            "modified": NOW,
+            "text": "# Retention\nRecords must not be retained.",
+        }
+        changed = {**old, "modified": NOW.replace(day=25), "text": "# Retention\nRecords must be retained."}
+        pages = {PAGE_A: changed}
+        instance = canon.CanonSearch(
+            {}, lambda ident: pages[ident], embed=lambda *_a, **_k: (_ for _ in ()).throw(OSError())
+        )
+        instance._pages = {PAGE_A: old}
+        instance._passages = [
+            {
+                "page_id": PAGE_A,
+                "title": old["title"],
+                "revision": NOW.isoformat(),
+                "section": "Retention",
+                "text": "Records must not be retained.",
+                "terms": set(canon._words("Retention Records must not be retained")),
+                "vector": None,
+            }
+        ]
+        result = instance.search("records")
+        self.assertIn("must be retained", result["facts"][0]["value"])
+        self.assertEqual(result["revision"]["pages"][0]["last_edited_time"], changed["modified"].isoformat())
+
+    def test_no_matching_passage_is_unknown_to_caller(self):
+        instance = canon.CanonSearch({}, lambda _ident: None, embed=lambda *_a, **_k: [1.0, 0.0])
+        instance._passages = [
+            {
+                "page_id": PAGE_A,
+                "title": "Rules",
+                "revision": NOW.isoformat(),
+                "section": "Access",
+                "text": "Access rules",
+                "terms": {"access", "rules"},
+                "vector": [1.0, 0.0],
+            }
+        ]
+        result = instance.search("sample request gamma")
+        self.assertEqual(result["facts"], [])
+        self.assertEqual(result["freshness"], "fresh")
+
+    def test_current_canon_removes_a_conflicting_recalled_memory(self):
+        result = {
+            "used": ["notion", "honcho"],
+            "facts": [
+                {"source": "notion", "subject": "rule", "value": "records must not be retained"},
+                {"source": "honcho", "subject": "memory 1", "value": "records may be retained"},
+            ],
+            "conflicts": [],
+        }
+        out = canon.canonical_memory_wins(result, set(canon._words("records must not be retained")))
+        self.assertEqual([fact["source"] for fact in out["facts"]], ["notion"])
+        self.assertEqual(out["conflicts"][0]["canonical_source"], "notion")
+
+
+if __name__ == "__main__":
+    unittest.main()
