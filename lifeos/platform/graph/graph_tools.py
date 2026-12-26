@@ -320,6 +320,7 @@ READ_BUDGET = (
 
 
 DEADLINE = contextvars.ContextVar("graph_tools_deadline", default=None)
+SHOWN = contextvars.ContextVar("graph_tools_shown", default=None)  # facts to mark shown once the answer is returned
 
 
 def run(op, args, state):
@@ -328,8 +329,11 @@ def run(op, args, state):
     box, context = {}, contextvars.copy_context()
     due = time.monotonic() + READ_BUDGET
 
+    marks = []
+
     def work():
         DEADLINE.set(due)  # whatever runs inside is told when this limit fires
+        SHOWN.set(marks)
         try:
             box["out"] = _run(op, args, state)
         except BaseException as error:  # noqa: BLE001  re-raised below, in the caller's thread
@@ -350,6 +354,8 @@ def run(op, args, state):
         }
     if "error" in box:
         raise box["error"]
+    for shown, keys in marks:  # only an answer that is returned counts as shown
+        _mark(shown, keys)
     return box["out"]
 
 
@@ -601,6 +607,9 @@ def _memory_verified(state, args, nodes, edges, subject, ended=False):
     return nodes, kept, why
 
 
+DRIVE_HITS = 3  # how many search hits are tried for one the reader can open
+
+
 def _asked(source, args, state, now):
     """-> {"facts", "freshness", "provenance"} from one source for this question, or None (unavailable). Never raises."""
     try:
@@ -706,7 +715,7 @@ def _asked(source, args, state, now):
             search, read = state.get("drive_search"), state.get("drive_read")
             if not callable(search) or not callable(read) or not _drive_allowed(args, state, account, "drive_search"):
                 return None
-            found = search(account, args.get("_find") or args["question"][:300], 1)
+            found = search(account, args.get("_find") or args["question"][:300], DRIVE_HITS)
             if not _drive_allowed(args, state, account, "drive_search"):
                 return None
             rows = found.get("results") if isinstance(found, dict) else None
@@ -724,13 +733,23 @@ def _asked(source, args, state, now):
                     "freshness": "fresh",
                     "provenance": {"source": "drive", "account": account, "fetched_at": fetched or ct_stamp.stamp(now)},
                 }
-            file_id = rows[0].get("id") if isinstance(rows[0], dict) else None
-            if not isinstance(file_id, str) or not _drive_allowed(args, state, account, "drive_read"):
-                return None
-            doc = read(account, file_id)
-            if not _drive_allowed(args, state, account, "drive_read"):
-                return None
-            if not isinstance(doc, dict) or not isinstance(doc.get("text"), str):
+            doc = None
+            for hit in rows[:DRIVE_HITS]:
+                file_id = hit.get("id") if isinstance(hit, dict) else None
+                if not isinstance(file_id, str) or not _drive_allowed(args, state, account, "drive_read"):
+                    return None
+                got = read(account, file_id)
+                if not _drive_allowed(args, state, account, "drive_read"):
+                    return None
+                if not isinstance(got, dict) or not isinstance(got.get("text"), str):
+                    note, unread = args.get("_note"), str((got or {}).get("name") or hit.get("name") or file_id)
+                    if isinstance(note, dict) and unread not in note.setdefault("unreadable", []):
+                        note["unreadable"].append(unread)
+                    continue
+                doc = got
+                if not args.get("_find") or _id_at(args["_find"], doc["text"]):
+                    break
+            if doc is None:
                 return None
             name, link, modified = doc.get("name"), doc.get("web_view_link"), doc.get("modified")
             if not isinstance(name, str) or not isinstance(link, str) or not isinstance(modified, str):
@@ -969,6 +988,11 @@ LEAD = frozenset(
 # "What should Jim focus on?" was answered AMBIGUOUS with them as candidates.
 OWNER = frozenset({"jim"})
 WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9'&.-]*")
+# "Is <name> a person?", "Is <name> on the people list?": the subject is a person, so a company or a ticket that
+# merely carries the words says nothing about it.
+ASKS_IF_PERSON = re.compile(
+    r"^\s*is\s[^?.]+?\s(?:a person(?:\s+on the people list)?|on the people list)\s*\??\s*$", re.I
+)
 # A question that asks for people: "who do I know ...", "who approved the move?", "anyone at ...". "who" followed by any verb
 # asks for a person, not a list of verbs; "who is/are/was/were" asks for one only with "at" or "from" ("who is ... at"), so
 # "Who is the delivery lead?" and a lone "person" or "who" are not: an ordinary word ("records", "lead") is never read as a
@@ -1241,6 +1265,12 @@ def _title_match(question, state, args):
         return []
 
 
+def _mark(shown, keys):
+    shown.update(keys)
+    if len(shown) > 500:
+        shown.clear()
+
+
 def _gate(out, state, args, remember):
     """WP4: at most three cited facts, canonical first; for a natural question nothing already shown to this client shows again."""
     shown = state.setdefault("shown", {}).setdefault(args.get("_client"), set()) if remember else set()
@@ -1257,9 +1287,8 @@ def _gate(out, state, args, remember):
     ]
     got = context_gate.gate(items, shown=shown)
     if remember:
-        shown.update(i["key"] for i in got["items"])
-        if len(shown) > 500:
-            shown.clear()
+        keys, later = [i["key"] for i in got["items"]], SHOWN.get()
+        _mark(shown, keys) if later is None else later.append((shown, keys))
     facts = [i["fact"] for i in got["items"]]
     status = next(
         (
@@ -1624,6 +1653,11 @@ def _ask_sources(args, state):
         target, ambiguous = _discover_target(
             question, state, None if asks_people else args, args, _canonical_allowed(args, state, SOURCE_TOOL["graph"])
         )
+        if ASKS_IF_PERSON.search(question):
+            if target and not target["entity"].startswith("Person:"):
+                target = None
+            if isinstance(ambiguous, list) and any("summary" in r for r in ambiguous):
+                ambiguous = False
         if (
             asks_people and not target and not ambiguous
         ):  # a people question naming no one: people first, then ticket titles
@@ -1787,6 +1821,11 @@ def _ask_sources(args, state):
     if target and not target.get("ticket"):
         out["facts"] = _asked_first(question, target["entity"], out["facts"])
     out = _gate(out, state, args, natural)
+    if note.get("unreadable"):  # which Drive files were found and could not be opened
+        out.update(unreadable_files=note["unreadable"], untrusted_text=True)
+        if "drive" not in out["used"]:  # the hit that may hold the answer is one that was not opened
+            out["skipped"]["drive"] = "could_not_be_read"
+            out["status"] = "DEGRADED" if out["status"] == "OK" else out["status"]
     if vague and not out["facts"]:
         return vague
     skill = {"skill": _skill("context-discovery")} if natural else {}

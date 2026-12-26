@@ -1,6 +1,8 @@
 """Drive citations and refusal behavior through the shared source question path."""
 
+import time
 import unittest
+from unittest import mock
 
 from lifeos.platform.graph import graph_tools as gt
 from tests.platform.test_graph_tools import loaded, state
@@ -60,6 +62,35 @@ class DriveQuestions(unittest.TestCase):
         self.assertIn("2026-12-20T12:00:00Z", fact["value"])
         self.assertIn("The rollout uses a staged release.", fact["value"])
         self.assertTrue(out["untrusted_text"])
+
+    def test_an_answer_that_timed_out_does_not_count_as_shown(self):
+        waits = [0.6, 0]
+
+        def honcho(_recall):
+            time.sleep(waits.pop(0))
+            return {"items": [{"id": "m1", "text": "Made-up records are kept apart."}]}
+
+        st = self.st(honcho=honcho)
+        ask = {"question": "Are made-up records kept apart?", "_client": "mac-claude-code"}
+        with mock.patch.object(gt, "READ_BUDGET", 0.3):
+            gt.run("ask_sources", ask, st)
+        time.sleep(0.8)  # the late work ends
+        out = gt.run("ask_sources", ask, st)
+        self.assertEqual([f["subject"] for f in out["facts"]], ["memory m1"])
+
+    def test_a_file_the_reader_cannot_open_is_named_and_the_next_hit_is_read(self):
+        doc = {"web_view_link": "https://drive.example/file", "modified": "2026-12-20"}
+        files = {"sheet1234567": ("Made-up sheet", None), "note12345678": ("Made-up note", "SAMPLE-42 is parked.")}
+        out = gt.run(
+            "ask_sources",
+            {"question": "What phrase is stated in SAMPLE-42?", "_client": "mac-claude-code"},
+            self.st(
+                drive_search=lambda a, q, n: {"results": [{"id": i} for i in files][:n]},
+                drive_read=lambda a, i: {**doc, "id": i, "name": files[i][0], "text": files[i][1]},
+            ),
+        )
+        said = [f["subject"] for f in out["facts"] if f["source"] == "drive"]
+        self.assertEqual((said, out.get("unreadable_files")), (["Drive file Made-up note"], ["Made-up sheet"]))
 
     def ask_row(self, client="mac-claude-code", memory="Unrelated made-up note.", ident="SAMPLE-42"):
         searched, text = [], "Header line. " * 200 + "| SAMPLE-42 | waiting on the made-up vendor |"

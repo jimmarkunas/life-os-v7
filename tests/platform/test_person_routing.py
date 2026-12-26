@@ -171,6 +171,22 @@ class NamedPeople(unittest.TestCase):
         for question in ("Who is the delivery lead?", "who", "Is anyone's lead merged?"):
             self.assertFalse(gt.PEOPLE_QUESTION.search(question), question)
 
+    def test_a_question_whether_a_name_is_a_person_is_not_answered_by_a_company(self):
+        st = {"client": gi.MemoryClient(), "store": gi.MemoryStore(), "now": lambda: T0 + timedelta(hours=1)}
+        nodes, edges = people(["Pat Quill"])
+        co = graph_life_key.key("co", "Harbor Records")
+        nodes.append({"kind": "Company", "co": co, "name": "Harbor Records"})
+        pat = "Person:" + graph_life_key.key("person", "Pat Quill")
+        edges.append({"type": "WORKS_AT", "src": pat, "dst": f"Company:{co}", **PROV})
+        graph(st, nodes, edges)
+        with (
+            mock.patch.object(gt, "_canonical_allowed", return_value=True),
+            mock.patch.object(gt, "_asked", return_value=[]) as asked,
+            mock.patch.object(gt, "_title_match", return_value=[]),
+        ):
+            gt.ask_sources({"question": "Is Harbor Records a person on the people list?", "_client": "c"}, st)
+        self.assertEqual([c.args[0] for c in asked.call_args_list], ["honcho"])
+
     def test_a_lone_first_name_offers_the_people_and_still_reads_memory(self):
         st = served(gi.MemoryClient, ["Pat Quill", "Pat Ross"])
         memory = {"facts": [{"subject": "memory m1", "value": "Pat's numbers are entered by hand."}]}
