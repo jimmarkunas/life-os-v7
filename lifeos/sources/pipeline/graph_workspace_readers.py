@@ -23,6 +23,13 @@ OWN_WORD = meetings.OWN_WORDS[0]
 MAX_TASKS, MAX_PAGES, MAX_THREADS = 2000, 40, 1000
 _DAY = re.compile(r"^20\d\d-\d\d-\d\d")
 _ADDRESS = re.compile(r"[^\s@]+@[^\s@]+\.[A-Za-z]{2,}")
+_OWN = re.compile(r"(?<![A-Za-z0-9])bytalos(?![A-Za-z0-9])", re.I)
+_TGP = re.compile(r"(?<![A-Za-z0-9])(?:tgp|tpg)(?![A-Za-z0-9])", re.I)  # TGP, also written TPG
+_SECRET = re.compile(
+    r"(?:sk|pk|ghp|gho|xox[abp]|AKIA)[-_A-Za-z0-9]{16,}|(?<![A-Za-z0-9])[A-Za-z0-9+/_-]{32,}(?![A-Za-z0-9])|"
+    r"(?:password|passwd|secret|token|api[_ -]?key)\s*[:=]",
+    re.I,
+)
 # The name this module knows a secret by -> its name in the secrets manager. The run's own environment wins.
 SECRETS = {
     "notion": "lifeos/edge/NOTION_READONLY_TOKEN",
@@ -46,6 +53,9 @@ def _fail(*_):
     return Unavailable("SOURCE_INCOMPLETE")
 
 
+_ASK = {"incomplete": "SOURCE_INCOMPLETE", "read": "SOURCE_INCOMPLETE"}  # what notion_pages.pages needs
+
+
 class Rows:
     """One source's rows. `raw` is what the source holds for a row; the exclusion step reads it all first."""
 
@@ -56,11 +66,22 @@ class Rows:
     def leave(self, kind, reason="DOUBTFUL_LEFT_OUT"):
         self.left.append({"source": self.source, "kind": kind, "reason": reason})
 
-    def keep(self, kind, ident, date, raw, **fields):
-        """-> the record id, or None when the row is left out."""
-        reason = exclude.left_out([raw, fields])
-        if reason or _ADDRESS.search(str(fields.get("name", ""))):
-            return self.leave(kind, reason or "DOUBTFUL_LEFT_OUT")
+    def keep(self, kind, ident, date, raw, lenient=False, **fields):
+        """-> the record id, or None when the row is left out. A Personal row that names Bytalos is never Personal: it is
+        left out and counted. `lenient` (Personal tasks): only TGP, a real email address and a secret stay out."""
+        found = list(exclude.texts([raw, fields]))
+        if self.ws == "Personal" and any(_OWN.search(t) for t in found):
+            return self.leave(kind, "WORKSPACE_UNCLEAR")
+        if lenient:
+            reason = "TGP_LEFT_OUT" if any(_TGP.search(t) for t in found) else None
+            reason = reason or (
+                "DOUBTFUL_LEFT_OUT" if any(_ADDRESS.search(t) or _SECRET.search(t) for t in found) else None
+            )
+        else:
+            reason = exclude.left_out([raw, fields])
+            reason = reason or ("DOUBTFUL_LEFT_OUT" if _ADDRESS.search(str(fields.get("name", ""))) else None)
+        if reason:
+            return self.leave(kind, reason)
         found = _DAY.match(str(date or ""))
         row = {"kind": kind, "ws": self.ws, "key": ident, "source": self.source}
         row["source_version"] = found.group(0) if found else self.today
@@ -122,28 +143,36 @@ def _live(found):
 
 def pages(client, rows, words, mentions, exact):
     """The pages whose title is one the list names. A title that only mentions the subject is left out and counted."""
-    seen = set()
+    seen, exact_found = set(), 0
     for word in words:
-        for page in notion_pages.search_all(client, word, "page", _fail):
+        for page in notion_pages.search_all(client, word, "page", _fail, **_ASK):
             title = _title(page)
             if page.get("id") in seen or not _live(page) or not mentions.search(title):
                 continue
             seen.add(page.get("id"))
-            above = _above(client, page) if exact.fullmatch(title) else None
-            if above is None or any("archive" in name.lower() for name in above):
+            if not exact.fullmatch(title):
+                rows.leave("Page")  # it only mentions the subject
+                continue
+            above = _above(client, page)
+            if above is None:
+                raise Unavailable("SOURCE_INCOMPLETE")  # a page whose parents the login cannot see: never read
+            exact_found += 1
+            if any("archive" in name.lower() for name in above):
                 rows.leave("Page")
                 continue
             raw = [title, above]
             rows.keep(
                 "Page", id_key("page", page["id"]), page.get("last_edited_time"), raw, name=title[: gi.TEXT_LIMIT]
             )
+    if not exact_found:
+        raise Unavailable("SOURCE_INCOMPLETE")  # not shared with the login: unavailable, never read and empty
     return rows.done()
 
 
 def database(client, rows, title, kind, field):
     """One named database: a record for each row's title."""
     found = []
-    for source in notion_pages.search_all(client, title, "data_source", _fail):
+    for source in notion_pages.search_all(client, title, "data_source", _fail, **_ASK):
         if _title(source) == title and _live(source):
             above = _above(client, source)
             if above is not None and not any("archive" in name.lower() for name in above):
@@ -190,12 +219,9 @@ def workbook(google, rows):
         if "spreadsheet" in str(f.get("mime_type")) or str(f.get("name", "")).lower().endswith(".xlsx")
     ]
     found = [f for f in found if "sponsor" in str(f.get("name", "")).lower()]
-    if len(found) == 1:
-        rows.keep(
-            "Page", id_key("page", found[0]["id"]), found[0]["modified"], found[0]["name"], name="Sponsor workbook"
-        )
-    elif found:
-        rows.leave("Page")
+    if len(found) != 1:
+        raise Unavailable("SOURCE_INCOMPLETE")  # not shared with the login, or two of them: never a guess
+    rows.keep("Page", id_key("page", found[0]["id"]), found[0]["modified"], found[0]["name"], name="Sponsor workbook")
     return rows.done()
 
 
@@ -280,6 +306,7 @@ def tasks(client, rows):
             id_key("task", f"todoist-{task['id']}"),
             task.get("updated_at") or task.get("added_at"),
             [content, task.get("description"), labels, project],
+            lenient=rows.ws == "Personal",
             name=content[: gi.TEXT_LIMIT],
             status="open",
             due=due,
@@ -289,29 +316,39 @@ def tasks(client, rows):
 
 def followups(connect, rows, now):
     """The open stored threads of one workspace, read as `followup_threads` reads them: a date and a reference. The store
-    holds no person, and the outcome (a mail subject) is never selected."""
-    workspace = rows.ws.lower()
+    holds no person, and the outcome (a mail subject) is never selected. Only an account whose payload is fresh and says
+    PASS or DEGRADED is read; any other account makes the source unavailable."""
+    workspace, moment = rows.ws.lower(), now.replace(tzinfo=timezone.utc)
     with connect() as connection:
         cursor = connection.cursor()
         cursor.execute(
-            "SELECT generated_at FROM v7_followup_payload WHERE LEFT(scope_key,%s)=%s",
+            "SELECT scope_key, generated_at, state FROM v7_followup_payload WHERE LEFT(scope_key,%s)=%s ORDER BY scope_key",
             (len(workspace) + 1, workspace + "|"),
         )
-        stamps = [row[0] for row in cursor.fetchall()]
-        cursor.execute(
-            "SELECT t.thread_id, COALESCE(o.checkpoint_at, t.checkpoint_at), t.last_accepted FROM v7_followup_threads t "
-            "LEFT JOIN v7_followup_overrides o ON o.thread_id=t.thread_id "
-            f"WHERE t.workspace=%s AND t.resolution='open' ORDER BY t.thread_id LIMIT {MAX_THREADS + 1}",
-            (workspace,),
-        )
-        threads = cursor.fetchall()
-    fresh = any(
-        (now.replace(tzinfo=timezone.utc) - datetime.fromisoformat(stamp)).total_seconds()
-        <= followup_threads.MAX_AGE_SECONDS
-        for stamp in stamps
-    )
-    # Personal is refreshed every run; a workspace with nothing stored at all has nothing to be stale.
-    if len(threads) > MAX_THREADS or (not fresh and (stamps or threads or workspace == "personal")):
+        scopes = cursor.fetchall()
+        fresh = []
+        for scope, stamp, state in scopes:
+            try:
+                age = (moment - datetime.fromisoformat(stamp).astimezone(timezone.utc)).total_seconds()
+            except (TypeError, ValueError):
+                raise Unavailable("SOURCE_INCOMPLETE") from None
+            if state not in ("PASS", "DEGRADED") or not -300 <= age <= followup_threads.MAX_AGE_SECONDS:
+                raise Unavailable("SOURCE_INCOMPLETE")
+            fresh.append(str(scope)[len(workspace) + 1 :])
+        # Personal is refreshed every run; a workspace with nothing stored at all has nothing to be stale.
+        if not fresh and workspace == "personal":
+            raise Unavailable("SOURCE_INCOMPLETE")
+        threads = []
+        if fresh:
+            cursor.execute(
+                "SELECT t.thread_id, COALESCE(o.checkpoint_at, t.checkpoint_at), t.last_accepted "
+                "FROM v7_followup_threads t LEFT JOIN v7_followup_overrides o ON o.thread_id=t.thread_id "
+                f"WHERE t.workspace=%s AND t.resolution='open' AND t.account IN ({','.join(['%s'] * len(fresh))}) "
+                f"ORDER BY t.thread_id LIMIT {MAX_THREADS + 1}",
+                (workspace, *fresh),
+            )
+            threads = cursor.fetchall()
+    if len(threads) > MAX_THREADS:
         raise Unavailable("SOURCE_INCOMPLETE")
     for ident, checkpoint, accepted in threads:
         due = str(checkpoint or "")[:10]
@@ -373,7 +410,7 @@ def readers(environ, now, load_secrets):
             "notion:move-pages",
             ("London", "Visa"),
             r"\b(london|visa)\b",
-            r"London 20\d\d|[\w ]{0,40} Visa",
+            r"London 20\d\d|Visa",
         ),
         ("Personal", "skills and tools"): lambda: base("notion:skills-and-tools", "Skills & Tools", "Skill", "skill"),
         ("Personal", "target companies"): companies,
@@ -391,14 +428,14 @@ def readers(environ, now, load_secrets):
             "notion:buyer-research",
             ("Bytalos Buyer Research",),
             r"\bbuyer\b.*" + research,
-            r"Bytalos\b.*\bBuyer\b.*\bResearch\b.*",
+            "Bytalos Buyer Research",
         ),
         ("Bytalos", "market research"): page_reader(
             "Bytalos",
             "notion:market-research",
             ("Bytalos Market Evidence",),
             r"\bmarket (evidence|research)\b",
-            r"Bytalos\b.*\bMarket (Evidence|Research)\b.*",
+            "Bytalos Market (Evidence|Research)",
         ),
         ("Bytalos", "work calendar matches"): lambda: work_calendar(google(), rows("Bytalos", "calendar:work"), now),
         ("Bytalos", "team meeting notes"): lambda: team_meetings(

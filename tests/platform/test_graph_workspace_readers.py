@@ -1,6 +1,7 @@
 """The readers of LOS8-44 over made-up sources: what each keeps out, and the three states."""
 
 import contextlib
+import re
 from datetime import datetime
 import unittest
 
@@ -41,7 +42,14 @@ class Todo:
         return {"results": [{"id": "1", "name": "Inbox"}]}
 
     def tasks(self, limit):
-        content = ("Made-up errand", "Made-up Bytalos step", "Pay the made-up invoice", "Ask a@example.com")
+        content = (
+            "Made-up errand",
+            "Made-up Bytalos step",
+            "Pay the made-up invoice",
+            "Ask a@example.com",
+            "Made-up TPG step",
+            "Re: made-up subject at 12 Maple Street",
+        )
         return [{"id": str(n), "project_id": "1", "content": text} for n, text in enumerate(content)]
 
 
@@ -60,7 +68,48 @@ class Store:
         self.sent.append(text)
 
     def fetchall(self):
-        return [(stamp,) for stamp in self.stamps] if "payload" in self.sent[-1] else self.threads
+        return self.stamps if "payload" in self.sent[-1] else self.threads
+
+
+SEARCH = {  # a recorded, made-up answer of POST /search and of GET /pages/<id>
+    "results": [
+        {
+            "id": "p1",
+            "object": "page",
+            "parent": {"type": "workspace"},
+            "last_edited_time": "2026-12-20T00:00:00Z",
+            "properties": {"title": {"type": "title", "title": [{"plain_text": "Bytalos Business Plan"}]}},
+        },
+        {
+            "id": "p2",
+            "object": "page",
+            "parent": {"type": "workspace"},
+            "properties": {"title": {"type": "title", "title": [{"plain_text": "Bytalos Business Plan notes"}]}},
+        },
+    ],
+    "has_more": False,
+    "next_cursor": None,
+}
+
+
+class Notion:
+    """The client's `call` only: the real `notion_pages.search_all` runs over it."""
+
+    def __init__(self, answer):
+        self.answer = answer
+
+    def call(self, method, path, body=None):
+        return self.answer
+
+
+def plan(client):
+    return gwn.pages(
+        client,
+        rows("Bytalos", "notion:business-plan"),
+        ("Bytalos Business Plan",),
+        re.compile(r"\bbusiness plan\b", re.I),
+        re.compile("Bytalos Business Plan"),
+    )
 
 
 def reasons(left):
@@ -68,6 +117,18 @@ def reasons(left):
 
 
 class Readers(unittest.TestCase):
+    def test_a_notion_source_is_read_with_the_real_search_and_an_unseen_one_is_unavailable(self):
+        records, _, left = plan(Notion(SEARCH))
+        self.assertEqual(([r["name"] for r in records], len(left)), (["Bytalos Business Plan"], 1))
+        for answer in ({**SEARCH, "results": []}, {"results": []}):  # nothing shared; a broken answer
+            with self.assertRaises(gwn.Unavailable):
+                plan(Notion(answer))
+
+    def test_a_personal_row_that_names_bytalos_is_left_out_and_counted(self):
+        mine = rows("Personal", "notion:skills-and-tools")
+        self.assertIsNone(mine.keep("Skill", "a" * 16, "2026-12-01", ["Made-up", "Bytalos"], name="Made-up"))
+        self.assertEqual(reasons(mine.left), ["WORKSPACE_UNCLEAR"])
+
     def test_the_calendar_keeps_only_a_meeting_with_clear_bytalos_people(self):
         records, links, left = gwn.work_calendar(Calendar(), rows("Bytalos", "calendar:work"), NOW)
         self.assertEqual(sorted(r["name"] for r in records), ["Made-up Colleague", "Made-up planning"])
@@ -77,27 +138,38 @@ class Readers(unittest.TestCase):
         made, made_links, rejected = gws.from_source_rows(records, links)
         self.assertEqual((len(made), len(made_links), rejected), (2, 1, []))
 
-    def test_a_task_goes_to_one_workspace_and_money_and_addresses_stay_out(self):
+    def test_a_task_goes_to_one_workspace_and_only_tgp_email_and_secrets_stay_out(self):
         personal = gwn.tasks(Todo(), rows("Personal", "todoist:personal-tasks"))
         bytalos = gwn.tasks(Todo(), rows("Bytalos", "todoist:bytalos-tasks"))
-        self.assertEqual([r["name"] for r in personal[0]], ["Made-up errand"])
+        self.assertEqual(
+            sorted(r["name"] for r in personal[0]),
+            ["Made-up errand", "Pay the made-up invoice", "Re: made-up subject at 12 Maple Street"],
+        )
         self.assertEqual([r["name"] for r in bytalos[0]], ["Made-up Bytalos step"])
-        self.assertEqual(reasons(personal[2]), ["DOUBTFUL_LEFT_OUT", "MONEY_LEFT_OUT"])
+        self.assertEqual(reasons(personal[2]), ["DOUBTFUL_LEFT_OUT", "TGP_LEFT_OUT"])
 
-    def test_a_follow_up_is_a_date_and_a_reference_and_an_old_run_is_not_served(self):
+    def test_a_follow_up_uses_only_fresh_accounts_with_a_good_payload_state(self):
         thread = ("ab" * 32, "2027-01-02T00:00:00", "2026-12-20T00:00:00")
+        fresh = ("personal|made-up", "2026-12-26T17:00:00+00:00", "PASS")
 
-        def read(store, ws):
+        def read(store, ws="Personal"):
             return gwn.followups(store.connect, rows(ws, "followup:" + ws.lower()), NOW)
 
-        store = Store(["2026-12-26T17:00:00+00:00"], [thread])
-        record = read(store, "Personal")[0][0]
+        store = Store([fresh], [thread])
+        record = read(store)[0][0]
         self.assertEqual((record["due"], record["source_version"]), ("2027-01-02", "2026-12-20"))
         self.assertNotIn("outcome", " ".join(store.sent))
+        self.assertIn("t.account IN", store.sent[-1])
+        self.assertEqual(read(Store([("personal|made-up", fresh[1], "DEGRADED")], [thread]))[0][0]["due"], "2027-01-02")
         self.assertEqual(read(Store(), "Bytalos"), ([], [], []))  # nothing was ever stored: read and empty
-        for store in (Store(), Store(["2026-12-01T00:00:00+00:00"], [thread])):
+        for bad in (
+            Store(),
+            Store([("personal|made-up", "2026-12-01T00:00:00+00:00", "PASS")], [thread]),
+            Store([fresh, ("personal|other", "2026-12-01T00:00:00+00:00", "PASS")], [thread]),
+            Store([("personal|made-up", fresh[1], "FAIL")], [thread]),
+        ):
             with self.assertRaises(gwn.Unavailable):
-                read(store, "Personal")
+                read(bad)
 
     def test_read_empty_and_unavailable_are_three_states(self):
         def missing():
