@@ -139,7 +139,8 @@ class CurrentSummary(unittest.TestCase):
         )
         self.assertNotIn("summary", self.ask(question, client="nobody", jim_context=lambda: pack))
         denied = self.ask("Summarize Pat Sample", client="nobody")
-        self.assertEqual((denied["status"], denied["summary"]["now"]), ("denied", []))
+        self.assertNotIn("summary", denied)  # a caller without the people right sees nothing of the person
+        self.assertNotIn("Acme Labs", repr(denied))
 
 
 if __name__ == "__main__":

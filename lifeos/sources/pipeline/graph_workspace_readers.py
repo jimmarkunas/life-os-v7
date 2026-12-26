@@ -24,12 +24,6 @@ MAX_TASKS, MAX_PAGES, MAX_THREADS = 2000, 40, 1000
 _DAY = re.compile(r"^20\d\d-\d\d-\d\d")
 _ADDRESS = re.compile(r"[^\s@]+@[^\s@]+\.[A-Za-z]{2,}")
 _OWN = re.compile(r"(?<![A-Za-z0-9])bytalos(?![A-Za-z0-9])", re.I)
-_TGP = re.compile(r"(?<![A-Za-z0-9])(?:tgp|tpg)(?![A-Za-z0-9])", re.I)  # TGP, also written TPG
-_SECRET = re.compile(
-    r"(?:sk|pk|ghp|gho|xox[abp]|AKIA)[-_A-Za-z0-9]{16,}|(?<![A-Za-z0-9])[A-Za-z0-9+/_-]{32,}(?![A-Za-z0-9])|"
-    r"(?:password|passwd|secret|token|api[_ -]?key)\s*[:=]",
-    re.I,
-)
 # The name this module knows a secret by -> its name in the secrets manager. The run's own environment wins.
 SECRETS = {
     "notion": "lifeos/edge/NOTION_READONLY_TOKEN",
@@ -66,20 +60,14 @@ class Rows:
     def leave(self, kind, reason="DOUBTFUL_LEFT_OUT"):
         self.left.append({"source": self.source, "kind": kind, "reason": reason})
 
-    def keep(self, kind, ident, date, raw, lenient=False, **fields):
+    def keep(self, kind, ident, date, raw, **fields):
         """-> the record id, or None when the row is left out. A Personal row that names Bytalos is never Personal: it is
-        left out and counted. `lenient` (Personal tasks): only TGP, a real email address and a secret stay out."""
+        left out and counted. TGP, email text and secrets are the exclusion step's alone: no second rule for them is kept here."""
         found = list(exclude.texts([raw, fields]))
         if self.ws == "Personal" and any(_OWN.search(t) for t in found):
             return self.leave(kind, "WORKSPACE_UNCLEAR")
-        if lenient:
-            reason = "TGP_LEFT_OUT" if any(_TGP.search(t) for t in found) else None
-            reason = reason or (
-                "DOUBTFUL_LEFT_OUT" if any(_ADDRESS.search(t) or _SECRET.search(t) for t in found) else None
-            )
-        else:
-            reason = exclude.left_out([raw, fields])
-            reason = reason or ("DOUBTFUL_LEFT_OUT" if _ADDRESS.search(str(fields.get("name", ""))) else None)
+        reason = exclude.left_out([raw, fields])
+        reason = reason or ("DOUBTFUL_LEFT_OUT" if any(_ADDRESS.search(t) for t in exclude.texts(fields)) else None)
         if reason:
             return self.leave(kind, reason)
         found = _DAY.match(str(date or ""))
@@ -139,6 +127,13 @@ def _above(client, found):
 
 def _live(found):
     return not (found.get("archived") or found.get("in_trash"))
+
+
+# The approved pages, found by their whole title (a title only; no id, no page text).
+MOVE_PAGES = ("Q4 2026 (Jim)", "London 2027", "UK Global Talent Visa")
+BUSINESS_PLAN = "Bytalos Business Plan"
+BUYER_RESEARCH = "Bytalos — Enterprise Buyer & Budget Authority Research (Nov 2026)"
+MARKET_RESEARCH = "Bytalos — Enterprise Performance Customer Problem & Market Evidence (Nov 2026)"
 
 
 def pages(client, rows, words, mentions, exact):
@@ -306,7 +301,6 @@ def tasks(client, rows):
             id_key("task", f"todoist-{task['id']}"),
             task.get("updated_at") or task.get("added_at"),
             [content, task.get("description"), labels, project],
-            lenient=rows.ws == "Personal",
             name=content[: gi.TEXT_LIMIT],
             status="open",
             due=due,
@@ -392,7 +386,7 @@ def readers(environ, now, load_secrets):
         return Rows(workspace, source, today)
 
     def page_reader(workspace, source, words, mentions, exact):
-        mentions, exact = re.compile(mentions, re.I), re.compile(exact)
+        mentions, exact = re.compile(mentions), re.compile(exact)
         return lambda: pages(notion(), rows(workspace, source), words, mentions, exact)
 
     def base(source, title, kind, field):
@@ -403,40 +397,20 @@ def readers(environ, now, load_secrets):
         more = workbook(google(), rows("Personal", "drive:target-companies"))
         return records + more[0], links, left + more[2]
 
-    research = r"\bresearch\b"
+    def titled(*names):
+        """The exact titles Jim approved: a page is read only when its whole title is one of them."""
+        pattern = "|".join(re.escape(name) for name in names)
+        return names, pattern, pattern
+
     return {
-        ("Personal", "move pages"): page_reader(
-            "Personal",
-            "notion:move-pages",
-            ("London", "Visa"),
-            r"\b(london|visa)\b",
-            r"London 20\d\d|Visa",
-        ),
+        ("Personal", "move pages"): page_reader("Personal", "notion:move-pages", *titled(*MOVE_PAGES)),
         ("Personal", "skills and tools"): lambda: base("notion:skills-and-tools", "Skills & Tools", "Skill", "skill"),
         ("Personal", "target companies"): companies,
         ("Personal", "tasks"): lambda: tasks(todo(), rows("Personal", "todoist:personal-tasks")),
         ("Personal", "follow-ups"): lambda: followups(connect, rows("Personal", "followup:personal"), now),
-        ("Bytalos", "business plan"): page_reader(
-            "Bytalos",
-            "notion:business-plan",
-            ("Bytalos Business Plan",),
-            r"\bbusiness plan\b",
-            "Bytalos Business Plan",
-        ),
-        ("Bytalos", "buyer research"): page_reader(
-            "Bytalos",
-            "notion:buyer-research",
-            ("Bytalos Buyer Research",),
-            r"\bbuyer\b.*" + research,
-            "Bytalos Buyer Research",
-        ),
-        ("Bytalos", "market research"): page_reader(
-            "Bytalos",
-            "notion:market-research",
-            ("Bytalos Market Evidence",),
-            r"\bmarket (evidence|research)\b",
-            "Bytalos Market (Evidence|Research)",
-        ),
+        ("Bytalos", "business plan"): page_reader("Bytalos", "notion:business-plan", *titled(BUSINESS_PLAN)),
+        ("Bytalos", "buyer research"): page_reader("Bytalos", "notion:buyer-research", *titled(BUYER_RESEARCH)),
+        ("Bytalos", "market research"): page_reader("Bytalos", "notion:market-research", *titled(MARKET_RESEARCH)),
         ("Bytalos", "work calendar matches"): lambda: work_calendar(google(), rows("Bytalos", "calendar:work"), now),
         ("Bytalos", "team meeting notes"): lambda: team_meetings(
             notion(), configured_id("DATA_SOURCE", secrets()), rows("Bytalos", "notion:team-meeting-notes")

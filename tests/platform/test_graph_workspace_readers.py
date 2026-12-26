@@ -112,11 +112,23 @@ def plan(client):
     )
 
 
+def whole(*names):
+    return re.compile("|".join(re.escape(n) for n in names))
+
+
 def reasons(left):
     return sorted(row["reason"] for row in left)
 
 
 class Readers(unittest.TestCase):
+    def test_the_approved_page_titles_match_whole_and_nothing_near_them(self):
+        move = whole(*gwn.MOVE_PAGES)
+        for title in gwn.MOVE_PAGES:
+            self.assertTrue(move.fullmatch(title))
+        for near in ("Q4 2026 (Matt)", "London 2027 notes", "UK Global Talent Visa 2"):
+            self.assertIsNone(move.fullmatch(near))
+        self.assertEqual(len({gwn.BUSINESS_PLAN, gwn.BUYER_RESEARCH, gwn.MARKET_RESEARCH}), 3)
+
     def test_a_notion_source_is_read_with_the_real_search_and_an_unseen_one_is_unavailable(self):
         records, _, left = plan(Notion(SEARCH))
         self.assertEqual(([r["name"] for r in records], len(left)), (["Bytalos Business Plan"], 1))
@@ -143,10 +155,10 @@ class Readers(unittest.TestCase):
         bytalos = gwn.tasks(Todo(), rows("Bytalos", "todoist:bytalos-tasks"))
         self.assertEqual(
             sorted(r["name"] for r in personal[0]),
-            ["Made-up errand", "Pay the made-up invoice", "Re: made-up subject at 12 Maple Street"],
+            ["Made-up errand", "Pay the made-up invoice"],
         )
         self.assertEqual([r["name"] for r in bytalos[0]], ["Made-up Bytalos step"])
-        self.assertEqual(reasons(personal[2]), ["DOUBTFUL_LEFT_OUT", "TGP_LEFT_OUT"])
+        self.assertEqual(reasons(personal[2]), ["DOUBTFUL_LEFT_OUT", "EMAIL_TEXT_LEFT_OUT", "TGP_LEFT_OUT"])
 
     def test_a_follow_up_uses_only_fresh_accounts_with_a_good_payload_state(self):
         thread = ("ab" * 32, "2027-01-02T00:00:00", "2026-12-20T00:00:00")

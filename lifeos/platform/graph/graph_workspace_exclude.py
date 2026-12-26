@@ -1,7 +1,8 @@
 """What gate G2 keeps out of the workspace graph, checked on every row of every source before the row is made.
 
-Gate G2 (Jim, Dec 25 2026) lets the Personal and Bytalos sources on its list in, and keeps out health, money amounts,
-TGP and confidential client records, and anything doubtful. `left_out(row)` reads every text value of a reader's row,
+Gate G2 (Jim, Dec 25 2026; changed Dec 26 2026) lets the Personal and Bytalos sources on its list in. Titles are kept, also
+when they speak of health or money: the graph may hold them, GitHub and every place people other than us can reach may not.
+It keeps out TGP, email text and subject lines, secrets and confidential client records, and anything doubtful. `left_out(row)` reads every text value of a reader's row,
 whatever the field and however deep, and names the first rule it meets; the caller leaves the row out and counts it under
 that code. The words are broad on purpose: a row that only might be one of these is left out too.
 
@@ -12,37 +13,7 @@ import re
 
 _WORD = r"(?<![A-Za-z0-9])(?:{})(?![A-Za-z0-9])"
 
-# Care, conditions, tests and treatment. A bare "health" is not here: an employer's industry may be healthcare.
-HEALTH = re.compile(
-    _WORD.format(
-        r"doctor|dr\.?|physician|nurse|dentist|dental|orthodont\w*|therap\w*|physio\w*|chiropract\w*|clinic|hospital|"
-        r"medical|medic\w*|surgery|surgeon|surgical|pharmac\w*|prescri\w*|rx|vaccin\w*|psychiatr\w*|psycholog\w*|"
-        r"counsel+ing|dermatolog\w*|optician|optometr\w*|ophthalm\w*|eye exam|check-?up|physical exam|blood (?:test|work|"
-        r"pressure|draw)|lab (?:work|results?)|a1c|hba1c|glucose|insulin|diabet\w*|cholesterol|statin\w*|colonoscop\w*|"
-        r"endoscop\w*|mammogra\w*|biops\w*|mri|ct scan|pet scan|x-?ray|ultrasound|radiolog\w*|oncolog\w*|cancer|tumou?r|"
-        r"chemo\w*|cardiolog\w*|neurolog\w*|urolog\w*|gastro\w*|gyn\w*|obgyn|pediatric\w*|allerg\w*|asthma|migraine|"
-        r"diagnos\w*|symptom\w*|illness|disease|injur\w*|sick|covid\w*|flu shot|mental health|health (?:check|screening|"
-        r"exam|issue|scare)|anxiety|depress\w*|adhd|sleep apnea|cpap|weight loss|bmi|rehab\w*|hospice|icu|er visit|"
-        r"urgent care|telehealth|patient|appointment with dr"
-    ),
-    re.IGNORECASE,
-)
-
-# An amount, or a word that names pay, a bill or a price. The amount needs a currency mark or word. Banking and
-# investment are left alone: they are industries and employers too.
-MONEY = re.compile(
-    r"[$€£¥₹]\s?\d|\d\s?[$€£¥₹]|\b\d[\d,.]*\s?(?:k|m|mm|bn)?\s?(?:usd|eur|gbp|dollars?|euros?|pounds?|bucks)\b|"
-    + _WORD.format(
-        r"salary|salaries|wage|wages|payroll|paycheck|compensation|comp package|bonus|bonuses|stock options?|rsus?|"
-        r"invoice\w*|billing|billed|bill pay|payment\w*|paid|unpaid|refund\w*|reimburs\w*|price\w*|pricing|quote|"
-        r"budget\w*|revenue|profit\w*|loan|mortgage|rent|tax|taxes|irs|401k|roth|credit card|debit card|"
-        r"wire transfer|venmo|zelle|paypal|fee|fees|retainer|rate card|day rate|hourly rate|net worth|savings|"
-        r"equity stake|valuation"
-    ),
-    re.IGNORECASE,
-)
-
-TGP = re.compile(_WORD.format(r"tgp"), re.IGNORECASE)
+TGP = re.compile(_WORD.format(r"tgp|tpg"), re.IGNORECASE)  # also written TPG
 
 # Records a client asked to keep closed.
 CLIENT = re.compile(
@@ -53,11 +24,72 @@ CLIENT = re.compile(
     re.IGNORECASE,
 )
 
+# Email text and subject lines (Jim, Dec 26 2026): a row may name no such field, and no text may open like a subject line.
+_MAIL_FIELDS = frozenset(
+    (
+        "subject",
+        "subj",
+        "body",
+        "snippet",
+        "preview",
+        "email_text",
+        "mail_text",
+        "message_text",
+        "html",
+        "headers",
+        "raw",
+    )
+)
+_SUBJECT = re.compile(r"^\s*(?:subject\s*:|(?:re|fwd?)\s*:)", re.IGNORECASE)
+
+# Secrets: a word that names one, a key block, a token-like string, a card number, an account or routing number, an
+# IBAN or a national id number. The words are broad on purpose; a row that only might hold one is left out.
+SECRET = re.compile(
+    _WORD.format(
+        r"passwords?|passwd|passcodes?|pass ?phrase|api[ _-]?keys?|secret[ _-]?keys?|access[ _-]?tokens?|auth(?:orization)? "
+        r"tokens?|bearer|private[ _-]?keys?|ssh[ _-]?keys?|seed phrase|recovery (?:code|key)s?|2fa codes?|one-time (?:code|"
+        r"password)|pin code|credentials?|account (?:number|no\.?|#)|routing (?:number|no\.?)|iban|swift|ssn|social security"
+    )
+    + r"|-----BEGIN [A-Z ]*PRIVATE KEY|(?-i:\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b)|\b\d{3}-\d{2}-\d{4}\b"
+    # A token-like string: 40 or more characters with a digit and a character that is not hexadecimal. A hash or an id is hex.
+    r"|(?<![A-Za-z0-9])(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[g-zG-Z_+/=-])[A-Za-z0-9_\-+/=]{40,}(?![A-Za-z0-9])",
+    re.IGNORECASE,
+)
+_CARD = re.compile(r"(?<![\d-])(?:(?:\d{4}[ -]){3}\d{1,7}|\d{13,19})(?![\d-])")
+
+
+def _card(text):
+    """True when a run of 13 to 19 digits (spaces or dashes allowed) passes the card checksum. A run of one or two repeated
+    digits is a filler, not a card."""
+    for found in _CARD.finditer(text):
+        digits = [int(c) for c in found.group(0) if c.isdigit()]
+        if (
+            13 <= len(digits) <= 19
+            and len(set(digits)) > 2
+            and sum(d if i % 2 == 0 else (d * 2 - 9 if d * 2 > 9 else d * 2) for i, d in enumerate(reversed(digits)))
+            % 10
+            == 0
+        ):
+            return True
+    return False
+
+
+def _email_text(row):
+    def walk(value):
+        if isinstance(value, dict):
+            return any(str(k).lower() in _MAIL_FIELDS or walk(v) for k, v in value.items())
+        if isinstance(value, (list, tuple, set, frozenset)):
+            return any(walk(v) for v in value)
+        return isinstance(value, str) and bool(_SUBJECT.match(value))
+
+    return walk(row)
+
+
 # In this order: the first rule met is the reason counted.
 RULES = (
     ("TGP_LEFT_OUT", TGP),
-    ("HEALTH_LEFT_OUT", HEALTH),
-    ("MONEY_LEFT_OUT", MONEY),
+    ("EMAIL_TEXT_LEFT_OUT", _email_text),
+    ("SECRET_LEFT_OUT", lambda text: bool(SECRET.search(text)) or _card(text)),
     ("CLIENT_RECORD_LEFT_OUT", CLIENT),
 )
 CODES = tuple(code for code, _ in RULES)
@@ -79,6 +111,32 @@ def left_out(row):
     """-> the code of the first G2 rule a row meets, else None. Pass the reader's own row, before anything is copied."""
     found = list(texts(row))
     for code, rule in RULES:
-        if any(rule.search(text) for text in found):
+        if rule is _email_text:
+            if _email_text(row):
+                return code
+        elif callable(rule) and not hasattr(rule, "search"):
+            if any(rule(text) for text in found):
+                return code
+        elif any(rule.search(text) for text in found):
             return code
     return None
+
+
+# A person's or company's name that is really contact data: an email address, a phone number or a street address.
+_STREET = re.compile(
+    r"\b\d{1,6}\s+(?:[A-Za-z0-9.'-]+\s+){0,4}?(?:street|st|avenue|ave|road|rd|boulevard|blvd|drive|dr|lane|ln|court|ct|"
+    r"way|place|pl|circle|cir|terrace|ter|highway|hwy|parkway|pkwy|square|sq)\b|\bp\.?\s?o\.?\s?box\b",
+    re.IGNORECASE,
+)
+_PHONE = re.compile(r"^\s*\+?[\d\s().\-/]{7,}\s*$")
+
+
+def contact_data(text):
+    """True when a name is an email address, a phone number or a street address."""
+    if not isinstance(text, str):
+        return False
+    return bool(
+        re.search(r"[^\s@]+@[^\s@]+\.[^\s@]+", text)
+        or (_PHONE.match(text) and sum(c.isdigit() for c in text) >= 7)
+        or _STREET.search(text)
+    )
