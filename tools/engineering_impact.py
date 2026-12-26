@@ -272,9 +272,102 @@ def _item(name, kind, source):
     return {"item": name, "kind": kind, "source": source}
 
 
-def _cap(items, limit=CAP):
-    items = sorted(items, key=lambda i: (i["kind"], i["item"]))
-    return {"total": len(items), "items": items[:limit]}
+def _cap(items, limit=CAP, order=None):
+    """The first `limit` items (all when limit is None) in `order` (default: kind, then name); `left` says how many are not shown."""
+    items = sorted(items, key=order or (lambda i: (i["kind"], i["item"])))
+    shown = items if limit is None else items[:limit]
+    return {"total": len(items), "left": len(items) - len(shown), "items": shown}
+
+
+# --- what a workflow runs and passes, and the registries that name a file
+REGISTRY_DIR = "lifeos/platform"
+_PY_M = re.compile(r"\bpython3?\s+-m\s+([\w.]+)([^\n]*)")
+_PY_FILE = re.compile(r"\bpython3?\s+((?:tools|lifeos|scripts)/[\w/.\-]+\.py)")
+_ENV_KEY = re.compile(r"^\s+([A-Z][A-Z0-9_]{3,}):", re.M)
+_WORKFLOWS_DIR = re.compile(r"\.github[\"']?\s*/\s*[\"']?workflows")
+
+
+def _workflow_follows(root, path, text, known):
+    """-> [(file, how)] a workflow file runs (`python -m <module>`, `lifeos.run <stage>`, `python <file>`) and the settings it passes
+    (an environment name the config registry holds): the registering config file and the modules that read the name."""
+    found, run_text = [], _text(root / "lifeos/run.py")
+    for module, rest in _PY_M.findall(text):
+        modules, how = [module], f"the workflow runs it (python -m {module})"
+        if module == "lifeos.run":
+            found.append(("lifeos/run.py", "the workflow runs it (python -m lifeos.run)"))
+            stage = re.match(r"\s+([\w-]+)", rest)
+            target = stage and re.search(r'"%s":\s*lazy\("([\w.]+)"' % re.escape(stage.group(1)), run_text)
+            modules = [target.group(1)] if target else []
+            how = f"the workflow runs it (lifeos.run {stage.group(1)})" if stage else how
+        for m in modules:
+            if m in known:
+                found.append((known[m].relative_to(root).as_posix(), how))
+    for file in _PY_FILE.findall(text):
+        if (root / file).is_file():
+            found.append((file, "the workflow runs it"))
+    rows = _config_rows(root)
+    readers = quickselect.lifeos_modules(root)
+    reading, kept = {}, {}  # file -> the settings it reads; config file -> the settings it registers
+    for name in sorted(set(_ENV_KEY.findall(text)) & set(rows)):
+        kept.setdefault(rows[name][0], []).append(name)
+        for module, source in testindex.lifeos_texts(root).items():
+            if f'"{name}"' in source and module in readers:
+                reading.setdefault(readers[module].relative_to(root).as_posix(), []).append(name)
+    for file, names in kept.items():
+        found.append((file, "registers the setting " + _some(names) + " the workflow passes"))
+    for file, names in reading.items():
+        found.append((file, "reads the setting " + _some(names) + " the workflow passes"))
+    return list(dict(((f, h), None) for f, h in found))
+
+
+def _some(names):
+    return ", ".join(names[:3]) + (" ..." if len(names) > 3 else "")
+
+
+def _by_closeness(item):
+    """What the target runs first, then the settings it passes and where they are kept, then who reads them, then the rest."""
+    kind = item["kind"]
+    tier = 3
+    for n, start in enumerate(("the workflow runs", "registers the setting", "reads the setting")):
+        if kind.startswith(start):
+            tier = n
+    return (tier, kind, item["item"])
+
+
+def _registry_hits(root, path, module, skip):
+    """-> files of lifeos/platform/*.json and the gateway operation list that name `path` (or its module, or its file name), the
+    gateway operation a module of the same name carries, and that operation's grant in the access table."""
+    base, stem = pathlib.Path(path).name, pathlib.Path(path).stem
+    needles = {path} | ({base} if len(base) >= 8 else set()) | ({module} if module else set())
+    files = [*sorted((root / REGISTRY_DIR).glob("*.json")), root / GATEWAY_OPS]
+    try:
+        gateway = json.loads(_text(root / GATEWAY_OPS))
+    except ValueError:
+        gateway = {}
+    op = stem if any(o.get("name") == stem for o in gateway.get("operations", [])) else None
+    grant = (gateway.get("tool_purpose") or {}).get(op)
+    out = []
+    for f in files:
+        rel, body = f.relative_to(root).as_posix(), _text(f)
+        if rel == path or rel in skip:
+            continue
+        if any(n in body for n in needles):
+            out.append(_item(rel, "a registry names it", "repo:" + rel))
+        elif op and rel == GATEWAY_OPS:
+            out.append(_item(rel, f"holds its gateway operation {op}", "repo:" + rel))
+        elif grant and rel == "lifeos/platform/mcp_access.json" and f'"{grant}"' in body:
+            out.append(_item(rel, f"holds the grant {grant} of its gateway operation {op}", "repo:" + rel))
+    return out
+
+
+def _distance(module, root):
+    """{lifeos module: steps from `module` up the import graph}, `module` itself 0."""
+    reverse, dist, frontier, step = quickselect.reverse_graph(root), {module: 0}, {module}, 0
+    while frontier:
+        step += 1
+        frontier = {x for f in frontier for x in reverse.get(f, ())} - set(dist)
+        dist.update(dict.fromkeys(frontier, step))
+    return dist
 
 
 def build_records(root, today="2026-12-25"):
@@ -324,14 +417,22 @@ def impact(target, root=ROOT, limit=CAP, rev="HEAD"):
         return found and {
             "target": nid,
             "kind": "record",
-            "must_change_or_check": {"total": 0, "items": []},
+            "must_change_or_check": {"total": 0, "left": 0, "items": []},
+            "may_be_affected": _cap([]),
             "depends_on_it": _cap(found["depends_on_it"], limit),
             "it_depends_on": _cap(found["it_depends_on"], limit),
             "tests": _cap([]),
             "release": _cap([]),
         }
     module = next((m for m, p in known.items() if p.relative_to(root).as_posix() == path), None)
-    needed_by, needs, tests = [], [], []
+    needed_by, needs, tests = [], [], {}  # tests: {dotted or path name: (rank, item)}; the nearest rank wins
+
+    def add_test(name, rank, how, source):
+        name = name.replace(".", "/") + ".py" if name.startswith("tests.") else name  # a test is named by its file
+        if name not in tests or rank < tests[name][0]:
+            tests[name] = (rank, _item(name, how, source))
+
+    text = _text(root / path)
     if module:
         reverse = quickselect.reverse_graph(root)
         for dep in quickselect.reached({module}, root) - {module}:  # a hub's closure stops at its direct importers
@@ -344,18 +445,20 @@ def impact(target, root=ROOT, limit=CAP, rev="HEAD"):
         for other, importers in reverse.items():
             if module in importers:
                 needs.append(_item(known[other].relative_to(root).as_posix(), "it imports", "repo:" + path))
-        text = _text(root / path)
         for data in _data_files(root):  # a data file the module names by its path or its file name is read by it
             if data != path and (
                 data in text or (len(data.rsplit("/", 1)[-1]) >= 8 and data.rsplit("/", 1)[-1] in text)
             ):
                 needs.append(_item(data, "it names the file", "repo:" + path))
         stem = module.rsplit(".", 1)[-1]
-        names = quickselect.reaching_tests({module}, root) | testindex.importers(module, stem, root)
         direct = testindex.importers(module, stem, root)
-        tests += [
-            _item(t, "test" if t in direct else "test, through a dependent", "repo:tests/ imports") for t in names
-        ]
+        dist, refs = _distance(module, root), quickselect.test_references(root)
+        for t in quickselect.reaching_tests({module}, root) | direct:
+            if t in direct:
+                add_test(t, (0, 0, t), "test", "repo:tests/ imports")
+            else:
+                near = min((dist[m] for m in refs.get(t, ()) if m in dist), default=99)
+                add_test(t, (2, near, t), "test, through a dependent", "repo:tests/ imports")
     else:
         loaders = testindex.data_loaders(path, root)
         for m in loaders:
@@ -366,8 +469,22 @@ def impact(target, root=ROOT, limit=CAP, rev="HEAD"):
                     "repo:" + known[m].relative_to(root).as_posix(),
                 )
             )
-        names = testindex.data_readers(path, root) | quickselect.reaching_tests(loaders & set(known), root)
-        tests += [_item(t, "test", "repo:tests/ names or reaches it") for t in names]
+        for t in testindex.data_readers(path, root):
+            add_test(t, (0, 0, t), "test", "repo:tests/ names or reaches it")
+        for t in quickselect.reaching_tests(loaders & set(known), root):
+            add_test(t, (2, 0, t), "test", "repo:tests/ names or reaches it")
+        if path.startswith(".github/workflows/") and path.endswith((".yml", ".yaml")):
+            for file, how in _workflow_follows(root, path, text, known):
+                if file != path:
+                    needs.append(_item(file, how, "repo:" + path))
+            for name, body in testindex.test_texts(root).items():
+                if _WORKFLOWS_DIR.search(body):
+                    add_test(
+                        name,
+                        (1, 0 if name.startswith("tests.workflows.") else 1, name),
+                        "test, reads every workflow",
+                        "repo:tests/ reads .github/workflows",
+                    )
     base = pathlib.Path(path).name
     mentions = {path, module} - {None}
     if len(base) >= 8:
@@ -386,38 +503,44 @@ def impact(target, root=ROOT, limit=CAP, rev="HEAD"):
             how = "runs or ships it" if ships else "documents it" if docs else "names it"
             (release if ships else needed_by).append(_item(rel, how, "repo:" + rel))
     first = {}
-    for it in [*_checks(root, path, _text(root / path), rev), *_history(root, path, rev)]:
+    for it in [*_checks(root, path, text, rev), *_history(root, path, rev)]:
         first.setdefault(it["item"], it)  # a check outranks the history
     first = list(first.values())[:FIRST_MAX]
     for it in first:  # a table the change regenerates is read by modules and tests of its own
         if it["item"] in (GATEWAY_OPS, *GENERATED):
             loaders = testindex.data_loaders(it["item"], root)
-            names = testindex.data_readers(it["item"], root)
-            for t in names | quickselect.reaching_tests(loaders & set(known), root):
-                tests.append(
-                    _item(t, "test of a table the change regenerates", "repo:tests/ names or reaches " + it["item"])
+            for t in testindex.data_readers(it["item"], root) | quickselect.reaching_tests(loaders & set(known), root):
+                add_test(
+                    t, (3, 0, t), "test of a table the change regenerates", "repo:tests/ names or reaches " + it["item"]
                 )
-    have = {i["item"] for i in tests}
     for p in sorted(
         (root / "tests").rglob("test_*.py")
     ):  # a test file that star-imports a test runs that test's cases too
         rel = p.relative_to(root).as_posix()
         for dotted in re.findall(r"^from (tests\.[\w.]+) import \*", _text(p), re.M):
-            if dotted in have and rel not in have:
-                tests.append(_item(rel, "test, star-imports a test", "repo:" + rel))
-    for i in tests:  # a test is named by its file, like everything else here
-        i["item"] = i["item"].replace(".", "/") + ".py" if i["item"].startswith("tests.") else i["item"]
+            if dotted.replace(".", "/") + ".py" in tests and rel not in tests:
+                add_test(rel, (4, 0, rel), "test, star-imports a test", "repo:" + rel)
+    for name, (rank, _) in list(tests.items()):  # a test a named test star-imports holds cases that run with it
+        if rank[0] <= 1:
+            for dotted in re.findall(r"^from (tests\.[\w.]+) import \*", _text(root / name), re.M):
+                add_test(dotted, (1, 0, dotted), "test, star-imported by a test that names it", "repo:" + name)
+    # what the change must change (a check demands it) apart from what it may touch (the history, a registry, an "only if" hint)
+    must = [i for i in first if i["source"].startswith("check:") and "only if" not in i["kind"]]
     named = {i["item"] for i in first}
+    may = [i for i in first if i not in must]
+    may += [i for i in _registry_hits(root, path, module, named | {i["item"] for i in must})]
+    named |= {i["item"] for i in may}
     needed_by = [i for i in needed_by if i["item"] not in named]
-    tests = [i for i in tests if i["item"] not in named]
+    test_items = [i for _, i in tests.values() if i["item"] not in named]
     release = [i for i in release if i["item"] not in named]
     return {
         "target": path,
         "kind": "file",
-        "must_change_or_check": {"total": len(first), "items": first},
+        "must_change_or_check": {"total": len(must), "left": 0, "items": must},
+        "may_be_affected": _cap(may, None),
         "depends_on_it": _cap(needed_by, limit),
-        "it_depends_on": _cap(needs, limit),
-        "tests": _cap(tests, limit),
+        "it_depends_on": _cap(needs, limit, _by_closeness),
+        "tests": _cap(test_items, limit, lambda i: tests[i["item"]][0]),
         "release": _cap(release, limit),
     }
 
@@ -427,8 +550,12 @@ def main(argv=None):
     ap.add_argument("target")
     ap.add_argument("--root", default=str(ROOT))
     ap.add_argument("--json", action="store_true")
+    ap.add_argument(
+        "--limit", type=int, default=CAP, help="items shown in each list; the answer says how many are left"
+    )
+    ap.add_argument("--all", action="store_true", help="show every item")
     args = ap.parse_args(argv)
-    answer = impact(args.target, args.root)
+    answer = impact(args.target, args.root, None if args.all else args.limit)
     if answer is None:
         print("unknown target: not a file, module, service or build record")
         return 1
@@ -436,10 +563,12 @@ def main(argv=None):
         print(json.dumps(answer, indent=1, sort_keys=True))
         return 0
     print(f"{answer['kind']} {answer['target']}")
-    for part in ("must_change_or_check", "depends_on_it", "it_depends_on", "tests", "release"):
+    for part in ("must_change_or_check", "may_be_affected", "depends_on_it", "it_depends_on", "tests", "release"):
         print(f"{part.replace('_', ' ')}: {answer[part]['total']}")
         for i in answer[part]["items"]:
             print(f"  {i['item']} ({i['kind']}) <- {i['source']}")
+        if answer[part]["left"]:
+            print(f"  ... {answer[part]['left']} more not shown (--all shows every item)")
     return 0
 
 
