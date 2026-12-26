@@ -5,9 +5,10 @@
   python tools/graph_workspace.py --remove           say what a removal would do; nothing is sent
   python tools/graph_workspace.py --remove --apply --live     on Oracle: take the made-up records and the load number out of the test area
   python tools/graph_workspace.py --real             on Oracle: read the Personal sources on the G2 list and print counts per source,
-                                                     kind and reason a row was left out; nothing is sent to AuraDB
+                                                     kind and reason a row was left out, and each source as read, read and empty,
+                                                     or unavailable with a fixed code; nothing is sent to AuraDB
   python tools/graph_workspace.py --real --apply --live --backup FILE    on Oracle: write every area to FILE (new, mode 0600),
-                                                     then load the real area within its limits; refused if any source could not be read
+                                                     then load the real area within its limits; refused if any source is unavailable
   python tools/graph_workspace.py --real --hide      say what hiding the real area would do; nothing is sent
   python tools/graph_workspace.py --real --hide --apply --live           on Oracle: hide every record and link of the real area;
                                                      nothing is deleted, and the next load shows them again
@@ -19,7 +20,6 @@ import argparse
 import json
 import os
 import pathlib
-import re
 import sys
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -31,6 +31,7 @@ from lifeos.platform.gate.authorization_gate import Grant  # noqa: E402
 from lifeos.platform.graph import graph_aura, graph_index as gi  # noqa: E402
 from lifeos.platform.graph import graph_workspace as gw, graph_workspace_read as gwr  # noqa: E402
 from lifeos.platform.graph import graph_workspace_sources as gws  # noqa: E402
+from lifeos.platform.graph.graph_sources import SourceError  # noqa: E402
 from tools import graph_index_backup as backup  # noqa: E402
 
 # The one delete, and its read-back. The area is written into the text: no argument can name another one.
@@ -141,10 +142,47 @@ def checks(run):
 # ---------------------------------------------------------------------------------------------- the real area
 
 
+READ, EMPTY = "read", "read, empty"
+# The people table's own states -> ours. Only a source whose last run worked counts as read.
+_PEOPLE_STATE = {"ok": None, "partial": None, "stale": "SOURCE_STALE"}
+# The people table's sources on the G2 list, by the name the counts show. Memory is not on the list and is not read.
+PEOPLE = {
+    "contacts": "contacts",
+    "linkedin": "LinkedIn",
+    "gmail": "mail headers",
+    "calendar": "calendar",
+    "granola": "meeting notes",
+}
+
+
+def people_states(report):
+    """The people table's report -> {source: read, read and empty, or unavailable:<code>} for the sources on the list."""
+    out, by_source = {}, {row.get("source"): row for row in report if isinstance(row, dict)}
+    for source, name in PEOPLE.items():
+        row = by_source.get(source) or {}
+        state = row.get("state")
+        if state not in _PEOPLE_STATE:
+            out[f"people: {name}"] = "unavailable:SOURCE_INCOMPLETE"
+        elif _PEOPLE_STATE[state]:
+            out[f"people: {name}"] = "unavailable:" + _PEOPLE_STATE[state]
+        else:
+            out[f"people: {name}"] = READ if isinstance(row.get("rows"), int) and row["rows"] > 0 else EMPTY
+    return out
+
+
+def career_result(nodes, links, excluded):
+    """The Career Evidence reader always adds its job-search goal, so its rows alone do not say a row was read: the count
+    of rows it loaded does. With none, nothing of it is real data and the source is read and empty."""
+    if not excluded.get("career_rows_loaded"):
+        return [], [], {"career evidence": EMPTY}
+    return nodes, links, {"career evidence": READ}
+
+
 def personal_readers(environ, now):
-    """name -> (read, the source label a record takes when no link names one): the present Personal readers whose sources
-    are on the G2 list. The job-search reader is not called (its Job Ledger and Recruiter Outreach are not on the list);
-    the people table's memory rows are refused by the gate. Each read is in this process only."""
+    """name -> (read, the source label a record takes when no link names one, the workspace it reads): the present
+    Personal readers whose sources are on the G2 list. A read returns (nodes, links, {source: state}). The job-search
+    reader is not called (its Job Ledger and Recruiter Outreach are not on the list); the people table's memory rows are
+    refused by the gate. Each read is in this process only."""
     from tools import graph_index_sync as sync
 
     excluded, day = {}, now.date().isoformat()
@@ -158,47 +196,62 @@ def personal_readers(environ, now):
             {"NOTION_READONLY_TOKEN": token}, token_name="NOTION_READONLY_TOKEN", allow_missing_source=True
         )
         try:
-            return sync.graph_career_sources.live_career_records(notion.query_data_source, source, day, excluded)
+            nodes, links = sync.graph_career_sources.live_career_records(notion.query_data_source, source, day, excluded)
         except sync.NotionError:
             raise sync.graph_sources.SourceError("SOURCE_INCOMPLETE") from None
+        return career_result(nodes, links, excluded)
 
     def goals():
-        return sync.jfm_records_live(environ, excluded, now)
+        nodes, links = sync.jfm_records_live(environ, excluded, now)
+        return nodes, links, {"goals, quarter pages and Jira tickets": READ if nodes else EMPTY}
 
     def people():
         people_sources = sync.graph_people_sources
         people_sources.use_hostinger_settings(sync.load_secrets({}, optional=people_sources.HOSTINGER_NAMES))
         central = now.replace(tzinfo=timezone.utc).astimezone(ZoneInfo("America/Chicago")).date().isoformat()
-        nodes, links, _ = sync.graph_people_jobs.table_people_records(central, excluded)
-        return nodes, links
+        nodes, links, report = sync.graph_people_jobs.table_people_records(central, excluded)
+        return nodes, links, people_states(report)
 
     return {
-        "career evidence": (career, "notion:career-evidence"),
-        "goals, quarter pages and Jira tickets": (goals, "jira:jfm"),
-        "people table": (people, "contacts:people2"),
+        "career evidence": (career, "notion:career-evidence", "Personal"),
+        "goals, quarter pages and Jira tickets": (goals, "jira:jfm", "Personal"),
+        "people table": (people, "contacts:people2", "Personal"),
     }
 
 
 def _code(error):
+    """A fixed code for a failed read: a registered code a reader raised on purpose, else SOURCE_INCOMPLETE. An error's
+    own text is never printed: it may hold a name."""
     text = str(error)
-    return text if re.fullmatch(r"[A-Za-z_]{3,48}", text) else "SOURCE_INCOMPLETE"
+    if isinstance(error, (gi.Refused, SourceError)) and text in _registered():
+        return text
+    return "SOURCE_INCOMPLETE"
+
+
+def _registered():
+    from lifeos.platform import codes
+
+    return codes.declared()[0]
 
 
 def real_rows(readers, day):
-    """Read each source and turn it into rows; a source that fails or returns nothing is reported, never guessed.
-    -> (records, links, rejected rows, records merged, {source: read or unavailable:<code>})."""
+    """Read each source and turn it into rows. Each source is read with rows, read and empty, or unavailable with a fixed
+    code; one reader may report several sources. -> (records, links, rejected rows, records merged, {source: state})."""
     batches, status = [], {}
-    for name, (read, fallback) in readers.items():
+    for name, (read, fallback, workspace) in readers.items():
         try:
-            nodes, links = read()
+            nodes, links, states = read()
         except (Exception, SystemExit) as error:  # the secret reader stops with SystemExit
             status[name] = "unavailable:" + _code(error)
             continue
-        if not nodes:
+        if not isinstance(states, dict) or not states:
             status[name] = "unavailable:SOURCE_INCOMPLETE"
             continue
-        batches.append(gws.from_reader_output(nodes, links, source=fallback, source_version=day))
-        status[name] = "read"
+        status.update(states)
+        if nodes:
+            batches.append(
+                gws.from_reader_output(nodes, links, workspace=workspace, source=fallback, source_version=day)
+            )
     return (*gws.combine(batches), status)
 
 
@@ -256,7 +309,7 @@ def real(args, out, area=None, readers=None, served=None, environ=None, now=None
     )
     if not live:
         return 0
-    if any(state != "read" for state in status.values()):
+    if any(state not in (READ, EMPTY) for state in status.values()):
         _refused("SOURCE_INCOMPLETE")  # a load without a source would hide what an earlier load of it wrote
     if area is None:
         from tools.graph_index_sync import live_parts

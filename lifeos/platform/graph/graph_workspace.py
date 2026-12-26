@@ -97,6 +97,11 @@ def g2_approved(ws, source):
     return any(source in labels for labels in G2_LIST.get(ws, {}).values())
 
 
+def g2_workspaces(source):
+    """-> the workspaces whose G2 list holds a source label. A row is clear only when this is its own one workspace."""
+    return {ws for ws in G2_LIST if g2_approved(ws, source)}
+
+
 def _pairs(sources, targets):
     return tuple((a, b) for a in sources.split() for b in targets.split())
 

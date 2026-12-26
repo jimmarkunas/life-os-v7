@@ -11,7 +11,8 @@ from unittest import mock
 
 from lifeos.platform.graph import graph_aura, graph_index as gi, graph_workspace as gw, graph_workspace_read as gwr
 from lifeos.platform.graph import graph_career_sources, graph_jfm_sources, graph_people_sources
-from lifeos.platform.graph import graph_workspace_sources as gws
+from lifeos.platform.graph import graph_workspace_exclude as gwx, graph_workspace_sources as gws
+from lifeos.platform.graph.graph_sources import SourceError
 from tools import graph_workspace as tool
 
 LOGIN = ("neo4j+s://abc123.databases.neo4j.io", "u", "p")
@@ -153,7 +154,7 @@ class ReaderAdapter(unittest.TestCase):
     def test_existing_reader_rows_gain_only_approved_record_and_link_fields(self):
         nodes, edges = self.sample()
         out, links, rejected = gws.from_reader_output(
-            nodes, edges, source="fixture:career", source_version="fixture-v1"
+            nodes, edges, workspace="Personal", source="fixture:career", source_version="fixture-v1"
         )
         self.assertEqual(rejected, [])
         self.assertEqual(len(out), 3)  # SourceRef is replaced by inline provenance.
@@ -176,7 +177,9 @@ class ReaderAdapter(unittest.TestCase):
         nodes, edges = self.sample()
         for edge in edges:
             edge["ref"] = "notion:directory"
-        out, links, rejected = gws.from_reader_output(nodes, edges, source="notion:directory", source_version="v1")
+        out, links, rejected = gws.from_reader_output(
+            nodes, edges, workspace="Personal", source="notion:directory", source_version="v1"
+        )
         self.assertEqual((out, links), ([], []))
         self.assertEqual({r["reason"] for r in rejected}, {"REAL_DATA_NOT_APPROVED"})
         with self.assertRaisesRegex(gi.Refused, "WORKSPACE_NOT_ALLOWED"):
@@ -184,9 +187,12 @@ class ReaderAdapter(unittest.TestCase):
 
     def test_source_rows_cover_the_complete_approved_model(self):
         nodes, links = gw.fixture()
+        nodes, links = [n for n in nodes if n["ws"] != "TGP"], [e for e in links if e["ws"] != "TGP"]
         out, out_links, rejected = gws.from_source_rows(nodes, links)
         self.assertEqual(rejected, [])
         self.assertEqual((len(out), len(out_links)), (len(nodes), len(links)))
+        tgp = [n for n in gw.fixture()[0] if n["ws"] == "TGP"]
+        self.assertEqual({r["reason"] for r in gws.from_source_rows(tgp, [])[2]}, {"TGP_LEFT_OUT"})
         new_kinds = {"Concept", "Experience", "Evidence", "Outcome", "Commitment", "Asset", "Place"}
         self.assertTrue(new_kinds <= {row["kind"] for row in out})
 
@@ -216,7 +222,11 @@ class ReaderAdapter(unittest.TestCase):
         bad = {"type": "ADVISES", "src": role, "dst": company, "ref": "fixture:career", "basis": "confirmed"}
         odd = {"type": "DOCUMENTED_IN", "src": role, "dst": ["not text"], "ref": "fixture:career", "basis": "confirmed"}
         out, links, rejected = gws.from_reader_output(
-            [*nodes, "not a row"], [*edges, bad, odd], source="fixture:career", source_version="fixture-v1"
+            [*nodes, "not a row"],
+            [*edges, {**bad, "ws": "Personal"}, {**odd, "ws": "Personal"}],
+            workspace="Personal",
+            source="fixture:career",
+            source_version="fixture-v1",
         )
         self.assertEqual((len(out), len(links)), (3, 2))
         report = gws.counts(out, links, rejected)
@@ -246,7 +256,7 @@ class Load(unittest.TestCase):
     def test_a_withdrawn_source_record_is_hidden_on_the_next_run(self):
         old_nodes, old_links = ReaderAdapter().sample()
         nodes, links, rejected = gws.from_reader_output(
-            old_nodes, old_links, source="fixture:career", source_version="fixture-v1"
+            old_nodes, old_links, workspace="Personal", source="fixture:career", source_version="fixture-v1"
         )
         self.assertEqual(rejected, [])
         gw.apply(self.area, gw.NS_TEST, nodes, links)
@@ -392,7 +402,20 @@ def career_output():
 
 
 def people_rows():
-    return gws.from_reader_output(*people_output(), source="contacts:people2", source_version=DAY)
+    return gws.from_reader_output(*people_output(), workspace="Personal", source="contacts:people2", source_version=DAY)
+
+
+def people_report(state="ok", rows=1):
+    """The people table's per-source report, made up: every source in one state."""
+    return [{"source": s, "state": state, "reason": "", "rows": rows} for s in graph_people_sources.SOURCES]
+
+
+def people_read(state="ok"):
+    return (*people_output(), tool.people_states(people_report(state)))
+
+
+def career_read():
+    return (*career_output(), {"career evidence": "read"})
 
 
 class FakeServed:
@@ -427,10 +450,8 @@ class RealArea(unittest.TestCase):
         by_kind = {r["kind"]: r for r in records}
         self.assertEqual(sorted(by_kind), ["Company", "Meeting", "Person"])
         self.assertEqual(by_kind["Person"]["source"], "contacts:people2")
-        self.assertEqual(
-            {k: by_kind["Person"][k] for k in ("alias", "rel", "relc")},
-            {"alias": "Made-up alias"} | {"rel": "works at", "relc": "high"},
-        )
+        self.assertEqual(by_kind["Person"]["alias"], "Made-up alias")
+        self.assertFalse({"rel", "relc"} & set(by_kind["Person"]))
         self.assertEqual(by_kind["Meeting"]["source"], "calendar:people2")
         self.assertEqual(sorted(e["type"] for e in links), ["ATTENDED", "WORKS_AT"])
         self.assertTrue(all(e["source_version"] == DAY and not e["source"].endswith(DAY) for e in links))
@@ -444,7 +465,9 @@ class RealArea(unittest.TestCase):
         self.assertNotIn("Made-up", json.dumps(report))
 
     def test_a_record_two_sources_hold_is_kept_once(self):
-        career = gws.from_reader_output(*career_output(), source="notion:career-evidence", source_version=DAY)
+        career = gws.from_reader_output(
+            *career_output(), workspace="Personal", source="notion:career-evidence", source_version=DAY
+        )
         records, links, rejected, merged = gws.combine([career, people_rows()])
         companies = [r for r in records if r["kind"] == "Company"]
         self.assertEqual((len(companies), merged), (1, 1))
@@ -477,8 +500,8 @@ class RealArea(unittest.TestCase):
     def run_tool(self, argv, readers=None):
         lines = []
         readers = readers or {
-            "career evidence": (career_output, "notion:career-evidence"),
-            "people table": (people_output, "contacts:people2"),
+            "career evidence": (career_read, "notion:career-evidence", "Personal"),
+            "people table": (people_read, "contacts:people2", "Personal"),
         }
         code = tool.main(argv, lines.append, self.area, None, readers, FakeServed(), {}, datetime(2026, 12, 25, 18))
         return code, [json.loads(line) for line in lines]
@@ -486,7 +509,8 @@ class RealArea(unittest.TestCase):
     def test_the_command_is_a_dry_run_unless_told_and_backs_up_first(self):
         code, lines = self.run_tool(["--real"])
         self.assertEqual((code, lines[0]["mode"], lines[0]["records"]), (0, "dry-run", 4))
-        self.assertEqual(lines[0]["sources"], {"career evidence": "read", "people table": "read"})
+        people = {f"people: {name}": "read" for name in tool.PEOPLE.values()}
+        self.assertEqual(lines[0]["sources"], {"career evidence": "read", **people})
         self.assertEqual(lines[0]["records_merged"], 1)
         self.assertIn("follow-ups", lines[0]["on_the_list_without_a_reader"]["Bytalos"])
         self.assertEqual(self.run_tool(["--real", "--apply", "--live"])[1][-1], {"refused": "BACKUP_REQUIRED"})
@@ -497,11 +521,12 @@ class RealArea(unittest.TestCase):
                 raise SystemExit("secret_missing")
 
             code, lines = self.run_tool(
-                ["--real", "--apply", "--live", "--backup", path], {"people table": (broken, "contacts:people2")}
+                ["--real", "--apply", "--live", "--backup", path],
+                {"people table": (broken, "contacts:people2", "Personal")},
             )
             self.assertEqual(
                 (code, lines[0]["sources"], lines[-1]),
-                (2, {"people table": "unavailable:secret_missing"}, {"refused": "SOURCE_INCOMPLETE"}),
+                (2, {"people table": "unavailable:SOURCE_INCOMPLETE"}, {"refused": "SOURCE_INCOMPLETE"}),
             )
             self.assertFalse(os.path.exists(path))
             self.assertEqual(self.aura.writes, 0)
@@ -525,6 +550,111 @@ class RealArea(unittest.TestCase):
         self.assertEqual(len(self.aura.nodes), 3)
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             tool.main(["--hide"], lambda _: None)
+
+
+def documented(rows, ref, ws="Personal"):
+    """Made-up reader output: each row documented in `ref`, as the present readers write it."""
+    links = [
+        {"type": "DOCUMENTED_IN", "src": gi.node_id(r), "dst": "SourceRef:" + ref, "ref": ref, "basis": "confirmed"}
+        | ({"ws": ws} if ws else {})
+        for r in rows
+    ]
+    return [*rows, {"kind": "SourceRef", "src": ref}], links
+
+
+def reasons(nodes, links, workspace="Personal", source="jira:jfm"):
+    out, _, rejected = gws.from_reader_output(nodes, links, workspace=workspace, source=source, source_version=DAY)
+    return [r.get("name") for r in out], [r["reason"] for r in rejected]
+
+
+class G2Exclusions(unittest.TestCase):
+    """Each example of the review, made up, against the readers' own shapes."""
+
+    def test_health_is_left_out_of_every_kind(self):
+        goal = {"kind": "Goal", "goal": "1" * 16, "name": "Lower A1C", "status": "In Progress"}
+        task = {"kind": "Task", "task": "2" * 16, "name": "Book colonoscopy", "status": "To Do"}
+        kept = {"kind": "Task", "task": "3" * 16, "name": "Made-up plan", "status": "To Do"}
+        self.assertEqual(reasons(*documented([goal, task, kept], "jira:jfm")), (["Made-up plan"], ["HEALTH_LEFT_OUT"] * 2))
+        mri = {"kind": "Meeting", "meet": "4" * 16, "name": "MRI follow-up"}
+        onc = {"kind": "Meeting", "meet": "5" * 16, "name": "Oncology consult"}
+        found = reasons(*documented([mri, onc], f"calendar:people2-{DAY}"), source="calendar:people2")
+        self.assertEqual(found, ([], ["HEALTH_LEFT_OUT"] * 2))
+
+    def test_money_tgp_and_client_words_are_left_out_of_every_source(self):
+        task = {"kind": "Task", "task": "6" * 16, "name": "TGP: confidential Acme renewal $12,000", "status": "To Do"}
+        meeting = {"kind": "Meeting", "meet": "7" * 16, "name": "Acme invoice $12,000"}
+        secret = {"kind": "Goal", "goal": "8" * 16, "name": "Made-up confidential client plan"}
+        self.assertEqual(reasons(*documented([task, secret], "jira:jfm")), ([], ["TGP_LEFT_OUT", "CLIENT_RECORD_LEFT_OUT"]))
+        found = reasons(*documented([meeting], f"calendar:people2-{DAY}"), source="calendar:people2")
+        self.assertEqual(found, ([], ["MONEY_LEFT_OUT"]))
+        # A row in the model's own shape meets the same step, in any field.
+        row = {"kind": "Commitment", "ws": "Personal", "key": "9" * 16, "source": "fixture:c", "source_version": "v1"}
+        rows = [row | {"status": "open", "note": "pay $500"}, row | {"key": "a" * 16, "status": "open"}]
+        out, _, rejected = gws.from_source_rows(rows, [])
+        self.assertEqual(([r["key"] for r in out], [r["reason"] for r in rejected]), (["a" * 16], ["MONEY_LEFT_OUT"]))
+        self.assertIsNone(gwx.left_out({"name": "Made-up weekly sync", "industry": "Healthcare"}))
+
+    def test_a_memory_fact_never_rides_onto_a_person(self):
+        nodes, links = people_output()
+        person = next(n for n in nodes if n.get("person") == "a" * 16)
+        person.update(rel="co-founder at Made-up Co", relc="high")
+        records, _, _ = gws.from_reader_output(
+            nodes, links, workspace="Personal", source="contacts:people2", source_version=DAY
+        )
+        loaded = next(r for r in records if r["kind"] == "Person")
+        self.assertEqual(loaded["source"], "contacts:people2")
+        self.assertNotIn("co-founder", json.dumps(records))
+
+    def test_each_source_is_read_empty_or_unavailable_and_one_unavailable_stops_the_load(self):
+        states = tool.people_states(people_report("ok", 0))
+        self.assertEqual(set(states.values()), {"read, empty"})
+        self.assertNotIn("people: memory", states)
+        for state in ("unavailable", "error", "stale"):
+            self.assertTrue(all(v.startswith("unavailable:") for v in tool.people_states(people_report(state)).values()))
+        self.assertEqual(set(tool.people_states([]).values()), {"unavailable:SOURCE_INCOMPLETE"})
+        aura = FakeAura()
+        area, lines = gw.AuraArea(aura), []
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "backup.json")
+            readers = {"people table": (lambda: people_read("unavailable"), "contacts:people2", "Personal")}
+            code = tool.main(
+                ["--real", "--apply", "--live", "--backup", path], lines.append, area, None, readers, FakeServed(), {}
+            )
+            self.assertFalse(os.path.exists(path))
+        first, last = json.loads(lines[0]), json.loads(lines[-1])
+        self.assertEqual((code, last), (2, {"refused": "SOURCE_INCOMPLETE"}))
+        self.assertEqual(len(first["sources"]), 5)
+        self.assertTrue(all(v == "unavailable:SOURCE_INCOMPLETE" for v in first["sources"].values()))
+        self.assertEqual(aura.writes, 0)
+
+    def test_no_career_evidence_row_is_read_and_empty(self):
+        excluded = {}
+        nodes, links = graph_career_sources.career_records([], DAY, excluded)
+        self.assertEqual([n["kind"] for n in nodes], ["Goal"])  # the reader's own job-search goal
+        self.assertEqual(tool.career_result(nodes, links, excluded), ([], [], {"career evidence": "read, empty"}))
+
+    def test_a_row_whose_workspace_is_unclear_is_left_out(self):
+        goal = {"kind": "Goal", "goal": "b" * 16, "name": "Made-up goal"}
+        nodes, links = documented([goal], "jira:jfm", ws=None)
+        self.assertEqual(reasons(nodes, links), ([], ["WORKSPACE_UNCLEAR"]))
+        nodes, links = documented([goal], "jira:jfm", ws="Bytalos")
+        self.assertEqual(reasons(nodes, links), ([], ["WORKSPACE_UNCLEAR"]))
+        nodes, links = documented([goal], "jira:jfm")
+        both = links + [{**links[0], "ws": "Bytalos", "dst": "SourceRef:other"}]
+        self.assertEqual(reasons(nodes, both), ([], ["WORKSPACE_UNCLEAR"]))
+        self.assertEqual(reasons([{**goal, "ws": "Bytalos"}, nodes[1]], links), ([], ["WORKSPACE_UNCLEAR"]))
+        # A Personal source cannot be read as Bytalos, and a model row must name a workspace.
+        self.assertEqual(reasons(*documented([goal], "jira:jfm", ws="Bytalos"), workspace="Bytalos")[1], ["WORKSPACE_UNCLEAR"])
+        row = {"kind": "Goal", "key": "c" * 16, "source": "jira:jfm", "source_version": "v1"}
+        self.assertEqual([r["reason"] for r in gws.from_source_rows([row], [])[2]], ["WORKSPACE_UNCLEAR"])
+
+    def test_a_failed_read_prints_a_fixed_code_only(self):
+        self.assertEqual(tool._code(ValueError("Madeup")), "SOURCE_INCOMPLETE")
+        self.assertEqual(tool._code(gi.Refused("Madeup")), "SOURCE_INCOMPLETE")
+        self.assertEqual(tool._code(SystemExit("secret_missing")), "SOURCE_INCOMPLETE")
+        self.assertEqual(tool._code(SourceError("SOURCE_SHAPE")), "SOURCE_SHAPE")
+        for code in gwx.CODES + ("WORKSPACE_UNCLEAR", "SOURCE_STALE"):
+            self.assertIn(code, tool._registered())
 
 
 if __name__ == "__main__":
