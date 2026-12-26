@@ -14,7 +14,7 @@ import re
 _WORD = r"(?<![A-Za-z0-9])(?:{})(?![A-Za-z0-9])"
 
 TGP = re.compile(
-    _WORD.format(r"t\.?g\.?p\.?s?|t\.?p\.?g\.?s?|tgp ?international\w*"), re.IGNORECASE
+    r"tgp|tpg|(?<![a-z0-9])t\.\s?(?:g\.\s?p|p\.\s?g)(?![a-z0-9])", re.IGNORECASE
 )  # also written TPG, T.G.P.
 
 # Records a client asked to keep closed.

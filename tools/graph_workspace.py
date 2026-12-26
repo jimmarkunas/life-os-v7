@@ -8,7 +8,8 @@
                                                      kind and reason a row was left out, and each source as read, read and empty,
                                                      or unavailable with a fixed code; nothing is sent to AuraDB
   python tools/graph_workspace.py --real --apply --live --backup FILE    on Oracle: write every area to FILE (new, mode 0600),
-                                                     then load the real area within its limits; refused if any source is unavailable
+                                                     then load the real area within its limits; with a source unavailable only a first load
+                                                     goes on, without that source
   python tools/graph_workspace.py --real --hide      say what hiding the real area would do; nothing is sent
   python tools/graph_workspace.py --real --hide --apply --live           on Oracle: hide every record and link of the real area;
                                                      nothing is deleted, and the next load shows them again
@@ -289,7 +290,9 @@ def real_rows(readers, day, more=None):
             status[name] = "unavailable:SOURCE_INCOMPLETE"
             continue
         status.update(states)
-        if nodes:
+        if nodes and any(
+            state in (READ, EMPTY) for state in states.values()
+        ):  # no row of a reader that read nothing whole
             batches.append(
                 gws.from_reader_output(nodes, links, workspace=workspace, source=fallback, source_version=day)
             )
@@ -391,9 +394,12 @@ def real(args, out, area=None, readers=None, served=None, environ=None, now=None
     )
     if not live:
         return 0
-    if any(state not in (READ, EMPTY) for state in [*status.values(), *own.values()]):
-        _refused("SOURCE_INCOMPLETE")  # a load without a source would hide what an earlier load of it wrote
+    missing = any(state not in (READ, EMPTY) for state in [*status.values(), *own.values()])
+    if missing and not records:
+        _refused("SOURCE_INCOMPLETE")  # nothing could be read
     area, served = _back_up(args, out, area, served)
+    if missing and area.read_area(gw.NS_REAL)[0]:
+        _refused("SOURCE_INCOMPLETE")  # a load without a source would hide what an earlier load of it wrote
     out(json.dumps({"mode": "live", "action": "load", **gw.apply(area, gw.NS_REAL, records, links)}))
     return 0
 

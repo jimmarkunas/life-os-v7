@@ -84,7 +84,7 @@ class FreeText(unittest.TestCase):
             "Reach 10,000 users",
         ):
             self.assertIsNone(gwx.left_out({"name": text}), text)
-        for text in ("T.G.P. sync", "TGPs", "TPG: made-up", "TPGs"):
+        for text in ("T.G.P. sync", "TGPs", "TPG: made-up", "TPGs", "TGP2027", "myTGP"):
             self.assertEqual(gwx.left_out({"name": text}), "TGP_LEFT_OUT", text)
         # Dates, ids and hashes are not secrets.
         for text in ("2026-12-25 2026-12-26", "ab12cd34ef56ab78", "notion:career-evidence", "a" * 32, "Plan 2026"):

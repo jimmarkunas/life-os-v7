@@ -540,6 +540,21 @@ class RealArea(unittest.TestCase):
                 {"refused": "BACKUP_NOT_DURABLE"},
             )
 
+    def test_a_first_load_goes_on_without_an_unavailable_source_and_a_later_one_never_hides_its_rows(self):
+        def broken():
+            raise SystemExit("secret_missing")
+
+        readers = {
+            "people table": (lambda: people_read(), "contacts:people2", "Personal"),
+            "career evidence": (broken, "notion:career-evidence", "Personal"),
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            args = ["--real", "--apply", "--live", "--backup"]
+            code, lines = self.run_tool([*args, os.path.join(folder, "1.json")], readers)
+            self.assertEqual((code, lines[-1]["mode"]), (0, "live"))
+            code, lines = self.run_tool([*args, os.path.join(folder, "2.json")], readers)
+            self.assertEqual((code, lines[-1]), (2, {"refused": "SOURCE_INCOMPLETE"}))
+
     def test_one_command_hides_the_real_area(self):
         records, links, _ = people_rows()
         gw.apply(self.area, gw.NS_REAL, records, links)
