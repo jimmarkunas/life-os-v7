@@ -183,7 +183,8 @@ class PlaidReadTests(unittest.TestCase):
         self.assertEqual(result["balances"][0]["current"], Decimal("25.5"))
         self.assertEqual(result["balances"][0]["available"], "missing")
         self.assertEqual(result["transactions"][0]["category"], "expense")
-        self.assertEqual(result["transactions"][1]["category"], "expense")
+        self.assertEqual(result["transactions"][1]["category"], "unknown")
+        self.assertEqual(result["transactions"][1]["assessment"], "unclear")
         self.assertEqual(result["liabilities"][0]["amount"], Decimal("6"))
         self.assertEqual(result["recurring"][0]["amount"], Decimal("9"))
         rendered = json.dumps(result, default=str)
@@ -266,6 +267,90 @@ class PlaidReadTests(unittest.TestCase):
         )
         answer = summary["Personal"]["USD"]
         self.assertEqual((answer["posted_spending"], answer["own_transfers"]), (Decimal("70"), Decimal("40")))
+        self.assertEqual(
+            [row["assessment"] for row in snapshot["transactions"] if row["category"] == "own_transfer"],
+            ["known", "known"],
+        )
+
+    def test_unpaired_card_or_loan_payments_are_unclear_not_spending(self):
+        def payment_row(account_id, amount, date, primary, detailed, *, pending=False, counterparties=None):
+            row = {
+                "account_id": account_id,
+                "amount": amount,
+                "date": date,
+                "pending": pending,
+                "iso_currency_code": "USD",
+                "personal_finance_category": {"primary": primary, "detailed": detailed},
+            }
+            if counterparties is not None:
+                row["counterparties"] = counterparties
+            return row
+
+        cases = (
+            (
+                "card account not granted",
+                {
+                    ACCOUNT_ID: [
+                        payment_row(ACCOUNT_ID, 40, "2026-12-25", "LOAN_PAYMENTS", "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT")
+                    ]
+                },
+                [self.grant()],
+            ),
+            (
+                "one day apart",
+                {
+                    ACCOUNT_ID: [
+                        payment_row(ACCOUNT_ID, 40, "2026-12-25", "LOAN_PAYMENTS", "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT")
+                    ],
+                    CARD_ID: [payment_row(CARD_ID, -40, "2026-12-26", "TRANSFER_IN", "TRANSFER_IN_ACCOUNT_TRANSFER")],
+                },
+                [self.grant(), self.grant(account_id=CARD_ID)],
+            ),
+            (
+                "other side pending",
+                {
+                    ACCOUNT_ID: [
+                        payment_row(ACCOUNT_ID, 40, "2026-12-25", "LOAN_PAYMENTS", "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT")
+                    ],
+                    CARD_ID: [
+                        payment_row(
+                            CARD_ID, -40, "2026-12-25", "TRANSFER_IN", "TRANSFER_IN_ACCOUNT_TRANSFER", pending=True
+                        )
+                    ],
+                },
+                [self.grant(), self.grant(account_id=CARD_ID)],
+            ),
+            (
+                "merchant counterparty",
+                {
+                    ACCOUNT_ID: [
+                        payment_row(
+                            ACCOUNT_ID,
+                            40,
+                            "2026-12-25",
+                            "TRANSFER_OUT",
+                            "TRANSFER_OUT_ACCOUNT_TRANSFER",
+                            counterparties=[{"type": "merchant", "name": "Synthetic Card Issuer"}],
+                        )
+                    ],
+                    CARD_ID: [payment_row(CARD_ID, -40, "2026-12-25", "TRANSFER_IN", "TRANSFER_IN_ACCOUNT_TRANSFER")],
+                },
+                [self.grant(), self.grant(account_id=CARD_ID)],
+            ),
+        )
+        for label, rows, grants in cases:
+            with self.subTest(label=label):
+                result = self.adapter(Reader(transactions=rows)).snapshot(grants, now=NOW)
+                payment = result["transactions"][0]
+                self.assertEqual((payment["category"], payment["assessment"]), ("unknown", "unclear"))
+                summary = money_summary.summarize_transactions(
+                    result["transactions"],
+                    as_of=result["as_of"],
+                    source=result["source"],
+                    coverage="synthetic",
+                    complete=True,
+                )
+                self.assertEqual(summary["Personal"]["USD"]["posted_spending"], MISSING)
 
     def test_unknown_amount_and_pending_flag_make_total_missing(self):
         rows = {
@@ -329,6 +414,71 @@ class PlaidReadTests(unittest.TestCase):
                 complete=True,
             )
             self.assertEqual(summary["Personal"]["USD"]["posted_spending"], Decimal("30"))
+
+    def test_uncoded_shop_refund_reduces_spending_but_income_stays_income(self):
+        rows = {
+            ACCOUNT_ID: [
+                {
+                    "account_id": ACCOUNT_ID,
+                    "amount": 50,
+                    "date": "2026-12-25",
+                    "pending": False,
+                    "merchant_name": "Synthetic Shop",
+                    "iso_currency_code": "USD",
+                    "personal_finance_category": {
+                        "primary": "GENERAL_MERCHANDISE",
+                        "detailed": "GENERAL_MERCHANDISE_SUPERSTORES",
+                    },
+                },
+                {
+                    "account_id": ACCOUNT_ID,
+                    "amount": -20,
+                    "date": "2026-12-26",
+                    "pending": False,
+                    "merchant_name": "Synthetic Shop",
+                    "iso_currency_code": "USD",
+                    "personal_finance_category": {
+                        "primary": "GENERAL_MERCHANDISE",
+                        "detailed": "GENERAL_MERCHANDISE_SUPERSTORES",
+                    },
+                },
+                {
+                    "account_id": ACCOUNT_ID,
+                    "amount": -100,
+                    "date": "2026-12-26",
+                    "pending": False,
+                    "iso_currency_code": "USD",
+                    "personal_finance_category": {"primary": "INCOME", "detailed": "INCOME_WAGES"},
+                },
+                {
+                    "account_id": ACCOUNT_ID,
+                    "amount": -5,
+                    "date": "2026-12-26",
+                    "pending": False,
+                    "iso_currency_code": "USD",
+                    "personal_finance_category": {"primary": "INCOME", "detailed": "INCOME_INTEREST_EARNED"},
+                },
+                {
+                    "account_id": ACCOUNT_ID,
+                    "amount": -30,
+                    "date": "2026-12-26",
+                    "pending": False,
+                    "iso_currency_code": "USD",
+                    "personal_finance_category": {"primary": "TRANSFER_IN", "detailed": "TRANSFER_IN_ACCOUNT_TRANSFER"},
+                },
+            ]
+        }
+        result = self.adapter(Reader(transactions=rows)).snapshot([self.grant()], now=NOW)
+        categories = [row["category"] for row in result["transactions"]]
+        self.assertEqual(categories, ["expense", "refund", "income", "income", "income"])
+        summary = money_summary.summarize_transactions(
+            result["transactions"],
+            as_of=result["as_of"],
+            source=result["source"],
+            coverage="synthetic complete period",
+            complete=True,
+        )
+        self.assertEqual(summary["Personal"]["USD"]["posted_spending"], Decimal("30"))
 
     def test_adapter_missing_currency_and_transfer_amount_are_safe_in_summary(self):
         rows = {

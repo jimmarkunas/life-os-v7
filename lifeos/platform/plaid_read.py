@@ -259,24 +259,67 @@ class PlaidReadAdapter:
                     detailed = MISSING
                 primary = category.get("primary") if isinstance(category, dict) else None
                 loan_prefix = "LOAN" + "_" + "PAYMENTS"
+                is_loan_payment = isinstance(primary, str) and (
+                    primary == loan_prefix or primary.startswith(loan_prefix + "_")
+                )
+                is_loan_payment = is_loan_payment or (
+                    isinstance(raw_detailed, str) and raw_detailed.startswith(loan_prefix + "_")
+                )
                 is_transfer_candidate = isinstance(primary, str) and (
                     primary.startswith("TRANSFER_") or primary == loan_prefix or primary.startswith(loan_prefix + "_")
                 )
-                is_transfer_candidate = is_transfer_candidate or (
-                    isinstance(raw_detailed, str) and raw_detailed.startswith(loan_prefix + "_")
-                )
+                is_transfer_candidate = is_transfer_candidate or is_loan_payment
                 amount = _amount(row.get("amount"))
                 transaction_code = row.get("transaction_code")
                 normalized_code = transaction_code.casefold() if isinstance(transaction_code, str) else ""
                 is_refund = normalized_code == "refund"
                 counterparties = row.get("counterparties")
-                external_counterparty = isinstance(counterparties, list) and any(
+                has_merchant = isinstance(row.get("merchant_name"), str) and bool(row.get("merchant_name").strip())
+                is_person_counterparty = isinstance(counterparties, list) and any(
                     isinstance(counterparty, dict)
-                    and counterparty.get("type") in {"person", "payment_app", "merchant", "marketplace"}
+                    and counterparty.get("type") in {"person", "payment_app", "marketplace"}
                     for counterparty in counterparties
                 )
-                if external_counterparty:
+                has_merchant = has_merchant or (
+                    isinstance(counterparties, list)
+                    and any(
+                        isinstance(counterparty, dict) and counterparty.get("type") == "merchant"
+                        for counterparty in counterparties
+                    )
+                )
+                external_counterparty = is_person_counterparty or has_merchant
+                if external_counterparty and not is_loan_payment:
                     is_transfer_candidate = False
+                shop_refund = (
+                    amount != MISSING
+                    and amount < 0
+                    and has_merchant
+                    and isinstance(primary, str)
+                    and not primary.startswith(("INCOME", "TRANSFER_", loan_prefix))
+                )
+                if amount == MISSING:
+                    transaction_category = "unknown"
+                elif is_refund or shop_refund:
+                    transaction_category = "refund"
+                elif is_loan_payment:
+                    transaction_category = "unknown"
+                elif is_person_counterparty:
+                    transaction_category = "expense" if amount > 0 else "income" if amount < 0 else "expense"
+                elif primary == "INCOME" or (isinstance(primary, str) and primary.startswith("INCOME_")):
+                    transaction_category = "income"
+                elif amount < 0 and isinstance(primary, str) and primary.startswith("TRANSFER_"):
+                    transaction_category = "income"
+                elif is_transfer_candidate:
+                    transaction_category = "unknown"
+                elif has_merchant and isinstance(primary, str) and primary.startswith("TRANSFER_"):
+                    transaction_category = "unknown"
+                elif amount > 0:
+                    transaction_category = "expense"
+                elif amount < 0:
+                    transaction_category = "unknown"
+                else:
+                    transaction_category = "expense"
+                assessment = "unclear" if transaction_category == "unknown" and amount != MISSING else "known"
                 result["transactions"].append(
                     {
                         "workspace": workspace,
@@ -287,15 +330,8 @@ class PlaidReadAdapter:
                         else "posted"
                         if row.get("pending") is False
                         else "unknown",
-                        "category": "unknown"
-                        if amount == MISSING
-                        else "refund"
-                        if is_refund
-                        else "expense"
-                        if amount > 0
-                        else "income"
-                        if amount < 0
-                        else "expense",
+                        "category": transaction_category,
+                        "assessment": assessment,
                         "amount": amount,
                         "date": row.get("date")
                         if isinstance(row.get("date"), str)
@@ -433,6 +469,7 @@ def _mark_own_transfers(transactions, account_types, workspaces):
             transfer_id = f"transfer_{transfer_number}"
             for row in (left, right):
                 row["category"] = "own_transfer"
+                row["assessment"] = "known"
                 row["transfer_id"] = transfer_id
             paired.update((left_index, right_index))
             break
