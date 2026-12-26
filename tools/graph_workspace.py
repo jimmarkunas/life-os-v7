@@ -143,8 +143,8 @@ def checks(run):
 
 
 READ, EMPTY = "read", "read, empty"
-# The people table's own states -> ours. Only a source whose last run worked counts as read.
-_PEOPLE_STATE = {"ok": None, "partial": None, "stale": "SOURCE_STALE"}
+# The people table's own states -> ours. Only a source whose last run worked counts as read: a partial one is not read (its rows would hide earlier rows).
+_PEOPLE_STATE = {"ok": None, "partial": "SOURCE_PARTIAL", "stale": "SOURCE_STALE"}
 # The people table's sources on the G2 list, by the name the counts show. Memory is not on the list and is not read.
 PEOPLE = {
     "contacts": "contacts",
@@ -204,8 +204,14 @@ def personal_readers(environ, now):
         return career_result(nodes, links, excluded)
 
     def goals():
+        if not sync.configured_id("VISION_MASTER_PAGE_ID", environ):
+            raise sync.graph_sources.SourceError("SOURCE_NOT_CONFIGURED")  # no quarter page: not empty, unavailable
         nodes, links = sync.jfm_records_live(environ, excluded, now)
-        return nodes, links, {"goals, quarter pages and Jira tickets": READ if nodes else EMPTY}
+        if not any(n.get("kind") in ("Goal", "Task") for n in nodes):
+            raise sync.graph_sources.SourceError(
+                "SOURCE_NO_ISSUES"
+            )  # a Jira that returns none is a fault, not a quiet day
+        return nodes, links, {"goals, quarter pages and Jira tickets": READ}
 
     def people():
         people_sources = sync.graph_people_sources
@@ -278,19 +284,35 @@ def snapshot(served, area):
     return out
 
 
+def _back_up(args, out, area, served):
+    """Before a live write to the real area: write a new backup file of every area first. -> (area, served)."""
+    if area is None:
+        from tools.graph_index_sync import live_parts
+
+        area, served = gw.AuraArea(LoaderDriver(*_login())), live_parts(read_only=True)[0]
+    saved = snapshot(served, area)
+    try:
+        digest = backup.write_backup(args.backup, saved)
+    except (OSError, ValueError):
+        _refused("BACKUP_NOT_DURABLE")
+    areas = {ns: [len(v["records"]), len(v["links"])] for ns, v in saved["workspace_areas"].items()}
+    out(json.dumps({"mode": "backup", "sha256": digest, "counts": {**backup.counts(saved), **areas}}))
+    return area, served
+
+
 def real(args, out, area=None, readers=None, served=None, environ=None, now=None):
     live = args.apply and args.live
-    if args.hide:
-        out(json.dumps({"mode": "dry-run", "action": "hide", "ns": gw.NS_REAL, "deleted": 0}))
-        if not live:
-            return 0
-        area = area or gw.AuraArea(LoaderDriver(*_login()))
-        out(json.dumps({"mode": "live", "action": "hide", **gw.hide(area)}))
-        return 0
     if live and not args.backup:
         _refused("BACKUP_REQUIRED")
     if live and os.path.exists(args.backup):
         _refused("BACKUP_NOT_DURABLE")  # the backup is always a new file
+    if args.hide:
+        out(json.dumps({"mode": "dry-run", "action": "hide", "ns": gw.NS_REAL, "deleted": 0}))
+        if not live:
+            return 0
+        area, served = _back_up(args, out, area, served)  # hide too: what it removes can be put back from the file
+        out(json.dumps({"mode": "live", "action": "hide", **gw.hide(area)}))
+        return 0
     if now is None:
         now = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
     readers = readers or personal_readers(os.environ if environ is None else environ, now)
@@ -313,17 +335,7 @@ def real(args, out, area=None, readers=None, served=None, environ=None, now=None
         return 0
     if any(state not in (READ, EMPTY) for state in status.values()):
         _refused("SOURCE_INCOMPLETE")  # a load without a source would hide what an earlier load of it wrote
-    if area is None:
-        from tools.graph_index_sync import live_parts
-
-        area, served = gw.AuraArea(LoaderDriver(*_login())), live_parts(read_only=True)[0]
-    saved = snapshot(served, area)
-    try:
-        digest = backup.write_backup(args.backup, saved)
-    except (OSError, ValueError):
-        _refused("BACKUP_NOT_DURABLE")
-    areas = {ns: [len(v["records"]), len(v["links"])] for ns, v in saved["workspace_areas"].items()}
-    out(json.dumps({"mode": "backup", "sha256": digest, "counts": {**backup.counts(saved), **areas}}))
+    area, served = _back_up(args, out, area, served)
     out(json.dumps({"mode": "live", "action": "load", **gw.apply(area, gw.NS_REAL, records, links)}))
     return 0
 

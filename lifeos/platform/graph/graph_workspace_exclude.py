@@ -82,3 +82,23 @@ def left_out(row):
         if any(rule.search(text) for text in found):
             return code
     return None
+
+
+# A person's or company's name that is really contact data: an email address, a phone number or a street address.
+_STREET = re.compile(
+    r"\b\d{1,6}\s+(?:[A-Za-z0-9.'-]+\s+){0,4}?(?:street|st|avenue|ave|road|rd|boulevard|blvd|drive|dr|lane|ln|court|ct|"
+    r"way|place|pl|circle|cir|terrace|ter|highway|hwy|parkway|pkwy|square|sq)\b|\bp\.?\s?o\.?\s?box\b",
+    re.IGNORECASE,
+)
+_PHONE = re.compile(r"^\s*\+?[\d\s().\-/]{7,}\s*$")
+
+
+def contact_data(text):
+    """True when a name is an email address, a phone number or a street address."""
+    if not isinstance(text, str):
+        return False
+    return bool(
+        re.search(r"[^\s@]+@[^\s@]+\.[^\s@]+", text)
+        or (_PHONE.match(text) and sum(c.isdigit() for c in text) >= 7)
+        or _STREET.search(text)
+    )

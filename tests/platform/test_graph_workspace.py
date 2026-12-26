@@ -545,8 +545,19 @@ class RealArea(unittest.TestCase):
         gw.apply(self.area, gw.NS_REAL, records, links)
         code, lines = self.run_tool(["--real", "--hide"])
         self.assertEqual((code, len(lines), lines[0]["action"]), (0, 1, "hide"))
-        code, lines = self.run_tool(["--real", "--hide", "--apply", "--live"])
-        self.assertEqual((code, lines[-1]["records"], lines[-1]["links"]), (0, 0, 0))
+        self.assertEqual(
+            self.run_tool(["--real", "--hide", "--apply", "--live"])[1][-1], {"refused": "BACKUP_REQUIRED"}
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "backup.json")
+            code, lines = self.run_tool(["--real", "--hide", "--apply", "--live", "--backup", path])
+            self.assertEqual([line["mode"] for line in lines], ["dry-run", "backup", "live"])
+            self.assertEqual((code, lines[-1]["records"], lines[-1]["links"]), (0, 0, 0))
+            self.assertEqual(oct(os.stat(path).st_mode & 0o777), "0o600")
+            self.assertEqual(
+                self.run_tool(["--real", "--hide", "--apply", "--live", "--backup", path])[1][-1],
+                {"refused": "BACKUP_NOT_DURABLE"},
+            )
         self.assertEqual(len(self.aura.nodes), 3)
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             tool.main(["--hide"], lambda _: None)
@@ -575,7 +586,7 @@ class G2Exclusions(unittest.TestCase):
         task = {"kind": "Task", "task": "2" * 16, "name": "Book colonoscopy", "status": "To Do"}
         kept = {"kind": "Task", "task": "3" * 16, "name": "Made-up plan", "status": "To Do"}
         self.assertEqual(
-            reasons(*documented([goal, task, kept], "jira:jfm")), (["Made-up plan"], ["HEALTH_LEFT_OUT"] * 2)
+            reasons(*documented([goal, task, kept], "jira:jfm")), (["Task, 2026-12-25"], ["HEALTH_LEFT_OUT"] * 2)
         )
         mri = {"kind": "Meeting", "meet": "4" * 16, "name": "MRI follow-up"}
         onc = {"kind": "Meeting", "meet": "5" * 16, "name": "Oncology consult"}
@@ -613,11 +624,12 @@ class G2Exclusions(unittest.TestCase):
         states = tool.people_states(people_report("ok", 0))
         self.assertEqual(set(states.values()), {"read, empty"})
         self.assertNotIn("people: memory", states)
-        for state in ("unavailable", "error", "stale"):
+        for state in ("unavailable", "error", "stale", "partial"):
             self.assertTrue(
                 all(v.startswith("unavailable:") for v in tool.people_states(people_report(state)).values())
             )
         self.assertEqual(set(tool.people_states([]).values()), {"unavailable:SOURCE_INCOMPLETE"})
+        self.assertEqual(set(tool.people_states(people_report("partial")).values()), {"unavailable:SOURCE_PARTIAL"})
         aura = FakeAura()
         area, lines = gw.AuraArea(aura), []
         with tempfile.TemporaryDirectory() as folder:
@@ -667,3 +679,58 @@ class G2Exclusions(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FreeText(unittest.TestCase):
+    """Words a person wrote are not stored; fixed-list names stay; contact data is no name (Dec 26 2026)."""
+
+    TITLES = ("Knee MRIs", "Offer is 180k base", "Acme client deck", "Re: your question", "12 Maple Street")
+
+    def made(self, rows, source):
+        return gws.from_reader_output(
+            *documented(rows, f"{source}-{DAY}"), workspace="Personal", source=source, source_version=DAY
+        )
+
+    def test_no_title_a_person_wrote_is_stored_whatever_it_says(self):
+        for title in self.TITLES[1:4]:
+            task = {"kind": "Task", "task": "6" * 16, "name": title, "status": "To Do", "due": "2026-12-30"}
+            meet = {"kind": "Meeting", "meet": "7" * 16, "name": title, "next": "2027-01-04"}
+            page = {"kind": "Page", "page": "8" * 16, "name": title}
+            rows = self.made([task, meet, page], "jira:jfm")[0]
+            self.assertEqual(
+                sorted(r["name"] for r in rows),
+                ["Meeting, next 2027-01-04", "Page, 2026-12-25", "Task, due 2026-12-30"],
+            )
+            self.assertNotIn(title, json.dumps(rows))
+
+    def test_the_switch_is_one_and_off_and_a_listed_page_title_stays(self):
+        self.assertFalse(gw.STORE_FREE_TEXT)
+        page = {"kind": "Page", "page": "9" * 16, "name": "Q1 plan"}
+        self.assertEqual(self.made([page], "notion:vision-master")[0][0]["name"], "Q1 plan")
+        task = {"kind": "Task", "task": "6" * 16, "name": "Written", "status": "To Do"}
+        with mock.patch.object(gw, "STORE_FREE_TEXT", True):
+            self.assertEqual(self.made([task], "jira:jfm")[0][0]["name"], "Written")
+
+    def test_a_name_that_is_contact_data_is_left_out_and_counted(self):
+        names = ("jo@example.com", "(000) 000" + "-0000", "12 Maple Street", "P.O. Box 7", "Jo Example")
+        rows = [{"kind": "Person", "person": f"{i}" * 16, "name": n} for i, n in enumerate(names)]
+        rows.append({"kind": "Company", "co": "a" * 16, "name": "42 Main Ave"})
+        out, _, rejected = self.made(rows, "contacts:people2")
+        self.assertEqual([r["name"] for r in out], ["Jo Example"])
+        self.assertEqual([r["reason"] for r in rejected], ["NAME_IS_CONTACT_DATA"] * 5)
+
+    def test_no_jira_issue_or_no_quarter_page_is_unavailable_not_empty(self):
+        from tools import graph_index_sync as sync
+
+        goal = {"kind": "Goal", "goal": "b" * 16, "name": "Made-up goal"}
+        page = {"kind": "Page", "page": "c" * 16, "name": "Q1"}
+        env, key = {"LIFEOS_NOTION_VISION_MASTER_PAGE_ID": "made-up-page"}, "goals, quarter pages and Jira tickets"
+        for environ, found, want in (
+            ({}, ([goal], []), "unavailable:SOURCE_NOT_CONFIGURED"),
+            (env, ([page], []), "unavailable:SOURCE_NO_ISSUES"),
+            (env, ([], []), "unavailable:SOURCE_NO_ISSUES"),
+            (env, ([goal], []), "read"),
+        ):
+            readers = tool.personal_readers(environ, datetime(2026, 12, 25, 18))
+            with mock.patch.object(sync, "jfm_records_live", return_value=found):
+                self.assertEqual(tool.real_rows({key: readers[key]}, DAY)[-1], {key: want})

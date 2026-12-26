@@ -47,6 +47,12 @@ def _excluded(row):
         raise gi.Refused(code)
 
 
+def _no_contact_name(row):
+    """A person or company name that is an email address, a phone number or a street address is left out."""
+    if row.get("kind") in ("Person", "Company") and any(gwx.contact_data(row.get(f)) for f in ("name", "alias")):
+        raise gi.Refused("NAME_IS_CONTACT_DATA")
+
+
 def _allowed(source, workspace):
     """A made-up source passes; a real one only for the one workspace whose list holds it."""
     if not isinstance(source, str):
@@ -117,7 +123,8 @@ def _node_row(old, workspace, source, source_version):
         field = name.rstrip("!")
         if field in old:
             row[field] = old[field]
-    return gw.validate_node(row)
+    _no_contact_name(row)
+    return gw.validate_node(gw.neutral_name(row))
 
 
 def _own_workspace(row):
@@ -182,7 +189,8 @@ def from_source_rows(records, links):
                 raise gi.Refused("SOURCE_SHAPE")
             _excluded(row)
             _allowed(source, row.get("ws"))
-            made.append(gw.validate_node(dict(row)))
+            _no_contact_name(row)
+            made.append(gw.validate_node(gw.neutral_name(dict(row))))
         except Exception as error:
             if isinstance(row, dict) and all(isinstance(row.get(f), str) for f in ("ws", "kind", "key")):
                 dropped.add(gw.record_id(row))
