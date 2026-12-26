@@ -89,6 +89,7 @@ class MoneySummaryTests(unittest.TestCase):
             "say `missing`",
             "as-of date",
             "personal, bytalos, tgp",
+            "existing financial goal, obligation, income, milestone, and asset definitions",
         ):
             self.assertIn(phrase, rules)
 

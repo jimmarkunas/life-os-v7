@@ -376,6 +376,7 @@
 "lifeos/platform/memory_monitor.py":"Event-driven memory health alerts inside the Oracle MCP: no timer, no probe, no new store.",
 "lifeos/platform/memory_router.py":"Route a question to one store (fixed graph questions) or to the fewest authorized sources (reasoning questions).",
 "lifeos/platform/memory_tools.py":"First-class memory tools on the Oracle MCP: `memory_recall` and the other memory operations as their own MCP tools.",
+"lifeos/platform/money_summary.py":"Provider-neutral, read-only transaction totals for money answers.",
 "lifeos/platform/names.py":"Name and role comparison shared by every OS (Jobs: hiring-pipeline handoff, sponsor register; Interview: identity).",
 "lifeos/platform/native_first.py":"Native tools first: what each agent can do with its own installed tools, and what the shared gateway adds.",
 "lifeos/platform/notion/block_batch.py":"Governed block-native batch: move a page's text blocks into ordered child pages as block objects, never as text.",
