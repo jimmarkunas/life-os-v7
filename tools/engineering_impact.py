@@ -333,6 +333,8 @@ def _cap(items, limit=CAP, order=None):
 REGISTRY_DIR = "lifeos/platform"
 _PY_M = re.compile(r"\bpython3?\s+-m\s+([\w.]+)([^\n]*)")
 _PY_FILE = re.compile(r"\bpython3?\s+((?:tools|lifeos|scripts)/[\w/.\-]+\.py)")
+_LOCAL_ACTION = re.compile(r"^\s*uses:\s*['\"]?(\./\.github/actions/[^'\"\s]+)", re.M)
+_ACTION_SCRIPT = re.compile(r"\$GITHUB_ACTION_PATH/([\w/.\-]+\.py)")
 _ENV_KEY = re.compile(r"^\s+([A-Z][A-Z0-9_]{3,}):", re.M)
 _WORKFLOWS_DIR = re.compile(r"\.github[\"']?\s*/\s*[\"']?workflows")
 
@@ -355,6 +357,30 @@ def _workflow_follows(root, path, text, known):
     for file in _PY_FILE.findall(text):
         if (root / file).is_file():
             found.append((file, "the workflow runs it"))
+    pending, seen_actions = list(_LOCAL_ACTION.findall(text)), set()
+    while pending:
+        action = pending.pop()
+        action_dir = (root / action).resolve()
+        try:
+            action_dir.relative_to(root.resolve())
+        except ValueError:
+            continue
+        if action_dir in seen_actions or not action_dir.is_dir():
+            continue
+        seen_actions.add(action_dir)
+        definition = next((p for p in (action_dir / "action.yml", action_dir / "action.yaml") if p.is_file()), None)
+        if definition is None:
+            continue
+        action_text = _text(definition)
+        found.append((definition.relative_to(root).as_posix(), "the workflow uses this local action"))
+        for script in _ACTION_SCRIPT.findall(action_text):
+            script_path = action_dir / script
+            if script_path.is_file():
+                found.append((script_path.relative_to(root).as_posix(), "the local action runs it"))
+        for script in _PY_FILE.findall(action_text):
+            if (root / script).is_file():
+                found.append((script, "the local action runs it"))
+        pending.extend(_LOCAL_ACTION.findall(action_text))
     rows = _config_rows(root)
     readers = quickselect.lifeos_modules(root)
     reading, kept = {}, {}  # file -> the settings it reads; config file -> the settings it registers

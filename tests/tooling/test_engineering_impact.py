@@ -128,6 +128,13 @@ class EngineeringImpact(unittest.TestCase):
         names = [i["item"] for i in ei.impact("lifeos/buzz/mcp.py", limit=None)["tests"]["items"]]
         self.assertEqual((len(tests["items"]) + tests["left"], len(names)), (tests["total"], len(set(names))))
 
+    def test_a_workflow_follows_its_local_composite_action(self):
+        flow = ei.impact(".github/workflows/parity.yml", limit=None)["it_depends_on"]["items"]
+        self.assertLessEqual(
+            {".github/actions/bws-plain/action.yml", ".github/actions/bws-plain/plain.py"},
+            {item["item"] for item in flow},
+        )
+
     def test_an_old_commit_a_store_setting_and_the_modules_own_test_are_each_handled(self):
         with mock.patch.object(ei.buzz_release, "read_manifest", side_effect=FileNotFoundError):  # an old commit
             old = ei.impact("lifeos/platform/memory_honcho.py")
