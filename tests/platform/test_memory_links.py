@@ -281,7 +281,9 @@ class MemoryLinks(unittest.TestCase):
             doc = {"name": title, "web_view_link": "https://x.test/f", "modified": "2026-12-01", "text": "t"}
             out = self.ask(
                 ["Pat Sample works at Acme Labs."],
-                drive_search=lambda *_a: {"results": [{"id": "f1"}]},
+                drive_search=lambda *_a, d=doc: {
+                    "results": [{"id": "f1", **{k: d[k] for k in ("name", "modified", "web_view_link")}}]
+                },
                 drive_read=lambda *_a, d=doc: d,
             )
             self.assertEqual(sum(r["fact"].startswith("Drive file") for r in out["summary"]["now"]), kept)

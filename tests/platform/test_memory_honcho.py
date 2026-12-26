@@ -2,6 +2,7 @@
 
 import json
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta
 
 from lifeos.platform import memory_honcho as mh
@@ -25,6 +26,7 @@ class FakeHoncho:
 
     def __init__(self):
         self.rows, self.down, self.peers, self.chats, self.fail_delete = [], False, 0, [], False
+        self.fail_quarantine = False
 
     def _up(self):
         if self.down:
@@ -36,6 +38,8 @@ class FakeHoncho:
 
     def create(self, ws, envelope, peer=mh.PEER):
         self._up()
+        if peer == mh.QUARANTINE and self.fail_quarantine:
+            raise mh.MemoryError_("memory_unavailable")
         self.made = getattr(self, "made", 0) + 1
         row = {"id": f"c{self.made}", "content": json.dumps(envelope, sort_keys=True), "peer": peer}
         self.rows.append(row)
@@ -45,10 +49,10 @@ class FakeHoncho:
         """Like real Honcho, every read is scoped to one observer peer."""
         return [r for r in self.rows if r.get("peer", mh.PEER) == peer]
 
-    def query(self, ws, text, top_k):
+    def query(self, ws, text, top_k, peer=mh.PEER):
         self._up()
         words = text.lower().split()
-        return [r for r in self.mine() if any(w in r["content"].lower() for w in words)][:top_k]
+        return [r for r in self.mine(peer) if any(w in r["content"].lower() for w in words)][:top_k]
 
     def listing(self, ws, peer=mh.PEER):
         self._up()
@@ -261,90 +265,58 @@ class _Ask(unittest.TestCase):
         self.assertEqual([i["text"] for i in got["items"]], [NEW])
         h.chat = lambda ws, question, level: "Jim said: " + OLD  # Honcho's own side still repeats the old text
         out = run("memory_ask", {"workspace": "Personal", "question": "What is the launch code?"}, h)
-        self.assertTrue(out["withheld"])
-        self.assertNotIn("amber", out["answer"])
+        self.assertEqual([i["text"] for i in out["items"]], [NEW])
+        self.assertNotIn("amber", json.dumps(out))
 
-    def test_an_answer_is_withheld_when_it_repeats_the_old_text_with_other_punctuation_or_a_suppressed_memory_ranks_for_the_question(
-        self,
-    ):
-        h = FakeHoncho()
-        old = run("memory_store", {"workspace": "Personal", "text": OLD, "source": "uat"}, h)
-        run("memory_correct", {"workspace": "Personal", "id": old["id"], "text": NEW, "source": "uat"}, h)
-        ask = lambda q: run("memory_ask", {"workspace": "Personal", "question": q}, h)
-        reworded = " ".join(OLD.replace(".", "").replace(",", "").split()).upper()
-        h.chat = lambda ws, question, level: f"As noted, - {reworded}!! (said twice)"
-        self.assertTrue(ask("What is the launch code?")["withheld"])
-        h.chat = lambda ws, question, level: (
-            "The code was amber until recently."
-        )  # no repeated text, but the old memory ranks and its word is used
-        self.assertTrue(ask("What is the launch code?")["withheld"])
-        h.chat = lambda ws, question, level: "Nothing relevant."
-        self.assertNotIn("withheld", ask("Which bicycle does Pat ride?"))
-
-    def test_an_ordinary_question_sharing_words_with_a_suppressed_memory_is_withheld_only_when_the_answer_uses_its_words(
-        self,
-    ):
-        h = FakeHoncho()
-        old = run("memory_store", {"workspace": "Personal", "text": OLD, "source": "uat"}, h)
-        run("memory_correct", {"workspace": "Personal", "id": old["id"], "text": NEW, "source": "uat"}, h)
-        ask = lambda: run("memory_ask", {"workspace": "Personal", "question": "What is the launch code?"}, h)
-        h.chat = lambda ws, question, level: (
-            "Nothing is stored about that."
-        )  # no word of the old memory beyond the question
-        self.assertNotIn("withheld", ask())
-        h.chat = lambda ws, question, level: "It is amber."
-        self.assertTrue(ask()["withheld"])
-
-    def test_the_corrected_fact_is_served_and_an_answer_that_still_holds_the_old_value_is_not(self):
-        h = FakeHoncho()
-        old = run("memory_store", {"workspace": "Personal", "text": OLD, "source": "uat"}, h)
-        run("memory_correct", {"workspace": "Personal", "id": old["id"], "text": NEW, "source": "uat"}, h)
-        ask = lambda: run("memory_ask", {"workspace": "Personal", "question": "What is the launch code?"}, h)
-        h.chat = lambda ws, question, level: NEW
-        self.assertEqual(ask()["answer"], NEW)
-        h.chat = lambda ws, question, level: f"{NEW} Before that it was amber."
-        self.assertTrue(ask()["withheld"])
-
-    def test_only_the_memory_that_replaced_the_old_one_excuses_a_shared_word(self):
-        def asked(old, answer, new=None, other=None, again=None):
+    def test_with_an_old_memory_among_the_hits_ask_serves_current_memories_never_generated_text(self):
+        def asked(old, question, answer, how="correct", new=NEW):
             h = FakeHoncho()
-            store = {"workspace": "Personal", "source": "uat"}
-            ident = run("memory_store", {**store, "text": old}, h)["id"]
-            if other:
-                run("memory_store", {**store, "text": other}, h)
-            for text in [t for t in (new, again) if t]:
-                ident = run("memory_correct", {**store, "id": ident, "text": text}, h)["id"]
-            if not new:
+            ident = run("memory_store", {"workspace": "Personal", "text": old, "source": "uat"}, h)["id"]
+            if how == "revoke":
                 run("memory_revoke", {"workspace": "Personal", "id": ident}, h)
-            h.chat = lambda ws, question, level: answer
-            return run("memory_ask", {"workspace": "Personal", "question": "What is the launch code?"}, h)
+            else:
+                run("memory_correct", {"workspace": "Personal", "id": ident, "text": new, "source": "uat"}, h)
+            h.chat = lambda ws, question, level: answer  # the service repeats the old value, in any words
+            return run("memory_ask", {"workspace": "Personal", "question": question}, h), h
 
-        old, other = "The launch code is amber today.", "The launch vault holds amber samples."
-        kept = "Amber is the launch code, kept in the vault."
-        self.assertTrue(asked(old, kept, other=other)["withheld"])
-        self.assertTrue(asked(old, kept, new="The launch code is cobalt today.", other=other)["withheld"])
-        for named in (
-            "is cobalt, not amber",
-            "changed from amber to cobalt",
-            "is cobalt, replacing amber",
-            "is cobalt; amber is retired",
-            "today is cobalt amber",
+        out, h = asked(OLD, "What is the launch code?", "Jim said: " + OLD)
+        self.assertEqual(
+            (out["answer"], out["generated"], [i["text"] for i in out["items"]], h.chats),
+            ("current memories, not a generated answer", False, [NEW], []),
+        )
+        self.assertTrue(out["items"][0]["source"] and out["items"][0]["stored_at_ct"])
+        long = "Pat Rowe works at Acme."  # one long sentence, a bare Yes, and an unrelated current answer
+        for question, answer in (
+            ("Does Pat Rowe still work at Acme in the spring?", "Yes."),
+            ("What does Pat Rowe prefer?", "Pat Rowe prefers tea."),
+            ("Where does Pat Rowe work?", "Pat Rowe works at Acme."),
         ):
-            out = asked(old, "It is amber, the cobalt one was dropped.", new=f"The launch code {named}.")
-            self.assertTrue(out["withheld"], named)
-        self.assertNotIn("withheld", asked(old, "It is cobalt today.", new="The launch code is cobalt today."))
-        twice = {"new": "The launch code is cobalt today.", "again": "The launch code is indigo today."}
-        self.assertNotIn("withheld", asked(old, "It is indigo today.", **twice))
-        self.assertTrue(asked(old, "It is cobalt today.", **twice)["withheld"])
+            out, _ = asked(long, question, answer, new="Pat Rowe works at Globex.")
+            self.assertFalse(out["generated"], question)
+            self.assertNotIn("Acme", json.dumps(out), question)
+        one = "Pat Rowe, whom we first met years ago at a large industry conference, now works at Acme leading the data team."
+        for question, answer in (  # one long sentence: the old value, a bare Yes, and an unrelated current answer
+            ("Where does Pat Rowe work?", "Pat Rowe works at Acme."),
+            ("Does Pat Rowe work at Acme?", "Yes."),
+            ("What does Pat Rowe drink?", "Pat Rowe prefers tea."),
+        ):
+            out, _ = asked(one, question, answer, "revoke")
+            self.assertEqual((out["generated"], out["items"]), (False, []), question)
+        out, _ = asked(OLD, "What is the launch code?", "It is amber.", "revoke")
+        self.assertEqual((out["answer"], out["items"]), ("nothing current is stored", []))
 
-    def test_a_bare_yes_is_withheld_when_a_suppressed_memory_supports_it(self):
+    def test_a_failed_old_memory_check_serves_no_generated_text_and_no_old_memory_means_the_answer_as_today(self):
         h = FakeHoncho()
         old = run("memory_store", {"workspace": "Personal", "text": OLD, "source": "uat"}, h)
         run("memory_correct", {"workspace": "Personal", "id": old["id"], "text": NEW, "source": "uat"}, h)
-        ask = lambda q: run("memory_ask", {"workspace": "Personal", "question": q}, h)
-        h.chat = lambda ws, question, level: "Yes."
-        self.assertTrue(ask("Is the synthetic launch code amber falcon?")["withheld"])
-        self.assertNotIn("withheld", ask("Which bicycle does Pat ride?"))
+        h.chat = lambda ws, question, level: "Nothing relevant."
+        with mock.patch.object(mh, "_old_among_hits", side_effect=mh.MemoryError_("memory_unavailable")):
+            out = run("memory_ask", {"workspace": "Personal", "question": "What is the launch code?"}, h)
+        self.assertFalse(out["generated"])
+        out = run("memory_ask", {"workspace": "Personal", "question": "Which bicycle does Pat ride?"}, h)
+        self.assertEqual(
+            (out["answer"], out["label"], "generated" in out), ("Nothing relevant.", "memory-derived", False)
+        )
 
     def test_an_ask_is_labelled_memory_derived_with_the_notice_the_level_and_the_top_hits_it_considered(self):
         for i in range(6):

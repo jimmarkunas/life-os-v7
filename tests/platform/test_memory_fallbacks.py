@@ -129,16 +129,30 @@ class Memory(unittest.TestCase):
         after_correct = run(
             "memory_ask", {"workspace": "Personal", "question": "What is the launch code?"}, self.h, "claude-chat"
         )
-        self.assertEqual(
-            ("amber falcon" in after_correct["answer"], "blue heron" in after_correct["answer"]), (False, True)
-        )
+        said = json.dumps(after_correct)  # the recall answer: the current memory, word for word, never generated text
+        self.assertEqual(("amber falcon" in said, "blue heron" in said), (False, True))
+        self.assertFalse(after_correct["generated"])
         run("memory_revoke", {"workspace": "Personal", "id": new["id"]}, self.h)
         after_revoke = run(
             "memory_ask", {"workspace": "Personal", "question": "What is the launch code?"}, self.h, "claude-chat"
         )
-        self.assertNotIn("blue heron", after_revoke["answer"])
-        self.assertNotIn("amber falcon", after_revoke["answer"])
-        self.assertEqual(after_revoke["considered"], [])
+        self.assertNotIn("blue heron", json.dumps(after_revoke))
+        self.assertNotIn("amber falcon", json.dumps(after_revoke))
+        self.assertEqual(after_revoke["items"], [])
+
+    def test_a_revoke_without_its_quarantine_copy_is_not_done_and_ask_serves_no_generated_text_until_it_is(self):
+        self.h.fail_quarantine = True
+        self.assertEqual(
+            refused(self, "memory_revoke", {"workspace": "Personal", "id": self.fact["id"]}, self.h).reason,
+            "memory_unavailable",
+        )
+        self.h.chat = lambda ws, question, level: "Jim said: " + OLD  # the old text is still on the service's side
+        ask = lambda: run("memory_ask", {"workspace": "Personal", "question": "Bicycle?"}, self.h)
+        out = ask()
+        self.assertEqual((out["generated"], "amber falcon" in json.dumps(out)), (False, False))
+        self.h.fail_quarantine = False
+        run("memory_revoke", {"workspace": "Personal", "id": self.fact["id"]}, self.h)  # the retry finishes it
+        self.assertEqual(ask()["label"], "memory-derived")
 
     def test_a_revoked_or_superseded_item_cannot_be_changed_again_and_an_unknown_id_is_not_found(self):
         run("memory_revoke", {"workspace": "Personal", "id": self.fact["id"]}, self.h)
