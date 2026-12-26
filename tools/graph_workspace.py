@@ -196,7 +196,9 @@ def personal_readers(environ, now):
             {"NOTION_READONLY_TOKEN": token}, token_name="NOTION_READONLY_TOKEN", allow_missing_source=True
         )
         try:
-            nodes, links = sync.graph_career_sources.live_career_records(notion.query_data_source, source, day, excluded)
+            nodes, links = sync.graph_career_sources.live_career_records(
+                notion.query_data_source, source, day, excluded
+            )
         except sync.NotionError:
             raise sync.graph_sources.SourceError("SOURCE_INCOMPLETE") from None
         return career_result(nodes, links, excluded)

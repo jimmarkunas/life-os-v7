@@ -574,7 +574,9 @@ class G2Exclusions(unittest.TestCase):
         goal = {"kind": "Goal", "goal": "1" * 16, "name": "Lower A1C", "status": "In Progress"}
         task = {"kind": "Task", "task": "2" * 16, "name": "Book colonoscopy", "status": "To Do"}
         kept = {"kind": "Task", "task": "3" * 16, "name": "Made-up plan", "status": "To Do"}
-        self.assertEqual(reasons(*documented([goal, task, kept], "jira:jfm")), (["Made-up plan"], ["HEALTH_LEFT_OUT"] * 2))
+        self.assertEqual(
+            reasons(*documented([goal, task, kept], "jira:jfm")), (["Made-up plan"], ["HEALTH_LEFT_OUT"] * 2)
+        )
         mri = {"kind": "Meeting", "meet": "4" * 16, "name": "MRI follow-up"}
         onc = {"kind": "Meeting", "meet": "5" * 16, "name": "Oncology consult"}
         found = reasons(*documented([mri, onc], f"calendar:people2-{DAY}"), source="calendar:people2")
@@ -584,7 +586,9 @@ class G2Exclusions(unittest.TestCase):
         task = {"kind": "Task", "task": "6" * 16, "name": "TGP: confidential Acme renewal $12,000", "status": "To Do"}
         meeting = {"kind": "Meeting", "meet": "7" * 16, "name": "Acme invoice $12,000"}
         secret = {"kind": "Goal", "goal": "8" * 16, "name": "Made-up confidential client plan"}
-        self.assertEqual(reasons(*documented([task, secret], "jira:jfm")), ([], ["TGP_LEFT_OUT", "CLIENT_RECORD_LEFT_OUT"]))
+        self.assertEqual(
+            reasons(*documented([task, secret], "jira:jfm")), ([], ["TGP_LEFT_OUT", "CLIENT_RECORD_LEFT_OUT"])
+        )
         found = reasons(*documented([meeting], f"calendar:people2-{DAY}"), source="calendar:people2")
         self.assertEqual(found, ([], ["MONEY_LEFT_OUT"]))
         # A row in the model's own shape meets the same step, in any field.
@@ -610,7 +614,9 @@ class G2Exclusions(unittest.TestCase):
         self.assertEqual(set(states.values()), {"read, empty"})
         self.assertNotIn("people: memory", states)
         for state in ("unavailable", "error", "stale"):
-            self.assertTrue(all(v.startswith("unavailable:") for v in tool.people_states(people_report(state)).values()))
+            self.assertTrue(
+                all(v.startswith("unavailable:") for v in tool.people_states(people_report(state)).values())
+            )
         self.assertEqual(set(tool.people_states([]).values()), {"unavailable:SOURCE_INCOMPLETE"})
         aura = FakeAura()
         area, lines = gw.AuraArea(aura), []
@@ -644,7 +650,9 @@ class G2Exclusions(unittest.TestCase):
         self.assertEqual(reasons(nodes, both), ([], ["WORKSPACE_UNCLEAR"]))
         self.assertEqual(reasons([{**goal, "ws": "Bytalos"}, nodes[1]], links), ([], ["WORKSPACE_UNCLEAR"]))
         # A Personal source cannot be read as Bytalos, and a model row must name a workspace.
-        self.assertEqual(reasons(*documented([goal], "jira:jfm", ws="Bytalos"), workspace="Bytalos")[1], ["WORKSPACE_UNCLEAR"])
+        self.assertEqual(
+            reasons(*documented([goal], "jira:jfm", ws="Bytalos"), workspace="Bytalos")[1], ["WORKSPACE_UNCLEAR"]
+        )
         row = {"kind": "Goal", "key": "c" * 16, "source": "jira:jfm", "source_version": "v1"}
         self.assertEqual([r["reason"] for r in gws.from_source_rows([row], [])[2]], ["WORKSPACE_UNCLEAR"])
 
