@@ -1,6 +1,5 @@
 """A current summary of one person, company or project: true now, changed lately, unknown, each with source and day."""
 
-import datetime as dt
 import unittest
 from datetime import datetime
 
@@ -129,14 +128,21 @@ class CurrentSummary(unittest.TestCase):
         edges[("ATTENDED", "Person:p", "Meeting:aaaaaaaaaaaaaaaa")] = {"evidence_at": "2026-12-30"}
         said = synthesis.graph_facts("Person:p", nodes, edges, "2026-12-25")
         self.assertEqual([f["value"] for f in said if f["subject"] == "last meeting"], ["Weekly sync"])
-        nodes["Meeting:bbbbbbbbbbbbbbbb"] = {"name": "Later today"}  # on the calendar for later today: only its day
-        edges[("ATTENDED", "Person:p", "Meeting:bbbbbbbbbbbbbbbb")] = {"evidence_at": "2026-12-25"}
-        at_two = dt.datetime(2026, 12, 25, 20, 0, tzinfo=dt.timezone.utc)  # 2:00 PM in Chicago
-        said = synthesis.graph_facts("Person:p", nodes, edges, at_two)
-        self.assertEqual([f["value"] for f in said if f["subject"] == "last meeting"], ["Weekly sync"])
-        edges[("ATTENDED", "Person:p", "Meeting:bbbbbbbbbbbbbbbb")] = {"evidence_at": "2026-12-25T15:00:00Z"}  # 9 AM
-        said = synthesis.graph_facts("Person:p", nodes, edges, at_two)
-        self.assertEqual([f["value"] for f in said if f["subject"] == "last meeting"], ["Later today"])
+        edges[("ATTENDED", "Person:p", "Meeting:aaaaaaaaaaaaaaaa")] = {"evidence_at": "2026-12-25"}  # today, no time
+        last = lambda clock, **e: [
+            f["value"]
+            for f in synthesis.graph_facts(
+                "Person:p",
+                nodes,
+                {**edges, ("ATTENDED", "Person:p", "Meeting:aaaaaaaaaaaaaaaa"): {"evidence_at": "2026-12-25", **e}},
+                "2026-12-25",
+                clock,
+            )
+            if f["subject"] == "last meeting"
+        ]
+        self.assertEqual(last(600), ["Weekly sync"])  # no time: not held
+        self.assertEqual(last(600, evidence_time="15:00"), ["Weekly sync"])  # later today: not held yet
+        self.assertEqual(last(960, evidence_time="15:00"), ["Next week"])  # held at 3 PM, now 4 PM Chicago
 
     def test_words_about_hospital_stays_pay_and_losing_a_job_leave_a_note_out_in_every_form(self):
         said = lambda text: synthesis.summary(

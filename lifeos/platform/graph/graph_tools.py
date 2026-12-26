@@ -1395,6 +1395,11 @@ SUMMARY = re.compile(
 )
 
 
+def _minutes(moment):
+    """-> minutes since midnight of a Chicago moment, to tell whether a meeting time today has passed."""
+    return moment.hour * 60 + moment.minute
+
+
 def _iso(stamp):
     """`Dec 12 2026, 3:40 AM CT` or an ISO time -> the day, "" when unreadable."""
     text = str(stamp or "")
@@ -1475,7 +1480,13 @@ def _summary(question, args, state, now):
         nodes, edges, why = _memory_verified(state, args, nodes, edges, name, ended=True)
         if why:
             shared_down.append(why)
-        facts = synthesis.graph_facts(start_id, nodes, edges, now)
+        facts = synthesis.graph_facts(
+            start_id,
+            nodes,
+            edges,
+            _iso(ct_stamp.stamp(now))[:10],
+            _minutes((now if now is not None else datetime.now(ct_stamp.CENTRAL)).astimezone(ct_stamp.CENTRAL)),
+        )
         return {"facts": facts, "freshness": "fresh", "provenance": provenance}
 
     def honcho(_question):

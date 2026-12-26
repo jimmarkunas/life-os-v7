@@ -124,10 +124,10 @@ class Honcho:
             raise MemoryError_("memory_unavailable")
         return rows[0]["id"]
 
-    def query(self, workspace, text, top_k):
+    def query(self, workspace, text, top_k, peer=PEER):
         out = self.call(
             f"/v3/workspaces/{workspace}/conclusions/query",
-            {"query": text, "top_k": top_k, "filters": {"observer_id": PEER, "observed_id": PEER}},
+            {"query": text, "top_k": top_k, "filters": {"observer_id": peer, "observed_id": peer}},
         )
         return out if isinstance(out, list) else out.get("items") or []
 
@@ -268,96 +268,13 @@ def _notion_owner(env):
     return {}
 
 
-YES = frozenset("yes yeah yep correct true indeed affirmative".split())
-
-
-def _squash(text):
-    return re.sub(r"\W+", " ", str(text)).casefold().strip()
-
-
-# a correction that also names what it replaces ("cobalt, not amber"): its words cannot tell the old value from the new
-NAMES_OLD = re.compile(
-    r"\b(?:not|no longer|never|instead|rather|was|were|used to|previously|formerly|before|old|from|replac\w+|retired?|chang\w+|dropped|ended|former|earlier|until|superseded?|wrong)\b|n't\b",
-    re.I,
-)
-
-
-def _suppressed_facts(honcho, ws):
-    """-> {id: its fact envelope} for every corrected or revoked memory."""
-    out = {}
-    for row in honcho.listing(ws, QUARANTINE):
-        env = _envelope(row)
-        fact = env.get("fact") if env and env.get("kind") == "quarantined" else None
-        if fact and isinstance(fact.get("text"), str):
-            out[env.get("of")] = fact
-    return out
-
-
-def _root(word):
-    """A word without its common ending, so "works", "worked" and "working" all meet "work"."""
-    for end, keep in (("ies", "y"), ("ing", ""), ("ed", "")):
-        if word.endswith(end) and len(word) - len(end) >= 3:
-            return word[: -len(end)] + keep
-    if word.endswith("s") and not word.endswith("ss") and len(word) > 3:
-        return word[:-1]
-    return word
-
-
-def _roots(text):
-    return {_root(w) for w in _words(text)}
-
-
-# a sentence that opens with one of these goes on from the one before it ("Pat moved. She works at Acme.")
-_GOES_ON = re.compile(r"^\s*(?:he|she|they|it|his|her|their|its|this|that|there)\b", re.I)
-
-
-def _sentences(text):
-    """-> the root sets of a memory's sentences, a sentence that goes on from the one before joined to it."""
-    out = []
-    for part in (p for p in re.split(r"[.!?;\n]+", text) if p.strip()):
-        if out and _GOES_ON.match(part):
-            out[-1] += " " + part
-        else:
-            out.append(part)
-    return [_roots(part) for part in out]
-
-
-def _repeats_suppressed(honcho, ws, answer, question, live=(), hits=()):
-    """True when a metered answer may rest on a corrected or revoked memory. Honcho reasons on its own side, so recall's
-    tombstones cannot cover the answer; the quarantine peer holds the suppressed texts, and `hits` adds the text of any
-    hidden memory still among the hits for the question.
-    It does when the answer repeats such a text (ignoring case and punctuation), or when one sentence of it is about the
-    question (holds at least half of the question's words, compared by their roots) and the answer uses a word of that
-    same sentence the question lacks, or is a bare yes. A word from another sentence of a long memory proves nothing:
-    the answer then rests on something else.
-    A correction usually keeps most of the old words. So when the answer uses a word only the `live` memory that replaced
-    this one has, the words the two share prove nothing and the corrected fact is served; a revoked memory has no
-    replacement, and a correction that names the old value excuses no word."""
-    said, want, used = f" {_squash(answer)} ", _roots(question), _roots(answer)
-    bare_yes = bool(used & YES) and not (used - want - YES)  # "Yes." to "Does Pat work at Acme?" repeats the old fact
-    facts = {**_suppressed_facts(honcho, ws), **{f"hit:{n}": {"text": t} for n, t in enumerate(hits)}}
-    newer = {f["supersedes"]: i for i, f in facts.items() if f.get("supersedes")}  # a correction corrected again
-    current = {i["supersedes"]: i["text"] for i in live if i.get("supersedes")}
-    for old, fact in facts.items():
-        raw, text, last = fact["text"], _squash(fact["text"]), old
-        if len(text) >= 12 and f" {text} " in said:
-            return True
-        for _ in facts:
-            last = newer.get(last, last)
-        now = current.get(last)
-        excused = set()
-        if (
-            now
-            and not NAMES_OLD.search(now)
-            and _roots(raw) - _roots(now)
-            and (_roots(now) - _roots(raw) - want) & used
-        ):
-            excused = _roots(now)
-        for words in _sentences(raw):
-            shared = want & words
-            if shared and 2 * len(shared) >= len(want) and (((words - want) & used) - excused or bare_yes):
-                return True
-    return False
+def _old_among_hits(honcho, ws, question):
+    """True when a corrected or revoked memory is among the nearest hits for the question. Its text lives only in the
+    quarantine peer, so that peer is searched with the same query; no word of the question or the answer is compared."""
+    return any(
+        (_envelope(row) or {}).get("kind") == "quarantined"
+        for row in honcho.query(ws, question, CONSIDERED, QUARANTINE)
+    )
 
 
 def purge(honcho, ws, old, approval, client, ct):
@@ -472,7 +389,7 @@ def _ranked(rows, query):
     return [row for _, row in sorted(enumerate(rows), key=score)]
 
 
-def _recall(honcho, ws, query, top_k, dead, hidden=None):
+def _recall(honcho, ws, query, top_k, dead):
     """-> (items, excluded): at most top_k current facts, those holding most of the query's words first, then in
     Honcho's rank order. Each candidate is read again just before output; one that is gone or whose stored envelope
     changed since the query is dropped and counted."""
@@ -485,8 +402,6 @@ def _recall(honcho, ws, query, top_k, dead, hidden=None):
             continue
         if row.get("id") in dead:
             excluded["revoked"] += 1
-            if hidden is not None and isinstance(env.get("text"), str):
-                hidden.append(env["text"])  # still among the hits: the answer is checked against it too
             continue
         try:
             fresh = honcho.get(ws, row["id"])
@@ -606,15 +521,23 @@ def _run(op, args, state):
         if len(question) > QUESTION_MAX or level not in ASK_LEVELS:
             raise MemoryError_("invalid_argument")
         _asks_left(state, client, _clock(state).timestamp())
+        considered, excluded = _recall(honcho, ws, question, CONSIDERED, _tombstones(honcho, ws))
+        try:
+            old = excluded["revoked"] > 0 or _old_among_hits(honcho, ws, question)
+        except MemoryError_:
+            old = True  # the check failed: no generated text
+        if old:  # a generated answer may rest on a corrected or revoked memory: serve what recall serves, word for word
+            return {
+                "label": "memory",
+                "answer": "current memories, not a generated answer" if considered else "nothing current is stored",
+                "items": considered,
+                "count": len(considered),
+                "generated": False,
+                "notice": NOTICE,
+                "answer_rule": ANSWER_RULE,
+                "level": level,
+            }
         answer = honcho.chat(ws, question, level)
-        hidden = []
-        considered, excluded = _recall(honcho, ws, question, CONSIDERED, _tombstones(honcho, ws), hidden)
-        # a suppressed memory among the hits withholds only an answer that rests on it, not one about something else
-        withheld = _repeats_suppressed(honcho, ws, answer, question, considered, hidden)
-        if withheld:
-            answer = (
-                "withheld: the answer repeated a memory that was corrected or revoked; ask again or use memory_recall"
-            )
         considered = [{"id": i["id"], "source": i["source"], "stored_at_ct": i["stored_at_ct"]} for i in considered]
         out = {
             "label": "memory-derived",
@@ -623,7 +546,6 @@ def _run(op, args, state):
             "considered": considered,
             "considered_note": "the top recall hits for the question; the service gives no evidence list, so these are considered, not proven used",
             "level": level,
-            **({"withheld": True} if withheld else {}),
         }
         if isinstance(args.get("canonical_ref"), str) and args["canonical_ref"]:
             out["canonical"] = {
