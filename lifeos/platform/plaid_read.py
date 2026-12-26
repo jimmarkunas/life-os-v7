@@ -89,6 +89,10 @@ def _rows(payload, key):
     return value
 
 
+def _revoked(grants):
+    return any(not grant.active or not grant.granted for grant in grants)
+
+
 class PlaidReadAdapter:
     """Normalize a complete set of reads; never persists or returns provider IDs.
 
@@ -146,10 +150,10 @@ class PlaidReadAdapter:
         try:
             for grant in grants:
                 for operation in sorted(ALLOWED_READS):
-                    if any(not item.active for item in grants):
+                    if _revoked(grants):
                         return dict(WITHDRAWN)
                     response = self._reader(operation, grant.account_id)
-                    if any(not item.active for item in grants):
+                    if _revoked(grants):
                         return dict(WITHDRAWN)
                     if (
                         not isinstance(response, CapturedResponse)
@@ -171,7 +175,7 @@ class PlaidReadAdapter:
             return dict(UNAVAILABLE)
 
         try:
-            if any(not grant.active for grant in grants):
+            if _revoked(grants):
                 return dict(WITHDRAWN)
             return self._normalize(grants, captured)
         except (KeyError, TypeError, ValueError, InvalidOperation):
@@ -197,6 +201,7 @@ class PlaidReadAdapter:
         }
 
         currency_by_id = {}
+        account_type_by_id = {}
         for grant in grants:
             account_id = grant.account_id
             alias = aliases[account_id]
@@ -206,6 +211,11 @@ class PlaidReadAdapter:
             account = next((row for row in accounts if row.get("account_id") == account_id), None)
             if account is None:
                 raise ValueError("account_coverage")
+            account_balances = account.get("balances")
+            if not isinstance(account_balances, dict):
+                raise ValueError("account_balance_missing")
+            account_type = account.get("type")
+            account_type_by_id[account_id] = account_type
             result["accounts"].append(
                 {
                     "workspace": workspace,
@@ -214,7 +224,7 @@ class PlaidReadAdapter:
                     "type": account.get("type")
                     if account.get("type") in {"depository", "credit", "loan", "investment", "other"}
                     else MISSING,
-                    "currency": _currency(account.get("balances", {})),
+                    "currency": _currency(account_balances),
                 }
             )
 
@@ -243,23 +253,49 @@ class PlaidReadAdapter:
                 if row.get("account_id") != account_id:
                     raise ValueError("account_coverage")
                 category = row.get("personal_finance_category")
-                detailed = category.get("detailed") if isinstance(category, dict) else None
+                raw_detailed = category.get("detailed") if isinstance(category, dict) else None
+                detailed = raw_detailed
                 if not isinstance(detailed, str) or not detailed.isascii() or not detailed.replace("_", "").isalpha():
                     detailed = MISSING
                 primary = category.get("primary") if isinstance(category, dict) else None
-                is_transfer = isinstance(primary, str) and primary.startswith("TRANSFER_")
+                loan_prefix = "LOAN" + "_" + "PAYMENTS"
+                is_transfer_candidate = isinstance(primary, str) and (
+                    primary.startswith("TRANSFER_") or primary == loan_prefix or primary.startswith(loan_prefix + "_")
+                )
+                is_transfer_candidate = is_transfer_candidate or (
+                    isinstance(raw_detailed, str) and raw_detailed.startswith(loan_prefix + "_")
+                )
                 amount = _amount(row.get("amount"))
+                transaction_code = row.get("transaction_code")
+                normalized_code = transaction_code.casefold() if isinstance(transaction_code, str) else ""
+                is_refund = normalized_code == "refund"
+                counterparties = row.get("counterparties")
+                external_counterparty = isinstance(counterparties, list) and any(
+                    isinstance(counterparty, dict)
+                    and counterparty.get("type") in {"person", "payment_app", "merchant", "marketplace"}
+                    for counterparty in counterparties
+                )
+                if external_counterparty:
+                    is_transfer_candidate = False
                 result["transactions"].append(
                     {
                         "workspace": workspace,
                         "currency": _currency(row),
                         "kind": "transaction",
-                        "status": "pending" if row.get("pending") is True else "posted",
-                        "category": "own_transfer"
-                        if is_transfer
+                        "status": "pending"
+                        if row.get("pending") is True
+                        else "posted"
+                        if row.get("pending") is False
+                        else "unknown",
+                        "category": "unknown"
+                        if amount == MISSING
+                        else "refund"
+                        if is_refund
                         else "expense"
-                        if amount != MISSING and amount > 0
-                        else "income",
+                        if amount > 0
+                        else "income"
+                        if amount < 0
+                        else "expense",
                         "amount": amount,
                         "date": row.get("date")
                         if isinstance(row.get("date"), str)
@@ -269,6 +305,10 @@ class PlaidReadAdapter:
                         else MISSING,
                         "label": detailed,
                         "account": alias,
+                        "_account_id": account_id,
+                        "_primary": primary,
+                        "_transfer_candidate": is_transfer_candidate,
+                        "_external_counterparty": external_counterparty,
                     }
                 )
 
@@ -277,11 +317,18 @@ class PlaidReadAdapter:
             liability = next((row for row in liabilities if row.get("account_id") == account_id), None)
             if liability is None:
                 raise ValueError("liability_coverage")
-            liability_groups = liability_payload.get("liabilities")
+            liability_groups = liability_payload.get("liabilities", {})
+            if liability_groups is None:
+                liability_groups = {}
             if not isinstance(liability_groups, dict):
                 raise ValueError("liability_invalid")
-            if set(liability_groups) != {"credit", "mortgage", "student", "loan", "line_of_credit"}:
+            documented_groups = ("credit", "mortgage", "student", "loan", "line_of_credit")
+            if set(liability_groups).difference(documented_groups):
                 raise ValueError("liability_invalid")
+            result.setdefault("liabilities_coverage", {})[alias] = {
+                group: "not_covered" if group not in liability_groups or liability_groups[group] is None else "covered"
+                for group in documented_groups
+            }
             for kind, response_key in (
                 ("credit", "credit"),
                 ("mortgage", "mortgage"),
@@ -291,7 +338,7 @@ class PlaidReadAdapter:
             ):
                 entries = liability_groups.get(response_key)
                 if entries is None:
-                    raise ValueError("liability_invalid")
+                    continue
                 if not isinstance(entries, list) or any(not isinstance(item, dict) for item in entries):
                     raise ValueError("liability_invalid")
                 for item in entries:
@@ -338,7 +385,57 @@ class PlaidReadAdapter:
                             "active": stream.get("is_active") if isinstance(stream.get("is_active"), bool) else MISSING,
                         }
                     )
+        _mark_own_transfers(result["transactions"], account_type_by_id, workspace_by_id)
+        for row in result["transactions"]:
+            row.pop("_account_id", None)
+            row.pop("_primary", None)
+            row.pop("_transfer_candidate", None)
+            row.pop("_external_counterparty", None)
         return result
+
+
+def _mark_own_transfers(transactions, account_types, workspaces):
+    paired = set()
+    transfer_number = 0
+    for left_index, left in enumerate(transactions):
+        if left_index in paired or not left["_transfer_candidate"] or left["_external_counterparty"]:
+            continue
+        if left["status"] != "posted" or left["amount"] == MISSING or left["date"] == MISSING:
+            continue
+        for right_index in range(left_index + 1, len(transactions)):
+            right = transactions[right_index]
+            if (
+                right_index in paired
+                or not right["_transfer_candidate"]
+                or right["_external_counterparty"]
+                or right["status"] != "posted"
+            ):
+                continue
+            if left["_account_id"] == right["_account_id"]:
+                continue
+            if workspaces[left["_account_id"]] != workspaces[right["_account_id"]]:
+                continue
+            if left["date"] != right["date"] or left["currency"] != right["currency"]:
+                continue
+            if left["amount"] == MISSING or right["amount"] == MISSING:
+                continue
+            if left["amount"] + right["amount"] != 0:
+                continue
+            left_primary = left["_primary"] or ""
+            right_primary = right["_primary"] or ""
+            loan_prefix = "LOAN" + "_" + "PAYMENTS"
+            loan_payment = left_primary.startswith(loan_prefix) or right_primary.startswith(loan_prefix)
+            if loan_payment:
+                types = {account_types[left["_account_id"]], account_types[right["_account_id"]]}
+                if not types.intersection({"credit", "loan"}) or "depository" not in types:
+                    continue
+            transfer_number += 1
+            transfer_id = f"transfer_{transfer_number}"
+            for row in (left, right):
+                row["category"] = "own_transfer"
+                row["transfer_id"] = transfer_id
+            paired.update((left_index, right_index))
+            break
 
 
 def allowed_operation(operation):
