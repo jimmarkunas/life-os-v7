@@ -5,10 +5,15 @@ inputs:
   names: {description: "Comma list of allowlisted names; LIVE is the derived live decision (see live_mode)", required: true}
   live_mode: {description: "For LIVE only: 'true' or 'false' = a person's input decides (Bitwarden is not read for it); 'follow' = V7_LIVE decides, dry run if it cannot be read", default: "false"}
   test_unreadable: {description: "Test only. 'fail' behaves as if Bitwarden could not be read; anything else is normal", default: "normal"}
+outputs:
+  readable_names:
+    description: Names of requested items the existing reader returned; never values.
+    value: ${{ steps.read.outputs.readable_names }}
 runs:
   using: composite
   steps:
-    - shell: bash
+    - id: read
+      shell: bash
       env:
         INPUT_ACCESS_TOKEN: ${{ inputs.access_token }}
         PLAIN_NAMES: ${{ inputs.names }}

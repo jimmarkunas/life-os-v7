@@ -584,10 +584,10 @@ class _AskSources(unittest.TestCase):
             return fake
 
         with mock.patch.object(gt, "_served", served(("Person", "Company"))):
-            self.assertEqual(gt._discover_target("Who is Pat Lee?", {}, None, True), (None, True))
+            self.assertEqual(gt._discover_target("Who is Pat Lee?", {}, None, reader=True), (None, True))
         with mock.patch.object(gt, "_served", served(("Person",))):
             self.assertEqual(
-                gt._discover_target("Who is Pat Lee?", {}, None, True), ({"entity": "Person:Pat Lee"}, False)
+                gt._discover_target("Who is Pat Lee?", {}, None, reader=True), ({"entity": "Person:Pat Lee"}, False)
             )
 
     def test_ticket_status_reads_memory_and_flags_its_conflict_with_jira(self):

@@ -48,7 +48,7 @@ class PersonRouting(unittest.TestCase):
         st = served(gi.MemoryClient, ["Sam Alpha", "Sam Beta", "Other Person"])
         titled = mock.Mock(return_value=[{"key": "LIFE-1", "summary": "Sam ticket"}])
         with mock.patch.object(gt, "_title_match", titled):
-            target, ambiguous = gt._discover_target("What does Sam do?", st, {}, True)
+            target, ambiguous = gt._discover_target("What does Sam do?", st, {}, reader=True)
         self.assertIsNone(target)
         self.assertEqual(len(ambiguous), 2)
         self.assertTrue(all(set(c) <= {"key", "company"} and "summary" not in c for c in ambiguous))
@@ -96,7 +96,7 @@ class NamedPeople(unittest.TestCase):
     def test_a_full_name_is_found_capitalized_bare_or_lowercase(self):
         st = served(gi.MemoryClient, ["Pat Quill", "Other Person"])
         for question in ("Pat Quill", "Who is Pat Quill?", "who is pat quill", "what does pat quill do"):
-            target, ambiguous = gt._discover_target(question, st, None)
+            target, ambiguous = gt._discover_target(question, st, None, reader=True)
             self.assertEqual((target, ambiguous), ({"entity": "Person:Pat Quill"}, False), question)
 
     def test_two_people_with_one_name_are_the_candidates_each_with_why(self):
@@ -109,7 +109,7 @@ class NamedPeople(unittest.TestCase):
                 {"kind": "Company", "co": co, "name": company},
             ]
             edges.append({"type": "WORKS_AT", "src": f"Person:{who}", "dst": f"Company:{co}", **PROV})
-        target, ambiguous = gt._discover_target("Who is Pat Quill?", graph(st, nodes, edges), None)
+        target, ambiguous = gt._discover_target("Who is Pat Quill?", graph(st, nodes, edges), None, reader=True)
         self.assertIsNone(target)
         self.assertEqual(sorted(c["company"] for c in ambiguous), ["Acme 0", "Acme 1"])
         self.assertTrue(all(c["name"] == "Pat Quill" and "Acme" in c["why"] and c["last_seen"] for c in ambiguous))
@@ -219,8 +219,28 @@ class NamedPeople(unittest.TestCase):
         with mock.patch.object(gt, "_served", side_effect=real) as read:
             self.assertEqual(gt._discover_target("Who is Quill?", st, None), (None, False))
             self.assertEqual(read.call_count, 0)  # no right: nothing is probed
-            self.assertEqual(gt._discover_target("Who is Quill?", st, None, True), ({"entity": "Company:Quill"}, False))
+            self.assertEqual(
+                gt._discover_target("Who is Quill?", st, None, reader=True), ({"entity": "Company:Quill"}, False)
+            )
             self.assertEqual(read.call_count, 2)
+
+    def test_a_caller_without_the_people_right_sees_no_namesake_and_the_people_routes_are_kept(self):
+        st = {"client": gi.MemoryClient(), "store": gi.MemoryStore(), "now": lambda: T0 + timedelta(hours=1)}
+        nodes, edges = [], []
+        for mark, company in (("a@example.com", "Acme 0"), ("b@example.com", "Acme 1")):
+            who, co = graph_life_key.key("person", f"pat quill {mark}"), graph_life_key.key("co", company)
+            nodes += [
+                {"kind": "Person", "person": who, "name": "Pat Quill"},
+                {"kind": "Company", "co": co, "name": company},
+            ]
+            edges.append({"type": "WORKS_AT", "src": f"Person:{who}", "dst": f"Company:{co}", **PROV})
+        st = graph(st, nodes, edges)
+        ask = "What did Pat Quill say?"
+        self.assertEqual(gt._discover_target(ask, st, None), (None, False))  # no right: nothing of the two is shown
+        self.assertEqual(len(gt._discover_target(ask, st, None, reader=True)[1]), 2)
+        for question in ("Who is helping with records?", "Who was at Harbor?", "Who were at Harbor?"):
+            self.assertTrue(gt.PEOPLE_QUESTION.search(question), question)
+        self.assertFalse(gt.PEOPLE_QUESTION.search("Who is the delivery lead?"))
 
 
 if __name__ == "__main__":

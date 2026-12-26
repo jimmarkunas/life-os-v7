@@ -12,6 +12,7 @@ BUZZ_SELFHOST_AGENT_MUSE workflow_only:workflow Handed to the daily parity compa
 BUZZ_SELFHOST_AGENT_DUET workflow_only:workflow Handed to the daily parity compare step as a masked Bitwarden output (EDGE and OPENCLAW Bitwarden project) so its hash can be compared with Doppler; no code reads it.
 BUZZ_SELFHOST_AGENT_HERMES_DEVELOPER workflow_only:workflow Handed to the daily parity compare step as a masked Bitwarden output (EDGE and OPENCLAW Bitwarden project) so its hash can be compared with Doppler; no code reads it.
 BUZZ_SELFHOST_AGENT_OPENCLAW workflow_only:workflow Handed to the daily parity compare step as a masked Bitwarden output (EDGE and OPENCLAW Bitwarden project) so its hash can be compared with Doppler; no code reads it.
+BWS_ALERTS_NAMES workflow_only:workflow Names only, returned by the existing fixed-ID Bitwarden ALERTS reader for the Token Expiry list
 CHATGPT_AGENT_TOKEN secret The Workspace Agent access token for the one ChatGPT agent the governed gateway may trigger (chatgpt_trigger); read from the credentials directory by the gateway only
 CHATGPT_AGENT_TRIGGER_ID input The public API trigger id (agtch_...) of that ChatGPT Workspace Agent; with the token it switches chatgpt_trigger on
 CONCORD_REAL input Test-only path of the real concord-mcp the Oracle guard starts; unset on Oracle, where it is concord-mcp.real beside the guard
@@ -102,6 +103,7 @@ HONCHO_MEMORY_TOKEN secret:honcho A workspace-scoped Honcho token the Oracle LIF
 NEO4J_AURA_FREE_URI secret:graph The Aura instance address of the graph index; read by the Oracle LIFE OS MCP (read-only client) and the graph loader; unset means the graph is not served
 NEO4J_AURA_FREE_USERNAME secret:graph The Aura login name; same readers as the address
 NEO4J_AURA_FREE_PASSWORD secret:graph The Aura password; placed encrypted with place-credentials, never in the repo
+GRAPH_SEARCH flag:graph Connected search in ask_sources on the gateway: off (the default, also when unset), graph or vectors; made-up records only until real data is approved
 HONCHO_URL input The Honcho API the memory operations call (default loopback 8000; LIFE-868)
 INBOX_VIEW_CONFIRM flag:workflow Confirmation word (QA) the manual Action Inbox view QA proof needs; without it the stage is a dry run that touches no network
 INBOX_VIEW_MODE workflow_only:workflow Which manual run the inbox-view stage does (proof or recount); set by diag.yml from its stage input

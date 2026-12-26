@@ -97,6 +97,26 @@ class CurrentSummary(unittest.TestCase):
         now = synthesis.summary(synthesis.graph_facts("Person:p", nodes, edges), "Person", "2026-12-25")["now"]
         self.assertIn("works at: City Clinic", [r["fact"] for r in now])
 
+    def test_words_about_hospital_stays_pay_and_losing_a_job_leave_a_note_out_in_every_form(self):
+        said = lambda text: synthesis.summary(
+            [{"subject": "noted m1", "value": text, "ref": "memory m1", "revised": "2026-12-01", "note": True}],
+            "Person",
+            "2026-12-25",
+        )["notes"]
+        for text in (
+            "Taken to the emergency room.",
+            "He was admitted on Friday.",
+            "A bonus of a few thousand.",
+            "Got severance.",
+            "She was laid off in May.",
+            "Laid-off again.",
+            "Another layoff round.",
+            "A lay-off notice.",
+            "admission to the ward",
+        ):
+            self.assertEqual(said(text), [], text)
+        self.assertEqual(len(said("Likes long walks.")), 1)
+
     def test_a_project_answers_from_the_active_projects_and_needs_their_grant(self):
         pack = {
             "projects": {
@@ -119,7 +139,8 @@ class CurrentSummary(unittest.TestCase):
         )
         self.assertNotIn("summary", self.ask(question, client="nobody", jim_context=lambda: pack))
         denied = self.ask("Summarize Pat Sample", client="nobody")
-        self.assertEqual((denied["status"], denied["summary"]["now"]), ("denied", []))
+        self.assertNotIn("summary", denied)  # a caller without the people right sees nothing of the person
+        self.assertNotIn("Acme Labs", repr(denied))
 
 
 if __name__ == "__main__":
