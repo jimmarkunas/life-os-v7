@@ -1,0 +1,140 @@
+"""Engineering impact: the answer names what depends on a part, what it depends on, its tests and its release, each with a source, and never a personal record."""
+
+import ast
+import json
+import pathlib
+import unittest
+from unittest import mock
+
+from lifeos.platform.graph import graph_index as gi
+from tools import engineering_impact as ei
+
+PERSONAL = [
+    {"kind": k, "name": "Jane Roe", **ids}
+    for k, ids in (("Person", {"person": "p1"}), ("Company", {"co": "c1"}), ("Meeting", {"meet": "m1"}))
+]
+BUILD = [
+    {"kind": "Tool", "slug": "buzz"},
+    {"kind": "Agent", "slug": "app-cc"},
+    {"kind": "Ticket", "key": "LOS8-1", "status": "Done"},
+]
+
+
+def edge(kind, src, dst):
+    return {
+        "type": "USES",
+        "src": src,
+        "dst": dst,
+        "ws": "Personal",
+        "evidence_at": "2026-12-25",
+        "basis": "confirmed",
+        "ref": "repo:x",
+    }
+
+
+class EngineeringImpact(unittest.TestCase):
+    def test_a_file_answers_all_four_questions_each_with_a_source_and_the_release_is_named(self):
+        answer = ei.impact("lifeos/buzz/mcp.py")
+        self.assertEqual(answer["target"], "lifeos/buzz/mcp.py")
+        for part in ("depends_on_it", "it_depends_on", "tests", "release"):
+            self.assertGreater(answer[part]["total"], 0, part)
+            self.assertTrue(all(i["source"].startswith("repo:") for i in answer[part]["items"]), part)
+        carried = answer["release"]["items"] + answer["must_change_or_check"]["items"]
+        self.assertIn(ei.MANIFEST, {i["item"] for i in carried})
+        self.assertIn("tools/generate_gateway_ops.py", {i["item"] for i in answer["depends_on_it"]["items"]})
+
+    def test_what_changes_together_by_habit_comes_first_short_with_its_reason_and_is_not_repeated(self):
+        answer = ei.impact("lifeos/platform/graph/graph_tools.py")
+        first = answer["must_change_or_check"]
+        names = {i["item"] for i in first["items"]}
+        self.assertLessEqual(first["total"], ei.FIRST_MAX)
+        self.assertTrue(
+            {"lifeos/buzz/gateway_ops.json", "lifeos/platform/mcp_access.json", "lifeos/platform/codes.json"} <= names
+        )
+        self.assertTrue(all(i["source"].startswith(("check:", "history:")) and i["kind"] for i in first["items"]))
+        for part in ("depends_on_it", "tests", "release"):
+            self.assertFalse(names & {i["item"] for i in answer[part]["items"]}, part)
+        self.assertIn(
+            "tests/platform/test_mcp_access.py",
+            {i["item"] for i in ei.impact("lifeos/platform/graph/graph_tools.py", limit=500)["tests"]["items"]},
+        )
+
+    def test_each_habit_rule_names_only_what_the_check_that_enforces_it_demands(self):
+        def first(path):
+            return {
+                i["item"] for i in ei.impact(path)["must_change_or_check"]["items"] if i["source"].startswith("check:")
+            }
+
+        graph = first("lifeos/platform/graph/graph_tools.py")
+        self.assertFalse(
+            graph & {"deploy/buzz-mcp/place-credentials", "lifeos/platform/credential_list.py", "INDEX.md"}
+        )
+        self.assertTrue(all(f.startswith("lifeos/") and f.endswith("codes.json") for f in graph if "codes" in f))
+        self.assertEqual(first("tools/engineering_impact.py") & {"lifeos/platform/codes.json", ei.GATEWAY_OPS}, set())
+        self.assertFalse(first("tests/platform/test_graph_tools.py") & {ei.GATEWAY_OPS})
+        self.assertEqual(first("docs/platform/graph-index-ontology.md"), set())
+        self.assertEqual(first("docs/index-source.json"), {"INDEX.md", "docs/index.json", "docs/README.md"})
+        self.assertEqual(first("docs/DECISIONS.md"), {"docs/DECISIONS_INDEX.md"})
+        why = lambda path, name: next(
+            i["kind"] for i in ei.impact(path)["must_change_or_check"]["items"] if i["item"] == name
+        )
+        for path, name in (("lifeos/platform/orchestrator.py", "docs/platform/module-index.json"),) + (
+            (("docs/DECISIONS.md", "docs/DECISIONS_INDEX.md"),)
+        ):
+            with mock.patch.object(ei, "_changed", return_value=False):  # an edit the tool cannot see: "only if"
+                self.assertIn("only if", why(path, name))
+            with mock.patch.object(ei, "_changed", return_value=True):  # a new module, a changed heading: said plainly
+                self.assertNotIn("only if", why(path, name))
+        mod = '"""Doc one.\n\nMore."""\n\ndef f():\n    return 1\n'
+        self.assertEqual((ei._doc_line(mod), ei._doc_line("x = 1")), ("Doc one.", None))
+        self.assertEqual(ei._doc_line(mod.replace("return 1", "return 2")), "Doc one.")  # a body edit is not a change
+        head = (ei.ROOT / "tools/module_index.py").read_text()
+        self.assertFalse(ei._changed(ei.ROOT, "tools/module_index.py", head, "HEAD", ei._doc_line))
+        self.assertTrue(ei._changed(ei.ROOT, "tools/not_a_file_yet.py", head, "HEAD", ei._doc_line))
+        self.assertEqual(ei._decision_lines("## D1 A\nbody\n## D2 B\nAmends D1."), ["## D1 A", "## D2 B", "Amends D1."])
+        self.assertIn(ei.GATEWAY_OPS, first("lifeos/platform/orchestrator.py"))
+        self.assertNotIn(ei.GATEWAY_OPS, first("lifeos/platform/memory_tools.py"))
+        self.assertNotIn(ei.GATEWAY_OPS, first("lifeos/edge/concord/gateway.py"))
+
+    def test_a_data_file_a_service_and_a_build_record_are_found_and_nothing_else_is(self):
+        self.assertIn(
+            "lifeos/buzz/gateway_ops.py",
+            {i["item"] for i in ei.impact("lifeos/buzz/gateway_ops.json", limit=500)["depends_on_it"]["items"]},
+        )
+        self.assertEqual(ei.impact("buzz-gateway")["target"], "lifeos/buzz/mcp.py")
+        self.assertEqual(ei.impact("Tool:buzz")["kind"], "record")
+        self.assertIsNone(ei.impact("nothing-like-this"))
+
+    def test_no_personal_record_and_no_ticket_is_ever_served(self):
+        edges = [
+            edge("USES", "Tool:buzz", "Person:p1"),
+            edge("USES", "Agent:app-cc", "Tool:buzz"),
+            edge("USES", "Ticket:LOS8-1", "Tool:buzz"),
+        ]
+        with mock.patch.object(ei.graph_repo_sources, "repo_records", return_value=(PERSONAL + BUILD, edges)):
+            nodes, kept = ei.build_records(ei.ROOT)
+            self.assertEqual({n["kind"] for n in nodes}, {"Tool", "Agent"})
+            self.assertEqual([(e["src"], e["dst"]) for e in kept], [("Agent:app-cc", "Tool:buzz")])
+            for target in ("Tool:buzz", "Person:p1", "Ticket:LOS8-1", "Jane Roe"):
+                text = json.dumps(ei.impact(target))
+                for leaked in ("Jane Roe", "Person:", "Company:", "Meeting:", "Ticket:", "LOS8-1", "p1"):
+                    self.assertNotIn(leaked, text.replace("app-cc", ""), (target, leaked))
+        self.assertIsNone(ei.impact("Person:p1"))
+
+    def test_the_tool_reads_no_personal_source_and_the_build_kinds_hold_no_personal_kind(self):
+        tree = ast.parse(pathlib.Path(ei.__file__).read_text())
+        graph = {
+            a.name
+            for n in ast.walk(tree)
+            if isinstance(n, ast.ImportFrom) and n.module == "lifeos.platform.graph"
+            for a in n.names
+        }
+        self.assertEqual(
+            graph, {"graph_index", "graph_repo_sources"}
+        )  # the repository source holds agents, tools and hosts only
+        personal = {"Company", "Role", "Person", "Meeting", "Page", "Goal", "Task", "Skill", "Industry"}
+        self.assertFalse(personal & (gi.BUILD_KINDS - gi.ROUTINE_KINDS))
+
+
+if __name__ == "__main__":
+    unittest.main()
