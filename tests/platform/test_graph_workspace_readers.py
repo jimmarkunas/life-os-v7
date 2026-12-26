@@ -1,6 +1,7 @@
 """The readers of LOS8-44 over made-up sources: what each keeps out, and the three states."""
 
 import contextlib
+from unittest import mock
 import re
 from datetime import datetime
 import unittest
@@ -201,6 +202,61 @@ class Readers(unittest.TestCase):
         made = gwn.readers({}, NOW, lambda *a, **k: {})
         self.assertEqual(items - set(made), {("Personal", item) for item in tool.PRESENT})
         self.assertEqual(tool.approved([], {}, {})["Bytalos"]["tasks"]["state"], "unavailable:SOURCE_INCOMPLETE")
+
+    def test_followup_store_receives_the_people_jobs_loaded_settings(self):
+        supplied = {
+            "LIFEOS_ACQ_DB_NAME": "made-up-db",
+            "LIFEOS_ACQ_DB_USER": "made-up-user",
+            "LIFEOS_ACQ_DB_PASSWORD": "made-up-password",
+            "LIFEOS_ACQ_SSH_HOST": "made-up-host",
+            "LIFEOS_ACQ_SSH_PORT": "22",
+            "LIFEOS_ACQ_SSH_USER": "made-up-user",
+            "LIFEOS_ACQ_SSH_PRIVATE_KEY": "made-up-key",
+            "LIFEOS_ACQ_SSH_KNOWN_HOSTS": "made-up-known-hosts",
+        }
+        loaded = {}
+        connected = {}
+
+        def load(names, optional=None):
+            loaded.update(optional or {})
+            return supplied
+
+        def connect(settings):
+            connected.update(settings)
+            return Store().connect()
+
+        with mock.patch.object(gwn.db, "connect", side_effect=connect):
+            with self.assertRaises(gwn.Unavailable):
+                gwn.readers({}, NOW, load)[("Personal", "follow-ups")]()
+        self.assertIn("LIFEOS_ACQ_DB_NAME", loaded)
+        self.assertEqual(connected["LIFEOS_ACQ_DB_NAME"], "made-up-db")
+
+    def test_google_reader_searches_drive_through_the_gateway_and_never_reads_the_calendar_without_titles(self):
+        calls = []
+
+        def read(operation, arguments):
+            calls.append((operation, arguments))
+            return {"ok": True, "data": {"results": []}}
+
+        reader = gwn.GoogleReader(None, read)
+        self.assertEqual(reader.drive_search("personal", "sponsor", limit=2)["results"], [])
+        with self.assertRaises(gwn.Unavailable):  # the gateway gives this client no meeting titles
+            reader.calendar_events("bytalos", "2026-12-01T00:00:00+00:00", "2026-12-02T00:00:00+00:00")
+        self.assertEqual(calls, [("drive_search", {"account": "personal", "query": "sponsor", "limit": 2})])
+
+    def test_team_meeting_source_id_comes_from_the_working_notion_setting(self):
+        calls = []
+
+        def team_meetings(_client, source_id, _rows):
+            calls.append(source_id)
+            return [], [], []
+
+        environment = {"LIFEOS_NOTION_DATA_SOURCE": "synthetic-source-id"}
+        with mock.patch.object(gwn, "team_meetings", side_effect=team_meetings):
+            gwn.readers(environment, NOW, lambda *a, **k: {"notion": "made-up-token"})[
+                ("Bytalos", "team meeting notes")
+            ]()
+        self.assertEqual(calls, ["synthetic-source-id"])
 
 
 if __name__ == "__main__":
