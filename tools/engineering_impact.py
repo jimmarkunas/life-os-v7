@@ -237,7 +237,9 @@ def _checks(root, path, text, rev="HEAD"):
             if (
                 len(prefix) >= 6
                 and "*" not in prefix
-                and _changed(root, path, text, rev, lambda t: [ln for ln in t.splitlines() if prefix in ln])
+                and _changed(
+                    root, path, text, rev, lambda t, prefix=prefix: [ln for ln in t.splitlines() if prefix in ln]
+                )
             ):  # a store setting the file reads by pattern changed: the list of credentials and the place that sets them
                 add(
                     CREDENTIAL_LIST,
