@@ -1,16 +1,18 @@
 """The workspace graph model (gate G1): 22 kinds, 26 links, and the workspace in every id. No gateway
 tool uses it yet.
 
-It lives beside the served graph (`graph_index.py`), in an area of its own, and changes nothing there. A record is
+It lives beside the served graph (`graph_index.py`), in areas of its own, and changes nothing there. A record is
 `<workspace>/<Kind>:<key>`, so the same person in two workspaces is two records, and a link never joins two workspaces.
-Until Jim's yes to real data (gate G2) the only area is the test area, and it takes made-up records only (source
-`fixture:`). A load merges and hides; it never deletes. Every error is a fixed code, never a value."""
+Two areas: the test area takes made-up records only (source `fixture:`); the real area takes only the Personal and
+Bytalos sources on the approved list below (gate G2), never TGP. A load merges and hides; it never deletes. Every error
+is a fixed code, never a value."""
 
 import re
 
 from lifeos.platform.graph import graph_index as gi
 
 NS_TEST = "gi4-fixture-v1"
+NS_REAL = "gi4-real-v1"  # the real area, next to the test area; a load never names a served area
 TOTAL_NODES, TOTAL_LINKS = 45000, 90000  # the whole database, all areas together; each area also keeps gi's own cap
 LIFE = ("Personal", "Bytalos", "TGP")
 BUILD = ("Build",)
@@ -44,6 +46,57 @@ _SOURCE = re.compile(
 )
 _VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:+-]{0,63}$")
 _COMMON = ("kind", "ws", "key", "source", "source_version", "suppressed")
+
+
+# Gate G2, opened in code for the real area only. Jim, Dec 25 2026, 2:08 PM CT, in the CHAT-CL1 chat: "Yes to 1, 2 and 3".
+# Number 1 was: load the Personal and Bytalos sources on the G2 list. Out: TGP, health, money amounts, email text,
+# confidential client records, anything doubtful, and any new login. The list's items, each with the source labels a
+# present reader writes for it. An item with no label is on the list but has no reader yet: the reviewed change that
+# adds its reader names the label here. A source that is not named here is refused.
+G2_APPROVAL = 'Jim, Dec 25 2026, 2:08 PM CT: "Yes to 1, 2 and 3"'
+
+
+def people_labels(prefix):
+    """The people table's labels for one source: a plain match and a match by name only."""
+    return (f"{prefix}:people2", f"{prefix}:people2-name-match")
+
+
+G2_LIST = {
+    "Personal": {
+        "goals and quarter pages": ("notion:vision-master",),
+        "move pages": ("notion:move-pages",),
+        "career evidence": ("notion:career-evidence",),
+        "skills and tools": ("notion:skills-and-tools",),
+        "target companies": ("notion:target-companies", "drive:target-companies"),
+        "LinkedIn export": people_labels("drive"),
+        "Jira work and move tickets": ("jira:jfm",),
+        "calendar": people_labels("calendar"),
+        "contacts": people_labels("contacts"),
+        "mail headers only": people_labels("gmail"),
+        "tasks": ("todoist:personal-tasks",),
+        "meeting notes": people_labels("granola"),
+        "follow-ups": ("followup:personal",),
+    },
+    "Bytalos": {
+        "business plan": ("notion:business-plan",),
+        "buyer research": ("notion:buyer-research",),
+        "market research": ("notion:market-research",),
+        "work calendar matches": ("calendar:work",),
+        "team meeting notes": ("notion:team-meeting-notes",),
+        "tasks": ("todoist:bytalos-tasks",),
+        "follow-ups": ("followup:bytalos",),
+    },
+}
+
+
+def g2_approved(ws, source):
+    """True only for a source label on the G2 list for that workspace. TGP has no entry, so nothing of it passes."""
+    return any(source in labels for labels in G2_LIST.get(ws, {}).values())
+
+
+def g2_workspaces(source):
+    """-> the workspaces whose G2 list holds a source label. A row is clear only when this is its own one workspace."""
+    return {ws for ws in G2_LIST if g2_approved(ws, source)}
 
 
 def _pairs(sources, targets):
@@ -288,10 +341,15 @@ def apply(client, ns, nodes, links):
     """Load the records into `ns`: new and changed ones are written active, those left out are hidden. Every check runs
     before the first write. -> counts only."""
     want_nodes, want_links = validate_all(nodes, links)
-    if ns != NS_TEST:
+    rows = (*want_nodes.values(), *want_links.values())
+    if ns == NS_TEST:
+        if any(not row["source"].startswith("fixture:") for row in rows):
+            _refuse("REAL_DATA_NOT_APPROVED")  # the test area stays made-up
+    elif ns == NS_REAL:
+        if any(not g2_approved(row["ws"], row["source"]) for row in rows):
+            _refuse("REAL_DATA_NOT_APPROVED")  # gate G2: only the listed sources, and never a made-up row
+    else:
         _refuse("NAMESPACE_NOT_ALLOWED")
-    if any(not row["source"].startswith("fixture:") for row in (*want_nodes.values(), *want_links.values())):
-        _refuse("REAL_DATA_NOT_APPROVED")  # gate G2
     have_nodes, have_links, foreign = client.read_area(ns)
     if foreign:
         _refuse("NAMESPACE_OCCUPIED")
@@ -316,6 +374,11 @@ def apply(client, ns, nodes, links):
         "written_records": len(node_rows),
         "written_links": len(link_rows),
     }
+
+
+def hide(client):
+    """The way back: every record and link of the real area is hidden, nothing is deleted. A later load shows them again."""
+    return apply(client, NS_REAL, [], [])
 
 
 # ---------------------------------------------------------------------------------------------- the made-up records

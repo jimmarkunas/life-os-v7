@@ -1,0 +1,207 @@
+"""The readers of LOS8-44 over made-up sources: what each keeps out, and the three states."""
+
+import contextlib
+import re
+from datetime import datetime
+import unittest
+
+from lifeos.platform.graph import graph_workspace_sources as gws
+from lifeos.sources.interview import granola_clients as meetings
+from lifeos.sources.pipeline import graph_workspace_readers as gwn
+from tools import graph_workspace as tool
+
+NOW = datetime(2026, 12, 26, 18)
+OWN = [{"email": "made-up@" + meetings.OWN_DOMAIN, "name": "Made-up Colleague"}]
+
+
+def rows(workspace, source):
+    return gwn.Rows(workspace, source, "2026-12-26")
+
+
+class Calendar:
+    def calendar_events(self, account, low, high, include_attendees=False, **_):
+        events = {
+            "good-one": ("Made-up planning", OWN),
+            "word-one": ("TGP made-up", OWN),
+            "address-one": ("Made-up sync", [*OWN, {"email": "a@" + meetings.CLIENT_DOMAIN}]),
+            "unclear-one": ("Made-up call", []),
+            "other-one": ("Made-up intro", [*OWN, {"email": "a@example.com"}]),
+        }
+        if low.startswith("2026-12"):  # only the window ahead of today holds events
+            results = [
+                {"id": i, "summary": title, "start": "2026-12-27", "attendees": people}
+                for i, (title, people) in events.items()
+            ]
+        else:
+            results = []
+        return {"results": results}
+
+
+class Todo:
+    def get(self, path, params=None):
+        return {"results": [{"id": "1", "name": "Inbox"}]}
+
+    def tasks(self, limit):
+        content = (
+            "Made-up errand",
+            "Made-up Bytalos step",
+            "Pay the made-up invoice",
+            "Ask a@example.com",
+            "Made-up TPG step",
+            "Re: made-up subject at 12 Maple Street",
+        )
+        return [{"id": str(n), "project_id": "1", "content": text} for n, text in enumerate(content)]
+
+
+class Store:
+    def __init__(self, stamps=(), threads=()):
+        self.sent, self.stamps, self.threads = [], list(stamps), list(threads)
+
+    @contextlib.contextmanager
+    def connect(self):
+        yield self
+
+    def cursor(self):
+        return self
+
+    def execute(self, text, args):
+        self.sent.append(text)
+
+    def fetchall(self):
+        return self.stamps if "payload" in self.sent[-1] else self.threads
+
+
+SEARCH = {  # a recorded, made-up answer of POST /search and of GET /pages/<id>
+    "results": [
+        {
+            "id": "p1",
+            "object": "page",
+            "parent": {"type": "workspace"},
+            "last_edited_time": "2026-12-20T00:00:00Z",
+            "properties": {"title": {"type": "title", "title": [{"plain_text": "Made-up plan"}]}},
+        },
+        {
+            "id": "p2",
+            "object": "page",
+            "parent": {"type": "workspace"},
+            "properties": {"title": {"type": "title", "title": [{"plain_text": "Made-up plan notes"}]}},
+        },
+    ],
+    "has_more": False,
+    "next_cursor": None,
+}
+
+
+class Notion:
+    """The client's `call` only: the real `notion_pages.search_all` runs over it."""
+
+    def __init__(self, answer):
+        self.answer = answer
+
+    def call(self, method, path, body=None):
+        return self.answer
+
+
+def plan(client, *idents):
+    marks = tuple(gwn.page_mark(i) for i in idents or ("p1",))
+    return gwn.pages(client, rows("Bytalos", "notion:business-plan"), ("Made-up",), marks)
+
+
+def reasons(left):
+    return sorted(row["reason"] for row in left)
+
+
+class Readers(unittest.TestCase):
+    def test_the_public_code_names_the_approved_pages_only_by_a_mark(self):
+        marks = [*gwn.MOVE_PAGES, *gwn.BUSINESS_PLAN, *gwn.BUYER_RESEARCH, *gwn.MARKET_RESEARCH]
+        self.assertEqual(len(set(marks)), 7)
+        self.assertTrue(all(re.fullmatch("[0-9a-f]{16}", mark) for mark in marks))
+
+    def test_a_notion_source_is_read_with_the_real_search_and_an_unseen_one_is_unavailable(self):
+        records, _, left = plan(Notion(SEARCH))
+        self.assertEqual(([r["name"] for r in records], len(left)), (["Made-up plan"], 0))
+        for answer in ({**SEARCH, "results": []}, {"results": []}):  # nothing shared; a broken answer
+            with self.assertRaises(gwn.Unavailable):
+                plan(Notion(answer))
+        with self.assertRaises(gwn.Unavailable):
+            plan(Notion(SEARCH), "p1", "p9")  # one approved page of two is not shared: never read in part
+
+    def test_words_in_links_formulas_and_column_names_are_read_too(self):
+        props = {
+            "TGP owner": {"type": "email", "email": None},
+            "Site": {"type": "url", "url": "https://example.com/tgp/plan"},
+            "Sum": {"type": "formula", "formula": {"type": "string", "string": "Bytalos"}},
+        }
+        found = " ".join(gwn._words(props))
+        for word in ("TGP owner", "tgp", "Bytalos"):
+            self.assertIn(word, found)
+
+    def test_a_personal_row_that_names_bytalos_is_left_out_and_counted(self):
+        mine = rows("Personal", "notion:skills-and-tools")
+        self.assertIsNone(mine.keep("Skill", "a" * 16, "2026-12-01", ["Made-up", "Bytalos"], name="Made-up"))
+        self.assertEqual(reasons(mine.left), ["WORKSPACE_UNCLEAR"])
+
+    def test_the_calendar_keeps_only_a_meeting_with_clear_bytalos_people(self):
+        records, links, left = gwn.work_calendar(Calendar(), rows("Bytalos", "calendar:work"), NOW)
+        self.assertEqual(sorted(r["name"] for r in records), ["Made-up Colleague", "Made-up planning"])
+        self.assertEqual([e["type"] for e in links], ["ATTENDED"])
+        self.assertEqual(reasons(left), ["DOUBTFUL_LEFT_OUT"] * 2 + ["TGP_LEFT_OUT"] * 2)
+        self.assertNotIn("@", str(records))
+        made, made_links, rejected = gws.from_source_rows(records, links)
+        self.assertEqual((len(made), len(made_links), rejected), (2, 1, []))
+
+    def test_a_task_goes_to_one_workspace_and_only_tgp_email_and_secrets_stay_out(self):
+        personal = gwn.tasks(Todo(), rows("Personal", "todoist:personal-tasks"))
+        bytalos = gwn.tasks(Todo(), rows("Bytalos", "todoist:bytalos-tasks"))
+        self.assertEqual(
+            sorted(r["name"] for r in personal[0]),
+            ["Made-up errand", "Pay the made-up invoice"],
+        )
+        self.assertEqual([r["name"] for r in bytalos[0]], ["Made-up Bytalos step"])
+        self.assertEqual(reasons(personal[2]), ["DOUBTFUL_LEFT_OUT", "EMAIL_TEXT_LEFT_OUT", "TGP_LEFT_OUT"])
+
+    def test_a_follow_up_uses_only_fresh_accounts_with_a_good_payload_state(self):
+        thread = ("ab" * 32, "2027-01-02T00:00:00", "2026-12-20T00:00:00")
+        fresh = ("personal|made-up", "2026-12-26T17:00:00+00:00", "PASS")
+
+        def read(store, ws="Personal"):
+            return gwn.followups(store.connect, rows(ws, "followup:" + ws.lower()), NOW)
+
+        store = Store([fresh], [thread])
+        record = read(store)[0][0]
+        self.assertEqual((record["due"], record["source_version"]), ("2027-01-02", "2026-12-20"))
+        self.assertNotIn("outcome", " ".join(store.sent))
+        self.assertIn("t.account IN", store.sent[-1])
+        self.assertEqual(read(Store([("personal|made-up", fresh[1], "DEGRADED")], [thread]))[0][0]["due"], "2027-01-02")
+        with self.assertRaises(gwn.Unavailable):  # nothing was ever stored: not the same as empty
+            read(Store(), "Bytalos")
+        for bad in (
+            Store(),
+            Store([("personal|made-up", "2026-12-01T00:00:00+00:00", "PASS")], [thread]),
+            Store([fresh, ("personal|other", "2026-12-01T00:00:00+00:00", "PASS")], [thread]),
+            Store([("personal|made-up", fresh[1], "FAIL")], [thread]),
+        ):
+            with self.assertRaises(gwn.Unavailable):
+                read(bad)
+
+    def test_read_empty_and_unavailable_are_three_states(self):
+        def missing():
+            raise gwn.Unavailable("SOURCE_INCOMPLETE")
+
+        more = {
+            ("Personal", "tasks"): lambda: gwn.tasks(Todo(), rows("Personal", "todoist:personal-tasks")),
+            ("Bytalos", "tasks"): lambda: ([], [], []),
+            ("Bytalos", "follow-ups"): missing,
+        }
+        *_, status, own = tool.real_rows({}, "2026-12-26", more)
+        self.assertEqual(list(own.values()), [tool.READ, tool.EMPTY, "unavailable:SOURCE_INCOMPLETE"])
+
+    def test_every_item_without_a_present_reader_has_one(self):
+        items = {(ws, item) for ws, found in tool.gw.G2_LIST.items() for item in found}
+        made = gwn.readers({}, NOW, lambda *a, **k: {})
+        self.assertEqual(items - set(made), {("Personal", item) for item in tool.PRESENT})
+        self.assertEqual(tool.approved([], {}, {})["Bytalos"]["tasks"]["state"], "unavailable:SOURCE_INCOMPLETE")
+
+
+if __name__ == "__main__":
+    unittest.main()
