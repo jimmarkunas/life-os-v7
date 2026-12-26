@@ -295,6 +295,16 @@ class _Ask(unittest.TestCase):
         h.chat = lambda ws, question, level: "It is amber."
         self.assertTrue(ask()["withheld"])
 
+    def test_the_corrected_fact_is_served_and_an_answer_that_still_holds_the_old_value_is_not(self):
+        h = FakeHoncho()
+        old = run("memory_store", {"workspace": "Personal", "text": OLD, "source": "uat"}, h)
+        run("memory_correct", {"workspace": "Personal", "id": old["id"], "text": NEW, "source": "uat"}, h)
+        ask = lambda: run("memory_ask", {"workspace": "Personal", "question": "What is the launch code?"}, h)
+        h.chat = lambda ws, question, level: NEW
+        self.assertEqual(ask()["answer"], NEW)
+        h.chat = lambda ws, question, level: f"{NEW} Before that it was amber."
+        self.assertTrue(ask()["withheld"])
+
     def test_a_bare_yes_is_withheld_when_a_suppressed_memory_supports_it(self):
         h = FakeHoncho()
         old = run("memory_store", {"workspace": "Personal", "text": OLD, "source": "uat"}, h)

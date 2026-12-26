@@ -283,10 +283,12 @@ def _suppressed_texts(honcho, ws):
             yield fact["text"]
 
 
-def _repeats_suppressed(honcho, ws, answer, question):
+def _repeats_suppressed(honcho, ws, answer, question, live=()):
     """True when a metered answer may rest on a corrected or revoked memory: it repeats such a text (ignoring case and
     punctuation), or such a memory ranks among the hits for the question (holds at least half of its words and the answer uses a word of it the question lacks). Honcho reasons
-    on its own side, so recall's tombstones cannot cover the answer; the quarantine peer holds the suppressed texts."""
+    on its own side, so recall's tombstones cannot cover the answer; the quarantine peer holds the suppressed texts.
+    A correction usually keeps most of the old words, so when the answer uses a word only a `live` memory has, the words
+    the old and the live memory share prove nothing: the corrected fact is served."""
     said, want, used = f" {_squash(answer)} ", _words(question), _words(answer)
     bare_yes = bool(used & YES) and not (used - want - YES)  # "Yes." to "Does Pat work at Acme?" repeats the old fact
     for raw in _suppressed_texts(honcho, ws):
@@ -295,6 +297,9 @@ def _repeats_suppressed(honcho, ws, answer, question):
             want & _words(raw),
             (_words(raw) - want) & used,
         )  # a word only the old memory had, now in the answer
+        for current in live:
+            if (_words(current) - _words(raw) - want) & used:
+                extra = extra - _words(current)
         ranks = shared and 2 * len(shared) >= len(want)
         if (len(text) >= 12 and f" {text} " in said) or (ranks and (extra or bare_yes)):
             return True
@@ -548,7 +553,10 @@ def _run(op, args, state):
         answer = honcho.chat(ws, question, level)
         considered, excluded = _recall(honcho, ws, question, CONSIDERED, _tombstones(honcho, ws))
         # a suppressed memory among the hits for the question may be what the service reasoned from, in other words
-        withheld = _repeats_suppressed(honcho, ws, answer, question) or excluded["revoked"] > 0
+        withheld = (
+            _repeats_suppressed(honcho, ws, answer, question, [i["text"] for i in considered])
+            or excluded["revoked"] > 0
+        )
         if withheld:
             answer = (
                 "withheld: the answer repeated a memory that was corrected or revoked; ask again or use memory_recall"
