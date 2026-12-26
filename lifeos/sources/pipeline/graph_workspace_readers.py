@@ -130,7 +130,7 @@ def _live(found):
 
 
 # The approved pages, found by their whole title (a title only; no id, no page text).
-MOVE_PAGES = ("Q4 2026 (Jim)", "London 2027", "UK Global Talent Visa")
+MOVE_PAGES = ("Q4 2026 (Jim)", "London 2027", "UK Global Talent Visa", "UK Talent Visa 2026 — Live Sources")
 BUSINESS_PLAN = "Bytalos Business Plan"
 BUYER_RESEARCH = "Bytalos — Enterprise Buyer & Budget Authority Research (Nov 2026)"
 MARKET_RESEARCH = "Bytalos — Enterprise Performance Customer Problem & Market Evidence (Nov 2026)"

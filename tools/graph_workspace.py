@@ -334,8 +334,8 @@ def snapshot(served, area):
 
 def _in_repository(path):
     """True when a path would land inside this repository: a backup holds the real rows and never goes where git can see it."""
-    root = pathlib.Path(__file__).resolve().parents[1]
-    return root == (target := pathlib.Path(path).resolve()) or root in target.parents
+    root, target = pathlib.Path(__file__).resolve().parents[1], pathlib.Path(path).resolve()
+    return root in (target, *target.parents) or any((p / ".git").exists() for p in target.parents)  # any checkout
 
 
 def _back_up(args, out, area, served):
