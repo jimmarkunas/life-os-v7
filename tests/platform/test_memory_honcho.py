@@ -323,8 +323,15 @@ class _Ask(unittest.TestCase):
         kept = "Amber is the launch code, kept in the vault."
         self.assertTrue(asked(old, kept, other=other)["withheld"])
         self.assertTrue(asked(old, kept, new="The launch code is cobalt today.", other=other)["withheld"])
-        named = "The launch code is cobalt, not amber."
-        self.assertTrue(asked(old, "It is amber, the cobalt one was dropped.", new=named)["withheld"])
+        for named in (
+            "is cobalt, not amber",
+            "changed from amber to cobalt",
+            "is cobalt, replacing amber",
+            "is cobalt; amber is retired",
+            "today is cobalt amber",
+        ):
+            out = asked(old, "It is amber, the cobalt one was dropped.", new=f"The launch code {named}.")
+            self.assertTrue(out["withheld"], named)
         self.assertNotIn("withheld", asked(old, "It is cobalt today.", new="The launch code is cobalt today."))
         twice = {"new": "The launch code is cobalt today.", "again": "The launch code is indigo today."}
         self.assertNotIn("withheld", asked(old, "It is indigo today.", **twice))

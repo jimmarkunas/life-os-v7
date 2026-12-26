@@ -277,7 +277,8 @@ def _squash(text):
 
 # a correction that also names what it replaces ("cobalt, not amber"): its words cannot tell the old value from the new
 NAMES_OLD = re.compile(
-    r"\b(?:not|no longer|never|instead|rather|was|were|used to|previously|formerly|before|old)\b|n't\b", re.I
+    r"\b(?:not|no longer|never|instead|rather|was|were|used to|previously|formerly|before|old|from|replac\w+|retired?|chang\w+|dropped|ended|former|earlier|until|superseded?|wrong)\b|n't\b",
+    re.I,
 )
 
 
@@ -311,7 +312,12 @@ def _repeats_suppressed(honcho, ws, answer, question, live=()):
             last = newer.get(last, last)
         shared, extra = want & _words(raw), (_words(raw) - want) & used  # a word only the old memory had, in the answer
         now = current.get(last)
-        if now and not NAMES_OLD.search(now) and (_words(now) - _words(raw) - want) & used:
+        if (
+            now
+            and not NAMES_OLD.search(now)
+            and _words(raw) - _words(now)
+            and (_words(now) - _words(raw) - want) & used
+        ):
             extra -= _words(now)
         ranks = shared and 2 * len(shared) >= len(want)
         if (len(text) >= 12 and f" {text} " in said) or (ranks and (extra or bare_yes)):
