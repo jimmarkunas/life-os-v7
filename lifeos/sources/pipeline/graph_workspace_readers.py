@@ -11,7 +11,13 @@ import re
 from datetime import datetime, timedelta, timezone
 
 from lifeos.platform import db, followup_threads, google_read, todoist
-from lifeos.platform.graph import graph_index as gi, graph_sources, graph_workspace as gw
+from lifeos.platform.graph import (
+    graph_index as gi,
+    graph_life_live,
+    graph_people_sources,
+    graph_sources,
+    graph_workspace as gw,
+)
 from lifeos.platform.graph import graph_workspace_exclude as exclude
 from lifeos.platform.graph.graph_life_key import id_key, key, term
 from lifeos.platform.notion import notion_pages
@@ -38,6 +44,7 @@ SECRETS = {
             "GOOGLE_RW_BYTALOS_REFRESH",
         )
     },
+    **graph_people_sources.HOSTINGER_NAMES,
 }
 
 
@@ -238,6 +245,61 @@ def _events(google, low, high, attendees):
     raise Unavailable("SOURCE_INCOMPLETE")
 
 
+class GoogleReader:
+    """Use direct Google credentials where present, otherwise the gateway's existing scoped read operations."""
+
+    def __init__(self, credentials, read):
+        self.credentials, self.read = credentials, read
+        self.direct = google_read.Google(credentials) if credentials else None
+
+    def _gateway(self, operation, arguments):
+        if not self.read:
+            raise _fail()
+        reply = graph_sources.retry_read(self.read, operation, arguments)
+        data = reply.get("data") if isinstance(reply, dict) and reply.get("ok") is True else None
+        if not isinstance(data, dict) or not isinstance(data.get("results"), list):
+            raise _fail()
+        return data
+
+    def drive_search(self, account, query, limit=google_read.MAX_HITS):
+        direct = self.credentials(account, "drive") if self.credentials else None
+        if direct:
+            return self.direct.drive_search(account, query, limit=limit)
+        return self._gateway("drive_search", {"account": account, "query": query, "limit": limit})
+
+    def calendar_events(
+        self,
+        account,
+        time_min,
+        time_max,
+        calendar_id="primary",
+        limit=google_read.MAX_EVENTS,
+        page_token=None,
+        include_attendees=False,
+    ):
+        direct = self.credentials(account, "calendar") if self.credentials else None
+        if direct:
+            return self.direct.calendar_events(
+                account,
+                time_min,
+                time_max,
+                calendar_id=calendar_id,
+                limit=limit,
+                page_token=page_token,
+                include_attendees=include_attendees,
+            )
+        arguments = {
+            "account": account,
+            "time_min": time_min,
+            "time_max": time_max,
+            "calendar_id": calendar_id,
+            "limit": limit,
+        }
+        if page_token:
+            arguments["page_token"] = page_token
+        return self._gateway("calendar_events", arguments)
+
+
 def _doubt(title, people):
     """None for a Bytalos meeting with clear people, else the reason it is left out."""
     emails = [str(p.get("email") or "").lower() for p in people]
@@ -382,14 +444,17 @@ def readers(environ, now, load_secrets):
         return Notion({"NOTION_READONLY_TOKEN": token}, token_name="NOTION_READONLY_TOKEN", allow_missing_source=True)
 
     def google():
-        return google_read.Google(need(google_read.creds_from_env(secrets())))
+        values = secrets()
+        credentials = google_read.creds_from_env(values)
+        gateway = graph_life_live.gateway_read((environ.get("LIFEOS_GATEWAY_KEY") or "").strip())
+        return GoogleReader(credentials, gateway)
 
     def todo():
         return todoist.Todoist(need(secrets().get("FOLLOWUP_TODOIST_PERSONAL_TOKEN")))
 
     def connect():
         followup_threads.vendor_driver()
-        return db.connect(followup_threads.store_settings(environ))
+        return db.connect(followup_threads.store_settings(secrets()))
 
     def rows(workspace, source):
         return Rows(workspace, source, today)

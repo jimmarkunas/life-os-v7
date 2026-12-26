@@ -81,6 +81,7 @@ FOLLOWUP_LIVE workflow_only:workflow Scheduled V7 ticks run the Followup reader 
 FOLLOWUP_TODOIST_PERSONAL_TOKEN secret The one-hour read-only (data:read) Todoist access token the Oracle ticker keeps fresh in the ALERTS project, for the Followup stage and the Todoist counter; a name only, never a value
 FOLLOWUP_WIRING flag:workflow Turns on the hourly followup job: the stage reads the approved sources (dry run) and writes access receipts; off by default
 GATE_MIN_GAP_MINUTES workflow_only:workflow Minimum minutes between two pipeline ticks for the gate
+LIFEOS_GATEWAY_KEY secret:graph Existing graph service key for scoped, read-only source operations through Buzz
 GCAL_CALENDAR_ID input Which Google calendar the calendar bridge reads
 GCAL_SERVICE_ACCOUNT_JSON secret RETIRED: the old calendar service account key; calendar signs in keyless now and nothing loads this
 GH_TOKEN workflow_only:workflow The job's own token, for the one call that starts the early domains run of a tick (LIFE-775)
