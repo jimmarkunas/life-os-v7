@@ -268,6 +268,18 @@ def _notion_owner(env):
     return {}
 
 
+def _unfinished(honcho, ws, dead):
+    """True while a revoke or correction is not finished: a hidden memory with no quarantine copy (or purge marker), or
+    whose text is still in the memory peer, where the service can still repeat it."""
+    present = {row.get("id") for row in honcho.listing(ws)}
+    held = set()
+    for row in honcho.listing(ws, QUARANTINE):
+        env = _envelope(row)
+        if env and env.get("kind") in ("quarantined", "purged"):
+            held.add(env.get("of"))
+    return any(i in present or i not in held for i in dead)
+
+
 def _old_among_hits(honcho, ws, question):
     """True when a corrected or revoked memory is among the nearest hits for the question. Its text lives only in the
     quarantine peer, so that peer is searched with the same query; no word of the question or the answer is compared."""
@@ -521,17 +533,18 @@ def _run(op, args, state):
         if len(question) > QUESTION_MAX or level not in ASK_LEVELS:
             raise MemoryError_("invalid_argument")
         _asks_left(state, client, _clock(state).timestamp())
-        considered, excluded = _recall(honcho, ws, question, CONSIDERED, _tombstones(honcho, ws))
+        dead = _tombstones(honcho, ws)
+        considered, excluded = _recall(honcho, ws, question, CONSIDERED, dead)
         try:
-            old = excluded["revoked"] > 0 or _old_among_hits(honcho, ws, question)
+            old = excluded["revoked"] > 0 or _unfinished(honcho, ws, dead) or _old_among_hits(honcho, ws, question)
         except MemoryError_:
             old = True  # the check failed: no generated text
         if old:  # a generated answer may rest on a corrected or revoked memory: serve what recall serves, word for word
             return {
                 "label": "memory",
                 "answer": "current memories, not a generated answer" if considered else "nothing current is stored",
-                "items": considered,
-                "count": len(considered),
+                "items": considered[:RECALL_MAX],
+                "count": len(considered[:RECALL_MAX]),
                 "generated": False,
                 "notice": NOTICE,
                 "answer_rule": ANSWER_RULE,

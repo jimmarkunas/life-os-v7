@@ -26,6 +26,7 @@ class FakeHoncho:
 
     def __init__(self):
         self.rows, self.down, self.peers, self.chats, self.fail_delete = [], False, 0, [], False
+        self.fail_quarantine = False
 
     def _up(self):
         if self.down:
@@ -37,6 +38,8 @@ class FakeHoncho:
 
     def create(self, ws, envelope, peer=mh.PEER):
         self._up()
+        if peer == mh.QUARANTINE and self.fail_quarantine:
+            raise mh.MemoryError_("memory_unavailable")
         self.made = getattr(self, "made", 0) + 1
         row = {"id": f"c{self.made}", "content": json.dumps(envelope, sort_keys=True), "peer": peer}
         self.rows.append(row)
