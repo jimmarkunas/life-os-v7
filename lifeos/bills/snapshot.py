@@ -10,8 +10,8 @@ from lifeos.platform.notion.notion_adapter import Client, NotionError
 from lifeos.platform.store_adapter import Store
 
 LOCAL_TZ = "America/Chicago"
-SCHEMA_V = 1
-CRITICAL = ("Name", "Status", "Cycle", "Paid", "Due Date", "Next Due")
+SCHEMA_V = 2
+CRITICAL = ("Name", "Status", "Cycle", "Due Date", "Next Due")
 FIELDS = CRITICAL + ("Last Paid", "Costs per Cycle", "Last Observed Amount", "Pay")
 STORE = Store("v7_bills_snapshot")
 

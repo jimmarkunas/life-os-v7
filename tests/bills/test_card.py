@@ -12,7 +12,6 @@ from tests import wftext  # noqa: E402
 from lifeos.bills import card, paid, snapshot
 from lifeos.platform import router
 from lifeos.platform.notion import report_region
-from tests.bills.test_bills import page
 from tests.kit.db import BillsSnapshotDB
 from tests.kit.notion import BillsRegions
 
@@ -25,13 +24,13 @@ ENV = {
 }
 
 
-def row(name, due, next_due, *, paid=False, status="Active", cycle="Monthly", amount=30.0):
+def row(name, due, next_due, *, pay="Unpaid", status="Active", cycle="Monthly", amount=30.0):
     return {
         "page_id": f"p-{name}",
         "Name": name,
         "Status": status,
         "Cycle": cycle,
-        "Paid": paid,
+        "Pay": pay,
         "Due Date": due,
         "Next Due": next_due,
         "Last Paid": None,
@@ -134,10 +133,9 @@ class RenderTests(unittest.TestCase):
             None,
             {},
             saved([]),
-            {"schema": 2, "taken_at": "2026-10-04T12:00:00-05:00", "rows": [row("A", None, None)]},
+            {"schema": 3, "taken_at": "2026-10-04T12:00:00-05:00", "rows": [row("A", None, None)]},
             saved([row("A", None, None)], taken="garbage"),
             saved([{"Name": "A"}]),
-            saved([dict(row("A", None, None), Paid="yes")]),
         ):
             with self.assertRaises(card.CardError, msg=str(bad)) as caught:
                 card.render(bad, now=NOW)
@@ -148,6 +146,15 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(str(caught.exception), "BILLS_CARD_SNAPSHOT_MISSING")
         self.assertEqual([m for m, _ in notion.log if m in ("APPEND", "DELETE", "PATCH")], [])
 
+    def test_old_saved_snapshot_is_read_without_the_legacy_checkbox(self):
+        legacy_row = row("Legacy bill", "2026-09-01", "2026-10-05")
+        legacy_row["Paid"] = True
+        old_snapshot = saved([legacy_row])
+        old_snapshot["schema"] = 1
+        blocks, counts = card.render(old_snapshot, now=NOW)
+        self.assertIn("1 overdue", lines(blocks)[0])
+        self.assertEqual(counts["overdue"], 1)
+
     def test_missing_amount_is_said_never_zero(self):
         due, counts = card.render(saved([row("No Amount", "2026-10-05", "2026-10-05", amount=None)]), now=NOW)
         self.assertIn("1 amount missing", lines(due)[0])
@@ -157,7 +164,7 @@ class RenderTests(unittest.TestCase):
 
     def test_paid_overdue_and_unsupported_rows_are_not_counted(self):
         rows = [
-            row("Paid Row", "2026-09-01", "2026-10-05", paid=True),
+            row("Paid Row", "2026-09-01", "2026-10-05", pay="Paid"),
             row("Lifetime", "2026-09-01", "2026-10-05", cycle="Lifetime"),
             row("Inactive", "2026-09-01", "2026-10-05", status="Inactive"),
             row("Real", "2026-10-05", "2026-10-05"),
