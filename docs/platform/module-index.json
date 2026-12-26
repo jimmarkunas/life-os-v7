@@ -402,6 +402,7 @@
 "lifeos/platform/outlook_tokens.py":"Private storage for Outlook refresh tokens: one row per account label, replaced when Microsoft rotates it.",
 "lifeos/platform/people_mail.py":"The Gmail people cache: who wrote to or heard from Jim, one row per Gmail message, in the existing Hostinger store.",
 "lifeos/platform/people_table.py":"The people table: every people source writes its own rows here, and the graph refresh reads only this table.",
+"lifeos/platform/plaid_read.py":"Disabled-by-default, in-memory Plaid read adapter.",
 "lifeos/platform/public_repo_guard.py":"Finds what a public repository must never hold: personal email addresses and real Notion ids.",
 "lifeos/platform/read_slots.py":"Process-wide limits on how many reads of one kind are in flight at once. Unconfigured, a slot is a no-op.",
 "lifeos/platform/readback.py":"The one read-back wait: after a write, READ again until what is read matches.",

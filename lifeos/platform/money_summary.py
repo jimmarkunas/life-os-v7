@@ -54,7 +54,8 @@ def summarize_transactions(rows, *, as_of, source, coverage, complete=False):
             raise ValueError("status_invalid")
         if row.get("category") not in ("expense", "income", "own_transfer"):
             raise ValueError("category_invalid")
-        groups[(workspace.strip(), (currency or MISSING).upper())].append(row)
+        normalized_currency = currency.upper() if currency else MISSING
+        groups[(workspace.strip(), normalized_currency)].append(row)
 
     workspaces = {}
     for (workspace, currency), items in groups.items():
