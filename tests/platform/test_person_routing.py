@@ -187,6 +187,35 @@ class NamedPeople(unittest.TestCase):
             gt.ask_sources({"question": "Is Harbor Records a person on the people list?", "_client": "c"}, st)
         self.assertEqual([c.args[0] for c in asked.call_args_list], ["honcho"])
 
+    def test_a_person_is_kept_when_a_company_carries_the_same_or_a_named_name(self):
+        st = {"client": gi.MemoryClient(), "store": gi.MemoryStore(), "now": lambda: T0 + timedelta(hours=1)}
+        nodes, edges = people(["Pat Quill"])
+        for name in ("Pat Quill", "Harbor Records"):
+            nodes.append({"kind": "Company", "co": graph_life_key.key("co", name), "name": name})
+        graph(st, nodes, edges)
+        with (
+            mock.patch.object(gt, "_canonical_allowed", return_value=True),
+            mock.patch.object(gt, "_asked", return_value=[]) as asked,
+        ):
+            gt.ask_sources({"question": "Is Pat Quill at Harbor Records a person?", "_client": "c"}, st)
+        read = [c.args[1].get("entity") for c in asked.call_args_list if c.args[0] == "graph"]
+        self.assertEqual(read, ["Person:Pat Quill"])
+
+    def test_other_ways_of_asking_whether_a_name_is_a_person_do_not_read_the_company(self):
+        st = {"client": gi.MemoryClient(), "store": gi.MemoryStore(), "now": lambda: T0 + timedelta(hours=1)}
+        nodes, edges = people(["Pat Quill"])
+        nodes.append({"kind": "Company", "co": graph_life_key.key("co", "Harbor Records"), "name": "Harbor Records"})
+        graph(st, nodes, edges)
+        ends = ("a real person", "in the people list", "a contact", "one of the people I know")
+        with (
+            mock.patch.object(gt, "_canonical_allowed", return_value=True),
+            mock.patch.object(gt, "_asked", return_value=[]) as asked,
+            mock.patch.object(gt, "_title_match", return_value=[]),
+        ):
+            for end in ends:
+                gt.ask_sources({"question": f"Is Harbor Records {end}?", "_client": "c"}, st)
+        self.assertEqual({c.args[0] for c in asked.call_args_list}, {"honcho"})
+
     def test_a_lone_first_name_offers_the_people_and_still_reads_memory(self):
         st = served(gi.MemoryClient, ["Pat Quill", "Pat Ross"])
         memory = {"facts": [{"subject": "memory m1", "value": "Pat's numbers are entered by hand."}]}

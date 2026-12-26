@@ -92,6 +92,41 @@ class DriveQuestions(unittest.TestCase):
         said = [f["subject"] for f in out["facts"] if f["source"] == "drive"]
         self.assertEqual((said, out.get("unreadable_files")), (["Drive file Made-up note"], ["Made-up sheet"]))
 
+    def test_a_read_that_raises_names_that_file_and_the_next_hit_is_read(self):
+        doc = {"name": "Made-up note", "web_view_link": "https://drive.example/file", "modified": "2026-12-20"}
+        hits = [{"id": "gone12345678", "name": "Made-up gone file"}, {"id": "note12345678"}]
+
+        def drive_read(account, file_id):
+            if file_id.startswith("gone"):
+                raise OSError("404")
+            return {**doc, "id": file_id, "text": "SAMPLE-42 is parked."}
+
+        out = gt.run(
+            "ask_sources",
+            {"question": "What phrase is stated in SAMPLE-42?", "_client": "mac-claude-code"},
+            self.st(drive_search=lambda a, q, n: {"results": hits[:n]}, drive_read=drive_read),
+        )
+        said = [f["subject"] for f in out["facts"] if f["source"] == "drive"]
+        self.assertEqual((said, out.get("unreadable_files")), (["Drive file Made-up note"], ["Made-up gone file"]))
+
+    def test_no_file_name_is_given_after_the_drive_right_ends(self):
+        allowed = [True]
+
+        def drive_read(account, file_id):
+            allowed[0] = file_id.startswith("sheet")  # the right ends during the second read
+            return {"name": "Made-up sheet", "text": None}
+
+        with mock.patch.object(gt, "_drive_allowed", lambda *_a: allowed[0]):
+            out = gt.run(
+                "ask_sources",
+                {"question": "What phrase is stated in SAMPLE-42?", "_client": "mac-claude-code"},
+                self.st(
+                    drive_search=lambda a, q, n: {"results": [{"id": "sheet1234567"}, {"id": "note12345678"}]},
+                    drive_read=drive_read,
+                ),
+            )
+        self.assertNotIn("unreadable_files", out)
+
     def ask_row(self, client="mac-claude-code", memory="Unrelated made-up note.", ident="SAMPLE-42"):
         searched, text = [], "Header line. " * 200 + "| SAMPLE-42 | waiting on the made-up vendor |"
         doc = {"name": "Made-up tracker", "web_view_link": "https://drive.example/file", "modified": "2026-12-20"}
