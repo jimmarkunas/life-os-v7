@@ -98,7 +98,11 @@ class CurrentSummary(unittest.TestCase):
         self.assertIn("works at: City Clinic", [r["fact"] for r in now])
 
     def test_a_summary_asks_drive_once_and_never_reads_the_file(self):
-        hit = {"name": "Pat Sample notes", "modified": "2026-12-20T10:00:00Z", "web_view_link": "https://drive.example/f"}
+        hit = {
+            "name": "Pat Sample notes",
+            "modified": "2026-12-20T10:00:00Z",
+            "web_view_link": "https://drive.example/f",
+        }
 
         def no_read(*_a):
             raise AssertionError("the summary read a file")
@@ -118,6 +122,12 @@ class CurrentSummary(unittest.TestCase):
         nodes["Meeting:0123456789abcdef"] = {"name": "Weekly sync"}
         now = synthesis.summary(facts(), "Person", "2026-12-25")["now"]
         self.assertEqual([(r["fact"], r["date"]) for r in now], [("last meeting: Weekly sync", "2026-12-10")])
+        nodes["Meeting:fedcba9876543210"] = {}  # an untitled one the same day, and a titled one still to come
+        nodes["Meeting:aaaaaaaaaaaaaaaa"] = {"name": "Next week"}
+        edges[("ATTENDED", "Person:p", "Meeting:fedcba9876543210")] = {"evidence_at": "2026-12-10"}
+        edges[("ATTENDED", "Person:p", "Meeting:aaaaaaaaaaaaaaaa")] = {"evidence_at": "2026-12-30"}
+        said = synthesis.graph_facts("Person:p", nodes, edges, "2026-12-25")
+        self.assertEqual([f["value"] for f in said if f["subject"] == "last meeting"], ["Weekly sync"])
 
     def test_words_about_hospital_stays_pay_and_losing_a_job_leave_a_note_out_in_every_form(self):
         said = lambda text: synthesis.summary(

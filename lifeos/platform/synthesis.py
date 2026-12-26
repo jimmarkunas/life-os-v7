@@ -58,7 +58,7 @@ def _day(edge):
     return str(edge.get("evidence_at") or "")[:10]
 
 
-def graph_facts(start, nodes, edges):
+def graph_facts(start, nodes, edges, today=None):
     """The links of one active record as summary facts. A later employer replaces an earlier one, for the person asked and
     for everyone listed at the company asked; only the newest meeting is current."""
     name = lambda n: nodes.get(n, {}).get("name") or n.split(":", 1)[1]
@@ -112,10 +112,11 @@ def graph_facts(start, nodes, edges):
         else:
             words = kind.lower().replace("_", " ")
             add(f"{name(src)} {words} {name(dst)}", "yes", edge, slot="people")
-    if (
-        meetings
-    ):  # the newest one, by its title from the graph; never the internal key, and no title leaves the line out
-        _, other, edge = max(meetings, key=lambda m: m[0])
+    # the newest meeting that has happened, by its title from the graph: of two on one day the one with a title wins; a
+    # future meeting is never the last one; never the internal key, and no title leaves the line out
+    held = [m for m in meetings if not today or m[0] <= today]
+    if held:
+        _, other, edge = max(held, key=lambda m: (m[0], bool(nodes.get(m[1], {}).get("name"))))
         if nodes.get(other, {}).get("name"):
             add("last meeting", nodes[other]["name"], edge, quiet=True, link=False)
     for rows in jobs.values():  # one fact per day, so two jobs seen the same day are both current

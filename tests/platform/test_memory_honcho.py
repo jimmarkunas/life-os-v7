@@ -337,13 +337,23 @@ class _Ask(unittest.TestCase):
         self.assertNotIn("withheld", asked(old, "It is indigo today.", **twice))
         self.assertTrue(asked(old, "It is cobalt today.", **twice)["withheld"])
 
-    def test_a_long_unrelated_old_memory_sharing_two_words_with_the_question_does_not_withhold(self):
-        h = FakeHoncho()
-        long = "The launch step of the live test run used the amber paper form and then filed it with the quarterly review board."
-        old = run("memory_store", {"workspace": "Personal", "text": long, "source": "uat"}, h)
-        run("memory_correct", {"workspace": "Personal", "id": old["id"], "text": NEW, "source": "uat"}, h)
-        h.chat = lambda ws, question, level: "The code is blue, filed in amber folders."
-        out = run("memory_ask", {"workspace": "Personal", "question": "What is the launch code?"}, h)
+    def test_a_long_old_memory_about_the_question_withholds_and_an_unrelated_one_does_not(self):
+        def asked(old, question, answer, revoke=False):
+            h = FakeHoncho()
+            ident = run("memory_store", {"workspace": "Personal", "text": old, "source": "uat"}, h)["id"]
+            if revoke:
+                run("memory_revoke", {"workspace": "Personal", "id": ident}, h)
+            else:
+                run("memory_correct", {"workspace": "Personal", "id": ident, "text": NEW, "source": "uat"}, h)
+            h.chat = lambda ws, question, level: answer
+            return run("memory_ask", {"workspace": "Personal", "question": question}, h)
+
+        long = "The launch code is amber. Pat picked it in the spring meeting. The team wrote it on the office board beside the kitchen door."
+        for revoke in (False, True):
+            self.assertTrue(asked(long, "What is the launch code?", "It is amber.", revoke)["withheld"])
+        self.assertTrue(asked(long, "Is the launch code amber?", "Yes.", True)["withheld"])
+        unrelated = "At the quarterly step review the team ran a live demo for the board and then filed the test deck. Amber folders held the paper copies for the whole quarterly board."
+        out = asked(unrelated, "What is the step 41 live test word?", "The word is cobalt, kept in amber folders.")
         self.assertNotIn("withheld", out)
 
     def test_a_bare_yes_is_withheld_when_a_suppressed_memory_supports_it(self):
