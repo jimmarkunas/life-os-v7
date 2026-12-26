@@ -17,10 +17,18 @@ from lifeos.platform import (
     memory_router,
     service_owners,
     skill_manifest,
+    synthesis,
     source_lookup,
     window_assertion,
 )
-from lifeos.platform.graph import graph_aura, graph_canonical, graph_index, graph_life_key
+from lifeos.platform.graph import (
+    graph_aura,
+    graph_canonical,
+    graph_connected,
+    graph_index,
+    graph_life_key,
+    graph_memory_statement,
+)
 from lifeos.platform.inbox import agent_inbox, inbox_send
 from lifeos.platform.jira import jira_ticket
 
@@ -311,12 +319,17 @@ READ_BUDGET = (
 )
 
 
+DEADLINE = contextvars.ContextVar("graph_tools_deadline", default=None)
+
+
 def run(op, args, state):
     """-> the answer with its provenance, or raises GraphError(reason); a read that is still running after READ_BUDGET seconds
     answers status PARTIAL naming the op in `skipped` (ask_sources returns what it gathered, see memory_router.reason)."""
     box, context = {}, contextvars.copy_context()
+    due = time.monotonic() + READ_BUDGET
 
     def work():
+        DEADLINE.set(due)  # whatever runs inside is told when this limit fires
         try:
             box["out"] = _run(op, args, state)
         except BaseException as error:  # noqa: BLE001  re-raised below, in the caller's thread
@@ -355,7 +368,7 @@ def _run(op, args, state):
 
     def graph(_question):
         try:
-            return _served(op, start, state, args.get("entity"))
+            return _served(op, start, state, args.get("entity"), args)
         except GraphError as error:
             why["reason"] = error.reason
             return None
@@ -480,6 +493,97 @@ def _memory_fact(item, args):
     return f"status {args['ticket']}", match.group(1)
 
 
+def _squash(text):
+    return re.sub(r"\W+", " ", str(text)).casefold().strip()
+
+
+MEMORY_READ = (
+    2.0  # seconds one memory read may take before memory is treated as silent; it never costs the graph answer
+)
+
+
+def _memory_items(state, args, subject):
+    """-> (items, why): the live memories nearest `subject` as {id, text, stored_at_ct}, or (None, why) when the caller may
+    not read memory ("denied") or the service is silent, late or failing ("unavailable"). One read per question, kept for
+    the rest of the call (SERVE_MEMO), under its own short time limit."""
+    memo, key = SERVE_MEMO.get(), ("memory", subject)
+    if memo is not None and key in memo:
+        return memo[key]
+    if not _canonical_allowed(args, state, SOURCE_TOOL["honcho"]):
+        got = (None, "denied")
+    else:
+
+        def read(_question):
+            if state.get("honcho_texts"):
+                rows = state["honcho_texts"](subject)
+            elif state.get("honcho"):
+                asked = {"workspace": "Personal", "query": subject[:300], "top_k": 5, "_client": args.get("_client")}
+                rows = (state["honcho"](asked) or {"items": None})["items"]
+            else:
+                return None
+            return [{"text": r} if isinstance(r, str) else dict(r) for r in rows]
+
+        found = memory_router._finish(memory_router._start(read, subject), time.monotonic() + MEMORY_READ)
+        got = (None, "unavailable") if found is memory_router._LATE or found is None else (found, None)
+    if memo is not None:
+        memo[key] = got
+    return got
+
+
+def _from_memory(ref):
+    return str(ref or "").startswith("memory:")
+
+
+def _link_live(items, kind, person, company):
+    """Whether a live memory states this link: the loader's own pattern must read the text as this person, this kind of
+    link and this company (`Pat Doe no longer works at Acme` is not a statement the loader copies)."""
+    for item in items:
+        said = graph_memory_statement.memory_statement(item["text"])
+        if (
+            said
+            and graph_memory_statement.LINK_OF[said["kind"]] == kind
+            and _squash(said["name"]) == _squash(person)
+            and _squash(said["company"]) == _squash(company)
+        ):
+            return True
+    return False
+
+
+def _memory_verified(state, args, nodes, edges, subject, ended=False):
+    """-> (nodes, edges, why): the records without what memory no longer states. A link copied from memory stays only while
+    a live memory states it; a person's own relationship text stays unless every memory-copied link of that person went.
+    `why` is set only when memory-copied links were present and could not be checked. With `ended`, a "worked for" link
+    stays when memory does not state it, as the end of that job (never shown), and the job it ends is no longer served as
+    current."""
+    copied = {k for k, e in edges.items() if _from_memory(e.get("ref"))}
+    if not copied:
+        return nodes, edges, None
+    items, why = _memory_items(state, args, subject)
+    label = lambda n: nodes.get(n, {}).get("name") or n.split(":", 1)[1]
+    kept, live = {}, set()
+    for k, e in edges.items():
+        if k not in copied:
+            kept[k] = e
+        elif items is not None and _link_live(items, k[0], label(k[1]), label(k[2])):
+            kept[k] = e
+            live.add(k[1])
+        elif ended and k[0] == "WORKED_FOR":  # memory's few lines may not hold it: still the end of that job
+            kept[k] = {**e, "ended_only": True}
+    if ended:  # a job a "worked for" link ends is not current, whoever's record states it (a later hire stays)
+        over = {(s, d): e.get("evidence_at") or "" for (t, s, d), e in kept.items() if t == "WORKED_FOR"}
+        kept = {
+            k: e
+            for k, e in kept.items()
+            if not (k[0] == "WORKS_AT" and (k[1], k[2]) in over and (e.get("evidence_at") or "") <= over[(k[1], k[2])])
+        }
+    people = {k[1] for k in copied if k not in kept or kept[k].get("ended_only")}  # one link withdrawn: its text goes
+    nodes = {
+        n: ({f: v for f, v in node.items() if f not in ("rel", "relc")} if n in people else node)
+        for n, node in nodes.items()
+    }
+    return nodes, kept, why
+
+
 def _asked(source, args, state, now):
     """-> {"facts", "freshness", "provenance"} from one source for this question, or None (unavailable). Never raises."""
     try:
@@ -526,7 +630,7 @@ def _asked(source, args, state, now):
                 canonical = True
             else:
                 try:
-                    data = _served("graph_related", start, state, entity)
+                    data = _served("graph_related", start, state, entity, args)
                 except GraphError as refusal:
                     note = args.get(
                         "_note"
@@ -909,7 +1013,7 @@ def _clash(ids, nodes, edges, asked):
     return out
 
 
-def _named_in(question, state):
+def _named_in(question, state, args=None):
     """People and companies a question names in two to four words, capitalized or not, matched to the served graph in one
     read -> ([{"entity"}], clash), or None when the graph cannot be read. A name two records carry is the clash, never a pick."""
     try:
@@ -929,7 +1033,9 @@ def _named_in(question, state):
             span = " ".join(words[i : i + size])
             ids = labels.get(graph_life_key.norm(span)) if i + size <= len(words) else None
             if ids:
-                if len(ids) > 1:
+                if len(ids) > 1:  # only the candidates are shown, so memory is read now, by the name they share
+                    if args is not None:
+                        nodes, edges, _why = _memory_verified(state, args, nodes, edges, span, ended=True)
                     return [], _clash(sorted(ids), nodes, edges, span)
                 (node_id,) = ids  # the record's own name, so the graph read resolves it exactly as stored
                 targets.append({"entity": f"{node_id.split(':', 1)[0]}:{nodes[node_id].get('name') or span}"})
@@ -955,6 +1061,7 @@ def _people_about(question, state, args):
         nodes, edges, provenance = _serve(state)
     except GraphError:
         return None
+    nodes, edges, gap = _memory_verified(state, args, nodes, edges, " ".join(terms), ended=True)
     texts = {n: [] for n, node in nodes.items() if node.get("kind") == "Person"}
     for n in texts:
         node = nodes[n]
@@ -965,7 +1072,7 @@ def _people_about(question, state, args):
         ]
     for (kind, src, dst), edge in sorted(edges.items()):
         name = nodes.get(dst, {}).get("name")
-        if src in texts and name and kind != "DOCUMENTED_IN":
+        if src in texts and name and kind != "DOCUMENTED_IN" and not edge.get("ended_only"):
             day = f" ({edge['evidence_at']})" if edge.get("evidence_at") else ""
             texts[src].append((f"{LINK_WORDS.get(kind, kind.lower())} {name}{day}", name))
     hits = {}
@@ -1012,10 +1119,10 @@ def _people_about(question, state, args):
         }
         for p in people
     ]
-    return {"facts": facts, "people": people, "terms": sorted(hits)}
+    return {"facts": facts, "people": people, "terms": sorted(hits), "gap": gap}
 
 
-def _discover_target(question, state, args=None):
+def _discover_target(question, state, args=None, caller=None):
     """WP1/WP2: the one graph or ticket target a natural question names, from the question alone.
 
     -> ({"ticket", "entity"} | {"entity"} | None, ambiguous). A LIFE-n or LOS8-n key in the text is a ticket. A person or company
@@ -1024,9 +1131,11 @@ def _discover_target(question, state, args=None):
     resolved by `graph_life_key.resolve` against the person and company keys the graph holds; a name under both kinds, or
     two different targets, is ambiguous and never guessed. With neither, the words of the question are matched to ticket
     titles through the Jira read the caller's own `jira_ticket` grant covers: one clear title is the ticket, close ones
-    are ambiguous (a list of at most three keys and titles), none is no target."""
+    are ambiguous (a list of at most three keys and titles), none is no target. `args` (ticket titles) and `caller` (the
+    request, whose memory right and reads leave a withdrawn link out of the candidates) are separate: a people question
+    reads no titles but still checks memory."""
     found = [{"ticket": k, "entity": k} for k in dict.fromkeys(re.findall(r"\b(?:LIFE|LOS8)-[0-9]{1,6}\b", question))]
-    spoken = _named_in(question, state)
+    spoken = _named_in(question, state, caller)
     if spoken and spoken[1]:
         return None, spoken[1]
     found += spoken[0] if spoken else []
@@ -1042,7 +1151,7 @@ def _discover_target(question, state, args=None):
         if known and hit is None:
             return None, True
         if not known:  # a first name alone is a person question: people, never ticket titles
-            people = _people_named(name, state)
+            people = _people_named(name, state, caller)
             if people:
                 return None, True if people == [True] else people
         if hit:
@@ -1056,7 +1165,7 @@ def _discover_target(question, state, args=None):
     return (found[0], False) if len(found) == 1 else (None, len(found) > 1)
 
 
-def _people_named(first, state):
+def _people_named(first, state, args=None):
     """The people whose first name is `first`: [] when none or unreadable, [True] for exactly one (never guessed), else at most
     three {"key", "company"} candidates (no names)."""
     try:
@@ -1068,6 +1177,8 @@ def _people_named(first, state):
         for i, n in nodes.items()
         if n.get("kind") == "Person" and str(n.get("name") or "").split(" ", 1)[0].casefold() == first.casefold()
     )
+    if len(ids) > 1 and args is not None:  # candidates are shown: what memory no longer states is left out of them
+        nodes, edges, _why = _memory_verified(state, args, nodes, edges, first, ended=True)
     return [_candidate(i, nodes, edges) for i in ids[:3]] if len(ids) > 1 else ([True] if ids else [])
 
 
@@ -1229,11 +1340,195 @@ SERVE_MEMO = contextvars.ContextVar(
 )  # the graph one ask_sources call has read, per namespace
 
 
+SUMMARY = re.compile(
+    r"\b(current (?:understanding|summary|state)|summar(?:y|ise|ize)|what should i know|what(?: has|'s)? changed"
+    r"|what(?:'s| is) (?:new|the latest)|catch me up|brief me)\b",
+    re.IGNORECASE,
+)
+
+
+def _iso(stamp):
+    """`Dec 12 2026, 3:40 AM CT` or an ISO time -> the day, "" when unreadable."""
+    text = str(stamp or "")
+    found = re.match(r"([A-Z][a-z]{2}) (\d{1,2}) (\d{4})", text)
+    if found and found[1] in ct_stamp.MONTHS:
+        return f"{found[3]}-{ct_stamp.MONTHS.index(found[1]) + 1:02d}-{int(found[2]):02d}"
+    return text[:10] if re.match(r"\d{4}-\d{2}-\d{2}", text) else ""
+
+
+def _says(text, name):
+    """Whether a text names the subject in full. A surname alone is not enough: two people can share it."""
+    return (
+        re.search(rf"\b{re.escape(' '.join(name.casefold().split()))}\b", " ".join(text.casefold().split())) is not None
+    )
+
+
+def _project(question, args, state, deadline):
+    """-> ("Project:<name>", its row or None) for the one project the question names, else (None, None). Rows come from
+    the jim_context pack, under the caller's own live jim_context grant; graph projects are matched by slug."""
+    said = f" {graph_life_key.norm(question)} "
+    try:
+        nodes = _serve(state)[0]
+    except GraphError:
+        nodes = {}
+    for node_id in nodes:
+        if node_id.startswith("Project:") and f" {graph_life_key.norm(node_id[8:].replace('-', ' '))} " in said:
+            return node_id, None
+    read = state.get("jim_context")
+    if read is None or not _canonical_allowed(args, state, "jim_context"):
+        return None, None
+    pack = memory_router._finish(memory_router._start(lambda _q: read(), question), deadline)
+    if not isinstance(pack, dict):
+        return None, None
+    projects = pack.get("projects") or {}
+    hits = []
+    for row in projects.get("projects") or []:
+        head = graph_life_key.norm(re.split(r"[(:]| - ", str(row.get("summary") or ""))[0])
+        if len(head) > 3 and f" {head} " in said:
+            hits.append({**row, "name": head, "fetched_ct": projects.get("fetched_ct")})
+    return (f"Project:{hits[0]['name']}", hits[0]) if len(hits) == 1 else (None, None)
+
+
+def _summary(question, args, state, now):
+    """The current summary of the one person, company or project the question names, or None when it names none (the
+    question is then answered as before). The same sources, grants and time budget as any other question."""
+    if any(args.get(k) for k in ("ticket", "github_path", "notion_page", "check")) or not SUMMARY.search(question):
+        return None
+    deadline, row = time.monotonic() + memory_router.BUDGET, None
+    target = args.get("entity")
+    if not target:
+        found, ambiguous = _discover_target(question, state, None, args)
+        if ambiguous or (found and found.get("ticket")):
+            return None
+        target = found["entity"] if found else None
+        if not target:
+            target, row = _project(question, args, state, deadline)
+    if not target or target.split(":", 1)[0] not in ("Person", "Company", "Project"):
+        return None
+    kind, name = target.split(":", 1)
+
+    shared_down = []  # set when memory could not be read (denied or silent), so memory-copied links were left out
+    shared = []  # a name two records carry: never summarized, the question is answered as before (AMBIGUOUS)
+
+    def graph(_question):
+        try:
+            data = _served("graph_related", _start("graph_related", {"entity": target}), state, target)
+        except Ambiguous:
+            shared.append(True)
+            return None
+        except GraphError as refusal:  # no record of that name is unknown, not an outage
+            if refusal.reason != "not_found":
+                return None
+            return {"facts": [], "freshness": "fresh", "provenance": {"fetched_at": ct_stamp.stamp(now)}}
+        nodes, edges, provenance = _serve(state)
+        start_id = f"{kind}:{data['provenance']['key']}"
+        nodes, edges, why = _memory_verified(state, args, nodes, edges, name, ended=True)
+        if why:
+            shared_down.append(why)
+        facts = synthesis.graph_facts(start_id, nodes, edges)
+        return {"facts": facts, "freshness": "fresh", "provenance": provenance}
+
+    def honcho(_question):
+        items, _why = _memory_items(state, args, name)  # the one read the link check already made
+        if items is None:
+            return None
+        facts = [
+            {
+                "subject": f"noted {i.get('id')}",
+                "value": str(i["text"])[:FACT_MAX],
+                "revised": _iso(i.get("stored_at_ct")),
+                "ref": f"memory {i.get('id')}",
+                "note": True,
+            }
+            for i in items
+            if _says(str(i.get("text")), name)
+        ]
+        return {"facts": facts, "freshness": "fresh", "provenance": {"fetched_at": ct_stamp.stamp(now)}}
+
+    def drive(_question):
+        asked = name + (" bytalos" if re.search(r"\bbytalos\b", question, re.I) else "")
+        got = _asked("drive", {**args, "question": asked}, state, now)
+        if got is None:
+            return None
+        facts = []
+        for f in got["facts"]:
+            found = re.match(r"(\S+) \(last changed ([^)]*)\)", f["value"])
+            if found and _says(
+                f["subject"], name
+            ):  # a file named for the full subject: when it changed, never its text
+                facts.append({"subject": f["subject"], "value": "yes", "revised": _iso(found[2]), "ref": found[1]})
+        return {**got, "facts": facts}
+
+    def jira(_question):
+        more = {"revised": _iso(row.get("updated")), "ref": row["key"]}
+        facts = [{"subject": "status", "value": row.get("status") or "unknown", **more}]
+        if row.get("due"):
+            facts.append({"subject": "due", "value": row["due"], **more})
+        return {"facts": facts, "freshness": "fresh", "provenance": {"fetched_at": row.get("fetched_ct")}}
+
+    def authorized(source, _phase):
+        if source == "drive":
+            account = "bytalos" if re.search(r"\bbytalos\b", question, re.I) else "personal"
+            return all(_drive_allowed(args, state, account, tool) for tool in ("drive_search", "drive_read"))
+        if source == "jira":
+            return _canonical_allowed(args, state, "jim_context")
+        if not _canonical_allowed(args, state, SOURCE_TOOL[source]):
+            return False
+        return source != "graph" or not _graph_reads_canonical(args, state) or _canonical_routes_allowed(args, state)
+
+    providers = {"graph": graph, "honcho": honcho, "drive": drive, "jira": jira}
+    _memory_items(state, args, name)  # the one read, made before the providers run side by side, so they share it
+    order = [s for s in providers if (s != "jira" or row) and (s != "graph" or not row)]
+    left = max(0.0, deadline - time.monotonic())
+    out = memory_router.reason(question, providers, authorized, sources=order, budget=left)
+    if shared:
+        return None
+    today = ct_stamp.stamp(now)
+    said = synthesis.summary(out["facts"], kind, _iso(today))
+    skipped = {s: why for s, why in out["skipped"].items() if why != "incomplete"}  # an empty answer is not an outage
+    if shared_down:
+        skipped["memory_links"] = shared_down[0]
+    status = (
+        "PARTIAL"
+        if "timeout" in skipped.values()
+        else "denied"
+        if skipped and not said["now"] and not said["notes"] and set(skipped.values()) == {"denied"}
+        else "DEGRADED"
+        if skipped
+        else "OK"
+        if said["now"] or said["notes"]
+        else "UNKNOWN"
+    )
+    return {
+        "status": status,
+        "summary": {"subject": name, "kind": kind.lower(), **said},
+        "facts": [],
+        "conflicts": out["conflicts"],
+        "used": out["used"],
+        "skipped": skipped,
+        "skill": _skill("current-understanding"),
+        "untrusted_text": True,
+        "plan": order,
+        "fetched_at": today,
+    }
+
+
 def ask_sources(args, state):
     """The governed multi-source answer: `memory_router.reason` over the sources the question needs, each checked against the caller's own live grant."""
     token = SERVE_MEMO.set({})  # one graph read for the whole call; each request thread has its own context
+    started = time.monotonic()
     try:
-        return _ask_sources(args, state)
+        out = _ask_sources(args, state)
+        if not any(args.get(k) for k in ("entity", "ticket", "github_path", "notion_page", "check")):
+            # off by default: nothing is wired and the answer is exactly today's
+            due = DEADLINE.get() or started + READ_BUDGET  # the outer limit of run(), which began before this call
+            left = (
+                due - time.monotonic() - READ_BUDGET / 10
+            )  # less than what is left: the answer is made before it fires
+            extra = graph_connected.for_caller(state.get("connected"), args.get("_client"), args.get("question"), left)
+            if extra:
+                out = {**out, "connected": extra, "untrusted_text": True}
+        return out
     finally:
         SERVE_MEMO.reset(token)
 
@@ -1269,18 +1564,26 @@ def _ask_sources(args, state):
         return resolve_owner(args, state, now)
     if args.get("check") == "weekly_risk":
         return weekly_risk(state, now)
+    if said := _summary(question, args, state, now):
+        return said
     natural = not any(args.get(k) for k in ("entity", "ticket", "github_path", "notion_page", "check"))
     titles = None
     if natural:
         asks_people = bool(PEOPLE_QUESTION.search(question))
-        target, ambiguous = _discover_target(question, state, None if asks_people else args)
+        target, ambiguous = _discover_target(question, state, None if asks_people else args, args)
         if (
             asks_people and not target and not ambiguous
         ):  # a people question naming no one: people first, then ticket titles
             about = _people_about(question, state, args)
             if about:
                 out = _gate(
-                    {"status": "OK", "facts": about["facts"], "conflicts": [], "used": ["graph"], "skipped": {}},
+                    {
+                        "status": "OK",
+                        "facts": about["facts"],
+                        "conflicts": [],
+                        "used": ["graph"],
+                        "skipped": {"memory_links": about["gap"]} if about["gap"] else {},
+                    },
                     state,
                     args,
                     True,
@@ -1361,6 +1664,9 @@ def _ask_sources(args, state):
         )  # before any read or cache, and again after
 
     out = memory_router.reason(question, providers, authorized, sources=order)
+    if note.get("memory_links"):  # the answer says which part is missing
+        out["skipped"]["memory_links"] = note["memory_links"]
+        out["status"] = "DEGRADED" if out["status"] == "OK" else out["status"]
     if out["skipped"].get("drive") in ("denied", "incomplete", "stale", "timeout", "unavailable"):
         out["skipped"]["drive"] = "could_not_be_read"
     if natural and not out["facts"] and out["status"] == "DEGRADED" and set(out["skipped"].values()) == {"incomplete"}:
@@ -1615,10 +1921,20 @@ def _note_failed(ns, attempt, word):
     )
 
 
-def _served(op, start, state, entity=None):
-    """The graph answer from the served records, or GraphError(reason)."""
+def _served(op, start, state, entity=None, args=None):
+    """The graph answer from the served records, or GraphError(reason). With `args` (a caller's own read), what memory no
+    longer states is left out first, so neither the answer nor the list of same-named records shows it."""
     ns = NS_BUILD if op == "graph_untraced_work" or start.split(":", 1)[0] in graph_index.BUILD_KINDS else NS
     nodes, edges, provenance = _serve(state, ns)
+    if args is not None and op == "graph_related":
+        node = nodes.get(start) or {}  # memory is searched by the record's name, never by its key
+        nodes, edges, why = _memory_verified(
+            state, args, nodes, edges, node.get("name") or str(entity or start).split(":", 1)[-1], ended=True
+        )
+        edges = {k: e for k, e in edges.items() if not e.get("ended_only")}  # answers are about today
+        note = args.get("_note")
+        if why and isinstance(note, dict):
+            note["memory_links"] = why
     start = _resolve(start, entity, nodes, edges)
     data = answer(op, start, nodes, edges)
     return {**data, "provenance": {**provenance, "key": start.split(":", 1)[1]}}
@@ -1695,9 +2011,14 @@ def wire(environ, state):
     honcho = memory_honcho.client_from_env(environ)
     state["honcho_client"] = honcho
     state["honcho"] = lambda recall: memory_honcho.run("memory_recall", recall, {"client": honcho}) if honcho else None
+    state["honcho_texts"] = (lambda subject: memory_honcho.live_texts(honcho, subject)) if honcho else None
     if all(aura):
         try:
             state["client"] = graph_index.AuraClient(graph_aura.HttpDriver(*aura, read_only=True))
             state["store"] = graph_index.AuraStore(state["client"])
         except graph_aura.AuraHttpError:
             state["client"] = None
+    try:
+        state["connected"] = graph_connected.wire(environ, aura)
+    except Exception:  # noqa: BLE001  whatever goes wrong, the switch stays off and the gateway starts
+        state["connected"] = None

@@ -179,7 +179,15 @@ class Reasoning(unittest.TestCase):
         out = r.reason("Which agents own this requirement?", found, allow(), sources=("graph", "notion"))
         self.assertEqual([f["value"] for f in out["facts"]], ["oc"])
         self.assertEqual(
-            out["conflicts"], [{"subject": "owner", "derived_source": "graph", "canonical_source": "notion"}]
+            out["conflicts"],
+            [
+                {
+                    "subject": "owner",
+                    "derived_source": "graph",
+                    "canonical_source": "notion",
+                    "correct": "the wrong fact is in Notion: correct that page",
+                }
+            ],
         )
         self.assertEqual(out["status"], "OK")
 

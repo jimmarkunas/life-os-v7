@@ -31,6 +31,7 @@ QUESTION_MAX, ASK_LEVELS, ASK_LIMIT, ASK_WINDOW, ANSWER_MAX, CONSIDERED = 500, (
 HINT = "Rephrase without the personal detail, or ask Jim. Nothing was stored."
 RECALL_MAX = 3  # Jim, Nov 27 2026: at most three candidates per recall, history rows included
 REFERENCED = re.compile(r"(?:\b[A-Z][A-Z0-9]+-\d+\b|https?://)")  # a ticket key or a link the source names
+NOTION_SOURCE = re.compile(r"notion\.(?:so|site)|\bnotion:", re.I)  # a memory whose stored source is a Notion page
 NOTICE = (
     "This is memory, not a canonical fact. If Notion, Jira or GitHub holds the same fact, the canonical source wins."
 )
@@ -255,6 +256,51 @@ def _suppress(honcho, ws, old, env, why, client, ct):
     honcho.delete(ws, old)
 
 
+def _notion_owner(env):
+    """-> the owner note for a corrected or revoked fact that came from a Notion page, else {}: Notion owns authored
+    facts, so memory alone cannot end them; the page is named so Jim corrects it there."""
+    source = env.get("source")
+    if isinstance(source, str) and NOTION_SOURCE.search(source):
+        return {
+            "correct_in": source,
+            "note": "this fact is authored in Notion: correct that page, or it will be read back",
+        }
+    return {}
+
+
+YES = frozenset("yes yeah yep correct true indeed affirmative".split())
+
+
+def _squash(text):
+    return re.sub(r"\W+", " ", str(text)).casefold().strip()
+
+
+def _suppressed_texts(honcho, ws):
+    for row in honcho.listing(ws, QUARANTINE):
+        env = _envelope(row)
+        fact = env.get("fact") if env and env.get("kind") == "quarantined" else None
+        if fact and isinstance(fact.get("text"), str):
+            yield fact["text"]
+
+
+def _repeats_suppressed(honcho, ws, answer, question):
+    """True when a metered answer may rest on a corrected or revoked memory: it repeats such a text (ignoring case and
+    punctuation), or such a memory ranks among the hits for the question (holds at least half of its words and the answer uses a word of it the question lacks). Honcho reasons
+    on its own side, so recall's tombstones cannot cover the answer; the quarantine peer holds the suppressed texts."""
+    said, want, used = f" {_squash(answer)} ", _words(question), _words(answer)
+    bare_yes = bool(used & YES) and not (used - want - YES)  # "Yes." to "Does Pat work at Acme?" repeats the old fact
+    for raw in _suppressed_texts(honcho, ws):
+        text = _squash(raw)
+        shared, extra = (
+            want & _words(raw),
+            (_words(raw) - want) & used,
+        )  # a word only the old memory had, now in the answer
+        ranks = shared and 2 * len(shared) >= len(want)
+        if (len(text) >= 12 and f" {text} " in said) or (ranks and (extra or bare_yes)):
+            return True
+    return False
+
+
 def purge(honcho, ws, old, approval, client, ct):
     """Physical deletion of one suppressed memory's text: the separately authorized capability (owner decision 4).
     `approval` must quote Jim and name this id; only a revoked or superseded memory can be purged. Leaves a
@@ -394,6 +440,19 @@ def _recall(honcho, ws, query, top_k, dead):
     return items, excluded
 
 
+LINK_READ = 10  # the texts one question reads to check every memory-copied link at once
+
+
+def live_texts(honcho, query):
+    """-> the current memories nearest `query` (id, text, stored day), one read for a whole question: a corrected or revoked
+    memory is never among them. The gateway's own recall stays capped at RECALL_MAX; this is for a check and a summary."""
+    ws = _workspace({"workspace": "Personal"})
+    return [
+        {"id": i["id"], "text": i["text"], "stored_at_ct": i["stored_at_ct"]}
+        for i in _recall(honcho, ws, query, LINK_READ, _tombstones(honcho, ws))[0]
+    ]
+
+
 def _top_k(args):
     """A missing top_k is RECALL_MAX; a larger one is capped there; anything that is not a positive integer is refused."""
     value = args.get("top_k")
@@ -487,10 +546,14 @@ def _run(op, args, state):
             raise MemoryError_("invalid_argument")
         _asks_left(state, client, _clock(state).timestamp())
         answer = honcho.chat(ws, question, level)
-        considered = [
-            {"id": i["id"], "source": i["source"], "stored_at_ct": i["stored_at_ct"]}
-            for i in _recall(honcho, ws, question, CONSIDERED, _tombstones(honcho, ws))[0]
-        ]
+        considered, excluded = _recall(honcho, ws, question, CONSIDERED, _tombstones(honcho, ws))
+        # a suppressed memory among the hits for the question may be what the service reasoned from, in other words
+        withheld = _repeats_suppressed(honcho, ws, answer, question) or excluded["revoked"] > 0
+        if withheld:
+            answer = (
+                "withheld: the answer repeated a memory that was corrected or revoked; ask again or use memory_recall"
+            )
+        considered = [{"id": i["id"], "source": i["source"], "stored_at_ct": i["stored_at_ct"]} for i in considered]
         out = {
             "label": "memory-derived",
             "answer": answer,
@@ -498,6 +561,7 @@ def _run(op, args, state):
             "considered": considered,
             "considered_note": "the top recall hits for the question; the service gives no evidence list, so these are considered, not proven used",
             "level": level,
+            **({"withheld": True} if withheld else {}),
         }
         if isinstance(args.get("canonical_ref"), str) and args["canonical_ref"]:
             out["canonical"] = {
@@ -527,6 +591,7 @@ def _run(op, args, state):
             "text_deleted": False,
             "suppressed": True,
             "purge": "physical deletion needs Jim's separate approval",
+            **_notion_owner(env),
         }
     if hidden:
         raise MemoryError_("memory_not_found")
@@ -569,6 +634,7 @@ def _run(op, args, state):
         "notice": NOTICE,
         "old_text_deleted": False,
         "old_text_suppressed": True,
+        **_notion_owner(env),
     }
 
 

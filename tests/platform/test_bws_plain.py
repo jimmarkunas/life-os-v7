@@ -7,6 +7,9 @@ import stat
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+from lifeos.platform import credential_rows
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("bws_plain", ROOT / ".github/actions/bws-plain/plain.py")
@@ -110,6 +113,41 @@ class LastFourSwitches(unittest.TestCase):
         self.assertIn("V7_PIPELINE=false", written)
         self.assertNotIn("V7_STORE_VIA=", "\n".join(written))  # the code reads LIFEOS_ACQ_SSH_VIA
         self.assertIn("LIFEOS_ACQ_SSH_VIA=", written)
+
+    def test_main_exports_only_successfully_read_alert_names(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env_file, output_file = Path(tmp, "env"), Path(tmp, "output")
+            env_file.touch()
+            output_file.touch()
+            env = {
+                "GITHUB_ENV": str(env_file),
+                "GITHUB_OUTPUT": str(output_file),
+                "PLAIN_NAMES": "ALERTS_ENABLED,ALERTS_MUTED_UNTIL",
+                "PLAIN_LIVE_MODE": "false",
+            }
+            with patch.object(plain, "read_bitwarden", return_value={"ALERTS_ENABLED": "on"}):
+                self.assertEqual(plain.main(env), 0)
+            output = output_file.read_text()
+        self.assertEqual(output, "readable_names=ALERTS_ENABLED\n")
+        names = credential_rows.alerts_names({"BWS_ALERTS_NAMES": output.split("=", 1)[1].strip()})
+        rows = credential_rows.merge(
+            {credential_rows.ALERTS: names, credential_rows.EDGE: None},
+            [],
+            "2026-12-25",
+            incomplete=(credential_rows.ALERTS,),
+        )
+        self.assertEqual(
+            [(row["name"], row["gap"]) for row in rows],
+            [
+                ("ALERTS_ENABLED", "not in the inventory"),
+                (credential_rows.EDGE, "not readable"),
+                (credential_rows.ALERTS, "partial list"),
+            ],
+        )
+        self.assertEqual(
+            names,
+            {"ALERTS_ENABLED"},
+        )
 
 
 class FailModes(unittest.TestCase):
