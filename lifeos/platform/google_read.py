@@ -377,6 +377,8 @@ class Google:
         text = self._get(
             account, "drive", export + "text/plain" if mime == GOOGLE_DOC else media, raw=True, limit=limit
         )
+        if len(text.encode()) >= limit and "\n" in text:
+            text = text[: text.rindex("\n")]  # the last line may be cut, and half a key no longer looks like one
         if mime in ("text/csv", "text/tab-separated-values"):
             rows = drive_text.csv_rows(text, "," if mime == "text/csv" else "\t")
             return (*drive_text.table(rows, "file"), [], None)

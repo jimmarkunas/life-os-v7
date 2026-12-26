@@ -78,14 +78,36 @@ class DriveText(unittest.TestCase):
             "card 3782 822463 10005",
             "Password for the made-up site: sample",
             "login: pat / sample",
+            "card 3782\u00a0822463\u00a010005",
+            "card 3782\u2013822463\u201310005",
+            "The password to the made-up portal is Sample-Word",
+            "Wifi: samplehome",
+            "Gate code 4471 = side door",
+            "Locker combination: 12-34-56",
+            "Security answer: sampletown",
+            "Passwort: beispiel",
+            "Contraseña: ejemplo",
+            "pat{}sample.example / plainword".format("@"),
+            "db://pat:plainword{}sample.example/x".format("@"),
+            "Authorization: Bearer sampletoken",
+            "EIN: 00-1234567",
+            "DL# D1234567",
+            "Password\tplainword",
             "P<XXXSAMPLE<<PAT<<<<<<<<<<<<<<",
             "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dF",
         )
         for line in private:
             self.assertEqual(D.without_private(f"before\n{line}\nafter"), (f"before\n{D.LEFT_OUT}\nafter", 1), line)
-        for block in ("Password\nhunter-2x", "Passport\nPat Sample\n123456789", "Site\nPassword\nMail\npat\nab12!cd"):
+        for block in (
+            "Password\nhunter-2x",
+            "Passport\nPat Sample\n123456789",
+            "Site\nPassword\nMail\npat\nab12!cd",
+            "Site\nPassword\nMail\npat\nhunter-2x",
+        ):
             shown = D.without_private(block)[0]
             self.assertFalse(any(x in shown for x in ("hunter-2x", "123456789", "ab12!cd")), block)
+        words = D.without_private("Seed phrase\n1. apple\n2. river\n3. stone\nThe kites are painted blue in May.")[0]
+        self.assertEqual(words.split("\n")[1:], [D.LEFT_OUT] * 3 + ["The kites are painted blue in May."])
         key = "-----BEGIN {0}-----\nab/cd+ef\n-----END {0}-----\nafter".format("PRIVATE" + " KEY")
         self.assertEqual(D.without_private(key)[0].split("\n")[1:], [D.LEFT_OUT, D.LEFT_OUT, "after"])
         for line in (
@@ -105,6 +127,9 @@ class DriveText(unittest.TestCase):
         self.assertNotIn("plainword", text)
         self.assertIn("[Logins, row 3] Shop |  | none", text)
         self.assertIn(D.LEFT_OUT, text)
+        for title in ("Pass", "Code", "Login Password / Notes"):
+            self.assertNotIn("plainword", D.workbook(xlsx({"A": [["Site", title], ["Mail", "plainword"]]}))[0], title)
+        self.assertNotIn("plainword", D.workbook(xlsx({"A": [["Password", "", "plainword"]]}))[0])
         text, _, _ = D.workbook(xlsx({"Cards": [["Name", "Card number"], ["Pat", 4111111111111111]]}))
         self.assertNotIn("4111", text)
 

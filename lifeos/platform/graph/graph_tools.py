@@ -480,6 +480,11 @@ SOURCE_TOOL = {
 FACT_MAX = 600
 
 
+def _short(text):
+    """A text cut to the length of a fact, its private lines left out first: a key that is cut no longer looks like one."""
+    return drive_text.safe(str(text))[:FACT_MAX]
+
+
 def _cite(result):
     return {"revision": result.get("revision") or result.get("provenance"), "freshness": "fresh"}
 
@@ -493,7 +498,7 @@ def _names_ticket(text, args):
 
 
 def _memory_fact(item, args):
-    text = str(item["text"])[:FACT_MAX]
+    text = _short(item["text"])
     match = re.search(r"\b(?:status[\s:=]*(?:is\s*)?|is\s*)(Done|In Progress|Human UAT|Agent Go|To Do)\b", text, re.I)
     if not (args.get("ticket") and _names_ticket(text, args) and "status" in args["question"].casefold() and match):
         return f"memory {item['id']}", text
@@ -691,7 +696,7 @@ def _asked(source, args, state, now):
             ):  # a person: the whole record is one fact, so the three-fact cap cannot hide a company
                 said = [f"{data['rel']} ({data.get('relc') or 'low'} confidence)"] if data.get("rel") else []
                 said += [f"{k['type']} {k['name']} {k.get('evidence_at') or ''}".strip() for k in held]
-                facts.insert(0, {"subject": f"record {entity}", "value": "; ".join(said)[:FACT_MAX]})
+                facts.insert(0, {"subject": f"record {entity}", "value": _short("; ".join(said))})
             if "status" in data:
                 facts.append({"subject": f"status {entity}", "value": data["status"]})
             return {"facts": facts, **_cite(data), **({"as_source": "jira"} if canonical else {})}
@@ -793,7 +798,7 @@ def _asked(source, args, state, now):
         got = state["lookup"](target)
         subject = f"{source} {target.get('path') or target.get('page_id')}"
         return {
-            "facts": [{"subject": subject, "value": got["content"][:FACT_MAX]}],
+            "facts": [{"subject": subject, "value": _short(got["content"])}],
             "freshness": got["freshness"],
             "revision": got["revision"],
         }
@@ -1165,7 +1170,7 @@ def _people_about(question, state, args):
         {
             "name": nodes[n].get("name") or n,
             "key": n.split(":", 1)[1],
-            "why": "; ".join(dict.fromkeys(why[n]))[:FACT_MAX],
+            "why": _short("; ".join(dict.fromkeys(why[n]))),
             "sources": seen[n][0][:3],
             "last_seen": seen[n][1],
         }
@@ -1424,7 +1429,7 @@ def weekly_risk(state, now):
             facts=[
                 {
                     "subject": text("Subject"),
-                    "value": "\n".join(t for t in lines if t)[:FACT_MAX],
+                    "value": _short("\n".join(t for t in lines if t)),
                     "authority": "canonical",
                     "cite": cite,
                 }
@@ -1457,7 +1462,7 @@ def _owner_facts(question, args, state):
         facts.append(
             {
                 "subject": f"goals {goals['quarter']}",
-                "value": goals["goals"][:FACT_MAX],
+                "value": _short(goals["goals"]),
                 "authority": "canonical",
                 "cite": cite,
             }
@@ -1469,7 +1474,7 @@ def _owner_facts(question, args, state):
             for p in projects["projects"]
         )
         cite = {"source": projects["source"], "revision": projects.get("fetched_ct")}
-        facts.append({"subject": "active projects", "value": value[:FACT_MAX], "authority": "canonical", "cite": cite})
+        facts.append({"subject": "active projects", "value": _short(value), "authority": "canonical", "cite": cite})
     owed, sources = [], []
     commitments = pack.get("commitments") or {}
     todoist, followup = commitments.get("todoist") or {}, commitments.get("followup") or {}
@@ -1485,7 +1490,7 @@ def _owner_facts(question, args, state):
     if owed:
         cite = {"source": " + ".join(sources), "revision": pack.get("generated_ct")}
         facts.append(
-            {"subject": "owed by Jim", "value": "; ".join(owed)[:FACT_MAX], "authority": "canonical", "cite": cite}
+            {"subject": "owed by Jim", "value": _short("; ".join(owed)), "authority": "canonical", "cite": cite}
         )
     return facts
 
@@ -1603,7 +1608,7 @@ def _summary(question, args, state, now):
         facts = [
             {
                 "subject": f"noted {i.get('id')}",
-                "value": str(i["text"])[:FACT_MAX],
+                "value": _short(i["text"]),
                 "revised": _iso(i.get("stored_at_ct")),
                 "ref": f"memory {i.get('id')}",
                 "note": True,

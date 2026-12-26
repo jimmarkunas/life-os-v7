@@ -196,6 +196,10 @@ class DriveQuestions(unittest.TestCase):
         self.assertIn("1 line(s) that look private were left out", said)
         self.assertNotIn("made-up-", str(out))
 
+    def test_a_long_memory_is_filtered_before_it_is_cut(self):
+        text = "Painted kites " + "x " * 285 + "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dF"
+        self.assertNotIn("aB3dE5g", str(gt._memory_fact({"id": "m1", "text": text}, {"question": "Painted kites?"})))
+
     def test_what_shares_no_meaning_with_the_question_does_not_fill_the_places(self):
         out = gt.run(
             "ask_sources",

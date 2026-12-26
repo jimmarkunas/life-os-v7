@@ -6,6 +6,7 @@ import io
 import math
 import posixpath
 import re
+import unicodedata
 import zipfile
 from datetime import datetime, timedelta
 from xml.etree import ElementTree
@@ -22,12 +23,14 @@ LEFT_OUT = "[left out: this line looks like a password, a key or an ID number]"
 _NAMES = (
     r"pass ?words?|passwd|pwd?|pass ?codes?|pass ?phrases?|pin(?: code)?|(?:api|secret|access|private|ssh|licen[sc]e|recovery|"
     r"encryption|product)[ _-]?keys?|(?:api|access|auth|refresh|bearer)[ _-]?tokens?|(?:client |shared )?secrets?|"
-    r"(?:recovery|backup|security|2fa) codes?|seed phrase|cvv2?|cvc"
+    r"(?:recovery|backup|security|2fa|gate|door|alarm|garage|entry|access|safe|locker|lockbox|unlock|building) (?:codes?|pins?)|"
+    r"(?:(?:lock|locker|safe|door|gate|padlock|vault)(?:'s)? )?combinations?|security (?:questions?|answers?)|cvv2?|cvc|"
+    r"(?:seed|recovery|backup|secret) (?:phrases?|words?)|passwort|kennwort|contrase(?:ñ|n)a|mot de passe|senha|wachtwoord|parola"
 )
 _IDS = (
     r"passports?|ssn|social security|driver'?s? licen[sc]e|licen[sc]e (?:number|no\b|#)|national id|government id|tax id|itin|"
     r"green card|visa (?:number|no\b|#)|known traveler|ktn|(?:credit |debit )?card (?:number|no\b|#)|account (?:number|no\b|#)|"
-    r"routing (?:number|no\b|#)|iban"
+    r"routing (?:number|no\b|#)|iban|ein|dl|employer id"
 )
 _NUMBER = r"(?:number|no\.?|#|num)"
 # A cell or a line that is only the name of a secret: what is beside it, below it or in its column is the secret.
@@ -36,6 +39,13 @@ _VALUE = re.compile(
     exclude.SECRET_VALUE
     + rf"|\b(?:{_NAMES})\s*(?:(?:is|was)\s*[:=]?|[:=|>→]|(?<=\s)[-–—]+>?(?=\s))\s*\S"  # a name of a secret with its value
     rf"|\b(?:{_NAMES})\b[^\n:=]{{1,30}}[:=]\s*\S"  # "password for the made-up site: ..."
+    rf"|\b(?!secrets?\b)(?:{_NAMES})\b[^\n:=;,.]{{1,30}}\b(?:is|was)\s+\S"  # "the password to the site is ..."
+    rf"|\b(?:{_NAMES})(?:\t+| {{2,}})\S"
+    r"|\bwi-?fi\s*[:=]\s*\S"
+    r"|\w://[^\s/:@]*:[^\s/@]+@"  # a login inside an address
+    r"|\bauthorization\s*:\s*\S|\bbearer\s+(?=\S*\d|\S{16})\S{8,}"
+    r"|(?<![^\s@])[^\s@]{1,64}@[^\s@]{1,100}\.\w+\s*[/:;,]\s*(?![^\s@]+@|https?:)\S{4,}\s*$"  # an address of a person, then a word: a login
+    r"|(?<![^\s@])[^\s@]{1,64}@[^\s@]{1,100}\.\w+\s+(?=\S*[A-Za-z])(?=\S*\d)\S{6,}\s*$"
     r"|\b(?:credentials?|log ?ins?)\s*[:=]\s*\S"
     r"|\b(?:pw|pwd|passwd)\s+\S"
     r"|\b(?:pass ?word|pass ?code|pass ?phrase)\s+(?=\S*[\d!@#$%^&*])\S{4,}"
@@ -48,35 +58,39 @@ _VALUE = re.compile(
 _BARE = re.compile(r"(?<![\w/.-])(?=[\w+=-]*\d)(?=[\w+=-]*[a-z])(?=[\w+=-]*[A-Z])[\w+=-]{32,}(?![\w/])")
 _KEY_BLOCK = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY")
 _URL = re.compile(r"https?://\S+")
-_PASSWORD_LIKE = re.compile(r"^(?=\S*[A-Za-z])(?=\S*[\d!@#$%^&*])(?!https?:)\S{6,}$")
-_ID_NUMBER = re.compile(r"\b[A-Z]{0,3}\d{6,}[A-Z]?\b")
+# In the first rows of a table a title may say more ("Login password / notes"), or less ("Pass", "Code").
+_TITLE = re.compile(rf"\b(?:{_NAMES}|{_IDS})\b|^\W*(?:pass|codes?|combo|log ?ins?|credentials?)\W*$", re.I)
+_WORD_LIST = re.compile(r"\b(?:seed|recovery|backup|secret) (?:phrases?|words?|codes?|keys?)\b", re.I)
+_DASHES = dict.fromkeys(map(ord, "\u2010\u2011\u2012\u2013\u2014\u2015\u2212\ufe58\ufe63\uff0d"), "-")
+_UNSEEN = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u2060\ufeff\u00ad"))
+
+
+def _plain(line):
+    """A line for the patterns only: every kind of space, dash and full-width sign as the ordinary one."""
+    return unicodedata.normalize("NFKC", line.translate(_DASHES)).translate(_DASHES).translate(_UNSEEN)
 
 
 def private_line(line):
     """True when a line holds what looks like a password, a key, or a government or card number. A very long line is looked
     at in pieces that overlap, so no text can make the patterns slow."""
+    line = _plain(line)
     return any(
         _VALUE.search(piece) or exclude._card(plain := _URL.sub(" ", piece)) or _BARE.search(plain)
-        for piece in (line[at : at + 2000] for at in range(0, max(1, len(line)), 1700))
+        for piece in (line[at : at + 800] for at in range(0, max(1, len(line)), 500))
     )
 
 
 def without_private(text):
-    """-> (text, how many lines were left out). A line that only names a secret takes the next filled line with it, and
-    after one that names a password or an ID, a lone password-like word or an ID number in the next lines goes too."""
-    out, count, take_next, near, block = [], 0, False, 0, False
+    """-> (text, how many lines were left out). After a line that only names a secret, every short line goes too, up to the
+    next sentence: a table in a document comes as one cell per line, so the value can be many lines below its title."""
+    out, count, below, block = [], 0, False, False
     for line in text.split("\n"):
-        bare = line.strip()
-        label = bool(bare) and len(bare) <= 60 and "-----" not in bare and bool(_LABEL.match(bare))
+        bare = _plain(line).strip()
         block = block or bool(_KEY_BLOCK.search(line))
-        hide = bool(bare) and (
-            block
-            or private_line(line)
-            or (take_next and not label)
-            or (near > 0 and bool(_PASSWORD_LIKE.match(bare) or _ID_NUMBER.search(bare)))
-        )
-        if bare:
-            take_next, near = label, 12 if label else near - 1
+        label = bool(bare) and len(bare) <= 60 and "-----" not in bare and bool(_LABEL.match(bare))
+        below = below and len(bare) <= 60 and not (bare.endswith(".") and bare.count(" ") > 3)
+        hide = bool(bare) and (block or private_line(line) or (below and not label))
+        below = below or label or (hide and bool(_WORD_LIST.search(bare)))
         block = block and "-----END" not in line
         count += hide
         out.append(LEFT_OUT if hide else line)
@@ -100,7 +114,7 @@ def safe(value):
 def table(rows, tab):
     """-> (text, lines left out): one line per row that names its tab, `[Tab, header] Id | Status`, `[Tab, row 7] A-1 | Done`.
     A row with a private value goes, and so does one with anything in a column whose title names a secret."""
-    out, count, secret, header = [], 0, set(), False
+    out, count, secret, header, seen = [], 0, set(), False, 0
     tab = "[left out]" if private_line(tab) else re.sub(r"[\[\]\s]+", " ", tab).strip()
     for number, cells in rows:
         cells = [" ".join(str(c).split()) for c in cells]
@@ -108,11 +122,17 @@ def table(rows, tab):
             cells.pop()
         if not cells:
             continue
-        labels = {n for n, c in enumerate(cells) if c and len(c) <= 60 and _LABEL.match(c)}
+        titles = seen < 5
+        seen += 1
+        labels = {
+            n
+            for n, c in enumerate(map(_plain, cells))
+            if c and len(c) <= 60 and (_LABEL.match(c) or (titles and len(c) <= 40 and _TITLE.search(c)))
+        }
         filled = [c for c in cells if c]
         hide = (
             any(n < len(cells) and cells[n] and n not in labels for n in secret)
-            or any(n + 1 < len(cells) and cells[n + 1] and n + 1 not in labels for n in labels)
+            or (labels and any(c and n > min(labels) and n not in labels for n, c in enumerate(cells)))
             or any(private_line(c) for c in cells)
             or private_line(" ".join(filled))
         )
