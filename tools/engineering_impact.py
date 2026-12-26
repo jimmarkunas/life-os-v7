@@ -503,7 +503,7 @@ def _find_node(root, text):
 def impact(target, root=ROOT, limit=CAP, rev="HEAD"):
     """-> {target, kind, depends_on_it, it_depends_on, tests, release} (each a list of {item, kind, source} with its total), or
     None when the target is neither a file, a module, a service nor a record of the build area."""
-    root = pathlib.Path(root)
+    root = pathlib.Path(root).resolve()  # one spelling of the root: every path found below is resolved against it
     known = quickselect.lifeos_modules(root)
     target = SERVICES.get(target, target)
     path = (target if (root / target).is_file() else None) or (
