@@ -260,7 +260,8 @@ class CredentialCases(Credentials):
             "oracle-claude-code", "memory_ask", workspace="Personal", question="What is the demo bird?"
         )[1]["data"]
         self.assertEqual(
-            ("kestrel" in after["answer"], "heron" in after["answer"], after["considered"]), (False, False, [])
+            ("kestrel" in json.dumps(after), "heron" in json.dumps(after), after["generated"], after["items"]),
+            (False, False, False, []),
         )  # the text left the memory peer, so the ask cannot repeat it
         self.assertNotIn(
             "kestrel", json.dumps(self.honcho.mine())
