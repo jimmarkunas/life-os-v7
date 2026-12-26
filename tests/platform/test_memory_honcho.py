@@ -305,6 +305,31 @@ class _Ask(unittest.TestCase):
         h.chat = lambda ws, question, level: f"{NEW} Before that it was amber."
         self.assertTrue(ask()["withheld"])
 
+    def test_only_the_memory_that_replaced_the_old_one_excuses_a_shared_word(self):
+        def asked(old, answer, new=None, other=None, again=None):
+            h = FakeHoncho()
+            store = {"workspace": "Personal", "source": "uat"}
+            ident = run("memory_store", {**store, "text": old}, h)["id"]
+            if other:
+                run("memory_store", {**store, "text": other}, h)
+            for text in [t for t in (new, again) if t]:
+                ident = run("memory_correct", {**store, "id": ident, "text": text}, h)["id"]
+            if not new:
+                run("memory_revoke", {"workspace": "Personal", "id": ident}, h)
+            h.chat = lambda ws, question, level: answer
+            return run("memory_ask", {"workspace": "Personal", "question": "What is the launch code?"}, h)
+
+        old, other = "The launch code is amber today.", "The launch vault holds amber samples."
+        kept = "Amber is the launch code, kept in the vault."
+        self.assertTrue(asked(old, kept, other=other)["withheld"])
+        self.assertTrue(asked(old, kept, new="The launch code is cobalt today.", other=other)["withheld"])
+        named = "The launch code is cobalt, not amber."
+        self.assertTrue(asked(old, "It is amber, the cobalt one was dropped.", new=named)["withheld"])
+        self.assertNotIn("withheld", asked(old, "It is cobalt today.", new="The launch code is cobalt today."))
+        twice = {"new": "The launch code is cobalt today.", "again": "The launch code is indigo today."}
+        self.assertNotIn("withheld", asked(old, "It is indigo today.", **twice))
+        self.assertTrue(asked(old, "It is cobalt today.", **twice)["withheld"])
+
     def test_a_bare_yes_is_withheld_when_a_suppressed_memory_supports_it(self):
         h = FakeHoncho()
         old = run("memory_store", {"workspace": "Personal", "text": OLD, "source": "uat"}, h)
