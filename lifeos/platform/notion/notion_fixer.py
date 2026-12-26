@@ -1,6 +1,7 @@
 """Notion fixer: four of the grooming scan's flags become changes (ARCH-P section 2a; Jim, Dec 26 2026, 5:08 PM CT).
 
-    broken_link      an @mention of a trashed page, in a paragraph, heading or callout, becomes its plain words
+    broken_link      an @mention of a trashed page becomes its plain words, in a paragraph, heading, callout, list item,
+                     to-do, toggle, quote or table cell; a mention in any other block, or a link block, is skipped
     duplicate_title  of two identical pages under one parent, the copy no page links to goes to the trash
     untitled         an empty page goes to the trash; any other takes its first heading as its title
     size             a page over 30,000 characters is split at its headings into subpages by the existing block batch,
@@ -39,6 +40,8 @@ CASES = ("broken_link", "duplicate_title", "untitled", *SIZE)
 DOUBT = ("credential", "read_incomplete")  # a page with either flag is never changed
 STANDALONE = ("page_id", "workspace", "block_id")  # database rows are never changed
 EDITABLE = ("paragraph", "heading_1", "heading_2", "heading_3", "callout")  # the kinds Client.update_block writes
+# Written with the same one-field PATCH through the client's single, unretried call; the page is read back after.
+MORE_TEXT = ("bulleted_list_item", "numbered_list_item", "to_do", "toggle", "quote")
 HEADINGS = ("heading_1", "heading_2", "heading_3")
 TITLE_MAX = 120
 REPO = Path(__file__).resolve().parents[3]
@@ -126,13 +129,22 @@ def _unlink(client: Any, pid: str, rec: dict, gone: set[str]) -> dict:
             kind = block.get("type")
             if kind == "link_to_page" and G._id((block.get(kind) or {}).get("page_id", "")) in gone:
                 raise Skip("link_block_has_no_words")
-            rich = (block.get(kind) or {}).get("rich_text") or []
+            body = block.get(kind) or {}
+            if kind == "table_row":
+                cells = body.get("cells") or []
+                if not any(_gone_mention(p, gone) for cell in cells for p in cell):
+                    continue
+                new = [[_words(p) if _gone_mention(p, gone) else B._rich([p])[0] for p in cell] for cell in cells]
+                old = [B._rich(cell) for cell in cells]
+                edits.append({"block": block["id"], "kind": kind, "field": "cells", "new": new, "old": old})
+                continue
+            rich = body.get("rich_text") or []
             if not any(_gone_mention(p, gone) for p in rich):
                 continue
-            if kind not in EDITABLE:
+            if kind not in EDITABLE + MORE_TEXT:
                 raise Skip("block_kind_not_editable")
             new = [_words(p) if _gone_mention(p, gone) else B._rich([p])[0] for p in rich]
-            edits.append({"block": block["id"], "kind": kind, "new": new, "old": B._rich(rich)})
+            edits.append({"block": block["id"], "kind": kind, "field": "rich_text", "new": new, "old": B._rich(rich)})
     if not edits:
         raise Skip("link_not_found")
     return {"case": "broken_link", "action": "unlink", "pages": [pid], "page": page, "read": read, "edits": edits}
@@ -223,6 +235,14 @@ def _backup(folder: str, plan: dict) -> str:
     return path
 
 
+def _put(client: Any, edit: dict, value: list) -> None:
+    """Write one block's text: Client.update_block where it can, else the same one-field PATCH by the single call."""
+    if edit["kind"] in EDITABLE:
+        client.update_block(edit["block"], edit["kind"], value)
+    else:
+        client.call_once("PATCH", f"/blocks/{G._id(edit['block'])}", {edit["kind"]: {edit["field"]: value}})
+
+
 def _change(client: Any, plan: dict) -> str:
     """Make one planned change; -> a fixed outcome."""
     pid = plan["pages"][0]
@@ -236,14 +256,14 @@ def _change(client: Any, plan: dict) -> str:
         done = []
         try:
             for edit in plan["edits"]:
-                client.update_block(edit["block"], edit["kind"], edit["new"])
+                _put(client, edit, edit["new"])
                 done.append(edit)
             if B.read_page(client, pid)["sha256"] == plan["read"]["sha256"]:
                 return "unlinked"
         except NotionError:
             pass
         for edit in done:  # the words changed or a write failed: every edited block gets its old text back
-            client.update_block(edit["block"], edit["kind"], edit["old"])
+            _put(client, edit, edit["old"])
         return "put_back"
     result = B.apply_item(client, {**plan["item"], "apply": True}, {pid}, remove=True)
     return "split" if result.get("state") == "done" else f"split_{result.get('state')}"
