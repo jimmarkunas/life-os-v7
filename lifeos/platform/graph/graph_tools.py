@@ -1342,7 +1342,7 @@ def _on_topic(question, out, args):
 
 def _gate(out, state, args, remember):
     """WP4: at most three cited facts, canonical first; for a natural question nothing already shown to this client shows
-    again, and a memory that states what was asked keeps a place."""
+    again but the canonical status and the memory that answers best, and a memory that states what was asked keeps a place."""
     shown = state.setdefault("shown", {}).setdefault(args.get("_client"), set()) if remember else set()
     before = set(shown)
     items = [
@@ -1355,7 +1355,13 @@ def _gate(out, state, args, remember):
         }
         for f in out["facts"]
     ]
-    got = context_gate.gate(items, shown=shown, limit=len(items))
+    from lifeos.platform.memory_honcho import shared_words  # noqa: PLC0415  (as in `wire`)
+
+    # the memory that says most of what is asked is the answer: it is given again, however often it was shown
+    said = [i for i in items if i["fact"]["source"] == "honcho" and drive_text.answers(i["subject"], args["question"])]
+    best = max(said, key=lambda i: shared_words(args["question"], i["subject"]), default=None) if remember else None
+    again = {context_gate.item_key(best)} if best else set()
+    got = context_gate.gate(items, shown=shown - again, limit=len(items))
     new = [i["fact"] for i in got["items"]]
     status = next(
         (

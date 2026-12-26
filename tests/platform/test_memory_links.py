@@ -303,6 +303,16 @@ class MemoryLinks(unittest.TestCase):
         self.assertEqual(shown("A kite is painted once."), ["status T-1", "LINK a", "memory m"])
         self.assertEqual(shown("The shed is blue."), ["status T-1", "LINK a", "LINK b"])
 
+    def test_the_memory_that_answers_is_given_again_and_a_lesser_one_is_not(self):
+        texts = ("Made-up kites are painted twice in May.", "Made-up kites are stored in a shed.")
+        facts = [
+            {"subject": f"memory {n}", "value": t, "source": "honcho", "authority": "derived", "cite": "c"}
+            for n, t in enumerate(texts)
+        ]
+        st, args = {}, {"question": "Are made-up kites painted twice?", "_client": "c"}
+        shown = [[f["subject"] for f in gt._gate({"facts": facts}, st, args, True)["facts"]] for _ in range(2)]
+        self.assertEqual(shown, [["memory 0", "memory 1"], ["memory 0"]])
+
 
 if __name__ == "__main__":
     unittest.main()
