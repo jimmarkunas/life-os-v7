@@ -94,6 +94,7 @@ class EngineeringImpact(unittest.TestCase):
         self.assertEqual(ei._decision_lines("## D1 A\nbody\n## D2 B\nAmends D1."), ["## D1 A", "## D2 B", "Amends D1."])
         self.assertIn(ei.GATEWAY_OPS, first("lifeos/platform/orchestrator.py"))
         self.assertNotIn(ei.GATEWAY_OPS, first("lifeos/platform/memory_tools.py"))
+        self.assertNotIn(ei.GATEWAY_OPS, first("lifeos/edge/concord/gateway.py"))
 
     def test_a_data_file_a_service_and_a_build_record_are_found_and_nothing_else_is(self):
         self.assertIn(

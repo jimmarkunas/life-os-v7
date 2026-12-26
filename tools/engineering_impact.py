@@ -212,6 +212,7 @@ def _checks(root, path, text, rev="HEAD"):
     defines = (
         py
         and path.startswith("lifeos/")
+        and not path.startswith("lifeos/edge/")  # the edge gateways keep their own OPS
         and sum(f'"{n}"' in text for n in ops) >= 3
         and (path == "lifeos/buzz/mcp.py" or re.search(r"^OPS\b", text, re.M) is not None)
     )  # a handler module: it registers the operations by name in a module-level OPS
