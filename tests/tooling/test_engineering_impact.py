@@ -135,6 +135,15 @@ class EngineeringImpact(unittest.TestCase):
             {item["item"] for item in flow},
         )
 
+    def test_a_changed_local_action_names_the_workflows_that_use_it_and_a_dash_uses_is_followed(self):
+        for changed in (".github/actions/bws-plain/plain.py", ".github/actions/bws-plain/action.yml"):
+            used = {i["item"] for i in ei.impact(changed, limit=None)["depends_on_it"]["items"]}
+            self.assertIn(".github/workflows/parity.yml", used, changed)
+        self.assertEqual(
+            ei._LOCAL_ACTION.findall("      - uses: ./.github/actions/job-start\n        uses: './.github/actions/x'"),
+            ["./.github/actions/job-start", "./.github/actions/x"],
+        )
+
     def test_an_old_commit_a_store_setting_and_the_modules_own_test_are_each_handled(self):
         with mock.patch.object(ei.buzz_release, "read_manifest", side_effect=FileNotFoundError):  # an old commit
             old = ei.impact("lifeos/platform/memory_honcho.py")

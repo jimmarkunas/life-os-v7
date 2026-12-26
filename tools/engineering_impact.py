@@ -335,10 +335,32 @@ def _cap(items, limit=CAP, order=None):
 REGISTRY_DIR = "lifeos/platform"
 _PY_M = re.compile(r"\bpython3?\s+-m\s+([\w.]+)([^\n]*)")
 _PY_FILE = re.compile(r"\bpython3?\s+((?:tools|lifeos|scripts)/[\w/.\-]+\.py)")
-_LOCAL_ACTION = re.compile(r"^\s*uses:\s*['\"]?(\./\.github/actions/[^'\"\s]+)", re.M)
+_LOCAL_ACTION = re.compile(r"^\s*(?:-\s+)?uses:\s*['\"]?(\./\.github/actions/[^'\"\s]+)", re.M)
 _ACTION_SCRIPT = re.compile(r"\$GITHUB_ACTION_PATH/([\w/.\-]+\.py)")
 _ENV_KEY = re.compile(r"^\s+([A-Z][A-Z0-9_]{3,}):", re.M)
 _WORKFLOWS_DIR = re.compile(r"\.github[\"']?\s*/\s*[\"']?workflows")
+
+
+def _action_users(root, path):
+    """-> [file] of every workflow and local action that uses the local action holding `path`, directly or through
+    another local action."""
+    found = re.match(r"(\.github/actions/[^/]+)/", path)
+    if not found:
+        return []
+    uses = {}  # file -> the local actions it uses
+    for pattern in (".github/workflows/*.y*ml", ".github/actions/*/action.y*ml"):
+        for p in sorted(root.glob(pattern)):
+            uses[p.relative_to(root).as_posix()] = {a.rstrip("/") for a in _LOCAL_ACTION.findall(_text(p))}
+    wanted, users, grew = {"./" + found[1]}, set(), True
+    while grew:
+        grew = False
+        for file, actions in uses.items():
+            if file not in users and file != path and actions & wanted:
+                users.add(file)
+                grew = True
+                if file.startswith(".github/actions/"):
+                    wanted.add("./" + file.rsplit("/", 1)[0])
+    return sorted(users)
 
 
 def _workflow_follows(root, path, text, known):
@@ -586,6 +608,8 @@ def impact(target, root=ROOT, limit=CAP, rev="HEAD"):
                         "test, reads every workflow",
                         "repo:tests/ reads .github/workflows",
                     )
+    for file in _action_users(root, path):
+        needed_by.append(_item(file, "uses this local action", "repo:" + file))
     base = pathlib.Path(path).name
     mentions = {path, module} - {None}
     if len(base) >= 8:
