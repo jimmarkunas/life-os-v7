@@ -128,6 +128,20 @@ class EngineeringImpact(unittest.TestCase):
         names = [i["item"] for i in ei.impact("lifeos/buzz/mcp.py", limit=None)["tests"]["items"]]
         self.assertEqual((len(tests["items"]) + tests["left"], len(names)), (tests["total"], len(set(names))))
 
+    def test_an_old_commit_a_store_setting_and_the_modules_own_test_are_each_handled(self):
+        with mock.patch.object(ei.buzz_release, "read_manifest", side_effect=FileNotFoundError):  # an old commit
+            old = ei.impact("lifeos/platform/memory_honcho.py")
+        self.assertEqual(old["release"]["total"], 0)
+        with mock.patch.object(ei, "_changed", return_value=True):  # a store setting the file reads changed
+            held = {
+                i["item"]
+                for i in ei.impact("lifeos/platform/followup_threads.py", limit=None)["must_change_or_check"]["items"]
+            }
+        self.assertLessEqual({ei.CREDENTIAL_LIST, ei.PLACE_CREDENTIALS}, held)
+        own = ei.impact("lifeos/platform/google_read.py", limit=None)  # its own test is under tests, once
+        self.assertIn("tests/platform/test_google_read.py", {i["item"] for i in own["tests"]["items"]})
+        self.assertNotIn("tests/platform/test_google_read.py", {i["item"] for i in own["may_be_affected"]["items"]})
+
     def test_a_data_file_a_service_and_a_build_record_are_found_and_nothing_else_is(self):
         self.assertIn(
             "lifeos/buzz/gateway_ops.py",

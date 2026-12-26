@@ -151,6 +151,18 @@ def _changed(root, path, text, rev, extract):
     return exists.returncode == 0  # the revision is readable and the file is not in it: the file is new
 
 
+CREDENTIAL_LIST, PLACE_CREDENTIALS = "lifeos/platform/credential_list.py", "deploy/buzz-mcp/place-credentials"
+
+
+def _credential_patterns(root, path):
+    """The setting-name patterns the credential list gives for a file (`LIFEOS_ACQ_*` for the store settings)."""
+    found = []
+    for row in re.findall(r"\{'file': '([^']+)', 'match': \[([^\]]*)\]", _text(root / CREDENTIAL_LIST)):
+        if row[0] == path:
+            found += re.findall(r"'([^']+)'", row[1])
+    return found
+
+
 def _operation_part(text, ops):
     """What of a module says which gateway operations it holds: the operation names it quotes and its module-level OPS."""
     try:
@@ -219,6 +231,25 @@ def _checks(root, path, text, rev="HEAD"):
             else "generated, one line per decision heading: needed only if a `## D<n>` heading or an `Amends D<m>.` line is added, removed or changed; other edits need nothing (python tools/gen_indexes.py)",
             "tests/contracts/test_generated_indexes.py",
         )
+    if py and path.startswith("lifeos/"):
+        for pattern in _credential_patterns(root, path):
+            prefix = pattern.rstrip("*")
+            if (
+                len(prefix) >= 6
+                and "*" not in prefix
+                and _changed(root, path, text, rev, lambda t: [ln for ln in t.splitlines() if prefix in ln])
+            ):  # a store setting the file reads by pattern changed: the list of credentials and the place that sets them
+                add(
+                    CREDENTIAL_LIST,
+                    f"lists the settings this file reads by the pattern {pattern}",
+                    "tests/contracts/test_config_registry.py",
+                )
+                if prefix in _text(root / PLACE_CREDENTIALS):
+                    add(
+                        PLACE_CREDENTIALS,
+                        f"places the {prefix}* settings the service reads",
+                        "tests/contracts/test_config_registry.py",
+                    )
     ops = []
     try:
         ops = [o["name"] for o in json.loads(_text(root / GATEWAY_OPS)).get("operations", [])]
@@ -532,7 +563,11 @@ def impact(target, root=ROOT, limit=CAP, rev="HEAD"):
     if len(base) >= 8:
         mentions.add(base)
     release = []
-    if path in buzz_release.read_manifest(root / MANIFEST):
+    try:
+        shipped = path in buzz_release.read_manifest(root / MANIFEST)
+    except OSError:  # an old commit has no manifest: nothing ships it
+        shipped = False
+    if shipped:
         release.append(_item(MANIFEST, "buzz-gateway release carries it", "repo:" + MANIFEST))
     for p in _carrier_files(root):
         rel = p.relative_to(root).as_posix()
@@ -571,9 +606,11 @@ def impact(target, root=ROOT, limit=CAP, rev="HEAD"):
     named = {i["item"] for i in first}
     may = [i for i in first if i not in must]
     may += [i for i in _registry_hits(root, path, module, named | {i["item"] for i in must})]
+    held = {i["item"] for i in tests.values() for i in [i[1]]}
+    may = [i for i in may if i["item"] not in held]  # a test is said under tests, once
     named |= {i["item"] for i in may}
     needed_by = [i for i in needed_by if i["item"] not in named]
-    test_items = [i for _, i in tests.values() if i["item"] not in named]
+    test_items = [i for _, i in tests.values() if i["item"] not in named or i["item"] in held]
     release = [i for i in release if i["item"] not in named or i["item"] == MANIFEST]  # shipped stays said
     return {
         "target": path,
