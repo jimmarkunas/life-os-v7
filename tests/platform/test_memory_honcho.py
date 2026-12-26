@@ -248,6 +248,62 @@ class _Ask(unittest.TestCase):
             "memory_ask", {"workspace": "Personal", "question": question, "_client": client, **extra}, self.state
         )
 
+    def test_a_corrected_fact_is_not_read_back_by_recall_or_ask_and_a_notion_source_is_named(self):
+        h = FakeHoncho()
+        old = run(
+            "memory_store",
+            {"workspace": "Personal", "text": OLD, "source": "https://www.notion.so/Launch-1"},
+            h,
+        )
+        done = run("memory_correct", {"workspace": "Personal", "id": old["id"], "text": NEW, "source": "uat"}, h)
+        self.assertEqual(done["correct_in"], "https://www.notion.so/Launch-1")
+        got = run("memory_recall", {"workspace": "Personal", "query": "launch code"}, h)
+        self.assertEqual([i["text"] for i in got["items"]], [NEW])
+        h.chat = lambda ws, question, level: "Jim said: " + OLD  # Honcho's own side still repeats the old text
+        out = run("memory_ask", {"workspace": "Personal", "question": "What is the launch code?"}, h)
+        self.assertTrue(out["withheld"])
+        self.assertNotIn("amber", out["answer"])
+
+    def test_an_answer_is_withheld_when_it_repeats_the_old_text_with_other_punctuation_or_a_suppressed_memory_ranks_for_the_question(
+        self,
+    ):
+        h = FakeHoncho()
+        old = run("memory_store", {"workspace": "Personal", "text": OLD, "source": "uat"}, h)
+        run("memory_correct", {"workspace": "Personal", "id": old["id"], "text": NEW, "source": "uat"}, h)
+        ask = lambda q: run("memory_ask", {"workspace": "Personal", "question": q}, h)
+        reworded = " ".join(OLD.replace(".", "").replace(",", "").split()).upper()
+        h.chat = lambda ws, question, level: f"As noted, - {reworded}!! (said twice)"
+        self.assertTrue(ask("What is the launch code?")["withheld"])
+        h.chat = lambda ws, question, level: (
+            "The code was amber until recently."
+        )  # no repeated text, but the old memory ranks and its word is used
+        self.assertTrue(ask("What is the launch code?")["withheld"])
+        h.chat = lambda ws, question, level: "Nothing relevant."
+        self.assertNotIn("withheld", ask("Which bicycle does Pat ride?"))
+
+    def test_an_ordinary_question_sharing_words_with_a_suppressed_memory_is_withheld_only_when_the_answer_uses_its_words(
+        self,
+    ):
+        h = FakeHoncho()
+        old = run("memory_store", {"workspace": "Personal", "text": OLD, "source": "uat"}, h)
+        run("memory_correct", {"workspace": "Personal", "id": old["id"], "text": NEW, "source": "uat"}, h)
+        ask = lambda: run("memory_ask", {"workspace": "Personal", "question": "What is the launch code?"}, h)
+        h.chat = lambda ws, question, level: (
+            "Nothing is stored about that."
+        )  # no word of the old memory beyond the question
+        self.assertNotIn("withheld", ask())
+        h.chat = lambda ws, question, level: "It is amber."
+        self.assertTrue(ask()["withheld"])
+
+    def test_a_bare_yes_is_withheld_when_a_suppressed_memory_supports_it(self):
+        h = FakeHoncho()
+        old = run("memory_store", {"workspace": "Personal", "text": OLD, "source": "uat"}, h)
+        run("memory_correct", {"workspace": "Personal", "id": old["id"], "text": NEW, "source": "uat"}, h)
+        ask = lambda q: run("memory_ask", {"workspace": "Personal", "question": q}, h)
+        h.chat = lambda ws, question, level: "Yes."
+        self.assertTrue(ask("Is the synthetic launch code amber falcon?")["withheld"])
+        self.assertNotIn("withheld", ask("Which bicycle does Pat ride?"))
+
     def test_an_ask_is_labelled_memory_derived_with_the_notice_the_level_and_the_top_hits_it_considered(self):
         for i in range(6):
             run(

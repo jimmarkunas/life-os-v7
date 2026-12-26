@@ -35,7 +35,8 @@ jobs:
           access_token: ${{ secrets.LIFEOS_BWS_RUNTIME_TOKEN }}
           set: parity
           set_env: false
-      - name: Plain switches from Bitwarden (LIFE-704; the alert mute switches, read WITHOUT masking, validated)
+      - id: bws_plain
+        name: Plain switches from Bitwarden (LIFE-704; the alert mute switches, read WITHOUT masking, validated)
         uses: ./.github/actions/bws-plain
         with:
           access_token: ${{ secrets.LIFEOS_BWS_RUNTIME_TOKEN }}
@@ -111,6 +112,7 @@ jobs:
         if: ${{ !cancelled() && steps.bws_parity.outcome == 'success' }}
         env:
           DOPPLER_NAMES_FILE: ${{ runner.temp }}/doppler-names
+          BWS_ALERTS_NAMES: ${{ steps.bws_plain.outputs.readable_names }}
           NOTION_API_TOKEN: ${{ steps.bws_parity.outputs.NOTION_API_TOKEN }}
         run: python -m lifeos.platform.credential_rows
       - name: Fail the run when the stores differ
