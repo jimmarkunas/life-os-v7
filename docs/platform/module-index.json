@@ -331,6 +331,7 @@
 "lifeos/platform/graph/graph_career_sources.py":"Jim's Career Evidence: the reviewed rows of a private Notion data source in, personal-graph nodes and edges out.",
 "lifeos/platform/graph/graph_cleanup.py":"The bounded Aura cleanup: remove suppressed routine records from one namespace, or retire the never-served twin, and nothing else.",
 "lifeos/platform/graph/graph_connected.py":"Connected search (step 56): find starting points, follow the links, check each fact at its source, answer with evidence.",
+"lifeos/platform/graph/graph_finance.py":"The finance structure of the workspace graph (step 64), with made-up data only. No gateway tool uses it yet.",
 "lifeos/platform/graph/graph_index.py":"GI-1: the deterministic loader for the derived AuraDB relationship index.",
 "lifeos/platform/graph/graph_jfm_sources.py":"JFM goals and tasks as one additive source of the personal graph.",
 "lifeos/platform/graph/graph_life_key.py":"The hashed node key of the personal graph: kind plus a normalized name or id, never the name itself.",
