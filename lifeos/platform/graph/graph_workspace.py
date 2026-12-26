@@ -56,7 +56,7 @@ _COMMON = ("kind", "ws", "key", "source", "source_version", "suppressed")
 G2_APPROVAL = 'Jim, Dec 25 2026, 2:08 PM CT: "Yes to 1, 2 and 3"'
 
 
-def _people(prefix):
+def people_labels(prefix):
     """The people table's labels for one source: a plain match and a match by name only."""
     return (f"{prefix}:people2", f"{prefix}:people2-name-match")
 
@@ -68,13 +68,13 @@ G2_LIST = {
         "career evidence": ("notion:career-evidence",),
         "skills and tools": ("notion:skills-and-tools",),
         "target companies": ("notion:target-companies", "drive:target-companies"),
-        "LinkedIn export": _people("drive"),
+        "LinkedIn export": people_labels("drive"),
         "Jira work and move tickets": ("jira:jfm",),
-        "calendar": _people("calendar"),
-        "contacts": _people("contacts"),
-        "mail headers only": _people("gmail"),
+        "calendar": people_labels("calendar"),
+        "contacts": people_labels("contacts"),
+        "mail headers only": people_labels("gmail"),
         "tasks": ("todoist:personal-tasks",),
-        "meeting notes": _people("granola"),
+        "meeting notes": people_labels("granola"),
         "follow-ups": ("followup:personal",),
     },
     "Bytalos": {

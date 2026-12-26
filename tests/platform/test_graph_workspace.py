@@ -555,6 +555,17 @@ class RealArea(unittest.TestCase):
             code, lines = self.run_tool([*args, os.path.join(folder, "2.json")], readers)
             self.assertEqual((code, lines[-1]), (2, {"refused": "SOURCE_INCOMPLETE"}))
 
+    def test_the_old_rows_of_a_stale_people_source_stay_out(self):
+        def read(states):
+            reader = {"people table": (lambda: (*people_output(), states), "contacts:people2", "Personal")}
+            records, links, *_ = tool.real_rows(reader, DAY)
+            return {r["source"].split(":")[0] for r in records}, len(links)
+
+        whole, links = read(tool.people_states(people_report()))
+        some, fewer = read({**tool.people_states(people_report()), "people: calendar": "unavailable:SOURCE_STALE"})
+        self.assertIn("calendar", whole)
+        self.assertEqual((whole - some, fewer < links), ({"calendar"}, True))
+
     def test_one_command_hides_the_real_area(self):
         records, links, _ = people_rows()
         gw.apply(self.area, gw.NS_REAL, records, links)

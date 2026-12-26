@@ -275,6 +275,22 @@ def approved(records, status, own):
     return out
 
 
+def _whole_sources(records, links, rejected, states):
+    """The people table keeps the last rows of a source that failed, is stale or came in part: those rows stay out."""
+    from lifeos.platform.graph.graph_people_sources import PREFIX
+
+    labels = {
+        label
+        for source, name in PEOPLE.items()
+        if states.get(f"people: {name}", READ) not in (READ, EMPTY)
+        for label in gw.people_labels(PREFIX[source])
+    }
+    kept = [row for row in records if row["source"] not in labels]
+    ids = {gw.record_id(row) for row in kept}
+    links = [e for e in links if e["source"] not in labels and e["src"] in ids and e["dst"] in ids]
+    return kept, links, rejected
+
+
 def real_rows(readers, day, more=None):
     """Read each source and turn it into rows. Each source is read with rows, read and empty, or unavailable with a fixed
     code; one reader may report several sources.
@@ -290,12 +306,9 @@ def real_rows(readers, day, more=None):
             status[name] = "unavailable:SOURCE_INCOMPLETE"
             continue
         status.update(states)
-        if nodes and any(
-            state in (READ, EMPTY) for state in states.values()
-        ):  # no row of a reader that read nothing whole
-            batches.append(
-                gws.from_reader_output(nodes, links, workspace=workspace, source=fallback, source_version=day)
-            )
+        if nodes and any(state in (READ, EMPTY) for state in states.values()):  # else the reader read nothing whole
+            made = gws.from_reader_output(nodes, links, workspace=workspace, source=fallback, source_version=day)
+            batches.append(_whole_sources(*made, states))
     for (ws, item), read in (more or {}).items():
         try:
             nodes, links, left = read()
