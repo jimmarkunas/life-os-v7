@@ -108,7 +108,15 @@ class Routing(unittest.TestCase):
         out = r.reason(ASK, found, self.allow, sources=("graph", "notion"))
         self.assertEqual([f["value"] for f in out["facts"]], ["canonical"])
         self.assertEqual(
-            out["conflicts"], [{"subject": "goal", "derived_source": "graph", "canonical_source": "notion"}]
+            out["conflicts"],
+            [
+                {
+                    "subject": "goal",
+                    "derived_source": "graph",
+                    "canonical_source": "notion",
+                    "correct": "the wrong fact is in Notion: correct that page",
+                }
+            ],
         )
 
     def test_a_legitimate_edit_is_usable_and_cites_its_own_revision(self):

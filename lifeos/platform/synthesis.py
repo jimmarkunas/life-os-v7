@@ -17,7 +17,7 @@ _MONEY = re.compile(memory_filter._MONEY, re.I)
 # Free text (notes, file names, meeting titles, record fields) passed no model filter on its way here, so words that only
 # suggest health or money are enough to leave a line out. A link between two named records is not free text.
 _PRIVATE = re.compile(
-    r"\b(?:hospital\w*|stroke|heart attack|clinic\w*|doctor\w*|disease|disorder|sick|ill|rehab\w*|sober|disab\w*|mental health"
+    r"\b(?:hospital\w*|emergency (?:room|department)|admit\w*|admission\w*|bonus\w*|severance|laid[- ]?off|lay[- ]?offs?|stroke|heart attack|clinic\w*|doctor\w*|disease|disorder|sick|ill|rehab\w*|sober|disab\w*|mental health"
     r"|health|treatment|earn(?:s|ed|ing|ings)?|salar\w*|wages?|paid|pays?|payments?|incomes?|debts?|loans?|mortgage|rent"
     r"|revenue|invoic\w*|net worth|compensation|savings)\b"
     r"|\b\d{1,3}(?:,\d{3})+\b|\b\d+(?:\.\d+)?\s?k\b",
@@ -105,6 +105,8 @@ def graph_facts(start, nodes, edges):
                 now_at = ", ".join(sorted(name(c) for c in at))
                 moved = {**edge, "evidence_at": day}
                 add(f"no longer here: {name(src)}", f"now at {now_at}", moved, slot="people", gone=True)
+        elif edge.get("ended_only"):
+            continue  # the end of a job memory stated, kept only so the job is not current again; never shown
         elif src == start and kind in _PERSON:
             add(f"{_PERSON[kind]} {name(other)}", "yes", edge)
         else:
