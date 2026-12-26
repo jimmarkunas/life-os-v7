@@ -19,6 +19,7 @@ from email.utils import getaddresses
 from lifeos.platform import people_mail
 from lifeos.platform.graph import graph_index as gi
 from lifeos.platform.graph.graph_life_key import id_key, key, norm
+from lifeos.platform.graph.graph_memory_statement import memory_statement
 from lifeos.platform.graph.graph_sources import SourceError, retry_read
 from lifeos.platform.clock import CT as CENTRAL_ZONE
 
@@ -70,17 +71,6 @@ _FIELDS = (
     "phones",
 )
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-_MEMORY_RELATION = re.compile(
-    r"^(?P<name>[A-Z][A-Za-z.'-]+(?:\s+[A-Z][A-Za-z.'-]+)+)\s+"
-    r"(?P<verb>works|worked)\s+(?P<prep>at|for)\s+"
-    r"(?P<company>[A-Z][A-Za-z0-9&.,'() -]{1,79})[.!]?$"
-)
-# Jim's own quoted words in a stored [decision]: 'Jim: "<Full Name> is my [business partner/]co-founder at <Company>[, and I've worked for him ...]"'
-_MEMORY_JIM_QUOTE = re.compile(r'^\[decision\][^"]*\bJim: "(?P<quote>[^"]{1,400})"')
-_MEMORY_CO_FOUNDER = re.compile(
-    r"^(?P<name>[A-Z][A-Za-z.'-]+(?:\s+[A-Z][A-Za-z.'-]+)+) is my (?P<role>(?:[a-z ]+/)?co-founder) (?:at|of) "
-    r"(?P<company>[A-Z][A-Za-z0-9&.'-]*(?: [A-Z][A-Za-z0-9&.'-]*){0,5})"
-)
 
 
 def _fail(excluded, source, why, reply=None):
@@ -450,19 +440,10 @@ def _memory_people(read, run_day, excluded):
         if not isinstance(item, dict) or not isinstance(item.get("text"), str):
             _fail(excluded, "memory", "bad_shape")
             return []
-        text = " ".join(item["text"].split())
-        match = _MEMORY_RELATION.fullmatch(text)
-        if match:
-            name, verb, prep, company = match.group("name", "verb", "prep", "company")
-            facts = [("works_at" if verb == "works" else "worked_for", f"{verb} {prep}")]
-        else:
-            quote = _MEMORY_JIM_QUOTE.match(text)
-            match = quote and _MEMORY_CO_FOUNDER.match(quote["quote"])
-            if not match:
-                continue
-            name, company = match.group("name", "company")
-            rel = f"{match['role']} at {company}"
-            facts = [("co_founder_of", rel)]  # "I've worked for him" says where Jim worked, never that the person left
+        said = memory_statement(item["text"])
+        if not said:
+            continue
+        name, company, facts = said["name"], said["company"], [(said["kind"], said["rel"])]
         day = item.get("stored_at_ct", "")
         day = day[:10] if isinstance(day, str) and _DAY.match(day[:10]) else run_day
         rows.append({"s": "memory", "name": name, "company": company, "day": day})

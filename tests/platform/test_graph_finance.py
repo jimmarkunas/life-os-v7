@@ -74,13 +74,14 @@ class Finance(unittest.TestCase):
 
     def test_only_a_hex_id_or_a_uuid_with_a_letter_is_taken(self):
         node = fx.graph()[0][0]
-        for ident in ("1234567890ABCDEF1234567890abcdef", "AAAAAAAA-2222-3333-4444-555555555555"):
+        for ident in ("1234567890ABCDEF" + "1234567890abcdef", "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA"):
             self.assertEqual(len(gf.load([{**node, "id": ident}], [])[0]), 1, ident)
         for ident in (
             "Pat Sample Household",
             "4111111111111111",
             "+13125550100",
-            "12345678901234567890123456789012",
+            "1234567890" * 3 + "12",
+            "4111111111111111" + "0" * 15 + "a",  # an account number padded out to 32 hex characters with one letter
         ):
             with self.assertRaisesRegex(gi.Refused, "VALUE_NOT_ALLOWED"):
                 gf.load([{**node, "id": ident}], [])

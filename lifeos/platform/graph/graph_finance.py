@@ -31,7 +31,8 @@ _LINK_FIELDS = {"type", "src", "dst", *gw.LINK_FIELDS} - {"suppressed"}
 # No number fits either: a source is the one made-up set and its version is v1.
 _FORMS = {"source": re.compile(r"fixture:finance"), "source_version": re.compile(r"v1")}
 _DAY = gi._PATTERN["due"]
-_ID = re.compile(r"(?=.*[a-f])(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})", re.I)
+# 32 hex characters or a UUID, with a letter, and no run of 12 digits: an account number padded out to an id keeps its digits.
+_ID = re.compile(r"(?=.*[a-f])(?!.*[0-9]{12})(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})", re.I)
 
 
 def _refuse(code):
