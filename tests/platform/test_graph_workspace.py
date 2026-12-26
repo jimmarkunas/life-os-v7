@@ -540,20 +540,30 @@ class RealArea(unittest.TestCase):
                 {"refused": "BACKUP_NOT_DURABLE"},
             )
 
-    def test_a_first_load_goes_on_without_an_unavailable_source_and_a_later_one_never_hides_its_rows(self):
+    def test_a_source_never_loaded_may_stay_unavailable_but_a_loaded_one_is_never_hidden(self):
         def broken():
             raise SystemExit("secret_missing")
 
-        readers = {
-            "people table": (lambda: people_read(), "contacts:people2", "Personal"),
-            "career evidence": (broken, "notion:career-evidence", "Personal"),
-        }
+        people = ("people table", (lambda: people_read(), "contacts:people2", "Personal"))
+        career_down = dict([people, ("career evidence", (broken, "notion:career-evidence", "Personal"))])
+        both = dict([people, ("career evidence", (career_read, "notion:career-evidence", "Personal"))])
         with tempfile.TemporaryDirectory() as folder:
             args = ["--real", "--apply", "--live", "--backup"]
-            code, lines = self.run_tool([*args, os.path.join(folder, "1.json")], readers)
-            self.assertEqual((code, lines[-1]["mode"]), (0, "live"))
-            code, lines = self.run_tool([*args, os.path.join(folder, "2.json")], readers)
-            self.assertEqual((code, lines[-1]), (2, {"refused": "SOURCE_INCOMPLETE"}))
+            for n in (1, 2):  # career evidence was never loaded: each load goes on without it
+                code, lines = self.run_tool([*args, os.path.join(folder, f"{n}.json")], career_down)
+                self.assertEqual((code, lines[-1]["mode"]), (0, "live"))
+            code, lines = self.run_tool([*args, os.path.join(folder, "3.json")], both)
+            self.assertEqual((code, lines[-1]["records"]), (0, 5))
+            active = {i for i, n in self.aura.nodes.items() if not n["suppressed"]}
+            writes = self.aura.writes
+            code, lines = self.run_tool([*args, os.path.join(folder, "4.json")], career_down)
+            self.assertEqual(
+                (code, lines[-1]), (2, {"refused": "SOURCE_INCOMPLETE"})
+            )  # its records are in the area now
+            self.assertEqual(
+                ({i for i, n in self.aura.nodes.items() if not n["suppressed"]}, self.aura.writes), (active, writes)
+            )
+            self.assertTrue(os.path.exists(os.path.join(folder, "4.json")))  # the backup is still written first
 
     def test_the_old_rows_of_a_stale_people_source_stay_out(self):
         def read(states):
