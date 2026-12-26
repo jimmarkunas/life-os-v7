@@ -284,6 +284,12 @@ def snapshot(served, area):
     return out
 
 
+def _in_repository(path):
+    """True when a path would land inside this repository: a backup holds the real rows and never goes where git can see it."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    return root == (target := pathlib.Path(path).resolve()) or root in target.parents
+
+
 def _back_up(args, out, area, served):
     """Before a live write to the real area: write a new backup file of every area first. -> (area, served)."""
     if area is None:
@@ -304,8 +310,8 @@ def real(args, out, area=None, readers=None, served=None, environ=None, now=None
     live = args.apply and args.live
     if live and not args.backup:
         _refused("BACKUP_REQUIRED")
-    if live and os.path.exists(args.backup):
-        _refused("BACKUP_NOT_DURABLE")  # the backup is always a new file
+    if live and (os.path.exists(args.backup) or _in_repository(args.backup)):
+        _refused("BACKUP_NOT_DURABLE")  # the backup is always a new file, outside the repository
     if args.hide:
         out(json.dumps({"mode": "dry-run", "action": "hide", "ns": gw.NS_REAL, "deleted": 0}))
         if not live:
@@ -385,6 +391,9 @@ def main(argv=None, out=print, area=None, reads=None, readers=None, served=None,
         return 2
     except (gi.Failed, gi.Unserved, graph_aura.AuraHttpError) as error:
         out(json.dumps({"failed": str(error)}))
+        return 1
+    except Exception as error:  # noqa: BLE001  only the kind of fault is printed: its text may hold a row
+        out(json.dumps({"failed": "UNEXPECTED:" + type(error).__name__}))
         return 1
 
 

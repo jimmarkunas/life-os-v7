@@ -97,37 +97,6 @@ def g2_approved(ws, source):
     return any(source in labels for labels in G2_LIST.get(ws, {}).values())
 
 
-# The one switch for words a person wrote (Jim, Dec 26 2026): titles of tasks, follow-ups, calendar entries, meetings, notes,
-# decisions and memory lines are not stored in the first load, and a word list never decides which are private. Off by
-# default; the record keeps a neutral label made from its kind and date, and its reference opens the source.
-STORE_FREE_TEXT = False
-# G2 list items whose page titles are fixed names and stay; every other page title is free text.
-TITLED_PAGES = ("goals and quarter pages", "move pages")
-_FREE_TEXT_KINDS = ("Task", "Meeting", "Page")
-
-
-def g2_titled_page(ws, source):
-    """True when a source label is on a G2 item that names pages."""
-    return any(source in G2_LIST.get(ws, {}).get(item, ()) for item in TITLED_PAGES)
-
-
-def neutral_name(row):
-    """The row with a free-text title swapped for a neutral label (`Task, due 2026-12-30`); a row of a fixed-list name is
-    returned as it is. The date is the row's own due or next date, else the day of its source version."""
-    kind = row.get("kind")
-    if STORE_FREE_TEXT or kind not in _FREE_TEXT_KINDS or "name" not in row:
-        return row
-    if kind == "Page" and g2_titled_page(row.get("ws"), row.get("source")):
-        return row
-    day = next((row[f] for f in ("due", "next") if _DAY.match(str(row.get(f) or ""))), None)
-    if day:
-        label = f"{kind}, {'due' if row.get('due') else 'next'} {day}"
-    else:
-        version = str(row.get("source_version") or "")[:10]
-        label = f"{kind}, {version}" if _DAY.match(version) else f"{kind}, undated"
-    return {**row, "name": label}
-
-
 def g2_workspaces(source):
     """-> the workspaces whose G2 list holds a source label. A row is clear only when this is its own one workspace."""
     return {ws for ws in G2_LIST if g2_approved(ws, source)}

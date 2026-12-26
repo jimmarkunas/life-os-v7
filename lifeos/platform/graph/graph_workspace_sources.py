@@ -124,7 +124,7 @@ def _node_row(old, workspace, source, source_version):
         if field in old:
             row[field] = old[field]
     _no_contact_name(row)
-    return gw.validate_node(gw.neutral_name(row))
+    return gw.validate_node(row)
 
 
 def _own_workspace(row):
@@ -190,7 +190,7 @@ def from_source_rows(records, links):
             _excluded(row)
             _allowed(source, row.get("ws"))
             _no_contact_name(row)
-            made.append(gw.validate_node(gw.neutral_name(dict(row))))
+            made.append(gw.validate_node(dict(row)))
         except Exception as error:
             if isinstance(row, dict) and all(isinstance(row.get(f), str) for f in ("ws", "kind", "key")):
                 dropped.add(gw.record_id(row))
