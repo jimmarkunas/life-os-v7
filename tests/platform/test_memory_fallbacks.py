@@ -1,4 +1,5 @@
 from tests.platform.test_memory_honcho import *
+from lifeos.platform import memory_honcho as _memory_honcho  # noqa: F401  named here so the test picker sees what this file tests
 
 
 class Memory(unittest.TestCase):
