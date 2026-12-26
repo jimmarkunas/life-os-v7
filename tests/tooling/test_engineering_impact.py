@@ -44,7 +44,8 @@ class EngineeringImpact(unittest.TestCase):
         self.assertIn("tools/generate_gateway_ops.py", {i["item"] for i in answer["depends_on_it"]["items"]})
 
     def test_what_changes_together_by_habit_comes_first_short_with_its_reason_and_is_not_repeated(self):
-        answer = ei.impact("lifeos/platform/graph/graph_tools.py")
+        with mock.patch.object(ei, "_changed", return_value=True):  # an operation in it changes
+            answer = ei.impact("lifeos/platform/graph/graph_tools.py")
         first = answer["must_change_or_check"]
         names = {i["item"] for i in first["items"]}
         self.assertLessEqual(first["total"], ei.FIRST_MAX)
@@ -52,12 +53,11 @@ class EngineeringImpact(unittest.TestCase):
             {"lifeos/buzz/gateway_ops.json", "lifeos/platform/mcp_access.json", "lifeos/platform/codes.json"} <= names
         )
         self.assertTrue(all(i["source"].startswith(("check:", "history:")) and i["kind"] for i in first["items"]))
-        for part in ("depends_on_it", "tests", "release"):
+        for part in ("depends_on_it", "tests"):  # the manifest is also said as shipped, under release
             self.assertFalse(names & {i["item"] for i in answer[part]["items"]}, part)
-        self.assertIn(
-            "tests/platform/test_mcp_access.py",
-            {i["item"] for i in ei.impact("lifeos/platform/graph/graph_tools.py", limit=500)["tests"]["items"]},
-        )
+        with mock.patch.object(ei, "_changed", return_value=True):
+            tests = ei.impact("lifeos/platform/graph/graph_tools.py", limit=500)["tests"]["items"]
+        self.assertIn("tests/platform/test_mcp_access.py", {i["item"] for i in tests})
 
     def test_each_habit_rule_names_only_what_the_check_that_enforces_it_demands(self):
         def first(path):
@@ -98,7 +98,8 @@ class EngineeringImpact(unittest.TestCase):
         self.assertFalse(ei._changed(ei.ROOT, "tools/module_index.py", head, "HEAD", ei._doc_line))
         self.assertTrue(ei._changed(ei.ROOT, "tools/not_a_file_yet.py", head, "HEAD", ei._doc_line))
         self.assertEqual(ei._decision_lines("## D1 A\nbody\n## D2 B\nAmends D1."), ["## D1 A", "## D2 B", "Amends D1."])
-        self.assertIn(ei.GATEWAY_OPS, first("lifeos/platform/orchestrator.py"))
+        with mock.patch.object(ei, "_changed", return_value=True):
+            self.assertIn(ei.GATEWAY_OPS, first("lifeos/platform/orchestrator.py"))
         self.assertNotIn(ei.GATEWAY_OPS, first("lifeos/platform/memory_tools.py"))
         self.assertNotIn(ei.GATEWAY_OPS, first("lifeos/edge/concord/gateway.py"))
 
@@ -113,6 +114,16 @@ class EngineeringImpact(unittest.TestCase):
             "items"
         ]  # the operation and its grant
         self.assertLessEqual({ei.GATEWAY_OPS, "lifeos/platform/mcp_access.json"}, {i["item"] for i in held})
+        job = ei.impact(".github/workflows/v3-pages.yml", limit=None)["tests"]["items"]  # a test that names its job
+        self.assertIn("tests/platform/test_maintenance_status.py", {i["item"] for i in job})
+        honcho = ei.impact("lifeos/platform/memory_honcho.py")  # no operation changes: no generated file, but shipped
+        self.assertEqual(
+            (
+                ei.GATEWAY_OPS in {i["item"] for i in honcho["must_change_or_check"]["items"]},
+                honcho["release"]["total"],
+            ),
+            (False, 1),
+        )
         tests = ei.impact("lifeos/buzz/mcp.py", limit=5)["tests"]
         names = [i["item"] for i in ei.impact("lifeos/buzz/mcp.py", limit=None)["tests"]["items"]]
         self.assertEqual((len(tests["items"]) + tests["left"], len(names)), (tests["total"], len(set(names))))

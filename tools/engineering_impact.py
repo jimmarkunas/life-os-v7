@@ -151,6 +151,21 @@ def _changed(root, path, text, rev, extract):
     return exists.returncode == 0  # the revision is readable and the file is not in it: the file is new
 
 
+def _operation_part(text, ops):
+    """What of a module says which gateway operations it holds: the operation names it quotes and its module-level OPS."""
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return None
+    table = [
+        ast.get_source_segment(text, n)
+        for n in tree.body
+        if isinstance(n, (ast.Assign, ast.AnnAssign))
+        and any(getattr(t, "id", None) == "OPS" for t in (n.targets if isinstance(n, ast.Assign) else [n.target]))
+    ]
+    return sorted(n for n in ops if f'"{n}"' in text), table
+
+
 def _checks(root, path, text, rev="HEAD"):
     """-> the files a check of the repository demands be changed or looked at together with `path`, each with its reason."""
     out = []
@@ -216,7 +231,11 @@ def _checks(root, path, text, rev="HEAD"):
         and sum(f'"{n}"' in text for n in ops) >= 3
         and (path == "lifeos/buzz/mcp.py" or re.search(r"^OPS\b", text, re.M) is not None)
     )  # a handler module: it registers the operations by name in a module-level OPS
-    if path == GATEWAY_OPS or path == "lifeos/buzz/gateway_ops.py" or defines:
+    if (
+        path == GATEWAY_OPS
+        or path == "lifeos/buzz/gateway_ops.py"
+        or (defines and _changed(root, path, text, rev, lambda t: _operation_part(t, ops)))
+    ):  # a handler module regenerates the tables only when an operation in it changes
         for item in (GATEWAY_OPS, *GENERATED):
             add(
                 item,
@@ -322,6 +341,26 @@ def _workflow_follows(root, path, text, known):
 
 def _some(names):
     return ", ".join(names[:3]) + (" ..." if len(names) > 3 else "")
+
+
+def _job_names(root, path, text):
+    """The names a workflow's jobs go by: its job ids, its stem, and the keys the schedule and timeout registries give them."""
+    base = pathlib.Path(path).name
+    names = {pathlib.Path(path).stem, *re.findall(r"^  ([A-Za-z][\w-]*):\s*$", text.split("\njobs:", 1)[-1], re.M)}
+    try:
+        names |= {
+            j.get("key")
+            for j in json.loads(_text(root / "lifeos/platform/scheduled_jobs.json"))["jobs"]
+            if j.get("source") == base
+        }
+        names |= {
+            k.split("::", 1)[1]
+            for k in json.loads(_text(root / "lifeos/platform/timeouts.json"))["jobs"]
+            if k.startswith(base + "::")
+        }
+    except (ValueError, KeyError, TypeError):
+        pass
+    return {n for n in names if isinstance(n, str) and len(n) >= 6}
 
 
 def _by_closeness(item):
@@ -477,7 +516,10 @@ def impact(target, root=ROOT, limit=CAP, rev="HEAD"):
             for file, how in _workflow_follows(root, path, text, known):
                 if file != path:
                     needs.append(_item(file, how, "repo:" + path))
+            jobs = _job_names(root, path, text)
             for name, body in testindex.test_texts(root).items():
+                if any(f'"{j}"' in body or f"'{j}'" in body for j in jobs):
+                    add_test(name, (0, 1, name), "test, names a job of it", "repo:tests/ names a job of " + path)
                 if _WORKFLOWS_DIR.search(body):
                     add_test(
                         name,
@@ -532,7 +574,7 @@ def impact(target, root=ROOT, limit=CAP, rev="HEAD"):
     named |= {i["item"] for i in may}
     needed_by = [i for i in needed_by if i["item"] not in named]
     test_items = [i for _, i in tests.values() if i["item"] not in named]
-    release = [i for i in release if i["item"] not in named]
+    release = [i for i in release if i["item"] not in named or i["item"] == MANIFEST]  # shipped stays said
     return {
         "target": path,
         "kind": "file",
@@ -554,8 +596,9 @@ def main(argv=None):
         "--limit", type=int, default=CAP, help="items shown in each list; the answer says how many are left"
     )
     ap.add_argument("--all", action="store_true", help="show every item")
+    ap.add_argument("--rev", default="HEAD", help="compare the file with this revision (the change is what differs)")
     args = ap.parse_args(argv)
-    answer = impact(args.target, args.root, None if args.all else args.limit)
+    answer = impact(args.target, args.root, None if args.all else args.limit, args.rev)
     if answer is None:
         print("unknown target: not a file, module, service or build record")
         return 1
