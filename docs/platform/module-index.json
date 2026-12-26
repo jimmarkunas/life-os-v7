@@ -501,6 +501,7 @@
 "lifeos/sources/newsletters/sweep.py":"Stage 1 - sweep: move job-newsletter mail from Inbox to the J Newsletters label.",
 "lifeos/sources/pipeline/__init__.py":"Hiring and outreach stages on the Job Ledger: Hiring Pipeline, job-page outreach table, manual job.",
 "lifeos/sources/pipeline/graph_notes.py":"Verified recruiters and coordinators read from the machine-owned Hiring Pipeline opportunity pages, for the personal graph.",
+"lifeos/sources/pipeline/graph_workspace_readers.py":"One reader for each approved source (gate G2) that had none, over the clients the system already has.",
 "lifeos/sources/pipeline/hiring.py":"Hiring Pipeline stage (no mail): compose Ledger, Pipeline pages and Calendar evidence into the Daily Report region.",
 "lifeos/sources/pipeline/job_page_outreach.py":"The outreach table on each Job Ledger job page: one V7-owned region per page, below the Network Leads block.",
 "lifeos/sources/pipeline/manual_job.py":"One job named by hand. Manual only (jobs.yml, command manual-job); a dry run unless live.",

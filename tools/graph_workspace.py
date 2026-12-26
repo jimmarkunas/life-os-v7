@@ -32,6 +32,7 @@ from lifeos.platform.graph import graph_aura, graph_index as gi  # noqa: E402
 from lifeos.platform.graph import graph_workspace as gw, graph_workspace_read as gwr  # noqa: E402
 from lifeos.platform.graph import graph_workspace_sources as gws  # noqa: E402
 from lifeos.platform.graph.graph_sources import SourceError  # noqa: E402
+from lifeos.sources.pipeline import graph_workspace_readers as gwn  # noqa: E402
 from tools import graph_index_backup as backup  # noqa: E402
 
 # The one delete, and its read-back. The area is written into the text: no argument can name another one.
@@ -236,10 +237,42 @@ def _registered():
     return codes.declared()[0]
 
 
-def real_rows(readers, day):
+# which status of the present readers answers each list item that has no reader of its own in graph_workspace_readers
+PRESENT = {
+    "goals and quarter pages": "goals, quarter pages and Jira tickets",
+    "Jira work and move tickets": "goals, quarter pages and Jira tickets",
+    "career evidence": "career evidence",
+    "LinkedIn export": "people: LinkedIn",
+    "calendar": "people: calendar",
+    "contacts": "people: contacts",
+    "mail headers only": "people: mail headers",
+    "meeting notes": "people: meeting notes",
+}
+
+
+def approved(records, status, own):
+    """Every item of the approved list with its state and record count."""
+    out = {}
+    for ws, items in gw.G2_LIST.items():
+        out[ws] = {}
+        for item, labels in items.items():
+            count = sum(1 for r in records if r["ws"] == ws and r["source"] in labels)
+            state = own.get((ws, item))
+            if state is None and ws == "Personal":
+                name = PRESENT.get(item, "")
+                state = status.get(name) or (status.get("people table") if name.startswith("people: ") else None)
+            state = state or "unavailable:SOURCE_INCOMPLETE"
+            if state in (READ, EMPTY):
+                state = READ if count else EMPTY
+            out[ws][item] = {"state": state, "records": count}
+    return out
+
+
+def real_rows(readers, day, more=None):
     """Read each source and turn it into rows. Each source is read with rows, read and empty, or unavailable with a fixed
-    code; one reader may report several sources. -> (records, links, rejected rows, records merged, {source: state})."""
-    batches, status = [], {}
+    code; one reader may report several sources.
+    -> (records, links, rejected rows, records merged, {source: state}, {(workspace, item): state})."""
+    batches, status, own = [], {}, {}
     for name, (read, fallback, workspace) in readers.items():
         try:
             nodes, links, states = read()
@@ -254,7 +287,22 @@ def real_rows(readers, day):
             batches.append(
                 gws.from_reader_output(nodes, links, workspace=workspace, source=fallback, source_version=day)
             )
-    return (*gws.combine(batches), status)
+    for (ws, item), read in (more or {}).items():
+        try:
+            nodes, links, left = read()
+        except (Exception, SystemExit) as error:
+            own[ws, item] = "unavailable:" + _code(error)
+            continue
+        made, made_links, rejected = gws.from_source_rows(nodes, links)
+        batches.append((made, made_links, left + rejected))
+        own[ws, item] = READ if made else EMPTY
+    return (*gws.combine(batches), status, own)
+
+
+def _load(names, optional=None):
+    from tools.graph_index_sync import load_secrets
+
+    return load_secrets(names, optional=optional)
 
 
 def _login():
@@ -278,7 +326,7 @@ def snapshot(served, area):
     return out
 
 
-def real(args, out, area=None, readers=None, served=None, environ=None, now=None):
+def real(args, out, area=None, readers=None, served=None, environ=None, now=None, more=None):
     live = args.apply and args.live
     if args.hide:
         out(json.dumps({"mode": "dry-run", "action": "hide", "ns": gw.NS_REAL, "deleted": 0}))
@@ -293,8 +341,11 @@ def real(args, out, area=None, readers=None, served=None, environ=None, now=None
         _refused("BACKUP_NOT_DURABLE")  # the backup is always a new file
     if now is None:
         now = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
-    readers = readers or personal_readers(os.environ if environ is None else environ, now)
-    records, links, rejected, merged, status = real_rows(readers, now.date().isoformat())
+    environ = os.environ if environ is None else environ
+    if more is None:
+        more = {} if readers else gwn.readers(environ, now, _load)  # made-up readers bring no live ones with them
+    readers = readers or personal_readers(environ, now)
+    records, links, rejected, merged, status, own = real_rows(readers, now.date().isoformat(), more)
     waiting = {ws: [name for name, labels in items.items() if not labels] for ws, items in gw.G2_LIST.items()}
     out(
         json.dumps(
@@ -304,6 +355,7 @@ def real(args, out, area=None, readers=None, served=None, environ=None, now=None
                 "ns": gw.NS_REAL,
                 "approval": gw.G2_APPROVAL,
                 "sources": status,
+                "approved_sources": approved(records, status, own),
                 "on_the_list_without_a_reader": waiting,
                 **gws.counts(records, links, rejected, merged),
             }
@@ -311,7 +363,7 @@ def real(args, out, area=None, readers=None, served=None, environ=None, now=None
     )
     if not live:
         return 0
-    if any(state not in (READ, EMPTY) for state in status.values()):
+    if any(state not in (READ, EMPTY) for state in [*status.values(), *own.values()]):
         _refused("SOURCE_INCOMPLETE")  # a load without a source would hide what an earlier load of it wrote
     if area is None:
         from tools.graph_index_sync import live_parts
@@ -328,7 +380,7 @@ def real(args, out, area=None, readers=None, served=None, environ=None, now=None
     return 0
 
 
-def main(argv=None, out=print, area=None, reads=None, readers=None, served=None, environ=None, now=None):
+def main(argv=None, out=print, area=None, reads=None, readers=None, served=None, environ=None, now=None, more=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--live", action="store_true")
@@ -342,7 +394,7 @@ def main(argv=None, out=print, area=None, reads=None, readers=None, served=None,
         parser.error("--hide is for the real area: add --real")
     try:
         if args.real:
-            return real(args, out, area, readers, served, environ, now)
+            return real(args, out, area, readers, served, environ, now, more)
         nodes, links = gw.validate_all(*gw.fixture())
         action = "remove" if args.remove else "load"
         out(

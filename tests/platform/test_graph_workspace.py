@@ -512,7 +512,7 @@ class RealArea(unittest.TestCase):
         people = {f"people: {name}": "read" for name in tool.PEOPLE.values()}
         self.assertEqual(lines[0]["sources"], {"career evidence": "read", **people})
         self.assertEqual(lines[0]["records_merged"], 1)
-        self.assertIn("follow-ups", lines[0]["on_the_list_without_a_reader"]["Bytalos"])
+        self.assertEqual(lines[0]["on_the_list_without_a_reader"], {"Personal": [], "Bytalos": []})
         self.assertEqual(self.run_tool(["--real", "--apply", "--live"])[1][-1], {"refused": "BACKUP_REQUIRED"})
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "backup.json")

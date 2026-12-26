@@ -64,30 +64,27 @@ def _people(prefix):
 G2_LIST = {
     "Personal": {
         "goals and quarter pages": ("notion:vision-master",),
-        "move pages": (),
+        "move pages": ("notion:move-pages",),
         "career evidence": ("notion:career-evidence",),
-        "skills and tools": (),
-        "target companies": (),
+        "skills and tools": ("notion:skills-and-tools",),
+        "target companies": ("notion:target-companies", "drive:target-companies"),
         "LinkedIn export": _people("drive"),
         "Jira work and move tickets": ("jira:jfm",),
         "calendar": _people("calendar"),
         "contacts": _people("contacts"),
         "mail headers only": _people("gmail"),
-        "tasks": (),
+        "tasks": ("todoist:personal-tasks",),
         "meeting notes": _people("granola"),
-        "follow-ups": (),
+        "follow-ups": ("followup:personal",),
     },
     "Bytalos": {
-        name: ()
-        for name in (
-            "business plan",
-            "buyer research",
-            "market research",
-            "work calendar matches",
-            "team meeting notes",
-            "tasks",
-            "follow-ups",
-        )
+        "business plan": ("notion:business-plan",),
+        "buyer research": ("notion:buyer-research",),
+        "market research": ("notion:market-research",),
+        "work calendar matches": ("calendar:work",),
+        "team meeting notes": ("notion:team-meeting-notes",),
+        "tasks": ("todoist:bytalos-tasks",),
+        "follow-ups": ("followup:bytalos",),
     },
 }
 
