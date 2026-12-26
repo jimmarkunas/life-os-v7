@@ -265,7 +265,7 @@ def run(
         return {"mode": "refused", "reason": "manifest_invalid"}
     folder = (env.get("NOTION_FIXER_BACKUP_DIR") or "").strip()
     if apply:
-        if (env.get(SWITCH) or "").strip().lower() != "on":
+        if (env.get("NOTION_FIXER_SWITCH") or "").strip().lower() != "on":
             return {"mode": "refused", "reason": "switch_off"}
         where = Path(folder).resolve() if folder else None
         if where is None or not where.is_dir() or where == REPO or REPO in where.parents:
