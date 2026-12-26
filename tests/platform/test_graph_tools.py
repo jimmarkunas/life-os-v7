@@ -566,21 +566,6 @@ class _AskSources(unittest.TestCase):
         self.assertLessEqual(len(out["facts"]), 3)
         self.assertTrue(all(f["cite"] for f in out["facts"]))
 
-    def test_a_memory_that_says_what_was_asked_keeps_a_place_and_an_unrelated_one_does_not(self):
-        def shown(memory):
-            facts = [("status T-1", "Done", "jira"), ("LINK a", "x", "jira"), ("LINK b", "x", "jira")]
-            facts = [
-                {"subject": s, "value": v, "source": o, "authority": "canonical", "cite": "c"} for s, v, o in facts
-            ]
-            facts.append(
-                {"subject": "memory m", "value": memory, "source": "honcho", "authority": "derived", "cite": "c"}
-            )
-            args = {"question": "Are made-up kites painted twice?", "_client": "c"}
-            return [f["subject"] for f in gt._gate({"facts": facts}, {}, args, True)["facts"]]
-
-        self.assertEqual(shown("A kite is painted once."), ["status T-1", "LINK a", "memory m"])
-        self.assertEqual(shown("The shed is blue."), ["status T-1", "LINK a", "LINK b"])
-
     def test_two_targets_are_ambiguous_and_a_name_the_graph_does_not_hold_is_unknown(self):
         out = self.natural("does LIFE-9001 block LIFE-9002")
         self.assertEqual((out["status"], out["facts"]), ("AMBIGUOUS", []))

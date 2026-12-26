@@ -288,6 +288,21 @@ class MemoryLinks(unittest.TestCase):
             )
             self.assertEqual(sum(r["fact"].startswith("Drive file") for r in out["summary"]["now"]), kept)
 
+    def test_a_memory_that_says_what_was_asked_keeps_a_place_and_an_unrelated_one_does_not(self):
+        def shown(memory):
+            facts = [("status T-1", "Done", "jira"), ("LINK a", "x", "jira"), ("LINK b", "x", "jira")]
+            facts = [
+                {"subject": s, "value": v, "source": o, "authority": "canonical", "cite": "c"} for s, v, o in facts
+            ]
+            facts.append(
+                {"subject": "memory m", "value": memory, "source": "honcho", "authority": "derived", "cite": "c"}
+            )
+            args = {"question": "Are made-up kites painted twice?", "_client": "c"}
+            return [f["subject"] for f in gt._gate({"facts": facts}, {}, args, True)["facts"]]
+
+        self.assertEqual(shown("A kite is painted once."), ["status T-1", "LINK a", "memory m"])
+        self.assertEqual(shown("The shed is blue."), ["status T-1", "LINK a", "LINK b"])
+
 
 if __name__ == "__main__":
     unittest.main()
