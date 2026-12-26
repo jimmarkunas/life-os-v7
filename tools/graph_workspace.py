@@ -219,7 +219,7 @@ def personal_readers(environ, now):
         people_sources = sync.graph_people_sources
         people_sources.use_hostinger_settings(sync.load_secrets({}, optional=people_sources.HOSTINGER_NAMES))
         central = now.replace(tzinfo=timezone.utc).astimezone(ZoneInfo("America/Chicago")).date().isoformat()
-        nodes, links, report = sync.graph_people_jobs.table_people_records(central, excluded)
+        nodes, links, report = sync.graph_people_jobs.table_people_records(central, excluded, only=tuple(PEOPLE))
         return nodes, links, people_states(report)
 
     return {
