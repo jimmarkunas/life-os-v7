@@ -236,6 +236,8 @@ class Pages(unittest.TestCase):
         self.notion.nodes[TABLE][1] = ("page_id", OUTSIDE)
         self.notion.nodes["8" * 32] = ["Colors, questions", ("data_source_id", TABLE)]
         self.notion.edit("8" * 32, block("table", "# | Question | Right answer", "1 | Which tail? | A blue one"))
+        self.notion.nodes["9" * 32] = ["Pay Stubs, blue tail", ("data_source_id", TABLE)]
+        self.notion.edit("9" * 32, block("paragraph", "A blue tail was paid."))
         with mock.patch.object(canon, "ROOTS", (canon.mark(TABLE),)):
             search = self.search()
             self.assertEqual({f["title"] for f in search.ask("a blue tail, launching", {})["facts"]}, {"Tail"})

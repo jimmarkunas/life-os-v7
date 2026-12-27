@@ -50,6 +50,8 @@ ROOTS = (
 ADVERTS = ("33d643ff4fa4edb4",)
 # The head of a table of test questions with their answers: such a page would answer the test with itself.
 _TEST = re.compile(r"(?:^|\| *)questions?\b.*\| *(?:right|correct|expected) answers?\b", re.I)
+# Money papers of an earlier job hang below career.
+_MONEY = re.compile(r"\bpay ?(?:stub|slip|check)s?\b|\bw-?2(?:.?s)?\b|\bunemployment\b|\btax (?:return|form)s?\b", re.I)
 # A title only. "Old" and "previous" count where a title or its last part begins, so "How old may a copy be" stays; what
 # happens "when a page is replaced" is a current rule.
 _WAS = r"superseded|retired|deprecated|archived|obsolete|outdated|replaced"
@@ -287,7 +289,7 @@ def _node(item, kind):
     else:
         rich = item.get("title")
     title = source_lookup._plain(rich) if isinstance(rich, list) else ""
-    out = _old(title) or bool(TGP.search(title))
+    out = _old(title) or bool(TGP.search(title) or _MONEY.search(title))
     return kind, above, int(out), item.get("last_edited_time")
 
 
@@ -443,8 +445,8 @@ class CanonSearch:
         return order if isinstance(order, int) else None
 
     def _place(self, db, ident, kind="page_id"):
-        """Which approved root a page hangs under, or why it is left out: "gone", "old" (or TGP, by a title on its way),
-        "outside" every root, or "broken": a step above it cannot be read. That step is not kept, so the next round asks
+        """Which approved root a page hangs under, or why it is left out: "gone", "title" (one on its way says old, TGP or
+        pay), "outside" every root, or "broken": a step above it cannot be read. That step is not kept, so the next round asks
         for it again."""
         first = ident
         for _ in range(40):
@@ -452,7 +454,7 @@ class CanonSearch:
             if node is None:
                 return "gone" if ident == first else "broken"
             if node[2]:
-                return "old"
+                return "title"
             if mark(ident) in ROOTS:
                 return ROOTS.index(mark(ident))
             kind, _, ident = node[1].partition(":")
