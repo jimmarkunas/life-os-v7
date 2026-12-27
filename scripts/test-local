@@ -11,7 +11,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT" || exit 3
 case "${1:-}" in
   ''|--list|--small-set) ;;
-  *) echo "test-local: supported options are --list and --small-set" >&2; exit 4 ;;
+  *) echo "test-local: unsupported option; the full suite is CI's job (supported options are --list and --small-set)" >&2; exit 4 ;;
 esac
 if [ "${1:-}" = --list ]; then exec bash "$ROOT/tools/test.sh" --quick --list; fi
 if [ "${1:-}" = --small-set ]; then
