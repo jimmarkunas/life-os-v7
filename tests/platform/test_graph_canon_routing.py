@@ -59,6 +59,17 @@ class CanonRouting(unittest.TestCase):
         self.assertEqual(search.calls, [])
         self.assertEqual(result["skipped"].get("notion"), "denied")
 
+    def test_loading_canon_pages_are_not_reported_as_unknown(self):
+        class LoadingSearch(Search):
+            def search(self, question):
+                self.calls.append(question)
+                return {"facts": [], "freshness": "loading", "loading": True}
+
+        result = ask(LoadingSearch([]))
+        self.assertEqual(result["status"], "PARTIAL")
+        self.assertEqual(result["skipped"].get("notion"), "loading")
+        self.assertIn("still loading", result["notice"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -71,7 +71,7 @@ class _Search(unittest.TestCase):
         ):
             instance.warm()
         self.assertEqual(set(instance._pages), {PAGE_A, PAGE_B})
-        result = instance.search("sample request alpha")
+        result = instance.search("sample request alpha", lambda: True)
         self.assertTrue(result["facts"])
         self.assertIn("Access", result["facts"][0]["subject"])
         self.assertEqual(result["revision"]["pages"][0]["last_edited_time"], NOW.isoformat())
@@ -100,12 +100,13 @@ class _Search(unittest.TestCase):
                 "vector": None,
             }
         ]
-        result = instance.search("records")
+        result = instance.search("records", lambda: True)
         self.assertIn("must be retained", result["facts"][0]["value"])
         self.assertEqual(result["revision"]["pages"][0]["last_edited_time"], changed["modified"].isoformat())
 
     def test_no_matching_passage_is_unknown_to_caller(self):
-        instance = canon.CanonSearch({}, lambda _ident: None, embed=lambda *_a, **_k: [1.0, 0.0])
+        page = {"id": PAGE_A, "title": "Rules", "modified": NOW, "text": "# Access\nAccess rules"}
+        instance = canon.CanonSearch({}, lambda _ident: page, embed=lambda *_a, **_k: [1.0, 0.0])
         instance._passages = [
             {
                 "page_id": PAGE_A,
@@ -117,8 +118,8 @@ class _Search(unittest.TestCase):
                 "vector": [1.0, 0.0],
             }
         ]
-        result = instance.search("sample request gamma")
-        self.assertEqual(result["facts"], [])
+        result = instance.search("sample request gamma", lambda: True)
+        self.assertEqual(result["facts"][0]["confidence"], "uncertain")
         self.assertEqual(result["freshness"], "fresh")
 
     def test_failed_candidate_revalidation_is_unavailable_not_empty(self):
@@ -134,7 +135,7 @@ class _Search(unittest.TestCase):
                 "vector": None,
             }
         ]
-        self.assertIsNone(instance.search("records access"))
+        self.assertIsNone(instance.search("records access", lambda: True))
 
     def test_warm_requires_a_live_grant_before_reading_pages(self):
         calls = []
@@ -142,6 +143,11 @@ class _Search(unittest.TestCase):
         with self.assertRaises(PermissionError):
             instance.warm(lambda: False)
         self.assertEqual(calls, [])
+
+    def test_cached_pages_are_not_returned_without_the_callers_grant(self):
+        instance = canon.CanonSearch({}, lambda _ident: None, embed=lambda *_a, **_k: None)
+        instance._passages = [{"page_id": PAGE_A, "terms": {"access"}, "vector": None}]
+        self.assertIsNone(instance.search("access", lambda: False))
 
     def test_current_canon_removes_a_conflicting_recalled_memory(self):
         result = {
@@ -185,6 +191,8 @@ class _Search(unittest.TestCase):
         self.assertTrue(canon._test_artifact("Notes", "Question: what changed?\nAnswer: fixture text"))
         self.assertTrue(canon._test_artifact("Notes", "1. What changed this week?\nExpected: fixture text"))
         self.assertTrue(canon._test_artifact("Notes", "| Prompt | Evidence |\n|---|---|\n| What changed? | Fixture |"))
+        self.assertTrue(canon._test_artifact("Notes", "Answer | Question\nfixture | What changed?"))
+        self.assertTrue(canon._test_artifact("Notes", "Input | Expected output\nfixture | value"))
 
     def test_synthetic_memory_id_digits_do_not_create_a_numeric_conflict(self):
         result = {
@@ -198,6 +206,42 @@ class _Search(unittest.TestCase):
         out = canon.canonical_memory_wins(result, ["Access requires 30 days."])
         self.assertEqual(len(out["facts"]), 2)
         self.assertEqual(out["conflicts"], [])
+
+    def test_historical_title_and_top_callout_are_excluded(self):
+        self.assertTrue(canon._historical_page({"title": "History of rules", "text": "current"}))
+        self.assertTrue(
+            canon._historical_page({"title": "Requirements", "top": [{"type": "callout", "lines": ["Superseded"]}]})
+        )
+
+    def test_nonpersonal_workspace_markers_are_excluded(self):
+        self.assertTrue(canon._outside_workspace(route_key="bytalos_people"))
+        self.assertTrue(canon._outside_workspace(role="tgp advisor"))
+        self.assertTrue(canon._outside_workspace(text="Workspace: Bytalos\nprivate project"))
+        self.assertFalse(canon._outside_workspace(route_key="personal_goals"))
+
+    def test_loading_is_reported_instead_of_an_empty_answer(self):
+        instance = canon.CanonSearch({}, lambda _ident: None, embed=lambda *_a, **_k: None)
+        instance._warm_done.clear()
+        instance.start_warm = lambda _permitted=None: None
+        instance._warm_done.wait = lambda timeout=None: False
+        self.assertTrue(instance.search("sample query", lambda: True)["loading"])
+
+    def test_lexical_fallback_returns_uncertain_passages_when_embedding_is_unavailable(self):
+        page = {"id": PAGE_A, "title": "Requirement", "modified": NOW, "text": "# Purpose\nA different phrase."}
+        instance = canon.CanonSearch({}, lambda _ident: page, embed=lambda *_a, **_k: (_ for _ in ()).throw(OSError()))
+        instance._passages = [
+            {
+                "page_id": PAGE_A,
+                "title": "Requirement",
+                "revision": NOW.isoformat(),
+                "section": "Purpose",
+                "text": "A different phrase.",
+                "terms": {"different", "phrase"},
+                "vector": None,
+            }
+        ]
+        result = instance.search("unrelated question", lambda: True)
+        self.assertEqual(result["facts"][0]["confidence"], "uncertain")
 
     def test_cold_cache_waits_for_authorized_background_warm(self):
         page = {"id": PAGE_A, "title": "Fixture", "modified": NOW, "text": "# Access\nAccess requires approval."}
@@ -236,7 +280,7 @@ class _Search(unittest.TestCase):
             }
             for ident in (PAGE_A, PAGE_B)
         ]
-        result = instance.search("access approval")
+        result = instance.search("access approval", lambda: True)
         self.assertTrue(result["facts"])
         self.assertTrue(result["partial"])
 

@@ -20,18 +20,19 @@ _STOP = frozenset(
     "there these they this was were what when where which who whom why with you your".split()
 )
 _ROUTE = re.compile(r"canon|rule|decision|requirement|v8|people|correct|policy|develop|knowledge|scope|access", re.I)
-_CANON_LINK_TITLE = re.compile(
-    r"\b(?:v8 master|people check|rule|decision|correction|requirement|req[-\s#:]?\d+)\b", re.I
-)
+_OUTSIDE_WORKSPACE = re.compile(r"(?<![a-z0-9])(?:bytalos|tgp)(?![a-z0-9])", re.I)
+_WORKSPACE_LABEL = re.compile(r"(?im)^\s*(?:workspace|area)\s*[:|]\s*(?:bytalos|tgp)\s*(?:$|[|])")
+_HISTORICAL = re.compile(r"\b(?:history|historical|archive|past|previous|superseded|retired|archived)\b", re.I)
+_CANON_LINK_TITLE = re.compile(r"\b(?:v8|people|rule|decision|correction|requirement|req[-\s#:]?\d+)\b", re.I)
 _NOT_SOURCE = re.compile(r"test|question|baseline|data check", re.I)
-_QUESTION_FIELD = re.compile(r"(?im)^\s*(?:question|prompt)\s*[:|]|\|\s*(?:question|prompt)\s*\|")
+_QUESTION_FIELD = re.compile(r"(?im)^\s*(?:q|question|prompt|query)\s*[:|]|\|\s*(?:question|prompt|query)\s*\|")
 _ANSWER_FIELD = re.compile(
-    r"(?im)^\s*(?:answer|expected(?: answer| evidence)?|correct(?: answer)?|scoring rule)\s*[:|]"
-    r"|\|\s*(?:answer|expected answer|correct answer|scoring rule|expected evidence)\s*\|"
+    r"(?im)^\s*(?:a|answer|expected(?: answer| evidence)?|correct(?: answer)?|response|result|score)\s*[:|]"
+    r"|\|\s*(?:answer|expected answer|correct answer|scoring rule|expected evidence|response|result|score)\s*\|"
 )
-_TEST_TABLE_HEADER = re.compile(
-    r"(?im)^\s*\|[^\n]*(?:question|prompt|query)[^\n]*\|[^\n]*"
-    r"(?:answer|expected|result|score|evaluation|evidence)[^\n]*\|"
+_TEST_TABLE_QUESTION = re.compile(r"\b(?:question|prompt|query|input|task)\b", re.I)
+_TEST_TABLE_ANSWER = re.compile(
+    r"\b(?:answer|expected|correct|response|output|result|score|evaluation|evidence)\b", re.I
 )
 _NEGATIVE = frozenset(("not", "never", "cannot", "without", "prohibited", "forbidden", "denied"))
 _POSITIVE = frozenset(("must", "require", "required", "always", "allow", "allowed", "may", "should", "can"))
@@ -48,7 +49,33 @@ def _test_artifact(title, text):
         return True
     question = _QUESTION_FIELD.search(text) or re.search(r"(?m)^\s*\d+[.)]\s+.{12,}\?\s*$", text)
     answer = _ANSWER_FIELD.search(text) or re.search(r"(?m)^\s*(?:answer|expected|score)\s*[:|]", text, re.I)
-    return bool((question and answer) or _TEST_TABLE_HEADER.search(text))
+    for line in text.splitlines():
+        if "|" not in line:
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        joined = " ".join(cells)
+        if _TEST_TABLE_QUESTION.search(joined) and _TEST_TABLE_ANSWER.search(joined):
+            return True
+    return bool(question and answer)
+
+
+def _historical_page(page):
+    title = str(page.get("title") or "")
+    top = page.get("top") if isinstance(page.get("top"), list) else []
+    leading_callout = "\n".join(
+        "\n".join(block.get("lines") or []) for block in top if str(block.get("type") or "") == "callout"
+    )
+    leading = str(page.get("text") or "")[:1000]
+    return bool(_HISTORICAL.search(title) or _HISTORICAL.search(leading_callout) or _HISTORICAL.search(leading))
+
+
+def _outside_workspace(route_key="", role="", title="", text=""):
+    return bool(
+        _OUTSIDE_WORKSPACE.search(str(route_key))
+        or _OUTSIDE_WORKSPACE.search(str(role))
+        or _OUTSIDE_WORKSPACE.search(str(title))
+        or _WORKSPACE_LABEL.search(str(text)[:1000])
+    )
 
 
 def _split(text):
@@ -118,6 +145,9 @@ def _cosine(left, right):
 def provider(search, question, note):
     got = search.search(question, note.get("permitted")) if hasattr(search, "start_warm") else search.search(question)
     note["canon_warm"] = search.consume_warm_request() if hasattr(search, "consume_warm_request") else False
+    if isinstance(got, dict) and got.get("loading"):
+        note["canon_loading"] = True
+        return None
     if got:
         note["canon_partial"] = bool(got.get("partial"))
         if got["facts"]:
@@ -223,6 +253,8 @@ class CanonSearch:
         for route in index.get("routes", []):
             if not isinstance(route, dict) or not _ROUTE.search(str(route.get("key", ""))):
                 continue
+            if _outside_workspace(route_key=route.get("key", "")) or _HISTORICAL.search(str(route.get("key", ""))):
+                continue
             try:
                 check()
                 resolved = canon_pages.resolve_page("route:" + str(route.get("key", "")), self.environ)
@@ -233,6 +265,8 @@ class CanonSearch:
                 roots.add(resolved["page_id"])
         for role in index.get("role_pages", []):
             if isinstance(role, dict) and _ROUTE.search(str(role.get("role", ""))):
+                if _outside_workspace(role=role.get("role", "")) or _HISTORICAL.search(str(role.get("role", ""))):
+                    continue
                 try:
                     check()
                     resolved = canon_pages.resolve_page("role:" + str(role.get("role", "")), self.environ)
@@ -259,6 +293,8 @@ class CanonSearch:
                 continue
             title, text = str(got.get("title") or ""), str(got.get("text") or "")
             if page_id not in approved_roots and not _CANON_LINK_TITLE.search(title):
+                continue
+            if _outside_workspace(title=title, text=text) or _historical_page(got):
                 continue
             if _test_artifact(title, text):
                 continue
@@ -338,6 +374,8 @@ class CanonSearch:
         threading.Thread(target=run, name="canon-page-warm", daemon=True).start()
 
     def search(self, question, permitted=None):
+        if permitted is None or not permitted():
+            return None
         with self._lock:
             passages = list(self._passages)
         if not passages:
@@ -350,6 +388,8 @@ class CanonSearch:
             with self._lock:
                 passages = list(self._passages)
             if not passages:
+                if not self._warm_done.is_set():
+                    return {"facts": [], "freshness": "loading", "loading": True}
                 return None
         query_terms = set(_words(question))
         query_vector = None
@@ -360,11 +400,12 @@ class CanonSearch:
                 self._semantic_available = False
 
         ranked = []
+        lexical_only = query_vector is None
         for row in passages:
             lexical = len(query_terms & row["terms"]) / max(1, len(query_terms))
             semantic = _cosine(query_vector, row["vector"]) if query_vector and row["vector"] else 0.0
             score = (0.62 * semantic + 0.38 * lexical) if query_vector and row["vector"] else lexical
-            if score >= 0.12:
+            if lexical_only or score >= 0.12:
                 ranked.append((score, row))
         ranked.sort(key=lambda item: (-item[0], item[1]["title"], item[1]["section"]))
         candidates = []
@@ -388,7 +429,18 @@ class CanonSearch:
         # Validate the candidate revisions in parallel. A changed page is re-split before it can be cited.
         def current(row):
             try:
-                return self.fetch(row["page_id"])
+                if permitted and not permitted():
+                    return None
+                page = self.fetch(row["page_id"])
+                if permitted and not permitted():
+                    return None
+                if (
+                    not page
+                    or _historical_page(page)
+                    or _outside_workspace(title=page.get("title", ""), text=page.get("text", ""))
+                ):
+                    return None
+                return page
             except Exception:  # noqa: BLE001
                 return None
 
@@ -437,8 +489,15 @@ class CanonSearch:
             with self._lock:
                 self._warm_requested = True
             return {"facts": [], "freshness": "fresh", "revision": {"source": "notion", "pages": []}}
-        selected = valid[:2]
-        facts = [{"subject": f"{row['title']} — {row['section'] or 'page'}", "value": row["text"]} for row in selected]
+        selected = valid[:3]
+        facts = [
+            {
+                "subject": f"{row['title']} — {row['section'] or 'page'}",
+                "value": row["text"],
+                **({"confidence": "uncertain"} if lexical_only else {}),
+            }
+            for row in selected
+        ]
         revision = {
             "source": "notion",
             "pages": [{"page": r["title"], "last_edited_time": r["revision"]} for r in selected],

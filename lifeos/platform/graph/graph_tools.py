@@ -1811,6 +1811,10 @@ def _ask_sources(args, state):
     out = memory_router.reason(question, providers, authorized, sources=order)
     if note.get("canon_warm") and out["skipped"].get("notion") != "denied":
         state["canon_search"].start_warm(lambda: authorized("notion", "before"))
+    if note.get("canon_loading"):
+        out["status"] = "PARTIAL"
+        out["skipped"]["notion"] = "loading"
+        out["notice"] = "Canonical rule pages are still loading; this answer may be incomplete."
     if note.get("canon_partial") and "notion" in out["used"]:
         out["status"], out["skipped"]["notion"] = "PARTIAL", "could_not_be_read"
     out = graph_canon_search.canonical_memory_wins(out, note.get("canon_text", []))
@@ -2191,6 +2195,8 @@ def wire(environ, state):
     source_lookup.wire(environ, lookup)
     state["lookup"] = lambda target: source_lookup.read_source(target, lookup["fetchers"], datetime.now(timezone.utc))
     state["canon_search"] = graph_canon_search.wire(environ, lookup["fetchers"].get("notion"))
+    if (environ.get("NOTION_READONLY_TOKEN") or "").strip():
+        state["canon_search"].start_warm()
     from lifeos.platform import memory_honcho  # noqa: PLC0415  (only the recall path, with the service's own client)
 
     honcho = memory_honcho.client_from_env(environ)
