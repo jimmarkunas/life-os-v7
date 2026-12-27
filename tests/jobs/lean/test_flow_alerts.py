@@ -11,7 +11,7 @@ from unittest import mock
 
 from lifeos.jobs import alerts as jobs_alerts
 from lifeos.jobs import alertstate, daily, store
-from tests.lean import Db, example, rows
+from tests.lean import Db, example, make, rows
 
 NOW, TRACE = dt.datetime(2026, 10, 25, 12, 0), example("alerts")
 QUIET = {"published_24h": 5, "sources_failing": 0, "stuck_jobs": 0}
@@ -37,6 +37,13 @@ class Alerts(unittest.TestCase):
         found = jobs_alerts.detect({**QUIET, **counts, "daily": past}, NOW, due)
         return [f"{a.key} {a.severity}: {a.detail or a.title}" for a in found]
 
+    def state(self):
+        """The diagnostic's whole answer at NOW."""
+        self.db.dates = True
+        frozen = SimpleNamespace(**vars(dt) | {"datetime": SimpleNamespace(now=lambda zone: NOW.replace(tzinfo=zone))})
+        with mock.patch.object(alertstate, "dt", frozen):
+            return alertstate.run(0, False)
+
     def stored(self, jobs, sources=()):
         """What the stage counts, and what the diagnostic says is stuck, for jobs given with hours since each date."""
         for over in jobs:
@@ -49,11 +56,18 @@ class Alerts(unittest.TestCase):
         self.db.dates = True
         jobs_alerts.snapshot_hold(self.db, NOW)
         got = jobs_alerts.gather(self.db, NOW)
-        frozen = SimpleNamespace(**vars(dt) | {"datetime": SimpleNamespace(now=lambda zone: NOW.replace(tzinfo=zone))})
-        with mock.patch.object(alertstate, "dt", frozen):
-            state = alertstate.run(0, False)
+        state = self.state()
         recent = {name: [row["last24h"], row["per_day"]] for name, row in state["sources"].items()}
         return [{k: v for k, v in got.items() if v}, state["stuck"], recent]
+
+    def clouded(self, *jobs):
+        """What the diagnostic counts for scored jobs: [status, fit values, days since the cloud answer, has a text]."""
+        for status, fit, days, text in jobs:
+            job, at = self.db.job(status=status), NOW - dt.timedelta(days=days)
+            self.db.insert("v7_job_fit", **make("store_fit_row", job_id=job, cloud_at=at, scored_at=at, **fit))
+            if text:
+                self.db.insert("v7_job_descriptions", **make("store_description_row", job_id=job))
+        return self.state()["cloud_scores"]
 
     def body(self, *texts):
         """The counts the diagnostic gives for a page body, one block per list of texts."""
