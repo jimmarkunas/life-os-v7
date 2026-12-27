@@ -4,11 +4,13 @@ The pages are everything below a few approved root pages, by mark, so a new page
 from a title. What is cut from them is kept in one file in the service's own state folder and is never in a log. A thread
 of the service reads what changed and measures it, never while a question waits; a question only reads the file."""
 
+import collections
 import concurrent.futures
 import contextlib
 import hashlib
 import heapq
 import itertools
+import json
 import math
 import os
 import re
@@ -24,8 +26,11 @@ from lifeos.platform.notion import notion_pages
 from lifeos.platform.notion.notion_adapter import Client, NotionError
 
 # The approved root pages: the start of a sha256 of each id, as this repository is public. In this order: product and
-# development, infrastructure, assistant configuration, goals, the Bytalos plan, the application protocol, career. The page above
-# them is no root: health, money, tokens and client notes hang there too.
+# development, infrastructure, assistant configuration, goals, the Bytalos plan, the application protocol, career; then what
+# hangs beside career: resume and portfolio, the content calendar, three brand strategies, and the table of
+# career evidence. The page above them is no root: health, money, tokens and client notes hang there too, and
+# the pages on how Jim writes hold family stories and words of clients. Nor is the brand
+# page: courses, saved libraries and design files of others hang there.
 ROOTS = (
     "ea9c199fb5ea9986",
     "4edeae72df22ed16",
@@ -34,7 +39,19 @@ ROOTS = (
     "04fbc9a7ab285e73",
     "156e4fdc50757848",
     "3653666ff1f2b770",
+    "9118c9d06bc56522",
+    "9e80939c0ff6793a",
+    "ecbb58a41982115a",
+    "6464953a8c12f1e4",
+    "c2a13090e34a33ba",
+    "f860db6bc6b164dd",
 )
+# A table of job adverts. The listing leaves out most of its older rows; they are counted and not read.
+ADVERTS = ("33d643ff4fa4edb4",)
+# The head of a table of test questions with their answers: such a page would answer the test with itself.
+_TEST = re.compile(r"(?:^|\| *)questions?\b.*\| *(?:right|correct|expected) answers?\b", re.I)
+# Money papers of an earlier job hang below career.
+_MONEY = re.compile(r"\bpay ?(?:stub|slip|check)s?\b|\bw-?2(?:.?s)?\b|\bunemployment\b|\btax (?:return|form)s?\b", re.I)
 # A title only. "Old" and "previous" count where a title or its last part begins, so "How old may a copy be" stays; what
 # happens "when a page is replaced" is a current rule.
 _WAS = r"superseded|retired|deprecated|archived|obsolete|outdated|replaced"
@@ -181,7 +198,10 @@ def _open(block):
 
 def passages(page):
     """The page in pieces of at most SIZE characters with their heading, a table row by itself. A section or toggle whose
-    own title says it is old is left out with all below it, and so is every private line, before anything is cut."""
+    own title says it is old is left out with all below it, and so is every private line, before anything is cut. A page
+    with a table of test questions and their answers gives nothing."""
+    if any(_TEST.search(line) for block in page["top"] for line in block["lines"] if " | " in line):
+        return []
     out, heading, body, old = [], "", [], None
 
     def flush():
@@ -260,7 +280,7 @@ def _node(item, kind):
     it. The title, which the link holds too, is not kept: most of what the login can see is outside the approved roots."""
     parent = (item.get("database_parent") if kind == "data_source_id" else item.get("parent")) or {}
     above = parent.get(parent.get("type"))
-    above = f"{parent['type']}:{above.replace('-', '')}" if isinstance(above, str) else ""
+    above = f"{parent['type']}:{above.replace('-', '')}" if isinstance(above, str) else str(parent.get("type") or "")
     if kind == "page_id":
         rich = next((p["title"] for p in (item.get("properties") or {}).values() if "title" in p), [])
     elif kind == "block_id":
@@ -269,7 +289,7 @@ def _node(item, kind):
     else:
         rich = item.get("title")
     title = source_lookup._plain(rich) if isinstance(rich, list) else ""
-    out = _old(title) or bool(TGP.search(title))
+    out = _old(title) or bool(TGP.search(title) or _MONEY.search(title))
     return kind, above, int(out), item.get("last_edited_time")
 
 
@@ -305,6 +325,20 @@ class CanonSearch:
                 db.execute("DELETE FROM page")  # a passage is given only when its page is in here
                 db.execute("DELETE FROM about WHERE name != 'model'")
                 self._about(db, "rules", RULES)
+            tests = db.execute(  # held since before this rule; the page counts as read, so it stays out until it is edited
+                "SELECT p.page, w.text FROM passage p JOIN words w ON w.rowid = p.id WHERE w.text LIKE '%question%answer%'"
+            )
+            for page in {page for page, text in tests if _TEST.search(text)}:
+                db.execute("DELETE FROM words WHERE rowid IN (SELECT id FROM passage WHERE page = ?)", (page,))
+                db.execute("DELETE FROM passage WHERE page = ?", (page,))
+            if (
+                self._about(db, "below") != "1"
+            ):  # nobody wrote down yet what hangs below the pages: each is read once more
+                rows = db.execute("SELECT id, parent FROM node").fetchall()
+                adverts = {i for i, above in rows if mark(above.partition(":")[2]) in ADVERTS}
+                again = [(i,) for (i,) in db.execute("SELECT id FROM page") if i not in adverts]
+                db.executemany("UPDATE page SET final = 0 WHERE id = ?", again)
+                self._about(db, "below", "1")
             self.whole = self._about(db, "whole") == "1"
             found = db.execute("SELECT id, page, vector FROM passage WHERE vector IS NOT NULL")
             self._vectors = {ident: _held(page, vector) for ident, page, vector in found}
@@ -383,9 +417,7 @@ class CanonSearch:
             for page in notion_pages.pages(fetch, LookupError, "incomplete"):
                 rows = {i["id"].replace("-", ""): _node(i, kind) for i in page["results"] if i.get("last_edited_time")}
                 with self._open() as db:
-                    db.executemany(
-                        "INSERT OR REPLACE INTO node VALUES (?, ?, ?, ?, ?)", [(i, *n) for i, n in rows.items()]
-                    )
+                    self._put(db, rows)
                 seen.update(rows)
                 edits = [n[3] for n in rows.values()]
                 newest = max([newest, *edits])
@@ -400,6 +432,13 @@ class CanonSearch:
         held = db.execute("SELECT kind, parent, out, edited FROM node WHERE id = ?", (ident,)).fetchone()
         if held:
             return held
+        node = self._asked(ident, kind)
+        if node:
+            db.execute("INSERT INTO node VALUES (?, ?, ?, ?, ?)", (ident, *node))
+            db.commit()  # Notion may be asked again before this work ends: the file is not kept locked for that long
+        return node
+
+    def _asked(self, ident, kind):
         try:
             item = self._client.call("GET", f"/{_PATHS[kind]}/{ident}")
         except NotionError as error:
@@ -408,50 +447,104 @@ class CanonSearch:
             return None
         if item.get("archived") or item.get("in_trash"):
             return None
-        node = _node(item, kind)
-        db.execute("INSERT INTO node VALUES (?, ?, ?, ?, ?)", (ident, *node))
-        db.commit()  # Notion may be asked again before this work ends: the file is not kept locked for that long
-        return node
+        return _node(item, kind)
 
     def _order(self, db, ident, kind="page_id"):
-        """Which approved root a page hangs under, or None: below no root, or a title on its way there says old or TGP."""
+        """Which approved root a page hangs under, or None."""
+        order = self._place(db, ident, kind)
+        return order if isinstance(order, int) else None
+
+    def _place(self, db, ident, kind="page_id"):
+        """Which approved root a page hangs under, or why it is left out: "gone", "title" (one on its way says old, TGP or
+        pay), "outside" every root, or "broken": a step above it cannot be read. That step is not kept, so the next round asks
+        for it again."""
+        first = ident
         for _ in range(40):
             node = self._get(db, ident, kind)
-            if node is None or node[2]:
-                return None
+            if node is None:
+                return "gone" if ident == first else "broken"
+            if node[2]:
+                return "title"
             if mark(ident) in ROOTS:
                 return ROOTS.index(mark(ident))
             kind, _, ident = node[1].partition(":")
             if kind not in _PATHS:
-                return None
-        return None
+                return "outside" if kind == "workspace" else "broken"
+        return "broken"
+
+    def _rows_below(self, table):
+        """The pages that are the rows of a table, some at a time, as {id: node}."""
+        body = {"page_size": 100}
+        for page in notion_pages.query(self._client, table, body, LookupError, incomplete="incomplete"):
+            yield {i["id"].replace("-", ""): _node(i, "page_id") for i in page["results"]}
+
+    def _unlisted(self, listed):
+        """Notion's listing misses pages, tables and rows. What is known of them is asked for by its id, and every table below
+        a root for its rows; what cannot be asked now stays as it is known. -> how many adverts are left out"""
+        with self._open() as db:
+            known = dict(db.execute("SELECT id, kind FROM node"))
+        for ident, kind in known.items():
+            if ident in listed:
+                continue
+            try:  # a block or database is asked for when something hangs below it
+                node = self._asked(ident, kind) if kind in ("page_id", "data_source_id") else None
+            except Exception:  # noqa: BLE001
+                self.failed += 1
+                continue
+            with self._open() as db:
+                db.execute("DELETE FROM node WHERE id = ?", (ident,))
+                self._put(db, {ident: node} if node else {})
+        adverts = 0
+        for table in [i for i, kind in known.items() if kind == "data_source_id"]:
+            try:
+                with self._open() as db:
+                    if self._order(db, table, "data_source_id") is None:
+                        continue
+                for rows in self._rows_below(table):
+                    with self._open() as db:
+                        new = {i: n for i, n in rows.items() if i not in known}
+                        if mark(table) in ADVERTS:
+                            adverts += len(new)
+                        else:
+                            self._put(db, new)
+            except Exception:  # noqa: BLE001
+                self.failed += 1
+        return adverts
+
+    @staticmethod
+    def _put(db, nodes):
+        db.executemany("INSERT OR REPLACE INTO node VALUES (?, ?, ?, ?, ?)", [(i, *n) for i, n in nodes.items()])
 
     def _read_changed(self, listed):
         """Read every page that is new or edited, and drop what is gone, moved out or old. `listed`: every id Notion has."""
         self.failed = 0
+        adverts = self._unlisted(listed) if listed is not None else None
         with self._open() as db:
             held = dict(db.execute("SELECT id, edited FROM page WHERE final"))
             kept = [i for (i,) in db.execute("SELECT id FROM page UNION SELECT page FROM passage")]
-            if listed is not None:  # what it misses, a page or the block a page stands in, is asked for again by its id
-                for ident in {i for (i,) in db.execute("SELECT id FROM node")} - listed:
-                    db.execute("DELETE FROM node WHERE id = ?", (ident,))
             nodes = db.execute("SELECT id, edited FROM node WHERE kind = 'page_id'").fetchall()
             wanted = {ident: edited for ident, edited in nodes}
             wanted.update({ident: None for ident in kept if ident not in wanted})
-        todo, inside = [], set()
+        todo, inside, left = [], set(), collections.Counter()
         for ident, edited in wanted.items():
             try:
                 with self._open() as db:
-                    order = self._order(db, ident)
+                    order = self._place(db, ident)
                     edited = edited or (self._get(db, ident, "page_id") or [None] * 4)[3]
             except Exception:  # noqa: BLE001  not known where it hangs: what is held of it stays
                 self.failed += 1
                 inside.add(ident)
                 continue
-            if order is not None:
-                inside.add(ident)
-                if edited is None or held.get(ident) != edited:
-                    todo.append((order, edited or "", ident))
+            if isinstance(order, str):
+                left[order] += 1
+                continue
+            inside.add(ident)
+            if edited is None or held.get(ident) != edited:
+                todo.append((order, edited or "", ident))
+        with self._open() as db:
+            before = json.loads(self._about(db, "left_out") or "{}").get("adverts", 0)
+            left["adverts"] = before if adverts is None else adverts
+            self._about(db, "left_out", json.dumps(left))
         for ident in set(kept) - inside:
             self._keep(ident, None, [], True)
         todo.sort(key=lambda t: t[1], reverse=True)
@@ -482,10 +575,36 @@ class CanonSearch:
             in_table = self._get(db, ident, "page_id")[1].startswith("data_source_id:")
         row = _shown(self._client.call("GET", f"/pages/{ident}").get("properties") or {}) if in_table else ""
         cut = passages({**got, "top": [{"type": "paragraph", "lines": [row]}, *got["top"]]} if row else got)
+        below = self._below(got["text"].replace("-", ""))  # first: a page whose children are not known is read again
         # Notion gives the minute of an edit, so what was read within two minutes of it is read again
         final = now - got["modified"].timestamp() > 120
         self._keep(ident, got, cut, final)
-        return re.findall(r"^\[child_page ([0-9a-f-]{32,36})", got["text"].replace("-", ""), re.M)
+        return below
+
+    def _below(self, text):
+        """The pages in a page, and the rows of a table in it that the listing missed, all written down."""
+        below = re.findall(r"^\[child_page ([0-9a-f]{32})", text, re.M)
+        with self._open() as db:
+            for child in below:
+                self._get(db, child, "page_id")
+        for database in re.findall(r"^\[child_database ([0-9a-f]{32})", text, re.M):
+            try:
+                sources = self._client.call("GET", f"/databases/{database}").get("data_sources") or []
+            except NotionError as error:
+                if str(error) != "NOTION_HTTP_404":  # a view of a table elsewhere has none of its own
+                    raise
+                continue
+            for table in (x["id"].replace("-", "") for x in sources):
+                with self._open() as db:
+                    if db.execute("SELECT 1 FROM node WHERE id = ?", (table,)).fetchone():
+                        continue
+                    if not self._get(db, table, "data_source_id") or mark(table) in ADVERTS:
+                        continue
+                for rows in self._rows_below(table):
+                    with self._open() as db:
+                        self._put(db, rows)
+                    below += rows
+        return below
 
     def _keep(self, ident, got, cut, final):
         """Put a page's passages in the place of what was held of it; an edit measures only what it changed."""
@@ -559,6 +678,7 @@ class CanonSearch:
                 "passages": one("passage"),
                 "unmeasured": one("passage WHERE vector IS NULL"),
                 "failed": self.failed,
+                "left_out": json.loads(self._about(db, "left_out") or "{}"),
             }
 
     # ------------------------------------------------------------------------------------------------ asking
