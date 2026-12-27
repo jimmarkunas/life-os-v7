@@ -540,20 +540,61 @@ class RealArea(unittest.TestCase):
                 {"refused": "BACKUP_NOT_DURABLE"},
             )
 
-    def test_a_first_load_goes_on_without_an_unavailable_source_and_a_later_one_never_hides_its_rows(self):
+    def test_a_source_never_loaded_may_stay_unavailable_but_a_loaded_one_is_never_hidden(self):
         def broken():
             raise SystemExit("secret_missing")
 
-        readers = {
-            "people table": (lambda: people_read(), "contacts:people2", "Personal"),
-            "career evidence": (broken, "notion:career-evidence", "Personal"),
-        }
+        people = ("people table", (lambda: people_read(), "contacts:people2", "Personal"))
+        career_down = dict([people, ("career evidence", (broken, "notion:career-evidence", "Personal"))])
+        both = dict([people, ("career evidence", (career_read, "notion:career-evidence", "Personal"))])
         with tempfile.TemporaryDirectory() as folder:
             args = ["--real", "--apply", "--live", "--backup"]
-            code, lines = self.run_tool([*args, os.path.join(folder, "1.json")], readers)
-            self.assertEqual((code, lines[-1]["mode"]), (0, "live"))
-            code, lines = self.run_tool([*args, os.path.join(folder, "2.json")], readers)
-            self.assertEqual((code, lines[-1]), (2, {"refused": "SOURCE_INCOMPLETE"}))
+            for n in (1, 2):  # career evidence was never loaded: each load goes on without it
+                code, lines = self.run_tool([*args, os.path.join(folder, f"{n}.json")], career_down)
+                self.assertEqual((code, lines[-1]["mode"]), (0, "live"))
+            code, lines = self.run_tool([*args, os.path.join(folder, "3.json")], both)
+            self.assertEqual((code, lines[-1]["records"]), (0, 5))
+            active = {i for i, n in self.aura.nodes.items() if not n["suppressed"]}
+            writes = self.aura.writes
+            code, lines = self.run_tool([*args, os.path.join(folder, "4.json")], career_down)
+            self.assertEqual(
+                (code, lines[-1]), (2, {"refused": "SOURCE_INCOMPLETE"})
+            )  # its records are in the area now
+            self.assertEqual(
+                ({i for i, n in self.aura.nodes.items() if not n["suppressed"]}, self.aura.writes), (active, writes)
+            )
+            self.assertTrue(os.path.exists(os.path.join(folder, "4.json")))  # the backup is still written first
+
+    def test_a_load_stops_before_it_would_hide_links_or_rows_of_a_source(self):
+        def rows(n, source="notion:career-evidence"):
+            return [{"ws": "Personal", "source": source, "suppressed": False} for _ in range(n)]
+
+        def state(career):
+            items = tool.approved([], {}, {})
+            items["Personal"]["career evidence"]["state"] = career
+            return items
+
+        area = {str(n): row for n, row in enumerate(rows(10))}
+        only_links = {"a": rows(1)[0]}
+        # a link held only by a source that cannot be read stops the load, even with no record of it in the area
+        self.assertEqual(
+            tool.load_stop({}, only_links, [], [], state("unavailable:SOURCE_PARTIAL")), "SOURCE_INCOMPLETE"
+        )
+        self.assertEqual(tool.load_stop(area, {}, [], [], state(tool.EMPTY)), "SOURCE_INCOMPLETE")  # empty: unavailable
+        self.assertEqual(tool.load_stop(area, {}, rows(7), [], state(tool.READ)), "SOURCE_DROPPED")  # 30 percent fewer
+        self.assertIsNone(tool.load_stop(area, {}, rows(7), [], state(tool.READ), allow_drop=True))
+        self.assertIsNone(tool.load_stop(area, {}, rows(8), [], state(tool.READ)))  # 20 percent is not a stop
+        self.assertEqual(tool.load_stop(area, only_links, rows(10), [], state(tool.READ)), "SOURCE_DROPPED")  # its link
+        hidden = {k: {**v, "suppressed": True} for k, v in area.items()}
+        self.assertIsNone(tool.load_stop(hidden, {}, [], [], state("unavailable:SOURCE_INCOMPLETE")))  # nothing to hide
+
+    def test_a_source_that_brings_only_links_is_read_and_its_links_do_not_stop_the_next_load(self):
+        link = {"ws": "Personal", "source": "notion:career-evidence", "suppressed": False}
+        items = tool.approved([], {"career evidence": tool.READ}, {}, [link])
+        self.assertEqual(items["Personal"]["career evidence"], {"state": tool.READ, "records": 0, "links": 1})
+        self.assertIsNone(tool.load_stop({}, {"a": link}, [], [link], items))
+        empty = tool.approved([], {"career evidence": tool.READ}, {}, [])
+        self.assertEqual(tool.load_stop({}, {"a": link}, [], [], empty), "SOURCE_INCOMPLETE")  # gone empty: stop
 
     def test_the_old_rows_of_a_stale_people_source_stay_out(self):
         def read(states):
