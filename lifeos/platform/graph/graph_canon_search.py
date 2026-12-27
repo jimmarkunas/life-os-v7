@@ -30,14 +30,14 @@ _HISTORY_STATE = re.compile(
 )
 _CANON_LINK_TITLE = re.compile(r"\b(?:v8|people|rule|decision|correction|requirement|build|req[-\s#:]?\d+)\b", re.I)
 _NOT_SOURCE = re.compile(r"test|question|baseline|data check", re.I)
-_QUESTION_FIELD = re.compile(r"(?im)^\s*(?:q|question|prompt|query)\s*[:|]|\|\s*(?:question|prompt|query)\s*\|")
+_QUESTION_FIELD = re.compile(r"(?im)^\s*(?:q|question|prompt|query)\s*[:|]|\|\s*(?:q|question|prompt|query)\s*\|")
 _ANSWER_FIELD = re.compile(
     r"(?im)^\s*(?:a|answer|expected(?: answer| evidence)?|correct(?: answer)?|response|result|score)\s*[:|]"
-    r"|\|\s*(?:answer|expected answer|correct answer|scoring rule|expected evidence|response|result|score)\s*\|"
+    r"|\|\s*(?:a|answer|expected answer|correct answer|scoring rule|expected evidence|response|result|score)\s*\|"
 )
-_TEST_TABLE_QUESTION = re.compile(r"\b(?:question|prompt|query|input|task)\b", re.I)
+_TEST_TABLE_QUESTION = re.compile(r"\b(?:q|question|prompt|query|input|task)\b", re.I)
 _TEST_TABLE_ANSWER = re.compile(
-    r"\b(?:answer|expected|correct|response|output|result|score|evaluation|evidence)\b", re.I
+    r"\b(?:a|answer|expected|correct|response|output|result|score|evaluation|evidence)\b", re.I
 )
 _NEGATIVE = frozenset(("not", "never", "cannot", "without", "prohibited", "forbidden", "denied"))
 _POSITIVE = frozenset(("must", "require", "required", "always", "allow", "allowed", "may", "should", "can"))
@@ -263,6 +263,8 @@ class CanonSearch:
         self._warming = False
         self._warm_done = threading.Event()
         self._warm_done.set()
+        self._grant_ready = threading.Event()
+        self._warm_authorizer = None
         self._semantic_available = None
         self._last_warm = float("-inf")
         self._warm_requested = False
@@ -383,16 +385,28 @@ class CanonSearch:
         finally:
             self._refresh_lock.release()
 
-    def start_warm(self, permitted=None):
+    def start_warm(self, permitted=None, wait_for_permission=False):
         with self._lock:
             if self._warming:
                 return
             self._warming = True
             self._warm_done.clear()
+            self._warm_authorizer = permitted
+            if permitted:
+                self._grant_ready.set()
+            else:
+                self._grant_ready.clear()
 
         def run():
             try:
-                self.warm(permitted)
+                permission = permitted
+                if wait_for_permission and permission is None:
+                    self._grant_ready.wait()
+                    with self._lock:
+                        permission, self._warm_authorizer = self._warm_authorizer, None
+                        self._grant_ready.clear()
+                if permission:
+                    self.warm(permission)
             except Exception:  # noqa: BLE001  the reader remains unavailable without a thread traceback
                 pass
             finally:
@@ -406,6 +420,9 @@ class CanonSearch:
         if permitted is None or not permitted():
             return None
         with self._lock:
+            if self._warming and self._warm_authorizer is None:
+                self._warm_authorizer = permitted
+                self._grant_ready.set()
             passages = list(self._passages)
         if not passages:
             with self._lock:
@@ -434,7 +451,7 @@ class CanonSearch:
             lexical = len(query_terms & row["terms"]) / max(1, len(query_terms))
             semantic = _cosine(query_vector, row["vector"]) if query_vector and row["vector"] else 0.0
             score = (0.62 * semantic + 0.38 * lexical) if query_vector and row["vector"] else lexical
-            if lexical_only or score >= 0.12:
+            if (lexical_only and lexical > 0) or score >= 0.12:
                 ranked.append((score, row))
         ranked.sort(key=lambda item: (-item[0], item[1]["title"], item[1]["section"]))
         candidates = []

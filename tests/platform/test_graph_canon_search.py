@@ -104,7 +104,7 @@ class _Search(unittest.TestCase):
         self.assertIn("must be retained", result["facts"][0]["value"])
         self.assertEqual(result["revision"]["pages"][0]["last_edited_time"], changed["modified"].isoformat())
 
-    def test_no_matching_passage_is_unknown_to_caller(self):
+    def test_zero_word_overlap_returns_no_lexical_filler(self):
         page = {"id": PAGE_A, "title": "Rules", "modified": NOW, "text": "# Access\nAccess rules"}
         instance = canon.CanonSearch({}, lambda _ident: page, embed=lambda *_a, **_k: [1.0, 0.0])
         instance._passages = [
@@ -119,7 +119,7 @@ class _Search(unittest.TestCase):
             }
         ]
         result = instance.search("sample request gamma", lambda: True)
-        self.assertEqual(result["facts"][0]["confidence"], "uncertain")
+        self.assertEqual(result["facts"], [])
         self.assertEqual(result["freshness"], "fresh")
 
     def test_failed_candidate_revalidation_is_unavailable_not_empty(self):
@@ -193,6 +193,7 @@ class _Search(unittest.TestCase):
         self.assertTrue(canon._test_artifact("Notes", "| Prompt | Evidence |\n|---|---|\n| What changed? | Fixture |"))
         self.assertTrue(canon._test_artifact("Notes", "Answer | Question\nfixture | What changed?"))
         self.assertTrue(canon._test_artifact("Notes", "Input | Expected output\nfixture | value"))
+        self.assertTrue(canon._test_artifact("Notes", "Q | A\nWhat changed? | Fixture"))
 
     def test_synthetic_memory_id_digits_do_not_create_a_numeric_conflict(self):
         result = {
@@ -255,7 +256,7 @@ class _Search(unittest.TestCase):
                 "vector": None,
             }
         ]
-        result = instance.search("unrelated question", lambda: True)
+        result = instance.search("unrelated phrase", lambda: True)
         self.assertEqual(result["facts"][0]["confidence"], "uncertain")
 
     def test_missing_passage_vector_is_marked_uncertain_even_when_query_embedding_works(self):
@@ -297,6 +298,32 @@ class _Search(unittest.TestCase):
         instance.warm = warm
         result = instance.search("access approval", lambda: True)
         self.assertTrue(result["facts"])
+
+    def test_service_start_warm_waits_for_a_callers_live_grant(self):
+        page = {"id": PAGE_A, "title": "Requirement", "modified": NOW, "text": "# Access\nAccess approval."}
+        instance = canon.CanonSearch({}, lambda _ident: page, embed=lambda *_a, **_k: None)
+        calls = []
+
+        def warm(permitted=None):
+            self.assertTrue(permitted())
+            calls.append("warm")
+            instance._passages = [
+                {
+                    "page_id": PAGE_A,
+                    "title": "Requirement",
+                    "revision": NOW.isoformat(),
+                    "section": "Access",
+                    "text": "Access approval.",
+                    "terms": {"access", "approval"},
+                    "vector": None,
+                }
+            ]
+
+        instance.warm = warm
+        instance.start_warm(wait_for_permission=True)
+        self.assertEqual(calls, [])
+        self.assertTrue(instance.search("access approval", lambda: True)["facts"])
+        self.assertEqual(calls, ["warm"])
 
     def test_one_failed_revision_is_reported_as_partial(self):
         pages = {PAGE_A: {"id": PAGE_A, "title": "A", "modified": NOW, "text": "# Access\naccess approval"}}

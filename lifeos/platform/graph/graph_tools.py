@@ -2196,7 +2196,7 @@ def wire(environ, state):
     state["lookup"] = lambda target: source_lookup.read_source(target, lookup["fetchers"], datetime.now(timezone.utc))
     state["canon_search"] = graph_canon_search.wire(environ, lookup["fetchers"].get("notion"))
     if (environ.get("NOTION_READONLY_TOKEN") or "").strip():
-        state["canon_search"].start_warm(lambda: bool((environ.get("NOTION_READONLY_TOKEN") or "").strip()))
+        state["canon_search"].start_warm(wait_for_permission=True)
     from lifeos.platform import memory_honcho  # noqa: PLC0415  (only the recall path, with the service's own client)
 
     honcho = memory_honcho.client_from_env(environ)
