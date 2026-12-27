@@ -17,12 +17,14 @@ CITE = {"source": "notion", "pages": []}
 
 class Pages:
     def __init__(self, *values, gap=None):
-        self.values, self.gap, self.calls = values, gap, 0
+        self.values, self.gap, self.calls, self.weak = values, gap, 0, False
 
     def ask(self, _question, note):
         self.calls += 1
         if self.gap:
             note["canon"] = self.gap
+        if self.weak:
+            note["weak"] = True
         facts = [{"subject": f"Kites: {v}", "value": v} for v in self.values]
         return {"facts": facts, "freshness": "fresh", "revision": CITE}
 
@@ -59,10 +61,19 @@ class RulePagesInAnAnswer(unittest.TestCase):
     def test_loading_is_said_and_nothing_related_is_no_gap(self):
         out = ask(Pages(gap="loading"), ["Tail color: red"])
         self.assertEqual((out["status"], out["skipped"]["notion"]), ("PARTIAL", "loading"))
-        self.assertEqual((out["notice"], len(out["facts"])), ("rule pages still loading", 1))
+        self.assertEqual((out["notice"], len(out["facts"])), ("some pages are still loading", 1))
         out = ask(Pages())
         self.assertEqual((out["status"], out["facts"]), ("UNKNOWN", []))
         self.assertNotIn("notion", out["skipped"])
+
+    def test_ten_passages_and_a_memory_all_come_and_a_poor_fit_is_said(self):
+        pages = Pages(*(f"Passage {n}." for n in range(10)))
+        out = ask(pages, ["Tail color: red"])
+        self.assertEqual([f["value"] for f in out["facts"]], [*pages.values, "Tail color: red"])
+        self.assertNotIn("notice", out)
+        pages.weak = True
+        out = ask(pages)
+        self.assertEqual((len(out["facts"]), "nothing clearly fits" in out["notice"]), (10, True))
 
     def test_four_at_once_keep_what_arrived_and_name_what_is_late(self):
         """Live, Dec 26 2026: a slow first read and one late source gave "ask_sources: timeout" with no facts."""

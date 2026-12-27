@@ -122,50 +122,6 @@ class Lookup(unittest.TestCase):
             self.assertNotIn("read", state_)
 
 
-TITLES = [
-    (
-        "LIFE-1310",
-        "Test 1: prove shared intelligence live on ChatGPT, Claude, Muse and Duet before Hermes and OpenClaw resume",
-    ),
-    ("LIFE-1148", "Deliver GBrain-inspired shared intelligence and contextual retrieval"),
-    ("LIFE-1141", "Finish Unified Intelligence delivery: reconcile, build and prove all approved assistant outcomes"),
-    ("LIFE-1058", "Todoist build 4 of 5: daily triage, evidence storage and weekly metrics"),
-    ("LIFE-1057", "Todoist build 3 of 5: governed Jira handoff, routing and duplicates, promotion"),
-    ("LIFE-1056", "Todoist build 2 of 5: read-only credential, write grant, governed agent capabilities"),
-]
-ROWS = [{"key": k, "summary": t} for k, t in TITLES]
-
-
-class TitleSearch(unittest.TestCase):
-    def test_one_clear_title_is_the_match_close_ones_are_up_to_three_and_none_is_empty(self):
-        words = jt.title_words("What is the status of the shared intelligence build?")
-        self.assertEqual(words, ["shared", "intelligence", "build"])
-        self.assertEqual([r["key"] for r in jt.pick(words, ROWS)], ["LIFE-1148"])
-        self.assertEqual(len(jt.pick(jt.title_words("the Todoist build"), ROWS)), 3)
-        self.assertEqual(jt.pick(jt.title_words("the quarterly bonus plan"), ROWS), [])
-        self.assertEqual(jt.pick(jt.title_words("Todoist"), ROWS[:1]), [])
-
-    def test_the_search_is_one_fixed_read_only_get_on_the_two_projects_with_only_plain_words(self):
-        sent = []
-
-        def opener(request, timeout):
-            sent.append((request.full_url, request.get_method()))
-            return Reply(
-                {"issues": [{"key": "LIFE-7", "fields": {"summary": "x" * 300}}, {"key": "bad", "fields": {}}]}
-            )
-
-        find = jt.finder("https://example.test", "a@example.com", "tok", opener)
-        rows = find(["shared", 'x" OR project = JFM OR "'])
-        self.assertEqual([(r["key"], len(r["summary"])) for r in rows], [("LIFE-7", jt.SUMMARY_MAX)])
-        self.assertEqual([m for _, m in sent], ["GET"])
-        self.assertIn("project+in+%28LIFE%2C+LOS8%29+AND+%28summary+~+%22shared%22%29", sent[0][0])
-        self.assertEqual(find(["; drop"]), [])
-        with self.assertRaises(jt.TicketError):
-            jt.finder("https://example.test", "a@example.com", "tok", lambda *a, **k: (_ for _ in ()).throw(OSError()))(
-                ["a"]
-            )
-
-
 class OpenWork(unittest.TestCase):
     def search(self, body=None, error=None, sent=None):
         def opener(request, timeout=None):
@@ -333,56 +289,3 @@ class Fallback(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-
-DECISION_POOL = [  # real LIFE titles the title search returned for the Hermes role-text question (Dec 14 2026), newest first
-    ("LIFE-1330", "Centralized personalities: every assistant loads its role from Notion"),
-    (
-        "LIFE-1320",
-        "Universal MEMORY.md: one Notion page, read on demand by ChatGPT, Claude, Muse, Duet, Hermes and OpenClaw",
-    ),
-    ("LIFE-1144", "Train and deliver Hermes Chief of Staff and specialist coordination behaviors"),
-    (
-        "LIFE-1135",
-        "W1-5 One principal, grant and destination matrix for every assistant (Hermes roles, Muse, Duet, OpenClaw, Calendar, Todoist, Librarian)",
-    ),
-    (
-        "LIFE-1197",
-        "Notion backlog 1 — Credential-shaped text on 30 pages: move values to Bitwarden, then remove from pages",
-    ),
-    (
-        "LIFE-930",
-        "UAT for LIFE-868: Jim asks Hermes for the synthetic memory fact and sees where it came from (not before 8:00 AM CT Nov 24, and only after Hermes's MCP client works)",
-    ),
-    (
-        "LIFE-855",
-        "Per-stage timing receipt on every hourly run: elapsed and waiting seconds for each stage, written where the next ticket can read seven days of it",
-    ),
-]
-DECISION_ROWS = [{"key": k, "summary": t} for k, t in DECISION_POOL]
-DECISION_QUESTION = "What was decided about where the Hermes role text is written and kept, and who decided it?"
-
-
-class DecisionQuestionRanking(unittest.TestCase):
-    """Before: the words `where` and `written` (how the question is phrased, not what it is about) made an unrelated
-    timing ticket and an old UAT ticket tie the one Hermes-roles ticket, and the answer was three unrelated candidates."""
-
-    def test_words_that_only_phrase_the_question_do_not_name_a_ticket(self):
-        words = jt.title_words(DECISION_QUESTION)
-        self.assertEqual(words, ["hermes", "role", "text"])
-
-    def test_the_hermes_roles_ticket_is_the_match_and_the_unrelated_ones_are_not_offered(self):
-        picked = [r["key"] for r in jt.pick(jt.title_words(DECISION_QUESTION), DECISION_ROWS)]
-        self.assertEqual(picked, ["LIFE-1135"])
-        for unrelated in ("LIFE-855", "LIFE-930", "LIFE-1197"):
-            self.assertNotIn(unrelated, picked)
-
-    def test_the_title_search_asks_for_the_newest_tickets_first_so_its_row_cap_keeps_current_work(self):
-        sent = []
-
-        def opener(request, timeout):
-            sent.append(request.full_url)
-            return Reply({"issues": []})
-
-        jt.finder("https://example.test", "a@example.com", "tok", opener)(["hermes", "role"])
-        self.assertIn("ORDER+BY+updated+DESC", sent[0])

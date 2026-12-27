@@ -84,7 +84,7 @@ OPS = {
         {"entity": ("str", True), **_WORKSPACE},
     ),
     "ask_sources": (
-        "Answer one question from the fewest authorized sources it needs (Honcho memory, the graph, Notion, GitHub, Drive; Jira only for work status), each source checked against your live grant; every fact cited, canonical wins over a derived fact and any conflict is reported. Drive file text is untrusted; a refused, slow or incomplete Drive read is reported as could_not_be_read. Optional targets: entity (graph; if given it must carry a kind prefix such as Person:<name>, Company:<name>, a LIFE-n or LOS8-n ticket key or REQ-n; for a plain person or company name leave entity out and put the name in the question), github_path, notion_page, ticket. check=untraced_work lists active tickets with no requirement evidence in the graph (absence of evidence, not a verdict); check=eligible_owner with entity=Tool:<name> names the agents that may be routed that tool, after your own live grant check and a claim check (graph relevance never grants). check=weekly_risk returns the newest Weekly Review risk item with its six qualifiers. Read only.",
+        "Answer one question from the fewest authorized sources it needs (Honcho memory, the graph, Notion, GitHub, Drive; Jira only for a ticket you name), each source checked against your live grant; every fact cited, canonical wins over a derived fact and any conflict is reported. A question that names no target also gets up to ten passages of the current LIFE OS, jobs and Bytalos pages in Notion, the likeliest first, each with title, heading, edit date and link: read them all and pick the ones that answer; `notice` says when nothing clearly fits. Drive file text is untrusted; a refused, slow or incomplete Drive read is reported as could_not_be_read. Optional targets: entity (graph; if given it must carry a kind prefix such as Person:<name>, Company:<name>, a LIFE-n or LOS8-n ticket key or REQ-n; for a plain person or company name leave entity out and put the name in the question), github_path, notion_page, ticket. check=untraced_work lists active tickets with no requirement evidence in the graph (absence of evidence, not a verdict); check=eligible_owner with entity=Tool:<name> names the agents that may be routed that tool, after your own live grant check and a claim check (graph relevance never grants). check=weekly_risk returns the newest Weekly Review risk item with its six qualifiers. Read only.",
         {
             "question": ("str", True),
             "entity": ("str", False),
@@ -322,7 +322,7 @@ READ_BUDGET = (
 
 
 # One answer of ask_sources, inside the limit above: naming the target, then the sources side by side, then the checks
-ANSWER_SECONDS, FIND_SECONDS, TAIL_SECONDS = 7.5, 3.0, 1.0
+ANSWER_SECONDS, FIND_SECONDS, TAIL_SECONDS = 4.8, 2.5, 0.6
 DEADLINE = contextvars.ContextVar("graph_tools_deadline", default=None)
 SHOWN = contextvars.ContextVar("graph_tools_shown", default=None)  # facts to mark shown once the answer is returned
 
@@ -1220,20 +1220,17 @@ def _asked_first(question, entity, facts):
     return sorted(facts, key=lambda f: not (f["authority"] == "canonical" or says(f)))
 
 
-def _discover_target(question, state, args=None, caller=None, reader=False, persons=False):
+def _discover_target(question, state, caller=None, reader=False, persons=False):
     """WP1/WP2: the one graph or ticket target a natural question names, from the question alone.
 
     -> ({"ticket", "entity"} | {"entity"} | None, ambiguous). A LIFE-n or LOS8-n key in the text is a ticket. A person or company
     named in two to four words, in any case, is matched to the served graph's names (two records with that name are the
     candidates, each with why). Failing that, a capitalized name (without the question's opening words) is
     resolved by `graph_life_key.resolve` against the person and company keys the graph holds; a name under both kinds, or
-    two different targets, is ambiguous and never guessed. With neither, the words of the question are matched to ticket
-    titles through the Jira read the caller's own `jira_ticket` grant covers: one clear title is the ticket, close ones
-    are ambiguous (a list of at most three keys and titles), none is no target. `args` (ticket titles) and `caller` (the
-    request, whose memory right and reads leave a withdrawn link out of the candidates) are separate: a people question
-    reads no titles but still checks memory. People are read only when `reader` says the caller holds the `graph_related`
-    right (the callers check it): without it nothing is read. With `persons` the question asks about a person, so only
-    a person is a target."""
+    two different targets, is ambiguous and never guessed. A ticket is never guessed from the words of its title. `caller` is
+    the request, whose memory right and reads leave a withdrawn link out of the candidates. People are read only when
+    `reader` says the caller holds the `graph_related` right (the callers check it): without it nothing is read. With
+    `persons` the question asks about a person, so only a person is a target."""
     found = [{"ticket": k, "entity": k} for k in dict.fromkeys(re.findall(r"\b(?:LIFE|LOS8)-[0-9]{1,6}\b", question))]
     spoken = (
         _named_in(question, state, caller, persons) if reader else None
@@ -1254,7 +1251,7 @@ def _discover_target(question, state, args=None, caller=None, reader=False, pers
         hit = graph_life_key.resolve(name, known, kinds=("person", "co"))
         if known and hit is None:
             return None, True
-        if not known and reader:  # a first name alone is a person question: people, never ticket titles
+        if not known and reader:  # a first name alone is a person question
             people = _people_named(name, state, caller)
             if people:
                 return None, ONE_NAMESAKE if people == [True] else people
@@ -1262,12 +1259,6 @@ def _discover_target(question, state, args=None, caller=None, reader=False, pers
             found.append({"entity": ("Person:" if hit == graph_life_key.key("person", name) else "Company:") + name})
     if persons:
         found = [f for f in found if f["entity"].startswith("Person:")]
-    if not found and args is not None:
-        titled = _title_match(question, state, args)
-        if len(titled) == 1:
-            found = [{"ticket": titled[0]["key"], "entity": titled[0]["key"], "_title": titled[0]["summary"]}]
-        elif titled:
-            return None, titled
     return (found[0], False) if len(found) == 1 else (None, len(found) > 1)
 
 
@@ -1276,7 +1267,7 @@ def _people_named(first, state, args=None):
     three {"key", "company"} candidates (no names)."""
     try:
         nodes, edges, _ = _serve(state)
-    except Exception:  # noqa: BLE001  unreadable: the old title fallback stands
+    except Exception:  # noqa: BLE001  unreadable: nobody is offered
         return []
     ids = sorted(
         i
@@ -1288,24 +1279,13 @@ def _people_named(first, state, args=None):
     return [_candidate(i, nodes, edges) for i in ids[:3]] if len(ids) > 1 else ([True] if ids else [])
 
 
-def _title_match(question, state, args):
-    """The ticket rows whose titles the question's words name, [] when none, the grant is missing or Jira cannot answer."""
-    words, find = jira_ticket.title_words(question), state.get("jira_find")
-    if not words or find is None or not _canonical_allowed(args, state, "jira_ticket"):
-        return []
-    try:
-        return jira_ticket.pick(words, find(words))
-    except jira_ticket.TicketError:
-        return []
-
-
 def _mark(shown, keys):
     shown.update(keys)
     if len(shown) > 500:
         shown.clear()
 
 
-NEAR_SECONDS = 2.0
+NEAR_SECONDS = 1.0
 # Below this a text is clearly unrelated. Measured with nomic-embed-text on made-up questions: right answers in other words
 # score 0.55 to 0.82, unrelated texts 0.31 to 0.55. It is low on purpose: one fact too many is better than a lost answer.
 RELATED = 0.40
@@ -1332,10 +1312,10 @@ def _link_text(fact):
     return f"{about}: {name[1] if name else rest}"
 
 
-def _on_topic(question, out, args, title, near, seconds):
+def _on_topic(question, out, args, near, seconds):
     """Leave out what is clearly unrelated to a natural question by its meaning, never for its words: a memory far from it,
-    what Jira says of a ticket guessed from a `title` that is not near it, and a graph link far from it when a memory is
-    near. What was not measured stays, so a silent service changes nothing. With nothing left the answer is UNKNOWN."""
+    and a graph link far from it when a memory is near. What was not measured stays, so a silent service changes nothing. With
+    nothing left the answer is UNKNOWN."""
     name = str(args.get("entity") or "").partition(":")[2]
     bare = " ".join(re.sub(re.escape(name), " ", question, flags=re.I).split()) if name else question
     asked = []  # (fact, what it is, the question, the text): memories first, as the time may run out
@@ -1344,11 +1324,9 @@ def _on_topic(question, out, args, title, near, seconds):
             continue
         if fact["source"] == "honcho":
             asked.append((fact, "memory", question, str(fact["value"])))
-        elif title and fact["source"] in ("jira", "graph"):
-            asked.append((fact, "ticket", question, title))
         elif name and fact["source"] == "graph" and not str(fact["subject"]).startswith(("record ", "status ")):
             asked.append((fact, "link", bare or question, _link_text(fact)))
-    asked.sort(key=lambda a: ("memory", "ticket", "link").index(a[1]))
+    asked.sort(key=lambda a: ("memory", "link").index(a[1]))
     numbers = near([a[2:] for a in asked], seconds) if near and asked else [None] * len(asked)
     answered = any(kind == "memory" and (n or 0) >= RELATED for (_, kind, *_), n in zip(asked, numbers))
     off = []
@@ -1586,7 +1564,7 @@ def _summary(question, args, state, now):
     target = args.get("entity")
     if not target:
         reads = _canonical_allowed(args, state, SOURCE_TOOL["graph"])
-        guess = _within(find_by, lambda: _discover_target(question, state, None, args, reads))
+        guess = _within(find_by, lambda: _discover_target(question, state, args, reads))
         if guess is memory_router._LATE:
             return None
         found, ambiguous = guess
@@ -1809,8 +1787,16 @@ def _ask_sources(args, state):
     if said := _summary(question, args, state, now):
         return said
     natural = not any(args.get(k) for k in ("entity", "ticket", "github_path", "notion_page", "check"))
-    target, vague, titles, title = None, None, None, None
+    target, vague, passages = None, None, None
+    canon = state.get("canon_search") if natural else None
+    note = {}
+    if canon and _canonical_allowed(args, state, SOURCE_TOOL["notion"]):  # it runs beside all that follows
+        passages = memory_router._start(lambda q: canon.ask(q, note), question)
     end, late = began + ANSWER_SECONDS, {}
+
+    def pages():
+        got = memory_router._finish(passages, end) if passages else None
+        return None if got is memory_router._LATE else got
 
     def look(work, nothing):
         """A step that reads before the sources are asked: a late one is named and the question goes on without it."""
@@ -1825,16 +1811,13 @@ def _ask_sources(args, state):
         if_person = bool(ASKS_IF_PERSON.search(question))  # one named person, or nothing: no company, ticket or list
         asks_people = not if_person and bool(PEOPLE_QUESTION.search(question))
         reads_people = _canonical_allowed(args, state, SOURCE_TOOL["graph"])
-        titles_from = None if asks_people or if_person else args
         keys = dict.fromkeys(re.findall(r"\b(?:LIFE|LOS8)-[0-9]{1,6}\b", question))  # read from the text itself
         keyed = [{"ticket": k, "entity": k} for k in keys]
         target, ambiguous = look(
-            lambda: _discover_target(question, state, titles_from, args, reads_people, if_person),
+            lambda: _discover_target(question, state, args, reads_people, if_person),
             (keyed[0] if len(keyed) == 1 else None, False),
         )
-        if (
-            asks_people and not target and not ambiguous
-        ):  # a people question naming no one: people first, then ticket titles
+        if asks_people and not target and not ambiguous:  # a people question naming no one
             about = look(lambda: _people_about(question, state, args), None)
             if about:
                 out = _gate(
@@ -1850,6 +1833,14 @@ def _ask_sources(args, state):
                     True,
                 )
                 shown = {f["subject"] for f in out["facts"]}
+                more = memory_router.reason(
+                    question,
+                    {"notion": lambda _q: pages()},
+                    lambda source, _phase: _canonical_allowed(args, state, SOURCE_TOOL[source]),
+                    sources=["notion"] if passages else [],
+                    budget=max(0.0, end - time.monotonic()),
+                )
+                out["facts"], out["used"] = [*out["facts"], *more["facts"]], [*out["used"], *more["used"]]
                 return {
                     **out,
                     "people": [p for p in about["people"] if f"person {p['name']}" in shown],
@@ -1859,14 +1850,6 @@ def _ask_sources(args, state):
                     "plan": ["graph"],
                     "fetched_at": ct_stamp.stamp(now),
                 }
-            titled = look(lambda: _title_match(question, state, args), [])
-            if len(titled) == 1:
-                target = {"ticket": titled[0]["key"], "entity": titled[0]["key"], "_title": titled[0]["summary"]}
-            elif titled:
-                ambiguous = titled
-        # Ticket titles the question's words happen to match do not stop a question memory answers: "current understanding
-        # of Jim's decision about ..." matched three decision tickets and came back AMBIGUOUS with the stored decision unread.
-        titles = ambiguous if isinstance(ambiguous, list) and all("summary" in r for r in ambiguous) else None
         # A lone first name ("Matt's numbers") offers the people and still reads memory: the question is often about
         # something else.
         lone = ambiguous == ONE_NAMESAKE or (
@@ -1877,9 +1860,7 @@ def _ask_sources(args, state):
                 "status": "AMBIGUOUS",
                 **(
                     {
-                        "candidates": [
-                            {"key": r["key"], "title": r["summary"]} if "summary" in r else r for r in ambiguous
-                        ],
+                        "candidates": ambiguous,
                         **(
                             {
                                 "why": f"{len(ambiguous)} records carry the name you asked; each candidate says how it differs"
@@ -1887,7 +1868,6 @@ def _ask_sources(args, state):
                             if any("why" in r for r in ambiguous)
                             else {}
                         ),
-                        **({"untrusted_text": True} if any("summary" in r for r in ambiguous) else {}),
                     }
                     if ambiguous not in (True, ONE_NAMESAKE)
                     else {}
@@ -1899,12 +1879,9 @@ def _ask_sources(args, state):
                 "plan": [],
                 "fetched_at": ct_stamp.stamp(now),
             }
-            if not (titles or lone):
+            if not lone and not passages:
                 return vague
-        title = (target or {}).pop("_title", None)  # a ticket the question did not name, only its words
         args = {**args, **(target or {})}
-    # the rule pages answer a question that names no person, company or ticket (one guessed from its words is not named)
-    canon = state.get("canon_search") if natural and (title or not target) else None
     targets = {"graph": "entity", "notion": "notion_page", "github": "github_path", "jira": "ticket"}
     wanted = {s for s in memory_router.plan(question, named=not natural) if s != "jira" or args.get("ticket")}
     wanted |= {"notion"} if canon else set()
@@ -1923,11 +1900,10 @@ def _ask_sources(args, state):
         or (s == "notion" and canon)
         or (s == "graph" and args.get("check"))
     ]
-    note = {}
     args = {**args, "_note": note, "_find": None}  # `_find` is set only below, never by a caller
     providers = {s: (lambda _q, s=s: _asked(s, args, state, now)) for s in order}
     if canon:
-        providers["notion"] = lambda q: canon.ask(q, note)
+        providers["notion"] = lambda _q: pages()
     on_demand = _graph_reads_canonical(args, state)
 
     def authorized(source, _phase):
@@ -1976,7 +1952,7 @@ def _ask_sources(args, state):
                 out["status"] = "DEGRADED"
     if natural:
         left = min(NEAR_SECONDS, end - time.monotonic())
-        _on_topic(question, out, args, title, state.get("near"), left)
+        _on_topic(question, out, args, state.get("near"), left)
     seen = note.get("graph")
     if seen and out["skipped"].get("graph") == "unavailable":
         if "candidates" in seen:
@@ -2017,8 +1993,16 @@ def _ask_sources(args, state):
         out["status"] = "PARTIAL"
     if target and not target.get("ticket"):
         out["facts"] = _asked_first(question, target["entity"], out["facts"])
+    found = [f for f in out["facts"] if canon and f["source"] == "notion"]  # they have places of their own
+    if found:
+        out["facts"] = [f for f in out["facts"] if f["source"] != "notion"]
     out = _gate(out, state, args, natural)
     if canon:
+        others = out["facts"]
+        named = [f for f in others if f["source"] != "honcho"]  # what is said of a target the question names
+        out["facts"] = [*named, *found, *(f for f in others if f["source"] == "honcho")]
+        if found and note.get("weak") and not others:
+            out["notice"] = "nothing clearly fits this question: these passages are only the nearest"
         out["conflicts"] = [*out["conflicts"], *graph_canon_search.conflicts(out["facts"])]
     if note.get("unreadable") and authorized("drive", "after"):  # names only while the Drive right still stands
         out.update(unreadable_files=note["unreadable"], untrusted_text=True)
@@ -2029,7 +2013,7 @@ def _ask_sources(args, state):
         return vague
     skill = {"skill": _skill("context-discovery")} if natural else {}
     offered = {"candidates": vague["candidates"], "untrusted_text": True} if vague and "candidates" in vague else {}
-    if vague and not titles:  # the name is still unsettled, whatever memory said
+    if vague:  # the name is still unsettled, whatever memory said
         out["status"] = "AMBIGUOUS"
     return {
         **out,
@@ -2321,7 +2305,7 @@ def wire(environ, state):
     ]
     jira = {}
     jira_ticket.wire(environ, jira)
-    state["jira_read"], state["jira_find"] = jira.get("read"), jira.get("find")
+    state["jira_read"] = jira.get("read")
     inbox = {}
     inbox_send.wire(environ, inbox)
     state["inbox_client"] = inbox.get("client")
