@@ -49,20 +49,28 @@ _SUBJECT = re.compile(
 
 # Secrets: a word that names one, a key block, a token-like string, a card number, an account or routing number, an
 # IBAN or a national id number. The words are broad on purpose; a row that only might hold one is left out.
+# The part of the rule that needs a value, not only a word that names a secret (the Drive reader uses it alone).
+SECRET_VALUE = (
+    # "Pass: 12 of 14" is a test result, not a password
+    r"\b(?!pass\s*[:=]\s*\d{1,3}\s*(?:(?:/|of|out of)\s*\d{1,3}(?![^\s,.;|)])|[,;|]?\s*fail(?:ed|s|ures?)?\b))"
+    r"(?!(?<=tests )pass\s*:\s*\d{1,3}(?![^\s,.;|)]))"
+    r"(?:pwd|pw|pass|pin|passcode)\s*(?:is|[:=#])\s*\S|\bpin\D{0,24}\d{4,8}\b"  # a short label with its value
+    r"|\b(?!secretar(?:y|ies|iat)\b)\w*(?:key|token|secret|pwd|password)\w*\s*[:=]\s*\S"
+    r"|\b(?:(?:sk|pk|rk)[-_][A-Za-z0-9]|gh[opsu]_|github_pat_|xox[abprs]-|glpat-)[A-Za-z0-9_-]{8,}|(?-i:\b(?:AKIA|ASIA|AIza)[A-Za-z0-9_-]{12,})"
+    r"|\b(?:acct|a/c|account|acc|routing|aba|rtn|sort code)\b\D{0,14}\d(?:[ -]?\d){5,}"  # an account number after its label
+    r"|(?-i:\b[A-Z]{2}\d{2}(?: [A-Z0-9]{4}){2,7}(?: [A-Z0-9]{1,4})?\b)"  # an international account number in groups
+    r"|-----BEGIN [A-Z ]*PRIVATE KEY|(?-i:\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b)|\b\d{3}-\d{2}-\d{4}\b"
+)
 SECRET = re.compile(
     _WORD.format(
         r"passwords?|passwd|passcodes?|pass ?phrase|api[ _-]?keys?|secret[ _-]?keys?|access[ _-]?tokens?|auth(?:orization)? "
         r"tokens?|bearer|private[ _-]?keys?|ssh[ _-]?keys?|seed phrase|recovery (?:code|key)s?|2fa codes?|one-time (?:code|"
         r"password)|pin code|credentials?|account (?:number|no\.?|#)|routing (?:number|no\.?)|iban|swift|ssn|social security"
     )
-    + r"|\b(?:pwd|pw|pass|pin|passcode)\s*(?:is|[:=#])\s*\S|\bpin\D{0,24}\d{4,8}\b"  # a short label with its value
-    r"|\b\w*(?:key|token|secret|pwd|password)\w*\s*[:=]\s*\S"
-    r"|\b(?:(?:sk|pk|rk)[-_][A-Za-z0-9]|gh[opsu]_|github_pat_|xox[abprs]-|glpat-)[A-Za-z0-9_-]{8,}|(?-i:\b(?:AKIA|ASIA|AIza)[A-Za-z0-9_-]{12,})"
-    r"|\b(?:acct|a/c|account|acc|routing|aba|rtn|sort code)\b\D{0,14}\d(?:[ -]?\d){5,}"  # an account number after its label
-    r"|(?-i:\b[A-Z]{2}\d{2}(?: [A-Z0-9]{4}){2,7}(?: [A-Z0-9]{1,4})?\b)"  # an international account number in groups
-    r"|-----BEGIN [A-Z ]*PRIVATE KEY|(?-i:\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b)|\b\d{3}-\d{2}-\d{4}\b"
+    + "|"
+    + SECRET_VALUE
     # A token-like string: 40 or more characters with a digit and a character that is not hexadecimal. A hash or an id is hex.
-    r"|(?<![A-Za-z0-9])(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[g-zG-Z_+/=-])[A-Za-z0-9_\-+/=]{40,}(?![A-Za-z0-9])",
+    + r"|(?<![A-Za-z0-9])(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[g-zG-Z_+/=-])[A-Za-z0-9_\-+/=]{40,}(?![A-Za-z0-9])",
     re.IGNORECASE,
 )
 _CARD = re.compile(r"(?<![\d.-])(?:(?:\d{4}[ .-]){3}\d{1,7}|\d{4}[ .-]\d{6}[ .-]\d{4,5}|\d{13,19})(?![\d-])")

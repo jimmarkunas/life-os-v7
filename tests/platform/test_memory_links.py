@@ -288,6 +288,46 @@ class MemoryLinks(unittest.TestCase):
             )
             self.assertEqual(sum(r["fact"].startswith("Drive file") for r in out["summary"]["now"]), kept)
 
+    def test_a_memory_that_answers_keeps_a_place_and_one_that_is_not_near_does_not(self):
+        def shown(near):
+            facts = [("status T-1", "Done", "jira"), ("LINK a", "x", "jira"), ("LINK b", "x", "jira")]
+            facts = [
+                {"subject": s, "value": v, "source": o, "authority": "canonical", "cite": "c"} for s, v, o in facts
+            ]
+            memory = {
+                "subject": "memory m",
+                "value": "One coat.",
+                "source": "honcho",
+                "authority": "derived",
+                "cite": "c",
+            }
+            out = gt._gate({"facts": [*facts, {**memory, "_near": near}]}, {}, {"question": "Painted twice?"}, True)
+            self.assertNotIn("_near", str(out))
+            return [f["subject"] for f in out["facts"]]
+
+        self.assertEqual(shown(0.7), ["status T-1", "LINK a", "memory m"])
+        self.assertEqual(shown(None), ["status T-1", "LINK a", "memory m"])  # not measured: Honcho's word is taken
+        self.assertEqual(shown(0.3), ["status T-1", "LINK a", "LINK b"])
+
+    def test_the_memories_that_answer_are_given_again_and_a_lesser_one_is_not(self):
+        def shown(*near):
+            facts = [
+                {
+                    "subject": f"memory {n}",
+                    "value": f"Text {n}.",
+                    "source": "honcho",
+                    "authority": "derived",
+                    "cite": "c",
+                }
+                | {"_near": x}
+                for n, x in enumerate(near)
+            ]
+            st, args = {}, {"question": "Are made-up kites painted twice?", "_client": "c"}
+            return [[f["subject"][-1] for f in gt._gate({"facts": facts}, st, args, True)["facts"]] for _ in range(2)]
+
+        self.assertEqual(shown(0.3, 0.7, 0.3), [["0", "1", "2"], ["0", "1"]])
+        self.assertEqual(shown(None, None), [["0", "1"], ["0"]])
+
 
 if __name__ == "__main__":
     unittest.main()
