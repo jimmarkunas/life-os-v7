@@ -27,8 +27,9 @@ from lifeos.platform.notion.notion_adapter import Client, NotionError
 
 # The approved root pages: the start of a sha256 of each id, as this repository is public. In this order: product and
 # development, infrastructure, assistant configuration, goals, the Bytalos plan, the application protocol, career; then what
-# hangs beside career: resume and portfolio, how Jim writes, the content calendar, three brand strategies, and the table of
-# career evidence. The page above them is no root: health, money, tokens and client notes hang there too. Nor is the brand
+# hangs beside career: resume and portfolio, the content calendar, three brand strategies, and the table of
+# career evidence. The page above them is no root: health, money, tokens and client notes hang there too, and
+# the pages on how Jim writes hold family stories and words of clients. Nor is the brand
 # page: courses, saved libraries and design files of others hang there.
 ROOTS = (
     "ea9c199fb5ea9986",
@@ -39,7 +40,6 @@ ROOTS = (
     "156e4fdc50757848",
     "3653666ff1f2b770",
     "9118c9d06bc56522",
-    "2d4f9d4ee78bee24",
     "9e80939c0ff6793a",
     "ecbb58a41982115a",
     "6464953a8c12f1e4",
