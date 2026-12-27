@@ -98,6 +98,13 @@ class DriveText(unittest.TestCase):
             "pass: 48291377 fail",
             "IBAN GB82 WEST 1234 5698 7654 32",
             "GB82WEST12345698765432",
+            "gb82west12345698765432",
+            "gb82 west 1234 5698 7654 32",
+            "GB82-WEST-1234-5698-7654-32",
+            "GB82  WEST  1234  5698  7654  32",
+            "card 3782/822463/10005",
+            "4471 is my PIN",
+            "X1234567 is my passport number",
             "000-12-3456",
             "Contraseña: ejemplo",
             "pat{}sample.example / plainword".format("@"),
@@ -131,6 +138,8 @@ class DriveText(unittest.TestCase):
             "https://drive.example/document/d/1aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dF/edit",
             "docs/platform/made-up-long-path-2026/another-long-part.md",
             "Two passports were renewed",
+            "LIFE-12 is the password page",
+            "Commit ab12cdef3456ab78 of 12/20/2026 on 10/10",
             "Pass: 12 of 14",
             "Tests pass: 12/14.",
             "Pass: 12, fail: 2",
@@ -158,8 +167,8 @@ class DriveText(unittest.TestCase):
             for at in (1, 2, 7):
                 for column in (0, 1):
                     rows = [["Task", "Area", "State"]] + [[f"Paint kite {n}", "Shed", "open"] for n in range(30)]
-                    if column and task in ("Pass", "Password"):
-                        continue  # that is the title of a second table
+                    if task in ("Pass", "Password") and (column or at < 5):
+                        continue  # that may be the title of a table: when unsure, the column is private
                     rows[at][column] = task
                     self.assertLessEqual(D.workbook(xlsx({"A": rows}))[1], 1, (task, at, column))
         for title in ("Password", "Login password"):  # a second table, or a line above the header
@@ -177,9 +186,16 @@ class DriveText(unittest.TestCase):
         )
         for top in banners:
             for title in titles:
-                for names, row in ((["Site", title], ["Mail", "plainword"]), ([title, "Site"], ["plainword", "Mail"])):
+                for names, row in (
+                    (["Kite portal", title], ["Mail", "plainword"]),
+                    (["Site", title], ["Mail", "plainword"]),
+                    ([title, "Site"], ["plainword", "Mail"]),
+                ):
                     text = D.workbook(xlsx({"A": [*top, names, row, row]}))[0]
                     self.assertNotIn("plainword", text, (top, names))
+        for title in ("Pass", "Code", "Password"):  # first column, and nothing beside it that says it is a header
+            text = D.workbook(xlsx({"A": [["Made-up", "x"], [title, "Room 2"], ["plainword", "y"]]}))[0]
+            self.assertNotIn("plainword", text)
         for value in ("Pass", "Password reset", "Order door codes"):  # a value among results and tasks, not a title
             rows = [["Check", "Result"], ["Kites", value]] + [
                 [f"Kite {n}", "Pass" if n % 2 else "open"] for n in range(28)

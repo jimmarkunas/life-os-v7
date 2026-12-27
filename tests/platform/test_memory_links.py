@@ -307,7 +307,7 @@ class MemoryLinks(unittest.TestCase):
 
         self.assertEqual(shown(0.7), ["status T-1", "LINK a", "memory m"])
         self.assertEqual(shown(None), ["status T-1", "LINK a", "memory m"])  # not measured: Honcho's word is taken
-        self.assertEqual(shown(0.5), ["status T-1", "LINK a", "LINK b"])
+        self.assertEqual(shown(0.3), ["status T-1", "LINK a", "LINK b"])
 
     def test_the_memories_that_answer_are_given_again_and_a_lesser_one_is_not(self):
         def shown(*near):
@@ -325,7 +325,7 @@ class MemoryLinks(unittest.TestCase):
             st, args = {}, {"question": "Are made-up kites painted twice?", "_client": "c"}
             return [[f["subject"][-1] for f in gt._gate({"facts": facts}, st, args, True)["facts"]] for _ in range(2)]
 
-        self.assertEqual(shown(0.5, 0.7, 0.5), [["0", "1", "2"], ["0", "1"]])
+        self.assertEqual(shown(0.3, 0.7, 0.3), [["0", "1", "2"], ["0", "1"]])
         self.assertEqual(shown(None, None), [["0", "1"], ["0"]])
 
 

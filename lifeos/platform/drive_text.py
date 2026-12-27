@@ -42,6 +42,8 @@ _VALUE = re.compile(
     rf"|\b(?!secrets?\b)(?:{_NAMES})\b[^\n:=;,.]{{1,30}}\b(?:is|was)\s+\S"  # "the password to the site is ..."
     rf"|\b(?:{_NAMES})(?:\t+| {{2,}})\S"
     r"|\bwi-?fi\s*[:=]\s*\S"
+    rf"|(?<!\S)(?=\S*\d)\S{{3,}}\s+(?:is|was)\s+(?:my|the|your|his|her|our|their)\s+(?:[\w'-]+\s+){{0,2}}(?:{_NAMES}|{_IDS})"
+    r"(?=\s+(?:numbers?|codes?|for|to|of)\b|\s*(?:[.,;)]|$))"  # "4471 is my PIN"
     r"|\w://[^\s/:@]*:[^\s/@]+@"  # a login inside an address
     r"|\bauthorization\s*:\s*\S|\bbearer\s+(?=\S*\d|\S{16})\S{8,}"
     r"|(?<![^\s@])[^\s@]{1,64}@[^\s@]{1,100}\.\w+\s*[/:;,]\s*(?![^\s@]+@|https?:)\S{4,}\s*$"  # an address of a person, then a word: a login
@@ -58,7 +60,7 @@ _VALUE = re.compile(
 _BARE = re.compile(r"(?<![\w/.-])(?=[\w+=-]*\d)(?=[\w+=-]*[a-z])(?=[\w+=-]*[A-Z])[\w+=-]{32,}(?![\w/])")
 _KEY_BLOCK = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY")
 _URL = re.compile(r"https?://\S+")
-_CLOSE = re.compile(r" ?- ?")  # the groups of a card number, however wide the gaps between them
+_CLOSE = re.compile(r"(?<=\d) ?[-/] ?(?=\d)")  # the groups of a card number, however wide the gaps between them
 # In the header row of a table a title may say more ("Login password / notes"), or less ("Pass", "Code").
 _TITLE = re.compile(rf"\b(?:{_NAMES}|{_IDS})\b|^\W*(?:pass|codes?|combo|log ?ins?|credentials?)\W*$", re.I)
 _BARE_TITLE = re.compile(rf"^\W*(?:(?:log ?in|site|account|user|admin|e-?mail|wi-?fi) )?(?:{_NAMES}|{_IDS})\W*$", re.I)
@@ -79,6 +81,7 @@ _BESIDE = re.compile(
 _RESULT = re.compile(
     r"^\W*(?:pass(?:ed)?|fail(?:ed|s)?|open|done|ok|yes|no|to ?do|skip(?:ped)?|blocked|pending|n/?a)\W*$", re.I
 )
+_WEAK_TITLE = re.compile(r"^\W*(?:pass|codes?|combo|log ?ins?|credentials?)\W*$", re.I)
 _WORD_LIST = re.compile(r"\b(?:seed|recovery|backup|secret) (?:phrases?|words?|codes?|keys?)\b", re.I)
 _DASHES = dict.fromkeys(map(ord, "\u2010\u2011\u2012\u2013\u2014\u2015\u2212\ufe58\ufe63\uff0d"), "-")
 _UNSEEN = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u2060\ufeff\u00ad"))
@@ -89,12 +92,28 @@ def _plain(line):
     return unicodedata.normalize("NFKC", line.translate(_DASHES)).translate(_DASHES).translate(_UNSEEN)
 
 
+_IBAN = re.compile(r"\b[a-z]{2}\d{2}(?:[a-z0-9]{11,30}|(?:[ -][a-z0-9]{4}){2,7}(?:[ -][a-z0-9]{1,4})?)\b", re.I)
+
+
+def _iban(text):
+    """True for an international account number in small letters, or with dashes or wide gaps. One in a single piece must
+    pass its checksum, because an ordinary id can look the same."""
+    for found in _IBAN.finditer(re.sub(r" ?- ?", "-", " ".join(text.split()))):
+        code = re.sub(r"[ -]", "", found[0])
+        if code != found[0] and sum(c.isdigit() for c in code) >= 10:
+            return True
+        if int("".join(str(int(c, 36)) for c in code[4:] + code[:4])) % 97 == 1:
+            return True
+    return False
+
+
 def private_line(line):
     """True when a line holds what looks like a password, a key, or a government or card number. A very long line is looked
     at in pieces that overlap, so no text can make the patterns slow."""
     line = _plain(line)
     return any(
         _VALUE.search(piece)
+        or _iban(piece)
         or exclude._card(_CLOSE.sub("-", " ".join((plain := _URL.sub(" ", piece)).split())))
         or _BARE.search(plain)
         for piece in (line[at : at + 800] for at in range(0, max(1, len(line)), 500))
@@ -109,8 +128,10 @@ def without_private(text):
         bare = _plain(line).strip()
         block = block or bool(_KEY_BLOCK.search(line))
         label = bool(bare) and len(bare) <= 60 and "-----" not in bare and bool(_LABEL.match(bare))
+        holds = bool(bare) and private_line(line)
+        label = label and not holds  # "4471 is my PIN" holds its value and is no heading
         below = below and not (bare.endswith(".") and bare.count(" ") > 3)  # a long cell of a table does not end it
-        hide = bool(bare) and (block or private_line(line) or (below and not label and len(bare) <= 60))
+        hide = bool(bare) and (block or holds or (below and not label and len(bare) <= 60))
         below = below or label or (hide and bool(_WORD_LIST.search(bare)))
         block = block and "-----END" not in line
         count += hide
@@ -145,11 +166,12 @@ def table(rows, tab):
         found = set()
         for n, cell in enumerate(plain):
             others = [c for m, c in enumerate(plain) if m != n and c]
-            if not _EARLY_TITLE.match(cell) or not others or any(re.search(r"\d", c) for c in others):
+            bare = _BARE_TITLE.match(cell) or _WEAK_TITLE.match(cell)  # unsure: taken as a title
+            if not _EARLY_TITLE.match(cell) or not others or (not bare and any(re.search(r"\d", c) for c in others)):
                 continue
             below = [cells[n] for _, cells in rows[at + 1 :] if n < len(cells) and cells[n]]
             result = _RESULT.match(cell) and any(map(_RESULT.match, below))
-            if not result and (n or any(map(_BESIDE.match, others))):
+            if not result and (n or bare or any(map(_BESIDE.match, others))):
                 found.add(n)
         return found
 

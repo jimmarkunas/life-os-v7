@@ -196,6 +196,17 @@ class DriveQuestions(unittest.TestCase):
         self.assertIn("1 line(s) that look private were left out", said)
         self.assertNotIn("made-up-", str(out))
 
+    def test_a_question_answered_from_drive_alone_is_answered_again(self):
+        doc = {"name": "Kite notes", "web_view_link": "https://drive.example/file", "modified": "2026-12-20"}
+        st = self.st(
+            drive_search=lambda *_a: {"results": [{"id": "note12345678"}]},
+            drive_read=lambda *_a: {**doc, "text": "The kites are painted blue in May."},
+        )
+        ask = {"question": "What does the document say about painted kites?", "_client": "mac-claude-code"}
+        said = [[f["value"] for f in gt.run("ask_sources", ask, st)["facts"]] for _ in range(2)]
+        self.assertIn("painted blue in May", str(said[0]))
+        self.assertEqual(said[0], said[1])
+
     def test_a_long_memory_is_filtered_before_it_is_cut(self):
         text = "Painted kites " + "x " * 285 + "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dF"
         self.assertNotIn("aB3dE5g", str(gt._memory_fact({"id": "m1", "text": text}, {"question": "Painted kites?"})))
@@ -211,7 +222,7 @@ class DriveQuestions(unittest.TestCase):
                 ),
             )
 
-        by_meaning = lambda pairs, _s: [0.67 if "ping" in text else 0.4 for _, text in pairs]
+        by_meaning = lambda pairs, _s: [0.67 if "ping" in text else 0.3 for _, text in pairs]
         out = ask(by_meaning)
         self.assertEqual(([f["subject"] for f in out["facts"]], out["left_out_as_unrelated"]), (["memory 0"], 1))
         silent = gc.Near(mock.Mock(side_effect=gc.gi.Unserved("EMBEDDING_UNREACHABLE")))
@@ -235,15 +246,13 @@ class DriveQuestions(unittest.TestCase):
             return [f["source"] for f in out["facts"]]
 
         job = "person, job, role or employer: Lead"
-        self.assertEqual(kept("Order paint", "T-1", {"Dark green.": 0.6, "Order paint": 0.5}), ["honcho"])
+        self.assertEqual(kept("Order paint", "T-1", {"Dark green.": 0.6, "Order paint": 0.3}), ["honcho"])
         self.assertEqual(
             kept("Order paint", "T-1", {"Dark green.": 0.6, "Order paint": 0.6}), ["honcho", "jira", "graph"]
         )
-        self.assertEqual(kept(None, "Project:Kite Planner", {"Dark green.": 0.6, job: 0.4}), ["honcho", "jira"])
+        self.assertEqual(kept(None, "Project:Kite Planner", {"Dark green.": 0.6, job: 0.3}), ["honcho", "jira"])
         # with no memory that answers, what the graph holds of the thing that was named is still the best there is
-        self.assertEqual(
-            kept(None, "Project:Kite Planner", {"Dark green.": 0.5, job: 0.4}), ["honcho", "jira", "graph"]
-        )
+        self.assertEqual(kept(None, "Project:Kite Planner", {"Dark green.": 0.3, job: 0.3}), ["jira", "graph"])
 
     def test_nearness_is_measured_once_per_text_and_stops_in_time(self):
         calls = []

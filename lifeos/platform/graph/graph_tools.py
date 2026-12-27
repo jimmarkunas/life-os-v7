@@ -1300,9 +1300,9 @@ def _mark(shown, keys):
 
 
 NEAR_SECONDS = 2.0
-# Measured with nomic-embed-text on made-up questions: right answers in other words score 0.55 to 0.82, unrelated texts
-# 0.31 to 0.55 with the middle at 0.46.
-RELATED, UNRELATED = 0.55, 0.45
+# Below this a text is clearly unrelated. Measured with nomic-embed-text on made-up questions: right answers in other words
+# score 0.55 to 0.82, unrelated texts 0.31 to 0.55. It is low on purpose: one fact too many is better than a lost answer.
+RELATED = 0.40
 
 
 def _keep_memory(ranked, room):
@@ -1350,7 +1350,7 @@ def _on_topic(question, out, args, title, near, seconds):
         if number is None:
             continue
         fact["_near"] = number
-        if number < (RELATED if kind == "ticket" else UNRELATED) and (kind != "link" or answered):
+        if number < RELATED and (kind != "link" or answered):
             off.append(id(fact))
     if off:
         out["left_out_as_unrelated"] = len(off)
@@ -1377,6 +1377,7 @@ def _gate(out, state, args, remember):
     # a memory that answers this question is given again, however often it was shown: every near one, and the first
     said = [i for i in items if remember and i["fact"]["source"] == "honcho"]
     again = {context_gate.item_key(i) for i in said if i is said[0] or (i["fact"].get("_near") or 0) >= RELATED}
+    again |= {context_gate.item_key(i) for i in items if i["fact"]["source"] == "drive"}  # read for this very question
     got = context_gate.gate(items, shown=shown - again, limit=len(items))
     new = [i["fact"] for i in got["items"]]
     status = next(
