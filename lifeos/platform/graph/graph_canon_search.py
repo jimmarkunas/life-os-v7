@@ -109,7 +109,13 @@ _OUTCOME = re.compile(
 )
 _WAITS = re.compile(  # ... unless it is still his to decide
     r"for Jim.s (?:review|decision|approval|choice)|waiting for Jim|\b(?:if|until|unless|once|when|before|should) (?:Jim|the owner|you)\b"
-    r"|\bnot (?:yet )?approved\b|\bopen (?:question|decision|point)s?\b",
+    r"|\bopen (?:question|decision|point)s?\b|[:|]\s*pending\b|\bpending (?:Jim|approval|decision)"
+    r"|\b(?:approved|decided|chose|confirmed|accepted) nothing\b"
+    r"|\b(?:has|have|had|did|does|do|is|are|was|were)\b[^.!?|\n]{0,60}\b(?:approv|decid|reject|confirm|accept|chos)[^.!?|\n]{0,60}\?",
+    re.I,
+)
+_DENIED = re.compile(
+    r"\b(?:not|never|without)\b(?:\s+\w+){0,3}?\s+(?:approved|decided|rejected|chosen|settled|accepted|confirmed)\b",
     re.I,
 )
 _IN_WORDS = " OR ".join("approved decided decision rejected chose dropped withdrawn confirmed accepted settled".split())
@@ -124,25 +130,24 @@ _DAY = re.compile(
 )
 
 
+def _speaks(heading, text):
+    """Whether a passage uses the words of a decision at all; then nobody may say that none was found."""
+    return bool(_DECIDED.search(_DENIED.sub(" ", f"{heading}\n{text}")) or _DECISIONS.search(heading))
+
+
 def _stands(title, heading, text):
-    """ "decision", "review" (a proposal or a question still open) or "": what a passage is, by its own words."""
-    words = f"{heading}\n{text}"
-    review = _REVIEW.search(f"{title} {words}")
-    decided = _DECIDED.search(words) or _DECISIONS.search(heading)
-    negated = re.search(
-        r"\b(?:not|never|without)\b(?:\s+\w+){0,3}\s+\b(?:approved|decided|rejected|chosen|settled|accepted|confirmed)\b",
-        words,
-        re.I,
-    )
+    """ "decision", "review" (a proposal or a question still open) or "": what a passage is, by its own words. In doubt
+    it gets no label: the text is shown and speaks for itself."""
     if _UNDECIDED.search(heading):
         return "review"
-    if negated and review:
-        return "review"
-    if review and decided:
-        return "decision" if _OUTCOME.search(words) and not negated and not _WAITS.search(words) else ""
-    if decided:
-        return "decision"
-    return "review" if review else ""
+    words = f"{heading}\n{text}"
+    said = _DENIED.sub(" ", words)
+    named, review = _OUTCOME.search(said), _REVIEW.search(f"{title} {words}")
+    if said != words:  # "not yet approved"; a row can hold a sign-off beside it
+        return "review" if review and not named else ""
+    if not _speaks(heading, text):
+        return "review" if review else ""
+    return "" if _WAITS.search(words) or (review and not named) else "decision"
 
 
 def _when(day):
@@ -720,7 +725,7 @@ class CanonSearch:
         for ident, at in sorted(add.items(), key=lambda a: -a[1]):
             shown.insert(at, ident)
         stands.update({i: _stands(*rows[i][1:4]) for i in shown if i not in stands})
-        if asks and stands[shown[0]] == "review" and "decision" not in {stands[i] for i in shown}:
+        if asks and stands[shown[0]] == "review" and not any(_speaks(*rows[i][2:4]) for i in shown):
             note["undecided"] = True
         return shown, stands
 

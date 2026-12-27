@@ -311,10 +311,27 @@ class Pages(unittest.TestCase):
             ["review"] * 3,
         )
         self.assertEqual(canon._stands("Proposal", "Outcome", "Jim approved the proposal."), "decision")
+        self.assertEqual(
+            [
+                canon._stands("Plan", "", s)
+                for s in (
+                    "Has Jim approved this?",
+                    "Outcome: pending.",
+                    "Jim approved nothing yet, as proposed.",
+                    "Decided: two people, as proposed.",
+                    "Approved by Jim: two people. The later proposal is not approved yet.",
+                )
+            ],
+            [""] * 5,
+        )
         self.assertEqual(canon._stands("Plan", "Options", "Approved by Jim, as recommended."), "decision")
         self.assertEqual(canon._stands("Plan", "Next", "If Jim approved it, we go on. Recommended: two."), "")
         self.notion.edit(RULES, *rows, at="2026-12-03T10:00:00.000Z")
         self.assertTrue(self.said(self.search(), "Is kite launch with two people allowed?")[1]["undecided"])
+        self.notion.edit(
+            RULES, *rows, block("paragraph", "Decided: two people, as proposed."), at="2026-12-04T10:00:00.000Z"
+        )
+        self.assertNotIn("undecided", self.said(self.search(), "Is kite launch with two people allowed?")[1])
 
     def test_the_first_page_brings_its_closest_other_passages(self):
         self.notion.edit(RULES, *(block("table", f"Kite launch {n} | people") for n in range(5)))
