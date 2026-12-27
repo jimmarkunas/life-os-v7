@@ -791,7 +791,9 @@ class _Operations(unittest.TestCase):
         for tool in ("day_snapshot", "calendar_events", "todoist_tasks", "memory_recall"):
             self.assertIn(tool, release)
         self.assertIn('systemctl is-active --quiet buzz-release-rollback-\\$EXPECTED.timer', release)
-        self.assertIn("systemctl stop buzz-release-rollback-\\$EXPECTED.service buzz-release-rollback-\\$EXPECTED.timer", release)
+        self.assertIn(
+            "systemctl stop buzz-release-rollback-\\$EXPECTED.service buzz-release-rollback-\\$EXPECTED.timer", release
+        )
 
 
 if __name__ == "__main__":
