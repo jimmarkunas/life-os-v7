@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import sqlite3
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -162,6 +163,29 @@ class Pages(unittest.TestCase):
         self.every(search)
         self.assertNotIn("The string is forty meters.", self.said(search, "how long is the string")[0])
 
+    def test_an_old_section_by_these_titles_is_left_out_and_a_question_about_the_archive_stays(self):
+        for title in ("Archive 2025", "V8 old pages", "V8 archive"):
+            for kind in ("heading_2", "toggle"):
+                blocks = [block(kind, title, "Three people."), block("paragraph", "Three people.")]
+                cut = canon.passages({"top": blocks if kind == "heading_2" else blocks[:1]})
+                self.assertNotIn("Three people", str(cut), (kind, title))
+        blocks = [block("heading_2", "Where is the archive"), block("paragraph", "On the shelf.")]
+        self.assertIn("On the shelf.", str(canon.passages({"top": blocks})))
+
+    def test_a_file_with_broken_text_is_set_up_again_and_new_rules_keep_the_measures(self):
+        self.search()
+        with sqlite3.connect(self.path) as db:
+            db.execute("UPDATE passage SET page = CAST(x'ff' AS TEXT)")
+        db.close()
+        self.assertIn("A kite needs two people on windy days.", self.said(self.search(), "how many people")[0])
+        measured = len(self.embed.pages)
+        with mock.patch.object(canon, "RULES", "next"):
+            held = canon.CanonSearch(self.notion, self.path, self.embed)
+            self.assertEqual(self.said(held, "how many people")[0], [])
+            held.refresh()
+        self.assertIn("A kite needs two people on windy days.", self.said(held, "how many people")[0])
+        self.assertEqual(len(self.embed.pages), measured)
+
     def test_old_titles_and_nothing_kept_of_what_is_outside(self):
         for title in (
             "Archive 2025",
@@ -169,6 +193,7 @@ class Pages(unittest.TestCase):
             "Archive of job search",
             "Archives \u2014 2024",
             "V8 old pages",
+            "V8 archive",
         ):
             self.notion.nodes[RULES][0] = title
             search = self.search()
@@ -261,7 +286,7 @@ class Pages(unittest.TestCase):
         self.assertEqual(len(facts), 10)
         self.assertLessEqual(max(sum(f["link"] == g["link"] for f in facts) for g in facts), 3)
         self.assertEqual((facts[0]["title"], facts[0]["edited"]), ("Launching", "2026-12-02"))
-        self.assertTrue(facts[0]["link"].startswith("https://made.up/"))
+        self.assertTrue(facts[0]["link"].startswith("https://www.notion.so/"))
 
     def test_nothing_is_thrown_away_but_a_poor_fit_is_said(self):
         found, note = self.said(self.search(), "what did the dentist say")

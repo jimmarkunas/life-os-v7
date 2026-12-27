@@ -45,12 +45,19 @@ _OLD = re.compile(
     rf"(?:(?:old|previous|former|{_WAS})\b|archives?\W*$)",
     re.I,
 )
-# The title of a page, or of the toggle or table it stands in, may also begin with "Archive" or call its pages old.
+# It may also begin or end with "Archive" or call its pages old, unless it asks or explains something.
 _OLD_PAGE = re.compile(
-    r"^\W*(?:(?:the|our|all) )?archives?\b(?! (?:rule|policy|process|procedure)s?\b)"
+    r"^(?!\W*(?:how|when|if|who|where|why|what)\b)(?:"
+    r"\W*(?:(?:the|our|all) )?archives?\b(?! (?:(?:rule|policy|process|procedure)s?|an?|the|this|your)\b)|.*\barchives?\W*$)"
     r"|\bold (?:page|version|cop(?:y|ie)|note|draft|doc|document|file|plan|stuff)s?\b",
     re.I,
 )
+
+
+def _old(title):
+    return bool(_OLD.search(title) or _OLD_PAGE.search(title))
+
+
 _NOT_TEXT = ("code", "child_page", "child_database")
 SIZE, BEST, PER_PAGE, CANDIDATES = 600, 10, 3, 200
 SHORT = 192  # the first numbers of a vector say most (the model is made so): they pick what is compared whole
@@ -72,7 +79,7 @@ def _open(block):
     below it, the rest is left out."""
     lines, out = block["lines"], []
     table = {n: at for at, (first, end) in enumerate(block.get("tables") or (), 1) for n in range(first, end)}
-    title = lambda n, x: n not in table and len(x) <= 80 and x.rstrip()[-1:] != "." and _OLD.search(x)
+    title = lambda n, x: n not in table and len(x) <= 80 and x.rstrip()[-1:] != "." and _old(x)
     end = next((n for n, x in enumerate(lines[:-1]) if title(n, x)), len(lines))
     first = str(block["type"]).startswith("heading_")  # its own title is not part of what it shows
     for at, run in itertools.groupby(range(first, end), lambda n: table.get(n, " | " in lines[n] and "row")):
@@ -116,7 +123,7 @@ def passages(page):
             flush()
             level, heading = int(kind[-1]), " ".join(lines[0].split())
             if old is None or level <= old:
-                old = level if _OLD.search(heading) else None
+                old = level if _old(heading) else None
         if old is None:
             body += [x for x in _open(block) if not x.startswith(("[child_", "```"))]
     flush()
@@ -125,7 +132,7 @@ def passages(page):
 
 _TABLES = """
 CREATE TABLE IF NOT EXISTS about (name TEXT PRIMARY KEY, value TEXT);
-CREATE TABLE IF NOT EXISTS node (id TEXT PRIMARY KEY, kind TEXT, parent TEXT, out INTEGER, edited TEXT, url TEXT);
+CREATE TABLE IF NOT EXISTS node (id TEXT PRIMARY KEY, kind TEXT, parent TEXT, out INTEGER, edited TEXT);
 CREATE TABLE IF NOT EXISTS page (id TEXT PRIMARY KEY, edited TEXT, final INTEGER);
 CREATE TABLE IF NOT EXISTS passage (id INTEGER PRIMARY KEY, page TEXT, vector BLOB);
 CREATE INDEX IF NOT EXISTS passage_page ON passage (page);
@@ -162,8 +169,8 @@ def _shown(props):
 
 
 def _node(item, kind):
-    """(kind, parent, whether its title leaves it out, edited, url) of a page, data source, database or block as Notion gives
-    it. The title itself is not kept: most of what the login can see is outside the approved roots."""
+    """(kind, parent, whether its title leaves it out, edited) of a page, data source, database or block as Notion gives
+    it. The title, which the link holds too, is not kept: most of what the login can see is outside the approved roots."""
     parent = (item.get("database_parent") if kind == "data_source_id" else item.get("parent")) or {}
     above = parent.get(parent.get("type"))
     above = f"{parent['type']}:{above.replace('-', '')}" if isinstance(above, str) else ""
@@ -175,8 +182,8 @@ def _node(item, kind):
     else:
         rich = item.get("title")
     title = source_lookup._plain(rich) if isinstance(rich, list) else ""
-    out = any(x.search(title) for x in (_OLD, _OLD_PAGE, TGP))
-    return kind, above, int(out), item.get("last_edited_time"), item.get("url")
+    out = _old(title) or bool(TGP.search(title))
+    return kind, above, int(out), item.get("last_edited_time")
 
 
 class CanonSearch:
@@ -190,7 +197,7 @@ class CanonSearch:
         self._listed, self.failed, self.whole = None, 0, False
         try:
             self._load()
-        except sqlite3.DatabaseError:  # damaged or cut short: it holds nothing that Notion does not have
+        except (sqlite3.DatabaseError, ValueError, TypeError):  # damaged: it holds nothing that Notion does not have
             self._clear()
             self._load()
 
@@ -208,8 +215,8 @@ class CanonSearch:
             if self._about(db, "rules") != RULES:
                 db.execute("DROP TABLE node")
                 db.executescript(_TABLES)
-                for table in ("page", "about"):  # a passage is given only when its page is in "page"
-                    db.execute(f"DELETE FROM {table}")
+                db.execute("DELETE FROM page")  # a passage is given only when its page is in here
+                db.execute("DELETE FROM about WHERE name != 'model'")
                 self._about(db, "rules", RULES)
             self.whole = self._about(db, "whole") == "1"
             found = db.execute("SELECT id, page, vector FROM passage WHERE vector IS NOT NULL")
@@ -243,7 +250,7 @@ class CanonSearch:
                 self.refresh()
             except sqlite3.OperationalError:  # busy or no room: what is held stays, and the next round tries again
                 pass
-            except sqlite3.DatabaseError:  # damaged while it was in use
+            except (sqlite3.DatabaseError, UnicodeDecodeError):  # damaged while it was in use
                 with contextlib.suppress(Exception), self._changing:
                     self._clear()
                     self._listed = None
@@ -287,7 +294,7 @@ class CanonSearch:
                 rows = {i["id"].replace("-", ""): _node(i, kind) for i in page["results"] if i.get("last_edited_time")}
                 with self._open() as db:
                     db.executemany(
-                        "INSERT OR REPLACE INTO node VALUES (?, ?, ?, ?, ?, ?)", [(i, *n) for i, n in rows.items()]
+                        "INSERT OR REPLACE INTO node VALUES (?, ?, ?, ?, ?)", [(i, *n) for i, n in rows.items()]
                     )
                 seen.update(rows)
                 edits = [n[3] for n in rows.values()]
@@ -300,7 +307,7 @@ class CanonSearch:
 
     def _get(self, db, ident, kind):
         """One node: held, or asked of Notion once. None when it is gone or the login cannot read it."""
-        held = db.execute("SELECT kind, parent, out, edited, url FROM node WHERE id = ?", (ident,)).fetchone()
+        held = db.execute("SELECT kind, parent, out, edited FROM node WHERE id = ?", (ident,)).fetchone()
         if held:
             return held
         try:
@@ -312,7 +319,7 @@ class CanonSearch:
         if item.get("archived") or item.get("in_trash"):
             return None
         node = _node(item, kind)
-        db.execute("INSERT INTO node VALUES (?, ?, ?, ?, ?, ?)", (ident, *node))
+        db.execute("INSERT INTO node VALUES (?, ?, ?, ?, ?)", (ident, *node))
         return node
 
     def _order(self, db, ident, kind="page_id"):
@@ -492,7 +499,7 @@ class CanonSearch:
         try:
             with self._open() as db:
                 return self._answer(db, question, note)
-        except sqlite3.Error:
+        except (sqlite3.Error, ValueError, TypeError):
             note["canon"] = "could_not_be_read"
             return {"facts": []}
         finally:
@@ -508,14 +515,14 @@ class CanonSearch:
         facts, pages = [], {}
         for ident in sorted(score, key=lambda i: (-score[i], i)):
             row = db.execute(
-                "SELECT p.page, w.title, w.heading, w.text, g.edited, n.url FROM passage p JOIN words w ON w.rowid = p.id "
-                "JOIN page g ON g.id = p.page LEFT JOIN node n ON n.id = p.page WHERE p.id = ?",
+                "SELECT p.page, w.title, w.heading, w.text, g.edited FROM passage p JOIN words w ON w.rowid = p.id "
+                "JOIN page g ON g.id = p.page WHERE p.id = ?",
                 (ident,),
             ).fetchone()
             if row is None or pages.get(row[0], 0) == PER_PAGE:
                 continue
             pages[row[0]] = pages.get(row[0], 0) + 1
-            page, title, heading, text, edited, url = row
+            page, title, heading, text, edited = row
             facts.append(
                 {
                     "subject": f"{' — '.join(x for x in (title, heading) if x)}: {text[:40]}",
@@ -523,7 +530,7 @@ class CanonSearch:
                     "title": title,
                     "heading": heading,
                     "edited": edited[:10],
-                    "link": url or f"https://www.notion.so/{page}",
+                    "link": f"https://www.notion.so/{page}",
                     **({"uncertain": "found by its words only, not by its meaning"} if near is None else {}),
                 }
             )
@@ -545,7 +552,12 @@ def wire(environ):
     client = Client({"NOTION_READONLY_TOKEN": token}, token_name="NOTION_READONLY_TOKEN", allow_missing_source=True)
     try:
         search = CanonSearch(client, os.path.join(folder, "notion-search.db"))
-    except (OSError, sqlite3.Error):  # no room or no right to write: the service runs without the search
+    except (
+        OSError,
+        sqlite3.Error,
+        ValueError,
+        TypeError,
+    ):  # no room or no right to write: the service runs without the search
         return None
     search.start()
     return search
