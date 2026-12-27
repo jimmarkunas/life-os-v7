@@ -1,0 +1,19 @@
+"""40 one-line faults by a fixed seed over every line of lifeos/jobs and lifeos/hiring that is code (no comment, doc or
+log text), of the kinds of the first set: a comparison turned, and/or swapped, a `not` dropped."""
+import json,random,sys
+import survey as V, wide as D
+SEED=20261227
+def population():
+    ms=list(V.every())
+    for d in D.V_DIRS:
+        for p in sorted((D.ROOT/d).rglob("*.py")): ms+=[m for m in D.more(p) if m["kind"]=="not"]
+    return sorted(ms,key=lambda m:(m["file"],m["s"],m["new"]))
+ms=population(); out=[]; lines=set()
+for m in random.Random(SEED).sample(ms,len(ms)):
+    if (m["file"],m["line"]) in lines: continue          # one fault a line
+    lines.add((m["file"],m["line"])); src=(D.ROOT/m["file"]).read_bytes()
+    a=src.rfind(b"\n",0,m["s"])+1; b=src.find(b"\n",m["e"])
+    while src.count(src[a:b])!=1: a=src.rfind(b"\n",0,a-1)+1   # a repeated line is named with the line above it
+    out.append({"file":m["file"],"old":src[a:b].decode(),"new":(src[a:m["s"]]+m["new"].encode()+src[m["e"]:b]).decode()})
+    if len(out)==40: break
+print(len(ms),"faults in the population",file=sys.stderr); json.dump(out,sys.stdout,indent=1,ensure_ascii=False); print()
