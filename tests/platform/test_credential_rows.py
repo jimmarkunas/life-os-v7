@@ -98,6 +98,19 @@ class RowTests(unittest.TestCase):
         mine = {"properties": {"Used for": {"rich_text": [{"plain_text": "typed by hand"}]}}}
         self.assertFalse(credential_rows.empty(mine, "Used for"))
 
+    def test_a_reader_is_a_folder_that_exists_and_no_expiry_exposed_never_sits_beside_a_date(self):
+        self.assertEqual(
+            credential_rows.proven({"kind": "input", "owner": "platform", "purpose": "p"})["reader"], "lifeos/platform"
+        )
+        self.assertEqual(
+            credential_rows.proven({"kind": "input", "owner": "no_such_folder", "purpose": "p"})["reader"], ""
+        )
+        row = credential_rows.merge({"Doppler": {"NO_SUCH_NAME"}}, [], "2026-12-27")[0]
+        dated = {"properties": {"Expiry date": {"date": {"start": "2027-01-05"}}}}
+        self.assertEqual(credential_rows.properties(row)["Expiry source"], {"select": {"name": "No expiry exposed"}})
+        self.assertNotIn("Expiry source", credential_rows.properties(row, dated))
+        self.assertNotIn("Expiry source", credential_rows.properties({**row, "expiry": "2027-01-05"}))
+
     def test_a_planted_expiry_gives_one_row_and_one_alert(self):
         entry = {**credentials.load()[0], "key": "planted", "label": "Planted token", "expires": "2027-01-05"}
         rows = credential_rows.merge({"Doppler": {"PLANTED"}, "Elsewhere": None}, [entry], "2026-12-25")

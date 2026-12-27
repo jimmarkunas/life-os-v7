@@ -19,6 +19,7 @@ from pathlib import Path
 from lifeos.platform import clock, credentials
 from lifeos.platform.notion.notion_adapter import Client
 
+ROOT = Path(__file__).resolve().parents[2]
 SETS = Path(__file__).resolve().parents[2] / ".github" / "actions" / "bws-load" / "sets.yml"
 TITLE = "Token Expiry"
 ACTIONS, DOPPLER = "Bitwarden github-actions", "Doppler"
@@ -123,11 +124,8 @@ def proven(entry):
     """
     if entry is None:
         return {"source": credentials.SOURCES["none"]}
-    reader = (
-        ".github/workflows/parity.yml (compare step only)"
-        if entry["kind"] == "workflow_only"
-        else f"lifeos/{entry['owner']}"
-    )
+    path = ".github/workflows" if entry["kind"] == "workflow_only" else f"lifeos/{entry['owner']}"
+    reader = path if ROOT.joinpath(path).is_dir() else ""  # a folder that exists, or nothing
     return {"purpose": entry["purpose"], "reader": reader, "source": credentials.SOURCES["none"]}
 
 
@@ -168,7 +166,10 @@ def properties(row, page=None):
     }
     if row["expiry"]:
         typed["Expiry date"] = {"date": {"start": row["expiry"]}}
-    if row["source"]:
+    dated = bool(row["expiry"]) or (page is not None and not empty(page, "Expiry date"))
+    if row["source"] and not (
+        dated and row["source"] == credentials.SOURCES["none"]
+    ):  # "No expiry exposed" never beside a date
         typed["Expiry source"] = {"select": {"name": row["source"]}}
     if page is not None:
         typed = {
