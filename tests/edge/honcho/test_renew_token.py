@@ -74,8 +74,15 @@ class World:
         raise urllib.error.HTTPError(request.full_url, self.mcp_code, "x", {}, None)
 
     def go(self):
+        clock = [0]
         code = rt.renew(
-            now=NOW, path=self.path, run=self.run, opener=self.opener, sleep=lambda s: None, out=self.printed.append
+            now=NOW,
+            path=self.path,
+            run=self.run,
+            opener=self.opener,
+            sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds),
+            monotonic=lambda: clock[0],
+            out=self.printed.append,
         )
         return code, rt.read_token(self.path)
 
@@ -128,6 +135,24 @@ class Renewal(unittest.TestCase):
     def test_an_mcp_answering_something_other_than_401_counts_as_failed(self):
         w = World(NOW + 12 * DAY, mcp_code=200)
         self.assertEqual(w.go(), (1, w.old))
+
+    def test_mcp_readiness_retries_until_the_restarted_service_answers_401(self):
+        clock, calls = [0], []
+
+        def opener(request, timeout=None):
+            calls.append(timeout)
+            if len(calls) < 3:
+                raise urllib.error.URLError("starting")
+            raise urllib.error.HTTPError(request.full_url, 401, "ready", {}, None)
+
+        ready = rt.mcp_ok(
+            run=lambda *args, **kwargs: SimpleNamespace(returncode=0),
+            opener=opener,
+            sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds),
+            monotonic=lambda: clock[0],
+        )
+        self.assertTrue(ready)
+        self.assertEqual(len(calls), 3)
 
     def test_a_missing_or_garbled_token_alerts_without_touching_anything(self):
         w = World(NOW + 12 * DAY)
