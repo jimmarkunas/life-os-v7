@@ -18,7 +18,7 @@ import threading
 import time
 
 from lifeos.platform import drive_text, memory_honcho, source_lookup
-from lifeos.platform.graph import graph_connected
+from lifeos.platform.graph import graph_connected, graph_index
 from lifeos.platform.graph.graph_workspace_exclude import TGP
 from lifeos.platform.notion import notion_pages
 from lifeos.platform.notion.notion_adapter import Client, NotionError
@@ -269,11 +269,14 @@ class CanonSearch:
             ) as beside:  # reading waits for Notion, measuring for the model
                 reading = beside.submit(self._read_changed, listed if full else None)
                 while not reading.done():
-                    self._measure()
+                    # one silent answer of the model ends this try, not the round: the pages are still read
+                    with contextlib.suppress(graph_index.Unserved, sqlite3.OperationalError):
+                        self._measure()
                     concurrent.futures.wait([reading], 1)
                 reading.result()
             self._measure()
-            if full and not self.failed:
+            # a few pages that never can be read are tried every hour and do not keep the rest "loading" for ever
+            if full and self.failed * 100 <= self.counts()["pages"]:
                 with self._open() as db:
                     self._about(db, "whole", "1")
                 self.whole = True
@@ -320,6 +323,7 @@ class CanonSearch:
             return None
         node = _node(item, kind)
         db.execute("INSERT INTO node VALUES (?, ?, ?, ?, ?)", (ident, *node))
+        db.commit()  # Notion may be asked again before this work ends: the file is not kept locked for that long
         return node
 
     def _order(self, db, ident, kind="page_id"):
@@ -433,6 +437,7 @@ class CanonSearch:
                 self._about(db, "model", version)
                 self._vectors = {}
             left = [i for (i,) in db.execute("SELECT id FROM passage WHERE vector IS NULL ORDER BY id")]
+        silent = 0
         for ident in left:
             while self._asking:  # a question comes first
                 time.sleep(0.05)
@@ -443,9 +448,20 @@ class CanonSearch:
                 ).fetchone()
             if row is None:  # its page was read again meanwhile
                 continue
-            vector = small(self._embed_page("\n".join(x for x in row[1:] if x), False))
+            try:
+                vector = small(self._embed_page("\n".join(x for x in row[1:] if x), False))
+            except graph_index.Unserved:  # a text it cannot measure waits for the next try and holds up no other
+                silent += 1
+                if silent == 3:  # the texts or the model? A model that does not answer this either ends the try
+                    self._embed_page("Is the model there?", False)
+                    silent = 0
+                continue
+            silent = 0
             with self._changing, self._open() as db:
-                if db.execute("UPDATE passage SET vector = ? WHERE id = ?", (vector, ident)).rowcount:
+                # a page read again meanwhile can have given this number to another text
+                same = "SELECT 1 FROM words WHERE rowid = passage.id AND (title, heading, text) = (?, ?, ?)"
+                keep = f"UPDATE passage SET vector = ? WHERE id = ? AND page = ? AND EXISTS ({same})"
+                if db.execute(keep, (vector, ident, *row)).rowcount:
                     self._vectors[ident] = _held(row[0], vector)
 
     def counts(self):
