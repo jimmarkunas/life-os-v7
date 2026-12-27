@@ -199,7 +199,9 @@ class FidelityReader:
         """The one consent state takes in a list: a revocation, or any id an invalid list names, is revoked for good.
         What is held for every account this list does not consent to now is dropped at once. -> allowed ids, or None."""
         allowed, named, revoked = self._evaluate(consents)
-        self._revoked |= revoked | (named if allowed is None else set())
+        reading = set(self._reading[1]) if self._reading is not None else set()
+        withdrawn = reading - set(allowed or [])
+        self._revoked |= revoked | (named if allowed is None else set()) | withdrawn
         consented = [account for account in allowed or [] if account not in self._revoked]
         for account in [a for a in self._held if a not in consented]:
             del self._held[account]

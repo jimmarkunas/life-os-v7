@@ -304,6 +304,34 @@ class ReviewFixes(unittest.TestCase):
 class SecondRound(unittest.TestCase):
     """APP-CC1, LOS8-31 comment 19694: two reads on one reader, an invalid list, and an undated price."""
 
+    def test_an_unlisted_account_is_withdrawn_during_a_read(self):
+        entered, release = threading.Event(), threading.Event()
+
+        class Blocking(Fake):
+            def __call__(self, path, body):
+                if path == "/accounts/balance/get":
+                    entered.set()
+                    release.wait(5)
+                return super().__call__(path, body)
+
+        grants = consent(A)
+        r = reader(Fake(accounts=(A,), pages=[[txn("t1")]]))
+        r.read(grants, now=NOW)
+        self.assertEqual(list(r.held(grants)), ["account_1"])
+        fake = Blocking(accounts=(A,), pages=[[txn("t1")]])
+        r._transport = fake
+        result = {}
+        thread = threading.Thread(target=lambda: result.update(read=r.read(grants, now=NOW)))
+        thread.start()
+        self.assertTrue(entered.wait(5))
+        self.assertEqual(r.forget([]), 1)
+        release.set()
+        thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(result["read"], {"status": "unavailable", "reason": "consent_changed"})
+        self.assertEqual([path for path, _ in fake.calls], ["/accounts/balance/get"])
+        self.assertEqual(r._held, {})
+
     def test_two_reads_at_once_with_a_revocation_in_the_middle(self):
         entered, release = threading.Event(), threading.Event()
 
