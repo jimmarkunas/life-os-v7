@@ -249,13 +249,11 @@ class FidelityReader:
         return values
 
     def _still_granted(self):
-        """Checked right before and right after every provider call: the read's own list, as it stands now, against the one
-        consent state, which any other read's revocation has already changed. Any account of this read no longer consented stops it."""
-        consents, accounts = self._reading
+        """Check this read against consent changes already registered by a caller."""
+        _, accounts = self._reading
         with self._state:
-            allowed = self._apply_locked(consents)
-        if allowed is None or not set(accounts) <= set(allowed):
-            raise ReadFailed("consent_changed")
+            if not set(accounts) <= self._consented or set(accounts) & self._revoked:
+                raise ReadFailed("consent_changed")
 
     def _call(self, path, secrets, accounts, started, now, **extra):
         """-> (body, received). Consent is checked again right before and right after every provider call."""
@@ -306,12 +304,10 @@ class FidelityReader:
         if not allowed:
             return _refused("no_consented_account")
         with self._read_lock:
-            allowed = self._apply(consents)  # something may have been revoked while this read waited
-            if allowed is None:
-                return _refused("consent_invalid")
-            if not allowed:
-                return _refused("no_consented_account")
-            self._reading = (consents, tuple(allowed))
+            with self._state:
+                if not set(allowed) <= self._consented or set(allowed) & self._revoked:
+                    return _refused("consent_changed")
+                self._reading = (consents, tuple(allowed))
             result = None
             try:
                 current = _when(now)
@@ -325,10 +321,8 @@ class FidelityReader:
                 result = _refused("response_invalid")
             finally:
                 with self._state:
-                    allowed_now = self._apply_locked(consents)
-                    still_granted = allowed_now is not None and set(allowed) <= set(allowed_now)
+                    still_granted = set(allowed) <= self._consented and not (set(allowed) & self._revoked)
                     self._reading = None
-                    self._apply_locked(consents)
                 if result is not None and result.get("status") != "unavailable" and not still_granted:
                     result = _refused("consent_changed")
             return result

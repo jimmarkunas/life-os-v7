@@ -141,12 +141,16 @@ class Denial(unittest.TestCase):
         grants = consent(A)
 
         class Withdraw(Fake):
+            current_reader = None
+
             def __call__(self, path, body):
                 if path == "/investments/transactions/get":
-                    grants[0] = F.AccountConsent(A, True, revoked=True)
+                    self.current_reader.forget([])
                 return super().__call__(path, body)
 
-        r = reader(Withdraw())
+        fake = Withdraw(accounts=(A,), pages=[[txn("t1")]])
+        r = reader(fake)
+        fake.current_reader = r
         self.assertEqual(r.read(grants, now=NOW), {"status": "unavailable", "reason": "consent_changed"})
         self.assertEqual(r.held(grants), {})
 
@@ -257,12 +261,15 @@ class ReviewFixes(unittest.TestCase):
         self.assertEqual(list(r.held(grants)), ["account_1"])
 
         class Withdraw(Fake):
+            current_reader = None
+
             def __call__(self, path, body):
                 if path == "/accounts/balance/get":
-                    grants[0] = F.AccountConsent(A, True, revoked=True)
+                    self.current_reader.forget(consent(revoked=(A,)))
                 return super().__call__(path, body)
 
         r._transport = withdraw = Withdraw(accounts=(A,), pages=[[txn("t1")]])
+        withdraw.current_reader = r
         self.assertEqual(r.read(grants, now=NOW), {"status": "unavailable", "reason": "consent_changed"})
         self.assertEqual(
             [path for path, _ in withdraw.calls], ["/accounts/balance/get"]
@@ -328,7 +335,7 @@ class SecondRound(unittest.TestCase):
         r._read_lock.release()
         thread.join(5)
         self.assertFalse(thread.is_alive())
-        self.assertEqual(result["read"], {"status": "unavailable", "reason": "no_consented_account"})
+        self.assertEqual(result["read"], {"status": "unavailable", "reason": "consent_changed"})
         self.assertEqual(fake.calls, [])
 
     def test_withdrawal_after_final_check_cannot_escape_in_result(self):
@@ -434,6 +441,41 @@ class SecondRound(unittest.TestCase):
         self.assertEqual(
             r.read(consent(A), now=NOW)["reason"], "no_consented_account"
         )  # a stale grant does not undo it
+
+        entered, release = threading.Event(), threading.Event()
+
+        class AddWhileReading(Fake):
+            first = True
+
+            def __call__(self, path, body):
+                if path == "/accounts/balance/get" and AddWhileReading.first:
+                    AddWhileReading.first = False
+                    entered.set()
+                    release.wait(5)
+                return super().__call__(path, body)
+
+        added_reader = reader(Fake(accounts=(A, B, C), pages=[[txn("t1"), txn("t2", B), txn("t3", C)]]))
+        added_reader.read(consent(A), now=NOW)
+        added_fake = AddWhileReading(accounts=(A, B, C), pages=[[txn("t1"), txn("t2", B), txn("t3", C)]])
+        added_reader._transport = added_fake
+        additions = {}
+        reading = threading.Thread(target=lambda: additions.update(first=added_reader.read(consent(A), now=NOW)))
+        waiting = threading.Thread(target=lambda: additions.update(second=added_reader.read(consent(A, B, C), now=NOW)))
+        reading.start()
+        self.assertTrue(entered.wait(5))
+        waiting.start()
+        for _ in range(500):
+            if {A, B, C} <= added_reader._consented:
+                break
+            time.sleep(0.01)
+        self.assertTrue({A, B, C} <= added_reader._consented)
+        release.set()
+        reading.join(5)
+        waiting.join(5)
+        self.assertFalse(reading.is_alive())
+        self.assertFalse(waiting.is_alive())
+        self.assertEqual((additions["first"]["accounts"], additions["second"]["accounts"]), (1, 3))
+        self.assertEqual(additions["second"]["status"], "ok")
 
     def test_each_bad_list_counts_as_revoked_and_drops_what_is_held(self):
         bad = {
