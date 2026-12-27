@@ -121,6 +121,78 @@ class Connected(unittest.TestCase):
     def search(self, way, check=gc.made_up_check):
         return gc.Search(way, Embed(), self.filtered, lambda: TODAY, check)
 
+    def test_person_records_need_a_name_mention_or_a_shown_direct_fact_and_drop_notes(self):
+        person_id, role_id = "Personal/Person:synthetic", "Personal/Role:synthetic"
+        person = {
+            "id": person_id,
+            "kind": "Person",
+            "ws": "Personal",
+            "source": "fixture:synthetic-person",
+            "source_version": "1",
+            "name": "Avery Example",
+            "alias": "crude synthetic label",
+            "rel": "private synthetic note",
+            "suppressed": False,
+        }
+        role = {
+            "id": role_id,
+            "kind": "Role",
+            "ws": "Personal",
+            "source": "fixture:synthetic-role",
+            "source_version": "1",
+            "name": "Synthetic Analyst",
+            "suppressed": False,
+        }
+        def check(source):
+            return "1" if source.startswith("fixture:synthetic-") else None
+        unrelated = self.search("graph", check)._checked(
+            {"records": [person], "links": [], "starts": [person_id]}, TODAY, "show project milestones"
+        )
+        self.assertEqual(unrelated["records"], [])
+        self.assertNotIn("crude synthetic label", str(unrelated))
+        self.assertNotIn("private synthetic note", str(unrelated))
+
+        contact_for = {
+            "id": "Personal/CONTACT_FOR|synthetic",
+            "type": "CONTACT_FOR",
+            "src": person_id,
+            "dst": role_id,
+            "ws": "Personal",
+            "source": "fixture:synthetic-link",
+            "source_version": "1",
+            "true_until": "unknown",
+            "true_from": "unknown",
+            "seen_on": "2026-12-25",
+            "basis": "confirmed",
+            "suppressed": False,
+        }
+        named = self.search("graph", check)._checked(
+            {"records": [person, role], "links": [contact_for], "starts": [person_id]},
+            TODAY,
+            "What role does Avery Example have?",
+        )
+        self.assertEqual(named["records"][0]["name"], "Avery Example")
+        self.assertEqual(named["records"][0]["role"], ["Synthetic Analyst"])
+        self.assertNotIn("crude synthetic label", str(named))
+        self.assertNotIn("private synthetic note", str(named))
+
+        linked = self.search("graph", check)._checked(
+            {"records": [person, role], "links": [contact_for], "starts": [role_id]}, TODAY, "show project milestones"
+        )
+        self.assertEqual(linked["facts"][0]["subject"], "Avery Example")
+        self.assertNotIn("crude synthetic label", str(linked))
+        self.assertNotIn("private synthetic note", str(linked))
+
+    def test_real_loader_vector_text_uses_only_persisted_fields_for_approved_kinds(self):
+        for kind in gc.VECTOR_KINDS:
+            with self.subTest(kind=kind):
+                expected = "synthetic words" if kind == "Page" else ""
+                self.assertEqual(gc.loader_vector_text({"kind": kind, "name": "synthetic words"}), expected)
+        self.assertEqual(gc.loader_vector_text({"kind": "Page", "title": "synthetic title"}), "")
+        self.assertEqual(gc.loader_vector_text({"kind": "Page", "text": "synthetic text"}), "")
+        self.assertEqual(gc.loader_vector_text({"kind": "Page", "statement": "synthetic statement"}), "")
+        self.assertEqual(gc.loader_vector_text({"kind": "Person", "name": "synthetic person"}), "")
+
     def test_the_attack_across_workspaces_and_the_three_ways(self):
         self.assertFalse(self.filtered)  # 5.27 has no filter inside the search: one index per workspace
         result = tool.checks(self.fake, Embed(), self.filtered)

@@ -81,7 +81,7 @@ def sync_vectors(area, ns, search, *, embed=None, today=None):
         area.run,
         ns,
         nodes,
-        lambda row: row.get("name", "") if isinstance(row.get("name", ""), str) else "",
+        gc.loader_vector_text,
         embed,
         today,
     )

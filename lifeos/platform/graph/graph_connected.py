@@ -23,6 +23,10 @@ from lifeos.platform.graph import graph_aura, graph_index as gi, graph_workspace
 
 WAYS = ("off", "graph", "vectors")
 VECTOR_KINDS = frozenset(("Concept", "Experience", "Evidence", "Outcome", "Asset", "Decision", "Project", "Page"))  # G1
+# These are the only user words that survive the approved workspace loader for a vector kind. Page titles are
+# deliberately stored as `name`; source text, descriptions and statement fields stay behind. The remaining kinds
+# persist only keys or constrained metadata, so they are approved kinds but have no vector text.
+VECTOR_TEXT_FIELDS = {"Page": "name"}
 MODEL, DIMENSIONS, OLLAMA = "nomic-embed-text", 768, "http://127.0.0.1:11434"  # the free service already on Oracle
 DAYS_VALID, NEAR, MAX_STARTS, MAX_FACTS = 30, 10, 10, 10
 FILTERED_FROM = (2026, 2)  # Neo4j's first general release of a filter inside a vector search
@@ -36,6 +40,15 @@ def way(value):
 
 def vec_ns(ns):
     return f"{ns}-vec"
+
+
+def loader_vector_text(record):
+    """The approved kinds and the actual readable field retained by graph_workspace_sources."""
+    if record.get("kind") not in VECTOR_KINDS:
+        return ""
+    field = VECTOR_TEXT_FIELDS.get(record.get("kind"))
+    value = record.get(field) if field else None
+    return value if isinstance(value, str) else ""
 
 
 def filtered_supported(version):
@@ -310,7 +323,7 @@ class Search:
             return None
         today = self.today()
         found = self._gather(reader, question, today)
-        return self._checked(found, today)
+        return self._checked(found, today, question)
 
     def near(self, reader, vector):
         """Record ids nearest to `vector`: one search per allowed workspace, the limit inside it, then merged."""
@@ -361,7 +374,7 @@ class Search:
             "starts": found_starts,
         }
 
-    def _checked(self, found, today):
+    def _checked(self, found, today, question=""):
         states = {}
         rows = [*found["records"], *found["links"]]
 
@@ -385,6 +398,18 @@ class Search:
         def label(i):
             return current[i].get("name") or i.split("/", 1)[1].split(":", 1)[0]
 
+        def person(i):
+            return current[i].get("kind") == "Person"
+
+        def named_in_question(row):
+            name = row.get("name")
+            if not isinstance(name, str) or not name.strip():
+                return False
+            name_words = re.findall(r"[a-z0-9]+", name.casefold())
+            question_words = re.findall(r"[a-z0-9]+", question.casefold())
+            width = len(name_words)
+            return bool(width) and any(question_words[n : n + width] == name_words for n in range(len(question_words)))
+
         def cite(row):
             return {"source": row["source"], "source_version": row["source_version"]}
 
@@ -396,6 +421,36 @@ class Search:
             and state(e) == "same"
             and (e["true_until"] == gw.UNKNOWN or date.fromisoformat(e["true_until"][:10]) >= today)
         ]
+        shown_links = links[:MAX_FACTS]
+        person_ids = {
+            i
+            for i, row in current.items()
+            if person(i) and named_in_question(row)
+        }
+        person_ids.update(
+            endpoint
+            for edge in shown_links
+            for endpoint in (edge["src"], edge["dst"])
+            if endpoint in current and person(endpoint)
+        )
+        # A Person has no safe label without its name. Never fall back to a kind or identifier for one.
+        person_ids = {i for i in person_ids if isinstance(current[i].get("name"), str) and current[i]["name"].strip()}
+        shown_links = [
+            edge
+            for edge in shown_links
+            if all(
+                not (endpoint in current and person(endpoint)) or endpoint in person_ids
+                for endpoint in (edge["src"], edge["dst"])
+            )
+        ]
+        person_roles = {}
+        for edge in shown_links:
+            if edge["type"] != "CONTACT_FOR":
+                continue
+            if edge["src"] in person_ids and edge["dst"] in current and current[edge["dst"]].get("kind") == "Role":
+                person_roles.setdefault(edge["src"], set()).add(label(edge["dst"]))
+            if edge["dst"] in person_ids and edge["src"] in current and current[edge["src"]].get("kind") == "Role":
+                person_roles.setdefault(edge["dst"], set()).add(label(edge["src"]))
         rows = [*records.values(), *found["links"]]
         return {
             "way": self.way,
@@ -412,12 +467,18 @@ class Search:
                     "seen_on": e["seen_on"],
                     **cite(e),
                 }
-                for e in links[:MAX_FACTS]
+                for e in shown_links
             ],
             "records": [
-                {"id": i, "workspace": current[i]["ws"], "name": label(i), **cite(current[i])}
+                {
+                    "id": i,
+                    "workspace": current[i]["ws"],
+                    "name": label(i),
+                    **({"role": sorted(person_roles.get(i, ()))} if person(i) else {}),
+                    **cite(current[i]),
+                }
                 for i in found["starts"]
-                if i in current
+                if i in current and (not person(i) or i in person_ids)
             ],
             "not_checked": sorted({r["source"] for r in rows if state(r) == "unknown"}),
             "left_out": sum(state(r) == "changed" for r in rows),
