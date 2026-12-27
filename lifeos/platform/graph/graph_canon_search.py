@@ -28,6 +28,10 @@ _ANSWER_FIELD = re.compile(
     r"(?im)^\s*(?:answer|expected(?: answer| evidence)?|correct(?: answer)?|scoring rule)\s*[:|]"
     r"|\|\s*(?:answer|expected answer|correct answer|scoring rule|expected evidence)\s*\|"
 )
+_TEST_TABLE_HEADER = re.compile(
+    r"(?im)^\s*\|[^\n]*(?:question|prompt|query)[^\n]*\|[^\n]*"
+    r"(?:answer|expected|result|score|evaluation|evidence)[^\n]*\|"
+)
 _NEGATIVE = frozenset(("not", "never", "cannot", "without", "prohibited", "forbidden", "denied"))
 _POSITIVE = frozenset(("must", "require", "required", "always", "allow", "allowed", "may", "should", "can"))
 _NUMBERED = re.compile(r"\b\d+(?:\.\d+)?\s*(?:days?|weeks?|months?|years?|hours?|minutes?)?\b", re.I)
@@ -43,7 +47,7 @@ def _test_artifact(title, text):
         return True
     question = _QUESTION_FIELD.search(text) or re.search(r"(?m)^\s*\d+[.)]\s+.{12,}\?\s*$", text)
     answer = _ANSWER_FIELD.search(text) or re.search(r"(?m)^\s*(?:answer|expected|score)\s*[:|]", text, re.I)
-    return bool(question and answer)
+    return bool((question and answer) or _TEST_TABLE_HEADER.search(text))
 
 
 def _split(text):
@@ -153,7 +157,8 @@ def canonical_memory_wins(result, canon_texts):
         for canonical in canon_texts:
             terms = set(_words(canonical))
             if len(terms & words) >= 2:
-                c_numbers, m_numbers = set(_NUMBERED.findall(canonical)), set(_NUMBERED.findall(text))
+                c_numbers = set(_NUMBERED.findall(canonical))
+                m_numbers = set(_NUMBERED.findall(str(fact.get("value", ""))))
                 c_stance, m_stance = _stance(terms), _stance(words)
                 differs = (c_stance and m_stance and c_stance != m_stance) or (
                     c_numbers and m_numbers and c_numbers != m_numbers

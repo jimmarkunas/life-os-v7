@@ -177,6 +177,20 @@ class _Search(unittest.TestCase):
     def test_neutral_test_page_with_question_and_answer_fields_is_excluded(self):
         self.assertTrue(canon._test_artifact("Notes", "Question: what changed?\nAnswer: fixture text"))
         self.assertTrue(canon._test_artifact("Notes", "1. What changed this week?\nExpected: fixture text"))
+        self.assertTrue(canon._test_artifact("Notes", "| Prompt | Evidence |\n|---|---|\n| What changed? | Fixture |"))
+
+    def test_synthetic_memory_id_digits_do_not_create_a_numeric_conflict(self):
+        result = {
+            "used": ["notion", "honcho"],
+            "facts": [
+                {"source": "notion", "subject": "rule", "value": "Access requires 30 days."},
+                {"source": "honcho", "subject": "memory 90", "value": "Access requires 30 days."},
+            ],
+            "conflicts": [],
+        }
+        out = canon.canonical_memory_wins(result, ["Access requires 30 days."])
+        self.assertEqual(len(out["facts"]), 2)
+        self.assertEqual(out["conflicts"], [])
 
     def test_cold_cache_waits_for_authorized_background_warm(self):
         page = {"id": PAGE_A, "title": "Fixture", "modified": NOW, "text": "# Access\nAccess requires approval."}
