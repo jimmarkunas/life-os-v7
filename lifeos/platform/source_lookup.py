@@ -29,8 +29,7 @@ DEFAULT_MAX_AGE = {"github": timedelta(days=90), "notion": timedelta(days=90)}
 MAX_TEXT = 4000  # default page of content; a longer source is continued with offset, never cut silently
 MAX_PAGE = 40_000  # largest max_chars: worst case JSON-escaped it stays under the gate's 262,144-byte response limit
 # The decision guide (step 44): the Saturn doctrine, read from its one canon page under a short name. Off unless the
-# switch says `on`. No copy of it is kept here or anywhere.
-GUIDE_SWITCH = "DECISION_GUIDE"
+# switch DECISION_GUIDE says `on`. No copy of it is kept here or anywhere.
 GUIDE_NAMES = frozenset({"decision guide", "saturn", "saturn os doctrine"})
 GUIDE_USE = (
     "Weigh the choice against this whole guide and Jim's current goals (Vision Master and the current quarter). "
@@ -571,7 +570,7 @@ def directory_rows(client, source_id):
 
 def _resolve(name, environ):
     want = str(name).strip().casefold().removeprefix("notion:").strip()
-    if environ.get(GUIDE_SWITCH) == "on" and want in GUIDE_NAMES:
+    if environ.get("DECISION_GUIDE") == "on" and want in GUIDE_NAMES:
         page = configured_id("SATURN_OS_DOCTRINE", environ)
         if not page:
             raise ValueError("decision_guide_unconfigured")  # reaches the caller as unknown_source, never a guess
