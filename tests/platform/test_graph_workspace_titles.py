@@ -91,6 +91,12 @@ class Titles(unittest.TestCase):
                 "kind": "Decision",
                 "dec": "DEC-made-up-decision",
                 "ws": "Personal",
+                "title": "Made-up supplied decision title",
+            },
+            {
+                "kind": "Decision",
+                "dec": "DEC-made-up-fallback",
+                "ws": "Personal",
                 "statement": "Made-up decision first. Later detail.",
             },
         ]
@@ -98,7 +104,10 @@ class Titles(unittest.TestCase):
             nodes, [], workspace="Personal", source="fixture:title", source_version="v1"
         )
         self.assertEqual(rejected, [])
-        self.assertEqual([row["name"] for row in out], ["Made-up project title", "Made-up decision first."])
+        self.assertEqual(
+            [row["name"] for row in out],
+            ["Made-up project title", "Made-up supplied decision title", "Made-up decision first."],
+        )
 
     def test_title_backfill_keeps_the_existing_record_id_and_link(self):
         aura = FakeAura()
