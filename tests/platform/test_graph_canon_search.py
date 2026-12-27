@@ -323,7 +323,7 @@ class Pages(unittest.TestCase):
         self.notion.fetch = some
         search = self.search()
         self.assertEqual((search.counts()["pages"], search.counts()["failed"]), (2, 1))
-        self.assertEqual(self.said(search, "which shade?")[1], {"canon": "loading"})
+        self.assertEqual(self.said(search, "which shade?")[1], {"canon": "could_not_be_read"})
         broken.clear()
         self.every(search)
         self.assertEqual((search.counts()["failed"], self.said(search, "which shade?")[1]), (0, {}))
@@ -463,14 +463,23 @@ class Pages(unittest.TestCase):
         search = self.search()
         self.assertEqual((len(asked), search.failed, search.counts()["pages"]), (2, 0, 4))
 
-    def test_one_page_in_a_hundred_that_cannot_be_read_does_not_keep_it_loading(self):
+    def test_a_new_page_does_not_bring_back_loading_until_the_next_full_round(self):
+        search = self.search()
+        self.notion.nodes["9" * 32] = ["Strings", ("page_id", ROOT)]
+        self.notion.edit("9" * 32, block("paragraph", "The string is long."))
+        search.refresh()  # not a full round
+        self.assertEqual(self.said(search, "how long is the string")[1], {})
+
+    def test_one_page_that_cannot_be_read_makes_the_answer_say_the_pages_could_not_be_read(self):
         for n in range(100):
             self.notion.nodes[f"{n:032d}"] = ["Strings", ("page_id", ROOT)]
             self.notion.edit(f"{n:032d}", block("paragraph", "The string is long."))
         fetch = self.notion.fetch
         self.notion.fetch = lambda ident: fetch(ident) if ident != RULES else {}
         search = self.search()
-        self.assertEqual((search.failed, self.said(search, "how long is the string")[1]), (1, {}))
+        self.assertEqual(
+            (search.failed, self.said(search, "how long is the string")[1]), (1, {"canon": "could_not_be_read"})
+        )
 
     def test_a_silent_model_leaves_the_words_marked_uncertain_and_the_measuring_for_later(self):
         self.embed.down = True
@@ -529,8 +538,8 @@ class Pages(unittest.TestCase):
                 client.call = lambda _verb, path, kids=kids: {"results": kids[path.split("/")[2]]}
                 page = READER(client)(RULES)
                 text = "\n".join(text for _, text in canon.passages(page))
-                self.assertIn("Kite 5 | red", text)
-                self.assertIn("Call history | blue", text)
+                self.assertIn("Kite: Kite 5 | Color: red", text)  # each value keeps its column heading
+                self.assertIn("Kite: Call history | Color: blue", text)
                 self.assertNotIn("tulip", text, title)
 
     def test_every_title_that_says_old_leaves_its_section_out(self):

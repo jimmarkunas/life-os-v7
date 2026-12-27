@@ -31,6 +31,7 @@ from lifeos.platform.graph import (
     graph_index,
     graph_life_key,
     graph_memory_statement,
+    graph_workspace_exclude,
 )
 from lifeos.platform.inbox import agent_inbox, inbox_send
 from lifeos.platform.jira import jira_ticket
@@ -622,6 +623,72 @@ def _memory_verified(state, args, nodes, edges, subject, ended=False):
 
 
 DRIVE_HITS = 3  # how many search hits are tried for one the reader can open
+DRIVE_FOUND = 10  # how many files one search brings back: the newest of them is tried first, not the first one listed
+
+
+def _newest_first(rows):
+    """The found files in Drive's own order of relevance, one try for the newest of each name; the older copies of a name
+    come after all of those. A file that is never opened (drive_text.barred) is not among them."""
+    groups = {}
+    for row in rows:
+        if isinstance(row, dict) and not drive_text.barred(row.get("name")):
+            groups.setdefault(str(row.get("name") or row.get("id")).casefold(), []).append(row)
+    groups = [sorted(g, key=lambda r: str(r.get("modified") or ""), reverse=True) for g in groups.values()]
+    return [g[0] for g in groups] + [r for g in groups for r in g[1:]]
+
+
+SHORT = 4  # words: a question this short needs all its rare words in one ticket
+JIRA_HITS, JIRA_SHOWN = 8, 3  # tickets one text search returns, and the best of them shown with their passage
+
+
+def _jira_text(args, state, now):
+    """Jira asked for an ordinary question, by the question's own words: one read-only text search over title, description
+    and comments (the projects and the login `jira_ticket` reads, nothing wider), the best few tickets, and for each the
+    passage that answers with its key, status and day. Client matter (TGP, TPG) and private lines never leave. The grant
+    is checked before and after the read, as for `jira_ticket`. -> facts (possibly none: nothing fits) or None."""
+    search = state.get("jira_text")
+    question = args["question"]
+    if not callable(search) or not _canonical_allowed(args, state, SOURCE_TOOL["jira"]):
+        return None
+    words = sorted(drive_text.asked_words(question), key=len, reverse=True)
+    if not words:
+        return {"facts": [], "freshness": "fresh", "provenance": {"source": "jira", "fetched_at": ct_stamp.stamp(now)}}
+    try:
+        rows = search(words, JIRA_HITS)
+    except jira_ticket.TicketError:
+        return None
+    if not _canonical_allowed(args, state, SOURCE_TOOL["jira"]):
+        return None
+    facts, asked = [], drive_text.asked_words(question)
+    # a ticket whose whole text (all of it, every comment) meets a G2 rule stays out: client matter, email text, secrets
+    rows = [r for r in rows if not graph_workspace_exclude.left_out({"summary": r["summary"], "text": r["text"]})]
+    # a word is rare when at most half of five or more tickets found hold it (none is rare when every ticket holds all of
+    # them: then all count). A short question needs all its rare words in one ticket; a longer one most of its words and
+    # one rare word, so two words every ticket shares never make an answer
+    held = {r["key"]: drive_text._held(f"{r['summary']} {r['text']}".casefold(), asked) for r in rows}
+    rare = {w for w in asked if sum(w in h for h in held.values()) <= len(rows) // 2} if len(rows) >= 5 else set()
+    rare = rare or set(asked)
+    need = min(len(asked), max(2, -(-len(asked) * 3 // 5)))
+    for row in rows:
+        text = drive_text.safe(f"{row['summary']}\n{row['text']}")
+        part = drive_text.passage(text, question, None, FACT_MAX)
+        said = drive_text._held(f"{row['summary']} {part}".casefold(), asked)
+        if part and (rare <= said if len(asked) <= SHORT else len(said) >= need and said & rare):
+            facts.append((len(said), row["updated"], row, part))
+    facts.sort(key=lambda f: (f[0], f[1]), reverse=True)  # the best fit first, then the newest
+    return {
+        "facts": [
+            {
+                "subject": f"Jira {row['key']}",
+                "value": f"{row['status']}, last changed {row['updated']}\n{part}",
+                "revised": row["updated"],
+                "ref": row["key"],
+            }
+            for _, _, row, part in facts[:JIRA_SHOWN]
+        ],
+        "freshness": "fresh",
+        "provenance": {"source": "jira", "fetched_at": ct_stamp.stamp(now)},
+    }
 
 
 def _asked(source, args, state, now):
@@ -716,6 +783,8 @@ def _asked(source, args, state, now):
                 "freshness": "fresh",
                 "provenance": {"source": "honcho", "count": len(facts), "fetched_at": ct_stamp.stamp(now)},
             }
+        if source == "jira" and not args.get("ticket"):
+            return _jira_text(args, state, now)
         if source == "jira":
             key = args.get("ticket")
             record = state["jira_read"](key)
@@ -729,7 +798,7 @@ def _asked(source, args, state, now):
             search, read = state.get("drive_search"), state.get("drive_read")
             if not callable(search) or not callable(read) or not _drive_allowed(args, state, account, "drive_search"):
                 return None
-            found = search(account, args.get("_find") or args["question"][:300], DRIVE_HITS)
+            found = search(account, args.get("_find") or args["question"][:300], DRIVE_FOUND)
             if not _drive_allowed(args, state, account, "drive_search"):
                 return None
             rows = found.get("results") if isinstance(found, dict) else None
@@ -748,6 +817,7 @@ def _asked(source, args, state, now):
                     "provenance": {"source": "drive", "account": account, "fetched_at": fetched or ct_stamp.stamp(now)},
                 }
             doc, part, opened, hidden, find = None, "", False, 0, args.get("_find")
+            rows = _newest_first(rows)
             for hit in rows[:DRIVE_HITS]:
                 file_id = hit.get("id") if isinstance(hit, dict) else None
                 if not isinstance(file_id, str) or not _drive_allowed(args, state, account, "drive_read"):
@@ -1292,6 +1362,30 @@ NEAR_SECONDS = 1.0
 RELATED = 0.40
 
 
+def _own_places(items, room):
+    """Jira may fill the places the other sources leave: of the three places, a Drive, a Notion and a memory answer each
+    keep theirs, so three Jira hits never push one of them off."""
+    near = lambda i: (
+        i["fact"].get("_near") is None or i["fact"]["_near"] >= RELATED
+    )  # a memory counts only when it answers
+    others = len(
+        {
+            i["fact"]["source"]
+            for i in items
+            if i["fact"]["source"] in ("drive", "notion") or (i["fact"]["source"] == "honcho" and near(i))
+        }
+    )
+    own, kept = max(1, room - others), 0
+    out = []
+    for i in items:
+        if i["fact"]["source"] == "jira":
+            kept += 1
+            if kept > own:
+                continue
+        out.append(i)
+    return out
+
+
 def _keep_memory(ranked, room):
     """The first `room` items. When no memory is among them, the memory nearest in meaning (unmeasured: Honcho's first)
     takes the place of the last fact that is not a status."""
@@ -1363,8 +1457,13 @@ def _gate(out, state, args, remember):
     said = [i for i in items if remember and i["fact"]["source"] == "honcho"]
     again = {context_gate.item_key(i) for i in said if i is said[0] or (i["fact"].get("_near") or 0) >= RELATED}
     # read for this very question: a file and a rule page
-    again |= {context_gate.item_key(i) for i in items if i["fact"]["source"] in ("drive", "notion")}
+    again |= {
+        context_gate.item_key(i)
+        for i in items
+        if i["fact"]["source"] in ("drive", "notion", "jira") and not i["subject"].startswith("status ")
+    }
     got = context_gate.gate(items, shown=shown - again, limit=len(items))
+    got["items"] = _own_places(got["items"], context_gate.MAX_ITEMS)
     new = [i["fact"] for i in got["items"]]
     status = next(
         (
@@ -1885,6 +1984,7 @@ def _ask_sources(args, state):
         args = {**args, **(target or {})}
     targets = {"graph": "entity", "notion": "notion_page", "github": "github_path", "jira": "ticket"}
     wanted = {s for s in memory_router.plan(question, named=not natural) if s != "jira" or args.get("ticket")}
+    wanted |= {"jira"} if natural and not args.get("ticket") and callable(state.get("jira_text")) else set()
     wanted |= {"notion"} if canon else set()
     wanted |= {"honcho"} if args.get("ticket") and not natural and "status" in question.casefold() else set()
     wanted.update(s for s, key in targets.items() if args.get(key))
@@ -1897,6 +1997,7 @@ def _ask_sources(args, state):
         s
         for s in planned
         if s in ("honcho", "drive")
+        or (s == "jira" and natural and not args.get("ticket"))
         or args.get(targets[s])
         or (s == "notion" and canon)
         or (s == "graph" and args.get("check"))
@@ -2347,6 +2448,7 @@ def wire(environ, state):
     jira = {}
     jira_ticket.wire(environ, jira)
     state["jira_read"] = jira.get("read")
+    state["jira_text"] = jira.get("search_text")
     inbox = {}
     inbox_send.wire(environ, inbox)
     state["inbox_client"] = inbox.get("client")
