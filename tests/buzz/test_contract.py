@@ -773,5 +773,6 @@ class _Operations(unittest.TestCase):
         for needle in ("buzz_capabilities", "buzz_read", "buzz_publish", "frozen", "Rollback", "next_cursor"):
             self.assertIn(needle, doc)
 
+
 if __name__ == "__main__":
     unittest.main()
