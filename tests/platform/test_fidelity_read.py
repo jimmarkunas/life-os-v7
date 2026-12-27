@@ -4,6 +4,8 @@ LOS8-31 asks for this synthetic proof (denial, redaction, duplicates, freshness)
 
 import io
 import json
+import threading
+import time
 import unittest
 import urllib.error
 
@@ -38,7 +40,7 @@ class Fake:
         self.accounts, self.item, self.institution, self.at = list(accounts), item, institution, at
         self.pages = pages if pages is not None else [[txn("t1"), txn("t2", B)]]
         self.total = total if total is not None else sum(len(p) for p in self.pages)
-        self.calls, self.times, self.price_as_of, self.updated = [], {}, None, None
+        self.calls, self.times, self.price_as_of, self.updated = [], {}, "2027-01-04", None
 
     def __call__(self, path, body):
         self.calls.append((path, body))
@@ -297,6 +299,111 @@ class ReviewFixes(unittest.TestCase):
         self.assertEqual((out["status"], out["partial"]), ("partial", ["mixed_times"]))
         self.assertEqual(out["retrieved_at"], "2027-01-04T11:59:00+00:00")
         self.assertEqual(out["received"]["holdings"], NOW)
+
+
+class SecondRound(unittest.TestCase):
+    """APP-CC1, LOS8-31 comment 19694: two reads on one reader, an invalid list, and an undated price."""
+
+    def test_two_reads_at_once_with_a_revocation_in_the_middle(self):
+        entered, release = threading.Event(), threading.Event()
+
+        class Blocking(Fake):
+            first = True
+
+            def __call__(self, path, body):
+                if path == "/accounts/balance/get" and Blocking.first:
+                    Blocking.first = False
+                    entered.set()
+                    release.wait(5)  # read 1 is inside a provider call when read 2 revokes A
+                answer = super().__call__(path, body)
+                if path == "/investments/transactions/get":  # like Plaid, count only the accounts asked for
+                    rows = [
+                        t
+                        for t in answer.body["investment_transactions"]
+                        if t["account_id"] in body["options"]["account_ids"]
+                    ]
+                    answer.body.update(investment_transactions=rows, total_investment_transactions=len(rows))
+                return answer
+
+        r = reader(Fake())
+        r.read(consent(A, B), now=NOW)
+        r._transport = Blocking()
+        outs = {}
+        one = threading.Thread(target=lambda: outs.update(one=r.read(consent(A, B), now=NOW)))
+        two = threading.Thread(target=lambda: outs.update(two=r.read(consent(B, revoked=(A,)), now=NOW)))
+        one.start()
+        self.assertTrue(entered.wait(5))
+        two.start()
+        for _ in range(500):  # read 2 takes its list in before it waits for the read lock
+            if A in r._revoked:
+                break
+            time.sleep(0.01)
+        self.assertEqual(list(r.held(consent(B))), ["account_2"])  # A's held rows are gone before read 1 even returns
+        self.assertTrue(one.is_alive())
+        release.set()
+        one.join(5)
+        two.join(5)
+        self.assertEqual(outs["one"], {"status": "unavailable", "reason": "consent_changed"})
+        self.assertEqual((outs["two"]["status"], outs["two"]["accounts"]), ("ok", 1))
+        self.assertEqual([b["account"] for b in outs["two"]["balances"]], ["account_2"])
+        self.assertEqual(list(r.held(consent(A, B))), ["account_2"])
+        self.assertEqual(
+            r.read(consent(A), now=NOW)["reason"], "no_consented_account"
+        )  # a stale grant does not undo it
+
+    def test_each_bad_list_counts_as_revoked_and_drops_what_is_held(self):
+        bad = {
+            "none": (None, set()),
+            "not_a_list": ("acct-made-up-a", set()),
+            "not_a_consent": ([object()], set()),
+            "empty_id": ([F.AccountConsent("", True)], set()),
+            "doubled": ([F.AccountConsent(A, True), F.AccountConsent(A, True), F.AccountConsent(B, True)], {A, B}),
+            "contradictory": ([F.AccountConsent(A, True), F.AccountConsent(A, True, revoked=True)], {A}),
+            "not_a_bool": ([F.AccountConsent(A, 1)], {A}),
+        }
+        for name, (consents, named) in bad.items():
+            with self.subTest(name):
+                fake = Fake()
+                r = reader(fake)
+                r.read(consent(A, B), now=NOW)
+                calls = len(fake.calls)
+                self.assertEqual(r.read(consents, now=NOW), {"status": "unavailable", "reason": "consent_invalid"})
+                self.assertEqual(len(fake.calls), calls)  # no provider call
+                self.assertEqual(r.held(consent()), {})  # everything held is dropped at once
+                self.assertEqual(r._revoked, named)  # every account the list names stays revoked
+                after = r.read(consent(A, B), now=NOW)
+                if named == {A, B}:
+                    self.assertEqual(after["reason"], "no_consented_account")
+                else:
+                    self.assertEqual(after["accounts"], 2 - len(named))
+        r = reader(Fake())
+        r.read(consent(A, B), now=NOW)
+        self.assertEqual(r.forget([F.AccountConsent(A, True), F.AccountConsent(A, True)]), 2)
+
+    def test_a_missing_unreadable_or_future_price_date_is_never_ok(self):
+        for priced in (None, "", "not-a-date", "2027-13-01", "20270104", "2027-01-04T00:00:00", 20270104, "2027-01-09"):
+            with self.subTest(priced=priced):
+                fake = Fake(accounts=(A,), pages=[[txn("t1")]])
+                fake.price_as_of = priced
+                out = reader(fake).read(consent(A), now=NOW)
+                self.assertEqual((out["status"], out["partial"]), ("partial", ["holdings_undated"]))
+                self.assertEqual(out["holdings"][0]["price_as_of"], F.MISSING)
+        for updated in ("garbage", 12, "2027-01-05T12:00:00+00:00"):
+            with self.subTest(updated=updated):
+                fake = Fake(accounts=(A,), pages=[[txn("t1")]])
+                fake.updated = updated
+                out = reader(fake).read(consent(A), now=NOW)
+                self.assertEqual((out["status"], out["partial"]), ("partial", ["balances_undated"]))
+
+    def test_a_row_that_is_not_an_object_is_an_invalid_answer(self):
+        class Broken(Fake):
+            def __call__(self, path, body):
+                answer = super().__call__(path, body)
+                if path == "/investments/holdings/get":
+                    answer.body["holdings"].append("made-up-row")
+                return answer
+
+        self.assertEqual(reader(Broken()).read(consent(A), now=NOW)["reason"], "response_invalid")
 
 
 if __name__ == "__main__":

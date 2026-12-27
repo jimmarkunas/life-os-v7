@@ -17,6 +17,7 @@ Rules it keeps:
 """
 
 import json
+import threading
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -85,6 +86,27 @@ class ReadFailed(Exception):
         return f"ReadFailed({self})"
 
 
+def _rows(body, key):
+    """A provider list whose every row must be an object; anything else is an invalid answer."""
+    rows = body.get(key)
+    if rows is None:
+        return []
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise ReadFailed("response_invalid")
+    return rows
+
+
+def _price_day(value, today):
+    """-> the price date, or None when it is missing, not exactly YYYY-MM-DD, not a real day, or after today."""
+    if not isinstance(value, str) or len(value) != 10 or value[4] != "-" or value[7] != "-":
+        return None
+    try:
+        day = date.fromisoformat(value)
+    except ValueError:
+        return None
+    return day if day <= today else None
+
+
 def _when(value):
     parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
@@ -142,45 +164,66 @@ class FidelityReader:
         self._enabled = enabled is True
         self._approved = frozenset(approved)
         self._max_age, self._max_read, self._max_spread = max_age_seconds, max_read_seconds, max_spread_seconds
-        self._consents, self._granted = (), ()  # the consent list of the read under way, and what it allowed
+        self._read_lock = threading.Lock()  # one read at a time per reader
+        self._state = (
+            threading.RLock()
+        )  # guards the one consent state and what is held; never held during a provider call
+        self._revoked = set()  # accounts revoked for the life of this reader: no later list grants them again
+        self._reading = None  # (consent list, accounts) of the read under way, set under the read lock only
         self._item = None  # the one Item this reader may ever read, pinned at its first answer
         self._held = {}  # account_id -> {"alias", "transactions": {id: row}}; memory only
 
     # consent -----------------------------------------------------------------------------------------------------------
     @staticmethod
-    def _allowed(consents):
+    def _evaluate(consents):
+        """-> (allowed ids or None when the list is invalid, every id the list names, the ids it revokes).
+        Invalid: not a list, an entry that is not a well-formed AccountConsent, or an id named twice (doubled or contradictory)."""
         if not isinstance(consents, (list, tuple)):
-            return None
-        seen, allowed = set(), []
+            return None, set(), set()
+        named, revoked, allowed, valid = set(), set(), [], True
         for consent in consents:
-            if (
-                not isinstance(consent, AccountConsent)
-                or not isinstance(consent.account_id, str)
-                or not consent.account_id
-            ):
-                return None
-            if consent.account_id in seen:
-                return None
-            seen.add(consent.account_id)
-            if consent.granted is True and consent.revoked is False:
-                allowed.append(consent.account_id)
-        return allowed
+            ident = getattr(consent, "account_id", None) if isinstance(consent, AccountConsent) else None
+            if not isinstance(ident, str) or not ident:
+                valid = False
+                continue
+            if ident in named or type(consent.granted) is not bool or type(consent.revoked) is not bool:
+                valid = False
+            named.add(ident)
+            if consent.revoked is not False:
+                revoked.add(ident)
+            elif consent.granted is True:
+                allowed.append(ident)
+        return (allowed if valid else None), named, revoked
+
+    def _apply_locked(self, consents):
+        """The one consent state takes in a list: a revocation, or any id an invalid list names, is revoked for good.
+        What is held for every account this list does not consent to now is dropped at once. -> allowed ids, or None."""
+        allowed, named, revoked = self._evaluate(consents)
+        self._revoked |= revoked | (named if allowed is None else set())
+        consented = [account for account in allowed or [] if account not in self._revoked]
+        for account in [a for a in self._held if a not in consented]:
+            del self._held[account]
+        return None if allowed is None else consented
+
+    def _apply(self, consents):
+        with self._state:
+            return self._apply_locked(consents)
 
     def forget(self, consents):
-        """Drop at once what is held for every account that is revoked or no longer listed. -> how many accounts were dropped."""
-        allowed = set(self._allowed(consents) or [])
-        gone = [account for account in self._held if account not in allowed]
-        for account in gone:
-            del self._held[account]
-        return len(gone)
+        """Drop at once what is held for every account that is revoked, unlisted or named by an invalid list. -> how many were dropped."""
+        with self._state:
+            before = len(self._held)
+            self._apply_locked(consents)
+            return before - len(self._held)
 
     def held(self, consents):
         """The transactions held from earlier reads, only for accounts consented now. Revoked or unlisted ones are dropped first."""
-        self.forget(consents)
-        return {
-            entry["alias"]: sorted(entry["transactions"].values(), key=lambda row: row["date"])
-            for entry in self._held.values()
-        }
+        with self._state:
+            self._apply_locked(consents)
+            return {
+                entry["alias"]: sorted(entry["transactions"].values(), key=lambda row: row["date"])
+                for entry in self._held.values()
+            }
 
     # reading -----------------------------------------------------------------------------------------------------------
     def _secrets(self):
@@ -198,7 +241,12 @@ class FidelityReader:
         return values
 
     def _still_granted(self):
-        if set(self._allowed(self._consents) or []) != set(self._granted):
+        """Checked right before and right after every provider call: the read's own list, as it stands now, against the one
+        consent state, which any other read's revocation has already changed. Any account of this read no longer consented stops it."""
+        consents, accounts = self._reading
+        with self._state:
+            allowed = self._apply_locked(consents)
+        if allowed is None or not set(accounts) <= set(allowed):
             raise ReadFailed("consent_changed")
 
     def _call(self, path, secrets, accounts, started, now, **extra):
@@ -240,32 +288,38 @@ class FidelityReader:
 
     def read(self, consents, *, now, started=None):
         """-> {"status": "ok" | "partial", ...} for the consented accounts, or {"status": "unavailable", "reason": word}.
-        `now` and `started` are UTC ISO times; `started` is when this read began (default `now`)."""
+        `now` and `started` are UTC ISO times; `started` is when this read began (default `now`).
+        The list is taken into the one consent state before waiting for the read lock, so a revocation stops a read in flight."""
+        allowed = self._apply(consents)
         if not self._enabled:
             return _refused("disabled")
-        allowed = self._allowed(consents)
         if allowed is None:
             return _refused("consent_invalid")
-        self.forget(consents)
         if not allowed:
             return _refused("no_consented_account")
-        self._consents, self._granted = consents, tuple(allowed)
-        try:
-            current = _when(now)
-            begun = _when(started or now)
-            secrets = self._secrets()
-            result = self._read(allowed, consents, secrets, begun, current)
-            self._still_granted()  # consent changed during the read: nothing from it is used
-        except ReadFailed as failed:
-            return _refused(str(ReadFailed(str(failed))))
-        except (KeyError, TypeError, ValueError, InvalidOperation):
-            return _refused("response_invalid")
-        finally:
-            self.forget(
-                consents
-            )  # every way out, a withdrawal included, drops what is held for an account no longer consented
-            self._consents, self._granted = (), ()
-        return result
+        with self._read_lock:
+            allowed = self._apply(consents)  # something may have been revoked while this read waited
+            if allowed is None:
+                return _refused("consent_invalid")
+            if not allowed:
+                return _refused("no_consented_account")
+            self._reading = (consents, tuple(allowed))
+            try:
+                current = _when(now)
+                begun = _when(started or now)
+                secrets = self._secrets()
+                result = self._read(allowed, consents, secrets, begun, current)
+                self._still_granted()  # consent changed during the read: nothing from it is used
+            except ReadFailed as failed:
+                return _refused(str(ReadFailed(str(failed))))
+            except (AttributeError, KeyError, TypeError, ValueError, InvalidOperation):
+                return _refused("response_invalid")
+            finally:
+                self._reading = None
+                self._apply(
+                    consents
+                )  # every way out, a withdrawal included, drops what is held for an account no longer consented
+            return result
 
     def _read(self, allowed, consents, secrets, started, now):
         aliases = {account: self._held[account]["alias"] for account in allowed if account in self._held}
@@ -278,15 +332,22 @@ class FidelityReader:
         partial = []
         balance_body, received_balances = self._call("/accounts/balance/get", secrets, allowed, started, now)
         balances = []
-        for row in balance_body.get("accounts") or []:
+        for row in _rows(balance_body, "accounts"):
             if row.get("account_id") not in aliases:
                 continue  # an account Jim did not consent to is never returned
             values = row.get("balances") if isinstance(row.get("balances"), dict) else {}
-            updated = values.get("last_updated_datetime")
-            try:
-                stale = isinstance(updated, str) and (now - _when(updated)).total_seconds() > self._max_age
-            except ValueError:
-                updated, stale = None, False
+            updated = values.get("last_updated_datetime")  # Plaid leaves it null for most institutions
+            stale = False
+            if updated is not None:
+                try:
+                    when = _when(updated) if isinstance(updated, str) else None
+                except ValueError:
+                    when = None
+                if when is None or when > now:
+                    updated = None
+                    partial.append("balances_undated")  # a date that is there but cannot be read is never ok
+                else:
+                    stale = (now - when).total_seconds() > self._max_age
             if stale:
                 partial.append("balances_stale")
             balances.append(
@@ -304,22 +365,18 @@ class FidelityReader:
             partial.append("balances")
 
         holdings_body, received_holdings = self._call("/investments/holdings/get", secrets, allowed, started, now)
-        tickers = {
-            s.get("security_id"): s.get("ticker_symbol")
-            for s in holdings_body.get("securities") or []
-            if isinstance(s, dict)
-        }
+        tickers = {s.get("security_id"): s.get("ticker_symbol") for s in _rows(holdings_body, "securities")}
         holdings, covered = [], set()
-        for row in holdings_body.get("holdings") or []:
+        for row in _rows(holdings_body, "holdings"):
             if row.get("account_id") not in aliases:
                 continue
             covered.add(row["account_id"])
-            priced = row.get("institution_price_as_of")
-            try:
-                stale = isinstance(priced, str) and (now.date() - date.fromisoformat(priced[:10])).days > PRICE_DAYS
-            except ValueError:
-                priced, stale = None, False
-            if stale and "holdings_stale" not in partial:
+            day = _price_day(row.get("institution_price_as_of"), now.date())
+            priced = day.isoformat() if day else None
+            if day is None:
+                partial.append("holdings_undated")  # a missing, unreadable or future price date is never ok
+            stale = day is not None and (now.date() - day).days > PRICE_DAYS
+            if stale:
                 partial.append("holdings_stale")
             holdings.append(
                 {
@@ -335,11 +392,11 @@ class FidelityReader:
                     "stale": stale,
                 }
             )
-        listed = {row.get("account_id") for row in holdings_body.get("accounts") or [] if isinstance(row, dict)}
+        listed = {row.get("account_id") for row in _rows(holdings_body, "accounts")}
         if not set(allowed) <= listed:
             partial.append("holdings")
 
-        transactions, counts, complete, received_transactions = self._transactions(
+        (transactions, counts, complete), received_transactions = self._transactions(
             allowed, aliases, secrets, started, now
         )
         if not complete:
@@ -377,12 +434,15 @@ class FidelityReader:
                 end_date=end.isoformat(),
                 options={"count": PAGE, "offset": offset},
             )
-            page = body.get("investment_transactions")
-            if not isinstance(page, list) or not isinstance(body.get("total_investment_transactions"), int):
+            page = _rows(body, "investment_transactions")
+            if (
+                not isinstance(body.get("investment_transactions"), list)
+                or type(body.get("total_investment_transactions")) is not int
+            ):
                 raise ReadFailed("response_invalid")
             total = body["total_investment_transactions"]
             for row in page:
-                ident = row.get("investment_transaction_id") if isinstance(row, dict) else None
+                ident = row.get("investment_transaction_id")
                 if not isinstance(ident, str) or row.get("account_id") not in aliases:
                     continue
                 rows[ident] = row  # a row repeated on two pages, or twice on one, counts once; the last copy wins
@@ -390,6 +450,11 @@ class FidelityReader:
             if not page or offset >= total:
                 break
         complete = total is not None and len(rows) == total and offset >= total
+        with self._state:  # the merge and the consent check are one step: a revocation cannot slip in between
+            self._still_granted()
+            return self._merge(allowed, aliases, rows, complete, start), last
+
+    def _merge(self, allowed, aliases, rows, complete, start):
         counts = {"read": len(rows), "new": 0, "corrected": 0, "removed": 0}
         window = {}
         for account in allowed:
@@ -425,4 +490,4 @@ class FidelityReader:
                     del entry["transactions"][ident]
                     counts["removed"] += 1
         listed = [r for account in allowed for r in window[account]["transactions"].values()]
-        return sorted(listed, key=lambda r: (r["account"], r["date"])), counts, complete, last
+        return sorted(listed, key=lambda r: (r["account"], r["date"])), counts, complete
