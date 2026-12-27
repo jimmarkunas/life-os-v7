@@ -288,17 +288,18 @@ class Start(unittest.TestCase):
         self.assertEqual(ssh.calls, 1)
 
     def test_non_network_ssh_failure_is_not_called_offline_and_a_lost_write_is_uncertain(self):
-        for message, expected in (
-            (b"Permission denied (publickey)", "ssh_failed"),
-            (b"client_loop: send disconnect: Broken pipe", "delivery_unknown"),
+        for message, expected, code in (
+            (b"Permission denied (publickey)", "ssh_failed", 255),
+            (b"client_loop: send disconnect: Broken pipe", "delivery_unknown", 255),
+            (b"zsh: no such file or directory: start-agent", "mac_connector_stopped", 127),
         ):
 
             class FailedWrite:
                 calls = 0
 
-                def __call__(self, argv, message=message, **_kwargs):
+                def __call__(self, argv, message=message, code=code, **_kwargs):
                     self.calls += 1
-                    return subprocess.CompletedProcess(argv, 255, b"", message)
+                    return subprocess.CompletedProcess(argv, code, b"", message)
 
             ssh = FailedWrite()
             mac = A.make(ENV, run=ssh)
@@ -307,6 +308,8 @@ class Start(unittest.TestCase):
                 {"state": "failed", "reason": expected},
             )
             self.assertEqual(ssh.calls, 1)
+        said = O._say({"answer": "refused mac_connector_stopped", "ticket": "LIFE-987"})
+        self.assertIn("the Mac is on, but its LIFE OS connector is not running", said)
 
     def test_network_error_reaches_the_dispatch_answer_without_truncating_its_timestamp(self):
         class Offline:
