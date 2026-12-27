@@ -105,6 +105,24 @@ class Gates(unittest.TestCase):
         with self.assertRaisesRegex(F.Skip, "replacement_unclear"):
             F.replacement("9" * 32, recs)
 
+    def test_a_link_is_never_repointed_to_a_numbered_section_page(self):
+        recs = dict(manifest()["pages"])
+        recs["9" * 32] = {**recs["9" * 32], "title_key": "section"}
+        recs["0" * 32] = page(title_key="section")
+        self.assertEqual(F.replacement("9" * 32, recs), "")  # sections share one key: the link becomes its words
+
+    def test_the_same_words_nested_differently_are_not_the_same_page(self):
+        def tree(ident, text, kids=()):
+            body = {"type": "paragraph", "paragraph": {"rich_text": [{"plain_text": text}]}}
+            return {"block": {"id": ident, **body}, "kids": list(kids)}
+
+        nested = {"top": [tree("a", "One", [tree("b", "Two")])], "ours": [], "sha256": "same"}
+        flat = {"top": [tree("c", "One"), tree("d", "Two")], "ours": [], "sha256": "same"}
+        again = {"top": [tree("e", "One", [tree("f", "Two")])], "ours": [], "sha256": "same"}
+        self.assertEqual(F._canon(F._blocks(nested)), F._canon(F._blocks(flat)))  # the flat walk could not tell
+        self.assertFalse(F._same({}, nested, {}, flat))
+        self.assertTrue(F._same({}, nested, {}, again))
+
     def test_identical_means_every_field_but_ids_times_and_file_signatures(self):
         def block(checked, url):
             return {
@@ -127,4 +145,5 @@ class Gates(unittest.TestCase):
         out = F.run(only_listed, POLICY, None, environ=IDS)
         self.assertEqual((out["mode"], out["listed_only"], out["changed"]), ("preview", {"credential": 1}, {}))
         self.assertIn("comments", out["saved_copy_holds"])
+        self.assertIn("web link", out["limits"][0])
         self.assertNotIn(ROOT, json.dumps(out))

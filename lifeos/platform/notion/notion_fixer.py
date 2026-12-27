@@ -1,17 +1,19 @@
 """Notion fixer: four of the grooming scan's flags become changes (ARCH-P section 2a; Jim, Dec 26 2026, 5:08 PM CT).
 
     broken_link      a mention of a page that is really in the trash points to its one replacement (a live page with
-                     the same title under the same parent), else becomes its plain words; in a paragraph, heading,
+                     the same title under the same parent, never a numbered section page), else becomes its plain words; in a paragraph, heading,
                      callout, list item, to-do, toggle, quote or table cell. A mention in any other block, a link block,
                      or a text piece over 1,900 characters is skipped
-    duplicate_title  of two pages under one parent that are the same in every block (images, link targets, tick boxes,
-                     bookmarks, embeds), property, icon and cover, and have no comments, the copy no page links to goes
+    duplicate_title  of two pages under one parent that are the same in every block and its nesting (images, link
+                     targets, tick boxes, bookmarks, embeds), property, icon and cover, and have no comments, the copy no page links to goes
                      to the trash
     untitled         an empty page no page links to goes to the trash; any other takes its first heading as its title
     size             a page over 30,000 characters that starts with a heading, keeps no block in place, has no comments,
                      no links to its own headings and no page linking to it, is split at its headings into subpages by
                      the existing block batch, which proves the text unchanged and puts the page back when the proof
-                     fails; the subpages and their index are then the whole page
+                     fails; the subpages and their index are then the whole page. LIMIT: a web link from another
+                     page to one of its headings is in no scan and is not checked; after a split it opens the page
+                     at its top, not at the heading. A page another page mentions is skipped.
 
 Preview is the default and reads only. A change needs `--apply` and NOTION_FIXER_SWITCH=on, which no unit, timer or
 workflow sets, so the switch stays off. Nothing runs without the policy file (protected and creative pages) and the
@@ -64,6 +66,9 @@ VOLATILE = frozenset(
     {"id", "created_time", "last_edited_time", "created_by", "last_edited_by", "parent", "request_id", "expiry_time"}
 )
 SAVED_COPY = "the page and its blocks; comments are not in it"
+LIMITS = (
+    "a web link from another page to a heading of a split page is not checked: it then opens the page at its top",
+)
 REPO = Path(__file__).resolve().parents[3]
 
 
@@ -141,6 +146,15 @@ def _blocks(read: dict) -> list[dict]:
     return [node["block"] for tree in read["top"] + read["ours"] for node in B._walk(tree)]
 
 
+def _shape(tree: dict) -> dict:
+    """A block with its children under it: the same words nested differently are not the same page."""
+    return {"block": tree["block"], "kids": [_shape(kid) for kid in tree["kids"]]}
+
+
+def _tree(read: dict) -> list[dict]:
+    return [_shape(tree) for tree in read["top"] + read["ours"]]
+
+
 def _has_comments(client: Any, pid: str, read: dict) -> bool:
     """True when the page or any of its blocks holds a comment. A page too large to check is a skip."""
     ids = [pid, *(b["id"] for b in _blocks(read))]
@@ -168,7 +182,7 @@ def _same(pa: dict, ra: dict, pb: dict, rb: dict) -> bool:
     """Every block (in order, with its nesting), every property, the icon and the cover are equal."""
     page_a = _canon({k: pa.get(k) for k in ("properties", "icon", "cover")})
     page_b = _canon({k: pb.get(k) for k in ("properties", "icon", "cover")})
-    return page_a == page_b and _canon(_blocks(ra)) == _canon(_blocks(rb)) and ra["sha256"] == rb["sha256"]
+    return page_a == page_b and _canon(_tree(ra)) == _canon(_tree(rb)) and ra["sha256"] == rb["sha256"]
 
 
 def _target(part: dict) -> str:
@@ -184,10 +198,11 @@ def _parts(block: dict) -> list[dict]:
 
 
 def replacement(gone_id: str, recs: dict) -> str:
-    """The one live page with the trashed page's title under its parent, "" when there is none; a skip when several."""
+    """The one live page with the trashed page's title under its parent, "" when there is none; a skip when several.
+    Numbered section pages share one title key whatever their titles, so a link is never repointed to one."""
     rec = recs.get(gone_id) or {}
     key, parent = rec.get("title_key"), G._id(rec.get("parent_page") or (rec.get("parent") or ["", ""])[1])
-    if not key or not parent:
+    if not key or not parent or key == "section" or key in G.SECTION_KEYS:
         return ""
     found = [
         pid
@@ -521,6 +536,7 @@ def run(
         "skipped": skipped,
         "listed_only": listed,
         "saved_copy_holds": SAVED_COPY,
+        "limits": list(LIMITS),
     }
 
 
@@ -543,7 +559,7 @@ def main(argv=None, environ=None, stdout=None) -> int:
     if args.report and report is not None:
         handle = os.open(args.report, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(handle, "w") as file:
-            json.dump({"saved_copy_holds": SAVED_COPY, "pages": report}, file, indent=1)
+            json.dump({"saved_copy_holds": SAVED_COPY, "limits": list(LIMITS), "pages": report}, file, indent=1)
     out.write(json.dumps(summary, sort_keys=True) + "\n")
     return 0 if summary.get("mode") != "refused" else 2
 
