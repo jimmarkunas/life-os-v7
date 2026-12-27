@@ -11,6 +11,7 @@
 "lifeos/accountability/promotion.py":"The v2 quarterly promotion check (V2_PROMOTION is the kill switch).",
 "lifeos/accountability/promotion_call.py":"The daily reconcile's promotion call site (off unless V2_PROMOTION is on); lifeos.run hands it to the Jira stage as `after`.",
 "lifeos/accountability/promotion_inputs.py":"The real inputs of the quarterly promotion check, read from the approved membership file and Jira.",
+"lifeos/accountability/quarter.py":"Quarter preparation for both boards, for any quarter:",
 "lifeos/accountability/read.py":"Read-only Jira reads (GET only) for the V3 accountability regions.",
 "lifeos/accountability/region.py":"Writes one V3 accountability callout by its register address, inside that callout only, and reads every write back.",
 "lifeos/accountability/render.py":"Pure text for the V3 accountability regions: no Notion, no Jira, no clock.",
