@@ -507,3 +507,21 @@ class AppChatPlace(unittest.TestCase):
         row = A._row(A.LINE.match(line))
         self.assertEqual((row["screen"], row["seen"]), ("on_screen", "2026-12-27T08:20:00Z"))
         self.assertEqual(O._watch(dict(row, screen="hidden"), {}, {"gateway": lambda *a: {}})["state"], "hidden")
+
+    def test_an_app_chat_restart_needs_jims_words_and_comment_and_a_working_chat_is_refused(self):
+        said = []
+
+        class Mac:
+            def cancel(self, agent, window=None, jim_asked=False):
+                said.append((agent, window, jim_asked))
+                return {"state": "not_cancellable", "reason": "window_busy"}
+
+        st = {"mac": Mac()}
+        with self.assertRaises(O.OrchestratorError):
+            O._session_ops("agent_cancel", {"agent": "app-cc1", "jim_asked": "restart them"}, st)
+        out = O._session_ops(
+            "agent_cancel", {"agent": "app-cc1", "jim_asked": "restart both app chats", "jira_comment": "19700"}, st
+        )
+        self.assertEqual(
+            (said, out["reason"], out["jira_comment"]), ([("app-cc1", None, True)], "window_busy", "19700")
+        )

@@ -309,12 +309,15 @@ def make(environ, run=subprocess.run):
             return {"state": "replied", **row, "at": at, "text": "\n".join(lines[3:])[:REPLY_MAX]}
 
         @staticmethod
-        def cancel(agent, window=None):
+        def cancel(agent, window=None, jim_asked=False):
+            """`jim_asked` lets the Mac stop a Claude app chat: only for CHAT-CL1 quoting Jim's request, and the Mac still refuses a working chat."""
             if not (isinstance(agent, str) and NAME.match(agent)) or (
                 window is not None and not (str(window).isdigit() and len(str(window)) <= 8)
             ):
                 return {"error": "invalid_argument"}
-            code, out = call(["cancel", agent] + ([str(window)] if window else []))
+            code, out = call(
+                ["cancel", agent] + ([str(window)] if window else []) + (["jim_asked"] if jim_asked else [])
+            )
             first = out.splitlines()[0] if out else ""
             if code == 0 and first.startswith("none_live"):
                 return {"state": "none_live", "agent": agent}
@@ -337,6 +340,8 @@ def make(environ, run=subprocess.run):
                     "reason": "registered_window",
                     "note": "A window Jim started himself: close it in its app. Chat lists it but does not stop it.",
                 }
+            if code == 17 and first.startswith(f"refused window_busy {agent} "):
+                return {"state": "not_cancellable", "agent": agent, "reason": "window_busy"}
             failed = FAILED_CANCEL.match(first)
             if failed:
                 return {
