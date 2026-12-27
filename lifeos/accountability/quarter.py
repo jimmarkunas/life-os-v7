@@ -22,9 +22,10 @@ from datetime import timedelta
 from pathlib import Path
 
 from lifeos.accountability import closure, promotion_inputs, read
-from lifeos.inbox import send_to_jim
 from lifeos.platform import clock
+from lifeos.platform.inbox import inbox_send
 from lifeos.platform.jira.jira_adapter import Jira, JiraError
+from lifeos.platform.notion.notion_adapter import Client
 
 FIELDS = read.CHILD_FIELDS + ",summary"
 MEMBER_KINDS = ("Task", "Story")
@@ -196,6 +197,15 @@ def inbox_item(result):
     }
 
 
+def send(item, environ):
+    """One Agent Inbox row -> {"ok": bool, ...}; without a token nothing is written."""
+    token = (environ.get("NOTION_API_TOKEN") or "").strip()
+    if not token:
+        return {"ok": False, "reason": "config_missing"}
+    client = Client({"NOTION_API_TOKEN": token, "NOTION_JOB_LEDGER_DATA_SOURCE_ID": "unused"})
+    return inbox_send.deliver(item, client)
+
+
 def _read_manifest(path):
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
@@ -280,7 +290,7 @@ def _print_draft(found, titles):
         print(f"    {key} under {row['goal']}" + (f" {row['title']}" if titles else ""))
 
 
-def main(argv=None, environ=None, jira=None, today=None, deliver=send_to_jim.deliver):
+def main(argv=None, environ=None, jira=None, today=None, deliver=send):
     parser = argparse.ArgumentParser(prog="quarter", description="Prepare a quarter's goals and frozen task lists.")
     parser.add_argument("action", choices=("draft", "check", "load", "figures"))
     parser.add_argument("--quarter")
@@ -320,7 +330,7 @@ def main(argv=None, environ=None, jira=None, today=None, deliver=send_to_jim.del
             if result["ready"]:
                 return 0
             if args.live:
-                sent = deliver(inbox_item(result), environ=environ)
+                sent = deliver(inbox_item(result), environ)
                 print(json.dumps({"inbox": sent}))
             return 2
     except (QuarterError, JiraError, OSError, ValueError) as error:
