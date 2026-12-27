@@ -65,6 +65,11 @@ NEVER_FOLDERS = ("hermes-agent", "tools", "installs", "cache", "logs", "node_mod
 class PushError(Exception):
     """The message is always a fixed code."""
 
+    def __init__(self, code, reason=None):
+        self.code = code
+        self.reason = reason
+        super().__init__(code if reason is None else "%s reason=%s" % (code, reason))
+
 
 def stamp(clock=time.time):
     return datetime.datetime.fromtimestamp(clock(), CENTRAL).strftime("%Y%m%d-%H%M")
@@ -182,7 +187,36 @@ def encrypt(plain, dest, work, key_file=KEY_FILE, run=subprocess.run):
     return fingerprints[0]
 
 
-def sftp(batch, run=subprocess.run, ssh_key=SSH_KEY, remote=REMOTE):
+def _sftp_reason(text):
+    text = (text or "").lower()
+    if "host key verification failed" in text or "remote host identification has changed" in text:
+        return "host_key"
+    if "could not resolve hostname" in text or "name or service not known" in text or "no route to host" in text:
+        return "address"
+    if "no space left" in text or "quota exceeded" in text:
+        return "space"
+    if (
+        "permission denied (publickey" in text
+        or "authentication failed" in text
+        or "no more authentication methods" in text
+    ):
+        return "login"
+    if "permission denied" in text or "no such file or directory" in text or "couldn't stat remote file" in text:
+        return "folder_rights"
+    if "timed out" in text or "connection reset" in text or "connection refused" in text or "broken pipe" in text:
+        return "address"
+    return "unknown"
+
+
+def _sftp_retryable(text):
+    text = (text or "").lower()
+    return any(
+        marker in text
+        for marker in ("timed out", "connection reset", "connection refused", "broken pipe", "connection closed")
+    )
+
+
+def sftp(batch, run=subprocess.run, ssh_key=SSH_KEY, remote=REMOTE, sleep=time.sleep):
     command = [
         "sftp",
         "-i",
@@ -197,10 +231,18 @@ def sftp(batch, run=subprocess.run, ssh_key=SSH_KEY, remote=REMOTE):
         "-",
         remote,
     ]
-    done = run(command, input=batch, capture_output=True, text=True, timeout=300)
-    if done.returncode != 0:
-        raise PushError("mac_backup_push_failed")
-    return done.stdout
+    for attempt in range(2):
+        try:
+            done = run(command, input=batch, capture_output=True, text=True, timeout=300)
+            if done.returncode == 0:
+                return done.stdout
+            detail = done.stderr or done.stdout
+        except subprocess.TimeoutExpired:
+            detail = "connection timed out"
+        if attempt == 0 and _sftp_retryable(detail):
+            sleep(5)
+            continue
+        raise PushError("mac_backup_push_failed", _sftp_reason(detail))
 
 
 def push(sealed, run=subprocess.run, ssh_key=SSH_KEY, remote=REMOTE):

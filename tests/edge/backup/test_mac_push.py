@@ -348,7 +348,29 @@ class Push(unittest.TestCase):
 
         with self.assertRaises(mp.PushError) as ctx:
             mp.push("/x/mac-20261109-0100.tar.gz.gpg", run=run)
-        self.assertEqual(str(ctx.exception), "mac_backup_push_failed")
+        self.assertEqual(str(ctx.exception), "mac_backup_push_failed reason=unknown")
+
+    def test_a_remote_storage_failure_is_logged_as_a_fixed_reason(self):
+        def run(command, **kwargs):
+            return subprocess.CompletedProcess(command, 1, stdout="", stderr="No space left on device")
+
+        with self.assertRaises(mp.PushError) as ctx:
+            mp.sftp("put archive part\n", run=run, sleep=lambda _: self.fail("must not retry a space error"))
+        self.assertEqual(str(ctx.exception), "mac_backup_push_failed reason=space")
+
+    def test_a_transient_connection_failure_gets_one_later_retry(self):
+        calls, delays = [], []
+
+        def run(command, **kwargs):
+            calls.append(kwargs["input"])
+            if len(calls) == 1:
+                return subprocess.CompletedProcess(command, 1, stdout="", stderr="Connection timed out")
+            return subprocess.CompletedProcess(command, 0, stdout="connected", stderr="")
+
+        result = mp.sftp("quit\n", run=run, sleep=delays.append)
+        self.assertEqual(result, "connected")
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(delays, [5])
 
     def test_the_sftp_command_uses_the_dedicated_key_only(self):
         seen = {}
