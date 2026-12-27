@@ -3,8 +3,8 @@
 Three ways are compared, set by GRAPH_SEARCH: `off` (the default: nothing here runs and today's answers are unchanged),
 `graph` (starting points from the names the sources gave) and `vectors` (also from vector matches).
 
-Every read goes through `graph_workspace_read.Reader`, so the workspace limit is settled before each search, step and
-cached answer. A vector search is one search per allowed workspace, with the limit inside the search, then merged. A
+Every read goes through `graph_workspace_read.Reader`, so the workspace limit is settled before each search and graph
+read. A vector search is one search per allowed workspace, with the limit inside the search, then merged. A
 match is only a starting point, never evidence. A vector is kept apart from the records, in `<area>-vec`, with its model,
 model version, source version, workspace, dates and state, never the words it was made from."""
 
@@ -23,8 +23,12 @@ from lifeos.platform.graph import graph_aura, graph_index as gi, graph_workspace
 
 WAYS = ("off", "graph", "vectors")
 VECTOR_KINDS = frozenset(("Concept", "Experience", "Evidence", "Outcome", "Asset", "Decision", "Project", "Page"))  # G1
+# These are the only user words that survive the approved workspace loader for a vector kind. Page titles are
+# deliberately stored as `name`; source text, descriptions and statement fields stay behind. The remaining kinds
+# persist only keys or constrained metadata, so they are approved kinds but have no vector text.
+VECTOR_TEXT_FIELDS = {"Page": "name"}
 MODEL, DIMENSIONS, OLLAMA = "nomic-embed-text", 768, "http://127.0.0.1:11434"  # the free service already on Oracle
-DAYS_VALID, NEAR, HOPS, MAX_STARTS, MAX_FACTS = 30, 10, 2, 10, 10
+DAYS_VALID, NEAR, MAX_STARTS, MAX_FACTS = 30, 10, 10, 10
 FILTERED_FROM = (2026, 2)  # Neo4j's first general release of a filter inside a vector search
 INDEX = "ws_vectors"
 
@@ -36,6 +40,15 @@ def way(value):
 
 def vec_ns(ns):
     return f"{ns}-vec"
+
+
+def loader_vector_text(record):
+    """The approved kinds and the actual readable field retained by graph_workspace_sources."""
+    if record.get("kind") not in VECTOR_KINDS:
+        return ""
+    field = VECTOR_TEXT_FIELDS.get(record.get("kind"))
+    value = record.get(field) if field else None
+    return value if isinstance(value, str) else ""
 
 
 def filtered_supported(version):
@@ -73,17 +86,47 @@ NEAR_PER_WORKSPACE = {
 }
 
 _ALLOWED = "{v}.ns = $ns AND {v}.ws IN $ws AND {v}.suppressed = false"
-NAMES = (
-    f"MATCH (n:WsRecord) WHERE {_ALLOWED.format(v='n')} "
-    "AND any(w IN $words WHERE toLower(coalesce(n.name, '')) CONTAINS w) "
-    f"RETURN properties(n) AS p ORDER BY n.id LIMIT {MAX_STARTS}"
-)
-RECORDS = f"MATCH (n:WsRecord) WHERE {_ALLOWED.format(v='n')} AND n.id IN $ids RETURN properties(n) AS p ORDER BY n.id"
-LINKS = (
-    "MATCH (a:WsRecord)-[r]->(b:WsRecord) WHERE r.id IN $ids AND "
+# Walk both bounded hops and hydrate their evidence in one network read. Each subquery applies the same namespace,
+# workspace and suppression predicates as STEP/RECORDS/LINKS; the reader checks scope immediately before this read and
+# validates every returned workspace. The per-hop cap and ordering match STEP.
+TRAVERSE = (
+    "WITH $vector_starts AS vector_starts "
+    "CALL { WITH $words AS words MATCH (n:WsRecord) WHERE "
+    + _ALLOWED.format(v="n")
+    + " AND any(w IN words WHERE toLower(coalesce(n.name, '')) CONTAINS w) "
+    "WITH n ORDER BY n.id LIMIT 10 RETURN collect(n.id) AS named } "
+    "WITH reduce(starts = [], id IN vector_starts + named | "
+    "CASE WHEN id IN starts THEN starts ELSE starts + id END)[0..10] AS starts "
+    "CALL { WITH starts UNWIND starts AS sid "
+    "MATCH (a:WsRecord)-[r]-(b:WsRecord) WHERE a.id = sid AND "
+    + " AND ".join(_ALLOWED.format(v=v) for v in "abr")
+    + " AND a.ws = r.ws AND b.ws = r.ws AND type(r) <> 'MAY_RELATE_TO' "
+    "WITH a, r, b ORDER BY r.id, a.id LIMIT 500 "
+    "RETURN collect({at:a.id, link:r.id, to:b.id}) AS first } "
+    "WITH starts, first, reduce(edge = [], row IN first | "
+    "CASE WHEN row.to IN starts OR row.to IN edge THEN edge ELSE edge + row.to END) AS frontier "
+    "CALL { WITH frontier UNWIND frontier AS sid "
+    "MATCH (a:WsRecord)-[r]-(b:WsRecord) WHERE a.id = sid AND "
+    + " AND ".join(_ALLOWED.format(v=v) for v in "abr")
+    + " AND a.ws = r.ws AND b.ws = r.ws AND type(r) <> 'MAY_RELATE_TO' "
+    "WITH a, r, b ORDER BY r.id, a.id LIMIT 500 "
+    "RETURN collect({at:a.id, link:r.id, to:b.id}) AS second } "
+    "WITH starts, first, second, "
+    "reduce(ids = starts, row IN first + second | "
+    "CASE WHEN row.to IN ids THEN ids ELSE ids + row.to END) AS ids, "
+    "reduce(links = [], row IN first + second | "
+    "CASE WHEN row.link IN links THEN links ELSE links + row.link END) AS link_ids "
+    "CALL { WITH ids, starts UNWIND ids AS rid MATCH (n:WsRecord) WHERE n.id = rid AND "
+    + _ALLOWED.format(v="n")
+    + " RETURN 'record' AS kind, properties(n) AS p, n.ws AS ws, starts AS selected_starts, "
+    "null AS type, null AS src, null AS dst "
+    "UNION ALL WITH link_ids, starts UNWIND link_ids AS lid "
+    "MATCH (a:WsRecord)-[r]-(b:WsRecord) WHERE r.id = lid AND "
     + " AND ".join(_ALLOWED.format(v=v) for v in "abr")
     + " AND a.ws = r.ws AND b.ws = r.ws "
-    "RETURN type(r) AS type, properties(r) AS p, a.id AS src, b.id AS dst ORDER BY p.id"
+    "RETURN 'link' AS kind, properties(r) AS p, r.ws AS ws, starts AS selected_starts, "
+    "type(r) AS type, a.id AS src, b.id AS dst } "
+    "RETURN kind, p, ws, selected_starts, type, src, dst"
 )
 
 # the loader's side: what is stored, and how an old vector stops being searched (the vector goes, the node stays)
@@ -101,7 +144,7 @@ DROP_VECTOR = (
     "UNWIND $rows AS row MATCH (v:WsVector {ns:$ns, record:row.record}) REMOVE v.embedding SET v.state = 'removed'"
 )
 
-READS = frozenset({NEAR_FILTERED, *NEAR_PER_WORKSPACE.values(), NAMES, RECORDS, LINKS, gi.READ_VERSION})
+READS = frozenset({NEAR_FILTERED, *NEAR_PER_WORKSPACE.values(), TRAVERSE, gi.READ_VERSION})
 SYNC = frozenset({READ_VECTORS, DROP_VECTOR, gw.LOAD_BUMP, *WRITE_VECTOR.values()})
 
 
@@ -279,8 +322,8 @@ class Search:
         if self.way == "off":
             return None
         today = self.today()
-        found = reader.cached(f"{self.way}|{today}|{question}", lambda r: self._gather(r, question, today))
-        return self._checked(found, today)
+        found = self._gather(reader, question, today)
+        return self._checked(found, today, question)
 
     def near(self, reader, vector):
         """Record ids nearest to `vector`: one search per allowed workspace, the limit inside it, then merged."""
@@ -305,40 +348,33 @@ class Search:
         return [r["id"] for r in sorted(rows, key=lambda r: (-r["score"], r["id"]))]
 
     def _gather(self, reader, question, today):
-        """The graph part only: ids, then the stored fields of what the links join. Each read settles the scope again."""
+        """Find starts, then walk and hydrate the bounded graph in one scope-checked read."""
 
-        def read(text, workspace_of, **params):
-            _, scope = reader._scope()
-            return reader._read(text, scope, workspace_of, **params)
-
-        asked, starts = words(question), []
-        if asked:
-            starts = [r["p"]["id"] for r in read(NAMES, lambda r: r["p"]["ws"], words=asked)]
+        starts = []
         if self.way == "vectors":
             starts = [*self.near(reader, self.embed(question, query=True)), *starts]
         starts = list(dict.fromkeys(starts))[:MAX_STARTS]
-        seen, edge, followed = set(starts), starts, []
-        for _ in range(HOPS):
-            if not edge:
-                break
-            rows = read(gwr.STEP, lambda r: r["ws"], ids=edge, limit=gwr.MAX_ROWS)
-            edge = []
-            for row in rows:
-                followed.append(row["link"])
-                if row["to"] not in seen:
-                    seen.add(row["to"])
-                    edge.append(row["to"])
-        links = read(LINKS, lambda r: r["p"]["ws"], ids=list(dict.fromkeys(followed))) if followed else []
-        ids = [*starts, *(i for i in sorted(seen) if i not in starts)]
-        records = read(RECORDS, lambda r: r["p"]["ws"], ids=ids) if ids else []
+        asked = words(question)
+        _, scope = reader._scope()
+        rows = reader._run(TRAVERSE, "READ", ns=reader._ns, ws=list(scope), words=asked, vector_starts=starts)
+        if any(row.get("ws") not in scope for row in rows):
+            raise gi.Failed("ROW_OUTSIDE_SCOPE")
+        records = [{"p": row["p"]} for row in rows if row["kind"] == "record"]
+        found_starts = rows[0]["selected_starts"] if rows else []
+        links = [
+            {"p": row["p"], "type": row["type"], "src": row["src"], "dst": row["dst"]}
+            for row in rows
+            if row["kind"] == "link"
+        ]
         by_id = {r["p"]["id"]: r["p"] for r in records}
+        ids = [*(i for i in found_starts if i in by_id), *(i for i in sorted(by_id) if i not in found_starts)]
         return {
             "records": [by_id[i] for i in ids if i in by_id],
             "links": [{**r["p"], "type": r["type"], "src": r["src"], "dst": r["dst"]} for r in links],
-            "starts": starts,
+            "starts": found_starts,
         }
 
-    def _checked(self, found, today):
+    def _checked(self, found, today, question=""):
         states = {}
         rows = [*found["records"], *found["links"]]
 
@@ -362,6 +398,18 @@ class Search:
         def label(i):
             return current[i].get("name") or i.split("/", 1)[1].split(":", 1)[0]
 
+        def person(i):
+            return current[i].get("kind") == "Person"
+
+        def named_in_question(row):
+            name = row.get("name")
+            if not isinstance(name, str) or not name.strip():
+                return False
+            name_words = re.findall(r"[a-z0-9]+", name.casefold())
+            question_words = re.findall(r"[a-z0-9]+", question.casefold())
+            width = len(name_words)
+            return bool(width) and any(question_words[n : n + width] == name_words for n in range(len(question_words)))
+
         def cite(row):
             return {"source": row["source"], "source_version": row["source_version"]}
 
@@ -373,6 +421,32 @@ class Search:
             and state(e) == "same"
             and (e["true_until"] == gw.UNKNOWN or date.fromisoformat(e["true_until"][:10]) >= today)
         ]
+        shown_links = links[:MAX_FACTS]
+        person_ids = {i for i, row in current.items() if person(i) and named_in_question(row)}
+        person_ids.update(
+            endpoint
+            for edge in shown_links
+            for endpoint in (edge["src"], edge["dst"])
+            if endpoint in current and person(endpoint)
+        )
+        # A Person has no safe label without its name. Never fall back to a kind or identifier for one.
+        person_ids = {i for i in person_ids if isinstance(current[i].get("name"), str) and current[i]["name"].strip()}
+        shown_links = [
+            edge
+            for edge in shown_links
+            if all(
+                not (endpoint in current and person(endpoint)) or endpoint in person_ids
+                for endpoint in (edge["src"], edge["dst"])
+            )
+        ]
+        person_roles = {}
+        for edge in shown_links:
+            if edge["type"] != "CONTACT_FOR":
+                continue
+            if edge["src"] in person_ids and edge["dst"] in current and current[edge["dst"]].get("kind") == "Role":
+                person_roles.setdefault(edge["src"], set()).add(label(edge["dst"]))
+            if edge["dst"] in person_ids and edge["src"] in current and current[edge["src"]].get("kind") == "Role":
+                person_roles.setdefault(edge["dst"], set()).add(label(edge["src"]))
         rows = [*records.values(), *found["links"]]
         return {
             "way": self.way,
@@ -389,12 +463,18 @@ class Search:
                     "seen_on": e["seen_on"],
                     **cite(e),
                 }
-                for e in links[:MAX_FACTS]
+                for e in shown_links
             ],
             "records": [
-                {"id": i, "workspace": current[i]["ws"], "name": label(i), **cite(current[i])}
+                {
+                    "id": i,
+                    "workspace": current[i]["ws"],
+                    "name": label(i),
+                    **({"role": sorted(person_roles.get(i, ()))} if person(i) else {}),
+                    **cite(current[i]),
+                }
                 for i in found["starts"]
-                if i in current
+                if i in current and (not person(i) or i in person_ids)
             ],
             "not_checked": sorted({r["source"] for r in rows if state(r) == "unknown"}),
             "left_out": sum(state(r) == "changed" for r in rows),

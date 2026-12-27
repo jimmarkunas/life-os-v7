@@ -61,16 +61,48 @@ class Fake(FakeAura):
             for i, n in self.nodes.items()
             if n["ns"] == q.get("ns") and n["ws"] in q.get("ws", ()) and not n["suppressed"]
         }
-        if text == gc.NAMES:
-            return [{"p": n} for n in seen.values() if any(w in n.get("name", "").lower() for w in q["words"])]
-        if text == gc.RECORDS:
-            return [{"p": seen[i]} for i in q["ids"] if i in seen]
-        if text == gc.LINKS:
-            return [
-                {"type": e["t"], "p": e["p"], "src": e["src"], "dst": e["dst"]}
-                for i, e in self.links.items()
-                if i in q["ids"] and e["src"] in seen and e["dst"] in seen
+        if text == gc.TRAVERSE:
+            named = [
+                n["id"]
+                for n in sorted(seen.values(), key=lambda row: row["id"])
+                if any(word in n.get("name", "").lower() for word in q["words"])
+            ][: gc.MAX_STARTS]
+            starts = list(dict.fromkeys([*q["vector_starts"], *named]))[: gc.MAX_STARTS]
+
+            def adjacent(frontier):
+                found = []
+                for at in frontier:
+                    for link_id, edge in self.links.items():
+                        a, b = edge["src"], edge["dst"]
+                        if at not in (a, b) or a not in seen or b not in seen or edge["t"] == "MAY_RELATE_TO":
+                            continue
+                        found.append({"at": at, "link": link_id, "to": b if at == a else a})
+                return sorted(found, key=lambda row: (row["link"], row["at"]))[: gwr.MAX_ROWS]
+
+            first = adjacent(starts)
+            frontier = list(dict.fromkeys(row["to"] for row in first if row["to"] not in starts))
+            second = adjacent(frontier)
+            ids = list(dict.fromkeys([*starts, *(row["to"] for row in first), *(row["to"] for row in second)]))
+            link_ids = {row["link"] for row in (*first, *second)}
+            rows = [
+                {"kind": "record", "p": seen[i], "ws": seen[i]["ws"], "selected_starts": starts}
+                for i in ids
+                if i in seen
             ]
+            rows.extend(
+                {
+                    "kind": "link",
+                    "p": edge["p"],
+                    "ws": edge["p"]["ws"],
+                    "selected_starts": starts,
+                    "type": edge["t"],
+                    "src": edge["src"],
+                    "dst": edge["dst"],
+                }
+                for i, edge in self.links.items()
+                if i in link_ids and edge["src"] in seen and edge["dst"] in seen
+            )
+            return rows
         return self._rows(text, q)
 
 
@@ -89,6 +121,80 @@ class Connected(unittest.TestCase):
     def search(self, way, check=gc.made_up_check):
         return gc.Search(way, Embed(), self.filtered, lambda: TODAY, check)
 
+    def test_person_records_need_a_name_mention_or_a_shown_direct_fact_and_drop_notes(self):
+        person_id, role_id = "Personal/Person:synthetic", "Personal/Role:synthetic"
+        person = {
+            "id": person_id,
+            "kind": "Person",
+            "ws": "Personal",
+            "source": "fixture:synthetic-person",
+            "source_version": "1",
+            "name": "Avery Example",
+            "alias": "crude synthetic label",
+            "rel": "private synthetic note",
+            "suppressed": False,
+        }
+        role = {
+            "id": role_id,
+            "kind": "Role",
+            "ws": "Personal",
+            "source": "fixture:synthetic-role",
+            "source_version": "1",
+            "name": "Synthetic Analyst",
+            "suppressed": False,
+        }
+
+        def check(source):
+            return "1" if source.startswith("fixture:synthetic-") else None
+
+        unrelated = self.search("graph", check)._checked(
+            {"records": [person], "links": [], "starts": [person_id]}, TODAY, "show project milestones"
+        )
+        self.assertEqual(unrelated["records"], [])
+        self.assertNotIn("crude synthetic label", str(unrelated))
+        self.assertNotIn("private synthetic note", str(unrelated))
+
+        contact_for = {
+            "id": "Personal/CONTACT_FOR|synthetic",
+            "type": "CONTACT_FOR",
+            "src": person_id,
+            "dst": role_id,
+            "ws": "Personal",
+            "source": "fixture:synthetic-link",
+            "source_version": "1",
+            "true_until": "unknown",
+            "true_from": "unknown",
+            "seen_on": "2026-12-25",
+            "basis": "confirmed",
+            "suppressed": False,
+        }
+        named = self.search("graph", check)._checked(
+            {"records": [person, role], "links": [contact_for], "starts": [person_id]},
+            TODAY,
+            "What role does Avery Example have?",
+        )
+        self.assertEqual(named["records"][0]["name"], "Avery Example")
+        self.assertEqual(named["records"][0]["role"], ["Synthetic Analyst"])
+        self.assertNotIn("crude synthetic label", str(named))
+        self.assertNotIn("private synthetic note", str(named))
+
+        linked = self.search("graph", check)._checked(
+            {"records": [person, role], "links": [contact_for], "starts": [role_id]}, TODAY, "show project milestones"
+        )
+        self.assertEqual(linked["facts"][0]["subject"], "Avery Example")
+        self.assertNotIn("crude synthetic label", str(linked))
+        self.assertNotIn("private synthetic note", str(linked))
+
+    def test_real_loader_vector_text_uses_only_persisted_fields_for_approved_kinds(self):
+        for kind in gc.VECTOR_KINDS:
+            with self.subTest(kind=kind):
+                expected = "synthetic words" if kind == "Page" else ""
+                self.assertEqual(gc.loader_vector_text({"kind": kind, "name": "synthetic words"}), expected)
+        self.assertEqual(gc.loader_vector_text({"kind": "Page", "title": "synthetic title"}), "")
+        self.assertEqual(gc.loader_vector_text({"kind": "Page", "text": "synthetic text"}), "")
+        self.assertEqual(gc.loader_vector_text({"kind": "Page", "statement": "synthetic statement"}), "")
+        self.assertEqual(gc.loader_vector_text({"kind": "Person", "name": "synthetic person"}), "")
+
     def test_the_attack_across_workspaces_and_the_three_ways(self):
         self.assertFalse(self.filtered)  # 5.27 has no filter inside the search: one index per workspace
         result = tool.checks(self.fake, Embed(), self.filtered)
@@ -101,6 +207,14 @@ class Connected(unittest.TestCase):
             with self.assertRaises(gi.Refused):
                 self.search("vectors").answer(who, "made-up idea")
         self.assertEqual(self.fake.sent, [])
+
+    def test_search_uses_one_guarded_graph_read_for_names_paths_and_results(self):
+        self.fake.sent.clear()
+        out = self.search("graph").answer(self.reader("owner"), "made-up idea")
+        graph_reads = [statement for statement in self.fake.sent if statement in gc.READS | gwr.STATEMENTS]
+        self.assertTrue(out["facts"])
+        self.assertEqual(graph_reads.count(gc.TRAVERSE), 1)
+        self.assertEqual(len(graph_reads), 1)
 
     def test_a_grant_that_ended_is_not_served_from_the_held_answer(self):
         self.search("graph").answer(self.reader("partner"), "made-up idea")
