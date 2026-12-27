@@ -292,6 +292,21 @@ class Pages(unittest.TestCase):
         found, note = self.said(self.search(), "what did the dentist say")
         self.assertTrue(found and note["weak"])
 
+    def test_one_failed_measure_does_not_stop_the_others(self):
+        measure, failed = self.embed, []
+
+        def once(text, query=False):
+            if "Start here" in text and not failed:
+                failed.append(text)
+                raise graph_index.Unserved("EMBEDDING_UNREACHABLE")
+            return measure(text, query)
+
+        search = canon.CanonSearch(self.notion, self.path, once)
+        search.refresh()
+        self.assertLessEqual(search.counts()["unmeasured"], 1)
+        search.refresh()
+        self.assertEqual((len(failed), search.counts()["unmeasured"]), (1, 0))
+
     def test_a_silent_model_leaves_the_words_marked_uncertain_and_the_measuring_for_later(self):
         self.embed.down = True
         search = canon.CanonSearch(self.notion, self.path, self.embed)
