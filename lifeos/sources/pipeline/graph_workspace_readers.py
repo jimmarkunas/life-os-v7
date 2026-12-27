@@ -31,7 +31,6 @@ OWN_WORD = meetings.OWN_WORDS[0]
 MAX_TASKS, MAX_PAGES, MAX_THREADS = 2000, 40, 1000
 _DAY = re.compile(r"^20\d\d-\d\d-\d\d")
 _ADDRESS = re.compile(r"[^\s@]+@[^\s@]+\.[A-Za-z]{2,}")
-_OWN = re.compile(r"(?<![A-Za-z0-9])bytalos(?![A-Za-z0-9])", re.I)
 # The name this module knows a secret by -> its name in the secrets manager. The run's own environment wins.
 SECRETS = {
     "notion": "lifeos/edge/NOTION_READONLY_TOKEN",
@@ -69,8 +68,7 @@ class Rows:
     def keep(self, kind, ident, date, raw, **fields):
         """-> the record id, or None when the row is left out. A Personal row that names Bytalos is never Personal: it is
         left out and counted. TGP, email text and secrets are the exclusion step's alone: no second rule for them is kept here."""
-        found = list(exclude.texts([raw, fields]))
-        if self.ws == "Personal" and any(_OWN.search(t) for t in found):
+        if self.ws == "Personal" and exclude.names_bytalos([raw, fields]):
             return self.leave(kind, "WORKSPACE_UNCLEAR")
         reason = exclude.left_out([raw, fields])
         reason = reason or ("DOUBTFUL_LEFT_OUT" if any(_ADDRESS.search(t) for t in exclude.texts(fields)) else None)

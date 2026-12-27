@@ -80,6 +80,18 @@ class FollowupThreadsTests(unittest.TestCase):
         read = describe_thread(thread, datetime(2026, 12, 16, tzinfo=timezone.utc))
         self.assertEqual((read["person"], read["person_basis"]), (None, "unknown"))
 
+    def test_a_personal_thread_that_names_bytalos_names_nobody(self):
+        thread = {
+            "thread_id": "e" * 64,
+            "klass": "waiting",
+            "owner": "external",
+            "state": "waiting",
+            "source_refs": ["https://example.com/source"],
+            "outcome": "Sam: the Bytalos deck",
+        }
+        read = describe_thread(thread, datetime(2026, 12, 16, tzinfo=timezone.utc))
+        self.assertEqual((read["person"], read["person_basis"]), (None, "unknown"))
+
     def test_ambiguous_owner_requires_review(self):
         result = describe_thread(
             {

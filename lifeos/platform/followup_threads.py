@@ -88,8 +88,10 @@ def describe_thread(thread, generated_at):
     checkpoint = thread.get("effective_checkpoint") or None
     commitment = {}
     if "outcome" in thread:  # read only while the switch is on
-        # the words the graph loader would leave out (TGP, a subject line, a secret, a client record) name nobody
-        person = None if exclude.left_out([thread["outcome"]]) else person_in(thread["outcome"])
+        # words the graph loader would leave out (TGP, a subject line, a secret, a client record, Bytalos in Personal) name nobody
+        words = [thread["outcome"]]
+        out = exclude.left_out(words) or exclude.names_bytalos(words)  # this read is Personal only
+        person = None if out else person_in(thread["outcome"])
         commitment = {
             "person": person,
             "person_basis": "guess" if person else "unknown",
