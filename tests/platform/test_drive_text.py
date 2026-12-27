@@ -87,6 +87,7 @@ class DriveText(unittest.TestCase):
             "Locker combination: 12-34-56",
             "Security answer: sampletown",
             "Passwort: beispiel",
+            "wifi_password is plainword",
             "The password is abc",
             "card 3782  822463  10005",
             "card 3782 - 822463 - 10005",
@@ -213,7 +214,27 @@ class DriveText(unittest.TestCase):
                 rows = [["Kites", "plainword", "x"] for _ in range(12)]
                 rows[at] = ["Made-up", title, "plainword"]  # above it, below it, and beside it
                 self.assertNotIn("plainword", D.workbook(xlsx({"A": rows}))[0], (title, at))
-        for ordinary in ("Pinned", "How we share a new password with the whole team"):
+        for title in (
+            "wifi_password",
+            "DB_PASSWORD",
+            "Password_old",
+            "login_password",
+            "PINCode",
+            "Pass-word",
+            "userPin",
+        ):
+            text = D.workbook(xlsx({"A": [["Site", "Note"], ["Mail", "plainword"], ["x", title]]}))[0]
+            self.assertNotIn("plainword", text, title)
+        for value in ("Password@123", "my-password-99", "Passcode!7", "my-password", "PIN 4471"):
+            for rows in (
+                [["Site", "Password"], ["Mail", value]],
+                [["Password", value]],
+                [["x", "y"], ["Password", value]],
+            ):
+                if rows[0][1] == "my-password":
+                    continue  # in a first row this can only be read as a title
+                self.assertNotIn(value, D.workbook(xlsx({"A": rows}))[0], (value, rows))
+        for ordinary in ("Pinned", "Opinion", "PING", "Shopping", "How we share a new password with the whole team"):
             self.assertEqual(D.workbook(xlsx({"A": [["Task", "State"], [ordinary, "open"], ["Cut", "x"]]}))[1], 0)
 
     def test_the_work_stops_at_its_limit_and_reads_the_asked_rows_first(self):

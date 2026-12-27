@@ -98,7 +98,12 @@ _BESIDE = re.compile(
 _RESULT = re.compile(
     r"^\W*(?:pass(?:ed)?|fail(?:ed|s)?|open|done|ok|yes|no|to ?do|skip(?:ped)?|blocked|pending|n/?a)\W*$", re.I
 )
-_PASSWORD = re.compile(r"\b(?:pass ?words?|pass ?codes?|passwort|pins?|pwds?|log ?in codes?)\b", re.I)
+# Found inside names too: DB_PASSWORD, userPin, PINCode, Pass-word.
+_PASSWORD = re.compile(
+    r"(?i:pass[\W_]*(?:word|code|wort|wd)|pwd|log[\W_]*in[\W_]*code)"
+    r"|(?<![A-Za-z])(?i:pins?)(?![A-Za-z])|(?<![A-Za-z])(?i:pin[\W_]*codes?)|(?<=[a-z])P(?:in|IN)(?![a-z])"
+)
+_NOT_TITLE = re.compile(r"[\d@!$%^*=+~?<>\\]")  # a title holds none of these, and a password often does
 _WEAK_TITLE = re.compile(r"^\W*(?:pass|codes?|combo|log ?ins?|credentials?)\W*$", re.I)
 _WORD_LIST = re.compile(r"\b(?:seed|recovery|backup|secret) (?:phrases?|words?|codes?|keys?)\b", re.I)
 _DASHES = dict.fromkeys(map(ord, "\u2010\u2011\u2012\u2013\u2014\u2015\u2212\ufe58\ufe63\uff0d"), "-")
@@ -138,6 +143,7 @@ def private_line(line, by=None):
 
     return any(
         _VALUE.search(piece)
+        or ("_" in piece and _VALUE.search(piece.replace("_", " ")))
         or _iban(piece)
         or exclude._card(_CLOSE.sub("-", " ".join((plain := _URL.sub(" ", piece)).split())))
         or _BARE.search(plain)
@@ -153,7 +159,7 @@ def without_private(text, limit=None):
     for line in lines:
         bare = _plain(line).strip()
         block = block or bool(_KEY_BLOCK.search(line))
-        label = bool(bare) and len(bare) <= 60 and "-----" not in bare and bool(_LABEL.match(bare))
+        label = bool(bare) and len(bare) <= 60 and "-----" not in bare and bool(_LABEL.match(bare.replace("_", " ")))
         try:
             holds = bool(bare) and private_line(line, limit and limit.check_by)
         except _TimeUp:
@@ -234,12 +240,21 @@ def _titled(rows, tab, by):
         titles = early(at, plain) if header and seen < 5 else set()
         seen += 1
         short = [(n, c) for n, c in enumerate(plain) if c and len(c) <= 200]
-        labels = titles | {n for n, c in short if (len(c) <= 60 and _LABEL.match(c)) or (first and _TITLE.search(c))}
+        labels = titles | {
+            n for n, c in short if (len(c) <= 60 and _LABEL.match(c.replace("_", " "))) or (first and _TITLE.search(c))
+        }
         if (first or titles) and any(re.fullmatch(r"\W*fail(?:ed|s)?\W*", c, re.I) for _, c in short):
             labels = {n for n in labels if not re.fullmatch(r"\W*pass\W*", plain[n], re.I)}  # results: Pass beside Fail
         labels |= named[at]
-        hide = any(n < len(cells) and cells[n] and n not in labels for n in secret | private) or bool(
-            labels and any(c and n > min(labels) and n not in labels for n, c in enumerate(cells))
+        # what stands in a private column is shown only when it is the title itself, and "Password@123" is not one
+        shown = {
+            n
+            for n in labels
+            if not _NOT_TITLE.search(plain[n])
+            and (first or n in titles or _BARE_TITLE.match(plain[n].replace("_", " ")))
+        }
+        hide = any(n < len(cells) and cells[n] and n not in shown for n in secret | private | labels) or bool(
+            labels and any(c and n > min(labels) and n not in shown for n, c in enumerate(cells))
         )
         # below the header only a bare name ("Passport") is the title of a new table, and not when its value is beside it
         lone = len(filled) == 1
