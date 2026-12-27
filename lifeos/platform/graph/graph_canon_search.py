@@ -278,10 +278,6 @@ def _known(vector):
     return vector, total, math.sqrt(math.sumprod(vector, vector) - 256 * total + 16384 * len(vector)) or 1.0
 
 
-def _held(page, vector):
-    return page, _known(vector), _known(vector[:SHORT])
-
-
 def _close(a, b):
     return (math.sumprod(a[0], b[0]) - 128 * (a[1] + b[1]) + 16384 * len(a[0])) / (a[2] * b[2])
 
@@ -316,7 +312,7 @@ class CanonSearch:
         self._client, self._path = client, path
         self._embed = embed or graph_connected.Embedder(timeout=2)  # for a question, which cannot wait
         self._embed_page = embed or graph_connected.Embedder(timeout=30)
-        self._vectors = {}  # passage id -> (page id, the vector, its short form), both as _known gives them
+        self._vectors = {}  # passage id -> short vector, sum and norm; whole vectors stay in SQLite
         self._asking, self._busy, self._stop = 0, threading.Lock(), threading.Event()
         self._changing = threading.Lock()  # what is held here and what the file holds change together
         self._listed, self.failed, self.whole, self.gave_up = None, 0, False, False
@@ -358,8 +354,9 @@ class CanonSearch:
                 db.executemany("UPDATE page SET final = 0 WHERE id = ?", again)
                 self._about(db, "below", "1")
             self.whole = self._about(db, "whole") == "1"
-            found = db.execute("SELECT id, page, vector FROM passage WHERE vector IS NOT NULL")
-            self._vectors = {ident: _held(page, vector) for ident, page, vector in found}
+            self._vectors = {}
+            for ident, vector in db.execute("SELECT id, vector FROM passage WHERE vector IS NOT NULL ORDER BY id"):
+                self._vectors[ident] = _known(vector[:SHORT])
 
     @contextlib.contextmanager
     def _open(self):
@@ -656,7 +653,8 @@ class CanonSearch:
             db.executemany("DELETE FROM words WHERE rowid = ?", [(row[0],) for row in old])
             db.execute("DELETE FROM passage WHERE page = ?", (ident,))
             db.execute("DELETE FROM page WHERE id = ?", (ident,))
-            new = {}
+            for old_id, _, _, vector in old:
+                self._vectors.pop(old_id, None)
             if got:
                 edited = got["modified"].strftime("%Y-%m-%dT%H:%M:%S.000Z")
                 db.execute("INSERT INTO page VALUES (?, ?, ?)", (ident, edited, int(final)))
@@ -669,10 +667,8 @@ class CanonSearch:
                         "INSERT INTO words (rowid, title, heading, text) VALUES (?, ?, ?, ?)",
                         (at, title, heading, text),
                     )
-                    if vector:
-                        new[at] = _held(ident, vector)
-            gone = {row[0] for row in old}
-            self._vectors = {**{k: v for k, v in self._vectors.items() if k not in gone}, **new}
+                    if vector is not None:
+                        self._vectors[at] = _known(vector[:SHORT])
 
     def _measure(self):
         with self._open() as db:
@@ -707,7 +703,7 @@ class CanonSearch:
                 same = "SELECT 1 FROM words WHERE rowid = passage.id AND (title, heading, text) = (?, ?, ?)"
                 keep = f"UPDATE passage SET vector = ? WHERE id = ? AND page = ? AND EXISTS ({same})"
                 if db.execute(keep, (vector, ident, *row)).rowcount:
-                    self._vectors[ident] = _held(row[0], vector)
+                    self._vectors[ident] = _known(vector[:SHORT])
 
     def counts(self):
         with self._open() as db:
@@ -747,16 +743,30 @@ class CanonSearch:
                     said[i] += weight
         return ranked, max(said.values(), default=0.0) / holds if holds > 0 else 0.0
 
-    def _by_meaning(self, question):
+    def _by_meaning(self, db, question):
         """[passage id], the best first, how close that is, and the question as measured; None when the model is silent."""
         try:
             asked = _known(small(self._embed(question, True)))
         except Exception:  # noqa: BLE001  silent: the words answer, marked uncertain
-            return None, 0.0, None
-        held, quick = self._vectors, _known(asked[0][:SHORT])
-        first = heapq.nlargest(2 * CANDIDATES, ((_close(quick, h[2]), i) for i, h in list(held.items())))
-        near = sorted(((_close(asked, held[i][1]), i) for _, i in first if i in held), reverse=True)
-        return [i for _, i in near[:CANDIDATES]], near[0][0] if near else 0.0, asked
+            return None, 0.0, None, {}
+        quick = _known(asked[0][:SHORT])
+        first = heapq.nlargest(
+            2 * CANDIDATES,
+            ((_close(quick, vector), ident) for ident, vector in list(self._vectors.items())),
+        )
+        full = (
+            {
+                ident: _known(vector)
+                for ident, vector in db.execute(
+                    f"SELECT id, vector FROM passage WHERE id IN ({','.join('?' for _ in first)}) AND vector IS NOT NULL",
+                    [ident for _, ident in first],
+                )
+            }
+            if first
+            else {}
+        )
+        near = sorted(((_close(asked, full[i]), i) for _, i in first if i in full), reverse=True)
+        return [i for _, i in near[:CANDIDATES]], near[0][0] if near else 0.0, asked, full
 
     def ask(self, question, note):
         """The router's provider: at most BEST passages, by the two rankings together, and PER_PAGE of one page.
@@ -883,11 +893,18 @@ class CanonSearch:
 
     def _answer(self, db, question, note):
         db.execute("BEGIN")  # keep both passage reads on the same SQLite snapshot while a refresh runs beside us
-        near, close, asked = self._by_meaning(question)
+        near, close, asked, full = self._by_meaning(db, question)
         worded, said = self._by_words(db, question)
 
         def measure(ident):
-            return _close(asked, self._vectors[ident][1]) if asked and ident in self._vectors else 0.0
+            if not asked:
+                return 0.0
+            if ident not in full:
+                row = db.execute("SELECT vector FROM passage WHERE id = ?", (ident,)).fetchone()
+                if not row or row[0] is None:
+                    return 0.0
+                full[ident] = _known(row[0])
+            return _close(asked, full[ident])
 
         ranked = self._merge(near or [], worded)
         rows, shown, pages = self._rows(db, "id", ranked), [], {}
@@ -921,7 +938,9 @@ class CanonSearch:
             )
         if self.gave_up:
             note["canon"] = "could_not_be_read"
-        elif not self.whole or (near is not None and not self._vectors):
+        elif not self.whole or (
+            near is not None and not db.execute("SELECT 1 FROM passage WHERE vector IS NOT NULL LIMIT 1").fetchone()
+        ):
             note["canon"] = "loading"
         if facts and near is not None:  # the words alone cannot say that nothing fits
             words = self._words(question)
