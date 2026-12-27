@@ -7,7 +7,7 @@ that fails closed `ticket_state_unavailable`. The text is untrusted data (refuse
 credential, spend, deletion, scope change or permission) and the idempotency key makes a repeat safe. An offline agent
 gets a session started on Jim's Mac through one restricted ssh key (lifeos/platform/agent_start.py), only in a window Jim can see, unless
 the Mac's switch (~/.lifeos/agent-start/DISABLED) is on; `agent_sessions`, `agent_session_status` and `agent_cancel` list, read and stop
-them; `agent_rename` renames a live window in the Mac's registry. Any other case, and any refused or failed start, gets ONE deduplicated Agent Inbox item. Reasons are fixed words."""
+them; `agent_rename` renames a live window in the Mac's registry. Any other case, and any refused or failed start, gets ONE deduplicated Agent Inbox item. Most reasons are fixed words; an offline error includes the first observed Central time."""
 
 import base64
 import functools
@@ -41,6 +41,11 @@ PROVIDER_WORDS = PROGRAMS + (
     "hermes",
     "openclaw",
 )  # a provider word is never a window and never a dispatch target
+MAC_OFFLINE = re.compile(
+    r"^Mac offline since (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{1,2} 20[0-9]{2}, "
+    r"(?:[1-9]|1[0-2]):[0-5][0-9] (?:AM|PM) CT$"
+)
+ERROR_MAX = 80
 
 
 class _Label:
@@ -184,6 +189,11 @@ class OrchestratorError(ValueError):
         super().__init__(reason)
         self.reason = reason
         self.detail = detail or {}
+
+
+def _mac_failure(out):
+    error = str(out.get("error") or "")
+    return error if MAC_OFFLINE.fullmatch(error) or re.fullmatch(r"[a-z_]{3,40}", error) else "mac_failed"
 
 
 def route(op, args, tenant):
@@ -559,10 +569,12 @@ def _deliver_live(agent, ticket, text, key, args, state, window, out=None):
             return "started", None
         return "failed", "not_confirmed"
     if began["state"] == "refused":
-        reason = str(began.get("reason") or "refused")[:40]
+        reason = str(began.get("reason") or "refused")[:ERROR_MAX]
         return ("held_until_idle", None) if reason == "window_busy" else ("refused", reason)
     return "failed", (
-        "not_confirmed" if began["state"] in ("unconfirmed", "started") else str(began.get("reason") or "failed")[:40]
+        "not_confirmed"
+        if began["state"] in ("unconfirmed", "started")
+        else str(began.get("reason") or "failed")[:ERROR_MAX]
     )
 
 
@@ -774,9 +786,7 @@ def _rename(args, state):
     if out.get("state") == "refused":
         raise OrchestratorError(out["reason"])
     if out.get("state") != "renamed":
-        raise OrchestratorError(
-            str(out["error"]) if re.match(r"^[a-z_]{3,40}$", str(out.get("error"))) else "mac_failed"
-        )
+        raise OrchestratorError(_mac_failure(out))
     asked = str(args.get("_client") or "unknown")[:40]
     result = {
         "state": "renamed",
@@ -872,7 +882,7 @@ def _with_windows(data, args, state):
             raise OrchestratorError("mac_unavailable")
         out = mac.sessions()
         if "error" in out:
-            raise OrchestratorError(out["error"] if re.match(r"^[a-z_]{3,40}$", str(out["error"])) else "mac_failed")
+            raise OrchestratorError(_mac_failure(out))
     except OrchestratorError as failed:
         return {**data, "agents": agents, "windows_error": failed.reason}
     named = {str(a.get("agent") or a.get("name") or ""): a for a in agents if isinstance(a, dict)}
@@ -958,7 +968,7 @@ def _session_ops(op, args, state):
             if jim:
                 out = {**out, "jira_comment": str(comment)}
     if "error" in out:
-        raise OrchestratorError(out["error"] if re.match(r"^[a-z_]{3,40}$", str(out["error"])) else "mac_failed")
+        raise OrchestratorError(_mac_failure(out))
     return out
 
 
@@ -993,7 +1003,7 @@ def _reply(args, state):
     while True:
         out = mac.reply(agent, key, window) if window else mac.reply(agent, key)
         if "error" in out:
-            raise OrchestratorError(out["error"] if re.match(r"^[a-z_]{3,40}$", str(out["error"])) else "mac_failed")
+            raise OrchestratorError(_mac_failure(out))
         if out.get("state") not in ("working", "no_reply_yet") or clock() + REPLY_POLL > deadline:
             break
         sleep(REPLY_POLL)
@@ -1128,7 +1138,7 @@ def run(op, args, state):
         out["acknowledged"] = data.get("state") == "acknowledged"
     else:
         out["delivered"] = False
-        out["not_delivered"] = str(data.get("reason") or "delivery_unknown")[:40]
+        out["not_delivered"] = str(data.get("reason") or "delivery_unknown")[:ERROR_MAX]
         if out["not_delivered"] == "agent_offline":
             began = prebegan or _begin(agent, ticket, text, key, args.get("surface"), state, args.get("window"))
             if began and began["state"] == "failed" and began.get("reason") == "ssh_timeout":
@@ -1257,7 +1267,7 @@ def _state_of(out):
         state = "failed"
     out["state"] = state
     if state == "failed":
-        out["reason"], out["delivered"] = str(reason)[:40], False
+        out["reason"], out["delivered"] = str(reason)[:ERROR_MAX], False
         out.pop("started", None)
         if (
             out.get("not_delivered") != out["reason"]
