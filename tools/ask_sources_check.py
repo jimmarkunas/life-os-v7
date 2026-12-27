@@ -6,6 +6,7 @@
                                                               once; print how many answers stand in the first 3 and first 10
                                                               passages, and the seconds
 
+A page that quotes one of the questions holds the test itself: it is taken out of the copy that is asked, and counted.
 FOLDER is private to its owner (mode 0700). QUESTIONS is a JSON list of {"set", "question", "answer"}, `answer` being a
 pattern that a right passage holds; what came back goes to FOLDER/answers.json (mode 0600). Nothing is sent to the gateway,
 so its memory is not asked, and nothing is written to Notion or AuraDB. Output is counts, never a text, title or id. Run
@@ -13,11 +14,13 @@ it inside the limits of the service: `systemd-run --user --scope -q -p CPUQuota=
 
 import argparse
 import concurrent.futures
+import contextlib
 import json
 import os
 import pathlib
 import re
 import resource
+import sqlite3
 import sys
 import time
 
@@ -46,6 +49,19 @@ def score(rows):
         one["at_3"] += (row["place"] or 99) <= 3
         one["at_10"] += (row["place"] or 99) <= 10
     return out
+
+
+def without_the_test(path, copy, questions):
+    """Copy the file of the search without the pages that quote a question. -> how many pages that were"""
+    with contextlib.closing(sqlite3.connect(path)) as held, contextlib.closing(sqlite3.connect(copy)) as db:
+        held.backup(db)
+        find = "SELECT DISTINCT p.page FROM passage p JOIN words w ON w.rowid = p.id WHERE instr(lower(w.text), ?)"
+        pages = {page for q in questions for (page,) in db.execute(find, (q.casefold(),))}
+        for page in pages:
+            db.execute("DELETE FROM words WHERE rowid IN (SELECT id FROM passage WHERE page = ?)", (page,))
+            db.execute("DELETE FROM passage WHERE page = ?", (page,))
+        db.commit()
+    return len(pages)
 
 
 def ask(state, row):
@@ -78,9 +94,14 @@ def main(argv=None):
         token_name="NOTION_READONLY_TOKEN",
         allow_missing_source=True,
     )
+    path, out, rows = str(args.folder / "notion-search.db"), {}, []
+    if args.ask:
+        rows, copy = json.loads(args.ask.read_text()), str(args.folder / "asked.db")
+        out["pages_that_hold_the_test"] = without_the_test(path, copy, [r["question"] for r in rows])
+        path = copy
     began = time.monotonic()
-    search = canon.CanonSearch(client, str(args.folder / "notion-search.db"))
-    out = {"open_seconds": round(time.monotonic() - began, 2)}
+    search = canon.CanonSearch(client, path)
+    out["open_seconds"] = round(time.monotonic() - began, 2)
     if args.ask is None:
         search.refresh()
         out["refresh_seconds"] = round(time.monotonic() - began)
@@ -88,7 +109,7 @@ def main(argv=None):
         state = {}
         graph_tools.wire({AURA[k]: secrets[k] for k in AURA}, state)
         state["canon_search"] = search
-        rows = json.loads(args.ask.read_text())
+        state["held"].get()  # the service has it before the first question comes
         alone = [ask(state, row) for row in rows]
         with concurrent.futures.ThreadPoolExecutor(4) as pool:
             together = list(pool.map(lambda row: ask(state, row), rows))

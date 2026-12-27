@@ -3,6 +3,7 @@
 Served only while the caller holds a live grant, the input is a plain LIFE-n, LOS8-n or REQ-n key, and the checkpoint is published, fresh and equal to what is stored (`graph_index.serve`). Anything else is a fixed refusal, never a value, and the router answers from the canonical source."""
 
 from contextlib import suppress
+import contextlib
 import contextvars
 from datetime import datetime, timezone
 from pathlib import Path
@@ -2247,10 +2248,49 @@ def _served(op, start, state, entity=None, args=None):
     return {**data, "provenance": {**provenance, "key": start.split(":", 1)[1]}}
 
 
+class Held:
+    """The served graph, read once for all questions. One read takes 3 to 6 seconds and about 45 MB: four questions at once
+    each read their own, came too late and could pass the memory limit of the service. A thread reads it again every
+    HELD_AGAIN seconds; a copy older than HELD_MOST is not answered from."""
+
+    def __init__(self, read):
+        self._read, self._reading, self._got = read, threading.Lock(), None
+
+    def _fresh(self):
+        got = self._got
+        return got and time.monotonic() - got[0] < HELD_MOST and got[1]
+
+    def get(self):
+        if not self._fresh():
+            with self._reading:  # who comes while it is read waits for that read
+                if not self._fresh():
+                    self._again()
+        nodes, edges, provenance = self._got[1]
+        return dict(nodes), dict(edges), dict(provenance)
+
+    def _again(self):
+        began = time.monotonic()
+        self._got = (began, self._read())
+
+    def keep(self):
+        while True:
+            with contextlib.suppress(Exception), self._reading:  # silent: the copy stays until it is too old
+                self._again()
+            time.sleep(HELD_AGAIN)
+
+
+HELD_AGAIN, HELD_MOST = 240, 600
+
+
 def _serve(state, ns=NS):
-    """-> (nodes, edges, provenance) of the served checkpoint, or GraphError(reason). Within one ask_sources call
-    (SERVE_MEMO) the graph is read once: a question naming one word read it four times, about 30 seconds, and
-    OpenClaw's tool call stopped waiting before the answer came."""
+    """-> (nodes, edges, provenance) of the served checkpoint, or GraphError(reason): the held copy where the service holds
+    one, else a read, once within one ask_sources call (SERVE_MEMO)."""
+    if ns == NS and state.get("held"):
+        return state["held"].get()
+    return _read_graph(state, ns)
+
+
+def _read_graph(state, ns=NS):
     memo = SERVE_MEMO.get()
     if memo is not None and ns in memo:
         return memo[ns]
@@ -2324,6 +2364,8 @@ def wire(environ, state):
         try:
             state["client"] = graph_index.AuraClient(graph_aura.HttpDriver(*aura, read_only=True))
             state["store"] = graph_index.AuraStore(state["client"])
+            state["held"] = Held(lambda: _read_graph(state))
+            threading.Thread(target=state["held"].keep, name="held-graph", daemon=True).start()
         except graph_aura.AuraHttpError:
             state["client"] = None
     state["near"] = graph_connected.Near()  # reads nothing until a question is asked

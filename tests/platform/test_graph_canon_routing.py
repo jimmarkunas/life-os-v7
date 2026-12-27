@@ -102,6 +102,29 @@ class RulePagesInAnAnswer(unittest.TestCase):
             self.assertEqual((answer["status"], answer["skipped"]["graph"]), ("PARTIAL", "timeout"))
             self.assertEqual(answer["skipped"]["honcho"], "timeout")
 
+    def test_the_graph_is_read_once_for_all_questions_and_an_old_copy_is_not_answered_from(self):
+        reads, clock = [], [100.0]
+
+        def read():
+            time.sleep(0.05)
+            reads.append(1)
+            if len(reads) == 3:
+                raise gt.GraphError("source_unavailable")
+            return {"a": 1}, {}, {}
+
+        held = gt.Held(read)
+        with mock.patch.object(gt.time, "monotonic", lambda: clock[0]):
+            threads = [threading.Thread(target=held.get) for _ in range(4)]
+            [t.start() for t in threads]
+            [t.join() for t in threads]
+            held.get()[0].clear()  # what one question does to its copy is its own
+            self.assertEqual((held.get()[0], len(reads)), ({"a": 1}, 1))
+            clock[0] += gt.HELD_MOST
+            held.get()
+            clock[0] += gt.HELD_MOST
+            self.assertRaises(gt.GraphError, held.get)
+        self.assertEqual(len(reads), 3)
+
     def test_the_question_is_embedded_once(self):
         asked = []
 
