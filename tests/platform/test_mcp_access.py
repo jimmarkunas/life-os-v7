@@ -7,6 +7,8 @@ import io
 import json
 import pathlib
 import re
+import tempfile
+from pathlib import Path
 import unittest
 from datetime import datetime, timezone
 from unittest import mock
@@ -209,6 +211,18 @@ class _SendToJim(unittest.TestCase):
         with mock.patch("lifeos.platform.gate.mcp_access.load", side_effect=M.AccessError("governance_unavailable")):
             replies, _, client = call(tool_call(ok_item()), None)
         self.assertEqual((reason(replies), client.rows), ("governance_unavailable", []))
+
+    def test_a_changed_grant_file_counts_at_the_next_call_and_an_unreadable_one_refuses(self):
+        doc, kept = json.loads(M.FILE.read_text()), M.load()
+        kept.grants = ()  # what one caller does to its copy is its own
+        self.assertTrue(M.load().grants)
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(M, "FILE", Path(folder) / "access.json"):
+            for grants in (doc["grants"], doc["grants"][:1]):
+                M.FILE.write_text(json.dumps({**doc, "grants": grants}))
+                self.assertEqual(len(M.load().grants), len(grants))
+            for broken in (lambda: M.FILE.write_text("{"), M.FILE.unlink):
+                broken()
+                self.assertRaises(M.AccessError, M.load)
 
     def test_an_unwritable_receipt_means_no_row(self):
         client = FakeClient()

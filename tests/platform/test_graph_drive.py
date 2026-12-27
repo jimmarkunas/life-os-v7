@@ -233,8 +233,8 @@ class DriveQuestions(unittest.TestCase):
         out = ask(lambda pairs, _s: [0.3 for _ in pairs])
         self.assertEqual((out["facts"], out["status"]), ([], "UNKNOWN"))
 
-    def test_a_guessed_ticket_and_a_far_link_do_not_take_the_place_of_a_memory(self):
-        def kept(title, entity, numbers):
+    def test_a_far_link_does_not_take_the_place_of_a_memory(self):
+        def kept(numbers):
             rows = [
                 ("honcho", "memory m", "Dark green."),
                 ("jira", "status T-1", "Done"),
@@ -242,17 +242,13 @@ class DriveQuestions(unittest.TestCase):
             ]
             out = {"status": "OK", "facts": [{"source": s, "subject": n, "value": v} for s, n, v in rows]}
             near = lambda pairs, _s: [numbers[text] for _, text in pairs]
-            gt._on_topic("Which paint does Kite Planner use?", out, {"entity": entity}, title, near, 1)
+            gt._on_topic("Which paint does Kite Planner use?", out, {"entity": "Project:Kite Planner"}, near, 1)
             return [f["source"] for f in out["facts"]]
 
         job = "person, job, role or employer: Lead"
-        self.assertEqual(kept("Order paint", "T-1", {"Dark green.": 0.6, "Order paint": 0.3}), ["honcho"])
-        self.assertEqual(
-            kept("Order paint", "T-1", {"Dark green.": 0.6, "Order paint": 0.6}), ["honcho", "jira", "graph"]
-        )
-        self.assertEqual(kept(None, "Project:Kite Planner", {"Dark green.": 0.6, job: 0.3}), ["honcho", "jira"])
+        self.assertEqual(kept({"Dark green.": 0.6, job: 0.3}), ["honcho", "jira"])
         # with no memory that answers, what the graph holds of the thing that was named is still the best there is
-        self.assertEqual(kept(None, "Project:Kite Planner", {"Dark green.": 0.3, job: 0.3}), ["jira", "graph"])
+        self.assertEqual(kept({"Dark green.": 0.3, job: 0.3}), ["jira", "graph"])
 
     def test_nearness_is_measured_once_per_text_and_stops_in_time(self):
         calls = []
