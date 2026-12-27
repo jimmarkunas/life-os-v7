@@ -185,6 +185,7 @@ class _Audit:
         self.seen_blocks: set[str] = set()
         self.seen_sources: set[str] = set()
         self.findings: dict[tuple[str, str, str], Finding] = {}
+        self.refill = links_fill(self.old)
 
     @staticmethod
     def _parent(item: dict[str, Any]) -> list[str]:
@@ -343,6 +344,14 @@ class _Audit:
             return True
         return False
 
+    def _room(self) -> bool:
+        """A page read again only to fill the web-link marker waits while the run has used half its calls or time, so
+        the fill never pushes a run over its limits (a run over them saves nothing)."""
+        calls = int(getattr(self.client, "calls", 0) or 0)
+        if self.max_calls and calls >= self.max_calls / 2:
+            return False
+        return not (self.max_seconds and time.monotonic() - self.started >= self.max_seconds / 2)
+
     def _scan_page_now(self, page_hint: dict[str, Any], page_id: str) -> None:
         if self._over_budget():
             return
@@ -369,6 +378,7 @@ class _Audit:
             and before.get("edited") == edited
             and before.get("ok") is True
             and not remeasure(before)
+            and not (page_id in self.refill and self._room())
         ):
             self._count("pages_scanned")
             self._count("pages_unchanged")
@@ -602,6 +612,8 @@ class _Audit:
                 if isinstance(before, dict) and (before.get("ok") is False or remeasure(before)):
                     if not before.get("trashed") and not before.get("archived"):
                         self._scan_page({"id": page_id})  # failed last time, or a large page counted the old way
+        for page_id in sorted(self.refill):  # unchanged, but read before links by web address were counted
+            self._scan_page({"id": page_id})
         self._wait()
         self.pool.shutdown(wait=True)
         self.finished.set()
@@ -848,6 +860,24 @@ def title_key(title: str) -> str:
 
 
 LINKS_VERSION = 2  # 2: a link by a Notion web address counts too; records without it may miss such links
+LINKS_FILL_PER_RUN = 1_000  # unchanged pages without that marker read again per run, until every record has it
+
+
+def links_fill(old: dict) -> set[str]:
+    """The ids of up to LINKS_FILL_PER_RUN live pages last read completely before LINKS_VERSION, lowest id first. Each run reads them
+    again, edited or not, so the marker fills in over a few runs inside the run's own limits."""
+    stale = sorted(
+        key
+        for key, rec in old.items()
+        if isinstance(rec, dict)
+        and rec.get("ok") is True
+        and not rec.get("trashed")
+        and not rec.get("archived")
+        and int(rec.get("links_v") or 0) < LINKS_VERSION
+    )
+    return set(stale[:LINKS_FILL_PER_RUN])
+
+
 _NOTION_ADDRESS = re.compile(r"^https?://([a-z0-9-]+\.)?(notion\.so|notion\.site|notion\.com)/", re.I)
 
 

@@ -453,6 +453,7 @@ class IncrementalScanTest(unittest.TestCase):
             "children": [pid(9)],
             "chars": 50_000,
             "chars_v": audit.CHARS_VERSION,
+            "links_v": audit.LINKS_VERSION,
         }
         state = {"pages": {pid(1): dict(old), pid(2): dict(old)}, "checkpoint": "2026-12-01T00:00:00.000Z"}
         notion = Workspace(
@@ -467,6 +468,7 @@ class IncrementalScanTest(unittest.TestCase):
 
     def test_a_page_trashed_since_the_checkpoint_is_seen_though_its_edit_time_is_old(self):
         old = {"edited": "2026-11-30T00:00:00.000Z", "ok": True, "findings": [], "children": [], "chars": 10}
+        old["links_v"] = audit.LINKS_VERSION
         state = {"pages": {pid(1): dict(old), pid(2): dict(old)}, "checkpoint": "2026-12-01T00:00:00.000Z"}
         notion = Workspace({pid(1): "2026-11-30T00:00:00.000Z"}, trash={pid(2): "2026-11-30T00:00:00.000Z"})
         report = audit.audit_workspace(notion, state=state, incremental=True)
@@ -554,6 +556,7 @@ class IncrementalScanTest(unittest.TestCase):
 
     def test_a_large_page_counted_the_old_way_is_read_again_once(self):
         old = {"edited": "2026-11-30T00:00:00.000Z", "ok": True, "findings": [], "children": []}
+        old["links_v"] = audit.LINKS_VERSION
         state = {
             "pages": {pid(1): {**old, "chars": 80_000}, pid(2): {**old, "chars": 9_000}},
             "checkpoint": "2026-12-01T00:00:00.000Z",
@@ -572,6 +575,37 @@ class IncrementalScanTest(unittest.TestCase):
         report = audit.audit_workspace(notion, state=state, incremental=True)
         assert len(notion.block_reads) == 1 and report.manifest["pages"][pid(1)]["chars_v"] == audit.CHARS_VERSION
         assert "chars_v" not in report.manifest["pages"][pid(2)]  # small: kept, and halved when judged
+
+    def test_unchanged_pages_without_the_link_marker_are_read_again_a_few_per_run(self):
+        edited = "2026-11-30T00:00:00.000Z"
+        old = {"edited": edited, "ok": True, "findings": [], "children": []}
+        state = {
+            "pages": {
+                pid(1): dict(old),
+                pid(2): dict(old),
+                pid(3): {**old, "links_v": audit.LINKS_VERSION},
+                pid(4): {**old, "trashed": True},
+            },
+            "checkpoint": "2026-12-01T00:00:00.000Z",
+        }
+
+        class Again(Workspace):
+            def get_page(self, page_id):
+                return {"id": page_id, "last_edited_time": edited, "properties": {}, "parent": {"type": "workspace"}}
+
+        def night(max_calls=0):
+            notion = Again({})
+            audit.audit_workspace(notion, state=state, incremental=True, max_calls=max_calls)
+            return notion.block_reads
+
+        self.enterContext(mock.patch.object(audit, "LINKS_FILL_PER_RUN", 1))
+        assert night(max_calls=6) == []  # the run has used half its calls on search: the fill waits
+        assert state["checkpoint"] > "2026-12-03" and "links_v" not in state["pages"][pid(1)]
+        assert len(night()) == 1 and state["pages"][pid(1)]["links_v"] == audit.LINKS_VERSION
+        assert len(night()) == 1 and state["pages"][pid(2)]["links_v"] == audit.LINKS_VERSION
+        assert (
+            night() == [] and "links_v" not in state["pages"][pid(4)]
+        )  # all live pages have it; trashed is never read
 
     def test_first_incremental_run_starts_from_the_newest_saved_edit(self):
         state = {
