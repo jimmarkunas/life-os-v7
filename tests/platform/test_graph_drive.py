@@ -278,9 +278,9 @@ class DriveQuestions(unittest.TestCase):
         release.set()
         self.assertTrue(finished.wait(1))
 
-    def test_an_id_a_found_fact_holds_does_not_ask_drive(self):
+    def test_an_id_question_makes_one_drive_search_for_the_id_whoever_else_holds_it(self):
         out, searched = self.ask_row(memory="SAMPLE-42 is parked.")
-        self.assertEqual((searched, "drive" in out["plan"]), ([], False))
+        self.assertEqual((searched, "drive" in out["plan"]), (["SAMPLE-42"], True))
 
     def test_an_id_question_without_drive_grants_answers_as_if_there_were_no_drive_step(self):
         out, searched = self.ask_row(client="council-auditor", memory="SAMPLE rows are parked.")

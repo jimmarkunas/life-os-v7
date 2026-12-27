@@ -637,6 +637,40 @@ def _newest_first(rows):
     return [g[0] for g in groups] + [r for g in groups for r in g[1:]]
 
 
+DRIVE_WORDS = 6  # content words one ordinary question searches Drive with: Drive ANDs them, so more finds nothing
+
+
+HOW_WORDS = (
+    frozenset(  # they ask how much, or whether it must: a file rarely holds them, and they say nothing of its subject
+        {"many", "much", "long", "far", "often", "soon", "should", "shall", "must", "need", "needs"}
+    )
+)
+
+
+def _drive_words(text):
+    return drive_text.asked_words(text) - HOW_WORDS
+
+
+def _drive_query(question):
+    """The question's own content words, in the order it says them, as one Drive search: not the whole sentence."""
+    out = []
+    for token in re.findall(r"[A-Za-z0-9:]+", question):
+        word = token.casefold()
+        if word not in out and _drive_words(token):
+            out.append(word)
+    return " ".join(sorted(out, key=len, reverse=True)[:DRIVE_WORDS])[:300]
+
+
+def _drive_fits(name, part, question):
+    """True when the file name and the passage together hold as much of the question as Jira's rule asks of a ticket: a short
+    question needs all its words, a longer one three fifths of them (two at least)."""
+    asked = _drive_words(question)
+    said = drive_text._held(f"{name} {part}".casefold(), asked)
+    return bool(asked) and (
+        asked <= said if len(asked) <= SHORT else len(said) >= min(len(asked), max(2, -(-len(asked) * 3 // 5)))
+    )
+
+
 SHORT = 4  # words: a question this short needs all its rare words in one ticket
 JIRA_HITS, JIRA_SHOWN = 8, 3  # tickets one text search returns, and the best of them shown with their passage
 
@@ -688,6 +722,28 @@ def _jira_text(args, state, now):
         ],
         "freshness": "fresh",
         "provenance": {"source": "jira", "fetched_at": ct_stamp.stamp(now)},
+    }
+
+
+def _drive_open(question, args, state):
+    """True when Drive can be asked for this caller at all: both readers exist and both live grants stand."""
+    account = "bytalos" if re.search(r"\bbytalos\b", question, re.I) else "personal"
+    return (
+        callable(state.get("drive_search"))
+        and callable(state.get("drive_read"))
+        and all(_drive_allowed(args, state, account, tool) for tool in ("drive_search", "drive_read"))
+    )
+
+
+def _drive_none(args, account, now, fetched=None):
+    """Drive was asked and holds nothing that fits an ordinary question: no fact, and no 'could not be read' either."""
+    note = args.get("_note")
+    if isinstance(note, dict):
+        note["drive_quiet"] = True
+    return {
+        "facts": [],
+        "freshness": "fresh",
+        "provenance": {"source": "drive", "account": account, "fetched_at": fetched or ct_stamp.stamp(now)},
     }
 
 
@@ -798,13 +854,19 @@ def _asked(source, args, state, now):
             search, read = state.get("drive_search"), state.get("drive_read")
             if not callable(search) or not callable(read) or not _drive_allowed(args, state, account, "drive_search"):
                 return None
-            found = search(account, args.get("_find") or args["question"][:300], DRIVE_FOUND)
+            quiet = bool(args.get("_quiet"))  # an ordinary question: a file that does not fit is no fact and no failure
+            query = args.get("_find") or (_drive_query(args["question"]) if quiet else args["question"][:300])
+            if not query:
+                return _drive_none(args, account, now) if quiet else None
+            found = search(account, query, DRIVE_FOUND)
             if not _drive_allowed(args, state, account, "drive_search"):
                 return None
             rows = found.get("results") if isinstance(found, dict) else None
             fetched = found.get("fetched_at") if isinstance(found, dict) else None
             if not isinstance(rows, list):
                 return None
+            if not rows and quiet:
+                return _drive_none(args, account, now, fetched)
             if not rows:
                 return {
                     "facts": [
@@ -819,6 +881,8 @@ def _asked(source, args, state, now):
             doc, part, opened, hidden, find = None, "", False, 0, args.get("_find")
             rows = _newest_first(rows)
             for hit in rows[:DRIVE_HITS]:
+                if args.get("_due") and time.monotonic() >= args["_due"]:
+                    return None  # too late to be used: no more files are opened for an answer already given
                 file_id = hit.get("id") if isinstance(hit, dict) else None
                 if not isinstance(file_id, str) or not _drive_allowed(args, state, account, "drive_read"):
                     return None
@@ -832,11 +896,18 @@ def _asked(source, args, state, now):
                 name = str(got.get("name") or hit.get("name") or file_id)
                 if isinstance(got.get("text"), str):
                     opened, text = True, drive_text.safe(got["text"])
+                    if quiet and graph_workspace_exclude.TGP.search(f"{name}\n{text}"):
+                        continue  # client matter (TGP, TPG) anywhere in the file: it shows nothing
                     hidden += got.get("private_lines_left_out") or 0
                     part = drive_text.passage(text, args["question"], find, FACT_MAX)
                     if not part and not find and drive_text.answers(name, args["question"]):
                         part = text[:FACT_MAX]
-                    if part and (find or drive_text.answers(f"{name} {part}", args["question"])):
+                    fits = (
+                        _drive_fits(name, part, args["question"])
+                        if quiet
+                        else drive_text.answers(f"{name} {part}", args["question"])
+                    )
+                    if part and (find or fits):
                         doc = got
                         break
                 if (
@@ -847,6 +918,8 @@ def _asked(source, args, state, now):
                         note["unreadable"].append(name)
             if doc is None and not opened:
                 return None
+            if doc is None and quiet:
+                return _drive_none(args, account, now, fetched)
             if doc is None:
                 doc, said = {"fetched_at": fetched}, "The files that were found do not state this"
                 facts = [{"subject": f"Drive search {account}", "value": f"{said}{_hidden(hidden)}."}]
@@ -1986,6 +2059,10 @@ def _ask_sources(args, state):
     wanted = {s for s in memory_router.plan(question, named=not natural) if s != "jira" or args.get("ticket")}
     wanted |= {"jira"} if natural and not args.get("ticket") and callable(state.get("jira_text")) else set()
     wanted |= {"notion"} if canon else set()
+    # an ordinary question asks Drive too, beside the others; a caller without both Drive rights, or a gateway with no Drive
+    # reader, leaves no trace of it
+    keyed_ticket = any(JIRA_KEY.match(i) for i in RECORD_ID.findall(question))  # Jira owns these: no Drive search
+    wanted |= {"drive"} if natural and not keyed_ticket and _drive_open(question, args, state) else set()
     wanted |= {"honcho"} if args.get("ticket") and not natural and "status" in question.casefold() else set()
     wanted.update(s for s, key in targets.items() if args.get(key))
     planned = (
@@ -2002,7 +2079,10 @@ def _ask_sources(args, state):
         or (s == "notion" and canon)
         or (s == "graph" and args.get("check"))
     ]
-    args = {**args, "_note": note, "_find": None}  # `_find` is set only below, never by a caller
+    # `_find`, `_quiet` and `_due` are set only here, never by a caller. An id the question names (not a Jira key) is what
+    # the one Drive search looks for; it is the same search, not a second one.
+    ident = next((i for i in RECORD_ID.findall(question) if not JIRA_KEY.match(i)), None) if natural else None
+    args = {**args, "_note": note, "_find": ident, "_quiet": natural, "_due": end - TAIL_SECONDS}
     providers = {s: (lambda _q, s=s: _asked(s, args, state, now)) for s in order}
     if canon:
         providers["notion"] = lambda _q: pages()
@@ -2025,33 +2105,14 @@ def _ask_sources(args, state):
     if note.get("memory_links"):  # the answer says which part is missing
         out["skipped"]["memory_links"] = note["memory_links"]
         out["status"] = "DEGRADED" if out["status"] == "OK" else out["status"]
+    if note.get("drive_quiet") and out["skipped"].get("drive") == "incomplete":
+        out["skipped"].pop("drive")  # asked, and nothing fits: that is an answer, not a failure
+        if out["status"] == "DEGRADED" and not out["skipped"]:
+            out["status"] = "OK" if out["facts"] else "UNKNOWN"
     if out["skipped"].get("drive") in ("denied", "incomplete", "stale", "timeout", "unavailable"):
         out["skipped"]["drive"] = "could_not_be_read"
     if natural and not out["facts"] and out["status"] == "DEGRADED" and set(out["skipped"].values()) == {"incomplete"}:
         out["status"] = "UNKNOWN"  # memory is always asked now; a source that answered with nothing is not an outage
-    ident = _unheld_id(question, out["facts"]) if natural else None
-    left = end - time.monotonic()
-    # Drive is asked for the id itself; a caller without both rights sees no trace of the step
-    if ident and left > 0 and authorized("drive", "before"):
-        more = memory_router.reason(
-            question,
-            {"drive": lambda _q: _asked("drive", {**args, "_find": ident}, state, now)},
-            authorized,
-            sources=["drive"],
-            budget=left,
-        )
-        planned, order = ([*x, "drive"] if "drive" not in x else x for x in (planned, order))
-        hits = [f for f in more["facts"] if _id_at(ident, f"{f['subject']} {f['value']}")]
-        if hits:
-            kept = [f for f in out["facts"] if not f["subject"].startswith("Drive search ")]
-            out.update(facts=[*hits, *kept], used=list(dict.fromkeys([*out["used"], "drive"])))
-            out["skipped"].pop("drive", None)
-            if out["status"] == "UNKNOWN":
-                out["status"] = "OK"
-        elif "drive" in more["skipped"]:
-            out["skipped"]["drive"] = "could_not_be_read"
-            if out["status"] == "OK":
-                out["status"] = "DEGRADED"
     if natural:
         left = min(NEAR_SECONDS, end - time.monotonic())
         _on_topic(question, out, args, state.get("near"), left)
