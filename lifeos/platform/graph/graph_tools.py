@@ -893,7 +893,9 @@ def _asked(source, args, state, now):
                 if not _drive_allowed(args, state, account, "drive_read"):
                     return None
                 got = got if isinstance(got, dict) else {}
-                name = str(got.get("name") or hit.get("name") or file_id)
+                name = drive_text.safe(str(got.get("name") or hit.get("name") or file_id)).strip()
+                if not name or drive_text.LEFT_OUT in name:  # a name gets the cleaning the text gets
+                    name = "a file"
                 if isinstance(got.get("text"), str):
                     opened, text = True, drive_text.safe(got["text"])
                     if quiet and graph_workspace_exclude.TGP.search(f"{name}\n{text}"):
@@ -914,8 +916,8 @@ def _asked(source, args, state, now):
                     not isinstance(got.get("text"), str) or got.get("tabs_not_read") or got.get("rows_not_read")
                 ):  # it may hold the answer unread
                     note = args.get("_note")
-                    if isinstance(note, dict) and name not in note.setdefault("unreadable", []):
-                        note["unreadable"].append(name)
+                    if isinstance(note, dict):
+                        note.setdefault("unreadable", set()).add(file_id)  # counted, never named: it was not opened
             if doc is None and not opened:
                 return None
             if doc is None and quiet:
@@ -2063,6 +2065,10 @@ def _ask_sources(args, state):
     # reader, leaves no trace of it
     keyed_ticket = any(JIRA_KEY.match(i) for i in RECORD_ID.findall(question))  # Jira owns these: no Drive search
     wanted |= {"drive"} if natural and not keyed_ticket and _drive_open(question, args, state) else set()
+    if "drive" in wanted and not _drive_open(question, args, state):
+        wanted.discard(
+            "drive"
+        )  # a caller without both Drive grants leaves no trace of Drive, whatever the question says
     wanted |= {"honcho"} if args.get("ticket") and not natural and "status" in question.casefold() else set()
     wanted.update(s for s, key in targets.items() if args.get(key))
     planned = (
@@ -2168,8 +2174,8 @@ def _ask_sources(args, state):
             out["untrusted_text"] = True
         graph_canon_search.plainly(out, note, found, others)
         out["conflicts"] = [*out["conflicts"], *graph_canon_search.conflicts(out["facts"])]
-    if note.get("unreadable") and authorized("drive", "after"):  # names only while the Drive right still stands
-        out.update(unreadable_files=note["unreadable"], untrusted_text=True)
+    if note.get("unreadable") and authorized("drive", "after"):  # a count only, while the Drive right still stands
+        out.update(unreadable_files=len(note["unreadable"]), untrusted_text=True)
         if "drive" not in out["used"]:  # the hit that may hold the answer is one that was not opened
             out["skipped"]["drive"] = "could_not_be_read"
             out["status"] = "DEGRADED" if out["status"] == "OK" else out["status"]

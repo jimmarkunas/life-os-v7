@@ -99,7 +99,7 @@ class DriveQuestions(unittest.TestCase):
             ),
         )
         said = [f["subject"] for f in out["facts"] if f["source"] == "drive"]
-        self.assertEqual((said, out.get("unreadable_files")), (["Drive file Made-up note"], ["Made-up sheet"]))
+        self.assertEqual((said, out.get("unreadable_files")), (["Drive file Made-up note"], 1))
 
     def test_a_read_that_raises_names_that_file_and_the_next_hit_is_read(self):
         doc = {"name": "Made-up note", "web_view_link": "https://drive.example/file", "modified": "2026-12-20"}
@@ -116,7 +116,7 @@ class DriveQuestions(unittest.TestCase):
             self.st(drive_search=lambda a, q, n: {"results": hits[:n]}, drive_read=drive_read),
         )
         said = [f["subject"] for f in out["facts"] if f["source"] == "drive"]
-        self.assertEqual((said, out.get("unreadable_files")), (["Drive file Made-up note"], ["Made-up gone file"]))
+        self.assertEqual((said, out.get("unreadable_files")), (["Drive file Made-up note"], 1))
 
     def test_no_file_name_is_given_after_the_drive_right_ends(self):
         allowed = [True]
@@ -173,7 +173,7 @@ class DriveQuestions(unittest.TestCase):
 
     def test_a_long_row_gives_the_part_that_holds_the_asked_detail_and_a_tab_not_read_is_said(self):
         row = "SAMPLE-42 | " + "made-up filler " * 60 + "| At 3:07 PM the vendor said parked. | " + "more filler " * 60
-        for text, facts, files in ((row, 1, None), ("SAMPLE-7 | elsewhere", 0, ["Made-up sheet"])):
+        for text, facts, files in ((row, 1, None), ("SAMPLE-7 | elsewhere", 0, 1)):
             unread = ["Tab two"] if files else []
             doc = {"name": "Made-up sheet", "web_view_link": "https://drive.example/file", "modified": "2026-12-20"}
             out = gt.run(
@@ -298,11 +298,48 @@ class DriveQuestions(unittest.TestCase):
         calls = []
         out = gt.run(
             "ask_sources",
-            {"question": "What does the rollout document say?", "_client": "council-auditor"},
+            {"question": "What do the rollout files say?", "_client": "council-auditor"},
             self.st(drive_search=lambda *a: calls.append(a), drive_read=lambda *a: calls.append(a)),
         )
         self.assertEqual(calls, [])
-        self.assertEqual(out["skipped"].get("drive"), "could_not_be_read")
+        self.assertNotIn("drive", out["plan"])  # no trace of Drive, whatever the question says
+        self.assertNotIn("drive", out["skipped"])
+        self.assertNotIn("drive", out["used"])
+
+    def test_a_file_name_is_cleaned_like_its_text(self):
+        doc = {"web_view_link": "https://drive.example/file", "modified": "2026-12-20"}
+        hits = [{"id": "note12345678", "name": "Kite notes password: made-up-9"}]
+
+        def read(_account, file_id, *_a):
+            return {**doc, "name": "Kite notes password: made-up-9", "text": "The kites are painted blue in May."}
+
+        out = gt.run(
+            "ask_sources",
+            {"question": "What does the document say about painted kites?", "_client": "mac-claude-code"},
+            self.st(drive_search=lambda *_a: {"results": hits}, drive_read=read),
+        )
+        self.assertEqual([f["subject"] for f in out["facts"] if f["source"] == "drive"], ["Drive file a file"])
+        self.assertNotIn("made-up-9", str(out))
+
+    def test_an_unopened_file_is_counted_in_unreadable_files_never_named(self):
+        def read(_account, file_id, *_a):
+            if file_id.startswith("gone"):
+                raise OSError("gone")
+            return {
+                "name": "Kite notes",
+                "web_view_link": "https://drive.example/file",
+                "modified": "2026-12-20",
+                "text": "The kites are painted blue in May.",
+            }
+
+        hits = [{"id": "gone12345678", "name": "Made-up vault"}, {"id": "note12345678", "name": "Kite notes"}]
+        out = gt.run(
+            "ask_sources",
+            {"question": "What does the document say about painted kites?", "_client": "mac-claude-code"},
+            self.st(drive_search=lambda *_a: {"results": hits}, drive_read=read),
+        )
+        self.assertEqual(out.get("unreadable_files"), 1)
+        self.assertNotIn("Made-up vault", str(out))
 
     def test_a_failed_drive_read_is_reported_as_unreadable_not_as_no_file(self):
         def unavailable(*_args):
