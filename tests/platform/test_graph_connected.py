@@ -134,6 +134,37 @@ class Connected(unittest.TestCase):
         self.assertEqual(unknown["facts"], [])
         self.assertTrue(unknown["not_checked"])
 
+    def test_rows_from_one_source_keep_their_own_versions(self):
+        source = "synthetic:source"
+        first, second, missing, unapproved = (
+            "synthetic-area/Item:one",
+            "synthetic-area/Item:two",
+            "synthetic-area/Item:three",
+            "synthetic-area/Item:four",
+        )
+        rows = [
+            {"id": first, "ws": "synthetic-area", "source": source, "source_version": "2026-12-24"},
+            {"id": second, "ws": "synthetic-area", "source": source, "source_version": "2026-12-25"},
+            {"id": missing, "ws": "synthetic-area", "source": source, "source_version": None},
+            {
+                "id": unapproved,
+                "ws": "synthetic-area",
+                "source": "synthetic:unapproved",
+                "source_version": "2026-12-25",
+            },
+        ]
+        with (
+            mock.patch.object(gc.gw, "WORKSPACES", {"synthetic-area"}),
+            mock.patch.object(gc.gw, "g2_approved", side_effect=lambda _ws, name: name == source),
+        ):
+            checked = gc.Search("graph", Embed(), check=None)._checked(
+                {"records": rows, "links": [], "starts": [first, second, missing, unapproved]}, TODAY
+            )
+
+        self.assertEqual([row["id"] for row in checked["records"]], [first, second])
+        self.assertEqual([row["source_version"] for row in checked["records"]], ["2026-12-24", "2026-12-25"])
+        self.assertEqual(checked["not_checked"], [source, "synthetic:unapproved"])
+
     def test_a_search_that_outlasts_the_time_left_answers_unavailable_and_adds_nothing(self):
         release = threading.Event()
         search = mock.Mock(way="graph")

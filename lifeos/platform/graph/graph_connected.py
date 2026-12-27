@@ -341,21 +341,18 @@ class Search:
     def _checked(self, found, today):
         states = {}
         rows = [*found["records"], *found["links"]]
-        versions = {}
-        for row in rows:
-            versions.setdefault((row.get("ws"), row.get("source")), set()).add(row.get("source_version"))
 
         def state(row):
             workspace, source = row.get("ws"), row.get("source")
-            key = (workspace, source)
+            version = row.get("source_version")
+            key = (workspace, source, version)
             if key not in states:
                 approved = workspace in gw.WORKSPACES and gw.g2_approved(workspace, source)
-                loaded = versions.get(key, set())
                 if self.check is None:
-                    valid = approved and len(loaded) == 1 and row.get("source_version") in loaded
+                    valid = approved and isinstance(version, str) and bool(version)
                 else:  # test fixture checker; live wiring never supplies this
                     now = self.check(source)
-                    valid = now == row.get("source_version")
+                    valid = now is not None and now == version
                 states[key] = "same" if valid else "unknown"
             return states[key]
 
