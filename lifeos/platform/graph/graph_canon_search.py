@@ -7,7 +7,6 @@ import time
 
 from lifeos.platform import canon_pages
 from lifeos.platform.graph import graph_connected
-from lifeos.platform.notion import notion_pages
 
 _CHILD = re.compile(r"^\[child_page ([0-9a-f-]{32,36}) (.+)\]$", re.I | re.M)
 _LINK = re.compile(
@@ -21,7 +20,6 @@ _STOP = frozenset(
     "there these they this was were what when where which who whom why with you your".split()
 )
 _ROUTE = re.compile(r"canon|rule|decision|requirement|v8|people|correct|policy|develop|knowledge|scope|access", re.I)
-_TITLE = re.compile(r"v8|people|rule|correct|decision|requirement|\breq(?:[-\s#:]?\d+)?\b", re.I)
 _CANON_LINK_TITLE = re.compile(
     r"\b(?:v8 master|people check|rule|decision|correction|requirement|req[-\s#:]?\d+)\b", re.I
 )
@@ -195,8 +193,8 @@ def _stance(tokens):
 class CanonSearch:
     """Route-selected canonical pages, refreshed in memory when Notion revisions change."""
 
-    def __init__(self, environ, fetch, embed=None, search=notion_pages.search_all):
-        self.environ, self.fetch, self.search_pages = environ, fetch, search
+    def __init__(self, environ, fetch, embed=None):
+        self.environ, self.fetch = environ, fetch
         self.embed = embed or graph_connected.Embedder()
         self._lock = threading.RLock()
         self._refresh_lock = threading.Lock()
@@ -219,7 +217,7 @@ class CanonSearch:
                 raise PermissionError("source_read_denied")
 
         check()
-        client, fetch, index, _ = canon_pages._current_index(self.environ)
+        _, fetch, index, _ = canon_pages._current_index(self.environ)
         check()
         roots = set()
         for route in index.get("routes", []):
@@ -243,24 +241,8 @@ class CanonSearch:
                     continue
                 if resolved.get("source") == "notion":
                     roots.add(resolved["page_id"])
-        for topic in ("v8", "people", "correction"):
-            try:
-                check()
-                hits = self.search_pages(
-                    client,
-                    topic,
-                    "page",
-                    lambda _code: RuntimeError("source_unavailable"),
-                )
-                check()
-            except Exception:  # noqa: BLE001  routed pages remain usable when discovery is partial
-                hits = []
-            for hit in hits:
-                title = canon_pages._plain_title(hit)
-                if _TITLE.search(title) and not _NOT_SOURCE.search(title) and isinstance(hit.get("id"), str):
-                    roots.add(hit["id"])
-
-        # Follow only links and child-page markers from routed canon; never search test artifacts.
+        # Bootstrap routes are the only roots. Follow only linked requirement/rule pages from them;
+        # arbitrary Notion search results are not eligible sources.
         approved_roots = set(roots)
         todo, seen, pages = [(key, 0) for key in roots], set(), {}
         while todo and len(seen) < _MAX_PAGES:
