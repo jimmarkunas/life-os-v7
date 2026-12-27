@@ -254,6 +254,19 @@ class _Search(unittest.TestCase):
         self.assertEqual(set(pages), {PAGE_A})
         self.assertTrue(partial)
 
+    def test_passage_cap_marks_the_warm_corpus_partial(self):
+        pages = {
+            PAGE_A: {"id": PAGE_A, "title": "Requirement A", "modified": NOW, "text": "# A\nfirst"},
+            PAGE_B: {"id": PAGE_B, "title": "Requirement B", "modified": NOW, "text": "# B\nsecond"},
+        }
+        instance = canon.CanonSearch({}, lambda _ident: None, embed=lambda *_a, **_k: None)
+        with (
+            patch.object(canon, "_MAX_PASSAGES", 1),
+            patch.object(instance, "_discover", return_value=(pages, False)),
+        ):
+            instance.warm(lambda: True)
+        self.assertTrue(instance._warm_partial)
+
     def test_loading_is_reported_instead_of_an_empty_answer(self):
         instance = canon.CanonSearch({}, lambda _ident: None, embed=lambda *_a, **_k: None)
         instance._warm_done.clear()

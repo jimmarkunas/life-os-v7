@@ -367,9 +367,12 @@ class CanonSearch:
                     if row.get("vector")
                 }
             semantic_available = self._semantic_available is not False
+            capped = False
             for page_id, page in pages.items():
                 for section, body in _page_passages(page):
                     if len(passages) >= _MAX_PASSAGES:
+                        incomplete = True
+                        capped = True
                         break
                     row = {
                         "page_id": page_id,
@@ -391,6 +394,8 @@ class CanonSearch:
                     else:
                         row["vector"] = None
                     passages.append(row)
+                if capped:
+                    break
             with self._lock:
                 self._pages, self._passages = pages, passages
                 self._warm_partial = incomplete
