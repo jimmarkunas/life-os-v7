@@ -364,13 +364,35 @@ class Push(unittest.TestCase):
         def run(command, **kwargs):
             calls.append(kwargs["input"])
             if len(calls) == 1:
-                return subprocess.CompletedProcess(command, 1, stdout="", stderr="Connection timed out")
+                return subprocess.CompletedProcess(
+                    command, 1, stdout="", stderr="ssh: connect to host box port 22: Connection timed out"
+                )
             return subprocess.CompletedProcess(command, 0, stdout="connected", stderr="")
 
         result = mp.sftp("quit\n", run=run, sleep=delays.append)
         self.assertEqual(result, "connected")
         self.assertEqual(len(calls), 2)
         self.assertEqual(delays, [5])
+
+    def test_the_words_of_a_mac_are_tried_again_and_a_timeout_inside_a_session_is_not(self):
+        connect = "ssh: connect to host box port 22: "
+        for text, tries in (
+            (connect + "Operation timed out", 2),
+            (connect + "Network is unreachable", 2),
+            (connect + "Network is down", 2),
+            (connect + "Host is down", 2),
+            ("Read from remote host box: Operation timed out", 1),
+            ("Read from remote host box: Connection timed out", 1),
+        ):
+            calls = []
+
+            def run(command, calls=calls, said=text, **kwargs):
+                calls.append(kwargs["input"])
+                return subprocess.CompletedProcess(command, 1, stdout="", stderr=said)
+
+            with self.assertRaises(mp.PushError) as ctx:
+                mp.sftp("rename staged final\n", run=run, sleep=lambda _: None)
+            self.assertEqual((len(calls), ctx.exception.reason), (tries, "address"), text)
 
     def test_a_broken_connection_does_not_replay_a_batch_that_may_have_run(self):
         calls = []

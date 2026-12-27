@@ -187,6 +187,15 @@ def encrypt(plain, dest, work, key_file=KEY_FILE, run=subprocess.run):
     return fingerprints[0]
 
 
+# What ssh prints before a session exists. A Mac says "Operation timed out", Linux "Connection timed out"; the same words
+# without "connect to host" can come in the middle of a session.
+_NO_CONNECTION = re.compile(
+    r"could not resolve hostname|connect to host [^\n]*(?:timed out|connection refused|no route to host"
+    r"|network is (?:down|unreachable)|host is down)",
+    re.I,
+)
+
+
 def _sftp_reason(text):
     if isinstance(text, bytes):
         text = text.decode("utf-8", errors="replace")
@@ -205,25 +214,18 @@ def _sftp_reason(text):
         return "login"
     if "permission denied" in text or "no such file or directory" in text or "couldn't stat remote file" in text:
         return "folder_rights"
+    if _NO_CONNECTION.search(text):
+        return "address"
     if "timed out" in text or "connection reset" in text or "connection refused" in text or "broken pipe" in text:
         return "address"
     return "unknown"
 
 
 def _sftp_retryable(text):
+    """True only when no connection was made, so nothing of the batch can have run."""
     if isinstance(text, bytes):
         text = text.decode("utf-8", errors="replace")
-    text = str(text or "").lower()
-    return any(
-        marker in text
-        for marker in (
-            "could not resolve hostname",
-            "name or service not known",
-            "no route to host",
-            "connection timed out",
-            "connection refused",
-        )
-    )
+    return bool(_NO_CONNECTION.search(str(text or "")))
 
 
 def sftp(batch, run=subprocess.run, ssh_key=SSH_KEY, remote=REMOTE, sleep=time.sleep):
