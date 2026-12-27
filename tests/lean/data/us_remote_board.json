@@ -1,0 +1,32 @@
+{
+  "board": {
+    "id": "gh-acme",
+    "company": "Acme",
+    "tier": "employer",
+    "kind": "greenhouse",
+    "status": "ready",
+    "enabled": true,
+    "slug": "acme",
+    "refresh_hours": 6,
+    "hot_hours": 1,
+    "quiet": true
+  },
+  "jobs": [
+    {
+      "id": "7001",
+      "title": "Senior Technical Program Manager",
+      "location": "Remote - US",
+      "url": "https://boards.greenhouse.io/acme/jobs/7001",
+      "content": null,
+      "company": null
+    },
+    {
+      "id": "7002",
+      "title": "Staff Software Engineer",
+      "location": "Remote - US",
+      "url": "https://boards.greenhouse.io/acme/jobs/7002",
+      "content": null,
+      "company": null
+    }
+  ]
+}

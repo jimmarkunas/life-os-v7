@@ -1,0 +1,31 @@
+{
+  "schema": "lifeos.fit.v1",
+  "status": "OK",
+  "fixture": "A",
+  "judgment_raw": "{\"score\": 90, \"rationale\": \"Aligned on delivery ownership.\", \"confidence\": \"high\"}",
+  "receipt": {
+    "provider": "openai",
+    "model": "gpt-6-luna",
+    "transport": "gateway",
+    "agent": "fit",
+    "run_ids": [
+      "run-1234567890"
+    ],
+    "run_finished": true,
+    "started": "t0",
+    "ended": "t1",
+    "fallback": false,
+    "usage": {
+      "input_tokens": 1389,
+      "cached_input_tokens": 0,
+      "cache_write_tokens": 0,
+      "output_tokens": 69,
+      "reasoning_tokens": "unavailable",
+      "total_tokens": 1458
+    },
+    "cost": "unavailable",
+    "deadline_s": 60
+  },
+  "runs_today": 6,
+  "limit": 20
+}

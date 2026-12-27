@@ -1,0 +1,31 @@
+{
+  "title": "Senior Data Engineer",
+  "description": "<p>Responsibilities: build pipelines and own data quality across the platform. You will need experience with SQL and Python skills. Responsibilities: build pipelines and own data quality across the platform. You will need experience with SQL and Python skills. Responsibilities: build pipelines and own data quality across the platform. You will need experience with SQL and Python skills. Responsibilities: build pipelines and own data quality across the platform. You will need experience with SQL and Python skills. </p>",
+  "heading_page": "<html><head><title>Careers</title></head><body><h2>{role}</h2>{description}</body></html>",
+  "sign_in_page": "<html><head><title>Sign in | Careers</title></head><body>{description}</body></html>",
+  "short_page": "<html><head><title>Senior Data Engineer</title></head><body><p>Loading...</p></body></html>",
+  "guest_fragment": "<section class=\"top-card-layout\"><a href=\"https://www.linkedin.com/jobs/view/4443205698\"><h2 class=\"top-card-layout__title font-sans\">{role}</h2></a><a class=\"topcard__org-name-link\">Acme</a></section><div class=\"show-more-less-html__markup\">{description}</div>",
+  "greenhouse_shell": "<html><title>Job openings</title><script src='https://boards.greenhouse.io/embed/job_board/js?for=acme'></script>",
+  "lever_job": {
+    "text": "Senior Data Engineer",
+    "createdAt": 1792454400000,
+    "description": "<p>We build data tools.</p>",
+    "descriptionPlain": "We build data tools.",
+    "additional": "<p>Benefits: health cover.</p>",
+    "lists": [
+      {
+        "text": "What you will do",
+        "content": "<li>Own the pipelines and the warehouse. Own the pipelines and the warehouse. Own the pipelines and the warehouse. Own the pipelines and the warehouse. Own the pipelines and the warehouse. Own the pipelines and the warehouse. Own the pipelines and the warehouse. Own the pipelines and the warehouse. Own the pipelines and the warehouse. Own the pipelines and the warehouse. Own the pipelines and the warehouse. Own the pipelines and the warehouse. </li>"
+      },
+      {"text": "Requirements", "content": "<li>Five years of experience with SQL and Python.</li>"}
+    ]
+  },
+  "locations": {
+    "one place": [{"@type": "Place", "address": {"addressLocality": "London", "addressCountry": "GB"}}, "London, GB"],
+    "two places": [
+      [{"address": {"addressLocality": "London"}}, {"address": {"addressLocality": "Leeds", "addressCountry": {"name": "United Kingdom"}}}],
+      "London | Leeds, United Kingdom"
+    ],
+    "a plain string": [{"address": "London, UK"}, "London, UK"]
+  }
+}

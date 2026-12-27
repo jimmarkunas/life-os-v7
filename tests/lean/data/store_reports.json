@@ -1,0 +1,51 @@
+{
+  "exclusion_tally": [
+    ["web:su-a", "lane_exclude", 80, "EXCLUDE", "explicit pay below £40,000", null],
+    ["web:su-a", "fit_exclude", 70, "EXCLUDE", "Fit 70 below 72", "title"],
+    ["web:su-b", "fit_exclude", 40, null, null, null],
+    ["web:su-b", "fit_exclude", null, null, null, null]
+  ],
+  "exclusion_review": [
+    {"company": "ExampleCo", "title": "Head of Sales", "location_text": "London", "final_apply_url": "https://example.com/j/1", "unresolved_reason": "lane_exclude",
+     "fit": {"score": 80, "admission_reason": "excluded: sales_role", "exclusion": "sales_role"}},
+    {"company": "ExampleCo", "title": "Programme Manager", "location_text": "London", "final_apply_url": "https://example.com/j/2", "unresolved_reason": "lane_exclude",
+     "fit": {"score": 90, "admission_reason": "market us is not uk"}},
+    {"company": "OtherCo", "title": "Risk Lead", "location_text": "Leeds", "final_apply_url": "https://example.com/j/3", "unresolved_reason": "excluded_fit",
+     "fit": {"score": 75, "admission_reason": "excluded: finance_risk_domain", "exclusion": "finance_risk_domain"}},
+    {"company": "OtherCo", "title": "Analyst", "location_text": "Leeds", "final_apply_url": "https://example.com/j/4", "unresolved_reason": "lane_exclude",
+     "fit": {"score": 60, "admission_reason": "excluded: finance_risk_domain", "exclusion": "finance_risk_domain"}}
+  ],
+  "backlog": [
+    {"status": "READY", "company": "PayCo", "title": "Solutions Architect", "lane": "US Remote", "source": "web:payco",
+     "first_seen": "2026-10-04 15:00:00", "posted_date": "2026-08-24", "final_apply_url": "https://payco.example/jobs/1",
+     "fit": {"admission": "REVIEW", "admission_reason": "Fit 66 below 72", "score": 66, "cloud_status": "DONE"}},
+    {"status": "READY", "company": "ExampleCo", "title": "Program Manager", "lane": "US Remote", "source": "mail:jobright",
+     "first_seen": "2026-10-30 20:00:00", "final_apply_url": "https://example.test/2"},
+    {"status": "READY", "company": "OldCo", "title": "TPM", "lane": "US Remote", "source": "mail:linkedin",
+     "first_seen": "2026-10-01 09:00:00", "posted_date": "2026-09-01", "final_apply_url": "https://example.test/3",
+     "fit": {"admission": "EXCLUDE", "admission_reason": "older than 14 days", "score": 80}},
+    {"status": "HOLD", "unresolved_reason": "jd_thin", "company": "Thin Inc", "title": "Senior PM", "lane": "Scale-Up",
+     "source": "web:su-thin", "first_seen": "2026-10-20 09:00:00", "final_apply_url": "https://example.test/4"},
+    {"status": "NEW", "company": "Fresh Ltd", "title": "Delivery Lead", "lane": "Scale-Up", "source": "web:su-fresh",
+     "first_seen": "2026-10-31 06:00:00", "posted_date": "2026-10-30", "final_apply_url": "https://example.test/5"}
+  ],
+  "backlog_released": [
+    ["PUBLISHED", "linkedin", 30],
+    ["PUBLISHED", "web:x", 2],
+    ["EXCLUDED_UNRESOLVED", "linkedin", 4],
+    ["EXCLUDED_FIT", "linkedin", 5],
+    ["DUPLICATE", "linkedin", 1],
+    ["RESOLVED", "web:x", 1]
+  ],
+  "fit_review": [
+    {"title": "Technical Program Manager", "location_text": "London", "status": "PUBLISHED", "fit": {"score": 82}},
+    {"title": "Senior Product Manager", "location_text": "London", "status": "EXCLUDED_FIT",
+     "fit": {"score": 55, "admission": "EXCLUDE", "admission_reason": "Fit 55 below 60"}}
+  ],
+  "explain": [
+    [1, "PUBLISHED", "web:su-examplecorp-ltd", 70, "ok", null],
+    [2, "RESOLVED", "web:su-examplecorp-ltd", 62, "Fit 62 below 68", null],
+    [3, "HOLD", "lensa", null, null, "http_403"],
+    [4, "EXCLUDED_FIT", "web:titlewatch:x", 40, "Fit 40 below 60", "lane_exclude"]
+  ]
+}

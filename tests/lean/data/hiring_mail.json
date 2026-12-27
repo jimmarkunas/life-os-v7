@@ -1,0 +1,11 @@
+{
+  "provider": "gmail",
+  "id": "m1",
+  "sender_name": "Recruiting Team",
+  "sender_address": "jobs@example.com",
+  "subject": "Your application",
+  "body": "",
+  "folder": "INBOX",
+  "markers": {},
+  "url": ""
+}

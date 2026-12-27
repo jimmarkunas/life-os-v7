@@ -1,0 +1,7 @@
+{
+  "recruitee": {"offers": [{"title": "PM", "careers_url": "u", "city": "Austin", "country": "US"}]},
+  "bamboohr": {"result": [{"id": 5, "jobOpeningName": "PM", "location": {"city": "Austin", "state": "TX"}}]},
+  "breezy": [{"name": "PM", "url": "u", "location": {"name": "Remote"}}],
+  "pinpoint": {"data": [{"title": "PM", "url": "u", "location": {"name": "NYC"}}]},
+  "workable": {"jobs": [{"title": "PM", "shortcode": "AB12", "url": "https://apply.workable.com/j/AB12", "city": "Austin"}]}
+}

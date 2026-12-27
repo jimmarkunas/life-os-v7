@@ -1,0 +1,31 @@
+{
+  "dice_job_page": "<html><title>Example position</title><p>Apply for this job</p></html>",
+  "linkedin_pages": {
+    "unwraps the redirect wrapper": "<a class=\"apply\" href=\"https://www.linkedin.com/safety/go/?url=https%3A%2F%2Fboards.greenhouse.io%2Facme%2Fjobs%2F42&amp;urlHash=x\">Apply</a>",
+    "a JSON-style key": "{\"companyApplyUrl\":\"https:\\/\\/careers.acme.example\\/apply\\/9\",\"other\":1}",
+    "native easy apply": "<a data-tracking-control-name=\"public_jobs_apply-link-onsite\">Easy Apply</a>",
+    "external without a link": "<a data-tracking-control-name=\"public_jobs_apply-link-offsite\">Apply</a>",
+    "nothing on the page": "<html>nothing here</html>",
+    "an empty page": ""
+  },
+  "search_results": {
+    "ats_page": {
+      "url": "https://job-boards.greenhouse.io/acmedata/jobs/42",
+      "title": "Senior Data Engineer - Acme Data",
+      "snippet": "Acme Data is hiring"
+    },
+    "aggregator": {
+      "url": "https://www.indeed.com/viewjob?jk=1",
+      "title": "Senior Data Engineer - Acme Data",
+      "snippet": ""
+    },
+    "social_page": {
+      "url": "https://www.facebook.com/acmedata",
+      "title": "Acme Data",
+      "snippet": ""
+    }
+  },
+  "careers_page": "<html><title>Careers</title><body>Senior Project Manager role. Responsibilities include delivery and requirements and experience. Senior Project Manager role. Responsibilities include delivery and requirements and experience. Senior Project Manager role. Responsibilities include delivery and requirements and experience. Senior Project Manager role. Responsibilities include delivery and requirements and experience. Senior Project Manager role. Responsibilities include delivery and requirements and experience. Senior Project Manager role. Responsibilities include delivery and requirements and experience. Senior Project Manager role. Responsibilities include delivery and requirements and experience. Senior Project Manager role. Responsibilities include delivery and requirements and experience. Senior Project Manager role. Responsibilities include delivery and requirements and experience. Senior Project Manager role. Responsibilities include delivery and requirements and experience. Senior Project Manager role. Responsibilities include delivery and requirements and experience. Senior Project Manager role. Responsibilities include delivery and requirements and experience. Senior Project Manager role. Responsibilities include delivery and requirements and experience. Senior Project Manager role. Responsibilities include delivery and requirements and experience. Senior Project Manager role. Responsibilities include delivery and requirements and experience. Senior Project Manager role. Responsibilities include delivery and requirements and experience. Senior Project Manager role. Responsibilities include delivery and requirements and experience. Senior Project Manager role. Responsibilities include delivery and requirements and experience. Senior Project Manager role. Responsibilities include delivery and requirements and experience. Senior Project Manager role. Responsibilities include delivery and requirements and experience. </body></html>",
+  "next_data_page": "<script id=\"__NEXT_DATA__\" type=\"application/json\">{\"props\": {\"pageProps\": {\"job\": {\"title\": \"PM\", \"jobDescription\": \"Build things. Build things. Build things. Build things. Build things. Build things. Build things. Build things. Build things. Build things. Build things. Build things. Build things. Build things. Build things. Build things. Build things. Build things. Build things. Build things. Build things. Build things. Build things. Build things. Build things. Build things. Build things. Build things. Build things. Build things. \", \"other\": {\"description\": \"short\"}}}}}</script>",
+  "pm_description": "Responsibilities: own the program roadmap and drive delivery across multiple teams. Lead integration of the order system with the storefront and payment providers. Report to executive stakeholders on a global enterprise program. Requirements: 8+ years of experience in program management delivering enterprise software. Experience with ERP, payments and content platforms. Strong communication skills. Responsibilities: own the program roadmap and drive delivery across multiple teams. Lead integration of the order system with the storefront and payment providers. Report to executive stakeholders on a global enterprise program. Requirements: 8+ years of experience in program management delivering enterprise software. Experience with ERP, payments and content platforms. Strong communication skills. "
+}

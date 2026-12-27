@@ -1,0 +1,10 @@
+{
+  "header": "Organisation Name,Town/City,County,Type & Rating,Route",
+  "rows": [
+    "Zentaro Bank Limited,London,,Worker (A rating),Skilled Worker",
+    "Acme Widgets Ltd,Leeds,,Worker (A rating),Skilled Worker",
+    "Acme Widgets Ltd,Leeds,,Temporary Worker (A rating),Temporary Worker",
+    "Downgraded Co,London,,Worker (B rating),Skilled Worker",
+    "Care Home Group,Hull,,Worker (A rating),Health and Care Worker"
+  ]
+}
