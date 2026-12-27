@@ -1,0 +1,239 @@
+"""The Fidelity reader's promises on made-up data only, with a fake transport: no network, no real account, no secret.
+
+LOS8-31 asks for this synthetic proof (denial, redaction, duplicates, freshness); nothing here is live (canon gate 47G)."""
+
+import io
+import json
+import unittest
+import urllib.error
+
+from lifeos.platform import fidelity_read as F
+
+NOW = "2027-01-04T12:00:00+00:00"
+SECRETS = {
+    "PLAID_CLIENT_ID": "made-up-client",
+    "PLAID_PRODUCTION_SECRET": "made-up-secret-value",
+    "PLAID_FIDELITY_ACCESS_TOKEN": "made-up-token-value",
+}
+A, B, C = "acct-made-up-a", "acct-made-up-b", "acct-made-up-c"
+
+
+def txn(ident, account=A, amount="10.00", day="2027-01-02"):
+    return {
+        "investment_transaction_id": ident,
+        "account_id": account,
+        "date": day,
+        "type": "buy",
+        "subtype": "buy",
+        "amount": amount,
+        "quantity": "1",
+        "iso_currency_code": "USD",
+    }
+
+
+class Fake:
+    """A made-up Plaid: answers by path; `pages` is a list of investment-transaction pages, `total` their declared total."""
+
+    def __init__(self, accounts=(A, B), pages=None, total=None, item="item-made-up-1", institution="ins_12", at=NOW):
+        self.accounts, self.item, self.institution, self.at = list(accounts), item, institution, at
+        self.pages = pages if pages is not None else [[txn("t1"), txn("t2", B)]]
+        self.total = total if total is not None else sum(len(p) for p in self.pages)
+        self.calls = []
+
+    def __call__(self, path, body):
+        self.calls.append((path, body))
+        head = {"item": {"item_id": self.item, "institution_id": self.institution}}
+        if path == "/accounts/balance/get":
+            rows = [
+                {
+                    "account_id": a,
+                    "type": "investment",
+                    "balances": {"current": 100, "available": None, "iso_currency_code": "USD"},
+                }
+                for a in self.accounts
+            ]
+            return F.Answer({**head, "accounts": rows}, self.at)
+        if path == "/investments/holdings/get":
+            return F.Answer(
+                {
+                    **head,
+                    "accounts": [{"account_id": a} for a in self.accounts],
+                    "holdings": [
+                        {
+                            "account_id": a,
+                            "security_id": "s1",
+                            "quantity": 2,
+                            "institution_value": 50,
+                            "cost_basis": 40,
+                            "iso_currency_code": "USD",
+                        }
+                        for a in self.accounts
+                    ],
+                    "securities": [{"security_id": "s1", "ticker_symbol": "MADE"}],
+                },
+                self.at,
+            )
+        page = body["options"]["offset"] // F.PAGE if F.PAGE else 0
+        rows = self.pages[page] if page < len(self.pages) else []
+        return F.Answer({**head, "investment_transactions": rows, "total_investment_transactions": self.total}, self.at)
+
+
+def consent(*granted, revoked=()):
+    return [F.AccountConsent(a, True) for a in granted] + [F.AccountConsent(a, True, revoked=True) for a in revoked]
+
+
+def reader(fake, **more):
+    return F.FidelityReader(fake, SECRETS.get, enabled=True, approved=F.REFERENCES, **more)
+
+
+class Denial(unittest.TestCase):
+    def test_off_by_default_and_no_approved_reference_means_no_call(self):
+        fake = Fake()
+        self.assertEqual(
+            F.FidelityReader(fake, SECRETS.get).read(consent(A), now=NOW),
+            {"status": "unavailable", "reason": "disabled"},
+        )
+        self.assertEqual(F.APPROVED_REFERENCES, frozenset())
+        out = F.FidelityReader(fake, SECRETS.get, enabled=True).read(consent(A), now=NOW)
+        self.assertEqual(out, {"status": "unavailable", "reason": "reference_missing:PLAID_CLIENT_ID"})
+        self.assertEqual(fake.calls, [])
+
+    def test_only_consented_accounts_are_asked_for_and_returned(self):
+        fake = Fake(accounts=(A, B, C), pages=[[txn("t1"), txn("t3", C)]])
+        out = reader(fake).read(consent(A, revoked=(B,)), now=NOW)
+        self.assertTrue(all(body["options"]["account_ids"] == [A] for _, body in fake.calls))
+        self.assertEqual([b["account"] for b in out["balances"]], ["account_1"])
+        self.assertEqual(len(out["transactions"]), 1)
+        self.assertEqual(reader(fake).read(consent(revoked=(A,)), now=NOW)["reason"], "no_consented_account")
+
+    def test_a_revocation_drops_the_data_already_held_at_once(self):
+        r = reader(Fake())
+        r.read(consent(A, B), now=NOW)
+        self.assertEqual(sorted(r.held(consent(A, B))), ["account_1", "account_2"])
+        self.assertEqual(list(r.held(consent(A, revoked=(B,)))), ["account_1"])
+        self.assertEqual(list(r.held(consent(A))), ["account_1"])
+        self.assertEqual(r.held([]), {})
+
+    def test_only_fidelity_only_one_item_and_only_the_read_paths(self):
+        self.assertEqual(reader(Fake(institution="ins_999")).read(consent(A), now=NOW)["reason"], "not_fidelity")
+        fake = Fake(accounts=(A,), pages=[[txn("t1")]])
+        r = reader(fake)
+        self.assertEqual(r.read(consent(A), now=NOW)["status"], "ok")
+        fake.item = "item-made-up-2"
+        self.assertEqual(r.read(consent(A), now=NOW)["reason"], "second_item_refused")
+        self.assertEqual({path for path, _ in fake.calls} <= set(F.READS), True)
+        with self.assertRaises(F.ReadFailed) as refused:
+            F.https_transport("/transfer/create", {}, opener=lambda *a, **k: self.fail("no call"))
+        self.assertEqual(str(refused.exception), "operation_not_allowed")
+
+    def test_a_consent_withdrawn_during_the_read_uses_nothing(self):
+        grants = consent(A)
+
+        class Withdraw(Fake):
+            def __call__(self, path, body):
+                if path == "/investments/transactions/get":
+                    grants[0] = F.AccountConsent(A, True, revoked=True)
+                return super().__call__(path, body)
+
+        r = reader(Withdraw())
+        self.assertEqual(r.read(grants, now=NOW), {"status": "unavailable", "reason": "consent_changed"})
+        self.assertEqual(r.held(grants), {})
+
+
+class Redaction(unittest.TestCase):
+    def test_no_secret_or_provider_id_ever_leaves(self):
+        def broken(path, body):
+            raise RuntimeError(f"bad token {body['access_token']} for {body['options']['account_ids'][0]}")
+
+        out = reader(broken).read(consent(A), now=NOW)
+        self.assertEqual(out, {"status": "unavailable", "reason": "provider_unreachable"})
+        good = json.dumps(reader(Fake()).read(consent(A, B), now=NOW), default=str)
+        for leaked in (*SECRETS.values(), A, B, "item-made-up-1", "t1", "s1"):
+            self.assertNotIn(leaked, good)
+
+        def boom(name):
+            raise RuntimeError(SECRETS["PLAID_PRODUCTION_SECRET"])
+
+        out = F.FidelityReader(Fake(), boom, enabled=True, approved=F.REFERENCES).read(consent(A), now=NOW)
+        self.assertEqual(out["reason"], "reference_missing:PLAID_CLIENT_ID")
+
+    def test_the_https_transport_answers_fixed_words(self):
+        def refuse(request, timeout):
+            raise urllib.error.HTTPError(
+                request.full_url, 400, "made-up-token-value", {}, io.BytesIO(b'{"error":"made-up-token-value"}')
+            )
+
+        with self.assertRaises(F.ReadFailed) as failed:
+            F.https_transport("/accounts/balance/get", {}, opener=refuse)
+        self.assertEqual(str(failed.exception), "provider_refused")
+        self.assertEqual(
+            reader(lambda p, b: F.Answer({"error_code": "made-up-token-value"}, NOW)).read(consent(A), now=NOW)[
+                "reason"
+            ],
+            "provider_refused",
+        )
+
+
+class Duplicates(unittest.TestCase):
+    def test_paged_and_repeated_rows_count_once(self):
+        first = [txn("t1"), txn("t1"), txn("t2")] + [txn(f"p{n}") for n in range(F.PAGE - 3)]
+        second = [txn("t2"), txn("t9"), txn("t10")]  # the offset shifted: t2 comes again on the next page
+        fake = Fake(accounts=(A,), pages=[first, second], total=F.PAGE + 1)  # 501 distinct rows in all
+        out = reader(fake).read(consent(A), now=NOW)
+        self.assertEqual(out["transaction_counts"]["read"], F.PAGE + 1)
+        self.assertEqual(len(out["transactions"]), F.PAGE + 1)
+        self.assertEqual(out["status"], "ok")
+
+    def test_a_corrected_row_replaces_the_old_one_and_a_removed_one_goes(self):
+        fake = Fake(accounts=(A,), pages=[[txn("t1"), txn("t2")]])
+        r = reader(fake)
+        r.read(consent(A), now=NOW)
+        fake.pages, fake.total = [[txn("t1", amount="12.00")]], 1
+        out = r.read(consent(A), now=NOW)
+        self.assertEqual(
+            {k: out["transaction_counts"][k] for k in ("new", "corrected", "removed")},
+            {"new": 0, "corrected": 1, "removed": 1},
+        )
+        self.assertEqual([str(t["amount"]) for t in out["transactions"]], ["12.00"])
+        out = r.read(consent(A), now=NOW)
+        self.assertEqual(out["transaction_counts"]["corrected"], 0)  # the same copy again changes nothing
+
+
+class Freshness(unittest.TestCase):
+    def test_stale_late_and_partial_are_said(self):
+        self.assertEqual(
+            reader(Fake(at="2027-01-04T11:00:00+00:00")).read(consent(A), now=NOW, started="2027-01-04T10:59:59+00:00")[
+                "reason"
+            ],
+            "stale",
+        )
+        self.assertEqual(
+            reader(Fake(at="2027-01-04T11:58:00+00:00")).read(consent(A), now=NOW, started="2027-01-04T11:56:00+00:00")[
+                "reason"
+            ],
+            "late",
+        )
+        self.assertEqual(
+            reader(Fake(at="2027-01-04T11:58:00+00:00")).read(consent(A), now=NOW)["reason"], "late"
+        )  # before the read began
+        short = reader(Fake(accounts=(A,), pages=[[txn("t1")]], total=2))  # the provider says two, gave one
+        r = short
+        out = r.read(consent(A), now=NOW)
+        self.assertEqual((out["status"], out["partial"]), ("partial", ["transactions"]))
+        missing = reader(Fake(accounts=(A,), pages=[[txn("t1", B)]], total=0)).read(consent(A, B), now=NOW)
+        self.assertEqual(missing["status"], "partial")
+        self.assertIn("balances", missing["partial"])
+
+    def test_a_partial_read_never_removes_held_rows(self):
+        fake = Fake(accounts=(A,), pages=[[txn("t1"), txn("t2")]])
+        r = reader(fake)
+        r.read(consent(A), now=NOW)
+        fake.pages, fake.total = [[txn("t1")]], 2
+        out = r.read(consent(A), now=NOW)
+        self.assertEqual(
+            (out["status"], out["transaction_counts"]["removed"], len(out["transactions"])), ("partial", 0, 2)
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

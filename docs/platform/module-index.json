@@ -300,6 +300,7 @@
 "lifeos/platform/drive_text.py":"What the Drive reader and the question tool may show of a file: every tab of a workbook as text, without the lines that look like a password, a key, or a government or ca",
 "lifeos/platform/drive_week.py":"The Weekly Review's Drive lane, read-only: counts of one Drive account's files made or changed in a window, plus unfiled and duplicate counts.",
 "lifeos/platform/egress.py":"Other ways to reach a page that a plain request from the GitHub runner cannot; each returns lifeos.platform.http.Fetched facts.",
+"lifeos/platform/fidelity_read.py":"Fidelity production reader through Plaid: read-only, one Item, off by default (LOS8-31, Jim Dec 27 2026 2:41 AM CT).",
 "lifeos/platform/figma_revision.py":"A Figma file's current revision, read-only: the one fact a canon citation of a Figma file is checked against.",
 "lifeos/platform/fixed_code.py":"`with fixed(catch, fail, code):` re-raises what `catch` matches as the caller's fixed-code error, with no chained cause.",
 "lifeos/platform/followup_fetchers.py":"Read-only fetchers behind the Followup readers: per source, GET only, from the checkpoint, at most MAX_ROWS + 1 rows. `build_fetchers(environ)` -> {source: fetch(credenti",
