@@ -220,7 +220,9 @@ class Start(unittest.TestCase):
 
             def __call__(self, argv, **_kwargs):
                 self.calls += 1
-                return subprocess.CompletedProcess(argv, 255, b"", b"ssh: connect to host example port 22: Operation timed out")
+                return subprocess.CompletedProcess(
+                    argv, 255, b"", b"ssh: connect to host example port 22: Operation timed out"
+                )
 
         ssh, delays = Offline(), []
         mac = A.make(ENV, run=ssh, sleep=delays.append, now=lambda: "Dec 27 1:00 AM CT")
@@ -233,7 +235,9 @@ class Start(unittest.TestCase):
 
             def __call__(self, argv, **_kwargs):
                 self.calls += 1
-                return subprocess.CompletedProcess(argv, 255, b"", b"ssh: connect to host example port 22: Operation timed out")
+                return subprocess.CompletedProcess(
+                    argv, 255, b"", b"ssh: connect to host example port 22: Operation timed out"
+                )
 
         ssh = Offline()
         mac = A.make(ENV, run=ssh, now=lambda: "Dec 27 1:00 AM CT")
@@ -246,6 +250,7 @@ class Start(unittest.TestCase):
             (b"Permission denied (publickey)", "ssh_failed"),
             (b"client_loop: send disconnect: Broken pipe", "delivery_unknown"),
         ):
+
             class FailedWrite:
                 calls = 0
 

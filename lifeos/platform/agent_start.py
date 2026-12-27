@@ -62,7 +62,9 @@ OFFLINE_SSH_ERROR = re.compile(
     r"(?:could not resolve hostname|connection timed out|operation timed out|no route to host|network is unreachable|connection refused)",
     re.I,
 )
-DELIVERY_UNKNOWN_SSH_ERROR = re.compile(r"(?:broken pipe|connection reset by peer|connection closed by remote host)", re.I)
+DELIVERY_UNKNOWN_SSH_ERROR = re.compile(
+    r"(?:broken pipe|connection reset by peer|connection closed by remote host)", re.I
+)
 
 
 def _row(found):
