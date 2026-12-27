@@ -336,7 +336,7 @@ class Pages(unittest.TestCase):
             if ident not in above:
                 return call(verb, path, body)
             asked.append(ident)
-            with contextlib.closing(sqlite3.connect(self.path, timeout=0)) as other, other:  # what measuring does
+            with contextlib.closing(sqlite3.connect(self.path, timeout=1)) as other, other:  # what measuring does
                 other.execute("UPDATE passage SET vector = vector")
             kind, parent = above[ident]
             return {"id": ident, "type": "toggle", "toggle": {"rich_text": []}, "parent": {"type": kind, kind: parent}}
