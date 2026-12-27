@@ -100,24 +100,6 @@ _ASKS = re.compile(  # whether something was decided, is allowed or still holds
     r"|^\W*(?:may|can|should|do|does|did|is|are|was|were|has|have)\b",
     re.I,
 )
-# Someone is named who decided, or the section holds what came of it: that stands, also when it speaks of a proposal.
-_OUTCOME = re.compile(
-    rf"\b(?:approved|decided|rejected|chosen|dropped|withdrawn|confirmed|settled|accepted)(?: \w+)? by {_WHO}\b"
-    rf"|\b{_WHO}(?: \w+)? (?:chose|decided|approved|rejected|dropped|picked|confirmed|accepted|agreed)\b"
-    r"|^\W*(?:Outcome|Applied)\b",
-    re.I | re.M,
-)
-_WAITS = re.compile(  # ... unless it is still his to decide
-    r"for Jim.s (?:review|decision|approval|choice)|waiting for Jim|\b(?:if|until|unless|once|when|before|should) (?:Jim|the owner|you)\b"
-    r"|\bopen (?:question|decision|point)s?\b|[:|]\s*pending\b|\bpending (?:Jim|approval|decision)"
-    r"|\b(?:approved|decided|chose|confirmed|accepted) nothing\b"
-    r"|\b(?:has|have|had|did|does|do|is|are|was|were)\b[^.!?|\n]{0,60}\b(?:approv|decid|reject|confirm|accept|chos)[^.!?|\n]{0,60}\?",
-    re.I,
-)
-_DENIED = re.compile(
-    r"\b(?:not|never|without)\b(?:\s+\w+){0,3}?\s+(?:approved|decided|rejected|chosen|settled|accepted|confirmed)\b",
-    re.I,
-)
 _IN_WORDS = " OR ".join("approved decided decision rejected chose dropped withdrawn confirmed accepted settled".split())
 _PAST = re.compile(r"^\W*superseded (?:by|on) \w", re.I)
 # "This replaces "x"", and the note above a rule that has gone: ""x" below lost to the decision of Dec 25"
@@ -130,24 +112,12 @@ _DAY = re.compile(
 )
 
 
-def _speaks(heading, text):
-    """Whether a passage uses the words of a decision at all; then nobody may say that none was found."""
-    return bool(_DECIDED.search(_DENIED.sub(" ", f"{heading}\n{text}")) or _DECISIONS.search(heading))
-
-
 def _stands(title, heading, text):
-    """ "decision", "review" (a proposal or a question still open) or "": what a passage is, by its own words. In doubt
-    it gets no label: the text is shown and speaks for itself."""
-    if _UNDECIDED.search(heading):
-        return "review"
-    words = f"{heading}\n{text}"
-    said = _DENIED.sub(" ", words)
-    named, review = _OUTCOME.search(said), _REVIEW.search(f"{title} {words}")
-    if said != words:  # "not yet approved"; a row can hold a sign-off beside it
-        return "review" if review and not named else ""
-    if not _speaks(heading, text):
-        return "review" if review else ""
-    return "" if _WAITS.search(words) or (review and not named) else "decision"
+    """ "decision", "review" (a proposal or a question still open) or "": a guess by its words. It only picks which passages
+    stand side by side; it never goes out, because words cannot tell for sure what was decided."""
+    if not _UNDECIDED.search(heading) and (_DECIDED.search(f"{heading}\n{text}") or _DECISIONS.search(heading)):
+        return "decision"
+    return "review" if _REVIEW.search(f"{title} {heading} {text}") else ""
 
 
 def _when(day):
@@ -631,8 +601,7 @@ class CanonSearch:
 
     def ask(self, question, note):
         """The router's provider: at most BEST passages, by the two rankings together, and PER_PAGE of one page.
-        `note["canon"]` says what is missing: "loading" or "could_not_be_read"; `note["weak"]` that nothing fits well;
-        `note["undecided"]` that a review or proposal was found and no decision."""
+        `note["canon"]` says what is missing: "loading" or "could_not_be_read"; `note["weak"]` that nothing fits well."""
         self._asking += 1
         try:
             with self._open() as db:
@@ -694,7 +663,7 @@ class CanonSearch:
         best = self._merge([i for i in near if i in good], [i for i in worded if i in good])[:1]
         return {i: rows[i] for i in best}
 
-    def _complete(self, db, question, shown, rows, near, close, note):
+    def _complete(self, db, question, shown, rows, near, close):
         """`shown` with what its best pages say beside it: where they stand, the decision a review waited for, and more of
         the first page. It takes the place of the last ones, never of a decision that was asked for."""
         first = rows[shown[0]][0]
@@ -724,10 +693,7 @@ class CanonSearch:
         shown = [i for i in shown if i not in gone]
         for ident, at in sorted(add.items(), key=lambda a: -a[1]):
             shown.insert(at, ident)
-        stands.update({i: _stands(*rows[i][1:4]) for i in shown if i not in stands})
-        if asks and stands[shown[0]] == "review" and not any(_speaks(*rows[i][2:4]) for i in shown):
-            note["undecided"] = True
-        return shown, stands
+        return shown
 
     @staticmethod
     def _names(rows, new, old):
@@ -771,17 +737,16 @@ class CanonSearch:
             if page and pages.get(page, 0) < PER_PAGE and len(shown) < BEST:
                 pages[page] = pages.get(page, 0) + 1
                 shown.append(ident)
-        facts, stands, past = [], {}, {}
+        facts, past = [], {}
         if shown:
             # A refresh may replace passage ids between these reads. Keep the rows that chose `shown`;
             # the second read can add the new passages, but cannot invalidate or relabel this answer.
             rows = {**self._rows(db, "page", list(pages)), **rows}
-            shown, stands = self._complete(db, question, shown, rows, near or [], measure, note)
+            shown = self._complete(db, question, shown, rows, near or [], measure)
             shown, past = self._in_order(shown, rows)
         for ident in shown:
             _, title, heading, text, edited = rows[ident]
             newer = past.get(ident)
-            state = "replaced" if ident in past else stands[ident]
             facts.append(
                 {
                     "subject": f"{' — '.join(x for x in (title, heading) if x)}: {text[:40]}",
@@ -790,7 +755,7 @@ class CanonSearch:
                     "heading": heading,
                     "edited": edited[:10],
                     "link": f"https://www.notion.so/{rows[ident][0]}",
-                    **({"stands": state} if state else {}),
+                    **({"stands": "replaced"} if ident in past else {}),
                     **({"replaced_by": rows[newer][3][:300]} if newer and newer not in shown else {}),
                     **({"uncertain": "found by its words only, not by its meaning"} if near is None else {}),
                 }
@@ -858,9 +823,9 @@ def settle(out, note):
 
 
 def plainly(out, note, found, others):
-    """Say that nothing fits, or that nothing is decided, also when a source is missing; that one is then named too."""
+    """Say that nothing fits, also when a source is missing; that one is then named too."""
     if found and not note.get("weak"):
-        said = "only a review or proposal was found, no decision on it" if note.get("undecided") else ""
+        said = ""
     elif found and others:
         said = "no page clearly fits this question: their passages are only the nearest"
     elif found:
