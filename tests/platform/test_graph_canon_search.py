@@ -164,7 +164,7 @@ class Pages(unittest.TestCase):
         self.assertNotIn("The string is forty meters.", self.said(search, "how long is the string")[0])
 
     def test_an_old_section_by_these_titles_is_left_out_and_a_question_about_the_archive_stays(self):
-        for title in ("Archive 2025", "V8 old pages", "V8 archive"):
+        for title in ("Archive 2025", "V8 old pages", "V8 archive", "Job search archive 2025", "V8 archive (2025)"):
             for kind in ("heading_2", "toggle"):
                 blocks = [block(kind, title, "Three people."), block("paragraph", "Three people.")]
                 cut = canon.passages({"top": blocks if kind == "heading_2" else blocks[:1]})

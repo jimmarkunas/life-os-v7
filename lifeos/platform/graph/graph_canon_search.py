@@ -48,7 +48,7 @@ _OLD = re.compile(
 # It may also begin or end with "Archive" or call its pages old, unless it asks or explains something.
 _OLD_PAGE = re.compile(
     r"^(?!\W*(?:how|when|if|who|where|why|what)\b)(?:"
-    r"\W*(?:(?:the|our|all) )?archives?\b(?! (?:(?:rule|policy|process|procedure)s?|an?|the|this|your)\b)|.*\barchives?\W*$)"
+    r"\W*(?:(?:the|our|all) )?archives?\b(?! (?:(?:rule|policy|process|procedure)s?|an?|the|this|your)\b)|.*\barchives?\W*(?:(?:19|20)\d\d\W*)?$)"
     r"|\bold (?:page|version|cop(?:y|ie)|note|draft|doc|document|file|plan|stuff)s?\b",
     re.I,
 )
@@ -62,7 +62,7 @@ _NOT_TEXT = ("code", "child_page", "child_database")
 SIZE, BEST, PER_PAGE, CANDIDATES = 600, 10, 3, 200
 SHORT = 192  # the first numbers of a vector say most (the model is made so): they pick what is compared whole
 POLL_SECONDS, LIST_SECONDS = 300, 3600  # what changed lately; every page, which also shows what moved or is gone
-RULES = "2"  # raise it when what is left out changes: every page is read again, what is cut alike keeps its measure
+RULES = "3"  # raise it when what is left out changes: every page is read again, what is cut alike keeps its measure
 # Below both of these nothing fits well, and the answer says so; it never takes a passage away. Measured with
 # nomic-embed-text over this repository's public rule files: the best passage for a related made-up question scored 0.65
 # to 0.76, for an unrelated one 0.43 to 0.60.
