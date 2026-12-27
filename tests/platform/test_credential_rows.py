@@ -82,6 +82,22 @@ class RowTests(unittest.TestCase):
         self.assertEqual([credential_rows.match(r, pages) for r in rows[:2]], pages)
         self.assertEqual(rows[0]["gap"], "not readable (searched Doppler)")
 
+    def test_a_name_outside_the_inventory_gets_what_the_code_proves_and_a_reason_for_its_empty_expiry(self):
+        rows = credential_rows.merge(
+            {"Doppler": {"ALERTS_ENABLED", "NO_SUCH_NAME"}, "Elsewhere": None}, [], "2026-12-27"
+        )
+        got = {r["name"]: r for r in rows}
+        self.assertEqual(got["ALERTS_ENABLED"]["reader"], "lifeos/platform")
+        self.assertIn("alert", got["ALERTS_ENABLED"]["purpose"].lower())
+        self.assertEqual(
+            (got["NO_SUCH_NAME"]["purpose"], got["NO_SUCH_NAME"]["source"]), ("unknown", "No expiry exposed")
+        )
+        self.assertEqual(got["Elsewhere"]["source"], "No expiry exposed")
+        old = {"properties": {"Used for": {"rich_text": [{"plain_text": "unknown"}]}}}
+        self.assertTrue(credential_rows.empty(old, "Used for"))
+        mine = {"properties": {"Used for": {"rich_text": [{"plain_text": "typed by hand"}]}}}
+        self.assertFalse(credential_rows.empty(mine, "Used for"))
+
     def test_a_planted_expiry_gives_one_row_and_one_alert(self):
         entry = {**credentials.load()[0], "key": "planted", "label": "Planted token", "expires": "2027-01-05"}
         rows = credential_rows.merge({"Doppler": {"PLANTED"}, "Elsewhere": None}, [entry], "2026-12-25")

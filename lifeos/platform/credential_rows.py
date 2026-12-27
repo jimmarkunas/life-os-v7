@@ -27,6 +27,11 @@ EDGE = "Bitwarden LIFE OS EDGE/OPENCLAW"
 DOPPLER_OWN = frozenset("DOPPLER_" + part for part in ("PROJECT", "CONFIG", "ENVIRONMENT"))
 JOB_COLUMNS = ("Found in", "Gap")
 # inventory label -> the title the hand-written row already has
+VAULT = {  # a vault project's own row: it holds names, and has no date
+    "purpose": "vault project: the names this job can list from it",
+    "reader": "lifeos/platform/credential_rows.py (daily parity job)",
+    "source": "No expiry exposed",
+}
 ALIASES = {"Alert settings Bitwarden token": "Alert settings variables token"}
 
 
@@ -99,15 +104,31 @@ def merge(found, inventory, today, incomplete=()):
                 "gap": "" if names else f"{missing} (searched {searched})",
             }
         )
+    known = {r["name"]: r for r in credentials.config()["names"]}  # the name registry: what the code proves for a name
     for name in sorted(set(places) - taken):
         out.append(
             {**row, "name": name, "names": [name], "place": ", ".join(places[name]), "gap": "not in the inventory"}
+            | proven(known.get(name))
         )
     for place in sorted(p for p, names in found.items() if names is None):
-        out.append({**row, "name": place, "names": [], "place": place, "gap": "not readable"})
+        out.append({**row, "name": place, "names": [], "place": place, "gap": "not readable", **VAULT})
     for place in sorted(set(incomplete) - {p for p, names in found.items() if names is None}):
-        out.append({**row, "name": place, "names": [], "place": place, "gap": "partial list"})
+        out.append({**row, "name": place, "names": [], "place": place, "gap": "partial list", **VAULT})
     return out
+
+
+def proven(entry):
+    """What the code proves for a name outside the inventory: its purpose and reader from the name registry, and that it has
+    no date (`No expiry exposed`: the reason an empty expiry needs). An unregistered name keeps `unknown`.
+    """
+    if entry is None:
+        return {"source": credentials.SOURCES["none"]}
+    reader = (
+        ".github/workflows/parity.yml (compare step only)"
+        if entry["kind"] == "workflow_only"
+        else f"lifeos/{entry['owner']}"
+    )
+    return {"purpose": entry["purpose"], "reader": reader, "source": credentials.SOURCES["none"]}
 
 
 def text(value):
@@ -120,7 +141,10 @@ def title_of(page):
 
 def empty(page, column):
     prop = page["properties"].get(column) or {}
-    return not (prop.get("rich_text") or prop.get("date") or prop.get("select"))
+    said = "".join(part.get("plain_text", "") for part in prop.get("rich_text") or ()).strip()
+    return not (
+        said not in ("", "unknown") or prop.get("date") or prop.get("select")
+    )  # "unknown" is what this job wrote
 
 
 def match(row, pages):
