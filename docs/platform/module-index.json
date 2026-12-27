@@ -346,6 +346,7 @@
 "lifeos/platform/graph/graph_repo_sources.py":"The graph's repository source: who the agents and tools are, where they run and what they use, read from files in this repo and reduced to ids.",
 "lifeos/platform/graph/graph_sources.py":"The real sources of the graph index, reduced to ids: Jira tickets and their links, GitHub pull requests, requirement numbers.",
 "lifeos/platform/graph/graph_tools.py":"Governed retrieval for the Oracle MCP: fixed read-only graph questions over the derived index, and `ask_sources` across the fewest sources a question needs.",
+"lifeos/platform/graph/graph_view.py":"See the graph (step 61): one goal, then its links one step at a time, each with its source and date.",
 "lifeos/platform/graph/graph_workspace.py":"The workspace graph model (gate G1): 22 kinds, 26 links, and the workspace in every id. No gateway tool uses it yet.",
 "lifeos/platform/graph/graph_workspace_exclude.py":"What gate G2 keeps out of the workspace graph, checked on every row of every source before the row is made.",
 "lifeos/platform/graph/graph_workspace_read.py":"Reads of the workspace graph: which workspaces a reader may see is settled before every single read.",

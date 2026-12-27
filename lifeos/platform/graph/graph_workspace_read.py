@@ -28,8 +28,17 @@ STEP = (
     + " AND a.ws = r.ws AND b.ws = r.ws AND type(r) <> 'MAY_RELATE_TO' "
     "RETURN a.id AS at, r.id AS link, r.ws AS ws, b.id AS to ORDER BY link, at LIMIT $limit"
 )
+# The links of some records with where each comes from; the same walls as STEP, and a link that only may be true is left out.
+LINKS = (
+    "MATCH (a:WsRecord)-[r]-(b:WsRecord) WHERE a.id IN $ids AND "
+    + " AND ".join(_RECORD.format(v=v) for v in "abr")
+    + " AND a.ws = r.ws AND b.ws = r.ws AND type(r) <> 'MAY_RELATE_TO' "
+    "RETURN type(r) AS type, startNode(r) = a AS out, r.id AS link, r.ws AS ws, r.source AS source, r.seen_on AS seen_on, "
+    "r.true_from AS true_from, r.basis AS basis, r.confidence AS confidence, b.id AS to, b.kind AS kind, b.name AS name "
+    "ORDER BY link LIMIT $limit"
+)
 LOAD = "MATCH (m:WsLoad {ns:$ns}) RETURN m.load AS load"
-STATEMENTS = frozenset({SEARCH, COUNT, STEP, LOAD})
+STATEMENTS = frozenset({SEARCH, COUNT, STEP, LINKS, LOAD})
 
 
 class Driver(graph_aura.HttpDriver):
@@ -119,6 +128,18 @@ class Reader:
             if not edge:
                 break
         return None
+
+    def links_of(self, ids, only=None):
+        """The links of these records, each with its source and dates. `only` names workspaces to see fewer. Too many
+        links refuse the whole answer: a part of it would look like all."""
+        _, scope = self._scope()
+        scope = scope if only is None else tuple(w for w in scope if w in only)
+        if not scope:
+            raise gi.Refused("NOT_ALLOWED")
+        rows = self._read(LINKS, scope, lambda r: r["ws"], ids=list(ids), limit=MAX_ROWS)
+        if len(rows) == MAX_ROWS:
+            raise gi.Refused("TOO_MANY_LINKS")
+        return rows
 
     def per_workspace(self, step):
         """For a vector match or an analysis: run `step(workspace)` once per allowed workspace and join the rows.
