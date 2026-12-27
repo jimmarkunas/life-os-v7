@@ -773,6 +773,21 @@ class _Operations(unittest.TestCase):
         for needle in ("buzz_capabilities", "buzz_read", "buzz_publish", "frozen", "Rollback", "next_cursor"):
             self.assertIn(needle, doc)
 
+    def test_release_guard_covers_hermes_and_only_rolls_back_its_own_release(self):
+        doc = (ROOT / "docs" / "buzz-remote-mcp-deploy.md").read_text()
+        release = doc.split("## Reproducible release from one commit (current procedure)", 1)[1].split(
+            "**Gateway watch", 1
+        )[0]
+        self.assertIn('readlink -f /opt/lifeos-buzz-mcp/current', release)
+        self.assertIn('/usr/bin/flock -x "$LOCK"', release)
+        self.assertIn('"/opt/lifeos-buzz-mcp/releases/$EXPECTED"', release)
+        self.assertIn('releases/$SHA', release)
+        self.assertIn('releases/$PREVIOUS', release)
+        self.assertIn('systemctl restart lifeos-buzz-mcp hermes-eval-backend hermes-eval-buzz', release)
+        self.assertIn('sh tools/hermes_relist.sh', release)
+        self.assertIn('sh tools/hermes_relist.sh --check', release)
+        self.assertIn('systemctl stop "$ROLLBACK_UNIT" "$ROLLBACK_UNIT.timer"', release)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -249,6 +249,28 @@ class Start(unittest.TestCase):
         self.assertEqual(len(timeouts), 2)
         self.assertLessEqual(timeouts[1], 3.8)
 
+    def test_a_timed_out_read_gets_one_retry_inside_the_shared_budget(self):
+        elapsed, timeouts = [0.0], []
+
+        class TimeoutThenSuccess:
+            def __call__(self, argv, **kwargs):
+                timeouts.append(kwargs["timeout"])
+                if len(timeouts) == 1:
+                    elapsed[0] += kwargs["timeout"]
+                    raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+                return subprocess.CompletedProcess(argv, 0, b"none_live", b"")
+
+        ssh, delays = TimeoutThenSuccess(), []
+
+        def advance(seconds):
+            delays.append(seconds)
+            elapsed[0] += seconds
+
+        mac = A.make(ENV, run=ssh, sleep=advance, monotonic=lambda: elapsed[0])
+        self.assertEqual(mac.sessions()["sessions"], [])
+        self.assertEqual((len(timeouts), delays), (2, [0.2]))
+        self.assertLessEqual(sum(timeouts) + sum(delays), 9.5)
+
     def test_a_dispatch_is_never_retried_after_ssh_failure(self):
         class Offline:
             calls = 0

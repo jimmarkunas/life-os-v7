@@ -145,13 +145,18 @@ sudo -u buzz-mcp env PYTHONPATH=$REL python3 -s -B -c "import lifeos.buzz.mcp"  
 PREVIOUS=$(basename "$(readlink -f /opt/lifeos-buzz-mcp/current)")
 test -d "/opt/lifeos-buzz-mcp/releases/$PREVIOUS" || { echo "current does not point at an installed release" >&2; exit 1; }
 ROLLBACK_UNIT=buzz-release-rollback-$SHA
-sudo systemd-run --unit="$ROLLBACK_UNIT" --on-active=10min --collect /bin/sh -c "ln -sfn releases/$PREVIOUS /opt/lifeos-buzz-mcp/current && systemctl restart lifeos-buzz-mcp"
-sudo ln -sfn releases/$SHA /opt/lifeos-buzz-mcp/current && sudo systemctl restart lifeos-buzz-mcp
-# Only after `systemctl is-active lifeos-buzz-mcp` and the unauthenticated MCP request returns 401:
-sudo systemctl stop "$ROLLBACK_UNIT.timer"
+LOCK=/run/lock/lifeos-buzz-release.lock
+sudo systemd-run --unit="$ROLLBACK_UNIT" --on-active=10min --collect --setenv=EXPECTED="$SHA" --setenv=ROLLBACK_TO="$PREVIOUS" /usr/bin/flock -x "$LOCK" /bin/sh -c 'if [ "$(readlink -f /opt/lifeos-buzz-mcp/current)" = "/opt/lifeos-buzz-mcp/releases/$EXPECTED" ]; then ln -sfn "releases/$ROLLBACK_TO" /opt/lifeos-buzz-mcp/current && systemctl restart lifeos-buzz-mcp hermes-eval-backend hermes-eval-buzz; fi'
+sudo env EXPECTED="$SHA" /usr/bin/flock -x "$LOCK" /bin/sh -c 'ln -sfn "releases/$EXPECTED" /opt/lifeos-buzz-mcp/current && systemctl restart lifeos-buzz-mcp'
+# Probe active + 401, then refresh Hermes; do not disarm the guard yet.
+sh tools/hermes_relist.sh
+# Check the Hermes output on the Mac: its release line must match $SHA and every required tool must say `has`.
+sh tools/hermes_relist.sh --check
+# Final proof and timer disarm share the rollback lock. Any failed check leaves the guard armed.
+sudo env EXPECTED="$SHA" ROLLBACK_UNIT="$ROLLBACK_UNIT" /usr/bin/flock -x "$LOCK" /bin/sh -c 'test "$(readlink -f /opt/lifeos-buzz-mcp/current)" = "/opt/lifeos-buzz-mcp/releases/$EXPECTED" && test "$(systemctl is-active lifeos-buzz-mcp)" = active && test "$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:8787/mcp -d "{}")" = 401 && test "$(systemctl is-active hermes-eval-backend)" = active && test "$(systemctl is-active hermes-eval-buzz)" = active && systemctl stop "$ROLLBACK_UNIT" "$ROLLBACK_UNIT.timer"'
 ```
 
-The one-shot timer is transient and collected; it leaves no timer unit file. If the Mac disappears before the health checks pass, Oracle switches `current` back to `releases/$PREVIOUS` and restarts the service after ten minutes. Leave it armed on any failed or incomplete health check.
+The one-shot timer is transient and collected; it leaves no timer unit file. The rollback takes the same `flock` lock as the switch and final health check, and it acts only while `current` still points to this release's `$SHA`; it then restores `$PREVIOUS` and restarts Buzz and both Hermes services together. The guard stays armed through `sh tools/hermes_relist.sh` and its `--check` proof; require that the check names `$SHA`, both Hermes services are active, and every required tool says `has`. The final Oracle check holds the lock while confirming the release, Buzz's active + 401 response and both Hermes services, then stops both the rollback service and timer. If the deadline races a successful check, whichever gets the lock first decides: rollback completes before the check, or the verified release disarms the waiting rollback. Leave it armed on any failed or incomplete check.
 
 Rollback: point `current` back at the previous release directory and restart; the service keeps no ledger or database.
 

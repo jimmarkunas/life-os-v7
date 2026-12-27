@@ -91,12 +91,13 @@ def make(environ, run=subprocess.run, sleep=time.sleep, now=ct_stamp.stamp, mono
         for attempt in range(attempts):
             timeout = wait
             connect_timeout = 4
-            if attempt:
+            if read:
                 remaining = retry_deadline - monotonic()
                 if remaining <= 0:
                     return None, f"Mac offline since {offline_since}" if offline_since else "ssh_failed"
-                timeout = min(wait, remaining)
-                connect_timeout = max(1, min(4, int(remaining)))
+                # Reserve time for the retry even when the first SSH process hangs after connecting.
+                timeout = min(wait, remaining / 2 if attempt == 0 else remaining)
+                connect_timeout = max(1, min(4, int(timeout)))
             argv = [
                 SSH,
                 "-F",
@@ -128,6 +129,9 @@ def make(environ, run=subprocess.run, sleep=time.sleep, now=ct_stamp.stamp, mono
                     check=False,
                 )
             except subprocess.TimeoutExpired:
+                if read and attempt == 0:
+                    sleep(0.2)
+                    continue
                 return None, "ssh_timeout"
             except OSError:
                 return None, "ssh_unavailable"
