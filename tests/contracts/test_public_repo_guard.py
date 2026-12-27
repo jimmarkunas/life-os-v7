@@ -37,15 +37,19 @@ def event():
 
 
 class Tree(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tracked = list(tracked_text())
+
     def test_every_tracked_file_is_clean(self):
         allowed = guard.load_allowlist()
-        found = [guard.format_finding(f) for name, text in tracked_text() for f in guard.scan_text(name, text, allowed)]
+        found = [guard.format_finding(f) for name, text in self.tracked for f in guard.scan_text(name, text, allowed)]
         self.assertEqual(found, [], "see tools/public_repo_guard_allow.txt and docs/PRIVACY.md")
 
     def test_every_allowlist_entry_has_a_reason_and_still_matches_something(self):
         allowed = guard.load_allowlist()
         seen = set()
-        for name, text in tracked_text():
+        for name, text in self.tracked:
             if name != "tools/public_repo_guard_allow.txt":
                 seen |= {guard.digest("personal email", m.group(0)) for m in guard.EMAIL.finditer(text)}
                 seen |= {guard.digest("notion id", m.group(1)) for m in guard.ID.finditer(text)}

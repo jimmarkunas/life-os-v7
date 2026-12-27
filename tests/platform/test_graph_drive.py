@@ -1,6 +1,6 @@
 """Drive citations and refusal behavior through the shared source question path."""
 
-import time
+import threading
 import unittest
 from unittest import mock
 
@@ -64,19 +64,28 @@ class DriveQuestions(unittest.TestCase):
         self.assertTrue(out["untrusted_text"])
 
     def test_an_answer_that_timed_out_does_not_count_as_shown(self):
-        waits = [0.6, 0]
+        calls, started, release, finished = [], threading.Event(), threading.Event(), threading.Event()
 
         def honcho(_recall):
-            time.sleep(waits.pop(0))
+            if not calls:
+                calls.append("late")
+                started.set()
+                release.wait()
+                finished.set()
+            else:
+                calls.append("next")
             return {"items": [{"id": "m1", "text": "Made-up records are kept apart."}]}
 
         st = self.st(honcho=honcho)
         ask = {"question": "Are made-up records kept apart?", "_client": "mac-claude-code"}
-        with mock.patch.object(gt, "READ_BUDGET", 0.3):
+        with mock.patch.object(gt, "READ_BUDGET", 0.01):
             gt.run("ask_sources", ask, st)
-        time.sleep(0.8)  # the late work ends
+        self.assertTrue(started.is_set())
+        release.set()
+        self.assertTrue(finished.wait(1))
         out = gt.run("ask_sources", ask, st)
         self.assertEqual([f["subject"] for f in out["facts"]], ["memory m1"])
+        self.assertEqual(calls, ["late", "next"])
 
     def test_a_file_the_reader_cannot_open_is_named_and_the_next_hit_is_read(self):
         doc = {"web_view_link": "https://drive.example/file", "modified": "2026-12-20"}
@@ -251,17 +260,23 @@ class DriveQuestions(unittest.TestCase):
         self.assertEqual(kept({"Dark green.": 0.3, job: 0.3}), ["jira", "graph"])
 
     def test_nearness_is_measured_once_per_text_and_stops_in_time(self):
-        calls = []
+        calls, started, release, finished = [], threading.Event(), threading.Event(), threading.Event()
 
         def embed(text, query):
             calls.append(text)
-            time.sleep(0.3 if text == "slow" else 0)
+            if text == "slow":
+                started.set()
+                release.wait()
+                finished.set()
             return [1.0, 1.0] if text == "b" else [2.0, 0.0]
 
         near = gc.Near(embed)
         self.assertEqual([round(x, 2) for x in near([("q", "a"), ("q", "b"), ("q", "a")], 1)], [1.0, 0.71, 1.0])
         self.assertEqual(calls, ["q", "a", "b"])
-        self.assertEqual(near([("q", "a"), ("q", "slow"), ("q", "b")], 0.1), [1.0, None, None])
+        self.assertEqual(near([("q", "a"), ("q", "slow"), ("q", "b")], 0.001), [1.0, None, None])
+        self.assertTrue(started.is_set())
+        release.set()
+        self.assertTrue(finished.wait(1))
 
     def test_an_id_a_found_fact_holds_does_not_ask_drive(self):
         out, searched = self.ask_row(memory="SAMPLE-42 is parked.")
