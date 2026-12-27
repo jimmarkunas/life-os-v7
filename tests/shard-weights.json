@@ -9,6 +9,7 @@
   "tests.accountability.test_overdue_provenance": 0.01,
   "tests.accountability.test_promotion": 0.01,
   "tests.accountability.test_promotion_inputs": 0.01,
+  "tests.accountability.test_quarter": 0.01,
   "tests.accountability.test_setter_proof_manual_only": 0.01,
   "tests.accountability.test_stages": 0.01,
   "tests.accountability.test_switches": 0.01,
