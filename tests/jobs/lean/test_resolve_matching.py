@@ -56,6 +56,17 @@ class Matching(unittest.TestCase):
         )
         return [out, sum(SEARCH in url for url in web.asked)]
 
+    def test_a_board_is_read_in_its_own_shape(self):
+        def check(case, kind, routes, want, asked=1):
+            web = self.web(routes)
+            self.assertEqual([[list(job) for job in ats_match.board(kind, "acme")], len(web.asked)], [want, asked])
+
+        smart = [{"content": [{"id": str(i), "name": "J"} for i in ids]} for ids in (range(100), ["x"])]
+        paged = [["J", f"https://jobs.smartrecruiters.com/acme/{i}", ""] for i in [*range(100), "x"]]
+        table = [(kind, kind, {at: (200, body)}, want) for kind, at, body, want in PAGE["boards"]]
+        table += [(f"no {kind} board", kind, {}, []) for kind in ("recruitee", "bamboohr", "breezy", "pinpoint")]
+        rows(self, [*table, ("pages until a short one", "smartrecruiters", {"offset=": smart}, paged, 2)], check)
+
     def test_a_role_is_taken_only_when_title_company_and_place_leave_one_posting(self):
         def case(name, helper, args, want):
             self.assertEqual(json.loads(json.dumps(getattr(self, helper)(*args[0], **args[1]))), want)

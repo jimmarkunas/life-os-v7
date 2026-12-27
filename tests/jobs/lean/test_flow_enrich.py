@@ -151,8 +151,10 @@ class Enrich(unittest.TestCase):
                  (True,), {"tinyfish_recovered": 4}, [{"status": s} for s in ("READY", "READY", "NEW", "READY")], None, None, 1, found),
                 ("a bounced own-board job is put back, a stale one only when young", [(None, {**own_board, "status": "NEW", "unresolved_reason": "link_mismatch"}),
                  (A, {**own_board, "status": "EXCLUDED_STALE", "lane": "Newsletter", "posted_date": ago(20)}),
-                 (B, {**own_board, "status": "EXCLUDED_STALE", "posted_date": ago(10)})], {"": posting(today)}, (True,), {"relinked": 2},
-                 [{"status": "READY", "link_proof": None}, {"status": "EXCLUDED_STALE"}, {"status": "READY"}]),
+                 (B, {**own_board, "status": "EXCLUDED_STALE", "posted_date": ago(10)}),
+                 (None, {**own_board, "source_url": "https://careers.b.example.com/", "status": "NEW", "unresolved_reason": "link_mismatch"})],
+                 {"": posting(today)}, (True,), {"relinked": 2},
+                 [{"status": "READY", "link_proof": None}, {"status": "EXCLUDED_STALE"}, {"status": "READY"}, {"status": "NEW"}]),
                 ("the posting's place is written", [(f"https://careers{n}.example.com/j/{n}", {"location_text": None})
                  for n in range(3)], located, (True,), {}, [{"location_text": t} for _, t in places.values()]),
                 ("an employer link that fails switches to its posting", [(EMPLOYER, lk)], linkedin, (True,),

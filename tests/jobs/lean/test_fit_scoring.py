@@ -126,6 +126,9 @@ class ProfileSync(unittest.TestCase):
         block = ps.parse(json.dumps(BLOCK))
         merged = load(ENVIRON, ps.stored_block(ENVIRON, vault((ps.content_hash(block), block))))
         self.assertEqual([c["id"] for c in merged.capabilities], ["kept", "nsync_example"])
+        extra = {"FIT_PROFILE_EXTRA_JSON": json.dumps(BLOCK)}  # the block that a secret holds is added the same way
+        self.assertEqual(load({**ENVIRON, **extra}).hash, merged.hash)
+        self.assertRaises(ProfileError, load, {**ENVIRON, "FIT_PROFILE_EXTRA_JSON": "[]"})
         self.assertNotEqual(merged.hash, load(ENVIRON).hash)  # a changed profile hash re-scores every job
         with mock.patch.object(ps.store, "connect", lambda: Rows(fail="v7_fit_profile_sync")):
             self.assertRaises(ProfileError, ps.stored_block, {"LIFEOS_ACQ_DB_NAME": "x"})

@@ -81,6 +81,11 @@ class Tick(unittest.TestCase):
 
         rows(self, example("store_cases", "tick"), case)
 
+    def test_the_summary_shows_each_stage_with_its_share_and_no_share_of_nothing(self):
+        for total, share in ((120.0, "25%"), (0, "-")):
+            table = tick.summary_table({"a": "ok"}, {"a": 30.0}, total)
+            self.assertIn(f"| a | ok | 30.0 | {share} |", table)
+
     def test_the_runtime_configuration_receipt_never_fails_the_tick_and_leaks_nothing(self):
         def check(case, receipt, error, shown, hidden):
             out = io.StringIO()
