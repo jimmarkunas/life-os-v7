@@ -79,7 +79,7 @@ _DECIDED = re.compile(
     r"|\b(?:Jim|Owner)(?:.s)? (?:answers?|decisions?|choice|approval)\b *[:(\u2014]|\(Jim, [A-Z][a-z]+ \d|\| Jim, "
     r"|^(?:Approved|Answered|Decided|Outcome|Decision|Verdict|Rejected|Applied)\b[^|\n]{0,30}:"
     r"|\b(?:is|are|was|were) (?:now )?(?:approved|rejected|withdrawn|signed off)\b"
-    r"|\bbefore Jim approves|\bwaits? for (?:his|Jim.s) (?:yes|approval)|\b\d+ applied\b",
+    r"|\bbefore Jim approves|\bwaits? for (?:his|Jim.s) (?:yes|approval)|\b\d+ applied\b|\blost to\b",
     re.I | re.M,
 )
 _DECISIONS = re.compile(  # the title of a section that holds them
@@ -101,8 +101,11 @@ _ASKS = re.compile(  # whether something was decided, is allowed or still holds
     re.I,
 )
 _IN_WORDS = " OR ".join("approved decided decision rejected chose dropped withdrawn confirmed accepted settled".split())
-_PAST = re.compile(r"^\W*(?:history:|superseded (?:by|on) \w)|\bkept as history\b", re.I)
-_REPLACES = re.compile(r"\b(?:replac|supersed|overrid)(?:es?|ing)\b([^\n]{0,200})", re.I)
+_PAST = re.compile(r"^\W*superseded (?:by|on) \w", re.I)
+# "This replaces "x"", and the note above a rule that has gone: ""x" below lost to the decision of Dec 25"
+_REPLACES = re.compile(
+    r"\b(?:replac|supersed|overrid)(?:es?|ing)\b([^\n]{0,200})|^([^\n]{0,300})\blost to\b", re.I | re.M
+)
 _NAMES = re.compile(r'["\u201c]([^"\u201c\u201d]{8,}?)["\u201d]|\b(\d{1,2}:\d\d [AP]M)\b')
 _DAY = re.compile(
     r"^\W*((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2}, \d{4}(?:, \d{1,2}:\d\d [AP]M)?)"
@@ -127,7 +130,7 @@ def _when(day):
 
 def _replaces(new, old):
     """Whether a passage says that it replaces another of its page and names it: by its words or by its time."""
-    named = [n for said in _REPLACES.findall(new) for n in _NAMES.findall(said)]
+    named = [n for said in _REPLACES.findall(new) for n in _NAMES.findall(" ".join(said))]
     return any(q.casefold() in old.casefold() if q else at in old[:30] for q, at in named)
 
 
@@ -633,7 +636,7 @@ class CanonSearch:
                 at = next(n for n, i in enumerate(shown) if rows[i][0] == page)
                 for ident in sorted(said, key=close, reverse=True)[:1]:
                     if ident not in shown:
-                        add[ident] = at + (stands[shown[at]] != "review")
+                        add[ident] = at + 1
             for ident, row in self._elsewhere(db, question, rows[shown[0]][1], near, close).items():
                 rows[ident], stands[ident] = row, "decision"
                 if ident not in shown and ident not in add:

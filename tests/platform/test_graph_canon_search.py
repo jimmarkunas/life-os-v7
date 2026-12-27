@@ -293,11 +293,11 @@ class Pages(unittest.TestCase):
         found, note = self.said(self.search(), "what did the dentist say")
         self.assertTrue(found and note["weak"])
 
-    def test_a_review_comes_with_the_decision_of_its_page_first(self):
+    def test_a_review_comes_with_the_decision_of_its_page(self):
         rows = [block("table", f"Kite {n} | people for launch {n} | Recommended: two") for n in range(4)]
         self.notion.edit(RULES, block("paragraph", "Approved by Jim: all rows, as written."), *rows)
         facts = self.search().ask("Is kite launch with two people allowed?", {})["facts"]
-        self.assertEqual([f["stands"] for f in facts[:2]], ["decision", "review"])
+        self.assertEqual([f["stands"] for f in facts[:2]], ["review", "decision"])
         self.notion.edit(RULES, *rows, at="2026-12-03T10:00:00.000Z")
         self.assertTrue(self.said(self.search(), "Is kite launch with two people allowed?")[1]["undecided"])
 
@@ -316,6 +316,8 @@ class Pages(unittest.TestCase):
         facts = self.search().ask("kite launch three people", {})["facts"]
         found = [(f["value"], f.get("stands")) for f in facts if f["title"] == "Launching"]
         self.assertEqual((found[0][0], found[-1]), (new, (old, "replaced")))
+        note = 'History: "needs three people" below lost to the decision of Dec 2: two are enough.'
+        self.assertTrue(canon._replaces(note, old))
 
     def test_three_texts_that_cannot_be_measured_do_not_stop_the_others(self):
         measure = self.embed
