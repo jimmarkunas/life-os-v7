@@ -5,10 +5,13 @@ import unittest
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from lifeos.hiring import auto_close as A, decision as D, decision_sync as S, models as M
+from lifeos.hiring import auto_close as A
+from lifeos.hiring import decision as D
+from lifeos.hiring import decision_sync as S
+from lifeos.hiring import models as M
 from lifeos.platform.notion.notion_client import NotionError
-from tests.hiring.lean.ledger import COMPANY, ROLE, TARGET, ledger, read
 from tests.lean import example, props, rows
+from tests.lean.hiring import COMPANY, ROLE, TARGET, ledger, read
 
 NOW = datetime(2026, 11, 25, 10, 0, tzinfo=ZoneInfo("America/Chicago"))
 CLOSE = {"action": D.ACTION, "confirmed": True, "id": TARGET, "company": COMPANY, "role": ROLE}

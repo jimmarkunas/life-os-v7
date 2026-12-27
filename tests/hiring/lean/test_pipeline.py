@@ -5,13 +5,16 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
-from lifeos.hiring import auto_close, compile as C, models as M, outcomes, render, snapshot
+from lifeos.hiring import auto_close, outcomes, render, snapshot
+from lifeos.hiring import compile as C
+from lifeos.hiring import models as M
 from lifeos.jobs import hiring_pipeline
 from lifeos.platform import router
 from lifeos.platform.notion import report_region as R
 from lifeos.sources.pipeline import hiring as stage
-from tests.hiring.lean.ledger import TARGET, ledger, pipeline
-from tests.lean import Db, Notion, example, make, rows as table
+from tests.lean import Db, Notion, example, make
+from tests.lean import rows as table
+from tests.lean.hiring import TARGET, ledger, pipeline
 
 NOW = datetime(2026, 10, 6, 14, 0, tzinfo=ZoneInfo("America/Chicago"))
 PAUSED = M.hold_line(M.PAUSED, "2026-10-05T19:00:00-05:00", "0123456789abcdef")

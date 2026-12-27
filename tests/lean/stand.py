@@ -1,5 +1,5 @@
-"""One stand-in per outside system the job and hiring code talks to: Notion, the database, HTTP, mail, Jira and the
-clock. Each records what it was asked, so a test checks what the feature did, not how.
+"""One stand-in per outside system the job and hiring code talks to: Notion, the database, HTTP, mail, Jira, Oracle
+and the clock. Each records what it was asked, so a test checks what the feature did, not how.
 """
 
 import copy
@@ -12,11 +12,14 @@ from datetime import datetime, timezone
 from unittest import mock
 
 from lifeos.jobs import store as jobs_store
+from lifeos.jobs.fit import edge
 from lifeos.platform.http import Fetched
 from lifeos.platform.notion.notion_client import NotionError
+from tests.fakes.gmail import FakeGmail
 from tests.fakes.jira import FakeJira
 from tests.jobs.fakes_jobsdb import JobsDB
 from tests.kit.http import Response, http_error
+from tests.lean.build import make
 
 
 def _key(ident):
@@ -308,8 +311,6 @@ class Db(JobsDB):
 
     def job(self, **over):
         """One v7_jobs row from the jobs_row defaults; ids and keys are numbered unless given. -> its id."""
-        from tests.lean.build import make
-
         self.jobs += 1
         row = make("jobs_row", **{"id": self.jobs, "dedupe_key": f"{self.jobs:064d}", **over})
         self.insert("v7_jobs", **row)
@@ -366,6 +367,22 @@ class Rows:
         return False
 
 
+class Driver(Rows):  # PyMySQL's own formatting (`sql % args`: a mismatched count raises); SQL holding BAD is refused
+    def execute(self, sql, args=()):
+        sql % tuple(args)
+        if "BAD" in sql:
+            raise Exception(1054, "Unknown column 'secret_name'")
+        return super().execute(sql, args)
+
+
+class Racing(Rows):  # each ALTER is refused with `code`; the check after it finds the column only if it `landed`
+    def execute(self, sql, args=()):
+        if sql.startswith("ALTER"):
+            self.answers["COUNT(*)"] = [(int(self.landed),)]
+            raise Exception(self.code, "Duplicate")
+        return super().execute(sql, args)
+
+
 class Http:
     """The web by URL fragment: `routes` maps a fragment to (status, body), a body (status 200), an exception to raise,
     or a list answered one per call. `fetch` stands in for lifeos.platform.http.fetch, `urlopen` for urllib's.
@@ -399,7 +416,40 @@ class Http:
         return Response(body if isinstance(body, bytes) else body.encode(), status)
 
 
-Jira = FakeJira
+class Broken:  # a client whose every call raises `error`
+    def __init__(self, error):
+        self.error = error
+
+    def __getattr__(self, name):
+        raise self.error
+
+
+REPLAYED = {"status": "REFUSED", "reason": "NONCE_REPLAYED", "judgment_raw": None, "receipt": None}
+
+
+class Oracle:
+    """`answer(frame)` gives raw bytes, or a dict laid over the reply, or raises. `frames` is every frame sent."""
+
+    def __init__(self, answer=None):
+        self.answer, self.frames = answer, []
+
+    @staticmethod
+    def body(frame):
+        try:
+            return json.loads(frame.split(b"\n", 1)[1])
+        except (IndexError, ValueError):
+            return {"request": {}, "nonce": ""}
+
+    def __call__(self, host, data, **kw):
+        self.frames.append(data)
+        got = self.answer(data) if self.answer else REPLAYED if self.frames.count(data) > 1 else {}
+        if isinstance(got, bytes):
+            return got
+        echo = {"request_hash": edge.digest(self.body(data)["request"]), "nonce": self.body(data)["nonce"]}
+        return json.dumps({**make("oracle_fit_reply"), **echo, **got}).encode()
+
+
+Jira, Mail = FakeJira, FakeGmail
 
 
 @contextmanager

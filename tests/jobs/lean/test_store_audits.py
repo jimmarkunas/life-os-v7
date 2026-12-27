@@ -13,11 +13,10 @@ from unittest import mock
 from lifeos.jobs import safety, store
 from lifeos.jobs import security_audit as audit
 from lifeos.platform.gate import authorization_gate
-from tests.lean import Rows, example, rows
+from tests.lean import Driver, Racing, example, rows
 
 NOW, TOKEN = dt.datetime(2026, 12, 7, 14, 0, tzinfo=dt.timezone.utc), "ghp_" + "a1B2" * 9  # split: no token shape here
 CLEAN = lambda url, body: {"results": [{} for _ in body["queries"]]}  # noqa: E731
-# noqa: E731
 ONE = {"requirements-x.lock": "foo==1.0\n"}
 EXCLUDED = {"tests/t.py": "1\n", "a.py": "1\n", "p.png": "x"}
 WORKFLOW = {".github/workflows/a.yml": "name: a\non: push\npermissions:\n  contents: read\njobs: {}\n"}
@@ -26,22 +25,6 @@ WORKFLOW = {".github/workflows/a.yml": "name: a\non: push\npermissions:\n  conte
 def ls_files(command, **_):  # git ls-files over the folder: every file in it is tracked
     names = sorted(str(p.relative_to(command[2])) for p in Path(command[2]).rglob("*") if p.is_file())
     return types.SimpleNamespace(stdout="\0".join(names).encode())
-
-
-class Driver(Rows):  # PyMySQL's own formatting (`sql % args`: a mismatched count raises); SQL holding BAD is refused
-    def execute(self, sql, args=()):
-        sql % tuple(args)
-        if "BAD" in sql:
-            raise Exception(1054, "Unknown column 'secret_name'")
-        return super().execute(sql, args)
-
-
-class Racing(Rows):  # each ALTER is refused with `code`; the check after it finds the column only if it `landed`
-    def execute(self, sql, args=()):
-        if sql.startswith("ALTER"):
-            self.answers["COUNT(*)"] = [(int(self.landed),)]
-            raise Exception(self.code, "Duplicate")
-        return super().execute(sql, args)
 
 
 class Security(unittest.TestCase):

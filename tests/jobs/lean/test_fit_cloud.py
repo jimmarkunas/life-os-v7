@@ -13,8 +13,8 @@ from unittest import mock
 from lifeos.jobs import audit, store
 from lifeos.jobs.fit import backlog, cloud, edge, stage
 from lifeos.jobs.fit.profile import Profile
-from tests.jobs.lean.test_fit_edge import RECEIPT, Oracle, body, laid
-from tests.lean import Db, Ledger, Notion, example, make, rows
+from tests.jobs.lean.test_fit_edge import RECEIPT, laid
+from tests.lean import Db, Ledger, Notion, Oracle, example, make, rows
 
 T, EX = datetime(2026, 10, 18, 22, 0, 0), example("fit_examples")
 PROFILE, PROFILE_JSON, POSTING = Profile(EX["profile"]), json.dumps(EX["profile"]), EX["posting"]
@@ -100,7 +100,7 @@ class Jobs(unittest.TestCase):
                 notion.page(job["page"], source="ledger")
 
         def answer(frame):
-            n = body(frame)["request"]["title"].split()[-1]
+            n = Oracle.body(frame)["request"]["title"].split()[-1]
             changes = answers.get(n, answers.get("*", {}))
             return laid(make("oracle_fit_reply"), copy.deepcopy(changes))
 

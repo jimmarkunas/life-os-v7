@@ -9,8 +9,7 @@ from unittest import mock
 from lifeos.jobs import audit, guard, identity, intake, repost, retention, store, tombstone
 from lifeos.jobs import hiring_pipeline as hp
 from lifeos.platform.notion.notion_adapter import NotionError
-from tests.kit.notion import LANE_OPTIONS
-from tests.lean import Db, Ledger, Notion, example, make, props, rows
+from tests.lean import LANE_OPTIONS, Db, Ledger, Notion, example, make, props, rows
 
 NOW, ENV, KEY = dt.datetime(2026, 10, 11, 3, 10), {"HIRING_PIPELINE_PAGE_ID": ""}, f"{1:064d}"  # job 1's dedupe key
 LANES = {"Visible Lane": {"type": "select", "select": {"options": [{"name": n} for n in LANE_OPTIONS]}}}

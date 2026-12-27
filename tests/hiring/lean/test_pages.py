@@ -4,7 +4,8 @@ import re
 import unittest
 from dataclasses import replace
 
-from lifeos.hiring import close_screen, models as M
+from lifeos.hiring import close_screen
+from lifeos.hiring import models as M
 from lifeos.interview import template, view
 from tests.lean import make
 

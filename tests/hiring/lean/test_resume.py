@@ -2,7 +2,6 @@
 
 import base64
 import hashlib
-import json
 import unittest
 from unittest import mock
 
@@ -10,38 +9,13 @@ from lifeos.platform import gdrive
 from lifeos.platform.notion import notion_files
 from lifeos.platform.notion.notion_adapter import NotionError
 from lifeos.sources.apps import resume_app
-from tests.hiring.lean.ledger import GDRIVE, Screen, fields, forms, ledger
-from tests.kit.http import Response, http_error
-from tests.lean import Http, example, props, rows
+from tests.lean import example, props, rows
+from tests.lean.hiring import FID, GDRIVE, Drive, Screen, fields, forms, ledger
 
-PID, FID, JOB = "0" * 31 + "7", "file-1-0123456789", example("hiring_resume_job")
+PID, JOB = "0" * 31 + "7", example("hiring_resume_job")
 DOCX, FILENAME = b"PK\x03\x04" + b"0" * 400, JOB["filename"]
 REPLY = {"status": "OK", "filename": FILENAME, "docx": base64.b64encode(DOCX).decode()}
 GOOD = {"id": "f1", "md5Checksum": hashlib.md5(DOCX).hexdigest(), "webViewLink": "https://drive.google.com/f1"}
-
-
-class Drive(Http):  # My Drive / LIFE OS / Résumés: uploads with their checksum, reads, locks; routes answer first
-    def __init__(self, routes=None, broken=None):
-        super().__init__({"oauth2": {"access_token": "at", "scope": gdrive.SCOPE}, **(routes or {})})
-        self.sent, self.files, self.broken, self.trashed, self.no_lock = [], {}, broken or {}, False, False
-
-    def urlopen(self, request, *args, **kwargs):
-        url, method, data = request.full_url, request.get_method(), request.data
-        self.sent.append((method, url, dict(request.header_items()), data))
-        if any(fragment in url for fragment in self.routes):
-            return super().urlopen(request)
-        if method in self.broken:
-            raise http_error(request, self.broken[method])
-        if "in+parents" in url:
-            return Response({"files": [{"id": "home-1" if "%27root%27" in url else "folder-1"}]})
-        if "/upload/" in url:
-            _, meta, body = data.split(b"\r\n\r\n", 2)
-            body, link = body.rsplit(b"\r\n--", 1)[0], f"https://docs.google.com/document/d/{FID}/edit"
-            self.files[FID] = {**json.loads(meta.split(b"\r\n--")[0]), "id": FID, "webViewLink": link}
-            self.files[FID]["md5Checksum"] = hashlib.md5(body).hexdigest()
-        elif method == "PATCH" and not self.no_lock:
-            self.files[FID]["contentRestrictions"] = json.loads(data)["contentRestrictions"]
-        return Response({**self.files[FID], "trashed": self.trashed})
 
 
 class BuildResume(unittest.TestCase):

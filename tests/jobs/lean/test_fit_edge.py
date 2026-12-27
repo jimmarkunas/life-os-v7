@@ -10,35 +10,9 @@ from types import SimpleNamespace
 from unittest import mock
 
 from lifeos.jobs.fit import edge
-from tests.lean import example, make, rows
+from tests.lean import Oracle, example, make, rows
 
 REQUEST, RECEIPT = example("fit_examples", "request"), make("oracle_fit_reply")["receipt"]
-
-
-def body(frame):
-    try:
-        return json.loads(frame.split(b"\n", 1)[1])
-    except (IndexError, ValueError):
-        return {"request": {}, "nonce": ""}
-
-
-def refusal(reason="NOT_ALLOWLISTED", status="REFUSED"):
-    return {"status": status, "reason": reason, "judgment_raw": None, "receipt": None}
-
-
-class Oracle:
-    """`answer(frame)` gives raw bytes, or a dict laid over the reply, or raises. `frames` is every frame sent."""
-
-    def __init__(self, answer=None):
-        self.answer, self.frames = answer, []
-
-    def __call__(self, host, data, **kw):
-        self.frames.append(data)
-        got = self.answer(data) if self.answer else refusal("NONCE_REPLAYED") if self.frames.count(data) > 1 else {}
-        if isinstance(got, bytes):
-            return got
-        echo = {"request_hash": edge.digest(body(data)["request"]), "nonce": body(data)["nonce"]}
-        return json.dumps({**make("oracle_fit_reply"), **echo, **got}).encode()
 
 
 def laid(reply, changes):

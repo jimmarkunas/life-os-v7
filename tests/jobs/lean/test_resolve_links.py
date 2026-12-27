@@ -15,8 +15,7 @@ from lifeos.jobs import store
 from lifeos.jobs.resolve import stage
 from lifeos.jobs.resolve.aggregators import dice, jobright, li_apply
 from lifeos.platform import limits
-from tests.kit.http import http_error
-from tests.lean import Db, Http, example, no_sleep, rows
+from tests.lean import Db, Http, example, http_error, no_sleep, rows
 
 T1 = "https://elinks.dice.com/a/sc/example-one"
 JOB = "https://www.dice.com/job-detail/EXAMPLE123"

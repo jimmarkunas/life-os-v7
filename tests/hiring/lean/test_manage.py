@@ -3,38 +3,23 @@
 import re
 import unittest
 
-from lifeos.hiring import decision as D, models as M
+from lifeos.hiring import decision as D
+from lifeos.hiring import models as M
 from lifeos.interview import template
-from tests.hiring.lean.ledger import COMPANY, GDRIVE, NOW, ROLE, TARGET, Screen, fields, fold, forms
-from tests.hiring.lean.ledger import ledger, pipeline, read
-from tests.lean import Http, example, props, rows
+from tests.lean import example, props, rows
+from tests.lean.hiring import (
+    COMPANY,
+    NOW,
+    ROLE,
+    TARGET,
+    Manage,
+    fields,
+    forms,
+    read,
+)
 
 LEAD, DRIVE = "Reply to the recruiter's message, or close this lead.", example("hiring_drive_file")
 FILE_URL, FILE = f"https://docs.google.com/document/d/{DRIVE['id']}/edit", f"/files/{DRIVE['id']}"
-
-
-class Manage(Screen):  # one pursuit: its Ledger row(s), its opportunity page with the writer's fold, and Manage
-    def __init__(self, *rows, action="Prepare for Interview 1 on 2026-10-28.", drive=None):
-        notion = ledger(*(rows or [(TARGET, {})]))
-        root, (self.page,) = pipeline(notion, f"{COMPANY} — {ROLE}")
-        fold(notion, self.page, template.action_line(action))
-        web = Http({"oauth2": {"access_token": "at"}, **(drive or {})})
-        super().__init__(notion, root, web, **({"gdrive": GDRIVE} if drive is not None else {}))
-
-    def hub(self, page=None):
-        return self("GET", "/manage", {"o": page or self.page})
-
-    def post(self, form, **values):
-        return self("POST", "/manage", form={**form, **values})
-
-    def review(self, act, /, **values):
-        return self.post(next(f for f in forms(self.hub()[1]) if f.get("act") == act), **values)
-
-    def hand(self, act, /, **values):
-        return self.post(fields(self.review(act, **values)[1]), step="confirm")
-
-    def lines(self, page_id=TARGET):
-        return read(self.notion, D.HAND_SET, page_id).splitlines()
 
 
 class ManageScreen(unittest.TestCase):

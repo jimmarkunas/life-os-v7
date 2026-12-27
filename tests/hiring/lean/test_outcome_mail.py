@@ -12,8 +12,7 @@ from zoneinfo import ZoneInfo
 from lifeos.hiring import outcomes, snapshot
 from lifeos.platform import mail, names
 from lifeos.platform.gmail import Gmail, GmailError
-from tests.fakes.gmail import FakeGmail
-from tests.lean import Db, Http, example, make, rows
+from tests.lean import Broken, Db, Http, Mail, example, make, rows
 
 NOW = datetime(2026, 10, 13, 12, 0, tzinfo=ZoneInfo("America/Chicago"))
 REJECTION = "Thank you for interviewing. Unfortunately we will not be moving forward with your candidacy at Fabrikam."
@@ -43,12 +42,7 @@ def inbox(*records, broken=False):  # Gmail as the scan reads it: one complete l
         headers = {"from": f"{r['sender_name']} <{r['sender_address']}>", "subject": r["subject"]}
         return {"id": mid, "received_at": r["received"], "headers": headers, "body_text": r["body"], "thread": mid}
 
-    return FakeGmail({"list_ids_complete": listing, "mail_record": record}, messages={r["id"]: r for r in records})
-
-
-class BrokenOutlook:
-    def __getattr__(self, name):
-        raise mail.MailError("MAIL_OUTLOOK_LISTING_INCOMPLETE")
+    return Mail({"list_ids_complete": listing, "mail_record": record}, messages={r["id"]: r for r in records})
 
 
 class OutcomeMail(unittest.TestCase):
@@ -71,7 +65,10 @@ class OutcomeMail(unittest.TestCase):
         gmail = inbox(*[msg(id=str(i), body=REJECTION) | m for i, m in enumerate(messages or [])])
         if messages is None:
             gmail = inbox(broken=True)
-        clients = {"broken": BrokenOutlook(), "empty": SimpleNamespace(messages=lambda *a, **k: [])}
+        clients = {
+            "broken": Broken(mail.MailError("MAIL_OUTLOOK_LISTING_INCOMPLETE")),
+            "empty": SimpleNamespace(messages=lambda *a, **k: []),
+        }
         try:
             counts = outcomes.run(0, live, {}, gmail, [(n, clients.get(c)) for n, c in outlook], store, NOW)
         except outcomes.OutcomeError as error:
