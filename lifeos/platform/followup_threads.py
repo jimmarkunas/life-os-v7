@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import re
 import sys
 
 from lifeos.platform import ct_stamp, db
@@ -24,6 +25,38 @@ NEXT_MOVE = {
 }
 DIRECTION = {"jim": "owed_by_jim", "external": "owed_to_jim", "ambiguous": "ambiguous"}
 CLASSES = {"waiting", "owed", "value_add", "outcome_thread"}
+# Commitments (step 43): off unless the switch says `on`. The person is read from the words of the item, so it is always
+# a guess; nothing is stored, sent or created.
+SWITCH = "COMMITMENTS"
+_NAME = r"[A-Z][a-z'\-]+(?: [A-Z][a-z'\-]+){0,2}"
+_NAMED_LAST = re.compile(rf"(?<![A-Za-z])(?:with|to|from) ({_NAME})$")
+_NAMED_FIRST = re.compile(rf"^(?:(?:with|to|from) )?({_NAME})(?=\s*:| (?:for|to|about|on|re|the|a|an)\b|$)")
+_NOT_A_NAME = frozenset(
+    "Add Answer Approval Ask Book Build Call Check Complete Confirm Contract Create Deck Deliver Draft Email Feedback "
+    "Final Finish Fix Follow Get Give Intro Introduce Invoice Make My New Order Our Pay Payment Plan Prepare Provide Read "
+    "Reply Report Response Return Review Schedule Send Set Share Ship Sign Signed Submit Tell The Their Update Write "
+    "Monday Tuesday Wednesday Thursday Friday Saturday Sunday".split()
+)
+
+
+def switched_on(environ=None):
+    return (os.environ if environ is None else environ).get(SWITCH) == "on"
+
+
+def person_in(outcome):
+    """-> the person the words of an item seem to name, else None. A guess, never a fact."""
+    for pattern in (_NAMED_LAST, _NAMED_FIRST):
+        found = pattern.search(str(outcome or "").strip())
+        if found and not set(found.group(1).split()) & _NOT_A_NAME:
+            return found.group(1)
+    return None
+
+
+def date_basis(basis, overridden, due):
+    """`jim` set it, the `source` holds it, a `guess`, or `unknown` when there is no date."""
+    if not due:
+        return "unknown"
+    return "jim" if overridden else "source" if basis == "source" else "guess"
 
 
 class FollowupThreadsError(ValueError):
@@ -52,7 +85,16 @@ def describe_thread(thread, generated_at):
     ):
         raise _refuse("thread_invalid")
     checkpoint = thread.get("effective_checkpoint") or None
+    commitment = {}
+    if "outcome" in thread:  # read only while the switch is on
+        person = person_in(thread["outcome"])
+        commitment = {
+            "person": person,
+            "person_basis": "guess" if person else "unknown",
+            "date_basis": date_basis(thread.get("checkpoint_basis"), thread.get("overridden"), checkpoint),
+        }
     return {
+        **commitment,
         "id": ident,
         "class": klass,
         "direction": DIRECTION[owner],
@@ -77,7 +119,7 @@ def run(op, args, state):
     limit = 50
     now = datetime.now(timezone.utc)
     try:
-        scopes, thread_rows = _read_personal()
+        scopes, thread_rows = _read_personal(switched_on())
         if not scopes:
             raise _refuse("no_payload")
         out, stamps, stale = [], [], 0
@@ -138,7 +180,7 @@ def vendor_driver():
         sys.path.append(vendor)
 
 
-def _read_personal():
+def _read_personal(commitments=False):
     """Bounded read of the accepted payloads and open rows; creates or changes no schema/data."""
     vendor_driver()
     with db.connect(store_settings()) as connection:
@@ -165,13 +207,14 @@ def _read_personal():
             return scopes, {}
         marks = ",".join(["%s"] * len(accounts))
         cursor.execute(
-            "SELECT t.account,t.thread_id,t.klass,t.owner,t.state,t.resolution,t.source_refs,t.checkpoint_at,o.checkpoint_at "
+            "SELECT t.account,t.thread_id,t.klass,t.owner,t.state,t.resolution,t.source_refs,t.checkpoint_at,o.checkpoint_at"
+            f"{',t.outcome,t.checkpoint_basis' if commitments else ''} "
             f"FROM v7_followup_threads t LEFT JOIN v7_followup_overrides o ON o.thread_id=t.thread_id "
             f"WHERE t.workspace=%s AND t.account IN ({marks}) ORDER BY t.thread_id LIMIT 1000",
             ("personal", *accounts),
         )
         grouped = {account: [] for account in accounts}
-        for account, ident, klass, owner, status, resolution, refs, checkpoint, override in cursor.fetchall():
+        for account, ident, klass, owner, status, resolution, refs, checkpoint, override, *words in cursor.fetchall():
             if resolution == "open" and account in grouped:
                 grouped[account].append(
                     {
@@ -181,6 +224,11 @@ def _read_personal():
                         "state": status,
                         "source_refs": json.loads(refs),
                         "effective_checkpoint": override or checkpoint,
+                        **(
+                            {"outcome": words[0], "checkpoint_basis": words[1], "overridden": bool(override)}
+                            if words
+                            else {}
+                        ),
                     }
                 )
     return scopes, grouped

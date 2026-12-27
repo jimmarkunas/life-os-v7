@@ -413,10 +413,13 @@ def tasks(client, rows):
     return rows.done()
 
 
-def followups(connect, rows, now):
+def followups(connect, rows, now, named=None):
     """The open stored threads of one workspace, read as `followup_threads` reads them: a date and a reference. The store
     holds no person, and the outcome (a mail subject) is never selected. Only an account whose payload is fresh and says
-    PASS or DEGRADED is read; any other account makes the source unavailable."""
+    PASS or DEGRADED is read; any other account makes the source unavailable.
+
+    With the commitments switch on (`named` is a dict) a thread also says who owes whom and whether its date is a guess,
+    and `named` takes {record id: the person its words seem to name}, for `link_people`. The words are not kept."""
     workspace, moment = rows.ws.lower(), now.replace(tzinfo=timezone.utc)
     with connect() as connection:
         cursor = connection.cursor()
@@ -438,8 +441,9 @@ def followups(connect, rows, now):
             raise Unavailable("SOURCE_INCOMPLETE")
         threads = []
         if fresh:
+            more = "" if named is None else ", t.owner, t.outcome, t.checkpoint_basis, o.checkpoint_at"
             cursor.execute(
-                "SELECT t.thread_id, COALESCE(o.checkpoint_at, t.checkpoint_at), t.last_accepted "
+                f"SELECT t.thread_id, COALESCE(o.checkpoint_at, t.checkpoint_at), t.last_accepted{more} "
                 "FROM v7_followup_threads t LEFT JOIN v7_followup_overrides o ON o.thread_id=t.thread_id "
                 f"WHERE t.workspace=%s AND t.resolution='open' AND t.account IN ({','.join(['%s'] * len(fresh))}) "
                 f"ORDER BY t.thread_id LIMIT {MAX_THREADS + 1}",
@@ -448,18 +452,58 @@ def followups(connect, rows, now):
             threads = cursor.fetchall()
     if len(threads) > MAX_THREADS:
         raise Unavailable("SOURCE_INCOMPLETE")
-    for ident, checkpoint, accepted in threads:
+    for ident, checkpoint, accepted, *extra in threads:
         due = str(checkpoint or "")[:10]
-        rows.keep("Commitment", ident[:16], accepted, [], status="open", due=due)
+        if not extra:
+            rows.keep("Commitment", ident[:16], accepted, [], status="open", due=due)
+            continue
+        owner, outcome, basis, override = extra
+        said = followup_threads.date_basis(basis, override, due)
+        kept = rows.keep(
+            "Commitment",
+            ident[:16],
+            accepted,
+            [outcome],  # the exclusion step reads the words; none of them is kept
+            status="open",
+            due=due,
+            owed={"jim": "by_jim", "external": "to_jim"}.get(owner, gw.UNKNOWN),
+            due_basis="" if not due else "guess" if said == "guess" else "source",
+        )
+        person = followup_threads.person_in(outcome)
+        if kept and person:
+            named[kept] = person
     return rows.done()
+
+
+def link_people(records, named):
+    """-> OWES links, marked as a guess, from each commitment to the one person of its own workspace whose name (or first
+    name) its words give. No person, or more than one, gives no link. Nothing creates a person."""
+    links = []
+    for row in records:
+        person = named.get(gw.record_id(row), "").casefold() if row["kind"] == "Commitment" else ""
+        if not person or row.get("owed") not in ("by_jim", "to_jim"):
+            continue
+        people = [p for p in records if p["kind"] == "Person" and p["ws"] == row["ws"]]
+        found = [p for p in people if str(p.get("name", "")).casefold() == person] or [
+            p for p in people if str(p.get("name", "")).casefold().split()[:1] == [person]
+        ]
+        if len(found) != 1:
+            continue
+        other, mine = gw.record_id(found[0]), gw.record_id(row)
+        src, dst = (other, mine) if row["owed"] == "to_jim" else (mine, other)
+        link = {"type": "OWES", "src": src, "dst": dst, "ws": row["ws"], "basis": "inferred", "confidence": "low"}
+        link.update(source=row["source"], source_version=row["source_version"], seen_on=row["source_version"])
+        links.append({**link, "true_from": gw.UNKNOWN, "true_until": gw.UNKNOWN, "suppressed": False})
+    return links
 
 
 # ------------------------------------------------------------------------------------------------------------ the list
 
 
-def readers(environ, now, load_secrets):
+def readers(environ, now, load_secrets, named=None):
     """{(workspace, list item): read} with the logins of today. A login that is missing makes its sources unavailable."""
     now = now.replace(tzinfo=None)
+    named = named if followup_threads.switched_on(environ) else None
     today, held = now.date().isoformat(), {}
 
     def secrets():
@@ -512,7 +556,7 @@ def readers(environ, now, load_secrets):
             google(), rows("Personal", "drive:target-companies")
         ),
         ("Personal", "tasks"): lambda: tasks(todo(), rows("Personal", "todoist:personal-tasks")),
-        ("Personal", "follow-ups"): lambda: followups(connect, rows("Personal", "followup:personal"), now),
+        ("Personal", "follow-ups"): lambda: followups(connect, rows("Personal", "followup:personal"), now, named),
         ("Bytalos", "business plan"): page_reader("Bytalos", "notion:business-plan", BUSINESS_PLAN),
         ("Bytalos", "buyer research"): research("notion:buyer-research", BUYER_RESEARCH),
         ("Bytalos", "market research"): research("notion:market-research", MARKET_RESEARCH),
@@ -521,5 +565,5 @@ def readers(environ, now, load_secrets):
             notion(), configured_id("DATA_SOURCE", secrets()), rows("Bytalos", "notion:team-meeting-notes")
         ),
         ("Bytalos", "tasks"): lambda: tasks(todo(), rows("Bytalos", "todoist:bytalos-tasks")),
-        ("Bytalos", "follow-ups"): lambda: followups(connect, rows("Bytalos", "followup:bytalos"), now),
+        ("Bytalos", "follow-ups"): lambda: followups(connect, rows("Bytalos", "followup:bytalos"), now, named),
     }
