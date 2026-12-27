@@ -39,7 +39,8 @@ _VALUE_GROUPS = (
 _HISTORY_STATE = re.compile(
     r"(?im)^\s*(?:status|state|lifecycle)\s*[:|]\s*(?:historical|superseded|retired|archived)\b"
 )
-_CANON_LINK_TITLE = re.compile(r"\b(?:v8|people|rule|decision|correction|requirement|build|req[-\s#:]?\d+)\b", re.I)
+_REQUIREMENT_TITLE = re.compile(r"\breq[-\s#:]?\d+\b|^\s*requirements?\b", re.I)
+_NAMED_CANON_TITLE = re.compile(r"^\s*(?:v8\s+master|rules\s+corrections|people\s+check)\b", re.I)
 _NOT_SOURCE = re.compile(r"test|question|baseline|data check", re.I)
 _QUESTION_FIELD = re.compile(r"(?im)^\s*(?:q|question|prompt|query)\s*[:|]|\|\s*(?:q|question|prompt|query)\s*\|")
 _ANSWER_FIELD = re.compile(
@@ -92,6 +93,11 @@ def _outside_workspace(route_key="", role="", title="", text=""):
         or _OUTSIDE_WORKSPACE.search(str(title))
         or _WORKSPACE_LABEL.search(str(text))
     )
+
+
+def _allowed_link_page(title):
+    title = str(title or "")
+    return bool(_REQUIREMENT_TITLE.search(title) or _NAMED_CANON_TITLE.search(title))
 
 
 def _historical_passage(section, body):
@@ -356,7 +362,7 @@ class CanonSearch:
                 incomplete = True
                 continue
             title, text = str(got.get("title") or ""), str(got.get("text") or "")
-            if page_id not in approved_roots and not _CANON_LINK_TITLE.search(title):
+            if page_id not in approved_roots and not _allowed_link_page(title):
                 continue
             if _outside_workspace(title=title, text=text) or _historical_page(got):
                 continue

@@ -273,6 +273,14 @@ class _Search(unittest.TestCase):
         self.assertTrue(canon._outside_workspace(text="Safe prefix\n" + "x" * 1500 + "\nWorkspace: TGP"))
         self.assertFalse(canon._outside_workspace(route_key="personal_goals"))
 
+    def test_linked_page_allowlist_is_narrow(self):
+        self.assertTrue(canon._allowed_link_page("REQ-85 Shared access"))
+        self.assertTrue(canon._allowed_link_page("V8 Master, Current decisions"))
+        self.assertTrue(canon._allowed_link_page("Rules corrections"))
+        self.assertTrue(canon._allowed_link_page("People check"))
+        self.assertFalse(canon._allowed_link_page("Build checklist"))
+        self.assertFalse(canon._allowed_link_page("A rule of thumb"))
+
     def test_history_sections_and_children_are_not_indexed(self):
         page = {
             "text": "# Current\nCurrent evidence.\n# Previous version\n## 2025\nOld evidence.",
