@@ -314,6 +314,7 @@
   "EDGE_FIELDS_REQUIRED": ["platform", "blocked", false, "A link for the workspace graph lacked one of its required fields, so nothing was written.", "Fix the source record; an unknown date is written as unknown."],
   "NOT_ALLOWED": ["platform", "blocked", false, "The reader holds no live grant for any workspace the request named, so nothing was read.", "Ask for a workspace the reader may see; a new grant needs Jim's yes."],
   "NO_LOAD": ["platform", "retry", false, "The workspace graph area has not been loaded yet.", "Run the load first."],
+  "NO_RESULTS": ["platform", "state", false, "Connected search completed and found no matching records or links.", "None; try a different question if needed."],
   "PROPERTY_MISSING": ["platform", "blocked", false, "A workspace graph record lacked a field its kind must have, so nothing was written.", "Fix the source record; see docs/platform/graph-index-ontology.md."],
   "PROPERTY_NOT_ALLOWED": ["platform", "blocked", false, "A workspace graph record had a field its kind does not allow, such as a name on a kind that keeps none, so nothing was written.", "Fix the source record; see docs/platform/graph-index-ontology.md."],
   "READER_UNKNOWN": ["platform", "blocked", false, "The caller of a workspace graph read could not be identified, so nothing was read.", "Sign in as a registered client."],
@@ -357,5 +358,7 @@
   "AURA_STATEMENT_REFUSED": ["platform", "blocked", false, "The Aura client was asked to send a statement that is not on its list, so nothing was sent.", "Fix the caller; the list changes only by a reviewed change."],
   "AURA_UNREACHABLE": ["platform", "retry", true, "The Aura instance did not answer.", "Run again; if the instance is paused, Jim resumes it in the console."],
   "AURA_REJECTED": ["platform", "blocked", false, "Aura refused the request or the address is not an Aura instance.", "Check the credential names; ask Jim."],
-  "AURA_BAD_REPLY": ["platform", "retry", true, "Aura answered in a shape the client does not accept.", "Run again."]
+  "AURA_BAD_REPLY": ["platform", "retry", true, "Aura answered in a shape the client does not accept.", "Run again."],
+  "DEADLINE_EXCEEDED": ["platform", "retry", false, "Connected search did not finish within the caller's remaining time budget; the base answer stays available.", "Ask again if the connected search is still needed."],
+  "GRAPH_ERROR": ["platform", "degraded", false, "Connected search could not complete; no connected data was returned.", "Check the graph load and fixed Aura status before retrying."]
 }

@@ -208,14 +208,20 @@ class NoLeak(unittest.TestCase):
             self.assertEqual(self.run_all(["--real", "--apply", "--live", "--backup", path], self.readers())[0], 0)
             self.assertEqual(oct(os.stat(path).st_mode & 0o777), "0o600")
 
-    def test_nothing_that_a_caller_reaches_reads_the_real_area(self):
-        """Who can read gi4-real-v1 (Dec 26 2026): the gateway's connected reader opens the test area only, and no other
-        file under lifeos names the real one, so no gateway caller reaches it. The loader runs on Oracle with the login."""
+    def test_only_connected_search_reads_the_real_area(self):
+        """Connected search may read the real area; its tests use only made-up rows and retain the caller's workspace walls."""
         root = pathlib.Path(tool.__file__).resolve().parents[1]
         naming = {
             str(path.relative_to(root))
             for path in (*root.glob("lifeos/**/*.py"), *root.glob("tools/*.py"))
             if "NS_REAL" in path.read_text() or "gi4-real-v1" in path.read_text()
         }
-        self.assertEqual(naming, {"lifeos/platform/graph/graph_workspace.py", "tools/graph_workspace.py"})
-        self.assertIn("gw.NS_TEST", pathlib.Path(root, "lifeos/platform/graph/graph_connected.py").read_text())
+        self.assertEqual(
+            naming,
+            {
+                "lifeos/platform/graph/graph_connected.py",
+                "lifeos/platform/graph/graph_workspace.py",
+                "tools/graph_workspace.py",
+            },
+        )
+        self.assertIn("gw.NS_REAL", pathlib.Path(root, "lifeos/platform/graph/graph_connected.py").read_text())
