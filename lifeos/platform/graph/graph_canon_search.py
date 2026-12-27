@@ -617,10 +617,10 @@ class CanonSearch:
         find = "SELECT rowid FROM words WHERE words MATCH ? ORDER BY bm25(words, 2, 2, 1) LIMIT 100"
         worded = [i for (i,) in db.execute(find, (f"({words}) AND ({_IN_WORDS})",))] if words else []
         rows = self._rows(db, "id", list({*near, *worded}))
-        good = lambda i: (
-            i in rows and rows[i][1] != title and _stands(*rows[i][1:4]) == "decision" and close(i) >= CLOSE
-        )
-        best = self._merge([i for i in near if good(i)], [i for i in worded if good(i)])[:1]
+        good = {  # how close it is costs least to ask, so that comes first
+            i for i, row in rows.items() if row[1] != title and close(i) >= CLOSE and _stands(*row[1:4]) == "decision"
+        }
+        best = self._merge([i for i in near if i in good], [i for i in worded if i in good])[:1]
         return {i: rows[i] for i in best}
 
     def _complete(self, db, question, shown, rows, near, close, note):
@@ -628,17 +628,16 @@ class CanonSearch:
         the first page. It takes the place of the last ones, never of a decision that was asked for."""
         first = rows[shown[0]][0]
         best = list(dict.fromkeys(rows[i][0] for i in shown))[:2]
-        stands = {i: _stands(*row[1:4]) for i, row in rows.items() if i in shown or row[0] in best}
-        # under no title, or under one for decisions, it speaks for the page and not for one line of it
+        # under no title, or under one for decisions, a passage speaks for the page and not for one line of it
         whole = lambda i: not rows[i][2] or _DECISIONS.search(rows[i][2])
+        stands = {i: _stands(*rows[i][1:4]) for i in shown}
         add, asks = {}, bool(_ASKS.search(question))  # passage id -> the place it takes
         if asks or any(stands[i] == "review" for i in shown[:3]):
             for page in best:
-                said = [i for i, row in rows.items() if row[0] == page and stands[i] == "decision" and whole(i)]
-                at = next(n for n, i in enumerate(shown) if rows[i][0] == page)
-                for ident in sorted(said, key=close, reverse=True)[:1]:
-                    if ident not in shown:
-                        add[ident] = at + 1
+                own = sorted((i for i, row in rows.items() if row[0] == page), key=close, reverse=True)
+                said = next((i for i in own if whole(i) and _stands(*rows[i][1:4]) == "decision"), None)
+                if said is not None and said not in shown:
+                    add[said] = 1 + next(n for n, i in enumerate(shown) if rows[i][0] == page)
             for ident, row in self._elsewhere(db, question, rows[shown[0]][1], near, close).items():
                 rows[ident], stands[ident] = row, "decision"
                 if ident not in shown and ident not in add:
@@ -654,6 +653,7 @@ class CanonSearch:
         shown = [i for i in shown if i not in gone]
         for ident, at in sorted(add.items(), key=lambda a: -a[1]):
             shown.insert(at, ident)
+        stands.update({i: _stands(*rows[i][1:4]) for i in shown if i not in stands})
         if asks and stands[shown[0]] == "review" and "decision" not in {stands[i] for i in shown}:
             note["undecided"] = True
         return shown, stands
