@@ -31,6 +31,8 @@ class Sponsors(unittest.TestCase):
                 ("Downgraded Co", register, NEGATIVE),  # not on the Skilled Worker, A-rated register
                 ("Quillbrook Recruitment", register, UNRESOLVED),  # an intermediary
                 ("", register, UNRESOLVED),
+                ("Global Ltd", register, UNRESOLVED),  # a name that says nothing
+                ("Ltd", register, UNRESOLVED),
                 ("Zentaro", sponsors.Register([]), UNRESOLVED),  # no register loaded: Review, never NEGATIVE
             ],
             lambda company, register, want: self.assertEqual(register.state(company), want),

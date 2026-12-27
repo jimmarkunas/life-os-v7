@@ -4,7 +4,7 @@ import re
 import unittest
 from dataclasses import replace
 
-from lifeos.hiring import models as M
+from lifeos.hiring import close_screen, models as M
 from lifeos.interview import template, view
 from tests.lean import make
 
@@ -68,3 +68,10 @@ class OpportunityPage(unittest.TestCase):
         self.assertTrue(got[0].startswith("Submitted résumé") and "https://example.test/apply/1" in urls)
         self.assertIn("Application form — Workday application answers · recorded Oct 5", got)
         self.assertIn("Email you sent — Thank you — ExampleCo · Oct 6", got)
+
+    def test_the_close_form_keeps_the_picked_reason_and_the_review_says_when_no_note_was_given(self):
+        job, reason = {"company": "Acme", "role": "PM"}, M.OUTCOMES[0]
+        form = close_screen.form(job, {}, picked=reason).decode()
+        self.assertEqual(re.findall('value="([^"]+)" required checked', form), [reason])
+        for note, shown in (("", "None supplied"), ("They called", "They called")):
+            self.assertIn(f"<dt>Note</dt><dd>{shown}</dd>", close_screen.review(job, {}, reason, note).decode())

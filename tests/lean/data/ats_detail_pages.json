@@ -15,21 +15,17 @@
   },
   "cases": [
     ["workday skips the locale", "https://acme.wd5.myworkdayjobs.com/en-US/Careers/job/Remote/PM_R1", {"/wday/cxs/acme/Careers/job/Remote/PM_R1": "workday"}, {"title": "PM", "html": "<p>desc</p>", "posted": "2026-09-24"}],
-    ["workday cuts the apply form off", "https://acme.wd5.myworkdayjobs.com/en-US/Careers/job/Remote/PM_R1/apply/autostart", {"/wday/cxs/acme/Careers/job/Remote/PM_R1": "workday"}, {"title": "PM"}],
-    ["workday gone", "https://acme.wd5.myworkdayjobs.com/Careers/job/x/PM_R2", {}, {"closed": true}],
-    ["workable shortcode in any case", "https://apply.workable.com/acme/j/abc123/", {"widget/accounts/acme": "workable"}, {"posted": "2026-09-20"}],
-    ["workable not listed", "https://apply.workable.com/acme/j/ZZZ999/", {"widget/accounts/acme": "workable"}, {"closed": true}],
-    ["bamboohr", "https://acme.bamboohr.com/careers/55", {"/careers/55/detail": "bamboohr"}, {"title": "PM"}],
-    ["oracle joins its parts", "https://x.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/9001", {"recruitingCEJobRequisitionDetails": "oracle"}, {"html": "<p>a</p>\n\n<p>b</p>"}],
-    ["oracle without items", "https://x.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/9002", {"recruitingCEJobRequisitionDetails": "oracle_empty"}, {"closed": true}],
-    ["paylocity decodes its JSON-LD", "https://recruiting.paylocity.com/Recruiting/Jobs/Details/7", {"/Details/7": "paylocity"}, {"html": "<p>Real text</p>"}],
-    ["ukg", "https://recruiting.ultipro.com/ACM/JobBoard/g/OpportunityDetail?opportunityId=1", {"OpportunityDetail": "ukg"}, {"html": "<p>Line one</p>"}],
-    ["an unknown host", "https://careers.example.com/job/1", {}, null],
-    ["smartrecruiters", "https://jobs.smartrecruiters.com/Acme/743999675384156-pm-role", {"/companies/Acme/postings/743999675384156": "smartrecruiters"}, {"title": "PM", "html": "<p>do</p>\n\n<p>have</p>\n\n", "posted": "2026-09-22"}],
-    ["ashby board", "https://jobs.ashbyhq.com/acme/abc-1", {"job-board/acme": "ashby_board"}, {"posted": "2026-09-23"}],
-    ["ashby gone", "https://jobs.ashbyhq.com/acme/gone-2", {"job-board/acme": "ashby_board"}, {"closed": true}],
-    ["ashby per-job endpoint", "https://jobs.ashbyhq.com/acme/abcdef-12345/application", {"job-postings/abcdef-12345": "ashby_single"}, {"html": "<p>one</p>", "posted": "2026-09-25"}],
-    ["shopify through ashby", "https://www.shopify.com/careers/senior-pm_00000000-0000-0000-0000-000000001032", {"/shopify/job-postings/00000000-0000-0000-0000-000000001032": "shopify_single"}, {"html": "<p>shop</p>", "posted": "2026-09-26"}],
-    ["a shopify page that is no job", "https://www.shopify.com/pricing", {}, null]
+    ["workday cuts the apply form off", "https://acme.wd5.myworkdayjobs.com/en-US/Careers/job/Remote/PM_R1/apply/autostart", {"/wday/cxs/acme/Careers/job/Remote/PM_R1": "workday"}, {"title": "PM"}], ["workday gone", "https://acme.wd5.myworkdayjobs.com/Careers/job/x/PM_R2", {}, {"closed": true}],
+    ["workable shortcode in any case", "https://apply.workable.com/acme/j/abc123/", {"widget/accounts/acme": "workable"}, {"posted": "2026-09-20"}], ["workable not listed", "https://apply.workable.com/acme/j/ZZZ999/", {"widget/accounts/acme": "workable"}, {"closed": true}], ["bamboohr", "https://acme.bamboohr.com/careers/55", {"/careers/55/detail": "bamboohr"}, {"title": "PM"}],
+    ["oracle joins its parts", "https://x.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/9001", {"recruitingCEJobRequisitionDetails": "oracle"}, {"html": "<p>a</p>\n\n<p>b</p>"}], ["oracle without items", "https://x.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/9002", {"recruitingCEJobRequisitionDetails": "oracle_empty"}, {"closed": true}],
+    ["paylocity decodes its JSON-LD", "https://recruiting.paylocity.com/Recruiting/Jobs/Details/7", {"/Details/7": "paylocity"}, {"html": "<p>Real text</p>"}], ["ukg", "https://recruiting.ultipro.com/ACM/JobBoard/g/OpportunityDetail?opportunityId=1", {"OpportunityDetail": "ukg"}, {"html": "<p>Line one</p>"}], ["an unknown host", "https://careers.example.com/job/1", {}, null],
+    ["smartrecruiters", "https://jobs.smartrecruiters.com/Acme/743999675384156-pm-role", {"/companies/Acme/postings/743999675384156": "smartrecruiters"}, {"title": "PM", "html": "<p>do</p>\n\n<p>have</p>\n\n", "posted": "2026-09-22"}], ["ashby board", "https://jobs.ashbyhq.com/acme/abc-1", {"job-board/acme": "ashby_board"}, {"posted": "2026-09-23"}],
+    ["ashby gone", "https://jobs.ashbyhq.com/acme/gone-2", {"job-board/acme": "ashby_board"}, {"closed": true}], ["ashby per-job endpoint", "https://jobs.ashbyhq.com/acme/abcdef-12345/application", {"job-postings/abcdef-12345": "ashby_single"}, {"html": "<p>one</p>", "posted": "2026-09-25"}],
+    ["shopify through ashby", "https://www.shopify.com/careers/senior-pm_00000000-0000-0000-0000-000000001032", {"/shopify/job-postings/00000000-0000-0000-0000-000000001032": "shopify_single"}, {"html": "<p>shop</p>", "posted": "2026-09-26"}], ["a shopify page that is no job", "https://www.shopify.com/pricing", {}, null],
+    ["workday refuses a plain reader once", "https://acme.wd5.myworkdayjobs.com/Careers/job/x/PM_R1", {"/PM_R1": ["busy", "workday"]}, {"title": "PM"}], ["workday answers an error", "https://acme.wd5.myworkdayjobs.com/Careers/job/x/PM_R1", {"/PM_R1": "down"}, null],
+    ["workday's shortest job link", "https://acme.wd5.myworkdayjobs.com/Careers/job/PM_R1", {"/cxs/acme/Careers/job/PM_R1": "workday"}, {"title": "PM"}], ["workday, no job named", "https://acme.wd5.myworkdayjobs.com/Careers/job", {"/cxs/": "workday"}, null], ["workday, a list", "https://acme.wd5.myworkdayjobs.com/Careers/jobs/x/y", {"/cxs/": "workday"}, null],
+    ["workable, a page that is no job", "https://apply.workable.com/acme/about/ABC123", {"widget": "workable"}, null], ["workable, no code", "https://apply.workable.com/acme/j", {"widget": "workable"}, null], ["bamboohr, a word for a number", "https://acme.bamboohr.com/careers/list", {"detail": "bamboohr"}, null],
+    ["bamboohr, another page", "https://acme.bamboohr.com/about/55", {"detail": "bamboohr"}, null], ["bamboohr, no number", "https://acme.bamboohr.com/careers", {"detail": "bamboohr"}, null], ["paylocity gone", "https://recruiting.paylocity.com/Recruiting/Jobs/Details/8", {}, {"closed": true}],
+    ["paylocity sends to JobNotFound", "https://recruiting.paylocity.com/Recruiting/Jobs/JobNotFound", {"JobNotFound": "paylocity"}, {"closed": true}]
   ]
 }

@@ -2,20 +2,33 @@
 posting and embedded description, and the counts-only link check.
 """
 
+import json
 import unittest
 from unittest import mock
 
-from lifeos.jobs import ats_detail, jsonld, linkcheck
+from lifeos.jobs import ats_detail, jd, jsonld, linkcheck
 from tests.lean import Http, example, rows
 
 DETAIL, PAGE = example("ats_detail_pages"), example("resolve_web")
 WD = "https://acme.wd5.myworkdayjobs.com"
 
 
+def embedded(data):
+    return f'<script id="__NEXT_DATA__">{json.dumps(data)}</script>'
+
+
+def linkedin(text):  # a guest posting page: its own text between the sign-in forms
+    return jd.linkedin_description(
+        f'<br/><p>Sign in</p><div class="{jd.LINKEDIN_MARKUP}">{text}</div><br/><p>Sign in</p>'
+    )
+
+
 class Pages(unittest.TestCase):
     def test_each_ats_reader_reads_its_job_says_it_is_closed_or_gives_none(self):
         def check(case, url, routes, want):
-            routes = {fragment: DETAIL["pages"].get(name, name) for fragment, name in routes.items()}
+            page = lambda name: DETAIL["pages"].get(name, name) if isinstance(name, str) else [page(n) for n in name]  # noqa: E731
+            pages = DETAIL["pages"].update(busy=(403, ""), down=(500, "")) or routes.items()
+            routes = {part: name if isinstance(name, Exception) else page(name) for part, name in pages}
             with mock.patch.object(ats_detail, "fetch", Http(routes).fetch):
                 got = ats_detail.read(url)
             self.assertEqual({k: got[k] for k in want} if got and want and want != {"closed": True} else got, want)
@@ -39,6 +52,16 @@ class Pages(unittest.TestCase):
                 ("no posting, no date", day(None), None),
                 ("next data", text(PAGE["next_data_page"]), "Build things. " * 30),
                 ("no next data", text("<p>no data</p>"), None),
+                (
+                    "the longest text",
+                    text(embedded({"a": {"description": "a" * 200}, "b": [{"jobDetails": "b" * 201}]})),
+                    "b" * 201,
+                ),
+                ("200 characters", text(embedded({"description": "a" * 200})), "a" * 200),
+                ("199 characters", text(embedded({"description": "a" * 199})), None),
+                ("LinkedIn's own text", linkedin("Lead<br/>it<hr><span/>all<p>now</p>"), "Lead\nitall\nnow"),
+                ("LinkedIn, no text", linkedin(""), ""),
+                ("no LinkedIn text", jd.linkedin_description("<p>Sign in</p>"), None),
                 ("only short text", text('<script id="__NEXT_DATA__">{"description": "x"}</script>'), None),
             ],
             lambda case, got, want: self.assertEqual(got, want),

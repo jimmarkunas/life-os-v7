@@ -172,6 +172,8 @@ class ProfileSync(unittest.TestCase):
             want = (ps.content_hash(BLOCK), BLOCK) if code == "SYNC_WRITTEN" else stored
             self.assertEqual((out["code"], store.write.call_count, store.row), (code, writes, want))
 
+        many = lambda n: [{**CAP, "id": f"nsync_{i}"} for i in range(n)]  # noqa: E731
+        sized = lambda n: json.dumps(BLOCK) + " " * (n - len(json.dumps(BLOCK)))  # noqa: E731
         ok, keep, other = ps.content_hash(ps.parse(json.dumps(BLOCK))), ("keep", {"capabilities": []}), "0" * 16
         table = [
             ("approved", BLOCK, ok, keep, "SYNC_WRITTEN", 1),
@@ -183,6 +185,11 @@ class ProfileSync(unittest.TestCase):
             ("invalid", {"capabilities": [{**CAP, "class": "nope", "committed": False}]}, other, keep, "SYNC_BLOCK_INVALID", 0),
             ("empty", {"capabilities": []}, other, keep, "SYNC_BLOCK_SIZE", 0),
             ("too large", {"capabilities": [{**CAP, "terms": ["x" * 30000]}]}, other, keep, "SYNC_BLOCK_TOO_LARGE", 0),
+            ("at the size limit", sized(24000), ps.content_hash(ps.parse(sized(24000))), keep, "SYNC_READBACK_MISMATCH", 1, True),
+            ("a byte over", sized(24001), other, keep, "SYNC_BLOCK_TOO_LARGE", 0),
+            ("80 entries", {"capabilities": many(80)}, other, keep, "SYNC_NOT_APPROVED", 0),
+            ("81 entries", {"capabilities": many(81)}, other, keep, "SYNC_BLOCK_SIZE", 0),
+            ("an entry that is a word", {"functions": ["x"]}, other, keep, "SYNC_BLOCK_SIZE", 0),
             ("page too large", BLOCK, ok, keep, "SYNC_PAGE_TOO_LARGE", 0, False, "json", True),
             ("no json block", BLOCK, ok, keep, "SYNC_NO_BLOCK", 0, False, "plain text"),
             ("no page", BLOCK, ok, keep, "SYNC_PAGE_UNCONFIGURED", 0, False, "json", False, False),
