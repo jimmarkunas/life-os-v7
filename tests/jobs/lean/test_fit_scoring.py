@@ -40,14 +40,62 @@ class Judge(unittest.TestCase):
         amb = ("ambiguous", "Newsletter", "B paraphrased delivery lead", "Remote - Chicago", ("EXCLUDE", "REVIEW"))
         rows(self, table + [amb], check)
 
+    def test_only_a_safe_and_substantive_request_is_sent(self):
+        def check(case, sent, summary=150, required=150, title="Delivery Lead", clause="", head="Requirements"):
+            text = f"{'s' * summary}\n{head}\n{'r' * required}\n{clause}"
+            got = judge.request(title, text, {}, "Chicago, IL")
+            want = {"title": title, "description": f"{'s' * summary}\n{'r' * required}", "profile": {}}
+            self.assertEqual(got, want if sent else None)
+
+        table = [("300 characters, half of them role evidence", True), ("299", False, 149), ("less than half", False, 151, 149)]
+        table += [("no heading", False, 150, 150, "Delivery Lead", "", "Reqs"), ("no title", False, 150, 150, "")]
+        for clause in ("Pay is a salary of note", "Travel to Chicago often", "Email us at the desk"):
+            table += [(f"left out: {clause}", True, 150, 150, "Delivery Lead", clause)]
+        table += [(f"title {t}", False, 150, 150, t) for t in ("Remote", "Lead, call me", "Lead London")]
+        rows(self, table, check)  # fmt: skip
+
+    def test_an_answer_off_the_contract_is_unusable_and_the_caps_and_the_bar_are_ours(self):
+        def check(case, over, want, title="Delivery Lead", capped=False, gate=None):
+            said = {"score": 80, "rationale": "ok", "confidence": "low", **over}
+            base = evaluate(title, "", "", Profile({**EX["profile"], "hard_family": ["ox"] if capped else []}), TODAY)
+            base.exclusion = gate
+            got = judge.accept(said, base, title, {})
+            self.assertEqual(got and (got.score, got.decision), want)
+
+        table = [("an extra key", {"note": "x"}, None), ("a score in words", {"score": "80"}, None)]
+        table += [(f"score {n}", {"score": n}, want) for n, want in
+                  ((-1, None), (0, (0, "No-Go")), (71, (71, "No-Go")), (72, (72, "Go")), (100, (100, "Go")), (101, None))]
+        table += [("no text", {"rationale": 5}, None), ("another confidence", {"confidence": "sure"}, None)]
+        table += [("analyst", {}, (55, "No-Go"), "Data Analyst"), ("associate director", {}, (80, "Go"), "Associate Director")]
+        table += [("hard family", {}, (40, "No-Go"), "Ox Lead", True), ("gated", {}, (80, "No-Go"), "Lead", False, "acme")]
+        rows(self, table, check)  # fmt: skip
+
 
 class Profiles(unittest.TestCase):
+    def test_each_posting_gets_the_score_the_reason_and_the_requirements_of_the_fit_model(self):
+        def check(case, post, want):
+            text = ("\n".join(post["lines"]) + "\nAbout us\n").ljust(post.get("len", 400), "x")
+            profile = Profile({**EX["profile"], **post.get("profile", {})})
+            r = evaluate(post.get("title", "Program Manager"), post.get("company", "Acme"), text, profile, TODAY)
+            items = ["|".join(map(str, item)) for item in r.items]
+            got = [r.score, r.decision, r.confidence, r.capped, r.exclusion, r.why, r.line, r.soft, items]
+            self.assertEqual(got, want)
+
+        rows(self, EX["postings"], check)
+
     def test_an_invalid_extra_block_is_an_error_not_silently_ignored(self):
         def check(label, extra):
             self.assertRaises(ProfileError, load, {**ENVIRON, "FIT_PROFILE_EXTRA_JSON": extra})
 
         bogus = '{"capabilities": [{"id": "x", "class": "bogus", "terms": ["x"]}]}'
-        rows(self, [("not json", "{not json"), ("unknown class", bogus)], check)
+        table = [("not json", "{not json"), ("unknown class", bogus), ("not an object", "[]")]
+        for name, row in (("capabilities", {"class": "direct"}), ("functions", {"class": "direct"}), ("exclusions", {"id": "x"}),
+                          ("functions", {"class": "bogus", "terms": ["x"]})):  # fmt: skip
+            table.append((f"{name} {row}", json.dumps({name: [row]})))
+        rows(self, table, check)
+        for years in (0, 5, 7):  # the longer of the two counts
+            got = load({**ENVIRON, "FIT_PROFILE_EXTRA_JSON": json.dumps({"years": years, "scope": {}})}).years
+            self.assertEqual(got, max(5, years))
 
     def test_the_employers_products_are_not_platform_evidence(self):
         about, role, filler = EX["employer_about"].values()
@@ -70,6 +118,16 @@ class Profiles(unittest.TestCase):
             self.assertTrue(s.shadow_score > base.score if changes else s.shadow_score == s.score and not s.shadow_flip)
 
         rows(self, [("a match", 0.85, 1, [0.85]), ("no match", 0.5, 0, [])], check)
+        self.enterContext(mock.patch.multiple(semantic, HIGH=0.75, LOW=0.5))  # exact in binary, so an edge is an edge
+
+        def band(cos, cls):  # a term of three letters is no phrase to match
+            rows_ = [{"class": "direct", "terms": ["abc"], "label": "abcd"}]
+            matcher = semantic.Matcher(mock.Mock(capabilities=rows_, functions=[]), lambda texts: [[cos] if t == "line" else [1.0] for t in texts])
+            self.assertEqual((matcher.phrases, matcher.best_many(["line"])[0][2]), (["abcd"], cls))
+
+        rows(self, [(0.75, "direct"), (0.7, "adjacent"), (0.5, "adjacent"), (0.4, "unsupported")], band)  # fmt: skip
+        empty = semantic.Matcher(mock.Mock(capabilities=[], functions=[]), None)
+        self.assertEqual(empty.best_many(["line"]), [(None, 0.0, "unsupported")])
 
 
 def vault(row, broken=False):
