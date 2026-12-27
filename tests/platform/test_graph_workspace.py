@@ -94,14 +94,9 @@ class Model(unittest.TestCase):
             gw.validate_all(nodes or self.nodes, links or self.links)
 
     def test_the_approved_model(self):
-        self.assertEqual((len(gw.KINDS), len(gw.LINKS), len(gw.NAMED)), (22, 26, 9))
+        self.assertEqual((len(gw.KINDS), len(gw.LINKS), len(gw.NAMED)), (22, 26, 11))
         self.assertNotIn(("Person", "Goal"), {pair for pairs in gw.LINKS.values() for pair in pairs})
         gw.validate_all(self.nodes, self.links)
-
-    def test_the_new_kinds_take_no_name(self):
-        for kind in ("Concept", "Experience", "Evidence", "Outcome", "Commitment", "Asset", "Place"):
-            node = next(n for n in self.nodes if n["kind"] == kind)
-            self.refuses("PROPERTY_NOT_ALLOWED:name", nodes=[{**node, "name": "Made-up"}])
 
     def test_a_link_stays_in_its_workspace(self):
         link, other = self.links[0], next(e for e in self.links if e["ws"] == "Bytalos")

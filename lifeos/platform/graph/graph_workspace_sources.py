@@ -42,6 +42,8 @@ def _reject(rejected, source, kind, reason):
 
 def _excluded(row):
     """The G2 exclusion step, on the reader's own row before anything is made from it."""
+    if row.get("ws") == "Personal" and gwx.names_bytalos(row):
+        raise gi.Refused("WORKSPACE_UNCLEAR")
     code = gwx.left_out(row)
     if code:
         raise gi.Refused(code)
@@ -119,6 +121,9 @@ def _node_row(old, workspace, source, source_version):
     if kind in gw.NAMED:
         kept = [f for f in gi.OPTIONAL[kind] if f not in _NOT_COPIED.get(kind, ())]
         row.update({f: old[f] for f in kept if old.get(f) not in (None, "")})
+    title = gw.title_name(kind, old)
+    if title:
+        row["name"] = title
     for name in gw._FIELDS.get(kind, {}):
         field = name.rstrip("!")
         if field in old:
@@ -160,11 +165,15 @@ def _link_row(old, ids, workspace, source, source_version):
 
 
 def _whole(records, links):
-    """The checks over the whole set, still row by row: one record and one link per id (the first is kept), and a
-    confirmed skill link only with the evidence of its work. -> (records, links, rejected, records merged)."""
+    """Check every row; dedupe ids and fill a missing name from the next safe copy. -> rows, links, rejected, merged."""
     by_id, by_link, rejected = {}, {}, []
     for row in records:
-        by_id.setdefault(gw.record_id(row), row)
+        ident = gw.record_id(row)
+        current = by_id.get(ident)
+        if current is None:
+            by_id[ident] = row
+        elif not current.get("name") and row.get("name"):
+            by_id[ident] = {**current, "name": row["name"]}
     for row in links:
         by_link.setdefault(gw.link_id(row), row)
     proven = {e["src"] for e in by_link.values() if e["type"] == "SUPPORTED_BY" and not e.get("suppressed")}
@@ -190,7 +199,14 @@ def from_source_rows(records, links):
             _excluded(row)
             _allowed(source, row.get("ws"))
             _no_contact_name(row)
-            made.append(gw.validate_node(dict(row)))
+            prepared = dict(row)
+            title = gw.title_name(kind, row)
+            if kind in gw.TITLE_KINDS:
+                for field in ("title", "statement", "text"):
+                    prepared.pop(field, None)
+            if title:
+                prepared["name"] = title
+            made.append(gw.validate_node(prepared))
         except Exception as error:
             if isinstance(row, dict) and all(isinstance(row.get(f), str) for f in ("ws", "kind", "key")):
                 dropped.add(gw.record_id(row))
