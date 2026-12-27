@@ -25,9 +25,8 @@ NEXT_MOVE = {
 }
 DIRECTION = {"jim": "owed_by_jim", "external": "owed_to_jim", "ambiguous": "ambiguous"}
 CLASSES = {"waiting", "owed", "value_add", "outcome_thread"}
-# Commitments (step 43): off unless the switch says `on`. The person is read from the words of the item, so it is always
+# Commitments (step 43): off unless the switch COMMITMENTS says `on`. The person is read from the words of the item, so it is always
 # a guess; nothing is stored, sent or created.
-SWITCH = "COMMITMENTS"
 _NAME = r"[A-Z][a-z'\-]+(?: [A-Z][a-z'\-]+){0,2}"
 _NAMED_LAST = re.compile(rf"(?<![A-Za-z])(?:with|to|from) ({_NAME})$")
 _NAMED_FIRST = re.compile(rf"^(?:(?:with|to|from) )?({_NAME})(?=\s*:| (?:for|to|about|on|re|the|a|an)\b|$)")
@@ -40,7 +39,8 @@ _NOT_A_NAME = frozenset(
 
 
 def switched_on(environ=None):
-    return (os.environ if environ is None else environ).get(SWITCH) == "on"
+    environ = os.environ if environ is None else environ
+    return environ.get("COMMITMENTS") == "on"
 
 
 def person_in(outcome):
