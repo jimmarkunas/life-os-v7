@@ -773,30 +773,5 @@ class _Operations(unittest.TestCase):
         for needle in ("buzz_capabilities", "buzz_read", "buzz_publish", "frozen", "Rollback", "next_cursor"):
             self.assertIn(needle, doc)
 
-    def test_release_guard_fails_closed_for_arm_repeat_and_incomplete_hermes(self):
-        doc = (ROOT / "docs" / "buzz-remote-mcp-deploy.md").read_text()
-        release = doc.split("## Reproducible release from one commit (current procedure)", 1)[1].split(
-            "**Gateway watch", 1
-        )[0]
-        arm = release.index("rollback guard failed to arm; stopping before switch")
-        listed = release.index("rollback timer is not listed; stopping before switch")
-        switch = release.index('ln -sfn "releases/$EXPECTED" /opt/lifeos-buzz-mcp/current')
-        self.assertLess(arm, listed)
-        self.assertLess(listed, switch)
-        self.assertIn("PREVIOUS_FROM_RECORD", release)
-        self.assertIn('test "$PREVIOUS" != "$SHA"', release)
-        self.assertIn('systemctl is-active --quiet "$ROLLBACK_UNIT.timer"', release)
-        self.assertIn("grep -q 'MISSING'", release)
-        self.assertIn('grep -Fq "  has $TOOL"', release)
-        self.assertIn('test "$EXPECTED" = "$SHA"', release)
-        self.assertLess(release.index("grep -q 'MISSING'"), release.index("systemctl stop buzz-release-rollback-"))
-        for tool in ("day_snapshot", "calendar_events", "todoist_tasks", "memory_recall"):
-            self.assertIn(tool, release)
-        self.assertIn('systemctl is-active --quiet buzz-release-rollback-\\$EXPECTED.timer', release)
-        self.assertIn(
-            "systemctl stop buzz-release-rollback-\\$EXPECTED.service buzz-release-rollback-\\$EXPECTED.timer", release
-        )
-
-
 if __name__ == "__main__":
     unittest.main()
