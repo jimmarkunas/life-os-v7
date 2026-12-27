@@ -425,7 +425,7 @@ def notion_fetch(client, clock=time.monotonic):
     """
     cache = {}
 
-    def walk(parent, depth, budget, lines, ids, top=None):
+    def walk(parent, depth, budget, lines, ids, tables, top=None):
         if depth > MAX_DEPTH:
             raise LookupError_("incomplete_source")
         cursor = None
@@ -446,7 +446,9 @@ def notion_fetch(client, clock=time.monotonic):
                 first = len(lines)
                 lines.extend(line for line in _block_lines(block, kind, ids) if line or kind == "code")
                 if block.get("has_children") and kind not in ("child_page", "child_database"):
-                    walk(block["id"], depth + 1, budget, lines, ids)
+                    walk(block["id"], depth + 1, budget, lines, ids, tables)
+                if kind == "table":
+                    tables.append((first, len(lines)))
                 if (
                     top is not None
                 ):  # the page's own blocks in order, each with its lines (a live logical read anchors on them)
@@ -455,6 +457,7 @@ def notion_fetch(client, clock=time.monotonic):
                             "id": str(block.get("id", "")).replace("-", ""),
                             "type": kind,
                             "lines": lines[first:],
+                            "tables": [(a - first, b - first) for a, b in tables if a >= first],  # nested ones too
                             "created_time": block.get("created_time"),
                             "last_edited_time": block.get("last_edited_time"),
                         }
@@ -487,7 +490,7 @@ def notion_fetch(client, clock=time.monotonic):
             if hit and hit[0] == modified and clock() - hit[1] < CACHE_SECONDS:
                 return hit[2]
             lines, top = [], []
-            walk(page_id, 0, {"calls": 0, "blocks": 0}, lines, ids, top)
+            walk(page_id, 0, {"calls": 0, "blocks": 0}, lines, ids, [], top)
             if stamp(client.get_page(page_id)) != modified:  # edited while we read: the text may mix two revisions
                 raise LookupError_("revision_changed")
         except NotionError as error:

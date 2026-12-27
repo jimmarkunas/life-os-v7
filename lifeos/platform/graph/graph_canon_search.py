@@ -33,10 +33,14 @@ PAGES = frozenset(
     """.split()
 )
 _ID = re.compile(r"[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}")
-# A title only. "Old" and "previous" count where a title or its last part begins, so "How old may a copy be" stays.
+# A title only. "Old" and "previous" count where a title or its last part begins, so "How old may a copy be" stays; what
+# happens "when a page is replaced" is a current rule.
+_WAS = r"superseded|retired|deprecated|archived|obsolete|outdated|replaced"
 _OLD = re.compile(
-    r"\b(?:history|historical|superseded|retired|deprecated|archived|obsolete|outdated|replaced|change ?log)\b"
-    r"|(?:^|[(\[:\u2013\u2014]|\s-\s)[\W\d]*(?:(?:the|our|all) )?(?:(?:old|previous|former)\b|archives?\W*$)",
+    r"\b(?:history|historical|change ?log)\b"
+    rf"|^(?!\W*(?:how|when|if|what|who|where) ).*\b(?:{_WAS})\b"
+    r"|(?:^|[(\[:\u2013\u2014]|\s-\s)[\W\d]*(?:(?:the|our|all) )?"
+    rf"(?:(?:old|previous|former|{_WAS})\b|archives?\W*$)",
     re.I,
 )
 _NOT_TEXT = ("code", "child_page", "child_database")
@@ -67,26 +71,24 @@ class Passage:
         }
 
 
-def _current(lines):
-    """What a block shows. A nested block has lost its type: from a short line on that is a title and says old, with more
-    below it, the rest of the block is left out."""
-    for at, line in enumerate(lines[:-1]):
-        if len(line) <= 80 and not line.rstrip().endswith(".") and _OLD.search(line):
-            return lines[:at]
-    return lines
-
-
-def _open(lines, table):
-    """The lines, one for each row or paragraph, without the rows that hold a value in a private column. A table is judged
-    whole, with its header; inside another block it is a run of rows."""
-    out = []
-    for rows, run in itertools.groupby(lines, lambda x: table or " | " in x):
-        if rows:
-            text, _ = drive_text.table([(n, x.split(" | ")) for n, x in enumerate(run, 1)], "t")
-            found = (x.split("] ", 1)[1] for x in text.split("\n") if x)
-            out += [x for x in found if x != drive_text.LEFT_OUT]
-        else:
-            out += [x for line in run for x in line.split("\n")]
+def _open(block):
+    """What a block shows: its lines without the rows that hold a value in a private column, each table judged by itself and
+    whole, with its header. A nested block has lost its type: from a short line on that is a title and says old, with more
+    below it, the rest is left out."""
+    lines, out = block["lines"], []
+    table = {n: at for at, (first, end) in enumerate(block.get("tables") or (), 1) for n in range(first, end)}
+    title = lambda n, x: (
+        n not in table and " | " not in x and len(x) <= 80 and x.rstrip()[-1:] != "." and _OLD.search(x)
+    )
+    end = next((n for n, x in enumerate(lines[:-1]) if title(n, x)), len(lines))
+    first = str(block["type"]).startswith("heading_")  # its own title is not part of what it shows
+    for at, run in itertools.groupby(range(first, end), lambda n: table.get(n, " | " in lines[n] and "row")):
+        if at is False:
+            out += [x for n in run for x in lines[n].split("\n")]
+            continue
+        text, _ = drive_text.table([(n, lines[n].split(" | ")) for n in run], "t")
+        found = (x.split("] ", 1)[1] for x in text.split("\n") if x)
+        out += [x for x in found if x != drive_text.LEFT_OUT]
     return out
 
 
@@ -119,12 +121,11 @@ def passages(page_id, page):
             continue
         if str(kind).startswith("heading_"):
             flush()
-            level, heading, lines = int(kind[-1]), " ".join(lines[0].split()), lines[1:]
+            level, heading = int(kind[-1]), " ".join(lines[0].split())
             if old is None or level <= old:
                 old = level if _OLD.search(heading) else None
         if old is None:
-            lines = _open(lines if kind == "table" else _current(lines), kind == "table")
-            body += [x for x in lines if not x.startswith(("[child_", "```"))]
+            body += [x for x in _open(block) if not x.startswith(("[child_", "```"))]
     flush()
     edited = page["modified"].isoformat()
     return [Passage(page_id, str(page.get("title") or ""), edited, top, text) for top, text in out]

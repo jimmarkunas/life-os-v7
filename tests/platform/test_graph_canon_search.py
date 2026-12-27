@@ -14,6 +14,8 @@ from lifeos.platform.notion.notion_adapter import NotionError
 BOOT, HOME, RULES, TABLE_ROW, OTHER = ("a" * 32, "b" * 32, "c" * 32, "d" * 32, "e" * 32)
 MARKS = frozenset(hashlib.sha256(i.encode()).hexdigest()[:16] for i in (BOOT, RULES, TABLE_ROW))
 
+READER = source_lookup.notion_fetch  # the real one; the tests put a made-up one in its place
+
 
 def block(kind, *lines):
     return {"type": kind, "lines": list(lines)}
@@ -199,6 +201,36 @@ class RulePages(unittest.TestCase):
                 self.assertNotRegex(text, "tulip|four")
                 self.assertIn("South |  | blue", text)
 
+    def test_two_nested_tables_are_judged_apart(self):
+        table = lambda ident, *rows: (
+            {"id": ident, "type": "table", "table": {}, "has_children": True},
+            [{"type": "table_row", "table_row": {"cells": [[{"plain_text": c}] for c in row]}} for row in rows],
+        )
+        first, rows = table("1", ("Kite", "Color"), *[(f"Kite {n}", "red") for n in range(6)], ("Call history", "blue"))
+        for title in ("Garage door code", "Alarm code (front)", "Password"):
+            second, more = table("2", ("Shed", title), ("North", "tulip"))
+            for order in ([first, second], [second, first]):
+                kids = {
+                    RULES: [
+                        {
+                            "id": "0",
+                            "type": "toggle",
+                            "toggle": {"rich_text": [{"plain_text": "Sheds"}]},
+                            "has_children": True,
+                        }
+                    ],
+                    "0": order,
+                    "1": rows,
+                    "2": more,
+                }
+                client = mock.Mock(get_page=self.notion.get_page)
+                client.call = lambda _verb, path, kids=kids: {"results": kids[path.split("/")[2]]}
+                page = READER(client)(RULES)
+                text = "\n".join(p.text for p in canon.passages(RULES, page))
+                self.assertIn("Kite 5 | red", text)
+                self.assertIn("Call history | blue", text)
+                self.assertNotIn("tulip", text, title)
+
     def test_every_title_that_says_old_leaves_its_section_out(self):
         gone, stays = block("paragraph", "Tails are red."), block("paragraph", "Tails are blue.")
         for title in (
@@ -213,7 +245,7 @@ class RulePages(unittest.TestCase):
             self.assertNotIn("red", self.cut(block("heading_2", title), gone), title)
             self.assertNotIn("red", self.cut(block("toggle", title, "Tails are red.")), title)
             self.assertNotIn("red", self.cut(block("column_list", "Tails", title, "Tails are red.")), title)
-        for title in ("How old may a copy be", "Archive a page", "When an old kite returns"):
+        for title in ("How old may a copy be", "Archive a page", "When an old kite returns", "When a kite is replaced"):
             self.assertIn("blue", self.cut(block("heading_2", title), stays), title)
             self.assertIn("blue", self.cut(block("toggle", title, "Tails are blue.")), title)
 
