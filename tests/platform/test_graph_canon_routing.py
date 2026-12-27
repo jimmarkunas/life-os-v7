@@ -75,6 +75,10 @@ class RulePagesInAnAnswer(unittest.TestCase):
         pages.weak = True
         out = ask(pages)
         self.assertEqual((len(out["facts"]), "nothing clearly fits" in out["notice"]), (10, True))
+        pages.gap = "loading"  # a missing source is named and hides nothing
+        denied = lambda rows: [r for r in rows if r["tool"] != "memory_recall"]
+        said = ask(pages, access=build(grants=denied))["notice"]
+        self.assertRegex(said, "^nothing clearly fits.*; some pages are still loading; could not be asked: memory$")
 
     def test_four_at_once_keep_what_arrived_and_name_what_is_late(self):
         """Live, Dec 26 2026: a slow first read and one late source gave "ask_sources: timeout" with no facts."""

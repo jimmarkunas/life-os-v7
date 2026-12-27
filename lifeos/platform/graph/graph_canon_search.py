@@ -658,8 +658,8 @@ class CanonSearch:
         return rows[new][0] == rows[old][0] and _replaces(rows[new][3], rows[old][3])
 
     def _in_order(self, shown, rows):
-        """A passage that another one replaces comes after it. -> (the order, {passage id: what replaces it})"""
-        past = {}
+        """What is replaced comes last. -> (the order, {passage id: what replaces it, None when only it says so})"""
+        past = {i: None for i in shown if _PAST.search(rows[i][3])}
         for new in [i for i, row in rows.items() if _REPLACES.search(row[3])]:
             past.update({old: new for old in shown if old != new and self._names(rows, new, old)})
         order = [i for i in shown if i not in past] + [i for i in shown if i in past]
@@ -698,7 +698,8 @@ class CanonSearch:
             shown, past = self._in_order(shown, rows)
         for ident in shown:
             _, title, heading, text, edited = rows[ident]
-            state = "replaced" if ident in past or _PAST.search(text) else stands[ident]
+            newer = past.get(ident)
+            state = "replaced" if ident in past else stands[ident]
             facts.append(
                 {
                     "subject": f"{' — '.join(x for x in (title, heading) if x)}: {text[:40]}",
@@ -708,11 +709,7 @@ class CanonSearch:
                     "edited": edited[:10],
                     "link": f"https://www.notion.so/{rows[ident][0]}",
                     **({"stands": state} if state else {}),
-                    **(
-                        {"replaced_by": rows[past[ident]][3][:300]}
-                        if ident in past and past[ident] not in shown
-                        else {}
-                    ),
+                    **({"replaced_by": rows[newer][3][:300]} if newer and newer not in shown else {}),
                     **({"uncertain": "found by its words only, not by its meaning"} if near is None else {}),
                 }
             )

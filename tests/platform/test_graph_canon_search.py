@@ -293,6 +293,30 @@ class Pages(unittest.TestCase):
         found, note = self.said(self.search(), "what did the dentist say")
         self.assertTrue(found and note["weak"])
 
+    def test_a_review_comes_with_the_decision_of_its_page_first(self):
+        rows = [block("table", f"Kite {n} | people for launch {n} | Recommended: two") for n in range(4)]
+        self.notion.edit(RULES, block("paragraph", "Approved by Jim: all rows, as written."), *rows)
+        facts = self.search().ask("Is kite launch with two people allowed?", {})["facts"]
+        self.assertEqual([f["stands"] for f in facts[:2]], ["decision", "review"])
+        self.notion.edit(RULES, *rows, at="2026-12-03T10:00:00.000Z")
+        self.assertTrue(self.said(self.search(), "Is kite launch with two people allowed?")[1]["undecided"])
+
+    def test_the_first_page_brings_its_closest_other_passages(self):
+        self.notion.edit(RULES, *(block("table", f"Kite launch {n} | people") for n in range(5)))
+        for n in range(4):
+            self.notion.nodes[str(n + 3) * 32] = [f"Tail {n}", ("page_id", ROOT)]
+            self.notion.edit(str(n + 3) * 32, *(block("table", f"Launch tail {m} | blue") for m in range(3)))
+        facts = self.search().ask("kite launch people", {})["facts"]
+        self.assertEqual((len(facts), sum(f["title"] == "Launching" for f in facts)), (10, 5))
+
+    def test_a_replaced_passage_is_marked_and_comes_after_what_replaces_it(self):
+        old = "Dec 1, 2026 | A kite launch needs three people"
+        new = 'Dec 2, 2026 | A kite needs two. This replaces "needs three people"'
+        self.notion.edit(RULES, block("table", old), block("table", new))
+        facts = self.search().ask("kite launch three people", {})["facts"]
+        found = [(f["value"], f.get("stands")) for f in facts if f["title"] == "Launching"]
+        self.assertEqual((found[0][0], found[-1]), (new, (old, "replaced")))
+
     def test_three_texts_that_cannot_be_measured_do_not_stop_the_others(self):
         measure = self.embed
 
