@@ -1,41 +1,52 @@
-"""What a job page carries: its structured posting and embedded description, and the counts-only link check."""
+"""What a job page carries: the ATS detail readers (cases in tests/lean/data/ats_detail_pages.json), its structured
+posting and embedded description, and the counts-only link check.
+"""
 
 import unittest
+from unittest import mock
 
-from lifeos.jobs import jsonld, linkcheck
+from lifeos.jobs import ats_detail, jsonld, linkcheck
 from tests.lean import Http, example, rows
 
+DETAIL, PAGE = example("ats_detail_pages"), example("resolve_web")
+WD = "https://acme.wd5.myworkdayjobs.com"
 
-class StructuredData(unittest.TestCase):
-    def test_missing_or_bad_structured_data_gives_none(self):
+
+class Pages(unittest.TestCase):
+    def test_each_ats_reader_reads_its_job_says_it_is_closed_or_gives_none(self):
+        def check(case, url, routes, want):
+            routes = {fragment: DETAIL["pages"].get(name, name) for fragment, name in routes.items()}
+            with mock.patch.object(ats_detail, "fetch", Http(routes).fetch):
+                got = ats_detail.read(url)
+            self.assertEqual({k: got[k] for k in want} if got and want and want != {"closed": True} else got, want)
+
+        broken = ("a broken reader", "https://acme.bamboohr.com/careers/5", {"bamboohr": RuntimeError("boom")}, None)
+        rows(self, [tuple(case) for case in DETAIL["cases"]] + [broken], check)
+
+    def test_a_page_gives_its_structured_posting_or_none(self):
+        cxs, workday = ats_detail.workday_cxs_url, ats_detail.parse_workday
+        ld, day, text = jsonld.job_posting, jsonld.posted_date, jsonld.embedded_description
         rows(
             self,
             [
-                ("no script", lambda: jsonld.job_posting("<html></html>")),
-                ("bad json", lambda: jsonld.job_posting('<script type="application/ld+json">{bad json</script>')),
-                ("a date that is no date", lambda: jsonld.posted_date({"datePosted": "soon"})),
-                ("no posting", lambda: jsonld.posted_date(None)),
+                ("workday json url", cxs(WD + "/en-US/C/job/R/PM_R1/apply"), WD + "/wday/cxs/acme/C/job/R/PM_R1"),
+                ("not workday", cxs("https://acme.example.com/job/1"), None),
+                ("browser-wrapped workday", workday(DETAIL["pages"]["workday_in_browser"])["title"], "PM"),
+                ("no workday json", workday("<html>nothing here</html>"), None),
+                ("no json-ld", ld("<html></html>"), None),
+                ("bad json-ld", ld('<script type="application/ld+json">{bad json</script>'), None),
+                ("a date that is no date", day({"datePosted": "soon"}), None),
+                ("no posting, no date", day(None), None),
+                ("next data", text(PAGE["next_data_page"]), "Build things. " * 30),
+                ("no next data", text("<p>no data</p>"), None),
+                ("only short text", text('<script id="__NEXT_DATA__">{"description": "x"}</script>'), None),
             ],
-            lambda case, read: self.assertIsNone(read()),
+            lambda case, got, want: self.assertEqual(got, want),
         )
 
-    def test_the_longest_description_like_text_in_next_data_is_the_description(self):
-        self.assertEqual(jsonld.embedded_description(example("resolve_web", "next_data_page")), "Build things. " * 30)
-        self.assertIsNone(jsonld.embedded_description("<p>no data</p>"))
-        self.assertIsNone(jsonld.embedded_description('<script id="__NEXT_DATA__">{"description": "short"}</script>'))
-
-
-class LinkCheck(unittest.TestCase):
-    def test_a_readable_page_is_described_by_fixed_codes_only(self):
-        web = Http({"example.com": example("resolve_web", "careers_page")})
-        got = linkcheck.classify("https://example.com/jobs/1", "Senior Project Manager", web.fetch)
-        self.assertIn("status_200", got)
-        self.assertIn("w_80plus", got)
-        self.assertNotIn("example.com", got)
-
-    def test_a_revolut_403_is_tried_again_as_a_browser_and_both_are_reported(self):
-        plain, browser = Http({"revolut.com": (403, "")}), Http({"revolut.com": (403, "")})
-        url = "https://www.revolut.com/en-GB/careers/position/x-1/"
-        got = linkcheck.classify(url, "Product Owner", plain.fetch, browser.fetch)
-        self.assertEqual(got.split("/")[-2:], ["plain_403", "status_403"])
-        self.assertEqual(len(browser.asked), 1)
+    def test_the_link_check_reports_fixed_codes_and_retries_a_revolut_403_as_a_browser(self):
+        page, plain, browser = Http({"": PAGE["careers_page"]}), Http({"": (403, "")}), Http({"": (403, "")})
+        got = linkcheck.classify("https://example.com/jobs/1", "Senior Project Manager", page.fetch)
+        self.assertEqual(("status_200" in got, "w_80plus" in got, "example.com" in got), (True, True, False))
+        got = linkcheck.classify("https://www.revolut.com/en-GB/careers/position/x/", "PO", plain.fetch, browser.fetch)
+        self.assertEqual((got.split("/")[-2:], len(browser.asked)), (["plain_403", "status_403"], 1))

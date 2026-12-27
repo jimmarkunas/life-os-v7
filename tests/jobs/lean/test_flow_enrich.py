@@ -5,18 +5,16 @@ the outcome to the Jobs store.
 import datetime as dt
 import json
 import unittest
-from contextlib import ExitStack, contextmanager
 from unittest import mock
 
 from lifeos.jobs import ats_detail, enrich, lanes, store
 from lifeos.platform import limits
-from tests.lean import Db, Http, clock, example, make, rows
+from tests.lean import Db, Http, clock, example, rows
 
 PAGES = example("enrich_pages")
-TITLE, DESC = PAGES["title"], PAGES["description"]
-EMPLOYER = "https://careers.example.com/jobs/senior-data-engineer-1234567"
-POSTING = "https://www.linkedin.com/jobs/view/4443205698"
-GUEST_API = "https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/4443205698"
+TITLE, DESC, UID = PAGES["title"], PAGES["description"], "00000000-0000-0000-0000-000000001035"
+EMPLOYER, POSTING = "https://careers.example.com/jobs/senior-data-engineer-1234567", PAGES["posting"]
+GH_API, A, B = PAGES["greenhouse_api"], "https://a.example.com/j/1", "https://b.example.com/j/2"
 
 
 def page(name, role=TITLE):
@@ -25,334 +23,150 @@ def page(name, role=TITLE):
 
 def posting(posted, **extra):
     ld = json.dumps({"@type": "JobPosting", "title": TITLE, "datePosted": posted, "description": DESC, **extra})
-    return f"<html><head><title>{TITLE}</title><script type='application/ld+json'>{ld}</script></head><body>x</body></html>"
+    return f"<html><title>{TITLE}</title><script type='application/ld+json'>{ld}</script><body>x</body></html>"
 
 
-def today():
-    return store.now().date().isoformat()
-
-
-class ReadPage(unittest.TestCase):
-    def read(self, routes, url, **kwargs):
-        http = Http(routes)
-        with mock.patch.object(enrich, "fetch", http.fetch), mock.patch.object(ats_detail, "fetch", http.fetch):
-            return enrich.read_page(url, TITLE, **kwargs), http.asked
-
-    def test_the_page_decides_the_outcome(self):
-        ambiguous, proof = "https://x.example/careers", {"lane": "Scale-Up", "proof": "unproven"}
-
-        def check(case, url, html, kwargs, expected):
-            self.assertEqual(self.read({"example": html}, url, **kwargs)[0]["outcome"], expected)
-
-        rows(
-            self,
-            [
-                ("an old posting is stale", "https://careers.example.com/j/1", posting("2020-01-01"), {}, "stale"),
-                (
-                    "a heading naming the role proves an ambiguous employer link",
-                    ambiguous,
-                    page("heading_page"),
-                    {**proof, "first_party": True},
-                    "ready",
-                ),
-                (
-                    "a heading naming another role does not",
-                    ambiguous,
-                    page("heading_page", "Office Manager"),
-                    {**proof, "first_party": True},
-                    "mismatch",
-                ),
-                (
-                    "without employer provenance a heading is no proof",
-                    ambiguous,
-                    page("heading_page"),
-                    {**proof, "first_party": False},
-                    "mismatch",
-                ),
-            ],
-            check,
-        )
-
-    def test_a_lever_job_is_read_whole_from_the_board_api_not_just_its_opening(self):
-        url = "https://jobs.lever.co/acme/00000000-0000-0000-0000-000000001035"
-        with clock("2026-10-22T12:00", store):
-            got, _ = self.read(
-                {"api.lever.co/v0/postings/acme/00000000-0000-0000-0000-000000001035": PAGES["lever_job"]}, url
-            )
-        self.assertEqual(got["outcome"], "ready")
-        for part in (
-            "We build data tools",
-            "What you will do",
-            "Own the pipelines",
-            "Requirements",
-            "Five years",
-            "Benefits",
-        ):
-            self.assertIn(part, got["description"]["full_text"])
-
-    def test_a_greenhouse_embed_page_is_read_from_the_boards_own_api(self):
-        shell = PAGES["greenhouse_shell"] + "<p>all roles</p>" * 500
-        api = "boards-api.greenhouse.io/v1/boards/acme/jobs/4567"
-        routes = {api: {"title": TITLE, "content": DESC, "first_published": today()}, "acme.example": shell}
-        got, asked = self.read(routes, "https://acme.example/job-openings/?gh_jid=4567", first_party=True)
-        self.assertEqual((got["outcome"], any(api in url for url in asked)), ("ready", True))
-        _, asked = self.read(routes, "https://acme.example/jobs/", first_party=True)  # names no job: no API read
-        self.assertFalse(any(api in url for url in asked))
-
-    def test_board_urls_by_kind(self):
-        uid = "00000000-0000-0000-0000-000000001035"
-        rows(
-            self,
-            [
-                (
-                    "greenhouse job id",
-                    ("greenhouse", "acme"),
-                    "https://acme.example/jobs?gh_jid=4567123",
-                    "https://boards.greenhouse.io/acme/jobs/4567123",
-                ),
-                (
-                    "greenhouse id in the path",
-                    ("greenhouse", "acme"),
-                    "https://acme.example/careers/position/7654321/",
-                    "https://boards.greenhouse.io/acme/jobs/7654321",
-                ),
-                (
-                    "greenhouse without an id",
-                    ("greenhouse", "acme"),
-                    "https://acme.example/careers/data-engineer",
-                    None,
-                ),
-                (
-                    "lever",
-                    ("lever", "acme"),
-                    f"https://acme.example/jobs/{uid}/apply",
-                    f"https://jobs.lever.co/acme/{uid}",
-                ),
-                (
-                    "ashby",
-                    ("ashby", "acme"),
-                    f"https://acme.example/careers?ashby_jid={uid}",
-                    f"https://jobs.ashbyhq.com/acme/{uid}",
-                ),
-            ],
-            lambda case, board, url, expected: self.assertEqual(enrich.board_job_url(board, url), expected),
-        )
-
-
-class Stage(unittest.TestCase):
-    """`enrich` over the real store: the pages come from the web stand-in, the browser fetch is recorded."""
+class Enrich(unittest.TestCase):
+    """The pages come from the web stand-in, the browser fetch is recorded, the store is the real schema."""
 
     def setUp(self):
-        self.db, self.browser = Db(), []
-        self.addCleanup(self.db.raw.close)
+        self.db, self.http, self.browser = Db().serve(self, store), Http(), []
+        for target in (enrich, ats_detail):
+            self.enterContext(mock.patch.object(target, "fetch", self.http.fetch))
+        browse = lambda urls, **kw: (self.browser.extend(urls), ({}, []))[1]  # noqa: E731
+        self.enterContext(mock.patch.object(enrich.tinyfish, "fetch_many", browse))
 
-    def job(self, job_id, url, source="jobright", **over):
-        row = dict(id=job_id, dedupe_key=f"k{job_id}", status="RESOLVED", title=TITLE, source=source, lane="US Remote")
-        self.db.insert("v7_jobs", **make("jobs_row", **{**row, "final_apply_url": url, "apply_kind": "ats", **over}))
+    def got(self, job_id, *columns):
+        return tuple(self.db.rows("v7_jobs", "id=?", job_id)[0][c] for c in columns)
 
-    def row(self, job_id, *columns):
-        found = self.db.rows("v7_jobs", "id=?", job_id)[0]
-        return tuple(found[c] for c in columns)
+    def test_read_page_decides_from_the_page_or_from_the_boards_own_api(self):
+        proof, lever = {"lane": "Scale-Up", "proof": "unproven"}, f"api.lever.co/v0/postings/acme/{UID}"
+        gh = {GH_API: {"title": TITLE, "content": DESC, "first_published": "2026-10-22"}}
+        gh["acme.example"] = PAGES["greenhouse_shell"] + "<p>all roles</p>" * 500
 
-    @contextmanager
-    def web(self, routes):
-        http = Http(routes)
-        browser = lambda urls, **kw: (self.browser.extend(urls), ({}, []))[1]  # noqa: E731
-        with ExitStack() as stack:
-            for target, name, value in (
-                (store, "connect", lambda: self.db),
-                (store, "ensure_schema", lambda c: None),
-                (enrich, "fetch", http.fetch),
-                (ats_detail, "fetch", http.fetch),
-                (enrich.tinyfish, "fetch_many", browser),
-            ):
-                stack.enter_context(mock.patch.object(target, name, value))
-            yield http
+        def check(case, url, routes, kwargs, outcome, api=None, asked=False):
+            self.http.routes, self.http.asked = routes, []
+            with clock("2026-10-22T12:00", store):
+                got = enrich.read_page(url, TITLE, **kwargs)
+            self.assertEqual(got["outcome"], outcome)
+            self.assertEqual(any(api in u for u in self.http.asked) if api else asked, asked)
+            for part in PAGES["lever_parts"] if api == lever else ():
+                self.assertIn(part, got["description"]["full_text"])
 
-    def test_an_empty_page_gets_one_browser_fetch_then_is_marked_and_never_sent_again(self):
-        self.job(1, "https://a.example/j/1")
-        self.job(2, "https://b.example/j/2", unresolved_reason=enrich.TRIED_REASON)
-        with self.web({"example": page("short_page")}):
-            counts = enrich.run(10, True)
-        self.assertEqual((self.browser, counts["fallback_attempted"]), (["https://a.example/j/1"], 1))
-        self.assertEqual([self.row(i, "unresolved_reason")[0] for i in (1, 2)], [enrich.TRIED_REASON] * 2)
+        heading, ambiguous = {"example": page("heading_page")}, "https://x.example/careers"
+        rows(
+            self,
+            [
+                ("an old posting is stale", A, {"example": posting("2020-01-01")}, {}, "stale"),
+                ("a heading naming the role is proof", ambiguous, heading, {**proof, "first_party": True}, "ready"),
+                ("another role's heading does not", ambiguous, {"example": page("heading_page", "Office Manager")},
+                 {**proof, "first_party": True}, "mismatch"),
+                ("no employer provenance, no proof", ambiguous, heading, {**proof, "first_party": False}, "mismatch"),
+                ("a lever job is read whole", f"https://jobs.lever.co/acme/{UID}", {lever: PAGES["lever_job"]}, {},
+                 "ready", lever, True),
+                ("a greenhouse embed reads its api", "https://acme.example/job-openings/?gh_jid=4567", gh,
+                 {"first_party": True}, "ready", GH_API, True),
+                ("a page naming no job reads no api", "https://acme.example/jobs/", gh, {"first_party": True},
+                 "mismatch", GH_API, False),
+            ],
+            check,
+        )  # fmt: skip
+        board = lambda case, kind, url, want: self.assertEqual(enrich.board_job_url(tuple(kind), url), want)  # noqa: E731
+        rows(self, map(tuple, PAGES["board_urls"]), board)
 
-    def test_a_page_that_raises_is_blocked_and_the_rest_of_the_batch_still_runs(self):
-        self.job(1, "https://a.example.com/jobs/111111")
-        self.job(2, "https://b.example.com/jobs/222222")
-        with self.web({"a.example.com": ValueError("boom")}) as http:
-            counts = enrich.run(10, False)
-        self.assertEqual((len(http.asked), counts["outcome"]), (2, {"blocked": 1, "closed": 1}))
+    def test_the_stage_writes_each_outcome_and_spends_the_browser_once(self):
+        linkedin = {"linkedin.com": page("guest_fragment"), "careers.example.com": page("sign_in_page")}
+        places, today = PAGES["locations"], store.now().date().isoformat()
+        located = {f"careers{n}.example.com": posting(today, jobLocation=p) for n, (p, _) in enumerate(places.values())}
+        lk = {"source": "linkedin-search", "source_url": POSTING}
+        own, other = {**lk, "apply_kind": "aggregator", "source": "linkedin-alerts"}, dict(linkedin)
+        other["linkedin.com"] = page("guest_fragment", "Warehouse Associate")
+        tried, cols = enrich.TRIED_REASON, ("status", "final_apply_url", "apply_kind", "resolve_attempts")
+        cols += ("unresolved_reason",)
+        one = lambda *values: [dict(zip(cols, values, strict=False))]  # noqa: E731
 
-    def test_the_drain_skips_the_browser_and_saves_only_what_it_read(self):
-        self.job(1, "https://a.example.com/jobs/111111")
-        self.job(2, "https://b.example.com/jobs/222222")
-        with self.web({"a.example.com": (403, "")}):
-            counts = enrich.run(10, True, drain=True)
-        self.assertEqual((counts["left_for_hourly"], self.browser), (1, []))
-        self.assertEqual(self.row(1, "status", "enrich_attempts", "unresolved_reason"), ("RESOLVED", 0, None))
-        self.assertEqual(self.row(2, "status"), ("CLOSED",))
-
-    def test_the_posting_location_is_written_to_the_job(self):
-        places = PAGES["locations"]
-        for n in range(1, len(places) + 1):
-            self.job(n, f"https://careers{n}.example.com/j/{n}", location_text=None)
-        routes = {
-            f"careers{n}.example.com": posting(today(), jobLocation=where)
-            for n, (where, _) in enumerate(places.values(), 1)
-        }
-        with self.web(routes):
-            enrich.run(10, True)
-        self.assertEqual([self.row(n, "location_text")[0] for n in range(1, 4)], [text for _, text in places.values()])
-
-    def test_a_linkedin_row_whose_employer_link_fails_the_match_takes_its_own_posting_which_then_proves_the_role(self):
-        def check(case, source, url, kind, role, switched, after):
-            self.setUp()
-            self.job(1, url, source=source, source_url=POSTING, apply_kind=kind)
-            with self.web({"linkedin.com": page("guest_fragment", role), "careers.example.com": page("sign_in_page")}):
-                self.assertEqual(enrich.run(10, True)["linkedin_page"], switched)
-            self.assertEqual(
-                self.row(1, "status", "final_apply_url", "apply_kind", "resolve_attempts", "unresolved_reason"), after
-            )
+        def check(case, jobs, routes, run, counts, want, browser=(), asked=None, runs=1):
+            self.db, self.browser[:] = Db().serve(self, store), []
+            self.http.routes, self.http.asked = routes, []
+            for url, over in jobs:
+                over = {"status": "RESOLVED", "title": TITLE, "source": "jobright", "lane": "US Remote", **over}
+                self.db.job(final_apply_url=url, **{"apply_kind": "ats", **over})
+            for _ in range(runs):
+                got = enrich.run(10, *run)
+            self.assertEqual({k: got[k] for k in counts}, counts)
+            for job_id, values in enumerate(want, 1):
+                self.assertEqual(self.got(job_id, *values), tuple(values.values()))
+            self.assertEqual(self.browser, self.browser if browser is None else list(browser))
+            if asked:
+                self.assertTrue(asked(self.http.asked), self.http.asked)
 
         rows(
             self,
             [
-                (
-                    "an employer link switches",
-                    "linkedin-search",
-                    EMPLOYER,
-                    "ats",
-                    TITLE,
-                    1,
-                    ("RESOLVED", POSTING, "aggregator", 0, None),
-                ),
-                (
-                    "a row already on its posting keeps today's path",
-                    "linkedin-alerts",
-                    POSTING,
-                    "aggregator",
-                    "Warehouse Associate",
-                    0,
-                    ("NEW", None, None, 1, "link_mismatch"),
-                ),
+                ("an empty page gets one browser fetch", [(A, {}), (B, {"unresolved_reason": tried})],
+                 {"example": page("short_page")}, (True,), {"fallback_attempted": 1},
+                 [{"unresolved_reason": tried}] * 2, [A]),
+                ("a page that raises is blocked, the batch runs on", [(A, {}), (B, {})],
+                 {"a.example.com": ValueError()}, (False,), {"outcome": {"blocked": 1, "closed": 1}}, [], None, lambda urls: len(urls) == 2),
+                ("the drain skips the browser", [(A, {}), (B, {})], {"a.example.com": (403, "")}, (True, True),
+                 {"left_for_hourly": 1},
+                 [{"status": "RESOLVED", "enrich_attempts": 0, "unresolved_reason": None}, {"status": "CLOSED"}]),
+                ("the posting's place is written", [(f"https://careers{n}.example.com/j/{n}", {"location_text": None})
+                 for n in range(3)], located, (True,), {}, [{"location_text": t} for _, t in places.values()]),
+                ("an employer link that fails switches to its posting", [(EMPLOYER, lk)], linkedin, (True,),
+                 {"linkedin_page": 1}, one("RESOLVED", POSTING, "aggregator", 0, None)),
+                ("a row on its own posting keeps today's path", [(POSTING, own)], other,
+                 (True,), {"linkedin_page": 0}, one("NEW", None, None, 1, "link_mismatch")),
+                ("the posting then proves the role", [(EMPLOYER, lk)], linkedin, (True,), {},
+                 one("READY", POSTING, "aggregator"), (), lambda urls: urls[-1].startswith(PAGES["guest_api"]), 2),
             ],
             check,
-        )
-        self.setUp()
-        self.job(1, EMPLOYER, source="linkedin-search", source_url=POSTING)
-        with self.web({"linkedin.com": page("guest_fragment"), "careers.example.com": page("sign_in_page")}) as http:
-            enrich.run(10, True)
-            enrich.run(10, True)
-        self.assertEqual(self.row(1, "status", "final_apply_url", "apply_kind"), ("READY", POSTING, "aggregator"))
-        self.assertTrue(http.asked[-1].startswith(GUEST_API))
+        )  # fmt: skip
 
-
-class FirstPartyRelink(unittest.TestCase):
     def test_a_mismatch_hold_on_an_employer_board_is_read_again_in_exactly_one_hour_a_day(self):
-        db = Db()
-        self.addCleanup(db.raw.close)
-        url, now = "https://careers.example.com/careers/product-manager", store.now()
-        reasons = {11: "link_mismatch", 12: "jd_listing", 13: "jd_template"}
-        for job_id in reasons:
-            db.insert(
-                "v7_jobs",
-                **make(
-                    "jobs_row", id=job_id, dedupe_key=f"k{job_id}", source="web:acme", source_url=url, updated_at=now
-                ),
-            )
-        hours = {job_id: [] for job_id in reasons}
+        url, now, top = "https://careers.example.com/careers/product-manager", store.now(), limits.RESOLVE_MAX_ATTEMPTS
+        reasons, cols = ["link_mismatch", "jd_listing", "jd_template"], ("status", "final_apply_url", "link_proof")
+        cols += ("resolve_attempts", "unresolved_reason")
+        hours = {self.db.job(source="web:acme", source_url=url, updated_at=now): [] for _ in reasons}
         for hour in range(24):
-            db.raw.create_function("UTC_TIMESTAMP", 0, lambda hour=hour: f"2026-11-01 {hour:02d}:30:00")
-            for job_id, reason in reasons.items():  # held again, just now, with every retry spent
-                db.raw.execute(
-                    "UPDATE v7_jobs SET status='HOLD', unresolved_reason=?, final_apply_url=NULL, link_proof=NULL, resolve_attempts=? WHERE id=?",
-                    (reason, limits.RESOLVE_MAX_ATTEMPTS, job_id),
+            self.db.raw.create_function("UTC_TIMESTAMP", 0, lambda hour=hour: f"2026-11-01 {hour:02d}:30:00")
+            for job_id, reason in zip(hours, reasons, strict=True):  # held again, just now, with every retry spent
+                self.db.raw.execute(
+                    "UPDATE v7_jobs SET status='HOLD', unresolved_reason=?, final_apply_url=NULL, link_proof=NULL,"
+                    " resolve_attempts=? WHERE id=?",
+                    (reason, top, job_id),
                 )
-            enrich.relink_first_party(db.cursor(), now)
-            for job_id in reasons:
-                got = self.row(db, job_id)
+            enrich.relink_first_party(self.db.cursor(), now)
+            for job_id, found in hours.items():
+                got = self.got(job_id, *cols)
                 if got[0] == "RESOLVED":
-                    hours[job_id].append(hour)
-                    self.assertEqual(got, ("RESOLVED", url, "unproven", limits.RESOLVE_MAX_ATTEMPTS - 1, None))
-        self.assertEqual({job_id: len(found) for job_id, found in hours.items()}, {11: 1, 12: 1, 13: 1})
+                    found.append(hour)
+                    self.assertEqual(got, ("RESOLVED", url, "unproven", top - 1, None))
+        self.assertEqual([len(found) for found in hours.values()], [1, 1, 1])
 
-    @staticmethod
-    def row(db, job_id):
-        found = db.rows("v7_jobs", "id=?", job_id)[0]
-        return tuple(
-            found[c] for c in ("status", "final_apply_url", "link_proof", "resolve_attempts", "unresolved_reason")
-        )
+    def test_the_earliest_employer_date_is_kept_and_decides_the_lane(self):
+        description = {"full_text": "t" * 300, "summary": "s", "fingerprint": "f"}
+        description |= dict.fromkeys(("responsibilities", "requirements", "qualifications"), "")
+        facts = ("Program Manager", "Remote, US", "A fully remote role in the United States.", "$150,000 - $170,000")
 
-
-class PostedDateAuthority(unittest.TestCase):
-    """The accepted Posting Date: between two employer reads the earliest wins; the lanes judge age by it."""
-
-    def test_the_stored_date_follows_the_rule_and_decides_the_lane(self):
-        description = {
-            "full_text": "t" * 300,
-            "summary": "s",
-            "responsibilities": "",
-            "requirements": "",
-            "qualifications": "",
-            "fingerprint": "f",
-        }
-
-        def check(case, stored, read, expected, decision):
-            db = Db()
-            self.addCleanup(db.raw.close)
-            db.insert(
-                "v7_jobs",
-                **make(
-                    "jobs_row",
-                    id=7,
-                    status="RESOLVED",
-                    posted_date=stored,
-                    posted_source="employer",
-                    posted_age_days=40,
-                ),
-            )
-            result = {
-                "outcome": "ready",
-                "description": description,
-                "source_kind": "jsonld",
-                "posted": read,
-                "final_url": "https://example.com/j/1",
-            }
+        def check(case, read, want, decision):
+            self.db = Db().serve(self, store)
+            self.db.job(status="RESOLVED", posted_date="2026-10-05", posted_source="employer", posted_age_days=40)
+            result = {"outcome": "ready", "description": description, "source_kind": "jsonld", "posted": read}
             with clock("2026-10-11T12:00", store):
-                enrich.save(db, 7, result)
-            got = db.rows("v7_jobs", "id=7")[0]
-            self.assertEqual(
-                (got["status"], got["posted_date"], got["posted_source"], got["posted_age_days"]), ("READY", *expected)
-            )
-            facts = lanes.facts_for(
-                85,
-                "Program Manager",
-                "Remote, US",
-                "A fully remote role in the United States.",
-                "$150,000 - $170,000",
-                got["posted_date"],
-                dt.datetime(2026, 10, 10),
-            )
-            self.assertEqual(lanes.decide_all("US Remote", facts, dt.date(2026, 10, 11))[0].status, decision)
+                enrich.save(self.db, 1, result | {"final_url": "https://example.com/j/1"})
+            got = self.got(1, "status", "posted_date", "posted_source", "posted_age_days")
+            self.assertEqual(got, ("READY", *want))
+            lane = lanes.facts_for(85, *facts, got[1], dt.datetime(2026, 10, 10))
+            self.assertEqual(lanes.decide_all("US Remote", lane, dt.date(2026, 10, 11))[0].status, decision)
 
         rows(
             self,
             [
-                (
-                    "an earlier employer date replaces a later one",
-                    "2026-10-05",
-                    dt.date(2026, 9, 20),
-                    (dt.date(2026, 9, 20), "employer", 21),
-                    "EXCLUDE",
-                ),
-                (
-                    "the same date read again changes nothing",
-                    "2026-10-05",
-                    dt.date(2026, 10, 5),
-                    (dt.date(2026, 10, 5), "employer", 6),
-                    "ADMIT",
-                ),
+                ("an earlier date replaces a later one", dt.date(2026, 9, 20), (dt.date(2026, 9, 20), "employer", 21),
+                 "EXCLUDE"),
+                ("the same date again changes nothing", dt.date(2026, 10, 5), (dt.date(2026, 10, 5), "employer", 6),
+                 "ADMIT"),
             ],
             check,
-        )
+        )  # fmt: skip

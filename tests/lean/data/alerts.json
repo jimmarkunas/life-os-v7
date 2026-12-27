@@ -1,0 +1,9 @@
+{
+  "private": ["Secret", "secret.example", "hash", "page-1", "page-2"],
+  "job": {"title": "Secret Title", "company": "Secret Co", "first_seen": "2026-10-13 15:30:00", "last_seen": "2026-10-13 15:30:00", "updated_at": "2026-10-13 15:30:00"},
+  "messages": {
+    "aaaaaaaaaaaaaaaa": [["PUBLISHED", null, "page-1", true], ["PUBLISHED", null, "page-2", false], ["HOLD", "http_503", null, false], ["EXCLUDED_FIT", "Fit 67 below 68", null, false], ["NEW", null, null, false], ["DUPLICATE", "dup_of_final_url", null, false], ["WEIRD", null, null, false]],
+    "bbbbbbbbbbbbbbbb": [["PUBLISHED", null, "page-9", true], ["HOLD", "link_mismatch", null, false]]
+  },
+  "gather": [["dice", 0, 42], ["jobright", 1, 70], ["quiet-board", 0, 41], ["web:braze", 0, 70], ["web:figma", 0, 70], ["web:examplefeed", 0, 70], ["lensa", 0, 70], ["web:openjobs", 0, 70]]
+}

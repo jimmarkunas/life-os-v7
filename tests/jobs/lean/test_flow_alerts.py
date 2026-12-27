@@ -1,46 +1,47 @@
-"""The Jobs alerts: counts in, alerts out (detect), the counts read from the store (gather), the daily evidence, and
-the live stage that pushes each alert once and records what was delivered.
-"""
+"""The Jobs alerts: detect, gather, the daily evidence, the live stage that pushes each alert once and records
+delivery, and `alerts-state`, the read-only diagnostic and per-message trace (counts and codes only)."""
 
 import datetime as dt
+import hashlib
+import json
+import os
 import unittest
 from unittest import mock
 
-from lifeos.jobs import alerts as jobs_alerts, daily
+from lifeos.jobs import alerts as jobs_alerts, alertstate, daily, store
 from lifeos.platform import alerts
-from tests.lean import Db, make, rows
+from tests.lean import Db, Rows, example, make, rows
 
-NOW = dt.datetime(2026, 10, 25, 12, 0)
+NOW, TRACE = dt.datetime(2026, 10, 25, 12, 0), example("alerts")
 QUIET = {"published_24h": 5, "sources_failing": 0, "stuck_jobs": 0}
+TOKEN = {"timer_token": {"label": "Timer token", "expires": "2026-10-31", "renew": "renew it"}}
 
 
 def day(back):
     return (NOW.date() - dt.timedelta(days=back)).isoformat()
 
 
-def keys(found):
-    return sorted(a.key for a in found)
+def ref(message):
+    return hashlib.sha256(message.encode()).hexdigest()
 
 
-class Detect(unittest.TestCase):
+class Alerts(unittest.TestCase):
+    def setUp(self):
+        self.db, self.pushed = Db().serve(self, store), []
+
     def test_each_condition_raises_its_own_alert_with_a_stable_key_and_severity(self):
-        failing_days = {
-            "board_reads": {day(0): 200},
-            "board_failed": {day(0): 80},
-            "search_calls": {day(0): 30},
-            "search_failed": {day(0): 15},
-            "hold_total": {day(2): 30, day(1): 36, day(0): 44},
-            "hold_touched_24h": {day(0): 0},
-        }
-
-        def check(case, counts, expected, severity):
-            found = jobs_alerts.detect({**QUIET, **counts}, NOW)
-            self.assertEqual(keys(found), expected)
-            self.assertTrue(all(a.severity == severity for a in found))
-
-        stopped = [("lensa", 41.2), ("jobright", 9.0)]
+        failing = {"board_reads": {day(0): 200}, "board_failed": {day(0): 80}, "search_calls": {day(0): 30}}
+        failing |= {"search_failed": {day(0): 15}, "hold_touched_24h": {day(0): 0}}
+        failing["hold_total"] = {day(2): 30, day(1): 36, day(0): 44}
+        stopped = {"stopped_sources": [("lensa", 41.2), ("jobright", 9.0)]}
         yields = {"yield_72h": {"web:gh": {"HOLD": 30}}, "yield_7d": {"discover": {"HOLD": 40, "PUBLISHED": 1}}}
-        daily_keys = ["board_reads_failing", "hold_not_retried", "hold_rising", "search_failing"]
+
+        def check(case, counts, expected, severity, now=NOW, words=""):
+            found = jobs_alerts.detect({**QUIET, **counts}, now, TOKEN if words else None)
+            self.assertEqual(sorted(a.key for a in found), expected)
+            self.assertEqual({a.severity for a in found} | {severity}, {severity})
+            self.assertTrue(all(words in (a.title if now != NOW else a.detail) for a in found if words))
+
         rows(
             self,
             [
@@ -48,37 +49,18 @@ class Detect(unittest.TestCase):
                 ("sources failing", {"sources_failing": 2}, ["sources_failing"], alerts.INFO),
                 ("24 stuck is under the line", {"stuck_jobs": 24}, [], alerts.INFO),
                 ("25 stuck", {"stuck_jobs": 25}, ["stuck_jobs"], alerts.INFO),
-                (
-                    "stopped sources page once each",
-                    {"stopped_sources": stopped},
-                    [f"source_stopped_{n}" for n in ("jobright", "lensa")],
-                    alerts.PAGE,
-                ),
+                ("stopped sources page once each", stopped, ["source_stopped_jobright", "source_stopped_lensa"], alerts.PAGE),
                 ("stuck early and low yield", yields, ["source_stuck_web_gh", "source_yield_discover"], alerts.INFO),
-                ("daily evidence", {"daily": failing_days}, daily_keys, alerts.INFO),
+                ("daily evidence", {"daily": failing}, ["board_reads_failing", "hold_not_retried", "hold_rising",
+                 "search_failing"], alerts.INFO),
+                ("eight days before expiry", {}, ["expiry_soon_timer_token"], alerts.INFO, dt.datetime(2026, 10, 23), "8 day"),
+                ("seven days before", {}, ["expiry_timer_token"], alerts.PAGE, dt.datetime(2026, 10, 24), "7 day"),
+                ("two days after", {}, ["expiry_timer_token"], alerts.PAGE, dt.datetime(2026, 11, 2), "expired"),
             ],
             check,
-        )
-        lensa = [a for a in jobs_alerts.detect({**QUIET, "stopped_sources": stopped}, NOW) if a.key.endswith("lensa")]
+        )  # fmt: skip
+        lensa = [a for a in jobs_alerts.detect({**QUIET, **stopped}, NOW) if a.key.endswith("lensa")]
         self.assertIn("41.2 a day", lensa[0].detail)
-
-    def test_a_credential_expiry_is_noticed_two_weeks_before_and_pages_from_a_week_before(self):
-        listed = {"timer_token": {"label": "Timer token", "expires": "2026-10-31", "renew": "renew it"}}
-
-        def check(case, now, key, severity, words):
-            (found,) = jobs_alerts.detect(QUIET, now, listed)
-            self.assertEqual((found.key, found.severity), (key, severity))
-            self.assertIn(words, found.title)
-
-        rows(
-            self,
-            [
-                ("eight days before", dt.datetime(2026, 10, 23), "expiry_soon_timer_token", alerts.INFO, "8 day"),
-                ("seven days before", dt.datetime(2026, 10, 24), "expiry_timer_token", alerts.PAGE, "7 day"),
-                ("two days after", dt.datetime(2026, 11, 2), "expiry_timer_token", alerts.PAGE, "expired"),
-            ],
-            check,
-        )
 
     def test_replaying_twelve_days_of_a_stuck_source_opens_its_alert_exactly_once(self):
         state, told, window = {}, [], []
@@ -97,104 +79,99 @@ class Detect(unittest.TestCase):
                     state.pop(key)
         self.assertEqual((told.count("open"), told.count("resolved")), (1, 0))
 
-
-class Gather(unittest.TestCase):
-    """A source that normally brings 3+ jobs a day (over the 14 days before the last 24 hours) and brought none has
-    stopped, unless its board or feed was read fine or it is retired.
-    """
-
-    def store(self, feed_status):
-        db = Db()
-        self.addCleanup(db.raw.close)
-        n = 0
-        for source, recent, base in (
-            ("dice", 0, 42),  # 3.0 a day: stopped
-            ("jobright", 1, 70),  # still delivering
-            ("quiet-board", 0, 41),  # 2.9 a day: never busy enough
-            ("web:braze", 0, 70),  # its board was read in full in the window
-            ("web:figma", 0, 70),  # 5.0 a day: stopped
-            ("web:examplefeed", 0, 70),  # a feed
-            ("lensa", 0, 70),  # retired
-            ("web:openjobs", 0, 70),  # retired
-        ):
+    def test_gather_flags_only_a_busy_source_that_went_quiet(self):
+        """3+ a day over the 14 days before the last 24 hours and none since, unless read fine or retired."""
+        for source, recent, base in TRACE["gather"]:  # web:braze's board was read in full; lensa, openjobs retired
             for hours in [2] * recent + [48] * base:
-                n += 1
-                seen = NOW - dt.timedelta(hours=hours)
-                db.insert("v7_jobs", **make("jobs_row", dedupe_key=f"k{n}", source=source, first_seen=seen))
-        for n in range(70):  # busy only before the baseline: not counted
-            db.insert(
-                "v7_jobs",
-                **make("jobs_row", dedupe_key=f"old{n}", source="old-board", first_seen=NOW - dt.timedelta(days=20)),
-            )
-        db.insert("v7_sources", source_id="braze", kind="ats", due_at=NOW, last_complete_at=NOW - dt.timedelta(hours=1))
-        db.insert("v7_feed", feed_id="examplefeed", applied_at=NOW, status=feed_status)
-        return db
+                self.db.job(source=source, first_seen=NOW - dt.timedelta(hours=hours))
+        for _ in range(70):  # busy only before the baseline: not counted
+            self.db.job(source="old-board", first_seen=NOW - dt.timedelta(days=20))
+        self.db.insert("v7_sources", source_id="braze", kind="ats", due_at=NOW, last_complete_at=NOW)
+        self.db.insert("v7_feed", feed_id="examplefeed", applied_at=NOW, status="OK")
 
-    def test_only_a_busy_source_that_went_quiet_is_flagged(self):
         def check(case, feed_status, expected):
-            self.assertEqual(jobs_alerts.gather(self.store(feed_status), NOW)["stopped_sources"], expected)
+            self.db.raw.execute("UPDATE v7_feed SET status=?", (feed_status,))
+            self.assertEqual(jobs_alerts.gather(self.db, NOW)["stopped_sources"], expected)
 
         stopped = [("dice", 3.0), ("web:figma", 5.0)]
-        rows(
-            self,
-            [
-                ("a feed read without error is idle", "OK", stopped),
-                ("a degraded feed still pages", "FAILED", sorted(stopped + [("web:examplefeed", 5.0)])),
-            ],
-            check,
-        )
+        rows(self, [("a feed read fine is idle", "OK", stopped), ("a degraded feed pages", "FAILED",
+             sorted(stopped + [("web:examplefeed", 5.0)]))], check)  # fmt: skip
 
+    def test_two_stage_runs_add_up_in_one_row_per_name_and_day(self):
+        at = dt.datetime(2026, 10, 26, 3, 0, tzinfo=dt.timezone.utc)  # 10 PM on the 25th in Central time
+        counts = {"complete": 100, "failed": 10, "failed_why": {"not_found": 4}}
+        self.assertEqual(daily.record("boards", counts, store.connect, at), {"board_reads": 110, "board_failed": 6})
+        daily.record("boards-backfill", {"complete": 50, "failed": 0, "failed_why": {}}, store.connect, at)
+        got = {(r["name"], r["value"]) for r in self.db.rows("v7_daily_counts", "day=?", "2026-10-25")}
+        self.assertEqual(got, {("board_reads", 160), ("board_failed", 6)})
 
-class LiveStage(unittest.TestCase):
-    """`alerts-open --live`: snapshot the HOLD pile, read the counts, push each new alert once, record delivery."""
-
-    def setUp(self):
-        self.db = Db()
-        self.addCleanup(self.db.raw.close)
+    def test_a_failed_push_is_retried_next_run_and_a_delivered_one_is_never_repeated(self):
         for back, reads in ((1, 200), (0, 100)):  # half the board reads of two days failed
             for name, n in (("board_reads", reads), ("board_failed", reads // 2)):
                 self.db.insert("v7_daily_counts", day=NOW.date() - dt.timedelta(days=back), name=name, value=n)
-        self.pushed = []
+        listed = {"timer_token": {**TOKEN["timer_token"], "expires": "2026-10-28"}}
+        self.enterContext(mock.patch.object(jobs_alerts.credentials, "expiries", return_value=listed))
 
-    def run_stage(self, refuse=""):
-        def send(topic, title, body, severity):
-            self.pushed.append((topic, title))
-            return not (refuse and refuse in title)
+        def run(refuse="\0"):
+            def send(topic, title, body, severity):
+                self.pushed.append((topic, title))
+                return refuse not in title
 
-        listed = {"timer_token": {"label": "Timer token", "expires": "2026-10-28", "renew": "renew it"}}
-        with (
-            mock.patch.object(jobs_alerts.store, "connect", self.db.connect),
-            mock.patch.object(jobs_alerts.store, "ensure_schema", lambda c: None),
-            mock.patch.object(jobs_alerts.credentials, "expiries", return_value=listed),
-        ):
-            return jobs_alerts.run(0, True, environ={"NTFY_TOPIC": "t"}, now=NOW, send=send)
+            got = jobs_alerts.run(0, True, environ={"NTFY_TOPIC": "t"}, now=NOW, send=send)
+            return got, {r["alert_key"]: bool(r["last_notified"]) for r in self.db.rows("v7_alerts", "status='OPEN'")}
 
-    def notified(self):
-        return {r["alert_key"]: r["last_notified"] is not None for r in self.db.rows("v7_alerts", "status='OPEN'")}
-
-    def test_a_failed_push_is_retried_next_run_and_a_delivered_one_is_never_repeated(self):
-        first = self.run_stage(refuse="Board reads")
+        first, notified = run(refuse="Board reads")
         self.assertEqual((first["sent"], first["failed"], first["opened"], len(self.pushed)), (2, 1, 3, 3))
-        self.assertEqual(first["monitors"]["board_reads_failing"], 0.5)
-        self.assertEqual(self.notified(), {"board_reads_failing": False, "expiry_timer_token": True, "quiet_24h": True})
-        self.assertEqual({topic for topic, _ in self.pushed}, {"t"})
+        self.assertEqual((first["monitors"]["board_reads_failing"], {t for t, _ in self.pushed}), (0.5, {"t"}))
+        self.assertEqual(notified, {"board_reads_failing": False, "expiry_timer_token": True, "quiet_24h": True})
         self.pushed.clear()
-        second = self.run_stage()
+        second, notified = run()
         self.assertEqual((second["opened"], second["sent"], second["failed"]), (0, 1, 0))
         self.assertEqual([title for _, title in self.pushed], ["Still open: Board reads failing"])
-        self.assertTrue(all(self.notified().values()))
+        self.assertEqual(set(notified.values()), {True})
         hold = self.db.rows("v7_daily_counts", "name='hold_total'")
         self.assertEqual([(r["day"], r["value"]) for r in hold], [(NOW.date(), 0)])  # the pile is snapshotted
 
+    def test_the_diagnostic_only_reads_and_gives_counts_codes_and_page_bodies(self):
+        old, newer = NOW - dt.timedelta(hours=50), NOW - dt.timedelta(hours=30)
+        canned = [("READY", 1, 0, "none", None, 3, old), ("READY", 1, 0, "none", None, 2, newer)]
+        db = Rows({"FROM v7_jobs": canned + [("RESOLVED", 0, 0, "none", "no_job_id 12", 4, old)]})
+        want = {"READY|link=1|page=0|fit=none|none": [5, 50], "RESOLVED|link=0|page=0|fit=none|no_job_id N": [4, 50]}
+        self.assertEqual(alertstate.stuck(db, NOW), want)
+        self.assertTrue(all(sql.startswith("SELECT") for sql, _ in db.sql))  # it only reads
+        for summary, full in ((None, "A plain description line"), ("Short summary", "ignored")):
+            job = self.db.job(status="READY")
+            self.db.insert(
+                "v7_job_descriptions", **make("store_description_row", job_id=job, full_text=full, summary=summary)
+            )
+            self.db.insert("v7_job_fit", **make("store_fit_row", job_id=job))
+        self.db.raw.execute("PRAGMA query_only = ON")  # the engine itself refuses any write from here on
+        got = alertstate.publish_bodies(self.db.cursor())
+        self.db.raw.execute("PRAGMA query_only = OFF")
+        self.assertEqual([body["blocks"] for body in got], [3, 3])  # marker, heading, one paragraph each
 
-class DailyEvidence(unittest.TestCase):
-    def test_two_stage_runs_add_up_in_one_row_per_name_and_day(self):
-        db = Db()
-        self.addCleanup(db.raw.close)
-        at = dt.datetime(2026, 10, 26, 3, 0, tzinfo=dt.timezone.utc)  # 10 PM on the 25th in Central time
-        connect = lambda: db  # noqa: E731
-        counts = {"complete": 100, "failed": 10, "failed_why": {"not_found": 4}}
-        self.assertEqual(daily.record("boards", counts, connect, at), {"board_reads": 110, "board_failed": 6})
-        daily.record("boards-backfill", {"complete": 50, "failed": 0, "failed_why": {}}, connect, at)
-        got = {(r["name"], r["value"]) for r in db.rows("v7_daily_counts", "day=?", "2026-10-25")}
-        self.assertEqual(got, {("board_reads", 160), ("board_failed", 6)})
+    def test_the_message_trace_carries_counts_only_and_replaces_the_report_when_selected(self):
+        self.db.raw.create_function("SHA2", 2, lambda value, bits: ref(str(value)))
+        for message, vacancies in TRACE["messages"].items():
+            for status, reason, page, verified in vacancies:
+                n = self.db.jobs + 1
+                job = {"status": status, "unresolved_reason": reason, "notion_page_id": page, **TRACE["job"]}
+                job["verified_at"] = job["first_seen"] if verified else None
+                self.db.job(**job, source_url=f"https://secret.example/{n}")
+                self.db.insert("v7_job_sources", job_id=n, source="jobright", source_url_hash=f"hash{n}",
+                               gmail_message_id=message, seen_at=NOW)  # fmt: skip
+        a, b = TRACE["messages"]
+        text = json.dumps(alertstate.trace(ref(a)))
+        keys = [f"{n:064d}" for n in range(1, self.db.jobs + 1)]  # each job's Stable Job Key
+        for private in TRACE["private"] + keys + [a, ref(a)]:
+            self.assertNotIn(private, text)
+        self.assertIn('"associations": 7', text)
+        with mock.patch.dict(os.environ, {"ALERTS_MESSAGE_REF": f" {ref(b)} "}):
+            got = alertstate.run(0, False)
+        self.assertEqual((sorted(got), got["message_trace"]["associations"]), (["message_trace", "observed_at"], 2))
+        with (
+            mock.patch.dict(os.environ, {"ALERTS_MESSAGE_REF": ""}),
+            mock.patch.object(store, "connect", side_effect=store.StoreError("STORE_CONFIG_MISSING:X")),
+            self.assertRaises(store.StoreError),
+        ):
+            alertstate.run(0, False)  # no selector: the store report, which needs the store

@@ -1,207 +1,25 @@
 {
-  "profile": {
-    "years": 15,
-    "scope": {
-      "team_size": 10,
-      "budget_usd": 20000000,
-      "global": "direct",
-      "enterprise": "direct",
-      "multi_team": "direct",
-      "executive": "adjacent",
-      "people_leadership": "direct"
-    },
-    "capabilities": [
-      {
-        "id": "erp",
-        "label": "ERP integrations",
-        "class": "direct",
-        "terms": [
-          "netsuite",
-          "erp"
-        ],
-        "committed": true
-      },
-      {
-        "id": "cms",
-        "label": "headless CMS",
-        "class": "adjacent",
-        "terms": [
-          "contentful",
-          "cms"
-        ]
-      },
-      {
-        "id": "pay",
-        "label": "payments",
-        "class": "direct",
-        "terms": [
-          "stripe",
-          "payment"
-        ],
-        "bucket": "skill"
-      },
-      {
-        "id": "etl",
-        "label": "data pipelines",
-        "class": "method",
-        "terms": [
-          "etl",
-          "snowflake"
-        ]
-      },
-      {
-        "id": "pm",
-        "label": "program delivery",
-        "class": "direct",
-        "terms": [
-          "program management",
-          "delivery"
-        ],
-        "bucket": "skill"
-      }
-    ],
-    "functions": [
-      {
-        "terms": [
-          "program manager",
-          "technical program manager",
-          "roadmap"
-        ],
-        "class": "direct"
-      },
-      {
-        "terms": [
-          "implementation",
-          "integration"
-        ],
-        "class": "adjacent"
-      }
-    ],
-    "advantage": [
-      "ai",
-      "automation"
-    ],
-    "specialization": [
-      "technical program manager"
-    ],
-    "exclusions": [
-      {
-        "id": "acme",
-        "reason": "named employer",
-        "terms": [
-          "acmecorp"
-        ],
-        "where": "company"
-      }
-    ]
-  },
+  "profile": {"years": 15, "scope": {"team_size": 10, "budget_usd": 20000000, "global": "direct", "enterprise": "direct", "multi_team": "direct", "executive": "adjacent", "people_leadership": "direct"}, "capabilities": [{"id": "erp", "label": "ERP integrations", "class": "direct", "terms": ["netsuite", "erp"], "committed": true}, {"id": "cms", "label": "headless CMS", "class": "adjacent", "terms": ["contentful", "cms"]}, {"id": "pay", "label": "payments", "class": "direct", "terms": ["stripe", "payment"], "bucket": "skill"}, {"id": "etl", "label": "data pipelines", "class": "method", "terms": ["etl", "snowflake"]}, {"id": "pm", "label": "program delivery", "class": "direct", "terms": ["program management", "delivery"], "bucket": "skill"}], "functions": [{"terms": ["program manager", "technical program manager", "roadmap"], "class": "direct"}, {"terms": ["implementation", "integration"], "class": "adjacent"}], "advantage": ["ai", "automation"], "specialization": ["technical program manager"], "exclusions": [{"id": "acme", "reason": "named employer", "terms": ["acmecorp"], "where": "company"}]},
   "posting": "About the role\nWe are hiring a Technical Program Manager to lead delivery of our commerce platform.\n\nResponsibilities\n• Own the program roadmap and drive delivery across multiple teams\n• Lead integration of NetSuite with the storefront and payment providers\n• Report to executive stakeholders on a global enterprise program\n\nRequirements\n• 8+ years of experience in program management delivering enterprise software\n• Experience with NetSuite, Stripe and Contentful\n• Strong communication skills\n• Experience leading a team of 8 people\n• Bachelor's degree\n\nPreferred\n• Familiarity with Snowflake\n• Experience with Kubernetes\nJoin a collaborative remote team shipping software for merchants worldwide. Join a collaborative remote team shipping software for merchants worldwide. Join a collaborative remote team shipping software for merchants worldwide. Join a collaborative remote team shipping software for merchants worldwide. Join a collaborative remote team shipping software for merchants worldwide. Join a collaborative remote team shipping software for merchants worldwide. Join a collaborative remote team shipping software for merchants worldwide. Join a collaborative remote team shipping software for merchants worldwide. Join a collaborative remote team shipping software for merchants worldwide. Join a collaborative remote team shipping software for merchants worldwide. Join a collaborative remote team shipping software for merchants worldwide. Join a collaborative remote team shipping software for merchants worldwide. ",
-  "request": {
-    "title": "Technical Program Manager",
-    "description": "Run delivery for a synthetic commerce platform.",
-    "profile": {
-      "years": 15
-    }
-  },
-  "meter": {
-    "stop": 50,
-    "windows": [
-      {
-        "label": "5h",
-        "used": 0,
-        "reset_at": "2026-10-20T07:12:19+00:00"
-      },
-      {
-        "label": "Week",
-        "used": 1,
-        "reset_at": "2026-10-24T21:26:54+00:00"
-      }
-    ]
-  },
+  "request": {"title": "Technical Program Manager", "description": "Run delivery for a synthetic commerce platform.", "profile": {"years": 15}},
   "employer_about": {
     "about": "About Acme\nAcme makes NetSuite and ERP integration products and a payment platform used by enterprise teams.\n",
     "role": "About the role\nWe are hiring a Technical Program Manager to run our roadmap.\n\nResponsibilities\n• Own the program roadmap and drive delivery across multiple teams\n• Report to executive stakeholders on a global enterprise program\n\nRequirements\n• 8+ years of experience in program management\n• Experience leading a team of 8 people\n• Strong communication skills\n\n",
     "filler": "Join a collaborative remote team shipping software for merchants worldwide. Join a collaborative remote team shipping software for merchants worldwide. Join a collaborative remote team shipping software for merchants worldwide. Join a collaborative remote team shipping software for merchants worldwide. Join a collaborative remote team shipping software for merchants worldwide. Join a collaborative remote team shipping software for merchants worldwide. Join a collaborative remote team shipping software for merchants worldwide. Join a collaborative remote team shipping software for merchants worldwide. Join a collaborative remote team shipping software for merchants worldwide. Join a collaborative remote team shipping software for merchants worldwide. Join a collaborative remote team shipping software for merchants worldwide. Join a collaborative remote team shipping software for merchants worldwide. "
   },
   "semantic": {
-    "profile": {
-      "years": 10,
-      "capabilities": [
-        {
-          "id": "risk",
-          "label": "risk mgmt",
-          "class": "direct",
-          "terms": [
-            "risk management"
-          ],
-          "bucket": "skill"
-        }
-      ]
-    },
+    "profile": {"years": 10, "capabilities": [{"id": "risk", "label": "risk mgmt", "class": "direct", "terms": ["risk management"], "bucket": "skill"}]},
     "line": "Experience overseeing program exposure and issue tracking across teams"
   },
   "sync": {
-    "capability": {
-      "id": "nsync_example",
-      "label": "an invented strength",
-      "class": "direct",
-      "committed": true,
-      "bucket": "skill",
-      "terms": [
-        "invented skill"
-      ]
-    },
-    "base": {
-      "years": 5,
-      "capabilities": [
-        {
-          "id": "kept",
-          "label": "kept",
-          "class": "adjacent",
-          "terms": [
-            "kept term"
-          ]
-        }
-      ]
-    }
+    "capability": {"id": "nsync_example", "label": "an invented strength", "class": "direct", "committed": true, "bucket": "skill", "terms": ["invented skill"]},
+    "base": {"years": 5, "capabilities": [{"id": "kept", "label": "kept", "class": "adjacent", "terms": ["kept term"]}]}
   },
   "stored_answers": {
-    "held": {
-      "status": "PUBLISHED",
-      "title": "Program Manager 1",
-      "cloud_status": "HELD",
-      "cloud_reason": "PUBLISHED_WOULD_EXCLUDE",
-      "cloud_score": 41,
-      "cloud_confidence": "high",
-      "cloud_rationale": "Thin delivery ownership.",
-      "cloud_model": "gpt-6-luna"
-    },
-    "kept_before_new_brief": {
-      "title": "Product Owner (Technical)",
-      "company": "Revolut Ltd",
-      "status": "PUBLISHED",
-      "admission": "REVIEW",
-      "cloud_status": "CANARY",
-      "cloud_at": "2026-10-20 12:00:00",
-      "cloud_score": 68,
-      "cloud_run_id": "old"
-    },
-    "kept_audit_excluded": {
-      "title": "Product Owner (UX)",
-      "company": "Revolut Ltd",
-      "status": "EXCLUDED_FIT",
-      "admission": "EXCLUDE",
-      "lane": "Scale-Up",
-      "location_text": "Lagos, Nigeria",
-      "route_evidence": "Scale-up:POSITIVE",
-      "source": "web:su-example-ltd",
-      "unresolved_reason": "excluded_fit",
-      "cloud_status": "CANARY",
-      "cloud_score": 58,
-      "cloud_confidence": "high",
-      "cloud_rationale": "Aligned on delivery ownership.",
-      "cloud_model": "gpt-6-luna",
-      "admission_reason": "Fit 58 below 60"
-    }
-  }
+    "a held answer that cannot be promoted stays a named failure": {"row": {"status": "PUBLISHED", "title": "Program Manager 1", "cloud_status": "HELD", "cloud_reason": "PUBLISHED_WOULD_EXCLUDE", "cloud_score": 41, "cloud_confidence": "high", "cloud_rationale": "Thin delivery ownership.", "cloud_model": "gpt-6-luna", "text": null, "page": "page-1"}, "pass": "release_held", "runs": [[0, 1], [0, 0]], "want": {"cloud_status": "DEGRADED", "cloud_reason": "CANARY_PROMOTION_FAILED", "admission": "ADMIT"}},
+    "a keep-list role answered before the new brief is cleared once and keeps its score": {"row": {"title": "Product Owner (Technical)", "company": "Revolut Ltd", "status": "PUBLISHED", "admission": "REVIEW", "cloud_status": "CANARY", "cloud_at": "2026-10-20 12:00:00", "cloud_score": 68, "cloud_run_id": "old", "page": "page-1"}, "pass": "reask_kept", "runs": [1, 0], "want": {"cloud_status": null, "cloud_run_id": null, "cloud_score": 68}},
+    "an audit-excluded role the policy still excludes stays excluded": {"row": {"title": "Product Owner (UX)", "company": "Revolut Ltd", "status": "EXCLUDED_FIT", "admission": "EXCLUDE", "lane": "Scale-Up", "location_text": "Lagos, Nigeria", "route_evidence": "Scale-up:POSITIVE", "source": "web:su-example-ltd", "unresolved_reason": "excluded_fit", "cloud_status": "CANARY", "cloud_score": 58, "cloud_confidence": "high", "cloud_rationale": "Aligned on delivery ownership.", "cloud_model": "gpt-6-luna", "admission_reason": "Fit 58 below 60"}, "pass": "repromote_kept", "runs": [[1, 0]], "want": {"admission": "EXCLUDE", "status": "EXCLUDED_FIT"}}
+  },
+  "job": {"status": "READY", "title": "Technical Program Manager", "company": "Acme", "lane": "Newsletter", "location_text": "Remote - United States", "final_apply_url": "https://boards.greenhouse.io/acme/jobs/100", "source": "jobright", "first_seen": "2026-10-18 22:00:00"},
+  "meter": {"stop": 50, "windows": [{"label": "5h", "used": 0, "reset_at": "2026-10-20T07:12:19+00:00"}, {"label": "Week", "used": 1, "reset_at": "2026-10-24T21:26:54+00:00"}]}
 }

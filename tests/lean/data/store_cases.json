@@ -1,0 +1,21 @@
+{
+  "skilled_worker": [["a sponsor in the UK", {}, "ADMIT"], ["pay below the floor", {"pay_min": 50000, "pay_currency": "£"}, "EXCLUDE"],
+    ["sponsor unresolved", {"route": {}}, "REVIEW"], ["no posting date", {"days": null}, "REVIEW"],
+    ["market unknown: never assumed UK", {"market": null}, "REVIEW"], ["UK-remote or unplaced", {"geography": "UNRESOLVED"}, "REVIEW"],
+    ["outside the UK", {"geography": "NEGATIVE"}, "EXCLUDE"], ["employer not on the register", {"route": {"Skilled Worker": "NEGATIVE"}}, "EXCLUDE"],
+    ["20 days old: 14 is the limit", {"days": 20}, "EXCLUDE"]],
+  "human_states": [["applied", {"Applied": true}, "X", "Y", "applied"],
+    ["applied on", {"Applied On": {"type": "date", "date": {"start": "2026-09-01"}}}, "X", "Y", "applied_on"],
+    ["saturn decision", {"Saturn Decision": {"type": "select", "select": {"name": "Pursue"}}}, "X", "Y", "saturn_decision"],
+    ["hiring pipeline", {}, "Acme Inc", "Programme Manager", "hiring_pipeline"]],
+  "twins": [["the aggregator page came first", {"1": "Chicago, IL", "2": "Remote / Enterprise Software"}, [], [[1, 2]]],
+    ["another place", {"1": "Austin, TX", "2": "Remote"}, [], []], ["no place to match", {"1": "Remote", "2": "Remote"}, [], []],
+    ["the ATS page is going", {"1": "Chicago, IL"}, [2], []], ["the aggregator page is going", {"1": "Chicago, IL"}, [1], []]],
+  "receipts": [["good", {"protected": true, "protection": {"required_status_checks": {"contexts": ["unit-tests"]}}}, true, "BRANCH_PROTECTION_OK", "PASS"],
+    ["not protected", {"protected": false}, false, "BRANCH_NOT_PROTECTED", "FAIL"],
+    ["other check", {"protected": true, "protection": {"required_status_checks": {"contexts": ["x"]}}}, false, "REQUIRED_CHECK_MISSING", "FAIL"],
+    ["hidden", {"protected": true}, false, "PROTECTION_DETAIL_HIDDEN", "UNVERIFIED"], ["odd flag", {"protected": "yes"}, false, "PROTECTION_UNREADABLE", "UNVERIFIED"],
+    ["junk", "junk", false, "PROTECTION_UNREADABLE", "UNVERIFIED"], ["down", "<no route>", false, "PROTECTION_UNREADABLE", "UNVERIFIED"]],
+  "funnel": [["silent", {}], ["stuck_at_link", {"NEW": 5}], ["stuck_at_read", {"RESOLVED": 4, "EXCLUDED_FIT": 1}],
+    ["found_none_published", {"EXCLUDED_FIT": 5}], ["flowing", {"EXCLUDED_FIT": 5, "PUBLISHED": 1}]]
+}
