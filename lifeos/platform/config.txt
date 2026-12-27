@@ -150,6 +150,9 @@ NOTION_GROOMING_STATE input Owner-only file the Notion grooming scanner keeps: f
 NOTION_GROOMING_POLICY input Optional JSON file of freshness limits for the Notion grooming scanner ({"freshness": {page id: days}, "protected": {page id: reason}}); protected pages and their descendants are judged only for credentials
 NOTION_GROOMING_MAX_CALLS input Optional cap on Notion calls for one grooming scan (default 20000); past it the run writes nothing
 NOTION_GROOMING_MAX_SECONDS input Optional cap on seconds for one grooming scan (default 1200); past it the run writes nothing
+NOTION_FIXER_SWITCH input Off unless "on": with --apply the Notion fixer changes pages; nothing sets it, so the fixer only previews
+NOTION_FIXER_BACKUP_DIR input Folder outside the repository where the Notion fixer saves a copy of each page (mode 0600) before changing it
+NOTION_FIXER_STATE input Owner-only file the Notion fixer keeps: the day, how many pages it changed that day (at most 10) and fingerprints of pages it skipped (no text)
 NOTION_BILLS_DATA_SOURCE_ID input Notion data source id (bills)
 NOTION_BILLS_TOKEN secret Notion integration token for the bills integration
 NOTION_FIT_SYNC_TOKEN secret Notion integration token for the fit_sync integration

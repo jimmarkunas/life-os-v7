@@ -32,7 +32,10 @@ def strings_and_code(path):
 class HumanStateIsNeverDestroyed(unittest.TestCase):
     def test_every_trash_call_sits_behind_a_protection_check(self):
         users = {p.name: p.read_text() for p in CODE if '"in_trash": True' in p.read_text()}
-        self.assertEqual(sorted(users), ["agent_inbox.py", "audit.py", "connections.py", "reset.py", "retention.py"])
+        self.assertEqual(
+            sorted(users),
+            ["agent_inbox.py", "audit.py", "connections.py", "reset.py", "retention.py"],
+        )  # the Notion fixer trashes nothing: copies and empty pages are only listed for Jim
         self.assertLess(users["audit.py"].index("guard.protection"), users["audit.py"].index('"in_trash": True'))
         self.assertLess(
             users["reset.py"].index("_no_total(r)"), users["reset.py"].index('"in_trash": True')
