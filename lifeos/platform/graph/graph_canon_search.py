@@ -63,10 +63,97 @@ SIZE, BEST, PER_PAGE, CANDIDATES = 600, 10, 3, 200
 SHORT = 192  # the first numbers of a vector say most (the model is made so): they pick what is compared whole
 POLL_SECONDS, LIST_SECONDS = 300, 3600  # what changed lately; every page, which also shows what moved or is gone
 RULES = "3"  # raise it when what is left out changes: every page is read again, what is cut alike keeps its measure
-# Below both of these nothing fits well, and the answer says so; it never takes a passage away. Measured with
-# nomic-embed-text over this repository's public rule files: the best passage for a related made-up question scored 0.65
-# to 0.76, for an unrelated one 0.43 to 0.60.
-CLOSE, SAID = 0.63, 0.5
+# Below one of the first two nothing fits well, and the answer says so; it never takes a passage away. What is as close as
+# SURE fits, whatever its words. Measured with nomic-embed-text over this repository's public rule files: the best passage
+# for a related made-up question scored 0.65 to 0.76, for an unrelated one 0.43 to 0.60; over the real pages an unrelated
+# one that names something of LIFE OS scored up to 0.75, and its best passage held less than half of what it says.
+CLOSE, SAID, SURE = 0.63, 0.5, 0.75
+TOP = 10  # how much more the first places of a ranking count than the later ones when the two are put together
+MORE = 3  # how many further passages the page that ranks first may bring
+
+# How a passage stands to a decision, by the words the pages use for one. A review or proposal is no decision.
+_WHO = r"(?:Jim|the owner|owner|you)"
+_DECIDED = re.compile(
+    rf"\b(?:approved|decided|rejected|chosen|dropped|withdrawn|confirmed|settled|accepted)(?: \w+)? by {_WHO}\b"
+    rf"|\b{_WHO}(?: \w+)? (?:chose|decided|approved|rejected|dropped|picked|confirmed|accepted|agreed)\b"
+    r"|\b(?:Jim|Owner)(?:.s)? (?:answers?|decisions?|choice|approval)\b *[:(\u2014]|\(Jim, [A-Z][a-z]+ \d|\| Jim, "
+    r"|^(?:Approved|Answered|Decided|Outcome|Decision|Verdict|Rejected|Applied)\b[^|\n]{0,30}:"
+    r"|\b(?:is|are|was|were) (?:now )?(?:approved|rejected|withdrawn|signed off)\b"
+    r"|\bbefore Jim approves|\bwaits? for (?:his|Jim.s) (?:yes|approval)|\b\d+ applied\b|\blost to\b",
+    re.I | re.M,
+)
+_DECISIONS = re.compile(  # the title of a section that holds them
+    r"\b(?:current|owner|Jim.s|approved|confirmed|product|earlier|later)\b[^|]{0,30}\bdecisions?\b"
+    r"|\bdecisions?\b[^|]{0,30}\b(?:confirmed|approved|Jim|owner)\b"
+    r"|^\W*(?:[\dA-Z]{1,2}\. )?(?:decisions?|decided|applied|approved)\b",
+    re.I,
+)
+_UNDECIDED = re.compile(r"open decision|decision (?:open|requested|needed)|still requiring", re.I)
+_REVIEW = re.compile(
+    r"for Jim.s (?:review|decision|approval|choice)|(?:decision|question)s? for Jim\b|waiting for Jim|\bif Jim\b"
+    r"|\brecommend(?:ed|ation|s)?\b|\bpropos(?:al|ed|es)\b|\bopen (?:question|decision|point)s?\b"
+    r"|\bnot (?:yet )?approved\b|\bJim.s choice\b|\bone by one, for Jim",
+    re.I,
+)
+_ASKS = re.compile(  # whether something was decided, is allowed or still holds
+    r"\b(?:approv|decid|decision|agree|accept|reject|chos|choose|allow|settled|confirm|still|carried out|go ahead)"
+    r"|^\W*(?:may|can|should|do|does|did|is|are|was|were|has|have)\b",
+    re.I,
+)
+_IN_WORDS = " OR ".join("approved decided decision rejected chose dropped withdrawn confirmed accepted settled".split())
+_PAST = re.compile(r"^\W*superseded (?:by|on) \w", re.I)
+# "This replaces "x"", and the note above a rule that has gone: ""x" below lost to the decision of Dec 25"
+_REPLACES = re.compile(
+    r"\b(?:replac|supersed|overrid)(?:es?|ing)\b([^\n]{0,200})|^([^\n]{0,300})\blost to\b", re.I | re.M
+)
+_NAMES = re.compile(r'["\u201c]([^"\u201c\u201d]{8,}?)["\u201d]|\b(\d{1,2}:\d\d [AP]M)\b')
+_DAY = re.compile(
+    r"^\W*((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2}, \d{4}(?:, \d{1,2}:\d\d [AP]M)?)"
+)
+
+
+def _stands(title, heading, text):
+    """ "decision", "review" (a proposal or a question still open) or "": a guess by its words. It only picks which passages
+    stand side by side; it never goes out, because words cannot tell for sure what was decided."""
+    if not _UNDECIDED.search(heading) and (_DECIDED.search(f"{heading}\n{text}") or _DECISIONS.search(heading)):
+        return "decision"
+    return "review" if _REVIEW.search(f"{title} {heading} {text}") else ""
+
+
+def _when(day):
+    """A day as the pages write it, "Dec 22, 2026, 12:50 PM", as something to compare."""
+    date, _, clock = day.partition(", ")[2].partition(", ")
+    month, number = day.split(", ")[0].split(" ")
+    hour, minute = map(int, clock[:-3].split(":")) if clock else (0, 0)
+    months = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+    return int(date), months.index(month[:3]), int(number), hour % 12 + 12 * clock.endswith("PM"), minute
+
+
+def _replaces(new, old):
+    """Whether a passage says that it replaces another of its page and names it: by some of its words or by its time. One
+    that only quotes those words itself is not meant."""
+
+    def says(q):
+        return len(q.split()) > 2 and re.search(rf'(?<!["\u201c]){re.escape(q.strip(" ."))}', old, re.I)
+
+    new_day, old_day = _DAY.match(new), _DAY.match(old)
+    for match in _REPLACES.finditer(new):
+        if re.search(r"\b(?:not|never|without)\b(?:\s+\w+){0,2}\s*$", new[: match.start()], re.I):
+            continue
+        passage = match.group(0)
+        if re.match(r"\breplac(?:e|es|ing)\b", passage, re.I):
+            passage = re.split(r"\bwith\b", passage, maxsplit=1, flags=re.I)[0]
+        for quoted, at in _NAMES.findall(passage):
+            if quoted and says(quoted):
+                return True
+            if at:
+                if bool(new_day) != bool(old_day):
+                    continue
+                if new_day and _when(new_day[1])[:3] != _when(old_day[1])[:3]:
+                    continue
+                if re.search(rf"(?<!\d){re.escape(at)}(?!\d)", old[:30], re.I):
+                    return True
+    return False
 
 
 def mark(ident):
@@ -476,10 +563,14 @@ class CanonSearch:
 
     # ------------------------------------------------------------------------------------------------ asking
 
+    @staticmethod
+    def _words(text):
+        return [w for w in dict.fromkeys(re.findall(r"[a-z0-9]+", text.casefold())) if memory_honcho._words(w)]
+
     def _by_words(self, db, question):
         """[passage id], the best first, and the share of what the question says that the best of them holds. A rare word
         says more; one that is on no page says most."""
-        words = [w for w in dict.fromkeys(re.findall(r"[a-z0-9]+", question.casefold())) if memory_honcho._words(w)]
+        words = self._words(question)
         if not words:
             return [], 0.0
         find = lambda match, more="": [
@@ -498,15 +589,15 @@ class CanonSearch:
         return ranked, max(said.values(), default=0.0) / holds if holds > 0 else 0.0
 
     def _by_meaning(self, question):
-        """[passage id], the best first, and how close that is; None when the model is silent."""
+        """[passage id], the best first, how close that is, and the question as measured; None when the model is silent."""
         try:
             asked = _known(small(self._embed(question, True)))
         except Exception:  # noqa: BLE001  silent: the words answer, marked uncertain
-            return None, 0.0
+            return None, 0.0, None
         held, quick = self._vectors, _known(asked[0][:SHORT])
         first = heapq.nlargest(2 * CANDIDATES, ((_close(quick, h[2]), i) for i, h in list(held.items())))
         near = sorted(((_close(asked, held[i][1]), i) for _, i in first if i in held), reverse=True)
-        return [i for _, i in near[:CANDIDATES]], near[0][0] if near else 0.0
+        return [i for _, i in near[:CANDIDATES]], near[0][0] if near else 0.0, asked
 
     def ask(self, question, note):
         """The router's provider: at most BEST passages, by the two rankings together, and PER_PAGE of one page.
@@ -521,24 +612,141 @@ class CanonSearch:
         finally:
             self._asking -= 1
 
-    def _answer(self, db, question, note):
-        near, close = self._by_meaning(question)
-        worded, said = self._by_words(db, question)
+    @staticmethod
+    def _merge(*ranked):
+        """The rankings together, the best first: what stands at the top of one counts, also when the other misses it."""
         score = {}
-        for ranked in (near or [], worded):
-            for place, ident in enumerate(ranked):
-                score[ident] = score.get(ident, 0.0) + 1 / (60 + place)
-        facts, pages = [], {}
-        for ident in sorted(score, key=lambda i: (-score[i], i)):
-            row = db.execute(
-                "SELECT p.page, w.title, w.heading, w.text, g.edited FROM passage p JOIN words w ON w.rowid = p.id "
-                "JOIN page g ON g.id = p.page WHERE p.id = ?",
-                (ident,),
-            ).fetchone()
-            if row is None or pages.get(row[0], 0) == PER_PAGE:
+        for one in ranked:
+            for place, ident in enumerate(one):
+                score[ident] = score.get(ident, 0.0) + 1 / (TOP + place)
+        return sorted(score, key=lambda i: (-score[i], i))
+
+    def _rows(self, db, where, values):
+        """{passage id: (page, title, heading, text, edited)}"""
+        found = db.execute(
+            "SELECT p.id, p.page, w.title, w.heading, w.text, g.edited FROM passage p JOIN words w ON w.rowid = p.id "
+            f"JOIN page g ON g.id = p.page WHERE p.{where} IN ({','.join('?' * len(values))}) ORDER BY p.id",
+            values,
+        )
+        return {ident: tuple(row) for ident, *row in found}
+
+    def _elsewhere(self, db, question, title, near, close):
+        """The decision on another page: it names the page it is about, so that title is looked for too."""
+        words = " OR ".join(f'"{w}"' for w in self._words(f"{question} {title}"))
+        find = "SELECT rowid FROM words WHERE words MATCH ? ORDER BY bm25(words, 2, 2, 1) LIMIT 100"
+        worded = [i for (i,) in db.execute(find, (f"({words}) AND ({_IN_WORDS})",))] if words else []
+        rows = self._rows(db, "id", list({*near, *worded}))
+        anchor = next((i for i in near if i in rows and rows[i][1] == title), None)
+        if anchor is None:
+            return {}
+
+        def family(page):  # by what is held: a question asks Notion nothing and writes nothing
+            found = {page}
+            for _ in range(40):
+                node = db.execute("SELECT parent FROM node WHERE id = ?", (page,)).fetchone()
+                kind, _, parent = node[0].partition(":") if node else ("", "", "")
+                if kind != "page_id" or mark(parent) in ROOTS:
+                    break
+                found.add(parent)
+                page = parent
+            return found
+
+        anchor_page, relatives = rows[anchor][0], family(rows[anchor][0])
+        good = {  # how close it is costs least to ask, so that comes first
+            i
+            for i, row in rows.items()
+            if row[1] != title
+            and (row[0] in relatives or anchor_page in family(row[0]) or relatives.intersection(family(row[0])))
+            and close(i) >= CLOSE
+            and _stands(*row[1:4]) == "decision"
+        }
+        best = self._merge([i for i in near if i in good], [i for i in worded if i in good])[:1]
+        return {i: rows[i] for i in best}
+
+    def _complete(self, db, question, shown, rows, near, close):
+        """`shown` with what its best pages say beside it: where they stand, the decision a review waited for, and more of
+        the first page. It takes the place of the last ones, never of a decision that was asked for."""
+        first = rows[shown[0]][0]
+        best = list(dict.fromkeys(rows[i][0] for i in shown))[:2]
+        # under no title, or under one for decisions, a passage speaks for the page and not for one line of it
+        whole = lambda i: not rows[i][2] or _DECISIONS.search(rows[i][2])
+        stands = {i: _stands(*rows[i][1:4]) for i in shown}
+        add, asks = {}, bool(_ASKS.search(question))  # passage id -> the place it takes
+        if asks or any(stands[i] == "review" for i in shown[:3]):
+            for page in best:
+                own = sorted((i for i, row in rows.items() if row[0] == page), key=close, reverse=True)
+                said = next((i for i in own if whole(i) and _stands(*rows[i][1:4]) == "decision"), None)
+                if said is not None and said not in shown:
+                    add[said] = 1 + next(n for n, i in enumerate(shown) if rows[i][0] == page)
+            for ident, row in self._elsewhere(db, question, rows[shown[0]][1], near, close).items():
+                rows[ident], stands[ident] = row, "decision"
+                if ident not in shown and ident not in add:
+                    add[ident] = 3
+        last = sorted(reversed(shown), key=lambda i: asks and stands[i] == "decision")  # the first of these goes first
+        own = [i for i, row in rows.items() if row[0] == first and i not in shown and i not in add]
+        room = BEST - len(shown)
+        for ident in sorted(own, key=close, reverse=True)[:MORE]:
+            at = len(add) - room
+            if at < 0 or (at < len(last) and close(last[at]) < close(ident)):  # closer than what it takes the place of
+                add[ident] = 7
+        gone = set(last[: max(0, len(add) - room)])
+        shown = [i for i in shown if i not in gone]
+        for ident, at in sorted(add.items(), key=lambda a: -a[1]):
+            shown.insert(at, ident)
+        return shown
+
+    @staticmethod
+    def _names(rows, new, old):
+        return rows[new][0] == rows[old][0] and _replaces(rows[new][3], rows[old][3])
+
+    def _in_order(self, shown, rows):
+        """What is replaced comes last. -> (the order, {passage id: what replaces it, None when only it says so})"""
+        past = {i: None for i in shown if _PAST.search(rows[i][3])}
+        for new in [i for i, row in rows.items() if _REPLACES.search(row[3])]:
+            past.update({old: new for old in shown if old != new and self._names(rows, new, old)})
+        order = [i for i in shown if i not in past] + [i for i in shown if i in past]
+        # rows of one list with their day: the later one that replaces something stands before the earlier
+        for new in shown:
+            day = _DAY.match(rows[new][3])
+            if not day or not _REPLACES.search(rows[new][3]):
                 continue
-            pages[row[0]] = pages.get(row[0], 0) + 1
-            page, title, heading, text, edited = row
+            for old in order[: order.index(new)]:
+                other = _DAY.match(rows[old][3])
+                if (
+                    other
+                    and (rows[old][0], rows[old][2]) == (rows[new][0], rows[new][2])
+                    and _when(other[1]) < _when(day[1])
+                ):
+                    order.remove(new)
+                    order.insert(order.index(old), new)
+                    break
+        return order, past
+
+    def _answer(self, db, question, note):
+        db.execute("BEGIN")  # keep both passage reads on the same SQLite snapshot while a refresh runs beside us
+        near, close, asked = self._by_meaning(question)
+        worded, said = self._by_words(db, question)
+
+        def measure(ident):
+            return _close(asked, self._vectors[ident][1]) if asked and ident in self._vectors else 0.0
+
+        ranked = self._merge(near or [], worded)
+        rows, shown, pages = self._rows(db, "id", ranked), [], {}
+        for ident in ranked:
+            page = rows[ident][0] if ident in rows else None
+            if page and pages.get(page, 0) < PER_PAGE and len(shown) < BEST:
+                pages[page] = pages.get(page, 0) + 1
+                shown.append(ident)
+        facts, past = [], {}
+        if shown:
+            # A refresh may replace passage ids between these reads. Keep the rows that chose `shown`;
+            # the second read can add the new passages, but cannot invalidate or relabel this answer.
+            rows = {**self._rows(db, "page", list(pages)), **rows}
+            shown = self._complete(db, question, shown, rows, near or [], measure)
+            shown, past = self._in_order(shown, rows)
+        for ident in shown:
+            _, title, heading, text, edited = rows[ident]
+            newer = past.get(ident)
             facts.append(
                 {
                     "subject": f"{' — '.join(x for x in (title, heading) if x)}: {text[:40]}",
@@ -546,17 +754,34 @@ class CanonSearch:
                     "title": title,
                     "heading": heading,
                     "edited": edited[:10],
-                    "link": f"https://www.notion.so/{page}",
+                    "link": f"https://www.notion.so/{rows[ident][0]}",
+                    **({"stands": "replaced"} if ident in past else {}),
+                    **({"replaced_by": rows[newer][3][:300]} if newer and newer not in shown else {}),
                     **({"uncertain": "found by its words only, not by its meaning"} if near is None else {}),
                 }
             )
-            if len(facts) == BEST:
-                break
         if not self.whole or (near is not None and not self._vectors):
             note["canon"] = "loading"
-        if facts and near is not None and close < CLOSE and said < SAID:
-            note["weak"] = True
-        return {"facts": facts, "freshness": "fresh", "revision": {"source": "notion", "pages": len(pages)}}
+        if facts and near is not None:  # the words alone cannot say that nothing fits
+            words = self._words(question)
+            every = db.execute("SELECT count(*) FROM passage").fetchone()[0]
+            coverage = dict.fromkeys(shown, 0.0)
+            total = 0.0
+            for word in words:
+                found = {i for (i,) in db.execute("SELECT rowid FROM words WHERE words MATCH ?", (f'"{word}"',))}
+                weight = math.log((every + 1) / (len(found) + 0.5))
+                total += weight
+                for ident in shown:
+                    if ident in found:
+                        coverage[ident] += weight
+            coverage = {i: value / total for i, value in coverage.items()} if total else coverage
+            weak = not any(measure(i) >= SURE or (measure(i) >= CLOSE and coverage[i] >= SAID) for i in shown)
+            if weak:
+                note["weak"] = True
+            else:
+                note.pop("weak", None)
+        cited = len({rows[i][0] for i in shown})
+        return {"facts": facts, "freshness": "fresh", "revision": {"source": "notion", "pages": cited}}
 
 
 def wire(environ):
@@ -595,6 +820,27 @@ def settle(out, note):
         return
     if not out["skipped"]:
         out["status"] = "OK" if out["facts"] else "UNKNOWN"
+
+
+def plainly(out, note, found, others):
+    """Say that nothing fits, also when a source is missing; that one is then named too."""
+    if found and not note.get("weak"):
+        said = ""
+    elif found and others:
+        said = "no page clearly fits this question: their passages are only the nearest"
+    elif found:
+        said = "nothing clearly fits this question: these passages are only the nearest"
+    else:
+        said = "" if others else "nothing stored answers this question"
+    if not said:
+        return
+    silent = [
+        "memory" if s == "honcho" else s
+        for s, why in out["skipped"].items()
+        if why not in ("no_target", "incomplete", "loading")
+    ]
+    more = f"could not be asked: {', '.join(silent)}" if silent else ""
+    out["notice"] = "; ".join(x for x in (said, out.get("notice"), more) if x)
 
 
 _SAYS = re.compile(r"^\W*(.{3,60}?)\s*(?::|=|\||\bis\b|\bare\b)\s+([^|]{1,60}?)[.\s]*$", re.I)
